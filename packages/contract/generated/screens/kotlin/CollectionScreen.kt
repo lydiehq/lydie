@@ -205,6 +205,7 @@ data class CollectionRow(
 
 @Serializable
 data class CollectionValue(
+    /** Its own among the values beside it, and no more than that. */
     val key: String,
     val text: String,
     /** An option, drawn as a chip of this colour. */
@@ -215,8 +216,10 @@ data class CollectionValue(
 
 @Serializable
 data class CollectionColumn(
-    /** The property's. */
+    /** The property's, for actions. */
     val id: String,
+    /** What the cells in it go by. */
+    val key: String,
     val name: String,
     val type: LydiePropertyType = LydiePropertyType.Unknown,
     /** As someone set it on a desktop. */
@@ -261,7 +264,7 @@ data class CollectionTableRow(
 
 @Serializable
 data class CollectionCell(
-    /** The column's. */
+    /** The `key` of its column. */
     val id: String,
     val values: kotlin.collections.List<CollectionValue>,
     val checked: Boolean,

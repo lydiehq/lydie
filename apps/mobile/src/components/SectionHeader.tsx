@@ -4,26 +4,26 @@ import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-na
 import { Icon } from "@/components/Icon";
 import { markSize } from "@/components/PageMark";
 import { ROW, RowSurface } from "@/components/RowSurface";
-import type { TreeSection } from "@/core/page-tree";
 import { useTheme } from "@/theme";
 
 type Props = {
-  section: TreeSection;
-  onToggle: (key: string) => void;
+  section: { id: string; title: string | null; collapsed: boolean };
+  onToggle: (section: string) => void;
   // Makes a page in the section. Left out where the list only picks.
-  onAdd?: (teamspaceId: string | null) => void;
+  onAdd?: ((section: string) => void) | undefined;
 };
 
 export const SectionHeader = memo(function SectionHeader({ section, onToggle, onAdd }: Props) {
   const { colors } = useTheme();
-  const { key, title, collapsed, teamspaceId } = section;
+  const { id, collapsed } = section;
+  const title = section.title ?? "";
   return (
     <View style={styles.header}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={title}
         accessibilityState={{ expanded: !collapsed }}
-        onPress={() => onToggle(key)}
+        onPress={() => onToggle(id)}
         style={styles.name}
       >
         <Text numberOfLines={1} style={[styles.title, { color: colors.secondary }]}>
@@ -38,11 +38,11 @@ export const SectionHeader = memo(function SectionHeader({ section, onToggle, on
           />
         </View>
       </Pressable>
-      {onAdd && teamspaceId !== undefined ? (
+      {onAdd ? (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={`New page in ${title}`}
-          onPress={() => onAdd(teamspaceId)}
+          onPress={() => onAdd(id)}
           style={styles.add}
         >
           <Icon name={{ ios: "plus", android: "add" }} size={16} color={colors.secondary} />
@@ -52,9 +52,9 @@ export const SectionHeader = memo(function SectionHeader({ section, onToggle, on
   );
 });
 
-export function EmptySection() {
+export function EmptySection({ message }: { message: string }) {
   const { colors } = useTheme();
-  return <Text style={[styles.empty, { color: colors.secondary }]}>No pages yet</Text>;
+  return <Text style={[styles.empty, { color: colors.secondary }]}>{message}</Text>;
 }
 
 // `depth`: of the rows it adds to.

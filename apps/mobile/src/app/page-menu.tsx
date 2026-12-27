@@ -1,7 +1,6 @@
-import { queries } from "@lydie/store";
 import { Stack, useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import type { SymbolViewProps } from "expo-symbols";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 
 import { FindInPageRow } from "@/components/editor-tools/FindInPageRow";
@@ -9,28 +8,26 @@ import { Icon } from "@/components/Icon";
 import { markSize, PageMark } from "@/components/PageMark";
 import { ROW, RowSurface } from "@/components/RowSurface";
 import { useOpenPage } from "@/components/use-open-page";
-import { SYMBOLS, usePageMenu } from "@/components/use-page-menu";
-import { placesOf, screensBack } from "@/core/find-pages";
-import type { Crumb } from "@/core/find-pages";
-import { useCore, useLive } from "@/core/react";
+import { openPageMenu, SYMBOLS, usePageMenuEffects } from "@/components/use-page-menu";
+import { screensBack } from "@/core/find-pages";
+import { useScreenState } from "@/core/page-hooks";
+import { useCore } from "@/core/react";
 import { useTheme } from "@/theme";
 
 // Over an open page, or a list that has it: the pages it is in, to go up to, and what can be done with it.
 export default function PageMenuScreen() {
   const { page: id } = useLocalSearchParams<{ page: string }>();
-  const { tree } = useCore();
+  const core = useCore();
   const router = useRouter();
   const navigation = useNavigation();
   const { colors } = useTheme();
   const { prepare, hrefOf } = useOpenPage();
-  const found = placesOf(useLive(queries.paths([id])).data, tree).get(id);
-  const title = found?.page.title ?? "";
-  const { actions, favorite, choose } = usePageMenu({ id, title }, undefined, true, {
-    fromSheet: true,
-  });
+  const [screen] = useState(() => openPageMenu(core, id, {}));
+  const { phase, title, section, above, favorite, actions } = useScreenState(screen);
+  const { dispatch } = screen;
 
   // Nothing is left to look at.
-  const gone = Boolean(found?.page.deletedAt);
+  const gone = phase === "gone";
   useEffect(() => {
     if (!gone) return;
     // The page's screen goes with the sheet, when it is what the sheet is over.
@@ -38,17 +35,23 @@ export default function PageMenuScreen() {
     router.dismiss(screensBack(below, id) === null ? 1 : 2);
   }, [gone, router, navigation, id]);
 
-  const goTo = (crumb: Crumb) => {
-    const back = screensBack(navigation.getState()?.routes ?? [], crumb.id);
-    if (back !== null) {
-      router.dismiss(back);
-      return;
-    }
-    prepare(crumb.id);
-    router.replace(hrefOf(crumb.id));
+  // A screen it opens takes the sheet's place.
+  const instead = (page: string, isNew = false) => {
+    prepare(page);
+    router.replace(hrefOf(page, { isNew }));
   };
+  usePageMenuEffects(screen, {
+    open: instead,
+    up(page) {
+      const back = screensBack(navigation.getState()?.routes ?? [], page);
+      if (back === null) instead(page);
+      else router.dismiss(back);
+    },
+    move: (page) => router.replace({ pathname: "/move-page", params: { page } }),
+    done: () => router.back(),
+  });
+  const placed = section !== null || above.length > 0;
 
-  const place = found?.place;
   return (
     <ScrollView
       contentInsetAdjustmentBehavior="automatic"
@@ -56,20 +59,20 @@ export default function PageMenuScreen() {
       style={{ backgroundColor: colors.surface }}
     >
       <Stack.Screen options={{ title }} />
-      {place && (place.section || place.above.length > 0) ? (
+      {placed ? (
         <View style={styles.path}>
-          {place.section ? (
-            <Text style={[styles.section, { color: colors.secondary }]}>{place.section}</Text>
+          {section ? (
+            <Text style={[styles.section, { color: colors.secondary }]}>{section}</Text>
           ) : null}
-          {place.above.map((crumb, depth) => (
+          {above.map((crumb, depth) => (
             <RowSurface
               key={crumb.id}
               depth={depth}
               accessibilityLabel={crumb.title}
               accessibilityHint="Goes up to this page"
-              onPress={() => goTo(crumb)}
+              onPress={() => dispatch({ type: "goUp", page: crumb.id })}
             >
-              <PageMark properties={crumb.properties} collection={crumb.collection} />
+              <PageMark properties={{ icon: crumb.icon }} collection={crumb.collection} />
               <Text numberOfLines={1} style={[styles.label, { color: colors.text }]}>
                 {crumb.title}
               </Text>
@@ -77,12 +80,10 @@ export default function PageMenuScreen() {
           ))}
         </View>
       ) : null}
-      {place && (place.section || place.above.length > 0) ? (
-        <View style={[styles.rule, { backgroundColor: colors.border }]} />
-      ) : null}
+      {placed ? <View style={[styles.rule, { backgroundColor: colors.border }]} /> : null}
       <FindInPageRow id={id} />
       {actions
-        ?.filter((action) => action.id !== "open")
+        .filter((action) => action.id !== "open")
         .map((action) => (
           <ActionRow
             key={action.id}
@@ -93,7 +94,7 @@ export default function PageMenuScreen() {
                 : SYMBOLS[action.id]
             }
             color={action.id === "trash" ? colors.danger : colors.text}
-            onPress={() => choose(action.id)}
+            onPress={() => dispatch({ type: "choose", action: action.id })}
           />
         ))}
     </ScrollView>

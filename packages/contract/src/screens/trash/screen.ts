@@ -1,0 +1,168 @@
+import type { TrashItem } from "../../entities.ts";
+import type { PagePorts } from "../pages/actions.ts";
+import { onlyReads } from "../pages/actions.ts";
+import { createQuestions, failed } from "../pages/questions.ts";
+import { createScreen } from "../screen.ts";
+import type { Screen } from "../screen.ts";
+import type { TrashAction, TrashEffect, TrashState } from "./contract.ts";
+
+export type TrashPorts = Pick<PagePorts, "writer" | "reads" | "workspaceId" | "hosted"> & {
+  // A day as this device writes one: "Jan 5".
+  dayText(timestamp: string): string;
+};
+
+export type TrashScreen = Screen<TrashState, TrashAction, TrashEffect>;
+
+// The hosted service empties its trash on its own; the notes on this device stay until deleted.
+const RETENTION = "Pages in the trash are deleted forever after 30\u00a0days.";
+
+export type Trashed = TrashItem & { canRestore: boolean; canDelete: boolean };
+
+export async function listTrash({
+  writer,
+  reads,
+  workspaceId,
+  hosted,
+}: Omit<TrashPorts, "dayText">): Promise<Trashed[]> {
+  const { items } = await writer.execute("trash.list", { workspaceId });
+  if (!hosted) return items.map((item) => ({ ...item, canRestore: true, canDelete: true }));
+  return Promise.all(
+    items.map(async (item) => {
+      const attachment = item.kind === "attachment";
+      const page = attachment ? item.parentId : item.id;
+      const [access] = page ? await reads.once("access", { id: page }) : [];
+      // Null: the server has not said yet, as for a page made a moment ago.
+      const level = access?.level ?? null;
+      const edits = !onlyReads(level);
+      // Deleting a page for good takes full access; a file goes with the right to edit its page.
+      return { ...item, canRestore: edits, canDelete: edits && (attachment || level !== "edit") };
+    }),
+  );
+}
+
+type Entry = Pick<TrashItem, "kind" | "id">;
+type Writes = Pick<PagePorts, "writer">;
+
+export async function restoreItem({ writer }: Writes, { kind, id }: Entry): Promise<void> {
+  await writer.execute(kind === "document" ? "doc.restore" : "attachment.restore", { id });
+}
+
+export async function deleteForever({ writer }: Writes, { kind, id }: Entry): Promise<void> {
+  await writer.execute(kind === "document" ? "doc.purge" : "attachment.purge", { id });
+}
+
+export async function emptyTrash({
+  writer,
+  workspaceId,
+}: Writes & Pick<PagePorts, "workspaceId">): Promise<void> {
+  await writer.execute("trash.empty", { workspaceId });
+}
+
+const keyOf = ({ kind, id }: Entry) => `${kind}:${id}`;
+
+export function trashScreen(ports: TrashPorts): TrashScreen {
+  const { hosted, dayText } = ports;
+  return createScreen<TrashState, TrashAction, TrashEffect>(({ send, changed }) => {
+    const questions = createQuestions(send);
+    const fail = failed(send, "That did not work");
+    let items: readonly Trashed[] | null = null;
+    let busy = false;
+    let asked = 0;
+
+    const load = () => {
+      const mine = ++asked;
+      listTrash(ports).then((found) => {
+        if (mine !== asked) return;
+        items = found;
+        changed();
+      }, fail);
+    };
+    const act = (run: () => Promise<void>) => {
+      if (busy) return;
+      busy = true;
+      changed();
+      run()
+        .catch(fail)
+        .finally(() => {
+          busy = false;
+          changed();
+          load();
+        });
+    };
+    const entry = (key: string) => items?.find((item) => keyOf(item) === key);
+    const canEmpty = () => Boolean(items?.length) && items!.every((item) => item.canDelete);
+
+    return {
+      state() {
+        const count = items?.length ?? 0;
+        return {
+          phase: items === null ? "loading" : count > 0 ? "ready" : "empty",
+          message: items && count === 0 ? "The trash is empty" : null,
+          detail:
+            items === null || (count > 0 && !hosted)
+              ? null
+              : hosted
+                ? RETENTION
+                : "Deleted documents stay here until you delete them forever.",
+          busy,
+          canEmpty: canEmpty(),
+          entries: (items ?? []).map((item) => ({
+            id: keyOf(item),
+            title: item.title || "Untitled",
+            detail: `Deleted ${dayText(item.deletedAt)}${
+              item.descendantCount > 0 ? `, with ${item.descendantCount} inside` : ""
+            }`,
+            canRestore: item.canRestore,
+            canDelete: item.canDelete,
+          })),
+        };
+      },
+      dispatch(action) {
+        switch (action.type) {
+          case "refresh":
+            load();
+            return;
+          case "restore": {
+            const item = entry(action.entry);
+            if (item?.canRestore) act(() => restoreItem(ports, item));
+            return;
+          }
+          case "delete": {
+            const item = entry(action.entry);
+            if (!item?.canDelete || busy) return;
+            questions.ask(
+              {
+                message: `Delete “${item.title || "Untitled"}” forever?`,
+                detail: "This cannot be undone.",
+                confirm: "Delete forever",
+                destructive: true,
+              },
+              () => act(() => deleteForever(ports, item)),
+            );
+            return;
+          }
+          case "empty": {
+            if (!canEmpty() || busy) return;
+            const count = items!.length;
+            questions.ask(
+              {
+                message: "Empty the trash?",
+                detail: `${count} item${count === 1 ? "" : "s"} will be deleted forever.`,
+                confirm: "Empty trash",
+                destructive: true,
+              },
+              () => act(() => emptyTrash(ports)),
+            );
+            return;
+          }
+          case "answer":
+            questions.answer(action.ask, action.yes);
+        }
+      },
+      connect() {
+        load();
+        return () => {};
+      },
+    };
+  });
+}

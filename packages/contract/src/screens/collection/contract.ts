@@ -12,12 +12,8 @@ import {
   ViewColumn,
   ViewType,
 } from "../../database/index.ts";
+import { act, haptic, maybe, named, toast } from "../schema.ts";
 import type { ScreenContract } from "../screen.ts";
-
-// Null and left out are the same thing: Swift and Kotlin leave a null out when they write one.
-const maybe = <T extends z.ZodType>(schema: T) => schema.nullable().default(null);
-
-const named = <T extends z.ZodType>(id: string, schema: T): T => schema.meta({ id }) as T;
 
 // Loading and Empty say that there is nothing to draw; a view that has pages is Ready, also while it
 // is read again.
@@ -31,7 +27,7 @@ const status = {
 export const CollectionValue = named(
   "CollectionValue",
   z.object({
-    key: z.string(),
+    key: z.string().describe("Its own among the values beside it, and no more than that."),
     text: z.string(),
     color: maybe(Color).describe("An option, drawn as a chip of this colour."),
     page: z.boolean().describe("A linked page, drawn as a chip without a colour."),
@@ -57,7 +53,7 @@ export const CollectionRow = named(
 export const CollectionCell = named(
   "CollectionCell",
   z.object({
-    id: z.string().describe("The column's."),
+    id: z.string().describe("The `key` of its column."),
     values: z.array(CollectionValue),
     checked: z.boolean(),
     busy: z.boolean().describe("A button that is running."),
@@ -76,7 +72,8 @@ export const CollectionTableRow = named(
 export const CollectionColumn = named(
   "CollectionColumn",
   z.object({
-    id: z.string().describe("The property's."),
+    id: z.string().describe("The property's, for actions."),
+    key: z.string().describe("What the cells in it go by."),
     name: z.string(),
     type: PropertyType,
     width: maybe(z.number()).describe("As someone set it on a desktop."),
@@ -314,9 +311,6 @@ export type CollectionChart = z.output<typeof CollectionChart>;
 // What a new page starts from, when it is not a template: `newPage`.
 export const BLANK = "blank";
 
-const act = <T extends string, S extends z.ZodRawShape>(type: T, shape: S) =>
-  z.object({ type: z.literal(type), ...shape });
-
 export const CollectionAction = named(
   "CollectionAction",
   z.discriminatedUnion("type", [
@@ -383,12 +377,8 @@ export const CollectionEffect = named(
     act("scrollToPeriod", {
       period: z.int().describe("The shell scrolls there and says `showPeriod` as it arrives."),
     }),
-    act("haptic", { style: named("HapticStyle", z.enum(["selection"])) }),
-    act("toast", {
-      style: named("ToastStyle", z.enum(["info", "error"])),
-      message: z.string(),
-      detail: maybe(z.string()),
-    }),
+    haptic,
+    toast,
   ]),
 );
 export type CollectionEffect = z.output<typeof CollectionEffect>;

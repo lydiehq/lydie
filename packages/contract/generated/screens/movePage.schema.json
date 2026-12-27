@@ -1,0 +1,487 @@
+{
+  "title": "movePage",
+  "version": 1,
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "state": {
+      "$ref": "#/$defs/MovePageState"
+    },
+    "action": {
+      "$ref": "#/$defs/MovePageAction"
+    },
+    "effect": {
+      "$ref": "#/$defs/MovePageEffect"
+    }
+  },
+  "required": [
+    "state",
+    "action",
+    "effect"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "MovePageState": {
+      "type": "object",
+      "properties": {
+        "search": {
+          "type": "string"
+        },
+        "sections": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MovePageSection"
+          },
+          "description": "While nothing is searched for."
+        },
+        "found": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PageHit"
+          }
+        },
+        "message": {
+          "default": null,
+          "description": "In place of what is found.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "search",
+        "sections",
+        "found",
+        "message"
+      ],
+      "additionalProperties": false
+    },
+    "MovePageSection": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "title": {
+          "default": null,
+          "description": "Null: one list alone needs no heading.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "collapsed": {
+          "type": "boolean"
+        },
+        "top": {
+          "default": null,
+          "description": "Its top level, to pick before its pages.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MovePageTop"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "entries": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MovePageEntry"
+          }
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "collapsed",
+        "top",
+        "entries"
+      ],
+      "additionalProperties": false
+    },
+    "MovePageTop": {
+      "type": "object",
+      "properties": {
+        "label": {
+          "type": "string"
+        },
+        "selected": {
+          "type": "boolean",
+          "description": "The page is there now."
+        }
+      },
+      "required": [
+        "label",
+        "selected"
+      ],
+      "additionalProperties": false
+    },
+    "MovePageEntry": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "page"
+            },
+            "id": {
+              "type": "string"
+            },
+            "title": {
+              "type": "string"
+            },
+            "icon": {
+              "default": null,
+              "description": "As the page has it: an emoji, or `set:name:color`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "collection": {
+              "type": "boolean"
+            },
+            "depth": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            "expanded": {
+              "default": null,
+              "description": "Null: there is nothing in it to show.",
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "disabled": {
+              "type": "boolean",
+              "description": "Shown, but the page cannot go there."
+            }
+          },
+          "required": [
+            "kind",
+            "id",
+            "title",
+            "icon",
+            "collection",
+            "depth",
+            "expanded",
+            "disabled"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "more"
+            },
+            "id": {
+              "type": "string"
+            },
+            "depth": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": [
+            "kind",
+            "id",
+            "depth"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "PageHit": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "icon": {
+          "default": null,
+          "description": "As the page has it: an emoji, or `set:name:color`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "collection": {
+          "type": "boolean"
+        },
+        "where": {
+          "default": null,
+          "description": "The way to it, in one line.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "snippet": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SnippetPart"
+          },
+          "description": "Of its text; empty where only the title matched."
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "icon",
+        "collection",
+        "where",
+        "snippet"
+      ],
+      "additionalProperties": false
+    },
+    "SnippetPart": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "marked": {
+          "type": "boolean",
+          "description": "What was searched for."
+        }
+      },
+      "required": [
+        "text",
+        "marked"
+      ],
+      "additionalProperties": false
+    },
+    "MovePageAction": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "search"
+            },
+            "text": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "text"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "toggleSection"
+            },
+            "section": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "section"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "togglePage"
+            },
+            "page": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "page"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "showMore"
+            },
+            "entry": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "entry"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "pickPage"
+            },
+            "page": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "page"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "pickTop"
+            },
+            "section": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "section"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "answer"
+            },
+            "ask": {
+              "type": "string"
+            },
+            "yes": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "type",
+            "ask",
+            "yes"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "MovePageEffect": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "close"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "additionalProperties": false,
+          "description": "It is moved, or is there already. A refused move stays, to pick again."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "confirm"
+            },
+            "ask": {
+              "type": "string"
+            },
+            "message": {
+              "type": "string"
+            },
+            "detail": {
+              "default": null,
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "confirm": {
+              "type": "string",
+              "description": "What yes is called."
+            },
+            "destructive": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "type",
+            "ask",
+            "message",
+            "detail",
+            "confirm",
+            "destructive"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "toast"
+            },
+            "style": {
+              "$ref": "#/$defs/ToastStyle"
+            },
+            "message": {
+              "type": "string"
+            },
+            "detail": {
+              "default": null,
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "style",
+            "message",
+            "detail"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "ToastStyle": {
+      "type": "string",
+      "enum": [
+        "info",
+        "success",
+        "error"
+      ]
+    }
+  }
+}

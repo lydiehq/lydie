@@ -1,4 +1,5 @@
 import type { Document } from "@lydie/contract";
+import type { PageKind } from "@lydie/contract/screens";
 import { memo } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
@@ -6,11 +7,14 @@ import { Icon } from "@/components/Icon";
 import { PageMark } from "@/components/PageMark";
 import { PageMenu } from "@/components/PageMenu";
 import { RowSurface } from "@/components/RowSurface";
-import type { PageKind } from "@/core/page-kind";
 import { useTheme } from "@/theme";
 
+type Page = { id: string; title: string } &
+  // As a screen's State has it, or as the store does.
+  ({ icon: string | null } | Pick<Document, "properties">);
+
 type Props = {
-  page: Pick<Document, "id" | "title" | "properties">;
+  page: Page;
   depth?: number;
   collection?: boolean;
   // Left out for a row that holds nothing: the title still lines up with its siblings'.
@@ -96,7 +100,10 @@ function Row({
       onPress={() => onOpen(page.id)}
       style={[toggles && styles.toggles, (disabled || away) && styles.disabled]}
     >
-      <PageMark properties={page.properties} collection={collection} />
+      <PageMark
+        properties={"properties" in page ? page.properties : { icon: page.icon }}
+        collection={collection}
+      />
       <Text numberOfLines={1} style={[styles.title, { color: colors.text }]}>
         {page.title}
       </Text>

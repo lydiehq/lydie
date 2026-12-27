@@ -324,6 +324,8 @@ public struct LydieViewColumn: Codable, Equatable, Sendable {
 
 public enum LydieHapticStyle: String, Codable, Equatable, Sendable {
     case selection
+    case light
+    case success
     /// One this build does not know.
     case unknown
 
@@ -335,6 +337,7 @@ public enum LydieHapticStyle: String, Codable, Equatable, Sendable {
 
 public enum LydieToastStyle: String, Codable, Equatable, Sendable {
     case info
+    case success
     case error
     /// One this build does not know.
     case unknown
@@ -342,5 +345,78 @@ public enum LydieToastStyle: String, Codable, Equatable, Sendable {
     public init(from decoder: Decoder) throws {
         let value = try decoder.singleValueContainer().decode(String.self)
         self = Self(rawValue: value) ?? .unknown
+    }
+}
+
+public enum LydiePageKind: String, Codable, Equatable, Sendable {
+    case page
+    case collection
+    case row
+    case record
+    /// One this build does not know.
+    case unknown
+
+    public init(from decoder: Decoder) throws {
+        let value = try decoder.singleValueContainer().decode(String.self)
+        self = Self(rawValue: value) ?? .unknown
+    }
+}
+
+public enum LydieStep: String, Codable, Equatable, Sendable {
+    case up
+    case down
+    /// One this build does not know.
+    case unknown
+
+    public init(from decoder: Decoder) throws {
+        let value = try decoder.singleValueContainer().decode(String.self)
+        self = Self(rawValue: value) ?? .unknown
+    }
+}
+
+public struct LydieCrumb: Codable, Equatable, Sendable, Identifiable {
+    public var id: String
+    public var title: String
+    /// As the page has it: an emoji, or `set:name:color`.
+    public var icon: String?
+    public var collection: Bool
+
+    public init(id: String, title: String, icon: String? = nil, collection: Bool) {
+        self.id = id
+        self.title = title
+        self.icon = icon
+        self.collection = collection
+    }
+}
+
+public struct LydiePageHit: Codable, Equatable, Sendable, Identifiable {
+    public var id: String
+    public var title: String
+    /// As the page has it: an emoji, or `set:name:color`.
+    public var icon: String?
+    public var collection: Bool
+    /// The way to it, in one line.
+    public var `where`: String?
+    /// Of its text; empty where only the title matched.
+    public var snippet: [LydieSnippetPart]
+
+    public init(id: String, title: String, icon: String? = nil, collection: Bool, `where`: String? = nil, snippet: [LydieSnippetPart]) {
+        self.id = id
+        self.title = title
+        self.icon = icon
+        self.collection = collection
+        self.where = `where`
+        self.snippet = snippet
+    }
+}
+
+public struct LydieSnippetPart: Codable, Equatable, Sendable {
+    public var text: String
+    /// What was searched for.
+    public var marked: Bool
+
+    public init(text: String, marked: Bool) {
+        self.text = text
+        self.marked = marked
     }
 }

@@ -8,11 +8,13 @@ import { queries } from "@lydie/store";
 import { createDirectoryBlob, openNodeStore } from "@lydie/store/node";
 import type { WorkspaceSummary } from "@lydie/sync";
 
+import { titleOf } from "./capture-item";
 import type { CaptureItem } from "./capture-item";
 import { createCaptureQueue } from "./capture-queue";
 import type { CaptureReport, QueueFiles } from "./capture-queue";
-import { saveHosted, saveLocal } from "./capture-save";
+import { CaptureHeld, saveHosted, saveLocal } from "./capture-save";
 import { shareDestinations, widgetPages } from "./capture-widget";
+import { until } from "./hosted-test-utils";
 import { createLocalImages } from "./local-images";
 import { openLocalWorkspace } from "./local-workspace";
 import { createMobileSession } from "./session";
@@ -247,6 +249,44 @@ test("only what was saved leaves the queue; the rest is told once and can go to 
   await queue.redirect(stuck.id, { kind: "local" });
   expect(entries.has(stuck.id)).toBe(false);
   expect(queue.getSnapshot().held).toHaveLength(1);
+});
+
+test("an item sent elsewhere or thrown away while it is being saved ends where the person said", async () => {
+  const [moved, thrown] = [
+    shared({ title: "Moved", destination: hosted }),
+    shared({ title: "Thrown away", destination: hosted, createdAt: "2026-12-27T11:00:00Z" }),
+  ];
+  const { entries, files } = folder([moved, thrown]);
+  const tries: string[] = [];
+  let isSlow = false;
+  let fail = () => {};
+  const queue = createCaptureQueue({
+    files,
+    async save({ title, destination }) {
+      tries.push(`${title}: ${destination.kind}`);
+      if (destination.kind === "local") return;
+      if (isSlow) await new Promise<void>((resolve) => (fail = resolve));
+      throw new CaptureHeld("waiting", "Waiting for a connection.");
+    },
+    onReport: () => {},
+  });
+  await queue.drain();
+  isSlow = true;
+  tries.length = 0;
+  const draining = queue.drain();
+  await until(() => tries.length === 1, "the next try");
+  const redirected = queue.redirect(moved.id, { kind: "local" });
+  await queue.discard(thrown.id);
+  isSlow = false;
+  fail();
+  await Promise.all([draining, redirected]);
+  expect(tries).toEqual(["Moved: hosted", "Moved: local"]);
+  expect(entries.size).toBe(0);
+  expect(queue.getSnapshot()).toEqual({ busy: false, held: [] });
+});
+
+test("a long title is cut between characters", () => {
+  expect(titleOf(shared({ title: `a${"😀".repeat(200)}` }))).toBe(`a${"😀".repeat(127)}`);
 });
 
 test("the share sheet offers this account's workspaces, also offline, and none after signing out", () => {

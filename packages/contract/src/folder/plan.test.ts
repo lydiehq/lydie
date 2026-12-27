@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import type { Document } from "../entities.ts";
+import { titleOf } from "./names.ts";
 import { planFolder } from "./plan.ts";
 
 const WS = "01900000-0000-0000-0000-000000007320";
@@ -35,6 +36,51 @@ describe("planFolder", () => {
       attachments: [],
     });
     expect(paths(plan)).toEqual(["Plan.md", "plan 1.md", "Attachments 1.md"]);
+  });
+
+  test("a long title is cut between characters, never through one", () => {
+    // 1 + 2 × 150 units: the cut at 200 would halve the hundredth emoji.
+    const title = `a${"😀".repeat(150)}`;
+    const plan = planFolder({
+      workspaceId: WS,
+      documents: [doc(title)],
+      databases: [],
+      attachments: [],
+    });
+    expect(paths(plan)).toEqual([`a${"😀".repeat(99)}.md`]);
+    expect(titleOf(title)).toBe(`a${"😀".repeat(127)}`);
+  });
+
+  test("numbers go around names that are numbered already, in documents and in files", () => {
+    const file = (n: number, filename: string) => ({
+      id: `00000000-0000-7000-9000-${String(n).padStart(12, "0")}`,
+      workspaceId: WS,
+      documentId: null,
+      filename,
+      contentType: "image/png",
+      size: 1,
+      sha256: `sha-${n}`,
+      createdAt: `2026-11-15T00:00:0${n}.000Z`,
+      updatedAt: `2026-11-15T00:00:0${n}.000Z`,
+      deletedAt: null,
+    });
+    const plan = planFolder({
+      workspaceId: WS,
+      documents: [doc("Note"), doc("note 1"), doc("NOTE"), doc("Note"), doc("note 1")],
+      databases: [],
+      attachments: [file(1, "a.png"), file(2, "a 1.png"), file(3, "A.png"), file(4, "a.jpg")],
+    });
+    expect(paths(plan)).toEqual([
+      "Note.md",
+      "note 1.md",
+      "NOTE 2.md",
+      "Note 3.md",
+      "note 1 1.md",
+      "attachments/a.png",
+      "attachments/a 1.png",
+      "attachments/A 2.png",
+      "attachments/a.jpg",
+    ]);
   });
 
   test("a document whose parent is not exported goes to the top level", () => {

@@ -1,0 +1,190 @@
+import { trashQuestion } from "../../trash-rule.ts";
+import {
+  asksBeforeTrash,
+  duplicateRow,
+  isFavorite,
+  newPageInside,
+  pageActions,
+  pageLink,
+  renamePage,
+  restorePage,
+  setFavorite,
+  trashPage,
+  UNTITLED,
+} from "../pages/actions.ts";
+import type { PagePorts } from "../pages/actions.ts";
+import { pageKind } from "../pages/kind.ts";
+import { crumbOf, placesOf } from "../pages/places.ts";
+import { createQuestions, failed } from "../pages/questions.ts";
+import { createAsker } from "../pages/reads.ts";
+import type { PageKind } from "../schema.ts";
+import { createScreen } from "../screen.ts";
+import type { Screen } from "../screen.ts";
+import type { PageActionId, PageMenuAction, PageMenuEffect, PageMenuState } from "./contract.ts";
+
+export type PageMenuPorts = PagePorts & {
+  // The web app, where a page has an address; null for a build that names none.
+  webUrl: string | null;
+};
+
+export type PageMenuOptions = {
+  // Where the list knows it already.
+  kind?: PageKind;
+  // Also where the page is, which a menu on a row does not say.
+  place?: boolean;
+};
+
+export type PageMenuScreen = Screen<PageMenuState, PageMenuAction, PageMenuEffect>;
+
+export function pageMenuScreen(
+  id: string,
+  ports: PageMenuPorts,
+  { kind: known, place: saysPlace = true }: PageMenuOptions = {},
+): PageMenuScreen {
+  const { reads, hosted, tree, webUrl } = ports;
+  return createScreen<PageMenuState, PageMenuAction, PageMenuEffect>(({ send, changed }) => {
+    const asker = createAsker(reads, changed);
+    const questions = createQuestions(send);
+    const fails = (message: string) => failed(send, message);
+
+    const now = () => {
+      const page = asker.ask("page", { id });
+      const document = page.data[0]?.document;
+      const collections = known ? null : asker.ask("collections", {});
+      const kind =
+        known ??
+        (document && !collections?.isLoading ? pageKind(collections!.data, document) : null);
+      const access = hosted ? asker.ask("access", { id }) : null;
+      const workspace = hosted ? asker.ask("workspace", {}).data[0] : undefined;
+      const title = document?.title ?? "";
+      return {
+        title,
+        kind,
+        isLoading:
+          page.isLoading || (collections?.isLoading ?? false) || (access?.isLoading ?? false),
+        isGone: !page.isLoading && (!document || document.deletedAt !== null),
+        level: access?.isLoading ? undefined : (access?.data[0]?.level ?? null),
+        favorite: isFavorite(asker.ask("favorites", {}).data, id),
+        link: workspace ? pageLink(webUrl, workspace, { id, title }) : null,
+      };
+    };
+
+    const toTrash = () => {
+      trashPage(ports, id).then(
+        () => send({ type: "trashed", message: "Moved to trash", undo: "Undo" }),
+        fails("Could not move the page to the trash"),
+      );
+    };
+
+    const choose = (action: PageActionId) => {
+      const { title, favorite, link } = now();
+      switch (action) {
+        case "open":
+          send({ type: "openPage", page: id, isNew: false });
+          return;
+        case "new-inside":
+          newPageInside(ports, id).then((made) => {
+            send({ type: "openPage", page: made.id, isNew: true });
+            if (made.withoutText)
+              send({
+                type: "toast",
+                style: "info",
+                message: "Made from the template, without its text",
+                detail: "Add it on the web.",
+              });
+          }, fails("Could not make a page"));
+          return;
+        case "rename":
+          send({ type: "askName", title: title === UNTITLED ? "" : title });
+          return;
+        case "duplicate":
+          duplicateRow(ports, id).then(
+            () => send({ type: "done" }),
+            fails("Could not duplicate the page"),
+          );
+          return;
+        case "favorite":
+          setFavorite(ports, id, !favorite).catch(fails("Could not change your favorites"));
+          return;
+        case "move":
+          send({ type: "movePage", page: id });
+          return;
+        case "copy-link":
+          if (!link) return;
+          send({
+            type: "copy",
+            text: link,
+            copied: "Link copied",
+            failed: "Could not copy the link",
+          });
+          send({ type: "haptic", style: "success" });
+          send({ type: "done" });
+          return;
+        case "trash":
+          asksBeforeTrash(ports, id)
+            .then((asks) => {
+              if (!asks) return toTrash();
+              const { message, confirmLabel } = trashQuestion(title);
+              questions.ask(
+                {
+                  message,
+                  detail: "You can restore it from the trash.",
+                  confirm: confirmLabel,
+                  destructive: true,
+                },
+                toTrash,
+              );
+              return undefined;
+            })
+            .catch(fails("Could not move the page to the trash"));
+      }
+    };
+
+    return {
+      state() {
+        const { title, kind, isLoading, isGone, level, favorite, link } = now();
+        const found = saysPlace
+          ? placesOf(asker.ask("paths", { ids: [id] }).data, tree).get(id)
+          : undefined;
+        return {
+          phase: isGone ? "gone" : isLoading ? "loading" : "ready",
+          title,
+          section: found?.place.section ?? null,
+          above: found?.place.above.map(crumbOf) ?? [],
+          favorite,
+          actions: kind ? pageActions({ kind, hosted, level, favorite, link: link !== null }) : [],
+        };
+      },
+      dispatch(action) {
+        switch (action.type) {
+          case "choose":
+            choose(action.action);
+            return;
+          case "rename": {
+            const title = action.title.trim();
+            if (title === now().title.trim()) return;
+            renamePage(ports, id, title).catch(fails("Could not rename the page"));
+            return;
+          }
+          case "answer":
+            questions.answer(action.ask, action.yes);
+            return;
+          case "undo":
+            restorePage(ports, id).catch(fails("Could not restore the page"));
+            return;
+          case "goUp":
+            send({ type: "goUp", page: action.page });
+        }
+      },
+      connect() {
+        asker.follow();
+        // What its section is called.
+        const off = saysPlace ? tree.subscribe(changed) : () => {};
+        return () => {
+          off();
+          asker.leave();
+        };
+      },
+    };
+  });
+}

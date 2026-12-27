@@ -138,21 +138,21 @@ test("typing on asks the server once, for the last words, and gives up the reque
     return new Promise((resolve) => setTimeout(() => resolve([]), 200));
   });
   const heard: string[] = [];
-  const type = (text: string) => {
+  const type = (text: string, delayMs: number) => {
     const controller = new AbortController();
-    const done = searchHosted(asking, text, controller.signal, (f) => heard.push(f.text), 200);
+    const done = searchHosted(asking, text, controller.signal, (f) => heard.push(f.text), delayMs);
     return { stop: () => controller.abort(), done };
   };
   // Before even the titles were read.
-  const none = type("r");
+  const none = type("r", 60_000);
   none.stop();
   await none.done;
-  const first = type("rh");
+  const first = type("rh", 60_000);
   await until(() => heard.includes("rh"), "the titles", 2_000);
   first.stop();
   await first.done;
   expect(asked).toBe(0);
-  const second = type("rhu");
+  const second = type("rhu", 1);
   await until(() => asked === 1, "the request", 2_000);
   second.stop();
   expect(given).toBe(1);

@@ -1,6 +1,8 @@
 import { buttonLabel, visibleColumns } from "../../collection/index.ts";
 import { isStoredType } from "../../database/index.ts";
 import type { DatabaseDefinition, DatabaseProperty, DatabaseView } from "../../database/index.ts";
+import { createKeys } from "../keys.ts";
+import type { Keys } from "../keys.ts";
 import type { BodyOf } from "./contract.ts";
 
 export type CellPress = "toggle" | "edit" | "run" | "open";
@@ -17,6 +19,7 @@ export function tableColumns(
   definition: DatabaseDefinition,
   view: DatabaseView,
   canEdit: boolean,
+  keys: Keys = createKeys(),
 ): Pick<BodyOf<"table">, "titleName" | "titleWidth" | "columns"> {
   const { columns, sorts } = view.config;
   const [title, ...beside] = visibleColumns(definition, view);
@@ -25,6 +28,7 @@ export function tableColumns(
     titleWidth: title?.width ?? 0,
     columns: beside.map(({ property }) => ({
       id: property.id,
+      key: keys(property.id),
       name: property.name,
       type: property.type,
       width: columns.find((c) => c.propertyId === property.id)?.width ?? null,

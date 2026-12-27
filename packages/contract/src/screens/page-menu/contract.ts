@@ -1,0 +1,76 @@
+// What can be done with a page: its menu under a hold, its swipes, a screen reader's actions, and the
+// sheet over the page, which also says where the page is. Opened with the page's id.
+import { z } from "zod";
+
+import { act, answer, confirm, Crumb, haptic, maybe, named, toast } from "../schema.ts";
+import type { ScreenContract } from "../screen.ts";
+
+export const PageActionId = named(
+  "PageMenuActionId",
+  z.enum(["open", "new-inside", "rename", "duplicate", "favorite", "move", "copy-link", "trash"]),
+);
+export type PageActionId = z.output<typeof PageActionId>;
+
+export const PageAction = named("PageMenuItem", z.object({ id: PageActionId, title: z.string() }));
+export type PageAction = z.output<typeof PageAction>;
+
+export const PageMenuState = named(
+  "PageMenuState",
+  z.object({
+    phase: named("PageMenuPhase", z.enum(["loading", "ready", "gone"])).describe(
+      "Loading until it is known what this person may do. Gone: in the trash, or not here.",
+    ),
+    title: z.string(),
+    section: maybe(z.string()).describe(
+      "The section the page stands in; null where there are none.",
+    ),
+    above: z.array(Crumb).describe("The pages it is in, from the top down."),
+    favorite: z.boolean(),
+    actions: z.array(PageAction),
+  }),
+);
+export type PageMenuState = z.output<typeof PageMenuState>;
+
+export const PageMenuAction = named(
+  "PageMenuAction",
+  z.discriminatedUnion("type", [
+    act("choose", { action: PageActionId }),
+    act("rename", { title: z.string().describe("The answer to `askName`.") }),
+    answer,
+    // From the toast that offered it, which can outlast what showed the menu.
+    act("undo", {}),
+    act("goUp", { page: z.string().describe("One of `above`.") }),
+  ]),
+);
+export type PageMenuAction = z.input<typeof PageMenuAction>;
+
+export const PageMenuEffect = named(
+  "PageMenuEffect",
+  z.discriminatedUnion("type", [
+    act("openPage", { page: z.string(), isNew: z.boolean() }),
+    act("goUp", {
+      page: z.string().describe("Back to it where it is open below, else to it from here."),
+    }),
+    act("movePage", { page: z.string() }),
+    act("askName", { title: z.string().describe("To start from; empty for one without a name.") }),
+    act("copy", { text: z.string(), copied: z.string(), failed: z.string() }).describe(
+      "Says one or the other as a toast.",
+    ),
+    act("done", {}).describe("A sheet closes; a menu has closed by itself."),
+    act("trashed", { message: z.string(), undo: z.string() }).describe(
+      "A toast with a button, which is the action `undo`.",
+    ),
+    confirm,
+    toast,
+    haptic,
+  ]),
+);
+export type PageMenuEffect = z.output<typeof PageMenuEffect>;
+
+export const pageMenuContract = {
+  name: "pageMenu",
+  version: 1,
+  state: PageMenuState,
+  action: PageMenuAction,
+  effect: PageMenuEffect,
+} satisfies ScreenContract<z.ZodType, z.ZodType, z.ZodType>;

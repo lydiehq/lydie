@@ -6,6 +6,7 @@ import type {
   DatabaseView,
   ViewRow,
 } from "../../database/index.ts";
+import type { Keys } from "../keys.ts";
 import type { Wait, Writer } from "../screen.ts";
 import type {
   CollectionAction,
@@ -40,6 +41,8 @@ export type BodyPorts = {
   send: (effect: CollectionEffect) => void;
   // What the body shows is another.
   changed: () => void;
+  // What rows and cards call a property.
+  keys: Keys;
   // These pages are on screen, first the likeliest to be opened.
   onScreen: (ids: readonly string[]) => void;
 };
@@ -84,7 +87,7 @@ export function statusOf(
 }
 
 export const valuesOf = (values: readonly RowValue[]): CollectionValue[] =>
-  values.map(({ key, text, color = null, page = false }) => ({ key, text, color, page }));
+  values.map(({ text, color = null, page = false }, i) => ({ key: String(i), text, color, page }));
 
 export const lineOf = (
   properties: readonly DatabaseProperty[],

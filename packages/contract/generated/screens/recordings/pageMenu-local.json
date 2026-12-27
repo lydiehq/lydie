@@ -1,0 +1,280 @@
+{
+ "name": "local",
+ "about": "where a page is, its name and star, and a page made in it",
+ "screen": "pageMenu",
+ "open": "00000000-0000-7000-8000-000000000101",
+ "context": {
+  "me": null,
+  "hosted": false,
+  "webUrl": null
+ },
+ "seed": [
+  {
+   "operation": "doc.create",
+   "input": {
+    "workspaceId": "00000000-0000-7000-8000-000000000001",
+    "id": "00000000-0000-7000-8000-000000000100",
+    "title": "Trip",
+    "parentId": null
+   }
+  },
+  {
+   "operation": "doc.create",
+   "input": {
+    "workspaceId": "00000000-0000-7000-8000-000000000001",
+    "id": "00000000-0000-7000-8000-000000000101",
+    "title": "Packing",
+    "parentId": "00000000-0000-7000-8000-000000000100"
+   }
+  }
+ ],
+ "version": 1,
+ "start": {
+  "state": {
+   "phase": "ready",
+   "title": "Packing",
+   "section": null,
+   "above": [
+    {
+     "id": "00000000-0000-7000-8000-000000000100",
+     "title": "Trip",
+     "icon": null,
+     "collection": false
+    }
+   ],
+   "favorite": false,
+   "actions": [
+    {
+     "id": "open",
+     "title": "Open"
+    },
+    {
+     "id": "new-inside",
+     "title": "New page inside"
+    },
+    {
+     "id": "rename",
+     "title": "Rename"
+    },
+    {
+     "id": "favorite",
+     "title": "Add to favorites"
+    },
+    {
+     "id": "move",
+     "title": "Move to…"
+    },
+    {
+     "id": "trash",
+     "title": "Move to trash"
+    }
+   ]
+  },
+  "effects": []
+ },
+ "steps": [
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "choose",
+    "action": "open"
+   },
+   "expect": {
+    "patches": [],
+    "effects": [
+     {
+      "type": "openPage",
+      "page": "00000000-0000-7000-8000-000000000101",
+      "isNew": false
+     }
+    ]
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "goUp",
+    "page": "00000000-0000-7000-8000-000000000100"
+   },
+   "expect": {
+    "patches": [],
+    "effects": [
+     {
+      "type": "goUp",
+      "page": "00000000-0000-7000-8000-000000000100"
+     }
+    ]
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "choose",
+    "action": "favorite"
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "favorite"
+      ],
+      "value": true
+     },
+     {
+      "op": "set",
+      "path": [
+       "actions",
+       "favorite",
+       "title"
+      ],
+      "value": "Remove from favorites"
+     }
+    ],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "choose",
+    "action": "favorite"
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "favorite"
+      ],
+      "value": false
+     },
+     {
+      "op": "set",
+      "path": [
+       "actions",
+       "favorite",
+       "title"
+      ],
+      "value": "Add to favorites"
+     }
+    ],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "choose",
+    "action": "rename"
+   },
+   "expect": {
+    "patches": [],
+    "effects": [
+     {
+      "type": "askName",
+      "title": "Packing"
+     }
+    ]
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "rename",
+    "title": " Packing "
+   },
+   "expect": {
+    "patches": [],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "rename",
+    "title": "Bags"
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "title"
+      ],
+      "value": "Bags"
+     }
+    ],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "rename",
+    "title": "  "
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "title"
+      ],
+      "value": "Untitled"
+     }
+    ],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "choose",
+    "action": "rename"
+   },
+   "expect": {
+    "patches": [],
+    "effects": [
+     {
+      "type": "askName",
+      "title": ""
+     }
+    ]
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "choose",
+    "action": "move"
+   },
+   "expect": {
+    "patches": [],
+    "effects": [
+     {
+      "type": "movePage",
+      "page": "00000000-0000-7000-8000-000000000101"
+     }
+    ]
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "choose",
+    "action": "new-inside"
+   },
+   "expect": {
+    "patches": [],
+    "effects": [
+     {
+      "type": "openPage",
+      "page": "00000000-0000-7000-a000-000000000001",
+      "isNew": true
+     }
+    ]
+   }
+  }
+ ]
+}

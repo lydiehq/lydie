@@ -46,6 +46,8 @@ export function createCaptureQueue(options: {
   const listeners = new Set<() => void>();
   let running: Promise<void> | null = null;
   let askedAgain = false;
+  // Thrown away while a pass that read them runs.
+  const discarded = new Set<string>();
 
   const set = (next: Partial<CaptureState>) => {
     state = { ...state, ...next };
@@ -61,6 +63,7 @@ export function createCaptureQueue(options: {
     const saved: CaptureItem[] = [];
     const held: HeldItem[] = [];
     for (const { id, item } of entries) {
+      if (discarded.has(id)) continue;
       if (!item) {
         const reason = "What was shared could not be read.";
         held.push({ id, item, kind: "refused", reason });
@@ -71,6 +74,7 @@ export function createCaptureQueue(options: {
         await files.remove(id);
         saved.push(item);
       } catch (error) {
+        if (discarded.has(id)) continue;
         const known = error instanceof CaptureHeld;
         if (!known) console.error("Saving a shared item", error);
         const reason = error instanceof Error ? error.message : String(error);
@@ -78,8 +82,8 @@ export function createCaptureQueue(options: {
       }
     }
     const before = new Set(state.held.map(({ id }) => id));
-    set({ held });
-    const newlyHeld = held.filter(({ id }) => !before.has(id));
+    set({ held: held.filter(({ id }) => !discarded.has(id)) });
+    const newlyHeld = state.held.filter(({ id }) => !before.has(id));
     if (saved.length > 0 || newlyHeld.length > 0) onReport({ saved, newlyHeld });
   }
 
@@ -92,6 +96,7 @@ export function createCaptureQueue(options: {
       } while (askedAgain);
     } finally {
       running = null;
+      discarded.clear();
       set({ busy: false });
     }
   }
@@ -110,12 +115,15 @@ export function createCaptureQueue(options: {
     },
     drain,
     async redirect(id, destination) {
+      // A pass may be saving it where it was to go: written over now, it would be lost as that ends.
+      await running?.catch(() => {});
       const item = state.held.find((each) => each.id === id)?.item;
       if (!item) return;
       await files.write(id, JSON.stringify({ ...item, destination }));
       await drain();
     },
     async discard(id) {
+      if (running) discarded.add(id);
       await files.remove(id);
       set({ held: state.held.filter((each) => each.id !== id) });
     },

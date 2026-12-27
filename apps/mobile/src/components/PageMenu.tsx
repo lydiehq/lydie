@@ -1,3 +1,4 @@
+import type { PageAction, PageActionId, PageKind } from "@lydie/contract/screens";
 import { Link, useRouter } from "expo-router";
 import type { LinkMenuActionProps } from "expo-router";
 import { useEffect, useState } from "react";
@@ -10,8 +11,6 @@ import { useOpenPage } from "@/components/use-open-page";
 import { SYMBOLS, usePageMenu } from "@/components/use-page-menu";
 import { useScreenReader } from "@/components/use-screen-reader";
 import { collectionProbeHooks } from "@/core/collection-probe-hooks";
-import type { PageAction, PageActionId } from "@/core/page-actions";
-import type { PageKind } from "@/core/page-kind";
 import { useTheme } from "@/theme";
 
 const OPEN: PageAction = { id: "open", title: "Open" };
@@ -69,7 +68,7 @@ export function PageMenu({
   // Nothing is pressed before a screen reader offers a row's actions.
   const reader = useScreenReader();
   const described = held || reader;
-  const { actions: known, favorite, choose } = usePageMenu(page, kind, described);
+  const { actions: known, favorite, choose } = usePageMenu(page.id, kind, described);
   const actions = known ?? [OPEN];
   const hold = () => setHeld(true);
 

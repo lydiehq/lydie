@@ -1,33 +1,24 @@
 // What the screens do, each through one contract operation.
 import type { OutgoingLink, SearchHit } from "@lydie/contract";
+import * as screens from "@lydie/contract/screens";
 import { uuid } from "@lydie/runtime";
 
 import type { Core } from "./core-host";
 import { bodiesBlocked } from "./hosted-workspace";
 
-export const UNTITLED = "Untitled";
+export { UNTITLED } from "@lydie/contract/screens";
 
-// The id is minted here, so the page can open before the write has finished. A hosted top-level page
-// goes into the person's private section: without `teamspaceId` every member would see it.
-export function createPage(core: Core, parentId: string | null = null) {
-  const id = uuid();
-  const created = core.runtime.execute("doc.create", {
-    workspaceId: core.workspaceId,
-    id,
+export const createPage = (
+  { runtime, workspaceId, hosted }: Pick<Core, "runtime" | "workspaceId" | "hosted">,
+  parentId: string | null = null,
+) =>
+  screens.createPage(
+    { writer: runtime, newId: uuid, workspaceId, hosted: hosted !== null },
     parentId,
-    title: UNTITLED,
-    ...(core.hosted && parentId === null ? { teamspaceId: null } : {}),
-  });
-  return { id, created };
-}
-
-export async function renamePage(core: Core, id: string, title: string): Promise<void> {
-  await core.runtime.execute(
-    "doc.rename",
-    { id, title: title.trim().slice(0, 255) || UNTITLED },
-    { coalesce: `title:${id}` },
   );
-}
+
+export const renamePage = ({ runtime }: Pick<Core, "runtime">, id: string, title: string) =>
+  screens.renamePage({ writer: runtime }, id, title);
 
 // Not on the undo stack: the editor has its own text history.
 export async function saveBody(core: Core, id: string, markdown: string): Promise<void> {

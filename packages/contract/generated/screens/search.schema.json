@@ -1,0 +1,320 @@
+{
+  "title": "search",
+  "version": 1,
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "state": {
+      "$ref": "#/$defs/SearchState"
+    },
+    "action": {
+      "$ref": "#/$defs/SearchAction"
+    },
+    "effect": {
+      "$ref": "#/$defs/SearchEffect"
+    }
+  },
+  "required": [
+    "state",
+    "action",
+    "effect"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "SearchState": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string",
+          "description": "What is searched for."
+        },
+        "phase": {
+          "description": "Loading until all of the answer is there; what is found meanwhile is in `hits`.",
+          "$ref": "#/$defs/SearchPhase"
+        },
+        "heading": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "hits": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PageHit"
+          },
+          "description": "Of the text before, until something is known of this one, so nothing blinks."
+        },
+        "message": {
+          "default": null,
+          "description": "Under the hits, or in place of them.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "create": {
+          "default": null,
+          "description": "What the button says that makes a page of the text.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "text",
+        "phase",
+        "heading",
+        "hits",
+        "message",
+        "create"
+      ],
+      "additionalProperties": false
+    },
+    "SearchPhase": {
+      "type": "string",
+      "enum": [
+        "loading",
+        "ready",
+        "empty"
+      ]
+    },
+    "PageHit": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "icon": {
+          "default": null,
+          "description": "As the page has it: an emoji, or `set:name:color`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "collection": {
+          "type": "boolean"
+        },
+        "where": {
+          "default": null,
+          "description": "The way to it, in one line.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "snippet": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SnippetPart"
+          },
+          "description": "Of its text; empty where only the title matched."
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "icon",
+        "collection",
+        "where",
+        "snippet"
+      ],
+      "additionalProperties": false
+    },
+    "SnippetPart": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "marked": {
+          "type": "boolean",
+          "description": "What was searched for."
+        }
+      },
+      "required": [
+        "text",
+        "marked"
+      ],
+      "additionalProperties": false
+    },
+    "SearchAction": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "search"
+            },
+            "text": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "text"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "pressPage"
+            },
+            "page": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "page"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "openPage"
+            },
+            "page": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "page"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "createPage"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "SearchEffect": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "openPage"
+            },
+            "page": {
+              "type": "string"
+            },
+            "isNew": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "type",
+            "page",
+            "isNew"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "preparePage"
+            },
+            "page": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "page"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "toast"
+            },
+            "style": {
+              "$ref": "#/$defs/ToastStyle"
+            },
+            "message": {
+              "type": "string"
+            },
+            "detail": {
+              "default": null,
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "style",
+            "message",
+            "detail"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "haptic"
+            },
+            "style": {
+              "$ref": "#/$defs/HapticStyle"
+            }
+          },
+          "required": [
+            "type",
+            "style"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "ToastStyle": {
+      "type": "string",
+      "enum": [
+        "info",
+        "success",
+        "error"
+      ]
+    },
+    "HapticStyle": {
+      "type": "string",
+      "enum": [
+        "selection",
+        "light",
+        "success"
+      ]
+    }
+  }
+}

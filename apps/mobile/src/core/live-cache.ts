@@ -23,7 +23,13 @@ export type LiveCache = {
   close(): void;
 };
 
-type Held = { live: LiveQuery<unknown>; entry: LiveEntry<unknown>; release: () => void };
+type Held = {
+  live: LiveQuery<unknown>;
+  entry: LiveEntry<unknown>;
+  release: () => void;
+  // Starts the linger over, while nobody reads it.
+  linger: () => void;
+};
 
 export function createLiveCache(
   store: Pick<Store, "live" | "liveView">,
@@ -52,6 +58,7 @@ export function createLiveCache(
     const self: Held = {
       live,
       release,
+      linger,
       entry: {
         getSnapshot: () => live.state,
         subscribe(listener) {
@@ -74,7 +81,7 @@ export function createLiveCache(
     if (!found) {
       found = start(key, open(), lingerFor);
       held.set(key, found);
-    }
+    } else found.linger();
     return found.entry as LiveEntry<T>;
   }
 

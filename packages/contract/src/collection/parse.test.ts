@@ -81,3 +81,22 @@ describe("checkboxes, options, lists", () => {
     expect(splitList("a, b;c\n d,,")).toEqual(["a", "b", "c", "d"]);
   });
 });
+
+test("a word that only begins like a month is no date", () => {
+  for (const text of ["Marketing 12 2026", "Decision 3, 2026", "5 Novels 2026"])
+    expect(parseDateText(text)).toBeNull();
+  for (const text of ["Sept 4, 2026", "4. September 2026", "sep. 4 2026"])
+    expect(parseDateText(text)).toBe("2026-09-04");
+});
+
+test("a date-time as programs write it is read with or without its milliseconds", () => {
+  expect(parseDateText("2026-01-05T09:30:15Z")).toBe("2026-01-05T09:30:15");
+  expect(parseDateText("2026-01-05T09:30:15.123Z")).toBe("2026-01-05T09:30:15");
+  expect(parseDateText("2026-01-05 09:30:15.123+02:00")).toBe("2026-01-05T09:30:15");
+});
+
+test("a range between days that do not exist is no date", () => {
+  expect(parseDateRangeText("2026-01-05/2026-01-07T10:00")).toBe("2026-01-05/2026-01-07T10:00");
+  expect(parseDateRangeText("2026-13-45/2026-99-99")).toBeNull();
+  expect(parseDateRangeText("2026-01-05/2026-02-30")).toBeNull();
+});

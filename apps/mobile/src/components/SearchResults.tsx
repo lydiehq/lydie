@@ -1,43 +1,46 @@
+import type { PageHit, SearchEffect } from "@lydie/contract/screens";
 import { useEffect } from "react";
 import { FlatList, Pressable, StyleSheet, Text, View } from "react-native";
 
+import { feel, showToast, unhandled } from "@/components/effects";
 import { PageMark } from "@/components/PageMark";
 import { PageMenu } from "@/components/PageMenu";
 import { ROW, RowSurface } from "@/components/RowSurface";
-import { placeLine } from "@/core/find-pages";
-import type { FoundPage } from "@/core/find-pages";
-import { useCore } from "@/core/react";
-import { useHostedSearch } from "@/core/search-hosted-hook";
+import { useOpenPage } from "@/components/use-open-page";
+import { useSearch } from "@/core/page-hooks";
 import { useTheme } from "@/theme";
 
-const ON_SCREEN = 5;
-const SETTLED_MS = 500;
-
-type Props = {
-  // Empty before anything is typed: the pages to jump back to.
-  text: string;
-  onPrepare: (id: string) => void;
-  onOpen: (id: string) => void;
-  onCreate: (title: string) => void;
-};
-
-export function SearchResults({ text, onPrepare, onOpen, onCreate }: Props) {
-  const core = useCore();
+// What is found for `text`; before anything is typed, the pages to jump back to.
+export function SearchResults({ text }: { text: string }) {
   const { colors } = useTheme();
-  const found = useHostedSearch(text);
+  const { prepare, open } = useOpenPage();
+  const { state, screen } = useSearch(text);
+  const { dispatch } = screen;
+  const { phase, heading, hits, message, create } = state;
 
-  // What stands above the keyboard, once the person has stopped typing.
-  useEffect(() => {
-    if (!core.hosted || !found) return;
-    const ids = found.pages.filter((page) => !page.collection).slice(0, ON_SCREEN);
-    const timer = setTimeout(() => core.hosted?.prefetch(ids.map(({ id }) => id)), SETTLED_MS);
-    return () => clearTimeout(timer);
-  }, [core.hosted, found]);
+  const perform = (effect: SearchEffect) => {
+    switch (effect.type) {
+      case "openPage":
+        open(effect.page, { isNew: effect.isNew });
+        return;
+      case "preparePage":
+        prepare(effect.page);
+        return;
+      case "toast":
+        showToast(effect);
+        return;
+      case "haptic":
+        feel(effect);
+        return;
+      default:
+        unhandled(effect);
+    }
+  };
+  useEffect(() => screen.onEffect(perform));
 
   return (
     <FlatList
-      // The last results stay while the next ones are read, so the list does not blink.
-      data={found?.pages ?? []}
+      data={hits}
       keyExtractor={(page) => page.id}
       contentInsetAdjustmentBehavior="automatic"
       contentContainerStyle={styles.list}
@@ -45,9 +48,9 @@ export function SearchResults({ text, onPrepare, onOpen, onCreate }: Props) {
       // Without a word typed, the list goes with the keyboard: a scroll must not take it away.
       keyboardDismissMode={text ? "on-drag" : "none"}
       ListHeaderComponent={
-        found?.text === "" && found.pages.length > 0 ? (
+        heading ? (
           <Text accessibilityRole="header" style={[styles.heading, { color: colors.secondary }]}>
-            Jump back in
+            {heading}
           </Text>
         ) : null
       }
@@ -56,40 +59,40 @@ export function SearchResults({ text, onPrepare, onOpen, onCreate }: Props) {
           {(onHold) => (
             <Hit
               page={item}
-              onPrepare={(id) => {
+              onPrepare={(page) => {
                 onHold();
-                onPrepare(id);
+                dispatch({ type: "pressPage", page });
               }}
-              onOpen={onOpen}
+              onOpen={(page) => dispatch({ type: "openPage", page })}
             />
           )}
         </PageMenu>
       )}
       // Under the rows that are there: what comes adds more below them.
       ListFooterComponent={
-        text && core.hosted && !(found?.text === text && found.isDone) ? (
-          <Text style={[styles.searching, { color: colors.secondary }]}>Searching text…</Text>
+        message && phase === "loading" ? (
+          <Text style={[styles.searching, { color: colors.secondary }]}>{message}</Text>
         ) : null
       }
       ListEmptyComponent={
-        text && found?.text === text && found.isDone ? (
+        phase === "empty" && message ? (
           <View style={styles.empty}>
-            <Text style={[styles.emptyText, { color: colors.secondary }]}>
-              No pages match “{text}”
-            </Text>
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => onCreate(text)}
-              style={({ pressed }) => [
-                styles.create,
-                { borderColor: colors.outline },
-                pressed && { backgroundColor: colors.pressed },
-              ]}
-            >
-              <Text numberOfLines={1} style={[styles.createText, { color: colors.text }]}>
-                New page “{text}”
-              </Text>
-            </Pressable>
+            <Text style={[styles.emptyText, { color: colors.secondary }]}>{message}</Text>
+            {create ? (
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => dispatch({ type: "createPage" })}
+                style={({ pressed }) => [
+                  styles.create,
+                  { borderColor: colors.outline },
+                  pressed && { backgroundColor: colors.pressed },
+                ]}
+              >
+                <Text numberOfLines={1} style={[styles.createText, { color: colors.text }]}>
+                  {create}
+                </Text>
+              </Pressable>
+            ) : null}
           </View>
         ) : null
       }
@@ -98,14 +101,13 @@ export function SearchResults({ text, onPrepare, onOpen, onCreate }: Props) {
 }
 
 type HitProps = {
-  page: FoundPage;
+  page: PageHit;
   onPrepare: (id: string) => void;
   onOpen: (id: string) => void;
 };
 
 export function Hit({ page, onPrepare, onOpen }: HitProps) {
   const { colors } = useTheme();
-  const where = page.place ? placeLine(page.place) : "";
   return (
     <RowSurface
       accessibilityLabel={spoken(page)}
@@ -113,58 +115,44 @@ export function Hit({ page, onPrepare, onOpen }: HitProps) {
       onPress={() => onOpen(page.id)}
       style={styles.hit}
     >
-      <PageMark properties={page.properties} collection={page.collection} />
+      <PageMark properties={{ icon: page.icon }} collection={page.collection} />
       <View style={styles.words}>
         <Text numberOfLines={1} style={[styles.title, { color: colors.text }]}>
           {page.title}
         </Text>
-        {where ? (
+        {page.where ? (
           // The nearest page says most, so a long way is cut at its start.
           <Text
             numberOfLines={1}
             ellipsizeMode="head"
             style={[styles.where, { color: colors.secondary }]}
           >
-            {where}
+            {page.where}
           </Text>
         ) : null}
-        {says(page) ? <Snippet text={page.snippet} /> : null}
+        {page.snippet.length > 0 ? <Snippet parts={page.snippet} /> : null}
       </View>
     </RowSurface>
   );
 }
 
-const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
-const plainSnippet = (text: string) => oneLine(text.replace(/<\/?mark>/g, ""));
-
-// Where only the title matched, the snippet is the title again.
-function says({ title, snippet }: FoundPage): boolean {
-  const plain = plainSnippet(snippet);
-  return plain !== "" && plain !== oneLine(title);
-}
-
-function spoken(page: FoundPage): string {
-  const { title, place } = page;
-  const where = place ? placeLine(place) : "";
-  return [title, where && `in ${where}`, says(page) && plainSnippet(page.snippet)]
+const spoken = ({ title, where, snippet }: PageHit): string =>
+  [title, where && `in ${where}`, snippet.map((part) => part.text).join("")]
     .filter(Boolean)
     .join(", ");
-}
 
-// The store marks what matched with <mark></mark>.
-function Snippet({ text }: { text: string }) {
+function Snippet({ parts }: { parts: PageHit["snippet"] }) {
   const { colors } = useTheme();
-  const plain = oneLine(text);
   return (
     <Text numberOfLines={2} style={[styles.snippet, { color: colors.secondary }]}>
-      {plain.split(/<\/?mark>/).map((part, i) =>
-        i % 2 === 1 ? (
+      {parts.map(({ text, marked }, i) =>
+        marked ? (
           // oxlint-disable-next-line react/no-array-index-key -- the parts of one string
           <Text key={i} style={{ color: colors.text, fontWeight: "600" }}>
-            {part}
+            {text}
           </Text>
         ) : (
-          part
+          text
         ),
       )}
     </Text>

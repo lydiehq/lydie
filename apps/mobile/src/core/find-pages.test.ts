@@ -9,6 +9,7 @@ import { assembleCore } from "./core-host";
 import type { Core } from "./core-host";
 import { findPages, pagesToJumpTo, placeLine, screensBack } from "./find-pages";
 import type { FoundPage } from "./find-pages";
+import { until } from "./hosted-test-utils";
 import { openLocalWorkspace } from "./local-workspace";
 
 const cleanups: (() => Promise<void> | void)[] = [];
@@ -61,6 +62,33 @@ test("a page found says where it is and has its icon", async () => {
   ]);
 });
 
+test("a failure to read the pages is the caller's to hear, also while the server still searches", async () => {
+  const core = await localCore();
+  const unhandled: unknown[] = [];
+  const note = (error: unknown) => unhandled.push(error);
+  process.on("unhandledRejection", note);
+  cleanups.push(() => void process.off("unhandledRejection", note));
+  let answer = (_: never[]) => {};
+  const failing = {
+    ...core,
+    hosted: {
+      search: () => new Promise((resolve) => (answer = resolve)),
+    } as unknown as Core["hosted"],
+    store: Object.assign(Object.create(core.store) as Core["store"], {
+      query: () => Promise.reject(new Error("database is locked")),
+    }),
+  };
+  const found = findPages(failing, "getting", () => {}).then(
+    () => null,
+    (error: unknown) => String(error),
+  );
+  // Long enough for a rejection nobody took to be reported.
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  answer([]);
+  expect(await found).toContain("database is locked");
+  expect(unhandled).toEqual([]);
+});
+
 test("before anything is typed: what was opened, then what changed, never the trash", async () => {
   const core = await localCore();
   const { workspaceId, runtime } = core;
@@ -79,7 +107,9 @@ test("what was opened is remembered per workspace", async () => {
   const core = await localCore();
   core.tree.visited("p1");
   core.tree.visited("p2");
-  await new Promise((resolve) => setTimeout(resolve, 50));
+  const saved = async () =>
+    JSON.stringify(await core.store.layouts.load(`mobile-opened:${core.workspaceId}`));
+  await until(async () => (await saved())?.includes("p2"), "what was opened to be kept");
   const again = await assembleCore(core, null);
   expect(again.tree.opened().map((o) => o.id)).toEqual(["p2", "p1"]);
   again.tree.close();

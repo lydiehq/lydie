@@ -1,3 +1,4 @@
+import type { HomeScreen } from "@lydie/contract/screens";
 import { queries } from "@lydie/store";
 import * as Haptics from "expo-haptics";
 import { useRef } from "react";
@@ -6,9 +7,8 @@ import type { FlatList, View } from "react-native";
 import { ROW } from "@/components/RowSurface";
 import { closeSwipedRow } from "@/components/SwipeRow";
 import { TICK_MS, useHoldDrag } from "@/components/use-hold-drag";
-import { useMove } from "@/components/use-move";
 import { edgePull } from "@/core/hold-drag";
-import type { TreeItem, TreeRow } from "@/core/page-tree";
+import type { HomeItem, HomeRow } from "@/core/home";
 import { useCore } from "@/core/react";
 import { rowIn, subtreeIn, treeDrop } from "@/core/tree-drag";
 import type { Spot, TreeDrop } from "@/core/tree-drag";
@@ -22,14 +22,15 @@ const BAR = 90;
 const OPENS_MS = 700;
 
 export type TreeDrag = {
-  row: TreeRow;
+  row: HomeRow;
   moving: ReadonlySet<string>;
   startX: number;
   drop: TreeDrop | null;
 };
 
 type Options = {
-  items: readonly TreeItem[];
+  items: readonly HomeItem[];
+  dispatch: HomeScreen["dispatch"];
   // How much of the list the bar at the top lies over.
   header: number;
 };
@@ -38,10 +39,9 @@ const sameDrop = (a: TreeDrop | null, b: TreeDrop | null) =>
   JSON.stringify(a) === JSON.stringify(b);
 
 // Pages of the tree dragged to another place: the handlers go on each cell of the list.
-export function useTreeDrag({ items, header }: Options) {
+export function useTreeDrag({ items, dispatch, header }: Options) {
   const core = useCore();
-  const move = useMove();
-  const list = useRef<FlatList<TreeItem>>(null);
+  const list = useRef<FlatList<HomeItem>>(null);
   // Fills the screen as the list does; what is lifted is drawn in it.
   const frame = useRef<View>(null);
   // The first thing in the list: where that is says how far it is scrolled.
@@ -108,15 +108,15 @@ export function useTreeDrag({ items, header }: Options) {
     onDrop({ row, drop }) {
       if (!drop) return;
       void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-      const { parentId, beforeId, afterId, section } = drop;
-      const other = parentId === null && section !== rowIn(items, row.id)?.section;
-      const target = items.find((each) => each.kind === "section" && each.section.key === section);
-      const teamspaceId =
-        other && target?.kind === "section" ? target.section.teamspaceId : undefined;
-      move(row.id, { parentId, beforeId, afterId, teamspaceId }, () => {
-        // To see it where it went.
-        const into = core.tree.getSnapshot().rows.find((each) => each.id === parentId);
-        if (into && !into.collection && !into.expanded) core.tree.toggle(into.id);
+      const { parentId, beforeId = null, afterId = null, section } = drop;
+      dispatch({
+        type: "dropPage",
+        page: row.id,
+        // One list without a heading names no section.
+        section: section || "documents",
+        parent: parentId,
+        before: beforeId,
+        after: afterId,
       });
     },
   });
@@ -130,7 +130,7 @@ export function useTreeDrag({ items, header }: Options) {
     if (now.ms < OPENS_MS) return;
     now.ms = 0;
     const found = rowIn(items, id)?.row;
-    if (found?.expandable && !found.expanded) core.tree.toggle(id);
+    if (found?.entry.expanded === false) dispatch({ type: "togglePage", page: id });
   }
 
   const onCell = (key: string, spot: Spot) => void spots.current.set(key, spot);

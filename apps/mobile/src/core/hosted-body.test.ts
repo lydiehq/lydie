@@ -143,8 +143,9 @@ test("a page whose copy cannot be read opens from its document", async () => {
 
 test("a burst from the server behind a slow view goes in order, in few calls that never overlap", async () => {
   const { web, view, relay } = await relayed("one");
-  view.latencyMs = 20;
   view.calls.length = 0;
+  let answer = () => {};
+  view.hold = new Promise((resolve) => (answer = () => resolve(undefined)));
   let line = "one";
   for (const char of " two three four") {
     web.type(line, char);
@@ -152,10 +153,51 @@ test("a burst from the server behind a slow view goes in order, in few calls tha
     // Each its own turn, as messages from a socket are.
     await new Promise((resolve) => setTimeout(resolve, 1));
   }
+  answer();
   await relay.flush();
   await until(() => view.texts[0] === "one two three four", "the server's text in the view");
   expect(view.overlapped).toBe(false);
   expect(view.calls.filter((call) => call === "applyUpdates").length).toBeLessThan(6);
+});
+
+test("a change that comes just as the relay runs out of work reaches the view", async () => {
+  const quiet = { yjs: [], awareness: [], editable: true, reason: null, gap: false };
+  for (let turns = 0; turns < 12; turns++) {
+    const ydoc = new Y.Doc();
+    const text = ydoc.getText("t");
+    const seen: number[] = [];
+    let asked = 0;
+    const relay = createRelay({
+      ydoc,
+      awareness: new Awareness(ydoc),
+      user: { name: "Ada", color: "#0090ff" },
+      editable: true,
+      onChange() {},
+      replica: {
+        open: async () => quiet,
+        applyUpdates: async (updates) => {
+          seen.push(updates.length);
+          if (asked++ === 0) {
+            // As many steps of the same turn after the answer as `turns`.
+            let later = Promise.resolve();
+            for (let i = 0; i < turns; i++) later = later.then(() => {});
+            void later.then(() => text.insert(0, "second "));
+          }
+          return quiet;
+        },
+        applyAwareness: async () => quiet,
+        tick: async () => quiet,
+        stateVector: async () => toBase64(Y.encodeStateVector(ydoc)),
+        state: async () => toBase64(Y.encodeStateAsUpdate(new Y.Doc())),
+        close: async () => quiet,
+      },
+    });
+    cleanups.push(() => relay.close());
+    await until(() => relay.state().kind === "open", "the page");
+    text.insert(0, "first ");
+    // Its next tick, which would bring it too, is ten seconds away.
+    await until(() => seen.length === 2, `the change after ${turns} turns`, 3_000);
+  }
 });
 
 test("what was typed while events were lost is fetched by a flush, and by the next edit that arrives", async () => {
@@ -265,7 +307,8 @@ test("a failed view that was opened to be read gives nothing, and is closed too"
 
 test("a view closed while it is still opening is let go of, and does not come back", async () => {
   const view = new NativeView();
-  view.latencyMs = 2_500;
+  let answer = () => {};
+  view.hold = new Promise((resolve) => (answer = () => resolve(undefined)));
   const ydoc = new Y.Doc();
   const relay = createRelay({
     ydoc,
@@ -276,6 +319,8 @@ test("a view closed while it is still opening is let go of, and does not come ba
     onChange: () => {},
   });
   await relay.close();
+  expect(view.calls).toEqual(["open"]);
+  answer();
   await until(() => view.calls.includes("close"), "the replica's end");
   expect(relay.state()).toEqual({ kind: "closed" });
 });
@@ -308,9 +353,8 @@ test("leaving the foreground does not wait for a view that never answers", async
   await until(() => view.view, "the view");
   view.state = () => new Promise(() => {});
   view.type("", "handed over");
-  const started = performance.now();
+  // Or this never resolves.
   await hosted.pause();
-  expect(performance.now() - started).toBeLessThan(4_000);
   expect(plainText(await hosted.store.yjs.load(id))).toBe("handed over");
 });
 

@@ -1,7 +1,6 @@
 import type { DatabaseDefinition } from "@lydie/contract";
 import { BLANK } from "@lydie/contract/screens";
 import type { CollectionEffect } from "@lydie/contract/screens";
-import * as Haptics from "expo-haptics";
 import { Stack, useRouter } from "expo-router";
 import { useEffect, useRef } from "react";
 import type { ReactNode } from "react";
@@ -14,10 +13,10 @@ import { CollectionList } from "@/components/collection/CollectionList";
 import { CollectionTable } from "@/components/collection/CollectionTable";
 import { ViewBar } from "@/components/collection/ViewBar";
 import { Waiting } from "@/components/collection/Waiting";
+import { feel, showToast, unhandled } from "@/components/effects";
 import { useOpenPage } from "@/components/use-open-page";
 import { useCollection } from "@/core/collection-hooks";
 import { collectionProbeHooks } from "@/core/collection-probe-hooks";
-import { toasts } from "@/core/toast";
 
 type Props = {
   definition: DatabaseDefinition;
@@ -67,16 +66,13 @@ export function CollectionScreen({ definition, head, readOnly = false, onScrolle
         pager.current?.(effect.period);
         return;
       case "haptic":
-        void Haptics.selectionAsync();
+        feel(effect);
         return;
-      case "toast": {
-        const { message, detail, style } = effect;
-        toasts.show({
-          message,
-          ...(detail === null ? {} : { detail }),
-          ...(style === "error" ? { kind: "error" } : {}),
-        });
-      }
+      case "toast":
+        showToast(effect);
+        return;
+      default:
+        unhandled(effect);
     }
   };
   useEffect(() => screen.onEffect(perform));

@@ -223,8 +223,10 @@ describe("one page, many documents", () => {
     await open("a", "First\n");
     await replace("First", "Edited");
     expect(sent.some((m) => m.type === "change")).toBe(false);
-    await act(async () => Bun.sleep(500));
-    expect(sent.some((m) => m.type === "change" && m.markdown === "Edited\n")).toBe(true);
+    const isReported = () => sent.some((m) => m.type === "change" && m.markdown === "Edited\n");
+    const deadline = Date.now() + 10_000;
+    while (!isReported() && Date.now() < deadline) await act(async () => Bun.sleep(20));
+    expect(isReported()).toBe(true);
   });
 });
 

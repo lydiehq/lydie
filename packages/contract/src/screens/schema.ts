@@ -1,0 +1,61 @@
+// What the contracts are written with, and the parts more than one screen has.
+import { z } from "zod";
+
+// Null and left out are the same thing: Swift and Kotlin leave a null out when they write one.
+export const maybe = <T extends z.ZodType>(schema: T) => schema.nullable().default(null);
+
+export const named = <T extends z.ZodType>(id: string, schema: T): T => schema.meta({ id }) as T;
+
+export const act = <T extends string, S extends z.ZodRawShape>(type: T, shape: S) =>
+  z.object({ type: z.literal(type), ...shape });
+
+export const HapticStyle = named("HapticStyle", z.enum(["selection", "light", "success"]));
+export const ToastStyle = named("ToastStyle", z.enum(["info", "success", "error"]));
+
+export const haptic = act("haptic", { style: HapticStyle });
+export const toast = act("toast", {
+  style: ToastStyle,
+  message: z.string(),
+  detail: maybe(z.string()),
+});
+// A question with two answers. Whichever is given comes back as `answer`; a question that is
+// dismissed was answered no.
+export const confirm = act("confirm", {
+  ask: z.string(),
+  message: z.string(),
+  detail: maybe(z.string()),
+  confirm: z.string().describe("What yes is called."),
+  destructive: z.boolean(),
+});
+export const answer = act("answer", { ask: z.string(), yes: z.boolean() });
+
+// A row is of a collection of pages; a record of a sheet, whose rows have no text or subpages.
+export const PageKind = named("PageKind", z.enum(["page", "collection", "row", "record"]));
+export type PageKind = z.output<typeof PageKind>;
+
+export const pageFace = {
+  id: z.string(),
+  title: z.string(),
+  icon: maybe(z.string()).describe("As the page has it: an emoji, or `set:name:color`."),
+};
+
+export const Crumb = named("Crumb", z.object({ ...pageFace, collection: z.boolean() }));
+export type Crumb = z.output<typeof Crumb>;
+
+export const PageHit = named(
+  "PageHit",
+  z.object({
+    ...pageFace,
+    collection: z.boolean(),
+    where: maybe(z.string()).describe("The way to it, in one line."),
+    snippet: z
+      .array(
+        named(
+          "SnippetPart",
+          z.object({ text: z.string(), marked: z.boolean().describe("What was searched for.") }),
+        ),
+      )
+      .describe("Of its text; empty where only the title matched."),
+  }),
+);
+export type PageHit = z.output<typeof PageHit>;

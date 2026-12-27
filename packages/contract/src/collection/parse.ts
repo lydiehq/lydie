@@ -50,7 +50,26 @@ export function parseNumberText(text: string): number | null {
   return percent ? value / 100 : value;
 }
 
-const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+const MONTHS = [
+  "january",
+  "february",
+  "march",
+  "april",
+  "may",
+  "june",
+  "july",
+  "august",
+  "september",
+  "october",
+  "november",
+  "december",
+];
+
+// The number of a month by its name or the start of it ("Nov", "Sept"), or 0.
+function monthOf(name: string): number {
+  const text = name.toLowerCase();
+  return text.length < 3 ? 0 : MONTHS.findIndex((month) => month.startsWith(text)) + 1;
+}
 
 const pad = (n: number) => String(n).padStart(2, "0");
 
@@ -67,7 +86,7 @@ function iso(y: number, m: number, d: number, time: string | null): string | nul
 
 function timeOf(text: string | undefined): string | null | undefined {
   if (!text) return null;
-  const m = /^(\d{1,2}):(\d{2})(?::(\d{2}))?\s*([ap]\.?m\.?)?$/i.exec(text.trim());
+  const m = /^(\d{1,2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?\s*([ap]\.?m\.?)?$/i.exec(text.trim());
   if (!m) return undefined;
   let h = Number(m[1]);
   const ampm = m[4]?.[0]?.toLowerCase();
@@ -102,18 +121,17 @@ export function parseDateText(text: string, options: { dayFirst?: boolean } = {}
     const dayFirst = m[2] === "." || options.dayFirst === true || a > 12;
     return dayFirst ? iso(Number(m[4]), b, a, time) : iso(Number(m[4]), a, b, time);
   }
-  const month = (name: string) => MONTHS.indexOf(name.slice(0, 3).toLowerCase()) + 1;
   // "Nov 13, 2026", "November 13 2026 14:00"
   m = /^([a-z]+)\.? (\d{1,2})(?:st|nd|rd|th)?,? (\d{4})(?:,? (.+))?$/i.exec(s);
-  if (m && month(m[1]!) > 0) {
+  if (m && monthOf(m[1]!) > 0) {
     const time = timeOf(m[4]);
-    return time === undefined ? null : iso(Number(m[3]), month(m[1]!), Number(m[2]), time);
+    return time === undefined ? null : iso(Number(m[3]), monthOf(m[1]!), Number(m[2]), time);
   }
   // "13 Nov 2026", "13. November 2026"
   m = /^(\d{1,2})\.? ([a-z]+)\.?,? (\d{4})(?:,? (.+))?$/i.exec(s);
-  if (m && month(m[2]!) > 0) {
+  if (m && monthOf(m[2]!) > 0) {
     const time = timeOf(m[4]);
-    return time === undefined ? null : iso(Number(m[3]), month(m[2]!), Number(m[1]), time);
+    return time === undefined ? null : iso(Number(m[3]), monthOf(m[2]!), Number(m[1]), time);
   }
   return null;
 }
@@ -132,7 +150,7 @@ export function parseDateRangeText(
   const iso = /^(\d{4}-\d{2}-\d{2}(?:T[\d:]+)?)\/(\d{4}-\d{2}-\d{2}(?:T[\d:]+)?)$/.exec(
     text.trim(),
   );
-  if (iso) return `${iso[1]}/${iso[2]}`;
+  if (iso) return parseDateText(iso[1]!) && parseDateText(iso[2]!) ? `${iso[1]}/${iso[2]}` : null;
   return parseDateText(text, options);
 }
 

@@ -1,0 +1,403 @@
+{
+ "name": "hosted",
+ "about": "what the server finds comes under what is there",
+ "screen": "search",
+ "open": "",
+ "context": {
+  "me": "u1",
+  "hosted": true,
+  "webUrl": "https://notes.example"
+ },
+ "server": {
+  "search": {
+   "rhubarb": [
+    {
+     "id": "00000000-0000-7000-8000-000000000102",
+     "title": "Shopping",
+     "snippet": "Buy <mark>rhubarb</mark> and oats",
+     "score": 1
+    },
+    {
+     "id": "00000000-0000-7000-8000-000000000104",
+     "title": "Rhubarb pie",
+     "snippet": "<mark>Rhubarb</mark> pie",
+     "score": 1
+    }
+   ],
+   "rhubarb p": []
+  }
+ },
+ "seed": [
+  {
+   "operation": "sync",
+   "input": {
+    "table": "workspaces",
+    "id": "00000000-0000-7000-8000-000000000001",
+    "set": {
+     "name": "Acme",
+     "slug": "acme"
+    }
+   }
+  },
+  {
+   "operation": "sync",
+   "input": {
+    "table": "teamspaces",
+    "id": "t-general",
+    "set": {
+     "workspace_id": "00000000-0000-7000-8000-000000000001",
+     "name": "General",
+     "visibility": "open",
+     "is_default": 1,
+     "created_at": "2027-01-01",
+     "updated_at": "2027-01-01"
+    }
+   }
+  },
+  {
+   "operation": "sync",
+   "input": {
+    "table": "teamspaces",
+    "id": "t-design",
+    "set": {
+     "workspace_id": "00000000-0000-7000-8000-000000000001",
+     "name": "Design",
+     "visibility": "open",
+     "is_default": 0,
+     "created_at": "2027-01-01",
+     "updated_at": "2027-01-01"
+    }
+   }
+  },
+  {
+   "operation": "sync",
+   "input": {
+    "table": "teamspace_members",
+    "id": "t-general-u1",
+    "set": {
+     "workspace_id": "00000000-0000-7000-8000-000000000001",
+     "teamspace_id": "t-general",
+     "user_id": "u1",
+     "role": "member",
+     "created_at": "2027-01-01"
+    }
+   }
+  },
+  {
+   "operation": "sync",
+   "input": {
+    "table": "teamspace_members",
+    "id": "t-design-u1",
+    "set": {
+     "workspace_id": "00000000-0000-7000-8000-000000000001",
+     "teamspace_id": "t-design",
+     "user_id": "u1",
+     "role": "member",
+     "created_at": "2027-01-01"
+    }
+   }
+  },
+  {
+   "operation": "doc.create",
+   "input": {
+    "workspaceId": "00000000-0000-7000-8000-000000000001",
+    "id": "00000000-0000-7000-8000-000000000105",
+    "title": "Recipes",
+    "parentId": null
+   }
+  },
+  {
+   "operation": "sync",
+   "input": {
+    "table": "documents",
+    "id": "00000000-0000-7000-8000-000000000105",
+    "set": {
+     "teamspace_id": "t-general",
+     "private_owner_id": null,
+     "scope_id": "scope-00000000-0000-7000-8000-000000000105"
+    }
+   }
+  },
+  {
+   "operation": "sync",
+   "input": {
+    "table": "access_scope_members",
+    "id": "scope-00000000-0000-7000-8000-000000000105",
+    "set": {
+     "workspace_id": "00000000-0000-7000-8000-000000000001",
+     "scope_id": "scope-00000000-0000-7000-8000-000000000105",
+     "level": "full"
+    }
+   }
+  },
+  {
+   "operation": "doc.create",
+   "input": {
+    "workspaceId": "00000000-0000-7000-8000-000000000001",
+    "id": "00000000-0000-7000-8000-000000000104",
+    "title": "Rhubarb pie",
+    "parentId": "00000000-0000-7000-8000-000000000105"
+   }
+  },
+  {
+   "operation": "sync",
+   "input": {
+    "table": "documents",
+    "id": "00000000-0000-7000-8000-000000000104",
+    "set": {
+     "teamspace_id": "t-general",
+     "private_owner_id": null,
+     "scope_id": "scope-00000000-0000-7000-8000-000000000104"
+    }
+   }
+  },
+  {
+   "operation": "sync",
+   "input": {
+    "table": "access_scope_members",
+    "id": "scope-00000000-0000-7000-8000-000000000104",
+    "set": {
+     "workspace_id": "00000000-0000-7000-8000-000000000001",
+     "scope_id": "scope-00000000-0000-7000-8000-000000000104",
+     "level": "full"
+    }
+   }
+  }
+ ],
+ "version": 1,
+ "start": {
+  "state": {
+   "text": "",
+   "phase": "ready",
+   "heading": "Jump back in",
+   "hits": [
+    {
+     "id": "00000000-0000-7000-8000-000000000105",
+     "title": "Recipes",
+     "icon": null,
+     "collection": false,
+     "where": "General",
+     "snippet": []
+    },
+    {
+     "id": "00000000-0000-7000-8000-000000000104",
+     "title": "Rhubarb pie",
+     "icon": null,
+     "collection": false,
+     "where": "Recipes",
+     "snippet": []
+    }
+   ],
+   "message": null,
+   "create": null
+  },
+  "effects": []
+ },
+ "steps": [
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "search",
+    "text": "rhubarb"
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "text"
+      ],
+      "value": "rhubarb"
+     },
+     {
+      "op": "set",
+      "path": [
+       "phase"
+      ],
+      "value": "loading"
+     },
+     {
+      "op": "set",
+      "path": [
+       "heading"
+      ],
+      "value": null
+     },
+     {
+      "op": "list",
+      "path": [
+       "hits"
+      ],
+      "ids": [
+       "00000000-0000-7000-8000-000000000104"
+      ],
+      "added": []
+     },
+     {
+      "op": "set",
+      "path": [
+       "message"
+      ],
+      "value": "Searching text…"
+     }
+    ],
+    "effects": []
+   }
+  },
+  {
+   "do": "wait",
+   "ms": 200,
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "phase"
+      ],
+      "value": "ready"
+     },
+     {
+      "op": "list",
+      "path": [
+       "hits"
+      ],
+      "ids": [
+       "00000000-0000-7000-8000-000000000104",
+       "00000000-0000-7000-8000-000000000102"
+      ],
+      "added": [
+       {
+        "id": "00000000-0000-7000-8000-000000000102",
+        "title": "Shopping",
+        "icon": null,
+        "collection": false,
+        "where": null,
+        "snippet": [
+         {
+          "text": "Buy ",
+          "marked": false
+         },
+         {
+          "text": "rhubarb",
+          "marked": true
+         },
+         {
+          "text": " and oats",
+          "marked": false
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "op": "set",
+      "path": [
+       "message"
+      ],
+      "value": null
+     }
+    ],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "search",
+    "text": "rhubarb p"
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "text"
+      ],
+      "value": "rhubarb p"
+     },
+     {
+      "op": "set",
+      "path": [
+       "phase"
+      ],
+      "value": "loading"
+     },
+     {
+      "op": "list",
+      "path": [
+       "hits"
+      ],
+      "ids": [
+       "00000000-0000-7000-8000-000000000104"
+      ],
+      "added": []
+     },
+     {
+      "op": "set",
+      "path": [
+       "message"
+      ],
+      "value": "Searching text…"
+     }
+    ],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "search",
+    "text": "zebra"
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "text"
+      ],
+      "value": "zebra"
+     },
+     {
+      "op": "set",
+      "path": [
+       "hits"
+      ],
+      "value": []
+     }
+    ],
+    "effects": []
+   }
+  },
+  {
+   "do": "wait",
+   "ms": 200,
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "phase"
+      ],
+      "value": "empty"
+     },
+     {
+      "op": "set",
+      "path": [
+       "message"
+      ],
+      "value": "No pages match “zebra”"
+     },
+     {
+      "op": "set",
+      "path": [
+       "create"
+      ],
+      "value": "New page “zebra”"
+     }
+    ],
+    "effects": []
+   }
+  }
+ ]
+}

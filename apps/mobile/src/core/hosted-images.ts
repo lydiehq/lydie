@@ -1,10 +1,11 @@
 // Where an image in a hosted page loads from. The native view asks with what the page says; a URL is
 // signed, needs no headers, and ends (an attachment's after an hour).
-import { attachmentForPage, attachmentIdIn, isUuid } from "@lydie/contract";
-import { queries } from "@lydie/store";
+import { attachmentIdIn, isUuid } from "@lydie/contract";
 import type { Store } from "@lydie/store";
 import { createAttachmentSync, createImageProxy, isApiError } from "@lydie/sync";
 import type { ApiClient, BlobPort } from "@lydie/sync";
+
+import { findNamed } from "./local-images";
 
 export type ImageAnswer =
   | { kind: "url"; url: string }
@@ -45,10 +46,7 @@ export function createImageResolver(options: {
     if (isUuid(src as unknown)) return src;
     const id = attachmentIdIn(src);
     if (id) return id;
-    const name = src.split("/").pop()!.toLowerCase();
-    const all = await store.query(queries.attachments(workspaceId));
-    const named = all.filter((attachment) => attachment.filename.toLowerCase() === name);
-    return attachmentForPage(named, documentId)?.id ?? null;
+    return (await findNamed(store, workspaceId, documentId, src))?.id ?? null;
   }
 
   return async ({ documentId, src, fresh }) => {

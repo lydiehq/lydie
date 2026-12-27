@@ -1,0 +1,94 @@
+{
+ "name": "row",
+ "about": "a row of a collection can be duplicated",
+ "screen": "pageMenu",
+ "open": "00000000-0000-7000-8000-000000000102",
+ "context": {
+  "me": null,
+  "hosted": false,
+  "webUrl": null
+ },
+ "seed": [
+  {
+   "operation": "database.create",
+   "input": {
+    "workspaceId": "00000000-0000-7000-8000-000000000001",
+    "id": "00000000-0000-7000-8000-000000000103",
+    "title": "Tasks"
+   }
+  },
+  {
+   "operation": "database.createRow",
+   "input": {
+    "databaseId": "00000000-0000-7000-8000-000000000103",
+    "id": "00000000-0000-7000-8000-000000000102",
+    "title": "Buy a tent"
+   }
+  }
+ ],
+ "version": 1,
+ "start": {
+  "state": {
+   "phase": "ready",
+   "title": "Buy a tent",
+   "section": null,
+   "above": [
+    {
+     "id": "00000000-0000-7000-8000-000000000103",
+     "title": "Tasks",
+     "icon": null,
+     "collection": true
+    }
+   ],
+   "favorite": false,
+   "actions": [
+    {
+     "id": "open",
+     "title": "Open"
+    },
+    {
+     "id": "new-inside",
+     "title": "New page inside"
+    },
+    {
+     "id": "rename",
+     "title": "Rename"
+    },
+    {
+     "id": "duplicate",
+     "title": "Duplicate"
+    },
+    {
+     "id": "favorite",
+     "title": "Add to favorites"
+    },
+    {
+     "id": "move",
+     "title": "Move to…"
+    },
+    {
+     "id": "trash",
+     "title": "Move to trash"
+    }
+   ]
+  },
+  "effects": []
+ },
+ "steps": [
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "choose",
+    "action": "duplicate"
+   },
+   "expect": {
+    "patches": [],
+    "effects": [
+     {
+      "type": "done"
+     }
+    ]
+   }
+  }
+ ]
+}

@@ -54,7 +54,13 @@ export function titleOf(item: CaptureItem): string {
     firstLine(item.text ?? "") ||
     (item.url ? hostOf(item.url) : "") ||
     (item.files[0]?.name.replace(/\.[^.]+$/, "") ?? "");
-  return title.slice(0, MAX_TITLE).trim() || "Untitled";
+  // Never through the middle of a character.
+  return (
+    title
+      .slice(0, MAX_TITLE)
+      .replace(/[\uD800-\uDBFF]$/, "")
+      .trim() || "Untitled"
+  );
 }
 
 // `embeds` show the files, in their order.

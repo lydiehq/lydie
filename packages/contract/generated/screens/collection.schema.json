@@ -671,7 +671,8 @@
       "type": "object",
       "properties": {
         "key": {
-          "type": "string"
+          "type": "string",
+          "description": "Its own among the values beside it, and no more than that."
         },
         "text": {
           "type": "string"
@@ -706,7 +707,11 @@
       "properties": {
         "id": {
           "type": "string",
-          "description": "The property's."
+          "description": "The property's, for actions."
+        },
+        "key": {
+          "type": "string",
+          "description": "What the cells in it go by."
         },
         "name": {
           "type": "string"
@@ -752,6 +757,7 @@
       },
       "required": [
         "id",
+        "key",
         "name",
         "type",
         "width",
@@ -849,7 +855,7 @@
       "properties": {
         "id": {
           "type": "string",
-          "description": "The column's."
+          "description": "The `key` of its column."
         },
         "values": {
           "type": "array",
@@ -2381,13 +2387,16 @@
     "HapticStyle": {
       "type": "string",
       "enum": [
-        "selection"
+        "selection",
+        "light",
+        "success"
       ]
     },
     "ToastStyle": {
       "type": "string",
       "enum": [
         "info",
+        "success",
         "error"
       ]
     }

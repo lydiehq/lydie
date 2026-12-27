@@ -201,6 +201,8 @@ data class LydieViewColumn(
 @Serializable
 enum class LydieHapticStyle {
     @SerialName("selection") Selection,
+    @SerialName("light") Light,
+    @SerialName("success") Success,
     /** One this build does not know. */
     @SerialName("unknown") Unknown,
 }
@@ -208,10 +210,58 @@ enum class LydieHapticStyle {
 @Serializable
 enum class LydieToastStyle {
     @SerialName("info") Info,
+    @SerialName("success") Success,
     @SerialName("error") Error,
     /** One this build does not know. */
     @SerialName("unknown") Unknown,
 }
+
+@Serializable
+enum class LydiePageKind {
+    @SerialName("page") Page,
+    @SerialName("collection") Collection,
+    @SerialName("row") Row,
+    @SerialName("record") Record,
+    /** One this build does not know. */
+    @SerialName("unknown") Unknown,
+}
+
+@Serializable
+enum class LydieStep {
+    @SerialName("up") Up,
+    @SerialName("down") Down,
+    /** One this build does not know. */
+    @SerialName("unknown") Unknown,
+}
+
+@Serializable
+data class LydieCrumb(
+    val id: String,
+    val title: String,
+    /** As the page has it: an emoji, or `set:name:color`. */
+    val icon: String? = null,
+    val collection: Boolean,
+)
+
+@Serializable
+data class LydiePageHit(
+    val id: String,
+    val title: String,
+    /** As the page has it: an emoji, or `set:name:color`. */
+    val icon: String? = null,
+    val collection: Boolean,
+    /** The way to it, in one line. */
+    val where: String? = null,
+    /** Of its text; empty where only the title matched. */
+    val snippet: kotlin.collections.List<LydieSnippetPart>,
+)
+
+@Serializable
+data class LydieSnippetPart(
+    val text: String,
+    /** What was searched for. */
+    val marked: Boolean,
+)
 
 val screenSharedModule = SerializersModule {
     polymorphicDefaultDeserializer(CoreMessage::class) { CoreMessage.Unknown.serializer() }

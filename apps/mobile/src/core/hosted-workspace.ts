@@ -140,7 +140,7 @@ export async function openHostedWorkspace(options: {
     store,
     workspaceId,
     userId: user.id,
-    isReady: () => !parts.status.get().awaitingFirstSync,
+    status: parts.status,
   });
   const flushBodies = async () => {
     await Promise.all([...bodies].map((body) => body.flush()));
@@ -278,28 +278,8 @@ export async function leaveForeground(
   }
 }
 
-const plural = (count: number, one: string) => `${count} ${one}${count === 1 ? "" : "s"}`;
-
 // The one line Home shows under a hosted workspace's name.
-export function syncLine(status: SyncStatus): string {
-  if (status.rejected > 0) return `${plural(status.rejected, "change")} could not be saved`;
-  switch (status.state) {
-    case "signed-out":
-    case "auth-expired":
-      return "Sign in again to sync";
-    case "offline":
-      return status.pendingOperations > 0
-        ? `Offline, ${plural(status.pendingOperations, "change")} waiting`
-        : "Offline";
-    case "error":
-      return status.outdated ? "Update Lydie to sync" : "Could not sync";
-    case "connecting":
-    case "syncing":
-      return "Syncing";
-    case "synced":
-      return "Synced";
-  }
-}
+export { syncLine } from "@lydie/contract/screens";
 
 // The databases of accounts on this phone.
 export type AccountCopies = {

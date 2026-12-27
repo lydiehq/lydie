@@ -2,6 +2,7 @@ import { effectiveDefault, newMenuItems } from "../../collection/index.ts";
 import type { TemplateRef } from "../../collection/index.ts";
 import { isSheet } from "../../database/index.ts";
 import type { DatabaseDefinition, GroupKey } from "../../database/index.ts";
+import { createKeys } from "../keys.ts";
 import { shared } from "../patch.ts";
 import { createOutbox } from "../screen.ts";
 import type { LiveEntry, LiveRows, Screen, Wait, Writer } from "../screen.ts";
@@ -84,6 +85,7 @@ export function collectionScreen(id: string, ports: CollectionPorts): Collection
     wait: ports.wait,
     send: outbox.send,
     changed,
+    keys: createKeys(),
     onScreen(ids) {
       // A sheet's rows have no text to fetch.
       if (shown && !shown.hasText && !isSheet(shown.definition.database.config)) prefetch.show(ids);

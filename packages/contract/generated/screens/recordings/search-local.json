@@ -1,0 +1,243 @@
+{
+ "name": "local",
+ "about": "the pages to go back to, titles and texts, and a page made of the word",
+ "screen": "search",
+ "open": "",
+ "context": {
+  "me": null,
+  "hosted": false,
+  "webUrl": null
+ },
+ "kept": {
+  "opened": [
+   {
+    "id": "00000000-0000-7000-8000-000000000101",
+    "at": 1
+   }
+  ]
+ },
+ "seed": [
+  {
+   "operation": "doc.create",
+   "input": {
+    "workspaceId": "00000000-0000-7000-8000-000000000001",
+    "id": "00000000-0000-7000-8000-000000000100",
+    "title": "Trip",
+    "parentId": null
+   }
+  },
+  {
+   "operation": "doc.create",
+   "input": {
+    "workspaceId": "00000000-0000-7000-8000-000000000001",
+    "id": "00000000-0000-7000-8000-000000000101",
+    "title": "Packing",
+    "parentId": "00000000-0000-7000-8000-000000000100",
+    "markdown": "Warm socks and a tent\n"
+   }
+  },
+  {
+   "operation": "doc.create",
+   "input": {
+    "workspaceId": "00000000-0000-7000-8000-000000000001",
+    "id": "00000000-0000-7000-8000-000000000102",
+    "title": "Tent",
+    "parentId": null
+   }
+  }
+ ],
+ "version": 1,
+ "start": {
+  "state": {
+   "text": "",
+   "phase": "ready",
+   "heading": "Jump back in",
+   "hits": [
+    {
+     "id": "00000000-0000-7000-8000-000000000101",
+     "title": "Packing",
+     "icon": null,
+     "collection": false,
+     "where": "Trip",
+     "snippet": []
+    },
+    {
+     "id": "00000000-0000-7000-8000-000000000102",
+     "title": "Tent",
+     "icon": null,
+     "collection": false,
+     "where": null,
+     "snippet": []
+    },
+    {
+     "id": "00000000-0000-7000-8000-000000000100",
+     "title": "Trip",
+     "icon": null,
+     "collection": false,
+     "where": null,
+     "snippet": []
+    }
+   ],
+   "message": null,
+   "create": null
+  },
+  "effects": []
+ },
+ "steps": [
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "search",
+    "text": " tent "
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "text"
+      ],
+      "value": "tent"
+     },
+     {
+      "op": "set",
+      "path": [
+       "heading"
+      ],
+      "value": null
+     },
+     {
+      "op": "list",
+      "path": [
+       "hits"
+      ],
+      "ids": [
+       "00000000-0000-7000-8000-000000000102",
+       "00000000-0000-7000-8000-000000000101"
+      ],
+      "added": []
+     },
+     {
+      "op": "set",
+      "path": [
+       "hits",
+       "00000000-0000-7000-8000-000000000101",
+       "snippet"
+      ],
+      "value": [
+       {
+        "text": "Warm socks and a ",
+        "marked": false
+       },
+       {
+        "text": "tent",
+        "marked": true
+       }
+      ]
+     }
+    ],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "pressPage",
+    "page": "00000000-0000-7000-8000-000000000102"
+   },
+   "expect": {
+    "patches": [],
+    "effects": [
+     {
+      "type": "preparePage",
+      "page": "00000000-0000-7000-8000-000000000102"
+     }
+    ]
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "openPage",
+    "page": "00000000-0000-7000-8000-000000000102"
+   },
+   "expect": {
+    "patches": [],
+    "effects": [
+     {
+      "type": "openPage",
+      "page": "00000000-0000-7000-8000-000000000102",
+      "isNew": false
+     }
+    ]
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "search",
+    "text": "zebra"
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "text"
+      ],
+      "value": "zebra"
+     },
+     {
+      "op": "set",
+      "path": [
+       "phase"
+      ],
+      "value": "empty"
+     },
+     {
+      "op": "set",
+      "path": [
+       "hits"
+      ],
+      "value": []
+     },
+     {
+      "op": "set",
+      "path": [
+       "message"
+      ],
+      "value": "No pages match “zebra”"
+     },
+     {
+      "op": "set",
+      "path": [
+       "create"
+      ],
+      "value": "New page “zebra”"
+     }
+    ],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "createPage"
+   },
+   "expect": {
+    "patches": [],
+    "effects": [
+     {
+      "type": "haptic",
+      "style": "selection"
+     },
+     {
+      "type": "openPage",
+      "page": "00000000-0000-7000-a000-000000000001",
+      "isNew": true
+     }
+    ]
+   }
+  }
+ ]
+}

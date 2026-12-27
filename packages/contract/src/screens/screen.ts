@@ -1,8 +1,9 @@
 // What every screen's driver is, and the ports they share. README.md says why it has this shape.
 import type { z } from "zod";
 
-import type { InputOf } from "../define.ts";
+import type { InputOf, OutputOf } from "../define.ts";
 import type { OperationId, Operations } from "../registry.ts";
+import { shared } from "./patch.ts";
 
 export type ScreenContract<S extends z.ZodType, A extends z.ZodType, E extends z.ZodType> = {
   name: string;
@@ -42,7 +43,12 @@ type Database = {
 
 // As much of the runtime as screens use.
 export type Writer = {
-  execute<K extends OperationId>(id: K, input: InputOf<Operations[K]>): Promise<unknown>;
+  execute<K extends OperationId>(
+    id: K,
+    input: InputOf<Operations[K]>,
+    // Writes with the same `coalesce` one after the other are one step to undo.
+    options?: { coalesce?: string },
+  ): Promise<OutputOf<Operations[K]>>;
   transaction(label: string, run: (ops: { database: Database }) => Promise<void>): Promise<void>;
 };
 
@@ -75,6 +81,73 @@ export function createOutbox<Effect>(): Outbox<Effect> {
       return () => {
         if (listener === next) listener = null;
       };
+    },
+  };
+}
+
+type Built<State, Action> = {
+  // What the screen shows now, worked out from what is read and kept.
+  state(): State;
+  dispatch(action: Action): void;
+  // Follows what is read until what it returns is called.
+  connect(): () => void;
+  close?(): void;
+};
+
+// A screen of its parts: it reads nothing live until someone subscribes, and its State is there at once
+// all the same. What was begun before `close` still finishes, and an answer to it is still taken.
+export function createScreen<State, Action, Effect>(
+  build: (tools: { send: (effect: Effect) => void; changed: () => void }) => Built<State, Action>,
+): Screen<State, Action, Effect> {
+  const listeners = new Set<() => void>();
+  const outbox = createOutbox<Effect>();
+  let state: State | null = null;
+  let stale = true;
+  let closed = false;
+  let leave: (() => void) | null = null;
+  const changed = () => {
+    stale = true;
+    for (const listener of [...listeners]) listener();
+  };
+  const built = build({ send: outbox.send, changed });
+  const current = (): State => {
+    if (stale || state === null) {
+      stale = false;
+      const next = built.state();
+      state = state === null ? next : shared(state, next);
+    }
+    return state;
+  };
+  return {
+    get state() {
+      return current();
+    },
+    dispatch: built.dispatch,
+    subscribe(listener) {
+      if (closed) return () => {};
+      listeners.add(listener);
+      if (!leave) {
+        leave = built.connect();
+        // It may have changed between the first State and now. Working it out is what asks the store, so
+        // that does not wait for a shell to look.
+        stale = true;
+        current();
+        changed();
+      }
+      return () => {
+        if (!listeners.delete(listener) || listeners.size > 0) return;
+        leave?.();
+        leave = null;
+      };
+    },
+    onEffect: outbox.onEffect,
+    close() {
+      if (closed) return;
+      closed = true;
+      listeners.clear();
+      leave?.();
+      leave = null;
+      built.close?.();
     },
   };
 }

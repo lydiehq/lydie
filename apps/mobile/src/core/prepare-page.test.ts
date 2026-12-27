@@ -29,10 +29,20 @@ test("a pressed row's screen finds the page, and whether it is in a collection, 
   await runtime.execute("doc.create", { id: parentId, workspaceId, title: "Above" });
   await runtime.execute("doc.create", { id, workspaceId, parentId, title: "Below" });
 
-  preparePage(core, id);
+  const asked: string[] = [];
+  const { live } = core;
+  const definition = (of: string) => {
+    asked.push(of);
+    return live.definition(of);
+  };
+  preparePage({ ...core, live: { ...live, definition } }, id);
   const page = core.live.get(queries.getDoc(id));
   await until(() => !page.getSnapshot().isLoading, "the page");
-  await new Promise((resolve) => setTimeout(resolve, 50));
+  await until(() => asked.includes(parentId), "the page's parent to be asked about");
+  await until(
+    () => asked.every((of) => !live.definition(of).getSnapshot().isLoading),
+    "whether they are collections",
+  );
   // As the screen's first render asks.
   expect(page.getSnapshot().data[0]?.document.title).toBe("Below");
   expect(core.live.definition(id).getSnapshot().isLoading).toBe(false);

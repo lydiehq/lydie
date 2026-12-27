@@ -165,10 +165,23 @@ test("saving writes only what was changed, over what someone else changed meanwh
 test("changes that no longer read are left out", async () => {
   const view = await saved();
   const kept = { [view.id]: { filter: { type: "gone" }, sorts: [{ propertyId: points.id }] } };
-  await store.layouts.save(`mobile-view-changes:${databaseId}`, kept);
+  await store.layouts.save(`collection-view-changes:${databaseId}`, kept);
   expect(await personalOf(createViewChoices(store), view)).toEqual({
     sorts: [{ propertyId: points.id, direction: "asc" }],
   });
+});
+
+test("what was kept under the phone's own name is taken over once", async () => {
+  const view = await saved();
+  const sorts = [{ propertyId: points.id, direction: "desc" as const }];
+  await store.layouts.save(`mobile-view:${databaseId}`, view.id);
+  await store.layouts.save(`mobile-view-changes:${databaseId}`, { [view.id]: { sorts } });
+  expect(await personalOf(createViewChoices(store), view)).toEqual({ sorts });
+  expect(await rememberedView(store, databaseId)).toBe(view.id);
+  expect(await store.layouts.load(`mobile-view:${databaseId}`)).toBeNull();
+  // Reset since: what was kept before must not come back.
+  await store.layouts.save(`collection-view-changes:${databaseId}`, {});
+  expect(await personalOf(createViewChoices(store), view)).toBeUndefined();
 });
 
 test("a page made under a filter of one's own is in it, not in the saved one", async () => {

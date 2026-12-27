@@ -1,0 +1,146 @@
+{
+ "name": "kinds",
+ "about": "icons, and collections, whose pages are not in the tree",
+ "screen": "home",
+ "open": "",
+ "context": {
+  "me": null,
+  "hosted": false,
+  "canSwitch": false,
+  "unread": null,
+  "sync": null
+ },
+ "seed": [
+  {
+   "operation": "doc.create",
+   "input": {
+    "workspaceId": "00000000-0000-7000-8000-000000000001",
+    "id": "00000000-0000-7000-8000-000000000100",
+    "title": "Trip",
+    "parentId": null,
+    "properties": {
+     "icon": "⛺"
+    }
+   }
+  },
+  {
+   "operation": "database.create",
+   "input": {
+    "workspaceId": "00000000-0000-7000-8000-000000000001",
+    "id": "00000000-0000-7000-8000-000000000103",
+    "title": "Tasks"
+   }
+  },
+  {
+   "operation": "database.createRow",
+   "input": {
+    "databaseId": "00000000-0000-7000-8000-000000000103",
+    "id": "00000000-0000-7000-8000-000000000102",
+    "title": "Buy a tent"
+   }
+  },
+  {
+   "operation": "database.create",
+   "input": {
+    "workspaceId": "00000000-0000-7000-8000-000000000001",
+    "id": "00000000-0000-7000-8000-000000000107",
+    "title": "Costs",
+    "rows": "records"
+   }
+  }
+ ],
+ "version": 1,
+ "start": {
+  "state": {
+   "phase": "ready",
+   "message": null,
+   "title": "Notes",
+   "notice": null,
+   "inbox": null,
+   "canSwitch": false,
+   "sections": [
+    {
+     "id": "documents",
+     "kind": "pages",
+     "title": null,
+     "collapsed": false,
+     "canAdd": false,
+     "canArrange": true,
+     "message": null,
+     "entries": [
+      {
+       "kind": "page",
+       "id": "00000000-0000-7000-8000-000000000100",
+       "title": "Trip",
+       "icon": "⛺",
+       "page": "page",
+       "depth": 0,
+       "expanded": null,
+       "sheet": false
+      },
+      {
+       "kind": "page",
+       "id": "00000000-0000-7000-8000-000000000103",
+       "title": "Tasks",
+       "icon": null,
+       "page": "collection",
+       "depth": 0,
+       "expanded": null,
+       "sheet": false
+      },
+      {
+       "kind": "page",
+       "id": "00000000-0000-7000-8000-000000000107",
+       "title": "Costs",
+       "icon": null,
+       "page": "collection",
+       "depth": 0,
+       "expanded": null,
+       "sheet": true
+      }
+     ]
+    }
+   ]
+  },
+  "effects": []
+ },
+ "steps": [
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "togglePage",
+    "page": "00000000-0000-7000-8000-000000000103"
+   },
+   "expect": {
+    "patches": [],
+    "effects": []
+   }
+  },
+  {
+   "do": "change",
+   "operation": "doc.setProperties",
+   "input": {
+    "id": "00000000-0000-7000-8000-000000000100",
+    "set": {
+     "icon": "doodle:star:blue"
+    }
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "sections",
+       "documents",
+       "entries",
+       "00000000-0000-7000-8000-000000000100",
+       "icon"
+      ],
+      "value": "doodle:star:blue"
+     }
+    ],
+    "effects": []
+   }
+  }
+ ]
+}

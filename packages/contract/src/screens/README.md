@@ -25,8 +25,24 @@ crosses the boundary; that part is ours.
   are the live queries, the operations and a timer, so it runs over any store. Pure TypeScript: no
   React, SQL or platform code.
 
-`collection/` is the first one: `contract.ts` has the schemas, `screen.ts` the driver, a `*-body.ts`
-the state of each way to draw a view.
+Each screen has a folder: `contract.ts` has the schemas, `screen.ts` the driver.
+
+| Screen     | What it is                                                                       |
+| ---------- | -------------------------------------------------------------------------------- |
+| collection | the views of a collection; a `*-body.ts` is the state of each way to draw one    |
+| home       | the page tree in its sections                                                    |
+| pageMenu   | what can be done with a page: a row's menu and swipes, and the sheet over a page |
+| movePage   | picking where a page goes                                                        |
+| trash      | what is in the trash                                                             |
+| search     | the pages to go back to, then what is found                                      |
+
+A sheet is a screen of its own. So is a row's menu: whatever list shows a page opens `pageMenu` for it
+when it is pressed, so that Home, search and a collection need not each say what a page offers.
+
+`pages/` is what the last five share: the tree, where pages are, moving them, finding them. `PageReads`
+(`pages/reads.ts`) names what they read; an app answers each name with a query of its store
+(`apps/mobile/src/core/page-reads.ts`). `schema.ts` has the parts of contracts that several have: a
+toast, a haptic, a question (`confirm`, answered by the action `answer`).
 
 ## What crosses the boundary
 
@@ -38,11 +54,16 @@ the state of each way to draw a view.
 - **Patches are derived** by comparing two States (`patch.ts`). Never write one by hand. There are two:
   `set` a value at a path, and `list`, the new order of a keyed list with its new entries.
 - **Lists are windows.** State has the total, the sections with their counts, and only the rows near
-  the screen: 50 to 75, in steps of 25. Another project shipped 3,137 rows for a screen showing ten,
-  and it took 154 ms. Here a step of the window in a table of five columns is about 25 KB, and a
-  tick is 150 bytes. A list that is small by nature (views, templates, a month's days) goes whole.
+  the screen: in steps of 25, one step past it on either side, so 50 to 100 on a phone. Another project
+  shipped 3,137 rows for a screen showing ten, and it took 154 ms. Here 75 rows of a table with five
+  columns are 44 KB, a step of the window 17 KB and a tick 110 bytes. A list that is small by nature
+  (views, templates, a month's days) goes whole, and so does the tree, which is cut off level by level.
 - **Ids are stable.** An entry of a list that changes has an `id` that is its own, never its index, and
   the same in every State. A list whose entries have none is replaced whole.
+- **An id is said once**, by the thing itself. Entries of a list that refer to something else over and
+  over (the cells of a table to their columns) say its short `key`, which `createKeys` gives and the
+  thing says beside its id. A key is the same for as long as the screen is open and means nothing
+  elsewhere: actions and effects have ids. Recording fails when a State says an id more than four times.
 - **Null and left out are the same.** Swift and Kotlin leave a null out when they write one, so no field
   may mean different things by the two. A field is `nullable().default(null)`, not `optional()`.
 
@@ -87,12 +108,28 @@ this is for updates that bring only one of them.
   apply its patches and write everything again. It is not in `check`, which also runs without Xcode.
 - The Kotlin has not been compiled: there was no compiler. Do that before building on it.
 
+## Which app does what
+
+`generated/screens/parity.md` has every Action and Effect of every screen, and which app does it. It is
+read from the code (`scripts/screens/ledger.ts`): an app has a screen when it opens its driver, does an
+Effect when its switch over them names it, and an Action when it dispatches it. `scripts/screens/uis.ts`
+says where each app draws a screen, and why it leaves something out. `check:generated` fails when an app
+lacks something without a reason, or has a reason for something it does.
+
+The switch over Effects has to be one the compiler holds complete: in TypeScript it ends in `default:
+unhandled(effect)`, which takes `never`; in Swift it has no `default`.
+
 ## Recordings
 
 A file in `generated/screens/recordings/` is a store as it starts, what happens step by step, and what
-the screen then shows and asks for. The scripts are `scripts/screens/collection-scripts.ts`; the store
-and the operations they run on are the real ones. The tests replay every file. A change that is meant
-is recorded again with `bun run screens`, and shows in the diff.
+the screen then shows and asks for. The scripts are `scripts/screens/*-scripts.ts`; the store and the
+operations they run on are the real ones. The tests record every script again and compare. A change that
+is meant is recorded with `bun run screens`, and shows in the diff.
+
+A script says by hand what is expected (`written.ts`): how the screen reads after each step, line by line,
+and what it asks for. A step that says nothing expects nothing to change. Recording fails where the
+driver does otherwise, so a script can be written before there is one. The collection's scripts are older
+and say nothing by hand.
 
 ```jsonc
 {
@@ -101,6 +138,9 @@ is recorded again with `bun run screens`, and shows in the diff.
   "version": 1,
   "open": "…", // what the screen is opened with
   "context": { "me": "u1", "today": "2027-01-05", "canEdit": true /* … */ },
+  "kept": { "expanded": [], "collapsed": [], "opened": [] }, // what this device remembers
+  "server": { "search": { "rhubarb": [] } }, // what the server answers
+  // An operation, or `sync`: a row as sync brings it, { table, id, set }.
   "seed": [{ "operation": "database.createRow", "input": {}, "repeat": 60 }], // {n}, {nnnn} count
   "before": [], // steps before the screen is opened
   "start": { "state": {}, "effects": [] },
@@ -109,8 +149,8 @@ is recorded again with `bun run screens`, and shows in the diff.
 ```
 
 Besides `dispatch` a step is `change` (someone else writes), `context` (another day, other rights),
-`wait` (so much time passes), and `hold`, `fail` and `release` of the definition, the pages or the
-screen's writes. Expectations are for when nothing is on its way that is not held. `patches` lead from
+`wait` (so much time passes), and `hold`, `fail` and `release` of the definition, the pages, the
+screen's writes or the server. Expectations are for when nothing is on its way that is not held. `patches` lead from
 the State before a step to the one after it.
 
 ### Replaying them elsewhere
@@ -133,6 +173,8 @@ recording's messages, and then:
 
 ## A new screen
 
-Write down what the present one shows and does, as schemas. Move what decides it into a driver, with the
-code there is where it is already pure. Record it. Then have the present shell use it before another is
-written: what the contract forgot shows there.
+Write down what the present one shows and does as schemas, with its sheets, and then as scripts: each
+thing a person does, and what they see. Only then move what decides it into a driver (`createScreen`),
+with the code there is where it is already pure, until the scripts hold. Where a script and the app
+differ, find out which is wrong before changing either. Then have the present shell use the driver before
+another is written: what the contract forgot shows there.

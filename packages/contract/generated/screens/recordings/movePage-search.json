@@ -1,0 +1,327 @@
+{
+ "name": "search",
+ "about": "found by name, without the page, what is in it, and sheets",
+ "screen": "movePage",
+ "open": "00000000-0000-7000-8000-000000000100",
+ "context": {
+  "me": null,
+  "hosted": false,
+  "webUrl": null
+ },
+ "seed": [
+  {
+   "operation": "doc.create",
+   "input": {
+    "workspaceId": "00000000-0000-7000-8000-000000000001",
+    "id": "00000000-0000-7000-8000-000000000100",
+    "title": "Trip list",
+    "parentId": null
+   }
+  },
+  {
+   "operation": "doc.create",
+   "input": {
+    "workspaceId": "00000000-0000-7000-8000-000000000001",
+    "id": "00000000-0000-7000-8000-000000000101",
+    "title": "Packing list",
+    "parentId": "00000000-0000-7000-8000-000000000100"
+   }
+  },
+  {
+   "operation": "doc.create",
+   "input": {
+    "workspaceId": "00000000-0000-7000-8000-000000000001",
+    "id": "00000000-0000-7000-8000-000000000103",
+    "title": "List of ideas",
+    "parentId": null
+   }
+  },
+  {
+   "operation": "doc.create",
+   "input": {
+    "workspaceId": "00000000-0000-7000-8000-000000000001",
+    "id": "00000000-0000-7000-8000-000000000102",
+    "title": "Shopping list",
+    "parentId": "00000000-0000-7000-8000-000000000103"
+   }
+  },
+  {
+   "operation": "database.create",
+   "input": {
+    "workspaceId": "00000000-0000-7000-8000-000000000001",
+    "id": "00000000-0000-7000-8000-000000000107",
+    "title": "Cost list",
+    "rows": "records"
+   }
+  }
+ ],
+ "version": 1,
+ "start": {
+  "state": {
+   "search": "",
+   "sections": [
+    {
+     "id": "documents",
+     "title": null,
+     "collapsed": false,
+     "top": {
+      "label": "Top level",
+      "selected": true
+     },
+     "entries": [
+      {
+       "kind": "page",
+       "id": "00000000-0000-7000-8000-000000000100",
+       "title": "Trip list",
+       "icon": null,
+       "collection": false,
+       "depth": 0,
+       "expanded": null,
+       "disabled": true
+      },
+      {
+       "kind": "page",
+       "id": "00000000-0000-7000-8000-000000000103",
+       "title": "List of ideas",
+       "icon": null,
+       "collection": false,
+       "depth": 0,
+       "expanded": false,
+       "disabled": false
+      },
+      {
+       "kind": "page",
+       "id": "00000000-0000-7000-8000-000000000107",
+       "title": "Cost list",
+       "icon": null,
+       "collection": true,
+       "depth": 0,
+       "expanded": null,
+       "disabled": true
+      }
+     ]
+    }
+   ],
+   "found": [],
+   "message": null
+  },
+  "effects": []
+ },
+ "steps": [
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "search",
+    "text": " list "
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "search"
+      ],
+      "value": "list"
+     },
+     {
+      "op": "set",
+      "path": [
+       "sections"
+      ],
+      "value": []
+     },
+     {
+      "op": "set",
+      "path": [
+       "found"
+      ],
+      "value": [
+       {
+        "id": "00000000-0000-7000-8000-000000000102",
+        "title": "Shopping list",
+        "icon": null,
+        "collection": false,
+        "where": "List of ideas",
+        "snippet": []
+       },
+       {
+        "id": "00000000-0000-7000-8000-000000000103",
+        "title": "List of ideas",
+        "icon": null,
+        "collection": false,
+        "where": null,
+        "snippet": []
+       }
+      ]
+     }
+    ],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "search",
+    "text": "zebra"
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "search"
+      ],
+      "value": "zebra"
+     },
+     {
+      "op": "set",
+      "path": [
+       "found"
+      ],
+      "value": []
+     },
+     {
+      "op": "set",
+      "path": [
+       "message"
+      ],
+      "value": "No pages match “zebra”"
+     }
+    ],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "search",
+    "text": ""
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "search"
+      ],
+      "value": ""
+     },
+     {
+      "op": "set",
+      "path": [
+       "sections"
+      ],
+      "value": [
+       {
+        "id": "documents",
+        "title": null,
+        "collapsed": false,
+        "top": {
+         "label": "Top level",
+         "selected": true
+        },
+        "entries": [
+         {
+          "kind": "page",
+          "id": "00000000-0000-7000-8000-000000000100",
+          "title": "Trip list",
+          "icon": null,
+          "collection": false,
+          "depth": 0,
+          "expanded": null,
+          "disabled": true
+         },
+         {
+          "kind": "page",
+          "id": "00000000-0000-7000-8000-000000000103",
+          "title": "List of ideas",
+          "icon": null,
+          "collection": false,
+          "depth": 0,
+          "expanded": false,
+          "disabled": false
+         },
+         {
+          "kind": "page",
+          "id": "00000000-0000-7000-8000-000000000107",
+          "title": "Cost list",
+          "icon": null,
+          "collection": true,
+          "depth": 0,
+          "expanded": null,
+          "disabled": true
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "op": "set",
+      "path": [
+       "message"
+      ],
+      "value": null
+     }
+    ],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "search",
+    "text": "shopping"
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "search"
+      ],
+      "value": "shopping"
+     },
+     {
+      "op": "set",
+      "path": [
+       "sections"
+      ],
+      "value": []
+     },
+     {
+      "op": "set",
+      "path": [
+       "found"
+      ],
+      "value": [
+       {
+        "id": "00000000-0000-7000-8000-000000000102",
+        "title": "Shopping list",
+        "icon": null,
+        "collection": false,
+        "where": "List of ideas",
+        "snippet": []
+       }
+      ]
+     }
+    ],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "pickPage",
+    "page": "00000000-0000-7000-8000-000000000102"
+   },
+   "expect": {
+    "patches": [],
+    "effects": [
+     {
+      "type": "close"
+     }
+    ]
+   }
+  }
+ ]
+}

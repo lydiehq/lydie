@@ -1,25 +1,21 @@
-import { queries } from "@lydie/store";
-import * as Haptics from "expo-haptics";
+import type { HomeEffect } from "@lydie/contract/screens";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import { useEffect, useRef, useState } from "react";
 import type { ComponentProps } from "react";
 import { Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 
-import { alertFailure } from "@/components/alert-failure";
+import { askFirst, feel, showToast, unhandled } from "@/components/effects";
 import { Icon } from "@/components/Icon";
 import { markSize } from "@/components/PageMark";
 import { ROW, RowSurface } from "@/components/RowSurface";
 import { SearchResults } from "@/components/SearchResults";
 import { TreeList } from "@/components/TreeList";
 import { useOpenPage } from "@/components/use-open-page";
-import { useSettled } from "@/components/use-settled";
-import { homeNotice, homeTab, newPageSpace, TABS } from "@/core/home";
+import { homeItems, homeTab, TABS } from "@/core/home";
 import type { HomeTab } from "@/core/home";
-import { useInboxCount } from "@/core/inbox-hooks";
-import { newPageInSection } from "@/core/page-actions";
-import { useCore, useLive, usePageTree, useSyncStatus } from "@/core/react";
-import { cloud } from "@/core/session-native";
+import { useHome } from "@/core/page-hooks";
+import { useCore } from "@/core/react";
 import { useTheme } from "@/theme";
 
 type ToolbarIcon = ComponentProps<typeof Stack.Toolbar.Button>["icon"];
@@ -30,19 +26,48 @@ export default function HomeScreen() {
   const { colors } = useTheme();
   const params = useLocalSearchParams<{ tab?: string }>();
   const tab = homeTab(params.tab);
-  const unread = useInboxCount();
   const { fontScale } = useWindowDimensions();
-  const { items, rows, isLoading, error } = usePageTree();
+  const { state, screen } = useHome();
+  const { dispatch } = screen;
   const { prepare, open } = useOpenPage();
-  const status = useSyncStatus();
-  const workspace = useLive(queries.workspace(core.workspaceId)).data[0];
   const [search, setSearch] = useState("");
   const [searching, setSearching] = useState(false);
   const leaveSearch = () => {
     setSearch("");
     setSearching(false);
   };
-  const notice = useSettled(status ? homeNotice(status) : null);
+
+  const perform = (effect: HomeEffect) => {
+    switch (effect.type) {
+      case "openPage":
+        open(effect.page, { isNew: effect.isNew });
+        return;
+      case "preparePage":
+        prepare(effect.page);
+        return;
+      case "openInbox":
+        router.push("/inbox");
+        return;
+      case "openTrash":
+        router.push("/trash");
+        return;
+      case "openWorkspaces":
+        router.push("/account");
+        return;
+      case "confirm":
+        askFirst(effect, dispatch);
+        return;
+      case "toast":
+        showToast(effect);
+        return;
+      case "haptic":
+        feel(effect);
+        return;
+      default:
+        unhandled(effect);
+    }
+  };
+  useEffect(() => screen.onEffect(perform));
 
   // Dev builds' end-to-end check of the native editor; this branch is not in other bundles.
   const probed = useRef(false);
@@ -69,34 +94,21 @@ export default function HomeScreen() {
     void runCollectionProbe(core, router, probe === "long" ? "long" : "full");
   }, [core, router]);
 
-  // A second tap while the first page is being made would make two.
-  const creating = useRef(false);
-  const newPage = (teamspaceId: string | null, title?: string) => {
-    if (creating.current) return;
-    creating.current = true;
-    void Haptics.selectionAsync();
-    newPageInSection(core, teamspaceId, title)
-      .then((id) => open(id, { isNew: true }), alertFailure("Could not make a page"))
-      .finally(() => {
-        creating.current = false;
-      });
-  };
   const showTab = (next: HomeTab) => {
     leaveSearch();
     router.setParams({ tab: next === "home" ? undefined : next });
   };
+  const { phase, title, inbox, notice, message } = state;
   // Null on the notes on this phone, which nobody else is in.
   const inboxButton =
-    unread === null ? null : (
+    inbox === null ? null : (
       <Stack.Toolbar.Button
         icon={Platform.OS === "ios" ? "tray" : undefined}
-        accessibilityLabel={unread > 0 ? `Inbox, ${unread} unread` : "Inbox"}
-        onPress={() => router.push("/inbox")}
+        accessibilityLabel={inbox.badge ? `Inbox, ${inbox.unread} unread` : "Inbox"}
+        onPress={() => dispatch({ type: "openInbox" })}
       >
         {Platform.OS === "ios" ? undefined : <Stack.Toolbar.Label>Inbox</Stack.Toolbar.Label>}
-        {unread > 0 ? (
-          <Stack.Toolbar.Badge>{unread > 99 ? "99+" : String(unread)}</Stack.Toolbar.Badge>
-        ) : null}
+        {inbox.badge ? <Stack.Toolbar.Badge>{inbox.badge}</Stack.Toolbar.Badge> : null}
       </Stack.Toolbar.Button>
     );
   const tabButton = (which: HomeTab, label: string, icon: ToolbarIcon, current: ToolbarIcon) => (
@@ -112,7 +124,7 @@ export default function HomeScreen() {
     <Stack.Toolbar.Button
       icon={Platform.OS === "ios" ? "square.and.pencil" : undefined}
       accessibilityLabel="New page"
-      onPress={() => newPage(newPageSpace(items))}
+      onPress={() => dispatch({ type: "newPage" })}
     >
       {Platform.OS === "ios" ? undefined : "New"}
     </Stack.Toolbar.Button>
@@ -122,12 +134,7 @@ export default function HomeScreen() {
     <>
       <Stack.Screen
         options={{
-          title:
-            tab === "search"
-              ? "Search"
-              : core.hosted
-                ? (workspace?.name ?? "Lydie Cloud")
-                : "Notes",
+          title: tab === "search" ? "Search" : title,
           headerLargeTitleEnabled: true,
         }}
       />
@@ -146,40 +153,31 @@ export default function HomeScreen() {
       )}
       {/* Before the toolbars: the large title follows the screen's first native view. */}
       {search || searching || tab === "search" ? (
-        <SearchResults
-          text={search}
-          onPrepare={prepare}
-          onOpen={open}
-          onCreate={(title) => newPage(newPageSpace(items), title)}
-        />
+        <SearchResults text={search} />
       ) : (
         <TreeList
-          // Sections of a workspace that is still on its way would all say they are empty.
-          items={rows.length === 0 && status?.awaitingFirstSync ? [] : items}
-          onAdd={newPage}
+          items={homeItems(state.sections)}
+          dispatch={dispatch}
           onDrawn={() => {
-            if (!isLoading) SplashScreen.hide();
+            if (phase !== "loading") SplashScreen.hide();
           }}
           header={
-            error && items.length > 0 ? (
-              <Text style={[styles.notice, styles.status, { color: colors.secondary }]}>
-                Some of your pages could not be read. {error.message}
-              </Text>
-            ) : notice ? (
+            notice ? (
               <Pressable
-                accessibilityRole="button"
-                onPress={() => router.push("/account")}
+                accessibilityRole={notice.pressable ? "button" : "text"}
+                disabled={!notice.pressable}
+                onPress={() => dispatch({ type: "openNotice" })}
                 style={styles.notice}
               >
-                <Text style={[styles.status, { color: colors.secondary }]}>{notice}</Text>
+                <Text style={[styles.status, { color: colors.secondary }]}>{notice.text}</Text>
               </Pressable>
             ) : null
           }
           footer={
-            isLoading ? null : (
+            phase === "loading" ? null : (
               <RowSurface
                 accessibilityLabel="Trash"
-                onPress={() => router.push("/trash")}
+                onPress={() => dispatch({ type: "openTrash" })}
                 style={styles.trash}
               >
                 <View style={[styles.trashIcon, { width: markSize(fontScale) }]}>
@@ -194,15 +192,9 @@ export default function HomeScreen() {
             )
           }
           empty={
-            isLoading ? null : (
-              <Text style={[styles.empty, { color: colors.secondary }]}>
-                {error
-                  ? `Your pages could not be read. ${error.message}`
-                  : status?.awaitingFirstSync
-                    ? "Getting your pages"
-                    : "No pages yet. Make the first one with the button below."}
-              </Text>
-            )
+            message ? (
+              <Text style={[styles.empty, { color: colors.secondary }]}>{message}</Text>
+            ) : null
           }
         />
       )}
@@ -234,12 +226,12 @@ export default function HomeScreen() {
       {Platform.OS === "ios" && !TABS && inboxButton ? (
         <Stack.Toolbar placement="right">{inboxButton}</Stack.Toolbar>
       ) : null}
-      {cloud ? (
+      {state.canSwitch ? (
         <Stack.Toolbar placement="left">
           <Stack.Toolbar.Button
             icon={Platform.OS === "ios" ? "person.crop.circle" : undefined}
             accessibilityLabel="Workspaces"
-            onPress={() => router.push("/account")}
+            onPress={() => dispatch({ type: "openWorkspaces" })}
           >
             {Platform.OS === "ios" ? undefined : "Workspaces"}
           </Stack.Toolbar.Button>

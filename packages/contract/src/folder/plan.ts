@@ -32,7 +32,9 @@ import {
   META_DIR,
 } from "./format.ts";
 import type { AttachmentRecord } from "./format.ts";
-import { compareNames, fileNameFor, uniqueName } from "./names.ts";
+import { compareNames, fileNameFor } from "./names.ts";
+import { takenNames } from "./taken-names.ts";
+import type { TakenNames } from "./taken-names.ts";
 
 export type FolderSnapshot = {
   workspaceId: string;
@@ -134,13 +136,12 @@ export function planFolder(snapshot: FolderSnapshot): FolderPlan {
   const placeList = (
     list: readonly Document[],
     folder: string,
-    taken: string[],
+    taken: TakenNames,
     after: readonly string[] = [],
   ) => {
     const names: string[] = [];
     for (const doc of list) {
-      const name = uniqueName(fileNameFor(doc.title), taken);
-      taken.push(name);
+      const name = taken.claim(fileNameFor(doc.title));
       names.push(name);
       keys.set(doc.id, join(folder, name));
     }
@@ -149,11 +150,11 @@ export function planFolder(snapshot: FolderSnapshot): FolderPlan {
     if (names.some((n, i) => n !== byName[i])) order[folder] = names;
     for (const doc of list) {
       tree.push(doc.id);
-      placeList(children.get(doc.id) ?? [], keys.get(doc.id)!, []);
+      placeList(children.get(doc.id) ?? [], keys.get(doc.id)!, takenNames());
     }
   };
   // The bridge never indexes the attachments folder: keep top-level documents out of it.
-  const topTaken = [attachmentsFolder];
+  const topTaken = takenNames([attachmentsFolder]);
   const roots = children.get(null) ?? [];
   const sections = snapshot.sections;
   if (sections) {
@@ -167,8 +168,7 @@ export function planFolder(snapshot: FolderSnapshot): FolderPlan {
     for (const section of sections.list) {
       const members = roots.filter((doc) => sectionOf(doc) === section.id);
       if (!members.length) continue;
-      const name = uniqueName(fileNameFor(section.name), topTaken);
-      topTaken.push(name);
+      const name = topTaken.claim(fileNameFor(section.name));
       folders.push({ name, members });
     }
     placeList(
@@ -177,7 +177,7 @@ export function planFolder(snapshot: FolderSnapshot): FolderPlan {
       topTaken,
       folders.map((f) => f.name),
     );
-    for (const { name, members } of folders) placeList(members, name, []);
+    for (const { name, members } of folders) placeList(members, name, takenNames());
   } else {
     placeList(roots, "", topTaken);
   }
@@ -186,7 +186,7 @@ export function planFolder(snapshot: FolderSnapshot): FolderPlan {
   const attachmentPaths = new Map<string, string>();
   const bytesPaths = new Map<string, string>();
   const attachmentEntries: FolderEntry[] = [];
-  const takenFiles: string[] = [];
+  const takenFiles = takenNames();
   for (const a of [...snapshot.attachments]
     .filter((a) => !a.deletedAt)
     .sort((x, y) => (x.createdAt < y.createdAt ? -1 : x.createdAt > y.createdAt ? 1 : 0))) {
@@ -195,11 +195,7 @@ export function planFolder(snapshot: FolderSnapshot): FolderPlan {
       const dot = a.filename.lastIndexOf(".");
       const stem = fileNameFor(dot > 0 ? a.filename.slice(0, dot) : a.filename);
       const ext = dot > 0 ? a.filename.slice(dot).replace(/[^.\w-]/g, "") : "";
-      let name = `${stem}${ext}`;
-      const lower = new Set(takenFiles.map((n) => n.toLowerCase()));
-      for (let i = 1; lower.has(name.toLowerCase()); i++) name = `${stem} ${i}${ext}`;
-      takenFiles.push(name);
-      path = `${attachmentsFolder}/${name}`;
+      path = `${attachmentsFolder}/${takenFiles.claim(stem, ext)}`;
       bytesPaths.set(a.sha256, path);
       attachmentEntries.push({ kind: "attachment", path, attachment: a });
     }

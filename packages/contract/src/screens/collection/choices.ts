@@ -21,14 +21,27 @@ export type Layouts = {
   layouts: {
     load(id: string): Promise<unknown>;
     save(id: string, value: unknown): Promise<void>;
+    remove?(id: string): Promise<void>;
   };
 };
 
-const viewLayout = (databaseId: string) => `mobile-view:${databaseId}`;
-const changesLayout = (databaseId: string) => `mobile-view-changes:${databaseId}`;
+const viewLayout = (databaseId: string) => `collection-view:${databaseId}`;
+const changesLayout = (databaseId: string) => `collection-view-changes:${databaseId}`;
+
+// What the phone app kept before other apps had these.
+async function loadKept({ layouts }: Layouts, id: string): Promise<unknown> {
+  const kept = await layouts.load(id);
+  if (kept !== null && kept !== undefined) return kept;
+  const before = id.replace("collection-view", "mobile-view");
+  const old = await layouts.load(before);
+  if (old === null || old === undefined) return null;
+  await layouts.save(id, old);
+  await layouts.remove?.(before);
+  return old;
+}
 
 export async function rememberedView(store: Layouts, databaseId: string): Promise<string | null> {
-  const saved = await store.layouts.load(viewLayout(databaseId));
+  const saved = await loadKept(store, viewLayout(databaseId));
   return typeof saved === "string" ? saved : null;
 }
 
@@ -125,7 +138,7 @@ export function createViewChoices(store: Layouts): ViewChoices {
       if (held.has(databaseId)) return;
       const [viewId, changes] = await Promise.all([
         rememberedView(store, databaseId),
-        store.layouts.load(changesLayout(databaseId)),
+        loadKept(store, changesLayout(databaseId)),
       ]).catch(() => [null, null] as const);
       const stored = isObject(changes) ? Object.entries(changes) : [];
       const personal = Object.fromEntries(stored.map(([id, own]) => [id, readPersonal(own)]));

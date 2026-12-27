@@ -15,7 +15,8 @@ val ScreenJson = Json {
     coerceInputValues = true
     explicitNulls = false
     encodeDefaults = true
-    serializersModule = screenSharedModule + collectionScreenModule
+    serializersModule = screenSharedModule + collectionScreenModule + homeScreenModule +
+        pageMenuScreenModule + movePageScreenModule + trashScreenModule + searchScreenModule
 }
 
 /** The State is not the one the patch was made for: ask for a whole one (`resync`). */

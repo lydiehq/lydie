@@ -111,6 +111,8 @@ test("a sign-in that was started over is ignored when it comes back, and the new
   const exchanged: string[] = [];
   const start = () => {
     let comeBack!: (token: string) => void;
+    let opened = () => {};
+    const isOpen = new Promise<void>((resolve) => (opened = resolve));
     const done = signInWithGoogle(
       {
         state: { get: () => ({ status: "signed-out" }), subscribe: () => () => {} },
@@ -125,14 +127,15 @@ test("a sign-in that was started over is ignored when it comes back, and the new
         new Promise((resolve) => {
           const returnTo = new URL(url).searchParams.get("to")!;
           comeBack = (token) => resolve({ type: "success", url: `${returnTo}&login=${token}` });
+          opened();
         }),
     ).catch(codeOf);
-    return { done, comeBack: (token: string) => comeBack(token) };
+    return { done, isOpen, comeBack: (token: string) => comeBack(token) };
   };
   const first = start();
-  await Bun.sleep(5);
+  await first.isOpen;
   const second = start();
-  await Bun.sleep(5);
+  await second.isOpen;
   first.comeBack("first");
   expect(await first.done).toBe("mismatch");
   expect(exchanged).toEqual([]);

@@ -32,7 +32,7 @@ type Drawn = {
 };
 
 export function boardBody(ports: BodyPorts, first: Shown): Body {
-  const { views, writer, wait, send, changed, onScreen } = ports;
+  const { views, writer, wait, send, changed, onScreen, keys } = ports;
   const shape = createViewReader(views);
   // By column id: those read so far, which stay, so the page does not get shorter under someone who
   // swipes back.
@@ -59,7 +59,7 @@ export function boardBody(ports: BodyPorts, first: Shown): Body {
         // A property has its own line, as on the desktop.
         lines: properties.flatMap((property) => {
           const values = lineOf([property], row, names);
-          return values.length > 0 ? [{ id: property.id, values }] : [];
+          return values.length > 0 ? [{ id: keys(property.id), values }] : [];
         }),
         image: cover?.property ? coverSource(cover.property, row) : null,
       })),

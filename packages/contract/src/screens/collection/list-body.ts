@@ -39,7 +39,7 @@ type Drawn = {
 };
 
 export function listBody(ports: BodyPorts, kind: "list" | "table", first: Shown): Body {
-  const { writer, send, changed, onScreen } = ports;
+  const { writer, send, changed, onScreen, keys } = ports;
   const list = createCollectionList(ports.views);
   const ticks = createTicks(ports);
   const running = new Set<string>();
@@ -54,7 +54,7 @@ export function listBody(ports: BodyPorts, kind: "list" | "table", first: Shown)
     const lines = perRow((row) => ({ ...pageOf(row), values: lineOf(rest, row, names) }));
     const cells = perRow((row) =>
       beside.map(({ property }) => ({
-        id: property.id,
+        id: keys(property.id),
         values:
           property.type === "checkbox" || property.type === "button"
             ? []
@@ -93,7 +93,7 @@ export function listBody(ports: BodyPorts, kind: "list" | "table", first: Shown)
         check: check ? { id: check.id, name: check.name } : null,
         hasValues: rest.length > 0,
       },
-      table: tableColumns(definition, view, canEdit),
+      table: tableColumns(definition, view, canEdit, keys),
     };
   }
 

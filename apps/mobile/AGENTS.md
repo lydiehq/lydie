@@ -27,7 +27,10 @@ src/core/hosted-images.ts an image reference in a hosted page → a signed URL
 src/core/local-images.ts  the same for the notes on this phone → a file, and adding one
 src/core/page-cover.ts    a page's `cover` as a colour, a gradient or an image
 src/core/local-workspace.ts  the workspace over an opened store; free of React Native, tested in Bun
-src/core/page-tree.ts     the tree as flat rows, one live query per open level
+src/core/page-tree.ts     the tree of @lydie/contract/screens over the store here
+src/core/page-*.ts        the screens over the page tree (Home, a page's menu, Move, the trash, search):
+                          page-hooks.ts opens their drivers, page-ports.ts and page-reads.ts are what
+                          those are given; page-actions.ts is the same logic for the other screens
 src/core/live-cache.ts    shared live queries that linger; a press starts the page's query
 src/core/pages.ts         what the screens do, each one contract operation
 src/core/collection*.ts   the collection screen's driver over what is open here (collection.ts:
@@ -260,8 +263,9 @@ plugins/                  Expo config plugins
 ## A page's menu
 
 - A long hold on a row that lists a page (the tree, search, a collection's list or board, subpages) opens the system's context menu
-  (`PageMenu`: Expo Router's `Link.Menu`, iOS only). What it offers is `pageActions` in
-  `src/core/page-actions.ts`, each one operation. Hosted, a person who may only view or comment gets
+  (`PageMenu`: Expo Router's `Link.Menu`, iOS only). What it offers, and what each choice does, is the screen
+  `pageMenu` of @lydie/contract/screens, opened for the row as it is pressed (`usePageMenu`); the sheet
+  `page-menu` is the same one. Hosted, a person who may only view or comment gets
   what changes nothing, also until their access has been read.
 - The row opens its page itself, as before; `Link` is there for the menu alone. It hands the row a
   `style` that would break a pressed style, so its child is a component that ignores it.
@@ -295,7 +299,10 @@ plugins/                  Expo config plugins
 
 ## Home, search and the trash
 
-- `page-tree.ts` gives Home `items`: "Jump back in", Favorites, then the pages; hosted, they stand
+- Home, the Move sheet, the trash and search draw the State of the drivers in @lydie/contract/screens
+  (`page-hooks.ts` opens them) and end their switch over Effects in `unhandled`. What they show or do is
+  changed there, with its recording; how it looks and feels, here.
+- The tree gives Home its sections: "Jump back in", Favorites, then the pages; hosted, they stand
   in the teamspaces the person is in, Private and "Shared with you", named as on the web
   (`spaceName`). The web shows one list while a workspace has only its default teamspace. The phone
   always shows sections: its new pages are private, and one list would not say so.
@@ -304,7 +311,7 @@ plugins/                  Expo config plugins
   counts the rows read of 5,000 pages. Do not add a query per row or one without a limit.
 - What was opened on this phone is kept per workspace (`mobile-opened` layout), recorded by
   `RecordVisits` from the path, so links count too. The rules are the web's (`jumpList`).
-- `find-pages.ts` says where pages are (`queries.paths`) for search, the Move sheet and a page's bar.
+- `find-pages.ts` says where a page is (`queries.paths`) for its bar.
   `PageHeaderTitle` opens
   `page-menu`, the way up and the page's actions.
 - Swipes (`SwipeRow`) are on Home's rows only: other screens are left by a swipe from the left. They
@@ -315,19 +322,19 @@ plugins/                  Expo config plugins
 - Pages likely to be opened next are fetched ahead (`hosted.prefetch`, bounded there): the tree's
   `onLikely`, and the first search results once typing stops.
 - Home says something about sync only when it is not well (`homeNotice`).
-- A page of the tree is dragged as a card is: held 250 ms, then moved. `tree-drag.ts` says where it lands from
+- A page of the tree is dragged as a card is: held 250 ms, then moved. `homeItems` makes one list of Home's sections, and `tree-drag.ts` says where in it a page lands from
   the finger and the rows' places: before, into or after a row, and after the last of a level as deep as the
   finger is to the side. Not from Favorites or the cards, nor to the top of "Shared with you". A screen
   reader has "Move up", "Move down" and "Move to…".
-- `useMove` is the one way to move a page, for the drag and the Move sheet: it asks first when other people
-  would see it (`moveQuestion`). To the top of another section only the server can move it
+- `createMover` in the contract is the one way to move a page, for the drag and the Move sheet: it asks first
+  when other people would see it (`moveQuestion`). To the top of another section only the server can move it
   (`moveToSection`), so that takes a connection; `tree.send` shows it there until sync brings it.
 - `TABS` in `home.ts` puts Home, Search, Inbox and New in the bar at the bottom. Off, the search field is
   there and the Inbox has a button at the top.
-- `NEW_PAGES_GO` in `home.ts` decides where the New button puts a page.
+- `NEW_PAGES_GO` in the contract's `screens/pages/actions.ts` decides where the New button puts a page.
 - A page made here in a teamspace has no space in its row until the server has it. `place` and the
   upload queue (`unsentPlaces`) say where it is until then.
-- The trash (`trash.ts`) is not a live query: the screen reads it when it is shown, when the app comes
+- The trash is not a live query: the screen reads it when it is shown, when the app comes
   back and after each action. Hosted, restoring takes edit access and deleting for good full access.
 
 ## The editor of hosted pages
@@ -402,7 +409,7 @@ nothing has arrived (`hasBody`). So the text is fetched ahead (`hosted-prefetch.
 - `open-marks.ts` names the steps of an opening; the cloud probe reports their times ("a long page opens,
   timed").
 
-**Search.** `useHostedSearch(text)` (`search-hosted-hook.ts`) lists titles and the text of pages with a copy
+**Search.** The screen `search` (`useSearch`) lists titles and the text of pages with a copy
 here at once, then adds what the server finds below them; rows that show never move. The words of stored
 copies are in tables of their own (`createPageTexts`), written as a copy is stored and removed with it
 (`search-hosted-index.ts`): never in `document_bodies`, which the runtime would take for Markdown.

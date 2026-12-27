@@ -1,0 +1,77 @@
+// What the screens over the page tree read (`PageReads` in @lydie/contract/screens), from the store.
+import type { OpenQuery, PageQueries, PageQuery, PageReads } from "@lydie/contract/screens";
+import { liveDefinition, queries, queryDefinition } from "@lydie/store";
+import type { Store, StoreQuery } from "@lydie/store";
+
+import type { LiveCache } from "./live-cache";
+
+type Ask<K extends PageQuery> = PageQueries[K]["ask"];
+type Row<K extends PageQuery> = PageQueries[K]["row"];
+// Without what takes a whole row of the store: a screen names only what it reads of one.
+type Asked = { [K in PageQuery]: (ask: Ask<K>) => Omit<StoreQuery<Row<K>>, "key" | "content"> };
+
+const questions = (workspaceId: string): Omit<Asked, "definition"> => ({
+  page: ({ id, text = false }) => queries.getDoc(id, { includeBody: text }),
+  children: ({ parentId, limit, space }) =>
+    queries.firstChildren(workspaceId, parentId, { limit, ...(space ? { space } : {}) }),
+  pages: ({ ids }) => queries.documentsById(ids),
+  recent: ({ limit }) => queries.recent(workspaceId, { limit }),
+  paths: ({ ids }) => queries.paths(ids),
+  favorites: () => queries.favorites(workspaceId),
+  collections: () => queries.databases(workspaceId),
+  templates: ({ id }) => queries.databaseTemplates(id),
+  teamspaces: () => queries.teamspaces(workspaceId),
+  memberships: ({ of }) => queries.teamspaceMemberships(workspaceId, of),
+  access: ({ id }) => queries.myAccess(id),
+  workspace: () => queries.workspace(workspaceId),
+});
+
+function asker(workspaceId: string) {
+  const asked = questions(workspaceId) as Asked;
+  return <K extends PageQuery>(name: K, ask: Ask<K>) => asked[name](ask) as StoreQuery<Row<K>>;
+}
+const isDefinition = (name: PageQuery, _ask: unknown): _ask is { id: string } =>
+  name === "definition";
+
+// A definition is read in parts: only the screens that ask for one need more than `live`.
+type Reading = Pick<Store, "live"> & Partial<Pick<Store, "liveView" | "query">>;
+
+export function pageReads(store: Reading, workspaceId: string): PageReads {
+  const question = asker(workspaceId);
+  const whole = store as Store;
+  return {
+    live: <K extends PageQuery>(name: K, ask: Ask<K>) =>
+      isDefinition(name, ask)
+        ? (liveDefinition(whole, ask.id) as OpenQuery<unknown> as OpenQuery<Row<K>>)
+        : store.live(question(name, ask)),
+    once: <K extends PageQuery>(name: K, ask: Ask<K>) =>
+      isDefinition(name, ask)
+        ? (queryDefinition(whole, ask.id) as Promise<Row<K>[]>)
+        : whole.query(question(name, ask)),
+  };
+}
+
+// The same through the cache: what another screen reads, or read a moment ago, is there at once.
+export function cachedPageReads(
+  store: Store,
+  live: Pick<LiveCache, "get" | "definition">,
+  workspaceId: string,
+): PageReads {
+  const question = asker(workspaceId);
+  return {
+    once: pageReads(store, workspaceId).once,
+    live<K extends PageQuery>(name: K, ask: Ask<K>) {
+      const entry = isDefinition(name, ask)
+        ? live.definition(ask.id)
+        : live.get(question(name, ask));
+      return {
+        get state() {
+          return entry.getSnapshot();
+        },
+        subscribe: entry.subscribe,
+        // It closes a while after its last reader leaves.
+        close() {},
+      } as OpenQuery<Row<K>>;
+    },
+  };
+}

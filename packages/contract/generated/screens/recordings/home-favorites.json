@@ -1,0 +1,402 @@
+{
+ "name": "favorites",
+ "about": "favorites over the pages, which get a heading of their own",
+ "screen": "home",
+ "open": "",
+ "context": {
+  "me": null,
+  "hosted": false,
+  "canSwitch": false,
+  "unread": null,
+  "sync": null
+ },
+ "seed": [
+  {
+   "operation": "doc.create",
+   "input": {
+    "workspaceId": "00000000-0000-7000-8000-000000000001",
+    "id": "00000000-0000-7000-8000-000000000100",
+    "title": "Trip",
+    "parentId": null
+   }
+  },
+  {
+   "operation": "doc.create",
+   "input": {
+    "workspaceId": "00000000-0000-7000-8000-000000000001",
+    "id": "00000000-0000-7000-8000-000000000101",
+    "title": "Packing",
+    "parentId": "00000000-0000-7000-8000-000000000100"
+   }
+  },
+  {
+   "operation": "doc.create",
+   "input": {
+    "workspaceId": "00000000-0000-7000-8000-000000000001",
+    "id": "00000000-0000-7000-8000-000000000103",
+    "title": "Ideas",
+    "parentId": null
+   }
+  }
+ ],
+ "version": 1,
+ "start": {
+  "state": {
+   "phase": "ready",
+   "message": null,
+   "title": "Notes",
+   "notice": null,
+   "inbox": null,
+   "canSwitch": false,
+   "sections": [
+    {
+     "id": "documents",
+     "kind": "pages",
+     "title": null,
+     "collapsed": false,
+     "canAdd": false,
+     "canArrange": true,
+     "message": null,
+     "entries": [
+      {
+       "kind": "page",
+       "id": "00000000-0000-7000-8000-000000000100",
+       "title": "Trip",
+       "icon": null,
+       "page": "page",
+       "depth": 0,
+       "expanded": false,
+       "sheet": false
+      },
+      {
+       "kind": "page",
+       "id": "00000000-0000-7000-8000-000000000103",
+       "title": "Ideas",
+       "icon": null,
+       "page": "page",
+       "depth": 0,
+       "expanded": null,
+       "sheet": false
+      }
+     ]
+    }
+   ]
+  },
+  "effects": []
+ },
+ "steps": [
+  {
+   "do": "change",
+   "operation": "favorite.add",
+   "input": {
+    "documentId": "00000000-0000-7000-8000-000000000101"
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "list",
+      "path": [
+       "sections"
+      ],
+      "ids": [
+       "favorites",
+       "documents"
+      ],
+      "added": [
+       {
+        "id": "favorites",
+        "kind": "favorites",
+        "title": "Favorites",
+        "collapsed": false,
+        "canAdd": false,
+        "canArrange": false,
+        "message": null,
+        "entries": [
+         {
+          "kind": "page",
+          "id": "00000000-0000-7000-8000-000000000101",
+          "title": "Packing",
+          "icon": null,
+          "page": "page",
+          "depth": 0,
+          "expanded": null,
+          "sheet": false
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "op": "set",
+      "path": [
+       "sections",
+       "documents",
+       "title"
+      ],
+      "value": "Documents"
+     }
+    ],
+    "effects": []
+   }
+  },
+  {
+   "do": "change",
+   "operation": "favorite.add",
+   "input": {
+    "documentId": "00000000-0000-7000-8000-000000000100"
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "list",
+      "path": [
+       "sections",
+       "favorites",
+       "entries"
+      ],
+      "ids": [
+       "00000000-0000-7000-8000-000000000101",
+       "00000000-0000-7000-8000-000000000100"
+      ],
+      "added": [
+       {
+        "kind": "page",
+        "id": "00000000-0000-7000-8000-000000000100",
+        "title": "Trip",
+        "icon": null,
+        "page": "page",
+        "depth": 0,
+        "expanded": null,
+        "sheet": false
+       }
+      ]
+     }
+    ],
+    "effects": []
+   }
+  },
+  {
+   "do": "change",
+   "operation": "doc.delete",
+   "input": {
+    "id": "00000000-0000-7000-8000-000000000101"
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "list",
+      "path": [
+       "sections",
+       "favorites",
+       "entries"
+      ],
+      "ids": [
+       "00000000-0000-7000-8000-000000000100"
+      ],
+      "added": []
+     },
+     {
+      "op": "set",
+      "path": [
+       "sections",
+       "documents",
+       "entries",
+       "00000000-0000-7000-8000-000000000100",
+       "expanded"
+      ],
+      "value": null
+     }
+    ],
+    "effects": []
+   }
+  },
+  {
+   "do": "change",
+   "operation": "doc.restore",
+   "input": {
+    "id": "00000000-0000-7000-8000-000000000101"
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "list",
+      "path": [
+       "sections",
+       "favorites",
+       "entries"
+      ],
+      "ids": [
+       "00000000-0000-7000-8000-000000000101",
+       "00000000-0000-7000-8000-000000000100"
+      ],
+      "added": [
+       {
+        "kind": "page",
+        "id": "00000000-0000-7000-8000-000000000101",
+        "title": "Packing",
+        "icon": null,
+        "page": "page",
+        "depth": 0,
+        "expanded": null,
+        "sheet": false
+       }
+      ]
+     },
+     {
+      "op": "set",
+      "path": [
+       "sections",
+       "documents",
+       "entries",
+       "00000000-0000-7000-8000-000000000100",
+       "expanded"
+      ],
+      "value": false
+     }
+    ],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "toggleSection",
+    "section": "favorites"
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "sections",
+       "favorites",
+       "collapsed"
+      ],
+      "value": true
+     },
+     {
+      "op": "set",
+      "path": [
+       "sections",
+       "favorites",
+       "entries"
+      ],
+      "value": []
+     }
+    ],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "toggleSection",
+    "section": "documents"
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "sections",
+       "documents",
+       "collapsed"
+      ],
+      "value": true
+     },
+     {
+      "op": "set",
+      "path": [
+       "sections",
+       "documents",
+       "entries"
+      ],
+      "value": []
+     }
+    ],
+    "effects": []
+   }
+  },
+  {
+   "do": "change",
+   "operation": "favorite.remove",
+   "input": {
+    "documentId": "00000000-0000-7000-8000-000000000101"
+   },
+   "expect": {
+    "patches": [],
+    "effects": []
+   }
+  },
+  {
+   "do": "change",
+   "operation": "favorite.remove",
+   "input": {
+    "documentId": "00000000-0000-7000-8000-000000000100"
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "list",
+      "path": [
+       "sections"
+      ],
+      "ids": [
+       "documents"
+      ],
+      "added": []
+     },
+     {
+      "op": "set",
+      "path": [
+       "sections",
+       "documents",
+       "title"
+      ],
+      "value": null
+     },
+     {
+      "op": "set",
+      "path": [
+       "sections",
+       "documents",
+       "collapsed"
+      ],
+      "value": false
+     },
+     {
+      "op": "set",
+      "path": [
+       "sections",
+       "documents",
+       "entries"
+      ],
+      "value": [
+       {
+        "kind": "page",
+        "id": "00000000-0000-7000-8000-000000000100",
+        "title": "Trip",
+        "icon": null,
+        "page": "page",
+        "depth": 0,
+        "expanded": false,
+        "sheet": false
+       },
+       {
+        "kind": "page",
+        "id": "00000000-0000-7000-8000-000000000103",
+        "title": "Ideas",
+        "icon": null,
+        "page": "page",
+        "depth": 0,
+        "expanded": null,
+        "sheet": false
+       }
+      ]
+     }
+    ],
+    "effects": []
+   }
+  }
+ ]
+}

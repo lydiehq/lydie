@@ -4,11 +4,11 @@ import { applyPatches, diff } from "./patch.ts";
 import type { Patch } from "./patch.ts";
 import type { Screen } from "./screen.ts";
 
-// `repeat`: so many times, with {n} in its texts counting from 1 and {nnnn} the same in four digits.
+// An operation, or `sync`: a row as sync brings it, `{ table, id, set }`. `repeat`: so many times, with {n} in its texts counting from 1 and {nnnn} the same in four digits.
 export type SeedStep = { operation: string; input: unknown; repeat?: number };
 
 // What the harness can keep from coming, or make fail, until `release`.
-export type Gate = "definition" | "pages" | "writes";
+export type Gate = "definition" | "pages" | "writes" | "server";
 
 export type Step =
   | { do: "dispatch"; action: unknown }
@@ -28,6 +28,10 @@ export type Script = {
   // What the screen is opened with.
   open: string;
   context: Record<string, unknown>;
+  // What this device remembers: the pages and sections that are open or closed, the pages opened.
+  kept?: Record<string, unknown>;
+  // What the server answers, where a screen asks it: `search`, hits by the words.
+  server?: Record<string, unknown>;
   seed: SeedStep[];
   // Before the screen is opened.
   before?: Step[];
@@ -64,7 +68,10 @@ async function* run(script: Script, open: OpenHarness): AsyncGenerator<Moment> {
     effects = [];
     return now;
   };
-  const offs = [screen.onEffect((effect) => void effects.push(effect)), screen.subscribe(() => {})];
+  const offs = [
+    screen.onEffect((effect) => void effects.push(effect)),
+    screen.subscribe(() => void screen.state),
+  ];
   try {
     yield await moment();
     for (const step of script.steps) {
@@ -83,12 +90,15 @@ export async function record(
   script: Script,
   version: number,
   open: OpenHarness,
+  // Every State in turn, the first one too.
+  onState: (state: unknown) => void = () => {},
 ): Promise<Recording> {
   const { steps, ...rest } = script;
   let start: Moment | null = null;
   let before: unknown;
   const recorded: Recording["steps"] = [];
   for await (const moment of run(script, open)) {
+    onState(moment.state);
     if (start)
       recorded.push({
         ...steps[recorded.length]!,

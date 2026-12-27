@@ -1,3 +1,4 @@
+import type { HomePage, HomeScreen } from "@lydie/contract/screens";
 import { useHeaderHeight } from "expo-router/react-navigation";
 import { createContext, use } from "react";
 import type { ReactElement } from "react";
@@ -9,19 +10,15 @@ import { PageRow } from "@/components/PageRow";
 import { ROW } from "@/components/RowSurface";
 import { EmptySection, SectionHeader, ShowMore } from "@/components/SectionHeader";
 import { closeSwipedRow } from "@/components/SwipeRow";
-import { useMove } from "@/components/use-move";
-import { useOpenPage } from "@/components/use-open-page";
 import { useTreeDrag } from "@/components/use-tree-drag";
 import type { TreeDrag } from "@/components/use-tree-drag";
-import type { TreeItem } from "@/core/page-tree";
-import { useCore } from "@/core/react";
-import { stepMove } from "@/core/tree-drag";
+import type { HomeItem } from "@/core/home";
 import type { Spot } from "@/core/tree-drag";
 import { useTheme } from "@/theme";
 
 type Props = {
-  items: readonly TreeItem[];
-  onAdd: (teamspaceId: string | null) => void;
+  items: readonly HomeItem[];
+  dispatch: HomeScreen["dispatch"];
   // The list has its rows on screen, or has changed them.
   onDrawn: () => void;
   header: ReactElement | null;
@@ -30,20 +27,19 @@ type Props = {
 };
 
 // Home's list, whose pages can be dragged to another place.
-export function TreeList({ items, onAdd, onDrawn, header, footer, empty }: Props) {
-  const { tree } = useCore();
-  const { prepare, open } = useOpenPage();
-  const move = useMove();
+export function TreeList({ items, dispatch, onDrawn, header, footer, empty }: Props) {
   const bar = useHeaderHeight();
   const { drag, position, handlers, list, frame, top, onCell, onContent } = useTreeDrag({
     items,
+    dispatch,
     header: Platform.OS === "ios" ? bar : 0,
   });
   const { colors } = useTheme();
-  const step = (id: string, by: -1 | 1) => {
-    const to = stepMove(items, id, by);
-    if (to) move(id, to);
-  };
+  const prepare = (page: string) => dispatch({ type: "pressPage", page });
+  const open = (page: string) => dispatch({ type: "openPage", page });
+  const toggle = (page: string) => dispatch({ type: "togglePage", page });
+  const step = (page: string, by: -1 | 1) =>
+    dispatch({ type: "stepPage", page, by: by < 0 ? "up" : "down" });
 
   return (
     <>
@@ -65,20 +61,29 @@ export function TreeList({ items, onAdd, onDrawn, header, footer, empty }: Props
           renderItem={({ item }) => (
             <>
               {item.kind === "section" ? (
-                <SectionHeader section={item.section} onToggle={tree.toggleSection} onAdd={onAdd} />
+                <SectionHeader
+                  section={item.of}
+                  onToggle={(section) => dispatch({ type: "toggleSection", section })}
+                  onAdd={
+                    item.of.canAdd ? (section) => dispatch({ type: "newPage", section }) : undefined
+                  }
+                />
               ) : item.kind === "empty" ? (
-                <EmptySection />
+                <EmptySection message={item.message} />
               ) : item.kind === "more" ? (
-                <ShowMore depth={item.depth} onPress={() => tree.showMore(item.level)} />
+                <ShowMore
+                  depth={item.depth}
+                  onPress={() => dispatch({ type: "showMore", entry: item.key })}
+                />
               ) : item.kind === "jump" ? (
                 <JumpBackIn rows={item.rows} onPrepare={prepare} onOpen={open} />
               ) : (
                 <PageRow
-                  page={item.row.page}
+                  page={item.row.entry}
                   depth={item.row.depth}
-                  collection={item.row.collection}
-                  expanded={item.row.expandable ? item.row.expanded : undefined}
-                  onToggle={tree.toggle}
+                  collection={isCollection(item.row.entry)}
+                  expanded={item.row.entry.expanded ?? undefined}
+                  onToggle={toggle}
                   onPrepare={prepare}
                   onOpen={open}
                   // A favorite stands here too, but its place is in the tree.
@@ -89,7 +94,7 @@ export function TreeList({ items, onAdd, onDrawn, header, footer, empty }: Props
                     drag.drop.mark.id === item.row.id &&
                     item.key === item.row.id
                   }
-                  menu={item.row.kind}
+                  menu={item.row.entry.page}
                   swipes
                 />
               )}
@@ -124,8 +129,8 @@ export function TreeList({ items, onAdd, onDrawn, header, footer, empty }: Props
             ]}
           >
             <PageRow
-              page={drag.row.page}
-              collection={drag.row.collection}
+              page={drag.row.entry}
+              collection={isCollection(drag.row.entry)}
               onPrepare={nothing}
               onOpen={nothing}
               spaced={false}
@@ -139,6 +144,7 @@ export function TreeList({ items, onAdd, onDrawn, header, footer, empty }: Props
 }
 
 const nothing = () => {};
+const isCollection = ({ page }: HomePage) => page === "collection";
 
 type Shared = {
   handlers: ReturnType<typeof useTreeDrag>["handlers"];
@@ -147,7 +153,7 @@ type Shared = {
 const CellContext = createContext<Shared | null>(null);
 
 // The list's own cell, which knows its place and takes the touch for a drag.
-function Cell({ cellKey, item: _, index: __, onLayout, ...cell }: CellRendererProps<TreeItem>) {
+function Cell({ cellKey, item: _, index: __, onLayout, ...cell }: CellRendererProps<HomeItem>) {
   const shared = use(CellContext);
   return (
     <View

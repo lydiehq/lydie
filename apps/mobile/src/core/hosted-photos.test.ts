@@ -4,8 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { uuid } from "@lydie/runtime";
+import type { Store } from "@lydie/store";
 import { createDirectoryBlob } from "@lydie/store/node";
+import type { ApiClient } from "@lydie/sync";
 
+import { createImageResolver } from "./hosted-images";
 import type { AccountFiles } from "./hosted-photos";
 import { createPhone, until } from "./hosted-test-utils";
 import type { Phone } from "./hosted-test-utils";
@@ -160,3 +163,30 @@ test("a refused photo says why until it is sent again, also after a restart, and
   await until(() => next.photos!.refused.get().length === 0, "the refusal to go");
   expect(server.stored).toEqual(["sea"]);
 }, 60_000);
+
+test("an image of a hosted page is found by its name as Markdown writes it, and with its width", async () => {
+  const sent = { id: uuid(), documentId: null, filename: "My photo.png" };
+  const asked: string[] = [];
+  const resolve = createImageResolver({
+    workspaceId,
+    store: { query: async () => [sent] } as unknown as Store,
+    api: {
+      get: async (path: string) => {
+        asked.push(path);
+        return { url: "https://files.test/1", expiresAt: "2999-01-01T00:00:00.000Z" };
+      },
+    } as unknown as ApiClient,
+  });
+  for (const src of [
+    "My photo.png",
+    "My%20photo.png",
+    "files/my photo.png",
+    "My photo.png|right|300",
+  ])
+    expect(await resolve({ documentId: uuid(), src })).toEqual({
+      kind: "url",
+      url: "https://files.test/1",
+    });
+  expect(asked).toEqual([`/v1/attachments/${sent.id}/download-url`]);
+  expect(await resolve({ documentId: uuid(), src: "Other.png" })).toEqual({ kind: "missing" });
+});

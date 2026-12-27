@@ -12,6 +12,7 @@ import type { Attachment } from "@lydie/contract";
 import { addAttachment } from "@lydie/runtime";
 import type { Blob } from "@lydie/runtime";
 import { queries } from "@lydie/store";
+import type { Store } from "@lydie/store";
 
 import type { ImageAnswer, ImageRequest } from "./hosted-images";
 import type { LocalWorkspace } from "./local-workspace";
@@ -103,6 +104,15 @@ export async function findAttachment(
       throw error;
     }
   }
+  return findNamed(store, workspaceId, documentId, src);
+}
+
+export async function findNamed(
+  store: Pick<Store, "query">,
+  workspaceId: string,
+  documentId: string,
+  src: string,
+): Promise<Attachment | null> {
   const all = await store.query(queries.attachments(workspaceId));
   for (const name of fileNames(src)) {
     const named = all.filter((attachment) => keyOf(attachment.filename) === name);

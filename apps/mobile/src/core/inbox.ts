@@ -4,7 +4,7 @@
 import type { ActorRef } from "@lydie/contract";
 import { assignedTo, saidTo } from "@lydie/store";
 import type { AssignedToMe, Store } from "@lydie/store";
-import type { Observable } from "@lydie/sync";
+import type { Observable, SyncStatus } from "@lydie/sync";
 
 const LIMIT = 200;
 const LAYOUT = "mobile-inbox";
@@ -55,10 +55,10 @@ export function createInbox(options: {
   store: Pick<Store, "live" | "layouts">;
   workspaceId: string;
   userId: string;
-  // The workspace has been downloaded: before that, everything in it would be news.
-  isReady: () => boolean;
+  // Sync's: until the workspace has been downloaded, everything in it would be news.
+  status: Observable<Pick<SyncStatus, "awaitingFirstSync">>;
 }): Inbox {
-  const { store, workspaceId, userId } = options;
+  const { store, workspaceId, userId, status } = options;
   const layout = `${LAYOUT}:${workspaceId}`;
   const listeners = new Set<(state: InboxState) => void>();
   let state = NOTHING;
@@ -102,7 +102,7 @@ export function createInbox(options: {
       const { data: messages } = said.state;
       const { data: rows } = assigned.state;
       if (!seen) {
-        if (!options.isReady()) return;
+        if (status.get().awaitingFirstSync) return;
         save({
           read: messages.map(({ id }) => id),
           assigned: Object.fromEntries(rows.map((row) => [keyOf(row), null])),
@@ -145,7 +145,14 @@ export function createInbox(options: {
     }
 
     again = update;
-    const offs = [said.subscribe(update), assigned.subscribe(update)];
+    const offs = [
+      said.subscribe(update),
+      assigned.subscribe(update),
+      // The end of the download may change nothing the queries ask for.
+      status.subscribe(() => {
+        if (!seen) update();
+      }),
+    ];
     void saving
       .then(() => store.layouts.load(layout))
       .catch(() => null)

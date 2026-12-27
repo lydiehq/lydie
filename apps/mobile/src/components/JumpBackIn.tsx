@@ -1,14 +1,14 @@
+import type { HomePage } from "@lydie/contract/screens";
 import { memo, useEffect, useRef } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions } from "react-native";
 
 import { PageMark } from "@/components/PageMark";
 import { PageMenu } from "@/components/PageMenu";
 import { ROW } from "@/components/RowSurface";
-import type { TreeRow } from "@/core/page-tree";
 import { useTheme } from "@/theme";
 
 type Props = {
-  rows: readonly TreeRow[];
+  rows: readonly HomePage[];
   onPrepare: (id: string) => void;
   onOpen: (id: string) => void;
 };
@@ -35,11 +35,11 @@ export function JumpBackIn({ rows, onPrepare, onOpen }: Props) {
   );
 }
 
-type CardProps = Omit<Props, "rows"> & { row: TreeRow };
+type CardProps = Omit<Props, "rows"> & { row: HomePage };
 
 const Card = memo(function Card({ row, onPrepare, onOpen }: CardProps) {
   return (
-    <PageMenu page={row.page} kind={row.kind}>
+    <PageMenu page={row} kind={row.page}>
       {(onHold) => (
         <Face
           row={row}
@@ -57,13 +57,12 @@ const Card = memo(function Card({ row, onPrepare, onOpen }: CardProps) {
 function Face({ row, onPrepare, onOpen }: CardProps) {
   const { colors } = useTheme();
   const { fontScale } = useWindowDimensions();
-  const { page, collection } = row;
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={page.title}
-      onPressIn={() => onPrepare(page.id)}
-      onPress={() => onOpen(page.id)}
+      accessibilityLabel={row.title}
+      onPressIn={() => onPrepare(row.id)}
+      onPress={() => onOpen(row.id)}
       style={({ pressed }) => [
         styles.card,
         {
@@ -74,9 +73,9 @@ function Face({ row, onPrepare, onOpen }: CardProps) {
         },
       ]}
     >
-      <PageMark properties={page.properties} collection={collection} size={22} />
+      <PageMark properties={{ icon: row.icon }} collection={row.page === "collection"} size={22} />
       <Text numberOfLines={2} style={[styles.title, { color: colors.text }]}>
-        {page.title}
+        {row.title}
       </Text>
     </Pressable>
   );

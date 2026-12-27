@@ -105,6 +105,8 @@ export function createRelay(options: RelayOptions): Relay {
   let pull = false;
   let tick = false;
   let working: Promise<void> | null = null;
+  // Something came since the last look at what there is to do.
+  let asked = false;
   const flushed: (() => void)[] = [];
   // Letting go of the replica, once the relay is over.
   let ending: Promise<void> | null = null;
@@ -213,15 +215,21 @@ export function createRelay(options: RelayOptions): Relay {
   }
 
   function work() {
+    asked = true;
     if (working || isOver()) return;
     working = (async () => {
       // Whatever arrives in the same turn goes together.
       await new Promise((resolve) => setTimeout(resolve, 0));
-      while (!isOver() && (await step()));
+      while (!isOver()) {
+        asked = false;
+        if (!(await step())) break;
+      }
     })()
       .catch((error: unknown) => fail(error instanceof Error ? error.message : String(error)))
       .finally(() => {
         working = null;
+        // It came between the last look and here.
+        if (asked) work();
       });
   }
 

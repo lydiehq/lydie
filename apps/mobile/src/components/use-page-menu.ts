@@ -1,13 +1,24 @@
-import { queries } from "@lydie/store";
+import { pageMenuScreen } from "@lydie/contract/screens";
+import type {
+  PageActionId,
+  PageMenuEffect,
+  PageMenuOptions,
+  PageMenuScreen,
+  PageMenuState,
+} from "@lydie/contract/screens";
+import { useRouter } from "expo-router";
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { Alert } from "react-native";
 
-import { useRunPageAction } from "@/components/use-page-actions";
-import type { RunOptions } from "@/components/use-page-actions";
-import { isFavorite, pageActions, pageLink } from "@/core/page-actions";
-import type { PageAction, PageActionId } from "@/core/page-actions";
-import { pageKind } from "@/core/page-kind";
-import type { PageKind } from "@/core/page-kind";
-import { useCore, useLive } from "@/core/react";
+import { alertFailure } from "@/components/alert-failure";
+import { copyText } from "@/components/copy-text";
+import { askFirst, feel, showToast, unhandled } from "@/components/effects";
+import { useOpenPage } from "@/components/use-open-page";
+import type { Core } from "@/core/core-host";
+import { portsOf } from "@/core/page-hooks";
+import { useCore } from "@/core/react";
 import { cloudUrl } from "@/core/session";
+import { toasts } from "@/core/toast";
 
 // Written out in full: Metro replaces it with the setting when it bundles.
 const WEB_URL = cloudUrl(process.env.EXPO_PUBLIC_LYDIE_WEB_URL);
@@ -23,38 +34,131 @@ export const SYMBOLS = {
   trash: { ios: "trash", android: "delete" },
 } as const satisfies Record<PageActionId, { ios: string; android: string }>;
 
-type Page = { id: string; title: string };
+export const openPageMenu = (core: Core, id: string, options: PageMenuOptions): PageMenuScreen =>
+  pageMenuScreen(id, { ...portsOf(core), webUrl: WEB_URL }, options);
 
-// What a page offers, and doing it. Reads nothing until `asked`; `actions` is null until it is known.
-// Without a `kind` it is looked up.
-export function usePageMenu(
-  page: Page,
-  kind: PageKind | undefined,
-  asked: boolean,
-  options?: RunOptions,
+// What it asks for that is the same on a row and in the sheet.
+function perform(
+  effect: Exclude<PageMenuEffect, { type: "openPage" | "goUp" | "movePage" | "done" }>,
+  { dispatch }: PageMenuScreen,
 ) {
-  const { hosted, workspaceId } = useCore();
-  const run = useRunPageAction(options);
-  const access = useLive(asked && hosted ? queries.myAccess(page.id) : null);
-  const favorites = useLive(asked ? queries.favorites(workspaceId) : null);
-  const workspace = useLive(asked && hosted ? queries.workspace(workspaceId) : null).data[0];
-  const link = workspace ? pageLink(WEB_URL, workspace, page) : null;
-  const favorite = isFavorite(favorites.data, page.id);
-  const unknown = asked && !kind;
-  const found = useLive(unknown ? queries.getDoc(page.id, { includeBody: false }) : null).data[0];
-  const collections = useLive(unknown ? queries.databases(workspaceId) : null);
-  const known =
-    kind ?? (found && !collections.isLoading ? pageKind(collections.data, found.document) : null);
-  const actions: PageAction[] | null =
-    asked && known
-      ? pageActions({
-          kind: known,
-          hosted: hosted !== null,
-          level: access.isLoading ? undefined : (access.data[0]?.level ?? null),
-          favorite,
-          link: link !== null,
-        })
-      : null;
-  const choose = (id: PageActionId) => run(id, page, { favorite, link });
-  return { actions, favorite, choose };
+  switch (effect.type) {
+    case "askName":
+      Alert.prompt(
+        "Rename",
+        undefined,
+        [
+          { text: "Cancel", style: "cancel" },
+          {
+            text: "Save",
+            isPreferred: true,
+            onPress: (title?: string) => dispatch({ type: "rename", title: title ?? "" }),
+          },
+        ],
+        "plain-text",
+        effect.title,
+      );
+      return;
+    case "copy":
+      copyText(effect.text).then(
+        () => toasts.show({ message: effect.copied, kind: "success" }),
+        alertFailure(effect.failed),
+      );
+      return;
+    case "trashed":
+      toasts.show({
+        message: effect.message,
+        action: { label: effect.undo, run: () => dispatch({ type: "undo" }) },
+      });
+      return;
+    case "confirm":
+      askFirst(effect, dispatch);
+      return;
+    case "toast":
+      showToast(effect);
+      return;
+    case "haptic":
+      feel(effect);
+      return;
+    default:
+      unhandled(effect);
+  }
+}
+
+// Does what a page's menu asks for. It is not taken off with the row or the sheet: the toast that
+// offers Undo can outlast both.
+export function usePageMenuEffects(
+  screen: PageMenuScreen | null,
+  go: {
+    open: (id: string, isNew: boolean) => void;
+    up: (id: string) => void;
+    move: (id: string) => void;
+    done: () => void;
+  },
+) {
+  const follow = (of: PageMenuScreen) =>
+    of.onEffect((effect) => {
+      switch (effect.type) {
+        case "openPage":
+          go.open(effect.page, effect.isNew);
+          return;
+        case "goUp":
+          go.up(effect.page);
+          return;
+        case "movePage":
+          go.move(effect.page);
+          return;
+        case "done":
+          go.done();
+          return;
+        default:
+          perform(effect, of);
+      }
+    });
+  useEffect(() => {
+    if (screen) follow(screen);
+  });
+  return follow;
+}
+
+const UNASKED: PageMenuState = {
+  phase: "loading",
+  title: "",
+  section: null,
+  above: [],
+  favorite: false,
+  actions: [],
+};
+const never = () => () => {};
+
+// The menu of a page in a list. Reads nothing until `asked`; `actions` is null until it is known what
+// can be done.
+export function usePageMenu(id: string, kind: PageMenuOptions["kind"], asked: boolean) {
+  const core = useCore();
+  const router = useRouter();
+  const { open } = useOpenPage();
+  const [held, setHeld] = useState<{ id: string; screen: PageMenuScreen } | null>(null);
+  const make = () => openPageMenu(core, id, { place: false, ...(kind ? { kind } : {}) });
+  if (asked && held?.id !== id) setHeld({ id, screen: make() });
+  const screen = held?.id === id ? held.screen : null;
+  const state = useSyncExternalStore(
+    screen?.subscribe ?? never,
+    screen ? () => screen.state : () => UNASKED,
+  );
+  const follow = usePageMenuEffects(screen, {
+    open: (page, isNew) => open(page, { isNew }),
+    up: (page) => open(page),
+    move: (page) => router.push({ pathname: "/move-page", params: { page } }),
+    done: () => {},
+  });
+  const choose = (action: PageActionId) => {
+    const of = screen ?? make();
+    if (!screen) follow(of);
+    of.dispatch({ type: "choose", action });
+  };
+  return {
+    actions: state.phase === "ready" ? state.actions : null,
+    favorite: state.favorite,
+    choose,
+  };
 }

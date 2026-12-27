@@ -1,0 +1,198 @@
+{
+ "name": "slow",
+ "about": "the answer before stays until the next one is there",
+ "screen": "search",
+ "open": "",
+ "context": {
+  "me": null,
+  "hosted": false,
+  "webUrl": null
+ },
+ "seed": [
+  {
+   "operation": "doc.create",
+   "input": {
+    "workspaceId": "00000000-0000-7000-8000-000000000001",
+    "id": "00000000-0000-7000-8000-000000000100",
+    "title": "Trip",
+    "parentId": null
+   }
+  },
+  {
+   "operation": "doc.create",
+   "input": {
+    "workspaceId": "00000000-0000-7000-8000-000000000001",
+    "id": "00000000-0000-7000-8000-000000000103",
+    "title": "Ideas",
+    "parentId": null
+   }
+  }
+ ],
+ "before": [
+  {
+   "do": "hold",
+   "what": "pages"
+  }
+ ],
+ "version": 1,
+ "start": {
+  "state": {
+   "text": "",
+   "phase": "loading",
+   "heading": null,
+   "hits": [],
+   "message": null,
+   "create": null
+  },
+  "effects": []
+ },
+ "steps": [
+  {
+   "do": "release",
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "phase"
+      ],
+      "value": "ready"
+     },
+     {
+      "op": "set",
+      "path": [
+       "heading"
+      ],
+      "value": "Jump back in"
+     },
+     {
+      "op": "set",
+      "path": [
+       "hits"
+      ],
+      "value": [
+       {
+        "id": "00000000-0000-7000-8000-000000000103",
+        "title": "Ideas",
+        "icon": null,
+        "collection": false,
+        "where": null,
+        "snippet": []
+       },
+       {
+        "id": "00000000-0000-7000-8000-000000000100",
+        "title": "Trip",
+        "icon": null,
+        "collection": false,
+        "where": null,
+        "snippet": []
+       }
+      ]
+     }
+    ],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "search",
+    "text": "trip"
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "text"
+      ],
+      "value": "trip"
+     },
+     {
+      "op": "set",
+      "path": [
+       "heading"
+      ],
+      "value": null
+     },
+     {
+      "op": "list",
+      "path": [
+       "hits"
+      ],
+      "ids": [
+       "00000000-0000-7000-8000-000000000100"
+      ],
+      "added": []
+     }
+    ],
+    "effects": []
+   }
+  },
+  {
+   "do": "hold",
+   "what": "pages",
+   "expect": {
+    "patches": [],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "search",
+    "text": "ideas"
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "text"
+      ],
+      "value": "ideas"
+     },
+     {
+      "op": "set",
+      "path": [
+       "phase"
+      ],
+      "value": "loading"
+     }
+    ],
+    "effects": []
+   }
+  },
+  {
+   "do": "release",
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "phase"
+      ],
+      "value": "ready"
+     },
+     {
+      "op": "set",
+      "path": [
+       "hits"
+      ],
+      "value": [
+       {
+        "id": "00000000-0000-7000-8000-000000000103",
+        "title": "Ideas",
+        "icon": null,
+        "collection": false,
+        "where": null,
+        "snippet": []
+       }
+      ]
+     }
+    ],
+    "effects": []
+   }
+  }
+ ]
+}

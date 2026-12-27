@@ -337,6 +337,7 @@ public struct CollectionRow: Codable, Equatable, Sendable, Identifiable {
 }
 
 public struct CollectionValue: Codable, Equatable, Sendable {
+    /// Its own among the values beside it, and no more than that.
     public var key: String
     public var text: String
     /// An option, drawn as a chip of this colour.
@@ -353,8 +354,10 @@ public struct CollectionValue: Codable, Equatable, Sendable {
 }
 
 public struct CollectionColumn: Codable, Equatable, Sendable, Identifiable {
-    /// The property's.
+    /// The property's, for actions.
     public var id: String
+    /// What the cells in it go by.
+    public var key: String
     public var name: String
     public var type: LydiePropertyType
     /// As someone set it on a desktop.
@@ -367,8 +370,9 @@ public struct CollectionColumn: Codable, Equatable, Sendable, Identifiable {
     /// Whether that button can be pressed.
     public var enabled: Bool
 
-    public init(id: String, name: String, type: LydiePropertyType, width: Double? = nil, sorted: CollectionDirection? = nil, press: CollectionPress, button: String? = nil, enabled: Bool) {
+    public init(id: String, key: String, name: String, type: LydiePropertyType, width: Double? = nil, sorted: CollectionDirection? = nil, press: CollectionPress, button: String? = nil, enabled: Bool) {
         self.id = id
+        self.key = key
         self.name = name
         self.type = type
         self.width = width
@@ -424,7 +428,7 @@ public struct CollectionTableRow: Codable, Equatable, Sendable, Identifiable {
 }
 
 public struct CollectionCell: Codable, Equatable, Sendable, Identifiable {
-    /// The column's.
+    /// The `key` of its column.
     public var id: String
     public var values: [CollectionValue]
     public var checked: Bool

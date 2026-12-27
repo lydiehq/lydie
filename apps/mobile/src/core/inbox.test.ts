@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { uuid } from "@lydie/runtime";
 import type { Store } from "@lydie/store";
 import { openNodeStore } from "@lydie/store/node";
+import { createObservable } from "@lydie/sync";
 
 import { createInbox } from "./inbox";
 import type { Inbox, InboxItem } from "./inbox";
@@ -43,8 +44,10 @@ async function workspace() {
   return { store, workspaceId, runtime, page, say };
 }
 
-function watch(store: Store, workspaceId: string, isReady = () => true) {
-  const inbox = createInbox({ store, workspaceId, userId: "me", isReady });
+const synced = () => createObservable({ awaitingFirstSync: false });
+
+function watch(store: Store, workspaceId: string, status = synced()) {
+  const inbox = createInbox({ store, workspaceId, userId: "me", status });
   cleanups.push(() => inbox.close());
   inbox.subscribe(() => {});
   return inbox;
@@ -92,12 +95,15 @@ test("what was there before is not news, what was read stays read, and all can b
   const mine = await page("Mine", "me");
   await say(mine, "ben", "old");
   // Not before the workspace has been downloaded, or all of it would be unread afterwards.
-  let isReady = false;
-  const early = watch(store, workspaceId, () => isReady);
+  const status = createObservable({ awaitingFirstSync: true });
+  const early = watch(store, workspaceId, status);
   await new Promise((resolve) => setTimeout(resolve, 60));
   expect(early.get().isLoading).toBe(true);
-  isReady = true;
   await say(mine, "ben", "came with it");
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  expect(early.get().isLoading).toBe(true);
+  // Nothing in the database changes any more: that the download is over has to be heard.
+  status.set({ awaitingFirstSync: false });
   await settled(early, (texts) => texts.length === 2);
   expect(early.get().unread).toBe(0);
   const first = await say(mine, "ben", "first");

@@ -162,7 +162,8 @@ export class NativeView implements Replica {
   // Calls as they were made, and how many were under way at once.
   readonly calls: string[] = [];
   overlapped = false;
-  latencyMs = 0;
+  // A call is answered after this.
+  hold: Promise<unknown> = Promise.resolve();
   // Events sent while false never arrive, as from a view that is being removed.
   delivers = true;
   private busy = false;
@@ -245,7 +246,8 @@ export class NativeView implements Replica {
     this.calls.push(name);
     if (this.busy) this.overlapped = true;
     this.busy = true;
-    await new Promise((resolve) => setTimeout(resolve, this.latencyMs));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await this.hold;
     this.busy = false;
     return run();
   }
