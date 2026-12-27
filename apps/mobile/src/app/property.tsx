@@ -2,6 +2,7 @@ import type { EditPropertyEffect } from "@lydie/contract/screens";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 
 import { showToast, unhandled, useEffects } from "@/components/effects";
+import { PickNote } from "@/components/property/PickList";
 import { PropertySheet } from "@/components/property/PropertySheet";
 import { useEditProperty } from "@/core/page-hooks";
 
@@ -33,6 +34,8 @@ export default function PropertyScreen() {
           editor={state.editor}
           dispatch={screen.dispatch}
         />
+      ) : state.message ? (
+        <PickNote>{state.message}</PickNote>
       ) : null}
     </>
   );

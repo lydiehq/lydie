@@ -22,7 +22,7 @@ export default function PageScreen() {
   const onScrolled = (offset: number) => setTitleGone(offset > titleGoneAt(state.cover));
 
   let content = null;
-  if (state.phase === "gone") {
+  if (state.phase === "gone" || state.phase === "failed") {
     content = <Text style={[styles.missing, { color: colors.secondary }]}>{state.message}</Text>;
   } else if (state.phase === "loading" || !found) {
     content = (

@@ -14,7 +14,7 @@
   },
   "scripts": {
     "test": "bun test --timeout 30000 ./src",
-    "test:corpus": "bun test ./test",
+    "test:corpus": "LYDIE_CORPUS=1 bun test --timeout 600000 ./test ./src/syntax.test.ts",
     "bench": "bun scripts/bench.ts",
     "typecheck": "bun check",
     "fetch-corpus": "bun scripts/fetch-corpus.ts"

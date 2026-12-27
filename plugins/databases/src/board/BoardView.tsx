@@ -391,10 +391,13 @@ function BoardColumn({
     event.preventDefault();
     const moving = JSON.parse(raw) as { row: ViewRow; key: GroupKey; sub: GroupKey | null };
     const others = rows.filter((r) => r.id !== moving.row.id);
-    const before = others[at] ?? null;
-    const after = at > 0 ? (others[at - 1] ?? null) : null;
+    // `at` counts the card itself where it comes from further up in this column.
+    const own = rows.findIndex((r) => r.id === moving.row.id);
+    const place = own !== -1 && own < at ? at - 1 : at;
+    const before = others[place] ?? null;
+    const after = place > 0 ? (others[place - 1] ?? null) : null;
     const sameGroup = moving.key === groupKey && (subKey === undefined || moving.sub === subKey);
-    if (sameGroup && !manual) return;
+    if (sameGroup && (!manual || place === own)) return;
     const placed: Pending = {
       row: moving.row,
       key: groupKey,

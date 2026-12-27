@@ -1,9 +1,9 @@
 import { afterEach, expect, test } from "bun:test";
 
-import { Fragment, Schema } from "prosemirror-model";
+import { Fragment, Schema, Slice } from "prosemirror-model";
 import type { ContentMatch, Node as PMNode } from "prosemirror-model";
 
-import { installFastIndex, uninstallFastIndex } from "./fast-index";
+import { changeBetween, childStart, installFastIndex, uninstallFastIndex } from "./fast-index";
 
 // A content expression with several states, so a memo kept for the wrong state or chunk shows.
 const schema = new Schema({
@@ -102,4 +102,143 @@ test("findIndex and matchFragment answer what ProseMirror's walks answer, throug
   expect(() => outside.findIndex(fragment.size + 1)).toThrow(RangeError);
   installFastIndex();
   expect(() => outside.findIndex(fragment.size + 1)).toThrow(RangeError);
+});
+
+const blocks = new Schema({
+  nodes: {
+    doc: { content: "(para | list | rule)+ foot*" },
+    para: { content: "text*" },
+    list: { content: "item+" },
+    item: { content: "para (para | list)*" },
+    rule: {},
+    foot: { content: "text*" },
+    text: {},
+  },
+});
+
+// Splits, joins, deletions and pastes, refused ones among them: a change ProseMirror would not make, or
+// would make otherwise, is a document that differs between the phone and the web.
+test("replace makes the documents ProseMirror makes, and refuses what it refuses", () => {
+  const { doc, para, list, item, rule, foot } = blocks.nodes;
+  const words = (length: number) => (length ? blocks.text("y".repeat(length)) : null);
+  const block = (): PMNode => {
+    const roll = random(9);
+    if (roll === 0) return rule!.create();
+    if (roll > 2) return para!.create(null, words(random(5)));
+    const items = Array.from({ length: 1 + random(3) }, () =>
+      item!.create(null, [para!.create(null, words(random(4))), para!.create(null, words(2))]),
+    );
+    return list!.create(null, items);
+  };
+  let before = doc!.create(
+    null,
+    Array.from({ length: 500 }, block).concat([foot!.create(null, words(3)), foot!.create()]),
+  );
+  // As one undone or pasted: a cut of this document, open at either side or not.
+  const slice = (from: PMNode) => {
+    const roll = random(6);
+    if (roll < 2) return Slice.empty;
+    if (roll === 2) return new Slice(Fragment.from([para!.create(), para!.create()]), 1, 1);
+    if (roll === 3) return new Slice(Fragment.from(foot!.create()), 0, 0);
+    const at = random(from.content.size - 60);
+    return from.slice(at, at + random(50));
+  };
+  const outcome = (run: () => PMNode) => {
+    try {
+      return run();
+    } catch (error) {
+      return `${(error as Error).name}: ${(error as Error).message}`;
+    }
+  };
+  let refused = 0;
+  let made = 0;
+  let known = 0;
+  for (let step = 0; step < 3000; step++) {
+    const { size } = before.content;
+    const near = random(12) === 0 ? random(2) * size : random(size + 1);
+    const from = Math.min(size, near);
+    const to = Math.min(size, from + random(random(4) ? 12 : 200));
+    const inserted = slice(before);
+    installFastIndex();
+    const fast = outcome(() => before.replace(from, to, inserted));
+    const change = typeof fast === "string" ? null : changeBetween(before.content, fast.content);
+    uninstallFastIndex();
+    const plain = outcome(() => before.replace(from, to, inserted));
+    if (typeof plain === "string" || typeof fast === "string") {
+      expect(fast).toBe(plain);
+      refused++;
+      continue;
+    }
+    made++;
+    if (!fast.eq(plain) || fast.content.size !== plain.content.size)
+      throw new Error(`Step ${step}: ${from} to ${to} with ${inserted}`);
+    if (change) {
+      known++;
+      const old = before.content.content;
+      const now = fast.content.content;
+      expect(old.slice(0, change.start).every((node, at) => node === now[at])).toBe(true);
+      expect(old.length - change.oldEnd).toBe(now.length - change.newEnd);
+      expect(old.slice(change.oldEnd).every((node, at) => node === now[change.newEnd + at])).toBe(
+        true,
+      );
+    }
+    // The table that came from the last one's.
+    let pos = 0;
+    const wrong = fast.content.content.filter((node, index) => {
+      const isWrong = childStart(fast.content, index) !== pos;
+      pos += node.nodeSize;
+      return isWrong;
+    });
+    expect(wrong).toEqual([]);
+    const [start, end] = [random(size), random(size)].sort((a, b) => a - b) as [number, number];
+    const cuts = [
+      [start, end],
+      [from, to],
+      [start, size],
+      [0, end],
+    ] as const;
+    const plainCuts = cuts.map(([a, b]) => before.content.cut(a, b));
+    installFastIndex();
+    cuts.forEach(([a, b], at) => {
+      const cut = before.content.cut(a, b);
+      if (!cut.eq(plainCuts[at]!) || cut.size !== plainCuts[at]!.size)
+        throw new Error(`Step ${step}: cut ${a} to ${b}`);
+    });
+    uninstallFastIndex();
+    const until = random(fast.childCount + 1);
+    const state = doc!.contentMatch;
+    const plainly = state.matchFragment(fast.content, 0, until);
+    installFastIndex();
+    expect(state.matchFragment(fast.content, 0, until)).toBe(plainly);
+    // Kept long enough for tables, and short enough to stay a test.
+    if (fast.childCount > 300 && fast.childCount < 900) before = fast;
+  }
+  expect(refused).toBeGreaterThan(50);
+  expect(made).toBeGreaterThan(400);
+  expect(known).toBeGreaterThan(400);
+});
+
+test("changes made one after another are told as one, and only once", () => {
+  installFastIndex();
+  const { doc, para } = blocks.nodes;
+  const line = () => para!.create(null, blocks.text("line"));
+  for (let round = 0; round < 200; round++) {
+    const first = doc!.create(null, Array.from({ length: 300 }, line));
+    let last = first;
+    for (let step = 0; step < 1 + random(5); step++) {
+      const at = random(last.childCount - 3) * 6;
+      last = random(2)
+        ? last.replace(at, at + 6 * random(3), new Slice(Fragment.from([line(), line()]), 0, 0))
+        : last.replace(at + 1, at + 7, Slice.empty);
+    }
+    const change = changeBetween(first.content, last.content)!;
+    const old = first.content.content;
+    const now = last.content.content;
+    expect(old.slice(0, change.start)).toEqual(now.slice(0, change.start));
+    for (let at = 0; at < change.start; at++) if (old[at] !== now[at]) throw new Error("start");
+    expect(old.length - change.oldEnd).toBe(now.length - change.newEnd);
+    for (let at = 1; at <= old.length - change.oldEnd; at++)
+      if (old.at(-at) !== now.at(-at)) throw new Error("end");
+    expect(changeBetween(first.content, last.content)).toBeNull();
+  }
 });

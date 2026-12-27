@@ -315,6 +315,9 @@ resolvePath(app, "Meta/Templates") → { id, missing };
 //   createMissing(ops, workspaceId, match) in a transaction   // documents by title path
 atTop(backend, workspaceId, parentId) → { beforeId? }   // spread into doc.create: new pages made
 //   from the UI go first among their siblings (as in Notion); doc.create alone appends (API, MCP, CLI)
+confirmMove(app, ids, to) → boolean   // before a move: asks when other people would see the pages, and
+//   rejects with why when it is not allowed. The rule and the words are the phone's too
+//   (`checkMove`, @lydie/contract/screens). `to`: { parentId } or { teamspaceId }. Needs "account"
 createAndOpen(app, (id) => write, openOptions?) → id   // makes a page and opens it: the id is
 //   minted first, so the open starts with the write and the new row is marked (`opening`) in the
 //   frame it paints, not the page that was open. "New document" and the tree's "+" use it

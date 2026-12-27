@@ -23,7 +23,7 @@ const up = await fetch(`${API}/health`, { signal: AbortSignal.timeout(2000) }).t
   (response) => response.ok,
   () => false,
 );
-if (!up) console.warn(`\nSKIPPED: no hosted core at ${API}\n`);
+if (!up) throw new Error(`No hosted core at ${API}: start it first`);
 
 const post = (path: string, body: unknown) =>
   fetch(`${API}${path}`, {
@@ -47,7 +47,7 @@ async function signIn(account = MAYA): Promise<Session> {
   return session;
 }
 
-describe.skipIf(!up)("the text of a hosted page", () => {
+describe("the text of a hosted page", () => {
   // Maya, as the web app and the API see her pages.
   let maya: Session;
   let workspace: WorkspaceSummary;

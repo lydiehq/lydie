@@ -200,6 +200,8 @@ export type HostedSync = {
 };
 
 export const REJECTED_KEY = "sync_rejected";
+// A `RejectedChange` that is a file's bytes and no operation of the contract.
+const UPLOAD_OPERATION = "attachment.upload";
 
 const userIdOf = (session: SessionState) =>
   session.status === "signed-out" ? null : session.user.id;
@@ -290,6 +292,24 @@ export function createHostedSync(options: HostedSyncOptions): HostedSync {
         store,
         blob: options.blob,
         ...(options.put ? { put: options.put } : {}),
+        // Among the changes the server refused, under the file's id: that is where each app says so.
+        onRefused({ id, workspaceId, documentId, filename, reason }) {
+          const now = new Date().toISOString();
+          const refused: RejectedChange = {
+            operationId: id,
+            operation: UPLOAD_OPERATION,
+            input: { id, documentId, filename },
+            workspaceId,
+            createdAt: now,
+            reason: { ...reason, message: `“${filename}” was not sent: ${reason.message}` },
+            rejectedAt: now,
+          };
+          const others = rejected.get().filter((r) => r.operationId !== id);
+          setRejected([...others, refused].slice(-rejectedLimit));
+        },
+        onUploaded(id) {
+          if (rejected.get().some((r) => r.operationId === id)) dismiss([id]);
+        },
       })
     : null;
   // Lives as long as the engine (both are dropped together).

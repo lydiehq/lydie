@@ -1,6 +1,7 @@
 // A view as a CSV file: its visible properties in order, a line per page as the view sorts and
 // filters them (groups flattened), each value as the table copies it. RFC 4180, CRLF, with a BOM
 // so Excel reads it as UTF-8.
+import { cutText } from "@lydie/plugin-api";
 import type { AppApi, Backend } from "@lydie/plugin-api";
 import type {
   DatabaseDefinition,
@@ -49,9 +50,8 @@ export function csvFileName(collection: string, view: string): string {
   const name = `${collection.trim() || "Untitled"} - ${view.trim() || "View"}`
     .replace(/[\\/:*?"<>|]|\p{Cc}/gu, "-")
     .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, 200);
-  return `${name}.csv`;
+    .trim();
+  return `${cutText(name, 200)}.csv`;
 }
 
 // Every page of the view with the overlay on top, read in pages of 1,000. A page in several

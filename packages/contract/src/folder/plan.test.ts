@@ -51,6 +51,19 @@ describe("planFolder", () => {
     expect(titleOf(title)).toBe(`a${"😀".repeat(127)}`);
   });
 
+  // Known to fail, and a product decision: Linux takes 255 bytes for a name, and `fileNameFor` cuts by
+  // UTF-16 units, so a page titled with 85 or more Japanese characters cannot be written there.
+  // Cutting by bytes renames such files in folders that exist on a Mac.
+  test.failing("a name fits a Linux file system in any script", () => {
+    const plan = planFolder({
+      workspaceId: WS,
+      documents: [doc("あ".repeat(100))],
+      databases: [],
+      attachments: [],
+    });
+    expect(new TextEncoder().encode(paths(plan)[0]).byteLength).toBeLessThanOrEqual(255);
+  });
+
   test("numbers go around names that are numbered already, in documents and in files", () => {
     const file = (n: number, filename: string) => ({
       id: `00000000-0000-7000-9000-${String(n).padStart(12, "0")}`,
@@ -66,7 +79,9 @@ describe("planFolder", () => {
     });
     const plan = planFolder({
       workspaceId: WS,
-      documents: [doc("Note"), doc("note 1"), doc("NOTE"), doc("Note"), doc("note 1")],
+      documents: ["Note", "note 1", "NOTE", "Note", "note 1"].map((title, at) =>
+        doc(title, { sortKey: `a${at}` }),
+      ),
       databases: [],
       attachments: [file(1, "a.png"), file(2, "a 1.png"), file(3, "A.png"), file(4, "a.jpg")],
     });

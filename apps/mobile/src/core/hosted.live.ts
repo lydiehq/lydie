@@ -27,7 +27,7 @@ const up = await fetch(`${API}/health`, { signal: AbortSignal.timeout(2000) }).t
   (response) => response.ok,
   () => false,
 );
-if (!up) console.warn(`\nSKIPPED: no hosted core at ${API}\n`);
+if (!up) throw new Error(`No hosted core at ${API}: start it first`);
 
 const phones: Phone[] = [];
 const newPhone = () => {
@@ -72,7 +72,7 @@ const rejection = (run: Promise<unknown>) =>
     (error: unknown) => error,
   );
 
-describe.skipIf(!up)("the account", () => {
+describe("the account", () => {
   beforeAll(async () => {
     await post("/dev/rate-limits/reset", {});
   });
@@ -172,7 +172,7 @@ describe.skipIf(!up)("the account", () => {
   });
 });
 
-describe.skipIf(!up)("a hosted workspace", () => {
+describe("a hosted workspace", () => {
   let session: Session;
   let phone: Phone;
   let workspace: WorkspaceSummary;

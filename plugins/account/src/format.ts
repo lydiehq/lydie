@@ -116,6 +116,8 @@ const VERBS: Record<string, string> = {
 
 // "Your rename of a page could not be saved: no edit access".
 export function describeRejected(change: RejectedChange): string {
+  // A file's says it all, with the file's name.
+  if (change.operation === "attachment.upload") return change.reason.message;
   const verb = VERBS[change.operation] ?? change.operation;
   const reason =
     change.reason.code === "forbidden" ? "you no longer have access" : change.reason.message;

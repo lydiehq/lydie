@@ -7,12 +7,8 @@ import { join, relative } from "node:path";
 import { checkFile, summarize } from "./fidelity";
 
 const vault = join(import.meta.dir, "..", ".cache", "obsidian-help");
-const present = existsSync(vault);
-if (!present) {
-  console.warn(
-    `SKIPPED: Obsidian help vault not found at ${vault}. Run \`bun run fetch-corpus\` first.`,
-  );
-}
+if (!existsSync(vault))
+  throw new Error(`No help vault at ${vault}: run ` + "`bun run fetch-corpus --vault`");
 
 function walk(dir: string, out: string[] = []): string[] {
   for (const name of readdirSync(dir)) {
@@ -23,10 +19,8 @@ function walk(dir: string, out: string[] = []): string[] {
   return out;
 }
 
-describe.skipIf(!present)("obsidian-help vault", () => {
-  const files = present
-    ? walk(vault).map((p) => [relative(vault, p), readFileSync(p, "utf8")] as const)
-    : [];
+describe("obsidian-help vault", () => {
+  const files = walk(vault).map((p) => [relative(vault, p), readFileSync(p, "utf8")] as const);
 
   test("every file: no-op save is byte-identical and parse(serialize) is stable", () => {
     const reports = files.map(([name, src]) => checkFile(name, src, { edits: false }));

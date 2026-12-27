@@ -6,6 +6,7 @@ import { ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-n
 import { FindInPageRow } from "@/components/editor-tools/FindInPageRow";
 import { Icon } from "@/components/Icon";
 import { markSize, PageMark } from "@/components/PageMark";
+import { PickNote } from "@/components/property/PickList";
 import { ROW, RowSurface } from "@/components/RowSurface";
 import { useOpenPage } from "@/components/use-open-page";
 import { openPageMenu, SYMBOLS, usePageMenuEffects } from "@/components/use-page-menu";
@@ -23,7 +24,7 @@ export default function PageMenuScreen() {
   const { colors } = useTheme();
   const { prepare, hrefOf } = useOpenPage();
   const [screen] = useState(() => openPageMenu(core, id, {}));
-  const { phase, title, section, above, favorite, actions } = useScreenState(screen);
+  const { phase, message, title, section, above, favorite, actions } = useScreenState(screen);
   const { dispatch } = screen;
 
   // Nothing is left to look at.
@@ -82,6 +83,7 @@ export default function PageMenuScreen() {
       ) : null}
       {placed ? <View style={[styles.rule, { backgroundColor: colors.border }]} /> : null}
       <FindInPageRow id={id} />
+      {message ? <PickNote>{message}</PickNote> : null}
       {actions
         .filter((action) => action.id !== "open")
         .map((action) => (

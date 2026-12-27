@@ -1,5 +1,5 @@
 // A row as a card on the board: optional cover, title and the view's visible properties.
-import { useImageUrl, useQuery } from "@lydie/plugin-api";
+import { cutText, useImageUrl, useQuery } from "@lydie/plugin-api";
 import {
   ButtonValue,
   isEmptyValue,
@@ -155,7 +155,7 @@ function PageCover({ rowId, fit }: { rowId: string; fit: string }) {
   const found = MARKDOWN_IMAGE.exec(markdown)?.[1] ?? null;
   const src = useImageUrl(found);
   if (!found) {
-    const text = markdown.replace(/^---[\s\S]*?---\s*/, "").slice(0, 280);
+    const text = cutText(markdown.replace(/^---[\s\S]*?---\s*/, ""), 280);
     return <p className="p-2 text-[10px] leading-snug whitespace-pre-wrap text-gray-500">{text}</p>;
   }
   return src ? (

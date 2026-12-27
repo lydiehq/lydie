@@ -2,6 +2,7 @@ import { useLocalSearchParams } from "expo-router";
 import { ScrollView, StyleSheet, useWindowDimensions } from "react-native";
 
 import { useEffects } from "@/components/effects";
+import { PickNote } from "@/components/property/PickList";
 import { PropertyRow } from "@/components/property/PropertyRow";
 import { usePropertyEffects } from "@/components/property/use-property-effects";
 import { usePageProperties } from "@/core/page-hooks";
@@ -19,6 +20,7 @@ export default function PropertiesScreen() {
       keyboardShouldPersistTaps="handled"
       contentContainerStyle={styles.list}
     >
+      {state.message ? <PickNote>{state.message}</PickNote> : null}
       {state.properties.map((line) => (
         <PropertyRow
           key={line.id}

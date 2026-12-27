@@ -1,4 +1,4 @@
-import { isLydieError, LydieError } from "@lydie/contract";
+import { cutText, isLydieError, LydieError } from "@lydie/contract";
 import type {
   Attachment,
   DatabaseDefinition,
@@ -398,7 +398,7 @@ export function createLocalBackend(options: LocalBackendOptions): LocalBackend {
         void publish();
       });
       const controller = new AbortController();
-      const query = params.text.trim().slice(0, 500);
+      const query = cutText(params.text.trim(), 500);
       // Every keystroke settles into a query of its own and closes the one before: waiting a
       // moment sends only the one the person stopped at.
       const timer =
@@ -522,7 +522,7 @@ export function createLocalBackend(options: LocalBackendOptions): LocalBackend {
       if (name === "doc.search" && options.remoteSearch) {
         const p = params as LiveParams<"doc.search">;
         const limit = p.limit ?? 20;
-        const query = p.text.trim().slice(0, 500);
+        const query = cutText(p.text.trim(), 500);
         const [local, remote] = await Promise.all([
           store.query(storeQueries["doc.search"]!(p)),
           query

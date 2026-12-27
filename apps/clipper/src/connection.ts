@@ -2,7 +2,7 @@
 // token can add to the inbox and nothing else, so the clipper works without Lydie open and cannot
 // read the workspace. Settings → Agents & API shows a clipper key holding all three
 // (`encodeClipperKey` in @lydie/contract).
-import { LYDIE_VERSION, LYDIE_VERSION_HEADER } from "@lydie/contract";
+import { cutText, LYDIE_VERSION, LYDIE_VERSION_HEADER } from "@lydie/contract";
 import type { ClipperConnection, inboxCapture } from "@lydie/contract";
 import type { z } from "zod";
 
@@ -30,7 +30,7 @@ export function normaliseApiUrl(url: string): string {
 export function captureInput(workspaceId: string, clip: Clip): CaptureInput {
   return {
     workspaceId,
-    title: clip.title.trim().slice(0, 255) || clip.url,
+    title: cutText(clip.title.trim(), 255) || clip.url,
     markdown: clip.markdown.trim() ? clip.markdown : clip.url,
     url: clip.url,
     type: clip.type,

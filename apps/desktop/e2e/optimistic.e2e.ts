@@ -127,7 +127,10 @@ async function timeToPaint(change: Change): Promise<Timing> {
 
 const median = (values: number[]) => [...values].sort((a, b) => a - b)[values.length >> 1]!;
 
-describe.skipIf(!existsSync(join(webBuild, "index.html")))("desktop optimistic paint", () => {
+if (!existsSync(join(webBuild, "index.html")))
+  throw new Error("No web build: run `bun run test:e2e`, which makes it");
+
+describe("desktop optimistic paint", () => {
   beforeAll(async () => {
     base = await realpath(await mkdtemp(join(tmpdir(), "lydie-e2e-optimistic-")));
     const folder = join(base, "vault");

@@ -1,4 +1,4 @@
-import { readdirSync, rmSync } from "node:fs";
+import { readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
 import { fileName, record } from "./conformance";
@@ -11,6 +11,19 @@ export async function writeRecordings(
   scripts: readonly AuthoredScript[],
   dir: string,
 ) {
+  // `--differing`: only the names of those that would change, as JSON.
+  if (process.argv.includes("--differing")) {
+    const differing = scripts.filter((script) => {
+      const held = readFileSync(join(dir, fileName(script)), "utf8");
+      try {
+        return !Bun.deepEquals(JSON.parse(held), JSON.parse(JSON.stringify(record(suite, script))));
+      } catch {
+        return true;
+      }
+    });
+    console.log(JSON.stringify(differing.map(({ name }) => name)));
+    return;
+  }
   const written = new Set<string>();
   let bytes = 0;
   for (const script of scripts) {
@@ -18,6 +31,8 @@ export async function writeRecordings(
     if (written.has(name)) throw new Error(`two scripts write ${name}`);
     written.add(name);
     const text = `${JSON.stringify(record(suite, script))}\n`;
+    if (text !== `${JSON.stringify(record(suite, script))}\n`)
+      throw new Error(`"${script.name}" is not the same when recorded twice`);
     bytes += text.length;
     await Bun.write(join(dir, name), text);
   }

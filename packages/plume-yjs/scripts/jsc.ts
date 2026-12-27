@@ -8,10 +8,7 @@ import { join } from "node:path";
 import { parse } from "@lydie/plume/testing/markdown";
 
 const JSC = "/System/Library/Frameworks/JavaScriptCore.framework/Versions/A/Helpers/jsc";
-if (!existsSync(JSC)) {
-  console.log("no jsc here (it comes with macOS): nothing run");
-  process.exit(0);
-}
+if (!existsSync(JSC)) throw new Error(`No ${JSC}: this runs on macOS, which brings it`);
 
 const BARE = `for (const name of ["crypto", "TextEncoder", "TextDecoder", "atob", "btoa",
   "setTimeout", "clearTimeout", "setInterval", "clearInterval", "queueMicrotask", "console",

@@ -34,9 +34,11 @@ Lydie's, tests included (`bun run check:boundaries`, rule e): tests write docume
   finds and native array methods; building blocks avoids spreads, closures and `for...of`.
   `bun run bench`'s "no JIT" column is the one that counts.
 - `src/fast-index.ts` replaces ProseMirror's walks from a fragment's first child
-  (`Fragment.findIndex`, `ContentMatch.matchFragment`) for long fragments. It patches the
-  prototypes once, from the `Session` constructor, must answer exactly what the originals do
-  (`fast-index.test.ts`), and is removed with one call. `childStart(fragment, index)` uses it.
+  (`Fragment.findIndex`, `Fragment.cut`, `ContentMatch.matchFragment`, `Node.replace`) for long
+  fragments. It patches the prototypes once, from the `Session` constructor, must answer exactly
+  what the originals do (`fast-index.test.ts`), and is removed with one call.
+  `childStart(fragment, index)` uses it. It also remembers which children the last changes were
+  to (`changeBetween`), so the model compares those and not the whole document.
 - `Update.format.can` is computed again only when the selection's context changes
   (`Availability` in `format.ts`): a tracked command must not depend on the caret's offset in a
   block, and a preset's mark and block-type checks answer from the selection
@@ -115,6 +117,7 @@ Lydie's, tests included (`bun run check:boundaries`, rule e): tests write docume
   `writeRecordings`.
   `bun demo/replay.ts` replays the recordings through the demo's adapter in headless Chromium.
 - The ProseMirror and Yjs libraries are pinned to exact versions, which the recordings and engines in other
-  languages hold to. `bun run upstream` lists what is newer and which upstream tests changed; run it weekly.
+  languages hold to. `bun run upstream` lists what is newer and which upstream tests changed;
+  `bun run upstream:try` runs our tests on each in a copy, and what differs must be in `upstream/ledger.json`.
 - `bun run demo` (port 4320): a browser stand-in for a native view, no prosemirror-view.
 - The bench and the bundle shell out (`jsc`, `Bun.build`) and are never run by the tests.

@@ -440,3 +440,62 @@ describe("hosted sync engine", () => {
     await waitFor(() => core.applied.length === 1, { what: "upload after sign-in" });
   });
 });
+
+test("a file the server refuses is among the refused changes, by name, until it is sent after all", async () => {
+  const { store } = await openTestStore();
+  const core = createFakeCore();
+  const bytes = new TextEncoder().encode("x");
+  const doc = await createDoc(store, { workspaceId: "ws-1", title: "Doc" });
+  const now = new Date().toISOString();
+  await store.ports.db.write((tx) =>
+    tx.attachments!.insert({
+      id: "file-1",
+      workspaceId: "ws-1",
+      documentId: doc.id,
+      filename: "setup.exe",
+      contentType: "application/x-msdownload",
+      size: 1,
+      sha256: "abc",
+      createdAt: now,
+      updatedAt: now,
+      deletedAt: null,
+      createdBy: "user-1",
+      updatedBy: "user-1",
+    }),
+  );
+  const sync = createHostedSync({
+    store,
+    api: createApiClient({
+      baseUrl: "http://core.test",
+      token: () => "token-1",
+      fetch: core.fetch,
+    }),
+    session: createObservable<SessionState>({
+      status: "signed-in",
+      user: { id: "user-1", email: "", name: "", image: null },
+      token: "token-1",
+    }),
+    blob: { get: async () => bytes, put: async () => {}, delete: async () => {} },
+    put: async () => {},
+    powersync: false,
+  });
+  stops.push(() => sync.stop());
+  await sync.start();
+  await waitFor(() => sync.rejected.get().length > 0);
+  expect(sync.rejected.get()).toMatchObject([
+    {
+      operationId: "file-1",
+      operation: "attachment.upload",
+      reason: {
+        code: "invalid_input",
+        message: "“setup.exe” was not sent: Files of this type cannot be attached",
+      },
+    },
+  ]);
+  await waitFor(() => sync.status.get().state !== "error" && sync.status.get().rejected === 1);
+
+  await store.db.execute("UPDATE attachments SET content_type = 'text/plain' WHERE id = 'file-1'");
+  await store.uploads.set("file-1", "local");
+  await waitFor(() => sync.rejected.get().length === 0);
+  expect((await store.uploads.get("file-1"))?.state).toBe("uploaded");
+});

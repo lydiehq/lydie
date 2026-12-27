@@ -32,6 +32,15 @@ const position = {
   ),
 };
 
+// A renamed document keeps its links by id, so text that is put back does not say where its links
+// led.
+export const LinkTargets = z
+  .record(z.string(), Uuid)
+  .describe(
+    "Documents that links lead to, by the link's target as written, where their titles no longer " +
+      "say so. Recorded by undo.",
+  );
+
 export const docCreate = defineOperation({
   id: "doc.create",
   summary: "Create a document",
@@ -73,7 +82,18 @@ export const docCreate = defineOperation({
 export const docRename = defineOperation({
   id: "doc.rename",
   summary: "Rename a document",
-  input: z.object({ id: Uuid, title: Title }),
+  input: z.object({
+    id: Uuid,
+    title: Title,
+    links: z
+      .object({ release: z.array(Uuid), catch: z.array(Uuid) })
+      .optional()
+      .describe(
+        "Documents with links to the title it has now that look for their page again, and those " +
+          "whose links wait for the new title and get it. Without it every link that waits does. " +
+          "Recorded by undo.",
+      ),
+  }),
   output: Document,
   scopes: ["docs:write"],
   destructive: false,
@@ -154,7 +174,7 @@ export const docPurge = defineOperation({
   destructive: true,
   idempotent: true,
   undo: { none: "Purged documents are gone; restore from a backup or the folder's history." },
-  emits: ["doc.purged"],
+  emits: ["doc.purged", "attachment.purged"],
   rest: { method: "POST", path: "/documents/{id}/purge" },
   mcp: {
     none: "Permanent deletion is left to people: agents move things to the trash, which undo_session reverts.",
@@ -172,6 +192,7 @@ export const docSetProperties = defineOperation({
     id: Uuid,
     set: Properties.default({}),
     unset: z.array(PropertyKey).default([]),
+    linkTargets: LinkTargets.optional(),
   }),
   output: Document,
   scopes: ["docs:write"],
@@ -250,6 +271,7 @@ export const docUpdateBody = defineOperation({
       markdown: z.string().optional(),
       edits: z.array(BodyEdit).min(1).optional(),
       expectedVersion: z.string().optional(),
+      linkTargets: LinkTargets.optional(),
     })
     .refine((v) => (v.markdown === undefined) !== (v.edits === undefined), {
       message: "Pass exactly one of `markdown` or `edits`",

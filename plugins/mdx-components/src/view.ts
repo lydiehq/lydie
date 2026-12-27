@@ -1,4 +1,4 @@
-import { loadImageUrl } from "@lydie/plugin-api";
+import { cutText, loadImageUrl } from "@lydie/plugin-api";
 import type { BackendAttachments } from "@lydie/plugin-api";
 // MDX components, shown as what they are (experimental). The document is not touched: a component
 // tag stays a raw block and a module line stays a paragraph, exactly as the file has them. This
@@ -94,7 +94,7 @@ function pills(tag: Tag, skip: readonly string[]): HTMLElement[] {
     .slice(0, 6)
     .map((p) => {
       const value =
-        p.value === null ? "" : p.value.length > 28 ? `${p.value.slice(0, 27)}…` : p.value;
+        p.value === null ? "" : p.value.length > 28 ? `${cutText(p.value, 27)}…` : p.value;
       return el("span", PILL, p.kind === "flag" ? p.name : `${p.name}=${value}`);
     });
 }

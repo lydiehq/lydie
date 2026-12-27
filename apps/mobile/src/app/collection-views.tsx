@@ -5,7 +5,7 @@ import { ScrollView, StyleSheet } from "react-native";
 
 import { VIEW_SYMBOLS } from "@/components/collection/symbols";
 import { unhandled, useEffects } from "@/components/effects";
-import { PickRow } from "@/components/property/PickList";
+import { PickNote, PickRow } from "@/components/property/PickList";
 import { useCollectionViews } from "@/core/collection-hooks";
 import { collectionProbeHooks } from "@/core/collection-probe-hooks";
 
@@ -14,7 +14,7 @@ export default function CollectionViewsScreen() {
   const { collection } = useLocalSearchParams<{ collection: string }>();
   const router = useRouter();
   const { state, screen } = useCollectionViews(collection);
-  const { views } = state;
+  const { views, message } = state;
 
   const perform = (effect: CollectionViewsEffect) => {
     switch (effect.type) {
@@ -40,6 +40,7 @@ export default function CollectionViewsScreen() {
   });
   return (
     <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={styles.list}>
+      {message ? <PickNote>{message}</PickNote> : null}
       {views.map(({ id, name, type, selected }) => (
         <PickRow
           key={id}

@@ -6,7 +6,6 @@ import { afterEach, expect, test } from "bun:test";
 import { readdirSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 
-import { gitAvailable } from "./git-versions.ts";
 import { cleanup, fixtureVault, openTestVault, tempDir } from "./test-utils.ts";
 import type { OpenVaultOptions, Vault } from "./vault.ts";
 
@@ -91,13 +90,10 @@ onWindows("a watched folder is free once the vault is closed", async () => {
   expect(await heldAfter({ watch: true }, use)).toEqual([]);
 });
 
-test.skipIf(process.platform !== "win32" || !(await gitAvailable()))(
-  "git has finished once the vault is closed",
-  async () => {
-    const use = async (vault: Vault) => {
-      await vault.setSettings({ versionHistory: "git" });
-      await work(vault);
-    };
-    expect(await heldAfter({ watch: true }, use)).toEqual([]);
-  },
-);
+onWindows("git has finished once the vault is closed", async () => {
+  const use = async (vault: Vault) => {
+    await vault.setSettings({ versionHistory: "git" });
+    await work(vault);
+  };
+  expect(await heldAfter({ watch: true }, use)).toEqual([]);
+});

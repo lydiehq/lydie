@@ -6,7 +6,7 @@ import { ScrollView, StyleSheet } from "react-native";
 
 import { ValueParts } from "@/components/collection/ValueParts";
 import { showToast, unhandled, useEffects } from "@/components/effects";
-import { PickRow } from "@/components/property/PickList";
+import { PickNote, PickRow } from "@/components/property/PickList";
 import { useMoveCard } from "@/core/collection-hooks";
 import { collectionProbeHooks } from "@/core/collection-probe-hooks";
 
@@ -17,7 +17,7 @@ export default function MoveScreen() {
   const { collection, view, row, from } = useLocalSearchParams<Params>();
   const router = useRouter();
   const { state, screen } = useMoveCard({ collection, view, card: row, from });
-  const { groups } = state;
+  const { groups, message } = state;
 
   const perform = (effect: MoveCardEffect) => {
     switch (effect.type) {
@@ -43,6 +43,7 @@ export default function MoveScreen() {
   });
   return (
     <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={styles.list}>
+      {message ? <PickNote>{message}</PickNote> : null}
       {groups.map(({ id, label, color, selected }) => (
         <PickRow key={id} label={label} selected={selected} onPress={() => pick(id)}>
           {color ? <ValueParts parts={[{ key: id, text: label, color }]} size={16} /> : null}

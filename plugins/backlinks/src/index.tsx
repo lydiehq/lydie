@@ -1,4 +1,5 @@
 import {
+  cutText,
   definePlugin,
   docIdOf,
   docPath,
@@ -122,7 +123,7 @@ function truncated(parts: readonly Part[]): Part[] {
   let room = SNIPPET_LENGTH;
   for (const part of parts) {
     if (room <= 0) break;
-    out.push(part.text.length > room ? { ...part, text: part.text.slice(0, room) } : part);
+    out.push(part.text.length > room ? { ...part, text: cutText(part.text, room) } : part);
     room -= part.text.length;
   }
   return out;

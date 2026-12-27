@@ -5,6 +5,8 @@ import { Decorations, order } from "./decorations";
 import type { DecorationSpec } from "./decorations";
 import { tierOf } from "./define";
 import type { Definitions } from "./define";
+import { changeBetween } from "./fast-index";
+import type { Change } from "./fast-index";
 import { LINE_BREAK, OBJECT } from "./types";
 import type {
   Attrs,
@@ -119,9 +121,10 @@ export class TextModel {
     const root = this.root;
     if (this.partial) this.grow();
     if (doc === root.node) return;
+    const change = changeBetween(root.node.content, doc.content);
     root.node = doc;
     const old = root.children;
-    const changed = this.reconcile(root);
+    const changed = this.reconcile(root, change);
     if (!changed) {
       if (!this.decorations.idle) this.redecorate(this.decorations.sync(null, this.cut));
       return;
@@ -485,16 +488,17 @@ export class TextModel {
 
   // Unchanged children are found by identity from both ends. What is left in the middle is
   // paired in order, so a split or a join keeps the first block's key.
-  private reconcile(parent: Keyed): { start: number; oldEnd: number; newEnd: number } | null {
+  // `change`: outside it the children are known to be the same.
+  private reconcile(parent: Keyed, change: Change | null = null): Change | null {
     const all = parent.node.content.content;
     const shown = parent.kind === "root" ? all.length : this.shown(parent);
     const nodes = shown === all.length ? all : all.slice(0, shown);
     const old = parent.children;
     const count = nodes.length;
-    let start = 0;
-    while (start < old.length && start < count && old[start]!.node === nodes[start]) start++;
-    let oldEnd = old.length;
-    let newEnd = count;
+    let start = change?.start ?? 0;
+    let oldEnd = change?.oldEnd ?? old.length;
+    let newEnd = change?.newEnd ?? count;
+    while (start < oldEnd && start < newEnd && old[start]!.node === nodes[start]) start++;
     while (oldEnd > start && newEnd > start && old[oldEnd - 1]!.node === nodes[newEnd - 1]) {
       oldEnd--;
       newEnd--;

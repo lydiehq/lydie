@@ -3,6 +3,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { createFakeCore, testUuid } from "../test/fake-core.ts";
 import { closeTestStores, createDoc, openTestStore } from "../test/store.ts";
 import { createAttachmentSync, sha256Hex } from "./attachments.ts";
+import type { RefusedUpload } from "./attachments.ts";
 import { createApiClient } from "./http.ts";
 import type { BlobPort } from "./types.ts";
 
@@ -139,6 +140,65 @@ describe("attachment uploads", () => {
     const before = core.requests.length;
     await sync.run();
     expect(core.requests.length).toBe(before);
+  });
+
+  test("a file that fails does not keep the others, and storage's refusal is final after three", async () => {
+    const { store, core, blob, doc } = await setup();
+    const bad = await addAttachment(store, blob, doc.id, "refused");
+    const good = await addAttachment(store, blob, doc.id, "fine");
+    core.hook = ({ method, path }) =>
+      method === "PUT" && path.includes(bad.sha256)
+        ? new Response("no", { status: 403 })
+        : undefined;
+    const refused: RefusedUpload[] = [];
+    const api = createApiClient({
+      baseUrl: "http://core.test",
+      token: () => "token-1",
+      fetch: core.fetch,
+    });
+    const sync = createAttachmentSync({
+      api,
+      store,
+      blob,
+      fetch: core.fetch,
+      onRefused: (upload) => refused.push(upload),
+    });
+    const failure = async () => (await sync.run().catch((e: Error) => e)) as Error;
+    expect((await failure()).message).toContain("403");
+    expect((await store.uploads.get(good.id))?.state).toBe("uploaded");
+    expect((await store.uploads.get(bad.id))?.state).toBe("failed");
+    await failure();
+    expect(refused).toEqual([]);
+    expect(await sync.run()).toMatchObject({ rejected: 1, failed: 0 });
+    expect(refused).toEqual([
+      {
+        id: bad.id,
+        workspaceId: "ws-1",
+        documentId: doc.id,
+        filename: "a.txt",
+        reason: { code: "storage_refused", message: "storage refused the file (403)" },
+      },
+    ]);
+    const before = core.requests.length;
+    await sync.run();
+    expect(core.requests.length).toBe(before);
+  });
+
+  test("a build the server finds too old keeps its files for after the update", async () => {
+    const { store, core, blob, sync, doc } = await setup();
+    const a = await addAttachment(store, blob, doc.id, "x");
+    core.hook = () =>
+      Response.json({ error: { code: "client_outdated", message: "Update" } }, { status: 426 });
+    expect(await sync.run().catch((e: Error) => e)).toBeInstanceOf(Error);
+    expect((await store.uploads.get(a.id))?.state).toBe("failed");
+  });
+
+  test("without a connection only the first file is tried", async () => {
+    const { store, core, blob, sync, doc } = await setup();
+    for (const bytes of ["one", "two", "three"]) await addAttachment(store, blob, doc.id, bytes);
+    core.hook = () => "network";
+    expect(await sync.run().catch((e: Error) => e)).toBeInstanceOf(Error);
+    expect(core.requests).toHaveLength(1);
   });
 
   test("download URLs are cached until shortly before they expire", async () => {

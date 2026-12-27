@@ -91,5 +91,6 @@ export async function replayAll(root: string, only = "") {
     server.kill();
   }
   console.log(`\n${passed} pass, ${failed} fail`);
-  return failed === 0;
+  if (passed + failed === 0) console.log(`no recording in ${root}/conformance is named so`);
+  return failed === 0 && passed > 0;
 }

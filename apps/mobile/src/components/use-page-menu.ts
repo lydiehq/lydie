@@ -123,6 +123,7 @@ export function usePageMenuEffects(
 
 const UNASKED: PageMenuState = {
   phase: "loading",
+  message: null,
   title: "",
   section: null,
   above: [],

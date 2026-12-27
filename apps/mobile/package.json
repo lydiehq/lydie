@@ -15,7 +15,7 @@
     "build:icons": "bun scripts/build-page-icons.ts",
     "build:covers": "bun scripts/build-page-covers.ts",
     "build:editor": "vite build --configLoader runner editor-web --config editor-web/vite.config.ts",
-    "test": "bun test --timeout 30000 --pass-with-no-tests ./src && bun run test:editor",
+    "test": "bun test --timeout 30000 ./src && bun run test:editor",
     "test:live": "bun test --timeout 120000 ./src/core/hosted.live.ts ./src/core/hosted-body.live.ts",
     "test:editor": "bun test --cwd editor-web ./src",
     "test:e2e:editor": "bun run build:editor && bun test --timeout 60000 ./editor-web/e2e/editor.e2e.ts",

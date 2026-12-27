@@ -1,6 +1,6 @@
 // Read-only rendering of a property value (table cells, cards, the properties panel). Cheap: one
 // per visible cell.
-import { docPath } from "@lydie/contract";
+import { cutText, docPath } from "@lydie/contract";
 import type { RelatedRow } from "@lydie/contract";
 import type { PropertyLike } from "@lydie/contract/collection";
 import {
@@ -190,7 +190,7 @@ export function fileLabel(item: string): string {
       return item;
     }
   }
-  return item.length > 20 ? `${item.slice(0, 8)}…` : item;
+  return item.length > 20 ? `${cutText(item, 8)}…` : item;
 }
 
 function People({ ids }: { ids: readonly string[] }) {

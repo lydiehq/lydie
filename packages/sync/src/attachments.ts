@@ -3,7 +3,7 @@ import type { Store } from "@lydie/store";
 import { isApiError } from "./http.ts";
 import type { ApiClient } from "./http.ts";
 import { createObservable, jsonEqual } from "./types.ts";
-import type { BlobPort, FetchLike, Observable } from "./types.ts";
+import type { BlobPort, ErrorBody, FetchLike, Observable } from "./types.ts";
 
 export type UploadTarget = { method: "PUT"; url: string; headers: Record<string, string> };
 
@@ -18,8 +18,18 @@ export type PutTransport = (
 
 export type AttachmentProgress = Readonly<Record<string, { loaded: number; total: number }>>;
 
+// A file that will not be sent, and why, in words for the person.
+export type RefusedUpload = {
+  id: string;
+  workspaceId: string;
+  documentId: string | null;
+  filename: string;
+  reason: ErrorBody;
+};
+
 type AttachmentRow = {
   id: string;
+  filename: string;
   workspaceId: string;
   documentId: string | null;
   contentType: string;
@@ -34,15 +44,38 @@ export type AttachmentSyncOptions = {
   blob: BlobPort;
   put?: PutTransport;
   fetch?: FetchLike;
+  onRefused?: (upload: RefusedUpload) => void;
+  // Sent after all (its refusal may have been told before).
+  onUploaded?: (id: string) => void;
 };
+
+// Storage answered, and not with success.
+class StorageError extends Error {
+  constructor(
+    readonly status: number,
+    text = "",
+  ) {
+    super(`Upload failed: ${status}${text ? ` ${text}` : ""}`);
+  }
+}
+
+// A refusal can be a signed address that ran out on a slow connection: each try has a new one.
+const REFUSALS = 3;
+const isRefusal = (error: unknown) =>
+  error instanceof StorageError &&
+  error.status >= 400 &&
+  error.status < 500 &&
+  error.status !== 408 &&
+  error.status !== 429;
 
 export type AttachmentSync = {
   // Bytes being sent right now, by attachment id.
   readonly progress: Observable<AttachmentProgress>;
-  // Uploads every attachment whose bytes have not reached the server, oldest first. Resumes after
-  // a restart: the state lives in the store's `attachment_uploads` table. Throws ApiError on
-  // network/server/auth errors (the rest of the queue waits for the next run). Bytes the server
-  // will never take are "rejected" and not tried again.
+  // Uploads every attachment whose bytes have not reached the server, the one tried longest ago first.
+  // Resumes after a restart: the state lives in the store's `attachment_uploads` table. A file that
+  // fails does not keep the others: they are sent, then the first failure is thrown. An error of the
+  // API itself (no connection, signed out, a build too old) is thrown at once, and the rest waits for
+  // the next run. Bytes the server will never take are "rejected" and not tried again.
   run(
     signal?: AbortSignal,
   ): Promise<{ uploaded: number; waiting: number; failed: number; rejected: number }>;
@@ -57,6 +90,7 @@ export function createAttachmentSync(options: AttachmentSyncOptions): Attachment
   const progress = createObservable<AttachmentProgress>({}, jsonEqual);
   const put = options.put ?? defaultPut(options.fetch);
   const urls = new Map<string, { url: string; expiresAt: number }>();
+  const refusals = new Map<string, number>();
 
   const setProgress = (id: string, value: { loaded: number; total: number } | null) => {
     const next = { ...progress.get() };
@@ -72,10 +106,19 @@ export function createAttachmentSync(options: AttachmentSyncOptions): Attachment
     });
   }
 
+  async function reject(row: AttachmentRow, kept: string, reason: ErrorBody) {
+    const { id, workspaceId, documentId, filename } = row;
+    refusals.delete(id);
+    await options.store.uploads.set(id, "rejected", kept);
+    options.onRefused?.({ id, workspaceId, documentId, filename, reason });
+    return "rejected" as const;
+  }
+
+  // An Error: this file was not sent now, which says nothing about the next one.
   async function uploadOne(
     id: string,
     signal?: AbortSignal,
-  ): Promise<"uploaded" | "waiting" | "rejected"> {
+  ): Promise<"uploaded" | "waiting" | "rejected" | Error> {
     const row = await rowOf(id);
     if (!row) {
       // Purged before its bytes were sent: nothing left to upload.
@@ -84,8 +127,8 @@ export function createAttachmentSync(options: AttachmentSyncOptions): Attachment
     }
     const data = await options.blob.get(row.sha256);
     if (!data) {
-      await options.store.uploads.set(id, "rejected", "the file is not on this device");
-      return "rejected";
+      const message = "the file is not on this device";
+      return reject(row, message, { code: "missing", message });
     }
     await options.store.uploads.set(id, "uploading");
     let prepared: { upload: UploadTarget | null };
@@ -98,19 +141,22 @@ export function createAttachmentSync(options: AttachmentSyncOptions): Attachment
         sha256: row.sha256,
       });
     } catch (error) {
-      if (isApiError(error) && error.kind === "client") {
+      if (isApiError(error) && error.kind === "client" && !error.outdated) {
         if (error.code === "not_found") {
           // With nothing left to send, the document's operation was refused: it never arrives.
           if (await options.store.oplog.isEmpty()) {
-            await options.store.uploads.set(id, "rejected", "the page never reached the server");
-            return "rejected";
+            const message = "the page never reached the server";
+            return reject(row, message, { code: "not_found", message });
           }
           // The document has not reached the server yet (its operation is still queued).
           await options.store.uploads.set(id, "local");
           return "waiting";
         }
-        await options.store.uploads.set(id, "rejected", error.message);
-        return "rejected";
+        return reject(
+          row,
+          error.message,
+          error.body ?? { code: error.code, message: error.message },
+        );
       }
       await options.store.uploads.set(id, "failed", String((error as Error).message ?? error));
       throw error;
@@ -125,13 +171,25 @@ export function createAttachmentSync(options: AttachmentSyncOptions): Attachment
           signal,
         );
       } catch (error) {
-        await options.store.uploads.set(id, "failed", String((error as Error).message ?? error));
-        throw error;
+        const failure = error instanceof Error ? error : new Error(String(error));
+        if (isRefusal(failure)) {
+          const count = (refusals.get(id) ?? 0) + 1;
+          refusals.set(id, count);
+          if (count >= REFUSALS) {
+            const message = `storage refused the file (${(failure as StorageError).status})`;
+            return await reject(row, message, { code: "storage_refused", message });
+          }
+        }
+        await options.store.uploads.set(id, "failed", failure.message);
+        if (signal?.aborted) throw failure;
+        return failure;
       } finally {
         setProgress(id, null);
       }
     }
+    refusals.delete(id);
     await options.store.uploads.set(id, "uploaded");
+    options.onUploaded?.(id);
     return "uploaded";
   }
 
@@ -142,11 +200,14 @@ export function createAttachmentSync(options: AttachmentSyncOptions): Attachment
         (u) => u.state !== "uploaded" && u.state !== "rejected",
       );
       const result = { uploaded: 0, waiting: 0, failed: 0, rejected: 0 };
+      let failure: Error | null = null;
       for (const upload of pending) {
         signal?.throwIfAborted();
         const outcome = await uploadOne(upload.id, signal);
-        result[outcome]++;
+        if (outcome instanceof Error) failure ??= outcome;
+        else result[outcome]++;
       }
+      if (failure) throw failure;
       result.failed = (await options.store.uploads.list({ state: "failed" })).length;
       return result;
     },
@@ -192,7 +253,7 @@ function defaultPut(fetchImpl?: FetchLike): PutTransport {
       ...(signal ? { signal } : {}),
     });
     if (!response.ok) {
-      throw new Error(`Upload failed: ${response.status} ${await response.text().catch(() => "")}`);
+      throw new StorageError(response.status, await response.text().catch(() => ""));
     }
     onProgress(data.byteLength, data.byteLength);
   };
@@ -210,9 +271,7 @@ function xhrPut(
     for (const [name, value] of Object.entries(target.headers)) xhr.setRequestHeader(name, value);
     xhr.upload.onprogress = (event) => onProgress(event.loaded, event.total || data.byteLength);
     xhr.onload = () =>
-      xhr.status >= 200 && xhr.status < 300
-        ? resolve()
-        : reject(new Error(`Upload failed: ${xhr.status}`));
+      xhr.status >= 200 && xhr.status < 300 ? resolve() : reject(new StorageError(xhr.status));
     xhr.onerror = () => reject(new Error("Upload failed: network error"));
     xhr.onabort = () => reject(new Error("Upload aborted"));
     signal?.addEventListener("abort", () => xhr.abort(), { once: true });

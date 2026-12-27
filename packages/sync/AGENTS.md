@@ -174,8 +174,11 @@ deleteIndexedDbYjsPersistence(name)
 
 // Attachments
 createAttachmentSync({ api, store, blob, put?, fetch? }).{ progress, run(), downloadUrl(id), download(id) }
-  // run() → { uploaded, waiting, failed, rejected }: bytes the server refuses, or of a page it never
-  // got once nothing is left to send, are "rejected" (not pending, not retried)
+  // run() → { uploaded, waiting, failed, rejected }: bytes the server refuses, or storage does three
+  // times, or of a page it never got once nothing is left to send, are "rejected" (not pending, not
+  // retried). A file that fails does not keep the others: they are sent, then the failure is thrown.
+  // onRefused, onUploaded: the engine puts a refused file among `rejected` (operation
+  // "attachment.upload", its id as operationId, the file's name in the reason) until it is sent
 
 // Hand-off
 planHandoff(source { store, workspaceId, blob? }, target { api, userId, workspaceId, teamspaceId, version },

@@ -3,7 +3,7 @@ import { useSyncExternalStore } from "react";
 
 import { useCore } from "./react";
 
-const NONE: InboxNews = { items: [], unread: 0, isLoading: false };
+const NONE: InboxNews = { items: [], unread: 0, isLoading: false, error: undefined };
 const never = () => () => {};
 
 // Empty on the notes on this phone: nobody else is there.

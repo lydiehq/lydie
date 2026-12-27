@@ -141,7 +141,15 @@ export class VaultManager {
       },
       events: { port: { publish() {} }, subscribe: (listener) => vault.subscribe(listener) },
     });
-    const mcp = (await this.options.mcp?.(vault)) ?? null;
+    let mcp: VaultHost["mcp"];
+    try {
+      mcp = (await this.options.mcp?.(vault)) ?? null;
+    } catch (error) {
+      // Left open, it would write to the folder beside the vault the next try opens.
+      await backend.close().catch(this.onError);
+      await vault.close().catch(this.onError);
+      throw error;
+    }
     return {
       folder,
       vault,
@@ -154,14 +162,20 @@ export class VaultManager {
   }
 
   private async closeHost(folder: string, host: VaultHost): Promise<void> {
-    try {
-      await this.options.onClose?.(folder);
-      host.vaultHandlers.close();
-      await host.mcp?.close();
-      await host.backend.close();
-      await host.vault.close();
-    } catch (error) {
-      this.onError(error);
+    const steps = [
+      () => this.options.onClose?.(folder),
+      () => host.vaultHandlers.close(),
+      () => host.mcp?.close(),
+      () => host.backend.close(),
+      () => host.vault.close(),
+    ];
+    // Each whatever the one before it did: the last writes the files that wait.
+    for (const step of steps) {
+      try {
+        await step();
+      } catch (error) {
+        this.onError(error);
+      }
     }
   }
 }

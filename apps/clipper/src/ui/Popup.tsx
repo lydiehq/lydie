@@ -1,5 +1,6 @@
 // The toolbar popup: what the page will be saved as (type, title, properties, the start of the
 // body), and one button that adds it to the inbox.
+import { cutText } from "@lydie/contract";
 import type { CaptureType } from "@lydie/contract";
 import { htmlToMarkdown } from "@lydie/editor/html";
 import { Button, EmptyState, LoadingState, Select, SelectItem, TextField } from "@lydie/ui";
@@ -172,7 +173,7 @@ function ClipForm({
         className="max-h-56 overflow-y-auto rounded-lg bg-gray-950/4 p-2 font-mono text-[0.6875rem] leading-relaxed whitespace-pre-wrap text-gray-700"
       >
         {clip.markdown.length > PREVIEW_CHARS
-          ? `${clip.markdown.slice(0, PREVIEW_CHARS)}…`
+          ? `${cutText(clip.markdown, PREVIEW_CHARS)}…`
           : clip.markdown}
       </section>
       {save.kind === "error" && (

@@ -56,6 +56,7 @@ export function createMemoryYjsPersistence(): YjsPersistence & {
 // hosted user: `name` should come from `hostedDatabaseName`.
 export function createIndexedDbYjsPersistence(name: string): YjsPersistence {
   let opened: Promise<IDBDatabase> | null = null;
+  let current: IDBDatabase | null = null;
   const open = () =>
     (opened ??= new Promise<IDBDatabase>((resolve, reject) => {
       const request = indexedDB.open(`${name}-yjs`, 1);
@@ -65,13 +66,36 @@ export function createIndexedDbYjsPersistence(name: string): YjsPersistence {
         updates.createIndex("doc", "doc");
         db.createObjectStore("dirty");
       };
-      request.onsuccess = () => resolve(request.result);
+      request.onsuccess = () => {
+        const db = request.result;
+        // The browser let go of it (its storage process ended, the disk was full).
+        db.onclose = () => {
+          if (current === db) opened = null;
+        };
+        current = db;
+        resolve(db);
+      };
       request.onerror = () => reject(request.error);
     }).catch((error: unknown) => {
       // The next call tries again instead of failing for good.
       opened = null;
       throw error;
     }));
+
+  // Once more on a new connection when this one turns out to be gone, which a browser may only say as
+  // it is used. Everything here can be done twice.
+  async function withDatabase<T>(run: (db: IDBDatabase) => Promise<T>): Promise<T> {
+    const db = await open();
+    try {
+      return await run(db);
+    } catch (error) {
+      const { name } = (error ?? {}) as { name?: string };
+      if (name !== "InvalidStateError" && name !== "UnknownError") throw error;
+      if (current === db) opened = null;
+      db.close();
+      return run(await open());
+    }
+  }
 
   const done = (tx: IDBTransaction) =>
     new Promise<void>((resolve, reject) => {
@@ -90,62 +114,62 @@ export function createIndexedDbYjsPersistence(name: string): YjsPersistence {
   };
 
   return {
-    async load(docId) {
-      const db = await open();
-      const tx = db.transaction("updates", "readonly");
-      const request = tx.objectStore("updates").index("doc").getAll(IDBKeyRange.only(docId));
-      await done(tx);
-      return (request.result as Array<{ data: Uint8Array }>).map((row) => row.data);
-    },
-    async append(docId, update) {
-      const db = await open();
-      const tx = db.transaction("updates", "readwrite");
-      tx.objectStore("updates").add({ doc: docId, data: update });
-      await done(tx);
-    },
-    async replace(docId, state) {
-      const db = await open();
-      const tx = db.transaction("updates", "readwrite");
-      const store = tx.objectStore("updates");
-      deleteDoc(store, docId, () => store.add({ doc: docId, data: state }));
-      await done(tx);
-    },
-    async clear(docId) {
-      const db = await open();
-      const tx = db.transaction(["updates", "dirty"], "readwrite");
-      deleteDoc(tx.objectStore("updates"), docId);
-      tx.objectStore("dirty").delete(docId);
-      await done(tx);
-    },
-    async setDirty(docId, dirty) {
-      const db = await open();
-      const tx = db.transaction("dirty", "readwrite");
-      if (dirty) tx.objectStore("dirty").put(true, docId);
-      else tx.objectStore("dirty").delete(docId);
-      await done(tx);
-    },
-    async dirty() {
-      const db = await open();
-      const tx = db.transaction("dirty", "readonly");
-      const request = tx.objectStore("dirty").getAllKeys();
-      await done(tx);
-      return (request.result as IDBValidKey[]).map(String);
-    },
-    async stored() {
-      const db = await open();
-      const tx = db.transaction(["updates", "dirty"], "readonly");
-      const ids = new Set<string>();
-      const cursor = tx.objectStore("updates").index("doc").openKeyCursor(null, "nextunique");
-      cursor.onsuccess = () => {
-        if (!cursor.result) return;
-        ids.add(String(cursor.result.key));
-        cursor.result.continue();
-      };
-      const dirty = tx.objectStore("dirty").getAllKeys();
-      await done(tx);
-      for (const key of dirty.result) ids.add(String(key));
-      return [...ids];
-    },
+    load: (docId) =>
+      withDatabase(async (db) => {
+        const tx = db.transaction("updates", "readonly");
+        const request = tx.objectStore("updates").index("doc").getAll(IDBKeyRange.only(docId));
+        await done(tx);
+        return (request.result as Array<{ data: Uint8Array }>).map((row) => row.data);
+      }),
+    append: (docId, update) =>
+      withDatabase(async (db) => {
+        const tx = db.transaction("updates", "readwrite");
+        tx.objectStore("updates").add({ doc: docId, data: update });
+        await done(tx);
+      }),
+    replace: (docId, state) =>
+      withDatabase(async (db) => {
+        const tx = db.transaction("updates", "readwrite");
+        const store = tx.objectStore("updates");
+        deleteDoc(store, docId, () => store.add({ doc: docId, data: state }));
+        await done(tx);
+      }),
+    clear: (docId) =>
+      withDatabase(async (db) => {
+        const tx = db.transaction(["updates", "dirty"], "readwrite");
+        deleteDoc(tx.objectStore("updates"), docId);
+        tx.objectStore("dirty").delete(docId);
+        await done(tx);
+      }),
+    setDirty: (docId, dirty) =>
+      withDatabase(async (db) => {
+        const tx = db.transaction("dirty", "readwrite");
+        if (dirty) tx.objectStore("dirty").put(true, docId);
+        else tx.objectStore("dirty").delete(docId);
+        await done(tx);
+      }),
+    dirty: () =>
+      withDatabase(async (db) => {
+        const tx = db.transaction("dirty", "readonly");
+        const request = tx.objectStore("dirty").getAllKeys();
+        await done(tx);
+        return (request.result as IDBValidKey[]).map(String);
+      }),
+    stored: () =>
+      withDatabase(async (db) => {
+        const tx = db.transaction(["updates", "dirty"], "readonly");
+        const ids = new Set<string>();
+        const cursor = tx.objectStore("updates").index("doc").openKeyCursor(null, "nextunique");
+        cursor.onsuccess = () => {
+          if (!cursor.result) return;
+          ids.add(String(cursor.result.key));
+          cursor.result.continue();
+        };
+        const dirty = tx.objectStore("dirty").getAllKeys();
+        await done(tx);
+        for (const key of dirty.result) ids.add(String(key));
+        return [...ids];
+      }),
   };
 }
 

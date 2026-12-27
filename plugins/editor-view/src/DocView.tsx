@@ -1,6 +1,8 @@
 import {
   atTop,
   ContributionBoundary,
+  createUnsavedText,
+  cutText,
   DocIcon,
   docIdOf,
   docPath,
@@ -265,6 +267,7 @@ function RecordBody({
     <div data-scroll-root="" className="flex min-h-0 grow flex-col overflow-y-auto" data-record="">
       <div className={`${pageColumnClass(false)} pt-12 pb-16`}>
         <TitleField
+          key={id}
           id={id}
           inputRef={titleRef}
           title={entry.document.title}
@@ -641,7 +644,7 @@ async function createChildPage(
   title: string,
 ): Promise<WikiLinkSuggestion | null> {
   const workspaceId = backend.info.workspaceId;
-  const name = title.trim().slice(0, 255) || "Untitled";
+  const name = cutText(title.trim(), 255) || "Untitled";
   try {
     const created = await ops.doc.create({
       workspaceId,
@@ -979,6 +982,7 @@ function DocEditor({
               className={`${pageColumnClass(fullWidth)} pt-[calc(var(--doc-rem)*3)] in-data-collection:pt-3`}
             >
               <TitleField
+                key={id}
                 id={id}
                 inputRef={titleRef}
                 title={entry.document.title}
@@ -1121,23 +1125,25 @@ function TitleField({
   const shown = (t: string) => (t === "Untitled" ? "" : t);
   const [value, setValue] = useState(shown(title));
   const focused = useRef(false);
-  // What was typed since the last rename; null when it is written.
-  const pending = useRef<string | null>(null);
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const latest = useRef({ title, value, mounted: true });
-  useLayoutEffect(() => {
-    latest.current = { title, value, mounted: true };
-  });
-  useEffect(
-    () => () => {
-      latest.current.mounted = false;
-    },
-    [],
+  const [unsaved] = useState(() =>
+    createUnsavedText({
+      write: (next) =>
+        ops.doc.rename({ id, title: next }, { coalesce: `title:${id}`, label: "Rename document" }),
+      onFailed({ text, error, retry }) {
+        app.notify({
+          title: `The title “${cutText(text, 60)}” is not saved`,
+          description: error instanceof Error ? error.message : String(error),
+          kind: "error",
+          action: { label: "Try again", onPress: retry },
+        });
+      },
+    }),
   );
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
-    if (!focused.current) setValue(shown(title));
-  }, [title]);
+    if (!focused.current && unsaved.get() === null) setValue(shown(title));
+  }, [title, unsaved]);
 
   useEffect(() => {
     if (autoFocus) ref.current?.focus();
@@ -1147,29 +1153,15 @@ function TitleField({
   const flush = () => {
     if (timer.current) clearTimeout(timer.current);
     timer.current = null;
-    const next = pending.current;
-    pending.current = null;
+    const next = unsaved.get();
     if (next === null) return;
-    const trimmed = cleanTitle(next);
-    if (!trimmed || trimmed === title) {
-      clearTitleDraft(id, trimmed);
+    if (!next || next === title) {
+      unsaved.drop();
+      clearTitleDraft(id, next);
       return;
     }
-    void ops.doc
-      .rename({ id, title: trimmed }, { coalesce: `title:${id}`, label: "Rename document" })
-      .catch((error: unknown) => {
-        app.notify({
-          title: "Could not rename",
-          description: error instanceof Error ? error.message : String(error),
-          kind: "error",
-        });
-        // Back to the stored title, unless typing has moved on since.
-        const now = latest.current;
-        if (now.mounted && pending.current === null && cleanTitle(now.value) === trimmed) {
-          setValue(shown(now.title));
-        }
-      })
-      .finally(() => clearTitleDraft(id, trimmed));
+    // The tab shows the stored title again also when this fails; the field keeps what was typed.
+    void unsaved.save().finally(() => clearTitleDraft(id, next));
   };
   const flushRef = useRef(flush);
   useLayoutEffect(() => {
@@ -1202,6 +1194,7 @@ function TitleField({
       // Hovering the title shows what a "top" slot keeps hidden above it (page-decor's buttons).
       data-page-title=""
       rows={1}
+      maxLength={255}
       value={value}
       placeholder="Untitled"
       onFocus={() => (focused.current = true)}
@@ -1212,8 +1205,9 @@ function TitleField({
       onChange={(event) => {
         const next = event.target.value.replace(/\n/g, " ");
         setValue(next);
-        pending.current = next;
-        setTitleDraft(id, cleanTitle(next) || null);
+        const typed = cleanTitle(next);
+        unsaved.edit(typed);
+        setTitleDraft(id, typed || null);
         if (timer.current) clearTimeout(timer.current);
         timer.current = setTimeout(() => flushRef.current(), RENAME_DELAY);
       }}

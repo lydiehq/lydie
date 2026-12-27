@@ -53,7 +53,7 @@ export function FilterSheet({ open }: { open: ViewOptionsOpen }) {
       });
   });
 
-  if (!page) return null;
+  if (!page) return state.message ? <PickNote>{state.message}</PickNote> : null;
   return (
     <>
       <Stack.Screen options={{ title }} />

@@ -2,6 +2,7 @@ export * from "./access.ts";
 export * from "./activity.ts";
 export * from "./attachment-names.ts";
 export * from "./attachment-types.ts";
+export * from "./cut-text.ts";
 export * from "./dates.ts";
 export * from "./database/index.ts";
 export * from "./entities.ts";
@@ -21,6 +22,7 @@ export * from "./templates.ts";
 export * from "./web-url.ts";
 export * from "./thread.ts";
 export * from "./trash-rule.ts";
+export * from "./unsaved-text.ts";
 export * from "./version.ts";
 export { SCOPES, defineOperation, defineQuery, hasScope, mcpToolOf } from "./define.ts";
 export type {

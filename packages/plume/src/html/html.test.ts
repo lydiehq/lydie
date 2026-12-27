@@ -5,6 +5,7 @@ import type { Node as PMNode, Slice } from "prosemirror-model";
 import { expectInStep, open, preset } from "../../test/open";
 import { testSchema as schema } from "../../test/schema";
 import { standardPreset, standardSchema } from "../index";
+import dottedI from "./cases/dropped-element-after-dotted-i.json";
 import { htmlClipboard, readHTML } from "./index";
 
 // One line per block, indented by depth; marks wrap their text as <mark>…</mark>.
@@ -33,10 +34,11 @@ function outline(slice: Slice): string[] {
   return lines;
 }
 
-test("text after a style element is kept whole behind letters that lower case makes longer", () => {
-  const html = `<p>${"İ".repeat(30)}</p><style>p { color: red }</STYLE><p>after it</p>`;
-  const slice = readHTML(html, schema);
-  expect(outline(slice)).toEqual([`paragraph ${"İ".repeat(30)}`, "paragraph after it"]);
+// Cases as data, for the other ports of this parser. `wrong` is what a parser with the mistake gives.
+test.each(dottedI.cases)("a dropped element behind letters longer in lower case: $name", (each) => {
+  const paragraphs: string[] = [];
+  readHTML(each.html, schema).content.forEach((node) => void paragraphs.push(node.textContent));
+  expect(paragraphs).toEqual(each.paragraphs);
 });
 
 describe("HTML other apps put on the pasteboard", () => {
