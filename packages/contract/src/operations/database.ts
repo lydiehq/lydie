@@ -4,6 +4,7 @@ import {
   Automation,
   Database,
   DatabaseDefinition,
+  DatabaseOwner,
   DatabaseProperty,
   DatabaseSource,
   DatabaseView,
@@ -24,6 +25,7 @@ import {
   ViewType,
   ViewWindow,
 } from "../database/entities.ts";
+import { OwnedDatabaseState, OwnedPlan, OwnerKey } from "../database/owned.ts";
 import { defineOperation, defineQuery } from "../define.ts";
 import {
   Document,
@@ -154,6 +156,45 @@ export const databaseRestore = defineOperation({
   rest: { method: "POST", path: "/databases/{id}/restore" },
   mcp: { none: "Restoring is done in the app; undo_session reverts an agent's own changes." },
   cli: { command: ["db", "restore"], args: ["id"] },
+});
+
+export const databaseSetOwner = defineOperation({
+  id: "database.setOwner",
+  summary: "Set the plugin a database belongs to",
+  description:
+    "Marks a database as the one a plugin shows through a page of its own (owner: its plugin, " +
+    "key, the properties it reads by role, and whether the page tree leaves it out), or makes " +
+    "it an ordinary database again (null). While a database has an owner, the properties its " +
+    "roles name cannot be deleted or change type, and it cannot be turned back into a page; " +
+    "its rows, its other properties and its views stay free to change.",
+  input: z.object({ id: Uuid, owner: DatabaseOwner.nullable() }),
+  output: Database,
+  ...write,
+  destructive: false,
+  idempotent: true,
+  rest: { method: "PUT", path: "/databases/{id}/owner" },
+  mcp: { none: "Which plugin a database belongs to is set by the plugin, in the app." },
+  cli: { command: ["db", "owner"], args: ["id"] },
+});
+
+export const databaseEnsureOwned = defineOperation({
+  id: "database.ensureOwned",
+  summary: "Find or create a plugin's database",
+  description:
+    "Returns the database a plugin owns in a workspace, found by its owner and never by its " +
+    "title. Creates it from the plan when there is none (hosted: in the caller's private " +
+    "section), and adds a planned property back when its role has lost it. One that is in the " +
+    "trash is returned as trashed and nothing is created: restore it with doc.restore.",
+  input: z.object({ workspaceId: WorkspaceId, owner: OwnerKey, plan: OwnedPlan }),
+  output: z.object({ state: OwnedDatabaseState, definition: DatabaseDefinition }),
+  scopes: ["docs:write"],
+  destructive: false,
+  idempotent: true,
+  undo: "inverse",
+  composite: true,
+  rest: { method: "POST", path: "/workspaces/{workspaceId}/owned-databases" },
+  mcp: { none: "A plugin's database is made by the plugin's own tools." },
+  cli: { command: ["db", "ensure-owned"], args: ["workspaceId"] },
 });
 
 export const databaseSetDefinition = defineOperation({

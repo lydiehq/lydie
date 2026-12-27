@@ -1,4 +1,5 @@
 export * from "./entities.ts";
+export * from "./owned.ts";
 // `toBase` / `fromBase` (the file's text) are in `@lydie/contract/files`.
 export {
   BASE_FORMAT_VERSION,

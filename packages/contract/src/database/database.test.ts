@@ -431,6 +431,30 @@ describe(".base files", () => {
     expect(read.definition.views.length).toBe(def.views.length);
   });
 
+  it("keeps a collection's owner in the lydie block", () => {
+    const base = definition();
+    const owner = {
+      plugin: "tasks",
+      key: "tasks",
+      roles: { due: P.due.id, status: P.status.id },
+      hidden: true,
+    };
+    const def = { ...base, config: { ...base.config, owner } };
+    const text = toBase(def, { folder: "Tasks" });
+    const yaml = parseYaml(text) as { lydie: Record<string, unknown> };
+    expect(yaml.lydie.owner).toEqual(owner);
+    expect(fromBase(text, { newId }).definition.config.owner).toEqual(owner);
+
+    yaml.lydie.owner = { ...owner, roles: { due: P.due.id, status: id(999) } };
+    expect(fromBaseObjectText(yaml).definition.config.owner?.roles).toEqual({ due: P.due.id });
+
+    yaml.lydie.owner = { plugin: "Not An Id!", key: "tasks" };
+    expect(fromBaseObjectText(yaml).definition.config.owner).toBeUndefined();
+
+    const plain = parseYaml(toBase(base, { folder: "Tasks" })) as typeof yaml;
+    expect(plain.lydie.owner).toBeUndefined();
+  });
+
   it("keeps page layouts in the lydie block", () => {
     const base = definition();
     const pageLayouts = {

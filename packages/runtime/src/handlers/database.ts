@@ -8,9 +8,12 @@ import {
   isUuid,
   LydieError,
   optionIndex,
+  ownedId,
+  ownerRoleOf,
   parseExpression,
   renameOptionInFilter,
   renameOptionInView,
+  sameOwner,
   ViewConfig,
 } from "@lydie/contract";
 import type {
@@ -18,6 +21,7 @@ import type {
   Database,
   DatabaseConfig,
   DatabaseDefinition,
+  DatabaseOwner,
   DatabaseProperty,
   DatabaseView,
   Document,
@@ -99,6 +103,29 @@ export async function definitionOf(tx: Tx, id: string): Promise<DatabaseDefiniti
   const { database } = await requireDatabase(tx, id);
   const [properties, views] = await Promise.all([dbs(tx).properties(id), dbs(tx).views(id)]);
   return { database, properties, views };
+}
+
+// What an owned database refuses (LYD-712): losing a property its plugin reads, or its being a
+// database. Against accidents, not a boundary: setOwner lifts it. The file bridge writes what the
+// folder says, and the owner's next ensureOwned repairs it.
+const guarded = (ctx: MutationContext) => ctx.actor.type !== "system";
+
+function refuseBound(
+  ctx: MutationContext,
+  database: Database | null,
+  p: Pick<DatabaseProperty, "id" | "name">,
+  what: string,
+) {
+  const owner = database?.config.owner;
+  if (!owner || !guarded(ctx) || !ownerRoleOf(owner, p.id)) return;
+  throw new LydieError(
+    "forbidden",
+    `${p.name} cannot ${what}: the ${owner.plugin} plugin reads it`,
+    {
+      hint: "Give the plugin another property for this (database.setOwner), or remove the owner.",
+      details: { owner: { plugin: owner.plugin, key: owner.key }, propertyId: p.id },
+    },
+  );
 }
 
 const stamp = (ctx: MutationContext) => ({ updatedAt: ctx.now, updatedBy: ctx.actorRef });
@@ -1276,6 +1303,14 @@ export const databaseHandlers: Handlers<Operations> = {
     const database = await dbs(ctx.tx).get(input.id);
     if (!database) throw new LydieError("not_found", `Database ${input.id} not found`);
     if (database.deletedAt) return database;
+    const owner = database.config.owner;
+    if (owner && guarded(ctx)) {
+      throw new LydieError(
+        "forbidden",
+        `This database belongs to the ${owner.plugin} plugin and cannot be turned back into a page`,
+        { hint: "Remove the owner first (database.setOwner with owner: null)." },
+      );
+    }
     const patch = { deletedAt: ctx.now, ...stamp(ctx) };
     await dbs(ctx.tx).update(database.id, patch);
     ctx.inverse("database.restore", { id: database.id });
@@ -1293,6 +1328,118 @@ export const databaseHandlers: Handlers<Operations> = {
     ctx.inverse("database.delete", { id: database.id });
     changed(ctx, database.workspaceId, database.id, "database");
     return { ...database, ...patch };
+  },
+
+  async "database.setOwner"(ctx, input) {
+    const { database } = await requireDatabase(ctx.tx, input.id);
+    if (input.owner) {
+      const live = await dbs(ctx.tx).properties(database.id);
+      for (const [role, id] of Object.entries(input.owner.roles)) {
+        if (!live.some((p) => p.id === id)) {
+          throw new LydieError(
+            "invalid_input",
+            `The ${role} role names a property this database does not have`,
+          );
+        }
+      }
+    }
+    const config: DatabaseConfig = { ...database.config };
+    if (input.owner) config.owner = input.owner;
+    else delete config.owner;
+    if (JSON.stringify(config) === JSON.stringify(database.config)) return database;
+    await dbs(ctx.tx).update(database.id, { config, ...stamp(ctx) });
+    ctx.inverse("database.setOwner", { id: database.id, owner: database.config.owner ?? null });
+    changed(ctx, database.workspaceId, database.id, "database");
+    return { ...database, config, ...stamp(ctx) };
+  },
+
+  // Composite: its steps are logged and replayed on their own, with the ids derived here.
+  async "database.ensureOwned"(ctx, input) {
+    const store = dbs(ctx.tx);
+    const { workspaceId: ws, owner: key, plan } = input;
+    const derived = ownedId(ws, key, "database");
+    const marked = (await store.list(ws))
+      .filter((d) => !d.deletedAt && sameOwner(d.config.owner, key))
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
+    // An app from before owners rewrites the settings without the marker: the derived id still
+    // says whose it is.
+    const unmarked = await store.get(derived);
+    if (unmarked && !unmarked.deletedAt && !unmarked.config.owner) marked.push(unmarked);
+    let found: Database | undefined;
+    let trashed: Database | undefined;
+    for (const database of marked) {
+      const doc = await ctx.tx.docs.get(database.id);
+      if (!doc || doc.workspaceId !== ws) continue;
+      if (!doc.deletedAt) {
+        found = database;
+        break;
+      }
+      trashed ??= database;
+    }
+    if (!found && trashed) {
+      const [properties, views] = await Promise.all([
+        store.properties(trashed.id),
+        store.views(trashed.id),
+      ]);
+      return { state: "trashed" as const, definition: { database: trashed, properties, views } };
+    }
+
+    const id = found?.id ?? ((await ctx.tx.docs.get(derived)) ? ctx.ids.uuid() : derived);
+    if (!found) {
+      const fresh = id === derived;
+      await ctx.exec("database.create", {
+        workspaceId: ws,
+        id,
+        title: plan.title,
+        teamspaceId: null,
+        viewType: plan.viewType,
+        ...(fresh
+          ? { titlePropertyId: ownedId(ws, key, "title"), viewId: ownedId(ws, key, "view") }
+          : {}),
+      });
+    }
+
+    const roles: DatabaseOwner["roles"] = { ...found?.config.owner?.roles };
+    const live = await store.properties(id);
+    for (const planned of plan.properties) {
+      const bound = roles[planned.role];
+      if (bound && live.some((p) => p.id === bound)) continue;
+      const wanted = ownedId(ws, key, `role:${planned.role}`);
+      const earlier = await store.property(wanted);
+      if (earlier?.databaseId === id && earlier.type === planned.type) {
+        const keyFree = !live.some((p) => p.id !== earlier.id && p.key === earlier.key);
+        if (!earlier.deletedAt || keyFree) {
+          if (earlier.deletedAt) await ctx.exec("database.restoreProperty", { id: wanted });
+          roles[planned.role] = wanted;
+          continue;
+        }
+      }
+      const propertyId = earlier ? ctx.ids.uuid() : wanted;
+      const keyTaken = planned.key !== undefined && live.some((p) => p.key === planned.key);
+      const added = (await ctx.exec("database.addProperty", {
+        databaseId: id,
+        id: propertyId,
+        name: planned.name,
+        type: planned.type,
+        ...(planned.key !== undefined && !keyTaken ? { key: planned.key } : {}),
+        ...(planned.config ? { config: planned.config } : {}),
+      })) as DatabaseProperty;
+      live.push(added);
+      roles[planned.role] = propertyId;
+    }
+
+    const owner: DatabaseOwner = {
+      ...key,
+      roles,
+      hidden: found?.config.owner?.hidden ?? true,
+    };
+    if (JSON.stringify(owner) !== JSON.stringify(found?.config.owner)) {
+      await ctx.exec("database.setOwner", { id, owner });
+    }
+    return {
+      state: found ? ("found" as const) : ("created" as const),
+      definition: await definitionOf(ctx.tx, id),
+    };
   },
 
   async "database.setDefinition"(ctx, input) {
@@ -1317,6 +1464,11 @@ export const databaseHandlers: Handlers<Operations> = {
       }
     };
     keys(input.definition.properties);
+    for (const p of before.properties) {
+      const next = input.definition.properties.find((x) => x.id === p.id);
+      if (!next) refuseBound(ctx, database, p, "be deleted");
+      else if (next.type !== p.type) refuseBound(ctx, database, p, "change type");
+    }
 
     // Properties: update, restore or create in the given order; delete the rest.
     const propKeys = generateNKeysBetween(null, null, input.definition.properties.length);
@@ -1656,6 +1808,8 @@ export const databaseHandlers: Handlers<Operations> = {
   async "database.changePropertyType"(ctx, input) {
     const p = await requireProperty(ctx.tx, input.id);
     if (p.type === input.type && !input.config) return { property: p, converted: 0 };
+    if (p.type !== input.type)
+      refuseBound(ctx, await dbs(ctx.tx).get(p.databaseId), p, "change type");
     // Reads every row (options built from their values) and converts them: one rewrite.
     const info: SchemaRewrite = { databaseId: p.databaseId, propertyId: p.id, reason: "type" };
     return rewriting(ctx, info, () => changePropertyType(ctx, p, input));
@@ -1678,6 +1832,7 @@ export const databaseHandlers: Handlers<Operations> = {
     if (p.deletedAt) return p;
     if (p.type === "title")
       throw new LydieError("invalid_input", "The title property cannot be deleted");
+    refuseBound(ctx, await dbs(ctx.tx).get(p.databaseId), p, "be deleted");
     await dbs(ctx.tx).updateProperty(p.id, { deletedAt: ctx.now, ...stamp(ctx) });
     ctx.inverse("database.restoreProperty", { id: p.id });
     changed(ctx, p.workspaceId, p.databaseId, "properties");
