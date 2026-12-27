@@ -222,8 +222,12 @@ through `CollabApi.prefetch`. Test: `warm-bodies.test.ts`.
 - `vite-startup.ts` (a Vite plugin) adds to `index.html`: modulepreloads for the app's chunks
   (`mount.tsx` and what it imports), a preload of Inter latin, and a data block (`lydie-preloads`)
   listing the browser-only files: the in-page database's chunks, PowerSync's database worker, its
-  SQLite build and WASM. `early.ts` turns the block into `<link rel=preload>`s (low priority for the
-  worker files) only where there is no desktop shell, so an Electron window does not fetch them.
+  SQLite build and WASM, the lazy chunks an open page renders at once (`FIRST_SCREEN`: the
+  properties panel, a collection's views) and, marked `hosted`, what a hosted window loads on its
+  way (`HOSTED`: `hosted-lazy.ts`, the editor's Yjs binding). `early.ts` turns the block into
+  `<link rel=preload>`s (low priority for the worker files) only where there is no desktop shell,
+  so an Electron window does not fetch them, and the hosted ones only for a hosted window. The
+  service worker precaches all of them, so a hosted workspace also opens offline after an update.
 - Measures: `lydie:open-index` (the database), `lydie:open-store` (the folder: the database and
   the index of the folder), `lydie:move-into-folder`, `lydie:compose`, `lydie:start-app`, and the
   `lydie:ready` mark. Reopening (Chromium, M-series Mac): 500 notes in about 85 ms of which the
