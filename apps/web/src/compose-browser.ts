@@ -390,9 +390,18 @@ export async function composeBrowser(
   const { scope } = decision;
   let { wanted } = decision;
   const notice = decision.notice ?? undefined;
+  // The synced database `early.ts` opened, for the hosted composition to take once.
+  let earlyHosted = early.store?.mode === "synced" ? early.store : null;
+  const takeEarlyHosted = () => {
+    const taken = earlyHosted;
+    earlyHosted = null;
+    taken?.handOver();
+    return taken;
+  };
   if (scope.kind === "hosted") {
     try {
       const hosted = await composeHosted({
+        early: takeEarlyHosted,
         platform,
         session,
         scopes,
@@ -426,6 +435,10 @@ export async function composeBrowser(
     }
   }
 
+  // Opened for a hosted window that did not come about.
+  void takeEarlyHosted()
+    ?.opening.then((store) => store.close())
+    .catch(() => {});
   await holdLocalLock();
   const workspace: WorkspaceRecord & { created: boolean } = options.benchmark
     ? { id: BENCH_WORKSPACE, name: "Benchmark", folder: true, created: false }
@@ -524,6 +537,7 @@ export async function composeBrowser(
 
 // A hosted window: the user's synced database, the sync engine and the collab pool.
 async function composeHosted(options: {
+  early: () => NonNullable<ReturnType<typeof takeEarly>["store"]> | null;
   platform: Platform;
   session: Session;
   scopes: ReturnType<typeof createScopePreference>;
@@ -549,7 +563,13 @@ async function composeHosted(options: {
         version: LYDIE_VERSION,
         secrets: platform.secrets,
         session,
-        openStore: ({ dbFilename, mode }) => openWebStore({ dbFilename, mode }),
+        openStore({ dbFilename, mode }) {
+          const early = options.early();
+          if (early?.dbFilename === dbFilename) return early.opening;
+          // Someone else's: the session changed between the page's first lines and here.
+          void early?.opening.then((store) => store.close()).catch(() => {});
+          return openWebStore({ dbFilename, mode });
+        },
         createRuntime: ({ store, actor, versions }) =>
           createRuntime<Operations>({
             ...store.ports,

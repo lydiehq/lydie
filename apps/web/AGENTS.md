@@ -211,7 +211,11 @@ through `CollabApi.prefetch`. Test: `warm-bodies.test.ts`.
   `urlNamesHosted` in `src/routes.ts`, which `scope.test.ts` checks against `linkedScope`) and, if
   so, takes the single-tab lock and starts `openWebStore` (the folder's index, or the database a
   workspace from before folders still lives in) before the app's code is evaluated. A window
-  that turns out to open it later takes the lock then (`holdLocalLock`). Then
+  that turns out to open it later takes the lock then (`holdLocalLock`). A window that names a
+  hosted workspace starts the synced database of the stored session's user the same way
+  (`expectedHostedDatabase`: the user id read from `localStorage`, no session yet);
+  `composeHosted` takes it when the session names the same database, and it is closed when the
+  window opens something else after all. Then
   it imports `src/mount.tsx` (the app), which starts `bootOnce` (`src/boot.ts`: compose, then
   `startApp`) before React renders: what is shown waits for the boot, the boot does not wait for
   what is shown (the desktop app lock only gates what is shown).
