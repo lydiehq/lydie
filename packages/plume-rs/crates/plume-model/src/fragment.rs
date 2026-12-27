@@ -64,6 +64,23 @@ impl Fragment {
         Fragment::new(joined)
     }
 
+    /// Which children gave way to which of another fragment, by node identity: `start` to `old_end`
+    /// here to `start` to `new_end` there. None when they are the same nodes.
+    pub fn change_to(&self, other: &Fragment) -> Option<(usize, usize, usize)> {
+        let (a, b) = (self.nodes(), other.nodes());
+        let (mut old_end, mut new_end) = (a.len(), b.len());
+        let mut start = children::shared_start(a, b).0;
+        let ahead = a.iter_from(start).zip(b.iter_from(start));
+        start += ahead.take_while(|(a, b)| a.ptr_eq(b)).count();
+        let most = (old_end - start).min(new_end - start);
+        let shared = children::shared_end(a, b).0.min(most);
+        let behind = a.iter().rev().zip(b.iter().rev()).take(most).skip(shared);
+        let same = shared + behind.take_while(|(a, b)| a.ptr_eq(b)).count();
+        old_end -= same;
+        new_end -= same;
+        (start != old_end || start != new_end).then_some((start, old_end, new_end))
+    }
+
     pub fn ptr_eq(&self, other: &Fragment) -> bool {
         Arc::ptr_eq(&self.0, &other.0)
     }

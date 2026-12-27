@@ -1,6 +1,6 @@
 # AGENTS.md - plume-rs
 
-The native engine for Plume, checked against ProseMirror. Read `README.md` first. Licence: MIT, with
+The native engine for Plume, checked against ProseMirror and `packages/plume/src`. Read `README.md` first. Licence: MIT, with
 ProseMirror's notice in `LICENSE-prosemirror`.
 
 - ProseMirror's JavaScript is the reference, quirks included. A difference is fixed in the Rust,
@@ -10,12 +10,17 @@ ProseMirror's notice in `LICENSE-prosemirror`.
   a bug.
 - Which `Arc` it is matters: return the same node, fragment or mark set where JavaScript does.
 - Text is UTF-16 (`Str`). No serde_json for documents: it refuses half a surrogate pair.
-- No dependency is needed so far; do not read or copy the `prosemirror` crate or other ports.
-- After a change: `cargo test`, `cargo clippy --all-targets`, `cargo build --release`, `bun test ./harness
---timeout 120000`, and a few minutes of `bun harness/fuzz.ts`.
+- `regress` (JavaScript's patterns) is the only dependency; do not read or copy the `prosemirror`
+  crate or other ports.
+- A change to `packages/plume/src` or its definitions is carried over in the same change: `cargo test`
+  replays the recordings, `bun harness/fuzz-plume.ts` finds the rest. A new intent, command or host
+  method goes into `generate-intents.ts` with a planted bug.
+- After a change: `cargo test`, `cargo clippy --all-targets`, `cargo build --release`, `bun run test:native`,
+  `bun run test:gate` (slow), and a few minutes of `bun harness/fuzz.ts` and `fuzz-plume.ts`.
 - When the pinned ProseMirror versions change, the tests under `tests/upstream` and the code follow in the
   same change.
-- `package.json` makes the harness a workspace package: the repository's `test` and `typecheck` run its
-  Bun part (the native half when the library is built), never `cargo test`.
+- `package.json` makes the harness a workspace package: the repository's `test` and `typecheck` run
+  only what needs no library. CI runs `test:cargo` (which counts against `harness/floors.json`) and `test:native` too,
+  and both fail without Rust: they never skip.
 - Something new in state, history or commands goes into `session.ts` and `session.rs`, the generator and
   the planted bugs, as operations on a document do.

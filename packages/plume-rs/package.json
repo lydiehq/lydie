@@ -5,9 +5,14 @@
   "license": "MIT",
   "type": "module",
   "scripts": {
-    "test": "bun test --timeout 120000 ./harness",
+    "test": "bun test --timeout 60000 ./harness/harness.test.ts",
+    "test:cargo": "bun harness/cargo.ts",
+    "test:native": "bun test --timeout 300000 ./harness/native.test.ts ./harness/plume.test.ts",
+    "test:gate": "bun test ./harness/gate.test.ts",
     "typecheck": "bun check",
     "fuzz": "bun harness/fuzz.ts",
+    "fuzz:plume": "bun harness/fuzz-plume.ts",
+    "mutants": "bun harness/mutants-cargo.ts",
     "bench": "bun harness/bench.ts"
   },
   "dependencies": {

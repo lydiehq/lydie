@@ -5,6 +5,7 @@ import type { Mismatch } from "./compare";
 import { jsEngine, prosemirror, runCase } from "./engine";
 import type { Engine, Input } from "./engine";
 import { generateCase } from "./generate";
+import type { Kind } from "./generate";
 import { loadModules } from "./modules";
 import { mutants } from "./mutants";
 import { mixSeed } from "./random";
@@ -16,14 +17,15 @@ export async function findMutants(
   seed: number,
   limit: number,
   onFound?: (found: Found, engine: Engine, schema: Json, input: Input) => void,
+  { kind = "any", names = Object.keys(mutants) }: { kind?: Kind; names?: string[] } = {},
 ): Promise<Found[]> {
   const open = await Promise.all(
-    Object.entries(mutants).map(async ([name, edits]) => jsEngine(name, await loadModules(edits))),
+    names.map(async (name) => jsEngine(name, await loadModules(mutants[name]!))),
   );
   const found: Found[] = [];
   let operations = 0;
   for (let i = 0; i < limit && open.length; i++) {
-    const { schema, input, expected } = generateCase(mixSeed(seed, i));
+    const { schema, input, expected } = generateCase(mixSeed(seed, i), 8, kind);
     const parsed = JSON.parse(input) as Input;
     operations += parsed.ops.length;
     for (const engine of [...open]) {
@@ -57,5 +59,5 @@ if (import.meta.main) {
   const missed = results.filter(({ mismatch }) => !mismatch);
   console.log(`${results.length - missed.length} of ${results.length} planted bugs found`);
   for (const { name } of missed) console.log(`MISSED ${name}`);
-  process.exit(missed.length ? 1 : 0);
+  process.exit(missed.length || !results.length ? 1 : 0);
 }

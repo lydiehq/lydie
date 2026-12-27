@@ -19,11 +19,14 @@ impl Str {
     }
 
     pub fn to_string_lossy(&self) -> String {
+        if self.0.iter().all(|unit| *unit < 0x80) {
+            return self.0.iter().map(|unit| char::from(*unit as u8)).collect();
+        }
         String::from_utf16_lossy(&self.0)
     }
 
     pub fn is(&self, other: &str) -> bool {
-        other.encode_utf16().eq(self.0.iter().copied())
+        self.0.len() <= other.len() && other.encode_utf16().eq(self.0.iter().copied())
     }
 }
 
@@ -43,6 +46,9 @@ impl Deref for Str {
 
 impl From<&str> for Str {
     fn from(text: &str) -> Str {
+        if text.is_ascii() {
+            return Str(text.bytes().map(u16::from).collect());
+        }
         Str(text.encode_utf16().collect())
     }
 }

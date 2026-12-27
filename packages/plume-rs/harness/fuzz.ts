@@ -9,7 +9,7 @@ import { jsEngine, prosemirror, runCase } from "./engine";
 import type { Input } from "./engine";
 import { generateCase } from "./generate";
 import type { Kind } from "./generate";
-import { nativeEngine, nativeLibrary } from "./native";
+import { nativeEngine, requireLibrary } from "./native";
 import { mixSeed } from "./random";
 import type { Json } from "./runner";
 
@@ -29,9 +29,7 @@ const { values } = parseArgs({
 type Stats = { cases: number; operations: number; mismatches: number };
 
 async function work(worker: number): Promise<Stats> {
-  const file = nativeLibrary();
-  if (!file) throw new Error("No native library: run `cargo build --release` first");
-  const native = nativeEngine(file);
+  const native = nativeEngine(requireLibrary());
   const reference = jsEngine("prosemirror", prosemirror);
   const end = performance.now() + Number(values.minutes) * 60_000;
   const stats: Stats = { cases: 0, operations: 0, mismatches: 0 };
@@ -104,5 +102,6 @@ if (values.worker !== undefined) {
     `seed ${values.seed}: ${total.cases} cases, ${total.operations} operations, ` +
       `${total.mismatches} mismatches in ${minutes} minutes, ${workers.length} workers`,
   );
-  process.exit(total.crashed || total.mismatches ? 1 : 0);
+  if (!total.cases) console.error("Nothing was run");
+  process.exit(total.crashed || total.mismatches || !total.cases ? 1 : 0);
 }

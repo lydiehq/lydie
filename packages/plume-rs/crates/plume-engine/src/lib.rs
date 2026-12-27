@@ -1,0 +1,30 @@
+//! Plume's engine: a document edited through view intents, by a definition that is data. It must do
+//! exactly what `packages/plume/src` does, so the code follows it function by function.
+
+// Names are JavaScript's: `to_pos` and `to_point` find what they need on the way.
+#![allow(clippy::wrong_self_convention)]
+
+mod block_selection;
+mod changes;
+mod commands;
+mod decorations;
+pub mod definition;
+mod find;
+mod format;
+mod grid;
+mod host;
+mod keys;
+mod lines;
+mod model;
+pub mod names;
+mod patch;
+mod quote;
+mod rules;
+mod session;
+mod text;
+pub mod types;
+mod util;
+
+pub use host::Host;
+pub use patch::{edit_natively, marks_at};
+pub use session::{Session, SessionConfig};

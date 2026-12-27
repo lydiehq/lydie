@@ -47,7 +47,7 @@ let root: string | undefined;
 let copies = 0;
 
 // ProseMirror's packages as a copy of their own, with edits.
-export async function loadModules(edits: readonly Edit[]): Promise<Modules> {
+export function copyModules(edits: readonly Edit[]): string {
   if (!root) {
     const made = mkdtempSync(join(tmpdir(), "plume-rs-"));
     process.on("exit", () => rmSync(made, { recursive: true, force: true }));
@@ -71,6 +71,11 @@ export async function loadModules(edits: readonly Edit[]): Promise<Modules> {
     sources[file] = parts.join(replace);
   }
   for (const name of packages) writeFileSync(join(dir, `${name}.mjs`), sources[name]);
+  return dir;
+}
+
+export async function loadModules(edits: readonly Edit[]): Promise<Modules> {
+  const dir = copyModules(edits);
   const load = async (name: Package): Promise<unknown> => await import(join(dir, `${name}.mjs`));
   return {
     model: (await load("model")) as Modules["model"],

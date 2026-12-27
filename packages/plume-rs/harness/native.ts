@@ -11,6 +11,12 @@ export function nativeLibrary(): string | null {
   return files.find((file) => existsSync(file)) ?? null;
 }
 
+export function requireLibrary(): string {
+  const file = nativeLibrary();
+  if (!file) throw new Error(`No library in ${target}: run \`cargo build --release\` first`);
+  return file;
+}
+
 export type Native = Engine & { call(method: string, input: string): string };
 
 export function nativeEngine(file: string): Native {

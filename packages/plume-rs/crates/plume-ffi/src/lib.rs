@@ -1,27 +1,37 @@
 //! The library's boundary: one call that takes a method's name and bytes and gives bytes back.
 //! What goes over it is JSON.
 
+mod plume;
 mod runner;
 mod session;
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::sync::{Mutex, PoisonError};
+use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
+use plume_engine::Host;
 use plume_model::{Error, Result, Schema, Value, json};
+use plume_state::Clock;
 
 pub use runner::{Runner, failure};
 pub use session::Session;
 
 static SCHEMAS: Mutex<Vec<Schema>> = Mutex::new(Vec::new());
 
-/// The methods:
+static HOST: LazyLock<Mutex<Host>> = LazyLock::new(Mutex::default);
+
+/// The engine's methods are `plume_engine::Host`'s, with a JSON array of arguments. An error is
+/// `{ error, message }`. The harness has these besides:
 /// - `schema`: a schema's spec in, `{ id }` or `{ error }` out. A schema stays open.
 /// - `echo`: any JSON in, the same out, as `JSON.stringify(JSON.parse(input))` has it.
+/// - `check`: `{ text }` of a definition in, its problems as `[path, message]` out.
+/// - `matches`: `{ pattern, texts }` in, for each text the ranges of the first match's groups out.
+/// - `clock`: milliseconds in; sessions opened from then on have this time until the next call.
 /// - `run`: `{ schema, doc, ops }` in, the result of each operation out.
 pub fn call(method: &str, input: &[u8]) -> Vec<u8> {
     let result = catch_unwind(AssertUnwindSafe(|| dispatch(method, input)));
     let value = match result {
-        Ok(Ok(value)) => value,
+        Ok(Ok(out)) => return out,
         Ok(Err(error)) => failure(&error),
         Err(panic) => {
             let message = panic.downcast_ref::<String>().map(String::as_str);
@@ -35,24 +45,43 @@ pub fn call(method: &str, input: &[u8]) -> Vec<u8> {
     out
 }
 
-fn dispatch(method: &str, input: &[u8]) -> Result<Value> {
+fn dispatch(method: &str, input: &[u8]) -> Result<Vec<u8>> {
     let input = json::parse(input)?;
     let mut schemas = SCHEMAS.lock().unwrap_or_else(PoisonError::into_inner);
-    match method {
+    let answer = match method {
         "schema" => {
             schemas.push(Schema::new(&input)?);
-            Ok(Value::object([("id", (schemas.len() - 1).into())]))
+            Value::object([("id", (schemas.len() - 1).into())])
         }
-        "echo" => Ok(input),
+        "echo" => input,
+        "check" => plume::check(&input),
+        "matches" => plume::matches(&input)?,
+        "clock" => {
+            static NOW: AtomicI64 = AtomicI64::new(0);
+            NOW.store(input.as_int().unwrap_or(0), Ordering::Relaxed);
+            let clock: Clock = Arc::new(|| NOW.load(Ordering::Relaxed));
+            HOST.lock().unwrap_or_else(PoisonError::into_inner).clock = Some(clock);
+            Value::Null
+        }
         "run" => {
             let id = input.get("schema").as_int().and_then(|id| usize::try_from(id).ok());
             let schema = id.and_then(|id| schemas.get(id).copied());
             drop(schemas);
-            let schema = schema.ok_or_else(|| Error::range("No such schema"))?;
-            Ok(run(schema, &input))
+            run(schema.ok_or_else(|| Error::range("No such schema"))?, &input)
         }
-        _ => Err(Error::range(format!("No method {method}"))),
-    }
+        _ => {
+            drop(schemas);
+            let mut host = HOST.lock().unwrap_or_else(PoisonError::into_inner);
+            let answer = host.call(method, input.as_array().unwrap_or_default());
+            return Ok(answer.unwrap_or_else(|error| {
+                let (kind, message) = (error.kind().name().into(), error.message().into());
+                Value::object([("error", kind), ("message", message)]).to_json().into_bytes()
+            }));
+        }
+    };
+    let mut out = Vec::new();
+    json::write(&answer, &mut out);
+    Ok(out)
 }
 
 /// The operations of a case, one after the other on one document, or on one editor's state when

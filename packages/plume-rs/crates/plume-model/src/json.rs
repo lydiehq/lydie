@@ -1,6 +1,7 @@
 //! `JSON.parse` and `JSON.stringify`, with half surrogate pairs in strings: both write them as
 //! `\ud83d`, which no crate for UTF-8 strings can read.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use crate::error::{Error, ErrorKind, Result};
@@ -11,7 +12,7 @@ const MAX_DEPTH: usize = 1000;
 
 pub fn parse(json: &[u8]) -> Result<Value> {
     let text = std::str::from_utf8(json).map_err(|_| syntax("not UTF-8", 0))?;
-    let mut parser = Parser { bytes: text.as_bytes(), text, at: 0 };
+    let mut parser = Parser { bytes: text.as_bytes(), text, at: 0, names: HashMap::new() };
     let value = parser.value(0)?;
     parser.space();
     if parser.at < parser.bytes.len() {
@@ -28,9 +29,11 @@ struct Parser<'a> {
     bytes: &'a [u8],
     text: &'a str,
     at: usize,
+    /// Property names read so far, which a document repeats in every node.
+    names: HashMap<&'a str, Str>,
 }
 
-impl Parser<'_> {
+impl<'a> Parser<'a> {
     fn space(&mut self) {
         while matches!(self.bytes.get(self.at), Some(b' ' | b'\t' | b'\n' | b'\r')) {
             self.at += 1;
@@ -84,7 +87,7 @@ impl Parser<'_> {
                 if self.peek() != Some(b'"') {
                     return Err(syntax("no property name", self.at));
                 }
-                let key = self.string()?;
+                let key = self.name()?;
                 self.space();
                 if !self.eat(b':') {
                     return Err(syntax("no colon", self.at));
@@ -148,6 +151,21 @@ impl Parser<'_> {
         number.map(Value::Number).map_err(|_| syntax("bad number", start))
     }
 
+    fn name(&mut self) -> Result<Str> {
+        let start = self.at;
+        let text: &'a str = self.text;
+        let end = text[start + 1..].find('"').map_or(start, |length| start + 1 + length);
+        if let Some(known) = self.names.get(&text[start..end]) {
+            self.at = end + 1;
+            return Ok(known.clone());
+        }
+        let name = self.string()?;
+        if self.at == end + 1 && self.names.len() < 1000 {
+            self.names.insert(&text[start..end], name.clone());
+        }
+        Ok(name)
+    }
+
     fn string(&mut self) -> Result<Str> {
         self.at += 1;
         let mut out: Vec<u16> = Vec::new();
@@ -156,8 +174,12 @@ impl Parser<'_> {
             let byte = self.peek().ok_or_else(|| syntax("string not closed", self.at))?;
             match byte {
                 b'"' | b'\\' => {
-                    out.extend(self.text[plain..self.at].encode_utf16());
+                    let run = &self.text[plain..self.at];
                     self.at += 1;
+                    if byte == b'"' && out.is_empty() {
+                        return Ok(run.into());
+                    }
+                    out.extend(run.encode_utf16());
                     if byte == b'"' {
                         return Ok(out.into());
                     }
@@ -234,7 +256,10 @@ pub fn write(value: &Value, out: &mut Vec<u8>) {
 
 pub fn write_string(units: &[u16], out: &mut Vec<u8>) {
     out.push(b'"');
-    for unit in char::decode_utf16(units.iter().copied()) {
+    let is_plain = |unit: &u16| matches!(*unit, 0x20..0x80 if *unit != 0x22 && *unit != 0x5c);
+    let plain = units.iter().position(|unit| !is_plain(unit)).unwrap_or(units.len());
+    out.extend(units[..plain].iter().map(|unit| *unit as u8));
+    for unit in char::decode_utf16(units[plain..].iter().copied()) {
         match unit {
             Ok('"') => out.extend_from_slice(b"\\\""),
             Ok('\\') => out.extend_from_slice(b"\\\\"),

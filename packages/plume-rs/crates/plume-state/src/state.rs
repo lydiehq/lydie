@@ -119,6 +119,10 @@ impl EditorState {
         self.scroll_to_selection
     }
 
+    pub fn clock(&self) -> Clock {
+        self.config.clock.clone()
+    }
+
     pub fn now(&self) -> i64 {
         (self.config.clock)()
     }

@@ -6,12 +6,22 @@ import type { SchemaJson } from "./runner";
 
 const packages = join(import.meta.dir, "../..");
 
+type Spec = { name: string };
+type ListedSchema = { topNode: string; nodes: Spec[]; marks?: Spec[] };
+
 // The schema in a Plume definition (packages/plume/SPEC.md), read as a file: Lydie's are fixtures
 // here, and gone once Plume has a repository of its own.
 function definitionSchema(file: string): SchemaJson | null {
   const path = join(packages, file);
   if (!existsSync(path)) return null;
-  return (JSON.parse(readFileSync(path, "utf8")) as { schema: SchemaJson }).schema;
+  const { schema } = JSON.parse(readFileSync(path, "utf8")) as { schema: ListedSchema };
+  const byName = (specs: Spec[] = []) =>
+    Object.fromEntries(specs.map(({ name, ...spec }) => [name, spec]));
+  return {
+    topNode: schema.topNode,
+    nodes: byName(schema.nodes),
+    marks: byName(schema.marks),
+  } as SchemaJson;
 }
 
 const standard = definitionSchema("plume/definitions/standard.json")!;
