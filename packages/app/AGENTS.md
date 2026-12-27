@@ -338,15 +338,12 @@ belowBase(base, pathname)
   outside the shell (menus and their underlays) holds it as it is, so a menu opened from it keeps
   it open. After a collapse the ledge waits until the pointer has been elsewhere. Opening the
   sidebar for good ends the peek at once. Test: "collapsed, the left edge…" in `shell.test.tsx`.
-  The first collapse on a device (`shell.peekHintSeen`) shows `PeekHint`: a pulsing mark on the
-  edge and "Hover the edge to show the sidebar" beside it, for 6 s or until the peek opens; it
-  never takes the pointer. Test: "the first collapse on a device…".
 - **Narrow windows** (phones, under 768 px, `NARROW` in `LydieApp.tsx`): the sidebar is a drawer
   over the content (`sidebar-drawer`, `min(300px, 85vw)`, a backdrop that closes it), never a
   column beside it, and the window starts with it closed whatever was saved (a layout effect,
   before the first paint; `apps/web/public/boot-shell.js` paints the same). It closes when the
   focused tab goes to another page, on Escape, or on a tap on the backdrop. Without a hovering
-  pointer (`(hover: none)`) there is no peek ledge and no `PeekHint`, and the sidebar's rows hide
+  pointer (`(hover: none)`) there is no peek ledge, and the sidebar's rows hide
   their shortcuts (`pointer-coarse:hidden`). Test: "on a phone the sidebar…" in `shell.test.tsx`.
 - **Framed** (`LydieApp`'s `framed`): the app fills a box on a page that is not its own (the
   try-out, `apps/web`) instead of the window. The shell takes the box's height and has layout

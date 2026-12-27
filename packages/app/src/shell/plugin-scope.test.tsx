@@ -125,8 +125,8 @@ describe("a plugin's own app", () => {
     expect(appB.storage.shared!.get("inbox")).toBe("Notes");
     expect(storage.get("plugin:shared:inbox")).toBe("Notes");
     // The shell's own keys are its plugin's ("core").
-    host.app.storage.set("shell.peekHintSeen", true);
-    expect(storage.get("plugin:core:shell.peekHintSeen")).toBe(true);
+    host.app.storage.set("shell.betaNoticeDismissed", true);
+    expect(storage.get("plugin:core:shell.betaNoticeDismissed")).toBe(true);
   });
 
   test("what another window changes reaches this window's listeners and shortcuts", async () => {
