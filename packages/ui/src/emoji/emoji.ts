@@ -1,19 +1,21 @@
 // Every emoji with its name and search words, by group. The data (emoji-data.json, written by
 // scripts/build-emoji.ts) is its own chunk, fetched the first time a picker asks.
 
+import { loadOnce } from "../load-once";
+
 export type Emoji = { emoji: string; name: string; tags: string };
 export type EmojiGroup = { name: string; emojis: Emoji[] };
 
-let loading: Promise<EmojiGroup[]> | null = null;
+const load = loadOnce(async (): Promise<EmojiGroup[]> => {
+  const data = await import("./emoji-data.json");
+  return (data.default as { name: string; emojis: string[][] }[]).map((group) => ({
+    name: group.name,
+    emojis: group.emojis.map(([emoji = "", name = "", tags = ""]) => ({ emoji, name, tags })),
+  }));
+});
 
 export function loadEmoji(): Promise<EmojiGroup[]> {
-  loading ??= import("./emoji-data.json").then((data) =>
-    (data.default as { name: string; emojis: string[][] }[]).map((group) => ({
-      name: group.name,
-      emojis: group.emojis.map(([emoji = "", name = "", tags = ""]) => ({ emoji, name, tags })),
-    })),
-  );
-  return loading;
+  return load();
 }
 
 // The same emoji with or without the "draw as emoji" selector.

@@ -123,6 +123,116 @@ describe("collab provider", () => {
     await copy.close();
   });
 
+  test("a write that failed is made up for by the next one, so nothing typed offline is lost", async () => {
+    const persistence = createMemoryYjsPersistence();
+    let failures = 1;
+    const flaky: YjsPersistence = {
+      ...persistence,
+      append: async (docId, update) => {
+        if (failures-- > 0) throw new Error("database is locked");
+        await persistence.append(docId, update);
+      },
+    };
+    const offline = () => createCollab({ token: () => new Promise(() => {}), persistence: flaky });
+    const collab = offline();
+    const doc = collab.open("doc-locked");
+    await doc.loaded;
+    const body = doc.ydoc.getText("body");
+    body.insert(0, "one");
+    await collab.flush();
+    expect(await persistence.load("doc-locked")).toEqual([]);
+    body.insert(3, " two");
+    await collab.close();
+    const copy = offline();
+    cleanups.push(() => copy.close());
+    const again = copy.open("doc-locked");
+    await again.loaded;
+    expect(text(again)).toBe("one two");
+  });
+
+  test("a write that failed is tried again as the document closes, without another edit", async () => {
+    const persistence = createMemoryYjsPersistence();
+    let failures = 1;
+    const collab = createCollab({
+      token: () => new Promise(() => {}),
+      persistence: {
+        ...persistence,
+        append: async (docId, update) => {
+          if (failures-- > 0) throw new Error("database is locked");
+          await persistence.append(docId, update);
+        },
+      },
+    });
+    const doc = collab.open("doc-last");
+    await doc.loaded;
+    doc.ydoc.getText("body").insert(0, "last words");
+    await collab.flush();
+    await collab.close();
+    const copy = new Y.Doc();
+    for (const update of await persistence.load("doc-last")) Y.applyUpdate(copy, update);
+    expect(copy.getText("body").toJSON()).toBe("last words");
+  });
+
+  test("a write that fails as access ends does not bring the copy back", async () => {
+    const s = await server();
+    const persistence = createMemoryYjsPersistence();
+    let fail = (_: Error) => {};
+    let held = false;
+    const slow: YjsPersistence = {
+      ...persistence,
+      append: (docId, update) =>
+        held ? new Promise((_, reject) => (fail = reject)) : persistence.append(docId, update),
+    };
+    const collab = client(s, "bob", slow);
+    const doc = collab.open("doc-ended");
+    const theirs = client(s, "ann").open("doc-ended");
+    await Promise.all([doc.whenSynced(), theirs.whenSynced()]);
+    held = true;
+    theirs.ydoc.getText("body").insert(0, "secret");
+    await waitFor(() => text(doc) === "secret");
+    void collab.flush();
+    s.setAccess("bob", "doc-ended", "none");
+    s.recheck();
+    await waitFor(() => status(doc) === "unavailable");
+    fail(new Error("database is locked"));
+    await collab.close();
+    expect(await persistence.stored()).toEqual([]);
+  });
+
+  test("a document closed and opened again at once has what was typed last", async () => {
+    const collab = createCollab({
+      token: () => new Promise(() => {}),
+      persistence: createMemoryYjsPersistence(),
+    });
+    cleanups.push(() => collab.close());
+    const first = collab.open("doc-again");
+    await first.loaded;
+    first.ydoc.getText("body").insert(0, "typed last");
+    first.release();
+    const second = collab.open("doc-again");
+    await second.loaded;
+    expect(text(second)).toBe("typed last");
+  });
+
+  test("a copy that cannot be read, of a page nobody waits for, is no unhandled rejection", async () => {
+    const unhandled: unknown[] = [];
+    const note = (error: unknown) => unhandled.push(error);
+    process.on("unhandledRejection", note);
+    cleanups.push(() => void process.off("unhandledRejection", note));
+    const collab = createCollab({
+      token: () => new Promise(() => {}),
+      persistence: {
+        ...createMemoryYjsPersistence(),
+        load: () => Promise.reject(new Error("disk is gone")),
+      },
+    });
+    cleanups.push(() => collab.close());
+    void collab.warm("doc-warmed");
+    await waitFor(() => collab.status.get().documents["doc-warmed"]?.reason === "disk is gone");
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(unhandled).toEqual([]);
+  });
+
   test("releasing a gated document stops waiting and keeps its edits", async () => {
     const s = await server();
     const persistence = createMemoryYjsPersistence();

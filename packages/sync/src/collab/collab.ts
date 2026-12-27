@@ -175,6 +175,11 @@ type Entry = {
   appended: number;
   // Updates not written yet, and the timer that writes them.
   unwritten: Uint8Array[];
+  // A write failed. The stored copy lacks it, and what builds on it cannot be read without it, so
+  // the next write is the whole state.
+  behind: boolean;
+  // The stored copy was cleared on purpose: a write that fails late must not bring it back.
+  dropped: boolean;
   flushTimer: ReturnType<typeof setTimeout> | null;
   dirty: boolean;
   tokenRetries: number;
@@ -185,6 +190,9 @@ type Entry = {
   offUpdate: () => void;
   // Aborted when the entry is disposed (stops waiting for the gate).
   abort: AbortController;
+  // Set as it is disposed: resolves when its last write is done. `writes` is false for one that was
+  // still being read, which has nothing to write.
+  gone: { done: Promise<void>; writes: boolean } | null;
 };
 
 class Socket extends HocuspocusProviderWebsocket {
@@ -384,19 +392,24 @@ export function createCollab(options: CollabOptions): Collab {
   function flush(entry: Entry) {
     if (entry.flushTimer) clearTimeout(entry.flushTimer);
     entry.flushTimer = null;
-    if (entry.unwritten.length === 0) return;
+    if (entry.unwritten.length === 0 && !entry.behind) return;
     const updates = entry.unwritten.splice(0);
     persist(entry, async () => {
       entry.appended++;
-      if (entry.appended >= compactEvery) {
-        entry.appended = 0;
-        // The whole state, which holds these updates (and any still unwritten).
-        await options.persistence.replace(entry.id, Y.encodeStateAsUpdate(entry.ydoc));
-      } else {
-        await options.persistence.append(
-          entry.id,
-          updates.length === 1 ? updates[0]! : Y.mergeUpdates(updates),
-        );
+      try {
+        if (entry.behind || entry.appended >= compactEvery) {
+          // The whole state, which holds these updates (and any still unwritten).
+          await options.persistence.replace(entry.id, Y.encodeStateAsUpdate(entry.ydoc));
+          entry.appended = 0;
+          entry.behind = false;
+        } else if (updates.length > 0) {
+          await options.persistence.append(
+            entry.id,
+            updates.length === 1 ? updates[0]! : Y.mergeUpdates(updates),
+          );
+        }
+      } catch {
+        entry.behind = !entry.dropped;
       }
     });
   }
@@ -425,6 +438,8 @@ export function createCollab(options: CollabOptions): Collab {
       if (entry.flushTimer) clearTimeout(entry.flushTimer);
       entry.flushTimer = null;
       entry.unwritten = [];
+      entry.behind = false;
+      entry.dropped = true;
       // The user lost access (or the page is gone): do not keep a readable copy on the device.
       persist(entry, () => options.persistence.clear(entry.id));
     }
@@ -521,7 +536,8 @@ export function createCollab(options: CollabOptions): Collab {
     refresh(entry);
   }
 
-  function createEntry(docId: string): Entry {
+  // `previous`: the entry this one takes the place of, whose last write is still on its way.
+  function createEntry(docId: string, previous?: Entry): Entry {
     const ydoc = new Y.Doc({ gc: true });
     const awareness = new Awareness(ydoc);
     const state = createObservable<CollabDocState>(
@@ -557,6 +573,8 @@ export function createCollab(options: CollabOptions): Collab {
       writes: Promise.resolve(),
       appended: 0,
       unwritten: [],
+      behind: false,
+      dropped: false,
       flushTimer: null,
       dirty: false,
       tokenRetries: 0,
@@ -564,6 +582,7 @@ export function createCollab(options: CollabOptions): Collab {
       waitingForSession: false,
       offUpdate: () => {},
       abort: new AbortController(),
+      gone: null,
     };
     const onUpdate = (update: Uint8Array, origin: unknown) => {
       if (origin === FROM_DISK) return;
@@ -593,6 +612,7 @@ export function createCollab(options: CollabOptions): Collab {
     entry.loaded = (async () => {
       let stored: Uint8Array[];
       let dirtyIds: string[];
+      if (previous?.gone?.writes) await previous.gone.done;
       try {
         [stored, dirtyIds] = await Promise.all([
           options.persistence.load(docId),
@@ -636,6 +656,8 @@ export function createCollab(options: CollabOptions): Collab {
         () => {},
       );
     })();
+    // The state says so too; not everyone who opens a document waits for `loaded`.
+    entry.loaded.catch(() => {});
     return entry;
   }
 
@@ -689,8 +711,15 @@ export function createCollab(options: CollabOptions): Collab {
     });
   }
 
-  async function dispose(entry: Entry) {
-    if (entry.lifecycle === "closing") return;
+  function dispose(entry: Entry): Promise<void> {
+    if (!entry.gone) {
+      const writes = entry.lifecycle !== "loading" || entry.unwritten.length > 0;
+      entry.gone = { done: letGo(entry), writes };
+    }
+    return entry.gone.done;
+  }
+
+  async function letGo(entry: Entry) {
     entry.lifecycle = "closing";
     entry.stopWaiting();
     entry.abort.abort();
@@ -751,7 +780,7 @@ export function createCollab(options: CollabOptions): Collab {
       if (closed) throw new Error("Collab is closed");
       let entry = entries.get(docId);
       if (!entry || entry.lifecycle === "closing") {
-        entry = createEntry(docId);
+        entry = createEntry(docId, entry);
         entries.set(docId, entry);
         publish();
       }
@@ -817,6 +846,8 @@ export function createCollab(options: CollabOptions): Collab {
       if (!entry) return options.persistence.clear(docId);
       if (entry.lifecycle !== "unavailable") return;
       entry.dirty = false;
+      entry.behind = false;
+      entry.dropped = true;
       persist(entry, () => options.persistence.clear(docId));
       await entry.writes;
       refresh(entry, { keptUnsent: false });

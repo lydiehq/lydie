@@ -56,6 +56,21 @@ test("a local workspace loads remote images directly", async () => {
   );
 });
 
+test("an image that got no address while offline is asked for again by the next view", async () => {
+  let isOnline = false;
+  const source = {
+    url: async () => null,
+    remoteImageUrl: async (url: string) => (isOnline ? `${PROXY}${encodeURIComponent(url)}` : null),
+  };
+  const show = () =>
+    new Promise<string | null>((resolve) =>
+      loadImageUrl(source, "https://example.com/a.png", resolve),
+    );
+  expect(await show()).toBeNull();
+  isOnline = true;
+  expect(await show()).toStartWith(PROXY);
+});
+
 test("the same image is signed once", async () => {
   const source = attachments(true);
   await Promise.all([urlOf(source, "https://a.test/x.png"), urlOf(source, "https://a.test/x.png")]);

@@ -366,39 +366,46 @@ describe("save: verifying only what changed", () => {
     expect(good && parseView(good)).toEqual(parseView(parse(fixed)));
   });
 
-  test("agrees with verifying in full, over random multi-block edits", () => {
-    let seed = 11;
-    const random = (n: number) => {
-      seed = (seed * 1103515245 + 12345) % 2147483648;
-      return seed % n;
-    };
-    const failures: string[] = [];
-    let runs = 0;
-    for (const [f, source] of sources.entries()) {
-      const original = parse(source);
-      for (let round = 0; round < 40; round++) {
-        const blocks: Node[] = [];
-        original.doc.forEach((c) => blocks.push(c));
-        for (let k = 1 + random(3); k > 0 && blocks.length > 0; k--) {
-          const at = random(blocks.length);
-          const text = tricky[random(tricky.length)]!;
-          const op = random(5);
-          if (op === 0) blocks.splice(at, 1);
-          else if (op === 1) blocks.splice(at, 0, blocks[at]!);
-          else if (op === 2) blocks.splice(at, 1, editBlock(blocks[at]!) ?? blocks[at]!);
-          else if (op === 3)
-            blocks.splice(at, 0, schema.nodes.paragraph.create(null, schema.text(text)));
-          else if (at + 1 < blocks.length)
-            [blocks[at], blocks[at + 1]] = [blocks[at + 1]!, blocks[at]!];
+  // A long page is verified in full each round, which is slow on a busy machine: a few rounds per test.
+  const rounds = 40;
+  const perTest = 5;
+  for (const [f, source] of sources.entries()) {
+    for (let first = 0; first < rounds; first += perTest) {
+      const name = `source ${f}, rounds ${first} to ${first + perTest - 1}`;
+      test(`agrees with verifying in full, over random multi-block edits: ${name}`, () => {
+        let seed = 11 + f * rounds + first;
+        const random = (n: number) => {
+          seed = (seed * 1103515245 + 12345) % 2147483648;
+          return seed % n;
+        };
+        const failures: string[] = [];
+        let runs = 0;
+        const original = parse(source);
+        for (let round = first; round < first + perTest; round++) {
+          const blocks: Node[] = [];
+          original.doc.forEach((c) => blocks.push(c));
+          for (let k = 1 + random(3); k > 0 && blocks.length > 0; k--) {
+            const at = random(blocks.length);
+            const text = tricky[random(tricky.length)]!;
+            const op = random(5);
+            if (op === 0) blocks.splice(at, 1);
+            else if (op === 1) blocks.splice(at, 0, blocks[at]!);
+            else if (op === 2) blocks.splice(at, 1, editBlock(blocks[at]!) ?? blocks[at]!);
+            else if (op === 3)
+              blocks.splice(at, 0, schema.nodes.paragraph.create(null, schema.text(text)));
+            else if (at + 1 < blocks.length)
+              [blocks[at], blocks[at + 1]] = [blocks[at + 1]!, blocks[at]!];
+          }
+          if (blocks.length === 0) continue;
+          const doc = schema.nodes.doc.create(null, Fragment.fromArray(blocks));
+          runs++;
+          const { mismatch } = checkSave(original, doc);
+          if (mismatch) failures.push(`round ${round}: ${mismatch}`);
         }
-        if (blocks.length === 0) continue;
-        const doc = schema.nodes.doc.create(null, Fragment.fromArray(blocks));
-        runs++;
-        const { mismatch } = checkSave(original, doc);
-        if (mismatch) failures.push(`source ${f} round ${round}: ${mismatch}`);
-      }
+        expect(failures).toEqual([]);
+        // A page of one block can be edited down to nothing.
+        if (original.doc.childCount > 3) expect(runs).toBe(perTest);
+      });
     }
-    expect(failures).toEqual([]);
-    expect(runs).toBeGreaterThan(200);
-  });
+  }
 });

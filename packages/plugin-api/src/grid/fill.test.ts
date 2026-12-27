@@ -111,4 +111,16 @@ describe("series", () => {
     expect(extendTextSeries(["Week 1"], 2)).toBeNull();
     expect(extendTextSeries(["a 1", "b 2"], 2)).toBeNull();
   });
+
+  test("text keeps the zeros before its number, and a hyphen in a name is no minus", () => {
+    expect(extendTextSeries(["Item 08", "Item 09"], 2)).toEqual(["Item 10", "Item 11"]);
+    expect(extendTextSeries(["Item 01", "Item 02"], 2)).toEqual(["Item 03", "Item 04"]);
+    expect(extendTextSeries(["2026-01", "2026-02"], 1)).toEqual(["2026-03"]);
+    expect(extendTextSeries(["A-3", "A-2"], 2)).toEqual(["A-1", "A-0"]);
+    expect(extendTextSeries(["T -2", "T -1"], 2)).toEqual(["T 0", "T 1"]);
+  });
+
+  test("a number too long to count with is not continued", () => {
+    expect(extendTextSeries(["ID 9007199254740993", "ID 9007199254740994"], 1)).toBeNull();
+  });
 });

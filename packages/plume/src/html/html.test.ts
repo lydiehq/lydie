@@ -33,6 +33,12 @@ function outline(slice: Slice): string[] {
   return lines;
 }
 
+test("text after a style element is kept whole behind letters that lower case makes longer", () => {
+  const html = `<p>${"İ".repeat(30)}</p><style>p { color: red }</STYLE><p>after it</p>`;
+  const slice = readHTML(html, schema);
+  expect(outline(slice)).toEqual([`paragraph ${"İ".repeat(30)}`, "paragraph after it"]);
+});
+
 describe("HTML other apps put on the pasteboard", () => {
   test("Apple Notes on macOS (Cocoa's HTML writer): p.p1 lines, an empty line as <br>", () => {
     const html = `<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.01//EN" "http://www.w3.org/TR/html4/strict.dtd">

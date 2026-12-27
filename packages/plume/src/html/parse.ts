@@ -223,7 +223,10 @@ export function parseHTMLTree(html: string): HTMLElement {
       continue;
     }
     if (DROPPED.has(name)) {
-      const end = html.toLowerCase().indexOf(`</${name}`, at);
+      // Not in a lower-case copy: some letters are longer there, and a page can have a thousand icons.
+      const ending = new RegExp(`</${name}`, "gi");
+      ending.lastIndex = at;
+      const end = ending.exec(html)?.index ?? -1;
       if (end < 0) at = html.length;
       else {
         const closing = html.indexOf(">", end);

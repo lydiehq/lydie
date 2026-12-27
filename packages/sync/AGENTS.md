@@ -140,6 +140,8 @@ createCollab({ api | token, persistence, url?, user?, reconnect?, compactEvery?,
   // updates are stored merged (Y.mergeUpdates), one append per document at most every flushMs,
   // and at once when the document is released, before whenSynced resolves, on close, and on
   // pagehide or when the page is hidden; compactEvery counts those appends
+  // after a write that failed the next one stores the whole state, since later updates cannot be read
+  // without it; a document opened again as it closes is read once its last write is done
   // gate: a document is edited and persisted locally at once and connects only after its gate
   // (the server has it); so pages created offline or a moment ago are never refused or lost
   // providers use Hocuspocus' sessionAwareness (each one its own session on the server), so a
