@@ -17,7 +17,8 @@ export const CLIPPER_NATIVE_MIN_PROTOCOL = 1;
 // The extensions that may start the host. A browser checks the manifest's list; the app checks the
 // caller again. Chrome Web Store ids are 32 letters a–p; Firefox add-on ids are set by the add-on.
 export const CLIPPER_EXTENSION_IDS: { chrome: readonly string[]; firefox: readonly string[] } = {
-  chrome: [],
+  // The id that `key` in the extension's manifest gives every build that is not from a store.
+  chrome: ["bldgkknmjdjdhkaopojlijfmohlipjio"],
   firefox: ["clipper@lydie.co"],
 };
 
