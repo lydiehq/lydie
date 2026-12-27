@@ -15,7 +15,7 @@ nothing internal. `client/scripts/check-boundaries.ts` is authoritative and runs
 - One positioning approach: react-aria's own overlays. No tippy.js or floating-ui here.
 - A button that shows only an icon has a tooltip: `<Button size="icon-…" aria-label>` shows its
   label by itself, a plain `<button>` goes inside `<WithTooltip label>`. The lint rule
-  `lydie/icon-button-tooltip` (`client/scripts/oxlint-plugin.ts`) enforces it.
+  `lydie/icon-button-tooltip` (`client/scripts/lint-plugin.ts`) enforces it.
 - Variants use `tailwind-variants` (`tv`); `compose()` in `components/utils.ts` replaces the cva beta's.
 - Icons: MingCute (Apache-2.0, licence in `src/icons/MINGCUTE-LICENSE`), its default line style
   ("core-regular"). Add one to `src/icons/mingcute.tsx` by copying its `elements` from
@@ -31,7 +31,7 @@ nothing internal. `client/scripts/check-boundaries.ts` is authoritative and runs
 ## Using it in an app
 
 ```css
-/* the app's stylesheet: one import brings Tailwind 4, the theme, Inter and editor-content.css */
+/* the app's stylesheet: one import brings Tailwind 4, the theme, the fonts and editor-content.css */
 @import "@lydie/ui/styles.css";
 @import "@lydie/editor/styles.css"; /* only if the app renders the editor */
 ```
@@ -44,12 +44,14 @@ root (this monorepo), allow it in `server.fs.allow` or the Inter font 403s (see 
 
 ## Public API (`src/index.ts`)
 
-- **Components** (`src/components`, react-aria wrappers): AlertDialog, Autocomplete(+Item,
-  Section), Breadcrumbs/Breadcrumb, Button and LinkButton (one look,
+- **Components** (`src/components`, react-aria wrappers): Autocomplete (React Aria's: a SearchField and a ListBox after it, focus
+  kept in the field while the arrow keys move a highlight through the list and Enter acts on it;
+  no `filter` for results from a query) and AutocompleteItem (a row of it, laid out by the caller), Breadcrumbs/Breadcrumb, Button and LinkButton (one look,
   `buttonStyles`, also for plain elements that must look like a button: variant
   primary|secondary|ghost|destructive (primary is flat dark gray, `bg-gray-800 text-surface`,
   no gradient or shadow, pure white in dark mode; destructive is ghost with red text); size xs..xl, icon-2xs..icon-xl, text
-  sizes xs 22px, sm 28px, md 30px, lg 34px, xl 42px, icon sizes icon-2xs 20 to icon-lg 36; rounded;
+  sizes xs 22px, sm 28px, md 30px, lg 34px, xl 42px, icon sizes icon-2xs 20 to icon-lg 36; a pill (an icon size a circle), as Linear's; a `rounded-*` class
+  overrides it;
   an icon without a `size-*` class takes the size's icon size, `data-icon="inline-start|end"` on it
   tightens that side's padding; `data-current` marks the selected item of a set, such as the open
   view; Button has isPending, LinkButton navigates; a Button at an icon size shows its `aria-label`
@@ -65,14 +67,13 @@ root (this monorepo), allow it in `server.fs.allow` or the Inter font 403s (see 
   (`"2026-11-15"`, `"2026-11-15T09:30"`; a range `{ start, end }`), so callers never handle
   `@internationalized/date`; DateField reports a part-typed date only once it is whole, and null
   when every segment is cleared. Use these, never the browser's `type="date"` input),
-  Checkbox/CheckboxGroup, ComboBox(+Item, Section), ConfirmDialog (on Modal + Dialog, laid out
-  16 px padding, 4 px under the title, 32 px above the buttons, the same
-  in AlertDialog; controlled `request` + `onResolve(confirmed)`, type ConfirmOptions
+  Checkbox/CheckboxGroup, ConfirmDialog (on Modal + Dialog, laid out
+  16 px padding, 4 px under the title, 32 px above the buttons; controlled `request` + `onResolve(confirmed)`, type ConfirmOptions
   { message, detail?, confirmLabel?, cancelLabel?, destructive? (red button, warning tile) };
   keeps the last request rendered while it animates out; a click outside, Escape or Cancel
   cancels; the dialog takes focus and Enter confirms, so no button shows a focus ring until Tab;
   what `app.confirm` shows), ContextMenu (a menu at a point; items take an `icon` as MenuItem does), Dialog,
-  Disclosure(+Header, Panel, Group), Field parts (Label, Description, FieldError, FieldGroup,
+  Disclosure(+Header, Panel), Field parts (Label, Description, FieldError, FieldGroup,
   Input, TextArea; every field, Select's field variant and SearchField included, has one
   input look, `fieldSurfaceClass`: `surface-depth`'s hairline border and soft
   drop on `bg-surface`, the border stronger (`gray-950/12`) with focus and a soft red halo
@@ -84,17 +85,19 @@ root (this monorepo), allow it in `server.fs.allow` or the Inter font 403s (see 
   (section titles in menus and dropdowns: `sectionHeaderClass`),
   Menu/MenuItem/MenuSeparator/MenuSection (MenuItem: `icon` before the label, `danger` in red,
   `indicator="switch"` shows a checkable item's state as a switch at the end instead of a check;
-  Menu `popoverClassName`), Modal (motion: backdrop fades 150 ms, dialog
+  Menu `popoverClassName`; MenuSection `description`, a muted line under its title), Modal (motion: backdrop fades 150 ms, dialog
   scales from 95 % over 200 ms on `ease-out-strong`, both ways, via react-aria's isEntering/isExiting;
-  `@starting-style` does not work inside react-aria's overlay), NumberField, PickerDialog (modal search over a
+  `@starting-style` does not work inside react-aria's overlay; a modal still closing 1 s after it
+  was closed is unmounted, since React Aria waits forever on an exit transition that was
+  cancelled, and its invisible backdrop would take every click), NumberField, PickerDialog (modal search over a
   list: the command palette and quick switcher; ARIA combobox; items may carry an `icon` and
   `breadcrumbs`; `height="fixed"` keeps the list one height while typing; `onHighlight(item)` when the item
   Enter would choose changes, which the palette and quick switcher use to fetch a page ahead;
   `onBack`: Escape runs it instead of closing, for a nested page such as a command's choices), Popover
-  (Select, ComboBox and Menu open in it; the same motion on HoverCard: fades and
+  (Select and Menu open in it; the same motion on HoverCard: fades and
   scales from 97 % at the trigger, 150 ms both ways on `ease-out-strong`),
   FloatingCard (non-modal card anchored to a rect: hover previews, inline editors; placement
-  bottom/top/right, `data-placed` once positioned for gliding between anchors), HoverCard +
+  bottom/top/right, or inside (in its top right corner: a picture's toolbar), `data-placed` once positioned for gliding between anchors), HoverCard +
   `useHoverCard` (React Aria's preview trigger, hover part only: opens after a rest, stays open
   while the pointer moves onto the card, swaps at once between triggers, a press or Escape closes
   it; the rest starts only once the pointer really moves on the trigger, so a trigger that scrolls
@@ -103,16 +106,17 @@ root (this monorepo), allow it in `server.fs.allow` or the Inter font 403s (see 
   tooltips in `hover-card-state.ts`, so neither makes the other instant or closes it; `pause`/
   `resume` for controls inside the trigger that have tooltips), ProgressBar,
   RadioGroup/Radio (after shadcn's: a 16 px circle with a hairline edge, filled with
-  the primary button's flat gray when selected, its dot in the button's label colour), SearchField, Select/SelectItem/SelectSection (`variant="field"`, the form
+  the primary button's flat gray when selected, its dot in the button's label colour), SearchField, Select/SelectItem (`variant="field"`, the form
   control, or `"ghost"`, a ghost `sm` or `xs` Button with a chevron, for toolbars and rows of
   buttons), Switch (on, the track is the primary button's flat gray; the handle is raised,
   `surface-depth` on `bg-elevated`, but round, in both states;
   disabled is `opacity-50`, on or off),
-  Tabs/TabList/Tab/TabPanels/TabPanel, TagGroup/Tag, TextField, Toolbar, Tooltip/TooltipTrigger
+  Tabs/TabList/Tab/TabPanel, TextField, Toolbar, Tooltip/TooltipTrigger
   (fades and slides 4 px in and out, as in React Aria's docs; closes at once when its trigger stops
   being drawn, such as hover-only row actions, instead of jumping to the window's top left),
   WithTooltip (`label` + one plain element such as a `<button>`; a Button takes `tooltip` instead),
-  react-aria triggers for plugins: DialogTrigger, MenuTrigger, SubmenuTrigger, AriaDialog, Pressable.
+  react-aria triggers for plugins: DialogTrigger, MenuTrigger, SubmenuTrigger, AriaDialog, Pressable;
+  and React Aria's DropZone (style the drop with `drop-target:`).
   Helpers: `focusRing`/`focusRingClass` (the one focus ring: 2 px blue-600, 2 px out),
   `focusRingInsetClass` (drawn inside, for rows and cells in clipping containers), `focusRingFor`
   (for the box of a control whose focus is on a hidden input), `composeTailwindRenderProps`,
@@ -121,14 +125,15 @@ root (this monorepo), allow it in `server.fs.allow` or the Inter font 403s (see 
 - **Layout** (`src/layout`): `useElasticPanel` + `ElasticHandle` (a panel whose edge is dragged
   with rubber-banding and springs and collapses past its minimum: the sidebar, the right panel,
   the collections page drawer; motion in `layout/elastic.ts`), `sidebarSectionTitleClass` (every sidebar section title: sentence case,
-  `text-xs font-medium`, never uppercase), `sidebarItemStyles`/`sidebarItemIconStyles` (the `h-[30px]
-  rounded-lg` recipe), Separator, CollaborationCaret + `renderCollaborationCaret`/
-  `renderCollaborationSelection`/`useUserColor`.
+  `text-xs font-medium`, never uppercase), `sidebarItemStyles` (the `h-[30px]
+rounded-lg` recipe), Separator.
 - **Identity** (`src/identity`): the shape says what kind of thing it is (a person is a circle,
   a place a squircle), the drawing who it is (people and places get doodles, agents a sparkle,
-  Lydie its mark in its green). `Avatar` (a person: `seed` = their user id; their `image` if they have one (always pass it, lint
+  Lydie its mark in its green). Pictures load through `useImageUrl` (`image-url.ts`: the
+  `ImageLoaderContext` plugin-api provides; without one, as is; `useImageUrlOrPending` is undefined
+  while the URL is on its way). `Avatar` (a person: `seed` = their user id; their `image` if they have one (always pass it, lint
   rule `lydie/person-avatar`; plugins draw people with plugin-api's `PersonAvatar`, which finds it),
-  else `ScribbleIcon` on a circle; takes `style`), `SpaceIcon` (a workspace, teamspace or app:
+  else `ScribbleIcon` on a circle, blank paper while the picture loads; takes `style`), `SpaceIcon` (a workspace, teamspace or app:
   its `image` cut to the squircle in SVG if it has one, else `ScribbleIcon` on a squircle;
   workspaces are seeded by name, because a desktop folder's id in the switcher is not its
   workspace id; new accounts and cloud workspaces get a random doodle as their `image` from the
@@ -148,7 +153,7 @@ root (this monorepo), allow it in `server.fs.allow` or the Inter font 403s (see 
   `SCRIBBLE_PENS` on `SCRIBBLE_PAPER`, or with `ink="screen"` in one of `SCRIBBLE_LIGHTS` on
   `SCRIBBLE_SCREEN`; round or a squircle; `scribbleFor(seed)` picks the doodle and pen; the line
   is about 1.3 px at any size. `scribbleImage(choice, shape?)` and `drawnScribbleImage(strokes,
-  pen, shape?)` make a picture as an SVG `data:` URL (to save as someone's or a workspace's
+pen, shape?)` make a picture as an SVG `data:` URL (to save as someone's or a workspace's
   image), round unless `shape` is "squircle"; `randomScribbleImage(shape?)` is a random doodle and
   pen as such a picture; `ScribbleCanvas` draws one with the pointer (also
   takes `shape`); `scribbleOutline(shape)` is the outline's path. `cut.ts` holds the canonical
@@ -208,7 +213,9 @@ root (this monorepo), allow it in `server.fs.allow` or the Inter font 403s (see 
 - **QrCode** (`src/components/QrCode.tsx`): `value`, `label`, `size`; an `<img>` of an SVG built
   with `uqr`, dark on white in both themes.
 - **PdfViewer** (`src/components/PdfViewer.tsx`, `src/components/pdf/`): `data` (bytes; copied,
-  pdf.js hands its input to the worker), `label`, `initialPage?`. pdf.js (`pdfjs-dist`) loads on
+  pdf.js hands its input to the worker), `label`, `initialPage?`, `height?` (the scrolling box,
+  `data-pdf-scroller`, in pixels; without it the box fits the pages up to 640 px; both are inline
+  styles, so React puts back what a drag of the box changed). pdf.js (`pdfjs-dist`) loads on
   first use (`loadPdfJs`, about 1.7 MB with the worker, its own chunks); the worker is a build file
   (`?url`, declared in `pdf/asset-url.d.ts`), so `worker-src 'self'` covers it and pdf.js 6 needs
   no eval. Pages are stacked in a box of at most 640 px, each drawn to a canvas when within 600 px
@@ -216,8 +223,10 @@ root (this monorepo), allow it in `server.fs.allow` or the Inter font 403s (see 
   leaves that range gives its canvas's pixels back (width 0, its room kept), so a long PDF holds
   only the pages near the viewport. `initialPage` is applied once per document and page, not again
   on a resize. A page counter
-  shows for more than one page. No text layer yet (LYD-474, highlights). `pageFromFragment("page=3")`
-  reads Obsidian's `#page=N`. Test ids: `pdf-viewer` (`data-pages`), `pdf-page` (`data-page`,
+  shows for more than one page. No text layer yet (LYD-474, highlights). The embed's fragment is Obsidian's:
+  `pageFromFragment` reads `#page=N`, `heightFromFragment` `#height=N`, joined by `&`
+  (`page=3&height=400`), and `withPdfHeight(fragment, height | null)` writes the height, keeping
+  the rest as written (null when nothing is left). Test ids: `pdf-viewer` (`data-pages`), `pdf-page` (`data-page`,
   `data-drawn` once drawn).
 - **Settings** (`src/layout/Settings.tsx`): SettingsSections, SettingsSection, SettingsCard,
   SettingsRow, SettingsCardHeader, SettingsCardBlock, SettingsCardEmpty, SettingsListItem (whole
@@ -232,8 +241,8 @@ root (this monorepo), allow it in `server.fs.allow` or the Inter font 403s (see 
   (TrashIllustration, SearchIllustration, NoResultsIllustration, NoDocumentIllustration,
   VersionsIllustration, NoHeadingsIllustration, BacklinksIllustration, SyncIllustration,
   BoardIllustration, NoAccessIllustration, NotFoundIllustration, FirstDocumentIllustration,
-  TemplatesIllustration; MarkIllustration, the mark's two pieces lying flat, one dropped after
-  the other, not used yet). `views.tsx`: one per collection view type (TableViewIllustration,
+  TemplatesIllustration; FolderWorkspaceIllustration and CloudWorkspaceIllustration, the desktop
+  start screen's two ways (a folder and a page, a cloud behind a page)). `views.tsx`: one per collection view type (TableViewIllustration,
   BoardViewIllustration, ListViewIllustration, CalendarViewIllustration, ChartViewIllustration), one or two plain objects each in the shape of the view, for the "New view" menu.
   `size` is `md` on a page, `sm` in a side panel, `xs` beside a label in a menu (36 px, its
   strokes at 60 %: they are in screen pixels, so the kit's pieces scale them through `useLine`,
@@ -268,13 +277,18 @@ root (this monorepo), allow it in `server.fs.allow` or the Inter font 403s (see 
   | "date", the full date in a tooltip), details?, now? }; `formatTimelineTime`,
   `formatTimelineDate`. The settings plugin's Activity page uses it.
 - **Editor chrome** (`src/editor`, props only): EditorBubbleToolbar (v1's dark selection bar),
-  EditorToolbar (light top bar), BlockTypeSelect, LinkField, CommandList (the `/` and `[[` menus),
-  CodeLanguagePicker, DragHandleGrip (`label` shows e.g. "H2" in place of the grip until the
-  handle is hovered), TableHandleMenu (the grip pill on a table's row or column and its Menu,
+  BlockTypeSelect, CommandList (the `/` and `[[` menus),
+  CodeBlockToolbar (a code block's corner: the searchable language picker, or the language as a
+  label when not `isEditable`, and a copy button that says "Copied"; fills `@lydie/editor`'s
+  `renderCodeBlockToolbar`, and the web app's share pages draw it over their code blocks), DragHandleGrip (`label` shows e.g. "H2" in place of the grip until the
+  handle is hovered), AddBlockGlyph (the `+` beside it; fills `@lydie/editor`'s
+  `addBlockButton`; both are 24 px squares that take a ghost button's tint on hover), BlockHandleHint (their tooltips, Notion's "**Drag** to move" lines; fills
+  `renderHandleHint`), TableHandleMenu (the grip pill on a table's row or column and its Menu,
   sections split by separators; fills `@lydie/editor`'s `renderTableHandle`; type
   TableHandleMenuAction), BlockHandleMenu (the block handle's menu, anchored to its `trigger`:
   "Turn into" as a submenu with the current kind checked, then the actions with their shortcuts
-  (formatted by the host), a destructive one after a separator; fills `@lydie/editor`'s
+  (formatted by the host), a destructive one after a separator; an image's `align` items as an
+  "Align" submenu; fills `@lydie/editor`'s
   `renderBlockMenu`; types BlockHandleMenuItem/Action); types EditorToolbarAction/Item, BlockTypeOption,
   CommandListItem.
 - **Icons**: v1's document icons, drawn in CSS (spans, so they sit inline): DocumentThumbnailIcon
@@ -284,8 +298,9 @@ root (this monorepo), allow it in `server.fs.allow` or the Inter font 403s (see 
   CollapseArrow: v1's filled caret (the tree's and the properties panel's expand/collapse).
   Plus ~100 vendored MingCute icons (`src/icons/mingcute.tsx`,
   `AddRegular`, `FileRegular`, `Search2Regular`, `Heading1Regular`, …; types `Icon`, `IconProps`).
-  Brand marks, filled in `currentColor` at 1em: `GitHubIcon` (connected folders), `NotionIcon`
-  and `MarkdownIcon` (the importers; paths from Simple Icons, CC0).
+  Brand marks, filled in `currentColor` at 1em: `GitHubIcon` (connected folders), `NotionIcon`,
+  `EvernoteIcon` and `MarkdownIcon` (the importers; paths from Simple Icons, CC0). `GoogleIcon` keeps Google's
+  colours ("Continue with Google").
   The drag grip is `DotsVerticalRegular` turned 90°. `@lydie/editor`'s callout inlines MingCute's
   "information" and "right" paths (it cannot import this package).
 - **Motion** (`src/motion.ts`): motion is reduced when the system asks for it or the person does
@@ -294,11 +309,17 @@ root (this monorepo), allow it in `server.fs.allow` or the Inter font 403s (see 
   JavaScript (`element.animate`, `requestAnimationFrame`, `motion`) asks `prefersReducedMotion()` or
   `useReducedMotion()`, and a gliding scroll takes `behavior: smoothScroll()`; never the media query
   alone or `motion/react`'s hook, which miss the setting.
-- **Autosize** (`src/autosize.ts`): `useAutosize(ref, value, max?)` grows a one-row textarea to its
-  text, and again when its width changes (a panel resized or sized after it mounts), so a
-  textarea that grows never measures its own height by hand.
+- **Growing textareas**: a textarea that grows with its text takes `[field-sizing:content]` (with a
+  `max-h-*` and `overflow-y-auto` where it should stop), never a script that measures its height.
+- **State** (`src/state.ts`): `useAsyncAction(fn)` → `{ run, pending, error, reset }`: `run`
+  resolves `undefined` without calling `fn` while a run is pending (two calls in one tick
+  included) or when it fails, records the error, calls the latest `fn` and sets no state after
+  unmount. `useInlineEdit({ value, commit })` →
+  `{ editing, draft, setDraft, start, finish, cancel }`: `start(initial?)` opens an edit, `finish` commits at most once per edit (Enter then blur, or a blur as the
+  field unmounts), skips a draft equal to `value` and returns `commit`'s promise; after `cancel`
+  it does nothing.
 - **CSS**: `@lydie/ui/styles.css` (theme tokens: neutral oklch grays, `surface` and `elevated`,
-  Inter Variable, 14 px `--text-sm`, shadows surface/container/popover/document-icon/depth, colour `paper`; checkbox
+  Inter Variable, 14 px `--text-sm`, shadows surface/control/container/popover/document-icon/depth (`shadow-control` is `shadow-surface` with the stronger `--control-ring` hairline in dark mode, for checkboxes), colour `paper`; checkbox
   animation; `icon-muted` utility; `surface-depth` utility (a hairline `--depth-border`,
   `bg-clip-padding` and the layered `shadow-depth`; dark values in `dark.css`; `--depth-shine` is
   a top edge catching the light, brighter than the hairline in dark mode only), used by secondary
@@ -308,15 +329,20 @@ root (this monorepo), allow it in `server.fs.allow` or the Inter font 403s (see 
   (menus and dropdowns, whose section titles stick to the top), `scroll-fade-<n>` the depth; it is
   a mask, so backgrounds, borders and shadows go on a wrapper (the sidebar trees and favorites,
   the settings navigation, the palette, menus, view tabs); `editor-content.css`, the document typography (after Linear's: body text
-  in gray-900 (gray-950, the headings' white, in dark mode), in a column 720px wide less its padding, semibold headings and bold, markers as strong as the text and inside the text column,
-  links as Notion's: the text's colour (a web link's a step lighter, a page link's in medium weight) over a thin grey underline, except inside embeds, inline code as a bordered chip; proportional
+  in gray-900 (gray-950, the headings' white, in dark mode), in a text column `--page-text-width` wide (688px at the default size; the page title, embeds and
+  collection views line up on it) with 1rem gutters; the text size `--editor-font-size` scales the whole document as a page zoom would: its sizes and spacing are in
+  `--doc-rem` (the document's 1rem, on `:root` and `.editor-content`), and the column is 43 of them (the line width setting sets other multiples, or 100%);
+  the font setting (`data-editor-font` on `<html>`: `serif`, Source Serif 4, or `mono`, IBM Plex Mono, both self-hosted in `index.css`) sets `--editor-font` for the text, headings and page title, code keeps `--font-mono`;
+  gutters and editor chrome stay in rem, and node views use `em` for what should follow; semibold headings and bold, markers as strong as the text and inside the text column,
+  images on the left of their column, centred or on the right by `data-align` (on the editor's
+  `[data-image-frame]`, on a share page's `<img>`), links as Notion's: the text's colour (a web link's a step lighter, a page link's in medium weight) over a thin grey underline, except inside embeds, inline code as a bordered chip; proportional
   figures, since Inter's tabular ones widen hyphens and commas), including v2 node types, tables (a rounded card: `separate` borders, hairline rules, tinted header row, the
   text column wide; cells wrap, and a table that still does not fit scrolls sideways inside the
   column, clipped at its edges) with their hover "+" bars, collection embeds
   (`[data-embed-bare]`, across the editor's whole width when they are a block of the page; their
   parts start at the text column, `--embed-start`: `[data-embed-inset]`, and `[data-embed-column]`
   (title, bar of views), which is also capped at the text column (`--editor-text-width`, none on
-  full-width pages); a part without either, a table, spans the width), and block dragging (the blue drop line gliding between gaps, the dimmed source, the
+  full-width pages); a part without either, a table, spans the width), selected blocks (`.lydie-block-selected`: Notion's blue tint, 6 px wider than the text, a list item's over its marker too) and the area drawn to select them (`.lydie-marquee`), and block dragging (the blue drop line gliding between gaps, the dimmed source, the
   lifted preview card), typeset math (`[data-math-view]`, source only while `[data-editing]`) and
   to-do checkboxes drawn as CheckboxMark (`[data-checkbox-mark]`, from the editor's input
   `:checked`; keep it in step with `boxStyles` in `Checkbox.tsx`); `dark.css`, the dark theme).
@@ -375,6 +401,10 @@ Removed on 2026-11-13 because the app shell and its virtualised tree replace the
 them: SidebarShell, Drawer, GridList, Tree (react-aria's, not virtualised), ToggleButton,
 ToggleButtonGroup, Eyebrow, SectionHeader, DocumentIcon. (v1's CollapseArrow is back, as the
 filled caret of the document tree and the properties panel.)
+
+Removed in Dec 2026 because only the dev playground used them: AlertDialog (ConfirmDialog is the
+app's), ComboBox, TagGroup, DisclosureGroup, TabPanels, SelectSection, CollaborationCaret (the
+editor draws Tiptap's), EditorToolbar, LinkField, MarkIllustration and Popover's arrow.
 
 Collections (CollectionItemIcon, MetadataTabsShell), the marketing ShowcaseSidebar, the
 `.editor-content-sm` variant (only used by AI chat previews) and the template-field placeholder

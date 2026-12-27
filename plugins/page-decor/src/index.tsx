@@ -67,11 +67,13 @@ function isUrl(value: string) {
 // "Set page icon" and "Set page cover" run without a choice (a keybinding, "Any color…") open the
 // pickers on the page: the request waits here until that page's decor takes it.
 type Picker = "icon" | "cover";
-let requested: { docId: string; picker: Picker; tab: CoverTab } | null = null;
+let requested: { docId: string; picker: Picker; tab: CoverTab; at: number } | null = null;
+// A request no page took in this long (the page did not open) is not taken later by surprise.
+const REQUEST_MS = 10_000;
 const takers = new Set<() => void>();
 
 function openPicker(app: AppApi, docId: string, picker: Picker, tab: CoverTab = "gallery") {
-  requested = { docId, picker, tab };
+  requested = { docId, picker, tab, at: Date.now() };
   for (const take of takers) take();
   // Not on screen: open the page, whose decor takes the request.
   if (requested) app.openDoc(docId);
@@ -211,16 +213,19 @@ function Cover({
   onChange: () => void;
 }) {
   const ops = useOps();
-  const url = useCoverUrl(cover);
+  const url = useCoverUrl(cover, docId);
   const fill = coverFillOf(cover);
-  const named = useAttachmentNamed(fill || isUrl(cover) ? null : cover);
+  const named = useAttachmentNamed(fill || isUrl(cover) ? null : cover, docId);
+  // Repositioning: off (null), or the position shown while adjusting it.
   const [dragging, setDragging] = useState<number | null>(null);
+  // Saved and not yet back from the page: shown meanwhile, so the cover does not snap back.
+  const [saving, setSaving] = useState<number | null>(null);
   const [tone, setTone] = useState<"light" | "dark" | null>(null);
   const [loaded, setLoaded] = useState<string | null>(null);
   const start = useRef<{ y: number; pos: number } | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const img = useRef<HTMLImageElement>(null);
-  const shown = dragging ?? position;
+  const shown = dragging ?? saving ?? position;
   // How light the cover is under the page's top bar, for the doc view to pick its ink
   // (`data-cover-tone`). A colour (or the placeholder while an image loads) by its computed
   // background, an image by the strip it shows there.
@@ -271,6 +276,12 @@ function Cover({
           onPointerUp={() => {
             start.current = null;
           }}
+          onPointerCancel={() => {
+            start.current = null;
+          }}
+          onLostPointerCapture={() => {
+            start.current = null;
+          }}
           data-reposition={dragging !== null ? "true" : "false"}
         />
       ) : named.isLoading || named.attachment ? null : (
@@ -307,18 +318,29 @@ function Cover({
           </>
         ) : (
           <>
-            <Button size="sm" variant="secondary" onPress={() => setDragging(null)}>
+            <Button
+              size="sm"
+              variant="secondary"
+              onPress={() => {
+                start.current = null;
+                setDragging(null);
+              }}
+            >
               Cancel
             </Button>
             <Button
               size="sm"
               variant="primary"
               onPress={() => {
-                void ops.doc.setProperties(
-                  { id: docId, set: { [PAGE_COVER_POSITION_KEY]: dragging } },
-                  { label: "Reposition cover" },
-                );
+                start.current = null;
+                setSaving(dragging);
                 setDragging(null);
+                void ops.doc
+                  .setProperties(
+                    { id: docId, set: { [PAGE_COVER_POSITION_KEY]: dragging } },
+                    { label: "Reposition cover" },
+                  )
+                  .finally(() => setSaving(null));
               }}
             >
               Save position
@@ -337,6 +359,10 @@ const BAR_SHOWN =
   "focus-within:opacity-100 focus-within:delay-0 " +
   "pointer-coarse:group-has-[~*_[data-page-title]:focus]/decor:opacity-100";
 
+type OpenPicker =
+  { kind: "none" } | { kind: "icon" } | { kind: "cover"; at: "bar" | "cover"; tab: CoverTab };
+const CLOSED: OpenPicker = { kind: "none" };
+
 function PageDecor({ docId }: DocumentSlotProps) {
   const ops = useOps();
   const properties = useQuerySelect(
@@ -345,20 +371,28 @@ function PageDecor({ docId }: DocumentSlotProps) {
     (s) => s.data[0]?.document.properties ?? null,
   );
   const collection = useIsDatabase(docId);
-  const [picking, setPicking] = useState(false);
-  // The cover picker: where it opened (by the buttons above the title, or on the cover) and its
-  // tab. It stays there when the first cover is set from it.
-  const [covering, setCovering] = useState<{ at: "bar" | "cover"; tab: CoverTab } | null>(null);
+  // One picker at a time. The cover picker: where it opened (by the buttons above the title, or
+  // on the cover) and its tab. It stays there when the first cover is set from it.
+  const [open, setOpen] = useState<OpenPicker>(CLOSED);
+  const picking = open.kind === "icon";
+  const covering = open.kind === "cover" ? open : null;
   // A colour shown while the system's colour picker is open, before it is written.
   const [preview, setPreview] = useState<string | null>(null);
+  const setPicking = (on: boolean) => {
+    if (on) setPreview(null);
+    setOpen((o) => (on ? { kind: "icon" } : o.kind === "icon" ? CLOSED : o));
+  };
+  const setCovering = (next: { at: "bar" | "cover"; tab: CoverTab } | null) =>
+    setOpen((o) => (next ? { kind: "cover", ...next } : o.kind === "cover" ? CLOSED : o));
   const iconAnchor = useRef<HTMLDivElement>(null);
   const bar = useRef<HTMLDivElement>(null);
   const coverActions = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const take = () => {
       if (requested?.docId !== docId) return;
-      const { picker, tab } = requested;
+      const { picker, tab, at } = requested;
       requested = null;
+      if (Date.now() - at > REQUEST_MS) return;
       if (picker === "icon") setPicking(true);
       else setCovering({ at: coverActions.current ? "cover" : "bar", tab });
     };
@@ -416,16 +450,19 @@ function PageDecor({ docId }: DocumentSlotProps) {
         : "-ml-[7px] translate-y-5";
   return (
     <div className="group/decor relative flex flex-col" data-testid="page-decor">
-      {/* The room between here and the title (the doc view's: 48 px and the title's 8 px margin; a
-          collection's 12 px). Part of what shows the buttons, so there is no gap between them and
-          the title where the pointer loses them. First, so the buttons lie over it. */}
+      {/* The room between here and the title (the doc view's: 48 px and the title's 8 px margin at
+          the default text size, which they follow, as the icon does; a collection's 12 px). Part
+          of what shows the buttons, so there is no gap between them and the title where the
+          pointer loses them. First, so the buttons lie over it. */}
       <div
         aria-hidden
         data-testid="page-decor-reach"
-        className="absolute inset-x-0 top-full h-14 in-data-collection:h-3"
+        className="absolute inset-x-0 top-full h-[calc(var(--doc-rem)*3.5)] in-data-collection:h-3"
       />
       {cover && (
         <Cover
+          // Another cover: a drag or an unsaved position on the last one does not carry over.
+          key={cover}
           docId={docId}
           cover={cover}
           position={position}
@@ -436,7 +473,7 @@ function PageDecor({ docId }: DocumentSlotProps) {
       )}
       {/* The icon is 16 px above the title (whose own room above is 48 px), with or without a cover. */}
       <div
-        className={`${column} ${icon ? `${collection ? "-mb-3" : "-mb-8"} ${cover ? "" : "pt-10"}` : ""}`}
+        className={`${column} ${icon ? `${collection ? "-mb-3" : "-mb-[calc(var(--doc-rem)*2)]"} ${cover ? "" : "pt-[calc(var(--doc-rem)*2.5)]"}` : ""}`}
       >
         {/* Hidden until the pointer is on the cover, the title (`data-page-title`, the doc view's) or
             anywhere between and beside them, as in Notion, and a moment longer, so a pointer that
@@ -474,17 +511,21 @@ function PageDecor({ docId }: DocumentSlotProps) {
         </div>
         {icon && (
           // On a cover the icon sits across its bottom edge, half on it (the edge through the
-          // middle of its 60 px box).
-          <div ref={iconAnchor} className={`relative w-fit ${cover ? "-mt-[58px]" : ""}`}>
+          // middle of its 60 px box at the default text size). The margin puts the picture on
+          // the title's edge; the button's fill on hover reaches out past it.
+          <div
+            ref={iconAnchor}
+            className={`relative -ml-[calc(var(--doc-rem)*0.375)] w-fit ${cover ? "-mt-[calc(var(--doc-rem)*3.625)]" : ""}`}
+          >
             <WithTooltip label="Change page icon">
               <button
                 type="button"
                 aria-label="Change page icon"
                 data-page-icon={icon}
                 onClick={() => setPicking(!picking)}
-                className="flex size-15 items-center justify-center rounded-lg text-5xl leading-none hover:bg-gray-950/5"
+                className="flex size-[1.25em] items-center justify-center rounded-lg text-[length:calc(var(--doc-rem)*3)] leading-none hover:bg-gray-950/5"
               >
-                <PageIcon icon={icon} size={48} />
+                <PageIcon icon={icon} size={48} className="size-[1em]" />
               </button>
             </WithTooltip>
           </div>

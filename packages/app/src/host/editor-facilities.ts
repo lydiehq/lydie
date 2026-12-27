@@ -1,6 +1,6 @@
 import { htmlToMarkdown } from "@lydie/editor";
 import { assignBlockId, extract, parse, save } from "@lydie/markdown";
-import type { ParseResult } from "@lydie/markdown";
+import type { DocInput, ParseResult } from "@lydie/markdown";
 import type {
   AnyExtension,
   EditorFacilities,
@@ -47,7 +47,7 @@ export function createEditorFacilities(contributions: ContributionRegistry): Edi
         typeof original === "string"
           ? original
           : ((original as ParsedDocument).source as ParseResult);
-      return save({ original: base, doc: content as { type: string } }).source;
+      return save({ original: base, doc: content as DocInput }).source;
     },
     fromHtml: htmlToMarkdown,
     splitFrontmatter(markdown) {

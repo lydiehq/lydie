@@ -27,11 +27,21 @@ import {
   prefersReducedMotion,
   useElasticPanel,
 } from "@lydie/plugin-api/ui";
-import { createContext, use, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  createContext,
+  use,
+  useEffect,
+  useImperativeHandle,
+  useLayoutEffect,
+  useReducer,
+  useRef,
+  useState,
+} from "react";
 import type { ComponentType, ReactNode, RefObject, SyntheticEvent } from "react";
 
-import { PeekContext } from "./peek.ts";
-import type { Peek } from "./peek.ts";
+import { PeekActionsContext, PeekContext } from "./peek.ts";
+import type { PeekActions } from "./peek.ts";
+import { sheetPhase } from "./sheet-phase.ts";
 
 const ENTER_MS = 450;
 const EXIT_MS = 200;
@@ -62,22 +72,36 @@ export function PageSheetHost({ stateKey, children }: { stateKey?: string; child
   const kept = stateKey !== undefined && !nested;
   const docId = kept ? stored : local;
   const setDocId = kept ? setStored : setLocal;
-  // The open panel's own close, so a close from the collection animates like its ×.
-  const closePanel = useRef<(() => void) | null>(null);
-  const peek = useMemo<Peek>(
-    () => ({
-      docId,
-      open: setDocId,
-      close: () => (closePanel.current ? closePanel.current() : setDocId(null)),
-    }),
-    [docId, setDocId],
-  );
+  // The open panel, so a close from the collection animates like its ×, and an "Open" while it
+  // slides out keeps it.
+  const panel = useRef<SheetHandle | null>(null);
+  const actions: PeekActions = {
+    open: (id) => {
+      panel.current?.reopen();
+      setDocId(id);
+    },
+    close: () => (panel.current ? panel.current.close() : setDocId(null)),
+  };
   return (
-    <PeekContext value={peek}>
-      {children}
-      {docId && <PageSheet docId={docId} closeRef={closePanel} onClose={() => setDocId(null)} />}
-    </PeekContext>
+    <PeekActionsContext value={actions}>
+      <PeekContext value={{ ...actions, docId }}>
+        {children}
+        {docId && <PageSheet docId={docId} handle={panel} onClose={() => setDocId(null)} />}
+      </PeekContext>
+    </PeekActionsContext>
   );
+}
+
+type SheetHandle = { close(): void; reopen(): void };
+
+// The panel's corners next to the card's own follow them: the card's radius less the gap between.
+function cardRadius(card: HTMLElement | null): number {
+  if (!card) return 0;
+  const style = getComputedStyle(card);
+  // Measured from the card's outer edge: its border is part of the gap.
+  const radius =
+    Number.parseFloat(style.borderTopRightRadius) - Number.parseFloat(style.borderRightWidth);
+  return Math.max(0, (Number.isFinite(radius) ? radius : 0) - INSET);
 }
 
 // What an Escape could have changed: the selection, the focus and the open menus.
@@ -102,11 +126,11 @@ const stop = (event: SyntheticEvent) => event.stopPropagation();
 
 function PageSheet({
   docId,
-  closeRef,
+  handle,
   onClose,
 }: {
   docId: string;
-  closeRef: RefObject<(() => void) | null>;
+  handle: RefObject<SheetHandle | null>;
   onClose: () => void;
 }) {
   const app = useApp();
@@ -115,23 +139,12 @@ function PageSheet({
   const container = parent ?? (tab ? document.getElementById(`tabpanel-${tab.id}`) : null);
   const view = useContributions("view").find((v) => matchesPath(v.path, docPath(docId)));
   const [panel, setPanel] = useState<HTMLElement | null>(null);
-  const [state, setState] = useState<"entering" | "open" | "closing">(() =>
-    prefersReducedMotion() ? "open" : "entering",
-  );
+  const [phase, dispatch] = useReducer(sheetPhase, "open");
   const wrapper = useRef<HTMLDivElement>(null);
   const room = container?.clientWidth ?? 1200;
   const minWidth = Math.min(MIN_WIDTH, room);
   const maxWidth = Math.max(minWidth, room - BESIDE - INSET);
-  // The corners next to the card's own follow them: the card's radius less the gap between.
-  const nestedRadius = useMemo(() => {
-    const card = container?.parentElement;
-    if (!card) return 0;
-    const style = getComputedStyle(card);
-    // Measured from the card's outer edge: its border is part of the gap.
-    const radius =
-      Number.parseFloat(style.borderTopRightRadius) - Number.parseFloat(style.borderRightWidth);
-    return Math.max(0, (Number.isFinite(radius) ? radius : 0) - INSET);
-  }, [container]);
+  const nestedRadius = cardRadius(container?.parentElement ?? null);
   const half = Math.min(Math.max(Math.round(room / 2), minWidth), maxWidth);
   const [savedWidth, setSavedWidth] = useDeviceSetting<number | null>("peekWidth", null);
   const elastic = useElasticPanel({
@@ -143,7 +156,8 @@ function PageSheet({
     maxWidth,
     defaultWidth: half,
     // Dragged shut, the panel is closed (its width is kept for the next page).
-    onCommit: (next) => (next.collapsed ? onClose() : setSavedWidth(next.width)),
+    onCommit: (next) =>
+      next.collapsed ? dispatch({ type: "close", animate: false }) : setSavedWidth(next.width),
   });
   // Over another panel it covers that panel instead of having a width of its own.
   useLayoutEffect(() => {
@@ -157,7 +171,6 @@ function PageSheet({
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- the hook's attach functions are new each render and write to one engine
   }, [parent, panel]);
   const beforeEscape = useRef("");
-  const closeTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   // Another "Open" swaps the page in place: the page before stays for a moment and the two
   // cross-fade (opacity only, so the compositor does it).
   const [shown, setShown] = useState(docId);
@@ -172,23 +185,20 @@ function PageSheet({
     return () => clearTimeout(timer);
   }, [leaving, docId]);
 
-  // Two frames, so the starting position paints before the slide.
   useEffect(() => {
-    let inner = 0;
-    const frame = requestAnimationFrame(() => {
-      inner = requestAnimationFrame(() => setState((s) => (s === "entering" ? "open" : s)));
-    });
-    return () => {
-      cancelAnimationFrame(frame);
-      cancelAnimationFrame(inner);
-    };
-  }, []);
-  useEffect(() => () => clearTimeout(closeTimer.current), []);
+    if (phase !== "closing") return;
+    const timer = setTimeout(() => dispatch({ type: "closed" }), EXIT_MS);
+    return () => clearTimeout(timer);
+  }, [phase]);
+  useEffect(() => {
+    if (phase === "closed") onClose();
+  }, [phase, onClose]);
 
   // Over another panel: that one steps back and cannot be reached until this one closes, and
   // focus returns to where it was. Over the collection itself see below: it stays in use, and its
   // table measures in real pixels, so it is not scaled.
-  const closing = state === "closing";
+  const closing = phase === "closing" || phase === "closed";
+  const expanding = phase === "expanding";
   const stacked = parent !== null;
   useEffect(() => {
     const self = wrapper.current;
@@ -227,28 +237,18 @@ function PageSheet({
     };
   }, [stacked, container, closing]);
 
-  const [expanding, setExpanding] = useState(false);
   const controls = useRef<HTMLDivElement>(null);
 
-  const close = () => {
-    if (state === "closing" || expanding) return;
-    if (prefersReducedMotion()) return onClose();
-    setState("closing");
-    closeTimer.current = setTimeout(onClose, EXIT_MS);
-  };
-  useEffect(() => {
-    closeRef.current = close;
-    return () => {
-      closeRef.current = null;
-    };
-  });
+  const close = () => dispatch({ type: "close", animate: !prefersReducedMotion() });
+  useImperativeHandle(
+    handle,
+    () => ({ close, reopen: () => dispatch({ type: "reopen" }) }),
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- close only dispatches
+    [],
+  );
   // Escape in the collection beside the panel (or with nothing focused in this tab) closes it
   // too, unless something there used it (a menu, a field). The panel's own Escapes stop at the
   // panel. A stacked panel takes focus and covers the one behind, so this is the first panel's.
-  const closeLatest = useRef(close);
-  useLayoutEffect(() => {
-    closeLatest.current = close;
-  });
   useEffect(() => {
     if (stacked || !container || !tab) return;
     const onKeyDown = (event: KeyboardEvent) => {
@@ -261,7 +261,7 @@ function PageSheet({
           : target !== null && container.contains(target);
       if (!inTab) return;
       event.preventDefault();
-      closeLatest.current();
+      dispatch({ type: "close", animate: !prefersReducedMotion() });
     };
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
@@ -280,7 +280,7 @@ function PageSheet({
   // it moves at once.
   const openFull = () => {
     const self = wrapper.current;
-    if (expanding || closing) return;
+    if (phase !== "open") return;
     if (
       stacked ||
       !self ||
@@ -290,11 +290,11 @@ function PageSheet({
     ) {
       return move("replace");
     }
-    setExpanding(true);
+    dispatch({ type: "expand" });
     const from = getComputedStyle(panel);
     const width = `${container.clientWidth}px`;
     const timing = { duration: EXPAND_MS, easing: EXPAND_EASE, fill: "forwards" } as const;
-    self.animate(
+    const stretch = self.animate(
       [
         {
           top: `${INSET}px`,
@@ -322,7 +322,7 @@ function PageSheet({
       ],
       timing,
     );
-    controls.current?.animate([{ opacity: 1 }, { opacity: 0 }], {
+    const fade = controls.current?.animate([{ opacity: 1 }, { opacity: 0 }], {
       duration: EXPAND_MS / 2,
       easing: "ease-out",
       fill: "forwards",
@@ -331,7 +331,10 @@ function PageSheet({
       () => {
         if (self.isConnected) move("replace");
       },
-      () => {},
+      () => {
+        for (const animation of [stretch, grow, fade]) animation?.cancel();
+        dispatch({ type: "expandFailed" });
+      },
     );
   };
 
@@ -343,7 +346,7 @@ function PageSheet({
         id={`page-sheet-${tab.id}`}
         tabIndex={-1}
         data-testid="page-sheet"
-        data-state={state}
+        data-state={expanding ? "open" : closing ? "closing" : phase}
         // Half of the tab by default, floating a little inside the tab's card (which does not
         // change); over another panel all of it but a sliver. Only the
         // panel takes the pointer: what shows beside it stays in use.
@@ -397,20 +400,17 @@ function PageSheet({
           ref={setPanel}
           aria-label="Page"
           className={`absolute inset-0 flex origin-center flex-col overflow-hidden rounded-lg bg-surface shadow-popover motion-reduce:transition-none ${
-            state === "entering"
-              ? "translate-x-full opacity-0"
-              : state === "open"
-                ? "translate-x-0 opacity-100"
-                : "translate-x-6 opacity-0"
+            closing
+              ? "translate-x-6 opacity-0"
+              : "translate-x-0 opacity-100 starting:translate-x-full starting:opacity-0"
           }`}
           style={{
             ...(stacked
               ? {}
               : { borderTopRightRadius: nestedRadius, borderBottomRightRadius: nestedRadius }),
-            transition:
-              state === "closing"
-                ? `translate ${EXIT_MS}ms cubic-bezier(0.32,0.72,0,1), opacity ${EXIT_MS}ms cubic-bezier(0.32,0.72,0,1)`
-                : `translate ${ENTER_MS}ms ${EASE}, opacity 120ms ease-out`,
+            transition: closing
+              ? `translate ${EXIT_MS}ms cubic-bezier(0.32,0.72,0,1), opacity ${EXIT_MS}ms cubic-bezier(0.32,0.72,0,1)`
+              : `translate ${ENTER_MS}ms ${EASE}, opacity 120ms ease-out`,
           }}
         >
           {/* In the page's bar, which shows nothing else here (`bare`), where a page has its •••
@@ -487,10 +487,7 @@ function SheetPage({
   swapped: boolean;
 }) {
   const layer = useRef<HTMLDivElement>(null);
-  const sheetTab = useMemo<TabInfo>(
-    () => ({ ...tab, id: `${tab.id}:sheet:${docId}`, path: docPath(docId) }),
-    [tab, docId],
-  );
+  const sheetTab: TabInfo = { ...tab, id: `${tab.id}:sheet:${docId}`, path: docPath(docId) };
   // A page without a name opens with its title focused, so a new page can be named at once.
   // The doc view reads it as it reads a tab's (`focusTitle`, also set by "New document").
   const untitled = useQuerySelect("doc.get", { id: docId }, (s) => {
@@ -498,10 +495,7 @@ function SheetPage({
     return title !== undefined && (title.trim() === "" || title === "Untitled");
   });
   // `bare`: the page's bar keeps no breadcrumbs or actions, only the panel's controls.
-  const state = useMemo(
-    () => (untitled && !leaving ? { bare: true, focusTitle: true } : { bare: true }),
-    [untitled, leaving],
-  );
+  const state = untitled && !leaving ? { bare: true, focusTitle: true } : { bare: true };
   const fadeIn = useRef(swapped);
   useLayoutEffect(() => {
     const el = layer.current;

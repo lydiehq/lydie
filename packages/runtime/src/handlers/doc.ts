@@ -15,6 +15,7 @@ import { bodyLinkRows, cachedRelationKeys, propertyLinks } from "../property-lin
 import type { Handlers, MutationContext, Prepares } from "../runtime.ts";
 import { applyEdits, bodyVersion, linkKey } from "../text.ts";
 import type { Extracted, ExtractedLink } from "../text.ts";
+import { syncRowRelations } from "./database.ts";
 import { openThreads } from "./thread.ts";
 
 export async function requireDoc(tx: DbRead, id: string): Promise<Document> {
@@ -72,10 +73,7 @@ export async function indexLinks(
   const live = new Set<string>();
   if (previous.size > 0) {
     const ids = [...new Set(previous.values())];
-    const docs = ctx.tx.docs.getMany
-      ? await ctx.tx.docs.getMany(ids)
-      : await Promise.all(ids.map((id) => ctx.tx.docs.get(id)));
-    for (const d of docs) if (d && !d.deletedAt) live.add(d.id);
+    for (const d of await ctx.tx.docs.getMany(ids)) if (!d.deletedAt) live.add(d.id);
   }
   const wanted: { link: ExtractedLink; property: string | null; kept: string | undefined }[] = [];
   const want = (link: ExtractedLink, property: string | null) => {
@@ -135,17 +133,17 @@ function linkTuple(l: LinkRow): string {
     l.targetId ?? null,
     l.targetRef,
     l.targetKey,
-    l.targetHeading ?? null,
-    l.targetBlockId ?? null,
-    l.sourceBlockId ?? null,
+    l.targetHeading,
+    l.targetBlockId,
+    l.sourceBlockId,
     l.kind,
-    l.syntax ?? null,
+    l.syntax,
     l.sourceProperty ?? null,
   ]);
 }
 
 // The same links (ids aside), as multisets.
-function sameLinks(a: readonly LinkRow[], b: readonly LinkRow[]): boolean {
+export function sameLinks(a: readonly LinkRow[], b: readonly LinkRow[]): boolean {
   if (a.length !== b.length) return false;
   const left = a.map(linkTuple).sort();
   const right = b.map(linkTuple).sort();
@@ -227,9 +225,8 @@ async function writeBody(
   return version;
 }
 
-// What a body save derives from the text: its links and its `^id` blocks. Also run by
-// `runtime.reindexBodies` when the extractor changed since the bodies were saved.
-export async function indexBody(
+// What a body save derives from the text: its links and its `^id` blocks.
+async function indexBody(
   ctx: MutationContext,
   doc: Document,
   extracted: Extracted,
@@ -264,7 +261,6 @@ export async function purgeDocuments(
   root: Document,
   attachments?: readonly Attachment[],
 ): Promise<{ docIds: string[]; attachmentIds: string[] }> {
-  if (!ctx.tx.docs.purge) unsupported("Purging documents");
   const docIds = await subtreeIds(ctx.tx, root.id);
   const attachmentIds: string[] = [];
   if (ctx.tx.attachments) {
@@ -277,6 +273,7 @@ export async function purgeDocuments(
     }
   }
   await ctx.tx.threads?.purgeFor(docIds);
+  await ctx.tx.favorites?.purgeFor(docIds);
   await ctx.tx.docs.purge(docIds);
   ctx.emit(
     "doc.purged",
@@ -399,6 +396,7 @@ export const docHandlers: Handlers<Operations> = {
     const fresh = input.id === undefined;
     if (input.markdown !== undefined) await writeBody(ctx, doc, input.markdown, null, { fresh });
     else if (mayLink(doc.properties)) await indexLinks(ctx, doc, null, { fresh });
+    await syncRowRelations(ctx, null, doc);
     return doc;
   },
 
@@ -524,20 +522,62 @@ export const docHandlers: Handlers<Operations> = {
     const patch = { properties, updatedAt: ctx.now, updatedBy: ctx.actorRef };
     await ctx.tx.docs.update(doc.id, patch);
     await relinkProperties(ctx, { ...doc, ...patch }, doc.properties);
-    const set: Properties = {};
-    const unset: string[] = [];
-    for (const key of changed) {
-      if (key in doc.properties) set[key] = doc.properties[key]!;
-      else unset.push(key);
-    }
-    ctx.inverse("doc.setProperties", { id: doc.id, set, unset });
     ctx.emit(
       "doc.propertiesChanged",
       doc.workspaceId,
       { id: doc.id, properties },
       { keys: changed },
     );
+    // A row's two-way relation values also change the other end, and are restored exactly by the
+    // inverses that records.
+    const covered = await syncRowRelations(ctx, doc, { ...doc, ...patch });
+    const set: Properties = {};
+    const unset: string[] = [];
+    for (const key of changed) {
+      if (covered.has(key)) continue;
+      if (key in doc.properties) set[key] = doc.properties[key]!;
+      else unset.push(key);
+    }
+    if (Object.keys(set).length > 0 || unset.length > 0) {
+      ctx.inverse("doc.setProperties", { id: doc.id, set, unset });
+    }
     return { ...doc, ...patch };
+  },
+
+  async "doc.deletePropertyValue"(ctx, input) {
+    const { workspaceId, key, value } = input;
+    const candidates = ctx.tx.docs.withPropertyValue
+      ? await ctx.tx.docs.withPropertyValue(workspaceId, key, value)
+      : await ctx.tx.docs.tree(workspaceId, { includeDeleted: false });
+    const governed = new Map<string, Promise<boolean>>();
+    const isGoverned = (parentId: string) => {
+      let known = governed.get(parentId);
+      if (!known) {
+        known = (async () => {
+          const database = await ctx.tx.databases?.get(parentId);
+          if (!database || database.deletedAt) return false;
+          const properties = await ctx.tx.databases!.properties(parentId);
+          return properties.some((p) => p.key === key);
+        })();
+        governed.set(parentId, known);
+      }
+      return known;
+    };
+    const updated: string[] = [];
+    for (const doc of [...candidates].sort((a, b) => a.id.localeCompare(b.id))) {
+      if (doc.workspaceId !== workspaceId || doc.deletedAt) continue;
+      const current = doc.properties[key];
+      const list = Array.isArray(current) ? current : null;
+      if (list ? !list.includes(value) : current !== value) continue;
+      if (doc.parentId && (await isGoverned(doc.parentId))) continue;
+      const rest = list?.filter((v) => v !== value) ?? [];
+      await ctx.exec(
+        "doc.setProperties",
+        rest.length > 0 ? { id: doc.id, set: { [key]: rest } } : { id: doc.id, unset: [key] },
+      );
+      updated.push(doc.id);
+    }
+    return { updated };
   },
 
   async "doc.updateBody"(ctx, input) {
@@ -668,21 +708,7 @@ export const docHandlers: Handlers<Operations> = {
     const parentId = input.parentId ?? null;
     if (parentId) await requireDoc(ctx.tx, parentId);
     const options = { includeDeleted: input.includeDeleted };
-    if (ctx.tx.docs.childEntries) {
-      return { entries: await ctx.tx.docs.childEntries(input.workspaceId, parentId, options) };
-    }
-    // Ports without childEntries: two reads whatever the number of children (the level, then the
-    // live subtree below it to count grandchildren), not one read per child.
-    const children = await ctx.tx.docs.children(input.workspaceId, parentId, options);
-    if (children.length === 0) return { entries: [] };
-    const below = await ctx.tx.docs.tree(input.workspaceId, {
-      includeDeleted: false,
-      ...(parentId ? { rootId: parentId } : {}),
-    });
-    const counts = new Map<string, number>();
-    for (const d of below)
-      if (d.parentId) counts.set(d.parentId, (counts.get(d.parentId) ?? 0) + 1);
-    return { entries: children.map((c) => ({ ...c, childCount: counts.get(c.id) ?? 0 })) };
+    return { entries: await ctx.tx.docs.childEntries(input.workspaceId, parentId, options) };
   },
 
   async "doc.search"(ctx, input) {
@@ -716,11 +742,11 @@ export const docHandlers: Handlers<Operations> = {
         return {
           id: r.id,
           kind: r.kind,
-          syntax: r.syntax ?? "wikilink",
+          syntax: r.syntax,
           targetRef: r.targetRef,
-          targetHeading: r.targetHeading ?? null,
-          targetBlockId: r.targetBlockId ?? null,
-          sourceBlockId: r.sourceBlockId ?? null,
+          targetHeading: r.targetHeading,
+          targetBlockId: r.targetBlockId,
+          sourceBlockId: r.sourceBlockId,
           sourceProperty: r.sourceProperty ?? null,
           target:
             t && !t.deletedAt
@@ -748,7 +774,6 @@ export const docHandlers: Handlers<Operations> = {
   async "doc.unlinkedMentions"(ctx, input) {
     const doc = await requireDoc(ctx.tx, input.id);
     const search = ctx.tx.search ?? ctx.search;
-    if (!search.mentions) unsupported("Unlinked mentions");
     const aliases = doc.properties.aliases;
     const phrases = [doc.title, ...(Array.isArray(aliases) ? aliases : [])];
     const mentions = await search.mentions({
@@ -761,7 +786,6 @@ export const docHandlers: Handlers<Operations> = {
   },
 
   async "doc.unresolvedLinks"(ctx, input) {
-    if (!ctx.tx.links.unresolved) unsupported("Listing unresolved links");
     return { links: await ctx.tx.links.unresolved(input.workspaceId) };
   },
 };
@@ -815,13 +839,9 @@ export const docPrepares: Prepares<Operations> = {
   },
 };
 
-// One patch for several documents, in one round trip where the port allows it.
+// One patch for several documents, in one round trip.
 async function updateAll(tx: DbTx, ids: readonly string[], patch: DocPatch): Promise<void> {
-  if (tx.docs.updateMany && ids.length > 1) {
-    await tx.docs.updateMany(ids.map((id) => ({ id, patch })));
-  } else {
-    for (const id of ids) await tx.docs.update(id, patch);
-  }
+  if (ids.length > 0) await tx.docs.updateMany(ids.map((id) => ({ id, patch })));
 }
 
 async function walkUp(tx: DbRead, id: string): Promise<Document[]> {

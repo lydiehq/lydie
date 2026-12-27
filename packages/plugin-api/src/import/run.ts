@@ -2,11 +2,11 @@
 // folder, this browser's workspace and a cloud workspace (whose local replica uploads them).
 //
 // Order: every page (no body yet, so links made by the bodies resolve to pages that exist), the
-// databases and their properties, the bodies, the files, then the row values (files values need
-// the attachments' ids), and last the two-way relations. Each step is a few small transactions
-// rather than one long one, so the window stays responsive, and none of it is on an undo stack: the
-// import sits under one page, which can be moved to the trash.
-import type { PropertyConfigInput, PropertyValue } from "@lydie/contract";
+// databases and their properties (or their whole definition), the bodies, the files, then the row
+// values (files values need the attachments' ids), and last the two-way relations. Each step is a
+// few small transactions rather than one long one, so the window stays responsive, and none of it
+// is on an undo stack: the import sits under one page, which can be moved to the trash.
+import type { PropertyConfigInput, PropertyType, PropertyValue } from "@lydie/contract";
 
 import type { AppApi } from "../plugin.ts";
 import { IMPORT_FILE_PREFIX, IMPORT_LINK_PREFIX, newImportId } from "./plan.ts";
@@ -41,12 +41,27 @@ const PAGES_PER_STEP = 100;
 const BODY_BYTES_PER_STEP = 512 * 1024;
 const ROWS_PER_STEP = 200;
 const TITLE_MAX = 255;
+const NAME_MAX = 200;
 const LABEL = "Import";
+
+// One line of at most `max` UTF-16 units (the contract's limit), never ending in half an emoji.
+function clip(text: string, max: number): string {
+  let out = text.replace(/\s+/g, " ").trim();
+  if (out.length <= max) return out;
+  out = out.slice(0, max);
+  if (/[\uD800-\uDBFF]$/.test(out)) out = out.slice(0, -1);
+  return out.trim();
+}
 
 // Titles as documents take them: one line, at most 255 characters, never empty.
 export function importTitle(title: string): string {
-  const clean = title.replace(/\s+/g, " ").trim();
-  return clean ? clean.slice(0, TITLE_MAX).trim() : "Untitled";
+  return clip(title, TITLE_MAX) || "Untitled";
+}
+
+// Names of properties and options as collections take them: one line, at most 200 characters.
+// An export's are free text (a Notion column can be named with a paragraph).
+export function importName(name: string, fallback = "Property"): string {
+  return clip(name, NAME_MAX) || fallback;
 }
 
 const keyOf = (text: string) => text.normalize("NFC").toLowerCase();
@@ -208,7 +223,6 @@ export async function runImport(
     return result.stopped;
   };
 
-  // ---- Pages
   report("pages", 0);
   await backend.ops.doc.create(
     { workspaceId, id: rootId, parentId: null, title: rootTitle },
@@ -240,17 +254,31 @@ export async function runImport(
     report("pages", (done += chunk.length));
   }
 
-  // ---- Databases: all of them first, so relations can point at any of them.
+  // Databases: all of them first, so relations can point at any of them.
   report("databases", 0);
-  const added = new Map<string, Map<string, ImportProperty>>();
+  const added = new Map<string, Map<string, { name: string; type: PropertyType }>>();
+  const schemas = new Map<string, Map<string, ImportProperty>>();
   if (databases.length && !stopped()) {
     await backend.transaction(
       LABEL,
       async (ops) => {
         for (const page of databases) {
+          const database = page.database!;
+          if (database.definition) {
+            // Made with the definition's title property and first view, so applying it keeps both.
+            const title = database.definition.properties.find((p) => p.type === "title");
+            const view = database.definition.views[0];
+            await ops.database.create({
+              workspaceId,
+              documentId: page.id,
+              ...(title ? { titlePropertyId: title.id } : {}),
+              ...(view ? { viewId: view.id, viewType: view.type } : {}),
+            });
+            continue;
+          }
           const definition = await ops.database.create({ workspaceId, documentId: page.id });
           const title = definition.properties.find((p) => p.type === "title");
-          const name = page.database!.titleName?.trim();
+          const name = database.titleName?.trim() ? importName(database.titleName) : null;
           if (title && name && name !== title.name) {
             await ops.database.renameProperty({ id: title.id, name });
           }
@@ -261,14 +289,32 @@ export async function runImport(
   }
   for (const [index, page] of databases.entries()) {
     if (stopped()) return result;
+    const database = page.database!;
+    if (database.definition) {
+      try {
+        await backend.ops.database.setDefinition(
+          { id: page.id, definition: database.definition },
+          write,
+        );
+        added.set(page.id, new Map(database.definition.properties.map((p) => [p.id, p])));
+      } catch (error) {
+        warnings.push({
+          source: page.title,
+          message: `Its properties and views could not be set up: ${message(error)}`,
+        });
+      }
+      result.databases++;
+      report("databases", index + 1);
+      continue;
+    }
     const properties = new Map<string, ImportProperty>();
-    for (const property of page.database!.properties) {
+    for (const property of database.properties) {
       try {
         await backend.ops.database.addProperty(
           {
             databaseId: page.id,
             id: property.id,
-            name: property.name,
+            name: importName(property.name),
             type: property.type,
             ...(property.key ? { key: property.key } : {}),
             config: oneWay(property.config ?? {}),
@@ -283,12 +329,9 @@ export async function runImport(
         });
       }
     }
-    if (page.database!.templates?.length) {
+    if (database.templates?.length) {
       try {
-        await backend.ops.database.update(
-          { id: page.id, templateIds: page.database!.templates },
-          write,
-        );
+        await backend.ops.database.update({ id: page.id, templateIds: database.templates }, write);
       } catch (error) {
         warnings.push({
           source: page.title,
@@ -297,11 +340,11 @@ export async function runImport(
       }
     }
     added.set(page.id, properties);
+    schemas.set(page.id, properties);
     result.databases++;
     report("databases", index + 1);
   }
 
-  // ---- Bodies
   report("bodies", 0);
   let bodies = 0;
   let batch: { id: string; markdown: string }[] = [];
@@ -330,7 +373,6 @@ export async function runImport(
   }
   await flush();
 
-  // ---- Files
   report("files", 0);
   const attachmentIds = new Map<string, string>();
   for (const [index, file] of plan.files.entries()) {
@@ -356,7 +398,6 @@ export async function runImport(
     report("files", index + 1);
   }
 
-  // ---- Row values
   report("values", 0);
   let valuesDone = 0;
   const byDatabase = new Map<string, ImportPage[]>();
@@ -415,12 +456,12 @@ export async function runImport(
     }
   }
 
-  // ---- Two-way relations: connected once both sides have their values, which keeps the order of
-  // each and writes every row once.
+  // Two-way relations: connected once both sides have their values, which keeps the order of
+  // each and writes every row once. A definition's are connected when it is applied.
   if (stopped()) return result;
   const sides = new Map<string, { page: ImportPage; property: ImportProperty }>();
   for (const page of databases) {
-    for (const property of added.get(page.id)?.values() ?? []) {
+    for (const property of schemas.get(page.id)?.values() ?? []) {
       if (property.config?.relation?.twoWay) sides.set(property.id, { page, property });
     }
   }

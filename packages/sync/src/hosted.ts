@@ -6,6 +6,10 @@ import type { PutTransport } from "./attachments.ts";
 import { createCollab } from "./collab/collab.ts";
 import type { Collab, CollabUser } from "./collab/collab.ts";
 import type { YjsPersistence } from "./collab/persistence.ts";
+import { createImageProxy } from "./images.ts";
+import type { ImageProxy } from "./images.ts";
+import { createHostedSearch } from "./search.ts";
+import type { HostedSearch } from "./search.ts";
 import { createSession, hostedDatabaseName } from "./session.ts";
 import type { Session, SessionUser, WindowScope } from "./session.ts";
 import { createHostedSync, toBackendStatus } from "./sync.ts";
@@ -29,6 +33,9 @@ export type HostedPartsOptions<R> = {
   baseUrl: string;
   // The contract's `LYDIE_VERSION` (sent as `Lydie-Version`).
   version: string;
+  // This app and its version (`Lydie-Client`), e.g. "web/2.0.0-alpha.12". Used when no `session`
+  // is passed; a passed one already sends its own.
+  client?: string;
   secrets: SecretStorage;
   // Opens the user's database in synced mode: `openWebStore` / `openNodeStore` from @lydie/store.
   openStore(options: { dbFilename: string; mode: "synced" }): Promise<Store>;
@@ -63,6 +70,10 @@ export type HostedParts<R> = {
   readonly runtime: R;
   readonly sync: HostedSync;
   readonly collab: Collab | null;
+  // Full-text search on the server, for the pages whose bodies are not on this device.
+  readonly search: HostedSearch;
+  // Where a remote image in the workspace loads from: the core's image proxy.
+  readonly images: ImageProxy;
   readonly status: Observable<SyncStatus>;
   // Plugs into `Backend.status` (`{ get, subscribe }` with the plugin API's `BackendStatus`).
   readonly backendStatus: {
@@ -99,6 +110,44 @@ export function whenServerHas(store: Store, docId: string, signal: AbortSignal):
   });
 }
 
+// Each time sync catches up, forgets the stored bodies of documents this user can no longer read
+// (`Collab.forgetUnreadable`): a page whose access went while it was closed leaves no copy here.
+export function forgetUnreadableWhenSynced(
+  collab: Collab,
+  synced: Observable<boolean>,
+  readable: (docId: string) => Promise<boolean>,
+): () => void {
+  let was = false;
+  let running = false;
+  // Caught up again while a pass ran: access may have changed since that pass read it.
+  let again = false;
+  let stopped = false;
+  const run = () => {
+    running = true;
+    again = false;
+    void collab
+      .forgetUnreadable(readable)
+      .catch(() => {})
+      .finally(() => {
+        running = false;
+        if (again && !stopped) run();
+      });
+  };
+  const check = (now: boolean) => {
+    if (now && !was) {
+      if (running) again = true;
+      else run();
+    }
+    was = now;
+  };
+  check(synced.get());
+  const off = synced.subscribe(check);
+  return () => {
+    stopped = true;
+    off();
+  };
+}
+
 const COLOURS = ["#e5484d", "#f76b15", "#ffc53d", "#46a758", "#12a594", "#0090ff", "#8e4ec6"];
 
 // A stable caret colour per user.
@@ -120,6 +169,7 @@ export async function createHostedBackendParts<R>(
       baseUrl: options.baseUrl,
       secrets: options.secrets,
       version: options.version,
+      ...(options.client ? { client: options.client } : {}),
       ...(options.fetch ? { fetch: options.fetch } : {}),
     });
   const state = options.session ? session.state.get() : await session.restore();
@@ -144,6 +194,7 @@ export async function createHostedBackendParts<R>(
     store,
     api: session.api,
     session: session.state,
+    outdated: session.outdated,
     ...(options.blob ? { blob: options.blob } : {}),
     ...(options.put ? { put: options.put } : {}),
   });
@@ -163,12 +214,35 @@ export async function createHostedBackendParts<R>(
       })
     : null;
 
+  const isSynced = (status: SyncStatus) => status.state === "synced" && !status.awaitingFirstSync;
+  const offForget = collab
+    ? forgetUnreadableWhenSynced(
+        collab,
+        {
+          get: () => isSynced(sync.status.get()),
+          subscribe: (listener) => sync.status.subscribe((next) => listener(isSynced(next))),
+        },
+        async (docId) => Boolean((await store.query(queries.myAccess(docId)))[0]?.level),
+      )
+    : () => {};
+
+  type Phase = "built" | "started" | "needsReopen" | "closed";
+  let phase: Phase = "built";
+  let stopping: Promise<void> | null = null;
+  let closing: Promise<void> | null = null;
+  const stopParts = () =>
+    (stopping ??= (async () => {
+      offForget();
+      await collab?.close();
+      await sync.stop();
+    })());
   const needsReopen = createObservable(false);
   const offSession = session.state.subscribe((next) => {
+    if (phase === "needsReopen" || phase === "closed") return;
     if (next.status === "signed-in" && next.user.id !== user.id) {
+      phase = "needsReopen";
       needsReopen.set(true);
-      void sync.stop();
-      void collab?.close();
+      void stopParts().catch(() => {});
     }
   });
 
@@ -182,6 +256,8 @@ export async function createHostedBackendParts<R>(
     runtime,
     sync,
     collab,
+    search: createHostedSearch(session.api),
+    images: createImageProxy(session.api, options.scope.workspaceId),
     status: sync.status,
     backendStatus: {
       get() {
@@ -193,15 +269,20 @@ export async function createHostedBackendParts<R>(
     },
     needsReopen,
     async start() {
+      if (phase !== "built") return;
+      phase = "started";
       await sync.start();
+      if (phase !== "started") return;
       // Offline edits from earlier sessions go up without the user opening those documents.
       void collab?.pushPending().catch(() => {});
     },
-    async close() {
-      offSession();
-      await collab?.close();
-      await sync.stop();
-      await store.close();
+    close() {
+      if (!closing) {
+        phase = "closed";
+        offSession();
+        closing = stopParts().finally(() => store.close());
+      }
+      return closing;
     },
   };
 }

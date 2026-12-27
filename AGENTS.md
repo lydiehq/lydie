@@ -1,8 +1,8 @@
 # AGENTS.md - Lydie client (public repo)
 
 The open-source Lydie client: a writing app that works on a folder of Markdown files (local mode) or
-against a hosted workspace. Web and Electron from one React app. Licence: AGPL-3.0; the packages marked
-MIT below are MIT.
+against a hosted workspace. Web and Electron from one React app, and a phone app on the same core.
+Licence: AGPL-3.0; the packages marked MIT below are MIT.
 
 ## Packages
 
@@ -13,11 +13,12 @@ MIT below are MIT.
 | `@lydie/store`                   | Local SQLite schema and domain queries through the PowerSync client SDK. The only package that writes SQL. | contract, runtime                                                          |
 | `@lydie/markdown` (MIT)          | Lydie Markdown ⇄ ProseMirror, splice-preserving save, three-way merge. Runs headless.                      | nothing internal                                                           |
 | `@lydie/editor` (MIT)            | TipTap 3 extensions matching the `@lydie/markdown` schema.                                                 | markdown                                                                   |
+| `@lydie/plume` (MIT)             | Rich-text engine for native text views: ProseMirror state, a text model and a view protocol. No DOM.       | nothing internal (markdown in tests)                                       |
 | `@lydie/ui` (MIT)                | Design system: react-aria-components + Tailwind 4.                                                         | nothing internal                                                           |
-| `@lydie/platform`                | Interface for fs, watch, dialogs, windows, menus, updater, secure storage. Types, small helpers.           | nothing internal                                                           |
+| `@lydie/platform`                | Interface for folders, windows, menu actions, updater, secure storage, services. Types, small helpers.     | nothing internal                                                           |
 | `@lydie/plugin-api` (MIT)        | The public plugin surface.                                                                                 | contract, platform, ui, editor                                             |
 | `@lydie/app`                     | Plugin host: layout, routing, loader, command palette. No features of its own.                             | everything above                                                           |
-| `@lydie/bridge-fs`               | File bridge: folder ⇄ database. Node only.                                                                 | store, markdown, contract, runtime                                         |
+| `@lydie/bridge-fs`               | File bridge: folder ⇄ database. Node, and the browser (`/browser`).                                        | store, markdown, contract, runtime                                         |
 | `@lydie/sync`                    | Cloud sync peer.                                                                                           | contract, runtime, store, sdk                                              |
 | `@lydie/sdk` (MIT)               | Generated TypeScript client for the hosted API.                                                            | contract                                                                   |
 | `@lydie/connectors-sdk` (MIT)    | The `Connector` interface, the render kit (site Markdown, safe HTML) and the connector contract suite.     | contract, markdown                                                         |
@@ -28,6 +29,7 @@ MIT below are MIT.
 | `plugins/*`                      | Built-in features.                                                                                         | `@lydie/plugin-api` only                                                   |
 | `apps/web`, `apps/desktop`       | Thin shells implementing `@lydie/platform`.                                                                | every package above except cli (mcp-local: desktop only), plus `plugins/*` |
 | `apps/clipper`                   | Web clipper browser extension: saves a page to an inbox (`inbox.capture`), cloud or folder.                | contract, markdown, editor, ui                                             |
+| `apps/mobile`                    | The phone app: native screens (Expo, React Native) over the shared core; the editor in a WebView.          | contract, runtime, store, markdown, sync, sdk, platform, editor            |
 
 The "May depend on" column is enforced by `scripts/check-boundaries.ts` (`bun run check:boundaries`),
 which is authoritative: change the table there first, then here.
@@ -44,7 +46,7 @@ which is authoritative: change the table there first, then here.
 
 ```bash
 bun install
-bun run check          # lint, format:check, typecheck, test, check:boundaries
+bun run check          # lint, format:check, typecheck, test, check:boundaries, check:private
 bun run format         # bun fmt; config is [fmt] in bunfig.toml (format:check to verify)
 bun run typecheck      # bun check in every package (use `bun check --no-script` at this root)
 bun run test           # bun test ./scripts, then every package's `test` script
@@ -70,15 +72,18 @@ bun e2e/dashboards-shots.ts        # in apps/web, with `bun run dev` running: se
 version used locally (`BUN_VERSION`; bump it with Bun). No secrets.
 
 - `checks`: `bun install --frozen-lockfile`, then format:check, typecheck, test,
-  check:boundaries and check:generated (`generate --check` in `@lydie/contract` and `@lydie/sdk`),
-  then lint and the lint rule tests on Bun canary (see "Lint").
+  check:boundaries, check:private (no tracked file names the hosted core or a real home folder;
+  `scripts/check-private.ts`) and check:generated (`generate --check` in `@lydie/sdk`),
+  then lint and the lint rule tests (see "Lint").
   A pull request runs only the tests its change can reach (`scripts/test-affected.ts`: the
   packages it touches and everything depending on them; a change outside the packages runs all);
   `main` runs all of them, so a test the selection missed still fails within a merge.
+- `secret-scan`: gitleaks over the commits a push or pull request adds. Made-up secrets in tests
+  are allowed by path in `.gitleaks.toml`.
 - Speed: the Linux jobs turn `fsync()` into a no-op (`eatmydata`; the runner is thrown away), the
   Windows jobs keep Defender's real-time scanning out of the workspace.
-- `web-e2e`: `apps/web` `test:e2e`, `test:e2e:links` and `test:e2e:try` in Chromium, and
-  `apps/clipper` `test:e2e` (the extension loaded in Chromium). The databases suites (performance
+- `web-e2e`: `apps/web` `test:e2e`, `test:e2e:links` and `test:e2e:try` in Chromium. `apps/clipper` `test:e2e` (the
+  extension loaded in Chromium). The databases suites (performance
   budgets) and `test:e2e:settings` (needs a hosted core) are not run.
 - `windows-tests`: the same tests as `checks` on Windows (`.gitattributes` gives every checkout
   LF, whatever `core.autocrlf` says).
@@ -156,6 +161,30 @@ Windows most of all.
 - A test that failed on CI and passed on a rerun is a bug: fix it or delete it, the same day.
   Never add `retry`.
 
+## State
+
+Make modes explicit. Plain unions and reducers, no state-machine library.
+
+1. One mode, one value: a discriminated union (`{ kind: "idle" } | { kind: "saving"; text }`), not
+   parallel booleans and nullables. Data that exists in one mode lives on that variant.
+2. Transitions in one place: a reducer or `transition(state, event)` that returns the same state
+   for an event that is illegal in the current one, not `set({ status })` from many places.
+3. What opens, connects, starts or loads also has its ending states (`closing`/`closed`). New work
+   is refused while closing; reopening waits for the close to finish.
+4. Re-check after every await: capture what the work started from (a generation, a request id, the
+   state object) and apply the result only if it is still current, including after unmount,
+   cancel, sign-out or close.
+5. Done means done: clear "dirty", "pending" or a checkpoint only after the work succeeded. Failure
+   is a state the code can see and leave (retry), never a silent "clean".
+6. A memoised load (`x ??= load()`) resets on failure, so the next call retries.
+7. A persisted status changes by compare-and-set (`... WHERE status = ANY($from)`), and the caller
+   handles 0 rows. One transition table per status enum, next to the enum.
+8. UI actions refuse while pending (`useAsyncAction`); inline edits commit once (`useInlineEdit`),
+   both from `@lydie/ui` and `@lydie/plugin-api`. A multi-step action keeps the steps that
+   succeeded, so a retry resumes instead of repeating them.
+9. Timers, listeners and AbortControllers belong to the state that created them and are cleared
+   when it is left.
+
 ## Code style
 
 TypeScript strict with `noUncheckedIndexedAccess`; `import type` for types; `type` over `interface`.
@@ -163,19 +192,20 @@ Packages export TypeScript source directly. React 19 with React Compiler and fun
 components. Zod 4. Colours: light-mode Tailwind classes with `bg-surface`/`bg-elevated` and
 `gray-950/N` overlays instead of white/black; dark mode follows from the theme (see
 `packages/ui/AGENTS.md`, "Colours and dark mode"). No uppercase text anywhere in the UI (no `uppercase` class, no all-caps labels): section titles are sentence case, `text-xs font-medium`. Components `PascalCase.tsx`, other files `kebab-case.ts`. oxlint lints;
-`bun fmt` decides formatting and import order. Our own lint rules are in `scripts/oxlint-plugin.ts`:
+`bun fmt` decides formatting and import order. Our own lint rules are in `scripts/lint-plugin.ts`:
 `lydie/icon-button-tooltip` (a button that shows only an icon needs a tooltip; see `packages/ui/AGENTS.md`)
 and `lydie/person-avatar` (an `Avatar` gets an `image`; draw a person by user id with `PersonAvatar` from
 `@lydie/plugin-api`, which finds their picture; off in the web app's playground).
-Shared rules are in `oxlint-base.json`, which other configs extend; keep `jsPlugins` in `.oxlintrc.json`,
-because the linter fails when two configs in one run load the same plugin.
 
 ### Lint
 
-`bun run lint` is Bun's own linter (`bun lint --type-aware`, through `scripts/lint.ts`), reading the
-oxlint config files. It is only in Bun's canary builds until a release ships it, so lint needs
-`bun upgrade --canary`; everything else runs on the pinned release too. `bun run lint <paths>` lints
-some files, `bun run lint --changed` the ones that differ from `main`.
+Lint is Bun's own linter, configured under `[lint]` in `bunfig.toml` (rules, overrides, ignores, our
+plugin); formatting is `[fmt]` there. No lint or format packages are installed.
+
+- `bun run lint`: the rules that need no types, in a second or two. `bun run lint <paths>` lints some
+  files, `bun run lint --changed` the ones that differ from `main`.
+- `bun run lint:types`: also the rules that need types, which type checks the repo first. `bun run check`
+  and CI run this one.
 
 ## Contributing
 

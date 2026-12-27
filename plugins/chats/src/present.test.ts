@@ -12,16 +12,6 @@ const tool = (name: string | null, subject: string | null = null, title = "Somet
 });
 
 describe("toolLabel", () => {
-  it("says what Lydie's tools do, with what they are about", () => {
-    expect(toolLabel(tool("create_doc", "Trip to Lisbon"))).toBe("Writing “Trip to Lisbon”");
-    expect(toolLabel(tool("create_doc"))).toBe("Writing");
-    expect(toolLabel(tool("search", "invoices"))).toBe("Searching for “invoices”");
-    // A call that names its page by id reads with the page's title, once it is known.
-    expect(toolLabel(tool("fetch_doc"))).toBe("Reading");
-    expect(toolLabel(tool("fetch_doc"), "Groceries")).toBe("Reading “Groceries”");
-    expect(toolLabel(tool("update_doc"), "Groceries")).toBe("Editing “Groceries”");
-  });
-
   it("keeps the agent's own title for anything else", () => {
     expect(toolLabel(tool("Bash", null, "Run ls"))).toBe("Run ls");
     expect(toolLabel(tool(null, null, "Read a file"))).toBe("Read a file");

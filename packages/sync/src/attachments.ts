@@ -27,12 +27,9 @@ type AttachmentRow = {
   sha256: string;
 };
 
-// Errors that will not go away by retrying are stored with this prefix and skipped by the queue.
-const PERMANENT = "rejected: ";
-
 export type AttachmentSyncOptions = {
   api: ApiClient;
-  store: Pick<Store, "uploads" | "ports">;
+  store: Pick<Store, "uploads" | "ports" | "oplog">;
   // Where the bytes are on this device (the runtime's blob port).
   blob: BlobPort;
   put?: PutTransport;
@@ -44,8 +41,11 @@ export type AttachmentSync = {
   readonly progress: Observable<AttachmentProgress>;
   // Uploads every attachment whose bytes have not reached the server, oldest first. Resumes after
   // a restart: the state lives in the store's `attachment_uploads` table. Throws ApiError on
-  // network/server/auth errors (the rest of the queue waits for the next run).
-  run(signal?: AbortSignal): Promise<{ uploaded: number; waiting: number; failed: number }>;
+  // network/server/auth errors (the rest of the queue waits for the next run). Bytes the server
+  // will never take are "rejected" and not tried again.
+  run(
+    signal?: AbortSignal,
+  ): Promise<{ uploaded: number; waiting: number; failed: number; rejected: number }>;
   // A URL for `<img src>`: a signed download URL (valid an hour), cached until shortly before it
   // expires.
   downloadUrl(id: string): Promise<string>;
@@ -72,17 +72,20 @@ export function createAttachmentSync(options: AttachmentSyncOptions): Attachment
     });
   }
 
-  async function uploadOne(id: string, signal?: AbortSignal): Promise<"uploaded" | "waiting"> {
+  async function uploadOne(
+    id: string,
+    signal?: AbortSignal,
+  ): Promise<"uploaded" | "waiting" | "rejected"> {
     const row = await rowOf(id);
     if (!row) {
       // Purged before its bytes were sent: nothing left to upload.
-      await options.store.uploads.set(id, "uploaded");
+      await options.store.uploads.remove(id);
       return "uploaded";
     }
     const data = await options.blob.get(row.sha256);
     if (!data) {
-      await options.store.uploads.set(id, "failed", `${PERMANENT}the file is not on this device`);
-      return "waiting";
+      await options.store.uploads.set(id, "rejected", "the file is not on this device");
+      return "rejected";
     }
     await options.store.uploads.set(id, "uploading");
     let prepared: { upload: UploadTarget | null };
@@ -97,12 +100,17 @@ export function createAttachmentSync(options: AttachmentSyncOptions): Attachment
     } catch (error) {
       if (isApiError(error) && error.kind === "client") {
         if (error.code === "not_found") {
+          // With nothing left to send, the document's operation was refused: it never arrives.
+          if (await options.store.oplog.isEmpty()) {
+            await options.store.uploads.set(id, "rejected", "the page never reached the server");
+            return "rejected";
+          }
           // The document has not reached the server yet (its operation is still queued).
           await options.store.uploads.set(id, "local");
           return "waiting";
         }
-        await options.store.uploads.set(id, "failed", `${PERMANENT}${error.message}`);
-        return "waiting";
+        await options.store.uploads.set(id, "rejected", error.message);
+        return "rejected";
       }
       await options.store.uploads.set(id, "failed", String((error as Error).message ?? error));
       throw error;
@@ -131,9 +139,9 @@ export function createAttachmentSync(options: AttachmentSyncOptions): Attachment
     progress,
     async run(signal) {
       const pending = (await options.store.uploads.list()).filter(
-        (u) => u.state !== "uploaded" && !(u.state === "failed" && u.error?.startsWith(PERMANENT)),
+        (u) => u.state !== "uploaded" && u.state !== "rejected",
       );
-      const result = { uploaded: 0, waiting: 0, failed: 0 };
+      const result = { uploaded: 0, waiting: 0, failed: 0, rejected: 0 };
       for (const upload of pending) {
         signal?.throwIfAborted();
         const outcome = await uploadOne(upload.id, signal);

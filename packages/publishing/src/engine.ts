@@ -14,11 +14,13 @@ import {
   slugify,
   type SourceDocument,
 } from "@lydie/connectors-sdk";
+import { attachmentForPage } from "@lydie/contract";
 import { extract, merge3 } from "@lydie/markdown";
 import { type Clock, type Ids, linkKey, uuid } from "@lydie/runtime";
 
 import type { PublishingHost, RunActor } from "./host";
 import type {
+  Connection,
   ItemPatch,
   ItemState,
   Publication,
@@ -52,8 +54,6 @@ function stableJson(value: unknown): string {
   }
   return JSON.stringify(value ?? null);
 }
-
-const optionString = (value: unknown) => (typeof value === "string" ? value : "");
 
 class RunAbort extends Error {
   constructor(
@@ -111,8 +111,10 @@ export async function runPublication(
   step("attempt", "info", { detail: { attempt: run.attempt } });
 
   let session: Session | null = null;
+  let connection: Connection | null = null;
+  let runner: Runner | null = null;
   try {
-    const connection = await host.connections.get(publication.connectionId);
+    connection = await host.connections.get(publication.connectionId);
     if (!connection) {
       throw new RunAbort(new ConnectorError("invalid", "The connection was deleted"), true);
     }
@@ -152,12 +154,12 @@ export async function runPublication(
     }
     step("open", "ok", { detail: { connector: connector.id } });
 
-    const runner = new Runner(host, clock, run, publication, connector, config, session, step);
+    runner = new Runner(host, clock, run, publication, connector, config, session, step);
     const summary = await runner.execute();
-    await host.runs.saveSteps(run.id, steps);
+    if (!(await host.runs.saveSteps(run, steps))) return { status: "skipped" };
     const status: RunStatus =
       summary.failed === 0 ? "succeeded" : summary.ok > 0 ? "partial" : "failed";
-    await host.runs.finish({
+    const finished = await host.runs.finish({
       run,
       publication,
       status,
@@ -165,9 +167,11 @@ export async function runPublication(
       error: null,
       steps,
       at: clock.now().toISOString(),
+      readAt: runner.readAt,
     });
+    if (!finished) return { status: "skipped" };
     if (connection.status !== "active") {
-      await host.connections.setStatus(connection.id, { status: "active" });
+      await host.connections.setStatus(connection, { status: "active" });
     }
     return { status };
   } catch (error) {
@@ -182,25 +186,22 @@ export async function runPublication(
       error: e.message,
       stack: e.stack,
     });
-    if (e.kind === "auth") {
-      await host.connections.setStatus(publication.connectionId, {
-        status: "error",
-        lastError: e.message,
-      });
+    if (e.kind === "auth" && connection) {
+      await host.connections.setStatus(connection, { status: "error", lastError: e.message });
     }
     if (!abort.fatal && e.retryable && run.attempt < host.policy.maxAttempts) {
       const delay = backoffMs(run.attempt, e.retryAfterMs, host.policy.retryBaseMs, host.random);
       const retryAt = new Date(clock.now().getTime() + delay);
-      await host.runs.retry({
+      const retried = await host.runs.retry({
         run,
         publication,
         retryAt: retryAt.toISOString(),
         steps,
         error: { kind: e.kind, message: e.message, retryAt: retryAt.toISOString() },
       });
-      return { status: "retry", retryAt };
+      return retried ? { status: "retry", retryAt } : { status: "skipped" };
     }
-    await host.runs.finish({
+    const finished = await host.runs.finish({
       run,
       publication,
       status: "failed",
@@ -208,7 +209,9 @@ export async function runPublication(
       error: { kind: e.kind, message: e.message, attempts: run.attempt },
       steps,
       at: clock.now().toISOString(),
+      readAt: runner?.readAt ?? null,
     });
+    if (!finished) return { status: "skipped" };
     await host.items.failOpen(publication.id, { kind: e.kind, message: e.message });
     return { status: "failed" };
   } finally {
@@ -219,6 +222,42 @@ export async function runPublication(
 // An item for a container at the destination (a directory): its document is a folder, never
 // rendered, published or unpublished.
 const isContainer = (externalId: string | null) => externalId?.endsWith("/") === true;
+
+type AssetPlacement = { url: string; id: string | null; path?: string; ref: AssetRef };
+
+const assetKey = (documentId: string, ref: string) => `${documentId}\u0000${ref}`;
+
+// What a run that publishes from what it read may still write over: the host marks a published
+// item updated_pending when its document changes, and the run's `readAt` has it marked again if
+// the change came after the read.
+function expectedStates(item: PublicationItem): ItemState[] {
+  return item.state === "published" || item.state === "updated_pending"
+    ? ["published", "updated_pending"]
+    : [item.state];
+}
+
+// The resolve run's choice per document: `{ resolutions }`, or one `{ documentId, resolution }`.
+function resolutionsOf(run: Run): Map<string, string> | null {
+  if (run.action !== "resolve") return null;
+  const out = new Map<string, string>();
+  const { resolutions, documentId, resolution } = run.options;
+  if (resolutions && typeof resolutions === "object" && !Array.isArray(resolutions)) {
+    for (const [id, choice] of Object.entries(resolutions)) {
+      if (typeof choice === "string") out.set(id, choice);
+    }
+  }
+  if (typeof documentId === "string" && typeof resolution === "string" && !out.has(documentId)) {
+    out.set(documentId, resolution);
+  }
+  return out;
+}
+
+const sameDivergence = (item: PublicationItem, next: Record<string, unknown>) =>
+  item.state === "diverged" &&
+  item.divergence !== null &&
+  (["reason", "base", "ours", "theirs"] as const).every(
+    (key) => (item.divergence?.[key] ?? null) === (next[key] ?? null),
+  );
 
 // An item deleted at the destination whose deletion someone kept (`keepRemote`): unpublished,
 // with the divergence that led to it.
@@ -284,15 +323,17 @@ class Runner {
     unpublished: 0,
     failed: 0,
   };
-  private assetMap = new Map<
-    string,
-    { url: string; id: string | null; path?: string; ref: AssetRef }
-  >();
+  // By `assetKey(documentId, ref)`.
+  private assetMap = new Map<string, AssetPlacement>();
   private workspaceDocs: Map<string, string> | null = null;
   private plannedUrls = new Map<string, string>();
   // Documents this run created for what the destination already had.
   private imported = new Set<string>();
   private publishedUrls = new Map<string, string>();
+  // Documents whose body this run wrote (pulled): published as of the write, not of the read.
+  private pulled = new Set<string>();
+  private readonly resolutions: Map<string, string> | null;
+  readAt: string | null = null;
 
   constructor(
     private readonly host: PublishingHost,
@@ -305,6 +346,7 @@ class Runner {
     private readonly step: Step,
   ) {
     this.ids = host.ids ?? randomIds;
+    this.resolutions = resolutionsOf(run);
   }
 
   private readonly ids: Ids;
@@ -315,6 +357,7 @@ class Runner {
 
   async execute(): Promise<Summary> {
     const loadItems = () => this.host.items.list(this.publication.id);
+    this.readAt = this.now();
     let items = await loadItems();
     if (this.run.action === "unpublish") {
       await this.unpublish(
@@ -342,10 +385,9 @@ class Runner {
       (d) => !(container && d.id === this.publication.documentId) && !folders.has(d.id),
     );
     const inScope = new Set(docs.map((d) => d.id));
-    const onlyDocument =
-      this.run.action === "resolve" ? optionString(this.run.options.documentId) : null;
+    const only = this.resolutions;
     const sources = await this.sources(
-      docs.filter((d) => !onlyDocument || d.id === onlyDocument),
+      docs.filter((d) => !only || only.has(d.id)),
       everything,
     );
     await this.prepareLinks(sources, items);
@@ -364,7 +406,7 @@ class Runner {
       // Just imported: the destination's file is the document. Recording what Lydie would render
       // as already published leaves the file as it is until the document changes.
       if (this.imported.has(p.source.id)) {
-        await this.update(p.item.id, { lastPublishedHash: p.localHash });
+        if (!(await this.move(p.item, { lastPublishedHash: p.localHash }))) continue;
         if (p.rendered.key !== p.item.externalId) {
           this.step("import_path", "info", {
             documentId: p.source.id,
@@ -384,7 +426,7 @@ class Runner {
     await this.publish(toPublish);
 
     // Documents that left the publication (trashed, moved out, filtered out, no longer readable).
-    if (!onlyDocument) {
+    if (!only) {
       const gone = items.filter(
         (i) => !inScope.has(i.documentId) || !sources.some((s) => s.id === i.documentId),
       );
@@ -599,45 +641,63 @@ class Runner {
         }
       }
     }
-    const refs = new Set<string>();
+    // Per document: a name means that document's own file first, so two pages can each embed
+    // their own `image.png`.
+    const refsOf = new Map<string, Set<string>>();
     for (const source of sources) {
-      for (const ref of assetRefs(source.markdown)) refs.add(ref);
+      const refs = new Set(assetRefs(source.markdown));
       for (const value of Object.values(source.properties)) {
         if (typeof value === "string" && (attachmentIdIn(value) || looksLikeFile(value))) {
           refs.add(value);
         }
       }
+      if (refs.size) refsOf.set(source.id, refs);
     }
-    if (refs.size === 0) return;
-    const docIds = sources.map((s) => s.id);
+    if (refsOf.size === 0) return;
+    const docIds = new Set(sources.map((s) => s.id));
     const rows = await this.host.assets.attachments(this.publication.workspaceId);
     // Only attachments of documents in this publication, or workspace files.
-    const usable = rows.filter((a) => a.documentId === null || docIds.includes(a.documentId));
-    for (const ref of refs) {
-      const id = attachmentIdIn(ref);
-      const name = ref.split("/").pop()!;
-      const row = id
-        ? usable.find((a) => a.attachmentId === id)
-        : usable.find((a) => a.filename === name || a.filename === decodeURIComponent(name));
-      if (!row) {
-        this.step("asset", "skipped", { detail: { ref, reason: "not found or not readable" } });
-        continue;
-      }
-      const asset: AssetRef = {
-        attachmentId: row.attachmentId,
-        filename: row.filename,
-        contentType: row.contentType,
-        sha256: row.sha256,
-        size: row.size,
-      };
-      try {
-        const placed = await this.placeAsset(asset);
-        if (placed) this.assetMap.set(ref, placed);
-        else this.step("asset", "skipped", { detail: { ref, reason: "no link to it here" } });
-      } catch (error) {
-        const e = asConnectorError(error);
-        if (e.retryable) throw e;
-        this.step("asset", "error", { detail: { ref, message: e.message } });
+    const usable = rows.filter((a) => a.documentId === null || docIds.has(a.documentId));
+    const placedById = new Map<string, Promise<AssetPlacement | null>>();
+    for (const [documentId, refs] of refsOf) {
+      for (const ref of refs) {
+        const id = attachmentIdIn(ref);
+        const name = ref.split("/").pop()!;
+        const row = id
+          ? usable.find((a) => a.attachmentId === id)
+          : attachmentForPage(
+              usable.filter((a) => a.filename === name || a.filename === decodeURIComponent(name)),
+              documentId,
+            );
+        if (!row) {
+          this.step("asset", "skipped", {
+            documentId,
+            detail: { ref, reason: "not found or not readable" },
+          });
+          continue;
+        }
+        const asset: AssetRef = {
+          attachmentId: row.attachmentId,
+          filename: row.filename,
+          contentType: row.contentType,
+          sha256: row.sha256,
+          size: row.size,
+        };
+        let placing = placedById.get(asset.attachmentId);
+        if (!placing) placedById.set(asset.attachmentId, (placing = this.placeAsset(asset)));
+        try {
+          const placed = await placing;
+          if (placed) this.assetMap.set(assetKey(documentId, ref), placed);
+          else
+            this.step("asset", "skipped", {
+              documentId,
+              detail: { ref, reason: "no link to it here" },
+            });
+        } catch (error) {
+          const e = asConnectorError(error);
+          if (e.retryable) throw e;
+          this.step("asset", "error", { documentId, detail: { ref, message: e.message } });
+        }
       }
     }
   }
@@ -672,12 +732,12 @@ class Runner {
     const rendered = this.connector.render(source, this.config, {
       resolveLink: (target) => this.linkCache.get(target) ?? null,
       assetUrl: (ref) => {
-        const asset = this.assetMap.get(ref);
+        const asset = this.assetMap.get(assetKey(source.id, ref));
         if (asset) used.add(ref);
         return asset?.url ?? null;
       },
       assetId: (ref) => {
-        const asset = this.assetMap.get(ref);
+        const asset = this.assetMap.get(assetKey(source.id, ref));
         if (asset) used.add(ref);
         return asset?.id ?? null;
       },
@@ -685,7 +745,7 @@ class Runner {
     const files: PublishItem["files"] = [];
     const fileHashes: string[] = [];
     for (const ref of used) {
-      const asset = this.assetMap.get(ref)!;
+      const asset = this.assetMap.get(assetKey(source.id, ref))!;
       if (asset.path) {
         files.push({ path: asset.path, bytes: new Uint8Array() });
         fileHashes.push(`${asset.path}:${asset.ref.sha256}`);
@@ -724,8 +784,8 @@ class Runner {
       render: (doc) =>
         this.connector.render(doc, this.config, {
           resolveLink: (target) => this.linkCache.get(target) ?? null,
-          assetUrl: (ref) => this.assetMap.get(ref)?.url ?? null,
-          assetId: (ref) => this.assetMap.get(ref)?.id ?? null,
+          assetUrl: (ref) => this.assetMap.get(assetKey(p.source.id, ref))?.url ?? null,
+          assetId: (ref) => this.assetMap.get(assetKey(p.source.id, ref))?.id ?? null,
         }),
     });
     return { ...p, rendered };
@@ -745,8 +805,19 @@ class Runner {
     return { documentId: p.source.id, externalId, rendered: p.rendered, files };
   }
 
-  private async update(id: string, patch: ItemPatch) {
-    await this.host.items.update(id, patch);
+  // Writes the item only if no one moved it since this run read it, and keeps `item` in step
+  // with what was written. False: the item is left to whoever moved it.
+  private async move(item: PublicationItem, patch: ItemPatch): Promise<boolean> {
+    if (await this.host.items.update(item.id, patch, expectedStates(item))) {
+      Object.assign(item, patch);
+      return true;
+    }
+    this.changedElsewhere(item);
+    return false;
+  }
+
+  private changedElsewhere(item: PublicationItem) {
+    this.step("item_changed", "skipped", { documentId: item.documentId });
   }
 
   // Compares the destination with what we would write. Returns the item if it needs a write.
@@ -755,8 +826,7 @@ class Runner {
       ? this.rebased(prepared, prepared.item.lastPublishedContent)
       : prepared;
     const { item, rendered } = p;
-    const resolution =
-      this.run.action === "resolve" ? optionString(this.run.options.resolution) : null;
+    const resolution = this.resolutions?.get(item.documentId) ?? null;
     const force = this.run.options.force === true || resolution === "overwrite";
     // Deleted there, and the deletion was kept: only someone publishing on purpose brings it
     // back, not a run started by an edit or a poll.
@@ -796,7 +866,7 @@ class Runner {
           // Ours: a create that crashed before it was recorded, or an identical file.
           externalId = remote.externalId;
           this.step("adopt", "ok", { documentId: item.documentId, detail: { externalId } });
-          await this.update(item.id, { externalId, externalUrl: remote.url });
+          if (!(await this.move(item, { externalId, externalUrl: remote.url }))) return null;
         } else if (!force) {
           await this.diverge(p, { reason: "exists", base: null, theirs: remote.content });
           return null;
@@ -823,11 +893,12 @@ class Runner {
         !item.lastPublishedHash)
     ) {
       if (item.lastPublishedHash !== p.localHash || item.state !== "published") {
-        await this.recordPublished(p, {
+        const recorded = await this.recordPublished(p, {
           externalId: remote.externalId,
           url: remote.url ?? item.externalUrl,
           remoteHash: remote.hash,
         });
+        if (!recorded) return null;
         this.step("in_sync", "ok", { documentId: item.documentId });
         this.summary.published++;
       } else {
@@ -846,7 +917,7 @@ class Runner {
 
     if (remote && remoteChanged && !force) {
       if (resolution === "keepRemote") {
-        await this.update(item.id, {
+        const kept = await this.move(item, {
           state: "published",
           lastRemoteHash: remote.hash,
           lastPublishedContent: remote.content,
@@ -854,6 +925,7 @@ class Runner {
           divergence: null,
           lastError: null,
         });
+        if (!kept) return null;
         this.step("keep_remote", "ok", { documentId: item.documentId });
         this.summary.ok++;
         return null;
@@ -875,7 +947,12 @@ class Runner {
       !force &&
       (item.state === "published" || item.state === "updated_pending")
     ) {
-      if (item.state !== "published") await this.update(item.id, { state: "published" });
+      if (
+        item.state !== "published" &&
+        !(await this.move(item, { state: "published", divergence: null, lastError: null }))
+      ) {
+        return null;
+      }
       this.step("unchanged", "skipped", { documentId: item.documentId });
       this.summary.unchanged++;
       this.summary.ok++;
@@ -905,6 +982,7 @@ class Runner {
       });
       return null;
     }
+    this.pulled.add(item.documentId);
     const meta = await this.pullProperties(p, remote);
     this.step("pulled", "ok", {
       documentId: item.documentId,
@@ -926,13 +1004,13 @@ class Runner {
       p.localHash === item.lastPublishedHash &&
       result.markdown.trimEnd() === theirs.markdown.trimEnd();
     if (theirsOnly || this.connector.hash(merged.rendered) === remote.hash) {
-      await this.recordPublished(merged, {
+      const recorded = await this.recordPublished(merged, {
         externalId: remote.externalId,
         url: remote.url ?? item.externalUrl,
         remoteHash: remote.hash,
         content: remote.content,
       });
-      this.summary.ok++;
+      if (recorded) this.summary.ok++;
       return null;
     }
     return { ...merged, item: { ...merged.item, externalId: remote.externalId } };
@@ -1003,6 +1081,16 @@ class Runner {
           : null,
       detectedAt: this.now(),
     };
+    // Found again as it was: the proposal made then still stands.
+    if (sameDivergence(p.item, divergence)) {
+      this.step("diverged", "skipped", {
+        documentId: p.item.documentId,
+        detail: { reason: info.reason, pullRequest: p.item.divergence?.pullRequest ?? null },
+      });
+      this.summary.diverged++;
+      this.summary.ok++;
+      return;
+    }
     // A pull request for a deleted file would put it back: nothing is proposed for a deletion,
     // it waits for a resolve.
     if (
@@ -1029,7 +1117,7 @@ class Runner {
         divergence.proposeError = e.message;
       }
     }
-    await this.update(p.item.id, { state: "diverged", divergence, lastError: null });
+    if (!(await this.move(p.item, { state: "diverged", divergence, lastError: null }))) return;
     this.step("diverged", "info", {
       documentId: p.item.documentId,
       detail: { reason: info.reason, pullRequest: divergence.pullRequest ?? null },
@@ -1042,7 +1130,7 @@ class Runner {
   // file is, with the divergence kept as the reason. Nothing is written there, and the document
   // stays.
   private async keepDeleted(item: PublicationItem) {
-    await this.update(item.id, {
+    const kept = await this.move(item, {
       state: "unpublished",
       externalId: null,
       externalUrl: null,
@@ -1057,6 +1145,7 @@ class Runner {
       },
       lastError: null,
     });
+    if (!kept) return;
     this.step("keep_remote", "ok", { documentId: item.documentId, detail: { deleted: true } });
     this.summary.unpublished++;
     this.summary.ok++;
@@ -1065,13 +1154,13 @@ class Runner {
   private async recordPublished(
     p: Prepared,
     result: { externalId: string; url: string | null; remoteHash: string; content?: string },
-  ) {
-    await this.update(p.item.id, {
+  ): Promise<boolean> {
+    return this.move(p.item, {
       state: "published",
       externalId: result.externalId,
       externalUrl: result.url,
       lastPublishedHash: p.localHash,
-      lastPublishedAt: this.now(),
+      lastPublishedAt: this.pulled.has(p.source.id) ? this.now() : (this.readAt ?? this.now()),
       lastRemoteHash: result.remoteHash,
       lastPublishedContent: result.content ?? p.rendered.content,
       lastRewrites: p.rendered.rewrites,
@@ -1082,20 +1171,30 @@ class Runner {
     });
   }
 
-  private async publish(batch: Prepared[]) {
-    if (batch.length === 0) return;
+  private async publish(wanted: Prepared[]) {
+    if (wanted.length === 0) return;
     // Markers first, in their own commits: a crash after the remote write but before recording
     // it leaves them, and the retry looks for the item instead of creating another.
-    const markers = batch.map((p) => ({
+    const markers = wanted.map((p) => ({
       id: p.item.id,
       patch: {
         state: "publishing",
         pendingSince: p.item.externalId ? p.item.pendingSince : this.now(),
         pendingHash: p.localHash,
       } satisfies ItemPatch,
+      from: expectedStates(p.item),
     }));
-    if (this.host.items.updateMany) await this.host.items.updateMany(markers);
-    else for (const { id, patch } of markers) await this.update(id, patch);
+    let marked: boolean[] = [];
+    if (this.host.items.updateMany) marked = await this.host.items.updateMany(markers);
+    else for (const m of markers) marked.push(await this.host.items.update(m.id, m.patch, m.from));
+    const batch: Prepared[] = [];
+    for (const [i, p] of wanted.entries()) {
+      if (marked[i]) {
+        Object.assign(p.item, markers[i]!.patch);
+        batch.push(p);
+      } else this.changedElsewhere(p.item);
+    }
+    if (batch.length === 0) return;
     const loaded = await Promise.all(
       batch.map(async (p) => ({
         p,
@@ -1110,14 +1209,26 @@ class Runner {
       try {
         const results = await this.session.publish(group.map((g) => g.item));
         for (const result of results) {
-          const p = group.find((g) => g.p.source.id === result.documentId)!.p;
-          await this.recordPublished(p, result);
+          const p = group.find((g) => g.p.source.id === result.documentId)?.p;
+          if (!p || !(await this.recordPublished(p, result))) continue;
           this.step("published", "ok", {
             documentId: result.documentId,
             detail: { externalId: result.externalId, url: result.url },
           });
           this.summary.published++;
           this.summary.ok++;
+        }
+        // Unconfirmed writes fail their item and keep its marker: the next run looks for what
+        // they made.
+        for (const { p } of group) {
+          if (!results.some((r) => r.documentId === p.source.id)) {
+            await this.itemFailed(
+              p.item,
+              new ConnectorError("remote", "The destination did not confirm this write", {
+                retryable: false,
+              }),
+            );
+          }
         }
       } catch (error) {
         const e = asConnectorError(error);
@@ -1150,7 +1261,7 @@ class Runner {
               .fetchRemote({ documentId: item.documentId, externalId: item.externalId! })
               .catch(() => null)
           : null;
-      await this.update(item.id, {
+      const moved = await this.move(item, {
         state,
         // A deleted file or notified receiver has nothing to update later; a draft post does.
         ...(deletes ? { externalId: null, externalUrl: null, lastRemoteHash: null } : {}),
@@ -1159,6 +1270,7 @@ class Runner {
         divergence: null,
         lastError: null,
       });
+      if (!moved) continue;
       this.step("unpublished", "ok", { documentId: item.documentId });
       this.summary.unpublished++;
       this.summary.ok++;
@@ -1168,10 +1280,11 @@ class Runner {
   private async itemFailed(item: PublicationItem, error: unknown) {
     const e = asConnectorError(error);
     if (e.retryable) throw e;
-    await this.update(item.id, {
+    const moved = await this.move(item, {
       state: "failed",
       lastError: { kind: e.kind, message: e.message, status: e.status ?? null },
     });
+    if (!moved) return;
     this.step("item_failed", "error", {
       documentId: item.documentId,
       detail: { kind: e.kind, message: e.message },

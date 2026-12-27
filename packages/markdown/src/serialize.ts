@@ -8,6 +8,7 @@ import type { Mark, Node } from "prosemirror-model";
 import { asParagraph, normalizeForMarkdown } from "./normalize";
 import type { Hints } from "./parse";
 import { schema } from "./schema";
+import { formatTableWidths, tableColumnWidths } from "./table-widths";
 
 export type SerializeCtx = {
   eol: string;
@@ -254,16 +255,24 @@ function table(node: Node, ctx: SerializeCtx): string {
       lines.push(`| ${align.join(" | ")} |`);
     }
   });
-  return joinLines(lines, ctx.prefix, ctx.eol);
+  const table = joinLines(lines, ctx.prefix, ctx.eol);
+  const widths = formatTableWidths(tableColumnWidths(node));
+  if (widths === null) return table;
+  const { eol, prefix } = ctx;
+  return `:::table${directiveAttrs({ widths })}${eol}${prefix}${table}${eol}${prefix}:::`;
 }
 
 // Nodes written as container directives; an outer one needs a longer fence than any inside it.
 const FENCED = new Set([schema.nodes.directive, schema.nodes.columnList, schema.nodes.column]);
 
+const isFenced = (node: Node) =>
+  FENCED.has(node.type) ||
+  (node.type === schema.nodes.table && formatTableWidths(tableColumnWidths(node)) !== null);
+
 function directiveDepth(node: Node): number {
   let depth = 0;
   node.forEach((child) => {
-    if (FENCED.has(child.type)) depth = Math.max(depth, 1 + directiveDepth(child));
+    if (isFenced(child)) depth = Math.max(depth, 1 + directiveDepth(child));
     else if (!child.isLeaf && !child.isTextblock) depth = Math.max(depth, directiveDepth(child));
   });
   return depth;
@@ -319,27 +328,21 @@ function wikiInner(node: Node, inTable: boolean): string {
   return out;
 }
 
-// ---------------------------------------------------------------------------------------------
-// Lines inside paragraphs and setext headings
-
 function escapeLineStarts(lines: string[]): string[] {
   return lines.map((line, i) => {
     let m: RegExpExecArray | null;
-    if ((m = /^(#{1,6})(?=[ \t]|$)/.exec(line))) return "\\" + line;
-    if (/^>/.test(line)) return "\\" + line;
+    if (/^#{1,6}(?=[ \t]|$)/.test(line)) return "\\" + line;
+    if (line.startsWith(">")) return "\\" + line;
     if (/^[-+*](?=[ \t]|$)/.test(line)) return "\\" + line;
     if ((m = /^(\d{1,9})([.)])(?=[ \t]|$)/.exec(line)))
       return `${m[1]}\\${line.slice(m[1]!.length)}`;
     if (/^([-*_])(?:[ \t]*\1){2,}[ \t]*$/.test(line)) return "\\" + line;
     if (i > 0 && /^(?:=+|-+)[ \t]*$/.test(line)) return "\\" + line;
     if (/^`{3,}[^`]*$/.test(line) || /^(?:~~~|:::|\$\$)/.test(line)) return "\\" + line;
-    if (/^\+/.test(line) && /^\+(?=[ \t]|$)/.test(line)) return "\\" + line;
+    if (/^\+(?=[ \t]|$)/.test(line)) return "\\" + line;
     return line;
   });
 }
-
-// ---------------------------------------------------------------------------------------------
-// Inline content
 
 const ASCII_PUNCT = /[!-/:-@[-`{-~]/;
 

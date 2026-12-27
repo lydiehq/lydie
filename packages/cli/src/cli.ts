@@ -432,18 +432,24 @@ async function runMcp(parsed: Parsed, io: CliIo): Promise<number> {
     report(new Error(`No such folder: ${folder}`), json, io);
     return 1;
   }
-  // A long-running server watches the folder for changes by other programs.
-  const db = parsed.flags.get("db");
-  const vault = await openVault({
-    folder,
-    ...(typeof db === "string" ? { databasePath: resolve(io.cwd ?? process.cwd(), db) } : {}),
-  });
+  const port = parsed.flags.get("port");
+  const validPort = typeof port === "string" && /^\d{1,5}$/.test(port) && Number(port) <= 65535;
+  if (port !== undefined && !validPort) {
+    fail("--port needs a number from 0 to 65535.", json, io);
+    return 1;
+  }
+  let vault: Vault | null = null;
   try {
+    // A long-running server watches the folder for changes by other programs.
+    const db = parsed.flags.get("db");
+    vault = await openVault({
+      folder,
+      ...(typeof db === "string" ? { databasePath: resolve(io.cwd ?? process.cwd(), db) } : {}),
+    });
     if (parsed.flags.has("stdio")) {
       await runStdio(vault.runtime, `mcp-${randomUUID()}`, { workspace: vaultWorkspace(vault) });
       return 0;
     }
-    const port = parsed.flags.get("port");
     const origin = parsed.flags.get("allow-origin");
     const tokenPath = tokenPathFor(vault.folder, defaultDataDir());
     const server = await startHttpMcp({
@@ -468,7 +474,10 @@ async function runMcp(parsed: Parsed, io: CliIo): Promise<number> {
       }));
     await server.close();
     return 0;
+  } catch (error) {
+    report(error, json, io);
+    return 1;
   } finally {
-    await vault.close();
+    await vault?.close();
   }
 }

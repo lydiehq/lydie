@@ -1,4 +1,4 @@
-// An external store for a grid's interaction state (read with `useGridSelector`, so a change
+// An external store for a grid's interaction state (read with `useStoreSelector`, so a change
 // re-renders only the components whose selected slice changed). It holds the state machine's
 // state, the geometry and the rendered window; data rows live elsewhere (the view's windows).
 import { EMPTY_VIEWPORT, nextViewport, reveal, sameViewport } from "./geometry.ts";

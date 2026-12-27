@@ -15,11 +15,19 @@ import type {
 
 import { prepareBody } from "./body.ts";
 import { inferDayFirst } from "./dates.ts";
-import { basename, contentTypeOf, csvNameOf, dirname, extensionOf, notionIdOf } from "./names.ts";
+import {
+  basename,
+  contentTypeOf,
+  csvNameOf,
+  dirname,
+  extensionOf,
+  normalizeNotionId,
+  notionIdOf,
+} from "./names.ts";
 import { ownTable, parsePage } from "./page.ts";
 import { pairRelations } from "./relations.ts";
 import { buildDatabase } from "./schema.ts";
-import { isPage, readTree, stop } from "./tree.ts";
+import { isPage, readTree, rowKey, stop } from "./tree.ts";
 import type { Node } from "./tree.ts";
 
 // Each part of Notion's export starts with this folder.
@@ -112,6 +120,13 @@ export async function planFromEntries(
     const parent = byId.get(pageId)?.parent;
     return parent?.database ? parent.id : null;
   };
+  const untracked = new Map<string, string[]>();
+  for (const node of ordered) {
+    if (!node.parent?.database || normalizeNotionId(node.key)) continue;
+    const key = rowKey(node.title);
+    untracked.set(key, [...(untracked.get(key) ?? []), node.id]);
+  }
+  const rowsTitled = (title: string) => untracked.get(rowKey(title)) ?? [];
   const databaseNamed = (title: string) => {
     const name = title.trim().toLowerCase();
     const named = ordered.filter((n) => n.database && n.title.trim().toLowerCase() === name);
@@ -137,7 +152,17 @@ export async function planFromEntries(
           names: csv?.columns ?? [],
           rows: node.children,
         },
-        { pageOf, pageOfNotionId, databaseOf, databaseNamed, fileOf, isFile, dayFirst, warn },
+        {
+          pageOf,
+          pageOfNotionId,
+          databaseOf,
+          rowsTitled,
+          databaseNamed,
+          fileOf,
+          isFile,
+          dayFirst,
+          warn,
+        },
       ),
     );
   }

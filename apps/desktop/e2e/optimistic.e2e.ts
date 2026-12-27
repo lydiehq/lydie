@@ -69,8 +69,7 @@ async function freePort() {
 // sometimes produce no frame for hundreds of ms while the page's scripts run on, which `paint`
 // would count against the app. No string eval: the renderer's CSP forbids it.
 type Change =
-  | { kind: "rename"; id: string; title: string }
-  | { kind: "move"; id: string; beforeId: string };
+  { kind: "rename"; id: string; title: string } | { kind: "move"; id: string; beforeId: string };
 
 type Timing = { dom: number; paint: number; roundTrip: number };
 
@@ -185,7 +184,7 @@ describe.skipIf(!existsSync(join(webBuild, "index.html")))("desktop optimistic p
 
   // One window for every test: start each without a dialog a failed one left open.
   afterEach(async () => {
-    await closeDialogs(page, "optimistic");
+    await closeDialogs(page, "optimistic", app);
   });
 
   it("renames and moves paint in the frame after the call", async () => {

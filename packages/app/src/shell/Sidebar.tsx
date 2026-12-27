@@ -8,7 +8,12 @@ import {
 import {
   AddRegular,
   Button,
+  DownRegular,
+  FileNewRegular,
   KeyCaps,
+  Menu,
+  MenuItem,
+  MenuTrigger,
   Search2Regular,
   sidebarItemStyles,
   SidebarNotice,
@@ -22,11 +27,6 @@ import { useHostInternal } from "./context.ts";
 import { dragStyle, TOP_ROW_HEIGHT, topRowPad, useTitleBarInset } from "./title-bar.ts";
 import { WorkspaceMenu } from "./WorkspaceMenu.tsx";
 
-type Props = {
-  // Rendered at the bottom (e.g. the app's account entry point: "Sign in to Lydie Cloud").
-  footer?: ReactNode;
-};
-
 // A row that runs a command, laid out as the plugins' own rows (Home, Trash), with the command's
 // shortcut at its end (Search shows ⌘K).
 function ActionRow({
@@ -34,11 +34,13 @@ function ActionRow({
   icon,
   hotkeys,
   onPress,
+  hideKeysOnHover,
 }: {
   label: string;
   icon: ReactNode;
   hotkeys: ReturnType<typeof useShortcut>;
   onPress: () => void;
+  hideKeysOnHover?: boolean;
 }) {
   return (
     <button
@@ -52,10 +54,58 @@ function ActionRow({
       {hotkeys && (
         <KeyCaps
           hotkeys={hotkeys}
-          className="shrink-0 pr-0.5 text-xs font-normal pointer-coarse:hidden"
+          className={`shrink-0 pr-0.5 text-xs font-normal pointer-coarse:hidden ${hideKeysOnHover ? "group-hover/new:invisible group-has-[[data-new-menu]:focus-visible]/new:invisible group-has-[[aria-expanded=true]]/new:invisible" : ""}`}
         />
       )}
     </button>
+  );
+}
+
+// "New document", and at its end (on hover, in the shortcut's place) a menu of what else can be
+// made: the commands with `newMenu`. Without any, the row alone.
+function NewRow() {
+  const host = useHostInternal();
+  const newKeys = useShortcut("core.newDocument");
+  const commands = useContributions("command").filter(
+    (c) => c.newMenu && (!c.when || c.when(host.app)),
+  );
+  const row = (
+    <ActionRow
+      label="New document"
+      icon={<AddRegular aria-hidden className="size-4 shrink-0 text-gray-500" />}
+      hotkeys={newKeys}
+      onPress={() => void host.app.runCommand("core.newDocument")}
+      hideKeysOnHover={commands.length > 0}
+    />
+  );
+  if (commands.length === 0) return row;
+  return (
+    <div className="group/new relative flex flex-col">
+      {row}
+      <MenuTrigger>
+        <Button
+          variant="ghost"
+          size="icon-xs"
+          data-new-menu
+          aria-label="New collection…"
+          tooltip="New collection…"
+          tooltipOptions={{ placement: "top", offset: 8 }}
+          className="absolute top-1/2 right-3.5 -translate-y-1/2 text-gray-500 opacity-0 group-hover/new:opacity-100 hover:text-gray-700 focus-visible:opacity-100 aria-expanded:opacity-100 pointer-coarse:opacity-100"
+        >
+          <DownRegular aria-hidden className="size-3.5" />
+        </Button>
+        <Menu placement="bottom end" onAction={(id) => void host.app.runCommand(String(id))}>
+          <MenuItem id="core.newDocument" icon={<FileNewRegular />}>
+            Document
+          </MenuItem>
+          {commands.map((c) => (
+            <MenuItem key={c.id} id={c.id} icon={c.icon}>
+              {c.newMenu}
+            </MenuItem>
+          ))}
+        </Menu>
+      </MenuTrigger>
+    </div>
   );
 }
 
@@ -89,7 +139,7 @@ function groupRows<T extends { title?: string; fill?: boolean }>(sections: T[]):
   return groups;
 }
 
-export function Sidebar({ footer }: Props) {
+export function Sidebar() {
   const host = useHostInternal();
   const inset = useTitleBarInset(host.platform);
   const contributed = useContributions("sidebar");
@@ -100,7 +150,6 @@ export function Sidebar({ footer }: Props) {
   // Search opens the command palette, which finds documents by title and content as well as
   // commands.
   const searchKeys = useShortcut("core.palette");
-  const newKeys = useShortcut("core.newDocument");
   // Search and New document are rows of their own. They follow a leading section that is
   // itself a row (Home), as one group with it; without one they lead the column.
   const lead = sections[0] && !sections[0].title && !sections[0].fill ? sections[0] : null;
@@ -112,12 +161,7 @@ export function Sidebar({ footer }: Props) {
         hotkeys={searchKeys}
         onPress={() => void host.app.runCommand("core.palette")}
       />
-      <ActionRow
-        label="New document"
-        icon={<AddRegular aria-hidden className="size-4 shrink-0 text-gray-500" />}
-        hotkeys={newKeys}
-        onPress={() => void host.app.runCommand("core.newDocument")}
-      />
+      <NewRow />
     </div>
   );
   const renderStatus = (item: (typeof statusItems)[number]) => (
@@ -168,13 +212,17 @@ export function Sidebar({ footer }: Props) {
   return (
     <nav aria-label="Sidebar" className="flex h-full min-h-0 flex-col" data-testid="sidebar">
       {/* As in Linear: a drawn title bar gets a row of its own for the window buttons; without
-          one (web, native frame) the workspace row is level with the tab row. The sidebar's
-          toggle starts the tab row (`TabBar` in LayoutView.tsx), open or collapsed. Peeking, the
-          sidebar starts below the tab row, which holds the window buttons. */}
+          one (web, native frame) or without the buttons (full screen) the workspace row is level
+          with the tab row. The sidebar's toggle starts the tab row (`TabBar` in LayoutView.tsx),
+          open or collapsed. Peeking, the sidebar starts below the tab row, which holds the window
+          buttons. */}
       {inset.custom && (
         <div
           className="shrink-0 [[data-peek]_&]:hidden"
-          style={{ ...dragStyle, height: TOP_ROW_HEIGHT + topRowPad(inset) }}
+          style={{
+            ...dragStyle,
+            height: (inset.left || inset.right ? TOP_ROW_HEIGHT : 0) + topRowPad(inset),
+          }}
         />
       )}
       <div className="flex h-10 shrink-0 items-center gap-1 px-2">
@@ -223,7 +271,6 @@ export function Sidebar({ footer }: Props) {
       </div>
       <BetaNotice />
       <div className="flex shrink-0 flex-col gap-1 px-3 py-2">
-        {footer}
         {/* One row of icons, lined up with the sidebar's own (the sync state is an icon too, its
             label in a tooltip). Wraps rather than squeezing: on a narrow sidebar the right-hand
             status items take a line of their own, still on the right. */}

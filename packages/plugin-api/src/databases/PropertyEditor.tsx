@@ -27,7 +27,6 @@ import {
   RangeCalendar,
   Switch,
   TextArea,
-  useAutosize,
 } from "@lydie/ui";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent, ReactNode, RefObject } from "react";
@@ -35,7 +34,7 @@ import type { KeyboardEvent, ReactNode, RefObject } from "react";
 import { useBackend, useOps, useWorkspace } from "../react.tsx";
 import { useDatabase, useDatabaseView } from "./hooks.ts";
 import { useMembers } from "./members.ts";
-import { OptionSettings } from "./OptionList.tsx";
+import { OptionSettings, ValueSettings } from "./OptionList.tsx";
 import { fileLabel, OptionPill, RelationChips } from "./PropertyValueView.tsx";
 import type { PropertyLike } from "./values.ts";
 import {
@@ -43,7 +42,7 @@ import {
   joinDate,
   optionsOf,
   parseDateValue,
-  parseValueText,
+  parseNumberInput,
   todayIso,
   TYPE_LABELS,
 } from "./values.ts";
@@ -136,8 +135,6 @@ function closeKeys(
   }
 }
 
-// ---- Text, URL, email, phone, title
-
 function TextEditor({ property, value, initialText, onChange, onClose }: PropertyEditorProps) {
   const original = value === null || value === undefined ? "" : String(value);
   // A new row's "Untitled" is a placeholder: typing replaces it.
@@ -154,7 +151,6 @@ function TextEditor({ property, value, initialText, onChange, onClose }: Propert
     const end = el.value.length;
     el.setSelectionRange(end, end);
   }, []);
-  useAutosize(ref, text, 240);
   const commit = () => {
     if (done.current) return;
     const next = property.type === "title" ? text.replace(/\s+/g, " ").trim() : text;
@@ -184,7 +180,7 @@ function TextEditor({ property, value, initialText, onChange, onClose }: Propert
           closeKeys(event, commit, onClose, multiline);
         }}
         onBlur={commit}
-        className={`${inputClass} resize-none`}
+        className={`${inputClass} max-h-60 resize-none overflow-y-auto [field-sizing:content]`}
       />
       {(property.type === "url" || property.type === "email") && text.trim() !== "" && (
         <LinkButton
@@ -208,13 +204,11 @@ function TextEditor({ property, value, initialText, onChange, onClose }: Propert
   );
 }
 
-// ---- Number
-
 function NumberEditor({ property, value, initialText, onChange, onClose }: PropertyEditorProps) {
   const original = typeof value === "number" ? String(value) : "";
   const [text, setText] = useState(initialText ?? original);
   const done = useRef(false);
-  const parsed = text.trim() === "" ? null : parseValueText(property, text);
+  const parsed = text.trim() === "" ? null : parseNumberInput(text);
   const invalid = text.trim() !== "" && parsed === null;
   const commit = () => {
     if (done.current || invalid || text === original) return;
@@ -249,8 +243,6 @@ function NumberEditor({ property, value, initialText, onChange, onClose }: Prope
   );
 }
 
-// ---- Checkbox
-
 function CheckboxEditor({ property, value, onChange, onClose }: PropertyEditorProps) {
   return (
     <Checkbox
@@ -273,7 +265,7 @@ function CheckboxEditor({ property, value, onChange, onClose }: PropertyEditorPr
   );
 }
 
-// ---- A filterable list with keyboard selection (options, people, relations)
+// A filterable list with keyboard selection (options, people, relations)
 
 type ListItem = {
   id: string;
@@ -387,8 +379,6 @@ function PickList({
   );
 }
 
-// ---- Select, status, multi-select
-
 function OptionsEditor({ property, value, initialText, onChange, onClose }: PropertyEditorProps) {
   const multi = property.type === "multiSelect";
   const selected = useMemo(
@@ -424,8 +414,9 @@ function OptionsEditor({ property, value, initialText, onChange, onClose }: Prop
     text: o.name,
     selected: selected.includes(o.name),
     label: <OptionPill name={o.name} color={o.color} />,
+    // A collection's own options, or (outside a collection) the values pages keep on their own.
     trailing:
-      property.databaseId && !o.id.startsWith("value:") ? (
+      Boolean(property.databaseId) !== o.id.startsWith("value:") ? (
         // A press does not reach the option (react-aria stops it).
         <Button
           variant="ghost"
@@ -498,16 +489,23 @@ function OptionsEditor({ property, value, initialText, onChange, onClose }: Prop
               ))}
             </div>
           )}
-          {editing && property.databaseId && (
-            <OptionSettings property={property} option={editing} onDone={closeSettings} />
-          )}
+          {editing &&
+            (property.databaseId ? (
+              <OptionSettings property={property} option={editing} onDone={closeSettings} />
+            ) : (
+              <ValueSettings
+                property={property}
+                value={editing.name}
+                onLeave={() => onClose("cancel")}
+              />
+            ))}
         </>
       }
     />
   );
 }
 
-// ---- Date (optional end and time)
+// Date (optional end and time)
 
 function DateEditor({ property, value, onChange, onClose }: PropertyEditorProps) {
   const ops = useOps();
@@ -641,8 +639,6 @@ const switchRow =
   "w-full flex-row-reverse justify-between rounded-md py-1 pr-1 pl-2 text-gray-900 hover:bg-gray-950/3";
 const menuRow = "w-full justify-start px-2 font-normal text-gray-900";
 
-// ---- Person
-
 function PersonEditor({ property, value, onChange, onClose }: PropertyEditorProps) {
   const members = useMembers();
   const workspace = useWorkspace();
@@ -682,7 +678,7 @@ function PersonEditor({ property, value, onChange, onClose }: PropertyEditorProp
   );
 }
 
-// ---- Files (attachment ids or URLs)
+// Files (attachment ids or URLs)
 
 function FilesEditor({ property, value, onChange, onClose }: PropertyEditorProps) {
   const backend = useBackend();
@@ -787,8 +783,6 @@ function FilesEditor({ property, value, onChange, onClose }: PropertyEditorProps
     </div>
   );
 }
-
-// ---- Relation
 
 function RelationEditor({
   property,

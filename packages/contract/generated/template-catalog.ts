@@ -3,6 +3,13 @@
 
 export const TEMPLATE_CATALOG = [
   {
+    "slug": "meeting-notes",
+    "title": "Meeting notes",
+    "description": "Keep every meeting's agenda, notes, decisions and action items on a page of its own, by date and by kind, with a blank page ready for the next one.",
+    "icon": "📝",
+    "pageCount": 11
+  },
+  {
     "slug": "reading-list",
     "title": "Reading list",
     "description": "Keep track of the books you want to read, are reading and have finished, on a shelf of covers filled in from Open Library.",

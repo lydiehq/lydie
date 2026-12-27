@@ -14,6 +14,29 @@ export const itemStates = [
 ] as const;
 export type ItemState = (typeof itemStates)[number];
 
+// The states an item may move to from each, besides staying where it is. Only a host marks an
+// item `scheduled` (a draft waiting for a run queued for later) or `updated_pending` (a published
+// document edited since); the engine moves items to the rest.
+export const itemTransitions = {
+  draft: ["scheduled", "publishing", "published", "failed", "unpublished", "diverged"],
+  scheduled: ["publishing", "published", "failed", "unpublished", "diverged"],
+  publishing: ["published", "failed", "unpublished", "diverged"],
+  published: ["publishing", "updated_pending", "failed", "unpublished", "diverged"],
+  updated_pending: ["publishing", "published", "failed", "unpublished", "diverged"],
+  failed: ["publishing", "published", "unpublished", "diverged"],
+  unpublished: ["publishing", "published", "failed", "diverged"],
+  diverged: ["publishing", "published", "failed", "unpublished"],
+} as const satisfies Record<ItemState, readonly ItemState[]>;
+
+export const canMoveItem = (from: ItemState, to: ItemState): boolean =>
+  from === to || (itemTransitions[from] as readonly ItemState[]).includes(to);
+
+export const itemStatesInto = (to: ItemState): ItemState[] =>
+  itemStates.filter((from) => canMoveItem(from, to));
+
+// Not out there yet, or on the way: what a run that fails for good marks failed.
+export const openItemStates = ["draft", "scheduled", "publishing"] as const satisfies ItemState[];
+
 export const runStatuses = [
   "queued",
   "running",
@@ -23,6 +46,26 @@ export const runStatuses = [
   "cancelled",
 ] as const;
 export type RunStatus = (typeof runStatuses)[number];
+
+// running → running is a claim after the worker that had the run stopped (a new attempt).
+export const runTransitions = {
+  queued: ["running", "cancelled"],
+  running: ["running", "queued", "succeeded", "partial", "failed", "cancelled"],
+  succeeded: [],
+  partial: [],
+  failed: [],
+  cancelled: [],
+} as const satisfies Record<RunStatus, readonly RunStatus[]>;
+
+export const canMoveRun = (from: RunStatus, to: RunStatus): boolean =>
+  (runTransitions[from] as readonly RunStatus[]).includes(to);
+
+export const runStatusesInto = (to: RunStatus): RunStatus[] =>
+  runStatuses.filter((from) => canMoveRun(from, to));
+
+export const finishedRunStatuses: RunStatus[] = runStatuses.filter(
+  (status) => runTransitions[status].length === 0,
+);
 
 export const runActions = ["publish", "unpublish", "resolve"] as const;
 export type RunAction = (typeof runActions)[number];
@@ -124,9 +167,12 @@ export type Run = {
   workspaceId: string;
   action: RunAction;
   trigger: RunTrigger;
-  // resolve: { documentId, resolution }; publish: { force, import }.
+  // resolve: { resolutions: { [documentId]: resolution } }, or one { documentId, resolution };
+  // publish: { force, import }.
   options: Record<string, unknown>;
   status: RunStatus;
+  // Counts claims. The attempt a claim hands out is its lease: the run's end and retry are
+  // recorded only while the run is still running under it.
   attempt: number;
   runAt: string;
   steps: RunStep[];

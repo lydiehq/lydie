@@ -57,7 +57,9 @@ type Backend = {
   status: { get, subscribe, dismissRejected? };   // BackendStatus below
   attachments: { add({ workspaceId, documentId?, filename, contentType, data }), url(id),
     read?(id) /* the bytes when on this device, else null: for viewers that read the file, since
-    a page's CSP does not let it fetch `blob:` URLs */ };
+    a page's CSP does not let it fetch `blob:` URLs */,
+    remoteImageUrl?(url) /* cloud workspaces: the image proxy's URL for a remote image; call it
+    through useImageUrl / loadImageUrl */ };
   layouts: { load(id), save(id, layout) };
   documents?: { open(id) → DocumentSession, conflicts(), resolveConflict(id) };  // Electron folder
   //   windows only: the file bridge's editing sessions. DocumentSession { source, update(doc),
@@ -65,7 +67,8 @@ type Backend = {
   close();
 };
 LiveQueries: "doc.children" | "doc.tree" | "doc.get" | "doc.search" | "doc.backlinks" |
-  "doc.blockBacklinks" | "doc.unresolvedLinks" | "doc.unlinkedMentions" | "trash.list" | "attachment.list" |
+  "doc.blockBacklinks" | "doc.unresolvedLinks" | "doc.withValue" ({ workspaceId, key, value } → the
+  pages `doc.deletePropertyValue` changes) | "doc.unlinkedMentions" | "trash.list" | "attachment.list" |
   "database.get" ({ id } → 0/1 DatabaseDefinition) | "database.list" ({ workspaceId } → DatabaseSummaryRow) |
   "database.view" (DatabaseViewParams { databaseId, viewId?, view?: { type?, config? }, window?, me?, today? }
     → DatabaseViewItem: rows in order, then group headers, then { kind: "meta", total, offset, viewType };
@@ -76,7 +79,9 @@ LiveQueries: "doc.children" | "doc.tree" | "doc.get" | "doc.search" | "doc.backl
   "workspace.members" ({ workspaceId } → WorkspaceMemberRow, hosted only) |
   "database.properties" ({ databaseId } → DatabaseProperty; works without the database row: a shared row) |
   "database.templates" ({ databaseId } → Document: its page templates in order, live ones only) |
-  "doc.links" ({ id } → OutgoingLink: the document's links as written, `target` the live document or null)
+  "doc.links" ({ id } → OutgoingLink: the document's links as written, `target` the live document or null) |
+  "favorite.list" ({ workspaceId } → Favorite { id, workspaceId, documentId, createdAt }: the
+    person's favorites in the order added, trashed documents included; synced per person when hosted)
 LiveState<T> = { data: readonly T[]; isLoading; error }   // unchanged rows keep identity
 BackendStatus = { sync: "local-only" | "signed-out" | "auth-expired" | "offline" | "connecting" |
   "syncing" | "synced" | "error"; pendingOperations; pendingUploads; conflicts; lastSyncedAt; error;
@@ -100,10 +105,13 @@ ctx: { plugin, app /* this plugin's */, fail(error) /* a lazily loaded plugin co
 //   Ids are unique per kind: a second registration of an id is refused (a no-op disposer, recorded
 //   in the plugin's errors), the first stays. Command ids start with "<plugin id>.".
 //   Every callback that takes an `app` (CommandDef.run/when/paletteTitle/choices.list,
-//   ViewDef.preload, SidebarSectionAction.run, DocumentMenuItemDef.run, SettingsPageDef.when,
+//   ViewDef.preload, SidebarSectionAction.run, DocumentMenuItemDef.run, SettingsPageDef.when/sections,
 //   ImporterDef.read) gets the contributing plugin's app, whoever calls it. Document menu items,
 //   sidebar actions and selection actions that throw become an error toast.
 CommandDef { id, title, group?, icon? (ReactNode, shown in the palette), keybinding? ("Mod+O"), inText?, hidden?,
+  keywords? (other words the palette finds it by, not shown: "database" for "New collection"),
+  newMenu? ("Collection": it makes something new, listed under that name in the menu on the
+  sidebar's "New document" row),
   bindable? (false: not in Settings → Keyboard shortcuts; sign out, export, What's new),
   operation?, when?, choices?, paletteTitle?(app), run({ app, source, args }) }
 //   paletteTitle: for a switch, the palette's title for how things are now, so it says what
@@ -132,32 +140,30 @@ DocumentMenuItemDef { id, label /* or (doc) => label, read when a menu opens: do
   run(doc, app), icon?, group?, order?, when?, danger?,
   many?: { label(docs), run(docs, app) } /* the same for a selection of several, offered when `when` holds for each; without it the
   item is for one document only */ }
-//   (the page's ••• menu shows the icon and puts each group between separators),
+//   (the page's ••• menu shows the icon and puts each group between separators; group "new" also
+//   follows "New document inside" in a list's menu),
 DocumentSelection { docs /* in the list's order */, top /* not inside another selected one */,
   scope? /* the list's tab's undo scope */, clear() }   // two or more documents selected in a list
-LinkRendererDef { id, kind: "link" | "embed" | "preview", match(target), component({ target, sourceId? }) },
+LinkRendererDef { id, kind: "link" | "embed" | "preview", match(target), component({ target, sourceId?, onTargetChange? }) },
 EditorContributions { extensions?, slashItems? (array or getter), overlay?({ editor, docId, tabId }) }
 DocumentSlotDef { id, slot: "actions" | "top" | "header" | "body", order?, component({ docId, tab, fallback }) }
 //   inside the doc view: actions at the right of the top bar, before the ••• menu (Share); top slots above the title, header slots under it (properties); body slots replace the
 //   editor and chain (return `fallback` for documents a slot does not handle, e.g. non-databases).
 //   The doc view renders them with <DocumentSlots slot docId tab? fallback? />.
-useDocumentHead() → DocumentHead { collapsed, setCollapsed(collapsed) } | null   // (src/document-head.tsx)
-//   the doc view's head (cover, icon, title, "top" and "header" slots), for a body slot to fold
-//   away so the body gets the tab. Provided by the doc view (`DocumentHeadProvider`) only where
-//   the page does not scroll and its body fills it (a collection's own page: the views scroll
-//   inside); null elsewhere, and the slot lays itself out as a page of text. The state is the
-//   view's (per tab, kept with the tab, unfolded for a page opened anew); the slot only asks.
-//   Whatever moves with the head (the body's own part of it, a title that takes its place) uses
-//   DOCUMENT_HEAD_TRANSITION (classes: 240 ms ease-out, none with reduced motion) /
-//   DOCUMENT_HEAD_TRANSITION_MS, so they move as one.
+useDocumentScroller() → RefObject<HTMLElement | null> | null   // (src/document-scroller.tsx)
+//   the doc view's scroll container, for a body slot whose content scrolls with the page in both
+//   directions instead of inside itself. Provided (`DocumentScrollerProvider`) only where the doc
+//   view is laid out for it (a collection's own page): the container is a size container
+//   (`100cqw`/`100cqh`: the room it shows) and its content as wide as its widest part, so a part
+//   that stays put sideways is DOCUMENT_PINNED_X. Null elsewhere: the slot scrolls inside itself.
 AppApi { backend, workspace, open(path, { mode: replace|tab|background|split, side?, state?,
   after? /* a page being created: the open waits for it, dropped if it fails */,
   focus? /* split only; false: the pane it was opened from stays the focused one */ }),
   navigateTab(tabId, path) /* shows another page in that tab, wherever it is */,
-  openDoc(id, opts), modeFor(gesture { meta, ctrl, shift, alt, button }, "read" | "edit"),
+  openDoc(id, opts), modeFor(gesture { meta, ctrl, shift, alt, button }),
   href(path, title?) /* a page's URL for a link: the address bar's on the web, else the path */,
   linkClicks: "browser" | "app" /* who handles modified clicks on links to pages */,
-  //   read: click replace, Mod tab; edit: Mod replace; both: Mod+Shift/middle tab, Mod+Alt split
+  //   click replace, Mod, Mod+Shift and middle tab, Mod+Alt split (the editor too)
   //   (open "split" reuses the pane beside when the window is split)
   tabs() /* every tab of the window, pane by pane; `isActive`: the one its pane shows */,
   activeTab() /* TabInfo; `opening`: the page the focused tab is going to while it is held
@@ -178,7 +184,7 @@ AppApi { backend, workspace, open(path, { mode: replace|tab|background|split, si
   notify({ title, description?, kind?: info|success|warning|error, action?: { label, onPress },
     duration? /* ms; 4 s, errors 6 s; Infinity stays */ }),
   setColorScheme("light" | "dark" | "system"),   // native menus and dialogs (desktop)
-  editor: { fromMarkdown(md) → { content, source }, toMarkdown(original, content), extensions(), slashItems(),
+  editor: { fromMarkdown(md) → { content, source }, toMarkdown(original, content: JSON | editor.state.doc), extensions(), slashItems(),
     fromHtml(html) → Lydie Markdown (the editor's parse rules; for importers),
     splitFrontmatter(md) → { properties | null, body } },
   storage: { get, set, subscribe?, shared? },   // per device, the plugin's own (stored as
@@ -205,12 +211,15 @@ useBackend, useApp, useWorkspace, useWorkspaceDetails() (the `workspace.get` row
 loaded, which the host does before the first paint), useWorkspaceName() ("" until then),
 useWorkspaceImage() (null: the generated picture), useQuery(name, params | null),
 useQuerySelect(name, params, select),
-useOps() (records on the tab's / active tab's undo scope), useHistory(scope?), useStatus(),
+useOps() (records on the tab's / active tab's undo scope), useStatus(),
 <Portal container> (render into another element; plugins do not import react-dom),
 useTab(), useActiveTab(), useTabState(key, initial) (the tab's persisted state bag),
 useTabStateSnapshot(), useContributions(kind), <DocumentSlots slot docId tab? fallback? />
 useSetTabTint() → (TabTint { color, tone?: "light" | "dark" } | null) => void   // paints the
 //   view's tab (while active) so it runs on into the view's top (the doc view: a colour cover);
+//   `color: null`: the top is no one colour; with `fill` (TabFill { image, x, y, width, height }:
+//   a CSS background image over that box, px from the view's top-left) the tab shows it, mirrored
+//   in the card's edge (a gradient cover), without it the tab stops at that edge (an image);
 //   cheap enough to call per frame, no render; without `tone` the tab keeps its own ink; not
 //   kept, cleared on unmount; host side `HostBridge.tabs.setTint?`
 useShortcut(commandId) → key caps | null   // for the tooltip of a button that runs the command
@@ -237,10 +246,12 @@ app.plugins?: { list() → PluginInfo[], subscribe?(fn), setEnabled(id, on) }   
 app.storage.subscribe?(key, listener)
 ctx.workspaceMenu.register({ id, order?, component({ close }) })   // the workspace switcher's menu
 SettingsPageDef += { group?, description?, keywords?, icon?, when?(app),
-  sections?: { title /* its SettingsSection's */, keywords?, when?(app) }[] /* for the search */ };
+  sections?: { title /* its SettingsSection's, or a [data-settings-section] row's */, keywords?, when?(app) }[]
+    | (app) => that /* for the search; a function for what the page lists from data */ };
   component gets { path, navigate(path) } (`/settings/<id>/<path>`)
 StatusItemDef += { replacesSyncIndicator? }   PluginDef += { essential?, optIn? /* off until turned on in Settings → Plugins */, permissions? }
-Live queries += "workspace.teamspaces" | "teamspace.members" | "doc.access" | "doc.grants" |
+Live queries += "workspace.teamspaces" | "teamspace.members" | "teamspace.memberships"
+  ({ workspaceId, userId } → TeamspaceMemberRow: the teamspaces one person is in) | "doc.access" | "doc.grants" |
   "workspace.publicPages" ({ workspaceId } → PublicPageRow { documentId, includeSubpages }: pages
   with a live public link of their own) | "doc.publicAccess" ({ id } → 0/1 PublicAccess
   { documentId, sourceId, sourceTitle, links }: the nearest page whose link reaches this one,
@@ -256,6 +267,11 @@ parseActorRef(ref), type DocumentVersion   // the contract's: who an `authors` e
 //   of a body (doc.listVersions / getVersion / restoreVersion through `backend.execute` and `ops`)
 appName("claude-code") → "Claude Code"   // an agent's app as people know it (activity log, comments)
 appMark("claude-code") → "claude" | null   // the AgentMark BotAvatar draws for it (@lydie/ui)
+whoIs(actor, people, me) → { name, forName, avatar }   // who did something, as the activity log,
+//   comments and a page's history name and draw them (src/who.ts): "You" for `me` and
+//   LOCAL_USER_ID, a member by name or email, "A former member", agents by app; personName,
+//   systemName, FILE_BRIDGE_ID; types Person, People, Who, WhoAvatar. usePeople() → People (the
+//   live `workspace.members`); <ActorAvatar avatar size? behalf?> draws a WhoAvatar
 activityPathFor(refs) → "by/<ref>/…", actorsInActivityPath(path) → refs   // Settings → Activity
 //   filtered to these actors: the settings overlay's `path` for its "activity" page
 actorRef(actor), types Actor, ActorRef, Activity, HistorySession   // the contract's: an actor as
@@ -263,15 +279,22 @@ actorRef(actor), types Actor, ActorRef, Activity, HistorySession   // the contra
 ACTIVITY_TYPES, isWorkspaceActivityType(type)   // the contract's: every activity row type; the
 //   ones about the workspace itself (members, sharing, tokens, publishing: hosted workspaces)
 //   `FolderSettings.versionHistory`: "snapshots" | "git" | "off" (what keeps a folder's versions)
-parseKeybinding, matchesKeybinding, formatKeybinding, firesInText; fuzzyScore, fuzzyRanges,
+parseKeybinding, matchesKeybinding, formatKeybinding, firesInText; fuzzyScore,
 fuzzyScoreLower (query and text already lowercased: score many prepared texts per keystroke)
+loadFindCandidates(app) → FindCandidate[], withFindKeys, findScore(query, candidate), enterMode(app,
+//   event), snippetParts(snippet)   // finding a page by title (src/find.ts): every title with its
+//   folder path, scored on the title or path + title; Enter here, Mod+Enter a tab, Mod+Alt or
+//   Shift+Enter to the side; a search snippet's `<mark>` runs as text (the quick switcher, Home)
 keySequence("G H") → ["G", "H"], keyCaps(binding, mac), isBareKey(binding)   // sequences and bare
 //   characters ("?" matches whatever Shift the layout needs), as in Linear
 isBrowserShortcut(binding | keydown, mac)   // the browser's own shortcuts, which a browser tab
 //   leaves alone (per platform; content keys such as Mod+K, Mod+F, Mod+P are not on the list)
 formatDate(date, "YYYY-MM-DD"), parseDate(text, format), startOfDay, addDays   // Moment-style tokens
+formatRelativeTime(iso, { now?, style?: "long" | "narrow", dateAfter? }) → "just now", "5 minutes
+//   ago", "5m ago", "in 3 hours"; formatDateTime(iso) → "14:05" | "12 Nov, 14:05"; plural(n, one,
+//   many?) → "1,204 pages"; formatBytes(n) → "12 KB" (src/format.ts: the one way to say these)
 confirmMoveToTrash(app, ids, total?) → Promise<boolean>   // asks (app.confirm) only when one has
-//   content: hasContent(backend, id) = a non-blank body, documents inside, or a database. The
+//   content (a non-blank body, documents inside, or a database). The
 //   palette's "Delete document" and the sidebar tree both use it
 moveToTrash(app, topmost docs, { total?, scope }) → Promise<boolean>   // a document menu's "Move
 //   to trash": asks as above, one step (one undo), then a toast whose Undo restores them
@@ -288,7 +311,7 @@ selectionActions(selection, contributions, app) → DocumentSelectionAction[] { 
 //   contributions with `many` (by `order`), move them to the trash (moveToTrash with `top`, the
 //   total, `scope` or the active tab's; clears the selection when they went). The menu puts the
 //   danger ones last under a separator
-findByPath(app, "Meta/Templates") → id | null; resolvePath(app, path) → { id, missing };
+resolvePath(app, "Meta/Templates") → { id, missing };
 //   createMissing(ops, workspaceId, match) in a transaction   // documents by title path
 atTop(backend, workspaceId, parentId) → { beforeId? }   // spread into doc.create: new pages made
 //   from the UI go first among their siblings (as in Notion); doc.create alone appends (API, MCP, CLI)
@@ -327,7 +350,8 @@ prefetchDoc(backend, id, collab?) → void | Promise<void>   // (src/prefetch.ts
 useDocPrefetch(id | null) → { onMouseEnter, onMouseLeave, onMouseDown }   // spread on whatever
 //   opens a document on click: fetches after a 60 ms rest and on the press (tree rows, breadcrumbs)
 docPickerItem({ id, title, properties? }, extra?) → PickerItem   // a document as a PickerDialog row
-//   (title, DocIcon): the palette, the quick switcher and the slash menu's link picker use it
+//   (title, DocIcon): the palette, the quick switcher and the slash menu's link picker use it.
+//   Without `properties` (search hits) the icon reads the page's own (`doc.get`, no body)
 setDocumentMarks(owner, Map<docId, DocumentMark { connector, label }>), useDocumentMark(id)
 //   (src/doc-marks.ts) what a plugin knows about a document that its icon should show: a
 //   connected folder. One map per owner (a plugin id); an empty map clears it. DocIcon shows a
@@ -339,7 +363,7 @@ PersonAvatar({ userId, image?, size?, className?, style? }), useMemberImage(user
 //   with their picture from the synced member rows (`image` wins when the caller has one); how
 //   plugins draw people, never a bare `Avatar` (lint rule `lydie/person-avatar`)
 DocIcon({ properties, id?, hasChildren?, className? }) (page icon, an emoji, a set's icon or a doodle, else v1's document icons:
-  a page with lines, a shorter page with another popping out with `hasChildren`, a small table for a collection with `id`), useIsDatabase(id), useDatabaseIds(), useIsSheet(id), useSheetIds() (`sheets.ts`: databases whose rows are records),
+  a page with lines, a shorter page with another popping out with `hasChildren`, a small table for a collection with `id`), useIsDatabase(id), useDatabaseIds(),
   pageIconOf(properties), PageIcon({ icon, size?, className? }) (draws the icon text: an emoji as
   is, `mingcute:pizza:blue` as the set's icon (`SetIcon`, its drawing loaded lazily),
   `doodle:star:blue` as the doodle; show an icon with it, never as bare text),
@@ -351,18 +375,28 @@ pageFullWidthOf(properties, collection = false) → boolean, PAGE_FULL_WIDTH_KEY
   // width" set and unset it). A collection's own page (`collection`) is full width without the
   // key and normal with `full-width: false`.
 pageColumnClass(fullWidth), PAGE_WIDTH_TRANSITION, PAGE_WIDTH_TRANSITION_MS (300)   // the title
-  // column (full width: `--page-pad` of padding, 5rem unless an ancestor sets it); the class glides max-width and padding (ease-in-out) while an ancestor has
+  // column (`--page-text-width` of @lydie/ui's editor-content.css with 1rem of padding, so it
+  // follows the text size and line width; full width: `--page-pad` of padding, 5rem unless an ancestor sets it); the class glides max-width and padding (ease-in-out) while an ancestor has
   // `data-width-transition`, which the doc view sets only while full width toggles
 PAGE_OPTION_KEYS (the four keys above), isPageOptionKey(key), userPropertyEntries(properties)
   → [key, value][]   // page options are frontmatter but not properties: whatever lists a page's
   // properties (the properties panel) leaves them out; doc.setProperties still sets them
-pageCoverOf(properties) → { cover, position } | null, useCoverUrl(cover) → URL | null (an http(s)
-  URL as is, else the attachment with that file name; null for a colour or gradient)
-useAttachmentNamed(filename | null) → { attachment | null, isLoading }   // by file name (or a path
-  // ending in one), case-insensitive: one shared name map per `attachment.list` result, and a
-  // caller renders only when its own attachment changes
-useAttachmentUrl(id | url | null) → URL | null   // an http(s) URL as is, else the attachment's URL
-  // for this id only (null while it loads); object URLs are revoked on change and unmount
+useAsyncAction(fn), useInlineEdit({ value, commit })   // @lydie/ui's, for guarded actions and
+  // inline renames (client/AGENTS.md, "State")
+useImageUrl(src | null) → URL | null, loadImageUrl(backend.attachments, src, onUrl) → cancel
+  // every image whose address comes from content (pages, properties, profiles, lookups): an
+  // attachment (id, `attachment:<id>`, API URL) its file, data:/blob:/relative as is, a remote one
+  // through the image proxy in a cloud workspace (null until signed), as is in a local one.
+  // client/scripts/image-sources.test.ts fails on code that draws an image without them
+pageCoverOf(properties) → { cover, position } | null, useCoverUrl(cover, docId) → URL | null (an
+  http(s) URL through useImageUrl, else the attachment with that file name; null for a colour or
+  gradient)
+useAttachmentNamed(filename | null, documentId?) → { attachment | null, isLoading }   // by file
+  // name (or a path ending in one), case-insensitive, as page `documentId` means it (its own file
+  // first, `attachmentForPage`): one shared name map per `attachment.list` result, and a caller
+  // renders only when its own attachment changes
+useAttachmentUrl(id | null) → URL | null   // the attachment's URL (links, viewers; images take
+  // useImageUrl) for this id only (null while it loads); object URLs are revoked on change and unmount
 useAttachmentBytes(id | null) → { bytes: Uint8Array | null | undefined, retry() }   // undefined
   // while loading; null when they cannot be had, asked for again when the browser is back online
   // or on retry();
@@ -378,7 +412,13 @@ app.editor.outline(markdown) → { headings, blocks }, app.editor.assignBlockId(
 // "@lydie/plugin-api/databases" (src/databases/)
 useDatabase(id | null) → { definition, isLoading, error }
 useDatabaseView(DatabaseViewParams | null) → ViewWindowState { rows, offset, total, groups, viewType,
-  isLoading, isFetching, error }   // keeps the previous result while a new window/query loads
+  summaries, answers, isLoading, error }   // keeps the previous result while a new window/query
+  // loads (`answers`: the params the result is for);
+  // with `aggregates: true` in the params, `summaries` (and each group's, when grouped once) holds
+  // the view's `config.summaries` the backend computed (null or a missing key: compute it from rows)
+useViewRows(DatabaseViewParams | null) → ViewRowsState { rows, total, groups, isLoading, error }
+  // every row of the view, live, in windows of 1,000 (an edit to any row arrives): the fallback
+  // for summaries and chart measures a backend did not compute (formulas, rollups, older backends)
 pageRowViewParams(definition, { title }) → DatabaseViewParams | null   // the view a page's own row
   // (computed values: relation titles, rollups, formulas) is read from: the properties panel's,
   // and what prefetchDoc starts
@@ -386,10 +426,12 @@ useMembers() → Map<userId, WorkspaceMemberRow>
 PropertyEditor({ property: PropertyLike, value, related?, initialText?, rowId?, onChange(value),
   onClose("commit" | "cancel" | "tab" | "shiftTab") })   // per-type editors, shared by every plugin
   // (the relation picker offers only the pages `relation.filter` matches, with "Show all"; the
-  // option picker's ••• edits one option: its name, colour, deletion). Needs the host above it
+  // option picker's ••• edits one option: its name, colour, deletion; outside a collection, a
+  // page's own value (a tag) has "Delete from every page", `doc.deletePropertyValue` after a
+  // confirmation with the number of pages). Needs the host above it
 OptionList({ property })   // a select, multi-select or status property's options in their order,
   // which sorting and grouping follow: drag (or the up and down buttons), rename, recolour, add,
-  // delete; a status by group, moved between groups too. Each change is an operation. In the
+  // delete (always shown; the arrows on hover); a status by group, moved between groups too. Each change is an operation. In the
   // column's menu and the properties panel's
 EditorPopover({ anchor, label, cover /* anchor height */, onClose, fill?, strong?, nonModal? })
   // the popover an editor opens in, over the value (it pops out of its cell or row, as in Notion);
@@ -405,13 +447,13 @@ PropertyValueView({ property, value, related?, wrap?, maxRelated? }), OptionPill
   rest as "+N" on that line; hover preview via `links` "preview"
   contributions, click opens), fileLabel
 PropertyLike { id, name, type, key, config, databaseId? }; rowValue(property, row), relatedRows,
-  valueText, parseValueText, isEmptyValue, formatNumber, numberConfig, formatDate, parseDateValue, joinDate, todayIso,
+  valueText, isEmptyValue, formatNumber, numberConfig, formatDate, parseDateValue, joinDate, todayIso,
   TYPE_LABELS, TYPE_ICONS / <TypeIcon type /> (MingCute icon per type: use these wherever a type
   shows), TYPE_GLYPHS (plain text, only where an icon cannot go), ADDABLE_TYPES, PAGE_TYPES, OPTION_COLORS, optionsOf, optionFor,
   isEditableType, isListType, convertPageValue, VIEW_LABELS, VIEW_ICONS (per view type: the
   collection's view tabs and the sidebar tree)
 // re-exported from the contract: operatorsFor, groupable, sortable, convertValue, checkValue,
-// parseExpression, ExpressionError, tryParseExpression, isStoredType, isSheet, isUuid, normalizeId, COLORS, PROPERTY_TYPES,
+// parseExpression, ExpressionError, tryParseExpression, isStoredType, isUuid, normalizeId, COLORS, PROPERTY_TYPES,
 // VIEW_TYPES, ROLLUP_FUNCTIONS, SUMMARY_FUNCTIONS, LIST_TYPES, STORED_TYPES + database entity types
 ```
 
@@ -426,7 +468,8 @@ PropertyLike { id, name, type, key, config, databaseId? }; rowValue(property, ro
 
 ## Tests
 
-`bun test` (DOM preload in `test/setup.ts`). The Backend contract is tested in `@lydie/app`
+`bun test` (DOM preload: `@lydie/ui`'s `test/setup.ts`, see `bunfig.toml`). The shared property
+editors: `src/databases/PropertyEditor.test.tsx`. The Backend contract is tested in `@lydie/app`
 (`src/backend/backend.test.ts`, run against the local and the remote implementation).
 
 ## Hosted (`@lydie/plugin-api/hosted`, `src/hosted-entry.ts`)
@@ -440,12 +483,14 @@ AccountApi { apiUrl, scope, wanted, state: Observable<AccountState>, signIn /* r
   "two_factor_required" */, verifySignIn({ code, method: "app" | "backup" }), twoFactor: { hasPassword(),
   enable(password) → { uri, backupCodes }, confirm(code), disable(password), backupCodes(password) } | null
   /* AccountUser.twoFactorEnabled; AccountUser.admin: a Lydie admin, who sees features not out yet */, setImage(image | null) /* a URL or a drawn SVG data: URL;
-  null: the generated avatar */, signUp, signOut,
+  null: the generated avatar */, signUp, signOut, deleteAccount?({ password?, code? }) /* account.delete,
+  then signs out and removes the device's copy; rejects with the reason as `code` */,
   signInWith("google", { then? }) /* web: leaves the page; desktop: system browser */,
   cancelSignInWith(), takeProviderReturn() /* { then, error } once after the web app returns */,
   workspaces(), createWorkspace({ name, gettingStarted? /* the server adds the Getting started page */ }),
   localWorkspaces() /* this browser's, or recent folders (desktop); { id, name, kind, path?, current } */,
-  openLocalWorkspace(id) /* in place of this window */, openFolder: (() => Promise<void>) | null
+  openLocalWorkspace(id) /* in place of this window */, forgetLocalWorkspace?(id) /* a folder off the
+  list, its files untouched; not the one open in this window; desktop only */, openFolder: (() => Promise<void>) | null
   /* pick a folder, in place of this window; null in the browser */, openScope(scope) /* reopens */,
   call(hostedOperationId, input) /* typed by hosted-operations.ts */,
   callContract?(operationId, input) /* a contract operation on the server, not the replica
@@ -476,7 +521,7 @@ AgentsApi { list() → AgentInfo[] { id, name, keyName, hasKey, signIn, options:
   //   /* "create_doc" */, subject /* a title, a query */, docId } /* this turn's, or the last one's */,
   //   pages: ChatPage[] { id, change: created | edited | trashed }, turn { startedAt, endedAt |
   //   null }, permission, error { kind: not-installed | auth | failed, message }, sessionIds
-  //   /* for history.undoSession */ }. The types repeat @lydie/agents' service contract.
+  //   /* for history.undoSession */ }. The chat types are @lydie/platform's (src/agents.ts).
 TEAMSPACES_UI (false: hidden for the alpha; the one switch), teamspacesShown(teamspaces) /* the
   switch, or `workspace.teamspaces` rows other than one default teamspace */,
   useTeamspacesShown(), spaceName(teamspace, shown) /* "Workspace" for the default one while
@@ -534,7 +579,7 @@ measured); fixed row height per grid; keep interaction state in the store, data 
   Also re-exported from the contract: `findQuote`, `describeQuote`, `sameAuthor` and the types
   `Thread`, `ThreadAnchor`, `ThreadKind`, `ThreadReply`, `ThreadRow`.
 - `EditorContributions.selectionActions`: `SelectionAction { id, label, icon, run(editor,
-  { docId, tabId }), readOnly? }`, buttons in the selection toolbar after the formatting ones
+{ docId, tabId }), readOnly? }`, buttons in the selection toolbar after the formatting ones
   (the editor-view plugin draws them). `readOnly: true` actions are also shown, on their own, to
   someone who may comment on the page but not edit it.
 
@@ -593,7 +638,9 @@ ctx.importers.register(ImporterDef { id, name, description, icon?, order?, accep
 ImportPlan { rootTitle, pages: ImportPage[] /* parents first */, files: ImportFile[], warnings }
 ImportPage { id /* newImportId() */, parentId /* a plan page or null: the root */, title, markdown,
   properties? /* frontmatter, icon, cover */, database?: { titleName?, properties: ImportProperty[],
-    templates? /* ids of pages under it that are row templates */ },
+    templates? /* ids of pages under it that are row templates */,
+    definition? /* DefinitionInput: the whole collection as a .base file has it (views and
+      settings too), applied as it is in place of the other fields; ids are new ones */ },
   values? /* a row's, by ImportProperty.id; relations hold page ids, files importFileRef */ }
 ImportProperty { id, name, type, key?, config? /* relation.databaseId: a plan page;
   a two-way relation is a property on each side, naming the other in relation.reversePropertyId */ }
@@ -610,16 +657,22 @@ skipUnattachable(plan, { hosted }) → ImportPlan   // drops files the workspace
 runImport(app, plan, { onProgress?({ phase, done, total }), signal? }) → ImportResult
 //   { rootId, rootTitle, pages, databases, files, failedFiles, warnings, stopped }
 //   phases: pages (all created, no bodies), databases (database.create on every one, then
-//   addProperty), bodies (doc.updateBody, placeholders resolved), files (attachments.add), values
+//   addProperty, or database.setDefinition for a `definition`), bodies (doc.updateBody, placeholders resolved), files (attachments.add), values
 //   (database.setValues, a value at a time for a step the database refuses), then the sides of
 //   two-way relations are connected. Small transactions, history: false. The root page goes at
 //   the top level with a number if its title is taken; attachment names get one too. Links are the
 //   page's path from the top ("Notion/Projects/Plan") or its id when the path is not unique or has
 //   [ ] | # ^ / (a collection: `![[<id>.base]]`).
-importTitle, uniqueName, uniqueFileName, linkTargets, resolvePlaceholders   // its pure parts
+//   Titles are cut to 255 characters, property names (the title's too) to 200: an export's are
+//   free text, and a name the collection refuses would stop the import.
+importTitle, importName, uniqueName, uniqueFileName, linkTargets, resolvePlaceholders   // its pure
+//   parts; importName is also for an importer's option names, so values still name their option
 
-importEntries(files, { stripRoot? }) → ImportEntry[] { path, size, read(), text() }
-//   picked files flattened: zips opened (and zips at their top), hidden paths left out
+importEntries(files, { stripRoot?, keep? }) → ImportEntry[] { path, size, read(), text() }
+//   picked files flattened: zips opened (and zips at their top), hidden paths left out (but
+//   those matching `keep`)
+readBase(text, FromBaseOptions) → Promise<FromBaseResult>   // a .base file as a collection: the
+//   contract's `fromBase`, with its YAML parser loaded on first use
 openZip(blob) → ZipEntry[] { path, size, modified, blob(), read(), text() }   // one entry
 //   inflated at a time, from slices of the file (zip64 aware); ZipError
 ```

@@ -34,10 +34,6 @@ export function inRect(rect: Rect, row: number, col: number): boolean {
   return row >= rect.top && row <= rect.bottom && col >= rect.left && col <= rect.right;
 }
 
-export function rectSize(rect: Rect): { rows: number; cols: number } {
-  return { rows: rect.bottom - rect.top + 1, cols: rect.right - rect.left + 1 };
-}
-
 export function sameSelection(a: GridSelection | null, b: GridSelection | null): boolean {
   if (a === b) return true;
   if (!a || !b) return false;

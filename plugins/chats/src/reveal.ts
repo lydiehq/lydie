@@ -2,7 +2,7 @@
 // if it were being written in front of you. View only (decorations): the document, the file and
 // what is saved are untouched, and the text is all there for search and screen readers at once.
 import { Decoration, DecorationSet, Extension, Plugin, PluginKey } from "@lydie/plugin-api/editor";
-import type { ProseMirrorNode } from "@lydie/plugin-api/editor";
+import type { EditorView, ProseMirrorNode } from "@lydie/plugin-api/editor";
 
 import { revealArmed } from "./follow.ts";
 
@@ -61,7 +61,32 @@ function pieces(doc: ProseMirrorNode, from: number, to: number): { all: Piece[];
   return { all, turns: turn };
 }
 
-export const revealKey = new PluginKey<DecorationSet>("lydie-chat-reveal");
+// The reveal on screen, and the run it is: a stop names its run, so the timer of a run that a
+// newer one replaced does not end that one.
+type RevealState = { run: RevealRun | null; set: DecorationSet };
+type RevealMeta = { start: RevealRun; set: DecorationSet } | { stop: RevealRun };
+
+export const revealKey = new PluginKey<RevealState>("lydie-chat-reveal");
+
+const NO_REVEAL: RevealState = { run: null, set: DecorationSet.empty };
+
+export function applyReveal(state: RevealState, meta: RevealMeta | undefined): RevealState | null {
+  if (!meta) return null;
+  if ("start" in meta) return { run: meta.start, set: meta.set };
+  return state.run === meta.stop ? NO_REVEAL : state;
+}
+
+function dispatchReveal(view: EditorView, meta: RevealMeta) {
+  view.dispatch(view.state.tr.setMeta(revealKey, meta).setMeta("addToHistory", false));
+}
+
+export function startReveal(view: EditorView, run: RevealRun, set: DecorationSet) {
+  dispatchReveal(view, { start: run, set });
+}
+
+export function stopReveal(view: EditorView, run: RevealRun) {
+  if (!view.isDestroyed) dispatchReveal(view, { stop: run });
+}
 
 // A reveal under way in a view: when it started, and where each piece ends, in order, so the page
 // can follow it.
@@ -151,38 +176,32 @@ export const revealExtension = Extension.create({
     // Set when the editor's first state already reveals: the view then ends it.
     let first: RevealRun | null = null;
     return [
-      new Plugin<DecorationSet>({
+      new Plugin<RevealState>({
         key: revealKey,
         state: {
           // An editor made the moment a written page opens has the reveal in its first state,
           // so its text is never painted whole first.
           init(_, state) {
-            if (!revealArmed() || !state.doc.textContent.trim()) return DecorationSet.empty;
+            if (!revealArmed() || !state.doc.textContent.trim()) return NO_REVEAL;
             const { set, run } = revealDecorations(state.doc);
             first = run;
-            return set;
+            return { run, set };
           },
-          apply(tr, set) {
-            const meta = tr.getMeta(revealKey) as DecorationSet | "stop" | undefined;
-            if (meta === "stop") return DecorationSet.empty;
-            if (meta) return meta;
-            return set.map(tr.mapping, tr.doc);
+          apply(tr, value) {
+            const next = applyReveal(value, tr.getMeta(revealKey) as RevealMeta | undefined);
+            if (next) return next;
+            return value.run ? { run: value.run, set: value.set.map(tr.mapping, tr.doc) } : value;
           },
         },
         props: {
-          decorations: (state) => revealKey.getState(state),
+          decorations: (state) => revealKey.getState(state)?.set,
         },
         view(view) {
           if (first === null) return {};
           revealedViews.add(view);
           revealRuns.set(view, first);
-          const timer = setTimeout(() => {
-            if (!view.isDestroyed) {
-              view.dispatch(
-                view.state.tr.setMeta(revealKey, "stop").setMeta("addToHistory", false),
-              );
-            }
-          }, first.totalMs);
+          const run = first;
+          const timer = setTimeout(() => stopReveal(view, run), run.totalMs);
           return { destroy: () => clearTimeout(timer) };
         },
       }),

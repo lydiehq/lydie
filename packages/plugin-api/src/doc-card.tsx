@@ -75,7 +75,7 @@ export function DocCard({ id, entry: known, section }: Props) {
 
   return (
     <div className="flex min-h-0 flex-col" data-testid="doc-card" data-doc-id={id}>
-      {cover && <Cover cover={cover.cover} position={cover.position} />}
+      {cover && <Cover docId={id} cover={cover.cover} position={cover.position} />}
       <div className="flex min-h-0 flex-col gap-1.5 px-3.5 pt-3 pb-3">
         {/* An emoji earns the space; the plain page icon would only repeat the row. */}
         {icon && (
@@ -116,8 +116,8 @@ export function DocCard({ id, entry: known, section }: Props) {
   );
 }
 
-function Cover({ cover, position }: { cover: string; position: number }) {
-  const url = useCoverUrl(cover);
+function Cover({ docId, cover, position }: { docId: string; cover: string; position: number }) {
+  const url = useCoverUrl(cover, docId);
   const fill = coverFillOf(cover);
   const [loaded, setLoaded] = useState<string | null>(null);
   return (

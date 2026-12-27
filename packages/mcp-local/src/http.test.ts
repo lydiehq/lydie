@@ -280,3 +280,19 @@ test("a taken port is an error, and close() ends sessions and frees the port", a
   cleanups.push(() => again.close());
   expect(again.port).toBe(server.port);
 });
+
+test("closes a session that sat idle, and the client is told it is gone", async () => {
+  const { server } = await setup({ idleMs: 50 });
+  const res = await post(server.url, INIT);
+  const sid = res.headers.get("mcp-session-id")!;
+  await res.text();
+  expect(server.sessions()).toEqual([sid]);
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  expect(server.sessions()).toEqual([]);
+  const after = await post(
+    server.url,
+    { jsonrpc: "2.0", id: 2, method: "tools/list" },
+    { "mcp-session-id": sid },
+  );
+  expect(after.status).toBe(404);
+});

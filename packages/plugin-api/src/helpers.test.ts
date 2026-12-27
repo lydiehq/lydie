@@ -3,7 +3,6 @@ import { describe, expect, test } from "bun:test";
 import {
   firesInText,
   formatKeybinding,
-  fuzzyRanges,
   fuzzyScore,
   isBareKey,
   isBrowserShortcut,
@@ -134,6 +133,5 @@ describe("fuzzy", () => {
     expect(score("road", "roadmap")).toBeGreaterThan(score("road", "quarterly roadmap"));
     expect(score("road", "quarterly roadmap")).toBeGreaterThan(score("rdmp", "quarterly roadmap"));
     expect(fuzzyScore("xyz", "roadmap")).toBeNull();
-    expect(fuzzyRanges("map", "roadmap")).toEqual([[4, 7]]);
   });
 });

@@ -26,7 +26,14 @@ is authoritative and runs in CI.
 
 ```ts
 // "@lydie/app/backend"
-createLocalBackend({ store, runtime, info, blob?, events?, status?, resolveRemoteUrl?, lingerMs? }): LocalBackend
+createLocalBackend({ store, runtime, info, blob?, events?, status?, resolveRemoteUrl?, remoteSearch?,
+  lingerMs? }): LocalBackend
+// remoteSearch (hosted): doc.search shows this device's hits at once, then adds the server's for
+// pages it did not find (bodies never fetched here, or edited elsewhere), asked 200 ms after the
+// query settles; pages trashed here or not synced down are left out, and offline keeps the
+// device's hits
+// LocalBackend: Backend + readAttachment, remoteAttachmentUrl, runtime, settled() (every operation
+// and layout save started so far has finished)
 createEventHub(next?) → { port /* runtime events port */, subscribe }
 backendService                       // defineService("lydie-backend")
 serveBackend(localBackend) → ServiceHandlers   // channel.register(backendService, serveBackend(b))
@@ -36,11 +43,7 @@ createRemoteBackend(channel, { documents? }): Promise<Backend> // renderer side
 createVaultDocuments(channel): BackendDocuments // `Backend.documents` over the vault service
 handledOperations()                  // contract ops that have runtime handlers (registry for createRuntime)
 markdownExtract                      // @lydie/markdown's extractor for createRuntime({ extract })
-MARKDOWN_EXTRACT_VERSION, reextractIfStale(store, runtime, workspaceId)
-                                     // bump the version when markdownExtract's output changes: a
-                                     // database without a folder re-extracts its bodies on the next
-                                     // open (store.meta "extract_version"; the web app runs it when idle)
-createLiveRegistry, liveKey, stabilize, encodeRows, applyLiveEvent   // transport internals
+// Transport internals, not exported (backend/live-registry.ts, local.ts):
 // registry.get(key, source, { lingerMs? }): per-query linger (database.view windows: 1 s, VIEW_LINGER_MS;
 // doc.search: 0, every settled query text is a query of its own)
 // throttleFor(name): doc.search, doc.unlinkedMentions, doc.unresolvedLinks and doc.recent re-run
@@ -52,16 +55,18 @@ createLiveRegistry, liveKey, stabilize, encodeRows, applyLiveEvent   // transpor
 startApp({ backend, platform, plugins, storage?, poolSize?, holdMs?, layoutDebounceMs?, services? }): Promise<Host>
   // services → app.services; plugins turned off in Settings → Plugins (DISABLED_PLUGINS_KEY) are
   // not activated unless `essential`; `optIn` ones only when turned on there (ENABLED_PLUGINS_KEY)
-<LydieApp host sidebarFooter? banner? framed? />
-syncUrl(host, { base, workspaceId?, history? }): () => void   // see "URLs"; browserHistory()
-appUrl(base, path, workspace?, search?, title?) → string, parseAppUrl(below, hash?) → { workspace, path },
-belowBase(base, pathname)   // also at `@lydie/app/url`, without the shell
-createHost(options), Host, ShellState, createDeviceStorage(), createMemoryStorage(),
-  // DeviceStorage { get, set, keys? }; a plugin's app.storage keeps its keys under
-  // "plugin:<plugin id>:", the shared area under "plugin:shared:" (see "Plugin scope")
-  // Host.app: the shell's own app (plugin "core"); Host.bridge.appFor(pluginId): a plugin's;
+<LydieApp host banner? framed? />
+syncUrl(host, { base, workspaceId?, slug?, titles?, history? }): () => void   // see "URLs"
+syncBrowserTab(host): () => void     // see "Browser tab"
+createMemoryStorage()                // DeviceStorage in memory (the try-outs); startApp's default is
+  // localStorage under "lydie:". A plugin's app.storage keeps its keys under "plugin:<plugin id>:",
+  // the shared area under "plugin:shared:" (see "Plugin scope")
+Host  // Host.app: the shell's own app (plugin "core"); Host.bridge.appFor(pluginId): a plugin's;
   // Host.pluginErrors: { pluginId, error }[] (also PluginInfo.error in app.plugins.list())
-useTitleBarInset(platform), titleBarInset
+
+// "@lydie/app/url": without the shell
+appUrl(base, path, workspace?, search?, title?) → string, parseAppUrl(below, hash?) → { workspace, path },
+belowBase(base, pathname)
 // The error boundary around contributions is @lydie/plugin-api's ContributionBoundary.
 ```
 
@@ -119,16 +124,19 @@ useTitleBarInset(platform), titleBarInset
   the patch, a failure restores the real rows. Undo/redo wait for in-flight operations, so Cmd+Z
   right after an action undoes that action.
 - **Held navigation** (`whenReady` in `host/host.ts`, after TanStack Router's loaders and pending
-  threshold): `open` (replace, tab, background) calls the target view's `ViewDef.preload`. When it
+  threshold): `open` (replace, tab) calls the target view's `ViewDef.preload`. When it
   returns a promise, the layout changes once it resolves or after `holdMs` (150), so the page on
   screen stays instead of an empty or half-filled one; when it returns nothing (the data is here:
   prefetched on hover, or still lingering), `open` is synchronous as before. Any other layout
-  action drops a waiting page. Back and forward are not held. Test: "a page with a preload…" in
+  action drops a waiting page. Back and forward are not held. A background tab only starts its
+  preload: it opens at once and leaves a waiting page waiting. `host.open(path, options, settled)`
+  says whether the page landed or was dropped, before the action that dropped it applies
+  (`syncUrl` keeps the address bar out of the way until then). Test: "a page with a preload…" in
   `shell.test.tsx`. While a page waits, `activeTab().opening` names it (not for background tabs),
   so the sidebar marks it at once; on landing the new path and the cleared `opening` are one
   notification. `OpenOptions.after` (a page being created, `createAndOpen`) is waited for first,
-  without the 150 ms limit, and a failure drops the open. Tests: "while a page is held…", "a new
-  page is where the tab goes…".
+  without the 150 ms limit, and a failure drops the open (a split too, which the next layout
+  action also drops). Tests: "while a page is held…", "a new page is where the tab goes…".
 - **Tabs**: the layout tree comes from `@lydie/runtime/layout`, saved per workspace and window
   (`window:<workspaceId>:<windowId>`) through `backend.layouts`. Views subscribe per tab
   (`subscribeTab`/`subscribeGroup` with selectors), so a change in one tab re-renders nothing else.
@@ -138,7 +146,8 @@ useTitleBarInset(platform), titleBarInset
   (`visibility: hidden; content-visibility: hidden; inert`), so switching mounts nothing; evicted
   views remount and restore from the tab state bag (scroll, selection).
 - **Per-workspace device settings follow a hand-off** (`host/workspace-storage.ts`): plugins key
-  some settings by workspace id (favorites, Home's recent pages, expanded folders). The host wraps `services.account.handoff`: once a run succeeds, every `app.storage`
+  some settings by workspace id (Home's recent pages, expanded folders; favorites are data and
+  move with the hand-off itself). The host wraps `services.account.handoff`: once a run succeeds, every `app.storage`
   key with this workspace's id as a `:` segment is copied under the hosted workspace's id, with the
   ids the hand-off changed (`outcome.renamed`, the Getting started page) changed in the values.
   Keys the target already has on this device are kept. Test: `workspace-storage.test.ts`.
@@ -168,6 +177,7 @@ useTitleBarInset(platform), titleBarInset
   page icon", "Set page cover") opens a page of them in the same dialog, the command as its pill
   in place of the document's; Escape, Backspace in the empty search or the pill's button go back,
   and the chosen id runs the command as `args` (`useChoices`, `nestedId` in `CommandPalette`).
+  A command's `keywords` find it as its title does, ranked a little lower (`keywordScore`).
   A switch shows its `paletteTitle` (what it will do now: "Add to favorites" or "Remove from
   favorites") in place of its `title`; a query matches either (`titleScore`). The host reads it
   in `commandInfo`, only while the command is enabled.
@@ -243,6 +253,13 @@ useTitleBarInset(platform), titleBarInset
   claims it; another workspace's URL is left to whoever chose the window's workspace (the web
   app's `compose.ts`). `UrlHistory` is the seam for
   tests (`url-sync.test.ts` runs against a history in memory).
+- **Browser tab** (`host/browser-tab.ts`, `host/favicon.ts`; the web shell starts `syncBrowserTab`,
+  not in the embed): the window's title is the focused page's, and its favicon is the Lydie icon
+  with the page's own icon in a cut-out at the bottom right (an emoji, a doodle, else a small page
+  or table), both live. A view that is no document has its `title` and the plain icon. The favicon
+  is an SVG data: URL in literal colours, since it sees neither the stylesheet nor the theme; it is
+  seen at 16 px, so look at it there when changing it. Its Lydie icon repeats
+  `apps/web/public/favicon.svg`: change both.
 
 - **Shell layout** (as in v1): the sidebar flush on the window background; per tab group a row of
   tabs on the background over a card (`tab-group-card`); the right panel as a card of its own
@@ -252,7 +269,13 @@ useTitleBarInset(platform), titleBarInset
   mode, the inset highlight under it; its top edge catches the light, `--depth-shine`, fading
   into the hairline down its sides, in dark mode only); a view can tint it (`useSetTabTint`, kept in
   `host.tabTints`, not saved): the shape takes the colour in place of the card's and the tab's ink
-  turns white or black by the tint's tone (`TINT_INK`); a first tab on
+  turns white or black by the tint's tone (`TINT_INK`); a gradient (`fill`) covers the whole
+  shape, feet included (`TabGradient`: one element masked to the tab's outline), as the view's
+  top mirrored in the tab's bottom edge, so the two meet on the same row, laid out against the
+  card (measured again when the card resizes or the row moves); as it leaves the view's top its
+  end comes down through the tab, and the tint's ink goes once that passes the label's middle
+  (`TAB_LABEL_RISE`); a tint without either (an image
+  cover, which its feet would lie over) has it stop on the card's edge, without feet; a first tab on
   the card's left edge (a group other than the top-left one) has no left foot and squares the
   card's corner instead. Split gutters are `ResizeHandle`s between cards. Cards (and
   the status banner under them) are `surface-depth` from `@lydie/ui`. The sidebar's toggle
@@ -262,11 +285,12 @@ useTitleBarInset(platform), titleBarInset
   the panel opens and closes: it sits over the end of the top-right tab row, or of the open
   panel's own row, and both leave it room (`panelToggleRoom`). As in Linear, the sidebar's
   top differs by frame: with a drawn title bar (`inset.custom`, macOS desktop) a row of its own
-  holds the window buttons above the workspace row; otherwise (web, native frame) the workspace
+  holds the window buttons above the workspace row; otherwise (web, native frame, full screen) the workspace
   row is level with the tab row. Search (the command palette) and New document are rows in the
   sidebar (`ActionRow` in `Sidebar.tsx`) with their shortcuts at the end, grouped under a leading
-  section that is itself a row (Home).
-  The top row's icon buttons are squircles where the browser draws them (`topRowButtonClass`).
+  section that is itself a row (Home). While any command has `newMenu`, hovering "New document"
+  shows a menu button in the shortcut's place (`NewRow`; always there on touch): Document, then
+  those commands by their `newMenu` name (Collection).
   With the sidebar
   collapsed, being offline shows at the right of the top-right tab row (`OfflineStatus` in
   `LayoutView.tsx`: the status item with `replacesSyncIndicator`, else `SyncIndicator`), since the

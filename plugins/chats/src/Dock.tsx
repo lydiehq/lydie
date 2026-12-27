@@ -12,9 +12,9 @@ import {
 import { useRef, useState } from "react";
 
 import { chatPath } from "./chat.ts";
-import { Chat } from "./ChatView.tsx";
 import { DEFAULT_SIZE, dockKey, existing, resized, SIZE_KEY, toggle, undock } from "./dock.ts";
 import type { Docked, Size } from "./dock.ts";
+import { Chat } from "./lazy.tsx";
 
 export function ChatDock() {
   const agents = useApp().services?.agents;

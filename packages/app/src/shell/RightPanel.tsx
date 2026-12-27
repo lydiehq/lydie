@@ -1,10 +1,8 @@
-import { ContributionBoundary, useContributions } from "@lydie/plugin-api";
-import type { TabInfo } from "@lydie/plugin-api";
+import { ContributionBoundary, useActiveTab, useContributions } from "@lydie/plugin-api";
 import { buttonStyles, EmptyState } from "@lydie/ui";
 import { useSyncExternalStore } from "react";
 
-import { useHostInternal, useSelector } from "./context.ts";
-import { windowOf } from "./LayoutView.tsx";
+import { useHostInternal } from "./context.ts";
 import { panelToggleRoom } from "./PanelToggle.tsx";
 import {
   dragStyle,
@@ -22,20 +20,7 @@ export function RightPanel() {
   const inset = useTitleBarInset(host.platform);
   const panels = useContributions("panel");
   const panelId = useSyncExternalStore(host.shell.subscribe, () => host.shell.get().panelId);
-  const activeTabId = useSelector(host.subscribeLayout, host.getLayout, (s) => {
-    const w = windowOf(s, host.windowId);
-    for (const stack = [w.root]; stack.length;) {
-      const node = stack.pop()!;
-      if (node.type === "group") {
-        if (node.id === w.activeGroupId) return node.activeTabId;
-      } else stack.push(...node.children);
-    }
-    return null;
-  });
-  const path = useSelector(host.subscribeLayout, host.getLayout, () =>
-    activeTabId ? (host.layout.getTab(activeTabId)?.path ?? null) : null,
-  );
-  const activeTab: TabInfo | null = activeTabId && path !== null ? host.tabInfo(activeTabId) : null;
+  const activeTab = useActiveTab();
   const current = panels.find((p) => p.id === panelId) ?? panels[0];
 
   if (panels.length === 0) return <EmptyState title="No panels" />;

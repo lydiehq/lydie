@@ -526,6 +526,27 @@ describe("external changes", () => {
     }
   });
 
+  test("a background index waits for indexAfter, and holds the queue meanwhile", async () => {
+    const files = memoryVaultFiles({ "A.md": "a\n" });
+    nowhere = join(tempDir(), "not-on-disk");
+    const start = Promise.withResolvers<void>();
+    const vault = await openTestVault(nowhere, {
+      files,
+      watch: false,
+      indexInBackground: true,
+      indexAfter: start.promise,
+    });
+    let rescanned = false;
+    const rescan = vault.bridge.rescan().then(() => (rescanned = true));
+    await sleep(20);
+    expect(await titles(vault)).toEqual([]);
+    expect(rescanned).toBe(false);
+    start.resolve();
+    await vault.indexed;
+    await rescan;
+    expect(await titles(vault)).toEqual(["A"]);
+  });
+
   test("a failed index stops watching and applies nothing that was reported", async () => {
     const files = memoryVaultFiles({ "A.md": "a\n" });
     nowhere = join(tempDir(), "not-on-disk");
@@ -557,6 +578,52 @@ describe("external changes", () => {
     expect(errors).toHaveLength(1);
   });
 
+  test("after a failed index, a rescan creates nothing from half of the folder", async () => {
+    const files = memoryVaultFiles({ "A.md": "a\n", "B.md": "b\n" });
+    nowhere = join(tempDir(), "not-on-disk");
+    const vault = await openTestVault(nowhere, {
+      files: {
+        ...files,
+        read: async (path) => {
+          if (path === "B.md") throw new Error("disk gone");
+          return files.read(path);
+        },
+      },
+      indexInBackground: true,
+      onError: () => {},
+    });
+    await vault.indexed.catch(() => {});
+    await vault.bridge.rescan();
+    expect(await titles(vault)).toEqual([]);
+  });
+
+  test("a close while a failing index runs ends closed", async () => {
+    const files = memoryVaultFiles({ "A.md": "a\n" });
+    const gate = Promise.withResolvers<void>();
+    const reached = Promise.withResolvers<void>();
+    nowhere = join(tempDir(), "not-on-disk");
+    const vault = await openTestVault(nowhere, {
+      files: {
+        ...files,
+        read: async (path) => {
+          if (path !== "A.md") return files.read(path);
+          reached.resolve();
+          await gate.promise;
+          throw new Error("disk gone");
+        },
+      },
+      indexInBackground: true,
+      onError: () => {},
+    });
+    await reached.promise;
+    const closed = vault.bridge.close();
+    gate.resolve();
+    await closed;
+    await vault.indexed.catch(() => {});
+    expect(vault.status().state).toBe("closed");
+    await vault.close();
+  });
+
   test("a folder that cannot be watched is indexed, then opening fails", async () => {
     const files = memoryVaultFiles({ "A.md": "a\n" });
     nowhere = join(tempDir(), "not-on-disk");
@@ -570,7 +637,11 @@ describe("external changes", () => {
       (error: unknown) => error,
     );
     expect(String(failure)).toContain("no watches left");
-    expect(vault.status()).toMatchObject({ state: "ready", watching: false });
+    expect(vault.status()).toMatchObject({
+      state: "ready",
+      watching: false,
+      error: "no watches left",
+    });
     expect(await titles(vault)).toEqual(["A"]);
   });
 
@@ -683,6 +754,23 @@ describe("external changes", () => {
     expect(await titles(vault)).toEqual(["B", "Folder", "  Stays", "  A"]);
   });
 
+  // Starts an operation and resolves once it committed; `running` is the rest of it.
+  async function committed(
+    vault: Vault,
+    operation: () => Promise<unknown>,
+  ): Promise<{ running: Promise<unknown> }> {
+    const told = Promise.withResolvers<void>();
+    const handle = vault.bridge.handleEvents.bind(vault.bridge);
+    const spy = spyOn(vault.bridge, "handleEvents").mockImplementation((events) => {
+      spy.mockRestore();
+      told.resolve();
+      return handle(events);
+    });
+    const running = operation();
+    await told.promise;
+    return { running };
+  }
+
   // Operations that commit while a rescan is applying a change, before their own files are written.
   describe("an operation that commits during a rescan", () => {
     // Runs `operation` right before the bridge's next transaction, up to its commit (its files wait
@@ -702,23 +790,6 @@ describe("external changes", () => {
         await op!.running;
         await vault.bridge.idle();
       };
-    }
-
-    // Starts an operation and resolves once it committed; `running` is the rest of it.
-    async function committed(
-      vault: Vault,
-      operation: () => Promise<unknown>,
-    ): Promise<{ running: Promise<unknown> }> {
-      const told = Promise.withResolvers<void>();
-      const handle = vault.bridge.handleEvents.bind(vault.bridge);
-      const spy = spyOn(vault.bridge, "handleEvents").mockImplementation((events) => {
-        spy.mockRestore();
-        told.resolve();
-        return handle(events);
-      });
-      const running = operation();
-      await told.promise;
-      return { running };
     }
 
     test("keeps its edit of a note another program changed", async () => {
@@ -899,6 +970,84 @@ describe("external changes", () => {
     expect(await text(files, "Note.md")).toBe("Top, edited on disk.\n\nBottom, by an agent.\n");
     expect((await vault.store.getDoc(id))?.body?.markdown).toBe(
       "Top, edited on disk.\n\nBottom, by an agent.\n",
+    );
+  });
+
+  test("an operation that commits while a merged file is written keeps its edit", async () => {
+    const files = memoryVaultFiles({
+      "Note.md": "---\na: 1\nb: 1\n---\nTop.\n\nMiddle.\n\nBottom.\n",
+    });
+    let during: (() => Promise<void>) | null = null;
+    const vault = await openMemoryVault({
+      ...files,
+      async write(path, data) {
+        const written = await files.write(path, data);
+        const run = path === "Note.md" ? during : null;
+        if (run) {
+          during = null;
+          await run();
+        }
+        return written;
+      },
+    } as MemoryVaultFiles);
+    const id = (await idOf(vault, "Note"))!;
+    let op: { running: Promise<unknown> } | null = null;
+    during = async () => {
+      op = await committed(vault, () =>
+        vault.runtime.transaction("Edit", async (ops) => {
+          await ops.doc.updateBody({
+            id,
+            edits: [{ oldStr: "Middle.", newStr: "Middle, by someone else." }],
+          });
+          await ops.doc.setProperties({ id, set: { b: 2 } });
+        }),
+      );
+    };
+    await files.write(
+      "Note.md",
+      "---\na: 2\nb: 1\n---\nTop, edited on disk.\n\nMiddle.\n\nBottom.\n",
+    );
+    await vault.runtime.ops.doc.updateBody({
+      id,
+      edits: [{ oldStr: "Bottom.", newStr: "Bottom, by an agent." }],
+    });
+    expect(op).not.toBeNull();
+    await op!.running;
+    await vault.bridge.idle();
+    const body = "Top, edited on disk.\n\nMiddle, by someone else.\n\nBottom, by an agent.\n";
+    expect(files.snapshot()).toEqual({ "Note.md": `---\na: 2\nb: 2\n---\n${body}` });
+    const row = await vault.store.getDoc(id);
+    expect(row?.body?.markdown).toBe(body);
+    expect(row?.document.properties).toEqual({ a: 2, b: 2 });
+  });
+
+  test("a file that could not be written is not overwritten from disk, and is written later", async () => {
+    const files = memoryVaultFiles({ "Note.md": "First.\n", "Other.md": "Other.\n" });
+    let failing = false;
+    const vault = await openMemoryVault({
+      ...files,
+      async write(path, data) {
+        if (failing && path === "Note.md") throw new Error("disk full");
+        return files.write(path, data);
+      },
+    } as MemoryVaultFiles);
+    const id = (await idOf(vault, "Note"))!;
+    const other = (await idOf(vault, "Other"))!;
+    failing = true;
+    await vault.runtime.ops.doc.updateBody({ id, markdown: "First.\n\nBy an agent.\n" });
+    expect(vault.status().error).toContain("disk full");
+    expect(await text(files, "Note.md")).toBe("First.\n");
+    // Another program touches the file: the agent's edit is not undone from disk.
+    await files.write("Note.md", "First, edited on disk.\n");
+    await vault.bridge.rescan(["Note.md"]);
+    expect((await vault.store.getDoc(id))?.body?.markdown).toBe("First.\n\nBy an agent.\n");
+    // The next write writes it too, merged with what the other program wrote.
+    failing = false;
+    await vault.runtime.ops.doc.updateBody({ id: other, markdown: "Other, changed.\n" });
+    expect(await text(files, "Note.md")).toBe("First, edited on disk.\n\nBy an agent.\n");
+    await vault.bridge.rescan(["Note.md"]);
+    expect((await vault.store.getDoc(id))?.body?.markdown).toBe(
+      "First, edited on disk.\n\nBy an agent.\n",
     );
   });
 

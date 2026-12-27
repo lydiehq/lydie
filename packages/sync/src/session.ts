@@ -1,4 +1,4 @@
-import { ApiError, createApiClient } from "./http.ts";
+import { ApiError, createApiClient, isApiError } from "./http.ts";
 import type { ApiClient } from "./http.ts";
 import { createObservable, jsonEqual } from "./types.ts";
 import type { FetchLike, KeyValueStorage, Observable, SecretStorage } from "./types.ts";
@@ -183,12 +183,16 @@ export type SessionOptions = {
   secrets: SecretStorage;
   fetch?: FetchLike;
   version?: string;
+  // This app and its version, e.g. "desktop/2.0.0-alpha.12" (`Lydie-Client`).
+  client?: string;
   // How long `check` waits for the server. Default CHECK_TIMEOUT_MS.
   checkTimeoutMs?: number;
 };
 
 export type Session = {
   readonly state: Observable<SessionState>;
+  // The core refuses this build as too old: nothing syncs until the app is updated.
+  readonly outdated: Observable<boolean>;
   readonly baseUrl: string;
   // Authenticated client for the core's API (`/v1/...`). A 401 marks the session expired, and
   // while it is expired authenticated requests fail at once (an "auth" ApiError) without the
@@ -215,6 +219,26 @@ export type Session = {
   signInWithToken(token: string): Promise<SessionUser>;
   // Revokes the session on the server when reachable and forgets the token either way.
   signOut(): Promise<void>;
+  // Asks the server to email a reset link. Answers the same whether or not the address has an
+  // account, so it says nothing about which addresses do.
+  requestPasswordReset(email: string): Promise<void>;
+  // Sets a new password with the token from the emailed link. Every session of the account ends
+  // and this does not sign in. A missing, used or expired token rejects with an ApiError coded
+  // INVALID_TOKEN.
+  resetPassword(input: { token: string; newPassword: string }): Promise<void>;
+  // Changes the signed-in account's password. A wrong current password rejects with an ApiError
+  // coded INVALID_PASSWORD. signOutOthers ends every other session; the server then replaces this
+  // one too, and the new token is taken over here.
+  changePassword(input: {
+    currentPassword: string;
+    newPassword: string;
+    signOutOthers?: boolean;
+  }): Promise<SessionUser>;
+  // Deletes the signed-in account on the server (`account.delete`), then forgets the session.
+  // A refusal rejects with an ApiError coded with the reason: password_required,
+  // invalid_password, code_required, invalid_code, reauthenticate (sign in again first), or
+  // conflict (it owns a workspace with other members).
+  deleteAccount(input: { password?: string; code?: string }): Promise<void>;
   // Called when any request with this session's token gets a 401.
   markExpired(): void;
   // Two-step verification of the signed-in account. Turning it on or off replaces the session on
@@ -254,6 +278,7 @@ export function createSession(options: SessionOptions): Session {
   const baseUrl = options.baseUrl.replace(/\/+$/, "");
   const key = storageKey(baseUrl);
   const state = createObservable<SessionState>({ status: "signed-out" }, jsonEqual);
+  const outdated = createObservable(false);
 
   const token = () => {
     const current = state.get();
@@ -269,20 +294,61 @@ export function createSession(options: SessionOptions): Session {
     token,
     ...(options.fetch ? { fetch: options.fetch } : {}),
     ...(options.version ? { version: options.version } : {}),
+    ...(options.client ? { client: options.client } : {}),
+    onOutdated: (value) => outdated.set(value),
     onUnauthorized: () => markExpired(),
     // Refused once: nothing more goes to the server with it until the next sign-in.
     ended: () => state.get().status === "expired",
   });
 
+  // The token the server refused: `load` does not bring it back as signed in.
+  let refused: string | null = null;
+
   function markExpired() {
     const current = state.get();
-    if (current.status === "signed-in") state.set({ status: "expired", user: current.user });
+    if (current.status === "signed-in") {
+      refused = current.token;
+      state.set({ status: "expired", user: current.user });
+    }
   }
 
   async function persist(stored: Stored | null) {
     if (stored) await options.secrets.set(key, JSON.stringify(stored));
     else await options.secrets.delete(key);
   }
+
+  // Stores a session and moves to it, in the order they were asked for, so the stored session
+  // always ends as the state does. `still`: checked when its turn comes and after the write; when
+  // it fails (signed out, or someone else signed in meanwhile), nothing changes.
+  let saving: Promise<unknown> = Promise.resolve();
+  function save(
+    stored: Stored | null,
+    next: SessionState,
+    still: () => boolean = () => true,
+  ): Promise<boolean> {
+    const run = saving.then(async () => {
+      if (!still()) return false;
+      const before = await options.secrets.get(key);
+      await persist(stored);
+      if (!still()) {
+        // Moved on during the write: put back what was stored.
+        if (before === null) await options.secrets.delete(key);
+        else await options.secrets.set(key, before);
+        return false;
+      }
+      if (next.status === "signed-in") refused = null;
+      state.set(next);
+      return true;
+    });
+    saving = run.catch(() => {});
+    return run;
+  }
+
+  // Still the session of this user (signed in or expired), not signed out or someone else.
+  const sameUser = (userId: string) => () => {
+    const now = state.get();
+    return now.status !== "signed-out" && now.user.id === userId;
+  };
 
   // A password sign-in waiting for its second factor.
   let challenge: { value: string; expiresAt: number } | null = null;
@@ -298,8 +364,10 @@ export function createSession(options: SessionOptions): Session {
     state.set({ status: "signed-in", user: current.user, token: issued });
     const data = await api.get<{ user?: Record<string, unknown> } | null>("/auth/get-session");
     const fresh = data?.user ? toUser(data.user) : current.user;
-    await persist({ token: issued, user: fresh });
-    state.set({ status: "signed-in", user: fresh, token: issued });
+    const next = { status: "signed-in", user: fresh, token: issued } as const;
+    if (!(await save({ token: issued, user: fresh }, next, sameUser(current.user.id)))) {
+      throw new ApiError("auth", "Signed out meanwhile", 401);
+    }
     return fresh;
   }
 
@@ -310,8 +378,11 @@ export function createSession(options: SessionOptions): Session {
       throw new Error("The server did not return a session (is email verification required?)");
     }
     const signedIn = toUser(body.user);
-    await persist({ token: issued, user: signedIn });
-    state.set({ status: "signed-in", user: signedIn, token: issued });
+    challenge = null;
+    await save(
+      { token: issued, user: signedIn },
+      { status: "signed-in", user: signedIn, token: issued },
+    );
     return signedIn;
   }
 
@@ -325,11 +396,14 @@ export function createSession(options: SessionOptions): Session {
     try {
       stored = JSON.parse(raw) as Stored;
     } catch {
-      await persist(null);
-      state.set({ status: "signed-out" });
+      await save(null, { status: "signed-out" });
       return state.get();
     }
-    state.set({ status: "signed-in", user: stored.user, token: stored.token });
+    state.set(
+      stored.token === refused
+        ? { status: "expired", user: stored.user }
+        : { status: "signed-in", user: stored.user, token: stored.token },
+    );
     return state.get();
   }
 
@@ -343,11 +417,17 @@ export function createSession(options: SessionOptions): Session {
       // Signed in or out meanwhile: that is newer than this answer.
       if (state.get() !== current) return state.get();
       if (!data?.user) {
+        refused = current.token;
         state.set({ status: "expired", user: current.user });
       } else {
         const fresh = toUser(data.user);
-        if (!jsonEqual(fresh, current.user)) await persist({ token: current.token, user: fresh });
-        state.set({ status: "signed-in", user: fresh, token: current.token });
+        if (!jsonEqual(fresh, current.user)) {
+          await save(
+            { token: current.token, user: fresh },
+            { status: "signed-in", user: fresh, token: current.token },
+            () => state.get() === current,
+          );
+        }
       }
     } catch {
       // Offline, slow or the server is down: keep working from the stored session. A 401 has
@@ -358,6 +438,7 @@ export function createSession(options: SessionOptions): Session {
 
   return {
     state,
+    outdated,
     baseUrl,
     api,
     token,
@@ -435,8 +516,11 @@ export function createSession(options: SessionOptions): Session {
       const issued = body?.session?.token;
       if (!issued || !body?.user) throw new Error("The server did not return a session");
       const signedIn = toUser(body.user);
-      await persist({ token: issued, user: signedIn });
-      state.set({ status: "signed-in", user: signedIn, token: issued });
+      challenge = null;
+      await save(
+        { token: issued, user: signedIn },
+        { status: "signed-in", user: signedIn, token: issued },
+      );
       return signedIn;
     },
 
@@ -444,8 +528,50 @@ export function createSession(options: SessionOptions): Session {
       if (token()) {
         await api.post("/auth/sign-out").catch(() => {});
       }
-      await persist(null);
-      state.set({ status: "signed-out" });
+      challenge = null;
+      await save(null, { status: "signed-out" });
+    },
+
+    async deleteAccount(input) {
+      if (state.get().status !== "signed-in") throw new ApiError("auth", "Not signed in", 401);
+      try {
+        await api.send("POST", "/v1/account/delete", { body: input, keepSessionOn401: true });
+      } catch (error) {
+        const reason = isApiError(error) ? reasonOf(error.body?.details) : null;
+        if (!reason || !isApiError(error)) throw error;
+        throw new ApiError(error.kind, error.message, error.status, {
+          ...error.body!,
+          code: reason,
+        });
+      }
+      challenge = null;
+      await save(null, { status: "signed-out" });
+    },
+
+    async requestPasswordReset(email) {
+      await api.send("POST", "/auth/request-password-reset", { auth: false, body: { email } });
+    },
+
+    async resetPassword(input) {
+      await api.send("POST", "/auth/reset-password", {
+        auth: false,
+        body: { token: input.token, newPassword: input.newPassword },
+      });
+    },
+
+    async changePassword(input) {
+      const current = state.get();
+      if (current.status !== "signed-in") throw new ApiError("auth", "Not signed in", 401);
+      const { response, data } = await api.send("POST", "/auth/change-password", {
+        body: {
+          currentPassword: input.currentPassword,
+          newPassword: input.newPassword,
+          revokeOtherSessions: input.signOutOthers === true,
+        },
+      });
+      if (!input.signOutOthers) return current.user;
+      const issued = (data as { token?: string | null } | null)?.token;
+      return takeOver(response, issued ?? current.token);
     },
 
     async setImage(image) {
@@ -456,8 +582,13 @@ export function createSession(options: SessionOptions): Session {
         "/auth/get-session?disableCookieCache=true",
       );
       const fresh = data?.user ? toUser(data.user) : { ...current.user, image };
-      await persist({ token: current.token, user: fresh });
-      state.set({ status: "signed-in", user: fresh, token: current.token });
+      const next = { status: "signed-in", user: fresh, token: current.token } as const;
+      // Only onto the same session: a sign-out, a new sign-in or a refused token meanwhile wins.
+      if (
+        !(await save({ token: current.token, user: fresh }, next, () => token() === current.token))
+      ) {
+        throw new ApiError("auth", "Signed out meanwhile", 401);
+      }
       return fresh;
     },
 
@@ -525,7 +656,7 @@ function toUser(raw: Record<string, unknown>): SessionUser {
   };
 }
 
-// ---- Window scope (plan §4): an immutable startup choice per window.
+// Window scope (plan §4): an immutable startup choice per window.
 
 // "local": the browser's private database or a folder; "hosted": a workspace in the core, synced
 // for one signed-in user. A window never changes scope while open: signing in, out or handing a
@@ -581,4 +712,9 @@ export function createScopePreference(storage: KeyValueStorage) {
       return { scope: wanted, reason: "preferred" };
     },
   };
+}
+
+function reasonOf(details: unknown): string | null {
+  const reason = (details as { reason?: unknown } | null | undefined)?.reason;
+  return typeof reason === "string" ? reason : null;
 }

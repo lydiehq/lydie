@@ -3,12 +3,12 @@
 // synced database, runtime and sync engine per hosted workspace, served to the renderer over the
 // backend service like a folder's vault. Collab runs in the renderer with tokens from here.
 // Electron-free so it is unit-tested directly.
-import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
-import { mkdir, rename, writeFile } from "node:fs/promises";
+import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
+import { mkdir, rm } from "node:fs/promises";
 import { request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 
 import {
   createEventHub,
@@ -17,7 +17,7 @@ import {
   serveBackend,
 } from "@lydie/app/backend";
 import type { BackendContract } from "@lydie/app/backend";
-import { LYDIE_VERSION, uuidsForUlids } from "@lydie/contract";
+import { LYDIE_VERSION } from "@lydie/contract";
 import type { Operations } from "@lydie/contract";
 import type { ServiceHandlers, WorkspaceScope as PlatformScope } from "@lydie/platform";
 import { createRuntime } from "@lydie/runtime";
@@ -25,6 +25,11 @@ import {
   accountService,
   createScopePreference,
   createSession,
+  createSignedOutUsers,
+  forgetSignedOutUsers,
+  hasUnsyncedChanges,
+  hostedDatabaseName,
+  PROVIDER_STATE_PARAM,
   readProviderReturn,
   toWire,
 } from "@lydie/sync";
@@ -47,7 +52,12 @@ import type {
 } from "@lydie/sync";
 import { z } from "zod";
 
+import { version } from "../../package.json";
+import { DEEP_LINK_SCHEME } from "../shared/bootstrap.ts";
+import { fileWriter } from "./file-writer.ts";
 import type { ServiceImplementation, ServiceRegistry } from "./services.ts";
+import type { ListenForReturn, ReturnListener, ReturnOutcome } from "./sign-in-return.ts";
+import { Slots } from "./slots.ts";
 
 type HostedHost = {
   parts: HostedParts<ReturnType<typeof createRuntime<Operations>>>;
@@ -55,7 +65,23 @@ type HostedHost = {
   close(): Promise<void>;
 };
 
-type Slot = { holders: Set<string>; ready: Promise<HostedHost>; host: HostedHost | null };
+type PendingSignIn = {
+  resolve: (user: SessionUser) => void;
+  reject: (error: Error) => void;
+  timer: ReturnType<typeof setTimeout>;
+  // Carried in the return address: only the browser this attempt opened can bring it back.
+  nonce: string;
+  // Null while the attempt starts to listen.
+  listener: ReturnListener | null;
+};
+
+type HandoffEntry = {
+  windowId: string;
+  plan: HandoffPlan;
+  listeners: Set<(progress: HandoffProgress) => void>;
+  abort: AbortController;
+  running: boolean;
+};
 
 export type HostedManagerOptions = {
   // userData: hosted databases go to `<dataDir>/hosted/`, attachment bytes to `<dataDir>/attachments`.
@@ -70,9 +96,13 @@ export type HostedManagerOptions = {
   fetch?: (input: string, init?: RequestInit) => Promise<Response>;
   // Opens a URL in the system browser (provider sign-in). Without it, provider sign-in is off.
   openExternal?: (url: string) => Promise<void>;
-  // Where the provider sign-in comes back (the app's deep link). Null where the scheme is not
-  // registered with the OS (development builds), which turns provider sign-in off.
+  // Where a provider sign-in comes back: the app listening on this computer (sign-in-return.ts).
+  listenForReturn?: ListenForReturn;
+  // The app's deep link, for when it cannot listen. Null where the scheme is not registered with
+  // the OS (development builds). With neither, provider sign-in is off.
   signInReturn?: string | null;
+  // A provider sign-in finished in the browser: the app comes forward.
+  onSignedInFromBrowser?: () => void;
 };
 
 // How long a provider sign-in in the browser may take before the app stops waiting.
@@ -87,27 +117,22 @@ class SignInWithError extends Error {
   }
 }
 
+const signInUnavailable = () =>
+  new SignInWithError(
+    "unavailable",
+    "Signing in with Google needs the installed app (this build cannot receive the sign-in).",
+  );
+
 // Plain JSON key/value file (the scope preference).
 export function createFileKv(file: string): KeyValueStorage & { flush(): Promise<void> } {
   let values: Record<string, string> = {};
   try {
-    // A preference saved before ids were UUIDs names the workspace as a ULID: the same id.
-    values = JSON.parse(uuidsForUlids(readFileSync(file, "utf8"))) as Record<string, string>;
+    values = JSON.parse(readFileSync(file, "utf8")) as Record<string, string>;
   } catch {
     // first run
   }
-  let writing = Promise.resolve();
-  const persist = () => {
-    const data = JSON.stringify(values);
-    const done = writing.then(async () => {
-      await mkdir(dirname(file), { recursive: true });
-      await writeFile(`${file}.tmp`, data);
-      await rename(`${file}.tmp`, file);
-    });
-    // One failed write must not stop the next ones.
-    writing = done.catch(() => {});
-    return done;
-  };
+  const writer = fileWriter(file);
+  const persist = () => writer.write(JSON.stringify(values));
   return {
     get: async (key) => values[key] ?? null,
     async set(key, value) {
@@ -118,20 +143,12 @@ export function createFileKv(file: string): KeyValueStorage & { flush(): Promise
       delete values[key];
       await persist();
     },
-    // Resolves once no write is pending, including ones queued while waiting.
-    async flush() {
-      let last: Promise<void>;
-      do {
-        last = writing;
-        await last;
-      } while (last !== writing);
-    },
+    flush: () => writer.idle(),
   };
 }
 
-// `fetch` over node:http(s). Electron's fetch (undici, and `net.fetch`) adds `Sec-Fetch-*` headers,
-// and the auth endpoints then refuse a request without an Origin as a cross-site browser request.
-// A native client sends neither.
+// `fetch` over node:http(s), which sends exactly the headers given. Electron's fetch (undici, and
+// `net.fetch`) adds `Sec-Fetch-*` headers, and Better Auth then takes the request for a browser's.
 export async function nodeFetch(input: string, init: RequestInit = {}): Promise<Response> {
   const url = new URL(input);
   const body =
@@ -168,14 +185,30 @@ export async function nodeFetch(input: string, init: RequestInit = {}): Promise<
   });
 }
 
-// Names the app in the core's list of signed-in devices ("Lydie desktop app on macOS").
-function withUserAgent(fetch: typeof nodeFetch): typeof nodeFetch {
+// The Origin a native client names itself with (Better Auth's way): the core lists it in its
+// trusted origins, which a sign-in or two-step verification with an Origin must come from.
+export const APP_ORIGIN = `${DEEP_LINK_SCHEME}://`;
+
+// Sent as `Lydie-Client`, so the core can refuse a build too old for it.
+export const DESKTOP_CLIENT = `desktop/${version}`;
+
+// The User-Agent names the app in the core's list of signed-in devices ("Lydie desktop app on
+// macOS").
+export function asDesktopApp(fetch: typeof nodeFetch): typeof nodeFetch {
   const agent = `Lydie-Desktop (${process.platform})`;
   return (input, init) => {
     const headers = new Headers(init?.headers);
     if (!headers.has("user-agent")) headers.set("user-agent", agent);
+    if (!headers.has("origin")) headers.set("origin", APP_ORIGIN);
     return fetch(input, { ...init, headers });
   };
+}
+
+function sameNonce(given: string | null, expected: string) {
+  if (given === null) return false;
+  const a = Buffer.from(given);
+  const b = Buffer.from(expected);
+  return a.length === b.length && timingSafeEqual(a, b);
 }
 
 const wireState = (state: SessionState): AccountWireState =>
@@ -185,67 +218,179 @@ export class HostedManager {
   readonly session: Session;
   private readonly scopes: ReturnType<typeof createScopePreference>;
   private readonly windowScopes = new Map<string, WindowScopeInfo>();
-  private readonly slots = new Map<string, Slot>();
-  private readonly holderWorkspace = new Map<string, string>();
-  // Workspaces being closed (the last window went away); quitting waits for them.
-  private readonly closing = new Set<Promise<void>>();
-  private readonly plans = new Map<
-    string,
-    {
-      plan: HandoffPlan;
-      listeners: Set<(progress: HandoffProgress) => void>;
-      abort: AbortController;
-    }
-  >();
+  // By workspace id.
+  private readonly slots: Slots<HostedHost>;
+  private readonly plans = new Map<string, HandoffEntry>();
   private readonly kv: KeyValueStorage;
-  private pendingSignIn: {
-    resolve: (user: SessionUser) => void;
-    reject: (error: Error) => void;
-    timer: ReturnType<typeof setTimeout>;
-  } | null = null;
+  private pendingSignIn: PendingSignIn | null = null;
   readonly ready: Promise<SessionState>;
+  // Removing the copies of accounts signed out here; opening a workspace waits for it.
+  private forgetting: Promise<void> = Promise.resolve();
 
   constructor(private readonly options: HostedManagerOptions) {
     this.session = createSession({
       baseUrl: options.apiUrl,
       secrets: options.secrets,
       version: LYDIE_VERSION,
-      fetch: options.fetch ?? withUserAgent(nodeFetch),
+      client: DESKTOP_CLIENT,
+      fetch: options.fetch ?? asDesktopApp(nodeFetch),
     });
     this.kv = options.kv ?? createFileKv(join(options.dataDir, "account.json"));
     this.scopes = createScopePreference(this.kv);
+    this.slots = new Slots({
+      open: (workspaceId) => this.open({ kind: "hosted", workspaceId }),
+      close: (_, host) => host.close(),
+    });
     // Windows open from the stored session: the server's answer (fresh details, or that the
     // session expired) arrives later through `session.state`, which the renderer follows. Offline
     // or no keychain: the window opens signed out (or from the stored session).
     this.ready = this.session.load().catch(() => this.session.state.get());
     void this.ready.then(() => this.session.check()).catch(() => {});
+    void this.ready.then(() => this.forgetWhenIdle());
   }
 
-  // Opens the browser on the provider and waits for the deep link that brings the session back.
-  // A new attempt supersedes a waiting one.
-  async signInWith(provider: AuthProvider): Promise<SessionUser> {
-    const { openExternal, signInReturn } = this.options;
-    if (!openExternal || !signInReturn) {
-      throw new SignInWithError(
-        "unavailable",
-        "Signing in with Google needs the installed app (this build cannot receive the sign-in).",
+  async signOut() {
+    const user = this.session.user();
+    await this.session.signOut();
+    if (user) await createSignedOutUsers(this.kv).add(user.id);
+    void this.forgetWhenIdle();
+  }
+
+  async deleteAccount(input: { password?: string; code?: string }) {
+    const user = this.session.user();
+    await this.session.deleteAccount(input);
+    if (user) await createSignedOutUsers(this.kv).add(user.id, { deleted: true });
+    void this.forgetWhenIdle();
+  }
+
+  private hostedPath(userId: string) {
+    return join(this.options.dataDir, "hosted", hostedDatabaseName(userId));
+  }
+
+  // Removes the databases of accounts signed out here once no workspace is open, unless they hold
+  // changes the server does not have (`forgetSignedOutUsers`). Resolves when done.
+  forgetWhenIdle(): Promise<void> {
+    if (this.slots.busy()) return this.forgetting;
+    this.forgetting = this.forgetting
+      .then(async () => {
+        const state = this.session.state.get();
+        await forgetSignedOutUsers({
+          kv: this.kv,
+          currentUserId: state.status === "signed-out" ? null : state.user.id,
+          unsynced: async (userId) => {
+            const path = this.hostedPath(userId);
+            if (!existsSync(path)) return false;
+            const { openNodeStore, unpackedAsar } = await import("./hosted-lazy.ts");
+            const store = await openNodeStore({
+              path,
+              mode: "synced",
+              ...(this.options.packaged ? { workerUrl: unpackedAsar } : {}),
+            });
+            try {
+              return await hasUnsyncedChanges(store);
+            } finally {
+              await store.close();
+            }
+          },
+          remove: async (userId) => {
+            const path = this.hostedPath(userId);
+            await Promise.all(
+              ["", "-wal", "-shm", "-journal"].map((suffix) =>
+                rm(`${path}${suffix}`, { force: true }),
+              ),
+            );
+          },
+        });
+      })
+      .catch((error: unknown) =>
+        console.warn("[hosted] could not remove a signed-out copy", error),
       );
-    }
+    return this.forgetting;
+  }
+
+  // Opens the browser on the provider and waits for the sign-in to come back. A new attempt
+  // supersedes a waiting one.
+  async signInWith(provider: AuthProvider): Promise<SessionUser> {
+    const { openExternal, signInReturn, listenForReturn } = this.options;
+    if (!openExternal || (!signInReturn && !listenForReturn)) throw signInUnavailable();
     this.cancelSignInWith("superseded");
+    // Pending from the start, so a cancel or a newer attempt ends this one while it listens.
+    let attempt!: PendingSignIn;
     const done = new Promise<SessionUser>((resolve, reject) => {
       const timer = setTimeout(() => this.cancelSignInWith("timeout"), SIGN_IN_TIMEOUT_MS);
-      this.pendingSignIn = { resolve, reject, timer };
+      attempt = { resolve, reject, timer, nonce: randomBytes(32).toString("hex"), listener: null };
     });
-    await openExternal(this.session.socialUrl(provider, signInReturn));
+    this.pendingSignIn = attempt;
+    void this.startSignIn(attempt, provider, openExternal).catch((error: Error) => {
+      if (this.pendingSignIn !== attempt) return;
+      this.takePendingSignIn();
+      attempt.reject(error);
+    });
     return done;
   }
 
+  private async startSignIn(
+    attempt: PendingSignIn,
+    provider: AuthProvider,
+    openExternal: (url: string) => Promise<void>,
+  ): Promise<void> {
+    const { signInReturn, listenForReturn } = this.options;
+    const listener =
+      (await listenForReturn?.((url) => this.acceptReturn(url)).catch(() => null)) ?? null;
+    if (this.pendingSignIn !== attempt) {
+      listener?.close();
+      return;
+    }
+    attempt.listener = listener;
+    const address = listener?.url ?? signInReturn;
+    if (!address) throw signInUnavailable();
+    const returnTo = new URL(address);
+    returnTo.searchParams.set(PROVIDER_STATE_PARAM, attempt.nonce);
+    await openExternal(this.session.socialUrl(provider, returnTo.toString()));
+  }
+
   cancelSignInWith(code = "cancelled") {
+    const pending = this.takePendingSignIn();
+    pending?.reject(new SignInWithError(code, "Sign-in was not completed."));
+  }
+
+  private takePendingSignIn() {
     const pending = this.pendingSignIn;
-    if (!pending) return;
+    if (!pending) return null;
     this.pendingSignIn = null;
     clearTimeout(pending.timer);
-    pending.reject(new SignInWithError(code, "Sign-in was not completed."));
+    pending.listener?.close();
+    return pending;
+  }
+
+  // A return from the browser, over the listener or the deep link. One this attempt did not start
+  // (the app stopped waiting, or another page sending its own account's token) is left alone: its
+  // token expires unused and the attempt keeps waiting.
+  private acceptReturn(url: URL): Promise<ReturnOutcome> {
+    const waiting = this.pendingSignIn;
+    if (!waiting || !sameNonce(url.searchParams.get(PROVIDER_STATE_PARAM), waiting.nonce))
+      return Promise.resolve("stale");
+    this.takePendingSignIn();
+    const result = readProviderReturn(url);
+    if (!result || "error" in result) {
+      waiting.reject(
+        result
+          ? new SignInWithError(result.error, "Sign-in was not completed.")
+          : new SignInWithError("failed", "The sign-in did not return a session."),
+      );
+      return Promise.resolve("failed");
+    }
+    return this.session.signInWithToken(result.token).then(
+      (user) => {
+        waiting.resolve(user);
+        this.options.onSignedInFromBrowser?.();
+        return "signed-in";
+      },
+      (error: Error) => {
+        waiting.reject(error);
+        return "failed";
+      },
+    );
   }
 
   // A deep link from the system browser; true when it was a provider sign-in's return (handled
@@ -260,17 +405,7 @@ export class HostedManager {
     }
     if (!signInReturn || `${url.protocol}//${url.host}${url.pathname}` !== signInReturn)
       return false;
-    const pending = this.pendingSignIn;
-    // A stale link (the app stopped waiting): its token expires unused.
-    if (!pending) return true;
-    this.pendingSignIn = null;
-    clearTimeout(pending.timer);
-    const result = readProviderReturn(url);
-    if (!result)
-      pending.reject(new SignInWithError("failed", "The sign-in did not return a session."));
-    else if ("error" in result)
-      pending.reject(new SignInWithError(result.error, "Sign-in was not completed."));
-    else this.session.signInWithToken(result.token).then(pending.resolve, pending.reject);
+    void this.acceptReturn(url);
     return true;
   }
 
@@ -323,26 +458,11 @@ export class HostedManager {
   async backendFor(windowId: string): Promise<ServiceHandlers<BackendContract> | null> {
     const scope = this.hostedScopeOf(windowId);
     if (!scope) return null;
-    return (await this.acquire(scope, windowId)).handlers;
-  }
-
-  private acquire(scope: WindowScope & { kind: "hosted" }, holder: string): Promise<HostedHost> {
-    let slot = this.slots.get(scope.workspaceId);
-    if (!slot) {
-      const created: Slot = { holders: new Set(), ready: this.open(scope), host: null };
-      created.ready.then(
-        (host) => (created.host = host),
-        () => this.slots.delete(scope.workspaceId),
-      );
-      slot = created;
-      this.slots.set(scope.workspaceId, slot);
-    }
-    slot.holders.add(holder);
-    this.holderWorkspace.set(holder, scope.workspaceId);
-    return slot.ready;
+    return (await this.slots.acquire(scope.workspaceId, windowId)).handlers;
   }
 
   private async open(scope: WindowScope & { kind: "hosted" }): Promise<HostedHost> {
+    await this.forgetting;
     const hub = createEventHub();
     const {
       createDirectoryBlob,
@@ -392,6 +512,8 @@ export class HostedManager {
         subscribe: (listener) => parts.backendStatus.subscribe(listener),
         dismissRejected: (ids) => parts.sync.dismissRejected(ids),
       },
+      remoteSearch: parts.search,
+      resolveRemoteImage: parts.images,
       ...(parts.sync.attachments
         ? {
             resolveRemoteUrl: (id: string) =>
@@ -414,44 +536,38 @@ export class HostedManager {
 
   // A window closed or reloads into another scope.
   async release(holder: string): Promise<void> {
-    const workspaceId = this.holderWorkspace.get(holder);
-    if (!workspaceId) return;
-    this.holderWorkspace.delete(holder);
-    const slot = this.slots.get(workspaceId);
-    if (!slot) return;
-    slot.holders.delete(holder);
-    if (slot.holders.size > 0) return;
-    this.slots.delete(workspaceId);
-    await this.close(slot);
+    await this.slots.release(holder);
+    void this.forgetWhenIdle();
   }
 
-  private close(slot: Slot): Promise<void> {
-    const done = (async () => (await slot.ready.catch(() => null))?.close())();
-    this.closing.add(done);
-    return done.finally(() => this.closing.delete(done));
-  }
-
+  // A window closed: its scope, its workspace and its hand-off plans go.
   forget(windowId: string) {
     this.windowScopes.delete(windowId);
+    for (const [planId, entry] of this.plans) {
+      if (entry.windowId !== windowId) continue;
+      entry.abort.abort();
+      if (!entry.running) this.plans.delete(planId);
+    }
     return this.release(windowId);
   }
 
   // Whether workspaces are open or still closing.
   busy(): boolean {
-    return this.slots.size > 0 || this.closing.size > 0;
+    return this.slots.busy();
   }
 
-  async closeAll(): Promise<void> {
-    const slots = [...this.slots.values()];
-    this.slots.clear();
-    this.holderWorkspace.clear();
-    await Promise.all([...slots.map((s) => this.close(s)), ...this.closing]);
+  // Closes every workspace; none opens after this (the app is quitting).
+  closeAll(): Promise<void> {
+    return this.slots.closeAll();
+  }
+
+  private hostOf(windowId: string): HostedHost | null {
+    const scope = this.hostedScopeOf(windowId);
+    return scope ? this.slots.current(scope.workspaceId) : null;
   }
 
   private syncOf(windowId: string): SyncWire | null {
-    const scope = this.hostedScopeOf(windowId);
-    const slot = scope ? this.slots.get(scope.workspaceId) : undefined;
-    const host = slot?.host;
+    const host = this.hostOf(windowId);
     if (!host) return null;
     return {
       ...host.parts.sync.status.get(),
@@ -540,6 +656,22 @@ export class HostedManager {
           input: password,
           handle: (input) => toWire(() => session.twoFactor.backupCodes(input.password)),
         },
+        requestPasswordReset: {
+          input: z.object({ email: z.string().min(1).max(320) }),
+          handle: (input) =>
+            toWire(async () => {
+              await session.requestPasswordReset(input.email);
+              return null;
+            }),
+        },
+        changePassword: {
+          input: z.object({
+            currentPassword: z.string().min(1).max(1024),
+            newPassword: z.string().min(1).max(1024),
+            signOutOthers: z.boolean().optional(),
+          }),
+          handle: (input) => toWire(() => session.changePassword(input)),
+        },
         setImage: {
           // A picture URL or a drawn avatar as an SVG data: URL, a few kB.
           input: z.object({ image: z.string().max(200_000).nullable() }),
@@ -559,9 +691,20 @@ export class HostedManager {
         signOut: {
           input: z.null(),
           handle: async () => {
-            await session.signOut();
+            await this.signOut();
             return null;
           },
+        },
+        deleteAccount: {
+          input: z.object({
+            password: z.string().max(1024).optional(),
+            code: z.string().max(64).optional(),
+          }),
+          handle: (input) =>
+            toWire(async () => {
+              await this.deleteAccount(input);
+              return null;
+            }),
         },
         workspaces: { input: z.null(), handle: () => toWire(() => session.workspaces()) },
         createWorkspace: {
@@ -613,16 +756,30 @@ export class HostedManager {
                 version: LYDIE_VERSION,
               });
               const planId = randomUUID();
-              this.plans.set(planId, { plan, listeners: new Set(), abort: new AbortController() });
+              // A window plans one hand-off at a time: a new plan replaces one not started.
+              for (const [id, entry] of this.plans) {
+                if (entry.windowId === caller.windowId && !entry.running) this.plans.delete(id);
+              }
+              this.plans.set(planId, {
+                windowId: caller.windowId,
+                plan,
+                listeners: new Set(),
+                abort: new AbortController(),
+                running: false,
+              });
               return { planId, summary: plan.summary };
             }),
         },
         handoffRun: {
           input: z.object({ planId: z.string() }),
-          handle: ({ planId }) =>
+          handle: ({ planId }, caller) =>
             toWire(async () => {
               const entry = this.plans.get(planId);
-              if (!entry) throw new Error("Unknown hand-off plan");
+              if (!entry || entry.windowId !== caller.windowId || entry.abort.signal.aborted) {
+                throw new Error("Unknown hand-off plan");
+              }
+              if (entry.running) throw new Error("This hand-off is already running");
+              entry.running = true;
               try {
                 // Bodies go up as Markdown with each page; the server builds the documents.
                 const { runHandoff } = await import("./hosted-lazy.ts");
@@ -649,8 +806,12 @@ export class HostedManager {
         },
         handoffCancel: {
           input: z.object({ planId: z.string() }),
-          handle: ({ planId }) => {
-            this.plans.get(planId)?.abort.abort();
+          handle: ({ planId }, caller) => {
+            const entry = this.plans.get(planId);
+            if (!entry || entry.windowId !== caller.windowId) return null;
+            entry.abort.abort();
+            // One not started yet cannot be run any more; a running one ends through its signal.
+            if (!entry.running) this.plans.delete(planId);
             return null;
           },
         },
@@ -665,9 +826,9 @@ export class HostedManager {
         retrySync: {
           input: z.null(),
           handle: async (_, caller) => {
-            const scope = this.hostedScopeOf(caller.windowId);
-            const slot = scope ? this.slots.get(scope.workspaceId) : undefined;
-            void slot?.host?.parts.sync.flush().catch(() => {});
+            void this.hostOf(caller.windowId)
+              ?.parts.sync.flush()
+              .catch(() => {});
             return null;
           },
         },
@@ -693,18 +854,21 @@ export class HostedManager {
             let stopped = false;
             const scope = this.hostedScopeOf(caller.windowId);
             if (scope) {
-              void this.acquire(scope, caller.windowId).then((host) => {
-                if (stopped) return;
-                const send = () => {
-                  const wire = this.syncOf(caller.windowId);
-                  if (wire) emit(wire);
-                };
-                offs = [
-                  host.parts.sync.status.subscribe(send),
-                  host.parts.sync.rejected.subscribe(send),
-                ];
-                send();
-              });
+              void this.slots.acquire(scope.workspaceId, caller.windowId).then(
+                (host) => {
+                  if (stopped) return;
+                  const send = () => {
+                    const wire = this.syncOf(caller.windowId);
+                    if (wire) emit(wire);
+                  };
+                  offs = [
+                    host.parts.sync.status.subscribe(send),
+                    host.parts.sync.rejected.subscribe(send),
+                  ];
+                  send();
+                },
+                (error: unknown) => console.warn("[hosted] sync status:", error),
+              );
             }
             return () => {
               stopped = true;

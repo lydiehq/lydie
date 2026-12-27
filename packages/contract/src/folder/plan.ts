@@ -17,10 +17,12 @@
 // helpers that do not need it are in `./format.ts`.
 import { stringify } from "yaml";
 
+import { attachmentForPage } from "../attachment-names.ts";
 import { toBase } from "../database/base-file.ts";
 import type { DatabaseDefinition, DatabaseProperty } from "../database/entities.ts";
 import { toFileValue } from "../database/values.ts";
 import type { Attachment, Document, Properties } from "../entities.ts";
+import { normalizeId } from "../ids.ts";
 import {
   attachmentIdIn,
   baseDefinitionOf,
@@ -74,6 +76,11 @@ export type FolderPlan = {
   // (`attachmentIdIn`): its vault path in a wikilink or embed, the path relative to the note in a
   // Markdown link or image. undefined for other links and attachments that are not in the folder.
   attachmentLink(documentId: string, link: { kind: string; target: string }): string | undefined;
+  // What an embed of a database by id (`![[<id>.base]]`, as pages outside a folder write them)
+  // names instead: `<Name>.base`, as the bridge and Obsidian write it. undefined for other links,
+  // and when another note has that name (the id still finds the database when Lydie opens the
+  // folder; the name would not).
+  databaseLink(link: { kind: string; target: string }): string | undefined;
   // `.lydie/` files. `written`: the SHA-256s whose bytes made it into the folder; rows whose bytes
   // were missing (an upload that never finished) are left out.
   meta(written?: ReadonlySet<string>): { path: string; text: string }[];
@@ -199,6 +206,15 @@ export function planFolder(snapshot: FolderSnapshot): FolderPlan {
     attachmentPaths.set(a.id, path);
   }
 
+  // Live attachments by lowercased file name, newest first: what `![[name]]` may mean.
+  const named = new Map<string, Attachment[]>();
+  for (const a of [...snapshot.attachments]
+    .filter((a) => attachmentPaths.has(a.id))
+    .sort((x, y) => (x.createdAt < y.createdAt ? 1 : x.createdAt > y.createdAt ? -1 : 0))) {
+    const name = a.filename.toLowerCase();
+    named.set(name, [...(named.get(name) ?? []), a]);
+  }
+
   const linkFor = (id: string) => keys.get(id) ?? attachmentPaths.get(id) ?? null;
   const allProperties = new Map<string, DatabaseProperty>();
   for (const def of databases.values()) for (const p of def.properties) allProperties.set(p.id, p);
@@ -250,11 +266,34 @@ export function planFolder(snapshot: FolderSnapshot): FolderPlan {
   }
   entries.push(...attachmentEntries);
 
+  const nameOf = (key: string) => key.slice(key.lastIndexOf("/") + 1);
+  const notesNamed = new Map<string, number>();
+  for (const key of keys.values()) {
+    const name = nameOf(key).toLowerCase();
+    notesNamed.set(name, (notesNamed.get(name) ?? 0) + 1);
+  }
+
   return {
     entries,
     keyOf: (id) => keys.get(id) ?? null,
+    databaseLink(link) {
+      if (link.kind !== "wikilink" && link.kind !== "embed") return undefined;
+      const m = /^(.+)\.base$/i.exec(link.target.trim());
+      const id = m ? normalizeId(m[1]!) : null;
+      const key = id && databases.has(id) ? keys.get(id) : undefined;
+      if (key === undefined || notesNamed.get(nameOf(key).toLowerCase()) !== 1) return undefined;
+      return baseFileFor(key);
+    },
     attachmentLink(documentId, link) {
       const id = attachmentIdIn(link.target);
+      if (!id && (link.kind === "wikilink" || link.kind === "embed")) {
+        // In the folder a bare name means the file of that name, which may be another page's
+        // when two pages each have an `image.png`: name this page's own by its path instead.
+        const name = link.target.toLowerCase();
+        const own = attachmentForPage(named.get(name) ?? [], documentId);
+        const path = own && attachmentPaths.get(own.id);
+        return path && nameOf(path).toLowerCase() !== name ? path : undefined;
+      }
       const path = id ? attachmentPaths.get(id) : undefined;
       const key = keys.get(documentId);
       if (!path || key === undefined) return undefined;

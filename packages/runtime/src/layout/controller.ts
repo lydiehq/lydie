@@ -1,4 +1,4 @@
-import { docPath, HOME_PATH, Layout } from "@lydie/contract";
+import { Layout } from "@lydie/contract";
 import type { Layout as LayoutValue, Tab, TabGroup } from "@lydie/contract";
 
 import { uuid } from "../uuid.ts";
@@ -37,54 +37,11 @@ export type LayoutControllerOptions = {
 
 // Parses a saved layout; anything invalid (a corrupt row) yields null.
 export function parseLayout(value: unknown, newId: () => string = uuid): LayoutValue | null {
-  const parsed = Layout.safeParse(upgradeLayout(value));
+  const parsed = Layout.safeParse(value);
   if (!parsed.success) return null;
   const layout = fillEmptyWindows(parsed.data, newId);
   return checkLayout(layout).length === 0 ? layout : null;
 }
-
-// Version 1 kept what a tab shows as a route object; version 2 keeps its path.
-function upgradeLayout(value: unknown): unknown {
-  if (!isRecord(value) || value.version !== 1) return value;
-  const entry = (e: unknown) => (isRecord(e) ? { state: e.state, path: pathOfRoute(e.route) } : e);
-  const node = (n: unknown): unknown => {
-    if (!isRecord(n)) return n;
-    if (n.type === "split" && Array.isArray(n.children)) {
-      return { ...n, children: n.children.map(node) };
-    }
-    if (!Array.isArray(n.tabs)) return n;
-    const tabs = n.tabs.map((tab: unknown) => {
-      if (!isRecord(tab)) return tab;
-      const { route, ...rest } = tab;
-      return {
-        ...rest,
-        path: pathOfRoute(route),
-        back: Array.isArray(tab.back) ? tab.back.map(entry) : tab.back,
-        forward: Array.isArray(tab.forward) ? tab.forward.map(entry) : tab.forward,
-      };
-    });
-    return { ...n, tabs };
-  };
-  const windows = Array.isArray(value.windows)
-    ? value.windows.map((w: unknown) => (isRecord(w) ? { ...w, root: node(w.root) } : w))
-    : value.windows;
-  return { ...value, version: 2, windows };
-}
-
-function pathOfRoute(route: unknown): string {
-  if (!isRecord(route)) return HOME_PATH;
-  const text = (v: unknown) => (typeof v === "string" ? v : undefined);
-  if (route.kind === "doc" && typeof route.id === "string") {
-    return docPath(route.id, { heading: text(route.heading), blockId: text(route.blockId) });
-  }
-  if (route.kind === "view" && typeof route.view === "string" && route.view !== "new-tab") {
-    return `/${encodeURIComponent(route.view)}`;
-  }
-  return HOME_PATH;
-}
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
 
 export function createLayoutController(options: LayoutControllerOptions = {}): LayoutController {
   const newId = options.newId ?? uuid;
@@ -98,6 +55,8 @@ export function createLayoutController(options: LayoutControllerOptions = {}): L
   const groupListeners = new Map<string, Set<() => void>>();
   let timer: ReturnType<typeof setTimeout> | null = null;
   let saving: Promise<void> = Promise.resolve();
+  // Closed: dispatches change nothing, so nothing is saved after the last flush.
+  let closed = false;
 
   const index = (layout: LayoutValue) => {
     const nextTabs = new Map<string, Tab>();
@@ -142,6 +101,7 @@ export function createLayoutController(options: LayoutControllerOptions = {}): L
   return {
     getState: () => state,
     dispatch(action) {
+      if (closed) return;
       const next = reduceLayout(state, action, newId);
       if (next === state) return;
       state = next;
@@ -175,6 +135,7 @@ export function createLayoutController(options: LayoutControllerOptions = {}): L
       await saving;
     },
     async close() {
+      closed = true;
       await this.flush();
       listeners.clear();
       tabListeners.clear();

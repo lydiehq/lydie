@@ -38,12 +38,12 @@ test("findAllByLinkKeys finds every title with a key, ASCII or not, in order", a
   const keys = [...new Set([...TITLES.map(linkKey), "missing", "ünknown"])];
   const titlesOf = async (db: typeof store.ports.db) =>
     db.read(async (tx) => {
-      const found = await tx.docs.findAllByLinkKeys!("ws", keys);
+      const found = await tx.docs.findAllByLinkKeys("ws", keys);
       const one = new Map<string, string[]>();
       for (const key of keys) {
         one.set(
           key,
-          (await tx.docs.findAllByLinkKey!("ws", key)).map((d) => d.title),
+          ((await tx.docs.findAllByLinkKeys("ws", [key])).get(key) ?? []).map((d) => d.title),
         );
       }
       return {

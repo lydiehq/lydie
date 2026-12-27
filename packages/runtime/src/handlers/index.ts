@@ -5,6 +5,7 @@ import { activityHandlers } from "./activity.ts";
 import { attachmentHandlers } from "./attachment.ts";
 import { databaseHandlers } from "./database.ts";
 import { docHandlers } from "./doc.ts";
+import { favoriteHandlers } from "./favorite.ts";
 import { historyHandlers } from "./history.ts";
 import { inboxHandlers } from "./inbox.ts";
 import { templateHandlers } from "./template.ts";
@@ -18,6 +19,7 @@ export const coreHandlers: Handlers<Operations> = {
   ...trashHandlers,
   ...attachmentHandlers,
   ...threadHandlers,
+  ...favoriteHandlers,
   ...historyHandlers,
   ...activityHandlers,
   ...databaseHandlers,

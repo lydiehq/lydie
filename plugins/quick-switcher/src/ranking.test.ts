@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
-import { frecency, parseQuery, rank, recordOpen, SUGGESTIONS, withKeys } from "./ranking.ts";
+import { withFindKeys } from "@lydie/plugin-api";
+
+import { frecency, parseQuery, rank, recordOpen } from "./ranking.ts";
 
 const DAY = 24 * 60 * 60 * 1000;
 const docs = [
@@ -27,7 +29,7 @@ describe("quick switcher ranking", () => {
   });
 
   test("candidates with their keys prepared rank the same", () => {
-    const prepared = docs.map(withKeys);
+    const prepared = docs.map(withFindKeys);
     for (const q of ["road", "Road", "qrtrly", "lydie ideas", "work", "zzz", " ideas "])
       expect(rank(prepared, q, {}, 0).map((d) => d.id)).toEqual(
         rank(docs, q, {}, 0).map((d) => d.id),
@@ -62,11 +64,6 @@ describe("quick switcher ranking", () => {
     // Opened often beats opened last.
     for (let i = 0; i < 4; i++) usage = recordOpen(usage, "c", 1);
     expect(rank(edited, "", usage, 3, 2).map((d) => d.id)).toEqual(["c", "a"]);
-  });
-
-  test("an empty query suggests eight documents", () => {
-    const many = Array.from({ length: 12 }, (_, i) => ({ id: `m${i}`, title: `M${i}`, path: "" }));
-    expect(rank(many, "", {}, 0)).toHaveLength(SUGGESTIONS);
   });
 
   test("usage stats stay bounded", () => {

@@ -114,9 +114,7 @@ function fillValueOf({ property, row }: FillCell): FillValue {
 type Other = { property: DatabaseProperty; value: unknown; text: string };
 
 export type FillWrite =
-  | { kind: "title"; title: string }
-  | { kind: "value"; value: PropertyValue }
-  | { kind: "skip" };
+  { kind: "title"; title: string } | { kind: "value"; value: PropertyValue } | { kind: "skip" };
 
 // The writes for `count` target cells (in order of distance from the source) along one line of a
 // fill. Down/up a column the values are the column's own (series for numbers, dates and

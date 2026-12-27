@@ -1,7 +1,12 @@
 // What an importer reads a source into, and `runImport` writes: pages (some of them databases, whose
 // child pages are their rows), files, and what did not carry over. A plan is plain data, the same
 // for every source, so writing it (through operations, in every kind of workspace) is done once.
-import type { PropertyConfigInput, PropertyType, PropertyValue } from "@lydie/contract";
+import type {
+  DefinitionInput,
+  PropertyConfigInput,
+  PropertyType,
+  PropertyValue,
+} from "@lydie/contract";
 import type { ReactNode } from "react";
 
 import type { AppApi } from "../plugin.ts";
@@ -42,6 +47,10 @@ export type ImportDatabase = {
   properties: ImportProperty[];
   // Pages under it that are templates for new rows, not rows.
   templates?: string[];
+  // The whole collection, as a .base file has it (`readBase`): views and settings besides the
+  // properties, which are `properties`. Applied as it is, in place of the fields above. Its
+  // property and view ids are new ones, and the documents it names are pages of the plan.
+  definition?: DefinitionInput;
 };
 
 export type ImportProperty = {

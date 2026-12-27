@@ -78,7 +78,7 @@ export function HeaderRow({
     <div
       role="row"
       aria-rowindex={1}
-      className="sticky top-0 z-[30] flex bg-surface"
+      className="sticky top-[var(--view-top,0px)] z-[30] flex bg-surface"
       style={{ height: HEADER, width: "var(--grid-w)" }}
     >
       {/* The page margin, without the header's line: the lines stay as wide as the table. */}
@@ -160,7 +160,7 @@ function HeaderCell({
             <TypeIcon
               type={property.type}
               aria-hidden
-              className="size-3.5 shrink-0 text-gray-400"
+              className="-ml-0.5 size-3.5 shrink-0 text-gray-400"
             />
             <span className="truncate font-normal">{property.name}</span>
             {sort && (
@@ -172,7 +172,9 @@ function HeaderCell({
             )}
           </span>
         }
-        className="!h-full !w-full !justify-start !rounded-none !px-2"
+        // The fill on hover is a button's, inside the cell's lines. With its 2px inset and 1px
+        // border, what is in it starts where the cells' own content does (their 8px padding).
+        className="!mx-0.5 !h-7 !w-[calc(100%-4px)] !justify-start !px-[5px]"
       >
         {(close) => <PropertyMenu property={property} close={close} />}
       </PopoverButton>

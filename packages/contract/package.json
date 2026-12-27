@@ -11,8 +11,6 @@
     "./templates": "./src/template-bundles.ts"
   },
   "scripts": {
-    "generate": "bun scripts/generate.ts",
-    "generate:check": "bun scripts/generate.ts --check",
     "test": "bun test ./src",
     "typecheck": "bun check"
   },

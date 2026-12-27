@@ -27,6 +27,7 @@ const session = createSession({
   baseUrl: API_URL,
   secrets: platform.secrets,
   version: LYDIE_VERSION,
+  client: `web/${version}`, // the app's package.json version; "desktop/…" in the desktop app
 });
 const scopes = createScopePreference(platform.secrets); // or a localStorage-backed KeyValueStorage
 const choice = await scopes.choose(await session.restore(), { kind: "local", workspaceId: null });
@@ -117,7 +118,7 @@ Wired in `apps/desktop/src/main/hosted.ts` and `apps/web/src/desktop.ts`:
 - The account service (`accountService` here) gives the renderer sign-in, workspaces, any hosted API
   request, collab tokens and the sync status stream.
 - The renderer runs collab: `createCollab({ token: () => account.collabToken, persistence:
-  createIndexedDbYjsPersistence(hostedDatabaseName(userId)), gate })`, with the gate waiting for the
+createIndexedDbYjsPersistence(hostedDatabaseName(userId)), gate })`, with the gate waiting for the
   `doc.access` live query of the remote backend.
 
 ## What the UI shows

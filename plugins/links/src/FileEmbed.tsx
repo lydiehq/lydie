@@ -9,18 +9,25 @@ import {
   FileRegular,
   pageFromFragment,
   PdfViewer,
+  withPdfHeight,
 } from "@lydie/plugin-api/ui";
+import { useEffect, useRef } from "react";
 
 import { fileKind, fileTypeLabel, formatFileSize } from "./files.ts";
 import type { FileKind } from "./files.ts";
+import { pdfHeight, pdfResizeGrip } from "./pdf-resize.ts";
 
 export function FileEmbed({
   attachment,
   fragment,
+  onFragmentChange,
 }: {
   attachment: Attachment;
-  // What follows `#` in the embed: `page=3` opens a PDF at that page.
+  // What follows `#` in the embed: `page=3` opens a PDF at that page, `height=400` sets its
+  // viewer's height.
   fragment: string | null;
+  // Without it (a read-only editor) a PDF's height cannot be dragged.
+  onFragmentChange?: (fragment: string | null) => void;
 }) {
   const kind = fileKind(attachment.contentType, attachment.filename);
   const url = useAttachmentUrl(attachment.id);
@@ -33,7 +40,13 @@ export function FileEmbed({
       className="my-1 flex flex-col overflow-hidden rounded-lg border border-gray-950/8 bg-gray-50/60"
     >
       <FileHeader attachment={attachment} url={url} />
-      <FileBody kind={kind} attachment={attachment} url={url} fragment={fragment} />
+      <FileBody
+        kind={kind}
+        attachment={attachment}
+        url={url}
+        fragment={fragment}
+        onFragmentChange={onFragmentChange}
+      />
     </div>
   );
 }
@@ -66,13 +79,18 @@ function FileBody({
   attachment,
   url,
   fragment,
+  onFragmentChange,
 }: {
   kind: FileKind;
   attachment: Attachment;
   url: string | null;
   fragment: string | null;
+  onFragmentChange?: (fragment: string | null) => void;
 }) {
-  if (kind === "pdf") return <PdfBody attachment={attachment} fragment={fragment} />;
+  if (kind === "pdf")
+    return (
+      <PdfBody attachment={attachment} fragment={fragment} onFragmentChange={onFragmentChange} />
+    );
   if (kind === "audio")
     return url ? (
       // oxlint-disable-next-line jsx-a11y/media-has-caption -- people's own recordings have none
@@ -86,8 +104,30 @@ function FileBody({
   return null;
 }
 
-function PdfBody({ attachment, fragment }: { attachment: Attachment; fragment: string | null }) {
+function PdfBody({
+  attachment,
+  fragment,
+  onFragmentChange,
+}: {
+  attachment: Attachment;
+  fragment: string | null;
+  onFragmentChange?: (fragment: string | null) => void;
+}) {
   const { bytes, retry } = useAttachmentBytes(attachment.id);
+  const frame = useRef<HTMLDivElement>(null);
+  const resize = useRef<(height: number | null) => void>(() => {});
+  useEffect(() => {
+    resize.current = (height) => {
+      const next = withPdfHeight(fragment, height);
+      if (next !== fragment) onFragmentChange?.(next);
+    };
+  });
+  const resizable = onFragmentChange !== undefined && !!bytes;
+  useEffect(() => {
+    const element = frame.current;
+    if (!element || !resizable) return;
+    return pdfResizeGrip(element, (height) => resize.current(height));
+  }, [resizable]);
   if (bytes === undefined) return <div aria-busy="true" className="h-40 bg-gray-950/4" />;
   if (!bytes)
     return (
@@ -101,6 +141,13 @@ function PdfBody({ attachment, fragment }: { attachment: Attachment; fragment: s
       </div>
     );
   return (
-    <PdfViewer data={bytes} label={attachment.filename} initialPage={pageFromFragment(fragment)} />
+    <div ref={frame} data-pdf-frame="">
+      <PdfViewer
+        data={bytes}
+        label={attachment.filename}
+        initialPage={pageFromFragment(fragment)}
+        height={pdfHeight(fragment)}
+      />
+    </div>
   );
 }

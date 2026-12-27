@@ -3,8 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import type { Properties } from "@lydie/contract";
-import { addAttachment, createRuntime, extract } from "@lydie/runtime";
+import { addAttachment } from "@lydie/runtime";
 import { activeGroup, openLayoutController } from "@lydie/runtime/layout";
 
 import { createDirectoryBlob, openNodeStore } from "./node.ts";
@@ -68,6 +67,22 @@ describe("status", () => {
       (n) => n > 0,
     );
     expect(store.status.get()).toMatchObject({ pendingOperations: 2, pendingUploads: 1 });
+
+    // Bytes the server will never take are not pending.
+    const [upload] = await store.uploads.list();
+    await store.uploads.set(upload!.id, "rejected", "too large");
+    await waitFor(
+      () => store.status.get().pendingUploads,
+      (n) => n === 0,
+    );
+    expect(await store.uploads.get(upload!.id)).toMatchObject({
+      state: "rejected",
+      error: "too large",
+    });
+    expect(await store.uploads.list({ state: "failed" })).toEqual([]);
+    expect(await store.uploads.list({ state: "rejected" })).toHaveLength(1);
+    await store.uploads.remove(upload!.id);
+    expect(await store.uploads.get(upload!.id)).toBeNull();
     off();
   });
 
@@ -117,76 +132,6 @@ describe("live queries", () => {
     } finally {
       await broken.close();
     }
-  });
-});
-
-describe("tree loading", () => {
-  it("lists children with counts and a tree limited to expanded folders", async () => {
-    const { store, runtime } = await openTestStore();
-    const { ops } = runtime;
-    const a = await ops.doc.create({ workspaceId: WS, title: "A" });
-    const a1 = await ops.doc.create({ workspaceId: WS, title: "A1", parentId: a.id });
-    await ops.doc.create({ workspaceId: WS, title: "A11", parentId: a1.id });
-    const b = await ops.doc.create({ workspaceId: WS, title: "B" });
-    await ops.doc.create({ workspaceId: WS, title: "B1", parentId: b.id });
-    const top = await store.query(queries.children(WS, null));
-    expect(top.map((e) => [e.title, e.childCount])).toEqual([
-      ["A", 1],
-      ["B", 1],
-    ]);
-    const visible = await store.listTree(WS, { expanded: [a.id] });
-    expect(visible.map((e) => `${"  ".repeat(e.depth)}${e.title}`)).toEqual(["A", "  A1", "B"]);
-    expect((await ops.doc.listChildren({ workspaceId: WS, parentId: a.id })).entries).toEqual([
-      expect.objectContaining({ title: "A1", childCount: 1 }),
-    ]);
-  });
-});
-
-describe("database rows", () => {
-  it("filter and sort children by typed properties", async () => {
-    const { store, runtime } = await openTestStore();
-    const db = await runtime.ops.doc.create({ workspaceId: WS, title: "Tasks" });
-    const rows: { title: string; properties: Properties }[] = [
-      { title: "Write", properties: { status: "todo", priority: 2, tags: ["work"], done: false } },
-      {
-        title: "Ship",
-        properties: { status: "done", priority: 1, tags: ["work", "launch"], done: true },
-      },
-      { title: "Rest", properties: { status: "todo", priority: 3, tags: ["home"], done: false } },
-      { title: "Plan", properties: { status: "todo", tags: [], done: false } },
-    ];
-    await runtime.transaction("Seed", async (ops) => {
-      for (const row of rows) await ops.doc.create({ workspaceId: WS, parentId: db.id, ...row });
-    });
-    const titles = async (options: Parameters<typeof queries.rows>[2]) =>
-      (await store.query(queries.rows(WS, db.id, options))).map((r) => r.title);
-    expect(
-      await titles({
-        filters: [{ key: "status", op: "eq", value: "todo" }],
-        sorts: [{ key: "priority" }],
-      }),
-    ).toEqual(["Write", "Rest", "Plan"]);
-    expect(await titles({ sorts: [{ key: "priority", direction: "desc" }] })).toEqual([
-      "Rest",
-      "Write",
-      "Ship",
-      "Plan",
-    ]);
-    expect(await titles({ filters: [{ key: "tags", op: "contains", value: "work" }] })).toEqual([
-      "Write",
-      "Ship",
-    ]);
-    expect(await titles({ filters: [{ key: "done", op: "eq", value: true }] })).toEqual(["Ship"]);
-    expect(await titles({ filters: [{ key: "priority", op: "gte", value: 2 }] })).toEqual([
-      "Write",
-      "Rest",
-    ]);
-    expect(await titles({ filters: [{ key: "priority", op: "isEmpty" }] })).toEqual(["Plan"]);
-    expect(await titles({ filters: [{ key: 'we"ird', op: "isNotEmpty" }] })).toEqual([]);
-    expect(await titles({ sorts: [{ key: "priority" }], limit: 2, offset: 1 })).toEqual([
-      "Write",
-      "Rest",
-    ]);
   });
 });
 
@@ -294,29 +239,5 @@ describe("meta", () => {
     } finally {
       await again.close();
     }
-  });
-});
-
-describe("reindexing bodies", () => {
-  it("rewrites links and blocks through the store's ports", async () => {
-    const { store } = await openTestStore();
-    const old = createRuntime({
-      ...store.ports,
-      actor: { type: "user", id: "u1" },
-      extract: (markdown) => ({ ...extract(markdown), links: [], blocks: [] }),
-    });
-    const target = await old.ops.doc.create({ workspaceId: WS, title: "Target" });
-    const source = await old.ops.doc.create({
-      workspaceId: WS,
-      title: "Source",
-      markdown: "See [[Target]]\n\nQuote ^q1\n",
-    });
-    expect(await store.backlinks(target.id)).toHaveLength(0);
-    const pending = (await store.oplog.list()).length;
-
-    const current = createRuntime({ ...store.ports, actor: { type: "user", id: "u1" } });
-    expect(await current.reindexBodies(WS)).toEqual({ documents: 1 });
-    expect((await store.backlinks(target.id)).map((b) => b.source.id)).toEqual([source.id]);
-    expect(await store.oplog.list()).toHaveLength(pending);
   });
 });

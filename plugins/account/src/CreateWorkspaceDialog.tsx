@@ -6,25 +6,42 @@ import type { FormEvent } from "react";
 import { errorMessage } from "./format.ts";
 
 // A new hosted workspace with a Getting started page; the window reopens on it.
+type Step =
+  | { kind: "editing"; error: string | null }
+  | { kind: "creating" }
+  // The workspace exists; opening it failed. Trying again only opens it.
+  | { kind: "created"; id: string; error: string }
+  | { kind: "opening"; id: string };
+
 export function CreateWorkspaceDialog({ close }: { close: () => void; props: unknown }) {
   const { api } = useAccount();
   const [name, setName] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [step, setStep] = useState<Step>({ kind: "editing", error: null });
   if (!api) return null;
+  const busy = step.kind === "creating" || step.kind === "opening";
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (!name.trim()) return;
-    setBusy(true);
-    setError(null);
+    if (busy) return;
+    let id = step.kind === "created" ? step.id : null;
+    if (!id) {
+      if (!name.trim()) return;
+      setStep({ kind: "creating" });
+      try {
+        id = (await api.createWorkspace({ name: name.trim(), gettingStarted: true })).id;
+      } catch (e) {
+        setStep({ kind: "editing", error: errorMessage(e) });
+        return;
+      }
+    }
+    setStep({ kind: "opening", id });
     try {
-      const created = await api.createWorkspace({ name: name.trim(), gettingStarted: true });
-      await api.openScope({ kind: "hosted", workspaceId: created.id });
+      await api.openScope({ kind: "hosted", workspaceId: id });
     } catch (e) {
-      setError(errorMessage(e));
-      setBusy(false);
+      setStep({ kind: "created", id, error: errorMessage(e) });
     }
   };
+  const error = step.kind === "editing" || step.kind === "created" ? step.error : null;
+  const made = step.kind === "created" || step.kind === "opening";
   return (
     <Modal isOpen isDismissable onOpenChange={(open) => !open && close()} size="sm">
       <Dialog aria-label="New cloud workspace" className="p-5">
@@ -42,6 +59,7 @@ export function CreateWorkspaceDialog({ close }: { close: () => void; props: unk
             isRequired
             value={name}
             onChange={setName}
+            isDisabled={made}
             // oxlint-disable-next-line jsx-a11y/no-autofocus -- the dialog's only field
             autoFocus
           />
@@ -55,7 +73,7 @@ export function CreateWorkspaceDialog({ close }: { close: () => void; props: unk
               Cancel
             </Button>
             <Button type="submit" size="sm" isPending={busy} isDisabled={!name.trim()}>
-              Create workspace
+              {made ? "Open workspace" : "Create workspace"}
             </Button>
           </div>
         </form>

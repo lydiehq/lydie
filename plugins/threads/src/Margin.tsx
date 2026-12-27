@@ -3,19 +3,20 @@
 // the text column (Google Docs' margin). Comments on the page as a whole, and ones whose passage
 // is gone, sit at the top. Where the page is too narrow for cards beside the text, each thread is
 // a small avatar marker that opens its card over the page.
-import { Portal } from "@lydie/plugin-api";
+import { ActorAvatar, Portal, usePeople } from "@lydie/plugin-api";
 import type { Thread } from "@lydie/plugin-api";
 import type { Editor } from "@lydie/plugin-api/editor";
 import { FloatingCard, WithTooltip } from "@lydie/plugin-api/ui";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import { threadsState } from "./extension.ts";
+import type { ThreadsState } from "./extension.ts";
 import { CARD_WIDTH, marginGeometry, stack } from "./margin.ts";
 import type { MarginGeometry } from "./margin.ts";
 import { authorOf } from "./people.ts";
 import type { Range } from "./text.ts";
-import { AuthorAvatar, ThreadCard, useAuthors } from "./ThreadCard.tsx";
+import { ThreadCard } from "./ThreadCard.tsx";
 
 const GAP = 8;
 const MARKER_HEIGHT = 24;
@@ -41,12 +42,18 @@ type Props = {
   open: (id: string | null) => void;
 };
 
-// The text column's widest, from the editor's CSS: null when the page is full width.
+// The text column's widest with its 1rem padding, from the editor's CSS: null when the page or the
+// line width setting is full width.
 function columnOf(editor: Editor): number | null {
-  const value = getComputedStyle(editor.view.dom).getPropertyValue("--editor-block-max-width");
-  if (value.trim().endsWith("%")) return null;
-  return Number.parseFloat(value) || 720;
+  const style = getComputedStyle(editor.view.dom);
+  const text = style.getPropertyValue("--page-text-width").trim();
+  if (style.getPropertyValue("--editor-block-max-width").trim().endsWith("%")) return null;
+  if (text.endsWith("%")) return null;
+  return (Number.parseFloat(text) || 688) + 32;
 }
+
+const draftRange = (state: ThreadsState) =>
+  state.focus.kind === "drafting" ? state.focus.range : null;
 
 function rectOf(editor: Editor, range: Range): DOMRect | null {
   if (editor.isDestroyed) return null;
@@ -58,7 +65,7 @@ function rectOf(editor: Editor, range: Range): DOMRect | null {
 }
 
 export function Margin({ editor, items, active, draft, open }: Props) {
-  const members = useAuthors();
+  const members = usePeople();
   const root = editor.view.dom.closest<HTMLElement>("[data-lydie-editor]");
   const page = editor.view.dom.closest<HTMLElement>("[data-scroll-root]");
   const [geometry, setGeometry] = useState<MarginGeometry | null>(null);
@@ -102,17 +109,12 @@ export function Margin({ editor, items, active, draft, open }: Props) {
     [page],
   );
 
-  const latest = useRef({ items, active, draft, mode: geometry?.mode });
-  useLayoutEffect(() => {
-    latest.current = { items, active, draft, mode: geometry?.mode };
-  });
-
   // Each card level with its passage, none overlapping; the open one exactly so. Written to the
   // DOM directly: it runs on every edit and resize, and only moves boxes.
-  const layout = useCallback(() => {
+  const layout = useEffectEvent(() => {
     const el = layer.current;
     if (!el || editor.isDestroyed) return;
-    const { items, active, draft, mode } = latest.current;
+    const mode = geometry?.mode;
     const base = el.getBoundingClientRect().top;
     // Cards may move up beside the title, not off the top of the page.
     const floor = page ? page.getBoundingClientRect().top - page.scrollTop - base + GAP : 0;
@@ -124,7 +126,7 @@ export function Margin({ editor, items, active, draft, open }: Props) {
     const state = threadsState(editor.state);
     const wanted = [
       ...(draft && mode === "cards"
-        ? [{ id: "draft", range: draft.onPage ? null : state.draft }]
+        ? [{ id: "draft", range: draft.onPage ? null : draftRange(state) }]
         : []),
       ...items.map((item) => ({ id: item.thread.id, range: state.ranges.get(item.thread.id) })),
     ]
@@ -147,9 +149,9 @@ export function Margin({ editor, items, active, draft, open }: Props) {
       box.dataset.placed = "pending";
       requestAnimationFrame(() => requestAnimationFrame(() => (box.dataset.placed = "")));
     }
-  }, [editor, page]);
+  });
 
-  useLayoutEffect(layout);
+  useLayoutEffect(() => layout());
 
   // Again after edits (passages move), and when the text or a card changes size. Cards that come
   // later are observed as they register.
@@ -171,7 +173,7 @@ export function Margin({ editor, items, active, draft, open }: Props) {
       resized.current = null;
       editor.off("transaction", schedule);
     };
-  }, [editor, layout]);
+  }, [editor]);
 
   const register = (id: string) => (el: HTMLElement | null) => {
     const previous = boxes.current.get(id);
@@ -194,7 +196,7 @@ export function Margin({ editor, items, active, draft, open }: Props) {
   const draftKey = draft?.key;
   const draftAnchor = useCallback(() => {
     if (draftKey === undefined || editor.isDestroyed) return null;
-    const range = threadsState(editor.state).draft;
+    const range = draftRange(threadsState(editor.state));
     if (range) return rectOf(editor, range);
     const top = root?.getBoundingClientRect();
     return top ? new DOMRect(top.left + top.width / 2 - 150, top.top, 1, 1) : null;
@@ -232,7 +234,7 @@ export function Margin({ editor, items, active, draft, open }: Props) {
                       onClick={() => open(thread.id === active ? null : thread.id)}
                       className={`flex size-6 items-center justify-center rounded-full hover:bg-gray-950/5 aria-expanded:bg-yellow-200 ${thread.resolvedAt ? "opacity-50" : ""}`}
                     >
-                      <AuthorAvatar author={author} size={18} />
+                      <ActorAvatar avatar={author.avatar} size={18} />
                     </button>
                   </WithTooltip>
                 </div>

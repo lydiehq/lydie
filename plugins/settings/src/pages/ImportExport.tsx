@@ -1,4 +1,4 @@
-import { useApp, useContributions } from "@lydie/plugin-api";
+import { formatBytes, useApp, useContributions } from "@lydie/plugin-api";
 import type { AppApi, ImporterDef } from "@lydie/plugin-api";
 import { useHostedQuery } from "@lydie/plugin-api/hosted";
 import {
@@ -21,11 +21,6 @@ import { ImportDialog } from "../ImportDialog.tsx";
 
 type Frequency = "off" | "daily" | "weekly";
 
-function formatSize(bytes: number): string {
-  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
-  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
-}
-
 type ProgressButtonProps = {
   children: string;
   size: "xs" | "sm";
@@ -47,7 +42,7 @@ function ProgressButton({ children, size, variant, label, busyLabel, run }: Prog
       ? null
       : "percent" in progress
         ? `${progress.percent}%`
-        : formatSize(progress.received);
+        : formatBytes(progress.received);
   return (
     <Button
       size={size}
@@ -140,7 +135,7 @@ function HostedBackups({ app }: { app: AppApi }) {
         <SettingsListItem
           key={b.id}
           title={new Date(b.createdAt).toLocaleString()}
-          meta={[formatSize(b.size)]}
+          meta={[formatBytes(b.size)]}
           trailing={
             <ProgressButton
               size="xs"

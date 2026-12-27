@@ -43,7 +43,7 @@ export function DefaultSuggestionList<T>({
             onClick={() => onSelect(index)}
             onMouseMove={() => onHighlight(index)}
             className={`flex w-full cursor-default flex-col rounded-md px-3 py-2 text-left text-sm ${
-              index === selectedIndex ? "bg-gray-100 text-gray-900" : "text-gray-700"
+              index === selectedIndex ? "bg-gray-950/6 text-gray-900" : "text-gray-700"
             }`}
           >
             <span className="font-medium">{label(item)}</span>

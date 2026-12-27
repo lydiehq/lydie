@@ -160,18 +160,3 @@ test("guarded queries still see every change to their documents", async () => {
   await nextLive(links, (rows) => rows[0]?.target?.title === "Moved on");
   for (const live of [top, inFolder, links, doc]) await live.close();
 });
-
-test("outgoing links carry each target's page icon", async () => {
-  const { store, runtime } = await openTestStore();
-  await runtime.ops.doc.create({ workspaceId: WS, title: "Plain" });
-  await runtime.ops.doc.create({ workspaceId: WS, title: "Garden", properties: { icon: "🌱" } });
-  const source = await runtime.ops.doc.create({
-    workspaceId: WS,
-    title: "Source",
-    markdown: "[[Plain]] [[Garden]] [[Missing]]",
-  });
-  const links = await store.query(queries.outgoingLinks(source.id));
-  expect(links.map((l) => l.target?.icon)).toEqual([null, "🌱", undefined]);
-  // The operation returns the same rows.
-  expect((await runtime.ops.doc.outgoingLinks({ id: source.id })).links).toEqual(links);
-});

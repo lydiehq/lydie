@@ -71,7 +71,7 @@ function databaseWorkerFiles(bundle: Bundle): string[] {
   const dir = worker.slice(0, worker.lastIndexOf("/") + 1);
   const imported = (from: string, pattern: RegExp) =>
     [...source(bundle, from).matchAll(pattern)].map((m) => dir + m[1]).filter((n) => n in bundle);
-  const sqlite = imported(worker, /\b(wa-sqlite-[\w]{8}\.js)\b/g);
+  const sqlite = imported(worker, /\b(wa-sqlite-[\w-]{8}\.js)\b/g);
   const opfs = imported(worker, /\b(SimpleOpfsFileSystem-[\w-]{8}\.js)\b/g);
   const wasm = sqlite.flatMap((file) => imported(file, /\b(wa-sqlite-[\w-]{8}\.wasm)\b/g));
   return [...new Set([worker, ...sqlite, ...opfs, ...wasm])];

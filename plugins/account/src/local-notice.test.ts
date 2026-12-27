@@ -1,12 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import {
-  localNotice,
-  readCloud,
-  readCopied,
-  rememberCloud,
-  rememberCopied,
-} from "./local-notice.ts";
+import { localNotice, readCopied, rememberCopied } from "./local-notice.ts";
 
 const studio = { workspaceId: "ws-1", name: "Maya's studio" };
 const other = { workspaceId: "ws-2", name: "Other" };
@@ -54,13 +48,6 @@ describe("the notice in a local window", () => {
 });
 
 describe("what the device remembers", () => {
-  test("the cloud workspace opened last", () => {
-    const app = memory();
-    expect(readCloud(app)).toBeNull();
-    rememberCloud(app, { ...studio, at: "2026-11-15T10:00:00.000Z" });
-    expect(readCloud(app)).toEqual({ ...studio, at: "2026-11-15T10:00:00.000Z" });
-  });
-
   test("where each local workspace was copied to", () => {
     const app = memory();
     rememberCopied(app, "local-1", { workspaceId: "ws-1", workspaceName: "Maya's studio" });

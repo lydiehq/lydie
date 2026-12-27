@@ -3,11 +3,8 @@
 import type { Backend } from "./backend.ts";
 import type { AppApi } from "./plugin.ts";
 
-// A body with text, documents inside, or a database (its schema and views count even without rows).
-export async function hasContent(backend: Pick<Backend, "query">, id: string): Promise<boolean> {
-  return (await inspect(backend, id)).content;
-}
-
+// Content is a body with text, documents inside, or a database (its schema and views count even
+// without rows).
 async function inspect(backend: Pick<Backend, "query">, id: string) {
   const [row] = await backend.query("doc.get", { id, includeBody: true });
   if (!row) return { title: "", content: false };

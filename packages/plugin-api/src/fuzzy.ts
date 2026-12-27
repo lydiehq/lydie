@@ -31,24 +31,3 @@ export function fuzzyScoreLower(q: string, t: string): number | null {
   if (contains !== -1) score += 300 - Math.min(contains, 100);
   return score - first / 10 - t.length / 200;
 }
-
-// Character ranges of `text` matched by `query` (for highlighting), or [] when it does not match.
-export function fuzzyRanges(query: string, text: string): [number, number][] {
-  const q = query.trim().toLowerCase();
-  if (!q) return [];
-  const t = text.toLowerCase();
-  const at = t.indexOf(q);
-  if (at !== -1) return [[at, at + q.length]];
-  const ranges: [number, number][] = [];
-  let ti = 0;
-  for (const ch of q) {
-    if (ch === " ") continue;
-    const found = t.indexOf(ch, ti);
-    if (found === -1) return [];
-    const last = ranges.at(-1);
-    if (last && last[1] === found) last[1] = found + 1;
-    else ranges.push([found, found + 1]);
-    ti = found + 1;
-  }
-  return ranges;
-}

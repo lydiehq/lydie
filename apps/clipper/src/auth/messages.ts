@@ -11,8 +11,7 @@ export type ConnectMessage = {
 };
 
 export type ConnectReply =
-  | { ok: true; workspace: string }
-  | { ok: false; reason: ConnectFailure; message: string };
+  { ok: true; workspace: string } | { ok: false; reason: ConnectFailure; message: string };
 
 export function isConnectMessage(value: unknown): value is ConnectMessage {
   return (

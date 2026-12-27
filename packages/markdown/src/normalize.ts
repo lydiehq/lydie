@@ -3,6 +3,7 @@ import { Fragment, Node } from "prosemirror-model";
 import type { Mark } from "prosemirror-model";
 
 import { schema } from "./schema";
+import { tableColumnWidths } from "./table-widths";
 
 // A ProseMirror node from any schema with the Lydie names (e.g. the TipTap editor's), or its JSON.
 export type DocInput = Node | { type: string; [key: string]: unknown };
@@ -19,9 +20,28 @@ type JsonNode = {
 // editor's block ids) are dropped; missing ones take their defaults. Unknown node or mark types throw.
 export function importDoc(input: DocInput): Node {
   if (input instanceof Node && input.type.schema === schema) return input;
+  if (input instanceof Node && input.type.name === "doc" && input.marks.length === 0) {
+    const blocks: Node[] = [];
+    input.forEach((child) => {
+      let block = importedBlocks.get(child);
+      if (!block) {
+        block = importNode(child.toJSON() as JsonNode);
+        importedBlocks.set(child, block);
+      }
+      blocks.push(block);
+    });
+    return schema.nodes.doc.create(
+      pickAttrs(schema.nodes.doc.spec.attrs ?? {}, input.attrs),
+      Fragment.fromArray(blocks),
+    );
+  }
   const json = (input instanceof Node ? input.toJSON() : input) as JsonNode;
   return importNode(json);
 }
+
+// An editor's document shares the blocks an edit left alone with the one before it, so only the
+// changed ones are converted again.
+const importedBlocks = new WeakMap<Node, Node>();
 
 function pickAttrs(known: Record<string, unknown>, attrs: Record<string, unknown> | undefined) {
   const out: Record<string, unknown> = {};
@@ -67,8 +87,26 @@ const WS_MARKS = new Set(["bold", "italic", "strike", "highlight"]);
 // Markdown cannot hold (paragraph edges, around line breaks, inside emphasis edges) is removed,
 // empty paragraphs that would vanish are dropped, multi-paragraph table cells are joined.
 export function normalizeForMarkdown(doc: Node): Node {
-  return normalizeNode(doc, null);
+  if (doc.type !== schema.nodes.doc) return normalizeNode(doc, null);
+  const children: Node[] = [];
+  doc.forEach((child) => {
+    let block = normalizedBlocks.get(child);
+    if (!block) {
+      block = child.isInline
+        ? normalizeTextblock(asParagraph(child), doc)
+        : normalizeNode(child, doc);
+      normalizedBlocks.set(child, block);
+    }
+    if (block.type !== schema.nodes.paragraph || block.childCount > 0) children.push(block);
+  });
+  if (!children.length) children.push(schema.nodes.paragraph.create());
+  return doc.type.create(doc.attrs, Fragment.fromArray(children), doc.marks);
 }
+
+// A top-level block's normal form depends on the block alone. Documents share the blocks an edit
+// left alone (the editor's, and a save's parse with its original), so the next save normalises,
+// and fingerprints, only what changed.
+const normalizedBlocks = new WeakMap<Node, Node>();
 
 function normalizeNode(node: Node, parent: Node | null): Node {
   if (node.isTextblock) return normalizeTextblock(node, parent);
@@ -100,7 +138,24 @@ function normalizeNode(node: Node, parent: Node | null): Node {
   if (!kept.length) kept = [schema.nodes.paragraph.create()];
   if (isItem && kept[0]!.type !== schema.nodes.paragraph)
     kept.unshift(schema.nodes.paragraph.create());
-  return node.type.create(node.attrs, Fragment.fromArray(kept), node.marks);
+  const normal = node.type.create(node.attrs, Fragment.fromArray(kept), node.marks);
+  return normal.type === schema.nodes.table ? withColumnWidths(normal) : normal;
+}
+
+// The file holds one width per column (`table-widths.ts`): every cell of a column gets it.
+function withColumnWidths(table: Node): Node {
+  const widths = tableColumnWidths(table);
+  const rows: Node[] = [];
+  table.forEach((row) => {
+    const cells: Node[] = [];
+    row.forEach((cell, _, c) => {
+      const width = widths[c] ?? null;
+      const attrs = { ...cell.attrs, colwidth: width === null ? null : [width] };
+      cells.push(cell.type.create(attrs, cell.content, cell.marks));
+    });
+    rows.push(row.type.create(row.attrs, cells, row.marks));
+  });
+  return table.type.create(table.attrs, rows, table.marks);
 }
 
 type Piece = { node: Node; marks: readonly Mark[] };

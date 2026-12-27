@@ -201,34 +201,48 @@ export async function connect(
 
 // The connect dialog's Connect: a feed is read first, so a mistyped username fails in the dialog
 // rather than after connecting; then the connection, then the feed's first sync (its own step, in
-// the background) or a word on what to do next.
+// the background) or a word on what to do next. The collection is busy from the read to the end
+// of the first sync, so the sync that starts when the connected collection shows waits its turn.
 export async function connectAndSync(
   app: AppApi,
   databaseId: string,
   source: SourceDef,
   settings: Record<string, string>,
 ): Promise<void> {
-  const items = source.pull ? await source.pull(settings, sourceContext(app, source)) : null;
-  await connect(app, databaseId, source, settings);
-  if (items) {
-    void track(databaseId, "Syncing…", () => writeFeed(app, databaseId, source, items)).catch(
-      (e: unknown) =>
-        app.notify({
-          kind: "error",
-          title: `Could not sync from ${source.name}`,
-          description: errorText(e),
-        }),
-    );
-  } else {
+  const release = claim(databaseId, "Connecting…");
+  let items: readonly SourceItem[] | null;
+  try {
+    items = source.pull ? await source.pull(settings, sourceContext(app, source)) : null;
+    await connect(app, databaseId, source, settings);
+  } catch (error) {
+    release();
+    throw error;
+  }
+  if (!items) {
+    release();
     app.notify({
       kind: "success",
       title: `Connected to ${source.name}`,
       description: "Add pages with “Add from…”, or fill in the ones you have.",
     });
+    return;
   }
+  setRunning(databaseId, "Syncing…");
+  void writeFeed(app, databaseId, source, items)
+    .catch((e: unknown) =>
+      app.notify({
+        kind: "error",
+        title: `Could not sync from ${source.name}`,
+        description: errorText(e),
+      }),
+    )
+    .finally(release);
 }
 
+// Refused while a task runs: a sync finishing after it would write the old source's pages and
+// bring its status back.
 export async function disconnect(app: AppApi, databaseId: string, source: SourceDef | null) {
+  assertIdle(databaseId);
   await app.backend.execute(
     "database.update",
     { id: databaseId, source: null },
@@ -238,6 +252,7 @@ export async function disconnect(app: AppApi, databaseId: string, source: Source
 }
 
 // What is running per collection in this window ("Syncing…"), for every button showing it.
+// Absent: idle. One task per collection at a time.
 const running = new Map<string, string>();
 const listeners = new Set<() => void>();
 const changed = () => {
@@ -248,23 +263,49 @@ export function subscribeRunning(listener: () => void) {
   listeners.add(listener);
   return () => void listeners.delete(listener);
 }
-export function setRunning(databaseId: string, label: string | null) {
-  if (label === null) running.delete(databaseId);
-  else running.set(databaseId, label);
+// Relabels the running task.
+export function setRunning(databaseId: string, label: string) {
+  if (!running.has(databaseId)) return;
+  running.set(databaseId, label);
   changed();
 }
-// Runs `task` as the collection's one running task; null if another is running.
+
+export class BusyError extends SourceError {
+  constructor(label: string) {
+    super(`Wait until “${label.replace(/…$/, "")}” finishes.`);
+  }
+}
+
+function assertIdle(databaseId: string) {
+  const label = running.get(databaseId);
+  if (label !== undefined) throw new BusyError(label);
+}
+
+// Makes the collection busy until the returned release is called (once).
+function claim(databaseId: string, label: string): () => void {
+  assertIdle(databaseId);
+  running.set(databaseId, label);
+  changed();
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    running.delete(databaseId);
+    changed();
+  };
+}
+
+// Runs `task` as the collection's one running task; throws BusyError if another is running.
 export async function track<T>(
   databaseId: string,
   label: string,
   task: () => Promise<T>,
-): Promise<T | null> {
-  if (running.has(databaseId)) return null;
-  setRunning(databaseId, label);
+): Promise<T> {
+  const release = claim(databaseId, label);
   try {
     return await task();
   } finally {
-    setRunning(databaseId, null);
+    release();
   }
 }
 
@@ -303,10 +344,15 @@ export async function syncNow(
   try {
     return await track(databaseId, "Syncing…", async () => {
       const items = await source.pull!(settings, sourceContext(app, source, options.signal));
+      if (options.signal?.aborted) return null;
       return writeFeed(app, databaseId, source, items, options);
     });
   } catch (error) {
     if (options.signal?.aborted) return null;
+    if (error instanceof BusyError) {
+      if (!options.quiet) app.notify({ kind: "info", title: error.message });
+      return null;
+    }
     record(app, databaseId, false, errorText(error));
     app.notify({
       kind: "error",
@@ -382,7 +428,7 @@ export async function fillIn(
   databaseId: string,
   source: SourceDef,
   settings: Readonly<Record<string, string>>,
-): Promise<{ filled: number; missed: string[]; total: number } | null> {
+): Promise<{ filled: number; missed: string[]; total: number }> {
   if (!source.search) return { filled: 0, missed: [], total: 0 };
   return track(databaseId, "Looking up…", () => fillInNow(app, databaseId, source, settings));
 }

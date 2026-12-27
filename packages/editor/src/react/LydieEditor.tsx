@@ -1,21 +1,26 @@
+import { shift } from "@floating-ui/dom";
+import { isMacOS } from "@tiptap/core";
 import type { AnyExtension, Editor, FocusPosition, JSONContent } from "@tiptap/core";
+import type { RuleContext } from "@tiptap/extension-drag-handle";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { NodeSelection, TextSelection } from "@tiptap/pm/state";
-import type { EditorState } from "@tiptap/pm/state";
+import type { EditorState, Selection } from "@tiptap/pm/state";
 import { CellSelection } from "@tiptap/pm/tables";
 import { EditorContent, ReactNodeViewRenderer, useEditor } from "@tiptap/react";
 import { BubbleMenu } from "@tiptap/react/menus";
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import type {
   CSSProperties,
   KeyboardEvent as ReactKeyboardEvent,
   MouseEvent as ReactMouseEvent,
+  ReactElement,
   ReactNode,
 } from "react";
 import type { Doc as YDoc } from "yjs";
 
 import { contentLineStart } from "../content-layout";
-import { collaborationLoaded, createLydieExtensions, loadCollaboration } from "../extensions";
+import { collaborationChunk, createLydieExtensions } from "../extensions";
+import { BlockSelection } from "../extensions/block-selection";
 import { filterSlashItems } from "../extensions/slash-commands";
 import type { SlashCommandItem } from "../extensions/slash-commands";
 import { isToggle } from "../extensions/turn-into";
@@ -25,21 +30,26 @@ import type {
   SearchDocuments,
   WikiLinkSuggestion,
 } from "../extensions/wiki-link-suggestion";
+import { lazyChunk } from "../lazy-chunk";
+import { addBlockAt } from "./add-block";
 import { blockMenuFor } from "./block-menu";
 import { LydieEditorSlotsContext } from "./context";
 import type {
   BlockMenuProps,
-  CodeLanguagePickerProps,
+  CodeBlockToolbarProps,
   EmbedRenderProps,
+  HandleHint,
+  HandleHintProps,
   TableHandleProps,
 } from "./context";
 import { DefaultSuggestionList } from "./DefaultSuggestionList";
-import { startBlockDrag } from "./drag-preview";
+import { dragHandleKey, dragHandlePointer, dragHandlePointerKey } from "./drag-handle-pointer";
+import { selectedBlocksAt, startBlockDrag } from "./drag-preview";
 import { calloutView } from "./node-views/callout-view";
-import { codeBlockView, CodeLanguagePickers } from "./node-views/CodeBlockView";
+import { CodeBlockToolbars, codeBlockView } from "./node-views/CodeBlockView";
 import { EmbedView } from "./node-views/EmbedView";
 import { mathBlockView, mathInlineView } from "./node-views/math-view";
-import { RawBlockView, RawInlineView } from "./node-views/RawViews";
+import { rawBlockView, rawInlineView } from "./node-views/raw-view";
 import { createSuggestionStore } from "./suggestion-store";
 import type { SuggestionMenuProps, SuggestionStore } from "./suggestion-store";
 import { SuggestionPopup } from "./SuggestionPopup";
@@ -47,16 +57,13 @@ import { TableControls } from "./TableControls";
 
 export type LydieEditorProps = {
   // ProseMirror JSON. Read on mount and whenever it changes to something the editor did not emit
-  // itself. Ignored when `ydoc` is set (the Yjs document is the content then).
+  // itself. Ignored with `collab` (the Yjs document is the content then).
   content?: JSONContent;
   onUpdate?: (content: JSONContent, editor: Editor) => void;
   // Called with the editor instance once it exists (and again if it is recreated for a new ydoc).
   onCreate?: (editor: Editor) => void;
   editable?: boolean;
   autofocus?: FocusPosition;
-  // Collaborative editing: the Yjs document and the XmlFragment field to bind. Prefer `collab`.
-  ydoc?: YDoc;
-  ydocField?: string;
   // A collaborative binding (hosted mode): the document, the provider's awareness for other
   // people's carets, and read-only access. Without it the editor edits `content` (Markdown path).
   collab?: {
@@ -94,7 +101,14 @@ export type LydieEditorProps = {
   // the pointer, so the handle can show its type (a heading's "H2") in place of the hover label
   // the document styles would otherwise add next to it.
   dragHandle?: ReactNode | ((block: DragHandleBlock | null) => ReactNode);
-  renderCodeLanguagePicker?: (props: CodeLanguagePickerProps) => ReactNode;
+  // Content of Notion's `+` left of the grip: a click adds an empty block below the block (with
+  // Option or Alt, above) and opens the `/` menu in it; on an empty line it opens it there.
+  addBlockButton?: ReactNode;
+  // Wraps the `+` and the grip in the host's tooltip, with Notion's hints ("Drag to move").
+  renderHandleHint?: (props: HandleHintProps) => ReactNode;
+  // A code block's corner (language and copy), shown while the block is hovered or holds the
+  // caret. Without it a plain fallback shows.
+  renderCodeBlockToolbar?: (props: CodeBlockToolbarProps) => ReactNode;
   // The grip on a hovered table's row or column and its menu (the editor positions it and
   // supplies the actions). Without it a plain fallback shows.
   renderTableHandle?: (props: TableHandleProps) => ReactNode;
@@ -110,30 +124,68 @@ export type LydieEditorProps = {
 // The block the drag handle is on. `label` is its short type, set for headings ("H1"…"H6").
 export type DragHandleBlock = { type: string; label?: string };
 
+// Blocks whose first line is the block itself, as a list item's is: a quote's bar and a footnote's
+// number start on it, and a toggle's chevron. Callouts and directives have a header row of their
+// own, which is theirs.
+function firstLineIsParent(parent: ProseMirrorNode | null) {
+  return (
+    parent?.type.name === "blockquote" ||
+    parent?.type.name === "footnoteDefinition" ||
+    isToggle(parent)
+  );
+}
+
+// As in Notion, the handle is for the innermost block on the pointer's row, wherever it is across
+// the row, margin included (no edge detection, which hands the row to an outer block left of an
+// indented one, on the way to its handle).
+const noop = () => {};
+
 const DRAG_HANDLE_NESTED = {
-  edgeDetection: { threshold: -16 },
-  // A cell's content is not a block of its own: the table's grips move rows and columns, and the
-  // block handle stays on the table as a whole.
+  edgeDetection: "none" as const,
   rules: [
+    // A cell's content is not a block of its own: the table's grips move rows and columns, and the
+    // block handle stays on the table as a whole.
     {
       id: "notInsideTableCells",
-      evaluate: ({ parent }: { parent: ProseMirrorNode | null }) =>
-        parent?.type.name === "tableCell" || parent?.type.name === "tableHeader" ? 1000 : 0,
+      evaluate: ({ $pos, depth }: RuleContext) => {
+        for (let d = depth - 1; d > 0; d--) {
+          const name = $pos.node(d).type.name;
+          if (name === "tableCell" || name === "tableHeader") return 1000;
+        }
+        return 0;
+      },
     },
     // Blocks in a column have handles of their own; a column has none (it is moved by its
     // blocks), and the row loses to the block under the pointer.
     {
       id: "columnsByTheirBlocks",
-      evaluate: ({ node }: { node: ProseMirrorNode }) =>
+      evaluate: ({ node }: RuleContext) =>
         node.type.name === "column" ? 1000 : node.type.name === "columnList" ? 500 : 0,
     },
-    // A toggle's line is the toggle: its handle (left of the chevron) moves and turns the toggle.
+    // The first block of a quote, footnote or toggle is the container; so is the first item of a
+    // list that opens a quote (`> - item`).
     {
-      id: "toggleByItsLine",
-      evaluate: ({ parent, isFirst }: { parent: ProseMirrorNode | null; isFirst: boolean }) =>
-        isFirst && isToggle(parent) ? 1000 : 0,
+      id: "firstLineIsTheBlock",
+      evaluate: ({ node, parent, isFirst, $pos, depth }: RuleContext) => {
+        if (!isFirst) return 0;
+        if (firstLineIsParent(parent)) return 1000;
+        const item = node.type.name === "listItem" || node.type.name === "taskItem";
+        return item &&
+          depth > 2 &&
+          $pos.index(depth - 2) === 0 &&
+          firstLineIsParent($pos.node(depth - 2))
+          ? 1000
+          : 0;
+      },
     },
   ],
+};
+// Left of the block, and pushed inside the editor's scroller when the editor is too narrow for it
+// to fit in the margin (a split pane).
+const HANDLE_POSITION = {
+  placement: "left-start" as const,
+  strategy: "absolute" as const,
+  middleware: [shift({ crossAxis: true, padding: 2 })],
 };
 const BUBBLE_OPTIONS = { placement: "bottom" as const };
 
@@ -142,16 +194,20 @@ type BubbleProps = { editor: Editor; state: EditorState; from: number; to: numbe
 // v1's rule: show for a real text selection, not for empty or whitespace-only ranges.
 function shouldShowBubble({ editor, state, from, to }: BubbleProps, whenReadOnly = false) {
   if ((!editor.isEditable && !whenReadOnly) || state.selection.empty) return false;
+  // Blocks dragged from the handle are selected while they move.
+  if (editor.view.dragging) return false;
   // Whole cells (a table grip's row or column) have the table menu instead.
-  if (state.selection instanceof NodeSelection || state.selection instanceof CellSelection) {
+  if (
+    state.selection instanceof NodeSelection ||
+    state.selection instanceof CellSelection ||
+    state.selection instanceof BlockSelection
+  ) {
     return false;
   }
   return state.doc.textBetween(from, to).trim().length > 0;
 }
 
 type BuildOptions = {
-  ydoc: YDoc | undefined;
-  ydocField: string | undefined;
   collab: LydieEditorProps["collab"];
   placeholder: string | undefined;
   hasSlashItems: boolean;
@@ -201,15 +257,13 @@ function buildExtensions(
     collaboration: options.collab
       ? {
           document: options.collab.ydoc,
-          field: options.collab.field ?? options.ydocField,
+          field: options.collab.field,
           awareness: options.collab.awareness,
           user: options.collab.user,
           renderCaret: options.collab.renderCaret,
           renderSelection: options.collab.renderSelection,
         }
-      : options.ydoc
-        ? { document: options.ydoc, field: options.ydocField }
-        : undefined,
+      : undefined,
     slashItems: () => latest.get().slashItems ?? [],
     slashFilter: (items, query) =>
       latest.get().filterSlashItems?.(items, query) ?? filterSlashItems(items, query),
@@ -229,8 +283,8 @@ function buildExtensions(
       codeBlock: codeBlockView,
       mathBlock: mathBlockView,
       mathInline: mathInlineView,
-      rawBlock: ReactNodeViewRenderer(RawBlockView),
-      rawInline: ReactNodeViewRenderer(RawInlineView, { as: "span" }),
+      rawBlock: rawBlockView,
+      rawInline: rawInlineView,
       ...(options.hasEmbed ? { embed: ReactNodeViewRenderer(EmbedView) } : {}),
     },
     extensions: options.extensions,
@@ -240,14 +294,27 @@ function buildExtensions(
 // TipTap's drag handle imports its Yjs support (y-tiptap, yjs) whether or not the document is
 // collaborative, so it loads on its own, fetched once the editor module is evaluated: it only
 // appears on hover.
-const loadDragHandle = () =>
-  import("@tiptap/extension-drag-handle-react").then((m) => ({ default: m.DragHandle }));
-const DragHandle = lazy(loadDragHandle);
+const dragHandleChunk = lazyChunk(() =>
+  import("@tiptap/extension-drag-handle-react").then((handle) => ({
+    DragHandle: handle.DragHandle,
+  })),
+);
+type DragHandleModule = NonNullable<ReturnType<typeof dragHandleChunk.value>>;
 if (typeof window !== "undefined") {
   const idle =
     (globalThis as { requestIdleCallback?: (fn: () => void) => void }).requestIdleCallback ??
     ((fn: () => void) => setTimeout(fn, 1000));
-  idle(() => void loadDragHandle().catch(() => {}));
+  idle(() => void dragHandleChunk.load().catch(noop));
+}
+
+// Without the chunk there is no handle. An editor mounted after a failed load tries again.
+function LazyBlockDragHandle(props: Omit<BlockDragHandleProps, "chunk">) {
+  const chunk = useSyncExternalStore(dragHandleChunk.subscribe, dragHandleChunk.get);
+  useEffect(() => {
+    const { status } = dragHandleChunk.get();
+    if (status === "idle" || status === "failed") dragHandleChunk.load().catch(noop);
+  }, []);
+  return chunk.status === "ready" ? <BlockDragHandle {...props} chunk={chunk.value} /> : null;
 }
 
 type HandleState = { block: DragHandleBlock; lineHeight: number | undefined };
@@ -306,23 +373,59 @@ function handleAnchor(dom: Element | null) {
   };
 }
 
+const GRIP_HINTS: readonly HandleHint[] = [
+  { action: "Drag", result: "to move" },
+  { action: "Click", result: "to open menu" },
+];
+
+const addHints = (): readonly HandleHint[] => [
+  { action: "Click", result: "to add below" },
+  { action: isMacOS() ? "Option-click" : "Alt-click", result: "to add a block above" },
+];
+
 // The handle sits at the block's top-left corner; as tall as the block's first line, its content is
 // centred on that line (a heading's is taller than a paragraph's).
+type BlockDragHandleProps = {
+  editor: Editor;
+  content: NonNullable<LydieEditorProps["dragHandle"]>;
+  addButton: ReactNode;
+  renderMenu: LydieEditorProps["renderBlockMenu"];
+  renderHint: LydieEditorProps["renderHandleHint"];
+  chunk: DragHandleModule;
+};
+
 function BlockDragHandle({
   editor,
   content,
+  addButton,
   renderMenu,
-}: {
-  editor: Editor;
-  content: NonNullable<LydieEditorProps["dragHandle"]>;
-  renderMenu: LydieEditorProps["renderBlockMenu"];
-}) {
+  renderHint,
+  chunk: { DragHandle },
+}: BlockDragHandleProps) {
   const [state, setState] = useState<HandleState | null>(null);
   // Set in onNodeChange, which TipTap calls right before it positions the handle.
   const target = useRef<Element | null>(null);
   // The block the handle is on, for the menu.
   const hovered = useRef<{ node: ProseMirrorNode; pos: number } | null>(null);
   const [menu, setMenu] = useState<BlockMenuProps | null>(null);
+  // The menu locks the handle on its block; a handle that goes while it is open (the editor
+  // turned read-only) unlocks it, or the handle would stay frozen on that block.
+  const menuShown = menu !== null;
+  useEffect(() => {
+    if (!menuShown) return;
+    return () => {
+      if (!editor.isDestroyed)
+        editor.view.dispatch(editor.state.tr.setMeta("hideDragHandle", true));
+    };
+  }, [menuShown, editor]);
+  const addBlock = (above: boolean) => {
+    const at = hovered.current;
+    if (!at || !editor.isEditable || editor.state.doc.nodeAt(at.pos) !== at.node) return;
+    const tr = addBlockAt(editor.state, at.pos, above ? "before" : "after");
+    if (!tr) return;
+    editor.view.dispatch(tr);
+    editor.view.focus();
+  };
   // A click (not a drag) on the grip: the block is selected, as in Notion, and the handle stays
   // on it until the menu closes.
   const openMenu = (trigger: HTMLElement) => {
@@ -354,6 +457,13 @@ function BlockDragHandle({
           item.onAction();
         },
       })),
+      align: model.align.map((item) => ({
+        ...item,
+        onAction: () => {
+          close();
+          item.onAction();
+        },
+      })),
       actions: model.actions.map((action) => ({
         ...action,
         onAction: () => {
@@ -371,21 +481,99 @@ function BlockDragHandle({
   // while the handle is on a block (a collaborator typing), and reading its style forces a style
   // recalculation each time.
   const measured = useRef<{ dom: Element; state: HandleState } | null>(null);
-  // On the document, so it runs after TipTap's listener on the handle (see startBlockDrag). The
-  // handle lives beside the ProseMirror root, not inside it.
+  // On the document, bubbling so it runs after TipTap's listener on the handle and takes over its
+  // drag: the handle's block, or the selected blocks it is among. Capturing to see the selection
+  // before TipTap replaces it. The handle lives beside the ProseMirror root, not inside it.
   useEffect(() => {
-    const onDragStart = (event: DragEvent) => {
-      if (editor.isDestroyed || !(event.target instanceof Element)) return;
+    const fromHandle = (event: DragEvent) => {
+      if (editor.isDestroyed || !(event.target instanceof Element)) return false;
       const handle = event.target.closest(".drag-handle");
-      if (handle && editor.view.dom.parentElement?.contains(handle)) startBlockDrag(editor, event);
+      return Boolean(handle && editor.view.dom.parentElement?.contains(handle));
     };
+    let before: Selection | null = null;
+    const onCapture = (event: DragEvent) => {
+      before = fromHandle(event) ? editor.state.selection : null;
+    };
+    const onDragStart = (event: DragEvent) => {
+      const selection = before;
+      before = null;
+      // Without `dragging`, TipTap found nothing to drag.
+      if (!fromHandle(event) || !editor.view.dragging) return;
+      const at = hovered.current;
+      const { doc } = editor.state;
+      if (!at || doc.nodeAt(at.pos) !== at.node) return;
+      const blocks = selection?.$from.doc === doc ? selectedBlocksAt(doc, selection, at.pos) : null;
+      startBlockDrag(editor, event, blocks ?? { from: at.pos, to: at.pos + at.node.nodeSize });
+    };
+    document.addEventListener("dragstart", onCapture, true);
     document.addEventListener("dragstart", onDragStart);
-    return () => document.removeEventListener("dragstart", onDragStart);
+    return () => {
+      document.removeEventListener("dragstart", onCapture, true);
+      document.removeEventListener("dragstart", onDragStart);
+    };
   }, [editor]);
+  const row = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    // useEditor destroys its first editor when its own effect, which runs after ours, comes later
+    // than a tick (a slow first render), and hands out a new one. A destroyed editor still takes
+    // plugins but never gives them back, so StrictMode's second run would add a duplicate.
+    if (editor.isDestroyed) return;
+    const plugin = dragHandlePointer({
+      handle: () => row.current?.parentElement ?? null,
+      block: () => target.current,
+    });
+    editor.registerPlugin(plugin, (added, plugins) => [added, ...plugins]);
+    return () => {
+      if (!editor.isDestroyed) editor.unregisterPlugin(dragHandlePointerKey);
+    };
+  }, [editor]);
+  const height = state?.lineHeight;
+  const hinted = (trigger: ReactElement, hints: readonly HandleHint[]) =>
+    renderHint ? renderHint({ trigger, hints }) : trigger;
+  const grip = (
+    <div
+      className="flex items-center"
+      style={{ height }}
+      {...(renderMenu
+        ? {
+            role: "button",
+            // Shown on hover only; the keyboard has the same actions as shortcuts.
+            tabIndex: -1,
+            "aria-label": "Block options",
+            "aria-haspopup": "menu" as const,
+            onClick: (event: ReactMouseEvent<HTMLElement>) => openMenu(event.currentTarget),
+            onKeyDown: (event: ReactKeyboardEvent<HTMLElement>) => {
+              if (event.key !== "Enter" && event.key !== " ") return;
+              event.preventDefault();
+              openMenu(event.currentTarget);
+            },
+          }
+        : {})}
+    >
+      {typeof content === "function" ? content(state?.block ?? null) : content}
+    </div>
+  );
+  const add = addButton ? (
+    <button
+      type="button"
+      tabIndex={-1}
+      aria-label="Add block"
+      className="flex items-center"
+      style={{ height }}
+      // The handle is draggable: a press on the `+` must not start a drag, nor take the focus
+      // from the text.
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={(event) => addBlock(event.altKey)}
+    >
+      {addButton}
+    </button>
+  ) : null;
   return (
     <DragHandle
       editor={editor}
+      pluginKey={dragHandleKey}
       nested={DRAG_HANDLE_NESTED}
+      computePositionConfig={HANDLE_POSITION}
       getReferencedVirtualElement={() => handleAnchor(target.current)}
       // TipTap hides the handle when a drag ends, but the drop's own transaction has already
       // re-targeted it to whatever block now sits at the dragged block's old position, and a hover
@@ -422,46 +610,73 @@ function BlockDragHandle({
         );
       }}
     >
-      <div
-        className="flex items-center"
-        style={{ height: state?.lineHeight }}
-        {...(renderMenu
-          ? {
-              role: "button",
-              // Shown on hover only; the keyboard has the same actions as shortcuts.
-              tabIndex: -1,
-              "aria-label": "Block options",
-              "aria-haspopup": "menu" as const,
-              onClick: (event: ReactMouseEvent<HTMLElement>) => openMenu(event.currentTarget),
-              onKeyDown: (event: ReactKeyboardEvent<HTMLElement>) => {
-                if (event.key !== "Enter" && event.key !== " ") return;
-                event.preventDefault();
-                openMenu(event.currentTarget);
-              },
-            }
-          : {})}
-      >
-        {typeof content === "function" ? content(state?.block ?? null) : content}
+      <div ref={row} className="flex items-start gap-0.5">
+        {add && hinted(add, addHints())}
+        {renderMenu ? hinted(grip, GRIP_HINTS) : grip}
       </div>
       {menu && renderMenu?.(menu)}
     </DragHandle>
   );
 }
 
+// Content from outside replaces only the blocks that differ, so the selection, the undo history
+// and the node views of the rest stay. Not an edit: no undo step, no update event.
+function replaceContent(editor: Editor, content: JSONContent, atStart: boolean) {
+  let next: ProseMirrorNode;
+  try {
+    next = editor.schema.nodeFromJSON(content);
+  } catch {
+    editor.commands.setContent(content, { emitUpdate: false });
+    return;
+  }
+  const current = editor.state.doc;
+  const start = current.content.findDiffStart(next.content);
+  const tr = editor.state.tr;
+  if (start !== null) {
+    let { a, b } = current.content.findDiffEnd(next.content)!;
+    const overlap = start - Math.min(a, b);
+    if (overlap > 0) {
+      a += overlap;
+      b += overlap;
+    }
+    tr.replace(start, a, next.slice(start, b));
+  }
+  if (atStart) tr.setSelection(TextSelection.atStart(tr.doc));
+  if (!tr.docChanged && !atStart) return;
+  editor.view.dispatch(
+    tr
+      .setMeta("addToHistory", false)
+      .setMeta("preventUpdate", true)
+      // Opening a page is not typing: its bare URLs stay as the file has them.
+      .setMeta("preventAutolink", true),
+  );
+}
+
 // A collaborative document (a Y.Doc) needs the Yjs binding, loaded on first use: until it is in,
-// an empty placeholder stands in (collab documents load asynchronously anyway).
+// an empty placeholder stands in (collab documents load asynchronously anyway). A failed load
+// offers to try again.
 export function LydieEditor(props: LydieEditorProps) {
-  const collaborative = Boolean(props.collab?.ydoc ?? props.ydoc);
-  const [ready, setReady] = useState(collaborationLoaded);
+  const collaborative = Boolean(props.collab?.ydoc);
+  const binding = useSyncExternalStore(collaborationChunk.subscribe, collaborationChunk.get);
   useEffect(() => {
-    if (!collaborative || ready) return;
-    let live = true;
-    void loadCollaboration().then(() => live && setReady(true));
-    return () => {
-      live = false;
-    };
-  }, [collaborative, ready]);
-  if (collaborative && !ready) return <div aria-busy="true" data-editor-loading="" />;
+    if (collaborative && collaborationChunk.get().status === "idle")
+      collaborationChunk.load().catch(noop);
+  }, [collaborative]);
+  if (collaborative && binding.status === "failed")
+    return (
+      <div role="alert" data-editor-load-failed="" className="py-4 text-sm text-gray-500">
+        The editor could not load.{" "}
+        <button
+          type="button"
+          className="underline"
+          onClick={() => void collaborationChunk.load().catch(noop)}
+        >
+          Try again
+        </button>
+      </div>
+    );
+  if (collaborative && binding.status !== "ready")
+    return <div aria-busy="true" data-editor-loading="" />;
   return <EditorWithContent {...props} />;
 }
 
@@ -469,24 +684,11 @@ function EditorWithContent(props: LydieEditorProps) {
   const {
     content,
     autofocus = false,
-    ydocField,
     fullWidth = false,
     className,
     bubbleMenu,
-    bubbleMenuWhenReadOnly = false,
     dragHandle,
   } = props;
-
-  // One function for the menu's lifetime (it is registered once); the prop may change later,
-  // when the person's access is known.
-  const bubbleWhenReadOnly = useRef(bubbleMenuWhenReadOnly);
-  useEffect(() => {
-    bubbleWhenReadOnly.current = bubbleMenuWhenReadOnly;
-  }, [bubbleMenuWhenReadOnly]);
-  const showBubble = useCallback(
-    (bubble: BubbleProps) => shouldShowBubble(bubble, bubbleWhenReadOnly.current),
-    [],
-  );
 
   // Callbacks change on every render; the extensions read the latest ones through this, so the
   // editor is only rebuilt when the Yjs document changes.
@@ -495,20 +697,25 @@ function EditorWithContent(props: LydieEditorProps) {
     latest.set(props);
   });
 
+  // One function for the menu's lifetime (it is registered once); `bubbleMenuWhenReadOnly` may
+  // change later, when the person's access is known.
+  const [showBubble] = useState(
+    () => (bubble: BubbleProps) =>
+      shouldShowBubble(bubble, latest.get().bubbleMenuWhenReadOnly ?? false),
+  );
+
   const [slashStore] = useState(() => createSuggestionStore<SlashCommandItem>());
   const [wikiStore] = useState(() => createSuggestionStore<WikiLinkSuggestion>());
   const [pageStore] = useState(() => createSuggestionStore<WikiLinkSuggestion>());
   const lastContent = useRef<JSONContent | undefined>(content);
 
-  const ydoc = props.collab?.ydoc ?? props.ydoc;
+  const ydoc = props.collab?.ydoc;
   const awareness = props.collab?.awareness;
   const editable = (props.editable ?? true) && !props.collab?.readOnly;
 
   const [extensionsFor] = useState(() => lastByKey<AnyExtension[]>());
   const extensions = extensionsFor([ydoc, awareness], () =>
     buildExtensions(latest, slashStore, wikiStore, pageStore, {
-      ydoc,
-      ydocField,
       collab: props.collab,
       placeholder: props.placeholder,
       hasSlashItems: props.slashItems !== undefined,
@@ -556,17 +763,7 @@ function EditorWithContent(props: LydieEditorProps) {
   useLayoutEffect(() => {
     if (!editor || editor.isDestroyed || ydoc || filled.current === editor) return;
     filled.current = editor;
-    if (content === undefined) return;
-    try {
-      const doc = editor.schema.nodeFromJSON(content);
-      const tr = editor.state.tr
-        .replaceWith(0, editor.state.doc.content.size, doc.content)
-        .setMeta("addToHistory", false)
-        .setMeta("preventUpdate", true);
-      editor.view.dispatch(tr.setSelection(TextSelection.atStart(tr.doc)));
-    } catch {
-      editor.commands.setContent(content, { emitUpdate: false });
-    }
+    if (content !== undefined) replaceContent(editor, content, true);
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- once per editor; later content below
   }, [editor, ydoc]);
 
@@ -579,7 +776,7 @@ function EditorWithContent(props: LydieEditorProps) {
   useEffect(() => {
     if (!editor || ydoc || content === undefined || content === lastContent.current) return;
     lastContent.current = content;
-    editor.commands.setContent(content, { emitUpdate: false });
+    replaceContent(editor, content, false);
   }, [editor, ydoc, content]);
 
   useEffect(() => {
@@ -605,7 +802,7 @@ function EditorWithContent(props: LydieEditorProps) {
   return (
     <LydieEditorSlotsContext.Provider
       value={{
-        renderCodeLanguagePicker: props.renderCodeLanguagePicker,
+        renderCodeBlockToolbar: props.renderCodeBlockToolbar,
         renderEmbed: props.renderEmbed,
       }}
     >
@@ -624,13 +821,13 @@ function EditorWithContent(props: LydieEditorProps) {
           </BubbleMenu>
         )}
         {dragHandle && editable && (
-          <Suspense fallback={null}>
-            <BlockDragHandle
-              editor={editor}
-              content={dragHandle}
-              renderMenu={props.renderBlockMenu}
-            />
-          </Suspense>
+          <LazyBlockDragHandle
+            editor={editor}
+            content={dragHandle}
+            addButton={props.addBlockButton}
+            renderMenu={props.renderBlockMenu}
+            renderHint={props.renderHandleHint}
+          />
         )}
         <EditorContent
           editor={editor}
@@ -642,7 +839,7 @@ function EditorWithContent(props: LydieEditorProps) {
           }
           style={{ "--editor-content-line-start": lineStart } as CSSProperties}
         />
-        <CodeLanguagePickers editor={editor} />
+        <CodeBlockToolbars editor={editor} editable={editable} />
         {editable && (
           <TableControls editor={editor} container={root} renderHandle={props.renderTableHandle} />
         )}

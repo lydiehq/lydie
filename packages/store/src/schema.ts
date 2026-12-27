@@ -18,6 +18,7 @@ export const SYNCED_TABLES = [
   "links",
   "attachments",
   "threads",
+  "favorites",
   "databases",
   "database_properties",
   "database_views",
@@ -27,7 +28,7 @@ export function createSchema(mode: StoreMode = "local") {
   const shared = { localOnly: mode === "local" };
   const local = { localOnly: true };
   return new Schema({
-    // ---- Shared with the core (Postgres has the same columns).
+    // Shared with the core (Postgres has the same columns).
     workspaces: new Table(
       {
         name: column.text,
@@ -156,7 +157,7 @@ export function createSchema(mode: StoreMode = "local") {
         source_block_id: column.text,
         // The frontmatter property a link comes from (a [[link]] or relation value); null in the body.
         source_property: column.text,
-        // "link" | "embed" (older rows: "wikilink" | "markdown" | "embed", read as links).
+        // "link" | "embed"
         kind: column.text,
         // "wikilink" | "markdown"
         syntax: column.text,
@@ -222,6 +223,13 @@ export function createSchema(mode: StoreMode = "local") {
       { ...shared, indexes: { document: ["document_id", "created_at"] } },
     ),
 
+    // The person's favorite documents, listed by id (version 7: the order added). The core keeps
+    // them per user and syncs each person only theirs, so there is no user column.
+    favorites: new Table(
+      { workspace_id: column.text, document_id: column.text, created_at: column.text },
+      { ...shared, indexes: { workspace: ["workspace_id"], document: ["document_id"] } },
+    ),
+
     // Databases (see @lydie/contract's database entities). id = the database document's id.
     databases: new Table(
       {
@@ -272,7 +280,7 @@ export function createSchema(mode: StoreMode = "local") {
       { ...shared, indexes: { database: ["database_id", "sort_key"] } },
     ),
 
-    // ---- Device-only.
+    // Device-only.
     // Markdown body per document (id = document id). In local mode a cache of the file; never synced.
     document_bodies: new Table(
       {

@@ -17,7 +17,6 @@ export type WindowBootstrap = {
   app: AppInfo;
   window: WindowState;
   update: UpdateState;
-  deepLinkScheme: string | null;
   // `windows.open({ route })`: what the window shows first.
   route?: WindowRoute | null;
 };

@@ -1,7 +1,7 @@
 // The desktop app's privacy settings: the app lock (LYD-383) and privacy mode (LYD-382), which
 // leaves the app's windows out of screenshots, screen recordings, screen sharing and window
 // previews. Nothing where the shell cannot do them.
-import { useApp } from "@lydie/plugin-api";
+import { useApp, useAsyncAction } from "@lydie/plugin-api";
 import { SettingsCard, SettingsRow, SettingsSection, Switch } from "@lydie/plugin-api/ui";
 import { useEffect, useState } from "react";
 
@@ -19,6 +19,13 @@ export function PrivacySection() {
       live = false;
     };
   }, [control]);
+  // One change at a time, so a failure puts back what was there before it.
+  const change = useAsyncAction(async (blocked: boolean) => {
+    if (!control || !state) return;
+    const before = state;
+    setState({ ...before, blocked });
+    await control.setBlocked(blocked).catch(() => setState(before));
+  });
   if (!app.appLock && !(control && state)) return null;
   return (
     <SettingsSection title="Privacy" description="Applies to this device.">
@@ -37,10 +44,7 @@ export function PrivacySection() {
               aria-label="Hide from screen sharing"
               isSelected={state.blocked}
               isDisabled={!state.supported}
-              onChange={async (blocked) => {
-                setState({ ...state, blocked });
-                await control.setBlocked(blocked).catch(() => setState(state));
-              }}
+              onChange={(blocked) => void change.run(blocked)}
             />
           </SettingsRow>
         )}

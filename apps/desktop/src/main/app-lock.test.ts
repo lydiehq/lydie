@@ -121,4 +121,18 @@ describe("AppLock", () => {
     await expect(lock.update({ idleMinutes: 1 })).rejects.toThrow("Unlock");
     await expect(lock.remove("2468")).rejects.toThrow("Unlock");
   });
+
+  it("counts tries sent together one after another", async () => {
+    let now = 1_000;
+    const { file } = await lockWith();
+    const lock = new AppLock({ file, now: () => now });
+    const tries = ["0000", "1111", "2222", "3333", "4444", "2468"].map((secret) =>
+      lock.unlock(secret),
+    );
+    // The fifth wrong try starts the wait, so the right one sent with them is refused too.
+    expect(await Promise.all(tries)).toEqual([false, false, false, false, false, false]);
+    expect(lock.state()).toMatchObject({ locked: true, retryAt: 31_000 });
+    now = 31_000;
+    expect(await lock.unlock("2468")).toBe(true);
+  }, 30_000);
 });

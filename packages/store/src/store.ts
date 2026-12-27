@@ -9,11 +9,10 @@ import type {
 } from "@lydie/contract";
 import { uuidFloor } from "@lydie/contract";
 import type { Db, Search, VersionStore } from "@lydie/runtime";
-import type { CommonPowerSyncDatabase, DifferentialWatchedQuery } from "@powersync/common";
+import type { CommonPowerSyncDatabase } from "@powersync/common";
 
 import { createChanges } from "./changes.ts";
 import { coalescedRerun, DEFAULT_COALESCE_MS } from "./coalesce.ts";
-import { rebuildDerived } from "./derived.ts";
 import { createViews } from "./live-view.ts";
 import type { LiveView, ViewParams } from "./live-view.ts";
 import { migrate } from "./migrations.ts";
@@ -44,7 +43,13 @@ export type FileIndexEntry = {
   indexedAt: string;
 };
 
-export type UploadState = "local" | "uploading" | "uploaded" | "failed";
+// "failed" is retried; "rejected" (the server will never take these bytes) is not, and does not
+// count as pending.
+export type UploadState = "local" | "uploading" | "uploaded" | "failed" | "rejected";
+
+// The table's CHECK predates "rejected": it is stored as "failed" with this prefix on the error.
+const REJECTED_PREFIX = "rejected: ";
+const IS_REJECTED = `(state = 'failed' AND error LIKE '${REJECTED_PREFIX}%')`;
 
 export type AttachmentUpload = {
   id: string;
@@ -82,8 +87,7 @@ export type LiveQuery<T> = {
 export type WatchOptions = {
   // Re-run window. `live`/`liveView`: the first change after a quiet window re-runs at once (a
   // single edit paints in the same frame), later changes in the window collapse into one run at
-  // its end (see coalesce.ts). Default `watchThrottleMs` of the store, else 0. `watch`
-  // (PowerSync's differential watch) uses it as a trailing throttle, default 0.
+  // its end (see coalesce.ts). Default `watchThrottleMs` of the store, else 0.
   throttleMs?: number;
 };
 
@@ -103,7 +107,6 @@ export type Store = {
 
   query<T>(query: StoreQuery<T>): Promise<T[]>;
   // A live query. Unchanged rows keep their object identity between emissions. Call `close()`.
-  watch<T>(query: StoreQuery<T>, options?: WatchOptions): DifferentialWatchedQuery<T>;
   live<T>(query: StoreQuery<T>, options?: WatchOptions): LiveQuery<T>;
 
   // A database view's rows (filtered, sorted, grouped, windowed) with group counts. See
@@ -119,10 +122,7 @@ export type Store = {
   };
 
   fileIndex: {
-    get(id: string): Promise<FileIndexEntry | null>;
-    getByPath(workspaceId: string, path: string): Promise<FileIndexEntry | null>;
     list(workspaceId: string): Promise<FileIndexEntry[]>;
-    put(entry: FileIndexEntry): Promise<void>;
     // Many entries in one transaction (an index of a whole folder).
     putMany(entries: readonly FileIndexEntry[]): Promise<void>;
     remove(id: string): Promise<void>;
@@ -151,6 +151,7 @@ export type Store = {
     get(id: string): Promise<AttachmentUpload | null>;
     list(options?: { state?: UploadState }): Promise<AttachmentUpload[]>;
     set(id: string, state: UploadState, error?: string | null): Promise<void>;
+    remove(id: string): Promise<void>;
   };
 
   // Per-document conflict flags raised by the sync peer or the file bridge.
@@ -182,11 +183,6 @@ export type Store = {
     remove(id: string): Promise<void>;
   };
 
-  // Rebuild rule. "search": drop and recreate the derived search tables from the current rows.
-  // "index": also empty every table that is an index of the folder (documents, bodies, links,
-  // blocks, file index, Yjs cache) so the file bridge can re-index it. Local mode only.
-  rebuild(options?: { scope?: "search" | "index" }): Promise<void>;
-
   // Housekeeping kept off the open path (pruning the history journal and the activity log;
   // emptying a local store's upload queue), started `maintenanceDelayMs` after open. Settles
   // when it is done, or at `close()` if it never started. Never rejects.
@@ -194,20 +190,6 @@ export type Store = {
 
   close(): Promise<void>;
 };
-
-const INDEX_TABLES = [
-  "documents",
-  "document_bodies",
-  "links",
-  "blocks",
-  "file_index",
-  "yjs_updates",
-  "yjs_snapshots",
-  // Rebuilt from the .base files.
-  "databases",
-  "database_properties",
-  "database_views",
-] as const;
 
 const FILE_INDEX_COLUMNS = "id, workspace_id, path, mtime, size, hash, lca, indexed_at";
 
@@ -225,17 +207,19 @@ function toFileIndexEntry(row: Record<string, unknown>): FileIndexEntry {
 }
 
 function toUpload(row: Record<string, unknown>): AttachmentUpload {
+  const error = (row.error as string | null) ?? null;
+  const rejected = row.state === "failed" && error?.startsWith(REJECTED_PREFIX) === true;
   return {
     id: String(row.id),
-    state: row.state as UploadState,
-    error: (row.error as string | null) ?? null,
+    state: rejected ? "rejected" : (row.state as UploadState),
+    error: rejected ? error!.slice(REJECTED_PREFIX.length) : error,
     attempts: Number(row.attempts),
     updatedAt: String(row.updated_at),
   };
 }
 
 export type CreateStoreOptions = {
-  // Applied to `watch`/`live`/`liveView` when not given per query (see WatchOptions).
+  // Applied to `live`/`liveView` when not given per query (see WatchOptions).
   watchThrottleMs?: number;
   // The history journal (agent sessions, session undo) keeps this much; pruned after open
   // (`maintenance`). Default: 30 days and at most 50,000 entries.
@@ -324,13 +308,6 @@ export async function createStore(
 
   const run = async <T>(q: StoreQuery<T>) =>
     (await db.getAll<Record<string, unknown>>(q.sql, [...q.parameters])).map(q.map);
-
-  const watch = <T>(q: StoreQuery<T>, watchOptions?: WatchOptions) =>
-    db.query<T>({ sql: q.sql, parameters: q.parameters, mapper: q.map }).differentialWatch({
-      rowComparator: { keyBy: q.key, compareBy: (row) => JSON.stringify(row) },
-      throttleMs: watchOptions?.throttleMs ?? options.watchThrottleMs ?? 0,
-      ...(q.tables ? { triggerOnTables: [...q.tables] } : {}),
-    });
 
   // The tables a statement reads depend on its SQL, not its parameters: resolved once per
   // statement, so a live query for another document starts with one round trip, not two.
@@ -446,7 +423,8 @@ export async function createStore(
   const counts: StatusSource["counts"] = async () => {
     const row = await db.get<{ ops: number; files: number; conflicts: number }>(
       `SELECT (SELECT count(*) FROM operation_log) AS ops,
-              (SELECT count(*) FROM attachment_uploads WHERE state != 'uploaded') AS files,
+              (SELECT count(*) FROM attachment_uploads
+                 WHERE state != 'uploaded' AND NOT ${IS_REJECTED}) AS files,
               (SELECT count(*) FROM doc_conflicts) AS conflicts`,
     );
     return { ops: Number(row.ops), files: Number(row.files), conflicts: Number(row.conflicts) };
@@ -466,6 +444,7 @@ export async function createStore(
 
   const views = createViews(db);
 
+  let closing: Promise<void> | null = null;
   const store: Store = {
     db,
     mode,
@@ -484,7 +463,6 @@ export async function createStore(
     outgoingLinks: (sourceId) => run(queries.outgoingLinks(sourceId)),
 
     query: run,
-    watch,
     live,
     queryView: views.queryView,
     yjs: createYjsStore(db),
@@ -496,35 +474,12 @@ export async function createStore(
     status,
 
     fileIndex: {
-      async get(id) {
-        const row = await db.getOptional<Record<string, unknown>>(
-          `SELECT ${FILE_INDEX_COLUMNS} FROM file_index WHERE id = ?`,
-          [id],
-        );
-        return row ? toFileIndexEntry(row) : null;
-      },
-      async getByPath(workspaceId, path) {
-        const row = await db.getOptional<Record<string, unknown>>(
-          `SELECT ${FILE_INDEX_COLUMNS} FROM file_index WHERE workspace_id = ? AND path = ?`,
-          [workspaceId, path],
-        );
-        return row ? toFileIndexEntry(row) : null;
-      },
       async list(workspaceId) {
         const rows = await db.getAll<Record<string, unknown>>(
           `SELECT ${FILE_INDEX_COLUMNS} FROM file_index WHERE workspace_id = ? ORDER BY path`,
           [workspaceId],
         );
         return rows.map(toFileIndexEntry);
-      },
-      async put(e) {
-        await db.writeTransaction(async (tx) => {
-          await tx.execute("DELETE FROM file_index WHERE id = ?", [e.id]);
-          await tx.execute(
-            `INSERT INTO file_index (${FILE_INDEX_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-            [e.id, e.workspaceId, e.path, e.mtime, e.size, e.hash, e.lca, e.indexedAt],
-          );
-        });
       },
       async putMany(entries) {
         if (entries.length === 0) return;
@@ -599,10 +554,19 @@ export async function createStore(
         return row ? toUpload(row) : null;
       },
       async list(listOptions) {
+        const state = listOptions?.state;
+        const where =
+          state === undefined
+            ? ""
+            : state === "rejected"
+              ? `WHERE ${IS_REJECTED}`
+              : state === "failed"
+                ? `WHERE state = 'failed' AND NOT ${IS_REJECTED}`
+                : "WHERE state = ?";
         const rows = await db.getAll<Record<string, unknown>>(
           `SELECT id, state, error, attempts, updated_at FROM attachment_uploads
-           WHERE ? IS NULL OR state = ? ORDER BY updated_at, id`,
-          [listOptions?.state ?? null, listOptions?.state ?? null],
+           ${where} ORDER BY updated_at, id`,
+          where === "WHERE state = ?" ? [state] : [],
         );
         return rows.map(toUpload);
       },
@@ -615,8 +579,18 @@ export async function createStore(
            VALUES (?, ?, ?, ?, ?)
            ON CONFLICT (id) DO UPDATE SET state = excluded.state, error = excluded.error,
              updated_at = excluded.updated_at, attempts = attempts + ?`,
-          [id, state, error, started, now, started],
+          [
+            id,
+            state === "rejected" ? "failed" : state,
+            state === "rejected" ? `${REJECTED_PREFIX}${error ?? ""}` : error,
+            started,
+            now,
+            started,
+          ],
         );
+      },
+      async remove(id) {
+        await db.execute("DELETE FROM attachment_uploads WHERE id = ?", [id]);
       },
     },
 
@@ -691,31 +665,21 @@ export async function createStore(
       },
     },
 
-    async rebuild(rebuildOptions) {
-      if ((rebuildOptions?.scope ?? "search") === "index") {
-        if (mode !== "local") {
-          // Emptying synced tables would queue deletes for upload.
-          throw new Error('rebuild({ scope: "index" }) is only allowed in local mode');
-        }
-        await db.writeTransaction(async (tx) => {
-          for (const table of INDEX_TABLES) await tx.execute(`DELETE FROM ${table}`);
-        });
-      }
-      await rebuildDerived(db);
-    },
-
     maintenance,
 
-    async close() {
-      if (maintenanceTimer) {
-        clearTimeout(maintenanceTimer);
-        maintenanceTimer = null;
-        skipMaintenance();
-      }
-      await maintenance;
-      changes.close();
-      status.close();
-      await db.close();
+    close() {
+      closing ??= (async () => {
+        if (maintenanceTimer) {
+          clearTimeout(maintenanceTimer);
+          maintenanceTimer = null;
+          skipMaintenance();
+        }
+        await maintenance;
+        changes.close();
+        status.close();
+        await db.close();
+      })();
+      return closing;
     },
   };
   return store;

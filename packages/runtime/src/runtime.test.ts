@@ -4,7 +4,7 @@ import { isUuid, LydieError } from "@lydie/contract";
 
 import { createMemoryPorts } from "./memory/index.ts";
 import { createRuntime } from "./runtime.ts";
-import { applyEdits, extractLinks, linkKey } from "./text.ts";
+import { applyEdits } from "./text.ts";
 import { createUuidGenerator } from "./uuid.ts";
 
 const WS = "ws1";
@@ -242,24 +242,6 @@ describe("helpers", () => {
     const ids = Array.from({ length: 50 }, () => ids_.uuid());
     expect([...ids].sort()).toEqual(ids);
     expect(new Set(ids).size).toBe(50);
-  });
-
-  it("extracts links outside code", () => {
-    const md = "[[A]] ![[B#h]] [x](../C.md#y) [w](https://x.y) ![i](img.png)\n```\n[[D]]\n```\n";
-    const none = { heading: null, blockId: null, sourceBlockId: null };
-    expect(extractLinks(md)).toEqual([
-      { kind: "link", syntax: "wikilink", target: "A", ...none },
-      { kind: "embed", syntax: "wikilink", target: "B", ...none, heading: "h" },
-      { kind: "link", syntax: "markdown", target: "../C.md", ...none, heading: "y" },
-    ]);
-    expect(linkKey("Notes/Ideas.md")).toBe("ideas");
-  });
-
-  it("applies edits with replaceAll", () => {
-    expect(applyEdits("a a", [{ oldStr: "a", newStr: "b", replaceAll: true }])).toEqual({
-      markdown: "b b",
-      warnings: [],
-    });
   });
 
   it("prepends and appends blocks, also to an empty body", () => {

@@ -7,6 +7,12 @@ import { Actor, Timestamp, Uuid, WorkspaceId } from "./entities.ts";
 export const LYDIE_VERSION = "2026-11-12";
 export const LYDIE_VERSION_HEADER = "Lydie-Version";
 
+// Lydie's own apps name themselves and their version ("desktop/2.0.0-alpha.12"), so the hosted API
+// can refuse a build too old to sync safely instead of applying what it sends wrongly.
+export const LYDIE_CLIENT_HEADER = "Lydie-Client";
+// The error code of that refusal (HTTP 426). The app keeps its changes and asks to be updated.
+export const CLIENT_OUTDATED = "client_outdated";
+
 // Stripe-style version change module: handlers only exist at head; each breaking change describes
 // how to convert head responses and events back to the previous version.
 export type VersionChange = {

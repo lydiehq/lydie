@@ -18,9 +18,9 @@ import {
 import { memo, useState } from "react";
 import type { ReactNode } from "react";
 
-import { FRESH_ROW, useFreshRow, useFreshStyle } from "../AgentRun.tsx";
 import { useCoarsePointer } from "../coarse-pointer.ts";
 import { useViewContext } from "../context.tsx";
+import { FRESH_ROW, useFreshRow, useFreshStyle } from "../fresh-row.ts";
 import { barShare, barWidth } from "../skeleton.tsx";
 import type { Column } from "../view-model.ts";
 
@@ -314,11 +314,11 @@ function OpenButton({ id, name, peeked }: { id: string; name: string; peeked: bo
       variant="secondary"
       size="xs"
       excludeFromTabOrder
-      aria-label={peeked ? `Close ${name}` : `Open ${name} to the side`}
-      onPress={() => (peeked ? closePeek() : peekRow(id))}
+      aria-label={`Close ${name}`}
+      onPress={closePeek}
     >
-      {peeked && <LayoutRightRegular aria-hidden />}
-      {peeked ? "Close" : "Open"}
+      <LayoutRightRegular aria-hidden />
+      Close
     </Button>
   );
 }

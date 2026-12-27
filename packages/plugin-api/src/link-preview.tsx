@@ -2,7 +2,7 @@
 // content comes from a `links.register({ kind: "preview" })` contribution, so a plugin owns what
 // a preview shows and every list gets the same card.
 import { FloatingCard } from "@lydie/ui";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { FocusEvent, KeyboardEvent, PointerEvent, ReactNode } from "react";
 
 import { ContributionBoundary } from "./contribution-boundary.tsx";
@@ -44,6 +44,7 @@ export function useHoverPreview(
   const [anchorEl, setAnchorEl] = useState<HTMLElement | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const keyboard = useRef(false);
+  const overCard = useRef(false);
 
   const clear = () => {
     if (timer.current) clearTimeout(timer.current);
@@ -51,6 +52,7 @@ export function useHoverPreview(
   };
   const show = (el: HTMLElement, delay: number) => {
     clear();
+    overCard.current = false;
     timer.current = setTimeout(() => setAnchorEl(el), delay);
   };
   const hide = (delay: number) => {
@@ -59,10 +61,7 @@ export function useHoverPreview(
   };
   useEffect(() => clear, []);
 
-  const anchor = useCallback(
-    () => (anchorEl?.isConnected ? anchorEl.getBoundingClientRect() : null),
-    [anchorEl],
-  );
+  const anchor = () => (anchorEl?.isConnected ? anchorEl.getBoundingClientRect() : null);
 
   const trigger: HoverPreviewTrigger = {
     onPointerEnter: (event) => {
@@ -103,8 +102,24 @@ export function useHoverPreview(
         className={DOC_CARD_CLASS}
         role="dialog"
         aria-label="Link preview"
-        onPointerEnter={clear}
-        onPointerLeave={() => hide(PREVIEW_CLOSE_DELAY)}
+        onPointerEnter={() => {
+          overCard.current = true;
+          clear();
+        }}
+        onPointerLeave={() => {
+          overCard.current = false;
+          hide(PREVIEW_CLOSE_DELAY);
+        }}
+        onBlur={(event) => {
+          // Focus going nowhere under the pointer is a click on the card's text.
+          const next = event.relatedTarget as Node | null;
+          if (
+            next ? event.currentTarget.contains(next) || anchorEl.contains(next) : overCard.current
+          )
+            return;
+          keyboard.current = false;
+          hide(0);
+        }}
         onKeyDown={(event) => {
           if (event.key === "Escape") {
             setAnchorEl(null);

@@ -4,6 +4,7 @@ import { Editor } from "@tiptap/core";
 import type { JSONContent } from "@tiptap/core";
 import { TextSelection } from "@tiptap/pm/state";
 
+import { getActiveBlockType, getBlockTypeLabel } from "../formatting";
 import { blockMenuFor } from "../react/block-menu";
 import { createLydieExtensions } from "./index";
 import { turnIntoTargets, turnIntoTypeOf } from "./turn-into";
@@ -69,6 +70,18 @@ function turn(content: JSONContent, at: string, type: TurnIntoType) {
   caretIn(target, at);
   expect(target.commands.turnInto(type)).toBe(true);
   return target;
+}
+
+// Types like a user: each character goes through the input-rule plugin first.
+function type(target: Editor, value: string) {
+  for (const char of value) {
+    const { view } = target;
+    const { from, to } = view.state.selection;
+    const handled = view.someProp("handleTextInput", (f) =>
+      f(view, from, to, char, () => view.state.tr.insertText(char, from, to)),
+    );
+    if (!handled) view.dispatch(view.state.tr.insertText(char, from, to));
+  }
 }
 
 function press(target: Editor, key: string) {
@@ -205,6 +218,56 @@ describe("toggles", () => {
     expect(blocks(target)).toEqual([toggle("open", p("one"), p())]);
   });
 
+  it("Enter in the middle of an open toggle's line splits it inside the toggle", () => {
+    const target = createEditor(doc(toggle("open", p("onetwo"), p("under"))));
+    caretIn(target, "onetwo", 3);
+    press(target, "Enter");
+    expect(blocks(target)).toEqual([toggle("open", p("one"), p("two"), p("under"))]);
+  });
+
+  describe("Enter at the start of a toggle's line moves the toggle down a line", () => {
+    const cases: [string, JSONContent, JSONContent[]][] = [
+      [
+        "closed toggle",
+        doc(toggle("closed", p("line"), p("hidden"))),
+        [toggle("closed", p()), toggle("closed", p("line"), p("hidden"))],
+      ],
+      [
+        "open toggle",
+        doc(p("before"), toggle("open", p("line"), p("under"))),
+        [p("before"), toggle("closed", p()), toggle("open", p("line"), p("under"))],
+      ],
+      [
+        "toggle heading",
+        doc(toggle("closed", h(2, "line"), p("hidden"))),
+        [p(), toggle("closed", h(2, "line"), p("hidden"))],
+      ],
+      [
+        "nested toggle",
+        doc(toggle("open", p("outer"), toggle("closed", p("line"), p("hidden")))),
+        [
+          toggle(
+            "open",
+            p("outer"),
+            toggle("closed", p()),
+            toggle("closed", p("line"), p("hidden")),
+          ),
+        ],
+      ],
+    ];
+    for (const [name, content, expected] of cases) {
+      it(name, () => {
+        const target = createEditor(content);
+        caretIn(target, "line");
+        expect(press(target, "Enter")).toBe(true);
+        expect(blocks(target)).toEqual(expected);
+        const { $from } = target.state.selection;
+        expect($from.parent.textContent).toBe("line");
+        expect($from.parentOffset).toBe(0);
+      });
+    }
+  });
+
   it("Enter in an empty toggle turns it into text", () => {
     const target = createEditor(doc(toggle("closed", p())));
     caretIn(target, "");
@@ -231,11 +294,146 @@ describe("toggles", () => {
     expect(target.state.selection.$from.parent.textContent).toBe("after");
   });
 
+  it("`# ` at the start of a toggle's line makes a toggle heading, as Notion does", () => {
+    const empty = createEditor(doc(toggle("closed", p())));
+    caretIn(empty, "");
+    type(empty, "# ");
+    expect(blocks(empty)).toEqual([toggle("closed", { type: "heading", attrs: { level: 1 } })]);
+    empty.destroy();
+    const filled = createEditor(doc(toggle("closed", p("line"))));
+    caretIn(filled, "line");
+    type(filled, "# ");
+    expect(blocks(filled)).toEqual([toggle("closed", h(1, "line"))]);
+  });
+
   it("Mod-Alt-7 on a toggle's line unwraps it whole", () => {
     const target = createEditor(doc(toggle("open", p("line"), p("body"))));
     caretIn(target, "line");
     target.commands.toggleFoldableCallout();
     expect(blocks(target)).toEqual([p("line"), p("body")]);
+  });
+});
+
+describe("below the last block of a container", () => {
+  const cell = (type: string, value: string): JSONContent => ({ type, content: [p(value)] });
+  const table: JSONContent = {
+    type: "table",
+    content: [
+      { type: "tableRow", content: [cell("tableHeader", "h1"), cell("tableHeader", "h2")] },
+      { type: "tableRow", content: [cell("tableCell", "a"), cell("tableCell", "b")] },
+    ],
+  };
+  const code: JSONContent = { type: "codeBlock", attrs: { language: null }, content: [text("x")] };
+  const embed: JSONContent = { type: "embed", attrs: { target: "Page" } };
+  const quote = (...content: JSONContent[]): JSONContent => ({ type: "blockquote", content });
+
+  // Through the schema: tables and embeds gain their default attributes.
+  const same = (target: Editor, expected: JSONContent[]) =>
+    expect(target.state.doc.toJSON()).toEqual(
+      target.schema.nodeFromJSON(doc(...expected)).toJSON(),
+    );
+
+  // happy-dom has no layout: every caret is on its textblock's last line.
+  function editorAt(content: JSONContent, at: string, offset: number) {
+    const target = createEditor(content);
+    target.view.endOfTextblock = () => true;
+    caretIn(target, at, offset);
+    return target;
+  }
+
+  const cases: [string, JSONContent, string, number, string, JSONContent[]][] = [
+    [
+      "ArrowDown from any cell of a table's last row",
+      doc(toggle("open", p("line"), table), p("after")),
+      "a",
+      0,
+      "ArrowDown",
+      [toggle("open", p("line"), table, p()), p("after")],
+    ],
+    [
+      "ArrowRight at the end of a table's last cell",
+      doc(quote(p("q"), table), p("after")),
+      "b",
+      1,
+      "ArrowRight",
+      [quote(p("q"), table, p()), p("after")],
+    ],
+    [
+      "ArrowRight at the end of a code block",
+      doc(toggle("open", p("line"), code), p("after")),
+      "x",
+      1,
+      "ArrowRight",
+      [toggle("open", p("line"), code, p()), p("after")],
+    ],
+    [
+      "ArrowDown from a closed toggle's line",
+      doc(toggle("open", p("line"), toggle("closed", p("inner"), p("hidden"))), p("after")),
+      "inner",
+      5,
+      "ArrowDown",
+      [toggle("open", p("line"), toggle("closed", p("inner"), p("hidden")), p()), p("after")],
+    ],
+  ];
+  for (const [name, content, at, offset, key, expected] of cases) {
+    it(`${name} stops in a new paragraph inside the container`, () => {
+      const target = editorAt(content, at, offset);
+      expect(press(target, key)).toBe(true);
+      same(target, expected);
+      const { $from } = target.state.selection;
+      expect($from.parent.type.name).toBe("paragraph");
+      expect($from.node(1).type.name).toBe(expected[0]!.type!);
+      expect($from.depth).toBe(2);
+    });
+  }
+
+  it("ArrowDown from a selected embed stops below it", () => {
+    const target = createEditor(doc(toggle("open", p("line"), embed), p("after")));
+    target.commands.setNodeSelection(1 + "line".length + 2);
+    expect(press(target, "ArrowDown")).toBe(true);
+    same(target, [toggle("open", p("line"), embed, p()), p("after")]);
+  });
+
+  it("goes to the next block inside the container when the table is not last", () => {
+    const content = doc(toggle("open", p("line"), table, p("next")), p("after"));
+    const target = editorAt(content, "b", 1);
+    press(target, "ArrowDown");
+    same(target, content.content!);
+    expect(target.state.selection.$from.parent.textContent).toBe("next");
+  });
+
+  it("removes the paragraph when the caret leaves it unused, and keeps it once typed in", () => {
+    const content = doc(toggle("open", p("line"), table), p("after"));
+    const left = editorAt(content, "b", 1);
+    press(left, "ArrowDown");
+    caretIn(left, "after");
+    same(left, content.content!);
+    // Neither the paragraph nor its removal was an undo step.
+    expect(left.can().undo()).toBe(false);
+    left.destroy();
+
+    const typed = editorAt(content, "b", 1);
+    press(typed, "ArrowDown");
+    type(typed, "new");
+    caretIn(typed, "after");
+    same(typed, [toggle("open", p("line"), table, p("new")), p("after")]);
+  });
+
+  it("a click below the last block inside the container stops there too", () => {
+    const target = createEditor(doc(toggle("open", p("line"), table), p("after")));
+    const tablePos = 1 + "line".length + 2;
+    const box = (top: number, bottom: number) => () => new DOMRect(0, top, 600, bottom - top);
+    (target.view.nodeDOM(0) as HTMLElement).getBoundingClientRect = box(0, 140);
+    (target.view.nodeDOM(tablePos) as HTMLElement).getBoundingClientRect = box(30, 120);
+    const click = (y: number) =>
+      target.view.someProp("handleClick", (f) =>
+        f(target.view, tablePos + 5, new MouseEvent("click", { clientX: 40, clientY: y })),
+      ) ?? false;
+    // On the table itself: left alone.
+    expect(click(100)).toBe(false);
+    expect(click(125)).toBe(true);
+    same(target, [toggle("open", p("line"), table, p()), p("after")]);
+    expect(target.state.selection.$from.depth).toBe(2);
   });
 });
 
@@ -285,4 +483,45 @@ describe("block menu", () => {
       .onAction();
     expect(blocks(target)).toEqual([p("x")]);
   });
+});
+
+describe("block type control", () => {
+  // A text selection from the start of `from`'s block to the end of `to`'s.
+  function select(target: Editor, from: string, to: string) {
+    const starts: Record<string, number> = {};
+    target.state.doc.descendants((node, pos) => {
+      if (node.isTextblock) starts[node.textContent] ??= pos + 1;
+    });
+    const anchor = starts[from]!;
+    const head = starts[to]! + to.length;
+    target.view.dispatch(
+      target.state.tr.setSelection(TextSelection.create(target.state.doc, anchor, head)),
+    );
+  }
+
+  it("names one kind for blocks of one kind", () => {
+    const target = createEditor(doc(toggle("closed", p("a")), toggle("closed", p("b"))));
+    select(target, "a", "b");
+    expect(getActiveBlockType(target).id).toBe("toggle");
+    expect(getBlockTypeLabel(target)).toBe("Toggle list");
+  });
+
+  it.each([
+    [
+      "a toggle list and a toggle heading",
+      doc(toggle("closed", p("a")), toggle("closed", h(1, "b"))),
+      "toggle",
+    ],
+    ["text and a heading", doc(p("a"), h(1, "b")), "paragraph"],
+    ["a heading and text", doc(h(2, "a"), p("b")), "heading2"],
+    ["a list and text", doc(ul(li(p("a"))), p("b")), "bulletList"],
+  ])(
+    "says Multiple types for %s and checks the first block's kind, as Notion",
+    (_name, content, first) => {
+      const target = createEditor(content);
+      select(target, "a", "b");
+      expect(getBlockTypeLabel(target)).toBe("Multiple types");
+      expect(getActiveBlockType(target).id).toBe(first);
+    },
+  );
 });

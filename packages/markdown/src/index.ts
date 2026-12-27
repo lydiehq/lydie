@@ -8,6 +8,7 @@ import { serializeBody } from "./serialize";
 export { schema } from "./schema";
 export type { MarkName, NodeName } from "./schema";
 export { parse } from "./parse";
+export { reparse } from "./reparse";
 export type { Fallback, Hints, ParseResult, Span } from "./parse";
 export { save } from "./save";
 export type { SaveInput, SaveResult } from "./save";
@@ -17,9 +18,21 @@ export { merge3 } from "./merge";
 export type { MergeResult, TextConflict } from "./merge";
 export { assignBlockId, extract, plainText, rewriteLinks } from "./extract";
 export { columnShares } from "./columns";
+export {
+  IMAGE_ALIGNS,
+  imageWidthOf,
+  joinImageAlt,
+  readImageAlias,
+  splitImageAlt,
+  withImageWidth,
+  writeImageAlias,
+} from "./image-size";
+export type { ImageAlign, ImageOptions } from "./image-size";
+export { MAX_TABLE_COLUMN_WIDTH, tableColumnWidths } from "./table-widths";
 export type { BlockIdRef, BlockInfo, Extracted, HeadingInfo, LinkKind, LinkRef } from "./extract";
 export { importDoc, normalizeForMarkdown } from "./normalize";
 export type { DocInput } from "./normalize";
+export { splitFrontmatter } from "./frontmatter";
 export type { Frontmatter, Properties } from "./frontmatter";
 
 // Canonical Markdown for a document that has no source yet (a new file, an export).

@@ -15,12 +15,6 @@ export type TitleBarInset = {
   corner: number;
 };
 
-// The icon buttons of the top row (sidebar and panel toggles, back and forward, new tab): a
-// squircle where the browser draws one, which takes a larger radius than a round corner to look
-// slightly rounder; elsewhere a plain rounded square.
-export const topRowButtonClass =
-  "[--button-radius:var(--radius-lg)] supports-[corner-shape:squircle]:[--button-radius:0.875rem] supports-[corner-shape:squircle]:[corner-shape:squircle]";
-
 // The rows along the window's top (tab rows, the right panel's tabs, the sidebar's row for the
 // window buttons) are this tall. A drawn title bar that is taller puts the difference above them
 // (`topRowPad`), so the tabs keep clear of the window's edge; it is part of the row, so it drags

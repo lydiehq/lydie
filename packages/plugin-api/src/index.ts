@@ -4,22 +4,28 @@ export * from "./react.tsx";
 export * from "./workspace.ts";
 export { ContributionBoundary } from "./contribution-boundary.tsx";
 export * from "./document-slots.tsx";
-export * from "./document-head.tsx";
+export * from "./document-scroller.tsx";
 export * from "./link-preview.tsx";
 export * from "./doc-card.tsx";
 export * from "./doc-summary.ts";
 export * from "./doc-marks.ts";
 export * from "./page-icon.tsx";
 export * from "./person-avatar.tsx";
-export * from "./sheets.ts";
 export * from "./attachments.ts";
+export * from "./images.ts";
+// The `src` for an image from content (see images.ts).
+export { useImageUrl } from "@lydie/ui";
+export { useAsyncAction, useInlineEdit } from "@lydie/ui";
+export type { AsyncAction, InlineEdit } from "@lydie/ui";
 export * from "./prefetch.ts";
 export * from "./page-link.tsx";
 export * from "./doc-picker-item.tsx";
 export * from "./link-style.ts";
 export * from "./keys.ts";
 export * from "./fuzzy.ts";
+export * from "./find.ts";
 export * from "./dates.ts";
+export * from "./format.ts";
 export * from "./paths.ts";
 export * from "./entities.ts";
 export * from "./routes.ts";
@@ -27,6 +33,8 @@ export * from "./placement.ts";
 export * from "./trash.ts";
 export * from "./document-menu.ts";
 export * from "./actors.ts";
+export * from "./who.ts";
+export * from "./actor-avatar.tsx";
 // What `AppApi` names; the services in depth are `@lydie/plugin-api/hosted`, importing is
 // `@lydie/plugin-api/import`.
 export type { AboutInfo, HostServices, Observable, PluginInfo, PluginsApi } from "./hosted.ts";
@@ -79,3 +87,4 @@ export type { AnyExtension, Editor, JSONContent, SlashCommandItem } from "@lydie
 // Threads: rows to threads, authorship, and finding a quoted passage in a text.
 export { assembleThreads, describeQuote, findQuote, sameAuthor } from "@lydie/contract";
 export type { Thread, ThreadAnchor, ThreadKind, ThreadReply, ThreadRow } from "@lydie/contract";
+export type { Favorite } from "@lydie/contract";

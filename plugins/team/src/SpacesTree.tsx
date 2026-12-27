@@ -4,11 +4,18 @@
 // drag and drop, inline rename, keyboard, icons, optimistic paint) over one space's top level;
 // rows carry their space, and subpages share their parent's. Dropping a page into another group
 // moves it to that space (`doc.moveToSpace`).
-import { atTop, DocumentTreeView, useApp, useOps, useQuery } from "@lydie/plugin-api";
+import {
+  atTop,
+  DocumentTreeView,
+  useApp,
+  useDeviceSetting,
+  useOps,
+  useQuery,
+} from "@lydie/plugin-api";
 import type { ChildEntry, DocumentTreeDropTarget, DocumentTreeSpace } from "@lydie/plugin-api";
 import { spaceName, teamspacesShown, useAccount } from "@lydie/plugin-api/hosted";
 import { AddRegular, Button, RightRegular, sidebarSectionTitleClass } from "@lydie/plugin-api/ui";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback } from "react";
 
 import { errorText } from "./shared.tsx";
 
@@ -33,25 +40,23 @@ export function SpacesTree() {
   const roots = useQuery("doc.children", { workspaceId, parentId: null }).data;
   const teamspaces = useQuery("workspace.teamspaces", { workspaceId }).data;
   const shown = teamspacesShown(teamspaces);
-  const [joined, setJoined] = useState<ReadonlySet<string>>(new Set());
+  // The teamspaces the user is in; null while loading, so their pages do not show under "Shared
+  // with you" first.
+  const memberships = useQuery("teamspace.memberships", me ? { workspaceId, userId: me } : null);
+  const joined = memberships.isLoading ? null : new Set(memberships.data.map((m) => m.teamspaceId));
   // Collapsed groups are remembered per device, like the folders inside them.
   const collapsedKey = `spaces.collapsed:${workspaceId}`;
-  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(
-    () => new Set(app.storage.get<string[]>(collapsedKey) ?? []),
-  );
-  const toggleGroup = (key: string) => {
-    const next = new Set(collapsed);
-    if (next.has(key)) next.delete(key);
-    else next.add(key);
-    setCollapsed(next);
-    app.storage.set(collapsedKey, [...next]);
-  };
+  const [collapsed, setCollapsed] = useDeviceSetting<string[]>(collapsedKey, []);
+  const toggleGroup = (key: string) =>
+    setCollapsed(
+      collapsed.includes(key) ? collapsed.filter((k) => k !== key) : [...collapsed, key],
+    );
 
   // Shared with you: top-level pages in a teamspace the user is not in, or in someone else's
   // private section. A page created a moment ago may not have its owner yet: it is the user's.
   const isShared = useCallback(
     (doc: ChildEntry) => {
-      if (doc.teamspaceId) return !joined.has(doc.teamspaceId);
+      if (doc.teamspaceId) return joined !== null && !joined.has(doc.teamspaceId);
       return Boolean(doc.privateOwnerId) && doc.privateOwnerId !== me;
     },
     [joined, me],
@@ -59,7 +64,7 @@ export function SpacesTree() {
 
   const groups: Group[] = [
     ...teamspaces
-      .filter((t) => joined.has(t.id))
+      .filter((t) => joined?.has(t.id))
       .map((t) => ({
         key: t.id,
         title: spaceName(t, shown),
@@ -115,11 +120,8 @@ export function SpacesTree() {
       data-testid="spaces-tree"
       data-scroll-root
     >
-      {teamspaces.map((t) => (
-        <Membership key={t.id} teamspaceId={t.id} me={me} report={setJoined} />
-      ))}
       {groups.map((group) => {
-        const hidden = collapsed.has(group.key);
+        const hidden = collapsed.includes(group.key);
         const canCreate = group.teamspaceId !== undefined;
         return (
           <section key={group.key} aria-label={group.title} className="mb-2">
@@ -171,28 +173,4 @@ export function SpacesTree() {
       })}
     </div>
   );
-}
-
-// Whether the signed-in user is in a teamspace (renders nothing).
-function Membership({
-  teamspaceId,
-  me,
-  report,
-}: {
-  teamspaceId: string;
-  me: string | null;
-  report: (update: (joined: ReadonlySet<string>) => ReadonlySet<string>) => void;
-}) {
-  const members = useQuery("teamspace.members", { teamspaceId }).data;
-  const member = Boolean(me && members.some((m) => m.userId === me));
-  useEffect(() => {
-    report((joined) => {
-      if (joined.has(teamspaceId) === member) return joined;
-      const next = new Set(joined);
-      if (member) next.add(teamspaceId);
-      else next.delete(teamspaceId);
-      return next;
-    });
-  }, [teamspaceId, member, report]);
-  return null;
 }

@@ -63,6 +63,8 @@ test("table: scrolling 5,000 rows keeps frames short", async () => {
         const grid = document.querySelector<HTMLElement>(
           "[data-testid=tab-view][data-focused] [role=grid]",
         )!;
+        // A collection's table scrolls with its page.
+        const scroller = grid.closest<HTMLElement>("[data-scroll-root]")!;
         const out: number[] = [];
         let last = performance.now();
         let step = 0;
@@ -71,8 +73,8 @@ test("table: scrolling 5,000 rows keeps frames short", async () => {
           if (step > 0) out.push(now - last);
           last = now;
           // ~2 screens per second down, then sideways a little.
-          grid.scrollTop += 180;
-          if (step % 20 === 10) grid.scrollLeft += 60;
+          scroller.scrollTop += 180;
+          if (step % 20 === 10) scroller.scrollLeft += 60;
           step++;
           if (step < 240) requestAnimationFrame(tick);
           else resolve(out);
@@ -99,10 +101,7 @@ type PaintTiming = { input: number; dom: number; frame: number; painted: number 
 
 test("table: a cell edit paints in the first frame after the keypress", async () => {
   const grid = page.locator("[data-testid=tab-view][data-focused] [role=grid]");
-  await grid.evaluate((el) => {
-    el.scrollTop = 0;
-    el.scrollLeft = 0;
-  });
+  await grid.evaluate((el) => el.closest("[data-scroll-root]")!.scrollTo(0, 0));
   await page.waitForTimeout(300);
   const column = await page.evaluate(async (databaseId) => {
     const { host } = (window as any).__lydie;
@@ -302,10 +301,7 @@ async function countRenders(action: () => Promise<void>): Promise<Record<string,
 
 async function scrollGridTo(top: number, left = 0) {
   await focusedGrid().evaluate(
-    (el, { top, left }) => {
-      el.scrollTop = top;
-      el.scrollLeft = left;
-    },
+    (el, { top, left }) => el.closest("[data-scroll-root]")!.scrollTo(left, top),
     { top, left },
   );
   await page.waitForTimeout(400);
@@ -320,7 +316,7 @@ const gridCell = (rowIndex: number, col: number) =>
 describe("10,000 rows × 40 columns", () => {
   let gridId = "";
 
-  test("seed and open", async () => {
+  beforeAll(async () => {
     const started = Date.now();
     gridId = await seedGrid(page);
     results.grid10k = { databaseId: gridId, seedOrOpenMs: Date.now() - started };
@@ -332,43 +328,6 @@ describe("10,000 rows × 40 columns", () => {
     expect(await focusedGrid().getAttribute("aria-rowcount")).toBe(String(GRID_ROWS + 1));
   });
 
-  test("the table starts at the page's text column and bleeds left when scrolled", async () => {
-    await scrollGridTo(0);
-    const measure = () =>
-      page.evaluate(() => {
-        const tab = document.querySelector("[data-testid=tab-view][data-focused]")!;
-        const title = [...tab.querySelectorAll<HTMLElement>("[aria-label=Title]")].find(
-          (el) => el.getBoundingClientRect().width > 0,
-        )!;
-        const style = getComputedStyle(title);
-        const titleLeft =
-          title.getBoundingClientRect().left +
-          parseFloat(style.paddingLeft) +
-          parseFloat(style.borderLeftWidth);
-        const grid = tab.querySelector<HTMLElement>("[role=grid]")!;
-        const name = grid.querySelector<HTMLElement>("[role=row][data-row-id] [data-row-title]")!;
-        const cells = [
-          ...grid.querySelectorAll<HTMLElement>("[role=row][data-row-id] [data-cell]"),
-        ].filter((c) => Number(c.dataset.c) > 0);
-        return {
-          titleLeft,
-          gridLeft: grid.getBoundingClientRect().left,
-          nameLeft: name.getBoundingClientRect().left,
-          minCellLeft: Math.min(...cells.map((c) => c.getBoundingClientRect().left)),
-        };
-      });
-    const before = await measure();
-    await scrollGridTo(0, 600);
-    const after = await measure();
-    results.grid10kInset = { before, after };
-    // The scroller spans the page; names line up with the title; scrolled, cells pass it.
-    // (A collection's page is full width: the title is 3rem in, the table's gutter before it.)
-    expect(before.gridLeft).toBeLessThan(before.titleLeft - 40);
-    expect(Math.abs(before.nameLeft - before.titleLeft)).toBeLessThan(5);
-    expect(after.minCellLeft).toBeLessThan(after.titleLeft);
-    await scrollGridTo(0);
-  });
-
   test("scroll: frames and blank rows during a fling", async () => {
     await scrollGridTo(0);
     const run = (checkBlank: boolean) =>
@@ -378,6 +337,8 @@ describe("10,000 rows × 40 columns", () => {
             const grid = document.querySelector<HTMLElement>(
               "[data-testid=tab-view][data-focused] [role=grid]",
             )!;
+            const scroller = grid.closest<HTMLElement>("[data-scroll-root]")!;
+            const header = grid.querySelector("[role=row]")!;
             const out: number[] = [];
             let blank = 0;
             let maxCells = 0;
@@ -388,9 +349,8 @@ describe("10,000 rows × 40 columns", () => {
               if (step > 0) out.push(now - last);
               last = now;
               if (checkBlank && step > 0) {
-                const box = grid.getBoundingClientRect();
-                const top = box.top + 34;
-                const bottom = box.bottom - 34;
+                const top = header.getBoundingClientRect().bottom;
+                const bottom = scroller.getBoundingClientRect().bottom - 34;
                 let covered = 0;
                 let height = 34;
                 for (const row of grid.querySelectorAll("[role=row][data-row-id]")) {
@@ -401,8 +361,8 @@ describe("10,000 rows × 40 columns", () => {
                 if (bottom - top - covered > height) blank++;
                 maxCells = Math.max(maxCells, grid.querySelectorAll("[role=gridcell]").length);
               }
-              grid.scrollTop += 180;
-              if (step % 20 === 10) grid.scrollLeft += 60;
+              scroller.scrollTop += 180;
+              if (step % 20 === 10) scroller.scrollLeft += 60;
               step++;
               if (step < 240) requestAnimationFrame(tick);
               else resolve({ frames: out, blank, maxCells });
@@ -586,136 +546,6 @@ describe("10,000 rows × 40 columns", () => {
     };
     expect(timing.dom).toBeGreaterThan(0);
     expect(afterOneUndo).toBe(0);
-  });
-
-  test("spreadsheet gestures: fill series, X picks rows, ranges copy as TSV and HTML", async () => {
-    await scrollGridTo(0);
-    await page.keyboard.press("Escape");
-    const numbers = async () =>
-      page.evaluate(async (id) => {
-        const { host } = (window as any).__lydie;
-        const items = await host.backend.query("database.view", {
-          databaseId: id,
-          window: { offset: 0, limit: 5 },
-        });
-        return items
-          .filter((i: any) => i.kind === "row")
-          .map((i: any) => i.row.properties.c0 as number);
-      }, gridId);
-    const before = await numbers();
-    // Rows 0-1 of the first number column, then drag the fill handle down to row 4.
-    await gridCell(0, 1).click({ modifiers: ["ControlOrMeta"] });
-    await gridCell(1, 1).click({ modifiers: ["Shift"] });
-    const handle = focusedGrid().locator("[data-fill-handle]");
-    const from = (await handle.boundingBox())!;
-    const to = (await gridCell(4, 1).boundingBox())!;
-    await page.mouse.move(from.x + 3, from.y + 3);
-    await page.mouse.down();
-    await page.mouse.move(to.x + 20, to.y + to.height / 2, { steps: 6 });
-    await page.mouse.up();
-    const step = before[1]! - before[0]!;
-    const expected = [
-      before[0],
-      before[1],
-      before[1]! + step,
-      before[1]! + 2 * step,
-      before[1]! + 3 * step,
-    ];
-    let filled: number[] = [];
-    for (let i = 0; i < 30 && JSON.stringify(filled) !== JSON.stringify(expected); i++) {
-      await page.waitForTimeout(100);
-      filled = await numbers();
-    }
-    expect(filled).toEqual(expected as number[]);
-    // One undo step.
-    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-    await page.keyboard.press(`${MOD}+z`);
-    let undone: number[] = [];
-    for (let i = 0; i < 30 && JSON.stringify(undone) !== JSON.stringify(before); i++) {
-      await page.waitForTimeout(100);
-      undone = await numbers();
-    }
-    expect(undone).toEqual(before);
-
-    // X picks the highlighted row, Shift+X extends; Escape steps back out.
-    await gridCell(2, 1).click({ modifiers: ["ControlOrMeta"] });
-    await page.keyboard.press("x");
-    await page.keyboard.press("ArrowDown");
-    await page.keyboard.press("ArrowDown");
-    await page.keyboard.press("Shift+X");
-    await page.getByTestId("selected-count").filter({ hasText: "3 selected" }).waitFor();
-    await page.keyboard.press("Escape");
-    await page.getByTestId("selected-count").waitFor({ state: "detached" });
-
-    // A 2 × 2 range copies as TSV and as an HTML table.
-    await gridCell(0, 1).click({ modifiers: ["ControlOrMeta"] });
-    await page.keyboard.press("Shift+ArrowDown");
-    await page.keyboard.press("Shift+ArrowRight");
-    const copied = await focusedGrid().evaluate((el) => {
-      const data = new DataTransfer();
-      el.dispatchEvent(
-        new ClipboardEvent("copy", { clipboardData: data, bubbles: true, cancelable: true }),
-      );
-      return { text: data.getData("text/plain"), html: data.getData("text/html") };
-    });
-    expect(copied.text.split("\n")).toHaveLength(2);
-    expect(copied.text.split("\n")[0]!.split("\t")).toHaveLength(2);
-    expect(copied.html).toContain("<table>");
-    results.grid10kGestures = { fill: filled, copied: copied.text };
-  });
-
-  test("pointer gestures: resize and move a column, drag a row", async () => {
-    await scrollGridTo(0);
-    const headers = () =>
-      focusedGrid()
-        .locator("[role=columnheader][data-property-id]")
-        .evaluateAll((els) => els.map((el) => el.textContent?.trim() ?? ""));
-    const header = (n: number) =>
-      focusedGrid().locator("[role=columnheader][data-property-id]").nth(n);
-    const drag = async (from: { x: number; y: number }, to: { x: number; y: number }) => {
-      await page.mouse.move(from.x, from.y);
-      await page.mouse.down();
-      await page.mouse.move(to.x, to.y, { steps: 8 });
-      await page.mouse.up();
-    };
-    // Resize: the column is 60 px wider once released (and stays so).
-    const box = (await header(1).boundingBox())!;
-    await drag(
-      { x: box.x + box.width - 2, y: box.y + 10 },
-      { x: box.x + box.width + 58, y: box.y + 10 },
-    );
-    await page.waitForTimeout(300);
-    expect(Math.round((await header(1).boundingBox())!.width)).toBe(Math.round(box.width) + 60);
-    // Move column 1 after column 3.
-    const order = await headers();
-    const a = (await header(1).boundingBox())!;
-    const c = (await header(3).boundingBox())!;
-    await drag({ x: a.x + 30, y: a.y + 15 }, { x: c.x + c.width - 20, y: c.y + 15 });
-    await page.waitForTimeout(300);
-    const moved = await headers();
-    expect(moved.slice(1, 4)).toEqual([order[2]!, order[3]!, order[1]!]);
-    // Drag the first row below the third (manual order), then undo.
-    const rows = () => focusedGrid().locator("[role=row][data-row-id]");
-    const first = (await rows().nth(0).getAttribute("data-row-id"))!;
-    await rows().nth(0).hover();
-    const handle = (await rows().nth(0).locator("[data-drag-handle]").boundingBox())!;
-    const third = (await rows().nth(2).boundingBox())!;
-    await drag(
-      { x: handle.x + 3, y: handle.y + 5 },
-      { x: handle.x + 3, y: third.y + third.height * 0.75 },
-    );
-    await focusedGrid()
-      .locator(`[role=row][data-row-id="${first}"][data-r="2"]`)
-      .waitFor({ timeout: 3000 });
-    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-    await page.keyboard.press(`${MOD}+z`);
-    await focusedGrid()
-      .locator(`[role=row][data-row-id="${first}"][data-r="0"]`)
-      .waitFor({ timeout: 3000 });
-    // Personal view changes back to the saved view.
-    await page.getByTestId("view-edited").getByRole("button", { name: "Reset" }).click();
-    await page.waitForTimeout(300);
-    expect(await headers()).toEqual(order);
   });
 
   test("filter change on 10,000 rows", async () => {

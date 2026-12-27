@@ -14,13 +14,26 @@ export type FormattingAction = {
   run: (editor: Editor) => void;
 };
 
-// The kind of block the selection is in, as "Turn into" names it.
-function activeKind(editor: Editor): TurnIntoType | null {
+const LIST_KINDS: Record<string, TurnIntoType> = {
+  bulletList: "bulletList",
+  orderedList: "orderedList",
+  taskList: "taskList",
+};
+
+// The kinds of the blocks the selection covers, as "Turn into" names them; a list counts as a
+// block of its kind.
+function selectedKinds(editor: Editor): (TurnIntoType | null)[] {
   const { state } = editor;
   const range = turnIntoTargets(state);
-  if (!range) return null;
-  const node = state.doc.nodeAt(range.from);
-  return node ? turnIntoTypeOf(node, state.doc.resolve(range.from).parent) : null;
+  if (!range) return [];
+  const $from = state.doc.resolve(range.from);
+  const kinds: (TurnIntoType | null)[] = [];
+  state.doc.nodesBetween(range.from, range.to, (node, pos) => {
+    if (pos < range.from) return true;
+    kinds.push(LIST_KINDS[node.type.name] ?? turnIntoTypeOf(node, $from.parent));
+    return false;
+  });
+  return kinds;
 }
 
 // Notion's digits (notion-shortcuts.ts), for the kinds that have one.
@@ -43,7 +56,8 @@ export const blockTypeActions: FormattingAction[] = [
     id,
     label,
     ...(SHORTCUTS[id] ? { shortcut: SHORTCUTS[id] } : {}),
-    isActive: (editor) => activeKind(editor) === id,
+    // As Notion, the first block's kind, also when the selection covers blocks of other kinds.
+    isActive: (editor) => selectedKinds(editor)[0] === id,
     run: (editor) => {
       editor.chain().focus().turnInto(id).run();
     },
@@ -98,8 +112,26 @@ export const markActions: FormattingAction[] = [
   },
 ];
 
+// The selection is read once, not once per kind.
+function activeOf(editor: Editor, kinds: (TurnIntoType | null)[]): FormattingAction {
+  const first = kinds[0];
+  return (
+    (first ? blockTypeActions.find((action) => action.id === first) : undefined) ??
+    blockTypeActions.slice(TURN_INTO_OPTIONS.length).find((action) => action.isActive(editor)) ??
+    blockTypeActions[0]!
+  );
+}
+
 export function getActiveBlockType(editor: Editor): FormattingAction {
-  return blockTypeActions.find((action) => action.isActive(editor)) ?? blockTypeActions[0]!;
+  return activeOf(editor, selectedKinds(editor));
+}
+
+// What the block type control is labelled: Notion's "Multiple types" when the selection covers
+// blocks of different kinds, otherwise the active kind.
+export function getBlockTypeLabel(editor: Editor): string {
+  const kinds = selectedKinds(editor);
+  if (kinds.some((kind) => kind !== kinds[0])) return "Multiple types";
+  return activeOf(editor, kinds).label;
 }
 
 // Applies a link to the selection, or removes it when `href` is empty.

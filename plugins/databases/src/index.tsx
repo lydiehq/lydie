@@ -1,6 +1,5 @@
 import { definePlugin, docIdOf, useQuery, useWorkspace } from "@lydie/plugin-api";
 import type { AppApi, OpenOptions } from "@lydie/plugin-api";
-import { isSheet } from "@lydie/plugin-api/databases";
 import type { Editor } from "@lydie/plugin-api/editor";
 import {
   FileImportRegular,
@@ -17,42 +16,49 @@ import {
   DESCRIBING_KEY,
   DESCRIPTION_COLLAPSED_KEY,
 } from "./CollectionPage.tsx";
+import { collectionEmbedTarget } from "./embed-target.ts";
 import { exportOpenView, hasOpenView } from "./export-target.ts";
 import { InlineDatabase, isBaseTarget } from "./InlineDatabase.tsx";
 import { AutomationsOverlay, preloadDatabaseViews } from "./lazy.tsx";
+import { notifyError } from "./notify.ts";
 import { collectionSlashItems } from "./slash.ts";
 import type { Starter } from "./starters.ts";
 import { TemplateBanner } from "./TemplateBanner.tsx";
+import { uniqueTitles } from "./unique-titles.ts";
 import { watchDatabases } from "./watch.ts";
 
-async function uniqueTitles(app: AppApi, bases: readonly string[]): Promise<string[]> {
-  const taken = new Set(
-    (await app.backend.query("database.list", { workspaceId: app.workspace.workspaceId })).map(
-      (d) => d.title.toLowerCase(),
-    ),
-  );
-  return bases.map((base) => {
-    let title = base;
-    for (let i = 2; taken.has(title.toLowerCase()); i++) title = `${base} ${i}`;
-    taken.add(title.toLowerCase());
-    return title;
-  });
-}
+// What people coming from other apps call a collection: the palette finds the commands by these.
+const COLLECTION_WORDS = ["database", "table", "board", "kanban", "spreadsheet", "tracker"];
 
 async function uniqueTitle(app: AppApi, base: string): Promise<string> {
-  return (await uniqueTitles(app, [base]))[0]!;
+  return (await uniqueTitles(app.backend, [base]))[0]!;
 }
 
 function currentDocId(app: AppApi): string | null {
   return docIdOf(app.activeTab()?.path);
 }
 
-// Asks what to start from (`StarterPicker.tsx`), makes it under `parentId` and hands over the
-// collection to show.
+type Created = { id: string; title: string };
+
 async function newCollection(
   app: AppApi,
   parentId: string | null,
-  onCreated: (created: { id: string; title: string }) => void,
+  onCreated: (created: Created) => void,
+) {
+  const title = await uniqueTitle(app, "Untitled collection");
+  const created = await app.backend.ops.database.create(
+    { workspaceId: app.workspace.workspaceId, parentId, title },
+    { scope: app.historyScope(), label: "New collection" },
+  );
+  onCreated({ id: created.database.id, title });
+}
+
+// Asks which starter (`StarterPicker.tsx`), makes it under `parentId` and hands over the
+// collection to show.
+async function newCollectionFromTemplate(
+  app: AppApi,
+  parentId: string | null,
+  onCreated: (created: Created) => void,
 ) {
   const [{ starters }, { startCollection }] = await Promise.all([
     import("./starters.ts"),
@@ -60,9 +66,8 @@ async function newCollection(
   ]);
   const onPick = (starter: Starter) => {
     const create = async () => {
-      // Embeds find a collection by title, so a new one gets a title no other collection has.
       const titles = await uniqueTitles(
-        app,
+        app.backend,
         starter.collections.map((c) => c.title),
       );
       onCreated(
@@ -73,7 +78,7 @@ async function newCollection(
         }),
       );
     };
-    void create().catch(fail(app, "Could not create the collection"));
+    void create().catch(notifyError(app, "Could not create the collection"));
   };
   app.overlays.open("databases.starters", { starters: starters(localToday()), onPick });
 }
@@ -82,17 +87,6 @@ function localToday(): string {
   const now = new Date();
   const two = (n: number) => String(n).padStart(2, "0");
   return `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`;
-}
-
-// A sheet: a collection whose rows have a name and values but no page (`rows: "records"`). Its
-// name is in its bar (`SheetTitle`), which selects it when the sheet opens with `focusTitle`.
-async function createSheet(app: AppApi) {
-  const title = await uniqueTitle(app, "Untitled sheet");
-  const created = await app.backend.ops.database.create(
-    { workspaceId: app.workspace.workspaceId, parentId: null, title, rows: "records" },
-    { scope: app.historyScope(), label: "New sheet" },
-  );
-  return created.database.id;
 }
 
 // A new collection opens with its title focused; its name is selected so typing replaces it (the
@@ -104,6 +98,13 @@ function selectTitle(title: string, tries = 30) {
     else if (tries > 0) selectTitle(title, tries - 1);
   });
 }
+
+const openToName =
+  (app: AppApi) =>
+  ({ id, title }: Created) => {
+    app.openDoc(id, { state: { focusTitle: true } });
+    selectTitle(title);
+  };
 
 function pickFile(accept: string): Promise<File | null> {
   return new Promise((resolve) => {
@@ -147,18 +148,11 @@ async function importCsv(app: AppApi) {
 // back, from the UI (`database.create { documentId }` and `database.delete` are for agents and
 // the API).
 
-const fail = (app: AppApi, title: string) => (error: unknown) =>
-  app.notify({
-    title,
-    description: error instanceof Error ? error.message : String(error),
-    kind: "error",
-  });
-
-const embed = (editor: Editor, title: string) =>
+const embed = (app: AppApi, editor: Editor, collection: { id: string; title: string }) =>
   editor
     .chain()
     .focus()
-    .insertEmbed({ target: `${title}.base` })
+    .insertEmbed({ target: collectionEmbedTarget(app, collection) })
     .run();
 
 // `databases.openView` takes `{ databaseId, viewId, mode? }`.
@@ -175,7 +169,7 @@ function openViewArgs(
 }
 
 function CollectionPicker({ close, props }: { close: () => void; props: unknown }) {
-  const { onPick } = props as { onPick: (title: string) => void };
+  const { onPick } = props as { onPick: (collection: { id: string; title: string }) => void };
   const workspace = useWorkspace();
   const [query, setQuery] = useState("");
   const { data, isLoading } = useQuery("database.list", { workspaceId: workspace.workspaceId });
@@ -195,7 +189,7 @@ function CollectionPicker({ close, props }: { close: () => void; props: unknown 
       onClose={close}
       onSelect={(item) => {
         close();
-        onPick(item.title);
+        onPick(item);
       }}
     />
   );
@@ -217,8 +211,8 @@ export const databasesPlugin = definePlugin({
   description:
     "Collections: pages whose sub-pages share properties and views (table, board, list, " +
     "calendar), on their own page or shown inside other pages.",
-  // account: a synced window reads an agent's run (to undo it) from the hosted API.
-  permissions: ["account"],
+  // vault: embeds name a collection by title in a folder window (`collectionEmbedTarget`).
+  permissions: ["vault"],
   activate(ctx) {
     ctx.documents.register({ id: "database", slot: "body", component: CollectionBody });
     // Before the cover and the icon (page-decor), whose buttons use the room above the title.
@@ -240,13 +234,18 @@ export const databasesPlugin = definePlugin({
       slashItems: collectionSlashItems({
         // A new collection under this page, shown here; the embed opens it as a page.
         newCollection: (editor) => {
-          void newCollection(app, currentDocId(app), ({ title }) => embed(editor, title)).catch(
-            fail(app, "Could not create the collection"),
-          );
+          void newCollection(app, currentDocId(app), (created) =>
+            embed(app, editor, created),
+          ).catch(notifyError(app, "Could not create the collection"));
+        },
+        newCollectionFromTemplate: (editor) => {
+          void newCollectionFromTemplate(app, currentDocId(app), (created) =>
+            embed(app, editor, created),
+          ).catch(notifyError(app, "Could not create the collection"));
         },
         viewOfCollection: (editor) => {
           app.overlays.open("databases.pick", {
-            onPick: (title: string) => embed(editor, title),
+            onPick: (collection: { id: string; title: string }) => embed(app, editor, collection),
           });
         },
       }),
@@ -256,24 +255,26 @@ export const databasesPlugin = definePlugin({
       title: "New collection",
       icon: <Table2Regular />,
       group: "Collection",
+      keywords: COLLECTION_WORDS,
+      newMenu: "Collection",
       operation: "database.create",
       async run({ app }) {
-        await newCollection(app, null, ({ id, title }) => {
-          app.openDoc(id, { state: { focusTitle: true } });
-          selectTitle(title);
-        }).catch(fail(app, "Could not create the collection"));
+        await newCollection(app, null, openToName(app)).catch(
+          notifyError(app, "Could not create the collection"),
+        );
       },
     });
-
     ctx.commands.register({
-      id: "databases.newSheet",
-      title: "New sheet",
+      id: "databases.newFromTemplate",
+      title: "New collection from template…",
       icon: <Table2Regular />,
       group: "Collection",
+      keywords: [...COLLECTION_WORDS, "template", "starter", "tasks", "projects", "crm"],
+      operation: "database.create",
       async run({ app }) {
-        await createSheet(app)
-          .then((id) => app.openDoc(id, { state: { focusTitle: true } }))
-          .catch(fail(app, "Could not create the sheet"));
+        await newCollectionFromTemplate(app, null, openToName(app)).catch(
+          notifyError(app, "Could not create the collection"),
+        );
       },
     });
 
@@ -282,8 +283,9 @@ export const databasesPlugin = definePlugin({
       title: "Import CSV as collection…",
       icon: <FileImportRegular />,
       group: "Collection",
+      keywords: ["database", "table", "spreadsheet", "excel"],
       async run({ app }) {
-        await importCsv(app).catch(fail(app, "Could not import the file"));
+        await importCsv(app).catch(notifyError(app, "Could not import the file"));
       },
     });
     ctx.commands.register({
@@ -308,11 +310,7 @@ export const databasesPlugin = definePlugin({
     });
 
     const databases = watchDatabases(ctx.app);
-    // A sheet's rows are not pages and it has no text, so it is not described.
-    const isPagesCollection = (id: string | null) => {
-      const database = databases.get(id);
-      return database !== undefined && !isSheet(database.config);
-    };
+    const isPagesCollection = (id: string | null) => databases.get(id) !== undefined;
 
     // The sidebar tree lists a collection's views and opens one with this.
     ctx.commands.register({
@@ -331,6 +329,15 @@ export const databasesPlugin = definePlugin({
           app.setTabState(tab.id, state);
         } else app.openDoc(target.databaseId, { mode, state });
       },
+    });
+    ctx.documentMenu.register({
+      id: "databases.newInside",
+      label: "New collection inside",
+      icon: <Table2Regular />,
+      group: "new",
+      // A collection's sub-pages are its pages, so a collection in one would be a page of it.
+      when: (doc) => databases.get(doc.id) === undefined,
+      run: (doc, app) => newCollection(app, doc.id, openToName(app)),
     });
     // The page's text above the views: no placeholder holds its place, so this opens it.
     ctx.documentMenu.register({

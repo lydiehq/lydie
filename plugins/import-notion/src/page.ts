@@ -85,6 +85,15 @@ export type PageInfo = {
 const text = (node: Element | null | undefined) =>
   (node?.textContent ?? "").replace(/\s+/g, " ").trim();
 
+// A link to a page, and a row's title, start with the page's icon (`<span class="icon">‼️</span>`),
+// which is not part of the title the CSV and other links have.
+function titleText(node: Element | null | undefined): string {
+  if (!node?.querySelector(".icon")) return text(node);
+  const copy = node.cloneNode(true) as Element;
+  for (const icon of copy.querySelectorAll(".icon")) icon.remove();
+  return text(copy);
+}
+
 export function optionsOf(cell: Element): Option[] {
   const out: Option[] = [];
   for (const el of cell.querySelectorAll(".selected-value, .status-value")) {
@@ -102,6 +111,7 @@ function linesOf(node: Element): string {
   const walk = (n: Node) => {
     if (n.nodeName === "BR") out += "\n";
     else if (n.nodeType === 3) out += n.textContent ?? "";
+    else if ((n as Element).classList?.contains("icon")) return;
     else n.childNodes.forEach(walk);
   };
   walk(node);
@@ -120,7 +130,7 @@ function readCell(
 ): PropertyCell {
   const links = [...cell.querySelectorAll("a[href]")].map((a) => {
     const href = a.getAttribute("href") ?? "";
-    return { href, path: resolveHref(href, dir), text: text(a) };
+    return { href, path: resolveHref(href, dir), text: titleText(a) };
   });
   const checkbox = cell.querySelector(".checkbox");
   const users = [...cell.querySelectorAll(".user")].map((u) => text(u)).filter(Boolean);
@@ -274,7 +284,7 @@ function readCollection(table: Element, dir: string): CollectionTable {
         normalizeNotionId(tr.id) ??
         (path ? notionIdOf(basename(path)) : notionPageOfUrl(href)) ??
         null,
-      title: text(titleAt >= 0 ? tds[titleAt] : link),
+      title: titleText(titleAt >= 0 ? tds[titleAt] : link),
       cells: heads.flatMap((head, i) =>
         i !== titleAt && head.name && tds[i]
           ? [

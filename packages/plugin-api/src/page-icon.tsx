@@ -23,12 +23,12 @@ import {
   SetIcon,
   setIconBody,
   setIconMarkup,
+  useImageUrl,
 } from "@lydie/ui";
-import { useMemo } from "react";
 
 import { useAttachmentNamed, useAttachmentUrl } from "./attachments.ts";
+import { useDatabaseIndex, useIsInDatabaseIndex } from "./database-index.ts";
 import { useDocumentMark } from "./doc-marks.ts";
-import { useQuery, useWorkspace } from "./react.tsx";
 
 export const PAGE_ICON_KEY = "icon";
 export const PAGE_COVER_KEY = "cover";
@@ -77,11 +77,12 @@ export const PAGE_WIDTH_TRANSITION =
   "motion-safe:[[data-width-transition]_&]:[transition:max-width_300ms_ease-in-out,padding_300ms_ease-in-out]";
 
 // The column a page's title and decorations sit in, lined up with the editor's text
-// (editor-content.css: 720px blocks with 1rem padding; full width: no cap, 5rem padding, or
-// `--page-pad` where an ancestor sets it: a collection's own page keeps less).
+// (editor-content.css: `--page-text-width`, which follows the text size and line width, with 1rem
+// padding; full width: no cap, 5rem padding, or `--page-pad` where an ancestor sets it: a
+// collection's own page keeps less).
 // Both widths are lengths (`max-w-full`, not `none`), so the change between them can animate.
 export function pageColumnClass(fullWidth: boolean): string {
-  return `mx-auto w-full ${fullWidth ? "max-w-full px-[var(--page-pad,5rem)]" : "max-w-[720px] px-4"} ${PAGE_WIDTH_TRANSITION}`;
+  return `mx-auto w-full ${fullWidth ? "max-w-full px-[var(--page-pad,5rem)]" : "max-w-[calc(var(--page-text-width,688px)+2rem)] px-4"} ${PAGE_WIDTH_TRANSITION}`;
 }
 
 export function pageIconOf(properties: Record<string, unknown> | null | undefined): string | null {
@@ -284,29 +285,26 @@ export function coverFillOf(cover: string | null | undefined): CoverFill | null 
   return null;
 }
 
-// A URL for a cover: an http(s) URL as is, or the attachment with that file name (null while it
-// loads, when there is no such attachment, or when the cover is a colour or gradient).
-export function useCoverUrl(cover: string | null): string | null {
+// A URL for page `docId`'s cover: an http(s) URL through `useImageUrl`, or the attachment with that file name
+// (null while it loads, when there is no such attachment, or when the cover is a colour or
+// gradient).
+export function useCoverUrl(cover: string | null, docId: string | null): string | null {
   const file = cover && !isUrl(cover) && !coverFillOf(cover) ? cover : null;
-  const match = useAttachmentNamed(file).attachment;
+  const match = useAttachmentNamed(file, docId).attachment;
   const url = useAttachmentUrl(match?.id ?? null);
+  const remote = useImageUrl(cover && isUrl(cover) ? cover : null);
   if (!cover) return null;
-  if (isUrl(cover)) return cover;
+  if (isUrl(cover)) return remote;
   return file && match ? url : null;
 }
 
 // The workspace's database ids (one shared live query), for database icons.
 export function useDatabaseIds(enabled = true): ReadonlySet<string> {
-  const workspace = useWorkspace();
-  const { data } = useQuery(
-    "database.list",
-    enabled ? { workspaceId: workspace.workspaceId } : null,
-  );
-  return useMemo(() => new Set(data.map((d) => d.id)), [data]);
+  return useDatabaseIndex(enabled);
 }
 
 export function useIsDatabase(id: string | null | undefined): boolean {
-  return useDatabaseIds(Boolean(id)).has(id ?? "");
+  return useIsInDatabaseIndex(id);
 }
 
 // A page icon (emoji, a set's icon or a doodle) when set; otherwise a page with lines of text, a shorter page with another

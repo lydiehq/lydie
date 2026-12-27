@@ -16,7 +16,10 @@ const open: TestStore[] = [];
 export async function openTestStore(mode: StoreMode = "local"): Promise<TestStore> {
   const dir = mkdtempSync(join(tmpdir(), "lydie-store-"));
   const path = join(dir, "workspace.sqlite");
-  const store = await openNodeStore({ path, mode });
+  // Maintenance prunes the journal by wall-clock age, and tests' fixed UUIDv7 ids date from 2024:
+  // left on its 2 s timer it would delete a slow test's history midway (LYD-554). It is unref'd
+  // and cleared at close; tests of maintenance open with `maintenanceDelayMs: 0` themselves.
+  const store = await openNodeStore({ path, mode, maintenanceDelayMs: 2 ** 31 - 1 });
   const runtime = createRuntime({ ...store.ports, actor: { type: "user", id: "u1" } });
   const handle = { store, runtime, dir, path };
   open.push(handle);
@@ -28,37 +31,6 @@ export async function closeTestStores(): Promise<void> {
     await store.close();
     rmSync(dir, { recursive: true, force: true });
   }
-}
-
-// Resolves with the watched query's data once it satisfies `predicate`: immediately if the loaded
-// state already does (a differential watch does not emit a first result equal to its placeholder),
-// otherwise on a later emission.
-export function nextData<T>(
-  watched: {
-    readonly state: { isLoading: boolean; data: T };
-    registerListener(l: {
-      onData?: (data: T) => void;
-      onStateChange?: (state: { isLoading: boolean; data: T }) => void;
-    }): () => void;
-  },
-  predicate: (data: T) => boolean,
-  timeoutMs = 3000,
-): Promise<T> {
-  return new Promise((resolve, reject) => {
-    const check = (state: { isLoading: boolean; data: T }) => {
-      if (state.isLoading || !predicate(state.data)) return false;
-      clearTimeout(timer);
-      dispose();
-      resolve(state.data);
-      return true;
-    };
-    const timer = setTimeout(() => {
-      dispose();
-      reject(new Error("Timed out waiting for watched query data"));
-    }, timeoutMs);
-    const dispose = watched.registerListener({ onStateChange: check });
-    check(watched.state);
-  });
 }
 
 // The error a promise rejects with. Use instead of `expect(p).rejects`: Bun's matcher waits for the
@@ -86,7 +58,7 @@ export async function waitFor<T>(
   }
 }
 
-// Like `nextData`, for `store.live(...)`.
+// Resolves with the live query's data once it satisfies `predicate`.
 export function nextLive<T>(
   live: LiveQuery<T>,
   predicate: (data: readonly T[]) => boolean,

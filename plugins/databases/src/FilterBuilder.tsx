@@ -46,6 +46,7 @@ import {
   updateCondition,
 } from "./filter-model.ts";
 import type { Path } from "./filter-model.ts";
+import { RelationValueButton } from "./RelationFilterValue.tsx";
 
 // Select keys cannot be empty; this one stands for "no option chosen".
 const NO_OPTION = "__none";
@@ -418,6 +419,20 @@ export function ValueInput({
           )),
         ]}
       </Select>
+    );
+  }
+  if (type === "relation") {
+    const multiple = condition.op === "in" || condition.op === "notIn";
+    const ids = (Array.isArray(value) ? value : [value]).filter(
+      (v): v is string => typeof v === "string" && v !== "",
+    );
+    return (
+      <RelationValueButton
+        property={property}
+        ids={ids}
+        multiple={multiple}
+        onChange={(next) => onChange(multiple ? next : (next[0] ?? ""))}
+      />
     );
   }
   if (type === "person" || type === "createdBy" || type === "updatedBy") {

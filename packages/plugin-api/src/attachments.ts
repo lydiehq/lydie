@@ -1,21 +1,24 @@
+import { attachmentForPage } from "@lydie/contract";
 import type { Attachment } from "@lydie/contract";
 import { useEffect, useState } from "react";
 
 import type { Backend } from "./backend.ts";
 import { useBackend, useQuerySelect, useWorkspace } from "./react.tsx";
 
-// The workspace's attachments by lowercased file name (the first of a name wins), built once per
+// The workspace's attachments by lowercased file name (newest first, as listed), built once per
 // `attachment.list` result and shared, so a page with many images or covers looks each up rather
 // than scanning the list once per image.
-const byName = new WeakMap<readonly Attachment[], ReadonlyMap<string, Attachment>>();
+const byName = new WeakMap<readonly Attachment[], ReadonlyMap<string, Attachment[]>>();
 
-function attachmentsByName(list: readonly Attachment[]): ReadonlyMap<string, Attachment> {
+function attachmentsByName(list: readonly Attachment[]): ReadonlyMap<string, Attachment[]> {
   let map = byName.get(list);
   if (!map) {
-    const names = new Map<string, Attachment>();
+    const names = new Map<string, Attachment[]>();
     for (const attachment of list) {
       const name = attachment.filename.toLowerCase();
-      if (!names.has(name)) names.set(name, attachment);
+      const same = names.get(name);
+      if (same) same.push(attachment);
+      else names.set(name, [attachment]);
     }
     byName.set(list, (map = names));
   }
@@ -24,9 +27,14 @@ function attachmentsByName(list: readonly Attachment[]): ReadonlyMap<string, Att
 
 const LOADING = Symbol("loading");
 
-// The attachment a file name (or a path ending in one) refers to, matched case-insensitively.
-// Renders only when that attachment changes, not on every upload. `filename` null: none asked.
-export function useAttachmentNamed(filename: string | null): {
+// The attachment a file name (or a path ending in one) refers to on page `documentId`, matched
+// case-insensitively: that page's own file of the name before anyone else's
+// (`attachmentForPage`). Renders only when that attachment changes, not on every upload.
+// `filename` null: none asked.
+export function useAttachmentNamed(
+  filename: string | null,
+  documentId: string | null = null,
+): {
   attachment: Attachment | null;
   isLoading: boolean;
 } {
@@ -36,7 +44,11 @@ export function useAttachmentNamed(filename: string | null): {
     "attachment.list",
     name ? { workspaceId: workspace.workspaceId } : null,
     (state) =>
-      state.isLoading ? LOADING : name ? (attachmentsByName(state.data).get(name) ?? null) : null,
+      state.isLoading
+        ? LOADING
+        : name
+          ? (attachmentForPage(attachmentsByName(state.data).get(name) ?? [], documentId) ?? null)
+          : null,
   );
   return found === LOADING
     ? { attachment: null, isLoading: true }
@@ -134,13 +146,12 @@ export function useAttachmentBytes(attachmentId: string | null): {
   return { bytes: loaded?.key.startsWith(`${attachmentId}:`) ? loaded.data : undefined, retry };
 }
 
-// A URL for `src`: an http(s) URL as is, otherwise the URL of the attachment with that id (null
-// while it loads or when its bytes are not on this device). The URL is for the current `ref`
-// only: a changed ref shows null until its own URL arrives, and an object URL is revoked once
-// it is no longer shown or the component unmounts.
-export function useAttachmentUrl(ref: string | null): string | null {
+// The URL of the attachment with this id (null while it loads or when its bytes are not on this
+// device), for links and viewers; an image from content takes `useImageUrl`. The URL is for the
+// current id only: a changed id shows null until its own URL arrives, and an object URL is
+// revoked once it is no longer shown or the component unmounts.
+export function useAttachmentUrl(id: string | null): string | null {
   const backend = useBackend();
-  const id = ref && !isHttpUrl(ref) ? ref : null;
   const [made, setMade] = useState<{ id: string; url: string | null } | null>(null);
   useEffect(() => {
     if (!id) return;
@@ -150,7 +161,6 @@ export function useAttachmentUrl(ref: string | null): string | null {
       (url) => setMade({ id, url }),
     );
   }, [backend, id]);
-  if (!ref) return null;
-  if (!id) return ref;
+  if (!id) return null;
   return made?.id === id ? made.url : null;
 }

@@ -7,20 +7,34 @@ import {
   useApp,
   useAttachmentNamed,
   useAttachmentUrl,
+  useImageUrl,
   useQuery,
 } from "@lydie/plugin-api";
 import type { OpenMode } from "@lydie/plugin-api";
-import { Button, buttonStyles, ExternalLinkRegular } from "@lydie/plugin-api/ui";
+import { readImageAlias, writeImageAlias } from "@lydie/plugin-api/editor";
+import type { ImageAlign } from "@lydie/plugin-api/editor";
+import { Button, buttonStyles } from "@lydie/plugin-api/ui";
+import { useEffect, useRef } from "react";
 
 import { FileEmbed } from "./FileEmbed.tsx";
 import { mayNameFile, surelyFile } from "./files.ts";
+import { imageResizeGrips } from "./image-resize.ts";
 import { useResolved } from "./LinkCard.tsx";
 import { MiniDoc } from "./MiniDoc.tsx";
 import { createNoteFor, follow } from "./open.ts";
-import { isExternalHref, isImageTarget, parseWikiTarget, sectionOf } from "./targets.ts";
+import {
+  formatWikiTarget,
+  isExternalHref,
+  isImageTarget,
+  parseWikiTarget,
+  sectionOf,
+} from "./targets.ts";
 
-function useAttachmentNamedUrl(filename: string): { url: string | null; missing: boolean } {
-  const { attachment, isLoading } = useAttachmentNamed(filename || null);
+function useAttachmentNamedUrl(
+  filename: string,
+  sourceId: string | null,
+): { url: string | null; missing: boolean } {
+  const { attachment, isLoading } = useAttachmentNamed(filename || null, sourceId);
   const url = useAttachmentUrl(attachment?.id ?? null);
   return { url: attachment ? url : null, missing: !isLoading && !attachment };
 }
@@ -29,48 +43,123 @@ function useAttachmentNamedUrl(filename: string): { url: string | null; missing:
 // opened again keeps the room for it meanwhile.
 const imageHeights = new Map<string, number>();
 
-function ImageEmbed({ target }: { target: string }) {
+function ImageEmbed({
+  target,
+  sourceId,
+  align,
+  width,
+  onResize,
+}: {
+  target: string;
+  sourceId: string | null;
+  // From the embed's `|right|300`.
+  align: ImageAlign | null;
+  width: number | null;
+  onResize?: (width: number | null) => void;
+}) {
   const external = isExternalHref(target);
-  const local = useAttachmentNamedUrl(external ? "" : target);
-  const src = external ? target : local.url;
-  const height = imageHeights.get(target);
+  const local = useAttachmentNamedUrl(external ? "" : target, sourceId);
+  const remote = useImageUrl(external ? target : null);
+  const src = external ? remote : local.url;
+  const missing = !external && local.missing;
+  const height = width === null ? imageHeights.get(target) : undefined;
+  const frame = useRef<HTMLSpanElement>(null);
+  const resize = useRef(onResize);
+  useEffect(() => {
+    resize.current = onResize;
+  });
+  const resizable = onResize !== undefined && src !== null;
+  useEffect(() => {
+    const element = frame.current;
+    if (!element || !resizable) return;
+    const grips = imageResizeGrips(
+      element,
+      () => element.querySelector("img"),
+      (next) => resize.current?.(next),
+    );
+    return () => grips.remove();
+  }, [resizable]);
   if (!src) {
-    if (!local.missing && height) return <div aria-busy="true" style={{ height }} />;
+    if (!missing && height) return <div aria-busy="true" style={{ height }} />;
     return (
       <div className="rounded-md bg-gray-50 px-3 py-2 text-xs text-gray-500">
-        {local.missing ? `Attachment not found: ${target}` : "Loading image…"}
+        {missing ? `Attachment not found: ${target}` : "Loading image…"}
       </div>
     );
   }
   return (
-    <img
-      src={src}
-      alt={target}
-      className="max-h-[480px] max-w-full rounded-md"
-      // Until it has loaded, the room it took last time.
-      style={height ? { minHeight: height } : undefined}
-      onLoad={(event) => {
-        const img = event.currentTarget;
-        img.style.minHeight = "";
-        if (img.offsetHeight > 0) imageHeights.set(target, img.offsetHeight);
-      }}
-    />
+    <span
+      ref={frame}
+      data-image-frame=""
+      data-align={align === "center" || align === "right" ? align : undefined}
+    >
+      <img
+        src={src}
+        alt={target}
+        className="rounded-md"
+        // Until it has loaded, the room it took last time.
+        style={{ width: width ?? undefined, minHeight: height }}
+        onLoad={(event) => {
+          const img = event.currentTarget;
+          img.style.minHeight = "";
+          if (width === null && img.offsetHeight > 0) imageHeights.set(target, img.offsetHeight);
+        }}
+      />
+    </span>
   );
 }
 
-export function EmbedBlock({ target, sourceId }: { target: string; sourceId?: string | null }) {
+export function EmbedBlock({
+  target,
+  sourceId,
+  onTargetChange,
+}: {
+  target: string;
+  sourceId?: string | null;
+  onTargetChange?: (target: string) => void;
+}) {
   const app = useApp();
   const link = parseWikiTarget(target);
   const image = isImageTarget(link.target);
   // A name that may be a file ("spec.pdf", also "Notes 1.2") is looked up among the workspace's
   // files first; it is a page only when no file has it and it is not surely a file name.
   const fileName = !image && mayNameFile(link.target) ? link.target : null;
-  const file = useAttachmentNamed(fileName);
+  const file = useAttachmentNamed(fileName, sourceId ?? null);
   const surely = fileName !== null && surelyFile(fileName);
   const asPage = !image && !(fileName && (file.attachment || file.isLoading || surely));
   const resolved = useResolved(asPage ? link.target : null, sourceId ?? null);
-  if (image) return <ImageEmbed target={link.target} />;
-  if (file.attachment) return <FileEmbed attachment={file.attachment} fragment={link.heading} />;
+  if (image) {
+    const options = readImageAlias(link.alias);
+    return (
+      <ImageEmbed
+        target={link.target}
+        sourceId={sourceId ?? null}
+        align={options.align}
+        width={options.width}
+        onResize={
+          onTargetChange &&
+          ((width) => {
+            const alias = writeImageAlias({ ...options, width });
+            onTargetChange(`${formatWikiTarget(link)}${alias === null ? "" : `|${alias}`}`);
+          })
+        }
+      />
+    );
+  }
+  if (file.attachment)
+    return (
+      <FileEmbed
+        attachment={file.attachment}
+        fragment={link.heading}
+        onFragmentChange={
+          onTargetChange &&
+          ((fragment) =>
+            onTargetChange(
+              `${formatWikiTarget({ target: link.target, heading: fragment, blockId: null })}${link.alias ? `|${link.alias}` : ""}`,
+            ))
+        }
+      />
+    );
   if (fileName && file.isLoading) return <div className="h-10" aria-busy="true" />;
   if (surely)
     return (
@@ -149,7 +238,6 @@ function EmbeddedDoc({
           onOpen={onOpen}
           className={buttonStyles({ size: "sm", variant: "ghost" })}
         >
-          <ExternalLinkRegular aria-hidden className="size-3.5" />
           Open
         </PageLink>
       </div>

@@ -2,7 +2,6 @@
 // `EmptyState`'s `illustration`.
 import { useId } from "react";
 
-import { MARK_PIECES } from "../identity/cut";
 import {
   BAR,
   BoxEdge,
@@ -329,6 +328,55 @@ export function SyncIllustration(props: IllustrationProps) {
   );
 }
 
+// A folder's back in a 52 × 40 box, its tab at the top left.
+const FOLDER_BACK = path(
+  "M0 4 Q0 0 4 0 H17 Q19 0 20.5 2 L22.5 5 H48 Q52 5 52 9 V36 Q52 40 48 40 H4 Q0 40 0 36 Z",
+);
+
+/** A folder on this computer: a folder, and a page of it out beside it. */
+export function FolderWorkspaceIllustration(props: IllustrationProps) {
+  const folder: P3 = [0, 54, 44];
+  const page: P3 = [16, 36, 40];
+  return (
+    <Drawing {...props} top={[...reach("x", folder, 52, 40, 3), ...reach("x", page, 30, 40, 3)]}>
+      <Enter delay={0}>
+        <Solid plane="x" at={folder} depth={3} shape={FOLDER_BACK} face={tone(1)}>
+          <Marks d="M0 13 h52" />
+        </Solid>
+      </Enter>
+      <Enter delay={0.12} drop={16}>
+        <Solid plane="x" at={page} depth={3} shape={path(sheet(30, 40))}>
+          <path d={FOLD(30)} fill={tone(2)} {...ink} />
+          <TextLines u={6} v={10} widths={[12, 16, 9]} />
+          <TextLines u={6} v={30} widths={[14]} />
+        </Solid>
+      </Enter>
+    </Drawing>
+  );
+}
+
+/** Lydie Cloud: a page in front of the cloud that keeps it. */
+export function CloudWorkspaceIllustration(props: IllustrationProps) {
+  const cloud: P3 = [0, 56, 50];
+  const page: P3 = [14, 42, 42];
+  return (
+    <Drawing {...props} top={[...reach("x", cloud, 44, 28, 4), ...reach("x", page, 32, 42, 3)]}>
+      <g color="color-mix(in oklab, currentColor 55%, var(--color-surface))">
+        <Enter delay={0.12} from={[-20, -12]} duration={3.8}>
+          <Solid plane="x" at={cloud} depth={4} shape={CLOUD} />
+        </Enter>
+      </g>
+      <Enter delay={0}>
+        <Solid plane="x" at={page} depth={3} shape={path(sheet(32, 42))}>
+          <path d={FOLD(32)} fill={tone(2)} {...ink} />
+          <TextLines u={6} v={11} widths={[14, 18, 10]} />
+          <TextLines u={6} v={31} widths={[16, 8]} />
+        </Solid>
+      </Enter>
+    </Drawing>
+  );
+}
+
 const CARDS: P3[] = [
   [8, 9, 6],
   [50, 7, 6],
@@ -410,30 +458,6 @@ export function NotFoundIllustration(props: IllustrationProps) {
             {...ink}
           />
         </g>
-      </Enter>
-    </Drawing>
-  );
-}
-
-// The mark's two pieces (drawn in a 100 box) at the drawing's scale. Turned 45° so the box's sides
-// run across and down the screen once on the floor: the mark lies the way the logo stands.
-const MARK = 48;
-const MARK_DEPTH = 4;
-const markPiece =
-  (d: string): Shape =>
-  (props) => <path d={d} transform={`scale(${MARK / 100}) rotate(-45 50 50)`} {...props} />;
-const [MARK_BODY, MARK_CRESCENT] = MARK_PIECES.map(markPiece) as [Shape, Shape];
-
-/** Lydie itself, nothing in it yet: the mark's two pieces lying flat, one dropped after the other. */
-export function MarkIllustration(props: IllustrationProps) {
-  const at: P3 = [0, 0, MARK_DEPTH];
-  return (
-    <Drawing {...props} top={reach("floor", at, MARK, MARK, MARK_DEPTH)}>
-      <Enter delay={0} drop={18}>
-        <Solid plane="floor" at={at} depth={MARK_DEPTH} shape={MARK_BODY} />
-      </Enter>
-      <Enter delay={0.6} drop={18}>
-        <Solid plane="floor" at={at} depth={MARK_DEPTH} shape={MARK_CRESCENT} />
       </Enter>
     </Drawing>
   );

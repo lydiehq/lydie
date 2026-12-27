@@ -9,25 +9,27 @@ const COOLDOWN = 500;
 
 type Close = (immediate?: boolean, instant?: boolean) => void;
 
+// Cards open or on their way (warming, or closing after their delay): one opening closes them.
 const openCards = new Map<object, Close>();
-let warmedUp = false;
-let warmUpTimer: ReturnType<typeof setTimeout> | null = null;
-let cooldownTimer: ReturnType<typeof setTimeout> | null = null;
 
-const clearWarmUp = () => {
-  if (warmUpTimer) clearTimeout(warmUpTimer);
-  warmUpTimer = null;
+// cold: the next card waits out its delay. warming: `card` is waiting it out. open: `card` is
+// open. cooling: one closed a moment ago, so the next opens at once.
+type Warmth =
+  | { kind: "cold" }
+  | { kind: "warming"; card: object; timer: ReturnType<typeof setTimeout> }
+  | { kind: "open"; card: object }
+  | { kind: "cooling"; timer: ReturnType<typeof setTimeout> };
+
+let warmth: Warmth = { kind: "cold" };
+const warmTo = (next: Warmth) => {
+  if (warmth.kind === "warming" || warmth.kind === "cooling") clearTimeout(warmth.timer);
+  warmth = next;
 };
-const clearCooldown = () => {
-  if (cooldownTimer) clearTimeout(cooldownTimer);
-  cooldownTimer = null;
-};
+const warmedUp = () => warmth.kind === "open" || warmth.kind === "cooling";
 
 // After a key press, a card that was just open does not make the next one instant.
 export function coolDown() {
-  clearWarmUp();
-  clearCooldown();
-  warmedUp = false;
+  warmTo({ kind: "cold" });
 }
 
 // Whether the pointer is really being moved. Rows that scroll or shift under a still pointer get
@@ -87,6 +89,7 @@ function createCardState() {
   const options = { delay: 750, closeDelay: 150 };
 
   const set = (isOpen: boolean, instant: boolean) => {
+    if (!isOpen && openCards.get(key) === close) openCards.delete(key);
     if (snapshot.isOpen === isOpen && snapshot.shouldSkipAnimation === instant) return;
     snapshot = { isOpen, shouldSkipAnimation: instant };
     for (const listener of [...listeners]) listener();
@@ -109,9 +112,7 @@ function createCardState() {
     clearClose();
     closeOthers();
     openCards.set(key, close);
-    warmedUp = true;
-    clearWarmUp();
-    clearCooldown();
+    warmTo({ kind: "open", card: key });
     set(true, instant);
   };
 
@@ -125,37 +126,32 @@ function createCardState() {
         set(false, instant);
       }, options.closeDelay);
     }
-    clearWarmUp();
-    if (warmedUp) {
-      clearCooldown();
-      cooldownTimer = setTimeout(
+    // Only this card's own warm-up or open state: another card's is not this one's to end.
+    if (warmth.kind === "warming" && warmth.card === key) warmTo({ kind: "cold" });
+    else if (warmth.kind === "open" && warmth.card === key) {
+      const timer = setTimeout(
         () => {
-          openCards.delete(key);
-          cooldownTimer = null;
-          warmedUp = false;
+          if (warmth.kind === "cooling" && warmth.timer === timer) warmth = { kind: "cold" };
         },
         Math.max(COOLDOWN, options.closeDelay),
       );
+      warmTo({ kind: "cooling", timer });
     }
   };
 
   const open = (immediate = false) => {
     if (immediate || options.delay <= 0 || closeTimer) {
-      show(warmedUp);
+      show(warmedUp());
       return;
     }
     closeOthers();
     openCards.set(key, close);
     if (snapshot.isOpen) return;
-    if (warmedUp) {
+    if (warmedUp()) {
       show(true);
       return;
     }
-    clearWarmUp();
-    warmUpTimer = setTimeout(() => {
-      warmUpTimer = null;
-      show(false);
-    }, options.delay);
+    warmTo({ kind: "warming", card: key, timer: setTimeout(() => show(false), options.delay) });
   };
 
   return {
@@ -175,8 +171,7 @@ function createCardState() {
       // or every card after it would open at once.
       if (snapshot.isOpen) close(true, true);
       clearClose();
-      // The pending warm-up is this card's when it is the one waiting.
-      if (openCards.get(key) === close && !snapshot.isOpen) clearWarmUp();
+      if (warmth.kind === "warming" && warmth.card === key) warmTo({ kind: "cold" });
       openCards.delete(key);
     },
   };

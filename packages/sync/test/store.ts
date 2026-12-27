@@ -24,7 +24,8 @@ export async function openTestStore(
   dir = mkdtempSync(join(tmpdir(), "lydie-sync-")),
 ): Promise<{ store: Store; dir: string; path: string }> {
   const path = join(dir, "db.sqlite");
-  const store = await openNodeStore({ path, mode });
+  // Maintenance prunes the journal by wall-clock age, which tests' fixed ids are past (LYD-554).
+  const store = await openNodeStore({ path, mode, maintenanceDelayMs: 2 ** 31 - 1 });
   opened.push({ store, dir });
   return { store, dir, path };
 }

@@ -16,7 +16,7 @@
   },
   "dependencies": {
     "@lydie/contract": "workspace:*",
-    "fflate": "0.8.3",
+    "fflate": "0.8.4",
     "fractional-indexing": "4.0.0",
     "zod": "catalog:"
   },

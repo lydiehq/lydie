@@ -11,11 +11,9 @@ import {
   newAutomation,
   nextProperty,
   problemOf,
-  triggerText,
   valueKindOf,
   valueKindsFor,
   valueOfKind,
-  valueText,
   withAutomation,
   withoutAutomation,
 } from "./automation-model.ts";
@@ -54,37 +52,6 @@ const names: Names = {
 };
 
 describe("automation sentences", () => {
-  it("says when", () => {
-    expect(triggerText({ type: "pageAdded" }, tasks)).toBe("When a page is added");
-    expect(triggerText({ type: "valueChanged", propertyId: "s" }, tasks)).toBe(
-      "When Status changes",
-    );
-    expect(
-      triggerText(
-        { type: "valueChanged", propertyId: "s", to: { op: "eq", value: "Done" } },
-        tasks,
-      ),
-    ).toBe("When Status changes to Done");
-    expect(
-      triggerText(
-        { type: "valueChanged", propertyId: "s", to: { op: "neq", value: "Done" } },
-        tasks,
-      ),
-    ).toBe("When Status changes to anything but Done");
-    expect(
-      triggerText({ type: "valueChanged", propertyId: "d", to: { op: "eq", value: true } }, tasks),
-    ).toBe("When Shipped is checked");
-    expect(
-      triggerText({ type: "valueChanged", propertyId: "c", to: { op: "isEmpty" } }, tasks),
-    ).toBe("When Completed is cleared");
-    expect(
-      triggerText({ type: "valueChanged", propertyId: "p", to: { op: "gt", value: 3 } }, tasks),
-    ).toBe("When Points changes to more than 3");
-    expect(triggerText({ type: "valueChanged", propertyId: "gone" }, tasks)).toBe(
-      "When (deleted property) changes",
-    );
-  });
-
   it("says what, in one sentence", () => {
     const automation: Pick<Automation, "trigger" | "actions"> = {
       trigger: { type: "valueChanged", propertyId: "s", to: { op: "eq", value: "Done" } },
@@ -118,20 +85,6 @@ describe("automation sentences", () => {
     expect(buttonText([{ type: "setValues", values: { s: "Done" } }], names)).toBe(
       "Set Status to Done",
     );
-  });
-
-  it("puts values in words", () => {
-    expect(valueText({ today: true, amount: 3 }, completed, tasks)).toBe("3 days from today");
-    expect(valueText({ today: true, amount: -1, unit: "week" }, completed, tasks)).toBe(
-      "1 week before today",
-    );
-    expect(valueText({ now: true }, completed, tasks)).toBe("today");
-    expect(valueText({ now: true }, prop("c2", "At", "date", { includeTime: true }), tasks)).toBe(
-      "now",
-    );
-    expect(valueText("2026-03-01", completed, tasks)).toBe("Mar 1, 2026");
-    expect(valueText(["a", "b", "c"], prop("x", "Tags", "multiSelect"), tasks)).toBe("a, b and c");
-    expect(valueText(["id1", "id2"], project, tasks)).toBe("2 pages");
   });
 
   it("names an automation by its sentence when it has no name", () => {

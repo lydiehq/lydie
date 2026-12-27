@@ -30,6 +30,25 @@ test("a diagram is a code block whose language is mermaid, wherever it sits", ()
   expect(isDiagramLanguage(null)).toBe(false);
 });
 
+test("editing follows the diagram, not its position", () => {
+  const schema = getLydieSchema();
+  const diagram = (text: string) =>
+    schema.nodes.codeBlock!.create({ language: "mermaid" }, schema.text(text));
+  const doc = schema.nodes.doc!.create(null, [diagram("graph A"), diagram("graph B")]);
+  const cases: [string, (tr: Transaction) => Transaction, string[]][] = [
+    ["the edited diagram deleted", (tr) => tr.delete(0, doc.child(0).nodeSize), []],
+    ["a diagram inserted before it", (tr) => tr.insert(0, diagram("graph New")), ["graph A"]],
+  ];
+  for (const [, change, expected] of cases) {
+    const state = EditorState.create({ doc });
+    let value = applyState(state.tr.setMeta(mermaidKey, { toggle: 0 }), initState(doc));
+    const tr = change(state.tr);
+    value = applyState(tr, value);
+    const edited = [...value.editing].map((pos) => tr.doc.nodeAt(pos)?.textContent);
+    expect(edited).toEqual(expected);
+  }
+});
+
 // What a set draws: each widget's key (its drawing) and the hidden blocks.
 function drawn(set: DecorationSet) {
   return set.find().map((d) => {
@@ -106,7 +125,7 @@ test("an edit draws what drawing every diagram again would, and the preview wait
   // have removed every diagram, so one goes in last, where typing moves no other.
   apply(state.tr.insert(doc.content.size, code("mermaid", "graph TD\n  P --> Q")));
   const last = diagramBlocks(doc).at(-1)!;
-  apply(state.tr.setMeta(mermaidKey, { toggle: last.from, show: true }));
+  apply(state.tr.setMeta(mermaidKey, { toggle: last.from }));
   expect(value.editing.has(last.from)).toBe(true);
   const before = drawn(value.decorations);
   apply(state.tr.insertText("x", last.to - 1));

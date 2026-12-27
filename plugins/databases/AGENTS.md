@@ -2,29 +2,18 @@
 
 Built-in plugin "Collections" (called databases in the code, contract and folders): a collection is a
 page whose sub-pages share properties and views. A collection is made as one ("New collection", the
-slash item "Collection", "New sheet", a CSV import) and stays one: nothing in the UI turns a page
+slash item "Collection", a CSV import) and stays one: nothing in the UI turns a page
 into a collection or a collection back into a page (decided Nov 2026, LYD-489). The operations
 `database.create { documentId }` and `database.delete` remain for agents and the API, and the open
 page follows them. Its views show on its own page (under the page's text) and inline
-(`![[Name.base]]` / `![[Name.base#View]]` in any document).
-
-A **sheet** is a collection whose rows are records (`isSheet(definition.database.config)`,
-`rows: "records"` in the contract): the same properties, views and operations, but a row has no
-page body. What differs here:
-
-- Its page has no page head: `CollectionPage.tsx` returns the views alone, and `DatabaseScreen`
-  (`sheet`, never in an embed) puts the name in the bar of views (`SheetTitle.tsx`: an input as
-  wide as the name, renamed on Enter or blur, selected when the tab opens with `focusTitle`) and
-  lets the bar and the views start at the tab's left edge (`SHEET_COLUMN`, `SHEET_TABLE_INSET`).
-- "New sheet" (`databases.newSheet`) makes one at the top level. There is no turning a sheet into
-  a page or a collection of pages, or back, and "Edit description" is not offered for it.
-- "Open" on a row still opens it in the panel or a tab; the editor-view plugin shows a record as
-  its name and values, without an editor.
-- Not done yet: one `.csv` per sheet in a folder (rows are still Markdown files there), links to a
-  row, "row" instead of "page" in the labels, sheets in the tree's and slash menu's "new" lists.
+(`![[Name.base]]` / `![[Name.base#View]]`, or `![[<id>.base]]`, in any document).
 
 User-facing words: collection (never "database"), page (never "row"), properties, views, filter,
-sort, group / sub-group, summary. Code names (`database.*` operations, `data-testid`s,
+sort, group / sub-group, summary. One exception, so people who look for a database find it: the
+slash item's description starts "A database:", and "database", "table", "board", "kanban",
+"spreadsheet" and "tracker" are keywords of the slash items and of the palette's "New collection"
+and "Import CSV as collection…" (`COLLECTION_WORDS`). "New collection" is also in the menu on the sidebar's "New document" row (`newMenu`), and a page's menu has "New
+collection inside" (`databases.newInside`, not on a collection). Code names (`database.*` operations, `data-testid`s,
 component names) stay as they are.
 
 Licence: AGPL-3.0-only.
@@ -54,8 +43,8 @@ Licence: AGPL-3.0-only.
 - `documents` body slot `database` (`CollectionPage.tsx`): a collection's page shows its own text
   (the slot's `fallback` editor) above `DatabaseScreen` when it has any, with "Hide description"
   / "Show description" per tab; without one the views follow the title, and "Edit description"
-  in the page's menu (`databases.describe`, tab state `DESCRIBING_KEY`) opens it (and unfolds
-  the head). A collection's own page is laid out as a sheet, not as a page of text: full width
+  in the page's menu (`databases.describe`, tab state `DESCRIBING_KEY`) opens it (and goes to
+  the top). A collection's own page is laid out as a sheet, not as a page of text: full width
   unless its frontmatter says `full-width: false` (`pageFullWidthOf(properties, true)`), and the
   doc view gives it a smaller title 12 px under the page's bar (page-decor's "Add icon" / "Add
   cover" show on hover at the right of the title's line) and 3rem of padding (`--page-pad`,
@@ -63,22 +52,23 @@ Licence: AGPL-3.0-only.
   collections (wrappers with `contents`), so an agent turning a page into a collection or back
   (`database.create { documentId }`, `database.delete`) never remounts it: keep it that way, a
   remount shows a stale body.
-- The head folds as the views scroll (LYD-489). The page does not scroll: it fills the tab, the
-  head (the doc view's title and decor, then the description, at most 35vh and scrolling
-  inside) on top and the views (`data-testid="collection-views"`) in the rest, scrolling inside.
-  A view scrolled down past 12 px folds the head away (`useDocumentHead` from the plugin API:
-  the doc view keeps the state per tab, `head:collapsed`, and folds its part; the description
-  folds here with the same timing, `DOCUMENT_HEAD_TRANSITION`); the views grow into the room.
-  Folded, the collection's icon and name show at the left of the bar of views (`FoldedTitle.tsx`,
-  growing out of a 0-wide grid column, as a sheet's name sits there), and pressing it unfolds
-  the head. Pulling a view back past its top unfolds it too: 40 px more of upward wheel or touch
-  once the scroller has rested at its top for 250 ms, so the flick that reached the top does
-  not. One capture-phase `scroll` listener on the views hears every view's scrollers (table,
-  board columns, list, calendar); horizontal scrolling, scrolls nobody asked for (a scroller's
-  first, unless a wheel down just came) and the resize while the head moves (320 ms) never
-  fold or unfold (`collapse-model.ts`, pure and tested). Not on a sheet (no head) or inline.
-  Where the doc view offers no head to fold, the page scrolls past the description and the views
-  keep at least 70vh, as before.
+- The page scrolls as one (`useDocumentScroller` from the plugin API, `page-scroll.tsx`): the doc
+  view's title and decor, the description and the views (`data-testid="collection-views"`) are in
+  its scroll container, in both directions, so the title leaves with the rows as on any page. The
+  bar of views and the chips (`views-bar`) are `position: sticky` at the top, the table's header
+  under them (`--view-top`, the bar's height, measured by `usePageBar`). Never resize a scroller or
+  animate a height as it scrolls: the head used to fold away (LYD-489), which laid the table out on
+  every frame and made the scrollbar jump. While the bar is pinned the collection's icon and name
+  show at its left (`FoldedTitle.tsx`); pressing it scrolls back to the top. Once pinned, the view is
+  kept at least as tall as the room under the bar until the page is back at its top (`data-held`),
+  so a search or another view with few pages does not pull the title in; another view starts at
+  its own top. What is pinned sideways is `100cqw` wide (`--page-width`), as the page itself is as
+  wide as its table. `usePageScroll()` tells a view whether it scrolls with the page or (null:
+  embedded) inside itself: a virtualised view reads its place with `scrolledBehind`. A
+  board's columns still scroll inside themselves, at most as tall as the room under the bar, and
+  leave the wheel to the page until its title is gone (`data-page-moves`). Where the doc view does
+  not offer its scrolling, the views fill the page (at least 70vh under a description) and scroll
+  inside themselves.
 - On its own page the bar of views (tabs and toolbar) and the chips keep to the title's column
   (`pageColumnClass(fullWidth)`: as wide as the text, or the full-width page's), so the bar never
   stretches past the title; the views start at the column's left edge and run to the right edge
@@ -88,6 +78,9 @@ Licence: AGPL-3.0-only.
   sideways (table, board) span the whole width and take the inset inside their own scrolling
   (`--table-inset`, `--view-inset` with `BOARD_SCROLL`), so they bleed left instead of being cut
   at the column's edge; list and calendar never scroll sideways and are padded.
+- One left edge: what is _in_ a control starts on the page's column (the title, the open tab's icon
+  and line, the chips, the header's icons, the pages' names) and its fill on hover reaches out past
+  it (`-ml-*` by the control's padding). Icons take a small negative margin for the room around their drawing.
 - Loading shows skeletons, never a spinner (`skeleton.tsx`, outside the lazy chunk; bars are the
   shared `Skeleton`, hidden for the first 150 ms so a quick load shows none). Before the
   collection or the views' code is there: `ScreenSkeleton` (the page shows it as soon as
@@ -108,9 +101,12 @@ Licence: AGPL-3.0-only.
   `flow-scroll.ts`): they render what that page's scroll container shows of them, keys and drags
   scroll that container, and a hit is tested against where the table is now. The header does not
   stay in view there. A board keeps a height (420 px), since its columns scroll inside themselves;
-  events kept inside the embed (Cmd+Z runs the app's undo).
-- Commands: "New collection" (`databases.new`, bound to `database.create`: asks what to start from,
-  then top level, unique titles, opened with its title selected for naming); "Import CSV as collection…" (`databases.importCsv`: a
+  events kept inside the embed (Cmd+Z runs the app's undo). A collection that is gone shows as a
+  one-line card in the text column (`MissingCollection`): in the trash (with "Restore"), no
+  longer a collection ("Open"), deleted for good, or no collection by that name.
+- Commands: "New collection" (`databases.new`, bound to `database.create`: blank, right away, as in
+  Notion; top level, unique titles, opened with its title selected for naming); "New collection
+  from template…" (`databases.newFromTemplate`: the same from a starter, see "Starters"); "Import CSV as collection…" (`databases.importCsv`: a
   file picker for .csv/.tsv/.txt, then a top-level collection titled after the file, unique, made
   by `database.create`, `database.changeSchema` and `database.writeRows` in one
   `backend.transaction`, one undo step, and opened); "Export view as CSV" (`databases.exportCsv`,
@@ -121,31 +117,32 @@ Licence: AGPL-3.0-only.
 - `databases.openView` (hidden, args `{ databaseId, viewId, mode? }`): opens the collection on a
   view by setting its page's tab state (`COLLECTION_STATE_KEY` + `:view`, `CollectionPage.tsx`); in
   the active tab when it already shows the collection. The sidebar tree's view rows run it.
-- An agent at work (`AgentRun.tsx`, model in `agent-run.ts`): on a collection's own page, a line
-  above the views says "Claude is working here" while an agent's newest stamp on the collection
-  (its pages' `createdBy`/`updatedBy`, reported by each view with `useAgentRows`, and the
-  definition's properties and views) is under 20 s old, then "Claude made 14 changes · Undo all"
-  for 30 minutes or until dismissed (kept in the tab's state). Nothing feeds agent activity to a
-  window, so the stamps are the signal; the run to undo is looked up from them
-  (`history.listSessions`, on the hosted API in a synced window, which is why the plugin has the
-  `account` permission) and only the person the agent worked for gets Undo
-  (`history.undoSession`, after a confirm: it reverts the whole run, also outside the
-  collection). A page an agent made in the last 15 s fades in on a green tint (`useFreshRow`,
+- A page an agent made in the last 15 s fades in on a green tint (`fresh-row.ts`: `useFreshRow`,
   `--animate-row-in` in @lydie/ui), decided when the row first mounts so scrolling does not
   replay it. Pages that arrive together land one after another (`freshDelay`: 70 ms apart, a
-  new wave after a pause, capped), so a collection an agent fills is seen being filled. Not
-  shown inline.
+  new wave after a pause, capped), so a collection an agent fills is seen being filled. There is
+  no line above the views about an agent's run (removed as noise): Settings → Activity lists runs
+  and undoes them.
 - No sidebar section of its own: collections are found in the tree, where they are pages
   (a "Collections" list beside it was removed as redundant).
 - Document menu: "Edit description" (`databases.describe`) on a collection of pages. No "Turn
   into collection" / "Turn back into page" (removed: collections are made, not converted).
-- Slash items (`slash.ts`): "Collection" (a child collection of this page, blank or from a starter, embedded here) and
-  "View of a collection…" (overlay `databases.pick`, then an embed). "database" still finds them.
+- Slash items (`slash.ts`): "Collection" (a blank child collection of this page, embedded here),
+  "Collection from template…" (the same from a starter) and "View of a collection…" (overlay `databases.pick`, then an embed). "database" still finds them,
+  as do "kanban", "calendar", "spreadsheet" and "tracker".
+  The embed they write (`embed-target.ts`, tested) names the collection by title in a folder window
+  (`services.vault`, hence the `vault` permission: the file bridge rewrites embeds on rename, and
+  Obsidian reads names) and by id elsewhere (`![[<id>.base]]`): a name only stays tied to the
+  collection once the page's links are indexed, and a rename before that (a hosted page's body is
+  saved seconds after the edit) would leave it matching nothing. An export writes the name again
+  (contract `planFolder`'s `databaseLink`). New collections still get a title no other page has
+  (`unique-titles.ts`), since `X.base` matches any page titled X.
 - Templates for a collection's new pages (LYD-499): pages of the collection listed in
   `config.templateIds`, left out of every view, count and relation picker; one may be
   `config.defaultTemplateId`. The UI says "Templates for {Collection}". `NewButton.tsx` is the
   toolbar's split "New": the main part makes a page, the chevron lists "Empty page" and the
-  templates, then "New template" and "Edit templates…" (open, rename, duplicate, default, delete).
+  templates under "Templates for {Collection}" (with none, the heading stays with a line saying
+  what a template is, as in Notion), then "New template" and "Edit templates…" (open, rename, duplicate, default, delete).
   `ctx.createRow` applies the default everywhere the UI adds a page (toolbar, table, board, list,
   calendar; what the group, filter or day implies wins over the template's values); pass
   `templateId: null` for an empty page. `ctx.rowInput` (paste) and API/MCP calls apply none.
@@ -155,12 +152,13 @@ Licence: AGPL-3.0-only.
   A template's page shows `TemplateBanner.tsx` (documents slot `top`, before page-decor's cover):
   "Template for {Collection}", the default switch, and "Done", which closes the panel it is in or
   opens the collection. The sidebar tree never lists a collection's pages, so templates are not in
-  it either; search and the quick switcher do find them. A sheet has no templates in the UI.
+  it either; search and the quick switcher do find them.
 - In a folder a template is an ordinary Markdown file in the collection's folder, and Obsidian's
   Bases list it as a row (a known difference). A native filter by file name is not written: it
   would go stale when a template is renamed, and be read back as a filter the user set.
-- Starters (LYD-499): "New collection" and the slash item "Collection" open `StarterPicker.tsx`
-  (overlay `databases.starters`, Blank focused). `starters.ts` is the data (pure, tested: names
+- Starters (LYD-499): "New collection from template…" and the slash item "Collection from
+  template…" open `StarterPicker.tsx` (overlay `databases.starters`). Never put the picker in front
+  of "New collection" or "Collection": making a collection is one step, blank. `starters.ts` is the data (pure, tested: names
   only, 3 to 8 properties, 2 or 3 views, at most 3 pages and 2 templates per collection);
   `start-collection.ts` makes it from existing operations in one `backend.transaction`.
 - The collection-wide filter (`database.update({ filter })`) has no UI on purpose: it exists for
@@ -222,7 +220,10 @@ Obsidian and read by the file bridge) set nothing off.
 
 - Under the toolbar, only while the view has filters or personal changes: each filter as
   "Property · operator · value" (each part a picker, × removes), then a "+" that opens the Filter
-  menu. Choice and list operators follow the number of values ("is" ⇄ "is any of"). Or-groups or
+  menu. Choice and list operators follow the number of values ("is" ⇄ "is any of"). A relation's
+  value is picked from the related collection's pages (all of them, not only the ones the property
+  offers) and stored by id, as relation values are; the chip shows their titles
+  (`RelationFilterValue.tsx`, also the advanced builder's value). Or-groups or
   nested groups show as one "Advanced filter" chip that opens `FilterBuilder`.
 - Filters only. Sorting and grouping are set in Display and are not repeated as chips: the view
   shows them itself (the table header's arrow on a sorted column, with "Remove sort" in the
@@ -277,7 +278,8 @@ Obsidian and read by the file bridge) set nothing off.
   does not show (a stacked panel moves at once). The three sit at the right of the page's bar,
   where a page has its •••; the panel's tab state has `bare: true`, so the bar shows no
   breadcrumbs, Comments, Share or ••• there. Swapping pages cross-fades the two in place (opacity only, 180 ms; the page before stays mounted
-  meanwhile). `ctx.peekedId` is the open page: the table rings its row like the active cell
+  meanwhile). `usePeek().docId` is the open page (only what shows it reads it; `ctx.peekRow` and
+  `ctx.closePeek` come from `usePeekActions`, so opening a page re-renders no more): the table rings its row like the active cell
   (`Overlay.tsx`; the ring glides between rows by transform)
   and keeps its button showing, reading "Close" (`ctx.closePeek`, which slides the panel out like
   its ×).
@@ -297,8 +299,10 @@ Obsidian and read by the file bridge) set nothing off.
   it). Each mark is one group of the view's grouping ("Split by" in Display; the heatmap groups by
   day itself, the number not at all); the value is a count of pages or the sum, average, lowest,
   highest of a number, or the number of pages with a checkbox checked. Counts come from the
-  groups (exact at any size); other measures read one window of up to 1,000 pages
-  (`MEASURE_LIMIT`; a heatmap only its weeks). `chart-model.ts` is pure and tested; `ChartView.tsx`
+  groups (exact at any size) and other measures from the view's summaries per group
+  (`aggregates: true`). The table's summary row (`SummaryRow.tsx`) reads the same field. Both read
+  every page of the view (`useViewRows`; a heatmap only its weeks) for what the backend leaves
+  out: formulas, rollups, a backend without summaries, and titles of relation groups. `chart-model.ts` is pure and tested; `ChartView.tsx`
   draws in SVG by hand, marks in `currentColor` with literal `text-*` classes (option colours, or
   the chart's one colour), and animates in with `--animate-chart-*` from @lydie/ui. Display for a
   chart is only "Chart" (draw as, measure, of, days from, weeks, goal, running total, colour) and
@@ -369,8 +373,8 @@ Obsidian and read by the file bridge) set nothing off.
   where there is no hover, it is on every row, and the row checkboxes and the summary row's
   "Summary" show without hover too (`pointer-coarse:`). Use `pointer-coarse:` for any new
   hover-only control a touch screen needs.
-  Pointer: a plain click edits the cell (the editor opens over the cell, `AnchoredPopover`
-  `cover`: non-modal and without animation, so the view still scrolls and takes hover, a click on
+  Pointer: a plain click edits the cell (the editor opens over the cell, `EditorPopover`
+  `nonModal`: non-modal and without animation, so the view still scrolls and takes hover, a click on
   another cell moves the editor there, and scrolling commits and closes it; a checkbox flips; computed cells are only selected), Cmd/Ctrl+click selects without
   editing, drag or Shift+click selects a range. Picked pages get a floating dark bar at the bottom
   of the tab (`BulkBar.tsx`, a portal on the tab's panel, so it stays put while the page or an
@@ -382,6 +386,14 @@ Obsidian and read by the file bridge) set nothing off.
   Cmd/Ctrl+R fill down / right (the range's top row or leftmost column, or the cell above / to the
   left of a single cell; through `fill`, so one undo step, values converted per column type and
   computed columns skipped).
+- Group order (`group-order.ts`, pure, tested): a group's "Order" in Display can be "Manual", the
+  view's `groupBy.order` (Bases `groupOrder`: only the listed groups show, in that order). Display
+  then lists every group (the shown ones in order, then the rest, "No value" always among them; the
+  full list comes from a query of the view without the order, `useAutomaticGroups`) with a switch,
+  drag and up/down; "Show all"; the last shown group cannot be hidden. Picking Ascending or
+  Descending drops the manual order. On a board, a column's header drags to reorder, and its
+  "…" menu has Move left/right and Hide column; the first such change turns the automatic order
+  into a manual one (with empty columns hidden by "Hide empty groups" kept in it).
 - `board/BoardView.tsx` (a window per column, swimlanes, drag cards with optimistic placement;
   `Card.tsx` with covers). A column renders only the cards within a band of its viewport: cards
   are measured as they render (`ResizeObserver`; an estimate before), spacers take the rest's
@@ -425,7 +437,7 @@ chip, invisible hit areas) and takes the shared recipes (`buttonStyles`, `Checkb
 ## Tests
 
 `bun test` (DOM preload from `@lydie/ui`'s `test/setup.ts`, see `bunfig.toml`): the row menu, automation
-sentences and editor model, the head's fold (`collapse-model`), filter model, chips model, overlays, implied values, slash items, starters, templates and the "New" menu, cell values (paste parsing, fill), calendar arithmetic,
+sentences and editor model, embed targets and unique titles (`embed-target`), filter model, chips model, overlays, implied values, slash items, starters, templates and the "New" menu, cell values (paste parsing, fill), calendar arithmetic,
 columns/items/summaries/windowing, CSV import/export (`table-import`, `table-export`, `table-plan`). End to end:
 `apps/web/e2e/databases.e2e.ts` and `databases-perf.e2e.ts` (`bun run test:e2e:databases` in
 `apps/web`).

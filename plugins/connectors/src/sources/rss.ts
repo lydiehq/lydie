@@ -149,7 +149,7 @@ export const rss = defineSource({
   homepage: (s) => safeUrl(s.url, { httpsOnly: true }),
   async pull(settings, ctx) {
     const url = (settings.url ?? "").trim();
-    if (!/^https:\/\//.test(url)) throw new SourceError("A feed address starts with https://.");
+    if (!url.startsWith("https://")) throw new SourceError("A feed address starts with https://.");
     const xml = await getText(ctx, url, "The feed");
     try {
       return feedItems(xml, url);

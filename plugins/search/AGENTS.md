@@ -17,4 +17,8 @@ Licence: AGPL-3.0-only.
 
 ## What it does
 
-A "search" view tab: full-text search (`doc.search`, deferred input, state in the tab), results open with the usual modifiers (`app.modeFor`) and preview on hover (`useHoverPreview`).
+A "search" view tab: full-text search (`doc.search`, deferred input, state in the tab). An
+`Autocomplete` over the results: the arrow keys move through them from the search field and Enter
+opens the highlighted one (the first after typing). Each result is a link (`pageLinkProps`), so
+clicks and modified clicks open as they do on any page link, and previews on hover
+(`useHoverPreview`).

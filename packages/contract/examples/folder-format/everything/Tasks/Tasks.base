@@ -1,0 +1,64 @@
+filters:
+  and:
+    - file.inFolder("Tasks")
+properties:
+  file.name:
+    displayName: Name
+  note.Status:
+    displayName: Status
+  note.Due:
+    displayName: Due
+  note.Book:
+    displayName: Book
+views:
+  - type: table
+    name: Table
+    order:
+      - file.name
+      - note.Status
+      - note.Due
+      - note.Book
+    lydie:
+      id: 01938000-0000-7000-8000-000000000011
+      columns: []
+  - type: kanban
+    name: Board
+    order:
+      - file.name
+      - note.Status
+      - note.Due
+      - note.Book
+    groupBy:
+      property: note.Status
+      direction: ASC
+    lydie:
+      id: 01938000-0000-7000-8000-000000000017
+      columns: []
+lydie:
+  version: 1
+  id: 01938000-0000-7000-8000-000000000009
+  properties:
+    - id: 01938000-0000-7000-8000-000000000010
+      ref: file.name
+      type: title
+    - id: 01938000-0000-7000-8000-000000000012
+      ref: note.Status
+      type: select
+      options:
+        - id: 01938000-0000-7000-8000-000000000013
+          name: Todo
+          color: gray
+        - id: 01938000-0000-7000-8000-000000000014
+          name: Done
+          color: green
+    - id: 01938000-0000-7000-8000-000000000015
+      ref: note.Due
+      type: date
+    - id: 01938000-0000-7000-8000-000000000016
+      ref: note.Book
+      type: relation
+      relation:
+        databaseId: 01938000-0000-7000-8000-000000000002
+        twoWay: false
+        reversePropertyId: null
+        limit: many

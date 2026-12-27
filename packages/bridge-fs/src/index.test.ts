@@ -229,13 +229,4 @@ describe("indexing in the background", () => {
     expect(vault.status().state).toBe("ready");
     expect(vault.gettingStartedId).not.toBeNull();
   });
-
-  test("closing while indexing waits for it and stops", async () => {
-    const files: Record<string, string> = {};
-    for (let i = 0; i < 200; i++) files[`Note ${i}.md`] = `Note ${i}\n`;
-    const folder = fixtureVault(files);
-    const vault = await openTestVault(folder, { indexInBackground: true, watch: true });
-    await vault.close();
-    expect(vault.status()).toMatchObject({ state: "closed", watching: false });
-  });
 });

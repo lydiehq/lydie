@@ -10,7 +10,14 @@ import {
   DocumentSlots,
   useApp,
 } from "@lydie/plugin-api";
-import type { AppApi, HostServices, PluginContext, PluginDef, ViewProps } from "@lydie/plugin-api";
+import type {
+  AppApi,
+  HostServices,
+  PluginContext,
+  PluginDef,
+  SettingsSectionDef,
+  ViewProps,
+} from "@lydie/plugin-api";
 import { createRuntime } from "@lydie/runtime";
 import { openNodeStore } from "@lydie/store/node";
 import { act, cleanup, render, screen } from "@testing-library/react";
@@ -19,7 +26,7 @@ import { useEffect } from "react";
 import { removeTempDatabases, tempDatabase } from "../../test/temp.ts";
 import { createEventHub, createLocalBackend } from "../backend/local.ts";
 import { handledOperations } from "../backend/registry.ts";
-import { createDeviceStorage, createMemoryStorage } from "../host/stores.ts";
+import { createMemoryStorage } from "../host/stores.ts";
 import type { DeviceStorage } from "../host/stores.ts";
 import { startApp } from "../start.ts";
 import { LydieApp } from "./LydieApp.tsx";
@@ -152,42 +159,13 @@ describe("a plugin's own app", () => {
     expect(others.size).toBe(0);
   });
 
-  test("device storage hears the browser's storage events for its own keys", () => {
-    const storage = createDeviceStorage("test:");
-    const heard: string[] = [];
-    const off = storage.subscribe!((key) => heard.push(key));
-    for (const key of ["test:theme", "other:theme"]) {
-      window.dispatchEvent(new StorageEvent("storage", { key, storageArea: localStorage }));
-    }
-    off();
-    window.dispatchEvent(
-      new StorageEvent("storage", { key: "test:keymap", storageArea: localStorage }),
-    );
-    expect(heard).toEqual(["theme"]);
-  });
-
   test("keys stored under their old names move to the plugin's area on start", async () => {
     const storage = createMemoryStorage();
-    storage.set("plugin:threads.shown", false);
     storage.set("plugin:editor.fontSize", 17);
-    // Already at its new name: kept, and the old copy dropped.
-    storage.set("plugin:databases.peekWidth", 300);
-    storage.set("plugin:databases:peekWidth", 420);
-    // Keys that were already under the plugin's id stay where they are.
-    storage.set(`plugin:document-tree:favorites:${WS}`, ["a"]);
-    storage.set("keymap", { x: [] });
-    const threads = capturing("threads");
     const settings = capturing("settings");
-    const databases = capturing("databases");
-    const tree = capturing("document-tree");
-    await setup([threads.plugin, settings.plugin, databases.plugin, tree.plugin], { storage });
-    expect(threads.seen.ctx!.app.storage.get("shown")).toBe(false);
+    await setup([settings.plugin], { storage });
     expect(settings.seen.ctx!.app.storage.get("editor.fontSize")).toBe(17);
-    expect(databases.seen.ctx!.app.storage.get("peekWidth")).toBe(420);
-    expect(tree.seen.ctx!.app.storage.get(`favorites:${WS}`)).toEqual(["a"]);
-    expect(storage.get("plugin:threads.shown")).toBeNull();
-    expect(storage.get("plugin:databases.peekWidth")).toBeNull();
-    expect(storage.get("keymap")).toEqual({ x: [] });
+    expect(storage.get("plugin:editor.fontSize")).toBeNull();
   });
 
   test("privileged services and device members only with the declared permission", async () => {
@@ -246,6 +224,15 @@ describe("a plugin's own app", () => {
           component: () => null,
           preload: (_path, app) => void (got.preload = app),
         });
+        ctx.settings.register({
+          id: "owner",
+          title: "Owner",
+          sections: (app) => (
+            (got.sections = app),
+            [{ title: "Rows", when: (app) => ((got.section = app), true) }]
+          ),
+          component: () => null,
+        });
       },
     });
     const { host } = await setup([owner.plugin]);
@@ -255,6 +242,11 @@ describe("a plugin's own app", () => {
     const [item] = host.contributions.list("documentMenu");
     await item!.run({ id: "x", title: "X", parentId: null }, host.app);
     host.app.open("/owner");
+    const page = host.contributions.list("settings").find((p) => p.id === "owner");
+    const sections = page!.sections as (app: AppApi) => readonly SettingsSectionDef[];
+    sections(host.app)[0]!.when!(host.app);
+    expect(got.sections).toBe(mine);
+    expect(got.section).toBe(mine);
     expect(got.when).toBe(mine);
     expect(got.paletteTitle).toBe(mine);
     expect(got.run).toBe(mine);

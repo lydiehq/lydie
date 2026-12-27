@@ -13,6 +13,7 @@ import type {
   DocumentAccess,
   DocumentBody,
   DocumentGrantRow,
+  Favorite,
   InputOf,
   OperationId,
   Operations,
@@ -31,13 +32,12 @@ import type {
   ViewConfigInput,
   ViewGroup,
   ViewRow,
+  ViewSummaries,
   ViewType,
   ViewWindowInput,
   WorkspaceMemberRow,
   WorkspaceRow,
 } from "@lydie/contract";
-
-// ---- Operations
 
 export type OperationOptions = {
   // Undo stack to record on (the active tab's scope, see `historyScope`). Default "default".
@@ -75,8 +75,6 @@ export type BackendOps = {
 // Inside `transaction`, run operations through the `ops` it receives.
 export type TransactionOps = BackendOps;
 
-// ---- Live queries
-
 export type DocWithBody = { document: Document; body: DocumentBody | null };
 
 // Every live query the UI can watch, by name. Params are plain JSON so they cross processes.
@@ -112,6 +110,8 @@ export type LiveQueries = {
   // `updatedAt` only when the row itself changes.
   "doc.recent": { params: { workspaceId: string; limit?: number }; row: Document };
   "doc.search": { params: { workspaceId: string; text: string; limit?: number }; row: SearchHit };
+  // The pages doc.deletePropertyValue would change (outside collections that own the key).
+  "doc.withValue": { params: { workspaceId: string; key: string; value: string }; row: Document };
   "doc.backlinks": { params: { id: string }; row: Backlink };
   // The links in one document as written, each with the live document it resolves to (or null).
   "doc.links": { params: { id: string }; row: OutgoingLink };
@@ -129,6 +129,9 @@ export type LiveQueries = {
   // A document's threads and replies as stored (resolved ones included, deleted ones not), oldest
   // first: build `Thread`s with `assembleThreads`.
   "thread.list": { params: { documentId: string }; row: ThreadRow };
+  // The person's favorites, in the order added (trashed documents included). Synced in a hosted
+  // workspace; this device's elsewhere.
+  "favorite.list": { params: { workspaceId: string }; row: Favorite };
   // Zero or one row: the database's settings, live properties and views, in order (none when the
   // document is not a live database).
   "database.get": { params: { id: string }; row: DatabaseDefinition };
@@ -149,6 +152,11 @@ export type LiveQueries = {
   // user's access to a document (zero or one row) and a document's own grants.
   "workspace.teamspaces": { params: { workspaceId: string }; row: TeamspaceRow };
   "teamspace.members": { params: { teamspaceId: string }; row: TeamspaceMemberRow };
+  // One person's teamspace memberships in a workspace: which teamspaces they are in.
+  "teamspace.memberships": {
+    params: { workspaceId: string; userId: string };
+    row: TeamspaceMemberRow;
+  };
   "doc.access": { params: { id: string }; row: DocumentAccess };
   "doc.grants": { params: { id: string }; row: DocumentGrantRow };
   // Hosted only (empty in local mode): pages on the web through a public link. Pages with live
@@ -158,7 +166,7 @@ export type LiveQueries = {
   "doc.publicAccess": { params: { id: string }; row: PublicAccess };
 };
 
-// ---- Databases (shapes of @lydie/store's view queries)
+// Databases (shapes of @lydie/store's view queries)
 
 export type DatabaseSummaryRow = Database & { title: string; parentId: string | null };
 
@@ -173,12 +181,23 @@ export type DatabaseViewParams = {
   me?: string | null;
   // The user's local date (YYYY-MM-DD) for relative date filters; default the device's.
   today?: string;
+  // Also compute the view's summaries (`config.summaries`): on the meta item over the whole view,
+  // and on each group when the view is grouped but not sub-grouped. A backend may leave some or
+  // all out; compute those from the rows.
+  aggregates?: boolean;
 };
 
 export type DatabaseViewItem =
   | { kind: "row"; key: string; row: ViewRow }
   | { kind: "group"; key: string; group: ViewGroup }
-  | { kind: "meta"; key: "meta"; total: number; offset: number; viewType: ViewType };
+  | {
+      kind: "meta";
+      key: "meta";
+      total: number;
+      offset: number;
+      viewType: ViewType;
+      summaries?: ViewSummaries;
+    };
 
 export type LiveQueryName = keyof LiveQueries;
 export type LiveParams<N extends LiveQueryName> = LiveQueries[N]["params"];
@@ -201,7 +220,7 @@ export type LiveHandle<T> = {
   subscribe: (listener: () => void) => () => void;
 };
 
-// ---- History (the operation undo stack; editor text keeps its own)
+// History (the operation undo stack; editor text keeps its own)
 
 export type HistoryState = {
   canUndo: boolean;
@@ -222,8 +241,6 @@ export type BackendHistory = {
   // Called with the scope whose stacks changed.
   subscribe(listener: (scope: string) => void): () => void;
 };
-
-// ---- Status
 
 export type SyncState =
   | "local-only"
@@ -259,8 +276,6 @@ export type BackendStatus = {
   awaitingFirstSync?: boolean;
 };
 
-// ---- Attachments
-
 export type AddAttachmentInput = {
   workspaceId: string;
   documentId?: string | null;
@@ -277,16 +292,21 @@ export type BackendAttachments = {
   // The bytes when they are on this device, else null (then `url` gives the server's link). For
   // viewers that read the file themselves (PDFs): a page may not fetch `blob:` URLs under the CSP.
   read?(attachmentId: string): Promise<Uint8Array | null>;
+  // Cloud workspaces: where to load a remote (https) image from content, a URL on the server's
+  // image proxy, so the viewer's browser never contacts the image's host; null when it cannot be
+  // shown. Absent (local workspaces): remote images load as they are. Use `loadImageUrl` or
+  // `useImageUrl` rather than calling it.
+  remoteImageUrl?(url: string): Promise<string | null>;
 };
 
-// ---- Layout persistence (the reducer runs in the renderer; only load/save cross processes)
+// Layout persistence (the reducer runs in the renderer; only load/save cross processes)
 
 export type BackendLayouts = {
   load(id: string): Promise<unknown>;
   save(id: string, layout: unknown): Promise<void>;
 };
 
-// ---- Open documents (a folder vault: the file bridge's editing sessions)
+// Open documents (a folder vault: the file bridge's editing sessions)
 
 // Both versions of a file were kept: the editor's went to `conflictPath` (document `conflictId`).
 export type FileConflictInfo = {
@@ -344,8 +364,6 @@ export type BackendDocuments = {
   // The user dealt with a conflict: clear its flag.
   resolveConflict(id: string): Promise<void>;
 };
-
-// ---- The backend
 
 // What cannot change while the window is open. What can (the workspace's name, picture and
 // address) is the `workspace.get` row: `useWorkspaceDetails`.

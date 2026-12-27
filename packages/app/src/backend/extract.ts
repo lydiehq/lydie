@@ -1,6 +1,5 @@
 import { extract as extractMarkdown } from "@lydie/markdown";
-import type { Extract, ExtractedLink, Runtime } from "@lydie/runtime";
-import type { Store } from "@lydie/store";
+import type { Extract, ExtractedLink } from "@lydie/runtime";
 
 const SCHEME = /^[a-z][a-z0-9+.-]*:/i;
 const NON_MARKDOWN_FILE = /\.(?!md$)[a-z0-9]{1,8}$/i;
@@ -45,24 +44,3 @@ export const markdownExtract: Extract = (markdown) => {
     text: x.text,
   };
 };
-
-// Bump when what `markdownExtract` returns changes. A database without a folder has no files to
-// re-read, so `reextractIfStale` re-extracts its stored bodies on the next open instead. (The file
-// bridge keeps its own INDEX_VERSION.)
-export const MARKDOWN_EXTRACT_VERSION = "1";
-
-const VERSION_KEY = "extract_version";
-
-// Re-extracts a local database's bodies with the runtime's extractor when they were indexed by
-// another `MARKDOWN_EXTRACT_VERSION` (LYD-208), or before versions were recorded. The runtime must
-// use `markdownExtract`. Resolves with whether it re-extracted.
-export async function reextractIfStale(
-  store: Pick<Store, "meta">,
-  runtime: Pick<Runtime, "reindexBodies">,
-  workspaceId: string,
-): Promise<boolean> {
-  if ((await store.meta.get(VERSION_KEY)) === MARKDOWN_EXTRACT_VERSION) return false;
-  await runtime.reindexBodies(workspaceId);
-  await store.meta.set(VERSION_KEY, MARKDOWN_EXTRACT_VERSION);
-  return true;
-}

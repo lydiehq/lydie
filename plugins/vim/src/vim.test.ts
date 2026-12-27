@@ -7,7 +7,7 @@ import {
   Plugin,
   TextSelection,
 } from "@lydie/plugin-api/editor";
-import type { JSONContent, ProseMirrorNode } from "@lydie/plugin-api/editor";
+import type { JSONContent, ProseMirrorNode, Transaction } from "@lydie/plugin-api/editor";
 
 import { adoptClipboard, applyVim, createShared, INITIAL, modeOf, Vim, vimKey } from "./vim.ts";
 import type { KeyPress, Shared } from "./vim.ts";
@@ -122,6 +122,10 @@ function editor(blocks: JSONContent[], shared: Shared = createShared(), vimrc = 
     },
     at(pos: number) {
       state = state.apply(state.tr.setSelection(TextSelection.create(state.doc, pos)));
+      return api;
+    },
+    apply(make: (state: EditorState) => Transaction) {
+      state = state.apply(make(state));
       return api;
     },
     get doc() {
@@ -394,6 +398,31 @@ test("a count and a half-typed command show while they wait, and Escape drops th
   e.keys("<Esc>");
   expect(vimKey.getState(e.state)?.pending).toBe("");
   expect(e.keys("w").rest).toBe("two three");
+});
+
+test("a click drops a half-typed command and the column j and k kept to", () => {
+  const e = editor([p("abcdefgh"), p("ab"), p("abcdefgh")]);
+  expect(e.keys("5lj").rest).toBe("b");
+  expect(e.at(11).keys("j").rest).toBe("abcdefgh");
+  e.keys("2d").at(3);
+  expect(vimKey.getState(e.state)?.pending).toBe("");
+  expect(e.keys("w").doc).toBe("abcdefgh|ab|abcdefgh");
+  e.keys("f").at(5);
+  expect(e.keys("a").mode).toBe("insert");
+});
+
+test("after the cursor moves in insert mode, . types what was typed since", () => {
+  const e = editor([p("one two")]);
+  e.keys("A").type("!").at(1).type("?").keys("<Esc>");
+  expect(e.doc).toBe("?one two!");
+  expect(e.keys("$.").doc).toBe("?one two!?");
+});
+
+test("a visual selection deleted another way is normal mode", () => {
+  const e = editor([p("one two three")]);
+  expect(e.keys("ve").mode).toBe("visual");
+  expect(e.apply((state) => state.tr.deleteSelection()).mode).toBe("normal");
+  expect(e.doc).toBe(" two three");
 });
 
 test("the register and the last change are shared between editors", () => {

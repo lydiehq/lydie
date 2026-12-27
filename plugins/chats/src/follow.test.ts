@@ -62,10 +62,10 @@ describe("following an agent", () => {
     follow(named, followed, actions);
     follow(named, followed, actions);
     expect(opened).toEqual([writingPath(key)]);
-    expect(writingOf(key)).toEqual({ title: "Trip to Lisbon", docId: null, failed: false });
+    expect(writingOf(key)).toEqual({ status: "pending", title: "Trip to Lisbon" });
 
     follow(chat({ ...named, pages: [{ id: "p1", change: "created" }] }), followed, actions);
-    expect(writingOf(key)?.docId).toBe("p1");
+    expect(writingOf(key)).toEqual({ status: "landed", title: "Trip to Lisbon", docId: "p1" });
     expect(revealRequested("p1")).toBe(true);
     // No second tab: the placeholder's becomes the page.
     expect(opened).toHaveLength(1);
@@ -101,13 +101,51 @@ describe("following an agent", () => {
     expect(editArmed("p9", Date.now() + 5000)).toBe(false);
   });
 
+  it("gives each placeholder the page of its own call when calls finish out of order", () => {
+    const { actions, followed } = setup();
+    const a = tool({ id: "ta", subject: "A" });
+    const b = tool({ id: "tb", subject: "B" });
+    follow(chat({ chatId: "oo", tools: [a, b] }), followed, actions);
+    const bDone = { ...b, status: "completed" as const };
+    follow(
+      chat({ chatId: "oo", tools: [a, bDone], pages: [{ id: "page-b", change: "created" }] }),
+      followed,
+      actions,
+    );
+    expect(writingOf(writingKey("oo", "tb"))).toMatchObject({ docId: "page-b" });
+    expect(writingOf(writingKey("oo", "ta"))?.status).toBe("pending");
+    const aDone = { ...a, status: "completed" as const };
+    follow(
+      chat({
+        chatId: "oo",
+        tools: [aDone, bDone],
+        pages: [
+          { id: "page-b", change: "created" },
+          { id: "page-a", change: "created" },
+        ],
+      }),
+      followed,
+      actions,
+    );
+    expect(writingOf(writingKey("oo", "ta"))).toMatchObject({ docId: "page-a" });
+  });
+
+  it("stops waiting for an edit whose turn ended without a report", () => {
+    const { actions, followed } = setup();
+    const edit = tool({ id: "e2", name: "update_doc", docId: "p10" });
+    follow(chat({ tools: [edit] }), followed, actions);
+    expect(editArmed("p10")).toBe(true);
+    follow(chat({ turn: { startedAt: 3, endedAt: null } }), followed, actions);
+    expect(editArmed("p10", Date.now() + 5000)).toBe(false);
+  });
+
   it("marks a page that never came", () => {
     const { actions, followed } = setup();
     const key = writingKey("chat", "t7");
     const named = chat({ tools: [tool({ id: "t7", subject: "Budget" })] });
     follow(named, followed, actions);
     follow(chat({ ...named, status: "idle" }), followed, actions);
-    expect(writingOf(key)?.failed).toBe(true);
+    expect(writingOf(key)?.status).toBe("failed");
   });
 
   it("starts over with the next turn, and replays nothing it adopted", () => {
@@ -140,7 +178,7 @@ describe("followChat", () => {
     followChat(named, true, actions);
     followChat({ ...named, pages: [{ id: "p9", change: "created" }] }, true, actions);
     expect(opened).toEqual([writingPath(writingKey("c2", "t1"))]);
-    expect(writingOf(writingKey("c2", "t1"))?.docId).toBe("p9");
+    expect(writingOf(writingKey("c2", "t1"))).toMatchObject({ status: "landed", docId: "p9" });
   });
 
   it("opens nothing while following is off, nor afterwards for what happened then", () => {

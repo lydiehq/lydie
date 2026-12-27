@@ -1,11 +1,10 @@
 import type { Operations, TrashItem } from "@lydie/contract";
 
 import type { Handlers } from "../runtime.ts";
-import { purgeAttachmentRow, purgeDocuments, unsupported } from "./doc.ts";
+import { purgeAttachmentRow, purgeDocuments } from "./doc.ts";
 
 export const trashHandlers: Handlers<Operations> = {
   async "trash.list"(ctx, input) {
-    if (!ctx.tx.docs.trashed) unsupported("The trash");
     // The newest `limit` items are at most that many documents, newest first.
     const trashed = await ctx.tx.docs.trashed(input.workspaceId, { limit: input.limit });
     const items: TrashItem[] = trashed.map((d) => ({
@@ -37,7 +36,6 @@ export const trashHandlers: Handlers<Operations> = {
   },
 
   async "trash.empty"(ctx, input) {
-    if (!ctx.tx.docs.trashed) unsupported("The trash");
     const purgedIds: string[] = [];
     const purged = new Set<string>();
     // Listed once: each root takes the attachments of its subtree, the trashed rest go last.

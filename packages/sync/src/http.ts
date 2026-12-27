@@ -1,3 +1,5 @@
+import { CLIENT_OUTDATED, LYDIE_CLIENT_HEADER, LYDIE_VERSION_HEADER } from "@lydie/contract";
+
 import type { ErrorBody, FetchLike } from "./types.ts";
 
 // Why a request failed, which decides what the caller does next:
@@ -23,6 +25,11 @@ export class ApiError extends Error {
   get retryable(): boolean {
     return this.kind === "network" || this.kind === "server";
   }
+
+  // The core refused this build as too old (426): updating the app is the only way on.
+  get outdated(): boolean {
+    return this.status === 426 && this.body?.code === CLIENT_OUTDATED;
+  }
 }
 
 export const isApiError = (error: unknown): error is ApiError => error instanceof ApiError;
@@ -38,6 +45,10 @@ export type ApiClientOptions = {
   fetch?: FetchLike;
   // Sent as `Lydie-Version`.
   version?: string;
+  // Sent as `Lydie-Client`: the app and its version, e.g. "desktop/2.0.0-alpha.12".
+  client?: string;
+  // Told whether the core takes this build: true on its 426 refusal, false on any success.
+  onOutdated?: (outdated: boolean) => void;
   // Called on every 401 from an authenticated request.
   onUnauthorized?: () => void;
   // True once the server has refused the session: an authenticated request then fails at once
@@ -87,7 +98,8 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     const token = auth ? options.token() : null;
     const headers: Record<string, string> = { ...req.headers };
     if (token) headers.authorization = `Bearer ${token}`;
-    if (options.version) headers["lydie-version"] = options.version;
+    if (options.version) headers[LYDIE_VERSION_HEADER.toLowerCase()] = options.version;
+    if (options.client) headers[LYDIE_CLIENT_HEADER.toLowerCase()] = options.client;
     if (req.body !== undefined) headers["content-type"] = "application/json";
     const signals = [
       ...(req.signal ? [req.signal] : []),
@@ -119,7 +131,10 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
         data = text;
       }
     }
-    if (response.ok) return { response, data };
+    if (response.ok) {
+      options.onOutdated?.(false);
+      return { response, data };
+    }
     const body = errorBody(data);
     const message = `${method} ${path} -> ${response.status}${body ? `: ${body.message}` : ""}`;
     if (response.status === 401) {
@@ -127,7 +142,9 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       throw new ApiError("auth", message, 401, body);
     }
     const kind = response.status >= 500 || response.status === 429 ? "server" : "client";
-    throw new ApiError(kind, message, response.status, body);
+    const error = new ApiError(kind, message, response.status, body);
+    if (error.outdated) options.onOutdated?.(true);
+    throw error;
   }
 
   const request = async <T>(method: string, path: string, req?: RequestOptions) =>

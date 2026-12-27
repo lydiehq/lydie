@@ -1,11 +1,15 @@
 import { createContext, useContext } from "react";
-import type { ReactNode } from "react";
+import type { ReactElement, ReactNode } from "react";
 
-export type CodeLanguagePickerProps = {
+// A code block's corner: its language and a copy button.
+export type CodeBlockToolbarProps = {
   language: string | null;
   languages: string[];
-  onChange: (language: string | null) => void;
-  isDisabled: boolean;
+  onLanguageChange: (language: string | null) => void;
+  // False in a read-only editor: the language shows but cannot change; copying still works.
+  isEditable: boolean;
+  // Puts the block's text, as it is when called, on the clipboard.
+  copy: () => Promise<void>;
 };
 
 // Render slots that node views read. Node views render inside EditorContent, so context reaches
@@ -14,6 +18,8 @@ export type EmbedRenderProps = {
   // The raw text between `![[` and `]]` (may include `#heading` or `#^block`).
   target: string;
   selected: boolean;
+  // Rewrites the text between the brackets (an image's `|300`). Absent in a read-only editor.
+  onTargetChange?: (target: string) => void;
 };
 
 // A table handle's menu: what the grip on a row or column offers. `icon` names the glyph, so the
@@ -73,12 +79,25 @@ export type BlockMenuProps = {
   // An embed's target (the text between `![[` and `]]`), so the host can name what it shows.
   embed: string | null;
   turnInto: BlockMenuItem[];
+  // An image's left, center and right (ids are the alignments), the current one selected; empty
+  // for any other block.
+  align: BlockMenuItem[];
   actions: BlockMenuAction[];
   onClose: () => void;
 };
 
+// One line of a block handle button's tooltip, Notion's "**Drag** to move".
+export type HandleHint = { action: string; result: string };
+
+export type HandleHintProps = {
+  // The button (the `+` or the grip): a focusable element with an interactive role, which the
+  // host wraps in its tooltip.
+  trigger: ReactElement;
+  hints: readonly HandleHint[];
+};
+
 export type LydieEditorSlots = {
-  renderCodeLanguagePicker?: (props: CodeLanguagePickerProps) => ReactNode;
+  renderCodeBlockToolbar?: (props: CodeBlockToolbarProps) => ReactNode;
   renderEmbed?: (props: EmbedRenderProps) => ReactNode;
 };
 

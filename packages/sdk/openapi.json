@@ -11,6 +11,75 @@
     }
   ],
   "paths": {
+    "/account/delete": {
+      "post": {
+        "operationId": "account.delete",
+        "summary": "Delete your account",
+        "description": "Deletes your account, its sign-ins, tokens, connected apps and backups, and the workspaces where you are the only member. You leave the others; your private pages there are deleted and what you wrote elsewhere stays. If you own a workspace with other members, transfer or delete it first. Confirm with your password, or, without one, within 10 minutes of signing in; with two-step verification also a code from your authenticator app or a backup code.",
+        "tags": ["account"],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/LydieVersion"
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "password": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "code": {
+                    "description": "Two-step verification code or backup code.",
+                    "type": "string",
+                    "maxLength": 50
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "const": true
+                    }
+                  },
+                  "required": ["ok"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-lydie-kind": "mutation",
+        "x-lydie-scopes": ["docs:write"],
+        "x-lydie-destructive": true,
+        "x-lydie-idempotent": false,
+        "x-lydie-undoable": false
+      }
+    },
     "/account/sessions": {
       "get": {
         "operationId": "authSession.list",
@@ -1059,7 +1128,7 @@
       "patch": {
         "operationId": "database.updateProperty",
         "summary": "Update a database property",
-        "description": "Replaces the property's configuration and/or its key. A new key moves every row's value to it (one undo step).",
+        "description": "Replaces the property's configuration and/or its key. A new key moves every row's value to it (one undo step). Making a relation two-way creates the synced property on the related database, or takes config.relation.reversePropertyId (a relation of that database to this one) as it, and fills both sides with every link either side holds.",
         "tags": ["database"],
         "parameters": [
           {
@@ -1310,6 +1379,7 @@
       "post": {
         "operationId": "database.restoreProperty",
         "summary": "Restore a database property",
+        "description": "Brings a deleted property back. Restoring one side of a two-way relation pairs it again: both sides then hold every link either side holds.",
         "tags": ["database"],
         "parameters": [
           {
@@ -2291,7 +2361,7 @@
       "post": {
         "operationId": "database.create",
         "summary": "Create a database",
-        "description": "Creates a database: a document whose children are its rows. With documentId, turns an existing document into a database (its children become rows). Starts with a title property and one view. With rows \"records\" it is a sheet: its rows have a title and values but no body and no sub-pages.",
+        "description": "Creates a database: a document whose children are its rows. With documentId, turns an existing document into a database (its children become rows). Starts with a title property and one view.",
         "tags": ["database"],
         "parameters": [
           {
@@ -2362,11 +2432,6 @@
                     "default": "table",
                     "$ref": "#/components/schemas/ViewType"
                   },
-                  "rows": {
-                    "default": "pages",
-                    "description": "What a row is: \"pages\" (each row is a page) or \"records\" (a sheet: rows without a body). Not with documentId.",
-                    "$ref": "#/components/schemas/DatabaseRows"
-                  },
                   "titlePropertyId": {
                     "$ref": "#/components/schemas/Uuid"
                   },
@@ -2412,7 +2477,7 @@
       "post": {
         "operationId": "database.addProperty",
         "summary": "Add a database property",
-        "description": "Adds a property. key defaults to the name (the frontmatter key in a folder). A two-way relation also adds the synced property on the related database (config.relation.reversePropertyId is its id). A uniqueId (config.prefix, e.g. LYD) numbers the existing rows in creation order; its key may not be \"id\".",
+        "description": "Adds a property. key defaults to the name (the frontmatter key in a folder). A relation turns values rows already hold under its key that are [[links]] to pages of the related database into those pages. A two-way relation also adds the synced property on the related database (config.relation.reversePropertyId is its id) and fills both sides with every link either side holds. A uniqueId (config.prefix, e.g. LYD) numbers the existing rows in creation order; its key may not be \"id\".",
         "tags": ["database"],
         "parameters": [
           {
@@ -2733,7 +2798,7 @@
       "patch": {
         "operationId": "database.setValues",
         "summary": "Set row values",
-        "description": "Sets property values on one or many rows in one step: rowIds with set/unset applies the same values to every row; updates gives each row its own. Values are checked against the property type; unknown select options are added. Relation changes update the two-way side. uniqueId values are positive whole numbers: pass 12 or \"LYD-12\".",
+        "description": "Sets property values on one or many rows in one step: rowIds with set/unset applies the same values to every row; updates gives each row its own. Values are checked against the property type; unknown select options are added. A two-way relation's other side gets the links added and loses the ones removed, and a page this writes that the other side lacks is added there too (writing the same value repairs it). uniqueId values are positive whole numbers: pass 12 or \"LYD-12\".",
         "tags": ["database"],
         "parameters": [
           {
@@ -3128,7 +3193,7 @@
       "post": {
         "operationId": "database.writeRows",
         "summary": "Write database rows",
-        "description": "Creates, updates and deletes rows in one step. A row without id is created; with id it is updated (title renames it); delete: true moves it to the trash. values are keyed by property id, frontmatter key or name; relation values are row ids; select values are option names (new names become options); uniqueId values are numbers (pass 12 or \"LYD-12\"; new rows get the next number). unset clears properties. markdown sets the row's page content (not in a sheet, whose rows have none).",
+        "description": "Creates, updates and deletes rows in one step. A row without id is created; with id it is updated (title renames it); delete: true moves it to the trash. values are keyed by property id, frontmatter key or name; relation values are row ids; select values are option names (new names become options); uniqueId values are numbers (pass 12 or \"LYD-12\"; new rows get the next number). unset clears properties. markdown sets the row's page content.",
         "tags": ["database"],
         "parameters": [
           {
@@ -3650,7 +3715,7 @@
       "patch": {
         "operationId": "database.update",
         "summary": "Update database settings",
-        "description": "Sets the filter applied to every view, the row templates, the connector rows are synced from (source; null disconnects, the rows stay) and the page layouts (which properties a page pins, shows and hides, picked by a select or status value; null: every property shown) and the automations (when a page is added or a value changes, set values or add a page; run inside the operation that set them off, by whoever made it).",
+        "description": "Sets the filter applied to every view, the row templates and the default one (used by the app's New; null clears it; it must be one of the templates, and leaving it out of templateIds clears it), the connector rows are synced from (source; null disconnects, the rows stay) and the page layouts (which properties a page pins, shows and hides, picked by a select or status value; null: every property shown) and the automations (when a page is added or a value changes, set values or add a page; run inside the operation that set them off, by whoever made it).",
         "tags": ["database"],
         "parameters": [
           {
@@ -3687,6 +3752,16 @@
                     "items": {
                       "$ref": "#/components/schemas/Uuid"
                     }
+                  },
+                  "defaultTemplateId": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/components/schemas/Uuid"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   },
                   "source": {
                     "anyOf": [
@@ -3852,7 +3927,7 @@
       "put": {
         "operationId": "database.setDefinition",
         "summary": "Replace a database's schema and views",
-        "description": "Applies a whole definition (what fromBase reads from a .base file): properties and views with a known id are updated, new ones created, live ones missing from it deleted. Row values are not touched.",
+        "description": "Applies a whole definition (what fromBase reads from a .base file): properties and views with a known id are updated, new ones created, live ones missing from it deleted. Row values are not touched, except by a relation it adds or makes two-way (as database.addProperty).",
         "tags": ["database"],
         "parameters": [
           {
@@ -4021,7 +4096,7 @@
       "post": {
         "operationId": "doc.create",
         "summary": "Create a document",
-        "description": "Creates a document in a workspace, optionally under a parent and with an initial Markdown body. Without afterId/beforeId it is appended as the last child.",
+        "description": "Creates a document in a workspace, optionally under a parent and with an initial Markdown body. Without afterId/beforeId it is appended as the last child. Two-way relation values reach their other side.",
         "tags": ["doc"],
         "parameters": [
           {
@@ -4124,6 +4199,125 @@
         "x-lydie-scopes": ["docs:write"],
         "x-lydie-destructive": false,
         "x-lydie-idempotent": false,
+        "x-lydie-undoable": true
+      }
+    },
+    "/documents/{documentId}/favorite": {
+      "put": {
+        "operationId": "favorite.add",
+        "summary": "Add a document to favorites",
+        "description": "Adds a document to the caller's own favorites, after the ones already there. Adding one that is a favorite already changes nothing.",
+        "tags": ["favorite"],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/LydieVersion"
+          },
+          {
+            "name": "documentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "description": "Client-minted id; favorites are listed in id order. Generated when omitted.",
+                    "$ref": "#/components/schemas/Uuid"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Favorite"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-lydie-kind": "mutation",
+        "x-lydie-scopes": ["docs:write"],
+        "x-lydie-destructive": false,
+        "x-lydie-idempotent": true,
+        "x-lydie-undoable": true
+      },
+      "delete": {
+        "operationId": "favorite.remove",
+        "summary": "Remove a document from favorites",
+        "tags": ["favorite"],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/LydieVersion"
+          },
+          {
+            "name": "documentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "documentId": {
+                      "$ref": "#/components/schemas/Uuid"
+                    },
+                    "removed": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": ["documentId", "removed"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-lydie-kind": "mutation",
+        "x-lydie-scopes": ["docs:write"],
+        "x-lydie-destructive": false,
+        "x-lydie-idempotent": true,
         "x-lydie-undoable": true
       }
     },
@@ -4268,7 +4462,7 @@
       "post": {
         "operationId": "share.invite",
         "summary": "Share a page with someone by email",
-        "description": "Members get a grant. Someone with an account who is not a member is added as a guest. Anyone else is emailed an invitation that makes them a guest with this access.",
+        "description": "Members get a grant. Someone with an account and a verified address who is not a member is added as a guest. Anyone else is emailed an invitation that makes them a guest with this access.",
         "tags": ["share"],
         "parameters": [
           {
@@ -4846,7 +5040,7 @@
       "get": {
         "operationId": "thread.list",
         "summary": "List a document's threads",
-        "description": "The notes and comments left beside a document, oldest first, each with its replies. Open threads only unless `state` says otherwise. Edits (passages an agent wrote that nobody has reviewed yet) are listed only with `kind: edit`.",
+        "description": "The notes and comments left beside a document, oldest first, each with its replies. Open threads only unless `state` says otherwise. Edits (no longer created) are listed only with `kind: edit`.",
         "tags": ["thread"],
         "parameters": [
           {
@@ -5519,7 +5713,7 @@
       "patch": {
         "operationId": "doc.setProperties",
         "summary": "Set document properties",
-        "description": "Merges `set` into the document's properties and removes the keys in `unset`.",
+        "description": "Merges `set` into the document's properties and removes the keys in `unset`. On a row of a database, a two-way relation's change reaches its other side, as in database.setValues.",
         "tags": ["doc"],
         "parameters": [
           {
@@ -9474,6 +9668,80 @@
         "x-lydie-idempotent": true
       }
     },
+    "/workspaces/{workspaceId}/delete": {
+      "post": {
+        "operationId": "workspace.delete",
+        "summary": "Delete a workspace",
+        "description": "Deletes the workspace for everyone: its pages, files, databases, comments, history, members, invitations, sharing and public links, connections and publications, tokens and backups. Only the owner can. `name` must be the workspace's current name.",
+        "tags": ["workspace"],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/LydieVersion"
+          },
+          {
+            "name": "workspaceId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "maxLength": 200,
+                    "description": "The workspace's name, to confirm."
+                  }
+                },
+                "required": ["name"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "const": true
+                    }
+                  },
+                  "required": ["ok"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-lydie-kind": "mutation",
+        "x-lydie-scopes": ["docs:write"],
+        "x-lydie-destructive": true,
+        "x-lydie-idempotent": false,
+        "x-lydie-undoable": false
+      }
+    },
     "/workspaces/{workspaceId}/export": {
       "post": {
         "operationId": "workspace.export",
@@ -9500,6 +9768,63 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/WorkspaceExport"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-lydie-kind": "query",
+        "x-lydie-scopes": ["docs:read"],
+        "x-lydie-destructive": false,
+        "x-lydie-idempotent": true
+      }
+    },
+    "/workspaces/{workspaceId}/favorites": {
+      "get": {
+        "operationId": "favorite.list",
+        "summary": "List favorites",
+        "description": "The caller's favorites in a workspace, in the order they were added. Documents in the trash are included; they return to the sidebar when restored.",
+        "tags": ["favorite"],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/LydieVersion"
+          },
+          {
+            "name": "workspaceId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "favorites": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Favorite"
+                      }
+                    }
+                  },
+                  "required": ["favorites"],
+                  "additionalProperties": false
                 }
               }
             }
@@ -10248,6 +10573,87 @@
         "x-lydie-idempotent": true
       }
     },
+    "/workspaces/{workspaceId}/property-values/delete": {
+      "post": {
+        "operationId": "doc.deletePropertyValue",
+        "summary": "Delete a property value from every page",
+        "description": "Removes value from the property key on every live page of the workspace that has it, in one step: from a list, or the whole property when it holds only that value. Pages in a collection with a property of that key are left alone (database.deleteOption deletes their option).",
+        "tags": ["doc"],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/LydieVersion"
+          },
+          {
+            "name": "workspaceId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "key": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  "value": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1000
+                  }
+                },
+                "required": ["key", "value"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "updated": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Uuid"
+                      }
+                    }
+                  },
+                  "required": ["updated"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-lydie-kind": "mutation",
+        "x-lydie-scopes": ["docs:write"],
+        "x-lydie-destructive": true,
+        "x-lydie-idempotent": true,
+        "x-lydie-undoable": true
+      }
+    },
     "/workspaces/{workspaceId}/publications": {
       "get": {
         "operationId": "publication.list",
@@ -10577,8 +10983,8 @@
             "required": true,
             "schema": {
               "type": "string",
-              "enum": ["reading-list", "recipes"],
-              "description": "Which template: reading-list (reading list), recipes (recipe book)."
+              "enum": ["meeting-notes", "reading-list", "recipes"],
+              "description": "Which template: meeting-notes (meeting notes), reading-list (reading list), recipes (recipe book)."
             }
           }
         ],
@@ -12579,9 +12985,6 @@
       "DatabaseConfig": {
         "type": "object",
         "properties": {
-          "rows": {
-            "$ref": "#/components/schemas/DatabaseRows"
-          },
           "pageLayouts": {
             "$ref": "#/components/schemas/PageLayouts"
           },
@@ -12621,6 +13024,9 @@
               "$ref": "#/components/schemas/Uuid"
             }
           },
+          "defaultTemplateId": {
+            "$ref": "#/components/schemas/Uuid"
+          },
           "extra": {
             "default": {},
             "type": "object",
@@ -12636,9 +13042,6 @@
       "DatabaseConfigInput": {
         "type": "object",
         "properties": {
-          "rows": {
-            "$ref": "#/components/schemas/DatabaseRows"
-          },
           "pageLayouts": {
             "$ref": "#/components/schemas/PageLayoutsInput"
           },
@@ -12677,6 +13080,9 @@
             "items": {
               "$ref": "#/components/schemas/Uuid"
             }
+          },
+          "defaultTemplateId": {
+            "$ref": "#/components/schemas/Uuid"
           },
           "extra": {
             "default": {},
@@ -12846,10 +13252,6 @@
           "deletedAt"
         ],
         "additionalProperties": false
-      },
-      "DatabaseRows": {
-        "type": "string",
-        "enum": ["pages", "records"]
       },
       "DatabaseSource": {
         "type": "object",
@@ -13265,6 +13667,25 @@
           }
         },
         "required": ["error"],
+        "additionalProperties": false
+      },
+      "Favorite": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Uuid"
+          },
+          "workspaceId": {
+            "$ref": "#/components/schemas/WorkspaceId"
+          },
+          "documentId": {
+            "$ref": "#/components/schemas/Uuid"
+          },
+          "createdAt": {
+            "$ref": "#/components/schemas/Timestamp"
+          }
+        },
+        "required": ["id", "workspaceId", "documentId", "createdAt"],
         "additionalProperties": false
       },
       "FilterCondition": {
@@ -15454,7 +15875,7 @@
       "ThreadKind": {
         "type": "string",
         "enum": ["note", "comment", "edit"],
-        "description": "note: context for the next reader, kept quietly beside the text. comment: expects an answer. edit: a passage an agent wrote that no person has reviewed yet; resolving it keeps the text. Edits are recorded by Lydie, never created by callers."
+        "description": "note: context for the next reader, kept quietly beside the text. comment: expects an answer. edit: no longer created; earlier versions marked passages an agent wrote with it."
       },
       "ThreadReply": {
         "type": "object",

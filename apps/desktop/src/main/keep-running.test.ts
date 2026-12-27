@@ -28,10 +28,10 @@ function setup(options: Partial<KeepRunningOptions> = {}) {
 
 describe("the tray menu", () => {
   it("shows the quick-capture shortcut only when there is one", () => {
-    const labels = trayMenu(null).map((item) => ("type" in item ? "-" : item.label));
-    expect(labels).toEqual(["Open Lydie", "New window", "Quick capture", "-", "Quit Lydie"]);
-    expect(trayMenu(null)[2]).toEqual({ label: "Quick capture", action: "quickCapture" });
-    expect(trayMenu("Alt+Shift+K")[2]).toMatchObject({ accelerator: "Alt+Shift+K" });
+    const capture = (shortcut: string | null) =>
+      trayMenu(shortcut).find((item) => "action" in item && item.action === "quickCapture");
+    expect(capture(null)).not.toHaveProperty("accelerator");
+    expect(capture("Alt+Shift+K")).toMatchObject({ accelerator: "Alt+Shift+K" });
   });
 
   it("follows a changed shortcut", () => {

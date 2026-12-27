@@ -1,5 +1,4 @@
-// "New collection": a blank one or one of the starters. Blank has the focus, so Enter makes what
-// the command made before there were starters.
+// "New collection from template…": which starter to make. A blank collection needs no picker.
 import { Dialog, Heading, Modal } from "@lydie/plugin-api/ui";
 
 import type { Starter } from "./starters.ts";
@@ -15,9 +14,9 @@ export default function StarterPicker({ close, props }: { close: () => void; pro
   const { starters, onPick } = props as StarterPickerProps;
   return (
     <Modal isOpen isDismissable onOpenChange={(open) => !open && close()} size="xl">
-      <Dialog aria-label="New collection" className="flex flex-col gap-2 p-3">
+      <Dialog aria-label="New collection from template" className="flex flex-col gap-2 p-3">
         <Heading slot="title" className="px-2 pt-1.5 text-base font-medium text-gray-900">
-          New collection
+          New collection from template
         </Heading>
         <div className="grid gap-1 sm:grid-cols-2">
           {starters.map((starter, i) => {

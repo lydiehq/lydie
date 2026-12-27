@@ -12,73 +12,70 @@ import {
 } from "@lydie/plugin-api/databases";
 import type { ViewLayout, ViewRow } from "@lydie/plugin-api/databases";
 import { AddRegular, Button, EmptyState, Skeleton } from "@lydie/plugin-api/ui";
-import { memo, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useLayoutEffect, useRef, useState } from "react";
 
-import { FRESH_ROW, useAgentRows, useFreshRow, useFreshStyle } from "./AgentRun.tsx";
 import { ObjectCover } from "./Card.tsx";
 import { useViewContext } from "./context.tsx";
 import { ROW_OBJECT } from "./CoverObject.tsx";
 import type { CoverStyle } from "./CoverObject.tsx";
 import { scrollParent, shownOf } from "./flow-scroll.ts";
+import { FRESH_ROW, useFreshRow, useFreshStyle } from "./fresh-row.ts";
+import { scrolledBehind, scrollerOf, usePageScroll } from "./page-scroll.tsx";
 import { rowMenuHandlers, useRowMenu } from "./row-menu.tsx";
 import { barWidth, PLACEHOLDERS } from "./skeleton.tsx";
-import { groupLabel, placeholderItems, tableItems, visibleColumns } from "./view-model.ts";
-import type { Column } from "./view-model.ts";
-import { prefixSums, visibleColumns as visibleSpan, visibleRange, windowFor } from "./virtual.ts";
+import {
+  dataWindow,
+  groupLabel,
+  PENDING_SHAPE,
+  placeholderItems,
+  shapeOf,
+  tableItems,
+  visibleColumns,
+} from "./view-model.ts";
+import type { Column, ViewShape } from "./view-model.ts";
+import { prefixSums, visibleColumns as visibleSpan, visibleRange } from "./virtual.ts";
 
 const BASE_ROW = 36;
 // Rows with a book or a cassette at the start (`layout.cover` + `layout.coverStyle`).
 const OBJECT_ROW = 84;
 
-// `flow`: the element is as tall as its content and scrolls with the page around it; `top` and
-// `height` are then what that page shows of it.
-export function useVirtualScroll(flow = false) {
+// The list's scroll position and size: its own; on a collection's page how far it has gone behind
+// the bar of views (the page scrolls it); with `flow` (embedded in a page and as tall as its
+// content) what the page around it shows of it.
+function useVirtualScroll(flow = false) {
   const ref = useRef<HTMLDivElement>(null);
-  const [state, setState] = useState({ top: 0, height: 600, width: 800 });
+  const page = usePageScroll();
+  const [state, setState] = useState({ top: 0, height: 600 });
   useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const outer = flow ? scrollParent(el) : null;
-    const measure = () => {
-      const shown = flow ? shownOf(el, outer) : { top: el.scrollTop, height: el.clientHeight };
-      const width = el.clientWidth;
-      setState((s) =>
-        s.top === shown.top && s.height === shown.height && s.width === width
-          ? s
-          : { top: shown.top, height: shown.height, width },
-      );
+    const list = ref.current;
+    if (!list) return;
+    const outer = page ? scrollerOf(page) : flow ? scrollParent(list) : list;
+    if (page && !outer) return;
+    let frame = 0;
+    const read = () => {
+      frame = 0;
+      const next = page
+        ? scrolledBehind(page, list)
+        : flow
+          ? shownOf(list, outer)
+          : { top: list.scrollTop, height: list.clientHeight };
+      setState((s) => (s.top === next.top && s.height === next.height ? s : next));
     };
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(el);
-    if (!outer) return () => observer.disconnect();
-    observer.observe(outer);
-    // The page's scrolling: at most one update per frame.
-    let pending = 0;
-    const scrolled = () => {
-      if (pending) return;
-      pending = requestAnimationFrame(() => {
-        pending = 0;
-        measure();
-      });
+    const onScroll = () => {
+      if (!frame) frame = requestAnimationFrame(read);
     };
-    outer.addEventListener("scroll", scrolled, { passive: true });
+    read();
+    const observer = new ResizeObserver(read);
+    observer.observe(list);
+    if (outer && outer !== list) observer.observe(outer);
+    outer?.addEventListener("scroll", onScroll, { passive: true });
     return () => {
       observer.disconnect();
-      outer.removeEventListener("scroll", scrolled);
-      cancelAnimationFrame(pending);
+      outer?.removeEventListener("scroll", onScroll);
+      cancelAnimationFrame(frame);
     };
-  }, [flow]);
-  const frame = useRef<number | null>(null);
-  const onScroll = () => {
-    if (flow || frame.current !== null) return;
-    frame.current = requestAnimationFrame(() => {
-      frame.current = null;
-      const el = ref.current;
-      if (el) setState((s) => (s.top === el.scrollTop ? s : { ...s, top: el.scrollTop }));
-    });
-  };
-  return { ref, ...state, onScroll };
+  }, [page, flow]);
+  return { ref, ...state, own: page === null && !flow };
 }
 
 // `flow`: embedded in a page, as tall as its pages and scrolling with that page.
@@ -87,27 +84,15 @@ export function ListView({ flow = false }: { flow?: boolean }) {
   const { definition, view, params } = ctx;
   const rowMenu = useRowMenu();
   // Destructured: the React Compiler takes a read from an object holding a ref for a ref read.
-  const { ref: scrollRef, top: scrollTop, height, onScroll } = useVirtualScroll(flow);
+  const { ref: listRef, top: scrollTop, height, own } = useVirtualScroll(flow);
   // Until the first result (`pending`) the list draws placeholder lines.
-  const [shape, setShape] = useState<{
-    total: number;
-    groups: ReturnType<typeof useDatabaseView>["groups"];
-    pending: boolean;
-  }>({
-    total: 0,
-    groups: [],
-    pending: true,
-  });
+  const [shape, setShape] = useState<ViewShape>(PENDING_SHAPE);
   const grouped = view.config.groupBy !== null;
   const groupProperty = definition.properties.find((p) => p.id === view.config.groupBy?.propertyId);
-  const items = useMemo(
-    () =>
-      shape.pending
-        ? placeholderItems(PLACEHOLDERS)
-        : tableItems(shape.total, shape.groups, grouped, view.config.groupBy?.collapsed ?? []),
-    [shape, grouped, view.config.groupBy?.collapsed],
-  );
-  const columns = useMemo(() => visibleColumns(definition, view), [definition, view]);
+  const items = shape.pending
+    ? placeholderItems(PLACEHOLDERS)
+    : tableItems(shape.total, shape.groups, grouped, view.config.groupBy?.collapsed ?? []);
+  const columns = visibleColumns(definition, view);
   const layout = view.config.layout;
   const markers = layout.markers ?? "none";
   // A list draws its image only as an object (no flat crop in a line): a book unless a cassette.
@@ -116,52 +101,31 @@ export function ListView({ flow = false }: { flow?: boolean }) {
     : null;
   const rowHeight = object ? OBJECT_ROW : BASE_ROW;
   // Group headings and "New" stay a line tall; only page rows grow to hold an object.
-  const tops = useMemo(
-    () =>
-      rowHeight === BASE_ROW
-        ? null
-        : prefixSums(items.map((item) => (item.kind === "row" ? rowHeight : BASE_ROW))),
-    [items, rowHeight],
-  );
+  const tops =
+    rowHeight === BASE_ROW
+      ? null
+      : prefixSums(items.map((item) => (item.kind === "row" ? rowHeight : BASE_ROW)));
   const range = tops
     ? visibleSpan(tops, scrollTop, height, 8)
     : visibleRange(scrollTop, height, rowHeight, items.length);
   const topOf = (i: number) => (tops ? tops[i]! : i * rowHeight);
-  let first = Number.POSITIVE_INFINITY;
-  let last = 0;
-  for (let i = range.start; i < range.end; i++) {
-    const item = items[i];
-    if (item?.kind === "row") {
-      first = Math.min(first, item.position);
-      last = Math.max(last, item.position + 1);
-    }
-  }
-  if (first === Number.POSITIVE_INFINITY) first = 0;
   const result = useDatabaseView({
     ...params,
-    window: windowFor(first, last, shape.total || undefined),
+    window: dataWindow(items, range.start, range.end, shape.pending ? undefined : shape.total),
   });
-  useAgentRows(result.rows);
-  useLayoutEffect(() => {
-    if (result.isLoading) return;
-    setShape((s) =>
-      !s.pending && s.total === result.total && s.groups === result.groups
-        ? s
-        : { total: result.total, groups: result.groups, pending: false },
-    );
-  }, [result]);
+  const nextShape = shapeOf(shape, result);
+  if (nextShape !== shape) setShape(nextShape);
 
   return (
     <div
-      ref={scrollRef}
-      onScroll={onScroll}
+      ref={listRef}
       role="list"
       aria-label="Pages"
       aria-busy={shape.pending}
       className={
         flow
           ? `relative ${!shape.pending && shape.total === 0 && !grouped ? "min-h-40" : ""}`
-          : "relative min-h-0 grow overflow-auto"
+          : `relative grow ${own ? "min-h-0 overflow-auto" : ""}`
       }
       data-testid="list-view"
       {...rowMenuHandlers(rowMenu.open)}

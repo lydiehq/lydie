@@ -48,9 +48,9 @@ chatTitle(message), NEW_CHAT_TITLE, preamble({ workspace, earlier: ChatMessage[]
 `@lydie/agents/service` (`src/service.ts`, no Node; the web bundle imports it): `agentsService`
 ("lydie-agents"), `AgentsServiceContract` (requests `agents`, `chats`, `create`, `rename`,
 `remove`, `messages`, `state`, `send`, `cancel`, `permit`, `setKey`; streams `chats`, `chat`,
-`messages`), `ChatState`, `ChatMessage`, `ChatSummary`, `AgentInfo`, `idleChat(chatId)`.
-`@lydie/plugin-api` repeats these types as `AgentsApi` (it cannot import this package); keep the
-two in step.
+`messages`), `idleChat(chatId)`, and the chat types (`ChatState`, `ChatMessage`, `ChatSummary`,
+`AgentInfo`, …), which live in `@lydie/platform` (`src/agents.ts`) so that `@lydie/plugin-api`'s
+`AgentsApi` uses the same ones.
 
 ## How a chat runs
 
@@ -97,7 +97,12 @@ two in step.
   Max"): the plan's name only, never an email address.
 - `session/request_permission` becomes `ChatState.permission` (one at a time, the agent's own
   options); `permit` answers it. `cancel` answers every open one "cancelled" and sends
-  `session/cancel`.
+  `session/cancel`; a permission asked after that is answered "cancelled" at once. A turn
+  cancelled (or whose workspace closed) before its prompt went out never sends it, and one
+  cancelled before its agent started starts none.
+- A chat's phase (`idle`, `starting`, `working`, `waiting`, `closed`) changes only in `move`,
+  which refuses events the phase does not take; `ChatState.status` is its projection. Each turn
+  is an object its async work holds and re-checks after every wait.
 - A new agent process (the first message, after an idle stop, a crash, the app restarting, another
   agent picked) gets a preamble before the message: where it is, and what was said so far (the
   newest 24,000 characters), so the conversation carries on. Sessions are not resumed with
@@ -128,7 +133,8 @@ two in step.
 - Nothing here knows Electron, the database or the runtime: the host passes them in as `ChatHost`.
 - An API key is read when a process starts and goes into that process's environment only; it is
   never part of `AgentInfo` or `ChatState`.
-- Agents started with `npx` run the newest published version of their ACP adapter.
+- Agents started with `npx` run the exact ACP adapter version in `ADAPTER_VERSIONS` (`src/agents.ts`),
+  never the newest published one. Bump a version there on purpose, after reading what changed.
 
 ## Tests
 

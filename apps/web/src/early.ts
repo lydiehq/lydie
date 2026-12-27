@@ -1,6 +1,7 @@
 // What a browser window starts before the app's code has loaded (`main.tsx` runs it first): the
 // single-tab lock, the database worker's files and, when the window opens this browser's own
-// workspace, its database. The database then opens while the rest of the app downloads and runs,
+// workspace, its database (the folder's index, or the database a workspace from before folders
+// still lives in). The database then opens while the rest of the app downloads and runs,
 // instead of after it. `compose-browser.ts` takes what was started here. Not in Electron, where the
 // database lives in the main process.
 import { getInjectedPlatform } from "@lydie/platform";
@@ -9,11 +10,18 @@ import { parseScope, readProviderReturn } from "@lydie/sync";
 
 import { listenForReloadAll } from "./reload-tabs.ts";
 import { urlNamesHosted } from "./routes.ts";
-import { holdSingleTabLock, multiTabSupported } from "./single-tab.ts";
+import { createTabLock, multiTabSupported, openUnder, whenLost } from "./single-tab.ts";
+import type { OpenUnderLock, TabLock } from "./single-tab.ts";
 import { databaseWorkerUrl, watchWorkerBuild } from "./worker-build.ts";
 
-// `db`: the OPFS database it is in. Absent on the first one a browser made ("lydie-local.db").
-export type WorkspaceRecord = { id: string; name: string; db?: string };
+// `folder`: the workspace is the folder `workspaces/<id>/` in OPFS (`local-folder.ts`). Without
+// it, it still lives in the database `db` (absent on the first one a browser made,
+// "lydie-local.db") and moves into its folder at the next start; `db` then names the database to
+// delete.
+export type WorkspaceRecord = { id: string; name: string; db?: string; folder?: true };
+
+export const folderIndexName = (workspaceId: string) => `lydie-folder-${workspaceId}.db`;
+export const BENCH_WORKSPACE = "bench";
 
 export const WORKSPACE_KEY = "lydie:local-workspace";
 export const FIRST_DB = "lydie-local.db";
@@ -55,35 +63,55 @@ export function stealDatabase(): void {
 }
 
 type Early = {
-  // Settles once this tab holds the single-tab lock (at once where tabs share the database).
+  // Settles once this tab holds the single-tab lock (at once for a hosted window where tabs share
+  // the database).
   lock: Promise<void>;
-  // The database of this browser's workspace, opening.
-  store: { dbFilename: string; opening: Promise<WebStore> } | null;
+  // The database of this browser's workspace, opening. Closed if another tab takes over before
+  // the composition takes it (`handOver`), which then closes it itself.
+  store: { dbFilename: string; opening: Promise<WebStore>; handOver: () => void } | null;
   // Resolves once the database has started opening (or will not be opened here).
   started: Promise<void>;
 };
 
 let early: Early | null = null;
-const lost = new Set<() => void>();
+let lock_: TabLock | null = null;
+const tabLock = () => (lock_ ??= createTabLock());
 
-// Another tab took the database over (single-tab browsers).
+function takeLock(steal: boolean): Promise<void> {
+  return tabLock().hold({ steal });
+}
+
+// The single-tab lock, for a window that turned out to open this browser's workspace after
+// `startEarly` decided it would not.
+export function holdLocalLock(): Promise<void> {
+  return takeLock(false);
+}
+
+// Another tab took the database over (single-tab browsers). Runs at once if that already happened.
 export function onDatabaseLost(listener: () => void): () => void {
-  lost.add(listener);
-  return () => lost.delete(listener);
+  return whenLost(tabLock(), listener);
+}
+
+export function openUnderLock<T>(options: OpenUnderLock<T>): Promise<T> {
+  return openUnder(tabLock(), options);
 }
 
 // The database a window that opens this browser's workspace uses, when nothing is left to decide:
 // null when the URL or the preference names a hosted workspace, a provider sign-in is coming back
 // (it may point the window at one) or a new workspace needs a database name of its own.
 export function expectedLocalDatabase(options: { benchmark: boolean }): string | null {
-  if (options.benchmark) return "lydie-bench.db";
+  if (options.benchmark) return folderIndexName(BENCH_WORKSPACE);
   if (readProviderReturn(new URL(window.location.href))) return null;
+  if (namesHosted()) return null;
+  const record = existingLocalWorkspace();
+  if (!record) return null;
+  return record.folder ? folderIndexName(record.id) : (record.db ?? FIRST_DB);
+}
+
+function namesHosted(): boolean {
   const base = import.meta.env.BASE_URL ?? "/";
   const linked = urlNamesHosted(base, window.location.pathname);
-  if (linked ?? parseScope(localStorage.getItem(SCOPE_KEY))?.kind === "hosted") return null;
-  const record = existingLocalWorkspace();
-  if (record) return record.db ?? FIRST_DB;
-  return discardedDatabases().includes(FIRST_DB) ? null : FIRST_DB;
+  return linked ?? parseScope(localStorage.getItem(SCOPE_KEY))?.kind === "hosted";
 }
 
 export function startEarly(options: { benchmark: boolean }): void {
@@ -101,29 +129,30 @@ export function startEarly(options: { benchmark: boolean }): void {
     sessionStorage.getItem(STEAL_KEY) === "1" ||
     readProviderReturn(new URL(window.location.href)) !== null;
   sessionStorage.removeItem(STEAL_KEY);
-  const lock = multiTabSupported()
-    ? Promise.resolve()
-    : holdSingleTabLock({
-        steal,
-        onLost: () => {
-          for (const listener of lost) listener();
-        },
-      });
+  // This browser's workspace has one tab at a time in every browser; where PowerSync cannot share
+  // a database between tabs, so does a hosted one.
+  const local = options.benchmark || !namesHosted();
+  const lock = local || !multiTabSupported() ? takeLock(steal) : Promise.resolve();
   lock.catch(() => {});
   const dbFilename = expectedLocalDatabase(options);
   let started = () => {};
   const starting = new Promise<void>((resolve) => (started = resolve));
-  const store = dbFilename
-    ? {
-        dbFilename,
-        opening: lock.then(async () => {
-          const { openWebStore } = await import("@lydie/store/web");
-          const opening = openWebStore({ dbFilename });
-          started();
-          return opening;
-        }),
-      }
-    : null;
+  let store: Early["store"] = null;
+  if (dbFilename) {
+    const opening = lock.then(async () => {
+      const { openWebStore } = await import("@lydie/store/web");
+      const opening = openWebStore({ dbFilename });
+      started();
+      return opening;
+    });
+    const handOver = tabLock().onRelease(() =>
+      opening.then(
+        (opened) => opened.close(),
+        () => {},
+      ),
+    );
+    store = { dbFilename, opening, handOver: () => void handOver() };
+  }
   // Whoever takes it reports a failure (`compose-browser.ts`).
   store?.opening.catch(started);
   if (!store) started();

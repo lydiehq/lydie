@@ -1,5 +1,5 @@
 import { getInjectedPlatform, serviceClient, toPlatformError } from "@lydie/platform";
-import type { FileEntry, RecentFolder, UpdateState, WindowState } from "@lydie/platform";
+import type { RecentFolder, UpdateState, WindowState } from "@lydie/platform";
 import { PlatformProvider, usePlatform } from "@lydie/platform/react";
 // Dev-only page that calls every `Platform` method, for manual checks and the e2e smoke test.
 // It talks to the platform only through `usePlatform()`, exactly as the real app will.
@@ -130,108 +130,6 @@ function FolderSection() {
   );
 }
 
-function FilesSection() {
-  const platform = usePlatform();
-  const files = platform.files;
-  const action = useAction();
-  const [entries, setEntries] = useState<FileEntry[]>([]);
-  const [path, setPath] = useState("hello.md");
-  const [content, setContent] = useState("# Hello from the renderer\n");
-  if (!files) {
-    return (
-      <Section title="Workspace files" testId="files">
-        No local folder in this window.
-      </Section>
-    );
-  }
-  return (
-    <Section title={`Workspace files: ${files.folder.path ?? files.folder.name}`} testId="files">
-      <button
-        data-testid="list-files"
-        onClick={() =>
-          action.run(async () => {
-            const list = await files.list("", { recursive: true });
-            setEntries(list);
-            return `${list.length} entries`;
-          })
-        }
-      >
-        List
-      </button>
-      <ul data-testid="file-list">
-        {entries.slice(0, 200).map((entry) => (
-          <li key={entry.path}>
-            <button onClick={() => setPath(entry.path)}>
-              {entry.kind === "directory" ? "📁" : "📄"}
-            </button>
-            {entry.path} ({entry.size} B)
-          </li>
-        ))}
-      </ul>
-      <input data-testid="file-path" value={path} onChange={(e) => setPath(e.target.value)} />
-      <textarea
-        data-testid="file-content"
-        rows={4}
-        value={content}
-        onChange={(e) => setContent(e.target.value)}
-      />
-      <button
-        data-testid="read-file"
-        onClick={() => action.run(async () => setContent(await files.readText(path)))}
-      >
-        Read
-      </button>
-      <button
-        data-testid="write-file"
-        onClick={() => action.run(() => files.writeText(path, content))}
-      >
-        Write
-      </button>
-      <button onClick={() => action.run(() => files.stat(path))}>Stat</button>
-      <button onClick={() => action.run(() => files.mkdir(path))}>Mkdir</button>
-      <button onClick={() => action.run(() => files.rename(path, `${path}.renamed`))}>
-        Rename
-      </button>
-      <button
-        onClick={() => action.run(() => files.delete(path, { recursive: true, toTrash: true }))}
-      >
-        Trash
-      </button>
-      <button onClick={() => action.run(() => files.readText("../outside.txt"))}>
-        Try ../ escape
-      </button>
-      <Output action={action} testId="file-status" />
-    </Section>
-  );
-}
-
-function WatchSection() {
-  const platform = usePlatform();
-  const [log, setLog] = useState<string[]>([]);
-  const [watching, setWatching] = useState(false);
-  useEffect(() => {
-    if (!watching || !platform.files) return;
-    return platform.files.watch((changes) =>
-      setLog((previous) =>
-        [
-          ...changes.map((c) => (c.type === "rescan" ? "rescan" : `${c.type} ${c.path}`)),
-          ...previous,
-        ].slice(0, 200),
-      ),
-    );
-  }, [platform, watching]);
-  if (!platform.files) return null;
-  return (
-    <Section title="Watcher" testId="watcher">
-      <button data-testid="watch-toggle" onClick={() => setWatching(!watching)}>
-        {watching ? "Stop watching" : "Start watching"}
-      </button>
-      <span data-testid="watch-status">{watching ? "watching" : "stopped"}</span>
-      <pre data-testid="watch-log">{log.join("\n")}</pre>
-    </Section>
-  );
-}
-
 function WindowSection() {
   const platform = usePlatform();
   const [state, setState] = useState(platform.windows.state());
@@ -240,9 +138,6 @@ function WindowSection() {
   const action = useAction();
   return (
     <Section title={`Window ${platform.windows.id.slice(0, 8)}`} testId="window">
-      <button onClick={() => platform.windows.minimize()}>Minimize</button>
-      <button onClick={() => platform.windows.toggleMaximize()}>Maximize</button>
-      <button onClick={() => platform.windows.toggleFullscreen()}>Full screen</button>
       <button onClick={() => platform.windows.close()}>Close</button>
       <button onClick={() => action.run(() => platform.windows.open({ scope: { kind: "none" } }))}>
         New window
@@ -258,50 +153,10 @@ function WindowSection() {
 function MenuSection() {
   const platform = usePlatform();
   const [lastAction, setLastAction] = useState("");
-  const action = useAction();
   useEffect(() => platform.menus.onAction(setLastAction), [platform]);
   return (
     <Section title="Menus" testId="menus">
-      <button
-        onClick={() =>
-          platform.menus.setApplicationMenu([
-            { role: "appMenu" },
-            {
-              label: "Diagnostics",
-              submenu: [
-                { id: "diag.hello", label: "Say hello", accelerator: "CmdOrCtrl+Shift+H" },
-                { type: "separator" },
-                { id: "diag.checked", label: "A checkbox", type: "checkbox", checked: true },
-              ],
-            },
-            { role: "editMenu" },
-            { role: "windowMenu" },
-          ])
-        }
-      >
-        Set application menu
-      </button>
-      <button
-        onContextMenu={(event) => {
-          event.preventDefault();
-          const { clientX: x, clientY: y } = event;
-          void action.run(() =>
-            platform.menus.showContextMenu(
-              [
-                { id: "ctx.one", label: "One" },
-                { id: "ctx.two", label: "Two" },
-                { type: "separator" },
-                { role: "copy" },
-              ],
-              { x, y },
-            ),
-          );
-        }}
-      >
-        Right-click me
-      </button>
       <div>Last menu action: {lastAction || "none"}</div>
-      <Output action={action} testId="menu-output" />
     </Section>
   );
 }
@@ -309,33 +164,8 @@ function MenuSection() {
 function SystemSection() {
   const platform = usePlatform();
   const action = useAction();
-  const [links, setLinks] = useState<string[]>([]);
-  useEffect(() => platform.deepLinks.onOpen((url) => setLinks((l) => [url, ...l])), [platform]);
   return (
-    <Section title="Dialogs, clipboard, secrets, links" testId="system">
-      <button
-        onClick={() =>
-          action.run(() => platform.dialogs.message({ message: "Hello", buttons: ["OK", "Other"] }))
-        }
-      >
-        Message
-      </button>
-      <button
-        onClick={() => action.run(() => platform.dialogs.confirm({ message: "Are you sure?" }))}
-      >
-        Confirm
-      </button>
-      <button
-        onClick={() =>
-          action.run(async () =>
-            (await platform.dialogs.openFiles({ multiple: true })).map(
-              (f) => `${f.name} ${f.data.byteLength} B`,
-            ),
-          )
-        }
-      >
-        Open files
-      </button>
+    <Section title="Dialogs, secrets, links" testId="system">
       <button
         onClick={() =>
           action.run(() =>
@@ -345,15 +175,6 @@ function SystemSection() {
       >
         Save file
       </button>
-      <br />
-      <button
-        onClick={() =>
-          action.run(() => platform.clipboard.writeText(`copied at ${new Date().toISOString()}`))
-        }
-      >
-        Copy
-      </button>
-      <button onClick={() => action.run(() => platform.clipboard.readText())}>Paste</button>
       <br />
       <button
         data-testid="secret-set"
@@ -380,9 +201,6 @@ function SystemSection() {
       <a href="https://example.com/link" target="_blank" rel="noreferrer">
         target=_blank link
       </a>
-      <div>
-        Deep links ({platform.deepLinks.scheme ?? "not registered"}): {links.join(", ") || "none"}
-      </div>
       <Output action={action} testId="system-output" />
     </Section>
   );
@@ -458,8 +276,6 @@ function Diagnostics() {
       <main>
         <InfoSection />
         <FolderSection />
-        <FilesSection />
-        <WatchSection />
         <WindowSection />
         <MenuSection />
         <SystemSection />

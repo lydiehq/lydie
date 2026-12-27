@@ -1,11 +1,19 @@
 import { describe, expect, it } from "bun:test";
 
+import { serialize } from "@lydie/markdown";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { EditorState } from "@tiptap/pm/state";
 import { CellSelection } from "@tiptap/pm/tables";
 
 import { getLydieSchema } from "../schema";
-import { canEditTable, columnAlign, editTable, selectTableLine, tableSize } from "./table-tools";
+import {
+  canEditTable,
+  columnAlign,
+  editTable,
+  selectTableLine,
+  setTableColumnWidths,
+  tableSize,
+} from "./table-tools";
 import type { TableEdit, TableTarget } from "./table-tools";
 
 const schema = getLydieSchema();
@@ -100,6 +108,13 @@ describe("table tools", () => {
       ["Install", "", "1000"],
       ["Account", "", "812"],
     ]);
+  });
+
+  it("gives a column inserted into a table with widths its neighbour's width", () => {
+    const state = sample();
+    const sized = state.apply(setTableColumnWidths(state.tr, TABLE_POS, [120, 200]));
+    const next = apply(sized, { axis: "column", index: 0 }, { kind: "insert", side: "after" });
+    expect(serialize(next.doc).split("\n")[2]).toBe(':::table{widths="120 120 200"}');
   });
 
   it("moves body rows but keeps the header in place", () => {

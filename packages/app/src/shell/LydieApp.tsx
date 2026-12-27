@@ -22,9 +22,6 @@ import { Toasts } from "./Toasts.tsx";
 
 type Props = {
   host: Host;
-  // Bottom of the sidebar, e.g. the account entry point ("Sign in to Lydie Cloud" or the sync
-  // state).
-  sidebarFooter?: ReactNode;
   // Under the content cards, for states that need the person (a session that ended, lost access).
   banner?: ReactNode;
   // The app fills a box on a page that is not its own instead of the window: what is fixed to the
@@ -62,7 +59,7 @@ function useMediaQuery(query: string): boolean {
 // background over a content card, and the right panel as a card of its own. Sidebar and right
 // panel resize and collapse elastically (use-elastic-panel.ts). Owns window-wide keyboard handling
 // (commands, global undo).
-export function LydieApp({ host, sidebarFooter, banner, framed = false }: Props) {
+export function LydieApp({ host, banner, framed = false }: Props) {
   const shell = useSyncExternalStore(host.shell.subscribe, host.shell.get);
   const narrow = useMediaQuery(NARROW);
   const noHover = useMediaQuery(NO_HOVER);
@@ -162,7 +159,8 @@ export function LydieApp({ host, sidebarFooter, banner, framed = false }: Props)
 
   useEffect(() => guardFileDrops(window), []);
 
-  // The drawer closes once a page opens from it, on Escape, or on a tap beside it.
+  // The drawer closes once a page or an overlay (settings, the palette) opens from it, on Escape,
+  // or on a tap beside it.
   useEffect(() => {
     if (!drawer) return;
     const where = () => {
@@ -174,12 +172,16 @@ export function LydieApp({ host, sidebarFooter, banner, framed = false }: Props)
     const off = host.app.subscribeActiveTab(() => {
       if (where() !== from) close();
     });
+    const offOverlay = host.overlay.subscribe(() => {
+      if (host.overlay.get()) close();
+    });
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape" && !event.defaultPrevented) close();
     };
     window.addEventListener("keydown", onKey);
     return () => {
       off();
+      offOverlay();
       window.removeEventListener("keydown", onKey);
     };
   }, [drawer, host]);
@@ -291,7 +293,7 @@ export function LydieApp({ host, sidebarFooter, banner, framed = false }: Props)
                     data-testid={peeking ? "sidebar-peek" : drawer ? "sidebar-drawer" : undefined}
                     className={clsx(
                       drawer
-                        ? "fixed inset-y-0 left-0 z-50 w-[min(300px,85vw)] animate-in overflow-hidden bg-canvas shadow-popover duration-200 slide-in-from-left motion-reduce:animate-none"
+                        ? "fixed inset-y-0 left-0 z-40 w-[min(300px,85vw)] animate-in overflow-hidden bg-canvas shadow-popover duration-200 slide-in-from-left motion-reduce:animate-none"
                         : peeking
                           ? "fixed bottom-[11px] left-[11px] z-40 overflow-hidden rounded-lg rounded-l-[3px] bg-elevated shadow-popover"
                           : "h-full",
@@ -299,7 +301,7 @@ export function LydieApp({ host, sidebarFooter, banner, framed = false }: Props)
                     )}
                     style={peeking ? { top: topRow + 5, width: shell.sidebarWidth } : undefined}
                   >
-                    <Sidebar footer={sidebarFooter} />
+                    <Sidebar />
                   </div>
                 </div>
               </div>
@@ -307,7 +309,7 @@ export function LydieApp({ host, sidebarFooter, banner, framed = false }: Props)
                 <div
                   aria-hidden
                   data-testid="sidebar-drawer-backdrop"
-                  className="fixed inset-0 z-40 bg-gray-950/25"
+                  className="fixed inset-0 z-30 bg-gray-950/25"
                   onPointerDown={() => host.shell.set((s) => ({ ...s, sidebarOpen: false }))}
                 />
               )}

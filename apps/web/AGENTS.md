@@ -14,16 +14,33 @@ composition root.
 - Electron injected a platform with `services` (`getInjectedPlatform()`): the backend is
   `createRemoteBackend(platform.services)`; the database lives in the main process
   (`src/compose-desktop.ts`).
-- Plain browser ("local browser mode", no login): SQLite WASM on OPFS through `openWebStore`
-  (PowerSync's worker), runtime in the page, `createLocalBackend` (`src/compose-browser.ts`). The two
-  are separate chunks, chosen by a dynamic import, so a desktop window never loads the in-page
-  database, runtime and Getting started page. The workspace id is minted on
-  first run (`localStorage` `lydie:local-workspace`) together with the Getting started page
-  (`createGettingStarted`, one transaction, not on the undo stack), which the window opens.
-  Its name is the `workspaces` row in its database (`workspace.get`, `workspace.rename`); the
+- Plain browser ("local browser mode", no login): the workspace is a folder of Markdown in OPFS,
+  `workspaces/<id>/` in the standard folder format, kept by the same file bridge as a desktop
+  folder (`@lydie/bridge-fs/browser`, `openVaultWith` over `handleVaultFiles`) in the page. Its
+  database, SQLite WASM on OPFS through `openWebStore` (PowerSync's worker), is only the index
+  (`lydie-folder-<id>.db`); snapshots live beside the folder (`workspaces/<id>.versions/`). The
+  backend is `createLocalBackend` over the vault, as the desktop's main process makes it
+  (`src/compose-browser.ts`, `src/local-folder.ts`). A folder opened before is indexed in the
+  background (`indexInBackground`): the app shows what the index holds at once, and writes wait for
+  `vault.indexed` (`src/after-index.ts`). The index starts once the first screen has read its data
+  (`firstScreenRead`): it shares the one database connection with the app's queries. The two compositions are separate chunks,
+  chosen by a dynamic import, so a desktop window never loads the bridge, database and runtime.
+  The workspace id is minted on first run (`localStorage` `lydie:local-workspace`, `folder: true`);
+  the empty folder gets the Getting started page (`gettingStarted: "browser"`), which the window
+  opens. Its name is the `workspaces` row in the index (`workspace.get`, `workspace.rename`); the
   record keeps a copy (`mirrorWorkspaceName`) only so a window of another workspace can list it,
-  and reads it when asked (`browserWorkspace`). A database from before the row gets one with
-  the record's name (`ensureWorkspaceRow`).
+  and reads it when asked (`browserWorkspace`). An index without the row (new, rebuilt, or from
+  before the row) gets one with the record's name (`local-folder.ts`).
+- A workspace from before folders (a record without `folder`) lived in the database `db` itself.
+  At its first start with this code it moves into its folder (`moveIntoFolder`: bridge-fs's
+  `writeFolderFrom`, indexed, `finishFolderFrom`; the loading screen says "Moving your notes into a
+  folder"): ids, places, titles, properties, bodies, the trash, attachments (from OPFS
+  `attachments/`), snapshots, favorites, threads and the window layout come along; activity and
+  undo history do not. Whatever an interrupted attempt left (folder, snapshots, index) is removed
+  first, so it can always start again. Only once the vault matches the database is the record
+  marked `folder: true` (still naming `db`); the next start lists `db` for deletion. A mismatch is
+  `FolderMoveError`: the database stays untouched and `StorageRecovery` offers a copy of it. 500
+  notes move in about 2 s, 3,000 in about 12 s (Chromium, M-series Mac).
 - First run elsewhere (`src/welcome.ts`, LYD-313): a desktop folder window opens
   `backend.info.welcomeDocId` (the main process wrote the page into a new, empty folder). A new
   hosted workspace (`createWorkspace({ gettingStarted: true })`, from "New cloud workspace…" or the
@@ -31,11 +48,11 @@ composition root.
   (`lydie:welcome:<id>`) and the reopened window takes the mark and opens the page as soon as sync
   brings it (`openWelcome`, up to 60 s, not if a document was opened meanwhile).
 - "Move to cloud" forgets the browser's workspace once all of it is in a cloud workspace
-  (`discardLocalWorkspace`, the hand-off's `discard`): the record is removed and its database is
-  listed in `lydie:local-discarded`, deleted at a later start when nothing has it open
-  (`deleteWebDatabaseFiles`; a hosted window does it at once). The next local window mints a new
-  workspace; its record names its database (`db`) when the first name is still waiting to be
-  deleted. Attachment bytes stay (content-addressed, shared with hosted windows).
+  (`discardLocalWorkspace`, the hand-off's `discard`): the record is removed, its index is listed
+  in `lydie:local-discarded` and its folder in `lydie:local-discarded-folders`, deleted at a later
+  start when nothing has them open (`deleteWebDatabaseFiles`, `deleteFolder`; a hosted window does
+  it at once). The next local window mints a new workspace, in a new folder. Attachment bytes of
+  hosted workspaces stay in OPFS `attachments/` (content-addressed, shared between them).
 - Where PowerSync shares its workers between tabs (Chromium, Firefox), tabs share them only when
   they load the same worker file (`assets/worker-<hash>.js`). A tab on an older build (kept by
   the service worker, or open since before a deploy) keeps its own workers, which hold the
@@ -54,16 +71,28 @@ composition root.
   account plugin when sync is stuck (`SyncDetails.stuck`, `sync.reloadTabs`) and by the loading
   screen when opening takes over 20 s (`LydieWeb.tsx`, not in Electron). A frozen tab gets the
   message when it wakes.
-- Browsers without PowerSync multi-tab support (Safari, iOS, Android) hold a Web Lock: a second tab
-  shows "Lydie is open in another tab" with "Use Lydie here" (`src/single-tab.ts`). A page coming
-  back from a provider sign-in (`?login=`) takes the lock over at once: the tab that left may
-  still hold it, and the token it brings lasts three minutes.
-- When OPFS is missing the store runs in memory: the sidebar says so, and the Getting started page
-  is created again on every start.
+- One tab at a time opens this browser's workspace, in every browser: the folder has one writer,
+  since the bridge cannot see another tab's writes to OPFS. Two bridges on one folder would each
+  hold a stale index and could undo each other's edits; one writer cannot lose any. Where
+  PowerSync cannot share a database between tabs (Safari, iOS, Android) hosted windows take the
+  same Web Lock. A second tab shows "Lydie is open in another tab" with "Use Lydie here"
+  (`src/single-tab.ts`), which asks the holder over a BroadcastChannel to let go: the holder fires
+  `pagehide` (editors and titles save what they hold), waits for the backend's operations and
+  layout saves (`LocalBackend.settled`), closes the backend and the vault (a hosted window: its
+  synced copy and the sync), then releases the lock and shows "Lydie was opened in another tab".
+  A holder still opening waits for the open to finish and then closes it (`openUnderLock`). A
+  holder that does not answer within 5 s (frozen, asleep) has the lock taken by force. The lock's
+  states and their transitions are `TabLockState` / `transition` in `single-tab.ts`; a tab that
+  let go never holds it again without a reload. A page coming back from a provider sign-in (`?login=`)
+  takes the lock over the same way: the tab that left may still hold it, and the token it brings
+  lasts three minutes.
+- When OPFS is missing the folder and its index live in memory (`openMemoryFolder`): the sidebar
+  says so, and the Getting started page is created again on every start.
 - The local database asks for `navigator.storage.persist()` once open (not in embed or benchmark).
-- A database that cannot be opened (`WebStoreOpenError`) shows `src/StorageRecovery.tsx`: notes are
-  still there, "Save a copy" downloads the raw database (and its journal, if a write was unfinished)
-  through `readWebDatabaseFiles`, then Reload. There is no reset.
+- A database that cannot be opened (`WebStoreOpenError`), or one whose workspace could not move
+  into its folder (`FolderMoveError`), shows `src/StorageRecovery.tsx`: notes are still there,
+  "Save a copy" downloads the raw database (and its journal, if a write was unfinished) through
+  `readWebDatabaseFiles`, then Reload. There is no reset.
 - `platform.downloads` (`src/downloads.ts`, LYD-376): with the File System Access API (Chromium)
   a hosted export or backup is saved by picking the file (`showSaveFilePicker`) and piping the
   fetched link into it, so the app shows progress and nothing is held in memory; a failed fetch
@@ -78,9 +107,9 @@ composition root.
 
 ## The try-outs (`src/try.tsx`, exported as `@lydie/web/try`)
 
-The whole app inside a page that is not the app, on a workspace in memory (`startTry`). Two kinds:
-`mountTry`, where the app is the page, and `mountTemplateTry`, where it is a box on the page with a
-template in it.
+The whole app inside a page that is not the app, on a workspace in memory (`startTry`). Three kinds:
+`mountTry`, where the app is the page, and `mountTemplateTry` and `mountDemoTry`, where it is a box
+on the page with a template or the demo workspace in it.
 
 ### The app is the page: `mountTry(element, { appUrl, about, show })`
 
@@ -91,8 +120,9 @@ The page paints a captured copy of the shell first.
   position, focus and form input carry over. The app renders hidden in `element`; once it has
   painted its sidebar it takes `about` and calls `show` in the same animation frame, and then
   restores focus (an element in a hidden app cannot take it).
-- The database is in memory (`WASQLiteVFS.InMemoryVfs`, a new file name per page), the blob store
-  is the memory port, `startApp` gets `createMemoryStorage()`, and the window title is left alone.
+- The workspace is a folder in memory with its index in memory (`openMemoryFolder`: memory files,
+  `WASQLiteVFS.InMemoryVfs` with a new file name per page), through the same bridge as the app's
+  own workspace; `startApp` gets `createMemoryStorage()`, and the window title is left alone.
   Nothing is written to the page's storage and no Web Lock is taken.
 - The workspace id is fixed (`WORKSPACE_ID`), so the shell paints the same every time and the
   page's captured copy matches it.
@@ -109,6 +139,16 @@ sidebar closed, and shows a banner whose button goes to `<appUrl>/template/<slug
 install. Resolves once the page and its collection have painted; until then the page keeps the box
 hidden but laid out. Memory only, as above. `tryPlugins` (`src/plugins.ts`) leaves out what needs an
 account, talks to us or brings a person's notes in.
+
+### The demo workspace in a box: `mountDemoTry(element, { appUrl, stylesheet, tabs, … })`
+
+The same box with `scripts/seed/demo.ts` in it (a chunk of its own), the sidebar open and the named
+pages as tabs (`try-demo.ts`: by title, a collection at a named view), put straight into the
+layout, the first in front. No banner and no beta notice: the page around it says what it is.
+`macWindow` gives the app the desktop window's title bar on macOS (`MAC_WINDOW`, the numbers of
+`apps/desktop/src/main/windows.ts`: keep them in step), so the page can draw the three window
+buttons over it; `sidebarWidth` and `workspaceName` let the page match a drawing of the app it
+shows first. The marketing site's Home uses it.
 
 The app was written to have the document to itself. What keeps it and the page apart:
 
@@ -160,7 +200,8 @@ through `CollabApi.prefetch`. Test: `warm-bodies.test.ts`.
   (`ctx.fail`): its registrations are removed and Settings → Plugins shows it.
 - Initial JS (entry + modulepreloads, Nov 2026, measured with gzip -9): 2,959 KB / 928 KB gzip in
   11 files before the startup round; after it, 2,457 KB / 791 KB in 28 files for every window, plus
-  271 KB / 82 KB of browser-only chunks (the in-page database) in a browser window.
+  271 KB / 82 KB of browser-only chunks (the in-page database) in a browser window. The file bridge
+  (with `yaml`) made the browser-only chunks 544 KB / 165 KB (Dec 2026).
 
 ## Boot
 
@@ -168,7 +209,9 @@ through `CollabApi.prefetch`. Test: `warm-bodies.test.ts`.
   URL whether the window opens this browser's own workspace (`src/early.ts`, the same rules as
   `compose-browser.ts`: `lydie:local-workspace`, the `lydie:lydie.scope` preference, `w/…` URLs via
   `urlNamesHosted` in `src/routes.ts`, which `scope.test.ts` checks against `linkedScope`) and, if
-  so, takes the single-tab lock and starts `openWebStore` before the app's code is evaluated. Then
+  so, takes the single-tab lock and starts `openWebStore` (the folder's index, or the database a
+  workspace from before folders still lives in) before the app's code is evaluated. A window
+  that turns out to open it later takes the lock then (`holdLocalLock`). Then
   it imports `src/mount.tsx` (the app), which starts `bootOnce` (`src/boot.ts`: compose, then
   `startApp`) before React renders: what is shown waits for the boot, the boot does not wait for
   what is shown (the desktop app lock only gates what is shown).
@@ -177,7 +220,12 @@ through `CollabApi.prefetch`. Test: `warm-bodies.test.ts`.
   listing the browser-only files: the in-page database's chunks, PowerSync's database worker, its
   SQLite build and WASM. `early.ts` turns the block into `<link rel=preload>`s (low priority for the
   worker files) only where there is no desktop shell, so an Electron window does not fetch them.
-- Measures: `lydie:open-store`, `lydie:compose`, `lydie:start-app`, and the `lydie:ready` mark.
+- Measures: `lydie:open-index` (the database), `lydie:open-store` (the folder: the database and
+  the index of the folder), `lydie:move-into-folder`, `lydie:compose`, `lydie:start-app`, and the
+  `lydie:ready` mark. Reopening (Chromium, M-series Mac): 500 notes in about 85 ms of which the
+  database 35 ms, 3,000 notes in about 230 ms of which 25 ms: the rest is the folder's scan, about
+  65 µs a note (one `getFile()` each). The database alone, which is all the browser opened before
+  its workspace was a folder, is the lower bound.
 - `public/theme.js` (head) applies the saved theme before the first paint; light by default. It
   reads the settings plugin's key (`lydie:plugin:settings:appearance.theme`), then its name before
   plugins had storage of their own.
@@ -212,19 +260,24 @@ through `CollabApi.prefetch`. Test: `warm-bodies.test.ts`.
 - It only handles GETs to its own origin: navigations below the base that are not a file (no `.`
   in the last segment) and not a same-origin API (`VITE_LYDIE_API_URL` starting with `/`), and
   `assets/` plus the precached files. The API on its own origin, OAuth and provider returns (pages
-  of the app: `/oauth/consent`, `?login=`) and everything else are left alone.
+  of the app: `/oauth/consent`, `/reset-password`, `?login=`) and everything else are left alone.
+- A database with a newer schema than the page (`StoreVersionError`) means a later build already ran
+  here and this page is an older one from the cache: `src/newer-build.ts` updates the worker and
+  reloads, once a minute at most, then shows "Lydie has been updated" with Reload. Never "update Lydie":
+  a browser cannot.
 - `sw.js` must be served with `max-age=0, must-revalidate` (as the deploy does for everything
   outside `assets/`); hashed assets must stay deployed after a release. To withdraw it, ship a
   `sw.ts` that deletes its caches and calls `self.registration.unregister()`.
 
 ## Modes and routes
 
-- The address bar follows the focused tab (`syncUrl` from `@lydie/app`, started in `LydieWeb.tsx`
+- The address bar follows the focused tab (`syncUrl` from `@lydie/app`, started in `src/boot.ts`
   for browser tabs, not the embed or Electron): a tab's path is the URL
   (`/d/<title>-<docId>`, `/trash`, …; `/settings/<page>` for the settings overlay), under
   `/w/<slug>/` in a hosted workspace (its id where this browser has not cached the slug). The server must answer these with `index.html` (no
   segment has a dot). Top-level names taken by pages outside the app: `invite`, `s`, `oauth`,
-  `playground`. Details: `packages/app/AGENTS.md`, "URLs".
+  `reset-password`, `playground` (also listed in `public/boot-shell.js`, which paints no shell for
+  them). Details: `packages/app/AGENTS.md`, "URLs".
 - The URL says which workspace a window opens (`src/scope.ts`, used by `compose.ts`):
   `w/<slug or id>/…` is that hosted workspace (resolved from `lydie:hosted-workspace-slugs`, a
   cache of `session.workspaces()`, else by asking), the app's base is the workspace opened last (the
@@ -243,8 +296,10 @@ through `CollabApi.prefetch`. Test: `warm-bodies.test.ts`.
 - `?embed=1`: for a page that frames the app; posts `{ type: "lydie:embed-ready" }` to the parent
   once mounted. The marketing site no longer frames it (it mounts the try-out instead).
   `frame-ancestors 'self' https://lydie.co http://localhost:4300` is part of the app's CSP.
-- `?seed=large` (dev, and builds with `VITE_LYDIE_SEED=1`): opens `lydie-bench.db` and seeds it once
-  with `client/scripts/seed` (10k notes, a folder with 5k children, a 2k-block document; ~15 s).
+- `?seed=large` (dev, and builds with `VITE_LYDIE_SEED=1`): opens the workspace `bench` and, while
+  its folder is empty, seeds a database in memory with `client/scripts/seed` (10k notes, a folder
+  with 5k children, a 2k-block document) and writes it into the folder (`writeFolderFrom`) before
+  it is indexed.
 - `/playground` (dev only): the design-system and editor playground.
 - In-app "Playground" view (dev only, `src/playground/playground-plugin.tsx`, linked at the bottom
   of the sidebar): design explorations, switched at the top (`src/playground/Explorations.tsx`).
@@ -259,7 +314,8 @@ through `CollabApi.prefetch`. Test: `warm-bodies.test.ts`.
   sparkle is `BotAvatar` now), each with the person
   it worked for as a badge, and mocks of a page's top-right "who worked on this" button (built in the versions
   plugin) and its popover, its states (an agent writing, an unreviewed draft, a page an automation keeps) and
-  per-paragraph authorship in the margin. "Scribbles" (`src/playground/scribbles/`) shows only the ten doodles, small; "Draw your
+  per-paragraph authorship in the margin. "Scribbles" (`src/playground/scribbles/`) shows the ten doodles, small, with the
+  hand-drawn gestures (`gestures.tsx`) and monograms (`monograms.tsx`) below them; "Draw your
   own" (`scribbles/DrawPlayground.tsx`) is a pointer canvas on the beige squircle with the six
   pens, undo, clear, the ten as starting points, previews at 64 to 16 px and Copy SVG (kept in
   `app.storage`). "Mac
@@ -272,13 +328,25 @@ through `CollabApi.prefetch`. Test: `warm-bodies.test.ts`.
   no light, always facing the viewer. Rapier moves them in the plane and turns them only within
   it; three.js draws them. Both are dev dependencies of this app only.
 - Pages outside the app, lazy-loaded (`App.tsx`), sharing one session and an inline sign-in form
-  (`src/standalone.tsx`): `/invite?token=` (accept an invitation), `/s/<slug>` (a public page) and
+  (`src/standalone.tsx`): `/invite?token=` (accept an invitation), `/s/<slug>` (a public page: the server's HTML, whose code blocks `ShareCodeBlocks.tsx` frames
+  as the editor does, with `@lydie/ui`'s `CodeBlockToolbar` for copying) and
   `/oauth/consent?request=` (an app asks to use the hosted MCP server: client, scopes in plain
   words, workspace picker, Approve / Deny; logic in `src/oauth-consent.ts`, unit-tested). An
   account with no workspace yet (signed up to connect the app) gets "My notes", with the Getting
-  started page, by approving.
-- "Sign in" (command palette, Settings → Account) is a stub dialog (hosted sync wiring: see
-  `packages/sync/INTEGRATION.md`).
+  started page, by approving. `/reset-password?token=` (`ResetPasswordPage.tsx`, the link of a
+  password reset email for every client, the desktop app's too): a new password typed twice (the
+  sign-up rule, `src/password.ts`, unit-tested), then the inline sign-in, then "Open Lydie" (the
+  cloud workspace used last, or the account's first). A missing, used or expired link says so and
+  asks for a new one. The inline sign-in asks for the two-step code where the account has it, and
+  has "Forgot password?" (`ForgotPasswordForm`): the same answer whether or not there is an
+  account for the address. Its steps (`auth-form.ts`, `SecondFactorForm`, `ForgotPasswordForm`)
+  are shared with the desktop start screen.
+- Provider sign-ins (`provider-sign-in.ts`, for the app and the pages outside it): what the page
+  meant to do next is kept in localStorage under the sign-in's nonce, so a return in another tab
+  has it (a framed app continues the sign-in in a new tab, which shares no sessionStorage; its
+  dialog waits until Cancel).
+- "Sign in" (command palette, Settings → Account) is the account plugin's dialog
+  (`plugins/account`, `SignInDialog.tsx`); hosted sync wiring: `packages/sync/INTEGRATION.md`.
 
 ## Content-Security-Policy
 
@@ -290,6 +358,9 @@ anywhere on https, no frames, no form posts. `connect-src` lists the core's orig
 ports, plus the lookup connectors' APIs (`CONNECTOR_ORIGINS`: Open Library, English Wikipedia,
 Wikidata; plugins/connectors). The dev server adds `'unsafe-inline'` scripts (React Refresh's preamble) and `ws:` (HMR).
 A new third-party origin the app fetches from, or a frame, needs the policy changed in both places.
+A cloud workspace (web and desktop) and a share page narrow images further with a policy `<meta>`
+(`image-policy.ts`: `img-src` self, `data:`, `blob:` and the API, whose image proxy serves remote
+images); folder and browser workspaces keep the header's `https:`, since there is no proxy.
 
 ## Tests
 
@@ -299,7 +370,12 @@ A new third-party origin the app fetches from, or a frame, needs the policy chan
 - `bun run test:e2e`: builds `.e2e/main` (e2e builds live in gitignored `.e2e/<suite>`, outside
   `dist/`, so a plain `vite build` cannot empty them mid-run), serves it with `vite preview` on a free port and runs
   `e2e/flows.e2e.ts` (documents, undo/redo, tabs and splits, quick switcher, search, wiki links,
-  backlinks, trash, palette, sidebar, two pages at once, embed). `BROWSER=webkit|firefox` runs
+  backlinks, trash, palette, sidebar, two pages at once, embed) and `e2e/local-folder.e2e.ts`
+  (notes are `.md` files in the OPFS folder and survive a reload; a workspace from before folders
+  moves into one and its old database goes at the next start; one tab hands over to the next
+  without losing what was just typed). `?legacy[=<n>]` in E2E builds (`src/e2e-legacy.ts`, loaded
+  by `main.tsx` only there) writes a workspace as it was before folders, with `n` more notes, then
+  opens the app. `BROWSER=webkit|firefox` runs
   the same suite in another engine (`bunx playwright install webkit firefox` once). Each test uses
   a fresh on-disk profile (WebKit only offers OPFS to persistent profiles).
 - `bun run test:perf`: `e2e/perf.e2e.ts` against the seeded workspace in a reused profile on a

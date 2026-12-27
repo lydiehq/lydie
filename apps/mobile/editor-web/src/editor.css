@@ -1,0 +1,156 @@
+/*
+ * The editor's page in the phone app: the document typography the web app uses, and the theme values
+ * it needs. @lydie/ui/styles.css would bring every component's classes, so its two files are taken
+ * on their own and the values are repeated here (theme.test.ts checks them against the original).
+ */
+@import "tailwindcss" source(none);
+@import "../../../../packages/ui/src/styles/editor-content.css";
+@import "../../../../packages/ui/src/styles/dark.css";
+@import "@lydie/editor/styles.css";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --color-gray-50: oklch(98.5% 0 0);
+  --color-gray-100: oklch(97% 0 0);
+  --color-gray-200: oklch(92.2% 0 0);
+  --color-gray-300: oklch(87% 0 0);
+  --color-gray-400: oklch(70.8% 0 0);
+  --color-gray-500: oklch(55.6% 0 0);
+  --color-gray-600: oklch(43.9% 0 0);
+  --color-gray-700: oklch(37.1% 0 0);
+  --color-gray-800: oklch(26.9% 0 0);
+  --color-gray-900: oklch(20.5% 0 0);
+  --color-gray-950: oklch(14.5% 0 0);
+  --color-surface: #fffefc;
+  --color-elevated: #fffefc;
+  --shadow-surface:
+    rgb(0 0 0 / 0.07) 0px 2px 4px 0px, rgb(0 0 0 / 0.1) 0px 1px 1px 0px,
+    var(--surface-ring) 0px 0px 0px 1px;
+  --shadow-popover:
+    0 0 0 1px color-mix(in oklab, var(--color-gray-950) 8%, transparent),
+    0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
+  --ease-out-strong: cubic-bezier(0.23, 1, 0.32, 1);
+
+  /* The phone's own: the system's font, as the native screens around the page. */
+  --font-sans: -apple-system, system-ui, sans-serif;
+  --font-mono: ui-monospace, Menlo, monospace;
+  --font-heading: var(--font-sans);
+}
+
+@layer base {
+  :root {
+    --depth-rim: rgb(255 255 255 / 0.7);
+    --editor-font-size: 1rem;
+    --editor-block-max-width: 100%;
+    --editor-block-padding-x: 1.25rem;
+    /* iOS's body size, scaled as the person set it (Dynamic Type, Android's font size). */
+    font-size: calc(17px * var(--font-scale, 1));
+    color-scheme: light;
+    -webkit-text-size-adjust: 100%;
+  }
+
+  /* Transparent: the native screen's background shows through, also before the page has loaded. */
+  body {
+    display: flex;
+    min-height: 100dvh;
+    padding: var(--inset-top, 0) var(--inset-right, 0) var(--inset-bottom, 0) var(--inset-left, 0);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -webkit-tap-highlight-color: transparent;
+    overflow-wrap: break-word;
+  }
+
+  #root {
+    display: flex;
+    flex-direction: column;
+    flex-grow: 1;
+    min-width: 0;
+  }
+
+  /* iOS zooms into a field whose text is under 16px when it takes focus. */
+  :is(input, textarea, select) {
+    font-size: max(16px, 1em);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    ::before,
+    ::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+/* From @lydie/ui/styles.css: the check in a task item's box. */
+.checkbox-checkmark {
+  width: calc(100% - 0.5rem);
+  height: calc(100% - 0.5rem);
+  fill: none;
+  stroke: var(--color-surface);
+  stroke-width: 3.5px;
+  stroke-dasharray: 22px;
+  stroke-dashoffset: 66px;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: stroke-dashoffset 200ms;
+}
+
+/* Made for a pointer that hovers: a heading's level in the margin, a table's grips. */
+.editor-content:not([data-block-labels]) :is(h1, h2, h3, h4):not(.is-empty)::before {
+  content: none;
+}
+[data-table-control] {
+  display: none;
+}
+
+.editor-content {
+  /* A long press on a link is for selecting text; its preview would load the address. */
+  & :is(a, [data-type="embed"]) {
+    -webkit-touch-callout: none;
+  }
+
+  /* A finger needs more than the box itself. */
+  & ul[data-type="taskList"] li > label > input[type="checkbox"] {
+    width: 2.75rem;
+    height: 2.75rem;
+    left: 50%;
+    translate: -50% -50%;
+  }
+
+  /* As wide as the text: at the block's full width their edges would lie on the screen's. */
+  &[data-doc-content]
+    > :is(
+      blockquote,
+      [data-type="callout"]:not([data-toggle]),
+      [data-type="embed"],
+      [data-type="directive"],
+      [data-type="math-block"],
+      .node-rawBlock
+    ):not(.doc-block-wide):not([data-doc-block-wide]) {
+    width: calc(100% - 2 * var(--editor-block-padding-x));
+    padding-inline: 1rem;
+  }
+  &[data-doc-content] > .node-rawBlock:not(.doc-block-wide):not([data-doc-block-wide]) {
+    padding-inline: 0;
+  }
+
+  /* The language picker lies over the code, which is narrow here. */
+  & pre + div select {
+    max-width: 6rem;
+    background-color: var(--color-gray-50);
+  }
+
+  /* Images are not loaded (the page has no network): their place and their alt text show.
+     ProseMirror's separators are images too. */
+  & img:not(.ProseMirror-separator) {
+    display: inline-block;
+    min-width: 6rem;
+    min-height: 3rem;
+    padding: 0.5rem 0.75rem;
+    border: 1px dashed var(--editor-content-box-border);
+    font-size: 0.875rem;
+    color: var(--editor-content-muted-color);
+  }
+}

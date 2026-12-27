@@ -2,6 +2,8 @@
 // full render: a card this small reads better as text), its length, and when it was edited.
 import type { JSONContent } from "@lydie/editor";
 
+import { formatRelativeTime } from "./format.ts";
+
 export type Span = {
   text: string;
   bold?: true;
@@ -159,22 +161,8 @@ export function summarizeDoc(doc: JSONContent, title: string): Summary {
 }
 
 export function editedAgo(iso: string, now = Date.now()): string {
-  const seconds = Math.round((new Date(iso).getTime() - now) / 1000);
-  const abs = Math.abs(seconds);
-  if (!Number.isFinite(seconds)) return "";
-  if (abs < 45) return "Edited just now";
-  const rtf = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
-  const units: [Intl.RelativeTimeFormatUnit, number][] = [
-    ["minute", 60],
-    ["hour", 3600],
-    ["day", 86400],
-    ["week", 604800],
-    ["month", 2629800],
-    ["year", 31557600],
-  ];
-  let unit = units[0]!;
-  for (const candidate of units) if (abs >= candidate[1]) unit = candidate;
-  return `Edited ${rtf.format(Math.round(seconds / unit[1]), unit[0])}`;
+  const ago = formatRelativeTime(iso, { now });
+  return ago && `Edited ${ago}`;
 }
 
 export function wordsLabel(words: number): string {

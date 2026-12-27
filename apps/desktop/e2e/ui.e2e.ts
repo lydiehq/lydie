@@ -61,7 +61,7 @@ describe.skipIf(!existsSync(webBuild))("desktop UI on a folder", () => {
 
   // The tests share one window: a dialog a failed test left open would block every later one.
   afterEach(async () => {
-    await closeDialogs(page, "ui");
+    await closeDialogs(page, "ui", app);
   });
 
   it("settings stay clear of the window buttons, and Mod+K searches them", async () => {

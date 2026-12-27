@@ -8,7 +8,6 @@ describe("window bootstrap", () => {
     const bootstrap = {
       windowId: "w",
       scope: { kind: "local", folder: { id: "/a b/ü", name: "ü", path: "/a b/ü" } },
-      deepLinkScheme: null,
     } as unknown as WindowBootstrap;
     const arg = encodeBootstrap(bootstrap);
     expect(arg).not.toMatch(/\s/);

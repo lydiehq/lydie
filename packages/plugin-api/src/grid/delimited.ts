@@ -10,7 +10,7 @@ import { parseBooleanText, parseDateRangeText, parseNumberText } from "./parse.t
 
 export type Delimiter = "," | ";" | "\t";
 
-// ---- Delimited text (RFC 4180)
+// Delimited text (RFC 4180)
 
 // Fields split by `delimiter`; a field that starts with a quote runs to the closing quote ("" is a
 // quote inside), line breaks included. CRLF, CR and LF end records; a leading BOM is dropped;
@@ -79,8 +79,6 @@ export function detectDelimiter(text: string): Delimiter {
 export function parseTableText(text: string): string[][] {
   return parseDelimited(text, detectDelimiter(text));
 }
-
-// ---- Types
 
 const CURRENCIES: Record<string, string> = {
   $: "USD",

@@ -67,8 +67,9 @@ export function createMcpControl(
     return status;
   };
   const stop = async () => {
-    await server?.close();
+    const running = server;
     server = null;
+    await running?.close();
   };
   return {
     status: () => status,
@@ -76,8 +77,12 @@ export function createMcpControl(
       const run = busy.then(async () => {
         if (enabled === status.running) return status;
         if (!enabled) {
-          await stop();
-          return set({ running: false, url: null, tokenPath, error: null });
+          try {
+            await stop();
+            return set({ running: false, url: null, tokenPath, error: null });
+          } catch (error) {
+            return set({ running: false, url: null, tokenPath, error: (error as Error).message });
+          }
         }
         try {
           // The MCP SDK and its HTTP server load when a server first starts: the desktop app
@@ -95,7 +100,8 @@ export function createMcpControl(
           return set({ running: false, url: null, tokenPath, error: (error as Error).message });
         }
       });
-      busy = run;
+      // A toggle that failed must not hold back the next one.
+      busy = run.catch(() => {});
       return run;
     },
     subscribe(listener) {

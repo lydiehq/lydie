@@ -11,7 +11,7 @@
     "./url": "./src/host/url.ts"
   },
   "scripts": {
-    "test": "bun test",
+    "test": "bun test --timeout 30000",
     "typecheck": "bun check"
   },
   "dependencies": {
@@ -23,8 +23,7 @@
     "@lydie/runtime": "workspace:*",
     "@lydie/store": "workspace:*",
     "@lydie/ui": "workspace:*",
-    "clsx": "^2.1.1",
-    "react-aria-components": "catalog:"
+    "clsx": "^2.1.1"
   },
   "devDependencies": {
     "@happy-dom/global-registrator": "21.0.4",

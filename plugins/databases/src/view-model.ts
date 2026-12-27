@@ -2,10 +2,9 @@
 // rows), group labels and column summaries. Pure functions.
 import {
   formatNumber,
-  isEmptyValue,
   numberConfig,
-  parseDateValue,
   rowValue,
+  summaryValue,
   valueText,
 } from "@lydie/plugin-api/databases";
 import type {
@@ -13,10 +12,14 @@ import type {
   DatabaseProperty,
   DatabaseView,
   GroupKey,
+  SummaryName,
+  SummaryValue,
   ViewColumn,
   ViewGroup,
   ViewRow,
 } from "@lydie/plugin-api/databases";
+
+import { windowFor } from "./virtual.ts";
 
 export const DEFAULT_WIDTH = 180;
 export const TITLE_WIDTH = 280;
@@ -109,6 +112,58 @@ export type TableItem =
   | { kind: "row"; position: number; group: GroupKey }
   | { kind: "add"; group: GroupKey | undefined };
 
+// What a virtualised view lays out before its rows: the total and the groups. Kept while a new
+// window loads, and the same object while they do not change, so the items stay put.
+export type ViewShape = { total: number; groups: readonly ViewGroup[]; pending: boolean };
+
+export const PENDING_SHAPE: ViewShape = { total: 0, groups: [], pending: true };
+
+export function shapeOf(
+  shape: ViewShape,
+  result: { isLoading: boolean; total: number; groups: readonly ViewGroup[] },
+): ViewShape {
+  if (result.isLoading) return shape;
+  if (!shape.pending && shape.total === result.total && sameGroups(shape.groups, result.groups))
+    return shape;
+  return { total: result.total, groups: result.groups, pending: false };
+}
+
+function sameGroups(a: readonly ViewGroup[], b: readonly ViewGroup[]) {
+  return (
+    a.length === b.length &&
+    a.every(
+      (g, i) =>
+        g.key === b[i]!.key &&
+        g.subKey === b[i]!.subKey &&
+        g.count === b[i]!.count &&
+        g.start === b[i]!.start,
+    )
+  );
+}
+
+// The data window for the items [start, end) on screen: the positions they show, a page either
+// side. An empty view's total is a total: read as unknown, it asked for another window than a
+// view of a few pages, and undoing to empty and back flipped between the two windows' stale
+// results forever.
+export function dataWindow(
+  items: readonly TableItem[],
+  start: number,
+  end: number,
+  total: number | undefined,
+) {
+  let first = Number.POSITIVE_INFINITY;
+  let last = 0;
+  for (let i = start; i < end; i++) {
+    const item = items[i];
+    if (item?.kind === "row") {
+      first = Math.min(first, item.position);
+      last = Math.max(last, item.position + 1);
+    }
+  }
+  if (first === Number.POSITIVE_INFINITY) first = 0;
+  return windowFor(first, Math.max(last, first + 1), total);
+}
+
 // Group headers, row slots (positions in the ordered result) and a "New" row per group.
 export function tableItems(
   total: number,
@@ -157,24 +212,7 @@ export function groupLabel(key: GroupKey, property: DatabaseProperty | undefined
 
 // ---- Summaries
 
-export const SUMMARIES = [
-  "Count",
-  "Filled",
-  "Empty",
-  "Unique",
-  "Sum",
-  "Average",
-  "Median",
-  "Min",
-  "Max",
-  "Range",
-  "Checked",
-  "Unchecked",
-  "PercentChecked",
-  "Earliest",
-  "Latest",
-] as const;
-export type SummaryName = (typeof SUMMARIES)[number];
+export type { SummaryName } from "@lydie/plugin-api/databases";
 
 export const SUMMARY_LABELS: Record<SummaryName, string> = {
   Count: "Count all",
@@ -221,67 +259,46 @@ function summaryNumber(n: number, property: DatabaseProperty, between = false): 
   return formatNumber(n, config);
 }
 
+// One column's summary, from the value the backend computed or `summaryValue` over the rows.
+export function formatSummary(
+  name: string,
+  property: DatabaseProperty,
+  value: SummaryValue | undefined,
+): string {
+  if (value === undefined) return "";
+  if (value === null) return "–";
+  switch (name as SummaryName) {
+    case "Sum":
+    case "Min":
+    case "Max":
+    case "Range":
+      return summaryNumber(Number(value), property);
+    case "Average":
+    case "Median":
+      return summaryNumber(Number(value), property, true);
+    case "PercentChecked":
+      return `${Math.round(Number(value) * 100)}%`;
+    case "Earliest":
+    case "Latest":
+      return valueText({ ...property, type: "date" }, value);
+    default:
+      return String(value);
+  }
+}
+
 // One column's summary over all rows of the view.
 export function summarize(
   name: string,
   property: DatabaseProperty,
   rows: readonly ViewRow[],
 ): string {
-  const values = rows.map((row) => rowValue(property, row));
-  const filled = values.filter((v) => !isEmptyValue(v));
-  const numbers = filled.flatMap((v) => (typeof v === "number" ? [v] : []));
-  const sorted = [...numbers].sort((a, b) => a - b);
-  switch (name) {
-    case "Count":
-      return String(rows.length);
-    case "Filled":
-      return String(filled.length);
-    case "Empty":
-      return String(rows.length - filled.length);
-    case "Unique":
-      return String(new Set(filled.map((v) => JSON.stringify(v))).size);
-    case "Sum":
-      return summaryNumber(
-        numbers.reduce((a, b) => a + b, 0),
-        property,
-      );
-    case "Average":
-      return numbers.length
-        ? summaryNumber(numbers.reduce((a, b) => a + b, 0) / numbers.length, property, true)
-        : "–";
-    case "Median": {
-      if (!sorted.length) return "–";
-      const mid = Math.floor(sorted.length / 2);
-      return summaryNumber(
-        sorted.length % 2 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2,
-        property,
-        true,
-      );
-    }
-    case "Min":
-      return sorted.length ? summaryNumber(sorted[0]!, property) : "–";
-    case "Max":
-      return sorted.length ? summaryNumber(sorted.at(-1)!, property) : "–";
-    case "Range":
-      return sorted.length ? summaryNumber(sorted.at(-1)! - sorted[0]!, property) : "–";
-    case "Checked":
-      return String(values.filter((v) => v === true).length);
-    case "Unchecked":
-      return String(values.filter((v) => v !== true).length);
-    case "PercentChecked":
-      return rows.length
-        ? `${Math.round((values.filter((v) => v === true).length / rows.length) * 100)}%`
-        : "–";
-    case "Earliest":
-    case "Latest": {
-      const dates = filled
-        .map((v) => (property.type === "date" ? parseDateValue(v)?.start : String(v)))
-        .filter((d): d is string => Boolean(d))
-        .sort();
-      const pick = name === "Earliest" ? dates[0] : dates.at(-1);
-      return pick ? valueText({ ...property, type: "date" }, pick) : "–";
-    }
-    default:
-      return "";
-  }
+  return formatSummary(
+    name,
+    property,
+    summaryValue(
+      name,
+      property.type,
+      rows.map((row) => rowValue(property, row)),
+    ),
+  );
 }

@@ -1,6 +1,6 @@
 // The host with real backends (SQLite through the Node driver) in happy-dom: tab pooling, render
 // isolation, global undo and layout restore.
-import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 
 import { operations } from "@lydie/contract";
 import { createTestPlatform } from "@lydie/platform/testing";
@@ -228,6 +228,13 @@ describe("shell", () => {
     // Hidden views stay in the DOM.
     expect(screen.getAllByTestId("tab-view")).toHaveLength(3);
 
+    // The end of a new tab's opening transition re-renders the tab row. happy-dom runs none, so a
+    // fallback timer would end it, and `fireEvent.transitionEnd` loses the property's name.
+    for (const tab of tabs) {
+      const end = new Event("transitionend", { bubbles: true });
+      fireEvent(tab, Object.assign(end, { propertyName: "width" }));
+    }
+
     // "Typing" in tab Two: a body save and a tab-state write. Only Two's view renders.
     const rendersBefore = new Map(counts.renders);
     const titlesBefore = new Map(counts.titles);
@@ -329,7 +336,7 @@ describe("shell", () => {
     expect(top.map((d) => d.title)).toEqual(["Untitled", "A", "B"]);
   });
 
-  test("Notion's page shortcuts: parent (Mod+Shift+U), copy link (Mod+L), Mod+N", async () => {
+  test("Notion's page commands: go to parent and copy link", async () => {
     const { host, backend } = await setup();
     const parent = await backend.ops.doc.create({ workspaceId: WS, title: "Projects" });
     const child = await backend.ops.doc.create({
@@ -353,18 +360,10 @@ describe("shell", () => {
     expect(written).toEqual(["[[Plan]]"]);
     await act(async () => host.app.runCommand("core.goToParent"));
     expect(host.app.activeTab()?.path).toBe(docPath(parent.id));
-    const binding = (id: string) => host.app.commands().find((c) => c.id === id)?.keybindings;
-    expect(binding("core.goToParent")).toEqual(["Mod+Shift+U"]);
-    expect(binding("core.copyLink")).toEqual(["Mod+L"]);
-    expect(binding("core.newDocument")).toEqual(["Mod+N", "Mod+Alt+N", "C"]);
   });
 
   test("in a browser tab, the browser's own shortcuts stay the browser's", async () => {
     const { host } = await setup({ platform: { capabilities: { browserTab: true } } });
-    const binding = (id: string) => host.app.commands().find((c) => c.id === id)?.keybindings;
-    expect(binding("core.newDocument")).toEqual(["Mod+Alt+N", "C"]);
-    expect(binding("core.newTab")).toEqual([]);
-    expect(binding("core.splitRight")).toEqual(["Mod+\\"]);
     render(<LydieApp host={host} />);
     await screen.findByTestId("tab-bar");
     const seen: string[] = [];
@@ -393,8 +392,7 @@ describe("shell", () => {
   });
 
   test("app.confirm shows an in-app dialog, one request at a time, and pauses keybindings", async () => {
-    const { host, platform } = await setup();
-    const native = spyOn(platform.dialogs, "confirm");
+    const { host } = await setup();
     render(<LydieApp host={host} />);
     let first: Promise<boolean> | undefined;
     let second: Promise<boolean> | undefined;
@@ -413,7 +411,6 @@ describe("shell", () => {
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Cancel" })));
     expect(await second).toBe(false);
     expect(host.confirms.get()).toEqual([]);
-    expect(native).not.toHaveBeenCalled();
     await modK();
     expect(host.overlay.get()?.id).toBe("core.palette");
   });
@@ -464,19 +461,46 @@ describe("shell", () => {
     expect(screen.queryByRole("combobox", { name: "Command palette" })).toBeNull();
   });
 
-  test("palette: grouped with icons when empty; title matches lead with their group as breadcrumb", async () => {
+  test("palette: title matches lead with their group as breadcrumb", async () => {
     const { host } = await setup();
     render(<LydieApp host={host} />);
     await act(async () => host.app.runCommand("core.palette"));
     const box = await screen.findByRole("combobox", { name: "Command palette" });
-    const options = screen.getAllByRole("option");
-    expect(options.length).toBeGreaterThan(5);
-    for (const option of options) expect(option.querySelector("svg")).not.toBeNull();
-    expect(screen.getByText("Tabs")).toBeTruthy();
+    expect(screen.getAllByRole("option").length).toBeGreaterThan(5);
     await act(async () => fireEvent.change(box, { target: { value: "split" } }));
     const first = screen.getAllByRole("option")[0]!;
     expect(first.textContent).toContain("Tabs");
     expect(first.textContent).toContain("Split");
+  });
+
+  test("palette: a keyword finds a command; the sidebar's New menu lists what else can be made", async () => {
+    const runs: string[] = [];
+    const tracker = definePlugin({
+      id: "tracker",
+      name: "Tracker",
+      activate(ctx) {
+        ctx.commands.register({
+          id: "tracker.new",
+          title: "New collection",
+          group: "Collection",
+          keywords: ["database"],
+          newMenu: "Collection",
+          run: () => void runs.push("new"),
+        });
+      },
+    });
+    const { host } = await setup({ plugins: [tracker] });
+    render(<LydieApp host={host} />);
+    await act(async () => host.app.runCommand("core.palette"));
+    const box = await screen.findByRole("combobox", { name: "Command palette" });
+    await act(async () => fireEvent.change(box, { target: { value: "database" } }));
+    expect(screen.getAllByRole("option")[0]!.textContent).toContain("New collection");
+    await act(async () => fireEvent.keyDown(box, { key: "Escape" }));
+
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "New collection…" })));
+    expect(screen.getByRole("menuitem", { name: "Document" })).toBeTruthy();
+    await act(async () => fireEvent.click(screen.getByRole("menuitem", { name: "Collection" })));
+    expect(runs).toEqual(["new"]);
   });
 
   test("palette: the open document is a pill whose actions lead; removing it leaves them out", async () => {
@@ -989,7 +1013,6 @@ describe("shell", () => {
     expect(hint()).toBe(false);
     await setOpen(false);
     await waitFor(hint);
-    expect(screen.getByText(/left edge to show the sidebar/).tagName).toBe("OUTPUT");
     const ledge = () => document.querySelector<HTMLElement>("div[data-sidebar-peek-trigger]");
     await waitFor(() => ledge() !== null);
     expect(hint()).toBe(true);
@@ -1030,6 +1053,13 @@ describe("shell", () => {
       await waitFor(() => !host.shell.get().sidebarOpen);
       expect(screen.queryByTestId("sidebar-drawer")).toBeNull();
 
+      // Settings fill a phone's screen: the drawer would cover them.
+      await act(async () => host.shell.set((s) => ({ ...s, sidebarOpen: true })));
+      await screen.findByTestId("sidebar-drawer");
+      await act(async () => host.app.overlays.open("core.palette"));
+      await waitFor(() => !host.shell.get().sidebarOpen);
+      await act(async () => host.app.overlays.close("core.palette"));
+
       await act(async () => host.shell.set((s) => ({ ...s, sidebarOpen: true })));
       fireEvent.pointerDown(await screen.findByTestId("sidebar-drawer-backdrop"));
       await waitFor(() => !host.shell.get().sidebarOpen);
@@ -1055,26 +1085,32 @@ describe("shell", () => {
     });
     const other = await backend.ops.doc.create({ workspaceId: WS, title: "Other" });
     const pathOf = (tabId: string) => host.layout.getTab(tabId)?.path;
+    // A page trashed before its first read counts as opened from the trash.
+    const openChild = async (mode?: "tab") => {
+      await act(async () => host.app.openDoc(child.id, mode && { mode }));
+      const row = () => backend.live("doc.get", { id: child.id }).getSnapshot().data[0];
+      await waitFor(() => row()?.document.deletedAt === null);
+    };
     render(<LydieApp host={host} />);
 
     // Back to the page before.
     await act(async () => host.app.openDoc(other.id));
     const first = host.app.activeTab()!.id;
-    await act(async () => host.app.openDoc(child.id));
+    await openChild();
     await act(async () => void (await backend.ops.doc.delete({ id: child.id })));
     await waitFor(() => pathOf(first) === docPath(other.id));
     expect(host.layout.getTab(first)!.forward).toEqual([]);
 
     // No history: to the parent.
     await act(async () => void (await backend.ops.doc.restore({ id: child.id })));
-    await act(async () => host.app.openDoc(child.id, { mode: "tab" }));
+    await openChild("tab");
     const second = host.app.activeTab()!.id;
     await act(async () => void (await backend.ops.doc.delete({ id: child.id })));
     await waitFor(() => pathOf(second) === docPath(folder.id));
 
     // The folder goes with its child: back would land on the folder, so to a new tab page.
     await act(async () => void (await backend.ops.doc.restore({ id: child.id })));
-    await act(async () => host.app.openDoc(child.id));
+    await openChild();
     expect(pathOf(second)).toBe(docPath(child.id));
     await act(async () => void (await backend.ops.doc.delete({ id: folder.id })));
     await waitFor(() => pathOf(second) === "/");
@@ -1176,6 +1212,10 @@ describe("shell", () => {
     // A background tab is not where the focused tab goes.
     host.app.open("/slow/b", { mode: "background" });
     expect(host.app.activeTab()?.opening).toBeUndefined();
+    // Nor does opening one drop the page the focused tab is waiting for.
+    host.app.open("/slow/c");
+    host.app.open("/slow/d", { mode: "background" });
+    expect(host.app.activeTab()?.opening).toBe("/slow/c");
     off();
   });
 

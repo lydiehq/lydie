@@ -159,6 +159,17 @@ export const COLUMN_RESIZE_STEP_LARGE = 10;
 type Row = { pos: number; dom: HTMLElement; columns: HTMLElement[] };
 type Hover = { row: Row; index: number };
 
+// hover: the bar shows at a gap under the pointer. drag: a pointer moves it (`stop` removes its
+// listeners). keyboard: it has focus; its row is the preview's position, which follows edits, and
+// the preview exists for as long as it has focus.
+type Mode =
+  | { kind: "hidden" }
+  | { kind: "hover"; at: Hover }
+  | { kind: "drag"; at: Hover; stop: () => void }
+  | { kind: "keyboard"; at: Hover };
+
+const HIDDEN: Mode = { kind: "hidden" };
+
 const isRow = (el: Element | null): el is HTMLElement =>
   el instanceof HTMLElement && el.dataset.type === "column-list";
 
@@ -169,11 +180,7 @@ const columnsOf = (row: HTMLElement) =>
 
 class ColumnResizeView {
   private readonly handle: HTMLElement;
-  private hover: Hover | null = null;
-  private dragging = false;
-  // The gap the bar has keyboard focus on. Its row is the preview's position, which follows
-  // edits; the preview exists for as long as the bar has focus.
-  private focused: number | null = null;
+  private mode: Mode = HIDDEN;
   private readonly root: HTMLElement;
 
   constructor(private readonly view: EditorView) {
@@ -195,29 +202,33 @@ class ColumnResizeView {
   destroy() {
     this.root.removeEventListener("pointermove", this.onPointerMove);
     this.root.removeEventListener("pointerleave", this.onPointerLeave);
-    this.focused = null;
+    if (this.mode.kind === "drag") this.mode.stop();
+    this.mode = HIDDEN;
     this.handle.remove();
   }
 
   update() {
+    const { mode } = this;
     if (!this.view.editable || columnsStacked(this.view.state)) {
-      if (this.focused !== null) this.abandon();
-      this.hide();
-    } else if (this.focused !== null) {
+      // Read-only or stacked mid-drag or mid-run: nothing is written.
+      if (mode.kind === "drag" || mode.kind === "keyboard") this.abandon();
+      else this.hide();
+    } else if (mode.kind === "keyboard") {
       const preview = widthsKey.getState(this.view.state)?.preview;
       const row = preview && this.rowAt(preview.pos);
       // The row went, or gained or lost a column, under the bar (someone else's edit).
       if (!row || row.columns.length !== preview.shares.length) return this.abandon();
-      this.hover = { row, index: this.focused };
-      this.place(this.hover);
-    } else if (this.hover && !this.dragging) this.place(this.hover);
+      this.mode = { kind: "keyboard", at: { row, index: mode.at.index } };
+      this.place(this.mode.at);
+    } else if (mode.kind === "hover") this.place(mode.at);
   }
 
-  // Drops a keyboard run without writing it. Called from update(), so the clean-up (a dispatch)
-  // waits for the update to finish.
+  // Drops a drag or a keyboard run without writing it. Called from update(), so the clean-up (a
+  // dispatch) waits for the update to finish.
   private abandon() {
-    this.focused = null;
-    this.hide();
+    if (this.mode.kind === "drag") this.mode.stop();
+    this.mode = HIDDEN;
+    this.handle.hidden = true;
     queueMicrotask(() => {
       const { view } = this;
       if (view.isDestroyed) return;
@@ -228,14 +239,13 @@ class ColumnResizeView {
 
   // Gives the gap after column `index` of the row at `pos` keyboard focus.
   focusGap(pos: number, index: number) {
-    if (columnsStacked(this.view.state)) return false;
+    if (columnsStacked(this.view.state) || this.mode.kind === "drag") return false;
     const row = this.rowAt(pos);
     if (!row || index < 0 || index >= row.columns.length - 1) return false;
     const preview = widthsKey.getState(this.view.state)?.preview;
     if (preview?.pos !== pos) this.preview({ pos, shares: this.sharesAt(pos) });
-    this.focused = index;
-    this.hover = { row, index };
-    this.place(this.hover);
+    this.mode = { kind: "keyboard", at: { row, index } };
+    this.place(this.mode.at);
     this.handle.focus();
     return true;
   }
@@ -267,8 +277,9 @@ class ColumnResizeView {
     if (view.isDestroyed) return;
     const preview = widthsKey.getState(view.state)?.preview;
     if (!preview) return;
+    if (!view.editable) return this.preview(null);
     const node = view.state.doc.nodeAt(preview.pos);
-    const keep = this.focused === null ? null : preview;
+    const keep = this.mode.kind === "keyboard" ? preview : null;
     if (node?.type.name !== "columnList" || node.childCount !== preview.shares.length) {
       return this.preview(null);
     }
@@ -288,23 +299,24 @@ class ColumnResizeView {
     view.dispatch(tr);
   }
 
+  // Hides a bar the pointer showed; a drag or a keyboard run keeps it.
   private hide() {
-    if (this.dragging || this.focused !== null) return;
-    this.hover = null;
+    if (this.mode.kind !== "hover" && this.mode.kind !== "hidden") return;
+    this.mode = HIDDEN;
     this.handle.hidden = true;
   }
 
   private readonly onPointerLeave = () => this.hide();
 
   private readonly onPointerMove = (event: PointerEvent) => {
-    if (this.dragging || this.focused !== null || event.buttons !== 0) return;
+    if (this.mode.kind === "drag" || this.mode.kind === "keyboard" || event.buttons !== 0) return;
     if (!this.view.editable || this.view.dragging || columnsStacked(this.view.state)) {
       return this.hide();
     }
     if (event.target === this.handle) return;
     const hover = this.find(event);
     if (!hover) return this.hide();
-    this.hover = hover;
+    this.mode = { kind: "hover", at: hover };
     this.place(hover);
   };
 
@@ -364,9 +376,10 @@ class ColumnResizeView {
   }
 
   private readonly onKeyDown = (event: KeyboardEvent) => {
-    const index = this.focused;
+    if (this.mode.kind !== "keyboard") return;
+    const { index } = this.mode.at;
     const pos = widthsKey.getState(this.view.state)?.preview?.pos;
-    if (index === null || pos === undefined || event.metaKey || event.ctrlKey || event.altKey) {
+    if (pos === undefined || event.metaKey || event.ctrlKey || event.altKey) {
       return;
     }
     const step = event.shiftKey ? COLUMN_RESIZE_STEP_LARGE : COLUMN_RESIZE_STEP;
@@ -406,19 +419,19 @@ class ColumnResizeView {
   };
 
   private readonly onBlur = () => {
-    if (this.focused === null) return;
-    this.focused = null;
+    if (this.mode.kind !== "keyboard") return;
+    this.mode = HIDDEN;
+    this.handle.hidden = true;
     this.commit();
-    this.hide();
   };
 
   // Ends the keyboard run (one undo step) and puts the caret at the end of column `column`.
   private returnToText(column: number) {
     const { view } = this;
     const pos = widthsKey.getState(view.state)?.preview?.pos;
-    this.focused = null;
+    this.mode = HIDDEN;
+    this.handle.hidden = true;
     this.commit();
-    this.hide();
     if (view.isDestroyed) return;
     const row = pos === undefined ? null : view.state.doc.nodeAt(pos);
     if (pos !== undefined && row?.type.name === "columnList") {
@@ -435,19 +448,21 @@ class ColumnResizeView {
   }
 
   private readonly onPointerDown = (event: PointerEvent) => {
-    const hover = this.hover;
-    if (!hover || event.button !== 0 || !this.view.editable) return;
+    const { mode } = this;
+    if (mode.kind !== "hover" && mode.kind !== "keyboard") return;
+    if (event.button !== 0 || !this.view.editable) return;
     const { view } = this;
+    const hover = mode.at;
     const { row, index } = hover;
+    this.mode = { kind: "hover", at: hover };
     // A keyboard run on this bar ends here, as its own undo step.
-    if (this.focused !== null) this.commit();
+    if (mode.kind === "keyboard") this.commit();
     const node = view.state.doc.nodeAt(row.pos);
     if (node?.type.name !== "columnList") return;
     event.preventDefault();
     const start = columnShares(widthsOf(node));
     const total = row.columns.reduce((sum, c) => sum + c.getBoundingClientRect().width, 0);
     const startX = event.clientX;
-    this.dragging = true;
     this.handle.dataset.active = "";
     this.handle.setPointerCapture(event.pointerId);
 
@@ -457,17 +472,25 @@ class ColumnResizeView {
       this.preview({ pos, shares });
       this.place(hover);
     };
-    const end = () => {
+    const stop = () => {
       this.handle.removeEventListener("pointermove", move);
       this.handle.removeEventListener("pointerup", end);
       this.handle.removeEventListener("pointercancel", end);
-      this.dragging = false;
+      if (this.handle.hasPointerCapture(event.pointerId))
+        this.handle.releasePointerCapture(event.pointerId);
       delete this.handle.dataset.active;
+    };
+    const drag: Mode = { kind: "drag", at: hover, stop };
+    const end = () => {
+      if (this.mode !== drag) return;
+      stop();
+      this.mode = { kind: "hover", at: hover };
       this.commit();
     };
     this.handle.addEventListener("pointermove", move);
     this.handle.addEventListener("pointerup", end);
     this.handle.addEventListener("pointercancel", end);
+    this.mode = drag;
   };
 }
 

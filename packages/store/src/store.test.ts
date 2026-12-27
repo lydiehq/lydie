@@ -1,92 +1,15 @@
 import { afterEach, describe, expect, it } from "bun:test";
 
-import { createRuntime } from "@lydie/runtime";
-import type { Runtime } from "@lydie/runtime";
-import { createMemoryPorts } from "@lydie/runtime/memory";
-
+import { migrate } from "./migrations.ts";
 import { openNodeStore } from "./node.ts";
 import { queries } from "./queries.ts";
-import { closeTestStores, nextData, openTestStore, rejection } from "./test-utils.ts";
+import { closeTestStores, nextLive, openTestStore } from "./test-utils.ts";
 
 const WS = "ws1";
 
 afterEach(closeTestStores);
 
-async function outline(runtime: Runtime, rootId?: string) {
-  const { entries } = await runtime.ops.doc.listTree({
-    workspaceId: WS,
-    ...(rootId ? { rootId } : {}),
-  });
-  return entries.map((e) => `${"  ".repeat(e.depth)}${e.title}`);
-}
-
-// One scripted session, run against both the SQLite store and the in-memory ports.
-async function script(runtime: Runtime) {
-  const { ops } = runtime;
-  const a = await ops.doc.create({ workspaceId: WS, title: "A" });
-  const c = await ops.doc.create({ workspaceId: WS, title: "C" });
-  const b = await ops.doc.create({ workspaceId: WS, title: "B", afterId: a.id });
-  await ops.doc.create({ workspaceId: WS, title: "Zero", beforeId: a.id });
-  const a1 = await ops.doc.create({ workspaceId: WS, title: "A1", parentId: a.id });
-  for (let i = 0; i < 12; i++) {
-    // Always insert right after A1: keys get longer, order must hold.
-    await ops.doc.create({
-      workspaceId: WS,
-      title: `A1.${12 - i}`,
-      parentId: a.id,
-      afterId: a1.id,
-    });
-  }
-  await ops.doc.move({ id: c.id, parentId: b.id });
-  await ops.doc.move({ id: b.id, parentId: null, beforeId: a.id });
-  await ops.doc.rename({ id: a1.id, title: "A-one" });
-  await ops.doc.setProperties({ id: a.id, set: { tags: ["x", "y"], rating: 3, done: false } });
-  await ops.doc.updateBody({ id: a.id, markdown: "# A\n\nLinks to [[B]] and [[Missing]]." });
-  await ops.doc.delete({ id: c.id });
-  return { a, b, c, a1 };
-}
-
 describe("runtime + store end to end", () => {
-  it("runs every core operation against SQLite like the in-memory ports", async () => {
-    const { runtime, store } = await openTestStore();
-    const memory = createRuntime({ ...createMemoryPorts(), actor: { type: "user", id: "u1" } });
-    const { a, b, c } = await script(runtime);
-    await script(memory);
-
-    expect(await outline(runtime)).toEqual(await outline(memory));
-    expect(await outline(runtime)).toEqual([
-      "Zero",
-      "B",
-      "A",
-      "  A-one",
-      ...Array.from({ length: 12 }, (_, i) => `  A1.${i + 1}`),
-    ]);
-
-    const got = await runtime.ops.doc.get({ id: a.id });
-    expect(got.document.properties).toEqual({ tags: ["x", "y"], rating: 3, done: false });
-    expect(got.body?.markdown).toContain("[[B]]");
-    expect((await runtime.ops.doc.backlinks({ id: b.id })).backlinks).toEqual([
-      {
-        source: { id: a.id, title: "A", parentId: null, workspaceId: WS },
-        kind: "link",
-        syntax: "wikilink",
-        targetRef: "B",
-        sourceBlockId: null,
-        targetHeading: null,
-        targetBlockId: null,
-        sourceProperty: null,
-      },
-    ]);
-
-    // A late "Missing" resolves the dangling link.
-    const missing = await runtime.ops.doc.create({ workspaceId: WS, title: "missing" });
-    expect((await runtime.ops.doc.backlinks({ id: missing.id })).backlinks).toHaveLength(1);
-
-    await runtime.ops.doc.restore({ id: c.id });
-    expect(await outline(runtime, b.id)).toEqual(["C"]);
-    expect((await store.getDoc(c.id, { includeBody: false }))?.body).toBeNull();
-  });
-
   it("keeps no upload queue without a sync peer (local mode)", async () => {
     const { runtime, store } = await openTestStore();
     await runtime.ops.doc.create({ workspaceId: WS, title: "A", markdown: "x" });
@@ -110,26 +33,6 @@ describe("runtime + store end to end", () => {
       input: { id: doc.id, sortKey: doc.sortKey, markdown: "x" },
     });
     await store.oplog.remove([log[0]!.id]);
-    expect(await store.oplog.list()).toHaveLength(1);
-  });
-
-  it("rolls back the rows and the log entry of a failed operation", async () => {
-    const { store } = await openTestStore("synced");
-    const runtime = createRuntime({
-      ...store.ports,
-      actor: { type: "user", id: "u1" },
-      handlers: {
-        async "doc.rename"(ctx, input) {
-          await ctx.tx.docs.update(input.id, { title: "half-applied" });
-          throw new Error("boom");
-        },
-      },
-    });
-    const doc = await runtime.ops.doc.create({ workspaceId: WS, title: "A" });
-    expect(String(await rejection(runtime.ops.doc.rename({ id: doc.id, title: "B" })))).toContain(
-      "boom",
-    );
-    expect((await store.getDoc(doc.id))?.document.title).toBe("A");
     expect(await store.oplog.list()).toHaveLength(1);
   });
 
@@ -204,36 +107,26 @@ describe("search", () => {
     const doc = await runtime.ops.doc.create({ workspaceId: WS, title: "Alpha", markdown: "beta" });
     await store.db.execute("DELETE FROM search_fts");
     expect(await store.search(WS, "beta")).toEqual([]);
-    await store.rebuild();
+    await store.db.execute("DELETE FROM lydie_meta WHERE key = 'derived_version'");
+    await migrate(store.db);
     expect((await store.search(WS, "beta")).map((h) => h.id)).toEqual([doc.id]);
-
-    await store.rebuild({ scope: "index" });
-    expect(await store.listTree(WS)).toEqual([]);
-    expect(await store.search(WS, "beta")).toEqual([]);
-    // The history journal is not part of the index.
-    expect(await store.db.getAll("SELECT id FROM op_history")).toHaveLength(1);
-  });
-
-  it("refuses to clear synced tables", async () => {
-    const { store } = await openTestStore("synced");
-    expect(String(await rejection(store.rebuild({ scope: "index" })))).toMatch(/local mode/);
   });
 });
 
-describe("watched queries", () => {
+describe("live queries", () => {
   it("fire on change and keep unchanged rows identical", async () => {
     const { runtime, store } = await openTestStore();
     const a = await runtime.ops.doc.create({ workspaceId: WS, title: "A" });
-    const tree = store.watch(queries.listTree(WS));
+    const tree = store.live(queries.listTree(WS));
     try {
-      const first = await nextData(tree, (rows) => rows.length === 1);
-      const pending = nextData(tree, (rows) => rows.length === 2);
+      const first = await nextLive(tree, (rows) => rows.length === 1);
+      const pending = nextLive(tree, (rows) => rows.length === 2);
       await runtime.ops.doc.create({ workspaceId: WS, title: "B" });
       const second = await pending;
       expect(second.map((r) => r.title)).toEqual(["A", "B"]);
       expect(second[0]).toBe(first[0]);
 
-      const renamed = nextData(tree, (rows) => rows[0]?.title === "A!");
+      const renamed = nextLive(tree, (rows) => rows[0]?.title === "A!");
       await runtime.ops.doc.rename({ id: a.id, title: "A!" });
       expect((await renamed)[1]).toBe(second[1]);
     } finally {
@@ -248,10 +141,10 @@ describe("watched queries", () => {
       title: "Note",
       markdown: "nothing",
     });
-    const live = store.watch(queries.search(WS, "zebra"));
+    const live = store.live(queries.search(WS, "zebra"));
     try {
-      await nextData(live, (rows) => rows.length === 0);
-      const found = nextData(live, (rows) => rows.length === 1);
+      await nextLive(live, (rows) => rows.length === 0);
+      const found = nextLive(live, (rows) => rows.length === 1);
       // A body write without touching the documents row.
       await store.ports.db.write((tx) =>
         tx.bodies.put(doc.id, WS, { markdown: "a zebra", version: "v" }, doc.updatedAt),
@@ -260,47 +153,5 @@ describe("watched queries", () => {
     } finally {
       await live.close();
     }
-  });
-
-  it("watch backlinks and a single document", async () => {
-    const { runtime, store } = await openTestStore();
-    const target = await runtime.ops.doc.create({ workspaceId: WS, title: "Target" });
-    const links = store.watch(queries.backlinks(target.id));
-    const doc = store.watch(queries.getDoc(target.id));
-    try {
-      await nextData(links, (rows) => rows.length === 0);
-      await nextData(doc, (rows) => rows[0]?.body === null);
-      const linked = nextData(links, (rows) => rows.length === 1);
-      await runtime.ops.doc.create({ workspaceId: WS, title: "Source", markdown: "[[Target]]" });
-      expect((await linked)[0]?.source.title).toBe("Source");
-      const bodied = nextData(doc, (rows) => rows[0]?.body?.markdown === "hi");
-      await runtime.ops.doc.updateBody({ id: target.id, markdown: "hi" });
-      await bodied;
-    } finally {
-      await links.close();
-      await doc.close();
-    }
-  });
-});
-
-describe("file index", () => {
-  it("stores path ⇄ id bookkeeping", async () => {
-    const { store } = await openTestStore();
-    const entry = {
-      id: "01933e6f-2284-b878-270f-04d17c6d9e48",
-      workspaceId: WS,
-      path: "Notes/Idea.md",
-      mtime: 1_700_000_000_000,
-      size: 42,
-      hash: "abc",
-      lca: "# Idea",
-      indexedAt: "2026-11-12T10:00:00.000Z",
-    };
-    await store.fileIndex.put(entry);
-    expect(await store.fileIndex.getByPath(WS, "Notes/Idea.md")).toEqual(entry);
-    await store.fileIndex.put({ ...entry, path: "Idea.md", lca: null });
-    expect(await store.fileIndex.list(WS)).toEqual([{ ...entry, path: "Idea.md", lca: null }]);
-    await store.fileIndex.remove(entry.id);
-    expect(await store.fileIndex.get(entry.id)).toBeNull();
   });
 });

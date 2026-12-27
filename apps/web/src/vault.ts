@@ -44,7 +44,7 @@ async function folderSettings(
         update(await client.request("setSettings", patch));
         return current;
       } catch (error) {
-        throw new Error(toPlatformError(error).detail);
+        throw new Error(toPlatformError(error).detail, { cause: error });
       }
     },
     subscribe(listener) {
@@ -102,11 +102,24 @@ export async function createVaultApi(channel: ServiceChannel): Promise<VaultApi 
     status = { ...next };
     for (const listener of [...listeners]) listener();
   };
+  // Joined before asking, so a change pushed while the answer is on its way is not lost; the
+  // answer only counts when nothing was pushed meanwhile.
+  let pushed = false;
+  client.subscribe(
+    "mcp",
+    null,
+    (next) => {
+      pushed = true;
+      set(next);
+    },
+    () => {},
+  );
   client
     .request("mcpStatus", null)
-    .then(set)
+    .then((first) => {
+      if (!pushed) set(first);
+    })
     .catch(() => {});
-  client.subscribe("mcp", null, set, () => {});
   const observable: Observable<McpServerStatus> = {
     get: () => status,
     subscribe(listener) {

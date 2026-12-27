@@ -86,7 +86,7 @@ describe("documents", () => {
     await activeEditor(page).getByText("Tomatoes and coffee").waitFor();
   });
 
-  test("rename inline, undo and redo", async () => {
+  test("rename inline and move by drag and drop into another document, each undone", async () => {
     await createDoc(page, "Draft");
     await treeItem(page, "Draft").click({ button: "right" });
     await page.getByRole("menuitem", { name: "Rename" }).click();
@@ -98,9 +98,7 @@ describe("documents", () => {
     await treeItem(page, "Draft").waitFor();
     await redo();
     await treeItem(page, "Final").waitFor();
-  });
 
-  test("move by drag and drop into another document, then undo", async () => {
     await createDoc(page, "Folder");
     await createDoc(page, "Child");
     await treeItem(page, "Child").dragTo(treeItem(page, "Folder"));
@@ -156,6 +154,27 @@ async function openInNewTab(page: Page, title: string) {
   await treeItem(page, title).click({ button: "right" });
   await page.getByRole("menuitem", { name: "Open in new tab" }).click();
 }
+
+describe("code blocks", () => {
+  test("the language is picked from a searchable list, by keyboard", async () => {
+    await createDoc(page, "Snippets", "```js ");
+    await page.keyboard.type("let a = 1", { delay: 10 });
+    const picker = activeEditor(page).getByRole("button", { name: /Code language/ });
+    await picker.filter({ hasText: "js" }).waitFor();
+    await picker.focus();
+    await page.keyboard.press("Enter");
+    const search = page.getByRole("searchbox", { name: "Search languages" });
+    await search.waitFor();
+    await page.keyboard.type("pyth", { delay: 10 });
+    await page.keyboard.press("Enter");
+    await picker.filter({ hasText: "python" }).waitFor();
+    await untilSaved(page, "Snippets", "python let a = 1");
+    await picker.click();
+    await search.waitFor();
+    await page.keyboard.press("Escape");
+    await search.waitFor({ state: "detached" });
+  });
+});
 
 describe("tabs", () => {
   test("open in a new tab, switch, close, reopen, split, back and forward, restore after reload", async () => {
@@ -276,22 +295,31 @@ describe("navigation", () => {
     expect(path()).toBe(beta);
   });
 
-  test("quick switcher finds a document by fuzzy title", async () => {
-    await createDoc(page, "Quarterly roadmap");
-    await treeItem(page, "Getting started").click();
-    await blur();
-    await page.keyboard.press(`${MOD}+o`);
-    const box = page.getByRole("combobox", { name: "Quick switcher" });
-    await box.waitFor();
-    await box.pressSequentially("qrtrly", { delay: 10 });
-    await page.getByRole("option", { name: /Quarterly roadmap/ }).waitFor();
-    await screenshot(page, "e2e-quick-switcher");
-    await box.press("Enter");
-    await until(
-      async () => (await activeTitle(page).inputValue()) === "Quarterly roadmap",
-      5000,
-      "opened",
+  test("the browser tab has the page's title and icon", async () => {
+    const favicon = () => page.locator('link[rel="icon"]').getAttribute("href");
+    const titled = (title: string) =>
+      until(async () => (await page.title()) === title, 5000, `the tab says ${title}`);
+    await createDoc(page, "Alpha");
+    await titled("Alpha");
+    // Drawn by the browser under the app's CSP, not only set.
+    expect(await favicon()).toStartWith("data:image/svg+xml,");
+    const width = await page.evaluate(
+      async (src) => {
+        const image = new Image();
+        image.src = src!;
+        await image.decode();
+        return image.naturalWidth;
+      },
+      await favicon(),
     );
+    expect(width).toBeGreaterThan(0);
+
+    await createDoc(page, "Beta");
+    await titled("Beta");
+    await treeItem(page, "Alpha").click();
+    await titled("Alpha");
+    await page.goBack();
+    await titled("Beta");
   });
 
   test("full-text search finds body text", async () => {
@@ -313,45 +341,32 @@ describe("navigation", () => {
     );
   });
 
-  test("wiki-link autocomplete, navigation and backlinks", async () => {
-    await createDoc(page, "Target note");
-    await createDoc(page, "Source note");
-    await activeEditor(page).click();
-    await page.keyboard.type("See [[Targ", { delay: 20 });
-    await page
-      .getByRole("listbox", { name: "Link to document" })
-      .getByText("Target note")
-      .waitFor();
-    await page.keyboard.press("Enter");
-    await activeEditor(page).getByText("Target note").waitFor();
-    // Backlinks come from the saved body.
-    await untilSaved(page, "Source note", "Target note");
-    // The right panel shows backlinks of the open document.
-    await activeEditor(page)
-      .getByText("Target note")
-      .click({ modifiers: [MOD] });
-    await until(
-      async () => (await activeTitle(page).inputValue()) === "Target note",
-      5000,
-      "followed link",
-    );
-    await page.getByRole("button", { name: "Show right panel" }).click();
-    await page.getByRole("list", { name: "Backlinks" }).getByText("Source note").waitFor();
-    await screenshot(page, "e2e-backlinks");
-  });
-
-  test("command palette runs a command", async () => {
+  test("search results are picked with the arrow keys", async () => {
+    await createDoc(page, "Soup", "Tomato soup with basil");
+    await untilSaved(page, "Soup", "basil");
+    await createDoc(page, "Salad", "Mozzarella and basil");
+    await untilSaved(page, "Salad", "basil");
     await blur();
-    await page.keyboard.press(`${MOD}+k`);
-    const box = page.getByRole("combobox", { name: "Command palette" });
-    await box.waitFor();
-    await box.fill("split right");
-    await screenshot(page, "e2e-palette");
-    await box.press("Enter");
+    await page.keyboard.press(`${MOD}+Shift+f`);
+    const field = page.getByRole("searchbox", { name: "Search documents" });
+    await field.waitFor();
+    await field.pressSequentially("basil");
+    const results = page.getByTestId("search-result");
+    await until(async () => (await results.count()) === 2, 5000, "two results");
+    await page.keyboard.press("ArrowDown");
+    const second = results.nth(1);
     await until(
-      async () => (await page.getByTestId("tab-group").count()) === 2,
+      async () => (await second.getAttribute("data-focused")) !== null,
       5000,
-      "split from palette",
+      "second result highlighted",
+    );
+    expect(await field.evaluate((el) => el === document.activeElement)).toBe(true);
+    const title = (await second.locator("span").first().textContent()) ?? "";
+    await page.keyboard.press("Enter");
+    await until(
+      async () => (await activeTitle(page).inputValue()) === title,
+      5000,
+      "opened the highlighted result",
     );
   });
 
@@ -416,6 +431,106 @@ describe("navigation", () => {
     await until(async () => Math.abs((await width()) - target) < 2, 3000, "follows the pointer");
     await reload();
     await until(async () => Math.abs((await width()) - target) < 2, 3000, "width kept");
+  });
+});
+
+describe("block handle", () => {
+  async function handleBox() {
+    const handle = page.getByRole("button", { name: "Block options" });
+    await handle.waitFor();
+    return (await handle.boundingBox())!;
+  }
+
+  // Comes in from the window's left edge along the row, as a pointer crossing the margin does,
+  // then goes on to the handle, which has to stay where it was, and deletes its block from the
+  // handle's menu.
+  async function deleteFrom(x: number, y: number) {
+    await page.mouse.move(5, y);
+    await page.mouse.move(x, y, { steps: 8 });
+    const at = await handleBox();
+    const end = { x: at.x + at.width / 2, y: at.y + at.height / 2 };
+    for (let i = 1; i <= 8; i++) {
+      await page.mouse.move(x + ((end.x - x) * i) / 8, y + ((end.y - y) * i) / 8);
+      expect(await handleBox()).toEqual(at);
+    }
+    await page.mouse.click(end.x, end.y);
+    await page.getByRole("menuitem", { name: "Delete" }).click();
+  }
+
+  test("is on the list item on the pointer's row, from the margin and for a nested item", async () => {
+    await createDoc(page, "Lists", "- Fruit");
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Tab");
+    await page.keyboard.type("Apple", { delay: 10 });
+    await page.keyboard.press("Enter");
+    // An empty item's Enter takes it out a level.
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("Bread", { delay: 10 });
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("Butter", { delay: 10 });
+    const editor = activeEditor(page);
+    const line = async (text: string) =>
+      (await editor.getByText(text, { exact: true }).boundingBox())!;
+
+    // Left of the list, in the page margin.
+    const list = (await editor.getByRole("list").first().boundingBox())!;
+    const bread = await line("Bread");
+    await deleteFrom(list.x - 10, bread.y + bread.height / 2);
+    await editor.getByText("Bread", { exact: true }).waitFor({ state: "detached" });
+
+    const apple = await line("Apple");
+    await deleteFrom(apple.x + 10, apple.y + apple.height / 2);
+    await editor.getByText("Apple", { exact: true }).waitFor({ state: "detached" });
+    for (const text of ["Fruit", "Butter"]) await editor.getByText(text, { exact: true }).waitFor();
+  });
+
+  async function hoverLine(text: string) {
+    const box = (await activeEditor(page).getByText(text, { exact: true }).boundingBox())!;
+    await page.mouse.move(5, box.y + box.height / 2);
+    await page.mouse.move(box.x + 10, box.y + box.height / 2, { steps: 8 });
+  }
+
+  const lines = () => activeEditor(page).locator("p").allInnerTexts();
+
+  test("adds a block below with the / menu open from its +, and above with Option", async () => {
+    await createDoc(page, "Adding", "First");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("Second", { delay: 10 });
+    const plus = page.getByRole("button", { name: "Add block" });
+
+    await hoverLine("First");
+    await plus.click();
+    await page.getByRole("listbox", { name: "Insert block" }).waitFor();
+    expect(await lines()).toEqual(["First", "/", "Second"]);
+    await page.keyboard.press("Escape");
+
+    // Holding the modifier must not hide the handle, as any other key does.
+    await hoverLine("Second");
+    await plus.click({ modifiers: ["Alt"] });
+    await page.getByRole("listbox", { name: "Insert block" }).waitFor();
+    expect(await lines()).toEqual(["First", "/", "/", "Second"]);
+  });
+
+  test("drags every block of a selection from the handle of one of them", async () => {
+    await createDoc(page, "Selection", "One");
+    for (const text of ["Two", "Three", "Four"]) {
+      await page.keyboard.press("Enter");
+      await page.keyboard.type(text, { delay: 10 });
+    }
+    const editor = activeEditor(page);
+    const one = (await editor.getByText("One", { exact: true }).boundingBox())!;
+    await page.mouse.click(one.x + 2, one.y + one.height / 2);
+    await page.keyboard.press("Shift+ArrowDown");
+    await page.keyboard.press("Shift+ArrowRight");
+
+    await hoverLine("Two");
+    const grip = (await page.getByRole("button", { name: "Block options" }).boundingBox())!;
+    const four = (await editor.getByText("Four", { exact: true }).boundingBox())!;
+    await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(four.x + 200, four.y + four.height - 2, { steps: 12 });
+    await page.mouse.up();
+    await until(async () => (await lines()).join() === "Three,Four,One,Two", 3000, "moved");
   });
 });
 

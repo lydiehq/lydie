@@ -15,7 +15,3 @@ export const sidebarItemStyles = tv({
 
 // The title over a group of sidebar items ("Documents", "Favorites", a teamspace's name).
 export const sidebarSectionTitleClass = "text-xs font-medium text-gray-500";
-
-export const sidebarItemIconStyles = tv({
-  base: "icon-muted",
-});

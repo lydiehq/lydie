@@ -42,8 +42,6 @@ export const DRAG_TYPES = {
   tab: "application/x-lydie-tab",
 } as const;
 
-// ---- Navigation
-
 export type Side = "left" | "right" | "up" | "down";
 
 export type OpenOptions = {
@@ -68,12 +66,6 @@ export type OpenGesture = {
   altKey?: boolean;
   button?: number;
 };
-
-// Where the gesture happened: "read" (lists, panels, previews: a plain click follows) or "edit"
-// (the editor: Mod-click follows in place, as in Obsidian).
-export type GestureContext = "read" | "edit";
-
-// ---- Commands and keybindings
 
 export type CommandSource = "palette" | "keybinding" | "menu" | "api";
 
@@ -108,6 +100,11 @@ export type CommandDef = {
   // so it says what running it will do ("Remove from favorites"). Must be quick and synchronous.
   // `title` stays its name elsewhere (Settings → Keyboard shortcuts) and still finds it.
   paletteTitle?: (app: AppApi) => string;
+  // Other words people look for it by in the palette ("database" for "New collection"). Not shown.
+  keywords?: readonly string[];
+  // Makes something new: listed under this name ("Collection") in the menu on the sidebar's
+  // "New document" row.
+  newMenu?: string;
   group?: string;
   // Shown in the command palette, e.g. `<FileNewRegular />` (sized by the palette).
   icon?: ReactNode;
@@ -139,6 +136,8 @@ export type CommandInfo = {
   id: string;
   title: string;
   paletteTitle?: string;
+  keywords?: readonly string[];
+  newMenu?: string;
   group: string | null;
   icon?: ReactNode;
   keybindings: readonly string[];
@@ -148,8 +147,6 @@ export type CommandInfo = {
   enabled: boolean;
   choices?: CommandChoices;
 };
-
-// ---- Views and contributions
 
 export type TabInfo = {
   id: string;
@@ -224,7 +221,8 @@ export type StatusItemDef = {
   component: ComponentType;
 };
 
-// A section of a settings page, for the settings' search: `title` is its `SettingsSection`'s.
+// A section of a settings page, for the settings' search: `title` is its `SettingsSection`'s, or
+// that of another element marked `data-settings-section` (a row of a list).
 export type SettingsSectionDef = {
   title: string;
   // What the section holds, e.g. its rows' labels.
@@ -243,7 +241,9 @@ export type SettingsPageDef = {
   description?: string;
   keywords?: readonly string[];
   // Found by the search on their own and scrolled to. Not for a section named like its page.
-  sections?: readonly SettingsSectionDef[];
+  // A function for what the page lists from data (Settings → Plugins: one per plugin), asked
+  // whenever the search runs.
+  sections?: readonly SettingsSectionDef[] | ((app: AppApi) => readonly SettingsSectionDef[]);
   icon?: ReactNode;
   // Hidden from the navigation when false (deep links still open it).
   when?: (app: AppApi) => boolean;
@@ -316,7 +316,8 @@ export type DocumentMenuItemDef = {
   // Shown before the label in the page's ••• menu.
   icon?: ReactNode;
   order?: number;
-  // Items of one group sit together in the page's ••• menu, between separators.
+  // Items of one group sit together in the page's ••• menu, between separators. "new": makes
+  // something inside the document, so a list's menu puts it after "New document inside".
   group?: string;
   danger?: boolean;
   when?: (doc: DocumentRef) => boolean;
@@ -353,7 +354,13 @@ export type LinkRendererDef = {
   order?: number;
   match(target: string): boolean;
   // `sourceId`: the document the link is in, when there is one (relative targets).
-  component: ComponentType<{ target: string; sourceId?: string | null }>;
+  // `onTargetChange`: for an embed in an editor that can be edited, rewrites the text between
+  // the brackets (an image's `|300`).
+  component: ComponentType<{
+    target: string;
+    sourceId?: string | null;
+    onTargetChange?: (target: string) => void;
+  }>;
 };
 
 // A component mounted once per editor instance, beside it (link popovers, mention menus).
@@ -386,7 +393,7 @@ export type EditorContributions = {
   selectionActions?: readonly SelectionAction[];
 };
 
-// ---- Document slots (inside the `doc` route's view; render them with `<DocumentSlots>`)
+// Document slots (inside the `doc` route's view; render them with `<DocumentSlots>`)
 
 export type DocumentSlotProps = {
   docId: string;
@@ -407,7 +414,7 @@ export type DocumentSlotDef = {
   component: ComponentType<DocumentSlotProps>;
 };
 
-// ---- Editor facilities (Markdown ⇄ editor document, provided by the host)
+// Editor facilities (Markdown ⇄ editor document, provided by the host)
 
 export type ParsedDocument = {
   // Editor content (ProseMirror JSON).
@@ -425,8 +432,12 @@ export type DocumentOutline = { headings: OutlineHeading[]; blocks: OutlineBlock
 
 export type EditorFacilities = {
   fromMarkdown(markdown: string): ParsedDocument;
-  // Splice-preserving save: only changed blocks are re-serialised.
-  toMarkdown(original: ParsedDocument | string, content: JSONContent): string;
+  // Splice-preserving save: only changed blocks are re-serialised. Given the editor's document
+  // (`editor.state.doc`), a save also converts only the blocks that changed since the last one.
+  toMarkdown(
+    original: ParsedDocument | string,
+    content: JSONContent | Editor["state"]["doc"],
+  ): string;
   outline(markdown: string): DocumentOutline;
   // Gives top-level block `index` a `^id` (Obsidian style) if it has none, touching only that block.
   assignBlockId(markdown: string, index: number): { markdown: string; id: string };
@@ -440,8 +451,6 @@ export type EditorFacilities = {
   extensions(): AnyExtension[];
   slashItems(): readonly SlashCommandItem[];
 };
-
-// ---- The app, as plugins see it
 
 export type ToastOptions = {
   title: string;
@@ -460,9 +469,8 @@ export type AppApi = {
   // Shows a page by its path (`docPath(id)`, "/trash", `HOME_PATH`).
   open(path: TabPath, options?: OpenOptions): void;
   openDoc(id: string, options?: OpenOptions): void;
-  // Read contexts: plain click "replace", Mod-click "tab". In the editor ("edit"): Mod-click
-  // "replace". Everywhere: Mod+Shift-click and middle-click "tab", Mod+Alt-click "split".
-  modeFor(gesture: OpenGesture, context?: GestureContext): OpenOptions["mode"];
+  // Plain click "replace", Mod-click, Mod+Shift-click and middle-click "tab", Mod+Alt-click "split".
+  modeFor(gesture: OpenGesture): OpenOptions["mode"];
   // The URL of a page, for a link's href: on the web what the address bar shows for it (the
   // workspace, and a document's title when given); elsewhere the path itself. Links to pages are
   // built with `pageLinkProps` / `PageLink`, which read `linkClicks`.
@@ -603,8 +611,6 @@ export type LayerDef = {
   id: string;
   component: ComponentType;
 };
-
-// ---- Plugins
 
 export type PluginContext = {
   readonly plugin: { id: string; name: string };

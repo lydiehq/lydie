@@ -4,7 +4,7 @@ import { AddSquareRegular } from "@lydie/plugin-api/ui";
 import { installTemplate } from "./install.ts";
 import { InstallDialog } from "./InstallDialog.tsx";
 import type { InstallProps } from "./InstallDialog.tsx";
-import { clearPending, readPending } from "./pending.ts";
+import { clearPending, readPending, resumeOf } from "./pending.ts";
 
 export { contentsOf } from "./InstallDialog.tsx";
 export type { InstallProps } from "./InstallDialog.tsx";
@@ -47,13 +47,16 @@ export const templatesPlugin = definePlugin({
     const resume = () => {
       const pending = readPending(app.storage);
       if (!pending) return;
-      if (pending.target && pending.target === app.workspace.workspaceId) {
-        clearPending(app.storage);
+      const signedIn = app.services?.account?.state.get().status === "signed-in";
+      const action = resumeOf(pending, app.workspace.workspaceId, signedIn);
+      if (action === "leave") return;
+      clearPending(app.storage);
+      if (action === "install") {
         void installTemplate(app, pending.slug).then(
           () => app.notify({ title: "Template added", kind: "success" }),
           () => app.overlays.open("templates.install", { slug: pending.slug }),
         );
-      } else {
+      } else if (action === "dialog") {
         app.overlays.open("templates.install", { slug: pending.slug });
       }
     };

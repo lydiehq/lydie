@@ -210,7 +210,7 @@ test("the list kept for the relay leaves folders out while locked", () => {
 });
 
 test("paths under the home folder are shortened", () => {
-  expect(shortPath("/Users/sam/Notes", "/Users/sam")).toBe("~/Notes");
-  expect(shortPath("/Users/samuel/Notes", "/Users/sam")).toBe("/Users/samuel/Notes");
-  expect(shortPath("/Volumes/Disk/Notes", "/Users/sam")).toBe("/Volumes/Disk/Notes");
+  expect(shortPath("/Users/maya/Notes", "/Users/maya")).toBe("~/Notes");
+  expect(shortPath("/Users/maya/Notes", "/Users/maya")).toBe("/Users/maya/Notes");
+  expect(shortPath("/Volumes/Disk/Notes", "/Users/maya")).toBe("/Volumes/Disk/Notes");
 });

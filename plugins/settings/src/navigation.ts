@@ -14,12 +14,15 @@ export type PageEntry = {
   pluginId: string;
 };
 
+// What placing a page in the navigation needs.
+type Placed = Pick<PageEntry, "id" | "title" | "order" | "group">;
+
 // Groups in navigation order; a page's own group outside this list comes after them.
 export const GROUP_ORDER = ["General", "Workspace", "Team", "Account", "Integrations", "App"];
 
-export type PageGroup<P extends PageEntry> = { title: string; pages: P[] };
+export type PageGroup<P extends Placed> = { title: string; pages: P[] };
 
-export function groupPages<P extends PageEntry>(pages: readonly P[]): PageGroup<P>[] {
+export function groupPages<P extends Placed>(pages: readonly P[]): PageGroup<P>[] {
   const groups = new Map<string, P[]>();
   for (const page of pages) {
     const title = page.group ?? "General";
@@ -42,7 +45,7 @@ export function groupPages<P extends PageEntry>(pages: readonly P[]): PageGroup<
 }
 
 // Pages in navigation order, flattened.
-export function orderedPages<P extends PageEntry>(pages: readonly P[]): P[] {
+export function orderedPages<P extends Placed>(pages: readonly P[]): P[] {
   return groupPages(pages).flatMap((g) => g.pages);
 }
 
@@ -91,7 +94,7 @@ export function searchSettings<P extends PageEntry>(
 }
 
 // The page to show for a requested id: it, else the first page.
-export function resolvePage<P extends PageEntry>(pages: readonly P[], id: string | null): P | null {
+export function resolvePage<P extends Placed>(pages: readonly P[], id: string | null): P | null {
   const ordered = orderedPages(pages);
   return (id ? ordered.find((p) => p.id === id) : undefined) ?? ordered[0] ?? null;
 }

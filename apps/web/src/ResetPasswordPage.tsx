@@ -1,0 +1,199 @@
+// `/reset-password?token=…`: the link in a password reset email, for every client (the desktop app
+// sends the person here too). A new password typed twice; then a sign-in with it, which still asks
+// for the second step where the account has one. A missing, used or expired link offers a new one.
+import { createScopePreference } from "@lydie/sync";
+import { Button, Heading, TextField } from "@lydie/ui";
+import { useState } from "react";
+import type { FormEvent, ReactNode } from "react";
+
+import { ForgotPasswordForm } from "./ForgotPassword.tsx";
+import { localKv, toHostedError, webBase } from "./hosted.ts";
+import { newPasswordProblem, PASSWORD_MIN, resetFailure } from "./password.ts";
+import { AuthForm, session, useSessionState } from "./standalone.tsx";
+
+type Step = "choose" | "done" | "link-spent";
+
+export function ResetPasswordPage() {
+  const query = new URLSearchParams(window.location.search);
+  const token = query.get("token") ?? "";
+  // Back from "Continue with Google" on the done step (the token was dropped from the URL then).
+  const providerReturn = query.has("login") || query.has("login_error");
+  const [step, setStep] = useState<Step>(token ? "choose" : providerReturn ? "done" : "link-spent");
+  const [spentMessage, setSpentMessage] = useState(
+    "This link is not complete. Open the whole link from the email, or ask for a new one.",
+  );
+
+  return (
+    <div className="flex min-h-dvh items-center justify-center bg-canvas p-6">
+      <div
+        className="w-full max-w-sm rounded-xl bg-surface p-6 shadow-surface ring ring-gray-950/5"
+        data-testid="reset-password-page"
+      >
+        {step === "choose" ? (
+          <ChoosePassword
+            token={token}
+            onDone={() => {
+              // The link is spent: a reload or a shared screen should not show it.
+              window.history.replaceState(window.history.state, "", window.location.pathname);
+              setStep("done");
+            }}
+            onLinkSpent={(message) => {
+              setSpentMessage(message);
+              setStep("link-spent");
+            }}
+          />
+        ) : step === "done" ? (
+          <Done />
+        ) : (
+          <LinkSpent message={spentMessage} />
+        )}
+      </div>
+    </div>
+  );
+}
+
+function Title({ children, intro }: { children: ReactNode; intro?: ReactNode }) {
+  return (
+    <div>
+      <Heading level={1} className="text-lg font-medium text-gray-900">
+        {children}
+      </Heading>
+      {intro && <p className="mt-1 text-sm text-gray-600">{intro}</p>}
+    </div>
+  );
+}
+
+function ChoosePassword({
+  token,
+  onDone,
+  onLinkSpent,
+}: {
+  token: string;
+  onDone: () => void;
+  onLinkSpent: (message: string) => void;
+}) {
+  const [next, setNext] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const problem = confirm ? newPasswordProblem(next, confirm) : null;
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    const invalid = newPasswordProblem(next, confirm);
+    if (invalid) {
+      setError(invalid);
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    // Not `try`: the React Compiler skips a component with a condition inside one.
+    const failed = await session.resetPassword({ token, newPassword: next }).then(
+      () => null,
+      (e: unknown) => resetFailure(toHostedError(e)),
+    );
+    setBusy(false);
+    if (!failed) onDone();
+    else if (failed.linkSpent) onLinkSpent(failed.message);
+    else setError(failed.message);
+  };
+
+  return (
+    <form onSubmit={(event) => void submit(event)} className="flex flex-col gap-4">
+      <Title intro="Choose a new password for your Lydie account. Every device signed in to it will be signed out.">
+        Choose a new password
+      </Title>
+      <div className="flex flex-col gap-3">
+        <TextField
+          label="New password"
+          type="password"
+          isRequired
+          minLength={PASSWORD_MIN}
+          value={next}
+          onChange={setNext}
+          autoComplete="new-password"
+          description={`At least ${PASSWORD_MIN} characters.`}
+          // oxlint-disable-next-line jsx-a11y/no-autofocus -- the page's first field
+          autoFocus
+        />
+        <TextField
+          label="Confirm new password"
+          type="password"
+          isRequired
+          value={confirm}
+          onChange={setConfirm}
+          autoComplete="new-password"
+          isInvalid={problem !== null}
+          errorMessage={problem ?? undefined}
+        />
+        {error && (
+          <p role="alert" className="text-sm text-red-600">
+            {error}
+          </p>
+        )}
+        <Button type="submit" isPending={busy} isDisabled={!next || !confirm}>
+          Set new password
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+function Done() {
+  const state = useSessionState();
+  const [opening, setOpening] = useState(false);
+
+  // Opens the cloud workspace this browser used last, or the account's first one.
+  const open = async () => {
+    setOpening(true);
+    const preference = createScopePreference(localKv);
+    const [list, current] = await Promise.all([
+      session.workspaces().catch(() => []),
+      preference.get(),
+    ]);
+    const kept = current?.kind === "hosted" && list.some((w) => w.id === current.workspaceId);
+    const first = list[0];
+    if (!kept && first) await preference.set({ kind: "hosted", workspaceId: first.id });
+    window.location.assign(webBase());
+  };
+
+  if (state.status === "signed-in") {
+    return (
+      <div className="flex flex-col gap-4">
+        <Title intro={`You are signed in as ${state.user.email}.`}>Your password is changed</Title>
+        <div className="flex flex-col gap-2">
+          <Button onPress={() => void open()} isPending={opening}>
+            Open Lydie
+          </Button>
+          <Button variant="ghost" size="sm" onPress={() => void session.signOut()}>
+            Use another account
+          </Button>
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div className="flex flex-col gap-4">
+      <Title intro="Sign in with your new password.">Your password is changed</Title>
+      <AuthForm initialMode="sign-in" />
+    </div>
+  );
+}
+
+function LinkSpent({ message }: { message: string }) {
+  const [email, setEmail] = useState("");
+  return (
+    <div className="flex flex-col gap-4">
+      <Title intro={message}>This link does not work</Title>
+      <ForgotPasswordForm
+        email={email}
+        onEmailChange={setEmail}
+        request={(address) =>
+          session.requestPasswordReset(address).catch((e: unknown) => {
+            throw toHostedError(e);
+          })
+        }
+      />
+    </div>
+  );
+}

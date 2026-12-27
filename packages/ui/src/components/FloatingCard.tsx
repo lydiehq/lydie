@@ -7,8 +7,8 @@ export type FloatingCardProps = Omit<HTMLAttributes<HTMLDivElement>, "children">
   // The rectangle to sit next to, re-read on scroll and resize (e.g. a link's client rect).
   anchor: () => DOMRect | null;
   // "right": beside the anchor, top edges aligned (the left side when there is no room), e.g. a
-  // card for a sidebar row.
-  placement?: "bottom" | "top" | "right";
+  // card for a sidebar row. "inside": in the anchor's top right corner, e.g. a picture's toolbar.
+  placement?: "bottom" | "top" | "right" | "inside";
   children: ReactNode;
   ref?: Ref<HTMLDivElement>;
 };
@@ -48,6 +48,13 @@ export function FloatingCard({
       const rect = anchor();
       if (!rect) return;
       const { width, height } = el.getBoundingClientRect();
+      if (placement === "inside") {
+        show(
+          Math.max(MARGIN, rect.right - GAP - width),
+          Math.min(Math.max(MARGIN, rect.top + GAP), window.innerHeight - height - MARGIN),
+        );
+        return;
+      }
       if (placement === "right") {
         const right = rect.right + GAP;
         const left = right + width <= window.innerWidth - MARGIN ? right : rect.left - GAP - width;

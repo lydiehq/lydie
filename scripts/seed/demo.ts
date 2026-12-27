@@ -66,8 +66,9 @@ export async function seedDemo(ops: DemoOps, options: DemoOptions): Promise<Demo
     documents++;
     return doc.id;
   };
-  const folder = (title: string, parentId?: string) =>
-    page(title, undefined, parentId ? { parentId } : {});
+  // A page that holds others, with a few words on what is in it.
+  const folder = (title: string, markdown: string, parentId?: string) =>
+    page(title, markdown, parentId ? { parentId } : {});
   const database = async (title: string, parentId?: string) => {
     const def = await ops.database.create({
       workspaceId,
@@ -196,7 +197,7 @@ The studio site still says we "craft digital experiences". Time to show the work
 
 - [[Research synthesis]] from the client interviews
 - [[Homepage copy]] (draft 3)
-- Tasks: ![[Tasks.base#Board]]
+- What is left to do: [[Tasks]]
 
 | Page | Owner | State |
 | --- | --- | --- |
@@ -621,7 +622,16 @@ location when you add a place to an entry, notifications after the third entry.
 
   // ---- Daily notes
 
-  const daily = await folder("Daily notes");
+  const daily = await folder(
+    "Daily notes",
+    `
+One page a day, named by its date. The plan goes first, then whatever happened.
+
+- Today: [[${day(0)}]]
+- Yesterday: [[${day(-1)}]]
+- Last weekly review: [[${day(-6)}]]
+`,
+  );
   const journal: [number, string][] = [
     [
       0,
@@ -858,7 +868,17 @@ Running notes, newest first.
 
   // ---- Research
 
-  const research = await folder("Research");
+  const research = await folder(
+    "Research",
+    `
+What people told us, and what we make of it. Start with the [[Research synthesis]].
+
+## Interviews
+
+- [[Interview with Tom (Fernweh user)]]
+- [[Interview with Aiko (Fernweh user)]]
+`,
+  );
   await page(
     "Research synthesis",
     `
@@ -915,7 +935,16 @@ See [[Research synthesis#Findings]].
 
   // ---- Writing
 
-  const writing = await folder("Writing");
+  const writing = await folder(
+    "Writing",
+    `
+Everything that is meant to be read by someone else.
+
+- [[Homepage copy]], third draft
+- [[On tools that get out of the way]], needs a better ending
+- [[Newsletter 12]], scheduled
+`,
+  );
   await page(
     "Homepage copy",
     `
@@ -1076,8 +1105,21 @@ Re-read for the third time. Still the best on signifiers and feedback.
 
   // ---- Areas
 
-  const areas = await folder("Areas");
-  const health = await folder("Health", areas);
+  const areas = await folder(
+    "Areas",
+    `
+The things that go on, without a date to finish by.
+
+- **Health:** [[Running log]], [[Physio exercises]]
+- **Finances:** [[Budget 2026]], [[Studio finances]]
+- **Home:** [[Plants]], [[Packing list]]
+`,
+  );
+  const health = await folder(
+    "Health",
+    "Training for the half marathon in the [[Running log]], and the [[Physio exercises]] that make it possible.",
+    areas,
+  );
   await page(
     "Running log",
     `
@@ -1107,7 +1149,11 @@ For the left knee, twice a day.
 `,
     { parentId: health },
   );
-  const finances = await folder("Finances", areas);
+  const finances = await folder(
+    "Finances",
+    "Ours in [[Budget 2026]], the studio's in [[Studio finances]]. Every payment is in [[Expenses]].",
+    areas,
+  );
   await page(
     "Budget 2026",
     `
@@ -1144,7 +1190,11 @@ Margin         29.6%
 `,
     { parentId: finances },
   );
-  const home = await folder("Home", areas);
+  const home = await folder(
+    "Home",
+    "Who needs water, and what to bring: [[Plants]] and the [[Packing list]].",
+    areas,
+  );
   await page(
     "Plants",
     `
@@ -1179,7 +1229,16 @@ The list I copy for every trip.
 
   // ---- Recipes
 
-  const recipes = await folder("Recipes");
+  const recipes = await folder(
+    "Recipes",
+    `
+What we actually cook.
+
+- [[Weeknight tomato pasta]], twenty minutes
+- [[Lentil soup]], enough for the week
+- [[Sourdough schedule]], start on Thursday
+`,
+  );
   await page(
     "Weeknight tomato pasta",
     `

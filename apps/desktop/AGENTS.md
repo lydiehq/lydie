@@ -18,26 +18,37 @@ src/shared/bootstrap.ts       per-window bootstrap passed to the preload via add
 src/shared/diagnostics-service.ts  contract of the stand-in "diagnostics" service
 src/main/index.ts             entry: single-instance lock, CLI args, protocol, security, windows, deep links
 src/main/launch-args.ts       Electron-free: what a command line asks to open (links, folders, switches)
+src/main/sign-in-return.ts    Electron-free: the listener on 127.0.0.1 a sign-in in the browser comes back to
+src/main/linux-scheme.ts      Electron-free: an AppImage makes itself the lydie:// handler
 src/main/keep-running.ts      Electron-free: staying in the tray without windows, and the tray menu
 src/main/tray.ts              the tray icon (Windows and Linux)
 src/main/spellcheck.ts        Electron-free: the spellchecker's languages on Windows and Linux
 src/main/handlers.ts          one ipcMain.handle per contract channel (sender + zod checks in `handle`)
 src/main/ipc-validation.ts    Electron-free: parseInput, checkSender, origin policy, external URL check
-src/main/workspace-fs.ts      Electron-free: file operations confined to the window's folder
-src/main/watcher.ts           @parcel/watcher subscription per window, batched to IPC
 src/main/services.ts          ServiceRegistry for main-process services (zod-validated)
 src/main/vaults.ts            VaultManager (one vault per folder) + backend/vault services routed by window
+src/main/slots.ts             Electron-free: ref-counted vaults and hosted workspaces (shared by windows)
 src/main/agents.ts            Electron-free: the agents service over the window's vault (chats with agents)
+src/main/hosted.ts            Electron-free: HostedManager (session, synced workspaces, account service)
+src/main/hosted-lazy.ts       what hosted workspaces load on first use (sync, collab, extractor)
+src/main/shortcuts.ts         Electron-free: ShortcutRegistry, global shortcuts and quick capture
+src/main/app-lock.ts          Electron-free: the app lock; app-lock-system.ts ties it to the system
+src/main/net-get.ts           Electron-free: `net:get-text`, an https GET for feeds
+src/main/export-dialog.ts     where workspace.export saves a folder's zip
+src/main/diagnostics-service.ts  the stand-in "diagnostics" service
 src/main/windows.ts           WindowManager: one window per scope, bounds, title bar, state events
 src/main/downloads.ts         Electron-free: which `will-download` items are the windows' own `downloads:save`
 src/main/{security,protocol,asset-path,menus,secrets,state-store,measure}.ts
 src/main/updater.ts           electron-updater behind the platform Updater; background checks, install on quit
                               (unsigned macOS builds and .debs only check: `updateMethod`)
 src/main/update-feed.ts       Electron-free: which release a build updates from (channel, GitHub Atom feed)
+src/main/update-state.ts      Electron-free: the updater's legal transitions (no check during a download)
 src/main/trackpad.ts          loads the trackpad addon; converts its scroll events for the page
 src/main/clipper*.ts          the web clipper's way to folders (native messaging), see "Web clipper"
 native/trackpad.mm            the trackpad addon (Objective-C++, Node-API): scroll phases for swipes
 native/clipper-host.c         the web clipper's relay (C, no dependencies), started by browsers
+src/main/flatpak.ts           Electron-free: the Flatpak app id when running in a Flatpak sandbox
+flatpak/                      the Flatpak (co.lydie.Lydie): manifest, wrapper, desktop entry, metainfo
 src/preload/index.ts          builds the desktop Platform from the contract; exposes window.lydiePlatform
 src/renderer/diagnostics.*    dev-only page exercising every Platform method (not packaged)
 e2e/                          Playwright-on-Electron tests against the built app (bun:test, *.e2e.ts)
@@ -50,13 +61,9 @@ e2e/                          Playwright-on-Electron tests against the built app
   frame, trusted origin) and parses the input before your code runs. Never call `ipcMain.handle`
   directly and never use `ipcRenderer.send`/`sendSync` from the preload.
 - The preload imports the contract with `import type` only (zod stays out of the sandboxed bundle).
-- File access goes through `WorkspaceFs` of the calling window. A window can only reach its own
-  folder, and only folders the user granted (picker, recent list, command line) can be opened.
-  Workspace paths use forward slashes on every OS (`workspacePathOf` turns watcher paths into
-  them). On Windows, `isInside` ignores case and refuses other drives and shares, a path with a
-  name Windows would read as another file (`:`, `CON`/`nul.md`, a trailing dot or space) is
-  `invalid-path`, and writes, renames and deletes are retried for about a second while another
-  program holds the file. The Windows rules are unit-tested on any OS (`path.win32`, `platform`).
+- The page has no file access of its own: a folder window's files are read, written and watched
+  by its vault in this process (`@lydie/bridge-fs`, below), reached over services. Only folders
+  the user granted (picker, recent list, command line) can be opened (`window:open`).
 - Keep `contextIsolation`, `sandbox`, `nodeIntegration: false`, the CSP, the navigation/window.open
   lock and the deny-by-default permission handlers. Allow a permission only with a reason.
 - Pages cannot download (`will-download` is cancelled). The one way in is `downloads:save`
@@ -86,13 +93,17 @@ e2e/                          Playwright-on-Electron tests against the built app
   shared by all its windows (ref-counted by window id), opened when the window is created (indexing
   starts while the page loads) and closed when the last window on it closes, or on quit
   (`will-quit` waits for queued file writes).
+- A folder opened again while its vault is closing gets a new vault once the close finished, never
+  a second one beside it. A vault that failed to open is dropped, so the next request tries again.
+  Once quitting began (`will-quit`), no window or vault opens, and a second quit waits for the first.
 - The index parses Markdown on worker threads: `VaultManager`'s `extractWorker` starts the
   bundle's build of `@lydie/bridge-fs/extract-worker` (`?modulePath` in `index.ts`, built into
   `out/main/chunks/extract-worker-*.js`). Without it, extraction runs in the main process.
 - Windows are served as soon as the database is open (`VaultManager.acquireServing`), while the
   folder is still being indexed: reads are answered from the database, writes (mutations,
   transactions, undo/redo, attachments) wait for the index. `acquire` resolves once indexed (the
-  hand-off source, `onOpened`).
+  hand-off source, `onOpened`). When indexing failed, writes and `acquire` fail ("unavailable")
+  instead of comparing with half of the folder; a folder indexed but not watched takes writes.
 - The database is `userData/workspaces/<hash of the folder path>.sqlite`; nothing is written into
   the folder except `.lydie/`, and, the first time an empty folder is opened, the Getting started
   page (`openVault({ gettingStarted: true })`; its id goes to the backend's `info.welcomeDocId`).
@@ -102,8 +113,9 @@ e2e/                          Playwright-on-Electron tests against the built app
   conflicts, the MCP toggle). Every request has a zod schema in `vaults.ts`; `satisfies` makes a
   method added to either contract fail the type check until it has one.
 - The MCP server of a vault is off until `mcpSetEnabled({ enabled: true })`; its token is in
-  `userData/mcp/`. The MCP SDK (and its HTTP server) is a chunk of its own, loaded when a server
-  first starts (`@lydie/mcp-local` imports it dynamically).
+  `userData/mcp/`. `@lydie/mcp-local`, with the MCP SDK and its HTTP server, is a chunk of its
+  own that `index.ts` imports when the first folder opens: its index exports the server too, so a
+  static import would put the SDK in the entry.
 - The preload wraps the bridged platform in the page's world (`contextBridge.executeInMainWorld`) so
   `windows.state()` and `updater.state()` keep their identity: contextBridge clones every return
   value, which made `useSyncExternalStore` loop (React #185).
@@ -116,7 +128,7 @@ e2e/                          Playwright-on-Electron tests against the built app
   window's vault (`chatHost`). The manager (`@lydie/agents`) is made with the first request, so
   nothing of it is evaluated at start. A window on a cloud workspace has no chats yet.
 - A chat is not a page. A folder's chats are JSON files in `userData/chats/<hash of the folder's
-  canonical path>/` (`chatsDirectory`, mode 0600): on this device, not in the folder (`.lydie/` is meant to
+canonical path>/` (`chatsDirectory`, mode 0600): on this device, not in the folder (`.lydie/` is meant to
   be synced), its database or its sync.
 - Each chat's agent is a child process, started in `userData/agents/<chat id>/` (empty: the agent
   reaches the notes through MCP, not as files) with the login shell's PATH (macOS and Linux;
@@ -151,10 +163,10 @@ e2e/                          Playwright-on-Electron tests against the built app
   extractor are `src/main/hosted-lazy.ts`, imported when a hosted workspace opens or the hand-off
   runs, so the main process does not evaluate them before its first window. With the file bridge
   and the MCP SDK also loaded on first use, `out/main/index.js` went from 1,286 KB to 537 KB
-  (Nov 2026). The entry imports nothing from node_modules but `electron`: the database driver
+  (Nov 2026); 526 KB in Dec 2026, after a static import had brought the SDK back (760 KB). The entry imports nothing from node_modules but `electron`: the database driver
   (`@lydie/store/node`: PowerSync with undici, better-sqlite3's addon) loads with the first
   folder (`vaults.ts`) or hosted workspace (`hosted-lazy.ts`), `@parcel/watcher` with the first
-  watch (`watcher.ts`). Before that, those were about 230 files read before the entry ran;
+  folder's watch (`@lydie/bridge-fs`). Before that, those were about 230 files read before the entry ran;
   in the packaged app the main script now starts about 30 ms sooner with a folder (whose first
   row then appears about as soon as before: the driver loads while the page does) and about
   120 ms sooner on the start screen, whose first paint comes about 120 ms sooner too.
@@ -165,7 +177,18 @@ e2e/                          Playwright-on-Electron tests against the built app
   service. The account service (`@lydie/sync`'s `accountService`) answers the renderer: sign-in,
   workspaces, hosted API requests, collab tokens, sync status. Collab runs in the renderer.
 - Hosted HTTP from main goes through `nodeFetch` (node:http): Electron's `fetch` adds `Sec-Fetch-*`
-  headers and the auth endpoints then demand an Origin.
+  headers, which make Better Auth take the request for a browser's. The session's requests go
+  through `asDesktopApp`, which sends `Origin: lydie://` (`APP_ORIGIN`, the deep-link scheme, the
+  way Better Auth's Electron client names a native app; the core trusts it for sign-in and two-step
+  verification) and the `Lydie-Desktop` User-Agent (the device name in the sessions list).
+- Sign in with Google: the app opens the system browser and listens on `127.0.0.1`, on a port
+  the system picks, until that attempt ends (`sign-in-return.ts`, RFC 8252 7.3). The core sends
+  the browser there with a one-time token and the attempt's random state; the listener answers
+  with a page saying how it went, and the window comes forward. Nothing depends on the system
+  knowing the `lydie://` scheme, which a bare AppImage, a sandboxed browser or a dismissed "open
+  this link?" prompt break without the app noticing. Not a server-side hand-over the app polls
+  for: a sign-in link someone was sent would then sign the sender's app in. The deep link is used
+  only when listening fails.
 - `LYDIE_API_URL` overrides the API origin (default: https://api.lydie.co in packaged builds,
   http://localhost:4100 in development).
 
@@ -181,6 +204,8 @@ bun run package           # dmg+zip (mac arm64/x64), nsis (win), AppImage (linux
 bun run package:dir       # unpacked app for the current platform only
 bun run test              # unit tests, bun test ./src (src/**/*.test.ts)
 bun run test:e2e          # trackpad addon + electron-vite build, then bun test ./e2e/*.e2e.ts (playwright-core _electron)
+                          # smoke.e2e.ts: the platform API from the diagnostic page: isolation, file
+                          #   access confined to the folder, IPC, windows
                           # vault.e2e.ts: operations → files, disk → live queries, renames keep ids, MCP
                           # The script first builds apps/web/.e2e/desktop (`build:e2e:desktop`), the
                           # web build the UI tests load (never the stale apps/web/dist):
@@ -208,9 +233,15 @@ bun run test:e2e          # trackpad addon + electron-vite build, then bun test 
 bun run dist:mac          # unsigned (ad-hoc) arm64 Lydie.app in dist/mac-arm64/, no dmg/zip
 bun scripts/check-release.ts [--arch arm64,x64] [--signed]   # checks dist/ after packaging and
                           # copies the release files to dist/release/ (used by the release workflow)
+bun scripts/win-channel-file.ts [--arch x64,arm64]   # alpha.yml and the blockmaps from the Windows
+                          # installers in dist/ as they are (after signing; RELEASING.md)
 bun run measure           # S6 baseline against dist/mac-<arch>/Lydie.app (run package:dir first):
                           # first paint, workspace ready (`lydie:ready`), first sidebar row, memory;
                           # each run opens a new folder of 20 notes (--start-screen: no folder)
+bun run check:core        # signs in to the hosted API as the packaged app does (LYDIE_API_URL, default
+                          # https://api.lydie.co) and asks it to send a Google sign-in back to
+                          # where the app listens; fails when the core refuses either. The
+                          # release workflow's `core` job, before the draft release
 bun run typecheck
 ```
 
@@ -218,16 +249,18 @@ Dev ports: web 3000, diagnostic page 5184. Command-line switches: `--open-folder
 `--diagnostics` (unpackaged only), `--new-window` (the Windows jump list's task), `--clipper`
 (started by the web clipper's relay: no window), a plain folder
 path or `file://` URI (what Explorer's "Open with" and Linux file managers pass; only existing
-directories), `lydie://…` deep links (`lydie://auth/callback` is the return
-of a Google sign-in in the system browser, taken by `HostedManager.takeSignInLink`, never routed to
-a window; packaged builds only, where the scheme is registered). macOS delivers links and folders
+directories), `lydie://…` links (packaged builds only, where the scheme is registered):
+`lydie://auth/callback` is where a Google sign-in returns when the app could not listen, taken by
+`HostedManager.takeSignInLink`; any other link only brings Lydie forward, as a plain second start
+does. macOS delivers links and folders
 in `open-url`/`open-file`; Windows and Linux put them on the command line, at launch and in the
 `second-instance` event's argv (with its working directory), both parsed by `main/launch-args.ts`
 (Electron-free: Chromium's switches are skipped wherever they are, `--` ends them, an unpackaged
 run's first argument is the app path). On Windows the scheme is registered as `Lydie.exe -- "%1"`,
 so a link can never pass a Chromium switch. A second start with nothing to open brings the last
 window forward. Windows' AppUserModelID is `co.lydie.app` (electron-builder's appId;
-`co.lydie.app.dev` unpackaged), Linux's desktop file name `lydie.desktop`. Environment: `LYDIE_BACKGROUND` (unpackaged only: no Dock icon,
+`co.lydie.app.dev` unpackaged), Linux's desktop file name `lydie.desktop` (`co.lydie.Lydie.desktop`
+in the Flatpak). Environment: `LYDIE_BACKGROUND` (unpackaged only: no Dock icon,
 windows shown inactive and never focused, no background throttling, and Chromium's
 `disable-backgrounding-occluded-windows` and `disable-renderer-backgrounding`, without which a
 covered window gets no frames and closing dialogs never finish; the e2e launches set it through
@@ -270,8 +303,8 @@ releases feed, default `GITHUB_REPOSITORY`, then lydiehq/lydie; `none` for no fe
 
 ## Global shortcuts, menu actions and routes
 
-- `main/shortcuts.ts` (`ShortcutRegistry`, no Electron import) gives each accelerator one owner: a
-  window (released when its page reloads or closes) or quick capture. The quick-capture accelerator
+- `main/shortcuts.ts` (`ShortcutRegistry`, no Electron import) holds the one system-wide
+  shortcut, quick capture. Its accelerator
   is stored in `state.json` (`quickCapture`, null = off) and registered at startup. Pressing it
   focuses the last focused app window, or reopens the last workspace (below), then sends
   "quick-capture.open". macOS keeps running with no window open, so quick capture works then too;
@@ -281,10 +314,14 @@ releases feed, default `GITHUB_REPOSITORY`, then lydiehq/lydie; `none` for no fe
   where the app uses them as Notion does: its View menu has zoom and full screen but no Reload
   (Mod+R fills right in a database table); Reload is in the Developer menu on Mod+Shift+R.
   The same menu on every system: macOS's is the application menu; on Windows and Linux each
-  window has it (`applyMenu`, `win.setMenu`) for its accelerators, with the menu bar hidden and
-  not brought back by Alt (`hideMenuBar`; the page draws its own title bar). Electron's default
+  window has it (`applyWindowMenu`, `win.setMenu`) for its accelerators, with the menu bar hidden
+  and not brought back by Alt (the page draws its own title bar). Electron's default
   menu (Reload on Ctrl+R) is never used: `Menu.setApplicationMenu` runs before the first window.
-  Off macOS the View menu also has a hidden Ctrl+= for zoom in.
+  The View menu's Mod+=, Mod+- and Mod+0 change the documents' text size: they send the settings
+  plugin's `settings.textBigger`, `settings.textSmaller` and `settings.textReset` as menu actions
+  to the focused app window. Zooming the whole window is on Mod+Alt+= / -; its "Actual Size" has
+  no shortcut (Mod+Alt+0 is the editor's "Turn into text"). Each "=" has a hidden "Plus" twin,
+  which needs Shift on most layouts.
   Its Help menu sends the feedback plugin's commands (`feedback.bug`, `feedback.idea`,
   `feedback.email`) as menu actions to the last focused app window, reopening the last workspace
   when there is none, as quick capture does.
@@ -419,8 +456,11 @@ allows https for its own fetches.
   workspace (`account.json`) decides. A folder that cannot be opened falls back to the start screen
   without an error dialog. Profiles from before `lastWorkspace` reopen the newest recent folder
   unless a synced workspace is preferred.
-- The start screen (`apps/web/src/DesktopStart.tsx`) lists recent folders and, when signed in, the
-  synced workspaces; "Remove from the list" calls `folders.forget`.
+- The start screen (`apps/web/src/DesktopStart.tsx`) asks "Where do your notes live?" with two
+  tiles: a folder on this computer (opens the folder picker) and Lydie Cloud (a dialog to sign in,
+  with Google or email and password, or when signed in the account's cloud workspaces). Under them
+  the recent folders and, when signed in, the cloud workspaces; "Remove from the list" calls
+  `folders.forget`.
 - The sidebar's workspace menu lists the same (`desktopAccount` in `apps/web/src/desktop.ts`:
   `localWorkspaces` are the recent folders). Switching replaces the window: a folder opens with
   `windows.open({ replace: true })`, a synced workspace opens in a new window and the folder window
@@ -445,9 +485,24 @@ allows https for its own fetches.
   `build/icons/` (sizes of `build/icon.png`, see the config), and a "New Window" action
   (`--new-window`). The AppImage uses electron-builder's static runtime (`toolsets.appimage`):
   it needs no libfuse2, and its `AppRun` adds `--no-sandbox` only where Chromium's sandbox cannot
-  work (an AppImage cannot carry the setuid helper). The .deb installs to
+  work (an AppImage cannot carry the setuid helper). Nothing installs an AppImage's desktop
+  entry, so at every start it writes `~/.local/share/applications/lydie-url-handler.desktop`
+  (hidden, `Exec` this AppImage's path from `$APPIMAGE`) and makes it the `lydie://` handler with
+  `xdg-mime` (`linux-scheme.ts`); the smoke test checks it. A path with a `%` is left alone: GLib
+  cannot start one. The .deb installs to
   `/opt/Lydie` with electron-builder's AppArmor profile (Ubuntu 24.04 restricts the user
   namespaces Chromium's sandbox needs).
+- Flatpak (`flatpak/`, app id `co.lydie.Lydie`; not on Flathub yet, where the manifest would live
+  in the `flathub/co.lydie.Lydie` repository): repackages the release's .deb on
+  `org.electronjs.Electron2.BaseApp`, started through `zypak-wrapper` (`lydie.sh`; the setuid
+  `chrome-sandbox` is removed), with git built in for git version history. It sees the home
+  folder (`--filesystem=home`): a folder picked through the portal would be a
+  `/run/user/…/doc` path that gets no file events. In the sandbox (`flatpak.ts`: `/.flatpak-info`)
+  the desktop name is `<app id>.desktop`, `lydie://` comes from the exported desktop entry rather
+  than `setAsDefaultProtocolClient`, and the updater does not check (`updateMethod`: `none`).
+  `x-checker-data` follows new GitHub releases. Build and lint it with `flatpak-builder` and
+  `flatpak-builder-lint` (`org.flatpak.Builder`) on Linux. Agents installed on the host are
+  outside the sandbox.
 - asar is on. `@powersync/**`, `comlink`, `better-sqlite3`, `@parcel/watcher*` and `*.node` are in
   `asarUnpack`; PowerSync's worker and extension paths come from its module URL, so `VaultManager`
   opens stores with `store: { workerUrl: unpackedAsar }` (`@lydie/store/node`), which maps
@@ -502,7 +557,10 @@ then one draft release).
   resolved release is the same on every OS; electron-updater adds the OS part to the channel.
 - Signing: with `CSC_LINK` the Mac build uses the hardened runtime, `build/entitlements.mac.plist`
   and notarises (APPLE_API_* required); without it, ad-hoc and every Mac artifact name ends in
-  `-unsigned`. Windows is unsigned (`-unsigned`) until `WIN_SIGNED=true` (RELEASING.md, "Signing
+  `-unsigned`. The dmg is signed too, then notarised and stapled by the release
+  workflow after packaging; it is left out of the channel file (`writeUpdateInfo: false`), since
+  stapling changes it and Mac updates only use the zip. The Mac job may run 6 hours: Apple's
+  notarisation took more than 90 minutes for the team's first submissions. Windows is unsigned (`-unsigned`) until `WIN_SIGNED=true` (RELEASING.md, "Signing
   on Windows"). Linux packages are not signed.
 - Which builds install updates: `extraMetadata` writes `lydie: { signed }` into the packaged
   package.json, and `updateMethod` (update-feed.ts) reads it on macOS only. Windows builds and the

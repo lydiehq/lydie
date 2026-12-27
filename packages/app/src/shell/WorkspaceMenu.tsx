@@ -34,7 +34,7 @@ export function WorkspaceMenu({ style }: { style?: CSSProperties }) {
         aria-label={place ? `Workspace: ${name}, ${place}` : `Workspace: ${name}`}
         aria-haspopup={sections.length > 0 ? "dialog" : undefined}
         aria-expanded={sections.length > 0 ? open : undefined}
-        className={`min-w-0 shrink grow justify-start gap-2 px-1.5 text-left text-gray-800 [--button-radius:var(--radius-lg)] ${place ? "h-9" : ""}`}
+        className={`min-w-0 shrink grow justify-start gap-2 px-1.5 text-left text-gray-800 rounded-lg ${place ? "h-9" : ""}`}
         onPress={() =>
           sections.length > 0 ? setOpen(true) : void host.app.runCommand("core.openSettings")
         }

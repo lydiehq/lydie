@@ -211,8 +211,18 @@ function titleScore(query: string, c: CommandInfo): number | null {
   return shown === null ? name : name === null ? shown : Math.max(shown, name);
 }
 
+// A keyword match ranks below the same match on a title, as in the slash menu.
+function keywordScore(query: string, c: CommandInfo): number | null {
+  let best: number | null = null;
+  for (const word of c.keywords ?? []) {
+    const s = fuzzyScore(query, word);
+    if (s !== null && (best === null || s - 150 > best)) best = s - 150;
+  }
+  return best;
+}
+
 // While typing, like Linear: the context's matching actions lead, then commands whose own title
-// matches without a heading (their group as a breadcrumb), then documents, then every other match
+// or a keyword matches without a heading (their group as a breadcrumb), then documents, then every other match
 // under its group, best group first. Without a context, document actions are left out.
 function paletteItems(
   all: readonly CommandInfo[],
@@ -255,7 +265,9 @@ function paletteItems(
     .map((x) => x.a);
   const scored = commands
     .map((c) => {
-      const title = titleScore(query, c);
+      const own = titleScore(query, c);
+      const keyword = keywordScore(query, c);
+      const title = own === null ? keyword : keyword === null ? own : Math.max(own, keyword);
       return {
         c,
         title,
@@ -286,12 +298,16 @@ function paletteItems(
   ];
 }
 
+// What a removed pill was: that selection, or that document. Another one is a context again.
+const contextKey = (context: PaletteContext): unknown =>
+  context.kind === "selection" ? context.selection : context.doc.id;
+
 // The palette's context: the selected documents first, then the open document. Removing the pill
 // moves on to the next, then to none.
 function usePaletteContext() {
   const { app } = useHostInternal();
   const tab = useActiveTab();
-  const [removed, setRemoved] = useState<readonly PaletteContext["kind"][]>([]);
+  const [removed, setRemoved] = useState<readonly unknown[]>([]);
   const selection = useSyncExternalStore(
     app.documentSelection.subscribe,
     app.documentSelection.get,
@@ -319,8 +335,8 @@ function usePaletteContext() {
         .sort((a, b) => (a.order ?? 0) - (b.order ?? 0)),
     });
   }
-  const context = contexts.find((c) => !removed.includes(c.kind)) ?? null;
-  return { context, remove: () => context && setRemoved([...removed, context.kind]) };
+  const context = contexts.find((c) => !removed.includes(contextKey(c))) ?? null;
+  return { context, remove: () => context && setRemoved([...removed, contextKey(context)]) };
 }
 
 const contextPill = (context: PaletteContext) =>

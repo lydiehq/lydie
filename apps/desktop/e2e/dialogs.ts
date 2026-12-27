@@ -1,7 +1,7 @@
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import type { Page } from "playwright-core";
+import type { ElectronApplication, Page } from "playwright-core";
 
 import { poll } from "./poll.ts";
 
@@ -10,7 +10,11 @@ const open = "[role=dialog], [role=alertdialog]";
 // For an afterEach in a file whose tests share one window: a dialog a failed test left open (or
 // its backdrop still closing) would take every later test down with it. Takes a picture of what
 // was left for the CI artifacts, then presses Escape until it is gone.
-export async function closeDialogs(page: Page, name: string): Promise<void> {
+export async function closeDialogs(
+  page: Page,
+  name: string,
+  app?: ElectronApplication,
+): Promise<void> {
   if (page.isClosed()) return;
   const dialogs = page.locator(open);
   const exiting = page.locator("[data-exiting]");
@@ -18,6 +22,7 @@ export async function closeDialogs(page: Page, name: string): Promise<void> {
   await page
     .screenshot({ path: join(tmpdir(), `lydie-desktop-${name}-left-open.png`) })
     .catch(() => {});
+  if ((await exiting.count()) > 0) await reportExiting(page, name, app);
   for (let i = 0; i < 5 && (await dialogs.count()) > 0; i++) {
     const before = await dialogs.count();
     await page.keyboard.press("Escape");
@@ -33,4 +38,62 @@ export async function closeDialogs(page: Page, name: string): Promise<void> {
     2000,
   );
   if (left > 0) console.warn(`[e2e] ${name}: ${left} dialog(s) or backdrop(s) still open`);
+}
+
+// A closing dialog stays mounted until React Aria sees its exit transitions finish (LYD-680). When
+// one never does, say why: whether the page gets frames at all, and what its transitions are doing.
+async function reportExiting(page: Page, name: string, app?: ElectronApplication) {
+  const sample = () =>
+    page.evaluate(
+      () =>
+        new Promise<{ timeline: number | null; frame: boolean }>((resolve) => {
+          const timeline = document.timeline.currentTime;
+          const done = (frame: boolean) =>
+            resolve({ timeline: timeline === null ? null : Number(timeline), frame });
+          const timer = setTimeout(() => done(false), 1000);
+          requestAnimationFrame(() => {
+            clearTimeout(timer);
+            done(true);
+          });
+        }),
+    );
+  const report = await page
+    .evaluate(() => ({
+      visibility: document.visibilityState,
+      focused: document.hasFocus(),
+      reduceMotion: document.documentElement.hasAttribute("data-reduce-motion"),
+      exiting: [...document.querySelectorAll<HTMLElement>("[data-exiting]")].map((el) => {
+        const style = getComputedStyle(el);
+        return {
+          element: `${el.tagName.toLowerCase()}${el.getAttribute("role") ? `[role=${el.getAttribute("role")}]` : ""}`,
+          opacity: style.opacity,
+          transition: `${style.transitionProperty} ${style.transitionDuration}`,
+          animations: el.getAnimations({ subtree: true }).map((a) => ({
+            kind: a.constructor.name,
+            property: "transitionProperty" in a ? (a as CSSTransition).transitionProperty : null,
+            playState: a.playState,
+            currentTime: a.currentTime === null ? null : Number(a.currentTime),
+          })),
+        };
+      }),
+    }))
+    .catch((error: unknown) => ({ error: String(error) }));
+  const first = await sample().catch(() => null);
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  const second = await sample().catch(() => null);
+  const windows = await app
+    ?.evaluate(({ BrowserWindow, screen }) => ({
+      displays: screen.getAllDisplays().map((d) => d.bounds),
+      windows: BrowserWindow.getAllWindows().map((w) => ({
+        visible: w.isVisible(),
+        minimized: w.isMinimized(),
+        focused: w.isFocused(),
+        bounds: w.getBounds(),
+        throttled: w.webContents.getBackgroundThrottling(),
+      })),
+    }))
+    .catch((error: unknown) => ({ error: String(error) }));
+  console.warn(
+    `[e2e] ${name}: a dialog is stuck closing ${JSON.stringify({ ...report, frames: [first, second], ...windows })}`,
+  );
 }

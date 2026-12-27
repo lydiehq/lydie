@@ -1,7 +1,7 @@
 # AGENTS.md - @lydie/store
 
 The one local SQLite database, through the PowerSync client SDK (sync off for now: nothing calls
-`connect()`). Owns the schema and its migrations, the domain queries, their watched/React forms, sync
+`connect()`). Owns the schema and its migrations, the domain queries and their live forms, sync
 status, and the runtime's `Db`/`Search` ports. One implementation for every mode.
 
 Licence: AGPL-3.0-only.
@@ -15,12 +15,13 @@ Licence: AGPL-3.0-only.
 - The only package that writes SQL. Writes to PowerSync tables go through their views, never the
   `ps_data*` tables (only derived-table triggers and data migrations of synced tables touch those).
 - Driver-specific imports stay in their entry points: `@powersync/node` and `better-sqlite3` only in
-  `src/node.ts`, `@powersync/web` only in `src/web.ts`, React only in `src/react.tsx`.
+  `src/node.ts`, `@powersync/web` only in `src/web.ts`, `@powersync/react-native` and
+  `@op-engineering/op-sqlite` only in `src/react-native.ts`.
 - Schema changes follow "Migrations" below. Derived tables (`search_fts`, `search_map`, `doc_keys`) must
   stay rebuildable from the rows; bump `DERIVED_VERSION` in `src/derived.ts` when changing them.
 - The SQLite ports and the memory ports in `@lydie/runtime/memory` must agree: `parity.test.ts` runs
   every operation and query on both and compares the results.
-- Tests: `bun test` (`bun --filter=@lydie/store run test`); the React test gets a DOM from
+- Tests: `bun test` (`bun --filter=@lydie/store run test`); the web driver's tests get a DOM from
   `test/setup.ts` (preloaded via `bunfig.toml`). Do not use `expect(promise).rejects` with database
   promises: Bun's matcher waits without running macrotasks, and PowerSync settles them from a worker
   thread, so it hangs. Use `rejection(promise)` from `test-utils.ts`.
@@ -41,6 +42,9 @@ openWebStore({ dbFilename, mode?, vfs?, attempts?, retryDelayMs? }): Promise<Sto
   // throws WebStoreOpenError { dbFilename, cause } after its attempts (StoreVersionError is not retried)
 readWebDatabaseFiles(dbFilename): Promise<{ database: File | null; journal: File | null }>  // read-only
 deleteWebDatabaseFiles(dbFilename): Promise<void>  // a database nothing has open; fails otherwise
+// "@lydie/store/react-native" — iOS and Android via op-sqlite, which the app must build with FTS5
+openNativeStore({ dbFilename, mode?, ...CreateStoreOptions }): Promise<Store>
+  // checks the file's schema version through a read-only connection before PowerSync opens it
 // "@lydie/store/vite" — build-time fix for PowerSync's SimpleOpfsVFS; bundlers of the web driver must use it
 powersyncOpfsFix()   // in `plugins` and `worker.plugins` (see "Web driver: OPFS" below)
 
@@ -53,15 +57,16 @@ type Store = {
   ports: { db: Db; search: Search };     // createRuntime({ ...store.ports, actor })
   getDoc(id, { includeBody? }), listTree(ws, TreeOptions), search(ws, text, { limit? }), backlinks(id);
   query(q): Promise<T[]>;
-  watch(q, { throttleMs? }): DifferentialWatchedQuery<T>;     // default throttle 0
   live(q, { throttleMs? }): LiveQuery<T>;  // { state: { data, isLoading, error }, subscribe, close }
                                            // the tables a statement reads are resolved once per SQL string
   status: { get(): StoreStatus; subscribe(fn) };   // StoreStatus below
-  fileIndex: { get, getByPath, list, put, remove };
+  fileIndex: { list, putMany, remove, removeMany };
   oplog: { list({ limit? }), remove(ids), isEmpty() };   // the upload queue (AppliedOperation, oldest first)
   meta: { get(key), set(key, value) };              // small local values (lydie_meta, keys stored as
                                                     // `app:<key>`, apart from the store's own; never synced)
-  uploads: { get(id), list({ state? }), set(id, state, error?) };   // attachment byte upload state
+  uploads: { get(id), list({ state? }), set(id, state, error?), remove(id) };   // attachment byte
+    // upload state: local | uploading | uploaded | failed (retried) | rejected (never retried, not
+    // pending; stored as failed with a "rejected: " error until the table's CHECK allows it)
   conflicts: { list(ws), set({ id, workspaceId, kind, details? }), clear(id) };
   layouts: { load(id), save(id, json), remove(id) };   // device-only; see @lydie/runtime/layout
   workspaces: { put({ id, name, slug? }) };   // a local workspace's own row (see Schema)
@@ -71,22 +76,23 @@ type Store = {
   liveView(ViewParams, { throttleMs? }): LiveView;   // LiveQuery<ViewItem> + result: ViewResult | null
   yjs: { load(docId), append(docId, update), replace(docId, state), clear(docId),
          setDirty(docId, dirty), dirty() };   // = @lydie/sync's YjsPersistence, over yjs_* tables
-  rebuild({ scope?: "search" | "index" });
   maintenance: Promise<void>;   // pruning the journal and the activity log, emptying a local
                                 // upload queue: started `maintenanceDelayMs` (2000) after open,
                                 // off the first paint; settles when done or at close, never rejects
-  close();
+  close();   // idempotent; live queries and guard reads after it are refused
 }
 StoreStatus = { sync: "local-only" | "offline" | "connecting" | "syncing" | "synced" | "error",
   pendingOperations, pendingUploads, conflicts, lastSyncedAt, error }   // counts 0 in local mode
 
 queries.listTree(ws, { rootId?, includeDeleted?, expanded? }) | children(ws, parentId) (+ childCount) |
   getDoc(id) | recent(ws, { limit? }) (live documents by updated_at, newest first; default 20) | backlinks(id) | blockBacklinks(id, blockId) | unresolvedLinks(ws) |
+  pagesWithValue(ws, key, value) (live pages whose `key` is the value or holds it, rows of a collection
+  owning `key` left out; read from `doc_props`; also the runtime port `docs.withPropertyValue`) |
   unlinkedMentions(ws, targetId, phrases) | search(ws, text) | attachments(ws, { documentId?, includeDeleted? }) |
-  rows(ws, parentId, { filters?: PropertyFilter[], sorts?: PropertySort[], limit?, offset? }) |
   databases(ws) (DatabaseSummary) | database(id) | databaseProperties(id, { includeDeleted? }) |
   databaseViews(id, { includeDeleted? }) | workspace(ws) (0/1 WorkspaceRow) | workspaceMembers(ws) | teamspaces(ws) |
-  teamspaceMembers(teamspaceId) | grants(docId) | myAccess(docId) (DocumentAccess) |
+  teamspaceMembers(teamspaceId) |
+  teamspaceMemberships(ws, userId) (one person's rows: the teamspaces they are in) | grants(docId) | myAccess(docId) (DocumentAccess) |
   publicPages(ws) (pages with a live public link) | publicAccess(docId) (0/1: the nearest page
   whose link reaches it, through live, unrestricted pages; expiry checked when the query runs) |
   outgoingLinks(sourceId) (each target with `icon`, its `icon` property, or null)
@@ -99,15 +105,7 @@ ViewItem = { kind: "row", key, row: ViewRow } | { kind: "group", key, group: Vie
 compileView(ViewQuery), runViewQuery(read, ViewQuery), createViews(db), rowKey(row), localToday(),
 createYjsStore(db), toBase64, fromBase64, createVersionStore(db)
 toFtsQuery(text), toMentionQuery(phrases), DERIVED_TABLES
-
-// "@lydie/store/react"
-<StoreProvider store={store}>  (also provides PowerSyncContext)
-useStore(), useStoreQuery(q), useTree, useChildren, useDoc, useSearch, useBacklinks, useBlockBacklinks,
-useUnresolvedLinks, useUnlinkedMentions, useAttachments, useRows   // → { data, isLoading, error }
-useDatabases(ws), useDatabase(id) (→ DatabaseDefinition | null), useView(ViewParams) (+ view),
-useTeamspaces(ws), useMyAccess(docId)
-useStoreStatus(): StoreStatus
-// Unchanged rows keep object identity (wrap row components in memo).
+// Live queries keep unchanged rows as the same objects (wrap row components in memo).
 ```
 
 Performance notes: paint the sidebar with `children` per expanded folder (or `listTree` with
@@ -122,28 +120,32 @@ the core's Postgres tables):
 - `workspaces(id, name, image, slug, created_by, created_at, updated_at)` (`image`, `slug`: the
   picture and `/w/<slug>` of a cloud workspace). Unlike the other shared tables it has a row in
   local mode too: the workspace's own, written by `Store.workspaces.put({ id, name })` (a folder
-  on every open, a browser workspace once) and renamed by `workspace.rename` (`workspaces` port)
+  on every open; the browser's folder when its index has none) and renamed by `workspace.rename` (`workspaces` port)
 - `workspace_members(id, workspace_id, user_id, role, user_name, user_email, user_image, created_at,
-  updated_at)`
+updated_at)`
 - `teamspaces(id, workspace_id, name, description, icon, visibility, is_default, created_by, created_at,
-  updated_at)`, `teamspace_members(id, workspace_id, teamspace_id, user_id, role, created_at)`,
+updated_at)`, `teamspace_members(id, workspace_id, teamspace_id, user_id, role, created_at)`,
   `access_scope_members(id, scope_id, workspace_id, level)`, `document_grants(id, workspace_id,
-  document_id, principal_type, principal_id, level, scope_id, created_by, created_at, updated_at)`,
+document_id, principal_type, principal_id, level, scope_id, created_by, created_at, updated_at)`,
   `share_links(id, workspace_id, document_id, include_subpages, expires_at, scope_id, created_by,
-  created_at, updated_at)` (public links without token or password; migration 11 is an empty step
+created_at, updated_at)` (public links without token or password; migration 11 is an empty step
   for it) — hosted only (the core's client schema); empty in local mode.
 - `documents(id, workspace_id, parent_id, title, sort_key, properties JSON, created_at, updated_at,
-  deleted_at, created_by, updated_by, teamspace_id, private_owner_id, restricted, scope_id)` — indexes
+deleted_at, created_by, updated_by, teamspace_id, private_owner_id, restricted, scope_id)` — indexes
   (workspace_id, parent_id, sort_key), (parent_id). No deleted_at index on purpose (SQLite would prefer
   it over the tree index). The last four columns are hosted only.
 - `databases(id = document id, workspace_id, config JSON, created_at, updated_at, deleted_at,
-  created_by, updated_by)`, `database_properties(id, workspace_id, database_id, name, type, key, config
-  JSON, sort_key, …authorship, deleted_at)`, `database_views(id, workspace_id, database_id, name, type,
-  config JSON, sort_key, …authorship, deleted_at)` — see @lydie/contract's database entities.
+created_by, updated_by)`, `database_properties(id, workspace_id, database_id, name, type, key, config
+JSON, sort_key, …authorship, deleted_at)`, `database_views(id, workspace_id, database_id, name, type,
+config JSON, sort_key, …authorship, deleted_at)` — see @lydie/contract's database entities.
+- `favorites(id, workspace_id, document_id, created_at)`: one person's favorites, read by id
+  (version 7: the order added). No user column: the core syncs each user only theirs and a
+  hosted database is per user. Migration 13 is an empty step for it. `queries.favorites(ws)`;
+  tests: `favorites.test.ts` (SQLite vs memory).
 - `links(id, workspace_id, source_id, source_block_id, target_id, target_ref, target_key,
-  target_heading, target_block_id, kind, syntax)`
+target_heading, target_block_id, kind, syntax)`
 - `attachments(id, workspace_id, document_id, filename, content_type, size, sha256, status, created_at,
-  updated_at, deleted_at, created_by, updated_by)` (`status` hosted only: pending | ready)
+updated_at, deleted_at, created_by, updated_by)` (`status` hosted only: pending | ready)
 
 Always local-only PowerSync tables: `document_bodies(id = doc id, workspace_id, markdown, version,
 updated_at)`, `operation_log(id UUID, operation, input, actor, session_id, workspace_id, created_at,
@@ -203,6 +205,10 @@ every row instead (`needsEvaluation`). The semantics are @lydie/runtime's `runVi
 checks 130 view cases and 517 rollup cases against it (452 of them compiled). Known difference: SQLite
 sums fractions with compensation, so a sum or average can differ from JS in the last bit. Bench
 (`view sorted + filtered by a sum rollup`): 33 → 10 ms at 5k rows, 43 → 16 ms at 10k.
+With `aggregates`, the same statement computes the view's summaries (`config.summaries`, over the
+view and per group; `summaryValue` in @lydie/contract defines them), except formulas and rollups, and
+earliest/latest of dates holding non-ASCII text, which are left out for the reader to compute.
+`liveView` carries them on its meta and group items, so a changed sum emits.
 `liveView` resolves `ViewQuery.schemas` with `resolveSchemas` and re-runs when rows of any collection a
 rollup reaches change. Why a
 derived JSONB table: reading `json_extract` through PowerSync's views was 2–3× slower (prototype:
@@ -231,9 +237,8 @@ then `schema_version`, in **one write transaction**; any failure leaves the file
 up-to-date database is two reads (`readMeta`: the store's tables and triggers, and the recorded
 versions); the derived objects are created only when missing or from another version.
 
-Migration 8 rewrote every stored ULID as a UUID (ids changed spelling in November 2026): it walks
-the PowerSync data tables and the plain tables row by row in JavaScript, leaves bodies alone and
-drops `derived_version` so the derived tables are rebuilt.
+The first release (2.0.0-alpha.1) wrote version 10. Migrations 3, 5, 7 and 8 only reshaped data
+from before it and are empty steps now; a database without `schema_version` reads as version 0.
 
 Rules for migration authors (`src/migrations.ts`):
 
@@ -250,9 +255,9 @@ Rules for migration authors (`src/migrations.ts`):
 5. Never flip a table between local-only and synced in place; add a new table and copy (plan §1).
 6. Derived objects: change `derived.ts` and bump `DERIVED_VERSION`; they are rebuilt from the rows inside
    the migration transaction. Do not migrate them by hand.
-7. Add a fixture test: `src/migrations/fixtures/v1.sqlite` is a database written by schema 1 (the first
-   release); keep it, add a new fixture when a migration needs data the old fixtures lack, and assert the
-   upgraded result in `migrations.test.ts`.
+7. Test the upgrade in `migrations.test.ts` from the oldest released version ("upgrade a database
+   as the first release (version 10) left it"): extend that test, or add a fixture written by a
+   released build when a migration needs data the test cannot make.
 
 ## Drivers
 
@@ -327,7 +332,9 @@ property links, each in document order, with `target` resolved to a live documen
 - A live database view re-runs on a document change only if the derived `doc_parent_versions`
   counter of its database, or of a relation target database, moved. Edits elsewhere (typing in a
   note) no longer re-run every open view. Triggers on the internal documents table bump the
-  counter of the old and new parent.
+  counter of the old and new parent. A change to databases, properties or views resolves the
+  view's definition again and re-runs it only if that definition changed, so editing another
+  collection's schema or views leaves it alone (`database.test.ts`, "live views").
 - Bulk writes for indexing a folder: `docs.insertMany`, `bodies.putMany`, `links.replaceFromMany`,
   `links.resolveDanglingMany`, `blocks.replaceForMany`, `fileIndex.putMany`/`removeMany` (one or
   two statements each; `bulk.test.ts` checks them against the per-row versions).
@@ -339,7 +346,7 @@ property links, each in document order, with `target` resolved to a live documen
   keys (and `<key>.md`) in one statement through `doc_keys`; every other key through `search_fts`
   (`title : (...)` with the key's words, which unicode61 folds), a key with no words by scanning
   the workspace. Every candidate is then checked exactly (`linkKey(title)`), since SQLite's
-  `lower()` folds ASCII only. `findAllByLinkKey` and `findByLinkKey` go through it.
+  `lower()` folds ASCII only.
 - `docs.trashed(ws, { limit? })`: the trash's top level (newest deletion first, limited) and each
   root's descendant count, in one statement.
 - `activity.latest` forces `INDEXED BY activity_key`: without statistics SQLite picks
@@ -374,16 +381,16 @@ property links, each in document order, with `target` resolved to a live documen
 
 - `store.versions` is a `VersionStore` (@lydie/runtime) over `document_versions`: one row per
   version, the `VersionRecord` as JSON (`meta`) and the body as plain text, as bridge-fs's files
-  keep them (no compression). The browser's own workspace passes
-  `createSnapshotVersions(store.versions)` to its runtime; folders keep files beside the folder,
-  hosted workspaces ask the server.
+  keep them (no compression). The phone app's local workspace passes
+  `createSnapshotVersions(store.versions)` to its runtime; folders (the browser's own workspace
+  too) keep files beside the folder, and bridge-fs reads these rows when a browser workspace from
+  before folders moves into one; hosted workspaces ask the server.
 - `save` writes only what changed (typing rewrites the newest version's row alone) and deletes the
   versions no longer listed (pruning is the provider's: newest 50, plus one a day for 30 days).
   Rows keep the order they were first saved in (`ord`); a reordered list renumbers them.
 - Each method runs its own transaction: the runtime never calls version history inside its own
   (see @lydie/runtime "Version history"), which in the browser would wait for itself.
 - `docs.purge` deletes a purged document's versions in the same transaction.
-- Not in `rebuild({ scope: "index" })`: versions are not an index of the folder.
 - Tests: `versions.test.ts` (one read worker, as the browser: list, get, restore and undo finish;
   restart; pruning; purge; row writes), the version part of `parity.test.ts`, migration 12 in
   `migrations.test.ts`.

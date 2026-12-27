@@ -17,6 +17,7 @@ import {
   useBackend,
   useContributions,
   useDocPrefetch,
+  useInlineEdit,
   useOps,
   useQuery,
   useTab,
@@ -145,7 +146,7 @@ type RowEvents = {
   pressView: (row: ViewRow, event: MouseEvent) => void;
   toggle: (row: DocRow) => void;
   rename: (row: DocRow, title: string) => void;
-  cancelRename: () => void;
+  cancelRename: (row: DocRow) => void;
   addChild: (row: DocRow) => void;
   menu: (row: DocRow, x: number, y: number) => void;
   dragStart: (row: DocRow, event: DragEvent<HTMLElement>) => void;
@@ -163,7 +164,7 @@ function useRowEvents(events: RowEvents): RowEvents {
     pressView: (row, event) => latest.current.pressView(row, event),
     toggle: (row) => latest.current.toggle(row),
     rename: (row, title) => latest.current.rename(row, title),
-    cancelRename: () => latest.current.cancelRename(),
+    cancelRename: (row) => latest.current.cancelRename(row),
     addChild: (row) => latest.current.addChild(row),
     menu: (row, x, y) => latest.current.menu(row, x, y),
     dragStart: (row, event) => latest.current.dragStart(row, event),
@@ -486,8 +487,9 @@ export function DocumentTree(props: DocumentTreeProps) {
     if (selection) return app.documentSelection.publish(selection);
   }, [app, rows, selected, tabId]);
 
+  // Only this row's rename: another may have started since (its blur commits this one).
+  const endRename = (id: string) => setRenamingId((current) => (current === id ? null : current));
   const rename = async (doc: ChildEntry, title: string) => {
-    setRenamingId(null);
     const next = title.trim();
     if (next && next !== doc.title)
       await ops.doc.rename({ id: doc.id, title: next }).catch(failed("rename it"));
@@ -624,10 +626,16 @@ export function DocumentTree(props: DocumentTreeProps) {
     setDragging(new Set(all.map((d) => d.id)));
   };
 
-  const onDrop = async (target: DropTarget, ids: readonly string[], types: readonly string[]) => {
+  // A drag is over (dropped, ended elsewhere or cancelled): nothing of it stays, not even a
+  // folder waiting to open under it.
+  const endDrag = () => {
     setDrop(null);
     setDragging(EMPTY);
     cancelHoverExpand();
+  };
+
+  const onDrop = async (target: DropTarget, ids: readonly string[], types: readonly string[]) => {
+    endDrag();
     if (ids.length === 0) return;
     // Not onto (or into) a document being moved.
     if (target.id !== null && withinAny(rows, target.id, ids)) return;
@@ -721,7 +729,7 @@ export function DocumentTree(props: DocumentTreeProps) {
     pressView,
     toggle: (row) => model.setExpanded(row.doc.id, !row.expanded),
     rename: (row, title) => void rename(row.doc, title),
-    cancelRename: () => setRenamingId(null),
+    cancelRename: (row) => endRename(row.doc.id),
     addChild: (row) => void createIn(row.doc.id),
     menu: (row, x, y) => openMenu(row.doc, x, y),
     dragStart: startDrag,
@@ -816,7 +824,7 @@ export function DocumentTree(props: DocumentTreeProps) {
         onKeyDown={onKeyDown}
         // Also when the drag ends elsewhere (another tree, a tab group) or is cancelled.
         onDragEnd={(event) => {
-          setDragging(EMPTY);
+          endDrag();
           takeFocus(event);
         }}
         onClick={takeFocus}
@@ -1034,7 +1042,7 @@ const TreeItem = memo(function TreeItem({
           <RenameInput
             initial={doc.title}
             onCommit={(title) => events.rename(row, title)}
-            onCancel={events.cancelRename}
+            onEnd={() => events.cancelRename(row)}
           />
         ) : (
           <>
@@ -1199,36 +1207,38 @@ function RowAction({
 function RenameInput({
   initial,
   onCommit,
-  onCancel,
+  onEnd,
 }: {
   initial: string;
   onCommit: (title: string) => void;
-  onCancel: () => void;
+  onEnd: () => void;
 }) {
-  const [value, setValue] = useState(initial);
-  const done = useRef(false);
+  // Enter then the blur it causes commits once; an unchanged title is not written.
+  const edit = useInlineEdit({ value: initial, commit: onCommit });
+  const { start } = edit;
+  useEffect(() => start(), [start]);
+  const finish = () => {
+    void edit.finish();
+    onEnd();
+  };
   return (
     <input
       aria-label="Document title"
       // oxlint-disable-next-line jsx-a11y/no-autofocus -- inline rename starts typing at once
       autoFocus
-      value={value}
+      value={edit.draft}
       onFocus={(event) => event.currentTarget.select()}
-      onChange={(event) => setValue(event.target.value)}
+      onChange={(event) => edit.setDraft(event.target.value)}
       onClick={(event) => event.stopPropagation()}
       onKeyDown={(event) => {
         event.stopPropagation();
-        if (event.key === "Enter") {
-          done.current = true;
-          onCommit(value);
-        } else if (event.key === "Escape") {
-          done.current = true;
-          onCancel();
+        if (event.key === "Enter") finish();
+        else if (event.key === "Escape") {
+          edit.cancel();
+          onEnd();
         }
       }}
-      onBlur={() => {
-        if (!done.current) onCommit(value);
-      }}
+      onBlur={finish}
       // A plain input, not the shared Input: it sits inside a 30 px tree row in place of the
       // title, so it is shorter and tighter, with the focused field's ring.
       className="h-6 min-w-0 grow rounded-md bg-surface px-1 text-sm ring ring-gray-950/20 outline-none"

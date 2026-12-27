@@ -1,5 +1,5 @@
 // "Add from Open Library…": search a lookup source and add results as pages of the collection.
-import { useApp } from "@lydie/plugin-api";
+import { useApp, useImageUrl } from "@lydie/plugin-api";
 import { useDatabase } from "@lydie/plugin-api/databases";
 import {
   LINK_FIELD,
@@ -10,7 +10,7 @@ import {
 } from "@lydie/plugin-api/sources";
 import type { SourceItem } from "@lydie/plugin-api/sources";
 import { Button, CheckRegular, Dialog, Heading, Modal, SearchField } from "@lydie/plugin-api/ui";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 
 import { addFromLookup, errorText } from "./run.ts";
 import { sourceById } from "./sources/index.ts";
@@ -34,7 +34,6 @@ export function AddDialog({ close, props }: { close: () => void; props: unknown 
   // Links already in the collection (normalised), and the ones added from this dialog.
   const [added, setAdded] = useState<ReadonlySet<string>>(new Set());
   const [adding, setAdding] = useState<string | null>(null);
-  const latest = useRef(0);
 
   const { definition } = useDatabase(databaseId);
   const linkKey = definition
@@ -54,14 +53,11 @@ export function AddDialog({ close, props }: { close: () => void; props: unknown 
   useEffect(() => {
     const q = query.trim();
     if (!source?.search || !q) return;
-    const id = ++latest.current;
     const controller = new AbortController();
     const timer = setTimeout(() => {
-      setSearch({ state: "searching", query: q });
       source.search!(q, settings, sourceContext(app, source, controller.signal)).then(
-        (items) => id === latest.current && setSearch({ state: "done", query: q, items }),
+        (items) => !controller.signal.aborted && setSearch({ state: "done", query: q, items }),
         (error: unknown) =>
-          id === latest.current &&
           !controller.signal.aborted &&
           setSearch({ state: "error", query: q, message: errorText(error) }),
       );
@@ -73,8 +69,14 @@ export function AddDialog({ close, props }: { close: () => void; props: unknown 
   }, [app, query, settings, source]);
 
   if (!source) return null;
-  // An emptied field shows the start again, whatever the last search found.
-  const shown: Search = query.trim() ? search : { state: "idle" };
+  // An emptied field shows the start again, whatever the last search found; a changed one is
+  // searching from the first keystroke, not showing the results of what it said before.
+  const q = query.trim();
+  const shown: Search = !q
+    ? { state: "idle" }
+    : search.state !== "idle" && search.query === q
+      ? search
+      : { state: "searching", query: q };
 
   // A promise chain, not try/finally: the React Compiler skips components with try blocks.
   const add = (item: SourceItem) => {
@@ -132,14 +134,7 @@ export function AddDialog({ close, props }: { close: () => void; props: unknown 
                     className="flex items-center gap-3 rounded-lg px-2 py-1.5 hover:bg-gray-950/[0.03]"
                   >
                     <div className="h-14 w-10 shrink-0 overflow-hidden rounded-sm bg-gray-950/5">
-                      {item.image && (
-                        <img
-                          src={item.image}
-                          alt=""
-                          className="size-full object-cover"
-                          loading="lazy"
-                        />
-                      )}
+                      {item.image && <ResultImage src={item.image} />}
                     </div>
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm text-gray-900">{item.title}</p>
@@ -178,4 +173,9 @@ export function AddDialog({ close, props }: { close: () => void; props: unknown 
       </Dialog>
     </Modal>
   );
+}
+
+function ResultImage({ src }: { src: string }) {
+  const url = useImageUrl(src);
+  return url ? <img src={url} alt="" className="size-full object-cover" loading="lazy" /> : null;
 }

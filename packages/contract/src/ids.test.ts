@@ -2,7 +2,6 @@ import { describe, expect, it } from "bun:test";
 
 import {
   hashSpelling,
-  isUlid,
   isUuid,
   normalizeId,
   ulidFromUuid,
@@ -17,8 +16,6 @@ describe("ids", () => {
     expect(isUuid("0193A5E2-7C3B-7DEF-8A1B-2C3D4E5F6A7B")).toBe(false);
     expect(isUuid("0193a5e27c3b7def8a1b2c3d4e5f6a7b")).toBe(false);
     expect(isUuid("01M7BKKHMJ4BTYPD7RDDJ7WVMX")).toBe(false);
-    expect(isUlid("01M7BKKHMJ4BTYPD7RDDJ7WVMX")).toBe(true);
-    expect(isUlid("81M7BKKHMJ4BTYPD7RDDJ7WVMX")).toBe(false);
   });
 
   it("rewrites a ULID as the same 128 bits, and back", () => {

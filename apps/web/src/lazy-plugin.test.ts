@@ -60,3 +60,38 @@ test("permissions that differ from the entry's are pointed out", async () => {
   await until(() => spy.mock.calls.length > 0);
   expect(spy.mock.calls[0]?.[0]).toContain("declares permissions [account]");
 });
+
+test("a load that failed is tried again at the next activation", async () => {
+  let attempts = 0;
+  const activated: string[] = [];
+  const plugin = lazyPlugin({ id: "late", name: "Late" }, async () => {
+    attempts++;
+    if (attempts <= 2) throw new Error("Chunk missing");
+    return { id: "late", name: "Late", activate: () => void activated.push("late") };
+  });
+  // The idle preload is the first attempt.
+  await until(() => attempts === 1);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  const first = context();
+  plugin.activate(first.ctx);
+  await until(() => first.failures.length > 0);
+  const second = context();
+  plugin.activate(second.ctx);
+  await until(() => activated.length > 0);
+  expect(attempts).toBe(3);
+  expect(second.failures).toEqual([]);
+});
+
+test("a failure after deactivation is not reported", async () => {
+  let fail = (_: Error) => {};
+  const { ctx, failures } = context();
+  const plugin = lazyPlugin(
+    { id: "late", name: "Late" },
+    () => new Promise<PluginDef>((_, reject) => (fail = reject)),
+  );
+  const stop = plugin.activate(ctx);
+  if (typeof stop === "function") stop();
+  fail(new Error("Chunk missing"));
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  expect(failures).toEqual([]);
+});

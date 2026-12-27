@@ -1,5 +1,6 @@
+import { tableColumnWidths } from "@lydie/markdown/table-widths";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
-import type { EditorState, Transaction } from "@tiptap/pm/state";
+import type { EditorState, Selection, Transaction } from "@tiptap/pm/state";
 import {
   addColumn,
   addRow,
@@ -16,6 +17,10 @@ import type { TableRect } from "@tiptap/pm/tables";
 // than by the selection, so the table handles can act on the row or column under the pointer.
 // Markdown pins the shape: the first row is always the header (it is what `| --- |` follows), so
 // nothing here moves a row into or out of it, and a column's alignment is its cells' `align`.
+
+// A selected table: prosemirror-tables turns a NodeSelection of a table into all of its cells.
+export const wholeTable = (selection: Selection): selection is CellSelection =>
+  selection instanceof CellSelection && selection.isRowSelection() && selection.isColSelection();
 
 export type TableAxis = "row" | "column";
 export type TableAlign = "left" | "center" | "right";
@@ -120,7 +125,14 @@ export function editTable(
   switch (edit.kind) {
     case "insert": {
       const at = edit.side === "before" ? index : index + 1;
-      return axis === "row" ? addRow(tr, rect, at) : addColumn(tr, rect, at);
+      if (axis === "row") return addRow(tr, rect, at);
+      addColumn(tr, rect, at);
+      // In a table with widths a new column would get only what is left: it takes its
+      // neighbour's width.
+      const widths = tableColumnWidths(table);
+      if (!widths.some((width) => width !== null)) return tr;
+      widths.splice(at, 0, widths[index] ?? null);
+      return setTableColumnWidths(tr, target.tablePos, widths);
     }
     case "move": {
       // prosemirror-tables finds the line through the selection: select it first. The moved line
@@ -188,4 +200,27 @@ export function selectTableLine(state: EditorState, target: TableTarget): Transa
       ? CellSelection.rowSelection($anchor, $head)
       : CellSelection.colSelection($anchor, $head);
   return state.tr.setSelection(selection);
+}
+
+// Sets every cell's `colwidth` to its column's width (null: no width), in the document `tr` has.
+export function setTableColumnWidths(
+  tr: Transaction,
+  tablePos: number,
+  widths: readonly (number | null)[],
+): Transaction {
+  const table = tr.doc.nodeAt(tablePos);
+  if (!table || table.type.name !== "table") return tr;
+  const map = TableMap.get(table);
+  for (const pos of new Set(map.map)) {
+    const cell = table.nodeAt(pos);
+    if (!cell) continue;
+    const { left, right } = map.findCell(pos);
+    const spanned = widths.slice(left, right);
+    const colwidth = spanned.some((width) => width !== null)
+      ? spanned.map((width) => width ?? 0)
+      : null;
+    if (JSON.stringify(colwidth) === JSON.stringify(cell.attrs.colwidth ?? null)) continue;
+    tr.setNodeAttribute(tablePos + 1 + pos, "colwidth", colwidth);
+  }
+  return tr;
 }

@@ -13,21 +13,23 @@ import type {
   ViewConfig,
   ViewRow,
 } from "@lydie/plugin-api/databases";
-import { createContext, use, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, use, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import { groupedValues, groupMoveValues, impliedValues } from "./implied.ts";
+import { notifyError } from "./notify.ts";
 import {
   changesRows,
   isEmptyOverlay,
   mergeOverlay,
+  overlayAfterSave,
   overlayStorageKey,
   patchOverlay,
   pruneOverlay,
   renamedOptions,
 } from "./overlay.ts";
 import type { ViewOverlay } from "./overlay.ts";
-import { usePeek } from "./peek.ts";
+import { usePeekActions } from "./peek.ts";
 import { effectiveDefault } from "./templates-model.ts";
 import type { TemplateRef } from "./templates-model.ts";
 
@@ -73,8 +75,7 @@ export type ViewContextValue = {
   ) => void;
   openRow: (id: string, gesture?: OpenGesture) => void;
   peekRow: (id: string) => void;
-  // The page open in this collection's panel, and closing it.
-  peekedId: string | null;
+  // Closes this collection's panel (`usePeek` says which page is open in it).
   closePeek: () => void;
   // From the default template, unless `templateId` says otherwise.
   createRow: (input?: CreateRowInput) => Promise<string>;
@@ -118,14 +119,11 @@ export function useViewOverlay(saved: DatabaseView | undefined, embed: string | 
   const key = overlayStorageKey(saved?.id ?? "none", embed);
   const [stored] = useDeviceSetting<unknown>(key, null);
   const config = saved?.config;
-  const overlay = useMemo(() => (config ? pruneOverlay(config, stored) : {}), [config, stored]);
-  const view = useMemo(
-    () =>
-      saved && !isEmptyOverlay(overlay)
-        ? { ...saved, config: mergeOverlay(saved.config, overlay) }
-        : saved,
-    [saved, overlay],
-  );
+  const overlay = config ? pruneOverlay(config, stored) : {};
+  const view =
+    saved && !isEmptyOverlay(overlay)
+      ? { ...saved, config: mergeOverlay(saved.config, overlay) }
+      : saved;
   return { key, overlay, view };
 }
 
@@ -154,7 +152,7 @@ export function ViewProvider({
   const ops = useOps();
   const backend = useBackend();
   const tabId = useTab()?.id ?? null;
-  const peek = usePeek();
+  const peek = usePeekActions();
   const databaseId = definition.database.id;
   // Hosted: view or comment access cannot save a view (local workspaces have no access rows).
   const level = useQuery("doc.access", { id: databaseId }).data[0]?.level ?? null;
@@ -163,12 +161,15 @@ export function ViewProvider({
       ? "You can view this collection but not change it for everyone"
       : null;
   // The saved config a "Save for everyone" was made on top of, until the new one arrives.
-  const [savedFrom, setSavedFrom] = useState<ViewConfig | null>(null);
+  const savingFrom = useRef<ViewConfig | null>(null);
   useEffect(() => {
-    if (!savedFrom || savedFrom === savedView.config) return;
-    app.storage.set(overlayKey, null);
-    setSavedFrom(null);
-  }, [app, overlayKey, savedFrom, savedView.config]);
+    const from = savingFrom.current;
+    if (!from) return;
+    const next = overlayAfterSave(from, savedView.config, app.storage.get(overlayKey));
+    if (!next) return;
+    savingFrom.current = null;
+    app.storage.set(overlayKey, isEmptyOverlay(next) ? null : next);
+  }, [app, overlayKey, savedView.config]);
   const templates = useQuery("database.templates", { databaseId }).data;
   const defaultTemplateId = effectiveDefault(
     templates,
@@ -186,13 +187,8 @@ export function ViewProvider({
       next = renameOptionInView(next, propertyId, from, to);
     if (next !== stored) app.storage.set(overlayKey, next);
   }, [app, overlayKey, savedView.config, definition.properties]);
-  const value = useMemo<ViewContextValue>(() => {
-    const fail = (title: string) => (error: unknown) =>
-      app.notify({
-        title,
-        description: error instanceof Error ? error.message : String(error),
-        kind: "error",
-      });
+  const value = ((): ViewContextValue => {
+    const fail = (title: string) => notifyError(app, title);
     // Read at call time: two patches in one frame both land.
     const currentOverlay = () => pruneOverlay(savedView.config, app.storage.get(overlayKey));
     const writeOverlay = (next: ViewOverlay) =>
@@ -251,7 +247,6 @@ export function ViewProvider({
       openRow: (id, gesture) =>
         app.openDoc(id, { mode: gesture ? app.modeFor(gesture) : "replace" }),
       peekRow: (id) => (peek ? peek.open(id) : app.openDoc(id, { mode: "split" })),
-      peekedId: peek?.docId ?? null,
       closePeek: () => peek?.close(),
       rowInput,
       templates,
@@ -316,40 +311,23 @@ export function ViewProvider({
       edited: !isEmptyOverlay(overlay),
       saveView: async () => {
         const next = currentOverlay();
-        if (isEmptyOverlay(next) || saveBlockedReason) return;
+        if (isEmptyOverlay(next) || saveBlockedReason || savingFrom.current) return;
+        // The overlay goes once the saved view has arrived (above): clearing it now would show
+        // the view without these changes for a moment.
+        savingFrom.current = savedView.config;
         try {
           await ops.database.updateView(
             { id: savedView.id, config: next },
             { label: "Save view for everyone" },
           );
-          // The overlay goes once the saved view has arrived (below): clearing it now would
-          // show the view without these changes for a moment.
-          setSavedFrom(savedView.config);
         } catch (error) {
+          savingFrom.current = null;
           fail("Could not save the view")(error);
         }
       },
       resetView: () => writeOverlay({}),
       saveBlockedReason,
     };
-  }, [
-    app,
-    ops,
-    backend,
-    peek,
-    tabId,
-    definition,
-    savedView,
-    view,
-    overlay,
-    overlayKey,
-    databaseId,
-    params,
-    compact,
-    fullWidth,
-    saveBlockedReason,
-    templates,
-    defaultTemplateId,
-  ]);
+  })();
   return <Context value={value}>{children}</Context>;
 }

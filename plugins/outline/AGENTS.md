@@ -17,7 +17,7 @@ Licence: AGPL-3.0-only.
 
 ## What it does
 
-An editor overlay publishes each editor's headings (from the live editor state, not the last save) and the section in view per tab; the "Outline" panel (right panel, next to Links) shows the focused tab's, highlights the current one (`aria-current="location"`) and scrolls on click. Command "Show outline".
+An editor overlay publishes each editor's headings (from the live editor state, not the last save; at any depth, so a toggle heading or one in a column is listed too) and the section in view per tab; the "Outline" panel (right panel, next to Links) shows the focused tab's, highlights the current one (`aria-current="location"`) and scrolls on click. Command "Show outline".
 
 Cost: headings are read on each change after the frame is painted; the section in view (heading
 positions, a layout read) only while the panel is shown, also after paint. Headings carry no

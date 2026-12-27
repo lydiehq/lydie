@@ -30,12 +30,21 @@ export function createLiveRegistry(
 ): LiveRegistry {
   const lingerMs = options.lingerMs ?? 10_000;
   const schedule = options.schedule;
-  const handles = new Map<string, LiveHandle<unknown> & { stop(): void }>();
+  type Running = LiveHandle<unknown> & { stop(): void };
+  const handles = new Map<string, Running>();
+  // Every handle whose source runs, also one started again from a handle kept past its shutdown
+  // while another took its key: `close` stops them all.
+  const running = new Set<Running>();
+  let closed = false;
 
   function create<T>(key: string, source: LiveSource<T>, linger = lingerMs) {
     let state: LiveState<T> = LOADING;
-    let stop: (() => void) | null = null;
-    let timer: ReturnType<typeof setTimeout> | null = null;
+    let run:
+      | { kind: "idle" }
+      | { kind: "running"; stop: () => void }
+      | { kind: "lingering"; stop: () => void; timer: ReturnType<typeof setTimeout> } = {
+      kind: "idle",
+    };
     let pending = false;
     const listeners = new Set<() => void>();
 
@@ -44,7 +53,7 @@ export function createLiveRegistry(
       for (const listener of [...listeners]) listener();
     };
     const emit = (next: LiveState<T>, emitOptions?: { now?: boolean }) => {
-      if (next === state) return;
+      if (next === state || run.kind === "idle") return;
       state = next;
       if (!schedule || emitOptions?.now) return notify();
       if (pending) return;
@@ -54,29 +63,37 @@ export function createLiveRegistry(
       });
     };
     const shutdown = () => {
-      if (timer) clearTimeout(timer);
-      timer = null;
-      stop?.();
-      stop = null;
+      if (run.kind === "lingering") clearTimeout(run.timer);
+      const was = run;
+      run = { kind: "idle" };
+      running.delete(handle);
+      if (handles.get(key) === handle) handles.delete(key);
+      if (was.kind !== "idle") was.stop();
       state = LOADING;
-      handles.delete(key);
     };
 
-    const handle = {
+    const handle: Running = {
       key,
-      getSnapshot: () => state,
+      getSnapshot: () => state as LiveState<unknown>,
       subscribe(listener: () => void) {
+        if (closed) return () => {};
         listeners.add(listener);
-        if (timer) {
-          clearTimeout(timer);
-          timer = null;
+        if (run.kind === "lingering") {
+          clearTimeout(run.timer);
+          run = { kind: "running", stop: run.stop };
+        } else if (run.kind === "idle") {
+          if (!handles.has(key)) handles.set(key, handle);
+          running.add(handle);
+          run = { kind: "running", stop: () => {} };
+          const stop = source(emit);
+          if (run.kind === "running") run = { kind: "running", stop };
+          else stop();
         }
-        if (!stop) stop = source(emit);
         return () => {
-          listeners.delete(listener);
-          if (listeners.size > 0 || timer) return;
+          if (!listeners.delete(listener)) return;
+          if (listeners.size > 0 || run.kind !== "running") return;
           if (linger <= 0) return shutdown();
-          timer = setTimeout(shutdown, linger);
+          run = { kind: "lingering", stop: run.stop, timer: setTimeout(shutdown, linger) };
         };
       },
       stop: shutdown,
@@ -88,17 +105,16 @@ export function createLiveRegistry(
     get<T>(key: string, source: () => LiveSource<T>, options?: { lingerMs?: number }) {
       let handle = handles.get(key);
       if (!handle) {
-        handle = create(key, source(), options?.lingerMs) as unknown as LiveHandle<unknown> & {
-          stop(): void;
-        };
-        handles.set(key, handle);
+        handle = create(key, source(), options?.lingerMs);
+        if (!closed) handles.set(key, handle);
       }
       return handle as unknown as LiveHandle<T>;
     },
     peek: <T>(key: string) => handles.get(key) as unknown as LiveHandle<T> | undefined,
     size: () => handles.size,
     close() {
-      for (const handle of [...handles.values()]) handle.stop();
+      closed = true;
+      for (const handle of [...running, ...handles.values()]) handle.stop();
     },
   };
 }

@@ -7,6 +7,7 @@ import {
   AddRegular,
   AlignCenterRegular,
   AlignLeftRegular,
+  AlignRightRegular,
   ArrowLeftRegular,
   ArrowRightRegular,
   ArrowUpRegular,
@@ -71,7 +72,7 @@ function ActionIcon({ icon, axis }: { icon: TableHandleMenuAction["icon"]; axis:
     case "align-center":
       return <AlignCenterRegular aria-hidden className={iconClass} />;
     case "align-right":
-      return <AlignLeftRegular aria-hidden className={`${iconClass} -scale-x-100`} />;
+      return <AlignRightRegular aria-hidden className={iconClass} />;
     case "duplicate":
       return <Copy2Regular aria-hidden className={iconClass} />;
     case "clear":

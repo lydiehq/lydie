@@ -41,21 +41,6 @@ function samples(): string[] {
 }
 
 describe("literal autolink skipping", () => {
-  it("detects what a document could contain", () => {
-    expect(autolinkKinds("no links here")).toEqual({
-      email: false,
-      www: false,
-      protocol: false,
-      table: false,
-    });
-    expect(autolinkKinds("a | b")).toMatchObject({ table: true });
-    expect(autolinkKinds("a@b")).toMatchObject({ email: true, www: false });
-    expect(autolinkKinds("&commat;")).toMatchObject({ email: true });
-    expect(autolinkKinds("WWW.x")).toMatchObject({ www: true });
-    expect(autolinkKinds("HTTP")).toMatchObject({ protocol: true });
-    expect(autolinkKinds("&#119;")).toMatchObject({ email: true, www: true, protocol: true });
-  });
-
   it("gives the same tree as the full parser on every fixture and tricky input", () => {
     let narrowed = 0;
     for (const markdown of samples()) {

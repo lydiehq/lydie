@@ -1,6 +1,8 @@
 // Databases on disk: a database is a folder of rows plus `<Folder>/<Folder>.base` (Obsidian Bases
-// syntax, Lydie-only settings under `lydie:`; @lydie/contract's toBase/fromBase). Pure helpers;
+// syntax, Lydie-only settings under `lydie:`; @lydie/contract's toBase/fromBase), or a .base file
+// elsewhere whose filter names the folder. Pure helpers;
 // the bridge decides when to read and write.
+import { baseMembership } from "@lydie/contract";
 import type {
   DatabaseDefinition,
   DefinitionInput,
@@ -40,15 +42,23 @@ function stable(value: unknown): string {
   );
 }
 
-// The `lydie.id` a .base file names, without interpreting the rest.
-export function baseIdOf(text: string): string | null {
+// What a .base file says it is the database of, without interpreting the rest: the document its
+// `lydie.id` names and the folder its filter takes rows from.
+export function baseTargetOf(text: string): { id: string | null; folder: string | null } {
   try {
-    const parsed = parseYaml(text) as { lydie?: { id?: unknown } } | null;
+    const parsed = parseYaml(text) as { lydie?: { id?: unknown }; filters?: unknown } | null;
     const id = parsed?.lydie?.id;
-    return typeof id === "string" ? id : null;
+    return {
+      id: typeof id === "string" ? id : null,
+      folder: baseMembership(parsed?.filters).folder || null,
+    };
   } catch {
-    return null;
+    return { id: null, folder: null };
   }
+}
+
+export function baseIdOf(text: string): string | null {
+  return baseTargetOf(text).id;
 }
 
 // Obsidian's property types (`.obsidian/types.json`), for note properties a .base file uses

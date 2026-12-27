@@ -1,4 +1,4 @@
-// What "New collection" can start from: for each starter, the collections to make with their
+// What "New collection from template…" can start from: for each starter, the collections to make with their
 // properties, views, templates and a few pages. Data only, naming properties and pages by name; the
 // operations are in `start-collection.ts`. Keep them small: 3 to 8 properties, 2 or 3 views, at
 // most 3 pages and 2 templates per collection.
@@ -54,8 +54,6 @@ export type Starter = {
   opens: string;
 };
 
-export const BLANK_STARTER = "blank";
-
 // "2026-12-03" and 4 → "2026-12-07".
 export function addDays(day: string, days: number): string {
   const date = new Date(`${day}T00:00:00Z`);
@@ -68,14 +66,6 @@ const by = (propertyId: string) => ({ propertyId, direction: "asc" as const });
 // `today` (YYYY-MM-DD): the dates of the example pages are near it.
 export function starters(today: string): Starter[] {
   return [
-    {
-      id: BLANK_STARTER,
-      name: "Blank",
-      description: "An empty table",
-      drawing: "table",
-      opens: "collection",
-      collections: [{ key: "collection", title: "Untitled collection", properties: [], views: [] }],
-    },
     {
       id: "tasks",
       name: "Tasks",

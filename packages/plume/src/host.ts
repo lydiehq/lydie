@@ -1,0 +1,61 @@
+import { Schema } from "prosemirror-model";
+import type { MarkSpec, NodeSpec } from "prosemirror-model";
+
+import { standardPreset } from "./preset";
+import { standardSchema } from "./schema";
+import { Session } from "./session";
+import type { Intent } from "./types";
+
+export type HostConfig = {
+  // A schema as data (no toDOM or parseDOM). Without one, `standardSchema`.
+  schema?: { nodes: Record<string, NodeSpec>; marks?: Record<string, MarkSpec> };
+  doc?: unknown;
+  mac?: boolean;
+};
+
+// The engine for a host in another language: strings of JSON in, strings of JSON out, and
+// sessions by number. This is what the bundle puts on `globalThis.Plume`.
+export function createHost() {
+  const sessions = new Map<number, Session>();
+  let next = 1;
+  const get = (id: number) => {
+    const session = sessions.get(id);
+    if (!session) throw new Error(`plume: no session ${id}`);
+    return session;
+  };
+  return {
+    open(config: string): string {
+      const { schema: spec, doc, mac } = JSON.parse(config) as HostConfig;
+      const schema = spec ? new Schema(spec) : standardSchema;
+      const session = new Session({
+        ...standardPreset(schema),
+        schema,
+        doc: doc ?? undefined,
+        mac,
+      });
+      const id = next++;
+      sessions.set(id, session);
+      return JSON.stringify({ id, ...session.snapshot() });
+    },
+    dispatch(id: number, intent: string): string {
+      return JSON.stringify(get(id).dispatch(JSON.parse(intent) as Intent));
+    },
+    snapshot(id: number): string {
+      return JSON.stringify(get(id).snapshot());
+    },
+    // The document as ProseMirror JSON, for saving and for checking a view against.
+    document(id: number): string {
+      return JSON.stringify(get(id).state.doc.toJSON());
+    },
+    // Text arriving from elsewhere at the end of the document, as a collaborator's would.
+    remote(id: number, text: string): string {
+      const session = get(id);
+      const { doc } = session.state;
+      const at = doc.lastChild?.isTextblock ? doc.content.size - 1 : doc.content.size;
+      return JSON.stringify(session.transact(session.state.tr.insertText(text, at)));
+    },
+    close(id: number) {
+      sessions.delete(id);
+    },
+  };
+}

@@ -1,6 +1,12 @@
 export * from "./entities.ts";
 // `toBase` / `fromBase` (the file's text) are in `@lydie/contract/files`.
-export { BASE_FORMAT_VERSION, effectiveColumns, fromBaseObject, toBaseObject } from "./base.ts";
+export {
+  BASE_FORMAT_VERSION,
+  baseMembership,
+  effectiveColumns,
+  fromBaseObject,
+  toBaseObject,
+} from "./base.ts";
 export type { BaseDefinition, FromBaseOptions, FromBaseResult, ToBaseOptions } from "./base.ts";
 export {
   ExpressionError,
@@ -49,6 +55,8 @@ export {
   statusGroupOf,
 } from "./options.ts";
 export { rollupFormula } from "./rollup-formula.ts";
+export { engineSummarizes, SUMMARY_NAMES, summaryValue } from "./summaries.ts";
+export type { SummaryName, SummaryValue } from "./summaries.ts";
 export { operatorsFor, groupable, sortable, formatsNumbers } from "./types.ts";
 export {
   checkValue,

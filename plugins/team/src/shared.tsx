@@ -1,8 +1,8 @@
-import { useApp, useQuery } from "@lydie/plugin-api";
+import { useApp, useAsyncAction, useQuery } from "@lydie/plugin-api";
 import { useAccount, useHostedQuery } from "@lydie/plugin-api/hosted";
 import type { HostedApiError, Member, WorkspaceRole } from "@lydie/plugin-api/hosted";
 import { Button, EmptyState, SyncIllustration } from "@lydie/plugin-api/ui";
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useEffect, useEffectEvent, useRef } from "react";
 import type { ReactNode } from "react";
 
 import { membersSignature, onReturn } from "./refresh.ts";
@@ -38,18 +38,23 @@ export function errorText(error: unknown): string {
   return e instanceof Error ? e.message : String(error);
 }
 
-// Runs a hosted change and reports a failure as a toast; resolves whether it worked.
+// Runs a hosted change and reports a failure as a toast; resolves whether it worked. One change at
+// a time per panel (its controls are disabled while `pending`), so optimistic updates cannot be
+// answered out of order; a call while one runs is refused and resolves false.
 export function useRun() {
   const app = useApp();
-  return async (label: string, fn: () => Promise<unknown>): Promise<boolean> => {
-    try {
-      await fn();
-      return true;
-    } catch (error) {
-      app.notify({ title: `Could not ${label}`, description: errorText(error), kind: "error" });
-      return false;
-    }
-  };
+  const action = useAsyncAction((label: string, fn: () => Promise<unknown>) =>
+    fn().then(
+      () => true,
+      (error: unknown) => {
+        app.notify({ title: `Could not ${label}`, description: errorText(error), kind: "error" });
+        return false;
+      },
+    ),
+  );
+  const run = (label: string, fn: () => Promise<unknown>): Promise<boolean> =>
+    action.run(label, fn).then((ok) => ok === true);
+  return { run, pending: action.pending };
 }
 
 // Fetches a hosted list again when the synced member rows change (someone accepted an invitation
@@ -61,18 +66,15 @@ export function useRefreshOnMemberChange(reload: () => Promise<void>, active = t
   const rows = useQuery("workspace.members", { workspaceId: app.workspace.workspaceId });
   const signature = rows.isLoading ? null : membersSignature(rows.data);
   const seen = useRef<string | null>(null);
-  const latest = useRef(reload);
-  useLayoutEffect(() => {
-    latest.current = reload;
-  });
+  const refresh = useEffectEvent(() => void reload());
   useEffect(() => {
     if (!active || signature === null) return;
-    if (seen.current !== null && seen.current !== signature) void latest.current();
+    if (seen.current !== null && seen.current !== signature) refresh();
     seen.current = signature;
   }, [active, signature]);
   useEffect(() => {
     if (!active) return;
-    return onReturn(() => void latest.current(), { window, document });
+    return onReturn(() => refresh(), { window, document });
   }, [active]);
 }
 

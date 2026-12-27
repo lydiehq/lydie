@@ -72,7 +72,8 @@ function ConnectDialog({
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (!method) return;
+    // Enter in a field submits too: not again while connecting.
+    if (!method || busy) return;
     const problems = {
       ...validate(credentialFields, credentials),
       ...validate(settingFields, settings),
@@ -205,7 +206,9 @@ function ConnectionDetails({
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState<"save" | "test" | null>(null);
 
+  // Save, Test and Remove one at a time: their answers would overwrite each other's message.
   const save = async () => {
+    if (busy) return;
     const problems = validate(settingFields, settings);
     setErrors(problems);
     if (Object.keys(problems).length) return;
@@ -223,6 +226,7 @@ function ConnectionDetails({
     setBusy(null);
   };
   const test = async () => {
+    if (busy) return;
     setBusy("test");
     try {
       const result = await api.call("connection.test", { id: connection.id });
@@ -241,12 +245,18 @@ function ConnectionDetails({
       onClose={close}
       footer={
         <>
-          <Button size="sm" onPress={() => void test()} isPending={busy === "test"}>
+          <Button
+            size="sm"
+            onPress={() => void test()}
+            isPending={busy === "test"}
+            isDisabled={busy !== null}
+          >
             Test connection
           </Button>
           <Button
             size="sm"
             variant="destructive"
+            isDisabled={busy !== null}
             onPress={async () => {
               if (
                 !(await app.confirm({
@@ -303,6 +313,7 @@ function ConnectionDetails({
             className="self-end"
             onPress={() => void save()}
             isPending={busy === "save"}
+            isDisabled={busy !== null}
           >
             Save settings
           </Button>
@@ -373,14 +384,18 @@ function Connections({
   const open = list.find((c) => c.id === path) ?? null;
   const byId = new Map((connectors.data?.connectors ?? []).map((c) => [c.id, c]));
 
-  // Back from an OAuth provider: `/settings/connections?connection=…` or `?error=…`.
+  // Back from an OAuth provider: `/settings/connections?connection=…` or `?error=…`. Said once,
+  // then removed: the window's query string stays in every URL of the app.
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
+    const url = new URL(window.location.href);
+    const params = url.searchParams;
     const error = params.get("error");
+    const connected = params.get("connection") || params.get("status") === "connected";
     if (error) app.notify({ title: "Could not connect", description: error, kind: "error" });
-    else if (params.get("connection") || params.get("status") === "connected") {
-      app.notify({ title: "Connected" });
-    }
+    else if (connected) app.notify({ title: "Connected" });
+    else return;
+    for (const key of ["error", "connection", "status"]) params.delete(key);
+    window.history.replaceState(window.history.state, "", url);
   }, [app]);
 
   return (

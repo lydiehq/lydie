@@ -109,6 +109,26 @@ async function scenario(runtime: Runtime) {
       })
     ).items,
     versions: await versionHistory(runtime, atlas.id),
+    elsewhere: await anotherWorkspace(runtime),
+  };
+}
+
+// Twelve inserts at one spot (sort keys grow, order must hold) and a dangling link that a later
+// page resolves. In a workspace of its own, so the main scenario's results stay as they are.
+async function anotherWorkspace(runtime: Runtime) {
+  const { ops } = runtime;
+  const ws = "ws2";
+  const a = await ops.doc.create({ workspaceId: ws, title: "A", markdown: "See [[Missing]]." });
+  const first = await ops.doc.create({ workspaceId: ws, title: "First", parentId: a.id });
+  for (let i = 12; i > 0; i--) {
+    await ops.doc.create({ workspaceId: ws, title: `1.${i}`, parentId: a.id, afterId: first.id });
+  }
+  const missing = await ops.doc.create({ workspaceId: ws, title: "missing" });
+  return {
+    children: (await ops.doc.listChildren({ workspaceId: ws, parentId: a.id })).entries.map(
+      (e) => e.title,
+    ),
+    resolved: (await ops.doc.backlinks({ id: missing.id })).backlinks.map((b) => b.source.title),
   };
 }
 
@@ -217,6 +237,10 @@ describe("SQLite and memory ports agree", () => {
       "auto",
     ]);
     expect(fromSqlite.versions.body).toBe("Atlas, rewritten.");
+    expect(fromSqlite.elsewhere).toEqual({
+      children: ["First", ...Array.from({ length: 12 }, (_, i) => `1.${i + 1}`)],
+      resolved: ["A"],
+    });
   });
 });
 

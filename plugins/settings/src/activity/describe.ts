@@ -1,3 +1,4 @@
+import { plural } from "@lydie/plugin-api";
 import type { Activity } from "@lydie/plugin-api";
 
 type ActivityType = Activity["type"];
@@ -135,10 +136,6 @@ const failedNote = (a: Activity): string[] =>
   a.data.failed ? [` (${plural(a.data.failed, "page")} failed)`] : [];
 
 const VISIBILITY: Record<string, string> = { open: "open", closed: "closed", private: "private" };
-
-export function plural(n: number, one: string, many = `${one}s`): string {
-  return `${n} ${n === 1 ? one : many}`;
-}
 
 // "and 3 pages inside it": `count` includes the page itself.
 function inside(a: Activity): SentencePart[] {

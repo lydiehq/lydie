@@ -138,7 +138,8 @@ export function newerReleaseTags(tags: readonly string[], currentVersion: string
 // Linux: an AppImage replaces its own file. A .deb belongs to root: electron-updater would run
 // `pkexec bash -c 'dpkg -i …'` after the windows have closed, so every quit would end in a
 // password prompt for "/bin/bash" (or, without a polkit agent, in nothing at all). Anything else
-// (an extracted AppImage, a distribution's own package) has another way to update.
+// (a Flatpak, which repackages the .deb, an extracted AppImage, a distribution's own package) has
+// another way to update.
 export type UpdateMethod = "install" | "download" | "none";
 
 export function updateMethod(build: {
@@ -149,12 +150,14 @@ export function updateMethod(build: {
   // $APPIMAGE: set by the AppImage's runtime. An app started from another AppImage (a terminal)
   // inherits it, so the package type goes first.
   appImage: string | undefined;
+  flatpak?: boolean;
 }): UpdateMethod {
   if (build.platform === "darwin") {
     const lydie = (build.packageJson as { lydie?: { signed?: unknown } } | null)?.lydie;
     return lydie?.signed === true ? "install" : "download";
   }
   if (build.platform === "linux") {
+    if (build.flatpak) return "none";
     if (build.packageType) return "download";
     return build.appImage ? "install" : "none";
   }

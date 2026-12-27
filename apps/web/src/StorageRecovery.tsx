@@ -8,9 +8,7 @@ import { useState } from "react";
 type Props = { error: WebStoreOpenError };
 
 type Saved =
-  | { state: "idle" }
-  | { state: "saved"; names: string[] }
-  | { state: "error"; message: string };
+  { state: "idle" } | { state: "saved"; names: string[] } | { state: "error"; message: string };
 
 function download(file: File, name: string) {
   const url = URL.createObjectURL(file);

@@ -9,6 +9,7 @@ import {
   numberConfig,
   todayIso,
   useDatabaseView,
+  useViewRows,
 } from "@lydie/plugin-api/databases";
 import type {
   ChartSettings,
@@ -30,14 +31,15 @@ import {
   chartMeasure,
   compactNumber,
   dayValues,
+  groupMeasure,
   heatmap,
   heatmapDateProperty,
   heatmapStart,
   isDateGrouping,
   MAX_WEEKS,
-  MEASURE_LIMIT,
   measureProperty,
   measureRows,
+  measureSummary,
   series,
 } from "./chart-model.ts";
 import type { ChartPoint } from "./chart-model.ts";
@@ -83,28 +85,57 @@ export function ChartView({ size = "page" }: Props) {
           : null
         : view.config.groupBy;
   const groupProperty = properties.find((p) => p.id === groupBy?.propertyId);
-  // Counts come from the groups; any other measure (and relation titles) needs the pages.
-  const needsRows = measure !== "count" || groupProperty?.type === "relation";
+  // Counts come from the groups, other measures from the view's summaries (whole, or per group)
+  // when the backend computes them; else, and for relation titles, from the pages.
+  const summary = measured ? measureSummary(measure) : null;
+  const titles = groupProperty?.type === "relation";
+  const needsRows = measure !== "count" || titles;
   const query: DatabaseViewParams = {
     ...params,
     view: {
       ...params.view,
       config: { ...params.view?.config, groupBy, subGroupBy: null },
     },
-    window:
-      kind === "heatmap" && dateProperty && needsRows
-        ? {
-            offset: 0,
-            limit: MEASURE_LIMIT,
+    ...(kind === "heatmap" && dateProperty && needsRows
+      ? {
+          window: {
             range: {
               propertyId: dateProperty.id,
               start: heatmapStart(today, weeks),
               end: addDays(today, 1),
             },
-          }
-        : { offset: 0, limit: needsRows ? MEASURE_LIMIT : 0 },
+          },
+        }
+      : {}),
   };
-  const result = useDatabaseView(kind === "heatmap" && !dateProperty ? null : query);
+  const drawable = kind !== "heatmap" || dateProperty !== undefined;
+  const aggregated = needsRows && !titles && summary !== null && measured !== undefined;
+  const counted = useDatabaseView(
+    drawable && (!needsRows || aggregated)
+      ? {
+          ...query,
+          ...(aggregated
+            ? {
+                view: {
+                  ...query.view,
+                  config: { ...query.view?.config, summaries: { [measured.id]: summary } },
+                },
+                aggregates: true,
+              }
+            : {}),
+          window: { offset: 0, limit: 0 },
+        }
+      : null,
+  );
+  // While another measure loads, the result still answers the one before it.
+  const pending = aggregated && counted.answers?.view?.config?.summaries?.[measured.id] !== summary;
+  const computed =
+    aggregated &&
+    !pending &&
+    counted.summaries?.[measured.id] !== undefined &&
+    counted.groups.every((g) => g.subKey !== null || groupMeasure(g, measured) !== undefined);
+  const every = useViewRows(drawable && needsRows && !computed && !pending ? query : null);
+  const result = needsRows && !computed ? every : counted;
   const { ref, width } = useWidth();
   const height = size === "card" ? 200 : 320;
 
@@ -118,7 +149,12 @@ export function ChartView({ size = "page" }: Props) {
       </div>
     );
   } else if (kind === "number") {
-    const value = measure === "count" ? result.total : measureRows(result.rows, measure, measured);
+    const value =
+      measure === "count"
+        ? result.total
+        : computed
+          ? (counted.summaries?.[measured!.id] as number | null)
+          : measureRows(result.rows, measure, measured);
     body = (
       <NumberFigure
         value={value}
@@ -131,7 +167,7 @@ export function ChartView({ size = "page" }: Props) {
   } else if (kind === "heatmap") {
     body = (
       <HeatmapGrid
-        values={dayValues(result.groups, result.rows, measure, measured)}
+        values={dayValues(result.groups, result.rows, measure, measured, computed)}
         today={today}
         weeks={weeks}
         width={width}
@@ -149,6 +185,7 @@ export function ChartView({ size = "page" }: Props) {
       groupBy,
       measure,
       measureProperty: measured,
+      computed,
       fillDates: kind === "line",
       cumulative: kind === "line" && settings?.cumulative === true,
     });

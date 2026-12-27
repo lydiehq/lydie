@@ -7,8 +7,10 @@ import { deepEqual, editYaml, serializeFrontmatter, splitFrontmatter } from "./f
 import type { Properties } from "./frontmatter";
 import { fingerprint, importDoc, normalizeForMarkdown } from "./normalize";
 import type { DocInput } from "./normalize";
-import { detectEol, parse, parseFragment, rememberParse } from "./parse";
-import type { Fallback, ParseResult, Span } from "./parse";
+import { cached, parse, parseAll, parseFragment, rememberParse } from "./parse";
+import type { ParseResult, Span } from "./parse";
+import { assemble } from "./reparse";
+import type { Part } from "./reparse";
 import { schema } from "./schema";
 import {
   blankSeparator,
@@ -91,7 +93,7 @@ function saveWith(input: SaveInput, regions: boolean): SaveResult {
       rememberParse(quick);
       return { source, verified: true, parse: quick };
     }
-    const reparsed = parse(source);
+    const reparsed = cached(source) ?? parseAll(source);
     first ??= reparsed;
     if (verify(reparsed, edited, expectedProps)) return { source, verified: true, parse: reparsed };
   }
@@ -209,84 +211,35 @@ export function verifyRegions(
 
   const bodyLength = source.length - bodyStart;
   const isEol = (c: string | undefined) => c === "\n" || c === "\r";
-  const parsedRuns = new Map<number, { run: [number, number]; at: number; parse: ParseResult }>();
-  for (const run of runs) {
-    const [s, e] = run;
+  const parsedRuns = new Map<number, { run: ParseResult; at: number; end: number }>();
+  for (const [s, e] of runs) {
     const from = s === 0 ? 0 : pieces[s]!.from;
     const to = e === n - 1 ? bodyLength : pieces[e]!.to;
     if (from > 0 && !isEol(source[bodyStart + from - 1])) return null;
     if (to < bodyLength && !isEol(source[bodyStart + to])) return null;
-    const fragment = parseFragment(source.slice(bodyStart + from, bodyStart + to));
-    const spans = fragment.body.children;
+    const run = parseFragment(source.slice(bodyStart + from, bodyStart + to));
+    const spans = run.body.children;
     if (!spans || spans.length !== e - s + 1) return null;
-    const doc = normalized(fragment.doc);
+    const doc = normalized(run.doc);
     for (let j = 0; j < doc.childCount; j++) {
       if (fingerprint(doc.child(j)) !== fingerprint(edited.child(s + j))) return null;
     }
-    parsedRuns.set(s, { run, at: bodyStart + from, parse: fragment });
+    parsedRuns.set(s, { run, at: bodyStart + from, end: e });
   }
 
   // The output's parse: the original's blocks where nothing changed, moved to where they are now.
-  const byBlock = fallbacksByBlock(original);
-  if (!byBlock) return null;
-  const blocks: Node[] = [];
-  const spans: Span[] = [];
-  const fallbacks: Fallback[] = [];
+  const parts: Part[] = [];
   for (let i = 0; i < n; i++) {
     const parsedRun = parsedRuns.get(i);
     if (parsedRun) {
-      const { run, at, parse: fragment } = parsedRun;
-      fragment.doc.forEach((child) => blocks.push(child));
-      for (const span of fragment.body.children!) spans.push(shiftSpan(span, at));
-      for (const f of fragment.fallbacks)
-        fallbacks.push({ ...f, from: f.from + at, to: f.to + at });
-      i = run[1];
-      continue;
+      parts.push(parsedRun);
+      i = parsedRun.end;
+    } else {
+      const orig = pieces[i]!.orig!;
+      parts.push({ block: orig, by: bodyStart + pieces[i]!.from - kids[orig]!.from });
     }
-    const orig = pieces[i]!.orig!;
-    const span = kids[orig]!;
-    const by = bodyStart + pieces[i]!.from - span.from;
-    blocks.push(original.doc.child(orig));
-    spans.push(shiftSpan(span, by));
-    for (const f of byBlock[orig] ?? [])
-      fallbacks.push(by ? { ...f, from: f.from + by, to: f.to + by } : f);
   }
-  return {
-    source,
-    doc: original.doc.type.create(null, blocks),
-    properties: frontmatter ? frontmatter.properties : null,
-    frontmatter,
-    body: { from: bodyStart, to: source.length, children: spans },
-    eol: detectEol(source),
-    fallbacks,
-  };
-}
-
-function shiftSpan(span: Span, by: number): Span {
-  if (by === 0) return span;
-  const out: Span = { from: span.from + by, to: span.to + by };
-  if (span.children) out.children = span.children.map((c) => shiftSpan(c, by));
-  if (span.hints) out.hints = span.hints;
-  return out;
-}
-
-// The original's fallbacks by the top-level block they are in, in their order; null if one is
-// in none.
-function fallbacksByBlock(original: ParseResult): Fallback[][] | null {
-  const kids = original.body.children!;
-  const out: Fallback[][] = [];
-  for (const f of original.fallbacks) {
-    let lo = 0;
-    let hi = kids.length - 1;
-    while (lo <= hi) {
-      const mid = (lo + hi) >> 1;
-      if (kids[mid]!.from <= f.from) lo = mid + 1;
-      else hi = mid - 1;
-    }
-    if (hi < 0 || f.to > kids[hi]!.to) return null;
-    (out[hi] ??= []).push(f);
-  }
-  return out;
+  return assemble(original, source, frontmatter, bodyStart, parts);
 }
 
 function body(

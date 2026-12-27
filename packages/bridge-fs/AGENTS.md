@@ -3,7 +3,8 @@
 The file bridge: keeps the local database an index of a folder of Markdown files and the folder in
 step with operations. The folder is the source of truth (plan §1): everything the bridge writes to
 the database can be rebuilt from the folder and its `.lydie/`. Runs in Node (Electron main, CLI,
-MCP); the bridge reaches the folder only through the files port (see "Files port").
+MCP) and in the browser (the web app's own workspace, a folder in OPFS); the bridge reaches the
+folder only through the files port (see "Files port").
 
 Licence: AGPL-3.0-only.
 
@@ -11,26 +12,32 @@ Licence: AGPL-3.0-only.
 
 `@lydie/store`, `@lydie/markdown`, `@lydie/contract`, `@lydie/runtime` (createRuntime, resolveLink,
 linkKey, targetKey, uuid). External: `yaml` (reads `lydie.id` of .base files), `@parcel/watcher`
-(the Node files only). `client/scripts/check-boundaries.ts` is authoritative and runs in CI.
+(the Node files only), `fractional-indexing` (sort keys), `prosemirror-model` and
+`prosemirror-transform` (open documents' steps). `client/scripts/check-boundaries.ts` is authoritative and runs in CI.
 
 ## Public API (`src/index.ts`)
 
 ```ts
 openVault({ folder, files?, databasePath?, dataDir?, actor?, watch?: boolean | WatchOptions, hooks?,
-            onError?, gettingStarted?, indexInBackground?, extractWorker? })
+            onError?, gettingStarted?, indexInBackground?, indexAfter?, extractWorker? })
   : Promise<Vault>
+// Node: the database, snapshots, device state, git and extraction threads around openVaultWith.
 // files: the folder's VaultFiles (see "Files port"). Default: nodeVaultFiles(realpath(folder),
 // { hooks }). With other files, `folder` only names the workspace (status, the default database
 // path: a hash of the string), `hooks` does nothing and git version history falls back to snapshots.
 Vault = { folder, workspaceId, databasePath, store, runtime, bridge, blob, index: IndexReport,
           indexed: Promise<IndexReport>, gettingStartedId, status(): VaultStatus,
           subscribe(events => …), close() }
-// indexInBackground (desktop only): resolve once the database is open and `.lydie/` read; the
-// folder is indexed after (`indexed`; `index` is all zero until then, status "indexing"). The
-// bridge's queue starts with the index, so operations' file writes, open documents, rescans and
-// settings wait for it; `pathOf` and turning MCP on (vault service) wait too. Callers hold back
-// their own writes until `indexed` (the desktop's VaultManager does for windows): indexing
-// compares the database with the folder, and a change committed meanwhile could be undone. A
+// indexInBackground (the desktop app, and the web app for a folder it opened before): resolve
+// once the database is open and `.lydie/` read; the folder is indexed after (`indexed`; `index` is
+// all zero until then, status "indexing"). The bridge's queue starts with the index, so
+// operations' file writes, open documents, rescans and settings wait for it; `pathOf` and turning
+// MCP on (vault service) wait too. Callers hold back their own writes until `indexed` (the
+// desktop's VaultManager does for windows, the web app's `after-index.ts` for its backend):
+// indexing compares the database with the folder, and a change committed meanwhile could be undone.
+// `indexAfter` (a promise) holds the index back until it settles, with the queue held from the
+// start: the web app passes "the first screen has its data", since index and app share one
+// database connection. A
 // folder opened for the first time while empty is indexed before resolving either way.
 // gettingStarted (desktop only; not the CLI or MCP): when this open writes `.lydie/workspace.json`
 // into a folder that held nothing but system files (.DS_Store, Thumbs.db, …), write the Getting
@@ -59,6 +66,27 @@ extractBody                           // @lydie/markdown's extract in the runtim
 readContent(source), prefixLength(source), deriveId(workspaceId, key)
 ```
 
+`@lydie/bridge-fs/browser` (`src/browser.ts`, no Node imports):
+
+```ts
+openVaultWith({ folder, files, databasePath, openStore, versionFiles, device?, git?, noGit?,
+                extractPool?, workspaceId?, actor?, watch?, onError?, gettingStarted?: mode | false,
+                exports?, indexInBackground? }) : Promise<Vault>
+// What openVault runs (`open-vault.ts`), with the host's parts: `folder` and `databasePath` are
+// names, `openStore` opens the database, `versionFiles` is where snapshots live (outside the
+// folder), `workspaceId` is what a folder opened for the first time gets. No `git`: the setting
+// cannot be turned on (`noGit` says why). `gettingStarted` is the Getting started page's mode.
+handleVaultFiles(directoryHandle) : VaultFiles   // OPFS or a picked folder (see "Files port")
+memoryVaultFiles(initial?), LOCAL_USER, runnableOperations(), BRIDGE_ACTOR
+writeFolderFrom({ store, blob?, workspaceId }, files, versionFiles)   // see "From a database"
+finishFolderFrom(source, vault, { layouts? }), FolderMismatchError
+```
+
+The bridge's own code needs no Node: SHA-256 of files is WebCrypto (`hashOf`), the ids'
+(`deriveId`, synchronous) a small SHA-256 in `hash.ts`; extraction threads come in as
+`extractPool` (`StartExtractPool`); snapshots are written through a `VaultFiles` of their
+directory. `browser.test.ts` opens vaults that way on a fake of OPFS.
+
 `openVault` creates the store (database outside the folder), the runtime (`extract: extractBody`,
 `blob: bridge.blob`, `events`: the bridge) and indexes the folder. The runtime only gets the
 contract operations it has handlers for (`runnableOperations`), so a contract change ahead of the
@@ -73,11 +101,11 @@ is a `VaultFiles` implementation under the same bridge, never a new sync peer (p
 
 ```ts
 VaultFiles = {
-  stat(path): Promise<{ kind: "file" | "dir" | "other"; mtime; size } | null>  // no symlink following
+  stat(path): Promise<{ kind: "file" | "dir" | "other"; mtime; size; id? } | null>  // no symlink following
   list(dir): Promise<{ name; kind }[] | null>       // null: not a readable folder
-  read(path): Promise<{ bytes; mtime; size } | null>
+  read(path): Promise<{ bytes; mtime; size; id? } | null>
   readText(path): Promise<string | null>            // lossy UTF-8
-  write(path, data): Promise<{ mtime; size }>       // atomic, creates parents
+  write(path, data): Promise<{ mtime; size; id? }>  // atomic, creates parents
   move(from, to): Promise<boolean>                  // refuses to overwrite (case-only renames
                                                     // allowed); false: nothing at `from`
   remove(path, { recursive? }?): Promise<void>      // nothing there is fine
@@ -98,18 +126,28 @@ VaultChange = { type: "create" | "update" | "delete"; path } | { type: "rescan" 
   the attachments folder setting) must be `isPlainRelativePath` (meta.ts drops records that are
   not) and pass `contains` before an attachment is read, placed or deleted (`resolveVault` in
   bridge.ts). The Node files resolve symlinks (`resolveInside`); memory files have none.
+- A file's `id` is its identity on its disk: the Node files give `dev:ino:birthtime` (read as
+  bigints, so Windows' 64-bit file ids are exact; the creation time tells a later file given a
+  freed inode apart). It survives renames and in-place edits, not another program's atomic save.
+  Memory and handle files have none, and the bridge then pairs as before.
 - `readFileState(files, path)` adds the text (null when not UTF-8) and SHA-256 to `read`.
 - Implementations: `node-files.ts` (`nodeVaultFiles`: `node:fs`, temp file + fsync + rename,
-  `WriteHooks` for crash tests, @parcel/watcher with native ignores) and `memory-files.ts`
-  (`memoryVaultFiles`: case-sensitive names, strictly increasing mtimes, no symlinks). `files.test.ts` runs one
-  contract against both; `memory.test.ts` runs the bridge's main paths on memory files, with a
-  `folder` that does not exist on disk.
+  `WriteHooks` for crash tests, @parcel/watcher with native ignores), `memory-files.ts`
+  (`memoryVaultFiles`: case-sensitive names, strictly increasing mtimes, no symlinks) and
+  `handle-files.ts` (`handleVaultFiles`: File System API directory handles; atomic writes are
+  `createWritable()`, which replaces the file on `close`; `move()` where the handle has it, else
+  copy and delete; `watch` hears only its own writes, so one page at a time writes a folder;
+  folders' mtime is 0). `files.test.ts` runs one contract against all of them, the handles on
+  `fake-handles.ts` (an in-memory `FileSystemDirectoryHandle`, with and without `move`); the web
+  app's e2e runs them on real OPFS. `memory.test.ts` runs the bridge's main paths on memory
+  files, with a `folder` that does not exist on disk.
 - The shape follows `@lydie/platform`'s `WorkspaceFiles` (relative paths, stat/list/read/write/
   rename/delete/watch), so an adapter from it is thin: `move` = stat + `rename`, `removeIfEmpty` =
   `list` + `delete`, `watch` maps `FileChange` one to one. bridge-fs does not depend on platform.
-- Outside the port, on purpose: the database, snapshots (`version-store.ts`, beside the database),
-  git (`git-versions.ts`, needs the folder on this disk), `exportsTo` (a directory the CLI saves
-  zips to) and `vault.ts`'s Node wiring (realpath, data directory).
+- Outside the folder's port, on purpose: the database, snapshots (`version-store.ts`, beside the
+  database, through a `VaultFiles` of their own directory), git (`git-versions.ts`, needs the
+  folder on this disk), `exportsTo` (a directory the CLI saves zips to) and `vault.ts`'s Node
+  wiring (realpath, data directory, device state).
 
 ## On-disk rules
 
@@ -131,7 +169,7 @@ VaultChange = { type: "create" | "update" | "delete"; path } | { type: "rescan" 
   writes keep the frontmatter bytes, the file's line endings (new lines get CRLF in CRLF files) and
   its final newline. Nothing is written when the content is unchanged.
 - **Ids** (`ids.ts`): `.lydie/ids.json[key]` > an `id:` in the frontmatter (a UUID; a ULID from before November 2026 reads as the same id) > `deriveId(workspace,
-  key)`. Only documents Lydie creates get `id:` (plan §3). Pristine notes are never rewritten: a
+key)`. Only documents Lydie creates get `id:` (plan §3). Pristine notes are never rewritten: a
   rename of one is recorded in `.lydie/ids.json`, which holds only ids that differ from the default.
 - **Order**: siblings sort by name (natural, case-insensitive) unless `.lydie/order.json` lists the
   folder; then the listed names come first in that order. The bridge writes a folder's list only when
@@ -162,11 +200,15 @@ VaultChange = { type: "create" | "update" | "delete"; path } | { type: "rescan" 
   (`native-watch.ts`, also the desktop app's own, as `@lydie/bridge-fs/native-watch`) uses
   @parcel/watcher's `windows` backend there, so it never probes for Watchman, and keeps a folder's
   subscription until the process ends: ending one can crash it (parcel-bundler/watcher#262). Never
-  call the library's `unsubscribe` directly.
+  call the library's `unsubscribe` directly. After the library reports an error (it may have
+  ended the subscription), the watcher passes the error on, which asks the bridge for a rescan,
+  and subscribes again, backing off to one try every 30 s while that fails. Once it listens again
+  it passes the error on once more, so a rescan covers what changed in between.
 
 ## Databases (`databases.ts`)
 
-- A database is a folder plus `<Folder>/<Folder>.base` (contract's `toBase`/`fromBase`). A database
+- A database is a folder plus `<Folder>/<Folder>.base` (contract's `toBase`/`fromBase`), which is
+  where Lydie writes one, or a file kept elsewhere (below). A database
   created in Lydie is a folder only (no `<Folder>.md` unless it gets a body); its id goes to
   `.lydie/ids.json` and to `lydie.id` in the .base file.
 - **Write:** on every `database.changed` (and when the folder moves or is restored), the bridge
@@ -174,22 +216,72 @@ VaultChange = { type: "create" | "update" | "delete"; path } | { type: "rescan" 
   `config.extra`. Renaming the folder renames the file, rewrites `file.inFolder(…)`, rewrites
   `![[X.base]]` embeds in other files, and the rows whose relation/file values point into it.
   `database.delete` moves the file to `.trash/<Folder>/`; `database.restore` writes it again.
+- **Files kept elsewhere** (`basePaths`, `adoptBase`): a `.base` file anywhere else, under any
+  name, whose filter names a folder (`baseTargetOf`: the contract's `baseMembership`) makes that
+  folder a database when it has no file of its own; the first by path wins. The target is the
+  live folder its `lydie.id` names, else the one its filter names. The bridge reads and writes
+  it where it is and never moves, renames or duplicates it: `basePathOf(entry)` is the one place
+  that says where a database's file is. The map is in memory (every open finds the files
+  again) and follows moves made in Lydie (`rekey`). `<Folder>/<Folder>.base` appearing replaces
+  it. `syncBases` places every file of a rescan before giving a database up, so a file moved
+  between folders keeps its database. Embeds of such a database (`![[Books.base]]`) are not
+  rewritten when its folder is renamed, since they name the file; one whose file name is not the
+  folder's title does not resolve in Lydie (links resolve by title).
 - **Read** (open, watcher, full rescan): a folder whose `<Folder>.base` exists (or, after a rename by
-  another program, a .base naming the folder's document in `lydie.id`) is a database. The file is
+  another program, the file named after the folder it still names, with the folder's document
+  in `lydie.id`) is a database. The file is
   applied with `fromBase` (+ `.obsidian/types.json`) and `database.setDefinition` when it differs
   from the database; native keys win. A file seen for the first time gets property/view ids derived
   from the document id (no write, so a pristine Obsidian vault stays byte-identical and a rebuild
   gives the same ids); ids minted for things added later in Obsidian are written back. A database
-  whose file is gone becomes a page again (`database.delete`). `.base` files outside such folders are
-  ignored.
+  whose file is gone becomes a page again (`database.delete`). A `.base` file that names no folder
+  (a base over tags) is ignored. A file Lydie wrote whose filter names another folder than its
+  database's (the folder moved in another program) is written again.
 - **Row values:** frontmatter ⇄ `properties` through `fromFileValue`/`toFileValue` for relation and
   files properties (`"[[Path/Title]]"` ⇄ ids; unresolved links stay as written). Other types are the
   frontmatter values as they are (option names, numbers, dates, lists). After a rescan that adds
-  or moves documents, `resolveRowLinks` resolves values that are still links (`doc.setProperties`
-  as the bridge), so a row read before its target existed catches up. Which rows hold such
-  values, and the file name each waits for, is kept from every operation's events (`rowLinks`,
-  built from the rows the first time; dropped on `database.changed`), so only rows naming an
-  arrived document are read. Bare titles resolve through an index of entries by file name.
+  or moves documents, and after Lydie creates or moves one, `resolveRowLinks` resolves values that
+  are still links (`doc.setProperties` as the bridge), so a row read before its target existed
+  catches up (Obsidian's rule: a link to nothing resolves once a note of that name appears). Which
+  rows hold such values, and the file name each waits for, is kept from every operation's events
+  (`rowLinks`, built from the rows the first time; dropped on `database.changed`), so only rows
+  naming an arrived document are read. Bare titles resolve through an index of entries by file name.
+- **Ids are the truth, paths a rendering of them** (lydiehq/lydie#123). Whenever documents move
+  (rename, move, a folder or collection with them, restore from the trash, a move by another
+  program or while closed), `relinkRows` writes the relation and file values of every row that
+  points at them (moved rows too) from the ids: only frontmatter, nothing when the text is the
+  same. On a move in Lydie this runs before body links are rewritten (`rewriteLinksTo`), whose
+  read-back would otherwise take a stale path for the value. Reading back a file the bridge wrote
+  (`landed`, `applyContent(…, own)`) never replaces ids: a value the file holds as rendered from
+  them, or with links to nothing in their place (another program's stale edit merged into the
+  write), keeps the ids and the file is written again (`staleLinks`). Files edited elsewhere are
+  read as written. Tests: `relations.test.ts`.
+- **Two-way relations** (lydiehq/lydie#124): both ends of a pair agree in the database and in
+  both files, whatever wrote the value. The rule is the runtime's ("Two-way relations" in
+  @lydie/runtime's AGENTS.md); the bridge only feeds it what files say and writes the files it
+  changed:
+  - Files edited elsewhere are applied with `doc.setProperties` and `doc.create`, which carry a
+    row's change to the other end. The bridge writes no file for its own operations, so the rows
+    they changed (`synced`, from its own `doc.propertiesChanged` events, less the rows whose file
+    was just applied) are written at the end of the rescan, the write batch or the index
+    (`flushSynced`).
+  - When one rescan applies several rows whose two-way values changed (`relationEdits`), a link
+    either of them lists is put back afterwards (`unionEdits`), so the result does not depend on
+    the order the files were read in: an edge follows the file that changed it, and when both ends
+    were edited, a link either still lists stays.
+  - Open and rebuild (`reconcilePairs`, after `indexDatabases`): one read of each paired
+    database's rows, `reconcileTwoWay` with `changed` = rows read from files whose two-way values
+    differ from what the database held, then one `database.setValues { exact }` per database with
+    the rows that change. So an edit made while closed drives the other end, a rebuild is a union,
+    and pairs an older version left one-sided are repaired on the next open.
+  - Writing a row keeps the links its file has where they still name the same documents by
+    Obsidian's reading (`fileProperties` with the file's frontmatter): a value that agrees is not
+    rewritten (`Project: "[[Project X]]"` stays a scalar with a bare title), and a link added to a
+    list leaves the other items as written. Stale paths are written anew from the ids.
+  - Reading a relation value, a link's name prefers a page of the relation's database
+    (`idForValue`), as the runtime does when a relation adopts values rows already hold.
+  - A file deleted elsewhere is purged; the other end keeps its link (as Obsidian keeps a link to a
+    deleted note, and as purging through the API does). Tests: `two-way.test.ts`.
 - **Relation targets:** a .base file names a relation's target database by id. A database folder
   can have another document id here than in the file: it was indexed while another Lydie process
   was still writing the folder, or the folder was copied without `.lydie/`. When the id names no
@@ -205,18 +297,20 @@ VaultChange = { type: "create" | "update" | "delete"; path } | { type: "rescan" 
   it reports meanwhile waits for the index on the queue, as one batch, so a change made while
   indexing is not missed; `status.watching` is true once both are done): scan, compare
   with `file_index` (mtime+size, then sha256), read what changed, pair
-  vanished and new files by hash (renames while closed keep their ids), write the database directly
+  vanished and new files by hash, id, then file id (renames while closed keep their ids), write the database directly
   in a few transactions, resolving links in memory with the runtime's own `resolveLink`.
 - **Watch** (the port's `watch`, debounced; delete-only batches wait `renameWindowMs` for the other half
   of a rename): rescan the reported paths, pair renames by hash, then by id, folders by their
   contents, and apply the difference as operations by `BRIDGE_ACTOR` (`history: false`: journaled
-  for session undo, never on an undo stack).
+  for session undo, never on an undo stack). The file index is recorded once per batch, after
+  the operations.
   One half of a move can be reported long before the other, and a scan lists folders one after
   another, so a file moved meanwhile can be found nowhere or twice. A document is purged, or a file
   that matches one becomes a new document, only after a scan of the whole folder that began when the
   old place was already empty (`mayHaveMoved`; the index does the same). An ordinary delete takes
   that one scan. A note edited and moved before the bridge saw either, with no `id:` in its file,
-  has nothing to be recognised by: it is a new document.
+  is recognised by its file id (`VaultStat.id`, kept in `file_index.hash` after the content hash)
+  where the port has one and the file was edited in place; otherwise it is a new document.
 - **Operations → files**: the runtime's events port. For each touched document the bridge makes the
   files match the database, then resolves, so an operation completes when its files landed. Those
   tasks jump ahead of queued watcher batches; while a document has unwritten changes, a watcher
@@ -237,15 +331,23 @@ VaultChange = { type: "create" | "update" | "delete"; path } | { type: "rescan" 
   is changed, and writing it merges both or recreates the file. Never decide this by comparing the
   database with a parse of the file: they differ in rightful ways (key order, relation ids and
   links), and a wrong answer brings back a note someone deleted. After reopening nothing is pending,
-  so the folder wins. A `.base` file that did not change since it was last read or written never
-  replaces a definition that did (`agreedBases`).
+  so the folder wins. A document whose file could not be written (the write failed) stays
+  pending (`unwritten`) and is written again with the next write batch. A `.base` file that did
+  not change since it was last read or written never replaces a definition that did
+  (`agreedBases`).
 - **Own writes** are recognised by hash (the index is updated before the watcher reports them).
 - **Writing over an external change** the bridge has not processed yet: three-way merge with the last
   agreed text (`merge3`); a true conflict keeps the disk version in the file, writes the other one to
   `<name>.conflict-<UTC time>.md` (indexed as a new document), and flags the document with
-  `store.conflicts.set({ kind: "file", details: FileConflict })`.
+  `store.conflicts.set({ kind: "file", details: FileConflict })`. The merge is written back to
+  the database (`landed`) through `unlessPending`, not counting the batch being written: if
+  another operation committed on the document meanwhile, nothing is written back, the entry's
+  agreed text goes back to what the database stood for, and that operation's write merges the
+  file with it three ways.
 - **Rename/move** rewrites links in other files (and relative links in the moved file) with
-  `rewriteLinks`, touching only link bytes.
+  `rewriteLinks`, touching only link bytes, after rows' relation values were written from their
+  ids (see "Databases"). Body links are not rewritten after a move by another program (as in
+  Obsidian); relation values are.
 
 ## Open documents (S2)
 
@@ -258,6 +360,10 @@ goes to the conflict copy, `onConflict` fires and the steps bring the editor to 
 
 The session keeps the parse of the last agreed text (each `save`'s verification parse) as the
 next save's original, so a save parses only what it wrote.
+
+Several editors (windows) can have one document open: each has its own session, a save by one
+reaches the others as steps, and `close` ends only its own. Once the file is deleted or the
+document purged (`onClosed("deleted")`) a session's saves write nothing.
 
 Ordering over the vault service (LYD-254, `serve.ts`):
 
@@ -272,6 +378,20 @@ Ordering over the vault service (LYD-254, `serve.ts`):
   Main applies one only when its copy is exactly that document: no steps sent since and no update
   dropped. Otherwise the update is dropped and the save answers `stale`; the client then sends the
   whole document. Typing in a 2,000-block note sends about 200 bytes per pause instead of 1.2 MB.
+
+## From a database (`from-database.ts`)
+
+A workspace that lived only in a database (the browser's, before it was a folder) moves into an
+empty folder: `writeFolderFrom` writes the live documents with the workspace export (ids in
+`id:`, `.lydie/` as the export writes it), the trash as the bridge keeps it (each trashed subtree
+under `.trash/` with its roots at the top, every document in `.lydie/trash.json`, roots with
+`parentId` and `sortKey`, its ids and order merged into `ids.json` and `order.json`), and the
+snapshots into `versionFiles`. A vault then indexes the folder, and `finishFolderFrom` checks it
+against the database (ids, parents, titles, trashed or not, properties, bodies, live order; a
+title only as the folder format writes it: `fileNameFor`, a "Name 1" for a taken name) and throws
+`FolderMismatchError` on a difference; it then copies favorites, threads and the named window layouts.
+Activity and undo history stay behind. The caller keeps the database until this resolves, and
+starts again from an empty folder after an interruption (`from-database.test.ts`).
 
 ## Exports
 
@@ -303,7 +423,11 @@ watcher) and checks that every edit is on disk and that database and folder agre
 
 - Frontmatter links and relation values are indexed as links with `sourceProperty` (LYD-201;
   `INDEX_VERSION` "b3"). A relation keeps its target while that document is in the trash.
+- Rows in the trash are not relinked when their targets move; restoring one writes its values
+  again. A rebuild (database deleted) can only read relation paths as the files have them.
 - A trashed database comes back from a rebuild as a database (`indexTrashedDatabases`, LYD-214).
+  One whose .base file is kept outside its folder comes back as a page, and restoring a
+  trashed one after a restart writes `<Folder>/<Folder>.base` beside the file kept elsewhere.
 - The bridge no longer trims the upload queue: local stores keep none (LYD-169).
 - A first index parses Markdown on up to 4 threads, but the database writes stay in one: the full
   multilingual help vault (6.5k files, 35 MB) takes ~8 s cold; 10k small notes ~2.2 s; warm
@@ -348,13 +472,13 @@ watcher) and checks that every edit is on disk and that database and folder agre
   longest gap 895 → 63 ms; 10k notes (background): 3.5 → 2.2 s, 236 → 75 ms. In the desktop app
   (help vault): indexed in 11.9 → 6.1 s, longest wait of a window's request 635 → 63 ms.
 
-## Version history (`version-store.ts`, `git-versions.ts`, wiring in `vault.ts`)
+## Version history (`version-store.ts`, `git-versions.ts`, wiring in `open-vault.ts`)
 
 The vault gives the runtime one `Versions` port (plan §4, "One mechanism per job"); the
 `versionHistory` folder setting chooses what answers it. `vault.versionHistory()` is what is in use.
 
 - **snapshots** (default): @lydie/runtime's `createSnapshotVersions` over `createFileVersionStore`.
-  Files live beside the database, outside the folder (`<database path without .sqlite>.versions/`:
+  Files live beside the database, outside the folder (Node: `<database path without .sqlite>.versions/`:
   `<doc id>.json` and `<doc id>/<version id>.md`), so they are never notes, are not synced by
   iCloud or Dropbox, and survive a rebuilt database. A purged document's versions are deleted.
   Every body save records a version, so the store writes a document's files at once only when

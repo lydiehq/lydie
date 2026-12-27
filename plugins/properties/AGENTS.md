@@ -23,7 +23,7 @@ Licence: AGPL-3.0-only.
 
 **Shared properties belong to collections; a page outside one has its own frontmatter keys.** A
 collection (a `database` in the code) is a page whose sub-pages share properties and views. It is
-made as a collection ("New collection", the slash item, "New sheet", a CSV import) and stays one:
+made as a collection ("New collection", the slash item, a CSV import) and stays one:
 nothing here turns a page into a collection or back (the `database.create { documentId }` and
 `database.delete` operations remain for agents and the API, not for this UI). A page outside a
 collection keeps its own keys: properties added there are that page's frontmatter, nothing else's.
@@ -112,9 +112,9 @@ and formulas are not suggested (their settings point at other properties).
 
 ## Tests
 
-`bun test`: `infer.test.ts`, `collection.test.ts`, `PropertyEditor.test.tsx` (the shared editors
-in a DOM), `SharedRow.test.tsx` (LYD-247), `Layouts.test.tsx` (pinned/hidden by a page's kind, the editor) and `Collections.test.tsx` (fake backend: nothing for a
+`bun test`: `infer.test.ts`, `collection.test.ts`, `SharedRow.test.tsx` (LYD-247), `Layouts.test.tsx` (pinned/hidden by a page's kind, the editor) and `Collections.test.tsx` (fake backend: nothing for a
 loose page without frontmatter, frontmatter editable, a key added to a loose page (never its parent
 made a collection), move into a collection, a key added to a connected folder's page (no move),
-"Not in …" and "Add to collection", catalogue suggestions). End to end: the "properties panel" test in
-`apps/web/e2e/databases.e2e.ts`.
+"Not in …" and "Add to collection", catalogue suggestions). The shared editors themselves
+are tested in `@lydie/plugin-api` (`src/databases/PropertyEditor.test.tsx`). End to end: the
+"properties panel" test in `apps/web/e2e/databases.e2e.ts`.

@@ -1,11 +1,12 @@
 // Tokens encrypted with Electron's safeStorage (Keychain on macOS, DPAPI on Windows, the Secret
 // Service/KWallet on Linux) and stored as base64 in userData/secrets.json.
 import { readFileSync } from "node:fs";
-import { mkdir, rename, writeFile } from "node:fs/promises";
-import { dirname } from "node:path";
 
 import { PlatformError } from "@lydie/platform";
 import { safeStorage } from "electron";
+
+import { fileWriter } from "./file-writer.ts";
+import type { FileWriter } from "./file-writer.ts";
 
 // Answered without touching the keychain, so startup never triggers an OS prompt. Linux without
 // a keyring falls back to a hard-coded key, which is not secure storage.
@@ -25,9 +26,10 @@ const NO_KEYCHAIN =
 
 export class SecretStore {
   private values: Record<string, string>;
-  private writing: Promise<void> = Promise.resolve();
+  private readonly writer: FileWriter;
 
-  constructor(private readonly file: string) {
+  constructor(file: string) {
+    this.writer = fileWriter(file, { mode: 0o600 });
     try {
       this.values = JSON.parse(readFileSync(file, "utf8")) as Record<string, string>;
     } catch {
@@ -69,12 +71,6 @@ export class SecretStore {
   }
 
   private persist() {
-    const data = JSON.stringify(this.values);
-    this.writing = this.writing.then(async () => {
-      await mkdir(dirname(this.file), { recursive: true });
-      await writeFile(`${this.file}.tmp`, data, { mode: 0o600 });
-      await rename(`${this.file}.tmp`, this.file);
-    });
-    return this.writing;
+    return this.writer.write(JSON.stringify(this.values));
   }
 }

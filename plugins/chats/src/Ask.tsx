@@ -11,6 +11,8 @@ import { Composer } from "./Composer.tsx";
 import { dock, dockKey } from "./dock.ts";
 import type { Docked } from "./dock.ts";
 import { mentionItems, mentionsIn, mentionText } from "./mentions.ts";
+import { startChat } from "./start-chat.ts";
+import type { Started } from "./start-chat.ts";
 import { LAST_OPTIONS_KEY } from "./Start.tsx";
 
 export function AskBox({ close }: { close: () => void; props: unknown }) {
@@ -34,11 +36,11 @@ function Ask({ close, agents }: { close: () => void; agents: AgentsApi }) {
     LAST_OPTIONS_KEY,
     {},
   );
-  const [docked, setDocked] = useDeviceSetting<Docked[]>(dockKey(app.workspace.workspaceId), []);
   // Null until the person has typed: the box starts with the open page mentioned.
   const [typed, setTyped] = useState<string | null>(null);
   const [mentions, setMentions] = useState<ChatMention[]>([]);
   const [sending, setSending] = useState(false);
+  const [started, setStarted] = useState<Started | null>(null);
   const field = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
@@ -69,16 +71,18 @@ function Ask({ close, agents }: { close: () => void; agents: AgentsApi }) {
     const message = text.trim();
     if (!message || sending) return;
     setSending(true);
-    void agents
-      .create(agentId, chosen)
-      .then(async (chat) => {
-        await agents.send({
-          chatId: chat.id,
-          agentId,
-          text: message,
-          mentions: mentionsIn(message, here ? [here, ...mentions] : mentions),
-        });
-        setDocked(dock(docked, chat.id));
+    void startChat(agents, {
+      started,
+      onCreated: setStarted,
+      agentId,
+      options: chosen,
+      text: message,
+      mentions: mentionsIn(message, here ? [here, ...mentions] : mentions),
+    })
+      .then((chatId) => {
+        // Read now: the box may have closed, and the dock changed, while this was on its way.
+        const key = dockKey(app.workspace.workspaceId);
+        app.storage.set(key, dock(app.storage.get<Docked[]>(key) ?? [], chatId));
         close();
       })
       .catch((error: unknown) => {

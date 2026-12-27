@@ -124,8 +124,6 @@ export const ROLLUP_FUNCTIONS = [
 export const RollupFunction = z.enum(ROLLUP_FUNCTIONS).meta({ id: "RollupFunction" });
 export type RollupFunction = z.infer<typeof RollupFunction>;
 
-// ---- Filters
-
 export const FILTER_OPS = [
   "eq",
   "neq",
@@ -251,7 +249,7 @@ export const RollupConfig = z
   .meta({ id: "RollupConfig" });
 export type RollupConfig = z.infer<typeof RollupConfig>;
 
-// ---- Automations and buttons
+// Automations and buttons
 //
 // Rules a collection keeps: when a page is added or a value changes (automations), or when a
 // button is pressed, do these actions. An action is carried out as the operations it stands for
@@ -421,8 +419,6 @@ export const DatabaseProperty = z
   })
   .meta({ id: "DatabaseProperty" });
 export type DatabaseProperty = z.infer<typeof DatabaseProperty>;
-
-// ---- Views
 
 export const VIEW_TYPES = ["table", "board", "list", "calendar", "chart"] as const;
 export const ViewType = z.enum(VIEW_TYPES).meta({ id: "ViewType" });
@@ -612,14 +608,6 @@ export const DatabaseView = z
   .meta({ id: "DatabaseView" });
 export type DatabaseView = z.infer<typeof DatabaseView>;
 
-// What a row is. "pages" (the default, and what an absent value means): every row is a page with
-// a body and sub-pages of its own. "records": a sheet, whose rows have a title and values only.
-// A record is still a document under the database, so membership and queries are the same; it
-// takes no body and no sub-pages. Set when the database is created; after that only a whole
-// definition (`database.setDefinition`, a .base file's `lydie.rows`) carries it.
-export const DatabaseRows = z.enum(["pages", "records"]).meta({ id: "DatabaseRows" });
-export type DatabaseRows = z.infer<typeof DatabaseRows>;
-
 // Where a database's rows come from besides being written here: a connector (a feed such as a
 // Letterboxd diary, or a lookup such as Open Library) and its settings. The connector is a client
 // feature; the contract only stores which one and its settings (`.base`: `lydie.source`). Settings
@@ -691,8 +679,6 @@ export function pageLayoutOf(
 
 export const DatabaseConfig = z
   .object({
-    // Absent: "pages" (so configs written before sheets read as they were).
-    rows: DatabaseRows.optional(),
     // Absent: every property shown, in order.
     pageLayouts: PageLayouts.optional(),
     // Absent: none. Run in order, by the runtime, inside the operation that set them off.
@@ -711,11 +697,6 @@ export const DatabaseConfig = z
   })
   .meta({ id: "DatabaseConfig" });
 export type DatabaseConfig = z.infer<typeof DatabaseConfig>;
-
-// True for a sheet: a database whose rows are records.
-export function isSheet(config: Pick<DatabaseConfig, "rows"> | null | undefined): boolean {
-  return config?.rows === "records";
-}
 
 // id = the database document's id. Deleting it (database.delete) turns the database back into a
 // page; the rows stay as its child pages and the definitions stay for database.restore.
@@ -770,8 +751,6 @@ export const DefinitionInput = z.object({
 });
 export type DefinitionInput = z.infer<typeof DefinitionInput>;
 
-// ---- Query results
-
 // A cell of a computed column for one row: relation targets with titles, rollup and formula
 // results. Stored values are read from `row.properties[property.key]`.
 export const RelatedRow = z.object({ id: Uuid, title: z.string() }).meta({ id: "RelatedRow" });
@@ -795,6 +774,13 @@ export const ViewRow = z
   .meta({ id: "ViewRow" });
 export type ViewRow = z.infer<typeof ViewRow>;
 
+// propertyId → the value of the view's summary of that column (config.summaries). Only summaries a
+// backend computes are present (see engineSummarizes); a reader computes any other from the rows.
+export const ViewSummaries = z
+  .record(z.string(), z.union([z.number(), z.string(), z.null()]))
+  .meta({ id: "ViewSummaries" });
+export type ViewSummaries = z.infer<typeof ViewSummaries>;
+
 export const ViewGroup = z
   .object({
     key: GroupKey,
@@ -802,6 +788,9 @@ export const ViewGroup = z
     count: z.number().int().min(0),
     // Position of the group's first row in the full ordered result.
     start: z.number().int().min(0),
+    summaries: ViewSummaries.optional().describe(
+      "The view's summaries over this group's pages, when asked for and the view is not sub-grouped.",
+    ),
   })
   .meta({ id: "ViewGroup" });
 export type ViewGroup = z.infer<typeof ViewGroup>;
@@ -812,6 +801,10 @@ export const ViewResult = z
     offset: z.number().int().min(0),
     rows: z.array(ViewRow),
     groups: z.array(ViewGroup),
+    summaries: ViewSummaries.optional().describe(
+      "The view's summaries (config.summaries) over all its pages, each page once. Absent when " +
+        "the backend does not compute them; a summary missing from it was not computed.",
+    ),
     hasMore: z
       .boolean()
       .optional()

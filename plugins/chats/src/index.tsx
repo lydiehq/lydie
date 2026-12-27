@@ -5,15 +5,20 @@
 import { definePlugin } from "@lydie/plugin-api";
 import { AddRegular, Chat3Regular } from "@lydie/plugin-api/ui";
 
-import { AskBox } from "./Ask.tsx";
 import { chatIdOf, newChat, saveAsPage } from "./chat.ts";
-import { ChatTabTitle, ChatView } from "./ChatView.tsx";
 import { ChatDock } from "./Dock.tsx";
-import { RevealOverlay, WritingTabTitle, WritingView } from "./Follow.tsx";
+import { RevealOverlay, WritingTabTitle } from "./Follow.tsx";
+import {
+  AskBox,
+  ChatsSettingsPage,
+  ChatStart,
+  ChatView,
+  preloadChatsUi,
+  WritingView,
+} from "./lazy.tsx";
 import { revealExtension } from "./reveal.ts";
-import { ChatsSettingsPage } from "./SettingsPage.tsx";
 import { ChatsSection } from "./Sidebar.tsx";
-import { ChatStart } from "./Start.tsx";
+import { ChatTabTitle } from "./TabTitle.tsx";
 
 export const chatsPlugin = definePlugin({
   id: "chats",
@@ -21,6 +26,7 @@ export const chatsPlugin = definePlugin({
   description: "Talk to an agent on this computer about your notes, and watch it work in them.",
   permissions: ["agents"],
   activate(ctx) {
+    if (ctx.app.services?.agents) preloadChatsUi();
     ctx.views.register({
       path: "/chats/:id",
       component: ChatView,

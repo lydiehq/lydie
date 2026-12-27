@@ -3,9 +3,10 @@
 // in) and its CSV (properties the others hide), then each row's values. What has no equivalent becomes the closest type that
 // keeps the values, with a warning: formulas and rollups keep their results, people their names.
 
+import { plural } from "@lydie/plugin-api";
 import type { PropertyConfigInput, PropertyType, PropertyValue } from "@lydie/plugin-api/databases";
 import { inferColumn, parseNumberText } from "@lydie/plugin-api/grid";
-import { importFileRef, newImportId } from "@lydie/plugin-api/import";
+import { importFileRef, importName, newImportId } from "@lydie/plugin-api/import";
 import type { ImportDatabase, ImportProperty } from "@lydie/plugin-api/import";
 
 import { parseNotionDate } from "./dates.ts";
@@ -38,6 +39,8 @@ export type SchemaContext = {
   pageOfNotionId(id: string): string | null;
   // The database a plan page is a row of, or null.
   databaseOf(pageId: string): string | null;
+  // Rows with this title whose Notion id the export does not say (a CSV line without a page).
+  rowsTitled(title: string): readonly string[];
   // The only database with this title, or null.
   databaseNamed(title: string): string | null;
   // The plan file for an export path, attached to `pageId`; null when it is not in the export.
@@ -104,7 +107,7 @@ function options(cells: readonly PropertyCell[], type: PropertyType) {
     }
   }
   const list = [...seen.values()].map((o) => ({
-    name: o.name.slice(0, 200),
+    name: o.name,
     color: (COLORS.has(o.color) ? o.color : "default") as "default",
     ...(status ? { group: statusGroup(o.name) } : {}),
   }));
@@ -112,10 +115,16 @@ function options(cells: readonly PropertyCell[], type: PropertyType) {
   return status ? list.sort((a, b) => GROUPS.indexOf(a.group!) - GROUPS.indexOf(b.group!)) : list;
 }
 
+// Names as the collection keeps them, so a value names the option it has.
 const optionsIn = (cell: PropertyCell, type: PropertyType): Option[] => {
-  if (cell.options.length) return cell.options;
-  if (type === "multiSelect") return splitText(cell);
-  return cell.text ? [{ name: cell.text, color: "default" }] : [];
+  const list = cell.options.length
+    ? cell.options
+    : type === "multiSelect"
+      ? splitText(cell)
+      : cell.text
+        ? [{ name: cell.text, color: "default" }]
+        : [];
+  return list.map((o) => ({ ...o, name: importName(o.name, "") })).filter((o) => o.name);
 };
 
 // A list of options written as text (a CSV, people): its parts.
@@ -302,7 +311,7 @@ export function buildDatabase(input: DatabaseInput, ctx: SchemaContext): BuiltDa
     if (type === "relation") {
       const counts = new Map<string, number>();
       for (const cell of column.cells) {
-        for (const page of linkedPages(cell, ctx)) {
+        for (const page of linkedPages(cell, ctx, null).pages) {
           const db = ctx.databaseOf(page);
           if (db) counts.set(db, (counts.get(db) ?? 0) + 1);
         }
@@ -327,9 +336,8 @@ export function buildDatabase(input: DatabaseInput, ctx: SchemaContext): BuiltDa
     }
     if (type === "number") Object.assign(config, numberConfig(present.map((c) => c.text)));
 
-    let prefix: string | null = null;
     if (type === "uniqueId") {
-      prefix =
+      const prefix =
         present
           .map((c) => /^([A-Za-z][A-Za-z0-9]*)-\d+$/.exec(c.text.trim())?.[1])
           .find(Boolean)
@@ -337,11 +345,22 @@ export function buildDatabase(input: DatabaseInput, ctx: SchemaContext): BuiltDa
       if (prefix) config.prefix = prefix;
     }
 
+    let missing = 0;
     const converted: (PropertyValue | undefined)[] = column.cells.map((cell, index) => {
       if (!cell) return undefined;
+      if (type === "relation") {
+        const linked = linkedPages(cell, ctx, relationTarget);
+        missing += linked.missing;
+        return [...new Set(linked.pages)];
+      }
       const row = input.rows[index]!;
       return valueOf(type, cell, row, ctx, (message) => warnOnce(`“${column.name}”: ${message}`));
     });
+    if (missing) {
+      warnOnce(
+        `“${column.name}”: ${plural(missing, "linked page")} not in the export ${missing === 1 ? "was" : "were"} left out.`,
+      );
+    }
 
     if (type === "date") {
       const dates = converted.filter((v): v is string => typeof v === "string");
@@ -351,7 +370,7 @@ export function buildDatabase(input: DatabaseInput, ctx: SchemaContext): BuiltDa
 
     properties.push({
       id,
-      name: column.name.slice(0, 200) || "Property",
+      name: importName(column.name),
       type,
       key: uniqueKey(column.name, keys),
       config,
@@ -367,16 +386,27 @@ export function buildDatabase(input: DatabaseInput, ctx: SchemaContext): BuiltDa
   return { database: { titleName, properties }, values };
 }
 
-function linkedPages(cell: PropertyCell | undefined, ctx: SchemaContext): string[] {
-  if (!cell) return [];
-  const out: string[] = [];
-  for (const link of cell.links) {
+// The plan pages a relation's links lead to, by path or Notion id, else by title among rows the
+// export has no id for (only in `database` when it is known). `missing`: links that lead nowhere.
+function linkedPages(
+  cell: PropertyCell | undefined,
+  ctx: SchemaContext,
+  database: string | null,
+): { pages: string[]; missing: number } {
+  const pages: string[] = [];
+  let missing = 0;
+  for (const link of cell?.links ?? []) {
     const page =
-      (link.path ? ctx.pageOf(link.path) : null) ?? ctx.pageOfNotionId(pageIdOf(link.href) ?? "");
-    if (page) out.push(page);
+      (link.path ? ctx.pageOf(link.path) : null) ??
+      ctx.pageOfNotionId(pageIdOf(link.href) ?? "") ??
+      onlyOne(ctx.rowsTitled(link.text).filter((p) => !database || ctx.databaseOf(p) === database));
+    if (page) pages.push(page);
+    else missing++;
   }
-  return out;
+  return { pages, missing };
 }
+
+const onlyOne = (list: readonly string[]) => (list.length === 1 ? list[0]! : null);
 
 function valueOf(
   type: PropertyType,
@@ -399,7 +429,7 @@ function valueOf(
     }
     case "select":
     case "status":
-      return (cell.options[0]?.name ?? text) || undefined;
+      return optionsIn(cell, type)[0]?.name;
     case "multiSelect":
       return optionsIn(cell, type).map((o) => o.name);
     case "date": {
@@ -416,8 +446,6 @@ function valueOf(
       }
       return date.value;
     }
-    case "relation":
-      return [...new Set(linkedPages(cell, ctx))];
     case "files": {
       const out: string[] = [];
       for (const link of cell.links) {

@@ -31,6 +31,33 @@ export function authMessage(error: unknown, mode: "sign-in" | "sign-up"): string
   return errorMessage(error);
 }
 
+// What the server accepts for a password, as at sign-up.
+export const PASSWORD_MIN = 8;
+export const PASSWORD_MAX = 128;
+
+// Why a new password (typed twice) cannot be sent yet, or null.
+export function newPasswordProblem(next: string, confirm: string): string | null {
+  if (next.length < PASSWORD_MIN) return `Use at least ${PASSWORD_MIN} characters.`;
+  if (next.length > PASSWORD_MAX) return `Use at most ${PASSWORD_MAX} characters.`;
+  if (confirm && next !== confirm) return "The two passwords are not the same.";
+  return null;
+}
+
+// What every reset request answers, whether or not there is an account for the address.
+export const RESET_SENT =
+  "If there's an account for that address, we've sent a link to reset the password. It works for an hour.";
+
+// Changing the password, in plain words.
+export function passwordMessage(error: unknown): string {
+  const e = error as HostedApiError | null;
+  const code = (e?.code ?? "").toUpperCase();
+  if (code === "INVALID_PASSWORD") return "That current password is not right.";
+  if (code === "PASSWORD_TOO_SHORT") return `Use at least ${PASSWORD_MIN} characters.`;
+  if (code === "PASSWORD_TOO_LONG") return `Use at most ${PASSWORD_MAX} characters.`;
+  if (code === "CREDENTIAL_ACCOUNT_NOT_FOUND") return "This account has no password to change.";
+  return errorMessage(error);
+}
+
 // The error code of a password sign-in that also needs a code (AccountApi.signIn).
 export const TWO_FACTOR_REQUIRED = "two_factor_required";
 
@@ -76,28 +103,6 @@ export function providerMessage(errorOrCode: unknown): string | null {
   return "Signing in with Google did not work. Try again.";
 }
 
-export function relativeTime(iso: string | null, now = Date.now()): string {
-  if (!iso) return "never";
-  const seconds = Math.round((new Date(iso).getTime() - now) / 1000);
-  const abs = Math.abs(seconds);
-  const rtf = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
-  if (abs < 45) return seconds <= 0 ? "just now" : "in a few seconds";
-  if (abs < 3600) return rtf.format(Math.round(seconds / 60), "minute");
-  if (abs < 86400) return rtf.format(Math.round(seconds / 3600), "hour");
-  return rtf.format(Math.round(seconds / 86400), "day");
-}
-
-export function bytes(n: number): string {
-  if (n < 1024) return `${n} B`;
-  if (n < 1024 ** 2) return `${(n / 1024).toFixed(1)} KB`;
-  if (n < 1024 ** 3) return `${(n / 1024 ** 2).toFixed(1)} MB`;
-  return `${(n / 1024 ** 3).toFixed(1)} GB`;
-}
-
-export function plural(n: number, one: string, many = `${one}s`): string {
-  return `${n.toLocaleString()} ${n === 1 ? one : many}`;
-}
-
 const VERBS: Record<string, string> = {
   "doc.create": "create a page",
   "doc.rename": "rename a page",
@@ -115,4 +120,25 @@ export function describeRejected(change: RejectedChange): string {
   const reason =
     change.reason.code === "forbidden" ? "you no longer have access" : change.reason.message;
   return `Could not ${verb}: ${reason}`;
+}
+
+// Deleting the account, in plain words. The server names the workspaces in a conflict.
+export function deleteAccountMessage(error: unknown): string {
+  const e = error as HostedApiError | null;
+  switch (e?.code) {
+    case "password_required":
+      return "Enter your password.";
+    case "invalid_password":
+      return "That password is not right.";
+    case "code_required":
+      return "Enter a code from your authenticator app, or a backup code.";
+    case "invalid_code":
+      return "That code is not right.";
+    case "reauthenticate":
+      return "For your safety, sign out and sign in again, then delete your account within 10 minutes.";
+    case "conflict":
+      return `${e.message}. Transfer ownership to another member, or delete the workspace, first.`;
+    default:
+      return errorMessage(error);
+  }
 }

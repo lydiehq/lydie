@@ -13,6 +13,7 @@ import {
 import { useState } from "react";
 
 import { useViewContext } from "../context.tsx";
+import { notifyError } from "../notify.ts";
 import { MenuButtonItem, PopoverButton } from "../ui.tsx";
 
 export function BulkBar({
@@ -37,15 +38,10 @@ export function BulkBar({
     (p) => isEditableType(p.type) && p.type !== "title",
   );
   const rowIds = [...ids];
-  const failed = (error: unknown) =>
-    app.notify({
-      title: "Could not change the pages",
-      description: error instanceof Error ? error.message : String(error),
-      kind: "error",
-    });
+  const failed = notifyError(app, "Could not change the pages");
   // The shared ghost button, recoloured for the dark bar (its overrides win through tailwind-merge).
   const action =
-    "text-surface hover:bg-surface/10 hover:text-surface pressed:bg-surface/15 disabled:opacity-40 [--button-radius:var(--radius-lg)]";
+    "text-surface hover:bg-surface/10 hover:text-surface pressed:bg-surface/15 disabled:opacity-40";
   const bar = (
     // A floating bar at the bottom of the page, as wide as its buttons and at most as wide as a
     // normal page's text column (also on a full-width page), dark on any theme (gray-950 with

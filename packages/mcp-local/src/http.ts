@@ -24,6 +24,9 @@ export type HttpMcpOptions = {
   onBehalfOf?: string;
   // The vault's workspace (tools default to it).
   workspace?: McpWorkspaceRef;
+  // A session with no request open for this long is closed (1 hour): a client that went away
+  // without ending it would otherwise keep its server forever.
+  idleMs?: number;
 };
 
 export type HttpMcpServer = {
@@ -35,6 +38,15 @@ export type HttpMcpServer = {
 };
 
 const MAX_BODY = 8 * 1024 * 1024;
+const IDLE_MS = 60 * 60_000;
+
+type Session = {
+  transport: StreamableHTTPServerTransport;
+  server: Server;
+  // Requests still open (a GET stream stays open while the client listens).
+  open: number;
+  seen: number;
+};
 
 function sameToken(header: string | undefined, token: string): boolean {
   const match = /^Bearer\s+(.+)$/i.exec(header ?? "");
@@ -84,7 +96,20 @@ async function readBody(req: IncomingMessage): Promise<unknown> {
 }
 
 export async function startHttpMcp(options: HttpMcpOptions): Promise<HttpMcpServer> {
-  const sessions = new Map<string, { transport: StreamableHTTPServerTransport; server: Server }>();
+  const sessions = new Map<string, Session>();
+  const idleMs = options.idleMs ?? IDLE_MS;
+  const sweep = setInterval(
+    () => {
+      const now = Date.now();
+      for (const [id, session] of sessions) {
+        if (session.open > 0 || now - session.seen < idleMs) continue;
+        sessions.delete(id);
+        void session.server.close().catch(() => {});
+      }
+    },
+    Math.min(idleMs, 60_000),
+  );
+  sweep.unref();
   const origins = new Set(options.allowedOrigins ?? []);
   let port = 0;
 
@@ -115,7 +140,15 @@ export async function startHttpMcp(options: HttpMcpOptions): Promise<HttpMcpServ
     const body = req.method === "POST" ? await readBody(req) : undefined;
     const sid = req.headers["mcp-session-id"];
     const existing = typeof sid === "string" ? sessions.get(sid) : undefined;
-    if (existing) return existing.transport.handleRequest(req, res, body);
+    if (existing) {
+      existing.open++;
+      existing.seen = Date.now();
+      res.once("close", () => {
+        existing.open--;
+        existing.seen = Date.now();
+      });
+      return existing.transport.handleRequest(req, res, body);
+    }
     if (sid !== undefined) return reply(res, 404, "Unknown session");
     if (req.method !== "POST" || !isInitializeRequest(body)) {
       return reply(res, 400, "Start a session with an initialize request");
@@ -126,7 +159,7 @@ export async function startHttpMcp(options: HttpMcpOptions): Promise<HttpMcpServ
       sessionIdGenerator: () => randomUUID(),
       onsessioninitialized: (id) => {
         sessionId = id;
-        sessions.set(id, { transport, server });
+        sessions.set(id, { transport, server, open: 0, seen: Date.now() });
       },
     });
     const server = createMcpServer(options.runtime, {
@@ -157,6 +190,7 @@ export async function startHttpMcp(options: HttpMcpOptions): Promise<HttpMcpServ
     port,
     sessions: () => [...sessions.keys()],
     async close() {
+      clearInterval(sweep);
       for (const { server } of sessions.values()) await server.close().catch(() => {});
       sessions.clear();
       http.closeAllConnections();

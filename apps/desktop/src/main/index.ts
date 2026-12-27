@@ -5,7 +5,6 @@ import { Worker } from "node:worker_threads";
 // electron-vite's `?modulePath`: the built file's path, a default export oxlint cannot see.
 // oxlint-disable-next-line import/default
 import extractWorkerPath from "@lydie/bridge-fs/extract-worker?modulePath";
-import { createMcpControl } from "@lydie/mcp-local";
 import { DEFAULT_QUICK_CAPTURE, QUICK_CAPTURE_ACTION } from "@lydie/platform";
 import type { AppInfo, Capabilities, OperatingSystem, WorkspaceScope } from "@lydie/platform";
 import { app, BrowserWindow, dialog, globalShortcut, Menu, session, shell } from "electron";
@@ -18,25 +17,22 @@ import type { Clipper } from "./clipper.ts";
 import { registerDiagnosticsService } from "./diagnostics-service.ts";
 import { DownloadTracker } from "./downloads.ts";
 import { saveExportDialog } from "./export-dialog.ts";
+import { flatpakAppId } from "./flatpak.ts";
 import { registerHandlers } from "./handlers.ts";
 import { HostedManager } from "./hosted.ts";
 import { checkDownloadUrl, createOriginPolicy } from "./ipc-validation.ts";
 import { KeepRunning } from "./keep-running.ts";
 import { parseLaunchArgs } from "./launch-args.ts";
 import type { LaunchArgs } from "./launch-args.ts";
+import { registerAppImageScheme } from "./linux-scheme.ts";
 import { reportMeasurements } from "./measure.ts";
-import {
-  applyMenu,
-  attachEditContextMenu,
-  defaultMenu,
-  hideMenuBar,
-  setDockMenu,
-} from "./menus.ts";
+import { applyWindowMenu, attachEditContextMenu, defaultMenu, setDockMenu } from "./menus.ts";
 import { handleAppScheme, registerAppScheme } from "./protocol.ts";
-import { SecretStore, secureStorageExpected } from "./secrets.ts";
+import { SecretStore } from "./secrets.ts";
 import { hardenSessions } from "./security.ts";
 import { ServiceRegistry } from "./services.ts";
 import { ShortcutRegistry } from "./shortcuts.ts";
+import { listenForReturn } from "./sign-in-return.ts";
 import { spellCheckerLanguages } from "./spellcheck.ts";
 import { StateStore } from "./state-store.ts";
 import { loadTrackpad } from "./trackpad.ts";
@@ -45,7 +41,6 @@ import { createUpdater } from "./updater.ts";
 import { noFolder, registerVaultServices, VaultManager } from "./vaults.ts";
 import { preloadPath, WindowManager } from "./windows.ts";
 import type { WindowContext, WindowKind } from "./windows.ts";
-import type { WorkspaceFs } from "./workspace-fs.ts";
 
 // Bundled into one file, so this runs right after Electron loads the main script.
 const mainStartedAt = Date.now();
@@ -78,10 +73,15 @@ if (process.platform === "win32") {
   app.setAppUserModelId(app.isPackaged ? "co.lydie.app" : "co.lydie.app.dev");
 }
 // Linux: the desktop file (electron-builder's `executableName` "lydie"), which the taskbar's icon
-// and `setAsDefaultProtocolClient` (xdg-settings) use.
-if (process.platform === "linux") app.setDesktopName("lydie.desktop");
+// and `setAsDefaultProtocolClient` (xdg-settings) use. Flatpak exports it under the app id.
+const flatpakId = process.platform === "linux" ? flatpakAppId() : null;
+if (process.platform === "linux") app.setDesktopName(`${flatpakId ?? "lydie"}.desktop`);
 
 registerAppScheme();
+
+// Quitting closes databases and watchers and waits for queued file writes: `will-quit` lets the
+// app exit only once that is done.
+type AppPhase = "running" | "closing" | "closed";
 
 // `restoring`: the folder is the last workspace, not one the user asked for; if it cannot be opened,
 // the start screen shows instead of an error.
@@ -132,25 +132,16 @@ if (!app.requestSingleInstanceLock()) {
 }
 
 async function start() {
-  const pendingLinks: string[] = [];
+  let phase: AppPhase = "running";
   let windows: WindowManager | null = null;
   let clipper: Clipper | null = null;
 
-  // Set once the account service exists: takes provider sign-in returns before window routing.
-  let takeSignInLink: ((url: string) => boolean) | null = null;
-  const deliverLink = (url: string) => {
-    if (takeSignInLink?.(url)) return;
-    const target = windows?.focused() ?? windows?.all()[0];
-    if (target) {
-      windows?.send(target, "deep-links:open", url);
-      if (!background) bringToFront(target.win);
-    } else {
-      pendingLinks.push(url);
-    }
-  };
+  // Set once the account service exists. The sign-in return (`lydie://auth/callback`) is the one
+  // link the app acts on; any other brings Lydie forward.
+  let openLink: ((url: string) => void) | null = null;
   app.on("open-url", (event, url) => {
     event.preventDefault();
-    deliverLink(url);
+    openLink?.(url);
   });
   // macOS "Open With" on a folder (and folders dropped on the Dock icon).
   const pendingFolders: string[] = [];
@@ -160,11 +151,19 @@ async function start() {
     if (openFolder) openFolder(path);
     else pendingFolders.push(path);
   });
-  if (app.isPackaged) {
+  // A Flatpak's exported desktop file declares the scheme; xdg-settings cannot reach the host.
+  if (app.isPackaged && !flatpakId) {
     // Windows starts `Lydie.exe -- "<link>"`: after `--` Chromium reads no switches, so a link
     // can never pass one.
     if (process.platform === "win32") {
       app.setAsDefaultProtocolClient(DEEP_LINK_SCHEME, process.execPath, ["--"]);
+    } else if (process.platform === "linux" && process.env.APPIMAGE) {
+      void registerAppImageScheme({
+        appImage: process.env.APPIMAGE,
+        scheme: DEEP_LINK_SCHEME,
+      }).catch((error: unknown) =>
+        console.warn(`[lydie] could not register ${DEEP_LINK_SCHEME}:// links`, error),
+      );
     } else {
       app.setAsDefaultProtocolClient(DEEP_LINK_SCHEME);
     }
@@ -248,10 +247,14 @@ async function start() {
     secrets,
     packaged: app.isPackaged,
     openExternal: (url) => shell.openExternal(url),
-    // Only a packaged app has the lydie:// scheme registered, so only it can receive the return.
+    listenForReturn,
+    // Only a packaged app has the lydie:// scheme registered, so only it can fall back to it.
     signInReturn: app.isPackaged ? `${DEEP_LINK_SCHEME}://auth/callback` : null,
+    onSignedInFromBrowser: () => {
+      const target = windows?.focused() ?? windows?.all()[0];
+      if (target && !background) bringToFront(target.win);
+    },
   });
-  takeSignInLink = (url) => hosted.takeSignInLink(url);
   registerDiagnosticsService(services);
   // Chats with agents (folder windows): each agent is a process of its own, stopped with its vault.
   const agents = createAgents({
@@ -267,7 +270,11 @@ async function start() {
   const vaults = new VaultManager({
     dataDir: app.getPath("userData"),
     onClose: (folder) => agents.closeWorkspace(folder),
-    mcp: (vault) => createMcpControl(vault, { dataDir: app.getPath("userData") }),
+    // The MCP SDK comes with `@lydie/mcp-local`: a chunk of its own, loaded with the first folder.
+    mcp: async (vault) =>
+      (await import("@lydie/mcp-local")).createMcpControl(vault, {
+        dataDir: app.getPath("userData"),
+      }),
     exports: (folder) => saveExportDialog(basename(folder)),
     extractWorker: () => new Worker(extractWorkerPath),
   });
@@ -279,18 +286,9 @@ async function start() {
 
   const trackpad = loadTrackpad(mainDir);
   const capabilities: Capabilities = {
-    kind: "desktop",
     os,
-    canOpenFolder: true,
-    canWatchFolder: true,
-    multipleWindows: true,
-    nativeMenus: true,
     customTitleBar: os === "macos",
-    secureStorage: secureStorageExpected(),
     updater: updater.state().status !== "disabled",
-    deepLinks: app.isPackaged,
-    services: true,
-    globalShortcuts: true,
     ...(trackpad ? { trackpad: true } : {}),
   };
 
@@ -305,9 +303,11 @@ async function start() {
 
   const grantedFolders = new Set(store.recentFolders().map((folder) => folder.id));
 
-  const openWindow = async (scope: WorkspaceScope, kind: WindowKind, fs?: WorkspaceFs) => {
+  // Nothing opens once quitting began: its vault would never be closed.
+  const openWindow = async (scope: WorkspaceScope, kind: WindowKind) => {
+    if (phase !== "running") return null;
     try {
-      return await windows!.open(scope, kind, fs ? { fs } : {});
+      return await windows!.open(scope, kind);
     } catch (error) {
       console.error("[lydie] could not open window", error);
       dialog.showErrorBox("Could not open window", (error as Error).message);
@@ -315,22 +315,21 @@ async function start() {
     }
   };
   const openLaunchRequest = async (request: LaunchRequest) => {
+    if (phase !== "running") return null;
     const kind: WindowKind = request.diagnostics ? "diagnostics" : "app";
     let scope: WorkspaceScope = { kind: "none" };
-    let fs: WorkspaceFs | undefined;
     if (request.folder) {
       try {
         const local = await windows!.localScope(resolve(request.folder));
-        grantedFolders.add(local.fs.root);
-        scope = local.scope;
-        fs = local.fs;
+        grantedFolders.add(local.folder.id);
+        scope = local;
       } catch (error) {
         if (request.restoring) console.warn("[lydie] could not reopen the last folder", error);
         else dialog.showErrorBox("Could not open folder", (error as Error).message);
       }
     }
-    const context = await openWindow(scope, kind, fs);
-    if (request.deepLink) deliverLink(request.deepLink);
+    const context = await openWindow(scope, kind);
+    if (request.deepLink) hosted.takeSignInLink(request.deepLink);
     return context;
   };
   // A launch or Dock click without a folder reopens the last workspace.
@@ -373,9 +372,12 @@ async function start() {
         if (target) windows?.deliverAction(target, id);
       });
     },
+    runInFocused: (id: string) => {
+      const target = windows?.focused();
+      if (target?.kind === "app") windows?.deliverAction(target, id);
+    },
   };
   const fallbackMenu = defaultMenu(menuActions);
-  const onMenuAction = (context: WindowContext, id: string) => windows?.deliverAction(context, id);
   Menu.setApplicationMenu(Menu.buildFromTemplate(fallbackMenu));
   // An unpackaged run is `electron <app path>`: the jump list starts it the same way.
   setDockMenu(menuActions.newWindow, process.defaultApp ? [app.getAppPath()] : []);
@@ -387,13 +389,9 @@ async function start() {
     capabilities,
     appInfo,
     updateState: () => updater.state(),
-    deepLinkScheme: capabilities.deepLinks ? DEEP_LINK_SCHEME : null,
     background,
     trackpad,
-    onFocus: (context) => {
-      applyMenu(context, fallbackMenu, onMenuAction);
-      rememberWorkspace(context);
-    },
+    onFocus: rememberWorkspace,
     // Start indexing while the page loads.
     onOpened: (context) => {
       rememberWorkspace(context);
@@ -460,7 +458,7 @@ async function start() {
   const lastAppWindow = async () => windows?.lastFocused("app") ?? reopenLast();
   const quickCapture = () => {
     void lastAppWindow().then((target) => {
-      if (!target) return;
+      if (!target || target.win.isDestroyed()) return;
       if (process.platform === "darwin") app.focus({ steal: true });
       bringToFront(target.win);
       windows?.deliverAction(target, QUICK_CAPTURE_ACTION);
@@ -482,6 +480,9 @@ async function start() {
     const target = windows?.focused() ?? windows?.lastFocused("app") ?? windows?.all()[0];
     if (target) bringToFront(target.win);
     else void reopenLast();
+  };
+  openLink = (url) => {
+    if (!hosted.takeSignInLink(url)) openLydie();
   };
   const keepRunning = new KeepRunning({
     platform: process.platform,
@@ -507,10 +508,8 @@ async function start() {
     updater,
     services,
     grantedFolders,
-    takeDeepLinks: () => pendingLinks.splice(0),
     shortcuts,
     keepRunning,
-    defaultMenu: fallbackMenu,
     apiUrl,
     downloads,
     appLock,
@@ -519,7 +518,7 @@ async function start() {
 
   app.on("browser-window-created", (_event, win) => {
     attachEditContextMenu(win);
-    hideMenuBar(win);
+    applyWindowMenu(win, fallbackMenu);
   });
 
   // Lydie started again: on Windows and Linux that is how a deep link, a folder from the file
@@ -529,11 +528,8 @@ async function start() {
     if (request.folder || request.newWindow) void openLaunchRequest(request);
     // The clipper's relay, racing an app that was already starting: nothing to show.
     else if (request.clipper && !request.deepLink) return;
-    else if (request.deepLink) {
-      deliverLink(request.deepLink);
-      // Only the tray icon was left: the window that opens takes the link.
-      if (windows?.all().length === 0) void reopenLast();
-    } else openLydie();
+    else if (request.deepLink) openLink?.(request.deepLink);
+    else openLydie();
   });
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) void reopenLast();
@@ -544,26 +540,28 @@ async function start() {
   app.on("window-all-closed", () => {
     if (keepRunning.quitsWithLastWindow()) app.quit();
   });
-  // Close databases and watchers before exit; queued file writes finish first.
-  let quitting: Promise<unknown> | null = null;
   // A terminate signal (logout, `kill`, a process manager) quits the same way as Cmd+Q, so the
   // databases are closed and queued file writes finish.
   for (const signal of ["SIGTERM", "SIGINT"] as const) process.on(signal, () => app.quit());
   app.on("will-quit", (event) => {
+    if (phase === "closed") return;
+    event.preventDefault();
+    // A second quit while closing: the first one quits when it is done.
+    if (phase === "closing") return;
+    phase = "closing";
     shortcuts.dispose();
     keepRunning.dispose();
     void clipper?.close();
-    if (quitting) return;
-    event.preventDefault();
     // state.json is written here, after the windows have closed and saved their bounds, and
     // awaited: exiting in the middle of the write would leave it half written.
-    const databases =
-      vaults.busy() || hosted.busy()
-        ? Promise.all([vaults.closeAll(), hosted.closeAll()]).then(() =>
-            console.info("[lydie] databases closed"),
-          )
-        : null;
-    quitting = Promise.allSettled([store.flush(), databases]).finally(() => app.quit());
+    const busy = vaults.busy() || hosted.busy();
+    const databases = Promise.all([vaults.closeAll(), hosted.closeAll()]).then(() => {
+      if (busy) console.info("[lydie] databases closed");
+    });
+    void Promise.allSettled([store.flush(), databases]).finally(() => {
+      phase = "closed";
+      app.quit();
+    });
   });
 
   // Folders for the web clipper (native messaging), before the first window so a relay waiting

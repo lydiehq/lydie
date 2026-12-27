@@ -1,0 +1,31 @@
+{
+  "name": "@lydie/plume",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "bun test ./src",
+    "bench": "bun scripts/bench.ts",
+    "bundle": "bun scripts/bundle.ts",
+    "demo": "bun ./demo/index.html --port 4320",
+    "typecheck": "bun check && bun check -p demo/tsconfig.json"
+  },
+  "dependencies": {
+    "prosemirror-commands": "^1.7.2",
+    "prosemirror-history": "^1.5.1",
+    "prosemirror-model": "1.25.13",
+    "prosemirror-schema-list": "^1.6.0",
+    "prosemirror-state": "1.4.4",
+    "prosemirror-transform": "1.12.8"
+  },
+  "devDependencies": {
+    "@lydie/markdown": "workspace:*",
+    "@types/bun": "catalog:",
+    "typescript": "catalog:"
+  }
+}

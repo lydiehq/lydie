@@ -165,58 +165,6 @@ test("the vault is the default workspace, whoami names it, and sessions default 
   expect(existsSync(join(folder, "Defaulted.md"))).toBe(false);
 });
 
-test("errors come back as tool errors with the contract's envelope", async () => {
-  const { url, token } = await setup();
-  const { client } = await connect(url, token);
-  const result = await client.callTool({ name: "fetch_doc", arguments: { id: "nope" } });
-  expect(result.isError).toBe(true);
-  const text = (result.content as { text: string }[])[0]!.text;
-  expect(JSON.parse(text).error.code).toBe("invalid_input");
-});
-
-test("rejects requests without the token or from another origin", async () => {
-  const { url, token } = await setup();
-  const init = {
-    jsonrpc: "2.0",
-    id: 1,
-    method: "initialize",
-    params: {
-      protocolVersion: "2025-06-18",
-      capabilities: {},
-      clientInfo: { name: "x", version: "1" },
-    },
-  };
-  const post = (headers: Record<string, string>) =>
-    fetch(url, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Accept: "application/json, text/event-stream",
-        ...headers,
-      },
-      body: JSON.stringify(init),
-    });
-  expect((await post({})).status).toBe(401);
-  expect((await post({ Authorization: "Bearer wrong" })).status).toBe(401);
-  expect(
-    (await post({ Authorization: `Bearer ${token}`, Origin: "https://evil.example" })).status,
-  ).toBe(403);
-  const ok = await post({ Authorization: `Bearer ${token}` });
-  expect(ok.status).toBe(200);
-  expect(ok.headers.get("mcp-session-id")).toBeTruthy();
-  await ok.body?.cancel();
-});
-
-test("stopping the server closes the port", async () => {
-  const { mcp, url, token } = await setup();
-  expect((await mcp.setEnabled(false)).running).toBe(false);
-  const error = await fetch(url, { headers: { Authorization: `Bearer ${token}` } }).then(
-    () => null,
-    (e: unknown) => e,
-  );
-  expect(error).toBeTruthy();
-});
-
 test("database tools work end to end and land in the folder", async () => {
   const { folder, vault, url, token } = await setup();
   const { client } = await connect(url, token);

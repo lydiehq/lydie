@@ -69,9 +69,16 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, te
   return node;
 }
 
-// Heights of the diagrams drawn so far, by source: drawing is asynchronous, and a page opened
+// Heights of the diagrams drawn lately, by source: drawing is asynchronous, and a page opened
 // again would otherwise grow under the reader as each diagram lands.
 const heights = new Map<string, number>();
+const HEIGHTS_KEPT = 200;
+
+function rememberHeight(source: string, height: number) {
+  heights.delete(source);
+  heights.set(source, height);
+  if (heights.size > HEIGHTS_KEPT) heights.delete(heights.keys().next().value!);
+}
 
 function diagramWidget(
   block: DiagramBlock,
@@ -100,9 +107,11 @@ function diagramWidget(
   const known = heights.get(block.source);
   if (known) canvas.style.minHeight = `${known}px`;
   void mountDiagram(canvas, block.source).then((outcome) => {
+    // Drawn after the widget was replaced (an edit, a toggle) or the editor closed.
+    if (!frame.isConnected) return;
     canvas.style.minHeight = "";
     if (outcome.ok) {
-      if (canvas.offsetHeight > 0) heights.set(block.source, canvas.offsetHeight);
+      if (canvas.offsetHeight > 0) rememberHeight(block.source, canvas.offsetHeight);
       return;
     }
     frame.dataset.diagramError = "";
@@ -137,6 +146,7 @@ export function build(
         block.from,
         (view, getPos) =>
           diagramWidget(drawing, shown, (show) => {
+            if (view.isDestroyed) return;
             const at = getPos();
             if (at === undefined) return;
             view.dispatch(view.state.tr.setMeta(mermaidKey, { toggle: at, show }));
@@ -165,13 +175,27 @@ export function initState(doc: ProseMirrorNode): State {
 
 const sourceAt = (doc: ProseMirrorNode, pos: number) => doc.nodeAt(pos)?.textContent ?? "";
 
+// Where a block now starts, or undefined if it was deleted. Its start is mapped from just inside
+// it: the start itself stays put when a block is deleted or inserted there, so its state would pass
+// to the block that takes its place.
+function mapBlock(tr: Transaction, pos: number): number | undefined {
+  const result = tr.mapping.mapResult(pos + 1, -1);
+  return result.deletedAcross ? undefined : result.pos - 1;
+}
+
 export function applyState(tr: Transaction, value: State): State {
   const meta = tr.getMeta(mermaidKey) as Meta | undefined;
   if (!tr.docChanged && !meta) return value;
-  const editing = new Set([...value.editing].map((pos) => tr.mapping.map(pos, -1)));
-  const drawn = new Map(
-    [...value.drawn].map(([pos, source]) => [tr.mapping.map(pos, -1), source] as const),
-  );
+  const editing = new Set<number>();
+  for (const pos of value.editing) {
+    const at = mapBlock(tr, pos);
+    if (at !== undefined) editing.add(at);
+  }
+  const drawn = new Map<number, string>();
+  for (const [pos, source] of value.drawn) {
+    const at = mapBlock(tr, pos);
+    if (at !== undefined) drawn.set(at, source);
+  }
   if (meta && "redraw" in meta) {
     for (const pos of editing) drawn.set(pos, sourceAt(tr.doc, pos));
   } else if (meta) {

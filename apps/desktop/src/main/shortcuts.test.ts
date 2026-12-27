@@ -20,25 +20,6 @@ function fakeBackend(taken: string[] = []) {
 }
 
 describe("ShortcutRegistry", () => {
-  it("routes presses to their owner and refuses held accelerators", () => {
-    const os = fakeBackend(["Alt+Shift+T"]);
-    const registry = new ShortcutRegistry(os.backend, () => {});
-    const pressed: string[] = [];
-    expect(registry.register("w1", "Alt+Shift+K", () => pressed.push("w1"))).toBe(true);
-    // The same shortcut spelled differently, from another window.
-    expect(registry.register("w2", "shift+option+k", () => pressed.push("w2"))).toBe(false);
-    // Another app holds it.
-    expect(registry.register("w2", "Alt+Shift+T", () => {})).toBe(false);
-    expect(() => registry.register("w2", "Space", () => {})).toThrow(/Not a shortcut/);
-    os.press("Alt+Shift+K");
-    expect(pressed).toEqual(["w1"]);
-    // Only the owner can unregister.
-    registry.unregister("w2", "Alt+Shift+K");
-    expect(os.held.has("Alt+Shift+K")).toBe(true);
-    registry.release("w1");
-    expect(os.held.size).toBe(0);
-  });
-
   it("switches the quick-capture shortcut, keeping the old one when the new one is taken", () => {
     const os = fakeBackend(["Alt+Shift+T"]);
     let captures = 0;
@@ -48,13 +29,11 @@ describe("ShortcutRegistry", () => {
     expect(captures).toBe(1);
     expect(registry.setQuickCapture("Alt+Shift+T")).toBe(false);
     expect(registry.quickCapture()).toBe("CommandOrControl+Shift+Space");
-    expect(registry.register("w1", "CmdOrCtrl+Shift+Space", () => {})).toBe(false);
     expect(registry.setQuickCapture("Alt+Shift+C")).toBe(true);
     expect([...os.held.keys()]).toEqual(["Alt+Shift+C"]);
     expect(registry.setQuickCapture(null)).toBe(true);
     expect(os.held.size).toBe(0);
     registry.setQuickCapture("Alt+Shift+C");
-    registry.register("w1", "Alt+Shift+K", () => {});
     registry.dispose();
     expect(os.held.size).toBe(0);
   });

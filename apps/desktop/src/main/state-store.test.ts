@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -82,5 +82,20 @@ describe("staying in the tray", () => {
     store.setKeepRunning(true);
     await store.flush();
     expect(new StateStore(join(dirs.at(-1)!, "state.json")).keepRunning()).toBe(true);
+  });
+});
+
+describe("saving", () => {
+  it("keeps saving after a write failed", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "lydie-state-"));
+    dirs.push(dir);
+    const file = join(dir, "state.json");
+    const store = new StateStore(file);
+    mkdirSync(join(file, "blocker"), { recursive: true });
+    store.setKeepRunning(true);
+    await expect(store.flush()).rejects.toThrow();
+    rmSync(file, { recursive: true });
+    await store.flush();
+    expect(new StateStore(file).keepRunning()).toBe(true);
   });
 });

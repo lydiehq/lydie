@@ -25,25 +25,37 @@ function agent(env: Record<string, string> = {}, id = "fake"): AgentDef {
 function host() {
   const stored = new Map<string, ChatRecord>();
   let mcpClosed = 0;
+  let mcpOpened = 0;
+  // The next write waits for this, when set.
+  let gate: Promise<void> | null = null;
   const followers = new Set<(change: WorkspaceChange) => void>();
   const value: ChatHost = {
     key: "workspace",
     workspace: "Notes",
     store: {
       list: async () => [...stored.values()].map((r) => structuredClone(r)),
-      write: async (record) => void stored.set(record.id, structuredClone(record)),
+      write: async (record) => {
+        const waiting = gate;
+        gate = null;
+        const copy = structuredClone(record);
+        await waiting;
+        stored.set(record.id, copy);
+      },
       remove: async (id) => void stored.delete(id),
     },
     changes(listener) {
       followers.add(listener);
       return () => followers.delete(listener);
     },
-    mcp: async () => ({
-      url: "http://127.0.0.1:1/mcp",
-      token: "secret",
-      sessions: () => ["session-1"],
-      close: async () => void mcpClosed++,
-    }),
+    mcp: async () => (
+      mcpOpened++,
+      {
+        url: "http://127.0.0.1:1/mcp",
+        token: "secret",
+        sessions: () => ["session-1"],
+        close: async () => void mcpClosed++,
+      }
+    ),
   };
   return {
     value,
@@ -51,6 +63,13 @@ function host() {
     // What was said in a stored chat, as "role: text".
     said: (id: string) => (stored.get(id)?.messages ?? []).map((m) => `${m.role}: ${m.text}`),
     closed: () => mcpClosed,
+    opened: () => mcpOpened,
+    // Holds the next write until the returned function is called.
+    hold: () => {
+      let release = () => {};
+      gate = new Promise<void>((resolve) => (release = resolve));
+      return release;
+    },
     // A change to a page of the workspace, as the vault reports it.
     changed: (change: WorkspaceChange) => {
       for (const follower of [...followers]) follower(change);
@@ -232,6 +251,79 @@ describe("a chat", () => {
     const state = await until(m, d1, settled);
     expect(state.status).toBe("idle");
     expect(h.said(d1)).toEqual(["user: hang"]);
+  });
+
+  it("cancels a message before it reaches the agent", async () => {
+    const m = make([agent()]);
+    const h = host();
+    const d1 = (await m.create(h.value, { agentId: "fake" })).id;
+    await m.send(h.value, { chatId: d1, agentId: "fake", text: "hi" });
+    await until(m, d1, settled);
+
+    // Cancelled while the message is still being saved: the prompt never goes out.
+    const release = h.hold();
+    const sent = m.send(h.value, { chatId: d1, agentId: "fake", text: "hang" });
+    await until(m, d1, (s) => s.status === "working");
+    m.cancel(d1);
+    release();
+    await sent;
+    const state = await until(m, d1, settled);
+    expect(state.status).toBe("idle");
+    expect(state.turn!.endedAt).not.toBeNull();
+    expect(h.said(d1).at(-1)).toBe("user: hang");
+
+    // The agent is still there for the next one.
+    await m.send(h.value, { chatId: d1, agentId: "fake", text: "again" });
+    await until(m, d1, settled);
+    expect(h.said(d1).at(-1)).toBe("agent: blocks:1 said:again");
+  });
+
+  it("starts no agent for a message cancelled before it started one", async () => {
+    const m = make([agent()]);
+    const h = host();
+    const d1 = (await m.create(h.value, { agentId: "fake" })).id;
+    const release = h.hold();
+    const sent = m.send(h.value, { chatId: d1, agentId: "fake", text: "hi" });
+    await until(m, d1, (s) => s.status === "starting");
+    m.cancel(d1);
+    release();
+    await sent;
+    const state = await until(m, d1, settled);
+    expect(state).toMatchObject({ status: "idle", error: null });
+    expect(state.turn!.endedAt).not.toBeNull();
+    expect(h.opened()).toBe(0);
+  });
+
+  it("starts no agent for a workspace that closed while the message was saved", async () => {
+    const m = make([agent()]);
+    const h = host();
+    const d1 = (await m.create(h.value, { agentId: "fake" })).id;
+    const release = h.hold();
+    const sent = m.send(h.value, { chatId: d1, agentId: "fake", text: "hi" });
+    await until(m, d1, (s) => s.status === "starting");
+    await m.closeWorkspace("workspace");
+    release();
+    await sent;
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(h.opened()).toBe(0);
+  });
+
+  it("answers a permission asked after cancelling without waiting for it", async () => {
+    const m = make([agent()]);
+    const h = host();
+    const d1 = (await m.create(h.value, { agentId: "fake" })).id;
+    const statuses: string[] = [];
+    m.subscribe(d1, (s) => statuses.push(s.status));
+    await m.send(h.value, { chatId: d1, agentId: "fake", text: "late" });
+    await until(m, d1, (s) => s.status === "working");
+    m.cancel(d1);
+    const state = await until(m, d1, settled);
+    expect(state).toMatchObject({ status: "idle", permission: null });
+    expect(statuses).not.toContain("waiting");
+    expect(h.said(d1).at(-1)).toBe("agent: answer:cancelled");
+    await m.send(h.value, { chatId: d1, agentId: "fake", text: "again" });
+    await until(m, d1, settled);
+    expect(h.said(d1).at(-1)).toBe("agent: blocks:1 said:again");
   });
 
   it("reports an agent that stops, and starts another for the next message", async () => {

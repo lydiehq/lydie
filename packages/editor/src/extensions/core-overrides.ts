@@ -1,12 +1,12 @@
 // TipTap's own extensions, narrowed to the attributes Lydie Markdown can represent. Extra
 // attributes would round-trip through the CRDT but be dropped on save, so they are removed here.
 import { Code as BaseCode } from "@tiptap/extension-code";
-import { CodeBlockLowlight } from "@tiptap/extension-code-block-lowlight";
+import { CodeBlock as BaseCodeBlock } from "@tiptap/extension-code-block";
 import { Image as BaseImage } from "@tiptap/extension-image";
 import { Link as BaseLink } from "@tiptap/extension-link";
 import { OrderedList as BaseOrderedList } from "@tiptap/extension-list";
 
-import { codeHighlightKey, codeHighlightPlugin, lowlight } from "./code-highlight";
+import { codeHighlightKey, codeHighlightPlugin } from "./code-highlight";
 
 const codeHighlightId = (codeHighlightKey as unknown as { key: string }).key;
 
@@ -55,19 +55,15 @@ export const Link = BaseLink.extend({
   },
 });
 
-// TipTap's lowlight plugin is replaced by ours (code-highlight.ts), which highlights only the code
-// blocks a transaction touches. An extension made from this one (configure, a node view) runs this
-// again over this one's result, so ours is replaced too rather than added twice.
-export const CodeBlock = CodeBlockLowlight.extend({
+// Highlighted by code-highlight.ts, which redoes only the code blocks a transaction touches. An
+// extension made from this one (configure, a node view) runs this again over this one's result,
+// so ours is replaced rather than added twice.
+export const CodeBlock = BaseCodeBlock.extend({
   addProseMirrorPlugins() {
-    // Plugin#key is ProseMirror's internal id: "lowlight$" for TipTap's plugin.
-    const plugins = (this.parent?.() ?? []).filter((plugin) => {
-      const id = (plugin as unknown as { key: string }).key;
-      return !id.startsWith("lowlight$") && id !== codeHighlightId;
-    });
+    // Plugin#key is ProseMirror's internal id.
+    const plugins = (this.parent?.() ?? []).filter(
+      (plugin) => (plugin as unknown as { key: string }).key !== codeHighlightId,
+    );
     return [...plugins, codeHighlightPlugin(this.name)];
   },
-}).configure({
-  lowlight,
-  defaultLanguage: null,
 });

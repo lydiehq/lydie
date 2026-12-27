@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 
 import type { Activity } from "@lydie/contract";
 
-import { ACTIVITY_WINDOW_MS, activitySubjectOf, coalesceActivity } from "./activity.ts";
+import { activitySubjectOf, coalesceActivity } from "./activity.ts";
 import type { ActivityDraft } from "./activity.ts";
 
 // Changes to the workspace itself (a hosted workspace's members, teamspaces, sharing): rows that
@@ -34,10 +34,6 @@ function row(d: ActivityDraft): Activity {
 }
 
 describe("workspace changes", () => {
-  it("are rows without a target", () => {
-    expect(row(draft())).toMatchObject({ targetId: null, count: 1 });
-  });
-
   it("merge for the same subject and keep the first previous value", () => {
     const first = row(draft());
     const next = draft({
@@ -75,11 +71,5 @@ describe("workspace changes", () => {
     const other = { ...added, data: { subject: maya, teamspace: { id: "t2", name: "Ops" } } };
     expect(coalesceActivity(row(added), other, () => "r2").kind).toBe("insert");
     expect(activitySubjectOf(other.data)).toEqual({ kind: "user", id: "u2", teamspaceId: "t2" });
-  });
-
-  it("start a new row after the window", () => {
-    expect(
-      coalesceActivity(row(draft()), draft({ at: later(ACTIVITY_WINDOW_MS) }), () => "r2").kind,
-    ).toBe("insert");
   });
 });

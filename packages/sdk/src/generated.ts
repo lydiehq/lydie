@@ -322,16 +322,7 @@ export type ChildEntry = {
 };
 
 export type Color =
-  | "default"
-  | "gray"
-  | "brown"
-  | "orange"
-  | "yellow"
-  | "green"
-  | "blue"
-  | "purple"
-  | "pink"
-  | "red";
+  "default" | "gray" | "brown" | "orange" | "yellow" | "green" | "blue" | "purple" | "pink" | "red";
 
 // A destination account. Credentials are never returned.
 export type Connection = {
@@ -388,22 +379,22 @@ export type Database = {
 };
 
 export type DatabaseConfig = {
-  rows?: DatabaseRows;
   pageLayouts?: PageLayouts;
   automations?: Automation[];
   filter: FilterNode | null;
   source: DatabaseSource | null;
   templateIds: Uuid[];
+  defaultTemplateId?: Uuid;
   extra: Record<string, unknown>;
 };
 
 export type DatabaseConfigInput = {
-  rows?: DatabaseRows;
   pageLayouts?: PageLayoutsInput;
   automations?: AutomationInput[];
   filter?: FilterNode | null;
   source?: DatabaseSourceInput | null;
   templateIds?: Uuid[];
+  defaultTemplateId?: Uuid;
   extra?: Record<string, unknown>;
 };
 
@@ -435,8 +426,6 @@ export type DatabaseProperty = {
   createdBy?: ActorRef | null;
   updatedBy?: ActorRef | null;
 };
-
-export type DatabaseRows = "pages" | "records";
 
 export type DatabaseSource = { connector: string; settings: Record<string, string> };
 
@@ -511,16 +500,18 @@ export type DocumentVersion = {
 export type Error = {
   error: {
     code:
-      | "invalid_input"
-      | "not_found"
-      | "conflict"
-      | "forbidden"
-      | "unknown_operation"
-      | "internal";
+      "invalid_input" | "not_found" | "conflict" | "forbidden" | "unknown_operation" | "internal";
     message: string;
     hint?: string;
     details?: unknown;
   };
+};
+
+export type Favorite = {
+  id: Uuid;
+  workspaceId: WorkspaceId;
+  documentId: Uuid;
+  createdAt: Timestamp;
 };
 
 export type FilterCondition = {
@@ -1015,7 +1006,7 @@ export type ThreadAnchor = { quote: string; prefix: string; suffix: string };
 
 export type ThreadAnchorInput = { quote: string; prefix?: string; suffix?: string };
 
-// note: context for the next reader, kept quietly beside the text. comment: expects an answer. edit: a passage an agent wrote that no person has reviewed yet; resolving it keeps the text. Edits are recorded by Lydie, never created by callers.
+// note: context for the next reader, kept quietly beside the text. comment: expects an answer. edit: no longer created; earlier versions marked passages an agent wrote with it.
 export type ThreadKind = "note" | "comment" | "edit";
 
 export type ThreadReply = {
@@ -1197,6 +1188,8 @@ export type WorkspaceSummary = {
 };
 
 export type ApiOperations = {
+  // POST /account/delete: Delete your account
+  "account.delete": { input: { password?: string; code?: string }; output: { ok: true } };
   // POST /workspaces/{workspaceId}/activity/query: List workspace activity
   "activity.list": {
     input: { workspaceId: WorkspaceId } & {
@@ -1400,7 +1393,6 @@ export type ApiOperations = {
       beforeId?: Uuid;
       sortKey?: SortKey;
       viewType?: ViewType;
-      rows?: DatabaseRows;
       titlePropertyId?: Uuid;
       viewId?: Uuid;
     };
@@ -1567,6 +1559,7 @@ export type ApiOperations = {
     input: { id: Uuid } & {
       filter?: FilterNode | null;
       templateIds?: Uuid[];
+      defaultTemplateId?: Uuid | null;
       source?: DatabaseSourceInput | null;
       pageLayouts?: PageLayoutsInput | null;
       automations?: AutomationInput[] | null;
@@ -1640,6 +1633,11 @@ export type ApiOperations = {
   "doc.delete": {
     input: { id: Uuid };
     output: { id: Uuid; deletedAt: Timestamp; deletedIds: Uuid[] };
+  };
+  // POST /workspaces/{workspaceId}/property-values/delete: Delete a property value from every page
+  "doc.deletePropertyValue": {
+    input: { workspaceId: WorkspaceId } & { key: string; value: string };
+    output: { updated: Uuid[] };
   };
   // GET /documents/{id}: Get a document
   "doc.get": {
@@ -1730,6 +1728,15 @@ export type ApiOperations = {
   "doc.updateBody": {
     input: { id: Uuid } & { markdown?: string; edits?: BodyEditInput[]; expectedVersion?: string };
     output: { document: Document; version: string; warnings: Warning[] };
+  };
+  // PUT /documents/{documentId}/favorite: Add a document to favorites
+  "favorite.add": { input: { documentId: Uuid } & { id?: Uuid }; output: Favorite };
+  // GET /workspaces/{workspaceId}/favorites: List favorites
+  "favorite.list": { input: { workspaceId: WorkspaceId }; output: { favorites: Favorite[] } };
+  // DELETE /documents/{documentId}/favorite: Remove a document from favorites
+  "favorite.remove": {
+    input: { documentId: Uuid };
+    output: { documentId: Uuid; removed: boolean };
   };
   // GET /history/sessions/{sessionId}: List a session's changes
   "history.listBySession": {
@@ -1978,7 +1985,7 @@ export type ApiOperations = {
   };
   // POST /workspaces/{workspaceId}/templates/{template}/install: Install a template
   "template.install": {
-    input: { workspaceId: WorkspaceId; template: "reading-list" | "recipes" } & {
+    input: { workspaceId: WorkspaceId; template: "meeting-notes" | "reading-list" | "recipes" } & {
       parentId?: Uuid | null;
       teamspaceId?: string | null;
     };
@@ -2034,6 +2041,11 @@ export type ApiOperations = {
     };
     output: WorkspaceSummary;
   };
+  // POST /workspaces/{workspaceId}/delete: Delete a workspace
+  "workspace.delete": {
+    input: { workspaceId: WorkspaceId } & { name: string };
+    output: { ok: true };
+  };
   // POST /workspaces/{workspaceId}/export: Export the workspace
   "workspace.export": { input: { workspaceId: WorkspaceId }; output: WorkspaceExport };
   // GET /workspaces: List your workspaces
@@ -2060,6 +2072,7 @@ export type ApiOperationId = keyof ApiOperations;
 // Route of every operation: path parameters are `{name}` in `path`; `query` lists the query
 // parameters of GET and DELETE (everything else goes in the JSON body).
 export const apiRoutes = {
+  "account.delete": { method: "POST", path: "/account/delete", query: [] },
   "activity.list": { method: "POST", path: "/workspaces/{workspaceId}/activity/query", query: [] },
   "apiToken.create": { method: "POST", path: "/workspaces/{workspaceId}/api-tokens", query: [] },
   "apiToken.list": { method: "GET", path: "/workspaces/{workspaceId}/api-tokens", query: [] },
@@ -2183,6 +2196,11 @@ export const apiRoutes = {
   },
   "doc.create": { method: "POST", path: "/documents", query: [] },
   "doc.delete": { method: "DELETE", path: "/documents/{id}", query: [] },
+  "doc.deletePropertyValue": {
+    method: "POST",
+    path: "/workspaces/{workspaceId}/property-values/delete",
+    query: [],
+  },
   "doc.get": { method: "GET", path: "/documents/{id}", query: ["includeBody"] },
   "doc.getVersion": { method: "GET", path: "/documents/{id}/versions/{versionId}", query: [] },
   "doc.listChildren": {
@@ -2225,6 +2243,9 @@ export const apiRoutes = {
   },
   "doc.update": { method: "PATCH", path: "/documents/{id}", query: [] },
   "doc.updateBody": { method: "PATCH", path: "/documents/{id}/body", query: [] },
+  "favorite.add": { method: "PUT", path: "/documents/{documentId}/favorite", query: [] },
+  "favorite.list": { method: "GET", path: "/workspaces/{workspaceId}/favorites", query: [] },
+  "favorite.remove": { method: "DELETE", path: "/documents/{documentId}/favorite", query: [] },
   "history.listBySession": {
     method: "GET",
     path: "/history/sessions/{sessionId}",
@@ -2330,6 +2351,7 @@ export const apiRoutes = {
   "trash.empty": { method: "DELETE", path: "/workspaces/{workspaceId}/trash", query: [] },
   "trash.list": { method: "GET", path: "/workspaces/{workspaceId}/trash", query: ["limit"] },
   "workspace.create": { method: "POST", path: "/workspaces", query: [] },
+  "workspace.delete": { method: "POST", path: "/workspaces/{workspaceId}/delete", query: [] },
   "workspace.export": { method: "POST", path: "/workspaces/{workspaceId}/export", query: [] },
   "workspace.list": { method: "GET", path: "/workspaces", query: [] },
   "workspace.rename": { method: "PATCH", path: "/workspaces/{workspaceId}", query: [] },

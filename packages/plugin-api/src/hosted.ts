@@ -20,8 +20,6 @@ export type Observable<T> = {
   subscribe: (listener: () => void) => () => void;
 };
 
-// ---- Account
-
 export type AccountUser = {
   id: string;
   email: string;
@@ -136,6 +134,9 @@ export type SyncDetails = {
   // Sync cannot start: another window of this app in the same browser has probably stopped
   // responding and holds what sync needs. `sync.reloadTabs` frees it where there is one.
   stuck?: boolean;
+  // Lydie Cloud no longer takes this version of the app: changes stay on this device until it is
+  // updated (on the web, reloaded).
+  outdated?: boolean;
 };
 
 export type HostedApiError = Error & {
@@ -182,6 +183,16 @@ export type AccountApi = {
   verifySignIn(input: { code: string; method: "app" | "backup" }): Promise<AccountUser>;
   // Null where this window cannot change it.
   readonly twoFactor: TwoFactorApi | null;
+  // Emails a link that sets a new password on the web app's reset page. Resolves alike whether or
+  // not the address has an account, so the answer never tells which ones do.
+  requestPasswordReset(email: string): Promise<void>;
+  // The signed-in account's password (`twoFactor.hasPassword` says whether it has one). Rejects
+  // with code INVALID_PASSWORD for a wrong current one. signOutOthers signs out every other device.
+  changePassword(input: {
+    currentPassword: string;
+    newPassword: string;
+    signOutOthers?: boolean;
+  }): Promise<void>;
   // Sets the signed-in person's picture: an image URL, or a drawn avatar as an SVG `data:` URL
   // (`scribbleImage` in the UI kit). Null goes back to the generated one. Members see it too.
   setImage(image: string | null): Promise<AccountUser>;
@@ -190,13 +201,19 @@ export type AccountApi = {
   // signed in (see `takeProviderReturn`); the desktop app opens the system browser and resolves
   // once signed in. A new email gets an account.
   signInWith(provider: AuthProvider, options?: { then?: SignInFollowUp }): Promise<AccountUser>;
-  // Stops waiting for a provider sign-in started from this window (desktop; a no-op elsewhere).
+  // Stops waiting for a provider sign-in started from this window (desktop, and a framed web app
+  // whose sign-in went on in a new tab; a no-op elsewhere).
   cancelSignInWith(): void;
   // After coming back from a provider sign-in: its follow-up and error (a code, e.g.
   // "access_denied"), once. Null otherwise.
   takeProviderReturn(): { then: SignInFollowUp; error: string | null } | null;
   // In a hosted window this reopens the window in local scope.
   signOut(): Promise<void>;
+  // Deletes the signed-in account (`account.delete`), then signs out as `signOut` does and
+  // removes the account's copy from this device. Rejects with a code: password_required,
+  // invalid_password, code_required, invalid_code, reauthenticate (sign in again first) or
+  // conflict (it owns a workspace with other members; the message names them).
+  deleteAccount?(input: { password?: string; code?: string }): Promise<void>;
   workspaces(): Promise<HostedWorkspaceSummary[]>;
   // gettingStarted: a new workspace for someone to start in (not a hand-off target) gets the
   // Getting started page, which the window opens once it has synced.
@@ -210,6 +227,9 @@ export type AccountApi = {
   // Shows one of `localWorkspaces()` in place of this window. Rejects when it cannot be opened (a
   // folder that was moved or deleted).
   openLocalWorkspace(id: string): Promise<void>;
+  // Takes a folder off `localWorkspaces()`; the folder and its files stay where they are. Absent
+  // where folders cannot be opened (the browser).
+  forgetLocalWorkspace?(id: string): Promise<void>;
   // Picks a folder of Markdown files and shows it in place of this window; null where folders cannot
   // be opened (the browser).
   readonly openFolder: (() => Promise<void>) | null;
@@ -237,17 +257,11 @@ export type AccountApi = {
   webUrl(path: string): string;
 };
 
-// ---- Collaboration (hosted document bodies)
+// Collaboration (hosted document bodies)
 
 export type CollabDocState = {
   status:
-    | "loading"
-    | "offline"
-    | "connecting"
-    | "syncing"
-    | "synced"
-    | "unavailable"
-    | "auth-expired";
+    "loading" | "offline" | "connecting" | "syncing" | "synced" | "unavailable" | "auth-expired";
   // view/comment access: the editor must not change the document.
   readOnly: boolean;
   level: string | null;
@@ -278,8 +292,6 @@ export type CollabApi = {
   // page the server does not have yet (just created) does not resolve it, so bound the wait.
   prefetch?(documentId: string): void | Promise<void>;
 };
-
-// ---- Host facts
 
 export type PluginInfo = {
   id: string;

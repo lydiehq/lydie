@@ -20,6 +20,7 @@ import { useRef, useState } from "react";
 import type { KeyboardEvent, MouseEvent } from "react";
 
 import { useViewContext } from "./context.tsx";
+import { notifyError } from "./notify.ts";
 
 export type MenuRow = { id: string; title: string };
 type Point = { x: number; y: number };
@@ -107,12 +108,7 @@ export function useRowMenu({ onDone }: { onDone?: () => void } = {}) {
     setMenu({ rows, at });
   };
 
-  const failed = (what: string) => (error: unknown) =>
-    app.notify({
-      title: `Could not ${what}`,
-      description: error instanceof Error ? error.message : String(error),
-      kind: "error",
-    });
+  const failed = (what: string) => notifyError(app, `Could not ${what}`);
 
   const run = (action: string, rows: readonly MenuRow[]) => {
     const [first] = rows;

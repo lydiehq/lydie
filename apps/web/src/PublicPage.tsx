@@ -14,10 +14,12 @@ import {
   sidebarItemStyles,
   TextField,
 } from "@lydie/ui";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { CSSProperties, FormEvent, MouseEvent } from "react";
 
 import { apiUrl, webBase } from "./hosted.ts";
+import { restrictImages } from "./image-policy.ts";
+import { ShareCodeBlocks } from "./ShareCodeBlocks.tsx";
 
 function parse(pathname: string): { token: string; pageId: string | null } {
   const rest = pathname.slice(webBase().length).replace(/^\/+/, "");
@@ -28,6 +30,7 @@ function parse(pathname: string): { token: string; pageId: string | null } {
 const passwordKey = (token: string) => `lydie:share-password:${token}`;
 
 export function PublicPage() {
+  useEffect(() => restrictImages(document, apiUrl()), []);
   const [location, setLocation] = useState(() => parse(window.location.pathname));
   const [password, setPassword] = useState<string | null>(() =>
     sessionStorage.getItem(passwordKey(location.token)),
@@ -138,6 +141,7 @@ function PasswordPrompt({ wrong, onSubmit }: { wrong: boolean; onSubmit: (p: str
 function SharedPage({ share, go }: { share: PublicShare; go: (pageId: string | null) => void }) {
   const rootId = share.link.rootId;
   const pages = share.tree;
+  const article = useRef<HTMLElement>(null);
   // Links between shared pages are `/s/<token>/<id>`: follow them without reloading.
   const onClick = (event: MouseEvent<HTMLElement>) => {
     const anchor = (event.target as HTMLElement).closest("a");
@@ -186,8 +190,9 @@ function SharedPage({ share, go }: { share: PublicShare; go: (pageId: string | n
           {share.document.title || "Untitled"}
         </h1>
         {/* The server renders this HTML from the parsed document with everything escaped. */}
-        {/* oxlint-disable-next-line jsx-a11y/no-static-element-interactions, jsx-a11y/click-events-have-key-events -- delegates link clicks */}
+        {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions, jsx-a11y/click-events-have-key-events -- delegates link clicks */}
         <article
+          ref={article}
           className="editor-content"
           data-doc-content=""
           style={{ "--editor-content-line-start": contentLineStart(false) } as CSSProperties}
@@ -195,6 +200,7 @@ function SharedPage({ share, go }: { share: PublicShare; go: (pageId: string | n
           // oxlint-disable-next-line react/no-danger -- safe HTML from the server (see above)
           dangerouslySetInnerHTML={{ __html: share.body.html }}
         />
+        <ShareCodeBlocks article={article} html={share.body.html} />
       </main>
     </div>
   );

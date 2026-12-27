@@ -1,6 +1,5 @@
-import { actorRef, appMark, appName } from "@lydie/plugin-api";
-import type { Activity, Actor } from "@lydie/plugin-api";
-import type { AgentMark } from "@lydie/plugin-api/ui";
+import { actorRef, LOCAL_USER_ID } from "@lydie/plugin-api";
+import type { Activity, Actor, People, Person } from "@lydie/plugin-api";
 
 type ActivityType = Activity["type"];
 
@@ -8,19 +7,8 @@ type ActivityType = Activity["type"];
 // worked for, and per system actor, newest first. The seeds are the activity log's, so everyone
 // looks the same here, there and in comments.
 
-// The user id a folder or browser workspace runs as.
-export const LOCAL_USER_ID = "local";
 // An agent that changed the page this recently is shown as still writing.
 export const WRITING_MS = 2 * 60_000;
-
-export type Role = "owner" | "admin" | "member" | "guest";
-export type Person = {
-  name: string | null;
-  email: string | null;
-  image: string | null;
-  role?: Role | null;
-};
-export type People = ReadonlyMap<string, Person>;
 
 export type Contributor = {
   key: string;
@@ -140,65 +128,11 @@ export function workOf(types: readonly ActivityType[]): string {
   return capitalize(said.slice(0, 3).join(", ") || "changed the page");
 }
 
-export type Who = {
-  name: string;
-  // The person an agent worked for, when more than one person could have asked.
-  forName: string | null;
-  avatar:
-    | { kind: "person"; seed: string; image: string | null }
-    | {
-        kind: "agent";
-        seed: string;
-        mark: AgentMark | null;
-        behalf: { seed: string; image: string | null } | null;
-      }
-    | { kind: "lydie" };
-};
-
-// `people`: the workspace's members by user id (empty outside a hosted workspace). `me`: this
-// window's user, who reads as "You".
-export function whoIs(actor: Actor, people: People, me: string | null): Who {
-  const personName = (id: string) => {
-    if (id === me || id === LOCAL_USER_ID) return "You";
-    const person = people.get(id);
-    return person?.name || person?.email || "A former member";
-  };
-  switch (actor.type) {
-    case "user":
-      return {
-        name: personName(actor.id),
-        forName: null,
-        avatar: { kind: "person", seed: actor.id, image: people.get(actor.id)?.image ?? null },
-      };
-    case "agent": {
-      const several = people.size > 1;
-      return {
-        name: appName(actor.app),
-        forName: several ? (actor.onBehalfOf === me ? "you" : personName(actor.onBehalfOf)) : null,
-        avatar: {
-          kind: "agent",
-          seed: `agent:${actor.app.toLowerCase()}`,
-          mark: appMark(actor.app),
-          behalf: several
-            ? { seed: actor.onBehalfOf, image: people.get(actor.onBehalfOf)?.image ?? null }
-            : null,
-        },
-      };
-    }
-    case "system":
-      return {
-        name: actor.id === "file-bridge" ? "File sync" : "Lydie",
-        forName: null,
-        avatar: { kind: "lydie" },
-      };
-  }
-}
-
 // What someone is, for the panel's detail: a badge (a person, an app, or Lydie on its own) and a
 // line or two about them.
 export type About = { kind: "Person" | "App" | "Automatic"; lines: string[] };
 
-const ROLES: Record<Role, string> = {
+const ROLES: Record<NonNullable<Person["role"]>, string> = {
   owner: "Owner of this workspace",
   admin: "Admin of this workspace",
   member: "Member of this workspace",

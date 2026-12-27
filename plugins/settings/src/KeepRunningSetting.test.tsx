@@ -60,3 +60,23 @@ test("goes back to off and says so when no icon can be made", async () => {
   expect(toggle().checked).toBe(false);
   expect(screen.getByRole("alert").textContent).toBe("Could not change this setting.");
 });
+
+test("a second press while the first is on its way is refused, so a failure puts back the start", async () => {
+  const calls: boolean[] = [];
+  let answer!: (applied: boolean) => void;
+  const control: KeepRunning = {
+    state: async () => ({ enabled: false, trayCertain: true }),
+    setEnabled: (enabled) => {
+      calls.push(enabled);
+      return new Promise((resolve) => (answer = resolve));
+    },
+  };
+  await show(control);
+  await act(async () => {
+    fireEvent.click(toggle());
+    fireEvent.click(toggle());
+  });
+  expect(calls).toEqual([true]);
+  await act(async () => answer(false));
+  expect(toggle().checked).toBe(false);
+});

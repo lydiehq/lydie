@@ -303,8 +303,7 @@ const JONAS = "Jonas Berg";
 const ADA = "Ada Okafor";
 
 type Who =
-  | { kind: "person"; name: string }
-  | { kind: "agent"; name: string; behalf: string | null };
+  { kind: "person"; name: string } | { kind: "agent"; name: string; behalf: string | null };
 
 type Contributor = {
   who: Who;

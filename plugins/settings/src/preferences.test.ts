@@ -33,7 +33,9 @@ afterEach(() => {
   for (const stop of stops.splice(0)) stop();
   document.documentElement.className = "";
   document.documentElement.removeAttribute("data-reduce-motion");
+  document.documentElement.removeAttribute("data-editor-font");
   document.documentElement.style.removeProperty("--editor-font-size");
+  document.documentElement.style.removeProperty("--page-text-width");
 });
 
 describe("applyPreferences", () => {
@@ -74,6 +76,32 @@ describe("applyPreferences", () => {
     expect(size()).toBe("15px");
     app.storage.set(PREFS.fontSize, 16);
     expect(size()).toBe("");
+  });
+
+  test("the line width sets the text column in the document's rem, so it grows with the text", () => {
+    const { app } = fakeApp();
+    const width = () => document.documentElement.style.getPropertyValue("--page-text-width");
+    stops.push(applyPreferences(app));
+    expect(width()).toBe("");
+    app.storage.set(PREFS.lineWidth, "wide");
+    expect(width()).toBe("calc(var(--doc-rem) * 53)");
+    app.storage.set(PREFS.lineWidth, "full");
+    expect(width()).toBe("100%");
+    app.storage.set(PREFS.lineWidth, "default");
+    expect(width()).toBe("");
+  });
+
+  test("the font marks <html> for serif and mono, and choosing Default again removes it", () => {
+    const { app } = fakeApp();
+    const font = () => document.documentElement.getAttribute("data-editor-font");
+    stops.push(applyPreferences(app));
+    expect(font()).toBeNull();
+    app.storage.set(PREFS.font, "serif");
+    expect(font()).toBe("serif");
+    app.storage.set(PREFS.font, "mono");
+    expect(font()).toBe("mono");
+    app.storage.set(PREFS.font, "sans");
+    expect(font()).toBeNull();
   });
 
   test("defaults to light, even when the system is dark", () => {

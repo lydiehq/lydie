@@ -48,6 +48,7 @@ export {
   scalarsOf,
   sortRank,
   toViewRow,
+  viewSummaries,
 } from "./view.ts";
 export type {
   Computed,
@@ -65,6 +66,7 @@ export {
   queryRelated,
   resolveSchemas,
   schemaMap,
+  viewQueryOf,
 } from "./related.ts";
 export type { RelatedPlan } from "./related.ts";
 export {
@@ -84,3 +86,5 @@ export type {
   AutomationMark,
   RowChange,
 } from "./automations.ts";
+export { reconcileTwoWay } from "./two-way.ts";
+export type { TwoWayRow, TwoWaySide } from "./two-way.ts";

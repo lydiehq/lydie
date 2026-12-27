@@ -5,8 +5,8 @@
 // groupBy, groupOrder, limit, columnSize, summaries, rowHeight, card image settings, list markers.
 // What Bases cannot express lives under `lydie:` keys (top level and per view): stable ids,
 // property types and options, relations, rollups, sub-grouping, hidden columns, calendar settings,
-// page layouts, automations, and `rows: records` for a sheet (button properties are an empty
-// formula plus their config in the lydie block).
+// page layouts and automations (button properties are an empty formula plus their config in the
+// lydie block).
 // Keys Lydie does not know are kept (`config.extra`) and written back.
 //
 // Precedence when reading: native keys win. Lydie-only details are used where they still agree
@@ -130,7 +130,26 @@ function refProperties(properties: readonly PropertyInput[]): RefProperty[] {
   return properties.map((p) => ({ id: p.id, type: p.type, key: p.key }));
 }
 
-// ---- Writing
+const IN_FOLDER = /^file\.inFolder\(\s*(["'])(.*)\1\s*\)$/;
+
+// The folder a .base file takes its rows from, and its filter without that: `file.inFolder("…")`
+// as the whole top-level filter or at the top of its `and`.
+export function baseMembership(filters: unknown): { folder: string | null; rest: unknown } {
+  const folderOf = (statement: unknown) => {
+    const match = typeof statement === "string" ? IN_FOLDER.exec(statement.trim()) : null;
+    return match ? match[2]!.replace(/^\/+|\/+$/g, "") : null;
+  };
+  const whole = folderOf(filters);
+  if (whole !== null) return { folder: whole, rest: null };
+  if (!isObj(filters) || !Array.isArray(filters.and))
+    return { folder: null, rest: filters ?? null };
+  const conjuncts = [...filters.and];
+  const at = conjuncts.findIndex((c) => folderOf(c) !== null);
+  if (at === -1) return { folder: null, rest: conjuncts.length > 0 ? filters : null };
+  const folder = folderOf(conjuncts[at]);
+  conjuncts.splice(at, 1);
+  return { folder, rest: conjuncts.length > 0 ? { and: conjuncts } : null };
+}
 
 export function toBaseObject(def: BaseDefinition, options: ToBaseOptions = {}): Obj {
   const mapping: FilterMapping = {
@@ -178,7 +197,6 @@ export function toBaseObject(def: BaseDefinition, options: ToBaseOptions = {}): 
   out.views = def.views.map((v) => viewToBase(v, def, mapping, refOf));
 
   const lydie: Obj = { version: BASE_FORMAT_VERSION, id: def.id };
-  if (def.config.rows === "records") lydie.rows = "records";
   if (def.config.templateIds.length > 0) lydie.templates = [...def.config.templateIds];
   if (def.config.defaultTemplateId) lydie.defaultTemplate = def.config.defaultTemplateId;
   if (def.config.filter) lydie.filter = clone(def.config.filter);
@@ -307,8 +325,6 @@ export function effectiveColumns(
     ...properties.filter((p) => !seen.has(p.id)).map((p) => ({ propertyId: p.id, visible: true })),
   ];
 }
-
-// ---- Reading
 
 const OBSIDIAN_TYPES: Record<string, PropertyType> = {
   text: "text",
@@ -451,25 +467,7 @@ export function fromBaseObject(base: Obj, options: FromBaseOptions): FromBaseRes
       ? (byRef.get(refString(parseRefString(refText)))?.id ?? null)
       : null;
 
-  // Top-level filters: membership (file.inFolder at the top of an `and`) and the database filter.
-  let folder: string | null = null;
-  let dbFilterNative: unknown = null;
-  if (base.filters !== undefined) {
-    const top = base.filters;
-    const conjuncts = isObj(top) && Array.isArray(top.and) ? [...top.and] : null;
-    if (conjuncts) {
-      const at = conjuncts.findIndex(
-        (c) => typeof c === "string" && /^file\.inFolder\(\s*(["']).*\1\s*\)$/.test(c.trim()),
-      );
-      if (at !== -1) {
-        folder = String(conjuncts[at])
-          .trim()
-          .replace(/^file\.inFolder\(\s*(["'])(.*)\1\s*\)$/, "$2");
-        conjuncts.splice(at, 1);
-      }
-      dbFilterNative = conjuncts.length > 0 ? { and: conjuncts } : null;
-    } else dbFilterNative = top;
-  }
+  const { folder, rest: dbFilterNative } = baseMembership(base.filters);
   const dbFilter = readFilter(dbFilterNative, lydie.filter, mapping);
 
   const extra: Obj = {};
@@ -492,7 +490,6 @@ export function fromBaseObject(base: Obj, options: FromBaseOptions): FromBaseRes
     ...defaultTemplate,
     source: readSource(lydie.source),
     extra,
-    ...(lydie.rows === "records" ? { rows: "records" } : {}),
     ...readPageLayouts(lydie.pageLayouts),
     ...readAutomations(lydie.automations, warnings),
   });

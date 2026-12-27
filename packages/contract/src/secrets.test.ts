@@ -94,14 +94,6 @@ describe("secret declarations", () => {
       expect(undeclared, `${op.id}: declare secrets: [${undeclared.join(", ")}]`).toEqual([]);
     },
   );
-
-  it("allow-lists only keys that exist and are not declared", () => {
-    for (const [id, keys] of Object.entries(allowed)) {
-      const op = operations[id as keyof typeof operations];
-      expect(op, id).toBeDefined();
-      for (const key of Object.keys(keys)) expect(undeclaredSecrets(op)).toContain(key);
-    }
-  });
 });
 
 describe("validation errors", () => {

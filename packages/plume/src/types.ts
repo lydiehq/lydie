@@ -1,0 +1,134 @@
+// The view protocol: everything here crosses to an adapter, so it is plain JSON.
+// Offsets are UTF-16 code units inside one block.
+
+export type Attrs = { readonly [name: string]: unknown };
+
+export const OBJECT = "\uFFFC";
+export const LINE_BREAK = "\u2028";
+
+export type Block = {
+  key: string;
+  kind: "text" | "atom";
+  type: string;
+  attrs: Attrs;
+  // Outermost first.
+  containers: readonly Container[];
+  // The block is the first one inside containers[lead..]: those draw their marker on it.
+  lead: number;
+  // Inline objects are U+FFFC, hard breaks U+2028. An atom block's text is one U+FFFC.
+  text: string;
+  runs: readonly MarkRun[];
+  atoms: readonly InlineAtom[];
+  // "\n" in the text is part of the block, and Return inserts one.
+  code: boolean;
+  view?: ViewNode;
+  label?: string;
+};
+
+export type Container = {
+  key: string;
+  type: string;
+  attrs: Attrs;
+  style: ContainerStyle;
+};
+
+export type ContainerStyle = {
+  indent?: number;
+  marker?:
+    { kind: "bullet" } | { kind: "number"; value: number } | { kind: "checkbox"; checked: boolean };
+  bar?: boolean;
+  fill?: "neutral" | "info" | "warning" | "danger" | "success";
+  title?: string;
+  // Side by side where there is room, stacked where there is not.
+  column?: { index: number; width: number | null };
+};
+
+export type MarkRun = { from: number; to: number; marks: readonly MarkValue[] };
+export type MarkValue = { type: string; attrs?: Attrs };
+
+export type InlineAtom = {
+  at: number;
+  type: string;
+  attrs: Attrs;
+  view: ViewNode;
+  label: string;
+};
+
+export type ViewNode =
+  | { kind: "text"; text: string; style?: "body" | "secondary" | "mono" | "title" }
+  | { kind: "image"; src: string; alt?: string; aspect?: number }
+  | { kind: "icon"; name: string }
+  | { kind: "rule" }
+  | { kind: "stack"; axis: "row" | "column"; gap?: number; children: ViewNode[] }
+  | { kind: "pill"; text: string; tone?: "link" | "neutral" | "missing" }
+  | { kind: "button"; label: string; event: string }
+  | { kind: "component"; name: string; props: unknown; fallback: ViewNode };
+
+export type Point = { block: string; offset: number };
+export type SelectionRange = { anchor: Point; head: Point };
+
+export type Intent = (
+  | {
+      type: "edit";
+      from: Point;
+      to: Point;
+      text: string;
+      // True when the native view already shows the change. False asks the engine to make it.
+      applied: boolean;
+      composing?: boolean;
+      // The native selection after the edit, when it is not the end of the inserted text.
+      selection?: SelectionRange;
+    }
+  | { type: "compositionEnd" }
+  | { type: "select"; anchor: Point; head: Point }
+  | { type: "split" }
+  | { type: "lineBreak" }
+  | { type: "delete"; direction: "backward" | "forward"; unit: "character" | "word" | "line" }
+  | { type: "key"; key: string }
+  | { type: "paste"; text?: string; fragment?: unknown }
+  | { type: "command"; name: string; args?: unknown }
+  // On a block, a container (its marker) or, with `offset`, an inline object.
+  | { type: "event"; key: string; offset?: number; name: string; payload?: unknown }
+) & {
+  // The revision the view showed when the person acted.
+  rev?: number;
+  seq?: number;
+};
+
+export type Patch =
+  // Blocks removed and inserted after the block `after` (null: at the start).
+  | { type: "splice"; after: string | null; remove: string[]; insert: Block[] }
+  // A block that stays. Without `text` its text is unchanged, so it is safe during composition.
+  // `whole` replaces whatever the view holds for the block: the engine no longer knows it.
+  | { type: "update"; block: Block; text?: TextChange; whole?: true };
+
+export type TextChange = { from: number; to: number; insert: string };
+
+export type FormatState = {
+  marks: string[];
+  block: { type: string; attrs: Attrs } | null;
+  containers: string[];
+  can: Record<string, boolean>;
+  canUndo: boolean;
+  canRedo: boolean;
+};
+
+export type Update = {
+  rev: number;
+  ack: number | null;
+  // False when a key or command did nothing, so the platform may handle it.
+  handled: boolean;
+  // Set instead of patches when the view and the engine are out of step.
+  reset: Block[] | null;
+  patches: Patch[];
+  selection: SelectionRange | null;
+  composing: { block: string; from: number; to: number } | null;
+  format: FormatState;
+};
+
+export type Snapshot = {
+  rev: number;
+  blocks: Block[];
+  selection: SelectionRange | null;
+  format: FormatState;
+};

@@ -48,6 +48,8 @@ export type SyncStatus = {
   // PowerSync's connect has not returned: its workers are stuck, often behind another tab of
   // this browser that stopped answering. Reloading the browser's tabs frees them.
   stalled: boolean;
+  // The core refuses this build as too old. Changes stay queued here until the app is updated.
+  outdated: boolean;
 };
 
 // `BackendStatus` from @lydie/plugin-api, which has no "signed-out"/"auth-expired" states yet:
@@ -89,7 +91,18 @@ type EngineFacts = {
   stalled?: boolean;
   // When the engine was created (ms). A `lastSyncedAt` from before it is an earlier session's.
   openedAt: number;
+  outdated?: boolean;
+  // Whether the core answered since PowerSync reported an error. PowerSync reports a device
+  // with no connection the same way as a refusal, so the engine asks the core itself.
+  reach?: Reach;
 };
+
+type Reach = "reachable" | "unreachable";
+
+export const OUTDATED_MESSAGE =
+  "This version of Lydie is too old to sync. Update Lydie to send your changes; they are kept on this device until then.";
+
+const REACH_TIMEOUT_MS = 10_000;
 
 export const STALLED_MESSAGE =
   "Sync is not starting. Another Lydie tab in this browser may have stopped responding.";
@@ -102,12 +115,22 @@ export function deriveStatus(facts: EngineFacts): SyncStatus {
   if (facts.session === "signed-out") state = "signed-out";
   else if (facts.session === "expired") state = "auth-expired";
   else if (!facts.started) state = "offline";
-  else if (facts.uploadError) {
+  else if (facts.outdated) {
+    state = "error";
+    error = OUTDATED_MESSAGE;
+  } else if (facts.uploadError) {
     state = facts.uploadError.offline ? "offline" : "error";
     error = facts.uploadError.message;
   } else if (store.sync === "error") {
-    state = "error";
-    error = store.error;
+    if (facts.reach === "reachable") {
+      state = "error";
+      error = store.error;
+    } else if (facts.reach === "unreachable") {
+      state = "offline";
+      error = store.error;
+    } else {
+      state = "connecting";
+    }
   } else if (store.sync === "local-only") {
     state = "offline";
   } else {
@@ -134,14 +157,16 @@ export function deriveStatus(facts: EngineFacts): SyncStatus {
     error,
     retryAt: facts.retryAt,
     // Not the phase alone: "offline" is also the moment before connecting, and "synced" comes
-    // from an earlier session's sync until the first checkpoint. Failing to reach the server is
-    // "error" (PowerSync keeps its download error until a sync succeeds), and then it is not
-    // coming soon.
+    // from an earlier session's sync until the first checkpoint. PowerSync keeps its download
+    // error until a sync succeeds, whether the server refused or could not be reached, and then
+    // nothing is coming soon.
     awaitingFirstSync:
       facts.session === "signed-in" &&
       state !== "error" &&
+      store.sync !== "error" &&
       !syncedSince(store.lastSyncedAt, facts.openedAt),
     stalled,
+    outdated: facts.session === "signed-in" && facts.started && facts.outdated === true,
   };
 }
 
@@ -165,10 +190,11 @@ export type HostedSyncOptions = {
   // Passed to PowerSync's connect; false: do not connect PowerSync (uploads only; tests, tools).
   // connectTimeoutMs: how long connect may take before the status says sync is stuck (30 s).
   powersync?:
-    | { retryDelayMs?: number; crudUploadThrottleMs?: number; connectTimeoutMs?: number }
-    | false;
+    { retryDelayMs?: number; crudUploadThrottleMs?: number; connectTimeoutMs?: number } | false;
   // Keep at most this many rejected changes for the UI. Default 200.
   rejectedLimit?: number;
+  // The session's `outdated` (the core refuses this build).
+  outdated?: Observable<boolean>;
 };
 
 export type HostedSync = {
@@ -221,6 +247,7 @@ export function createHostedSync(options: HostedSyncOptions): HostedSync {
     rejected: 0,
     started: false,
     openedAt: Date.now(),
+    outdated: options.outdated?.get() ?? false,
   };
   const status = createObservable<SyncStatus>(deriveStatus(facts), jsonEqual);
   const update = (patch: Partial<EngineFacts>) => {
@@ -298,19 +325,30 @@ export function createHostedSync(options: HostedSyncOptions): HostedSync {
     onUploaded: () => update({ uploadError: null, retryAt: null }),
   });
 
-  // ---- The pump: drains whenever the log or the attachment queue has work, with backoff.
+  // One run per start(): what it subscribed, its abort signal and its retry timer. Work started by
+  // a run applies its result only while that run is current.
+  type Run = {
+    abort: AbortController;
+    offs: Array<() => void>;
+    pumping: Promise<void> | null;
+    again: boolean;
+    attempt: number;
+    retryTimer: ReturnType<typeof setTimeout> | null;
+    lastPending: number;
+    reach: { asking: boolean; attempt: number; timer: ReturnType<typeof setTimeout> | null };
+  };
+  type Lifecycle =
+    | { kind: "idle" }
+    | { kind: "running"; run: Run }
+    | { kind: "stopping"; done: Promise<void> }
+    | { kind: "stopped" };
+  let lifecycle: Lifecycle = { kind: "idle" };
+  const isCurrent = (run: Run) => lifecycle.kind === "running" && lifecycle.run === run;
 
-  let running = false;
-  let abort = new AbortController();
-  let pumping: Promise<void> | null = null;
-  let again = false;
-  let attempt = 0;
-  let retryTimer: ReturnType<typeof setTimeout> | null = null;
-
-  async function pumpOnce() {
-    await connector.drain(abort.signal);
+  async function pumpOnce(signal: AbortSignal) {
+    await connector.drain(signal);
     if (attachments) {
-      const result = await mutex.run(() => attachments.run(abort.signal));
+      const result = await mutex.run(() => attachments.run(signal));
       // Bytes waiting for their document: try again after the next drain.
       if (result.waiting > 0 && store.status.get().pendingOperations === 0) {
         throw new Error(`${result.waiting} attachment(s) are waiting for the server`);
@@ -318,54 +356,88 @@ export function createHostedSync(options: HostedSyncOptions): HostedSync {
     }
   }
 
-  function pump() {
-    if (!running || facts.session !== "signed-in") return;
-    if (pumping) {
-      again = true;
+  function pump(run: Run) {
+    if (!isCurrent(run) || facts.session !== "signed-in") return;
+    if (run.pumping) {
+      run.again = true;
       return;
     }
-    if (retryTimer) {
-      clearTimeout(retryTimer);
-      retryTimer = null;
+    if (run.retryTimer) {
+      clearTimeout(run.retryTimer);
+      run.retryTimer = null;
     }
-    pumping = (async () => {
+    run.pumping = (async () => {
       do {
-        again = false;
+        run.again = false;
         try {
-          await pumpOnce();
-          attempt = 0;
+          await pumpOnce(run.abort.signal);
+          if (!isCurrent(run)) return;
+          run.attempt = 0;
           update({ uploadError: null, retryAt: null });
         } catch (error) {
+          if (!isCurrent(run) || run.abort.signal.aborted) return;
           noteError(error);
-          if (!running || error instanceof AbortedError) return;
+          if (error instanceof AbortedError) return;
           if (isApiError(error) && error.kind === "auth") return;
-          const delay = backoffDelay(attempt++, options.backoff);
+          const delay = backoffDelay(run.attempt++, options.backoff);
           update({ retryAt: new Date(Date.now() + delay).toISOString() });
-          retryTimer = setTimeout(() => {
-            retryTimer = null;
-            pump();
+          run.retryTimer = setTimeout(() => {
+            run.retryTimer = null;
+            pump(run);
           }, delay);
           return;
         }
-      } while (again && running);
+      } while (run.again && isCurrent(run));
     })().finally(() => {
-      pumping = null;
+      run.pumping = null;
     });
   }
 
-  let offStore: (() => void) | null = null;
-  let offSession: (() => void) | null = null;
-  let lastPending = -1;
+  // Asks the core whether it can be reached, for as long as PowerSync reports an error: that
+  // error alone does not say whether sync is failing or this device is offline.
+  function checkReach(run: Run) {
+    if (!isCurrent(run)) return;
+    const { reach } = run;
+    if (facts.store.sync !== "error" || facts.session !== "signed-in") {
+      if (reach.timer) clearTimeout(reach.timer);
+      reach.timer = null;
+      reach.attempt = 0;
+      if (facts.reach !== undefined) update({ reach: undefined });
+      return;
+    }
+    if (reach.asking || reach.timer) return;
+    reach.asking = true;
+    void api
+      .get("/health", { auth: false, signal: run.abort.signal, timeoutMs: REACH_TIMEOUT_MS })
+      .then(
+        (): Reach => "reachable",
+        (error: unknown): Reach =>
+          isApiError(error) && error.kind === "network" ? "unreachable" : "reachable",
+      )
+      .then((answer) => {
+        reach.asking = false;
+        if (!isCurrent(run) || run.abort.signal.aborted) return;
+        if (facts.store.sync !== "error" || facts.session !== "signed-in") return checkReach(run);
+        update({ reach: answer });
+        reach.timer = setTimeout(
+          () => {
+            reach.timer = null;
+            checkReach(run);
+          },
+          backoffDelay(reach.attempt++, options.backoff),
+        );
+      });
+  }
 
   // Which connect call is current: a stuck one that returns after a later one must not clear
   // that one's watchdog.
   let connecting = 0;
 
-  async function connect() {
-    if (options.powersync === false) return;
+  async function connect(run: Run) {
+    if (options.powersync === false || !isCurrent(run)) return;
     const call = ++connecting;
     const watchdog = setTimeout(() => {
-      if (call === connecting && running) update({ stalled: true });
+      if (call === connecting && isCurrent(run)) update({ stalled: true });
     }, options.powersync?.connectTimeoutMs ?? 30_000);
     try {
       await store.db.connect(connector, {
@@ -376,10 +448,88 @@ export function createHostedSync(options: HostedSyncOptions): HostedSync {
           ? { crudUploadThrottleMs: options.powersync.crudUploadThrottleMs }
           : {}),
       });
+      // Stopped while connecting: the stop's disconnect may have run before this connect did.
+      if (!isCurrent(run) && lifecycle.kind !== "running") {
+        await store.db.disconnect().catch(() => {});
+      }
     } finally {
       clearTimeout(watchdog);
       if (call === connecting && facts.stalled) update({ stalled: false });
     }
+  }
+
+  async function startRun() {
+    const run: Run = {
+      abort: new AbortController(),
+      offs: [],
+      pumping: null,
+      again: false,
+      attempt: 0,
+      retryTimer: null,
+      lastPending: -1,
+      reach: { asking: false, attempt: 0, timer: null },
+    };
+    lifecycle = { kind: "running", run };
+    // An error from before a stop is not this run's.
+    update({
+      started: true,
+      session: options.session.get().status,
+      uploadError: null,
+      reach: undefined,
+    });
+    run.offs.push(
+      store.status.subscribe((next) => {
+        if (!isCurrent(run)) return;
+        update({ store: next });
+        checkReach(run);
+        const pending = next.pendingOperations + next.pendingUploads;
+        if (pending > 0 && pending !== run.lastPending) pump(run);
+        run.lastPending = pending;
+      }),
+      options.session.subscribe((session) => {
+        if (!isCurrent(run)) return;
+        const was = facts.session;
+        update({ session: session.status });
+        checkReach(run);
+        if (session.status === "signed-in" && was !== "signed-in") {
+          // Signed in again: PowerSync needs fresh credentials, and the queue can move.
+          void connect(run).catch((error: unknown) => {
+            if (isCurrent(run)) noteError(error);
+          });
+          pump(run);
+        } else if (session.status !== "signed-in" && was === "signed-in") {
+          if (options.powersync !== false) void store.db.disconnect();
+        }
+      }),
+    );
+    if (options.outdated) {
+      run.offs.push(
+        options.outdated.subscribe((outdated) => {
+          if (!isCurrent(run)) return;
+          update({ outdated });
+          if (!outdated) pump(run);
+        }),
+      );
+    }
+    checkReach(run);
+    if (facts.session === "signed-in") {
+      // Uploads go to the API, not through PowerSync: they need not wait for it to connect.
+      pump(run);
+      await connect(run);
+    }
+  }
+
+  async function stopRun(run: Run) {
+    run.abort.abort();
+    if (run.retryTimer) clearTimeout(run.retryTimer);
+    run.retryTimer = null;
+    if (run.reach.timer) clearTimeout(run.reach.timer);
+    run.reach.timer = null;
+    for (const off of run.offs.splice(0)) off();
+    await run.pumping?.catch(() => {});
+    connecting++;
+    if (options.powersync !== false) await store.db.disconnect();
+    update({ started: false, retryAt: null, stalled: false, reach: undefined });
   }
 
   const engine: HostedSync = {
@@ -394,50 +544,38 @@ export function createHostedSync(options: HostedSyncOptions): HostedSync {
       if (!isRestored) void restored.then(() => dismiss(ids));
     },
     async start() {
-      if (running) return;
-      running = true;
-      abort = new AbortController();
-      update({ started: true, session: options.session.get().status });
-      offStore = store.status.subscribe((next) => {
-        update({ store: next });
-        const pending = next.pendingOperations + next.pendingUploads;
-        if (pending > 0 && pending !== lastPending) pump();
-        lastPending = pending;
-      });
-      offSession = options.session.subscribe((session) => {
-        const was = facts.session;
-        update({ session: session.status });
-        if (session.status === "signed-in" && was !== "signed-in") {
-          // Signed in again: PowerSync needs fresh credentials, and the queue can move.
-          void connect().catch(noteError);
-          pump();
-        } else if (session.status !== "signed-in" && was === "signed-in") {
-          if (options.powersync !== false) void store.db.disconnect();
-        }
-      });
-      if (facts.session === "signed-in") {
-        // Uploads go to the API, not through PowerSync: they need not wait for it to connect.
-        pump();
-        await connect();
-      }
+      while (lifecycle.kind === "stopping") await lifecycle.done;
+      if (lifecycle.kind === "running") return;
+      await startRun();
     },
     async stop() {
-      if (!running) return;
-      running = false;
-      abort.abort();
-      if (retryTimer) clearTimeout(retryTimer);
-      retryTimer = null;
-      offStore?.();
-      offSession?.();
-      offStore = offSession = null;
-      await pumping?.catch(() => {});
-      connecting++;
-      if (options.powersync !== false) await store.db.disconnect();
-      update({ started: false, retryAt: null, stalled: false });
+      if (lifecycle.kind === "stopping") return lifecycle.done;
+      if (lifecycle.kind !== "running") return;
+      const { run } = lifecycle;
+      let finish!: () => void;
+      lifecycle = { kind: "stopping", done: new Promise<void>((resolve) => (finish = resolve)) };
+      try {
+        await stopRun(run);
+      } finally {
+        lifecycle = { kind: "stopped" };
+        finish();
+      }
     },
     async flush() {
-      await connector.drain(abort.signal);
-      if (attachments) await mutex.run(() => attachments.run(abort.signal));
+      // A stopped engine's queue may belong to another account than the session's now.
+      if (lifecycle.kind === "stopping" || lifecycle.kind === "stopped") {
+        throw new Error("Sync is stopped");
+      }
+      if (options.session.get().status !== "signed-in") throw new Error("Not signed in");
+      const signal = lifecycle.kind === "running" ? lifecycle.run.abort.signal : undefined;
+      if (lifecycle.kind === "running") {
+        const { run } = lifecycle;
+        if (run.reach.timer) clearTimeout(run.reach.timer);
+        run.reach.timer = null;
+        checkReach(run);
+      }
+      await connector.drain(signal);
+      if (attachments) await mutex.run(() => attachments.run(signal));
       update({ uploadError: null, retryAt: null });
     },
   };

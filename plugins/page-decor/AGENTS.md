@@ -32,9 +32,12 @@ Licence: AGPL-3.0-only.
   `cover-position`, both averaged in a small canvas (relative luminance over 0.42 is light); left
   out when it cannot be read (an image from another origin: a link, an attachment the server
   sends), where the ink is white and the image is darkened under the bar. A gradient counts as its
-  `color`, and has no `data-cover-color`: the tab stays the page's colour over it, as over an image.
+  `color` for the tone, and has no `data-cover-color`: the doc view gives the tab the gradient
+  itself (its computed `background-image`), as it gives it a colour.
 - The cover is 210 px tall; on a cover the icon sits across its bottom edge, half on it (the edge
-  through the middle of the icon's 60 px box: `-mt-[58px]`; change the two together). The
+  through the middle of the icon's 60 px box: 58 px up; change the two together). The icon, its
+  room above the title and the title follow the text size (in `--doc-rem`, 16px at the default);
+  the cover and the buttons do not. The
   colour behind it when the page is pulled past the top is the doc view's (`useCoverBar`).
 - The icon row follows the page's width (`pageColumnClass(pageFullWidthOf(properties))`), so it
   lines up with the title on full-width pages; the cover always spans the view.

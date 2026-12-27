@@ -1,4 +1,10 @@
-import { definePlugin, useApp, useObservable, useWorkspaceName } from "@lydie/plugin-api";
+import {
+  definePlugin,
+  useApp,
+  useDeviceSetting,
+  useObservable,
+  useWorkspaceName,
+} from "@lydie/plugin-api";
 import { useAccount } from "@lydie/plugin-api/hosted";
 import type { HostedWorkspaceSummary } from "@lydie/plugin-api/hosted";
 import {
@@ -29,6 +35,7 @@ import {
 } from "./local-notice.ts";
 import { toCloud } from "./sign-up.ts";
 import type { SignInProps } from "./SignInDialog.tsx";
+import { switchWorkspaceCommands } from "./switch-workspace.tsx";
 import { AccountStatusItem } from "./SyncStatus.tsx";
 import { AccountSection, WorkspaceSection } from "./WorkspaceSection.tsx";
 
@@ -76,7 +83,7 @@ function useLostAccess(): HostedWorkspaceSummary[] | null {
 function LocalNotice() {
   const app = useApp();
   const { api, state } = useAccount();
-  const [dismissed, setDismissed] = useState(() => app.storage.get<string>(DISMISSED_KEY));
+  const [dismissed, setDismissed] = useDeviceSetting<string | null>(DISMISSED_KEY, null);
   const local = api?.localWorkspaces().find((w) => w.current);
   // A folder is the person's own files, and plainly not the cloud.
   if (!api || api.scope.kind !== "local" || local?.kind !== "browser") return null;
@@ -87,10 +94,7 @@ function LocalNotice() {
     dismissed,
   });
   if (!notice) return null;
-  const dismiss = () => {
-    app.storage.set(DISMISSED_KEY, notice.kind);
-    setDismissed(notice.kind);
-  };
+  const dismiss = () => setDismissed(notice.kind);
   if (notice.kind === "signed-out") {
     return (
       <SidebarNotice
@@ -139,7 +143,7 @@ function LocalNotice() {
 }
 
 // Under the content of a hosted window, only for what needs the person: signed out, a refused
-// session, or no longer a member of the workspace. Being offline is not here: nothing is at risk,
+// session, no longer a member of the workspace, or an app too old for the server. Being offline is not here: nothing is at risk,
 // and the sync item says so (in the tab row while the sidebar is collapsed).
 export function HostedBanner() {
   const app = useApp();
@@ -171,6 +175,27 @@ export function HostedBanner() {
       >
         You no longer have access to {workspaceName}. Changes made here are not saved to it. Pick
         another workspace from the workspace menu.
+      </StatusBanner>
+    );
+  }
+  if (details.outdated) {
+    // Only the web can update itself here: a reload loads the new version. The desktop app's
+    // update offer is in the sidebar footer.
+    const reloadTabs = api?.sync?.reloadTabs;
+    return (
+      <StatusBanner
+        kind="warning"
+        action={
+          reloadTabs ? (
+            <Button size="xs" variant="secondary" onPress={() => reloadTabs()}>
+              Reload Lydie
+            </Button>
+          ) : undefined
+        }
+      >
+        This version of Lydie is too old for Lydie Cloud.{" "}
+        {reloadTabs ? "Reload to get the new one." : "Update Lydie to keep syncing."} Your changes
+        are kept on this device until then.
       </StatusBanner>
     );
   }
@@ -276,6 +301,11 @@ export const accountPlugin = definePlugin({
           keywords: ["cloud", "move", "copy"],
           when: () => signedIn() && api.scope.kind === "local" && Boolean(api.handoff),
         },
+        {
+          title: "Delete account",
+          keywords: ["delete account", "close account", "remove account"],
+          when: () => signedIn() && Boolean(api.deleteAccount),
+        },
       ],
       component: AccountPage,
     });
@@ -317,6 +347,12 @@ export const accountPlugin = definePlugin({
       when: () => api.state.get().status === "signed-in",
       run: () => app.overlays.open("account.createWorkspace"),
     });
+    // The list changes with the account, and from other windows and devices.
+    const switching = switchWorkspaceCommands(ctx, api);
+    void switching.refresh();
+    const unsubscribe = api.state.subscribe(() => void switching.refresh());
+    const onFocus = () => void switching.refresh();
+    window.addEventListener("focus", onFocus);
     // Back from signing in with Google (web): finish what the sign-in was for, or say why not.
     const returned = api.takeProviderReturn();
     if (returned) {
@@ -352,6 +388,10 @@ export const accountPlugin = definePlugin({
         } satisfies SignInProps),
       );
     }
+    return () => {
+      unsubscribe();
+      window.removeEventListener("focus", onFocus);
+    };
   },
 });
 

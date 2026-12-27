@@ -14,24 +14,22 @@ import type {
   DatabaseView,
   DatabaseViewParams,
 } from "@lydie/plugin-api/databases";
-import { isSheet } from "@lydie/plugin-api/databases";
 import { EmptyState, StatusBanner } from "@lydie/plugin-api/ui";
-import { useEffect, useMemo, useState } from "react";
-import type { ReactNode } from "react";
+import { useEffect, useState } from "react";
+import type { ReactNode, RefObject } from "react";
 
-import { AgentRunBar } from "./AgentRun.tsx";
 import { BoardView } from "./board/BoardView.tsx";
 import { CalendarView } from "./calendar/CalendarView.tsx";
 import { ChartView } from "./chart/ChartView.tsx";
 import { useViewContext, useViewOverlay, ViewProvider } from "./context.tsx";
 import { setExportTarget } from "./export-target.ts";
 import { withSearch } from "./filter-model.ts";
-import { FilterUiProvider, isFilterKey, useFilterUi } from "./filter-ui.tsx";
+import { FILTER_MENU, FilterUiProvider, isFilterKey, useFilterUi } from "./filter-ui.tsx";
 import { FoldedTitle } from "./FoldedTitle.tsx";
 import { ListView } from "./ListView.tsx";
 import { overlayStorageKey, pruneOverlay } from "./overlay.ts";
+import { PageScrollProvider, usePageBar } from "./page-scroll.tsx";
 import { PageSheetHost } from "./PageSheet.tsx";
-import { SheetTitle } from "./SheetTitle.tsx";
 import { saveViewCsv } from "./table-export.ts";
 import { TableView } from "./table/TableView.tsx";
 import { Toolbar } from "./Toolbar.tsx";
@@ -47,12 +45,12 @@ export function DatabaseScreen({
   embedKey = null,
   fullWidth = false,
   card,
-  pageHead,
+  scroller = null,
 }: {
   definition: DatabaseDefinition;
-  // On a collection's own page whose head folds away as the views scroll: whether it is folded
-  // (the page's name then shows at the left of the bar, and unfolds it).
-  pageHead?: { folded: boolean; unfold: () => void } | undefined;
+  // On a collection's own page: what scrolls the page, and the views with it (page-scroll.tsx).
+  // Null: the views scroll inside themselves.
+  scroller?: RefObject<HTMLElement | null> | null;
   compact?: boolean;
   // Inline, a chart named by the embed shows as a dashboard card: this header, then the chart,
   // without tabs, toolbar or chips (its settings are on the collection's page).
@@ -81,9 +79,7 @@ export function DatabaseScreen({
   const { key, overlay, view } = useViewOverlay(saved, embedKey);
   const [search, setSearch] = useState("");
   const title = titleProperty(definition);
-  // A sheet's own page: one bar (its name, the views, the toolbar) and the view from edge to edge.
-  const sheet = !compact && isSheet(definition.database.config);
-  const params = useMemo<DatabaseViewParams>(() => {
+  const params = ((): DatabaseViewParams => {
     const base: DatabaseViewParams = { databaseId: definition.database.id, me: "local" };
     if (!view) return base;
     // The query takes the saved view by id and the personal changes (and search) over it.
@@ -96,7 +92,7 @@ export function DatabaseScreen({
       viewId: view.id,
       ...(Object.keys(config).length > 0 ? { view: { config } } : {}),
     };
-  }, [definition.database.id, definition.properties, view, overlay, title?.id, search]);
+  })();
 
   // Any view as this device shows it (its personal changes, not the search).
   const exportView = (target: DatabaseView) =>
@@ -141,20 +137,20 @@ export function DatabaseScreen({
           <FilterUiProvider>
             <Screen
               compact={compact}
-              sheet={sheet}
               fullWidth={fullWidth}
-              pageHead={compact || sheet ? undefined : pageHead}
-              stateKey={stateKey}
+              scroller={compact ? null : scroller}
               search={search}
               onSearch={setSearch}
               onSelect={setChosen}
               onExport={exportView}
             >
               {app.workspace.persistent === false && !compact && (
-                <div className={`${sheet ? SHEET_COLUMN : pageColumnClass(fullWidth)} py-2`}>
-                  <StatusBanner kind="warning" variant="card">
-                    This workspace lives in memory only: changes are lost when the tab closes.
-                  </StatusBanner>
+                <div className="sticky left-0 w-[var(--page-width)]">
+                  <div className={`${pageColumnClass(fullWidth)} py-2`}>
+                    <StatusBanner kind="warning" variant="card">
+                      This workspace lives in memory only: changes are lost when the tab closes.
+                    </StatusBanner>
+                  </div>
                 </div>
               )}
             </Screen>
@@ -167,11 +163,14 @@ export function DatabaseScreen({
 
 // Views keep a small gutter of their own left of the page's edge (0.5rem); the table's
 // is wider (its selection column, 3rem), so the names in it line up with the title.
-const VIEW_INSET = "pr-2 pl-[max(0.5rem,calc(50%-352px))]";
+// `--page-width` is the room the page shows (the page itself is as wide as its table).
+const VIEW_INSET =
+  "pr-2 pl-[max(0.5rem,calc(var(--page-width,100%)*0.5-var(--page-text-width,688px)/2-0.5rem))]";
 const VIEW_INSET_FULL = "pr-2 pl-18";
-// The table and the board span the whole width and take this as a margin inside their own
-// scrolling (they bleed left into it when scrolled sideways); the table measures the length itself.
-const TABLE_INSET = "[--table-inset:max(0.5rem,calc(50%-392px))]";
+// The table and the board span the whole width and take this as a margin inside what
+// scrolls them (they bleed left into it when scrolled sideways); the table measures the length itself.
+const TABLE_INSET =
+  "[--table-inset:max(0.5rem,calc(var(--page-width,100%)*0.5-var(--page-text-width,688px)/2-3rem))]";
 // The page's padding less the table's leading gutter (and the board's own), so the first column
 // lines up with the title.
 const TABLE_INSET_FULL = "[--table-inset:calc(var(--page-pad,5rem)-3rem)]";
@@ -179,20 +178,11 @@ const TABLE_INSET_FULL = "[--table-inset:calc(var(--page-pad,5rem)-3rem)]";
 // the page's text starts (editor-content.css; unset where the embed has only its own column, as
 // in a row of columns), and the other views start there (`data-embed-inset`).
 const EMBED_TABLE_INSET = "[--table-inset:max(0px,calc(var(--embed-start,3rem)-3rem))]";
-const BOARD_INSET = "[--view-inset:max(0.5rem,calc(50%-352px))]";
+const BOARD_INSET =
+  "[--view-inset:max(0.5rem,calc(var(--page-width,100%)*0.5-var(--page-text-width,688px)/2-0.5rem))]";
 const BOARD_INSET_FULL = "[--view-inset:calc(var(--page-pad,5rem)-0.5rem)]";
 
-// A sheet keeps no column: its bar and its views start at the tab's left edge.
-const SHEET_COLUMN = "w-full px-3";
-const SHEET_TABLE_INSET = "[--table-inset:0px]";
-const SHEET_BOARD_INSET = "[--view-inset:0.25rem]";
-
-function viewInset(type: string, fullWidth: boolean, sheet: boolean): string {
-  if (sheet) {
-    if (type === "table") return SHEET_TABLE_INSET;
-    if (type === "board") return SHEET_BOARD_INSET;
-    return "px-3";
-  }
+function viewInset(type: string, fullWidth: boolean): string {
   if (type === "table") return fullWidth ? TABLE_INSET_FULL : TABLE_INSET;
   if (type === "board") return fullWidth ? BOARD_INSET_FULL : BOARD_INSET;
   return `${fullWidth ? VIEW_INSET_FULL : VIEW_INSET} ${PAGE_WIDTH_TRANSITION}`;
@@ -200,10 +190,8 @@ function viewInset(type: string, fullWidth: boolean, sheet: boolean): string {
 
 function Screen({
   compact,
-  sheet,
   fullWidth,
-  pageHead,
-  stateKey,
+  scroller,
   search,
   onSearch,
   onSelect,
@@ -211,10 +199,8 @@ function Screen({
   children,
 }: {
   compact: boolean;
-  sheet: boolean;
   fullWidth: boolean;
-  pageHead: { folded: boolean; unfold: () => void } | undefined;
-  stateKey: string;
+  scroller: RefObject<HTMLElement | null> | null;
   search: string;
   onSearch: (q: string) => void;
   onSelect: (id: string) => void;
@@ -223,66 +209,79 @@ function Screen({
 }) {
   const ctx = useViewContext();
   const ui = useFilterUi();
+  const { root, start, bar, pinned, toTop } = usePageBar(scroller, ctx.savedView.id);
+  const page = scroller ? { scroller, bar } : null;
+  const type = ctx.view.type;
   // On its own page the bar and the chips keep to the title's column (as wide as the text, or
   // the full-width page's); the views below run on to the window's edge. Embedded, the editor
   // does the same through `data-embed-column` (editor-content.css).
-  const inset = compact ? "" : sheet ? SHEET_COLUMN : pageColumnClass(fullWidth);
+  const inset = compact ? "" : pageColumnClass(fullWidth);
   const column = compact ? { "data-embed-column": "" } : {};
   return (
     <div
-      className={`flex min-h-0 flex-col outline-none ${compact ? "" : "grow"}`}
+      ref={root}
+      className={`flex flex-col outline-none ${compact ? "min-h-0" : page ? "grow [--page-width:100cqw]" : "min-h-0 grow"}`}
       data-testid="database"
       data-database-id={ctx.definition.database.id}
       tabIndex={-1}
       onKeyDown={(event) => {
         if (!isFilterKey(event)) return;
         event.preventDefault();
-        ui.setMenuOpen(true);
+        ui.show(FILTER_MENU);
       }}
     >
-      <div className={inset} {...column}>
-        {/* The bar's line: the open view's tab is underlined on it. */}
-        <div className="relative flex items-center justify-between gap-x-2 border-b border-gray-950/[0.07] pt-1">
-          {sheet && (
-            <div className="flex shrink-0 items-center gap-2 self-end pb-2">
-              <SheetTitle id={ctx.definition.database.id} />
-              <span aria-hidden className="h-4 w-px bg-gray-950/10" />
-            </div>
-          )}
-          {pageHead && (
-            <FoldedTitle
-              id={ctx.definition.database.id}
-              folded={pageHead.folded}
-              onUnfold={pageHead.unfold}
+      <div ref={start} aria-hidden />
+      {/* On its own page pinned while the view scrolls behind it. `contain`: the name growing into
+          it lays out the bar, not the table. */}
+      <div
+        ref={bar}
+        data-testid="views-bar"
+        className={
+          page
+            ? "sticky top-[var(--page-bar-overlay,0px)] left-0 z-[35] w-[var(--page-width)] shrink-0 bg-surface contain-layout"
+            : "contents"
+        }
+      >
+        <div className={inset} {...column}>
+          {/* The bar's line: the open view's tab is underlined on it. */}
+          <div className="relative flex items-center justify-between gap-x-2 border-b border-gray-950/[0.07] pt-1">
+            {page && (
+              <FoldedTitle id={ctx.definition.database.id} pinned={pinned} onPress={toTop} />
+            )}
+            <ViewTabs
+              definition={ctx.definition}
+              activeId={ctx.savedView.id}
+              onSelect={onSelect}
+              onExport={onExport}
             />
-          )}
-          <ViewTabs
-            definition={ctx.definition}
-            activeId={ctx.savedView.id}
-            onSelect={onSelect}
-            onExport={onExport}
-          />
-          <Toolbar
-            search={search}
-            onSearch={onSearch}
-            onNew={(templateId) => {
-              void ctx
-                .createRow(templateId === undefined ? {} : { templateId })
-                .then((id) => ctx.peekRow(id))
-                .catch(() => {});
-            }}
-          />
+            <Toolbar
+              search={search}
+              onSearch={onSearch}
+              onNew={(templateId) => {
+                void ctx
+                  .createRow(templateId === undefined ? {} : { templateId })
+                  .then((id) => ctx.peekRow(id))
+                  .catch(() => {});
+              }}
+            />
+          </div>
+        </div>
+        <div className={inset} {...column}>
+          <ViewChips />
         </div>
       </div>
-      <div className={inset} {...column}>
-        <ViewChips />
-        {!compact && <AgentRunBar stateKey={stateKey} />}
-      </div>
       <div
-        className={`flex min-h-0 flex-col ${compact ? (ctx.view.type === "table" ? EMBED_TABLE_INSET : "") : `grow ${viewInset(ctx.view.type, fullWidth, sheet)}`}`}
-        {...(compact && ctx.view.type !== "table" ? { "data-embed-inset": "" } : {})}
+        className={`flex flex-col ${compact ? `min-h-0 ${type === "table" ? EMBED_TABLE_INSET : ""}` : `grow ${viewInset(type, fullWidth)}`} ${
+          // Only a table and a board are wider than the page.
+          page
+            ? `in-data-held:min-h-[calc(100cqh-var(--view-top))] ${type === "table" || type === "board" ? "" : "w-[var(--page-width)]"}`
+            : "min-h-0"
+        }`}
+        {...(compact && type !== "table" ? { "data-embed-inset": "" } : {})}
       >
-        <ActiveView compact={compact} />
+        <PageScrollProvider value={page}>
+          <ActiveView compact={compact} />
+        </PageScrollProvider>
       </div>
       {children}
     </div>

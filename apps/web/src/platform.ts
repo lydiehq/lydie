@@ -4,8 +4,8 @@ import type { OperatingSystem, Platform, UpdateState, WindowState } from "@lydie
 import { version } from "../package.json";
 import { createWebDownloads } from "./downloads.ts";
 
-// The browser's Platform: no folder access yet (OPFS-only "private local workspace"), one window,
-// native browser frame, dialogs through window.confirm.
+// The browser's Platform: no folder access (OPFS-only "private local workspace"), one window,
+// native browser frame.
 function detectOs(): OperatingSystem {
   const ua = navigator.userAgent;
   if (/Mac|iPhone|iPad/.test(ua)) return "macos";
@@ -29,20 +29,7 @@ export function createWebPlatform(): Platform {
   const unsupported = () =>
     Promise.reject(new PlatformError("unavailable", "Not available in the browser"));
   return {
-    capabilities: {
-      kind: "web",
-      os,
-      canOpenFolder: false,
-      canWatchFolder: false,
-      multipleWindows: false,
-      nativeMenus: false,
-      customTitleBar: false,
-      secureStorage: false,
-      updater: false,
-      deepLinks: false,
-      services: false,
-      browserTab: true,
-    },
+    capabilities: { os, customTitleBar: false, updater: false, browserTab: true },
     app: {
       name: "Lydie",
       // The same as the desktop app's (Settings → About, bug reports).
@@ -53,17 +40,8 @@ export function createWebPlatform(): Platform {
       packaged: false,
     },
     scope: { kind: "none" },
-    files: null,
     folders: { pick: async () => null, recent: async () => [], forget: async () => {} },
     dialogs: {
-      async message(options) {
-        window.alert([options.message, options.detail].filter(Boolean).join("\n\n"));
-        return 0;
-      },
-      async confirm(options) {
-        return window.confirm([options.message, options.detail].filter(Boolean).join("\n\n"));
-      },
-      openFiles: async () => [],
       async saveFile(options) {
         const blob = new Blob([options.content as BlobPart]);
         const url = URL.createObjectURL(blob);
@@ -82,23 +60,10 @@ export function createWebPlatform(): Platform {
       setTitle: (title) => {
         document.title = title;
       },
-      minimize: () => {},
-      toggleMaximize: () => {},
-      toggleFullscreen: () => void document.documentElement.requestFullscreen?.(),
       close: () => window.close(),
       open: unsupported,
     },
-    menus: {
-      setApplicationMenu: () => {},
-      onAction: () => () => {},
-      showContextMenu: async () => null,
-    },
-    deepLinks: { scheme: null, onOpen: () => () => {} },
-    clipboard: {
-      readText: () => navigator.clipboard.readText(),
-      writeText: (text) => navigator.clipboard.writeText(text),
-      write: (data) => navigator.clipboard.writeText(data.text),
-    },
+    menus: { onAction: () => () => {} },
     secrets: {
       get: async (key) => localStorage.getItem(`lydie:secret:${key}`),
       set: async (key, value) => localStorage.setItem(`lydie:secret:${key}`, value),

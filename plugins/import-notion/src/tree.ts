@@ -73,7 +73,7 @@ const push = <K, V>(map: Map<K, V[]>, key: K, value: V) => {
 
 // A row's title as its page, a table and a CSV all have it: a CSV writes a mentioned page with its
 // address, and a page without a title as nothing.
-function rowKey(title: string): string {
+export function rowKey(title: string): string {
   const { text } = splitPageLinks(title, "");
   const key = text.normalize("NFC").replace(/@/g, "").replace(/\s+/g, " ").trim().toLowerCase();
   return key || "untitled";

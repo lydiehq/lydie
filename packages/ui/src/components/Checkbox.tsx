@@ -45,7 +45,7 @@ const checkboxStyles = tv({
 
 const boxStyles = tv({
   extend: focusRingFor,
-  base: "size-4 box-border rounded-sm transition-all duration-200 flex items-center justify-center flex-shrink-0 shadow-surface",
+  base: "size-4 box-border rounded-sm transition-all duration-200 flex items-center justify-center flex-shrink-0 shadow-control",
   variants: {
     isSelected: {
       false: "bg-surface",

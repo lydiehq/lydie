@@ -102,7 +102,7 @@ async function openSignIn(page: Page) {
   const palette = page.getByRole("combobox", { name: "Command palette" });
   await palette.fill("Sign in");
   await page
-    .getByRole("option", { name: /^Sign in/ })
+    .getByRole("option", { name: /Sign in$/ })
     .first()
     .waitFor();
   await palette.press("Enter");
@@ -296,6 +296,53 @@ describe.skipIf(!up)("hosted mode", () => {
     await waitForHosted(b);
     await b.getByText("That workspace is not one of yours").waitFor({ timeout: 10_000 });
     await until(async () => new URL(b.url()).pathname.startsWith(workspace), 10_000, "back home");
+  });
+});
+
+describe.skipIf(!up)("switching workspace", () => {
+  test("the command palette lists the other workspaces by name and opens the chosen one", async () => {
+    const page = await newPage();
+    await signUpAndHandOff(page, uniqueEmail("switch"));
+    await createPage(page, "Only in the first");
+    await waitSynced(page);
+
+    const palette = page.getByRole("combobox", { name: "Command palette" });
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await page.keyboard.press(`${MOD}+k`);
+    await palette.fill("New cloud workspace");
+    await page
+      .getByRole("option", { name: /New cloud workspace/ })
+      .first()
+      .waitFor();
+    await palette.press("Enter");
+    const dialog = page.getByRole("dialog", { name: "New cloud workspace" });
+    await dialog.getByLabel("Name").fill("Studio");
+    await dialog.getByRole("button", { name: "Create workspace" }).click();
+    await page.getByRole("button", { name: /^Workspace: Studio/ }).waitFor({ timeout: 30_000 });
+    await waitForHosted(page);
+
+    // The window's own workspace is not offered.
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await page.keyboard.press(`${MOD}+k`);
+    await palette.fill("Switch workspace");
+    const targets = page.getByRole("option").filter({ hasText: "My notes" });
+    await targets.first().waitFor({ timeout: 15_000 });
+    expect(await page.getByRole("option").filter({ hasText: "Studio" }).count()).toBe(0);
+
+    await palette.fill("My notes");
+    const first = page.getByRole("option").first();
+    await until(
+      async () => /Switch workspace.*My notes/.test((await first.textContent()) ?? ""),
+      5000,
+      "the workspace leads the matches",
+    );
+    if (process.env.LYDIE_E2E_SHOTS) {
+      await page.screenshot({ path: `${process.env.LYDIE_E2E_SHOTS}/switch-workspace.png` });
+    }
+    await palette.press("Enter");
+    await page.getByRole("button", { name: /^Workspace: My notes/ }).waitFor({ timeout: 30_000 });
+    await waitForHosted(page);
+    await item(page, "Only in the first").first().waitFor({ timeout: 30_000 });
   });
 });
 
@@ -1143,6 +1190,103 @@ describe.skipIf(!up)("account security", () => {
     await off.getByRole("button", { name: "Turn off" }).click();
     await off.waitFor({ state: "detached" });
     await settings.getByTestId("two-factor-status").filter({ hasText: "off" }).waitFor();
+  });
+});
+
+// The password reset email the core "sent" to `email` in development (dev outbox, newest first).
+async function resetToken(email: string): Promise<string> {
+  for (let attempt = 0; attempt < 40; attempt++) {
+    const response = await fetch(`${CORE_URL}/dev/outbox?to=${encodeURIComponent(email)}`).catch(
+      () => null,
+    );
+    if (response?.ok) {
+      const body = (await response.json()) as {
+        messages?: { data?: { kind?: string; token?: string } }[];
+      };
+      const token = body.messages?.find((m) => m.data?.kind === "password_reset")?.data?.token;
+      if (token) return token;
+    }
+    await Bun.sleep(250);
+  }
+  throw new Error(`no password reset email for ${email}`);
+}
+
+const passwordWorks = async (email: string, password: string) =>
+  (
+    await fetch(`${CORE_URL}/auth/sign-in/email`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ email, password }),
+    })
+  ).ok;
+
+describe.skipIf(!up)("passwords", () => {
+  test("forgotten: a link from the email sets a new one; then changed in Settings", async () => {
+    await resetLimits();
+    const email = uniqueEmail("reset");
+    const created = await fetch(`${CORE_URL}/dev/users`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ email, password: PASSWORD }),
+    });
+    expect(created.ok).toBe(true);
+
+    const page = await newPage();
+    await page.getByRole("button", { name: /^Workspace:/ }).click();
+    await page.getByRole("button", { name: "Sign in…" }).click();
+    const dialog = page.getByRole("dialog", { name: /Sign in/ });
+    await dialog.getByLabel("Email").fill(email);
+    await dialog.getByRole("button", { name: "Forgot password?" }).click();
+    const forgot = page.getByRole("dialog", { name: "Reset your password" });
+    expect(await forgot.getByLabel("Email").inputValue()).toBe(email);
+    await forgot.getByRole("button", { name: "Send link" }).click();
+    await forgot.getByText("If there's an account for that address").waitFor();
+    await forgot.getByRole("button", { name: "Done" }).click();
+
+    const token = await resetToken(email);
+    await page.goto(new URL(`reset-password?token=${encodeURIComponent(token)}`, server.url).href);
+    const reset = page.getByTestId("reset-password-page");
+    await reset.getByLabel("New password", { exact: true }).fill("a brand new password");
+    await reset.getByLabel("Confirm new password").fill("a brand new passwor");
+    await reset.getByText("The two passwords are not the same.").waitFor();
+    await reset.getByLabel("Confirm new password").fill("a brand new password");
+    await reset.getByRole("button", { name: "Set new password" }).click();
+    await reset.getByRole("heading", { name: "Your password is changed" }).waitFor();
+    expect(new URL(page.url()).search).toBe("");
+    expect(await passwordWorks(email, PASSWORD)).toBe(false);
+    expect(await passwordWorks(email, "a brand new password")).toBe(true);
+
+    // The page signs in with the new password, then opens Lydie.
+    await reset.getByLabel("Email").fill(email);
+    await reset.getByLabel("Password").fill("a brand new password");
+    await reset.getByRole("button", { name: "Sign in" }).click();
+    await reset.getByRole("button", { name: "Open Lydie" }).waitFor();
+
+    // The link works once.
+    await page.goto(new URL(`reset-password?token=${encodeURIComponent(token)}`, server.url).href);
+    await reset.getByLabel("New password", { exact: true }).fill("yet another password");
+    await reset.getByLabel("Confirm new password").fill("yet another password");
+    await reset.getByRole("button", { name: "Set new password" }).click();
+    await reset.getByRole("heading", { name: "This link does not work" }).waitFor();
+    expect(await passwordWorks(email, "a brand new password")).toBe(true);
+
+    await page.goto(server.url);
+    await page.getByTestId("app-shell").waitFor({ timeout: 30_000 });
+    // From the workspace menu: the Home page's search field has the focus, and the shortcut.
+    await page.getByRole("button", { name: /^Workspace:/ }).click();
+    await page.getByRole("button", { name: /^Settings/ }).click();
+    const settings = await openSettingsPage(page, "Account");
+    await settings.getByRole("button", { name: "Change password…" }).click();
+    const change = page.getByRole("dialog", { name: "Change password" });
+    await change.getByLabel("Current password").fill("not it at all");
+    await change.getByLabel("New password", { exact: true }).fill("a changed password");
+    await change.getByLabel("Confirm new password").fill("a changed password");
+    await change.getByRole("button", { name: "Change password" }).click();
+    await change.getByRole("alert").filter({ hasText: "current password is not right" }).waitFor();
+    await change.getByLabel("Current password").fill("a brand new password");
+    await change.getByRole("button", { name: "Change password" }).click();
+    await change.waitFor({ state: "detached" });
+    expect(await passwordWorks(email, "a changed password")).toBe(true);
   });
 });
 

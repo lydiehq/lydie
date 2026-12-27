@@ -39,3 +39,41 @@ test("a passage not found is looked for again on a retry, not on every edit", ()
   expect(state.doc.textBetween(range.from, range.to)).toBe("lazy dog");
   expect(threads.missing.size).toBe(0);
 });
+
+function editorState() {
+  const schema = getLydieSchema();
+  let state = EditorState.create({
+    doc: schema.nodes.doc!.create(null, [
+      schema.nodes.paragraph!.create(null, schema.text("The quick brown fox")),
+    ]),
+  });
+  let threads = threadsState(state);
+  const send = (meta: ThreadsMeta) => {
+    const tr = state.tr.setMeta(threadsKey, meta);
+    state = state.apply(tr);
+    threads = applyThreads(tr, threads, state.doc);
+    return threads.focus;
+  };
+  send({
+    threads: [{ id: "t", kind: "comment", anchor: { quote: "quick", prefix: "", suffix: "" } }],
+  });
+  return send;
+}
+
+const draft = (seq: number) =>
+  ({ kind: "drafting", seq, anchor: null, range: null }) satisfies ThreadsMeta["draft"];
+
+test("closing an earlier draft after its comment was sent leaves the newer draft", () => {
+  const send = editorState();
+  send({ draft: draft(1) });
+  send({ draft: draft(2) });
+  expect(send({ closeDraft: 1 })).toEqual(draft(2));
+  expect(send({ closeDraft: 2 })).toEqual({ kind: "none" });
+});
+
+test("opening a thread ends the draft, a click beside the passages does not", () => {
+  const send = editorState();
+  send({ draft: draft(1) });
+  expect(send({ open: null })).toEqual(draft(1));
+  expect(send({ open: "t" })).toEqual({ kind: "open", id: "t" });
+});

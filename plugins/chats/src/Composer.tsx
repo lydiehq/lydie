@@ -30,7 +30,6 @@ type Menu = { start: number; items: MentionItem[]; active: number };
 
 // The fields' raised look: a hairline and a soft layered drop.
 const BOX = "relative rounded-xl surface-depth bg-elevated";
-const ROUND = "shrink-0 rounded-full [--button-radius:9999px]";
 
 // What an agent offers that the box shows a menu for.
 const SHOWN_OPTIONS = new Set(["model"]);
@@ -255,7 +254,6 @@ export function Composer({
             variant="secondary"
             tooltip="Stop"
             aria-label="Stop"
-            className={ROUND}
             onPress={onStop}
           >
             <span aria-hidden className="size-2.5 rounded-[2px] bg-current" />
@@ -267,7 +265,6 @@ export function Composer({
             type="submit"
             tooltip="Send"
             aria-label="Send"
-            className={ROUND}
             isDisabled={!text.trim() || sending}
           >
             <ArrowUpRegular />

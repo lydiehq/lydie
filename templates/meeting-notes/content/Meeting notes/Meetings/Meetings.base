@@ -1,0 +1,169 @@
+filters:
+  and:
+    - file.inFolder("Meeting notes/Meetings")
+properties:
+  file.name:
+    displayName: Meeting
+  note.Date:
+    displayName: Date
+  note.Type:
+    displayName: Type
+  note.Attendees:
+    displayName: Attendees
+views:
+  - type: table
+    name: All meetings
+    order:
+      - file.name
+      - note.Date
+      - note.Type
+      - note.Attendees
+    sort:
+      - property: note.Date
+        direction: DESC
+    columnSize:
+      file.name: 260
+      note.Attendees: 280
+    lydie:
+      id: 01a2502b-24b1-76ac-b192-c172eb09aaa2
+      columns:
+        - propertyId: 01a2502b-24a0-75e3-a1ad-d317a894649c
+          visible: true
+          width: 260
+        - propertyId: 01a2502b-24a1-7425-ac81-d71458c058e1
+          visible: true
+        - propertyId: 01a2502b-24a2-7587-b9ec-b23fde983a2c
+          visible: true
+        - propertyId: 01a2502b-24a3-7685-8482-b536f4c12932
+          visible: true
+          width: 280
+  - type: table
+    name: Calendar
+    order:
+      - file.name
+      - note.Type
+    lydie:
+      id: 01a2502b-24b2-73cf-9524-f13cc1c6d6dc
+      type: calendar
+      columns:
+        - propertyId: 01a2502b-24a0-75e3-a1ad-d317a894649c
+          visible: true
+        - propertyId: 01a2502b-24a2-7587-b9ec-b23fde983a2c
+          visible: true
+        - propertyId: 01a2502b-24a1-7425-ac81-d71458c058e1
+          visible: false
+        - propertyId: 01a2502b-24a3-7685-8482-b536f4c12932
+          visible: false
+      layout:
+        calendarPropertyId: 01a2502b-24a1-7425-ac81-d71458c058e1
+        calendarMode: month
+  - type: kanban
+    name: By type
+    order:
+      - file.name
+      - note.Date
+      - note.Attendees
+    sort:
+      - property: note.Date
+        direction: DESC
+    groupBy:
+      property: note.Type
+      direction: ASC
+    lydie:
+      id: 01a2502b-24b3-7290-b31c-887b4ac1c961
+      columns:
+        - propertyId: 01a2502b-24a0-75e3-a1ad-d317a894649c
+          visible: true
+        - propertyId: 01a2502b-24a1-7425-ac81-d71458c058e1
+          visible: true
+        - propertyId: 01a2502b-24a3-7685-8482-b536f4c12932
+          visible: true
+        - propertyId: 01a2502b-24a2-7587-b9ec-b23fde983a2c
+          visible: false
+  - type: table
+    name: One-on-ones
+    filters:
+      and:
+        - Type == "One-on-one"
+    order:
+      - file.name
+      - note.Date
+      - note.Attendees
+    sort:
+      - property: note.Date
+        direction: DESC
+    columnSize:
+      file.name: 260
+      note.Attendees: 280
+    lydie:
+      id: 01a2502b-24b4-770e-b6aa-f55f6d53a091
+      filter:
+        type: condition
+        propertyId: 01a2502b-24a2-7587-b9ec-b23fde983a2c
+        op: eq
+        value: One-on-one
+      columns:
+        - propertyId: 01a2502b-24a0-75e3-a1ad-d317a894649c
+          visible: true
+          width: 260
+        - propertyId: 01a2502b-24a1-7425-ac81-d71458c058e1
+          visible: true
+        - propertyId: 01a2502b-24a3-7685-8482-b536f4c12932
+          visible: true
+          width: 280
+        - propertyId: 01a2502b-24a2-7587-b9ec-b23fde983a2c
+          visible: false
+lydie:
+  version: 1
+  id: 01a2502b-249f-72ca-a138-49984f02cc78
+  templates:
+    - 01a2502b-24b6-7006-894f-9912d91f994f
+  defaultTemplate: 01a2502b-24b6-7006-894f-9912d91f994f
+  properties:
+    - id: 01a2502b-24a0-75e3-a1ad-d317a894649c
+      ref: file.name
+      type: title
+    - id: 01a2502b-24a1-7425-ac81-d71458c058e1
+      ref: note.Date
+      type: date
+    - id: 01a2502b-24a2-7587-b9ec-b23fde983a2c
+      ref: note.Type
+      type: select
+      options:
+        - id: 01a2502b-24a5-7553-a14a-3a83d2ceb5be
+          name: Team sync
+          color: blue
+        - id: 01a2502b-24a6-715a-a1f0-73d68ab33d07
+          name: One-on-one
+          color: purple
+        - id: 01a2502b-24a7-7167-b14b-076b2c3f7bc7
+          name: Project
+          color: green
+        - id: 01a2502b-24a8-7144-aade-d8e9824ee62d
+          name: Client
+          color: orange
+        - id: 01a2502b-24a9-74a0-b4b3-b019da1bcc8f
+          name: Planning
+          color: yellow
+        - id: 01a2502b-24aa-737a-a646-d5ceff8f63d1
+          name: Retro
+          color: pink
+    - id: 01a2502b-24a3-7685-8482-b536f4c12932
+      ref: note.Attendees
+      type: multiSelect
+      options:
+        - id: 01a2502b-24ab-76b6-adbf-cc16759686bd
+          name: Maya
+          color: red
+        - id: 01a2502b-24ac-7403-88b3-fef0825d27f5
+          name: Sam
+          color: blue
+        - id: 01a2502b-24ae-72dd-925c-97e098f6d492
+          name: Priya
+          color: green
+        - id: 01a2502b-24af-761b-b061-9358430c1a28
+          name: Jonas
+          color: orange
+        - id: 01a2502b-24b0-72ce-aecd-85eb34d0ddc8
+          name: Lea
+          color: purple

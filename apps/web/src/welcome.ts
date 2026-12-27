@@ -44,8 +44,7 @@ export function openWelcome(host: Host, id: string): void {
   const check = () => {
     if (done) return;
     const row = live.getSnapshot().data[0] as
-      | { document?: { deletedAt: string | null } }
-      | undefined;
+      { document?: { deletedAt: string | null } } | undefined;
     if (!row?.document) return;
     finish();
     if (row.document.deletedAt) return;

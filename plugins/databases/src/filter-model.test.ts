@@ -9,8 +9,6 @@ import {
   fromRoot,
   needsValue,
   nodeAt,
-  opLabel,
-  relativeLabel,
   removeAt,
   setCombinator,
   toRoot,
@@ -34,17 +32,6 @@ describe("filter model", () => {
     expect(toRoot(condition).children).toEqual([condition]);
     const not = { type: "group" as const, combinator: "not" as const, children: [condition] };
     expect(toRoot(not).children).toEqual([not]);
-  });
-
-  test("default conditions use the type's first operator", () => {
-    expect(defaultCondition({ id: A, type: "text" })).toEqual({
-      type: "condition",
-      propertyId: A,
-      op: "eq",
-      value: "",
-    });
-    expect(defaultCondition({ id: A, type: "checkbox" }).value).toBe(true);
-    expect(defaultCondition({ id: A, type: "multiSelect" }).op).toBe("contains");
   });
 
   test("add, nest, update, combine and remove by path", () => {
@@ -83,14 +70,6 @@ describe("filter model", () => {
     root = addGroup(root, [0], defaultCondition({ id: A, type: "text" }));
     const deep = addGroup(root, [0, 1], defaultCondition({ id: A, type: "text" }));
     expect(deep).toBe(root);
-  });
-
-  test("labels read naturally per type", () => {
-    expect(opLabel("lt", "date")).toBe("is before");
-    expect(opLabel("lt", "number")).toBe("<");
-    expect(opLabel("in", "multiSelect")).toBe("contains any of");
-    expect(relativeLabel({ relative: "today", amount: -1, unit: "week" })).toBe("One week ago");
-    expect(relativeLabel({ relative: "today", amount: 3, unit: "day" })).toBe("3 days from now");
   });
 
   test("search joins the filter without exceeding its depth", () => {

@@ -7,7 +7,13 @@ import { closeTestStores, createDoc, openTestStore } from "../test/store.ts";
 import { waitFor } from "../test/wait.ts";
 import { createApiClient } from "./http.ts";
 import type { SessionState } from "./session.ts";
-import { createHostedSync, deriveStatus, STALLED_MESSAGE, toBackendStatus } from "./sync.ts";
+import {
+  createHostedSync,
+  deriveStatus,
+  OUTDATED_MESSAGE,
+  STALLED_MESSAGE,
+  toBackendStatus,
+} from "./sync.ts";
 import { createObservable } from "./types.ts";
 
 const stops: Array<() => Promise<void>> = [];
@@ -52,6 +58,23 @@ describe("status model", () => {
     expect(deriveStatus({ ...facts, store: { ...storeStatus, sync: "connecting" } }).state).toBe(
       "connecting",
     );
+  });
+
+  test("a connection PowerSync could not make is offline unless the core answers", () => {
+    const failed = { ...storeStatus, sync: "error" as const, error: "Failed to fetch" };
+    expect(deriveStatus({ ...facts, store: failed, reach: "unreachable" })).toMatchObject({
+      state: "offline",
+      awaitingFirstSync: false,
+    });
+    expect(deriveStatus({ ...facts, store: failed, reach: "reachable" })).toMatchObject({
+      state: "error",
+      error: "Failed to fetch",
+    });
+    // Not asked yet: no failure is shown for the moment the answer takes.
+    expect(deriveStatus({ ...facts, store: failed })).toMatchObject({
+      state: "connecting",
+      error: null,
+    });
   });
 
   test("a stuck connect is an error, unless sync runs anyway", () => {
@@ -123,10 +146,12 @@ async function engine(existing?: Store) {
     user: { id: "user-1", email: "", name: "", image: null },
     token: "token-1",
   });
+  const outdated = createObservable(false);
   const api = createApiClient({
     baseUrl: "http://core.test",
     token: () => "token-1",
     fetch: core.fetch,
+    onOutdated: (value) => outdated.set(value),
     onUnauthorized: () => {
       const current = session.get();
       if (current.status === "signed-in") session.set({ status: "expired", user: current.user });
@@ -139,9 +164,47 @@ async function engine(existing?: Store) {
     backoff: { baseMs: 5, maxMs: 20, jitter: false },
     // No PowerSync Service here; the PowerSync side is covered by connector.test.ts and the live suite.
     powersync: false,
+    outdated,
   });
   stops.push(() => sync.stop());
   return { store, core, session, sync };
+}
+
+// Upload requests wait until `release()`, and fail as fetch does when their signal aborts.
+async function engineWithHeldUploads() {
+  const { store } = await openTestStore();
+  const fake = createFakeCore();
+  let holding = true;
+  let waiting: Array<() => void> = [];
+  const core = Object.assign(fake, { held: 0 });
+  const fetch = (input: string, init?: RequestInit) => {
+    if (!holding || !input.endsWith("/v1/sync/upload")) return fake.fetch(input, init);
+    core.held++;
+    return new Promise<Response>((resolve, reject) => {
+      const signal = init?.signal;
+      signal?.addEventListener("abort", () => reject(signal.reason), { once: true });
+      waiting.push(() => resolve(fake.fetch(input, init)));
+    });
+  };
+  const session = createObservable<SessionState>({
+    status: "signed-in",
+    user: { id: "user-1", email: "", name: "", image: null },
+    token: "token-1",
+  });
+  const sync = createHostedSync({
+    store,
+    api: createApiClient({ baseUrl: "http://core.test", token: () => "token-1", fetch }),
+    session,
+    backoff: { baseMs: 5, maxMs: 20, jitter: false },
+    powersync: false,
+  });
+  stops.push(() => sync.stop());
+  const release = () => {
+    holding = false;
+    for (const resume of waiting.splice(0)) resume();
+    waiting = [];
+  };
+  return { store, core, sync, release };
 }
 
 // PowerSync whose connect never returns, as when its shared workers are stuck behind another
@@ -153,7 +216,49 @@ function stuckConnect(store: Store): Store {
   return { ...store, db };
 }
 
+// A store whose PowerSync status the test sets.
+function withStatus(store: Store) {
+  const status = createObservable(store.status.get());
+  return { store: { ...store, status }, status };
+}
+
 describe("hosted sync engine", () => {
+  test("PowerSync failing to connect reads as offline while the core cannot be reached", async () => {
+    const opened = await openTestStore();
+    const { store, status } = withStatus(opened.store);
+    const core = createFakeCore();
+    let down = true;
+    core.hook = () => (down ? "network" : undefined);
+    const session = createObservable<SessionState>({
+      status: "signed-in",
+      user: { id: "user-1", email: "", name: "", image: null },
+      token: "token-1",
+    });
+    const sync = createHostedSync({
+      store,
+      api: createApiClient({
+        baseUrl: "http://core.test",
+        token: () => "token-1",
+        fetch: core.fetch,
+      }),
+      session,
+      backoff: { baseMs: 5, maxMs: 20, jitter: false },
+      powersync: false,
+    });
+    stops.push(() => sync.stop());
+    await sync.start();
+    status.set({ ...status.get(), sync: "error", error: "Failed to fetch" });
+    await waitFor(() => sync.status.get().state === "offline", { what: "offline" });
+
+    // The core answers and PowerSync still fails: that is a sync problem.
+    down = false;
+    await waitFor(() => sync.status.get().state === "error", { what: "sync problem" });
+    expect(sync.status.get().error).toBe("Failed to fetch");
+
+    status.set({ ...status.get(), sync: "synced", error: null });
+    expect(sync.status.get().state).toBe("synced");
+  });
+
   test("uploads while PowerSync's connect is stuck, and says sync is not starting", async () => {
     const { store } = await openTestStore();
     const core = createFakeCore();
@@ -288,6 +393,94 @@ describe("hosted sync engine", () => {
     });
     await waitFor(() => core.applied.length === 1, { what: "eventual upload" });
     await waitFor(() => sync.status.get().error === null, { what: "error cleared" });
+  });
+
+  test("a build the core refuses as too old keeps its changes and says to update", async () => {
+    const { store, core, sync } = await engine();
+    let refusing = true;
+    core.hook = ({ path }) =>
+      refusing && path === "/v1/sync/upload"
+        ? new Response(
+            JSON.stringify({ error: { code: "client_outdated", message: "Update Lydie" } }),
+            { status: 426, headers: { "content-type": "application/json" } },
+          )
+        : undefined;
+    await sync.start();
+    await createDoc(store, { workspaceId: "ws-1", title: "Written offline" });
+    await waitFor(() => sync.status.get().outdated, { what: "outdated" });
+    expect(sync.status.get()).toMatchObject({ state: "error", error: OUTDATED_MESSAGE });
+    expect(sync.rejected.get()).toEqual([]);
+    expect(await store.oplog.list()).toHaveLength(1);
+    expect(core.applied).toHaveLength(0);
+
+    refusing = false;
+    await waitFor(() => core.applied.length === 1, {
+      what: "upload once the core takes the build",
+    });
+    expect(core.applied[0]?.operation).toBe("doc.create");
+    await waitFor(() => !sync.status.get().outdated, { what: "outdated cleared" });
+  });
+
+  test("a different user signing in after a stop does not connect PowerSync", async () => {
+    const { store } = await openTestStore();
+    let connects = 0;
+    const db = Object.create(store.db) as Store["db"];
+    db.connect = async () => {
+      connects++;
+    };
+    db.disconnect = async () => {};
+    const user = (id: string) => ({ id, email: "", name: "", image: null });
+    const session = createObservable<SessionState>({
+      status: "signed-in",
+      user: user("user-1"),
+      token: "token-1",
+    });
+    const sync = createHostedSync({
+      store: { ...store, db },
+      api: createApiClient({ baseUrl: "http://core.test", token: () => null }),
+      session,
+      powersync: {},
+    });
+    stops.push(() => sync.stop());
+    // As createHostedBackendParts does: subscribed before the engine starts, so it runs first.
+    session.subscribe((next) => {
+      if (next.status === "signed-in" && next.user.id !== "user-1") void sync.stop();
+    });
+    await sync.start();
+    expect(connects).toBe(1);
+    session.set({ status: "signed-out" });
+    session.set({ status: "signed-in", user: user("user-2"), token: "token-2" });
+    await sync.stop();
+    expect(connects).toBe(1);
+  });
+
+  test("an upload aborted by stop leaves no error behind for the next start", async () => {
+    const { store, core, sync, release } = await engineWithHeldUploads();
+    await sync.start();
+    await createDoc(store, { workspaceId: "ws-1", title: "Held" });
+    await waitFor(() => core.held > 0, { what: "upload in flight" });
+    await sync.stop();
+    expect(sync.status.get().error).toBeNull();
+    release();
+    await sync.start();
+    expect(sync.status.get().error).toBeNull();
+    await waitFor(() => core.applied.length === 1, { what: "upload after restart" });
+  });
+
+  test("start while stopping waits for the stop; flush refuses once stopped", async () => {
+    const { store, core, sync, release } = await engineWithHeldUploads();
+    await sync.start();
+    await createDoc(store, { workspaceId: "ws-1", title: "Held" });
+    await waitFor(() => core.held > 0, { what: "upload in flight" });
+    await Promise.all([sync.stop(), sync.start()]);
+    release();
+    await waitFor(() => core.applied.length === 1, { what: "upload by the restarted engine" });
+    expect(sync.status.get().error).toBeNull();
+
+    await sync.stop();
+    let flushError: unknown = null;
+    await sync.flush().catch((error: unknown) => (flushError = error));
+    expect(flushError).toBeInstanceOf(Error);
   });
 
   test("a 401 stops uploads (auth-expired); a new sign-in resumes them", async () => {

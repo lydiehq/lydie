@@ -9,6 +9,7 @@ import type {
   Document,
   DocumentAccess,
   DocumentGrantRow,
+  Favorite,
   OutgoingLink,
   PublicAccess,
   PublicPageRow,
@@ -29,6 +30,7 @@ import {
   DATABASE_COLUMNS,
   DOCUMENT_COLUMNS,
   documentColumns,
+  FAVORITE_COLUMNS,
   PROPERTY_COLUMNS,
   THREAD_COLUMNS,
   toAttachment,
@@ -38,6 +40,7 @@ import {
   toDocument,
   toDocumentAccess,
   toDocWithBody,
+  toFavorite,
   toGrant,
   toMention,
   toOutgoingLink,
@@ -58,7 +61,7 @@ import {
 import type { DocWithBody } from "./rows.ts";
 
 // A domain query: SQL, parameters and a row mapper. The same descriptor runs once (`store.query`),
-// as a watched query (`store.watch`, `store.live`) and in React (`useStoreQuery`).
+// and as a live query (`store.live`).
 export type StoreQuery<T> = {
   readonly name: string;
   readonly sql: string;
@@ -274,6 +277,38 @@ export function recent(
           ORDER BY updated_at DESC, id DESC
           LIMIT ?`,
     parameters: [workspaceId, options.limit ?? 20],
+    map: toDocument,
+    key: (d) => d.id,
+    // doc_props is written by triggers, which report no changes of their own.
+    tables: ["documents"],
+  };
+}
+
+// Live pages whose `key` is `value` or a list holding it, leaving out rows of a collection with a
+// property of that key (their option belongs to the schema): what doc.deletePropertyValue changes.
+// Read from doc_props: its JSONB is about twice as fast to search as the documents view's text.
+export function pagesWithValue(
+  workspaceId: string,
+  key: string,
+  value: string,
+): StoreQuery<Document> {
+  return {
+    name: "pagesWithValue",
+    sql: `SELECT d.id, d.workspace_id, d.parent_id, d.title, d.sort_key, json(d.props) AS properties,
+                 d.created_at, d.updated_at, d.deleted_at, d.created_by, d.updated_by
+          FROM doc_props d
+          WHERE d.workspace_id = ? AND d.deleted_at IS NULL
+            AND EXISTS (
+              SELECT 1 FROM json_each(d.props) p WHERE p.key = ? AND (
+                (p.type = 'text' AND p.value = ?)
+                OR (p.type = 'array' AND EXISTS (
+                  SELECT 1 FROM json_each(p.value) v WHERE v.type = 'text' AND v.value = ?))))
+            AND NOT EXISTS (
+              SELECT 1 FROM databases db JOIN database_properties dp ON dp.database_id = db.id
+              WHERE db.id = d.parent_id AND db.deleted_at IS NULL
+                AND dp.key = ? AND dp.deleted_at IS NULL)
+          ORDER BY d.id`,
+    parameters: [workspaceId, key, value, value, key],
     map: toDocument,
     key: (d) => d.id,
     // doc_props is written by triggers, which report no changes of their own.
@@ -547,92 +582,15 @@ export function threads(documentId: string): StoreQuery<ThreadRow> {
   };
 }
 
-// ---- Rows of a "database": the children of one document, filtered and sorted by properties.
-
-export type PropertyFilter = {
-  key: string;
-  op: "eq" | "neq" | "lt" | "lte" | "gt" | "gte" | "contains" | "isEmpty" | "isNotEmpty";
-  value?: string | number | boolean | null;
-};
-
-export type PropertySort = { key: string; direction?: "asc" | "desc" };
-
-export type RowsOptions = {
-  filters?: readonly PropertyFilter[];
-  sorts?: readonly PropertySort[];
-  limit?: number;
-  offset?: number;
-};
-
-const OPS: Record<Exclude<PropertyFilter["op"], "contains" | "isEmpty" | "isNotEmpty">, string> = {
-  eq: "=",
-  neq: "IS NOT",
-  lt: "<",
-  lte: "<=",
-  gt: ">",
-  gte: ">=",
-};
-
-// JSON path for a property key; keys are quoted so any characters are safe.
-const path = (key: string) => `$."${key.replace(/["\\]/g, "")}"`;
-
-export function rows(
-  workspaceId: string,
-  parentId: string,
-  options: RowsOptions = {},
-): StoreQuery<TreeEntry> {
-  const where: string[] = [];
-  const whereParams: (string | number | null)[] = [];
-  const value = "json_extract(d.properties, ?)";
-  for (const f of options.filters ?? []) {
-    const p = path(f.key);
-    if (f.op === "isEmpty") {
-      where.push(`coalesce(${value}, '') = ''`);
-      whereParams.push(p);
-    } else if (f.op === "isNotEmpty") {
-      where.push(`coalesce(${value}, '') != ''`);
-      whereParams.push(p);
-    } else if (f.op === "contains") {
-      // Lists contain the value as an item; text contains it as a substring (case-insensitive).
-      where.push(
-        `(EXISTS (SELECT 1 FROM json_each(d.properties, ?) WHERE value = ?) OR instr(lower(${value}), lower(?)) > 0)`,
-      );
-      whereParams.push(p, toSql(f.value), p, toSql(f.value));
-    } else {
-      where.push(`${value} ${OPS[f.op]} ?`);
-      whereParams.push(p, toSql(f.value));
-    }
-  }
-  const order: string[] = [];
-  const orderParams: string[] = [];
-  for (const s of options.sorts ?? []) {
-    // Empty values last in both directions.
-    order.push(`${value} IS NULL, ${value} ${s.direction === "desc" ? "DESC" : "ASC"}`);
-    orderParams.push(path(s.key), path(s.key));
-  }
+// The person's favorites in a workspace, in the order added (trashed documents included).
+export function favorites(workspaceId: string): StoreQuery<Favorite> {
   return {
-    name: "rows",
-    sql: `SELECT ${documentColumns("d")}, 0 AS depth FROM documents d
-          WHERE d.workspace_id = ? AND d.parent_id = ? AND d.deleted_at IS NULL
-          ${where.map((w) => `AND ${w}`).join(" ")}
-          ORDER BY ${[...order, "d.sort_key", "d.id"].join(", ")}
-          LIMIT ? OFFSET ?`,
-    parameters: [
-      workspaceId,
-      parentId,
-      ...whereParams,
-      ...orderParams,
-      options.limit ?? -1,
-      options.offset ?? 0,
-    ],
-    map: toTreeEntry,
-    key: (e) => e.id,
+    name: "favorites",
+    sql: `SELECT ${FAVORITE_COLUMNS} FROM favorites WHERE workspace_id = ? ORDER BY id`,
+    parameters: [workspaceId],
+    map: toFavorite,
+    key: (f) => f.id,
   };
-}
-
-function toSql(value: PropertyFilter["value"]): string | number | null {
-  if (typeof value === "boolean") return value ? 1 : 0;
-  return value ?? null;
 }
 
 // ---- Databases (schema and views; rows come from Store.liveView / queryView)
@@ -755,6 +713,20 @@ export function teamspaceMembers(teamspaceId: string): StoreQuery<TeamspaceMembe
   };
 }
 
+export function teamspaceMemberships(
+  workspaceId: string,
+  userId: string,
+): StoreQuery<TeamspaceMemberRow> {
+  return {
+    name: "teamspaceMemberships",
+    sql: `SELECT id, workspace_id, teamspace_id, user_id, role, created_at
+          FROM teamspace_members WHERE workspace_id = ? AND user_id = ? ORDER BY teamspace_id`,
+    parameters: [workspaceId, userId],
+    map: toTeamspaceMember,
+    key: (m) => m.id,
+  };
+}
+
 // A database's row templates (config.templateIds), in that order, live ones only (LYD-209).
 export function databaseTemplates(databaseId: string): StoreQuery<Document> {
   return {
@@ -845,6 +817,7 @@ export const queries = {
   children,
   getDoc,
   recent,
+  pagesWithValue,
   backlinks,
   blockBacklinks,
   outgoingLinks,
@@ -853,7 +826,7 @@ export const queries = {
   search,
   attachments,
   threads,
-  rows,
+  favorites,
   databases,
   database,
   databaseProperties,
@@ -862,6 +835,7 @@ export const queries = {
   workspaceMembers,
   teamspaces,
   teamspaceMembers,
+  teamspaceMemberships,
   grants,
   myAccess,
   publicPages,

@@ -84,7 +84,9 @@ const settingsOverlay: OverlayDef = {
   },
 };
 
-async function setup(options: { overlays?: boolean; slug?: string } = {}) {
+async function setup(
+  options: { overlays?: boolean; slug?: string; preload?: () => void | Promise<void> } = {},
+) {
   const store = await openNodeStore({ path: tempDatabase() });
   const hub = createEventHub();
   const runtime = createRuntime({
@@ -104,7 +106,12 @@ async function setup(options: { overlays?: boolean; slug?: string } = {}) {
     id: "test-overlays",
     name: "Test overlays",
     activate(ctx) {
-      for (const path of ["/d/:id", "/trash"]) ctx.views.register({ path, component: () => null });
+      ctx.views.register({
+        path: "/d/:id",
+        component: () => null,
+        ...(options.preload ? { preload: options.preload } : {}),
+      });
+      ctx.views.register({ path: "/trash", component: () => null });
       if (options.overlays !== false) ctx.overlays.register(settingsOverlay);
     },
   });
@@ -114,6 +121,7 @@ async function setup(options: { overlays?: boolean; slug?: string } = {}) {
     plugins: [plugin],
     storage: createMemoryStorage(),
     layoutDebounceMs: 0,
+    holdMs: 60_000,
   });
   const close = async () => {
     host.dispose();
@@ -317,6 +325,21 @@ describe("the address bar", () => {
     expect(browser.url()).toBe(`/d/${one}`);
   });
 
+  test("a Back of ours that never reports back does not leave the bar behind", async () => {
+    const { host, ids, start } = await setup();
+    const [one, two] = ids as [string, string];
+    const browser = createHistory();
+    // A traversal whose popstate never comes.
+    const quiet = { ...browser.history, go: () => {} };
+    start({ ...browser, history: quiet });
+    host.app.openDoc(one);
+    host.app.overlays.open("settings", null);
+    host.app.overlays.close("settings");
+
+    host.app.openDoc(two);
+    await until(() => browser.url() === `/d/${two}`);
+  });
+
   test("a deep link to an overlay opens it, also when its plugin loads later", async () => {
     const { host, ids, start } = await setup({ overlays: false });
     const [one] = ids as [string];
@@ -425,5 +448,39 @@ describe("the address bar", () => {
     expect(host.app.href("/trash")).toBe("/app/w/acme/trash");
     stop();
     expect(host.app.linkClicks).toBe("app");
+  });
+
+  test("a page held for its data adds no entry of its own when it lands", async () => {
+    let release = () => {};
+    let holding = false;
+    const preload = () =>
+      holding ? new Promise<void>((resolve) => (release = resolve)) : undefined;
+    const { host, ids, start, focused } = await setup({ preload });
+    const [one, two, three] = ids as [string, string, string];
+    host.app.openDoc(one);
+    holding = true;
+
+    // A fresh load of another page: the tab waits for its data, and the bar keeps the page.
+    const browser = createHistory(`/d/${two}`);
+    start(browser);
+    expect(focused()!.path).toBe(docPath(one));
+    expect(browser.urls()).toEqual([`/d/${two}`]);
+    release();
+    await until(() => focused()!.path === docPath(two));
+    expect(browser.urls()).toEqual([`/d/${two}`]);
+
+    // Back to a closed tab's page: it opens in the focused tab, and Forward is still there.
+    holding = false;
+    const first = focused()!.id;
+    host.app.openDoc(three);
+    host.app.openDoc(one, { mode: "tab" });
+    host.dispatch({ type: "close", tabId: first });
+    expect(browser.urls()).toEqual([`/d/${two}`, `/d/${one}`]);
+    holding = true;
+    browser.back();
+    release();
+    await until(() => focused()!.path === docPath(two));
+    expect(browser.urls()).toEqual([`/d/${two}`, `/d/${one}`]);
+    expect(browser.position()).toBe(0);
   });
 });

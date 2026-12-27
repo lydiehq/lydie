@@ -14,7 +14,7 @@ export type PublicShare = {
   link: { includeSubpages: boolean; rootId: string; expiresAt: string | null };
   document: { id: string; title: string; updatedAt?: string };
   // `html` is rendered by the server and safe to insert as is.
-  body: { markdown: string; html: string; version: string; yjsState: string | null };
+  body: { markdown: string; html: string; version: string };
   tree: PublicShareTreeEntry[];
 };
 

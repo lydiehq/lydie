@@ -4,7 +4,6 @@ import { fromBase, toBase } from "./base-file.ts";
 import { DatabaseConfig, PropertyConfig, ViewConfig } from "./entities.ts";
 import type { PropertyInput } from "./entities.ts";
 import { conditionExpr, exprCondition } from "./filters.ts";
-import { groupable, operatorsFor, sortable } from "./types.ts";
 import {
   checkValue,
   convertValue,
@@ -61,12 +60,6 @@ describe("uniqueId values", () => {
     expect(convertValue(12, "uniqueId", "text")).toBe("12");
     expect(convertValue("12", "text", "uniqueId")).toBe(12);
     expect(convertValue("abc", "text", "uniqueId")).toBeNull();
-  });
-
-  it("filters like a number, never groups", () => {
-    expect(operatorsFor("uniqueId")).toEqual(operatorsFor("number"));
-    expect(groupable("uniqueId")).toBe(false);
-    expect(sortable("uniqueId")).toBe(true);
   });
 
   it("validates the prefix", () => {

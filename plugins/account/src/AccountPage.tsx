@@ -13,7 +13,8 @@ import {
 } from "@lydie/plugin-api/ui";
 
 import { AvatarCard } from "./AvatarCard.tsx";
-import { SecuritySections } from "./Security.tsx";
+import { DeleteAccountSection } from "./DeleteAccountSection.tsx";
+import { SecuritySections, useHasPassword } from "./Security.tsx";
 import { toCloud } from "./sign-up.ts";
 import { SyncDetailsBody } from "./SyncStatus.tsx";
 
@@ -22,6 +23,7 @@ export function AccountPage() {
   const { api, state } = useAccount();
   const details = useObservable(api?.sync?.details);
   const workspaceName = useWorkspaceName();
+  const hasPassword = useHasPassword();
   if (!api) return <EmptyState title="Accounts are not available in this window" />;
   // An expired session shows as signed out.
   if (state.status !== "signed-in") {
@@ -80,7 +82,7 @@ export function AccountPage() {
           </SettingsRow>
         </SettingsCard>
       </SettingsSection>
-      <SecuritySections />
+      <SecuritySections hasPassword={hasPassword} />
       {details && (
         <SettingsSection title="Sync">
           <SettingsCard>
@@ -104,6 +106,7 @@ export function AccountPage() {
           </SettingsCard>
         </SettingsSection>
       )}
+      <DeleteAccountSection hasPassword={hasPassword} />
     </SettingsSections>
   );
 }

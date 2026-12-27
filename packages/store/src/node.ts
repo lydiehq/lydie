@@ -49,8 +49,7 @@ export function readSchemaVersion(path: string): number {
   const db = new Database(path, { readonly: true, fileMustExist: true });
   try {
     const row = db.prepare("SELECT value FROM lydie_meta WHERE key = 'schema_version'").get() as
-      | { value: string }
-      | undefined;
+      { value: string } | undefined;
     return row ? Number(row.value) : 0;
   } catch {
     return 0;

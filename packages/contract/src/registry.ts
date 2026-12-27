@@ -53,6 +53,7 @@ import {
   docBlockBacklinks,
   docCreate,
   docDelete,
+  docDeletePropertyValue,
   docGet,
   docGetVersion,
   docListChildren,
@@ -71,6 +72,7 @@ import {
   docUpdate,
   docUpdateBody,
 } from "./operations/doc.ts";
+import { favoriteAdd, favoriteList, favoriteRemove } from "./operations/favorite.ts";
 import {
   historyListBySession,
   historyListSessions,
@@ -129,6 +131,7 @@ export const operations = createRegistry(
   docRestore,
   docPurge,
   docSetProperties,
+  docDeletePropertyValue,
   docUpdate,
   docUpdateBody,
   docGet,
@@ -159,6 +162,9 @@ export const operations = createRegistry(
   threadDelete,
   threadRestore,
   threadList,
+  favoriteAdd,
+  favoriteRemove,
+  favoriteList,
   historyListSessions,
   historyListBySession,
   historyUndoSession,

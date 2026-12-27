@@ -177,9 +177,7 @@ export async function createFakeWordPress(options: { port?: number } = {}): Prom
           );
         }
         const taxonomy = /^\/(categories|tags)$/.exec(path)?.[1] as
-          | "categories"
-          | "tags"
-          | undefined;
+          "categories" | "tags" | undefined;
         if (taxonomy) {
           const map = terms[taxonomy];
           if (request.method === "GET") {

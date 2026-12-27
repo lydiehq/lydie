@@ -13,6 +13,7 @@ import type {
   Document,
   DocumentBody,
   DocumentVersion,
+  Favorite,
   HistoryEntry,
   HistorySession,
   Link,
@@ -29,6 +30,8 @@ import type {
   ViewWindow,
 } from "@lydie/contract";
 
+import type { RewriteLinks } from "./export.ts";
+
 // Ports are domain-level on purpose: the runtime never sees SQL. `@lydie/store` implements them over
 // SQLite, `./memory` over plain objects, and the core implements them over Postgres.
 //
@@ -44,11 +47,7 @@ export type DocPatch = Partial<
 >;
 
 // A link row plus its normalised target key (see `linkKey`), used to resolve dangling links later.
-// The block/heading fields are optional for backends written before they existed.
-export type LinkRow = Omit<Link, "sourceBlockId" | "targetHeading" | "targetBlockId" | "syntax"> &
-  Partial<Pick<Link, "sourceBlockId" | "targetHeading" | "targetBlockId" | "syntax">> & {
-    targetKey: string;
-  };
+export type LinkRow = Link & { targetKey: string };
 
 // Where to insert among siblings: the neighbouring keys of the slot.
 export type SlotAnchor = { afterId: string } | { beforeId: string } | { end: true };
@@ -63,7 +62,7 @@ export type DocsRead = {
     options?: { includeDeleted?: boolean },
   ): Promise<Document[]>;
   // Like `children`, with each child's number of live children.
-  childEntries?(
+  childEntries(
     workspaceId: string,
     parentId: string | null,
     options?: { includeDeleted?: boolean },
@@ -71,22 +70,15 @@ export type DocsRead = {
   // Every descendant at any depth, deleted ones included. Order is unspecified.
   descendants(id: string): Promise<Document[]>;
   // Parent first, then its parent, up to the top level. Deleted ones included.
-  ancestors?(id: string): Promise<Document[]>;
+  ancestors(id: string): Promise<Document[]>;
   // Depth-first tree order. With `rootId`, only that document's descendants (depth 0 = its children).
   tree(
     workspaceId: string,
     options: { rootId?: string; includeDeleted: boolean },
   ): Promise<TreeEntry[]>;
-  // A live document whose title matches a link key case-insensitively.
-  findByLinkKey(workspaceId: string, key: string): Promise<Document | null>;
-  // Every live document whose title matches a link key, ordered by (sortKey, id).
-  findAllByLinkKey?(workspaceId: string, key: string): Promise<Document[]>;
-  // findAllByLinkKey for several keys in one round trip: each key's matches (keys with none may be
-  // left out), each list ordered by (sortKey, id).
-  findAllByLinkKeys?(
-    workspaceId: string,
-    keys: readonly string[],
-  ): Promise<Map<string, Document[]>>;
+  // Every live document whose title matches one of the link keys (case-insensitively), by key
+  // (keys with none may be left out), each list ordered by (sortKey, id).
+  findAllByLinkKeys(workspaceId: string, keys: readonly string[]): Promise<Map<string, Document[]>>;
   // The keys around a slot among the live children of `parentId`, ignoring `excludeId`.
   // null when the anchor is not such a sibling.
   slotKeys?(
@@ -97,12 +89,15 @@ export type DocsRead = {
   ): Promise<SlotKeys | null>;
   // Deleted documents whose parent was not deleted together with them (the trash's top level),
   // newest deletion first. `limit`: only the first that many are needed (a backend may return all).
-  trashed?(
+  trashed(
     workspaceId: string,
     options?: { limit?: number },
   ): Promise<(Document & { descendantCount: number })[]>;
   // Several documents by id (missing ones left out). Order is unspecified.
-  getMany?(ids: readonly string[]): Promise<Document[]>;
+  getMany(ids: readonly string[]): Promise<Document[]>;
+  // Live documents whose `properties[key]` is `value` or a list holding it. May include more
+  // (the caller checks); order is unspecified.
+  withPropertyValue?(workspaceId: string, key: string, value: string): Promise<Document[]>;
 };
 
 export type DocsWrite = {
@@ -110,9 +105,9 @@ export type DocsWrite = {
   update(id: string, patch: DocPatch): Promise<void>;
   // Hard delete of documents with their bodies, blocks and outgoing links. Links pointing at them
   // become unresolved.
-  purge?(ids: readonly string[]): Promise<void>;
+  purge(ids: readonly string[]): Promise<void>;
   // Several updates in one round trip (bulk property changes).
-  updateMany?(updates: readonly { id: string; patch: DocPatch }[]): Promise<void>;
+  updateMany(updates: readonly { id: string; patch: DocPatch }[]): Promise<void>;
   // Several new documents in one round trip (indexing a folder).
   insertMany?(docs: readonly Document[]): Promise<void>;
 };
@@ -149,7 +144,7 @@ export type LinksRead = {
   // The same with each target resolved to a live document, in one read (doc.outgoingLinks).
   outgoing?(sourceId: string): Promise<OutgoingLink[]>;
   // Links from live documents that resolve to nothing or to a trashed document.
-  unresolved?(workspaceId: string): Promise<UnresolvedLink[]>;
+  unresolved(workspaceId: string): Promise<UnresolvedLink[]>;
 };
 
 export type LinksWrite = {
@@ -243,6 +238,20 @@ export type WorkspacesRead = { get(id: string): Promise<WorkspaceRecord | null> 
 
 export type WorkspacesWrite = { update(id: string, patch: WorkspacePatch): Promise<void> };
 
+// The acting person's favorites (the backend knows who that is: a hosted one keeps them per user,
+// a local one has one person).
+export type FavoritesRead = {
+  get(documentId: string): Promise<Favorite | null>;
+  // In id order (the order they were added).
+  list(workspaceId: string): Promise<Favorite[]>;
+};
+
+export type FavoritesWrite = {
+  insert(favorite: Favorite): Promise<void>;
+  remove(documentId: string): Promise<void>;
+  purgeFor(documentIds: readonly string[]): Promise<void>;
+};
+
 // What one history entry changed: `<entity id>|<aspect>`, e.g. `01J…|title`, `01J…|*`.
 export type HistoryRow = HistoryEntry & { touches: string[]; scope: string | null };
 
@@ -302,7 +311,7 @@ export type ActivityWrite = {
   // The same for several keys or rows in one round trip (an operation's events are written
   // together when its transaction ends). `latestMany` returns the newest row of each key that has
   // one, in any order.
-  latestMany?(keys: readonly ActivityKey[]): Promise<Activity[]>;
+  latestMany(keys: readonly ActivityKey[]): Promise<Activity[]>;
   insertMany?(rows: readonly Activity[]): Promise<void>;
   updateMany?(updates: readonly { id: string; patch: ActivityPatch }[]): Promise<void>;
 };
@@ -347,6 +356,9 @@ export type ViewQuery = {
   me: string | null;
   now: string;
   today: string;
+  // Also compute the view's summaries (ViewResult.summaries, ViewGroup.summaries). A backend
+  // may leave them out: readers then compute them from the rows.
+  aggregates?: boolean;
 };
 
 export type DatabasesRead = {
@@ -379,9 +391,8 @@ export type DatabasesWrite = {
   updateView(id: string, patch: ViewPatch): Promise<void>;
   // The next number of a uniqueId property: 1 + the largest whole number under `key` in any row
   // of the database, trashed rows and rows hidden from the caller included. Backends with
-  // concurrent writers serialise callers per database until the transaction ends. Without it, the
-  // runtime scans the rows it can read.
-  nextUniqueId?(databaseId: string, key: string): Promise<number>;
+  // concurrent writers serialise callers per database until the transaction ends.
+  nextUniqueId(databaseId: string, key: string): Promise<number>;
 };
 
 export type DbRead = {
@@ -391,6 +402,7 @@ export type DbRead = {
   blocks?: BlocksRead;
   attachments?: AttachmentsRead;
   threads?: ThreadsRead;
+  favorites?: FavoritesRead;
   history?: HistoryRead;
   activity?: ActivityRead;
   databases?: DatabasesRead;
@@ -407,6 +419,7 @@ export type DbTx = {
   blocks?: BlocksRead & BlocksWrite;
   attachments?: AttachmentsRead & AttachmentsWrite;
   threads?: ThreadsRead & ThreadsWrite;
+  favorites?: FavoritesRead & FavoritesWrite;
   history?: HistoryRead & HistoryWrite;
   activity?: ActivityRead & ActivityWrite;
   databases?: DatabasesRead & DatabasesWrite;
@@ -437,7 +450,7 @@ export type MentionsQuery = {
 
 export type Search = {
   query(input: SearchQuery): Promise<SearchHit[]>;
-  mentions?(input: MentionsQuery): Promise<UnlinkedMention[]>;
+  mentions(input: MentionsQuery): Promise<UnlinkedMention[]>;
 };
 
 // Content-addressed bytes: the key of attachment bytes is their lowercase hex SHA-256.
@@ -528,4 +541,6 @@ export type Exports = {
   }): Promise<{ url: string | null; expiresAt: string | null }>;
   // The workspace's name, for the file name.
   workspaceName?(workspaceId: string): string | null;
+  // @lydie/markdown's `rewriteLinks`, for `ExportOptions.rewriteLinks`.
+  rewriteLinks?: RewriteLinks;
 };

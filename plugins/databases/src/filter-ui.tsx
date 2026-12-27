@@ -1,34 +1,37 @@
 // Which filter popover is open: the toolbar's "Filter" menu (also `F`) or one part of a chip
 // (a new filter opens its value right away). Per collection screen.
-import { createContext, use, useMemo, useState } from "react";
+import { createContext, use, useState } from "react";
 import type { ReactNode } from "react";
 
+// A chip's parts are its property, its condition and its value.
+export type FilterPopover =
+  { kind: "none" } | { kind: "menu" } | { kind: "chip"; part: string; index: number };
+
+export const NO_POPOVER: FilterPopover = { kind: "none" };
+export const FILTER_MENU: FilterPopover = { kind: "menu" };
+
+export const samePopover = (a: FilterPopover, b: FilterPopover) =>
+  a.kind === b.kind &&
+  (a.kind !== "chip" || (b.kind === "chip" && a.part === b.part && a.index === b.index));
+
 export type FilterUi = {
-  menuOpen: boolean;
-  setMenuOpen: (open: boolean) => void;
-  // `value:<index>` etc.; null when no chip popover is open.
-  openChip: string | null;
-  setOpenChip: (id: string | null) => void;
+  open: FilterPopover;
+  show: (popover: FilterPopover) => void;
+  // Closes the popover if it is still the open one.
+  hide: (popover: FilterPopover) => void;
 };
 
 const Context = createContext<FilterUi | null>(null);
 
 export function FilterUiProvider({ children }: { children: ReactNode }) {
-  const [menuOpen, setMenuOpen] = useState(false);
-  const [openChip, setOpenChip] = useState<string | null>(null);
-  const value = useMemo(
-    () => ({ menuOpen, setMenuOpen, openChip, setOpenChip }),
-    [menuOpen, openChip],
-  );
-  return <Context value={value}>{children}</Context>;
+  const [open, setOpen] = useState<FilterPopover>(NO_POPOVER);
+  const show = (popover: FilterPopover) => setOpen(popover);
+  const hide = (popover: FilterPopover) =>
+    setOpen((current) => (samePopover(current, popover) ? NO_POPOVER : current));
+  return <Context value={{ open, show, hide }}>{children}</Context>;
 }
 
-const NONE: FilterUi = {
-  menuOpen: false,
-  setMenuOpen: () => {},
-  openChip: null,
-  setOpenChip: () => {},
-};
+const NONE: FilterUi = { open: NO_POPOVER, show: () => {}, hide: () => {} };
 
 export function useFilterUi(): FilterUi {
   return use(Context) ?? NONE;

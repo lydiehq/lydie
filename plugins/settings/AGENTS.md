@@ -35,13 +35,17 @@ layout is unchanged; the phone layout lives in `max-md:` classes. The search (`s
 finds pages and the sections they declare (`SettingsPageDef.sections`, titled as their
 `SettingsSection`): a section is listed under its page, and choosing it opens the page and scrolls
 to it (`revealSection`, which waits for sections that show late). Add a new section to its page's
-`sections`, with its rows' labels as keywords. The command palette's keys (Mod+K) focus the search
+`sections`, with its rows' labels as keywords. A page that lists data passes a function of the
+app instead, asked each time the search runs, and marks each row `data-settings-section` (Plugins:
+one per plugin, so "templates" finds Plugins › Templates). The command palette's keys (Mod+K) focus the search
 instead of opening the palette; a field that records a shortcut has `data-records-keys` and gets
 the key itself. Escape closes the innermost
 layer first. Closing fades out like the other dialogs: the Modal closes, and the overlay is
 closed once the content has unmounted (`CloseWhenGone`); the host closing it (Back) is instant. Pages: General (a synced workspace's picture, `AvatarEditor` on a squircle saved with
-`workspace.setImage`, owners and admins only; workspace name, `workspace.rename` (not in a folder
-window, whose name is its folder's; owners and admins in a cloud workspace), theme, reduce motion, editor font size/line width/spellcheck, on Windows and Linux desktops "Keep Lydie running when its windows are closed" (`KeepRunningSetting.tsx` over `app.keepRunning`), and on desktop a Privacy section, `PrivacySetting.tsx`: the app lock
+`workspace.setImage`, owners and admins only; "Delete workspace" for a cloud workspace's owner,
+`DeleteWorkspace.tsx`: type the name, `workspace.delete`, then the window opens another cloud
+workspace or this device's own; workspace name, `workspace.rename` (not in a folder
+window, whose name is its folder's; owners and admins in a cloud workspace), theme, reduce motion, editor font (Default, Serif, Mono; each choice drawn in itself)/font size/line width/spellcheck, on Windows and Linux desktops "Keep Lydie running when its windows are closed" (`KeepRunningSetting.tsx` over `app.keepRunning`), and on desktop a Privacy section, `PrivacySetting.tsx`: the app lock
 (`AppLockSetting.tsx` over `app.appLock`: turn on, lock now, change, turn off, idle time, Touch ID)
 and "Hide from screen sharing" over `app.screenCapture`), Keyboard shortcuts (record, conflict detection with "Use it here", clear, reset,
 reset all, filter; commands with `bindable: false` are left out unless they still have a key), Files & links (listed only in folder windows, `app.services.vault`: attachments folder, excluded
@@ -102,10 +106,18 @@ Theme commands: "Switch to light/dark theme", "Use system theme", and "Toggle da
 (`settings.theme.toggle`, Mod+Shift+L as in Notion: the opposite of what shows, so it leaves
 "system"). The default is light (`DEFAULTS.theme`, mirrored in `apps/web/public/theme.js`).
 
+Text size commands: "Bigger text", "Smaller text", "Default text size" (`settings.textBigger`,
+`settings.textSmaller`, `settings.textReset`) step the editor font size through `FONT_SIZES`
+(`text-size.ts`, unit-tested). No default keys, since a browser's Mod+= and Mod+- are its zoom;
+the desktop's View menu sends them on Mod+=, Mod+- and Mod+0, and the Font size row says so there.
+
 Preferences are per device (`app.storage`, keys in `preferences.ts`); `applyPreferences` applies
 theme (`.dark`/`.system` on `<html>`, and `app.setColorScheme` for native menus), `data-reduce-motion` on `<html>` (off follows the
-system; mirrored in `theme.js`), `--editor-font-size`, `--editor-block-max-width` and
-`spellcheck` on `<html>`. "New documents" (`NewNoteSetting.tsx`, on Files & links) is the
+system; mirrored in `theme.js`), `--editor-font-size` (also in `theme.js`; it scales the whole
+document and its column, see `@lydie/ui`'s editor-content.css), `data-editor-font` on `<html>` for
+Serif and Mono (also in `theme.js`; unset for Default), `--page-text-width` (the line
+width, in `--doc-rem`, so it grows with the text; unset for the default) and `spellcheck` on
+`<html>`. "New documents" (`NewNoteSetting.tsx`, on Files & links) is the
 folder's setting in folder windows (top level, next to the current note, or a folder path, saved
 together with the path), which the host's New document command reads; other windows always put
 new documents at the top level.

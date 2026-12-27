@@ -14,15 +14,18 @@ import { Fragment } from "@tiptap/pm/model";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { NodeSelection, Plugin, PluginKey, TextSelection } from "@tiptap/pm/state";
 import type { EditorState, Selection } from "@tiptap/pm/state";
+import { CellSelection } from "@tiptap/pm/tables";
 
+import { BlockSelection } from "./block-selection";
 import type { CalloutAttrs } from "./callout";
+import { wholeTable } from "./table-tools";
 import { isToggle } from "./turn-into";
 import type { WikiLinkAttrs } from "./wiki-link";
-import { linkContent, trackPosition } from "./wiki-link-suggestion";
+import { insertSubPageLink, linkContent, trackPosition } from "./wiki-link-suggestion";
 import type { CreateSubPage } from "./wiki-link-suggestion";
 
 export type NotionShortcutsOptions = {
-  // Mod-Alt-9 (turn the line into a page) and the `+` menu's "new page" need it.
+  // Mod-Alt-9 (turn the line into a page), the `+` menu's "new page" and `insertSubPage` need it.
   createSubPage: CreateSubPage | null;
   onOpenWikiLink: ((attrs: WikiLinkAttrs) => void) | null;
 };
@@ -40,6 +43,8 @@ declare module "@tiptap/core" {
       moveBlock: (direction: "up" | "down") => ReturnType;
       // Checks a task, folds a callout or follows a wiki link at the caret (Notion's Mod-Enter).
       activateBlock: () => ReturnType;
+      // Creates a sub-page titled `title` and links it at the caret (the `/` menu's "Page").
+      insertSubPage: (title: string) => ReturnType;
     };
   }
 }
@@ -53,6 +58,10 @@ export function blockRangeOf(state: EditorState): { from: number; to: number } |
   const { selection } = state;
   if (selection instanceof NodeSelection && selection.node.isBlock) {
     return { from: selection.from, to: selection.to };
+  }
+  if (wholeTable(selection)) {
+    const $cell = selection.$anchorCell;
+    return { from: $cell.before($cell.depth - 1), to: $cell.after($cell.depth - 1) };
   }
   const range = selection.$from.blockRange(selection.$to);
   if (!range) return null;
@@ -72,33 +81,73 @@ function textOf(editor: Editor, node: ProseMirrorNode) {
 }
 
 // Mod-Alt-9: the caret's paragraph or heading becomes a link to a new sub-page with its text as the
-// title (Notion's "turn into page").
+// title (Notion's "turn into page"). The link replaces the text the title was taken from; text
+// typed before or after it while the page is created stays.
 async function turnIntoPage(editor: Editor, createSubPage: CreateSubPage) {
   const { $from } = editor.state.selection;
   const block = $from.parent;
   const start = $from.before();
+  if (pendingPageAt(editor, start)) return;
   const tracked = trackPosition(editor, start);
+  const textFrom = trackPosition(editor, start + 1);
+  const textTo = trackPosition(editor, start + 1 + block.content.size, -1);
+  const pending = pendingPages.get(editor) ?? new Set();
+  pendingPages.set(editor, pending);
+  pending.add(tracked);
   try {
     const created = await createSubPage(textOf(editor, block).trim());
     const at = tracked.get();
     if (!created || at === null || editor.isDestroyed) return;
     const current = editor.state.doc.nodeAt(at);
     if (!current?.isTextblock) return;
-    const paragraph = editor.schema.nodes.paragraph!.create(
-      null,
+    const contentStart = at + 1;
+    const contentEnd = contentStart + current.content.size;
+    const inside = (pos: number | null) =>
+      pos !== null && pos >= contentStart && pos <= contentEnd ? pos : null;
+    const to = inside(textTo.get()) ?? contentStart;
+    const from = Math.min(inside(textFrom.get()) ?? to, to);
+    const paragraph = editor.schema.nodes.paragraph!;
+    const tr = editor.state.tr.replaceWith(
+      from,
+      to,
       editor.schema.nodeFromJSON(linkContent(created)),
     );
-    const tr = editor.state.tr.replaceWith(at, at + current.nodeSize, paragraph);
-    tr.setSelection(TextSelection.create(tr.doc, at + paragraph.nodeSize - 1));
+    if (current.type !== paragraph) tr.setNodeMarkup(at, paragraph);
     editor.view.dispatch(tr);
   } finally {
+    pending.delete(tracked);
     tracked.stop();
+    textFrom.stop();
+    textTo.stop();
   }
+}
+
+// Blocks whose page is being created, so a second Mod-Alt-9 on one makes no second page.
+const pendingPages = new WeakMap<Editor, Set<{ get: () => number | null }>>();
+
+function pendingPageAt(editor: Editor, start: number) {
+  for (const tracked of pendingPages.get(editor) ?? []) if (tracked.get() === start) return true;
+  return false;
 }
 
 // The selection moved along with the blocks it is in.
 function shifted(selection: Selection, doc: ProseMirrorNode, shift: number): Selection {
   if (selection instanceof NodeSelection) return NodeSelection.create(doc, selection.from + shift);
+  if (selection instanceof CellSelection) {
+    return CellSelection.create(
+      doc,
+      selection.$anchorCell.pos + shift,
+      selection.$headCell.pos + shift,
+    );
+  }
+  if (selection instanceof BlockSelection) {
+    return BlockSelection.create(
+      doc,
+      selection.from + shift,
+      selection.to + shift,
+      selection.backward,
+    );
+  }
   return TextSelection.between(
     doc.resolve(selection.anchor + shift),
     doc.resolve(selection.head + shift),
@@ -266,6 +315,19 @@ export const NotionShortcuts = Extension.create<NotionShortcutsOptions>({
           }
           return false;
         },
+
+      insertSubPage:
+        (title) =>
+        ({ state, editor, dispatch }) => {
+          const createSubPage = this.options.createSubPage;
+          if (!createSubPage || !canTurnIntoPage(state)) return false;
+          if (dispatch) {
+            void insertSubPageLink(editor, createSubPage, title, state.selection.from).catch(
+              () => {},
+            );
+          }
+          return true;
+        },
     };
   },
 
@@ -285,6 +347,7 @@ export const NotionShortcuts = Extension.create<NotionShortcutsOptions>({
       8: () => editor.commands.toggleCodeBlock(),
       9: () => {
         if (!createSubPage || !canTurnIntoPage(editor.state)) return false;
+        // The host reports a page it could not create.
         void turnIntoPage(editor, createSubPage).catch(() => {});
         return true;
       },
@@ -347,7 +410,8 @@ export const EscapeSelectsBlock = Extension.create({
       Escape: ({ editor }) => {
         const { selection } = editor.state;
         // Already a top-level block (or everything) selected: let the host have it.
-        if (selection.$from.depth === 0) return false;
+        if (selection.$from.depth === 0 || selection instanceof BlockSelection) return false;
+        if (wholeTable(selection) && selection.$anchorCell.depth === 2) return false;
         const pos = selection.$from.before(1);
         editor.view.dispatch(
           editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, pos)),

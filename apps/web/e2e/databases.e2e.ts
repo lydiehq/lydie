@@ -2,7 +2,7 @@
 // edit cells from the keyboard, filter (chips) / sort / group, personal view changes and "Save for
 // everyone", switch views, drag on the board, move on the calendar, inline embeds and "View of a
 // collection…", templates and starters, a page an agent turns into a collection, the properties
-// panel, sheets, automations and buttons, undo/redo across all of it, and reload. Elements are found
+// panel, automations and buttons, undo/redo across all of it, and reload. Elements are found
 // by role, label or test id. Run:
 // `bun run test:e2e:databases` (builds `.e2e/databases` first).
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
@@ -108,9 +108,9 @@ async function addProperty(name: string, type: string) {
   await grid().getByRole("columnheader").filter({ hasText: name }).waitFor();
 }
 
-// "New collection" and the slash item "Collection" ask what to start from.
+// "New collection from template…" asks which starter to make.
 async function pickStarter(name: string) {
-  const dialog = page.getByRole("dialog", { name: "New collection" });
+  const dialog = page.getByRole("dialog", { name: "New collection from template" });
   await dialog.getByRole("button", { name: new RegExp(`^${name}`) }).click();
   await dialog.waitFor({ state: "detached" });
 }
@@ -133,11 +133,10 @@ async function titleSelected(title: string) {
   );
 }
 
-// The palette's "New collection", blank, once it is open and done taking the focus (the page before
+// The palette's "New collection" (blank), once it is open and done taking the focus (the page before
 // it may show a collection of its own: Getting started does).
 async function newCollection(): Promise<string> {
   await api(`(host) => host.app.runCommand("databases.new")`);
-  await pickStarter("Blank");
   await titleSelected("Untitled collection");
   await database().waitFor();
   return (await database().getAttribute("data-database-id"))!;
@@ -181,8 +180,7 @@ async function addRow(title: string) {
 // A collection under a new page, shown there, then opened as a page.
 async function createDatabase(): Promise<string> {
   await newPage("Project home");
-  await slash(/^Collection/);
-  await pickStarter("Blank");
+  await slash(/^Collection(?! from)/);
   const inline = focused().getByTestId("inline-database");
   await inline.getByTestId("database").waitFor();
   await inline.getByRole("link", { name: /^Open as page/ }).click();
@@ -351,6 +349,245 @@ describe("database table", () => {
   });
 });
 
+describe("spreadsheet gestures", () => {
+  // Eight rows and 18 columns (wider than the window), opened as a page. The first property, `c0`,
+  // is a number column whose values are no series, so a fill shows.
+  const NUMBERS = [3, 7, 100, 200, 300, 400, 500, 600];
+  async function openSheet(): Promise<string> {
+    const id = await api<string>(
+      `async (host, numbers) => {
+        const workspaceId = host.app.workspace.workspaceId;
+        const types = ["number", "text", "select", "checkbox", "date", "url"];
+        let id = "";
+        await host.backend.transaction(
+          "Seed sheet",
+          async (ops) => {
+            id = (await ops.database.create({ workspaceId, parentId: null, title: "Sheet" })).database.id;
+            for (let i = 0; i < 18; i++) {
+              const type = types[i % types.length];
+              await ops.database.addProperty({
+                databaseId: id,
+                name: type + " " + i,
+                key: "c" + i,
+                type,
+                config: type === "select" ? { options: [{ name: "red" }, { name: "blue" }] } : {},
+              });
+            }
+            for (const [i, c0] of numbers.entries())
+              await ops.doc.create({ workspaceId, parentId: id, title: "Row " + (i + 1), properties: { c0, c1: "text " + i } });
+          },
+          { history: false },
+        );
+        host.app.openDoc(id);
+        return id;
+      }`,
+      NUMBERS,
+    );
+    await grid()
+      .locator("[role=row][data-row-id]")
+      .nth(NUMBERS.length - 1)
+      .waitFor();
+    return id;
+  }
+
+  const gridCell = (rowIndex: number, col: number) =>
+    grid().locator("[role=row][data-row-id]").nth(rowIndex).locator(`[data-cell][data-c="${col}"]`);
+
+  // A collection's table scrolls with its page.
+  async function scrollGridTo(left: number) {
+    await grid().evaluate((el, left) => el.closest("[data-scroll-root]")!.scrollTo(left, 0), left);
+    await until(
+      () =>
+        grid().evaluate(
+          (el, left) => Math.abs(el.closest("[data-scroll-root]")!.scrollLeft - left) < 1,
+          left,
+        ),
+      3000,
+      `scrolled to ${left}`,
+    );
+    // The frame that lays out the newly visible cells.
+    await page.evaluate(
+      () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(null)))),
+    );
+  }
+
+  test("the table starts at the page's text column and bleeds left when scrolled", async () => {
+    await openSheet();
+    const measure = () =>
+      page.evaluate(() => {
+        const tab = document.querySelector("[data-testid=tab-view][data-focused]")!;
+        const title = [...tab.querySelectorAll<HTMLElement>("[aria-label=Title]")].find(
+          (el) => el.getBoundingClientRect().width > 0,
+        )!;
+        const style = getComputedStyle(title);
+        const titleLeft =
+          title.getBoundingClientRect().left +
+          parseFloat(style.paddingLeft) +
+          parseFloat(style.borderLeftWidth);
+        const grid = tab.querySelector<HTMLElement>("[role=grid]")!;
+        const name = grid.querySelector<HTMLElement>("[role=row][data-row-id] [data-row-title]")!;
+        const cells = [
+          ...grid.querySelectorAll<HTMLElement>("[role=row][data-row-id] [data-cell]"),
+        ].filter((c) => Number(c.dataset.c) > 0);
+        return {
+          titleLeft,
+          gridLeft: grid.getBoundingClientRect().left,
+          nameLeft: name.getBoundingClientRect().left,
+          minCellLeft: Math.min(...cells.map((c) => c.getBoundingClientRect().left)),
+        };
+      });
+    await scrollGridTo(0);
+    // The page's head settles into place after it opens: the title at rest over four frames.
+    await until(
+      () =>
+        page.evaluate(
+          () =>
+            new Promise<boolean>((resolve) => {
+              const title = [
+                ...document.querySelectorAll<HTMLElement>(
+                  "[data-testid=tab-view][data-focused] [aria-label=Title]",
+                ),
+              ].find((el) => el.getBoundingClientRect().width > 0)!;
+              const lefts: number[] = [];
+              const step = () => {
+                lefts.push(title.getBoundingClientRect().left);
+                if (lefts.length < 4) requestAnimationFrame(step);
+                else resolve(lefts.every((left) => left === lefts[0]));
+              };
+              requestAnimationFrame(step);
+            }),
+        ),
+      3000,
+      "title at rest",
+    );
+    const before = await measure();
+    await scrollGridTo(600);
+    const after = await measure();
+    // The table spans the page; names line up with the title; scrolled, cells pass it.
+    // (A collection's page is full width: the title is 3rem in, the table's gutter before it.)
+    expect(before.gridLeft).toBeLessThan(before.titleLeft - 40);
+    expect(Math.abs(before.nameLeft - before.titleLeft)).toBeLessThan(5);
+    expect(after.minCellLeft).toBeLessThan(after.titleLeft);
+  });
+
+  test("fill series, X picks rows, ranges copy as TSV and HTML", async () => {
+    const id = await openSheet();
+    const numbers = () =>
+      api<number[]>(
+        `async (host, id) => (await host.backend.query("database.view", { databaseId: id, window: { offset: 0, limit: 5 } }))
+          .filter((i) => i.kind === "row")
+          .map((i) => i.row.properties.c0)`,
+        id,
+      );
+    const before = await numbers();
+    expect(before).toEqual(NUMBERS.slice(0, 5));
+    // Rows 0-1 of the number column, then drag the fill handle down to row 4.
+    await gridCell(0, 1).click({ modifiers: ["ControlOrMeta"] });
+    await gridCell(1, 1).click({ modifiers: ["Shift"] });
+    const handle = grid().locator("[data-fill-handle]");
+    const from = (await handle.boundingBox())!;
+    const to = (await gridCell(4, 1).boundingBox())!;
+    await page.mouse.move(from.x + 3, from.y + 3);
+    await page.mouse.down();
+    await page.mouse.move(to.x + 20, to.y + to.height / 2, { steps: 6 });
+    await page.mouse.up();
+    const filled = JSON.stringify([3, 7, 11, 15, 19]);
+    await until(async () => JSON.stringify(await numbers()) === filled, 3000, "filled");
+    // One undo step.
+    await undo();
+    await until(
+      async () => JSON.stringify(await numbers()) === JSON.stringify(before),
+      3000,
+      "fill undone",
+    );
+
+    // X picks the highlighted row, Shift+X extends; Escape steps back out.
+    await gridCell(2, 1).click({ modifiers: ["ControlOrMeta"] });
+    await page.keyboard.press("x");
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Shift+X");
+    await page.getByTestId("selected-count").filter({ hasText: "3 selected" }).waitFor();
+    await page.keyboard.press("Escape");
+    await page.getByTestId("selected-count").waitFor({ state: "detached" });
+
+    // A 2 × 2 range copies as TSV and as an HTML table.
+    await gridCell(0, 1).click({ modifiers: ["ControlOrMeta"] });
+    await page.keyboard.press("Shift+ArrowDown");
+    await page.keyboard.press("Shift+ArrowRight");
+    const copied = await grid().evaluate((el) => {
+      const data = new DataTransfer();
+      el.dispatchEvent(
+        new ClipboardEvent("copy", { clipboardData: data, bubbles: true, cancelable: true }),
+      );
+      return { text: data.getData("text/plain"), html: data.getData("text/html") };
+    });
+    expect(copied.text).toBe("3\ttext 0\n7\ttext 1");
+    expect(copied.html).toContain("<table>");
+  });
+
+  test("resize and move a column, drag a row", async () => {
+    await openSheet();
+    const headers = () =>
+      grid()
+        .locator("[role=columnheader][data-property-id]")
+        .evaluateAll((els) => els.map((el) => el.textContent?.trim() ?? ""));
+    const header = (n: number) => grid().locator("[role=columnheader][data-property-id]").nth(n);
+    const drag = async (from: { x: number; y: number }, to: { x: number; y: number }) => {
+      await page.mouse.move(from.x, from.y);
+      await page.mouse.down();
+      await page.mouse.move(to.x, to.y, { steps: 8 });
+      await page.mouse.up();
+    };
+    // Resize: the column is 60 px wider once released.
+    const box = (await header(1).boundingBox())!;
+    await drag(
+      { x: box.x + box.width - 2, y: box.y + 10 },
+      { x: box.x + box.width + 58, y: box.y + 10 },
+    );
+    await until(
+      async () => Math.round((await header(1).boundingBox())!.width) === Math.round(box.width) + 60,
+      3000,
+      "resized",
+    );
+    // Move column 1 after column 3.
+    const order = await headers();
+    const a = (await header(1).boundingBox())!;
+    const c = (await header(3).boundingBox())!;
+    await drag({ x: a.x + 30, y: a.y + 15 }, { x: c.x + c.width - 20, y: c.y + 15 });
+    const moved = JSON.stringify([order[2], order[3], order[1]]);
+    await until(
+      async () => JSON.stringify((await headers()).slice(1, 4)) === moved,
+      3000,
+      "column moved",
+    );
+    // Drag the first row below the third (manual order), then undo.
+    const rows = () => grid().locator("[role=row][data-row-id]");
+    const first = (await rows().nth(0).getAttribute("data-row-id"))!;
+    await rows().nth(0).hover();
+    const handle = (await rows().nth(0).locator("[data-drag-handle]").boundingBox())!;
+    const third = (await rows().nth(2).boundingBox())!;
+    await drag(
+      { x: handle.x + 3, y: handle.y + 5 },
+      { x: handle.x + 3, y: third.y + third.height * 0.75 },
+    );
+    await grid()
+      .locator(`[role=row][data-row-id="${first}"][data-r="2"]`)
+      .waitFor({ timeout: 3000 });
+    await undo();
+    await grid()
+      .locator(`[role=row][data-row-id="${first}"][data-r="0"]`)
+      .waitFor({ timeout: 3000 });
+    // Personal view changes back to the saved view.
+    await page.getByTestId("view-edited").getByRole("button", { name: "Reset" }).click();
+    await until(
+      async () => JSON.stringify(await headers()) === JSON.stringify(order),
+      3000,
+      "view reset",
+    );
+  });
+});
+
 describe("views", () => {
   test("filter, sort, group, board drag, calendar move, undo/redo, persisted", async () => {
     const id = await createDatabase();
@@ -462,6 +699,38 @@ describe("views", () => {
       async () => (await value(id, "Gamma", "Status")) === "Todo",
       3000,
       "board move redone",
+    );
+
+    // Columns: drag Done's header before Todo, hide Todo from its menu, show it again in Display.
+    const columnNames = () =>
+      board
+        .locator("[data-group]")
+        .evaluateAll((els) => els.map((el) => el.getAttribute("aria-label")).join(", "));
+    await until(async () => (await columnNames()) === "Todo column, Done column", 3000, "columns");
+    const done = board.getByRole("group", { name: "Done column" });
+    await done
+      .getByText("Done", { exact: true })
+      .dragTo(todo, { targetPosition: { x: 10, y: 10 } });
+    await until(
+      async () => (await columnNames()) === "Done column, Todo column",
+      3000,
+      "column moved",
+    );
+    await todo.hover();
+    await todo.getByRole("button", { name: "Options for Todo" }).click();
+    await page.getByRole("menuitem", { name: "Hide column" }).click();
+    await until(async () => (await columnNames()) === "Done column", 3000, "column hidden");
+    await database().getByRole("button", { name: "Display", exact: true }).click();
+    const groupMenu = page.getByTestId("group-menu");
+    expect(await groupMenu.getByRole("button", { name: /Group order/ }).textContent()).toContain(
+      "Manual",
+    );
+    await groupMenu.getByRole("switch", { name: "Show Todo" }).click({ force: true });
+    await closePopover();
+    await until(
+      async () => (await columnNames()) === "Done column, Todo column",
+      3000,
+      "column shown",
     );
 
     // A calendar view: drag Alpha from today to tomorrow-ish (another day in the grid).
@@ -699,8 +968,7 @@ describe("one way in", () => {
 
     // "Collection" makes a new one under this page and shows it here.
     await newPage("Notes");
-    await slash(/^Collection/);
-    await pickStarter("Blank");
+    await slash(/^Collection(?! from)/);
     const inline = focused().getByTestId("inline-database");
     await inline.getByTestId("database").waitFor();
     const second = await inline.getByTestId("database").getAttribute("data-database-id");
@@ -740,10 +1008,12 @@ describe("one way in", () => {
       docId,
     );
     await page.waitForTimeout(600);
-    // Nothing in the page's menu turns it into a collection.
+    // Nothing in the page's menu turns it into a collection; it only makes a new one inside.
     await focused().getByRole("button", { name: "Page options" }).click();
     await page.getByRole("menu").waitFor();
-    expect(await page.getByRole("menuitem", { name: /collection/i }).count()).toBe(0);
+    expect(await texts(page.getByRole("menuitem", { name: /collection/i }))).toEqual([
+      "New collection inside",
+    ]);
     await page.keyboard.press("Escape");
 
     await api(
@@ -772,9 +1042,9 @@ describe("one way in", () => {
 });
 
 describe("the collection page's head", () => {
-  // LYD-489: the page fills the tab; scrolling a view folds the title, decor and description
-  // away, and the collection's name in the bar of views (or a pull past the top) unfolds them.
-  test("folds as a view scrolls, unfolds from its name or a pull past the top", async () => {
+  // The page scrolls as one: the title and description leave with the rows, the bar of views is
+  // pinned, and nothing is resized on the way (a resized scroller makes the scrollbar jump).
+  test("scrolls away with the rows; the bar of views stays, with the collection's name", async () => {
     const id = await api<string>(
       `async (host) => {
         const ops = host.backend.ops;
@@ -783,6 +1053,7 @@ describe("the collection page's head", () => {
         const databaseId = d.database.id;
         const rows = Array.from({ length: 150 }, (_, i) => ({ title: "Item " + String(i + 1).padStart(3, "0") }));
         await ops.database.writeRows({ databaseId, rows });
+        await ops.database.createView({ databaseId, name: "Lines", type: "list" });
         await ops.doc.updateBody({ id: databaseId, markdown: "What the list is for." });
         host.app.openDoc(databaseId);
         return databaseId;
@@ -790,54 +1061,66 @@ describe("the collection page's head", () => {
     );
     await rowNamed("Item 001").waitFor();
     const view = focused().locator(`[data-testid=doc-view][data-doc-id="${id}"]`);
-    const folded = focused().locator("[data-testid=doc-view][data-head-collapsed]");
-    const name = focused().getByTestId("folded-title").getByRole("button");
-    await focused()
-      .getByTestId("collection-description")
-      .getByText("What the list is for.")
-      .waitFor();
-    // The page itself does not scroll: the views fill it and scroll inside.
-    const before = (await grid().boundingBox())!;
-    const tab = (await view.boundingBox())!;
-    expect(Math.abs(before.y + before.height - (tab.y + tab.height))).toBeLessThan(48);
-    expect(await folded.count()).toBe(0);
+    const scroller = view.locator("[data-scroll-root]");
+    const bar = view.getByTestId("views-bar");
+    const name = view.locator("[data-testid=folded-title][data-pinned]").getByRole("button");
+    await view.getByTestId("collection-description").getByText("What the list is for.").waitFor();
+    const sizes = () =>
+      scroller.evaluate((el) => ({
+        top: el.scrollTop,
+        height: el.clientHeight,
+        content: el.scrollHeight,
+      }));
+    const page0 = (await scroller.boundingBox())!;
+    const bar0 = (await bar.boundingBox())!;
+    const row0 = (await rowNamed("Item 004").boundingBox())!;
+    const before = await sizes();
+    expect(await name.count()).toBe(0);
 
-    // A wheel down in the table folds the head; the table grows into the room.
-    await page.mouse.move(before.x + 200, before.y + 200);
-    await page.mouse.wheel(0, 300);
-    await folded.waitFor();
-    const head = focused().locator("[data-doc-head]");
-    await until(async () => (await head.boundingBox())!.height < 1, 3000, "title folded");
+    // A small wheel moves the title, the bar and the rows alike, by as much.
+    await page.mouse.move(page0.x + 300, page0.y + page0.height - 100);
+    await page.mouse.wheel(0, 30);
+    await until(async () => (await sizes()).top === 30, 3000, "scrolled");
+    expect((await bar.boundingBox())!.y).toBeCloseTo(bar0.y - 30, 0);
+    expect((await rowNamed("Item 004").boundingBox())!.y).toBeCloseTo(row0.y - 30, 0);
+
+    // Further down the bar is pinned under the page's, with the collection's name in it.
+    await page.mouse.wheel(0, 600);
     await name.filter({ hasText: "Long list" }).waitFor();
-    await page.waitForTimeout(400);
-    const after = (await grid().boundingBox())!;
-    expect(after.y).toBeLessThan(before.y - 40);
-    await page.screenshot({ path: "/tmp/lydie-databases-e2e-head-folded.png" });
+    expect((await bar.boundingBox())!.y).toBeCloseTo(page0.y, 0);
+    const after = await sizes();
+    expect({ ...after, top: 0 }).toEqual({ ...before, top: 0 });
 
     // The very last page can be scrolled to.
-    for (let i = 0; i < 30; i++) await page.mouse.wheel(0, 3000);
+    await page.mouse.wheel(0, 100000);
     await rowNamed("Item 150").waitFor();
     const last = (await rowNamed("Item 150").boundingBox())!;
-    expect(last.y + last.height).toBeLessThanOrEqual(after.y + after.height + 1);
+    expect(last.y + last.height).toBeLessThanOrEqual(page0.y + page0.height + 1);
 
-    // The name in the bar unfolds it, and the place in the table stays.
+    // Another view starts at its own top, and the bar stays where it is.
+    await view.getByRole("tab", { name: "Lines" }).click();
+    const line = view.getByRole("listitem").filter({ hasText: "Item 001" });
+    await line.waitFor();
+    expect((await bar.boundingBox())!.y).toBeCloseTo(page0.y, 0);
+    expect((await line.boundingBox())!.y).toBeGreaterThanOrEqual(page0.y + 30);
+    // So does a view with less in it than fits.
+    await view.getByRole("tab", { name: "Table" }).click();
+    await view.getByRole("button", { name: "Search this view" }).click();
+    await page.keyboard.type("Item 077");
+    await until(
+      async () => (await view.locator("[role=row][data-row-id]").count()) === 1,
+      3000,
+      "searched",
+    );
+    expect((await bar.boundingBox())!.y).toBeCloseTo(page0.y, 0);
+    await page.keyboard.press("Escape");
+    await page.screenshot({ path: "/tmp/lydie-databases-e2e-head-pinned.png" });
+
+    // The name in the bar goes back up to the title.
     await name.click();
-    await until(async () => (await folded.count()) === 0, 3000, "unfolded by the name");
-    await until(async () => (await head.boundingBox())!.height > 30, 3000, "title back");
-    await rowNamed("Item 150").waitFor();
-
-    // Scrolling down folds it again; back at the top it stays folded, a pull past it unfolds.
-    await page.mouse.move(before.x + 200, before.y + 200);
-    await page.mouse.wheel(0, -100000);
-    await page.waitForTimeout(400);
-    await page.mouse.wheel(0, 200);
-    await folded.waitFor();
-    await page.mouse.wheel(0, -100000);
-    await page.waitForTimeout(500);
-    expect(await folded.count()).toBe(1);
-    await page.mouse.wheel(0, -60);
-    await until(async () => (await folded.count()) === 0, 3000, "unfolded by a pull");
-    await page.screenshot({ path: "/tmp/lydie-databases-e2e-head-unfolded.png" });
+    await until(async () => (await sizes()).top === 0, 3000, "back at the top");
+    expect((await bar.boundingBox())!.y).toBeCloseTo(bar0.y, 0);
+    await until(async () => (await name.count()) === 0, 3000, "the name has left the bar");
   });
 });
 
@@ -868,8 +1151,12 @@ describe("templates and starters", () => {
     const id = await createDatabase();
     const banner = () => sheet().getByTestId("template-banner");
 
-    // Without templates the menu only makes one; it opens with its title ready to name.
-    await (await newMenu()).getByRole("menuitem", { name: "New template" }).click();
+    // Without templates the menu says what they are and only makes one; it opens with its title
+    // ready to name.
+    const empty = await newMenu();
+    await empty.getByText("Create a reusable page template for this collection.").waitFor();
+    await shot("new-menu-empty");
+    await empty.getByRole("menuitem", { name: "New template" }).click();
     await banner().getByText("Template for Untitled collection").waitFor();
     const title = sheet().getByLabel("Title", { exact: true });
     await until(
@@ -989,9 +1276,9 @@ describe("templates and starters", () => {
     ];
     const before = await collections();
     for (const [starter, opened, made, views] of cases) {
-      await api(`(host) => host.app.runCommand("databases.new")`);
+      await api(`(host) => host.app.runCommand("databases.newFromTemplate")`);
       if (starter === "Tasks") {
-        await page.getByRole("dialog", { name: "New collection" }).waitFor();
+        await page.getByRole("dialog", { name: "New collection from template" }).waitFor();
         await shot("starters");
       }
       await pickStarter(starter);
@@ -1023,42 +1310,23 @@ describe("templates and starters", () => {
       );
     }
   });
-
-  test("a rollup shows its numbers in the format its menu sets", async () => {
-    await api(`(host) => host.app.runCommand("databases.new")`);
-    await pickStarter("Projects & tasks");
-    await titleSelected("Projects");
-    const id = (await database().getAttribute("data-database-id"))!;
-    await api(
-      `async (host, databaseId) => {
-        const [def] = await host.backend.query("database.get", { id: databaseId });
-        const p = def.properties.find((p) => p.name === "Open tasks");
-        const rollup = { ...p.config.rollup, function: "percentChecked" };
-        await host.backend.ops.database.updateProperty({ id: p.id, config: { ...p.config, rollup } });
-      }`,
-      id,
-    );
-    // One of the two tasks is done. A share is a percentage until another format is picked.
-    const row = rowNamed("Example project");
-    await row.getByText("50%", { exact: true }).waitFor();
-    await grid().getByRole("button", { name: "Open tasks property" }).click();
-    const format = page.getByRole("button", { name: /Number format/ });
-    expect(await format.textContent()).toContain("Percent");
-    await shot("rollup-format");
-    await format.click();
-    await page.getByRole("option", { name: "Currency", exact: true }).click();
-    await row.getByText("$0.50", { exact: true }).waitFor();
-  });
 });
 
 describe("inline collections and properties", () => {
   test("an inline collection lives in the page; undo inside it", async () => {
     await newPage("Notes with a table");
-    await slash(/^Collection/);
-    await pickStarter("Blank");
+    await slash(/^Collection(?! from)/);
     const inline = focused().getByTestId("inline-database");
     await inline.waitFor();
     await inline.getByRole("grid", { name: "Table" }).waitFor();
+    // Named by id outside a folder, so a rename right away (before the page is saved) keeps it.
+    const id = (await inline
+      .locator("[data-database-id]")
+      .first()
+      .getAttribute("data-database-id"))!;
+    expect(await inline.getAttribute("data-target")).toBe(`${id}.base`);
+    await api(`(host, id) => host.backend.ops.doc.rename({ id, title: "Reading list" })`, id);
+    await inline.getByRole("link", { name: "Reading list", exact: true }).first().waitFor();
     await inline
       .getByRole("grid", { name: "Table" })
       .getByRole("button", { name: "New", exact: true })
@@ -1077,11 +1345,15 @@ describe("inline collections and properties", () => {
       3000,
       "row undone",
     );
-    // The embed survives a reload (it is Markdown: ![[Untitled collection.base]]).
+    // The embed survives a reload (it is Markdown: ![[<id>.base]]), showing the new title.
     await page.waitForTimeout(600);
     await page.reload();
     await page.getByTestId("app-shell").waitFor();
-    await focused().getByTestId("inline-database").waitFor();
+    await focused()
+      .getByTestId("inline-database")
+      .getByRole("link", { name: "Reading list", exact: true })
+      .first()
+      .waitFor();
   });
 
   test("properties panel: a page's frontmatter and a row's schema", async () => {
@@ -1325,77 +1597,6 @@ describe("options of a select", () => {
   });
 });
 
-describe("sheets", () => {
-  test("New sheet: named in its bar, no page head, rows open without a body", async () => {
-    await api(`(host) => host.app.runCommand("databases.newSheet")`);
-    // Its own page, not the collection embedded in the one open before it (Getting started).
-    let id = "";
-    await until(
-      async () => {
-        id = (await api<string>(`(host) => host.app.activeTab()?.path ?? ""`)).slice(3);
-        return (await focused().locator(`[data-database-id="${id}"]`).count()) === 1;
-      },
-      10_000,
-      "the new sheet opened",
-    );
-
-    // The sheet's name is in the bar of views, selected, so typing names it.
-    const name = focused().getByLabel("Sheet name");
-    await until(
-      async () => await name.evaluate((el) => el === document.activeElement),
-      3000,
-      "name focus",
-    );
-    await page.keyboard.type("Budget", { delay: 5 });
-    await page.keyboard.press("Enter");
-    await until(
-      async () =>
-        (await api<string>(
-          `async (host, id) => (await host.backend.query("doc.get", { id }))[0].document.title`,
-          id,
-        )) === "Budget",
-      3000,
-      "renamed",
-    );
-
-    // No page head and no description: the bar is the first thing under the page's bar.
-    await focused().locator("[data-testid=doc-view] [data-sheet]").waitFor();
-    expect(await focused().getByLabel("Title", { exact: true }).count()).toBe(0);
-    expect(await focused().getByTestId("collection-description").count()).toBe(0);
-    expect(await focused().locator("[data-doc-content]").count()).toBe(0);
-    const bar = await name.boundingBox();
-    const pageBar = await focused().getByTestId("page-bar").boundingBox();
-    expect(bar!.y - (pageBar!.y + pageBar!.height)).toBeLessThan(16);
-
-    // No collection is turned into a page from the UI, and a sheet has no description to edit.
-    await focused().getByRole("button", { name: "Page options" }).click();
-    await page.getByRole("menu").waitFor();
-    expect(await page.getByRole("menuitem", { name: "Turn back into page" }).count()).toBe(0);
-    expect(await page.getByRole("menuitem", { name: "Edit description" }).count()).toBe(0);
-    await page.keyboard.press("Escape");
-
-    await addProperty("Amount", "# Number");
-    await addRow("Flights");
-    await addRow("Hotel");
-    const config = await api<{ rows?: string }>(
-      `async (host, id) => (await host.backend.ops.database.get({ id })).database.config`,
-      id,
-    );
-    expect(config.rows).toBe("records");
-
-    // A row opened as a page: its name and its values, and no editor.
-    await cell("Flights", 0).click({ modifiers: ["ControlOrMeta"] });
-    await page.keyboard.press(`${MOD}+Enter`);
-    await focused().locator("[data-record]").waitFor();
-    const values = focused().getByTestId("properties");
-    await values.getByRole("button", { name: "Edit Amount" }).click();
-    await page.getByRole("dialog", { name: "Edit Amount" }).getByRole("textbox").fill("420");
-    await page.keyboard.press("Enter");
-    await values.getByText("420").waitFor();
-    expect(await focused().locator("[data-doc-content]").count()).toBe(0);
-  });
-});
-
 describe("automations and buttons", () => {
   // Pictures of the panel, the editor and a button in the table (LYD-501).
   const shots = process.env.LYDIE_E2E_SHOTS ?? tmpdir();
@@ -1515,5 +1716,82 @@ describe("automations and buttons", () => {
     await undo();
     await until(async () => (await value(id, "Beta", "Status")) === null, 3000, "undo press");
     expect(await value(id, "Beta", "Completed")).toBeNull();
+  });
+});
+
+describe("summaries", () => {
+  test("a column's summary follows an edit to any page, not only the first", async () => {
+    const id = await newCollection();
+    const points = await api<string>(
+      `async (host, { id }) => {
+        const ops = host.backend.ops.database;
+        const p = await ops.addProperty({ databaseId: id, name: "Points", type: "number" });
+        for (const [title, n] of [["A", 1], ["B", 2], ["C", 3]])
+          await ops.createRow({ databaseId: id, title, values: { [p.id]: n } });
+        const view = (await host.backend.query("database.get", { id }))[0].views[0];
+        const f = await ops.addProperty({
+          databaseId: id, name: "Double", type: "formula", config: { expression: "Points * 2" },
+        });
+        await ops.updateView({ id: view.id, config: { summaries: { [p.id]: "Sum", [f.id]: "Sum" } } });
+        return p.id;
+      }`,
+      { id },
+    );
+    const sum = grid().getByTestId("summary-Points");
+    await until(async () => (await sum.textContent()) === "6", 5000, "the sum of 1, 2 and 3");
+    // A formula is summarised from the pages, beside the sum the view computed.
+    const double = grid().getByTestId("summary-Double");
+    await until(async () => (await double.textContent()) === "12", 5000, "the formula's sum");
+    await api(
+      `async (host, { id, points }) => {
+        const items = await host.backend.query("database.view", { databaseId: id, window: { limit: 10 } });
+        const b = items.find((i) => i.kind === "row" && i.row.title === "B").row;
+        await host.backend.ops.database.setValues({ databaseId: id, rowIds: [b.id], set: { [points]: 20 } });
+      }`,
+      { id, points },
+    );
+    await until(async () => (await sum.textContent()) === "24", 5000, "the sum after B is 20");
+    await until(async () => (await double.textContent()) === "48", 5000, "the formula's new sum");
+  });
+
+  test("a chart's sum counts every page, past the first thousand", async () => {
+    const id = await newCollection();
+    await api(
+      `async (host, { id }) => {
+        const ops = host.backend.ops.database;
+        const p = await ops.addProperty({ databaseId: id, name: "Points", type: "number" });
+        for (let n = 0; n < 1200; n += 600)
+          await ops.writeRows({
+            databaseId: id,
+            rows: Array.from({ length: 600 }, (_, i) => ({ title: "P" + (n + i), values: { [p.id]: 1 } })),
+          });
+        await ops.createView({
+          databaseId: id,
+          name: "Total",
+          type: "chart",
+          config: { layout: { chart: { kind: "number", measure: "sum", measurePropertyId: p.id } } },
+        });
+      }`,
+      { id },
+    );
+    // The backend sums the pages: the chart reads no window of them.
+    await api(
+      `async (host) => {
+        const live = host.backend.live.bind(host.backend);
+        host.windowsRead = 0;
+        host.backend.live = (name, params) => {
+          if (name === "database.view" && (params.window?.limit ?? 100) > 0) host.windowsRead++;
+          return live(name, params);
+        };
+      }`,
+    );
+    await database().getByRole("tab", { name: /Total/ }).click();
+    const chart = database().getByTestId("chart-view");
+    await until(
+      async () => ((await chart.textContent()) ?? "").includes("1,200"),
+      10_000,
+      "a sum of 1,200",
+    );
+    expect(await api<number>("async (host) => host.windowsRead")).toBe(0);
   });
 });

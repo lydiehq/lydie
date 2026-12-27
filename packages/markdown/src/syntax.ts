@@ -90,9 +90,6 @@ const BACKSLASH = 92;
 const EQUALS = 61;
 const COLON = 58;
 
-// ---------------------------------------------------------------------------------------------
-// [[wikilink]] and ![[embed]]
-
 const wikiLink: Construct = { name: "lydieWikiLink", tokenize: tokenizeWikiLink };
 
 function tokenizeWikiLink(this: TokenizeContext, effects: Effects, ok: State, nok: State): State {
@@ -149,7 +146,6 @@ function tokenizeWikiLink(this: TokenizeContext, effects: Effects, ok: State, no
   }
 }
 
-// ---------------------------------------------------------------------------------------------
 // ==highlight==, modelled on micromark-extension-gfm-strikethrough with exactly two markers.
 
 const highlight: Construct = {
@@ -243,7 +239,6 @@ function tokenizeHighlight(this: TokenizeContext, effects: Effects, ok: State, n
   }
 }
 
-// ---------------------------------------------------------------------------------------------
 // %%comment%% inside a paragraph (may span lines).
 
 const commentText: Construct = { name: "lydieComment", tokenize: tokenizeCommentText };
@@ -324,7 +319,6 @@ function tokenizeCommentClose(effects: Effects, ok: State, nok: State): State {
   };
 }
 
-// ---------------------------------------------------------------------------------------------
 // %% block comment %% starting a line, possibly spanning blank lines, closed by a line ending in %%.
 
 const nonLazyContinuation: Construct = { partial: true, tokenize: tokenizeNonLazyContinuation };
@@ -427,7 +421,6 @@ function tokenizeCommentFlow(
   }
 }
 
-// ---------------------------------------------------------------------------------------------
 // Inline math with Obsidian's rules: `$x$` (no space after the opener or before the closer, the
 // closer not followed by a digit) and `$$x$$` on one line. Block `$$` fences use micromark-extension-math.
 
@@ -507,8 +500,6 @@ function tokenizeMathText(this: TokenizeContext, effects: Effects, ok: State, no
     };
   }
 }
-
-// ---------------------------------------------------------------------------------------------
 
 function lydieSyntax(): Extension {
   return {

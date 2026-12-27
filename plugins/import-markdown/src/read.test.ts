@@ -89,8 +89,80 @@ describe("planFromEntries", () => {
       ["photo.png", "image/png", null],
     ]);
     expect(plan.warnings.map((w) => w.message)).toEqual([
-      "1 collection (.base) file was left out: their pages come in as pages, without the collection's properties and views.",
+      "1 collection (.base) file was left out: a collection is a folder of pages, and this one names no folder of the import.",
     ]);
+  });
+
+  test("a .base file makes its folder a collection, under new ids", async () => {
+    const id = (n: number) => `01973200-0000-7000-8000-00000000000${n}`;
+    const plan = await planFromEntries(
+      entries({
+        "Tasks/Tasks.base": [
+          "views:",
+          "  - type: table",
+          "    name: All",
+          "    order: [file.name, note.Project]",
+          "    summaries:",
+          "      note.Project: Filled",
+          `    lydie: { id: ${id(1)} }`,
+          "lydie:",
+          `  id: ${id(2)}`,
+          `  templates: [${id(3)}]`,
+          "  properties:",
+          `    - { id: ${id(4)}, ref: file.name, type: title }`,
+          `    - { id: ${id(5)}, ref: note.Project, type: relation, relation: { databaseId: ${id(6)} } }`,
+          `    - { id: ${id(7)}, ref: note.Files, type: files }`,
+        ].join("\n"),
+        "Tasks/Write.md":
+          "---\nProject: [[Projects/Site]]\nFiles: [[attachments/spec.pdf]]\nDone: yes\n---\n",
+        "Tasks/Weekly.md": `---\nid: ${id(3)}\n---\n`,
+        "Projects/Projects.base": `lydie:\n  id: ${id(6)}\n`,
+        "Projects/Site.md": "A site.\n",
+        "Empty/Empty.base": "views: []",
+        "attachments/spec.pdf": "pdf",
+      }),
+      context(),
+      "Markdown",
+    );
+    expect(plan.warnings).toEqual([]);
+    const page = (title: string) => plan.pages.find((p) => p.title === title)!;
+    expect(page("Empty").database?.definition?.properties.map((p) => p.type)).toEqual(["title"]);
+    const definition = page("Tasks").database!.definition!;
+    const [title, project, files] = definition.properties;
+    expect(definition.properties.map((p) => [p.name, p.type])).toEqual([
+      ["Name", "title"],
+      ["Project", "relation"],
+      ["Files", "files"],
+    ]);
+    const written = new Set([1, 2, 3, 4, 5, 6, 7].map(id));
+    const view = definition.views[0]!;
+    for (const made of [title!.id, project!.id, files!.id, view.id]) {
+      expect(written.has(made)).toBe(false);
+    }
+    expect(project!.config.relation?.databaseId).toBe(page("Projects").id);
+    expect(definition.config.templateIds).toEqual([page("Weekly").id]);
+    expect(view.config.summaries).toEqual({ [project!.id]: "Filled" });
+    expect(page("Write").properties).toEqual({ Done: "yes" });
+    expect(page("Write").values).toEqual({
+      [project!.id]: [page("Site").id],
+      [files!.id]: [`${IMPORT_FILE_PREFIX}${plan.files[0]!.id}`],
+    });
+  });
+
+  test("a Lydie export's order of pages, where it is not by name", async () => {
+    const plan = await planFromEntries(
+      entries({
+        "Export/B.md": "",
+        "Export/A.md": "",
+        "Export/A/2.md": "",
+        "Export/A/1.md": "",
+        "Export/.lydie/order.json": JSON.stringify({ "": ["B", "A"] }),
+      }),
+      context(),
+      "Markdown",
+    );
+    expect(plan.pages.map((p) => p.title)).toEqual(["B", "A", "1", "2"]);
+    expect(plan.files).toEqual([]);
   });
 
   test("no notes", async () => {

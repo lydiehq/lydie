@@ -37,7 +37,8 @@ export const docCreate = defineOperation({
   summary: "Create a document",
   description:
     "Creates a document in a workspace, optionally under a parent and with an initial Markdown body. " +
-    "Without afterId/beforeId it is appended as the last child.",
+    "Without afterId/beforeId it is appended as the last child. Two-way relation values " +
+    "reach their other side.",
   input: z.object({
     workspaceId: WorkspaceId,
     id: Uuid.optional().describe("Client-minted id. Generated when omitted."),
@@ -63,11 +64,10 @@ export const docCreate = defineOperation({
   destructive: false,
   idempotent: false,
   undo: "inverse",
-  emits: ["doc.created", "doc.bodyUpdated"],
+  emits: ["doc.created", "doc.bodyUpdated", "doc.propertiesChanged"],
   rest: { method: "POST", path: "/documents" },
   mcp: { name: "create_doc", title: "Create document" },
   cli: { command: ["doc", "create"], args: ["title"] },
-  ui: { commandPalette: { title: "New document", group: "Document" } },
 });
 
 export const docRename = defineOperation({
@@ -165,7 +165,9 @@ export const docPurge = defineOperation({
 export const docSetProperties = defineOperation({
   id: "doc.setProperties",
   summary: "Set document properties",
-  description: "Merges `set` into the document's properties and removes the keys in `unset`.",
+  description:
+    "Merges `set` into the document's properties and removes the keys in `unset`. On a row of a " +
+    "database, a two-way relation's change reaches its other side, as in database.setValues.",
   input: z.object({
     id: Uuid,
     set: Properties.default({}),
@@ -180,6 +182,32 @@ export const docSetProperties = defineOperation({
   rest: { method: "PATCH", path: "/documents/{id}/properties" },
   mcp: { none: "update_doc sets properties (a database row's values too)." },
   cli: { command: ["doc", "props"], args: ["id"] },
+});
+
+// A collection's options are deleted with database.deleteOption; this is for the lists pages keep
+// on their own (tags), which no schema owns.
+export const docDeletePropertyValue = defineOperation({
+  id: "doc.deletePropertyValue",
+  summary: "Delete a property value from every page",
+  description:
+    "Removes value from the property key on every live page of the workspace that has it, in " +
+    "one step: from a list, or the whole property when it holds only that value. Pages in a " +
+    "collection with a property of that key are left alone (database.deleteOption deletes " +
+    "their option).",
+  input: z.object({
+    workspaceId: WorkspaceId,
+    key: PropertyKey,
+    value: z.string().min(1).max(1000),
+  }),
+  output: z.object({ updated: z.array(Uuid) }),
+  scopes: ["docs:write"],
+  destructive: true,
+  idempotent: true,
+  undo: "inverse",
+  composite: true,
+  rest: { method: "POST", path: "/workspaces/{workspaceId}/property-values/delete" },
+  mcp: { none: "update_doc removes a value from a page's properties." },
+  cli: { command: ["doc", "value", "rm"], args: ["workspaceId", "key", "value"] },
 });
 
 // One change to a body (Linear's `patch`). Without `type` it is a replacement, as before.
@@ -365,7 +393,6 @@ export const docSearch = defineQuery({
   rest: { method: "GET", path: "/workspaces/{workspaceId}/search" },
   mcp: { name: "search", title: "Search documents", outputSchema: true },
   cli: { command: ["search"], args: ["workspaceId", "query"] },
-  ui: { commandPalette: { title: "Search", group: "Navigation" } },
 });
 
 export const docBacklinks = defineQuery({

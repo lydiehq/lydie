@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { doodleIcon, doodleMarkup, doodlePaths, DOODLES, parseDoodleIcon } from "./doodles";
+import { doodleIcon, doodlePaths, DOODLES, parseDoodleIcon } from "./doodles";
 
 describe("doodles", () => {
   it("each has its own id and something drawn inside the box", () => {
@@ -31,11 +31,5 @@ describe("doodles", () => {
   it("leaves emoji and unknown doodles alone", () => {
     for (const icon of ["🚀", "star", "doodle:", "doodle:nope", "", null, undefined])
       expect(parseDoodleIcon(icon)).toBeNull();
-  });
-
-  it("draws as markup in the text colour", () => {
-    const markup = doodleMarkup(DOODLES[0]!);
-    expect(markup).toStartWith("<svg");
-    expect(markup).toContain('stroke="currentColor"');
   });
 });

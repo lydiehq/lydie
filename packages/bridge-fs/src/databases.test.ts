@@ -257,6 +257,138 @@ describe(".base files from disk", () => {
   });
 });
 
+describe(".base files kept outside their folder", () => {
+  const base = (folder: string, view: string) =>
+    `filters:\n  and:\n    - file.inFolder("${folder}")\nviews:\n  - type: table\n    name: ${view}\n`;
+  const databases = async (vault: Vault) =>
+    (await vault.runtime.ops.database.list({ workspaceId: vault.workspaceId })).databases
+      .map((d) => d.title)
+      .sort();
+  const baseFiles = (folder: string) =>
+    Object.keys(hashes(folder))
+      .filter((path) => path.endsWith(".base"))
+      .sort();
+
+  test("the folder its filter names becomes a database; opening and closing writes nothing", async () => {
+    const folder = fixtureVault({
+      "Bases/Books.base": base("Reading", "All books"),
+      // A second file over the same folder, and one over no folder, are left alone.
+      "Views/Shelf.base": base("Reading", "Shelf"),
+      "Views/Tagged.base":
+        'filters:\n  and:\n    - file.hasTag("book")\nviews:\n  - type: table\n    name: Tagged\n',
+      "Reading/Dune.md": "---\nrating: 5\n---\n",
+      // At the top of the vault, with the filter as one statement.
+      "Films.base":
+        'filters: file.inFolder("Watching/")\nviews:\n  - type: table\n    name: Seen\n',
+      "Watching/Alien.md": "",
+    });
+    const before = hashes(folder);
+    const vault = await openTestVault(folder);
+    expect(await databases(vault)).toEqual(["Reading", "Watching"]);
+    const id = await idOf(vault, "Reading");
+    const def = await definitionOf(vault, id);
+    expect(def.views.map((v) => v.name)).toEqual(["All books"]);
+    const rows = await vault.runtime.ops.database.query({ databaseId: id });
+    expect(rows.rows.map((r) => r.title)).toEqual(["Dune"]);
+    const films = await definitionOf(vault, await idOf(vault, "Watching"));
+    expect(films.views.map((v) => v.name)).toEqual(["Seen"]);
+    await vault.bridge.rescan([""]);
+    expect(await databases(vault)).toEqual(["Reading", "Watching"]);
+    await vault.close();
+    expect(hashes(folder)).toEqual(before);
+
+    rmSync(vault.databasePath);
+    const rebuilt = await openTestVault(folder);
+    expect(await definitionOf(rebuilt, id)).toEqual(def);
+    await rebuilt.close();
+    expect(hashes(folder)).toEqual(before);
+  });
+
+  test("Lydie writes the file where it is, through edits, a rename of the folder and a reopen", async () => {
+    const folder = fixtureVault({
+      "Bases/Books.base": base("Reading", "All books"),
+      "Reading/Dune.md": "",
+      "Home.md": "![[Books.base]]\n",
+    });
+    const vault = await openTestVault(folder);
+    const id = await idOf(vault, "Reading");
+    const view = (await definitionOf(vault, id)).views[0]!;
+    await vault.runtime.ops.database.renameView({ id: view.id, name: "Everything" });
+    expect(baseFiles(folder)).toEqual(["Bases/Books.base"]);
+    expect(read(folder, "Bases/Books.base")).toContain("name: Everything");
+
+    await vault.runtime.ops.doc.rename({ id, title: "Library" });
+    expect(baseFiles(folder)).toEqual(["Bases/Books.base"]);
+    expect(read(folder, "Bases/Books.base")).toContain('file.inFolder("Library")');
+    // The embed names the file, which kept its name.
+    expect(read(folder, "Home.md")).toBe("![[Books.base]]\n");
+
+    // The folder that holds the file moves: the file is still the database's.
+    await vault.runtime.ops.doc.rename({ id: await idOf(vault, "Bases"), title: "Views" });
+    await vault.runtime.ops.database.renameView({ id: view.id, name: "All" });
+    expect(baseFiles(folder)).toEqual(["Views/Books.base"]);
+    expect(read(folder, "Views/Books.base")).toContain("name: All");
+    await vault.close();
+
+    const again = await openTestVault(folder);
+    expect(await databases(again)).toEqual(["Library"]);
+    expect((await definitionOf(again, id)).views.map((v) => [v.id, v.name])).toEqual([
+      [view.id, "All"],
+    ]);
+    expect(baseFiles(folder)).toEqual(["Views/Books.base"]);
+  });
+
+  test("the database follows the file: edited, moved and deleted by another program", async () => {
+    const folder = fixtureVault({
+      "Bases/Books.base": base("Reading", "All books"),
+      "Reading/Dune.md": "",
+    });
+    const vault = await openTestVault(folder);
+    const id = await idOf(vault, "Reading");
+    writeFileSync(join(folder, "Bases/Books.base"), base("Reading", "Shelf"));
+    await vault.bridge.rescan(["Bases/Books.base"]);
+    expect((await definitionOf(vault, id)).views.map((v) => v.name)).toEqual(["Shelf"]);
+
+    // Moved to the top of the vault, then into the folder under its name: one database throughout.
+    renameSync(join(folder, "Bases/Books.base"), join(folder, "Books.base"));
+    await vault.bridge.rescan(["Bases/Books.base", "Books.base"]);
+    renameSync(join(folder, "Books.base"), join(folder, "Reading/Reading.base"));
+    await vault.bridge.rescan(["Books.base", "Reading/Reading.base"]);
+    expect(await databases(vault)).toEqual(["Reading"]);
+    expect((await definitionOf(vault, id)).views.map((v) => v.name)).toEqual(["Shelf"]);
+    await vault.runtime.ops.database.createView({ databaseId: id, name: "Board", type: "board" });
+    expect(baseFiles(folder)).toEqual(["Reading/Reading.base"]);
+
+    renameSync(join(folder, "Reading/Reading.base"), join(folder, "Bases/Books.base"));
+    await vault.bridge.rescan(["Reading/Reading.base", "Bases/Books.base"]);
+    expect((await definitionOf(vault, id)).views.map((v) => v.name)).toEqual(["Shelf", "Board"]);
+
+    rmSync(join(folder, "Bases/Books.base"));
+    await vault.bridge.rescan(["Bases/Books.base"]);
+    expect(await databases(vault)).toEqual([]);
+    expect(existsSync(join(folder, "Reading/Dune.md"))).toBe(true);
+    expect(baseFiles(folder)).toEqual([]);
+  });
+
+  test("a database's own file renamed in its folder keeps its name, also when the folder is renamed", async () => {
+    const folder = fixtureVault({});
+    const vault = await openTestVault(folder);
+    const s = await seed(vault);
+    renameSync(join(folder, "Tasks/Tasks.base"), join(folder, "Tasks/Board.base"));
+    await vault.bridge.rescan(["Tasks/Tasks.base", "Tasks/Board.base"]);
+    expect((await definitionOf(vault, s.tasks.database.id)).views).toHaveLength(2);
+    await vault.runtime.ops.database.renameView({ id: s.tasks.views[0]!.id, name: "Everything" });
+    expect(baseFiles(folder)).toEqual(["Books/Books.base", "Tasks/Board.base"]);
+
+    renameSync(join(folder, "Tasks"), join(folder, "Chores"));
+    await vault.bridge.rescan(["Tasks", "Chores"]);
+    expect(await idOf(vault, "Chores")).toBe(s.tasks.database.id);
+    expect(baseFiles(folder)).toEqual(["Books/Books.base", "Chores/Board.base"]);
+    expect(read(folder, "Chores/Board.base")).toContain('file.inFolder("Chores")');
+    expect((await definitionOf(vault, s.tasks.database.id)).views).toHaveLength(2);
+  });
+});
+
 describe("rebuild rule with databases", () => {
   test("deleting the database file and reopening gives identical databases, values and order", async () => {
     const folder = fixtureVault({ "Home.md": "![[Tasks.base]]\n" });

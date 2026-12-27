@@ -3,8 +3,6 @@ import {
   Button,
   composeRenderProps,
   Disclosure as AriaDisclosure,
-  DisclosureGroup as AriaDisclosureGroup,
-  type DisclosureGroupProps as AriaDisclosureGroupProps,
   DisclosureGroupStateContext,
   DisclosurePanel as AriaDisclosurePanel,
   type DisclosurePanelProps as AriaDisclosurePanelProps,
@@ -56,7 +54,7 @@ export interface DisclosureProps extends AriaDisclosureProps {
 }
 
 export function Disclosure({ children, ...props }: DisclosureProps) {
-  let isInGroup = useContext(DisclosureGroupStateContext) !== null;
+  const isInGroup = useContext(DisclosureGroupStateContext) !== null;
   return (
     <AriaDisclosure
       {...props}
@@ -75,8 +73,8 @@ export interface DisclosureHeaderProps {
 }
 
 export function DisclosureHeader({ children, className }: DisclosureHeaderProps) {
-  let { isExpanded } = useContext(DisclosureStateContext)!;
-  let isInGroup = useContext(DisclosureGroupStateContext) !== null;
+  const { isExpanded } = useContext(DisclosureStateContext)!;
+  const isInGroup = useContext(DisclosureGroupStateContext) !== null;
   return (
     <Heading className={className || "text-lg font-semibold"}>
       <Button
@@ -109,20 +107,5 @@ export function DisclosurePanel({ children, ...props }: DisclosurePanelProps) {
     >
       {children}
     </AriaDisclosurePanel>
-  );
-}
-
-export interface DisclosureGroupProps extends AriaDisclosureGroupProps {
-  children: React.ReactNode;
-}
-
-export function DisclosureGroup({ children, ...props }: DisclosureGroupProps) {
-  return (
-    <AriaDisclosureGroup
-      {...props}
-      className={composeTailwindRenderProps(props.className, "border border-gray-200 rounded-lg")}
-    >
-      {children}
-    </AriaDisclosureGroup>
   );
 }

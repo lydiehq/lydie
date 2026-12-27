@@ -12,6 +12,7 @@ import type {
   DatabaseView,
   Document,
   DocumentBody,
+  Favorite,
   LydieEvent,
   SearchHit,
   TreeEntry,
@@ -43,6 +44,8 @@ export type MemoryState = {
   attachments: Map<string, Attachment>;
   threads: Map<string, ThreadRow>;
   workspaces: Map<string, WorkspaceRecord>;
+  // By document id.
+  favorites: Map<string, Favorite>;
   databases: Map<string, Database>;
   properties: Map<string, DatabaseProperty>;
   views: Map<string, DatabaseView>;
@@ -85,6 +88,7 @@ function emptyState(): MemoryState {
     attachments: new Map(),
     threads: new Map(),
     workspaces: new Map(),
+    favorites: new Map(),
     databases: new Map(),
     properties: new Map(),
     views: new Map(),
@@ -107,11 +111,11 @@ export function createMemoryPorts(): MemoryPorts {
   const toBacklink = (link: LinkRow, doc: Document): Backlink => ({
     source: source(doc),
     kind: link.kind,
-    syntax: link.syntax ?? "wikilink",
+    syntax: link.syntax,
     targetRef: link.targetRef,
-    sourceBlockId: link.sourceBlockId ?? null,
-    targetHeading: link.targetHeading ?? null,
-    targetBlockId: link.targetBlockId ?? null,
+    sourceBlockId: link.sourceBlockId,
+    targetHeading: link.targetHeading,
+    targetBlockId: link.targetBlockId,
     sourceProperty: link.sourceProperty ?? null,
   });
   // Binary order by (title, id), like the SQLite store.
@@ -178,22 +182,25 @@ export function createMemoryPorts(): MemoryPorts {
         await visit(rootId ?? null, 0);
         return out;
       },
-      async findByLinkKey(workspaceId, key) {
-        return (await tx.docs.findAllByLinkKey!(workspaceId, key))[0] ?? null;
-      },
-      async findAllByLinkKey(workspaceId, key) {
-        return [...state.docs.values()]
-          .filter((d) => d.workspaceId === workspaceId && !d.deletedAt && linkKey(d.title) === key)
-          .sort(bySortKey)
-          .map(clone);
-      },
       async findAllByLinkKeys(workspaceId, keys) {
+        const wanted = new Set(keys);
         const out = new Map<string, Document[]>();
-        for (const key of new Set(keys)) {
-          const found = await tx.docs.findAllByLinkKey!(workspaceId, key);
-          if (found.length > 0) out.set(key, found);
+        for (const d of [...state.docs.values()].sort(bySortKey)) {
+          if (d.workspaceId !== workspaceId || d.deletedAt) continue;
+          const key = linkKey(d.title);
+          if (!wanted.has(key)) continue;
+          out.set(key, [...(out.get(key) ?? []), clone(d)]);
         }
         return out;
+      },
+      async withPropertyValue(workspaceId, key, value) {
+        return [...state.docs.values()]
+          .filter((d) => {
+            if (d.workspaceId !== workspaceId || d.deletedAt) return false;
+            const current = d.properties[key];
+            return Array.isArray(current) ? current.includes(value) : current === value;
+          })
+          .map(clone);
       },
       async trashed(workspaceId) {
         return [...state.docs.values()]
@@ -288,7 +295,7 @@ export function createMemoryPorts(): MemoryPorts {
               {
                 source: source(doc),
                 kind: l.kind,
-                syntax: l.syntax ?? "wikilink",
+                syntax: l.syntax,
                 targetRef: l.targetRef,
               },
             ];
@@ -381,6 +388,26 @@ export function createMemoryPorts(): MemoryPorts {
         const gone = new Set(documentIds);
         for (const [id, row] of state.threads)
           if (gone.has(row.documentId)) state.threads.delete(id);
+      },
+    },
+    favorites: {
+      async get(documentId) {
+        return clone(state.favorites.get(documentId) ?? null);
+      },
+      async list(workspaceId) {
+        return [...state.favorites.values()]
+          .filter((f) => f.workspaceId === workspaceId)
+          .sort((a, b) => binary(a.id, b.id))
+          .map(clone);
+      },
+      async insert(favorite) {
+        state.favorites.set(favorite.documentId, clone(favorite));
+      },
+      async remove(documentId) {
+        state.favorites.delete(documentId);
+      },
+      async purgeFor(documentIds) {
+        for (const id of documentIds) state.favorites.delete(id);
       },
     },
     history: {

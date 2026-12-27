@@ -33,14 +33,14 @@ describe("where browsers look for the host", () => {
   test("macOS: each Chromium browser's profile folder, and Mozilla's for Firefox", () => {
     const locations = hostLocations({
       platform: "darwin",
-      home: "/Users/sam",
+      home: "/Users/maya",
       env: {},
       name: NAME,
     });
     const byBrowser = Object.fromEntries(
       locations.map((l) => [l.browser, l.kind === "file" ? l.manifest : l.key]),
     );
-    const support = "/Users/sam/Library/Application Support";
+    const support = "/Users/maya/Library/Application Support";
     expect(byBrowser["Google Chrome"]).toBe(
       `${support}/Google/Chrome/NativeMessagingHosts/${NAME}.json`,
     );
@@ -55,18 +55,18 @@ describe("where browsers look for the host", () => {
   });
 
   test("Linux: ~/.config (or XDG_CONFIG_HOME), and ~/.mozilla for Firefox", () => {
-    const plain = hostLocations({ platform: "linux", home: "/home/sam", env: {}, name: NAME });
+    const plain = hostLocations({ platform: "linux", home: "/home/maya", env: {}, name: NAME });
     const chrome = plain.find((l) => l.browser === "Google Chrome");
     expect(chrome?.kind === "file" && chrome.manifest).toBe(
-      `/home/sam/.config/google-chrome/NativeMessagingHosts/${NAME}.json`,
+      `/home/maya/.config/google-chrome/NativeMessagingHosts/${NAME}.json`,
     );
     const firefox = plain.find((l) => l.browser === "Firefox");
     expect(firefox?.kind === "file" && firefox.manifest).toBe(
-      `/home/sam/.mozilla/native-messaging-hosts/${NAME}.json`,
+      `/home/maya/.mozilla/native-messaging-hosts/${NAME}.json`,
     );
     const xdg = hostLocations({
       platform: "linux",
-      home: "/home/sam",
+      home: "/home/maya",
       env: { XDG_CONFIG_HOME: "/data/config" },
       name: NAME,
     });
@@ -122,8 +122,8 @@ describe("the host manifest", () => {
 });
 
 describe("registering", () => {
-  const mac = hostLocations({ platform: "darwin", home: "/Users/sam", env: {}, name: NAME });
-  const support = "/Users/sam/Library/Application Support";
+  const mac = hostLocations({ platform: "darwin", home: "/Users/maya", env: {}, name: NAME });
+  const support = "/Users/maya/Library/Application Support";
 
   test("only browsers that are installed, and only when the file differs", async () => {
     const { api, files, writes } = memoryFiles([`${support}/Google/Chrome`, `${support}/Firefox`]);

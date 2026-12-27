@@ -365,13 +365,19 @@ function gitRunner(ctx: ConnectorContext<Settings>, cwd: string): Git {
     GIT_AUTHOR_EMAIL: authorOf(ctx).email,
     GIT_COMMITTER_NAME: LYDIE_AUTHOR.name,
     GIT_COMMITTER_EMAIL: LYDIE_AUTHOR.email,
-    GIT_CONFIG_COUNT: "2",
+    GIT_CONFIG_COUNT: "4",
     GIT_CONFIG_KEY_0: "core.hooksPath",
     GIT_CONFIG_VALUE_0: "/dev/null",
     GIT_CONFIG_KEY_1: "http.extraHeader",
     GIT_CONFIG_VALUE_1: secret
       ? `Authorization: Basic ${Buffer.from(`x-access-token:${secret}`).toString("base64")}`
       : "X-Lydie: 1",
+    // After a fetch git detaches a background gc/maintenance that outlives it. In a container
+    // whose PID 1 does not reap orphans, each one stays a zombie until the pid limit is hit.
+    GIT_CONFIG_KEY_2: "maintenance.auto",
+    GIT_CONFIG_VALUE_2: "false",
+    GIT_CONFIG_KEY_3: "gc.auto",
+    GIT_CONFIG_VALUE_3: "0",
   };
   return async (args, options = {}) => {
     const { code, stdout, stderr } = await spawnGit(args, cwd, env, ctx.signal);
@@ -652,28 +658,35 @@ export const githubConnector: Connector<Settings, Config> = {
     await checkRemote(ctx, url);
     const branch = ctx.settings.branch;
     const dir = await mkdtemp(join(tmpdir(), "lydie-git-"));
-    const git = gitRunner(ctx, dir);
-    await git(["init", "-q", "-b", branch]);
-    await git(["remote", "add", "origin", "--", url]);
-    // Only the folders a publication touches are checked out, and file contents are fetched as
-    // they are needed: a documentation folder of a large site repository takes seconds, not the
-    // whole site. Hosts without partial clone ignore the filter and send everything.
-    await git(["config", "remote.origin.promisor", "true"]);
-    await git(["config", "remote.origin.partialclonefilter", "blob:none"]);
-    await git(["sparse-checkout", "set", preset(config).contentDir, preset(config).assetsDir]);
-    const heads = await git(["ls-remote", "--heads", "--", url, `refs/heads/${branch}`]);
+    let git: Git;
     let head: string | null = null;
-    if (heads.trim()) {
-      await git([
-        "fetch",
-        "-q",
-        "--depth=1",
-        "--filter=blob:none",
-        "origin",
-        `refs/heads/${branch}`,
-      ]);
-      await git(["reset", "-q", "--hard", "FETCH_HEAD"]);
-      head = (await git(["rev-parse", "HEAD"])).trim();
+    // No session to close when opening fails.
+    try {
+      git = gitRunner(ctx, dir);
+      await git(["init", "-q", "-b", branch]);
+      await git(["remote", "add", "origin", "--", url]);
+      // Only the folders a publication touches are checked out, and file contents are fetched as
+      // they are needed: a documentation folder of a large site repository takes seconds, not the
+      // whole site. Hosts without partial clone ignore the filter and send everything.
+      await git(["config", "remote.origin.promisor", "true"]);
+      await git(["config", "remote.origin.partialclonefilter", "blob:none"]);
+      await git(["sparse-checkout", "set", preset(config).contentDir, preset(config).assetsDir]);
+      const heads = await git(["ls-remote", "--heads", "--", url, `refs/heads/${branch}`]);
+      if (heads.trim()) {
+        await git([
+          "fetch",
+          "-q",
+          "--depth=1",
+          "--filter=blob:none",
+          "origin",
+          `refs/heads/${branch}`,
+        ]);
+        await git(["reset", "-q", "--hard", "FETCH_HEAD"]);
+        head = (await git(["rev-parse", "HEAD"])).trim();
+      }
+    } catch (error) {
+      await rm(dir, { recursive: true, force: true });
+      throw error;
     }
 
     const checkedOut = [preset(config).contentDir, preset(config).assetsDir];
@@ -803,14 +816,28 @@ export const githubConnector: Connector<Settings, Config> = {
       async propose(item, info) {
         const ref = `lydie/${slugify(item.rendered.key.replace(/\.[a-z]+$/, ""))}`;
         await git(["checkout", "-q", "-B", ref]);
+        const back = async () => {
+          if (head) {
+            await git(["checkout", "-q", "-f", branch]);
+            await git(["reset", "-q", "--hard", head]);
+            return;
+          }
+          // The branch has no commit yet, so there is nothing to check out: back to it unborn
+          // and empty.
+          await git(["symbolic-ref", "HEAD", `refs/heads/${branch}`]);
+          await git(["read-tree", "--empty"]);
+          await git(["clean", "-q", "-f", "-d"]);
+        };
         try {
           const paths = await writeFiles(item);
           await git(["add", "--sparse", "--", ...paths]);
           await commitAndPush(`${info.title}\n\n${info.body}`, ref, true);
-        } finally {
-          await git(["checkout", "-q", branch]);
-          if (head) await git(["reset", "-q", "--hard", head]);
+        } catch (error) {
+          // The proposal's failure is the one to report, not a failed way back.
+          await back().catch(() => {});
+          throw error;
         }
+        await back();
         if (!ctx.settings.repository) return { url: ref, ref };
         const [owner] = ctx.settings.repository.split("/");
         const open = await githubApi<Array<{ html_url: string }>>(

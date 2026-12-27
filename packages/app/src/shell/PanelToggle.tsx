@@ -1,11 +1,10 @@
 import { useShortcut } from "@lydie/plugin-api";
 import { Button } from "@lydie/ui";
-import clsx from "clsx";
 import { useSyncExternalStore } from "react";
 
 import { useHostInternal } from "./context.ts";
 import { SidebarIcon } from "./SidebarIcon.tsx";
-import { noDragStyle, topRowButtonClass, topRowPad, useTitleBarInset } from "./title-bar.ts";
+import { noDragStyle, topRowPad, useTitleBarInset } from "./title-bar.ts";
 import type { TitleBarInset } from "./title-bar.ts";
 
 // Button `icon-sm`, and the gap the top row keeps between the toggle and the window buttons.
@@ -42,7 +41,7 @@ export function PanelToggle() {
         aria-label={panelOpen ? "Hide right panel" : "Show right panel"}
         aria-pressed={panelOpen}
         tooltipOptions={{ hotkeys: keys }}
-        className={clsx("shrink-0 text-gray-500", topRowButtonClass)}
+        className="shrink-0 text-gray-500"
         onPress={() => host.app.panels.toggle("right")}
       >
         <SidebarIcon right collapsed={!panelOpen} />

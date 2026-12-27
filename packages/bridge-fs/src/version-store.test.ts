@@ -5,6 +5,7 @@ import { join } from "node:path";
 
 import type { VersionRecord } from "@lydie/runtime";
 
+import { nodeVaultFiles } from "./node-files.ts";
 import { cleanup, tempDir, waitFor } from "./test-utils.ts";
 import { createFileVersionStore } from "./version-store.ts";
 
@@ -35,7 +36,7 @@ const listed = (dir: string) =>
 test("the first save is written at once, later ones together after the delay", async () => {
   const dir = tempDir();
   const timers: { run: () => void; ms: number }[] = [];
-  const store = createFileVersionStore(dir, {
+  const store = createFileVersionStore(nodeVaultFiles(dir), {
     delayMs: 1000,
     startTimer: (run, ms) => {
       timers.push({ run, ms });
@@ -70,7 +71,7 @@ test("the first save is written at once, later ones together after the delay", a
 
 test("flush writes what waits, pruned texts go, and a purge deletes at once", async () => {
   const dir = tempDir();
-  const store = createFileVersionStore(dir, { delayMs: 60_000 });
+  const store = createFileVersionStore(nodeVaultFiles(dir), { delayMs: 60_000 });
   await store.save(DOC, [record("v1")], { v1: "one" });
   await store.save(DOC, [record("v2")], { v2: "two" });
   expect(existsSync(join(dir, DOC, "v1.md"))).toBe(true);
@@ -79,7 +80,7 @@ test("flush writes what waits, pruned texts go, and a purge deletes at once", as
   expect(existsSync(join(dir, DOC, "v1.md"))).toBe(false);
 
   // A new store (a new session) reads what was written.
-  const again = createFileVersionStore(dir, { delayMs: 60_000 });
+  const again = createFileVersionStore(nodeVaultFiles(dir), { delayMs: 60_000 });
   expect(await again.read(DOC, "v2")).toBe("two");
   await again.save(DOC, [record("v2"), record("v3")], { v3: "three" });
   await again.save(DOC, [], {});

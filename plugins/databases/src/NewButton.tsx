@@ -1,8 +1,7 @@
 // The toolbar's "New": the main part makes a page (from the default template, if one is set), the
-// chevron beside it opens the collection's templates. "Edit templates…" lists them to open, rename,
+// chevron beside it opens the collection's templates (saying what they are while there are none). "Edit templates…" lists them to open, rename,
 // duplicate, delete or make the default.
 import { useApp, useBackend, useQuerySelect, useTab } from "@lydie/plugin-api";
-import { isSheet } from "@lydie/plugin-api/databases";
 import {
   AddRegular,
   Button,
@@ -20,6 +19,7 @@ import {
 import { useRef, useState } from "react";
 
 import { useViewContext } from "./context.tsx";
+import { notifyError } from "./notify.ts";
 import { newMenuItems, templateName } from "./templates-model.ts";
 import type { TemplateRef } from "./templates-model.ts";
 import { createTemplate, deleteTemplate, renameTemplate, setDefaultTemplate } from "./templates.ts";
@@ -33,14 +33,6 @@ export function NewButton({ onNew }: { onNew: (templateId?: string | null) => vo
   const title = useCollectionTitle(definition.database.id);
   const [editing, setEditing] = useState(false);
   const group = useRef<HTMLDivElement>(null);
-  // A sheet's rows have no page to make a template of.
-  if (isSheet(definition.database.config)) {
-    return (
-      <Button size="sm" className="ml-1" onPress={() => onNew()}>
-        New
-      </Button>
-    );
-  }
   const items = newMenuItems(templates, defaultTemplateId);
   const pages = items.filter((i) => i.kind === "blank" || i.kind === "template");
   return (
@@ -57,37 +49,42 @@ export function NewButton({ onNew }: { onNew: (templateId?: string | null) => vo
         >
           <DownRegular aria-hidden className="size-3.5" />
         </Button>
-        <Menu placement="bottom end" popoverClassName="w-60">
-          {pages.length > 0 && (
-            <MenuSection title={`Templates for ${title}`}>
-              {pages.map((item) =>
-                item.kind === "blank" ? (
-                  <MenuItem
-                    key="blank"
-                    id="blank"
-                    textValue="Empty page"
-                    icon={<FileRegular />}
-                    onAction={() => onNew(null)}
-                  >
-                    Empty page
-                    {item.isDefault && DEFAULT_MARK}
-                  </MenuItem>
-                ) : (
-                  <MenuItem
-                    key={item.id}
-                    id={item.id}
-                    textValue={item.name}
-                    icon={<FileRegular />}
-                    onAction={() => onNew(item.id)}
-                  >
-                    <span className="truncate">{item.name}</span>
-                    {item.isDefault && DEFAULT_MARK}
-                  </MenuItem>
-                ),
-              )}
-            </MenuSection>
-          )}
-          {pages.length > 0 && <MenuSeparator />}
+        <Menu placement="bottom end" popoverClassName="w-64">
+          <MenuSection
+            title={`Templates for ${title}`}
+            description={
+              pages.length === 0
+                ? "Create a reusable page template for this collection."
+                : undefined
+            }
+          >
+            {pages.map((item) =>
+              item.kind === "blank" ? (
+                <MenuItem
+                  key="blank"
+                  id="blank"
+                  textValue="Empty page"
+                  icon={<FileRegular />}
+                  onAction={() => onNew(null)}
+                >
+                  Empty page
+                  {item.isDefault && DEFAULT_MARK}
+                </MenuItem>
+              ) : (
+                <MenuItem
+                  key={item.id}
+                  id={item.id}
+                  textValue={item.name}
+                  icon={<FileRegular />}
+                  onAction={() => onNew(item.id)}
+                >
+                  <span className="truncate">{item.name}</span>
+                  {item.isDefault && DEFAULT_MARK}
+                </MenuItem>
+              ),
+            )}
+          </MenuSection>
+          <MenuSeparator />
           <MenuItem id="new-template" icon={<AddRegular />} onAction={() => create()}>
             New template
           </MenuItem>
@@ -124,13 +121,7 @@ function useTemplateActions() {
   const { databaseId, templates, peekRow } = useViewContext();
   const options = () => ({ scope: tabId ?? app.historyScope() });
   const run = (title: string, work: Promise<void>) => {
-    void work.catch((error: unknown) =>
-      app.notify({
-        title,
-        description: error instanceof Error ? error.message : String(error),
-        kind: "error",
-      }),
-    );
+    void work.catch(notifyError(app, title));
   };
   return {
     open: peekRow,

@@ -4,6 +4,7 @@ import { createRuntime, trigrams } from "@lydie/runtime";
 import type { Runtime } from "@lydie/runtime";
 import { createMemoryPorts } from "@lydie/runtime/memory";
 
+import { migrate } from "./migrations.ts";
 import { closeTestStores, openTestStore } from "./test-utils.ts";
 
 const WS = "ws1";
@@ -56,7 +57,8 @@ describe("search (LYD-389)", () => {
     for (const title of [...TITLES, "Renamed later"]) {
       expect(await gramsOf(ids[title]!)).toEqual(trigrams(title).sort());
     }
-    await store.rebuild();
+    await store.db.execute("DELETE FROM lydie_meta WHERE key = 'derived_version'");
+    await migrate(store.db);
     expect(await gramsOf(ids["Launch plan"]!)).toEqual(trigrams("Launch plan").sort());
   });
 

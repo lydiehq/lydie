@@ -14,6 +14,7 @@ import type {
   AccountApi,
   AccountState,
   HandoffApi,
+  HandoffOutcome,
   HandoffPlanHandle,
   HostedApiError,
   LocalWorkspaceSummary,
@@ -21,7 +22,14 @@ import type {
   WorkspaceScope,
 } from "@lydie/plugin-api/hosted";
 import { createApiCaller } from "@lydie/sdk";
-import { accountService, hostedDatabaseName } from "@lydie/sync";
+import {
+  accountService,
+  createSignedOutUsers,
+  deleteIndexedDbYjsPersistence,
+  forgetSignedOutUsers,
+  hostedDatabaseName,
+  indexedDbYjsDirty,
+} from "@lydie/sync";
 import type {
   AccountServiceContract,
   AccountWireState,
@@ -31,6 +39,8 @@ import type {
   Wire,
 } from "@lydie/sync";
 
+import { handoffPlans } from "./handoff-plans.ts";
+import { localKv } from "./hosted.ts";
 import { rememberWelcome } from "./welcome.ts";
 
 export type AccountClient = ServiceClient<AccountServiceContract>;
@@ -97,6 +107,7 @@ function toDetails(wire: SyncWire): SyncDetails {
     lastSyncedAt: wire.lastSyncedAt,
     error: wire.error,
     retryAt: wire.retryAt,
+    outdated: wire.outdated,
   };
 }
 
@@ -132,7 +143,9 @@ async function replaceWithFolder(platform: Platform, folder: FolderRef) {
   try {
     await platform.windows.open({ scope: { kind: "local", folder }, replace: true });
   } catch (error) {
-    throw new Error(`Could not open ${folder.name}: ${toPlatformError(error).detail}`);
+    throw new Error(`Could not open ${folder.name}: ${toPlatformError(error).detail}`, {
+      cause: error,
+    });
   }
 }
 
@@ -143,7 +156,7 @@ export async function desktopAccount(
 ): Promise<AccountApi> {
   const folder = platform.scope.kind === "local" ? platform.scope.folder : null;
   const hosted = info.scope?.kind === "hosted";
-  const [folders, state, details] = await Promise.all([
+  const [recent, state, details] = await Promise.all([
     recentFolders(platform),
     followed(client.request("state", null).then(toState), (set) =>
       client.subscribe("state", null, (next) => set(toState(next))),
@@ -155,6 +168,7 @@ export async function desktopAccount(
         )
       : null,
   ]);
+  let folders = recent;
   const caller = createApiCaller(async (request) =>
     unwrap(await client.request("request", request)),
   );
@@ -185,6 +199,9 @@ export async function desktopAccount(
       backupCodes: async (password) =>
         unwrap(await client.request("twoFactorBackupCodes", { password })),
     },
+    requestPasswordReset: async (email) =>
+      void unwrap(await client.request("requestPasswordReset", { email })),
+    changePassword: async (input) => void unwrap(await client.request("changePassword", input)),
     setImage: async (image) => unwrap(await client.request("setImage", { image })),
     signUp: async (input) => unwrap(await client.request("signUp", input)),
     signInWith: async (provider) => unwrap(await client.request("signInWith", { provider })),
@@ -192,7 +209,17 @@ export async function desktopAccount(
     // The desktop app signs in without leaving the window.
     takeProviderReturn: () => null,
     async signOut() {
+      const before = state.get();
       await client.request("signOut", null);
+      if (before.status !== "signed-out") await createSignedOutUsers(localKv).add(before.user.id);
+      if (hosted) await openScope({ kind: "local", workspaceId: null });
+    },
+    async deleteAccount(input) {
+      const before = state.get();
+      unwrap(await client.request("deleteAccount", input));
+      if (before.status !== "signed-out") {
+        await createSignedOutUsers(localKv).add(before.user.id, { deleted: true });
+      }
       if (hosted) await openScope({ kind: "local", workspaceId: null });
     },
     workspaces: async () => unwrap(await client.request("workspaces", null)),
@@ -210,6 +237,14 @@ export async function desktopAccount(
         name: target.name,
         ...(target.path ? { path: target.path } : {}),
       });
+    },
+    // The open folder stays: this window would have nothing to show.
+    async forgetLocalWorkspace(id) {
+      if (folders.find((f) => f.id === id)?.current) {
+        throw new Error("This folder is open in this window");
+      }
+      await platform.folders.forget(id);
+      folders = folders.filter((f) => f.id !== id);
     },
     openFolder: async () => {
       const picked = await platform.folders.pick({ title: "Open a folder of notes" });
@@ -232,31 +267,30 @@ export async function desktopAccount(
 // "Copy to cloud" from a folder window: the main process reads the folder's database and
 // copies it into the hosted workspace; the folder itself is not changed.
 function desktopHandoff(client: AccountClient): HandoffApi {
-  const plans = new WeakMap<HandoffPlanHandle, string>();
+  const plans = handoffPlans<string, HandoffOutcome>();
   return {
     async plan(target) {
       const { planId, summary } = unwrap(
         await client.request("handoffPlan", { workspaceId: target.workspaceId }),
       );
       const handle: HandoffPlanHandle = { summary, target };
-      plans.set(handle, planId);
+      plans.add(handle, planId);
       return handle;
     },
-    async run(handle, options = {}) {
-      const planId = plans.get(handle);
-      if (!planId) throw new Error("Unknown hand-off plan");
-      const off = options.onProgress
-        ? client.subscribe("handoff", { planId }, options.onProgress)
-        : () => {};
-      const onAbort = () => void client.request("handoffCancel", { planId });
-      options.signal?.addEventListener("abort", onAbort);
-      try {
-        return unwrap(await client.request("handoffRun", { planId }));
-      } finally {
-        off();
-        options.signal?.removeEventListener("abort", onAbort);
-      }
-    },
+    run: (handle, options = {}) =>
+      plans.run(handle, async (planId) => {
+        const off = options.onProgress
+          ? client.subscribe("handoff", { planId }, options.onProgress)
+          : () => {};
+        const onAbort = () => void client.request("handoffCancel", { planId });
+        options.signal?.addEventListener("abort", onAbort);
+        try {
+          return unwrap(await client.request("handoffRun", { planId }));
+        } finally {
+          off();
+          options.signal?.removeEventListener("abort", onAbort);
+        }
+      }),
   };
 }
 
@@ -280,6 +314,23 @@ function whenServerHas(backend: Backend, docId: string, signal: AbortSignal): Pr
   });
 }
 
+// Removes the page bodies windows keep for accounts signed out on this device, unless they hold
+// edits the server does not have (the main process removes the database). A copy another window
+// still has open waits for a later start.
+export async function forgetSignedOutBodies(client: AccountClient): Promise<void> {
+  const wire = await client.request("state", null);
+  const run = () =>
+    forgetSignedOutUsers({
+      kv: localKv,
+      currentUserId: wire.status === "signed-out" ? null : wire.user.id,
+      unsynced: async (userId) => (await indexedDbYjsDirty(hostedDatabaseName(userId))).length > 0,
+      remove: (userId) => deleteIndexedDbYjsPersistence(hostedDatabaseName(userId)),
+    });
+  await navigator.locks.request("lydie:forget-signed-out", { ifAvailable: true }, (lock) =>
+    lock ? run() : undefined,
+  );
+}
+
 // Collab in the renderer of a hosted window: tokens from main, bodies kept in this window's
 // IndexedDB until the server has them.
 export async function desktopCollab(
@@ -287,14 +338,24 @@ export async function desktopCollab(
   backend: Backend,
   user: { id: string; name: string },
 ): Promise<Collab> {
-  const { colourFor, createCollab, createIndexedDbYjsPersistence } =
+  const { colourFor, createCollab, createIndexedDbYjsPersistence, forgetUnreadableWhenSynced } =
     await import("./hosted-lazy.ts");
-  return createCollab({
+  const collab = createCollab({
     token: async () => unwrap(await client.request("collabToken", null)),
     persistence: createIndexedDbYjsPersistence(hostedDatabaseName(user.id)),
     user: { name: user.name, color: colourFor(user.id) },
     gate: (docId, signal) => whenServerHas(backend, docId, signal),
   });
+  forgetUnreadableWhenSynced(
+    collab,
+    {
+      get: () => backend.status.get().sync === "synced",
+      subscribe: (listener) =>
+        backend.status.subscribe(() => listener(backend.status.get().sync === "synced")),
+    },
+    async (docId) => Boolean((await backend.query("doc.access", { id: docId }))[0]?.level),
+  );
+  return collab;
 }
 
 // A desktop window with neither a folder nor a hosted workspace: the start screen picks one.

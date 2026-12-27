@@ -1,5 +1,5 @@
 import type { CalendarDate } from "@internationalized/date";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import {
   Calendar as AriaCalendar,
   CalendarCell,
@@ -132,7 +132,7 @@ export type CalendarProps = CommonProps & {
 };
 
 export function Calendar({ value, onChange, className, ...props }: CalendarProps) {
-  const day = useMemo(() => dayOf(value), [value]);
+  const day = dayOf(value);
   const [focused, setFocused] = useShownMonth(day);
   return (
     <AriaCalendar
@@ -157,9 +157,9 @@ export type RangeCalendarProps = CommonProps & {
 };
 
 export function RangeCalendar({ value, onChange, className, ...props }: RangeCalendarProps) {
-  const start = useMemo(() => dayOf(value?.start), [value?.start]);
-  const end = useMemo(() => dayOf(value?.end), [value?.end]);
-  const range = useMemo(() => (start && end ? { start, end } : null), [start, end]);
+  const start = dayOf(value?.start);
+  const end = dayOf(value?.end);
+  const range = start && end ? { start, end } : null;
   const [focused, setFocused] = useShownMonth(start);
   return (
     <AriaRangeCalendar

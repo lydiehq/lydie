@@ -14,7 +14,9 @@ are not published yet.
    The tag must be `v` + the version, or the workflow stops.
 3. The workflow builds arm64 and x64 for each OS on its own runner, checks the files
    (`apps/desktop/scripts/check-release.ts`), smoke-tests them, tests an update in place (both
-   below) and creates a **draft** release with every platform's files. A version with a prerelease part (`-alpha.2`) becomes a
+   below), checks that the hosted API accepts this build's sign-in
+   (`apps/desktop/scripts/check-core.ts`: the core must be deployed with what the build sends
+   before it is released) and creates a **draft** release with every platform's files. A version with a prerelease part (`-alpha.2`) becomes a
    GitHub prerelease.
 4. Review the draft (notes, files) and publish it. Users see nothing until then: drafts are not in
    the update feed.
@@ -27,7 +29,7 @@ attaches the files to the run as artifacts (one per OS), without creating a rele
 
 | OS      | Files (per arch)                                                     | Channel file (alpha)                             |
 | ------- | -------------------------------------------------------------------- | ------------------------------------------------ |
-| macOS   | `Lydie-<v>-<arch>.dmg`, `Lydie-<v>-<arch>-mac.zip`, their blockmaps  | `alpha-mac.yml`: both zips                       |
+| macOS   | `Lydie-<v>-<arch>.dmg`, `Lydie-<v>-<arch>-mac.zip` and its blockmap  | `alpha-mac.yml`: both zips                       |
 | Windows | `Lydie-Setup-<v>-<arch>.exe` (NSIS) and its blockmap                 | `alpha.yml`: both installers                     |
 | Linux   | `Lydie-<v>-<x86_64\|arm64>.AppImage`, `Lydie-<v>-<amd64\|arm64>.deb` | `alpha-linux.yml` (x64), `alpha-linux-arm64.yml` |
 
@@ -79,14 +81,25 @@ old one and runs `apps/desktop/scripts/update-test.ts`:
 background check is done. It cannot change where updates come from: that is fixed when the app is
 packaged.
 
+### Homebrew
+
+`brew install --cask lydiehq/tap/lydie` installs the Mac app from
+[lydiehq/homebrew-tap](https://github.com/lydiehq/homebrew-tap). A workflow there checks this
+repository's releases every hour and moves `Casks/lydie.rb` to the newest published release with
+signed dmgs, from the sha256 digests GitHub keeps for them; nothing here pushes to it. Installed
+copies update themselves (`auto_updates true`). `brew audit` rejects a GitHub prerelease in the official `homebrew/cask`
+(only a short allowlist is exempt), so Lydie goes there once a stable release is out.
+
 ## Signing and notarisation (macOS)
 
 Without secrets the app is ad-hoc signed, every file ends in `-unsigned` and the release's notes
 tell people how to open it. macOS quarantines such a download (Privacy & Security → "Open
 Anyway", or for "Lydie is damaged and can't be opened",
 `xattr -dr com.apple.quarantine /Applications/Lydie.app`) and the updater cannot install it (see
-below). Set these repository secrets (Settings → Secrets and variables → Actions)
-to sign and notarise:
+below). Set these secrets in the `release` environment (Settings → Environments → `release`,
+with a deployment tag rule for `v*` and a required reviewer) to sign and notarise. Only tag builds
+run in that environment, so a dry run is unsigned. The values reach the job only in the Package
+step, after install and build, and the key file is deleted when that step ends.
 
 | Secret             | Value                                                                                |
 | ------------------ | ------------------------------------------------------------------------------------ |
@@ -110,24 +123,48 @@ signature, the hardened runtime, Gatekeeper (`spctl`) and the stapled ticket.
 
 ## Signing on Windows
 
-Windows builds are not signed yet: there is no certificate. Microsoft Defender SmartScreen warns
-about the installer ("Windows protected your PC": **More info** → **Run anyway**), and the release
-notes say so. Signing needs one of:
+The Windows job signs through [SignPath Foundation](https://signpath.org), which signs open source
+projects for free with its own certificate: Windows names "SignPath Foundation" as the publisher.
+The policy it requires is under "Code signing policy" in `README.md` and at lydie.co/code-signing.
 
-- **Azure Trusted Signing** (Microsoft's signing service; the usual choice now, and the one
-  SmartScreen trusts soonest): an Azure subscription, a Trusted Signing account with an identity
-  validation for the publisher and a certificate profile, and an app registration whose secret
-  the workflow uses (`AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET`).
-  electron-builder signs with it through `win.azureSignOptions` (endpoint, account and profile
-  names).
-- **A code signing certificate** from a certificate authority (OV or EV). Since 2023 their keys
-  live on hardware tokens or in a cloud HSM, so in CI this means the vendor's cloud signing
-  service, hooked in with `win.signtoolOptions` or a custom `sign` script; a plain `.pfx` in
-  `WIN_CSC_LINK` / `WIN_CSC_KEY_PASSWORD` works only where the vendor still issues one.
+A tag's build is signed once the repository has the SignPath variables (`SIGNPATH_ORGANIZATION_ID`,
+`SIGNPATH_PROJECT_SLUG`, `SIGNPATH_POLICY_SLUG`) and the secret `SIGNPATH_API_TOKEN`. Without them,
+and on dry runs, it is unsigned: SmartScreen warns about the installer ("Windows protected your
+PC": **More info** → **Run anyway**), the names end in `-unsigned`, and the release notes say so.
 
-Then set `WIN_SIGNED: "true"` in the workflow's Windows job, which drops `-unsigned` from the
-names, and set the publisher name so the updater checks that an update is signed by the same
-publisher. It is written into each app's `app-update.yml`, and the installed app reads its own:
+How a signed build goes:
+
+1. electron-builder packages both arches as before (the installers it makes are discarded: only
+   that run writes `app-update.yml` into the app).
+2. Both `Lydie.exe` are uploaded as an artifact and sent to SignPath (artifact configuration
+   `app`, `apps/desktop/build/signpath/app.xml`). The job waits until the request is approved in
+   SignPath, then puts the signed files back.
+3. electron-builder builds each arch's installer from the signed app (`--prepackaged`).
+4. The installers go to SignPath the same way (`installers`,
+   `apps/desktop/build/signpath/installers.xml`).
+5. `scripts/win-channel-file.ts` writes `alpha.yml` and the blockmaps from the signed installers,
+   and `check-release.ts --signed` checks each signature: valid, timestamped and by the publisher
+   in `app-update.yml`.
+
+So every release needs two approvals in SignPath, a few minutes apart. Each waits up to two hours.
+The uninstaller inside the installer, Electron's DLLs and the native modules stay unsigned.
+
+Setting it up, once SignPath has accepted the project:
+
+- In SignPath: link the predefined trusted build system "GitHub.com" to the project, add the
+  artifact configurations `app` and `installers` from the two files above, and keep the signing
+  policy's manual approval. Optionally add `github-build-policies` with
+  `runners: { required_github_hosted: true }`.
+- Install the [SignPath GitHub App](https://github.com/apps/signpath) on `lydiehq/lydie`.
+- In the repository's settings: the three variables and the secret (an API token of a SignPath CI
+  user with the submitter role).
+- Tag a release. If the first request fails on the files' metadata, compare the artifact
+  configurations with `(Get-Item <file>).VersionInfo` on the unsigned files: `Lydie.exe` carries
+  the version as `major.minor.patch.0`, the installers the full version.
+- After the first signed release is published, set `WINDOWS_SIGNED` on the site.
+
+A signed build writes the publisher into `app-update.yml` (`win.signtoolOptions.publisherName` in
+`electron-builder.config.ts`), and the updater installs only updates signed by it:
 
 - An unsigned build has none, so it checks only the sha512 in the channel file. Installed unsigned
   copies therefore update to the first signed release as to any other (in full, because the file

@@ -3,7 +3,9 @@ import { useAccount } from "@lydie/plugin-api/hosted";
 import type { HostedWorkspaceSummary, WorkspaceScope } from "@lydie/plugin-api/hosted";
 import {
   AddRegular,
+  Button,
   CheckRegular,
+  CloseRegular,
   CloudRegular,
   ExitRegular,
   focusRingInsetClass,
@@ -17,6 +19,7 @@ import type { ReactNode } from "react";
 import clsx from "./clsx.ts";
 import { errorMessage } from "./format.ts";
 import { toCloud } from "./sign-up.ts";
+import { folderHint, MAX_FOLDERS } from "./switch-workspace.tsx";
 
 function Row({
   children,
@@ -74,21 +77,6 @@ function sameScope(a: WorkspaceScope, b: WorkspaceScope) {
   return a.kind === b.kind && (a.kind === "local" || a.workspaceId === b.workspaceId);
 }
 
-// Recent folders beyond this many stay on the desktop start screen.
-const MAX_FOLDERS = 6;
-
-// Where a folder is, for telling folders of the same name apart: "~/Documents" for
-// "/Users/me/Documents/Notes", "…/Documents" when the parent is deeper.
-function folderHint(path: string | undefined) {
-  if (!path) return "Folder";
-  const parent = (path.replace(/[/\\][^/\\]*$/, "") || "/").replace(
-    /^(\/Users\/[^/]+|\/home\/[^/]+|[A-Za-z]:\\Users\\[^\\]+)(?=$|[/\\])/,
-    "~",
-  );
-  const parts = parent.split(/[/\\]/);
-  return parts.length > 2 ? `…/${parts.at(-1)}` : parent;
-}
-
 // The workspace switcher's list: this device's workspaces (this browser's, or recent folders on
 // desktop) and the account's cloud ones, plus what makes one or copies this one to the cloud. Switching shows the other
 // workspace in this window (a window's workspace is fixed, so the window reopens).
@@ -97,6 +85,7 @@ export function WorkspaceSection({ close }: { close: () => void }) {
   const { api, state } = useAccount();
   const [hosted, setHosted] = useState<HostedWorkspaceSummary[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [forgotten, setForgotten] = useState<string[]>([]);
   const currentImage = useWorkspaceImage();
   const currentName = useWorkspaceName();
   const signedIn = state.status === "signed-in";
@@ -134,25 +123,56 @@ export function WorkspaceSection({ close }: { close: () => void }) {
     );
   };
   const openFolder = api.openFolder;
-  const local = api.localWorkspaces();
+  const forget = api.forgetLocalWorkspace;
+  const local = api.localWorkspaces().filter((w) => !forgotten.includes(w.id));
   const shown = local.filter((w, i) => i < MAX_FOLDERS || w.current);
 
   return (
     <div className="flex flex-col py-1" data-testid="workspace-list">
       <div className="px-3 pt-1 pb-1 text-xs font-medium text-gray-500">Workspaces</div>
-      {shown.map((w) => (
-        <Row
-          key={w.id}
-          current={w.current}
-          hint={w.kind === "browser" ? "This browser" : folderHint(w.path)}
-          onPress={() => (w.current ? close() : run(() => api.openLocalWorkspace(w.id)))}
-          testId={`workspace-${w.kind}`}
-          title={w.path}
-          icon={w.name}
-        >
-          {w.name}
-        </Row>
-      ))}
+      {shown.map((w) => {
+        const row = (
+          <Row
+            key={w.id}
+            current={w.current}
+            hint={w.kind === "browser" ? "This browser" : folderHint(w.path)}
+            onPress={() => (w.current ? close() : run(() => api.openLocalWorkspace(w.id)))}
+            testId={`workspace-${w.kind}`}
+            title={w.path}
+            icon={w.name}
+          >
+            {w.name}
+          </Row>
+        );
+        // A folder open in this window stays listed: the window would have nothing to show.
+        if (w.kind !== "folder" || w.current || !forget) return row;
+        return (
+          <div key={w.id} className="group relative">
+            {row}
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              aria-label={`Remove ${w.name} from the list`}
+              tooltip="Remove from the list. The folder and its files stay on this computer."
+              data-testid="forget-folder"
+              className="absolute top-0.5 right-1.5 size-7 opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+              onPress={() => {
+                setForgotten((ids) => [...ids, w.id]);
+                forget(w.id).catch((e: unknown) => {
+                  setForgotten((ids) => ids.filter((id) => id !== w.id));
+                  app.notify({
+                    title: "Could not remove the folder from the list",
+                    description: errorMessage(e),
+                    kind: "error",
+                  });
+                });
+              }}
+            >
+              <CloseRegular aria-hidden className="size-3.5" />
+            </Button>
+          </div>
+        );
+      })}
       {api.scope.kind === "hosted" && !hosted && (
         <Row current onPress={close} hint="Cloud" icon={currentName} image={currentImage}>
           {currentName}

@@ -29,12 +29,12 @@ export function agentActor(clientName: string | undefined, session: ToolSession)
 }
 
 // One MCP server (one session). Connect it to a transport (stdio, Streamable HTTP).
-export function createMcpServer(runtime: Runtime, session: ToolSession, version = "0.0.0"): Server {
+export function createMcpServer(runtime: Runtime, session: ToolSession): Server {
   // The local user runs this server: unexpected errors show their message.
   const dispatcher = createMcpDispatcher(runtime.registry, { internalErrors: "expose" });
   const { workspace } = session;
   const server = new Server(
-    { name: SERVER_NAME, version },
+    { name: SERVER_NAME, version: "0.0.0" },
     {
       capabilities: { tools: {} },
       instructions: mcpInstructions({ mode: "local", workspace: workspace ?? null }),

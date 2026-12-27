@@ -182,4 +182,34 @@ describe("planFolder", () => {
     const other = `attachment:01900000-0000-0000-0000-000000000149`;
     expect(plan.attachmentLink(top.id, { kind: "image", target: other })).toBeUndefined();
   });
+
+  test("two pages that each embed their own image.png point at their own file", () => {
+    const trip = doc("Trip");
+    const recipe = doc("Recipe");
+    const image = (n: number, documentId: string, createdAt: string) => ({
+      id: `01900000-0000-0000-0000-00000000015${n}`,
+      workspaceId: WS,
+      documentId,
+      filename: "image.png",
+      contentType: "image/png",
+      size: 1,
+      sha256: String(n).repeat(64),
+      createdAt,
+      updatedAt: createdAt,
+      deletedAt: null,
+    });
+    const plan = planFolder({
+      workspaceId: WS,
+      documents: [trip, recipe],
+      databases: [],
+      attachments: [
+        image(1, trip.id, "2026-11-15T00:00:00.000Z"),
+        image(2, recipe.id, "2026-11-16T00:00:00.000Z"),
+      ],
+    });
+    const embed = { kind: "embed", target: "image.png" };
+    // Trip's came first, so it is attachments/image.png and a bare name already means it.
+    expect(plan.attachmentLink(trip.id, embed)).toBeUndefined();
+    expect(plan.attachmentLink(recipe.id, embed)).toBe("attachments/image 1.png");
+  });
 });

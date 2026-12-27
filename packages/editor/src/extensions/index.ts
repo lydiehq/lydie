@@ -2,11 +2,14 @@ import type { AnyExtension, Editor, NodeViewRenderer } from "@tiptap/core";
 import { Highlight } from "@tiptap/extension-highlight";
 import { TaskList } from "@tiptap/extension-list";
 import { TableKit } from "@tiptap/extension-table";
-import { CharacterCount, Placeholder, Selection } from "@tiptap/extensions";
+import { Placeholder, Selection } from "@tiptap/extensions";
 import { StarterKit } from "@tiptap/starter-kit";
 import type { Doc as YDoc } from "yjs";
 
+import { lazyChunk } from "../lazy-chunk";
+import { BlockSelect } from "./block-selection";
 import { Callout } from "./callout";
+import { CaretBelow } from "./caret-below";
 import { Column, ColumnList } from "./columns";
 import { Code, CodeBlock, Image, Link, OrderedList } from "./core-overrides";
 import { Directive } from "./directive";
@@ -17,9 +20,11 @@ import { IndentHandler } from "./indent-handler";
 import { KeyboardShortcuts } from "./keyboard-shortcuts";
 import { MathBlock, MathInline } from "./math";
 import { EscapeSelectsBlock, NotionShortcuts } from "./notion-shortcuts";
+import { PasteIntoLine } from "./paste-into-line";
 import { RawBlock, RawInline } from "./raw";
 import { SlashCommands } from "./slash-commands";
 import type { SlashCommandItem, SuggestionRender } from "./slash-commands";
+import { LydieTableView, MIN_TABLE_COLUMN_WIDTH, TableResize } from "./table-resize";
 import { TaskItem } from "./task-item";
 import { Toggle } from "./toggle";
 import { isToggle } from "./turn-into";
@@ -104,16 +109,10 @@ export type LydieExtensionsOptions = {
   extensions?: AnyExtension[];
 };
 
-type CollaborationModule = typeof import("./collaboration");
-let collaborationModule: CollaborationModule | null = null;
-let collaborationLoading: Promise<CollaborationModule> | null = null;
-
-// Loads the Yjs binding (once). `createLydieExtensions` with `collaboration` needs it loaded.
-export function loadCollaboration(): Promise<CollaborationModule> {
-  collaborationLoading ??= import("./collaboration").then((m) => (collaborationModule = m));
-  return collaborationLoading;
-}
-export const collaborationLoaded = () => collaborationModule !== null;
+// The Yjs binding. `createLydieExtensions` with `collaboration` needs it loaded.
+export const collaborationChunk = lazyChunk(() => import("./collaboration"));
+export const loadCollaboration = () => collaborationChunk.load();
+export const collaborationLoaded = () => collaborationChunk.get().status === "ready";
 
 export function createLydieExtensions(options: LydieExtensionsOptions = {}): AnyExtension[] {
   const slashItems = options.slashItems;
@@ -135,7 +134,10 @@ export function createLydieExtensions(options: LydieExtensionsOptions = {}): Any
     OrderedList,
     TaskList,
     TaskItem.configure({ nested: true }),
-    TableKit.configure({ table: { resizable: false } }),
+    // Column widths are TableResize's, not prosemirror-tables' resizing.
+    TableKit.configure({
+      table: { resizable: false, cellMinWidth: MIN_TABLE_COLUMN_WIDTH, View: LydieTableView },
+    }),
     Image,
     Link.configure({ openOnClick: false, autolink: true, defaultProtocol: "https" }),
     Highlight,
@@ -167,8 +169,12 @@ export function createLydieExtensions(options: LydieExtensionsOptions = {}): Any
       onOpenWikiLink: options.onOpenWikiLink ?? null,
     }),
     Toggle,
+    CaretBelow,
+    PasteIntoLine,
     EscapeSelectsBlock,
+    BlockSelect,
     DragFeedback,
+    TableResize,
     SlashCommands.configure({
       items: getSlashItems,
       render: options.slashRender ?? null,
@@ -181,7 +187,6 @@ export function createLydieExtensions(options: LydieExtensionsOptions = {}): Any
       pageRender: options.pageRender ?? null,
     }),
     Selection,
-    CharacterCount,
   ];
   if (options.placeholder) {
     const text = options.placeholder;
@@ -197,6 +202,7 @@ export function createLydieExtensions(options: LydieExtensionsOptions = {}): Any
     );
   }
   if (options.collaboration) {
+    const collaborationModule = collaborationChunk.value();
     if (!collaborationModule)
       throw new Error("Call loadCollaboration() before a collaborative editor");
     const { Collaboration, CollaborationCaret } = collaborationModule;

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { addDays, BLANK_STARTER, starters } from "./starters.ts";
+import { addDays, starters } from "./starters.ts";
 import type { StarterCollection } from "./starters.ts";
 
 const all = starters("2026-12-30");
@@ -19,15 +19,13 @@ function propertyNames(collection: StarterCollection, siblings: StarterCollectio
 }
 
 describe("starters", () => {
-  test("blank comes first and is empty; ids and titles are unique", () => {
-    expect(all[0]!.id).toBe(BLANK_STARTER);
-    expect(all[0]!.collections[0]!.properties).toEqual([]);
+  test("ids and titles are unique", () => {
     expect(new Set(all.map((s) => s.id)).size).toBe(all.length);
     const titles = all.flatMap((s) => s.collections.map((c) => c.title));
     expect(new Set(titles).size).toBe(titles.length);
   });
 
-  for (const starter of all.slice(1)) {
+  for (const starter of all) {
     test(`${starter.name}: names only what it has`, () => {
       expect(starter.collections.map((c) => c.key)).toContain(starter.opens);
       for (const [i, collection] of starter.collections.entries()) {

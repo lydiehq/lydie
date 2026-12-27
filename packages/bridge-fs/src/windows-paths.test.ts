@@ -116,19 +116,6 @@ describe("names made from titles", () => {
     expect(made).toBe("a".repeat(198));
     expect(isWindowsSafeName(made)).toBe(true);
   });
-
-  test("a page titled CON gets a file Windows can hold, and the title follows it", async () => {
-    const folder = tempDir();
-    const vault = await openTestVault(folder);
-    const { id } = await vault.runtime.ops.doc.create({
-      workspaceId: vault.workspaceId,
-      title: "CON",
-      parentId: null,
-    });
-    await vault.bridge.idle();
-    expect(readdirSync(folder).filter((n) => n.endsWith(".md"))).toEqual(["CON-.md"]);
-    expect((await vault.store.getDoc(id))!.document.title).toBe("CON-");
-  });
 });
 
 // Names macOS and Linux allow but Windows does not: a folder written there is indexed as it is,

@@ -2,7 +2,14 @@
 // workspace keeps, what one said, and putting it back. Everything goes through the contract's
 // activity.list, doc.listVersions, doc.getVersion and doc.restoreVersion; which backend keeps
 // the versions (snapshots, git, the hosted server) is not this plugin's business.
-import { definePlugin, docIdOf, useApp, useQuerySelect } from "@lydie/plugin-api";
+import {
+  definePlugin,
+  docIdOf,
+  formatDateTime,
+  useApp,
+  usePeople,
+  useQuerySelect,
+} from "@lydie/plugin-api";
 import type { DocumentVersion, TabInfo } from "@lydie/plugin-api";
 import {
   Button,
@@ -12,10 +19,10 @@ import {
   NoDocumentIllustration,
   VersionsIllustration,
 } from "@lydie/plugin-api/ui";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
-import { versionTime, versionTitle } from "./format.ts";
-import { WhoWorkedButton } from "./WhoWorked.tsx";
+import { versionTitle } from "./format.ts";
+import { RELOAD_DELAY_MS, useMe, WhoWorkedButton } from "./WhoWorked.tsx";
 
 type Loaded = { id: string; versions: DocumentVersion[] } | { id: string; error: string };
 
@@ -32,17 +39,28 @@ function VersionsPanel({ activeTab }: { activeTab: TabInfo | null }) {
   );
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [open, setOpen] = useState<{ versionId: string; markdown: string | null } | null>(null);
+  const showing = useRef<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const people = usePeople();
+  const me = useMe();
 
+  // A document not listed yet at once; the listed one after an edit, once the edits pause.
+  const listed = useRef<string | null>(null);
   useEffect(() => {
     if (!id) return;
     let live = true;
-    app.backend
-      .execute("doc.listVersions", { id, limit: 50 })
-      .then(({ versions }) => live && setLoaded({ id, versions }))
-      .catch((error: unknown) => live && setLoaded({ id, error: message(error) }));
+    const load = () =>
+      app.backend
+        .execute("doc.listVersions", { id, limit: 50 })
+        .then(({ versions }) => {
+          listed.current = id;
+          if (live) setLoaded({ id, versions });
+        })
+        .catch((error: unknown) => live && setLoaded({ id, error: message(error) }));
+    const timer = setTimeout(load, listed.current === id ? RELOAD_DELAY_MS : 0);
     return () => {
       live = false;
+      clearTimeout(timer);
     };
   }, [app, id, updatedAt]);
 
@@ -72,9 +90,11 @@ function VersionsPanel({ activeTab }: { activeTab: TabInfo | null }) {
 
   const show = (version: DocumentVersion) => {
     if (open?.versionId === version.id) {
+      showing.current = null;
       setOpen(null);
       return;
     }
+    showing.current = version.id;
     setOpen({ versionId: version.id, markdown: null });
     app.backend
       .execute("doc.getVersion", { id, versionId: version.id })
@@ -84,6 +104,9 @@ function VersionsPanel({ activeTab }: { activeTab: TabInfo | null }) {
         ),
       )
       .catch((error: unknown) => {
+        // Another version opened meanwhile, or none: this failure is not on screen.
+        if (showing.current !== version.id) return;
+        showing.current = null;
         setOpen(null);
         app.notify({
           title: "Could not open the version",
@@ -106,6 +129,7 @@ function VersionsPanel({ activeTab }: { activeTab: TabInfo | null }) {
         { id, versionId: version.id },
         { scope: app.historyScope(), label: "Restore version" },
       );
+      showing.current = null;
       setOpen(null);
       app.notify({ title: "Version restored", kind: "success" });
     } catch (error) {
@@ -126,8 +150,10 @@ function VersionsPanel({ activeTab }: { activeTab: TabInfo | null }) {
               className={`${focusRingInsetClass} flex w-full flex-col items-start rounded-lg px-2 py-1 text-left text-gray-600 hover:bg-gray-950/3 aria-expanded:bg-gray-950/5`}
               onClick={() => show(version)}
             >
-              <span className="w-full truncate text-sm font-medium">{versionTitle(version)}</span>
-              <span className="text-xs text-gray-500">{versionTime(version.createdAt)}</span>
+              <span className="w-full truncate text-sm font-medium">
+                {versionTitle(version, people, me)}
+              </span>
+              <span className="text-xs text-gray-500">{formatDateTime(version.createdAt)}</span>
             </button>
             {expanded && (
               <div className="flex flex-col gap-2 px-2 pb-2">

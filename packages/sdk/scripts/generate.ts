@@ -13,6 +13,8 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { operations } from "@lydie/contract";
+
 type Schema = {
   $ref?: string;
   type?: string | string[];
@@ -47,7 +49,6 @@ const ROOT = join(import.meta.dir, "..");
 const SNAPSHOT = join(ROOT, "openapi.json");
 const SDK_OUT = join(ROOT, "src", "generated.ts");
 const PLUGIN_OUT = join(ROOT, "..", "plugin-api", "src", "hosted-operations.ts");
-const CONTRACT_OPENAPI = join(ROOT, "..", "contract", "generated", "openapi.json");
 
 const refName = (ref: string) => ref.replace("#/components/schemas/", "");
 const key = (name: string) => (/^[A-Za-z_$][\w$]*$/.test(name) ? name : JSON.stringify(name));
@@ -217,6 +218,18 @@ export function generate(doc: OpenApi, contractIds: Set<string>) {
   return { sdk, plugin };
 }
 
+async function formatted(source: string, path: string) {
+  const proc = Bun.spawn(["bun", "fmt", `--stdin-filepath=${path}`], {
+    cwd: ROOT,
+    stdin: new Blob([source]),
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  const out = await new Response(proc.stdout).text();
+  if ((await proc.exited) !== 0) throw new Error(await new Response(proc.stderr).text());
+  return out;
+}
+
 async function format(paths: string[]) {
   const proc = Bun.spawn(["bun", "fmt", ...paths], { cwd: ROOT, stdout: "ignore", stderr: "pipe" });
   if ((await proc.exited) !== 0) throw new Error(await new Response(proc.stderr).text());
@@ -234,28 +247,19 @@ if (import.meta.main) {
         throw new Error(`Could not fetch ${url} (is the hosted API running?): ${String(error)}`);
       });
   const doc = JSON.parse(text) as OpenApi;
-  const contract = JSON.parse(readFileSync(CONTRACT_OPENAPI, "utf8")) as OpenApi;
-  const contractIds = new Set(
-    Object.values(contract.paths).flatMap((m) => Object.values(m).map((op) => op.operationId)),
-  );
-  const { sdk, plugin } = generate(doc, contractIds);
+  const { sdk, plugin } = generate(doc, new Set(Object.keys(operations)));
   if (check) {
-    const tmp = join(ROOT, "node_modules", ".sdk-check");
-    const { mkdirSync } = await import("node:fs");
-    mkdirSync(tmp, { recursive: true });
-    const a = join(tmp, "generated.ts");
-    const b = join(tmp, "hosted-operations.ts");
-    writeFileSync(a, sdk);
-    writeFileSync(b, plugin);
-    await format([a, b]);
-    const drift = [
-      [a, SDK_OUT],
-      [b, PLUGIN_OUT],
-    ].filter(
-      ([fresh, committed]) => readFileSync(fresh!, "utf8") !== readFileSync(committed!, "utf8"),
-    );
+    const drift: string[] = [];
+    for (const [source, committed] of [
+      [sdk, SDK_OUT],
+      [plugin, PLUGIN_OUT],
+    ] as const) {
+      if ((await formatted(source, committed)) !== readFileSync(committed, "utf8")) {
+        drift.push(committed);
+      }
+    }
     if (drift.length) {
-      console.error(`Generated files are out of date: ${drift.map(([, c]) => c).join(", ")}`);
+      console.error(`Generated files are out of date: ${drift.join(", ")}`);
       process.exit(1);
     }
     console.log("Generated files are up to date");

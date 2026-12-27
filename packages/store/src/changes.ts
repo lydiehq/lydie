@@ -25,6 +25,7 @@ export function createChanges(db: CommonPowerSyncDatabase, known: readonly strin
   const listened = new Set<string>();
   const listeners: (() => void)[] = [];
   let pending: { guard: Guard; resolve: (v: string) => void; reject: (e: unknown) => void }[] = [];
+  let closed = false;
 
   const dispatch = (changedTables: readonly string[]) => {
     // PowerSync reports its internal table names (ps_data_local__documents, …).
@@ -54,6 +55,7 @@ export function createChanges(db: CommonPowerSyncDatabase, known: readonly strin
 
   return {
     watch(tables, onChange) {
+      if (closed) return () => {};
       const wanted = listened.size === 0 ? [...new Set([...known, ...tables])] : tables;
       const missing = wanted.filter((t) => !listened.has(t));
       if (missing.length > 0) {
@@ -72,11 +74,16 @@ export function createChanges(db: CommonPowerSyncDatabase, known: readonly strin
     },
     read(guard) {
       return new Promise((resolve, reject) => {
+        if (closed) return reject(new Error("The store is closed"));
         pending.push({ guard, resolve, reject });
         if (pending.length === 1) queueMicrotask(() => void flush());
       });
     },
     close() {
+      closed = true;
+      const waiting = pending;
+      pending = [];
+      for (const x of waiting) x.reject(new Error("The store is closed"));
       for (const off of listeners) off();
       listeners.length = 0;
       watchers.clear();

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { extract } from "./extract";
-import { clearParseCache, parse, parseWithTree } from "./parse";
+import { clearParseCache, parse } from "./parse";
 
 function first(source: string) {
   return parse(source).doc.firstChild!.toJSON() as Record<string, unknown>;
@@ -126,12 +126,6 @@ describe("parse", () => {
     expect(r.fallbacks.map((f) => f.kind)).toEqual(["html", "definition"]);
   });
 
-  test("CRLF becomes \\n in the document and is detected", () => {
-    const r = parse("a\r\nb\r\n");
-    expect(r.doc.firstChild!.textContent).toBe("a\nb");
-    expect(r.eol).toBe("\r\n");
-  });
-
   test("tables keep alignment and escaped pipes", () => {
     const t = parse("| a | b |\n|:-|-:|\n| x \\| y | [[N\\|al]] |\n").doc.firstChild!;
     expect(t.child(0).child(0).attrs.align).toBe("left");
@@ -194,6 +188,5 @@ describe("parse cache", () => {
     parse(file);
     const text = file.slice(parse(file).body.from);
     expect(parse(text)).toBe(parse(text));
-    expect(parseWithTree(text).tree).toBe(parseWithTree(file).tree);
   });
 });

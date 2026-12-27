@@ -34,6 +34,7 @@ export type { ExportEntry, ExportOptions, ExportSource, RewriteLinks } from "./e
 export { touchesOf, touchesOverlap } from "./history.ts";
 export type { History, HistoryState, HistoryStep } from "./history.ts";
 export { resolveLink, resolveLinks, targetKey } from "./links.ts";
+export { sameLinks } from "./handlers/doc.ts";
 export { propertyLinks, relationKeysOf } from "./property-links.ts";
 export type { PropertyLink } from "./property-links.ts";
 export { placeKey } from "./position.ts";

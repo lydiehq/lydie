@@ -1,12 +1,13 @@
 import { Extension } from "@tiptap/core";
-import { Plugin, PluginKey } from "@tiptap/pm/state";
-import type { EditorState, Transaction } from "@tiptap/pm/state";
+import { Plugin } from "@tiptap/pm/state";
+import type { EditorState } from "@tiptap/pm/state";
 import { dropPoint } from "@tiptap/pm/transform";
-import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import type { EditorView } from "@tiptap/pm/view";
 
+import { blockDrag, draggedBlocks } from "./block-drag";
 import { sideLine } from "./column-layout";
 import { refusesDrop, sideTargetAt } from "./columns";
+import { dropTargetAt, gapLine } from "./drop-target";
 
 // What a drag looks like inside the editor: the line where it will land (`.lydie-drop-indicator`;
 // upright, `data-kind="column"`, beside a block it would make a column of) and the dragged blocks
@@ -19,40 +20,6 @@ import { refusesDrop, sideTargetAt } from "./columns";
 const BLOCK_THICKNESS = 3;
 const INLINE_THICKNESS = 2;
 
-const dragSourceKey = new PluginKey<DecorationSet>("lydieDragSource");
-
-// Dims the blocks between `from` and `to` (top-level or not: whole nodes inside the range), or
-// clears them with null. Not an edit: no undo step, nothing saved.
-export function setDragSource(view: EditorView, range: { from: number; to: number } | null) {
-  view.dispatch(view.state.tr.setMeta(dragSourceKey, range).setMeta("addToHistory", false));
-}
-
-function sourceDecorations(state: EditorState, range: { from: number; to: number }) {
-  const decorations: Decoration[] = [];
-  state.doc.nodesBetween(range.from, range.to, (node, pos) => {
-    if (pos < range.from || pos + node.nodeSize > range.to) return true;
-    decorations.push(Decoration.node(pos, pos + node.nodeSize, { class: "lydie-drag-source" }));
-    return false;
-  });
-  return DecorationSet.create(state.doc, decorations);
-}
-
-const dragSource = () =>
-  new Plugin<DecorationSet>({
-    key: dragSourceKey,
-    state: {
-      init: () => DecorationSet.empty,
-      apply(tr: Transaction, set: DecorationSet, _old: EditorState, state: EditorState) {
-        const range = tr.getMeta(dragSourceKey) as { from: number; to: number } | null | undefined;
-        if (range === undefined) return set.map(tr.mapping, tr.doc);
-        return range ? sourceDecorations(state, range) : DecorationSet.empty;
-      },
-    },
-    props: {
-      decorations: (state) => dragSourceKey.getState(state),
-    },
-  });
-
 class DropIndicatorView {
   private pos: number | null = null;
   // Set instead of `pos` while the drop would go beside a block (columns).
@@ -60,28 +27,33 @@ class DropIndicatorView {
   private element: HTMLElement | null = null;
   private timeout: ReturnType<typeof setTimeout> | undefined;
   private lastDragEvent: DragEvent | null = null;
-  private readonly handlers: { name: string; handler: (event: Event) => void }[];
+  private readonly listeners = new AbortController();
 
   constructor(private readonly view: EditorView) {
-    const on = {
-      dragover: (event: DragEvent) => this.dragover(event),
-      dragend: () => this.scheduleRemoval(20),
-      drop: () => this.scheduleRemoval(20),
-      dragleave: (event: DragEvent) => {
+    const { signal } = this.listeners;
+    // The drag ends before ProseMirror's drop handler (capture): its transaction would otherwise
+    // redraw the line from the last dragover, at a place that no longer exists.
+    const end = () => {
+      clearTimeout(this.timeout);
+      this.setPos(null);
+      this.lastDragEvent = null;
+    };
+    view.dom.addEventListener("dragover", (event) => this.dragover(event), { signal });
+    view.dom.addEventListener("drop", end, { signal, capture: true });
+    view.dom.addEventListener("dragend", end, { signal, capture: true });
+    view.dom.addEventListener(
+      "dragleave",
+      (event) => {
         if (!view.dom.contains(event.relatedTarget as Node | null)) this.setPos(null);
       },
-    };
-    this.handlers = Object.entries(on).map(([name, handler]) => {
-      const listener = handler as (event: Event) => void;
-      view.dom.addEventListener(name, listener);
-      return { name, handler: listener };
-    });
+      { signal },
+    );
   }
 
   destroy() {
     clearTimeout(this.timeout);
     this.setPos(null);
-    for (const { name, handler } of this.handlers) this.view.dom.removeEventListener(name, handler);
+    this.listeners.abort();
   }
 
   update(view: EditorView, prev: EditorState) {
@@ -128,9 +100,15 @@ class DropIndicatorView {
     this.timeout = setTimeout(() => this.setPos(null), ms);
   }
 
-  // "refused": a drop there is not allowed (a row of columns inside a column).
+  // "refused": a drop there is not allowed (a row of columns inside a column) or moves nothing.
   private target(event: DragEvent): number | "refused" | null {
     const { view } = this;
+    const source = draggedBlocks(view);
+    if (source) {
+      const target = dropTargetAt(view, source, { x: event.clientX, y: event.clientY });
+      if (!target || (target.pos >= source.from && target.pos <= source.to)) return "refused";
+      return refusesDrop(view.state.doc, target.pos, view.dragging!.slice) ? "refused" : target.pos;
+    }
     const pos = view.posAtCoords({ left: event.clientX, top: event.clientY });
     if (!pos) return null;
     const node = pos.inside >= 0 ? view.state.doc.nodeAt(pos.inside) : null;
@@ -160,7 +138,7 @@ class DropIndicatorView {
   private draw() {
     const { view } = this;
     let kind: "block" | "inline" | "column";
-    let rect: { left: number; right: number; top: number; bottom: number } | null = null;
+    let rect: { left: number; right: number; top: number; bottom: number };
     if (this.side) {
       kind = "column";
       rect = {
@@ -181,24 +159,15 @@ class DropIndicatorView {
 
   private lineAt(at: number, block: boolean) {
     const { view } = this;
-    const $pos = view.state.doc.resolve(at);
     let rect: { left: number; right: number; top: number; bottom: number } | null = null;
-    if (block && ($pos.nodeBefore || $pos.nodeAfter)) {
-      const before = $pos.nodeBefore;
-      const dom = view.nodeDOM(at - (before ? before.nodeSize : 0));
-      if (dom instanceof HTMLElement) {
-        const box = dom.getBoundingClientRect();
-        const style = getComputedStyle(dom);
-        let y = before ? box.bottom : box.top;
-        const next = before && $pos.nodeAfter ? view.nodeDOM(at) : null;
-        if (next instanceof HTMLElement) y = (y + next.getBoundingClientRect().top) / 2;
-        rect = {
-          left: box.left + Number.parseFloat(style.paddingLeft),
-          right: box.right - Number.parseFloat(style.paddingRight),
-          top: y - BLOCK_THICKNESS / 2,
-          bottom: y + BLOCK_THICKNESS / 2,
-        };
-      }
+    const line = block ? gapLine(view, at) : null;
+    if (line) {
+      rect = {
+        left: line.left,
+        right: line.right,
+        top: line.y - BLOCK_THICKNESS / 2,
+        bottom: line.y + BLOCK_THICKNESS / 2,
+      };
     }
     if (!rect) {
       const coords = view.coordsAtPos(at);
@@ -243,6 +212,6 @@ class DropIndicatorView {
 export const DragFeedback = Extension.create({
   name: "dragFeedback",
   addProseMirrorPlugins() {
-    return [new Plugin({ view: (view) => new DropIndicatorView(view) }), dragSource()];
+    return [new Plugin({ view: (view) => new DropIndicatorView(view) }), blockDrag()];
   },
 });

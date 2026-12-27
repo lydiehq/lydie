@@ -1,7 +1,7 @@
 // A focusable window splitter (role separator with a value); <hr> cannot be focused or dragged.
 /* oxlint-disable jsx-a11y/prefer-tag-over-role */
 import clsx from "clsx";
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import type { KeyboardEvent, PointerEvent } from "react";
 
 type Props = {
@@ -16,7 +16,6 @@ type Props = {
   onStep?: (delta: number) => void;
   onReset?: () => void;
   value?: number;
-  className?: string;
 };
 
 // A focusable separator that resizes by pointer drag or arrow keys (WAI-ARIA window splitter).
@@ -29,7 +28,6 @@ export function ResizeHandle({
   onStep,
   onReset,
   value,
-  className,
 }: Props) {
   const start = useRef<number | null>(null);
   const frame = useRef<number | null>(null);
@@ -43,6 +41,13 @@ export function ResizeHandle({
     pending.current = null;
     if (delta !== null) onDrag(delta);
   };
+  // A frame still to come when the split goes would resize what is no longer there.
+  useEffect(
+    () => () => {
+      if (frame.current !== null) cancelAnimationFrame(frame.current);
+    },
+    [],
+  );
 
   const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return;
@@ -98,7 +103,6 @@ export function ResizeHandle({
         "group relative z-10 shrink-0 outline-none",
         // The gap between two panes' cards.
         orientation === "vertical" ? "w-1.5 cursor-col-resize" : "h-1.5 cursor-row-resize",
-        className,
       )}
     >
       <div

@@ -2,12 +2,7 @@ import { describe, expect, it } from "bun:test";
 
 import { parse as parseYaml } from "yaml";
 
-import {
-  databaseChangeViews,
-  databaseCreate,
-  databaseQuery,
-  databaseUpdateView,
-} from "../operations/database.ts";
+import { databaseChangeViews, databaseQuery, databaseUpdateView } from "../operations/database.ts";
 import { fromBase, toBase } from "./base-file.ts";
 import { toBaseObject } from "./base.ts";
 import type { BaseDefinition } from "./base.ts";
@@ -22,7 +17,6 @@ import type { FilterNode, PropertyInput, ViewInput } from "./entities.ts";
 import { parseExpression, printExpression, refsIn } from "./expression.ts";
 import { conditionExpr, exprCondition, fromBaseFilter, toBaseFilterRoot } from "./filters.ts";
 import type { FilterMapping } from "./filters.ts";
-import { groupable, operatorsFor, sortable } from "./types.ts";
 import { checkValue, convertValue, fromFileValue, toFileValue } from "./values.ts";
 
 const id = (n: number) => `00000000-0000-7000-8000-${String(n).padStart(12, "0")}`;
@@ -269,12 +263,6 @@ describe("filters", () => {
         { type: "expression", expression: "price > 2.1" },
       ],
     });
-  });
-
-  it("offers operators per type", () => {
-    expect(operatorsFor("checkbox")).toEqual(["eq"]);
-    expect(operatorsFor("multiSelect")).toContain("in");
-    expect(operatorsFor("date")).toContain("between");
   });
 });
 
@@ -536,13 +524,6 @@ describe(".base files", () => {
     expect(partly.warnings).toEqual(["Skipped an automation that could not be read"]);
   });
 
-  it("gives a button no value, sort, group or filter", () => {
-    expect(operatorsFor("button")).toEqual([]);
-    expect(groupable("button")).toBe(false);
-    expect(sortable("button")).toBe(false);
-    expect(checkValue({ type: "button" }, "x").ok).toBe(false);
-  });
-
   it("keeps the default template in the lydie block", () => {
     const base = definition();
     const def = { ...base, config: { ...base.config, defaultTemplateId: id(60) } };
@@ -732,6 +713,7 @@ describe("values", () => {
       ),
     ).toEqual({ ok: true, value: [id(1)] });
     expect(checkValue({ type: "formula" }, 1).ok).toBe(false);
+    expect(checkValue({ type: "button" }, "x").ok).toBe(false);
   });
 
   it("converts between types", () => {
@@ -802,13 +784,4 @@ describe("view config patches (LYD-249)", () => {
   it("has exactly ViewConfig's fields", () => {
     expect(Object.keys(ViewConfigPatch.shape).sort()).toEqual(Object.keys(ViewConfig.shape).sort());
   });
-});
-
-it("database.create accepts a teamspace (LYD-245)", () => {
-  const input = { workspaceId: "ws", teamspaceId: "ts_1" };
-  expect(databaseCreate.input.parse(input).teamspaceId).toBe("ts_1");
-  expect(databaseCreate.input.parse({ workspaceId: "ws" }).teamspaceId).toBeUndefined();
-  expect(databaseCreate.input.safeParse({ workspaceId: "ws", teamspaceId: "" }).success).toBe(
-    false,
-  );
 });

@@ -30,7 +30,6 @@ import { createCollab } from "./collab/collab.ts";
 import type { Collab } from "./collab/collab.ts";
 import { createMemoryYjsPersistence } from "./collab/persistence.ts";
 import type { ApiClient } from "./http.ts";
-import { formatScope } from "./session.ts";
 import type { WindowScope } from "./session.ts";
 import type { AppliedOperation, BlobPort, FetchLike, KeyValueStorage } from "./types.ts";
 import { createUploader, MAX_BATCH } from "./upload.ts";
@@ -119,6 +118,8 @@ export type HandoffPlan = {
   docs: SourceDoc[];
   databases: SourceDatabase[];
   attachments: SourceAttachment[];
+  // The person's favorites, in order.
+  favorites: { documentId: string; createdAt: string }[];
   // The source's Getting started page (`from`) and the id it takes in the target (`to`), unless
   // the target already has a Getting started page of its own (decided by the run, `claim`).
   gettingStarted: { from: string; to: string } | null;
@@ -164,11 +165,9 @@ export type HandoffResult = {
   attachments: { uploaded: number; missing: string[]; failed: string[] };
   // Source document ids that took another id in the target (the Getting started page, pages
   // another workspace already has), so the app can move what it keeps per document on this device
-  // (favorites, recent pages).
+  // (recent pages, expanded folders).
   renamed: Record<string, string>;
 };
-
-// ---- Plan (the dry run)
 
 export async function planHandoff(
   source: HandoffSource,
@@ -203,6 +202,10 @@ export async function planHandoff(
     }))
     // Oldest first, so ids and order match the source.
     .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const inTree = new Set(docs.map((d) => d.id));
+  const favorites = (await source.store.query(queries.favorites(source.workspaceId)))
+    .filter((f) => inTree.has(f.documentId))
+    .map((f) => ({ documentId: f.documentId, createdAt: f.createdAt }));
 
   let bodies = 0;
   const databases: SourceDatabase[] = [];
@@ -322,7 +325,17 @@ export async function planHandoff(
     missingBytes,
     warnings,
   };
-  return { source, target, summary, docs, databases, attachments, gettingStarted, copies };
+  return {
+    source,
+    target,
+    summary,
+    docs,
+    databases,
+    attachments,
+    favorites,
+    gettingStarted,
+    copies,
+  };
 }
 
 // Rows per database.setValues of relation values.
@@ -422,8 +435,6 @@ function trashRoots(docs: readonly SourceDoc[]): SourceDoc[] {
   return docs.filter((d) => d.deletedAt && !(d.parentId && deleted.has(d.parentId)));
 }
 
-// ---- Run
-
 export async function runHandoff(
   plan: HandoffPlan,
   options: HandoffOptions = {},
@@ -439,6 +450,11 @@ export async function runHandoff(
   const finish = async (phase: Step) => {
     finished.add(phase);
     await options.storage?.set(checkpointKey, JSON.stringify([...finished]));
+  };
+  // A step is checkpointed only when the server took all of it: a resumed run sends a step it
+  // refused part of again (the server answers each operation with its first outcome).
+  const finishIfTaken = async (phase: Step, rejectedBefore: number) => {
+    if (result.rejected.length === rejectedBefore) await finish(phase);
   };
   const progress = (phase: HandoffPhase, done: number, total: number) =>
     options.onProgress?.({ phase, done, total });
@@ -591,6 +607,7 @@ export async function runHandoff(
   const at = gettingStarted ? docs.findIndex((d) => d.id === gettingStarted.from) : -1;
   const total = docs.length + databaseSteps(databases, docs);
   if (!finished.has("documents")) {
+    const rejectedBefore = result.rejected.length;
     const before = at < 0 ? docs : docs.slice(0, at);
     const creates: AppliedOperation[] = [];
     for (const doc of before) creates.push(await create(doc));
@@ -602,7 +619,7 @@ export async function runHandoff(
       for (const doc of docs.slice(claimed ? at + 1 : at)) after.push(await create(doc));
       await send("documents", after, { done: docs.length - after.length, total });
     }
-    await finish("documents");
+    await finishIfTaken("documents", rejectedBefore);
   } else if (at >= 0) {
     await claim(gettingStarted!, docs[at]!);
   }
@@ -629,6 +646,7 @@ export async function runHandoff(
   //    last, once every database exists, so the core indexes them as links; `exact`, since both
   //    sides are copied as they are.
   if (!finished.has("databases")) {
+    const rejectedBefore = result.rejected.length;
     const steps: AppliedOperation[] = [];
     for (const d of databases) {
       const id = idOf(d.id);
@@ -689,7 +707,7 @@ export async function runHandoff(
       }
     }
     await send("documents", steps, { done: total - steps.length, total });
-    await finish("databases");
+    await finishIfTaken("databases", rejectedBefore);
   }
 
   // 3. Bodies through collab, before anything goes to the trash (trashed pages are read-only).
@@ -791,14 +809,26 @@ export async function runHandoff(
       );
       progress("attachments", ++done, plan.attachments.length);
     }
+    const rejectedBefore = result.rejected.length;
     await send("attachments", creates);
-    if (result.attachments.failed.length === 0) await finish("attachments");
+    if (result.attachments.failed.length === 0) await finishIfTaken("attachments", rejectedBefore);
   }
 
-  // 5. Trash state, last: trashed documents (their live descendants follow), databases turned back
-  //    into pages, trashed attachments.
-  if (!finished.has("trash")) {
+  // 5. Favorites, while every page is live (a trashed one is refused), then trash state, last:
+  //    trashed documents (their live descendants follow), databases turned back into pages,
+  //    trashed attachments. Favorites take ids the server mints: a source's ids may already be
+  //    used by an earlier move of the same workspace. Only once every body and attachment is
+  //    there: a trashed page is read-only, so a later run could not finish it.
+  const readyForTrash = (!options.bodies || finished.has("bodies")) && finished.has("attachments");
+  if (!finished.has("trash") && readyForTrash) {
+    const rejectedBefore = result.rejected.length;
     const deletes: AppliedOperation[] = [];
+    for (const favorite of plan.favorites) {
+      const id = idOf(favorite.documentId);
+      deletes.push(
+        await op(`${id}:favorite`, favorite.createdAt, "favorite.add", { documentId: id }),
+      );
+    }
     for (const doc of trashRoots(docs)) {
       const id = idOf(doc.id);
       deletes.push(await op(`${id}:delete`, doc.deletedAt!, "doc.delete", { id }));
@@ -817,10 +847,11 @@ export async function runHandoff(
       );
     }
     await send("trash", deletes);
-    await finish("trash");
+    await finishIfTaken("trash", rejectedBefore);
   }
 
   result.ok =
+    finished.has("trash") &&
     result.rejected.length === 0 &&
     result.bodies.failed.length === 0 &&
     result.attachments.failed.length === 0;
@@ -830,10 +861,6 @@ export async function runHandoff(
   }
   progress("done", 1, 1);
   return result;
-}
-
-export function handoffScope(target: { workspaceId: string }): string {
-  return formatScope({ kind: "hosted", workspaceId: target.workspaceId });
 }
 
 const fetchPut =

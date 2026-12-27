@@ -2,14 +2,12 @@ import { INJECTED_PLATFORM_KEY, toPlatformError } from "@lydie/platform";
 import type {
   AppLockState,
   DownloadProgress,
-  FileChange,
   Platform,
   ServiceChannel,
   TrackpadScroll,
   Unsubscribe,
   UpdateState,
   WindowState,
-  WorkspaceFiles,
 } from "@lydie/platform";
 // Runs sandboxed before every page of our windows. Builds the desktop `Platform` on top of the IPC
 // contract and exposes it to the page as `window.lydiePlatform`, so the same web bundle runs in the
@@ -48,12 +46,9 @@ function listenerSet<T>() {
   const set = new Set<(value: T) => void>();
   return {
     set,
-    add(listener: (value: T) => void, onFirst?: () => void, onLast?: () => void): Unsubscribe {
+    add(listener: (value: T) => void): Unsubscribe {
       set.add(listener);
-      if (set.size === 1) onFirst?.();
-      return () => {
-        if (set.delete(listener) && set.size === 0) onLast?.();
-      };
+      return () => void set.delete(listener);
     },
     emit(value: T) {
       for (const listener of set) {
@@ -66,34 +61,6 @@ function listenerSet<T>() {
     },
   };
 }
-
-// One main-process watcher per window, shared by every `watch()` listener.
-const fileChanges = listenerSet<FileChange[]>();
-on("workspace:changes", (changes) => fileChanges.emit(changes));
-
-const files: WorkspaceFiles | null =
-  bootstrap.scope.kind === "local"
-    ? {
-        folder: bootstrap.scope.folder,
-        stat: (path) => invoke("fs:stat", { path }),
-        list: (path = "", options) => invoke("fs:list", { path, recursive: options?.recursive }),
-        readText: (path) => invoke("fs:read-text", { path }),
-        readBytes: (path) => invoke("fs:read-bytes", { path }),
-        writeText: (path, content, options) =>
-          invoke("fs:write-text", { path, content, ...options }),
-        writeBytes: (path, content, options) =>
-          invoke("fs:write-bytes", { path, content, ...options }),
-        mkdir: (path) => invoke("fs:mkdir", { path }),
-        rename: (from, to, options) => invoke("fs:rename", { from, to, ...options }),
-        delete: (path, options) => invoke("fs:delete", { path, ...options }),
-        watch: (listener) =>
-          fileChanges.add(
-            listener,
-            () => void invoke("fs:watch").catch((error: Error) => console.error(error)),
-            () => void invoke("fs:unwatch").catch(() => {}),
-          ),
-      }
-    : null;
 
 // Window Controls Overlay (Windows, Linux): not in TypeScript's DOM types.
 type ControlsOverlay = EventTarget & {
@@ -151,13 +118,6 @@ on("updater:state", (state) => {
 const menuActions = listenerSet<string>();
 on("menu:action", (id) => menuActions.emit(id));
 
-// Global shortcuts this window registered, by accelerator as registered.
-const shortcutListeners = new Map<string, () => void>();
-on("shortcuts:triggered", (accelerator) => shortcutListeners.get(accelerator)?.());
-
-const deepLinks = listenerSet<string>();
-on("deep-links:open", (url) => deepLinks.emit(url));
-
 const trackpadScrolls = listenerSet<TrackpadScroll>();
 on("trackpad:scroll", (event) => trackpadScrolls.emit(event));
 
@@ -197,26 +157,12 @@ const platform: Platform = {
   capabilities: bootstrap.capabilities,
   app: bootstrap.app,
   scope: bootstrap.scope,
-  files,
   folders: {
     pick: (options) => invoke("folders:pick", { title: options?.title }),
     recent: () => invoke("folders:recent"),
     forget: (id) => invoke("folders:forget", { id }),
   },
   dialogs: {
-    message: (options) => invoke("dialogs:message", options),
-    async confirm({ message, detail, confirmLabel }) {
-      const response = await invoke("dialogs:message", {
-        type: "question",
-        message,
-        detail,
-        buttons: [confirmLabel ?? "OK", "Cancel"],
-        defaultId: 0,
-        cancelId: 1,
-      });
-      return response === 0;
-    },
-    openFiles: (options) => invoke("dialogs:open-files", options ?? {}),
     saveFile: (options) => invoke("dialogs:save-file", options),
   },
   windows: {
@@ -224,16 +170,12 @@ const platform: Platform = {
     state: () => windowState,
     onStateChange: (listener) => windowChanges.add(listener),
     setTitle: (title) => void invoke("window:set-title", { title }),
-    minimize: () => void invoke("window:minimize"),
-    toggleMaximize: () => void invoke("window:toggle-maximize"),
-    toggleFullscreen: () => void invoke("window:toggle-fullscreen"),
     close: () => void invoke("window:close"),
     // The main process validates the route (a JSON object).
     open: (options) => invoke("window:open", options as InvokeInput<"window:open">),
     initialRoute: bootstrap.route ?? null,
   },
   menus: {
-    setApplicationMenu: (items) => void invoke("menu:set-application", { items }),
     onAction(listener) {
       const off = menuActions.add(listener);
       if (menuActions.set.size === 1) {
@@ -241,26 +183,6 @@ const platform: Platform = {
       }
       return off;
     },
-    showContextMenu: (items, position) =>
-      invoke("menu:popup", {
-        items,
-        position: position && { x: Math.round(position.x), y: Math.round(position.y) },
-      }),
-  },
-  deepLinks: {
-    scheme: bootstrap.deepLinkScheme,
-    onOpen(listener) {
-      const off = deepLinks.add(listener);
-      if (deepLinks.set.size === 1) {
-        void invoke("deep-links:take").then((urls) => urls.forEach((url) => listener(url)));
-      }
-      return off;
-    },
-  },
-  clipboard: {
-    readText: () => invoke("clipboard:read-text"),
-    writeText: (text) => invoke("clipboard:write", { text }),
-    write: (data) => invoke("clipboard:write", data),
   },
   secrets: {
     get: (key) => invoke("secrets:get", { key }),
@@ -290,16 +212,6 @@ const platform: Platform = {
     ? { onScroll: (listener) => trackpadScrolls.add(listener) }
     : null,
   shortcuts: {
-    async register(accelerator, listener) {
-      if (shortcutListeners.has(accelerator)) return false;
-      const ok = await invoke("shortcuts:register", { accelerator });
-      if (ok) shortcutListeners.set(accelerator, listener);
-      return ok;
-    },
-    async unregister(accelerator) {
-      shortcutListeners.delete(accelerator);
-      await invoke("shortcuts:unregister", { accelerator });
-    },
     quickCapture: () => invoke("shortcuts:quick-capture"),
     setQuickCapture: (accelerator) => invoke("shortcuts:set-quick-capture", { accelerator }),
   },

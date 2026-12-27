@@ -36,14 +36,14 @@ function tempDir() {
 
 describe("where the app listens", () => {
   test("in the clipper folder when the path fits a socket address", () => {
-    const dir = "/Users/sam/Library/Application Support/Lydie/clipper";
+    const dir = "/Users/maya/Library/Application Support/Lydie/clipper";
     expect(socketPath({ platform: "darwin", dir, env: {}, tmpdir: "/var/folders/x/T" })).toBe(
       `${dir}/app.sock`,
     );
   });
 
   test("a long profile path falls back to the user's runtime or temp folder", () => {
-    const dir = `/home/sam/${"very-long-folder-name/".repeat(5)}Lydie/clipper`;
+    const dir = `/home/maya/${"very-long-folder-name/".repeat(5)}Lydie/clipper`;
     const linux = socketPath({
       platform: "linux",
       dir,
@@ -101,9 +101,9 @@ describe("how the relay starts the app", () => {
         execPath: "/tmp/.mount_LydieX/lydie",
         packaged: true,
         appPath: "",
-        appImage: "/home/sam/Apps/Lydie.AppImage",
+        appImage: "/home/maya/Apps/Lydie.AppImage",
       }),
-    ).toEqual(["/home/sam/Apps/Lydie.AppImage", "--clipper"]);
+    ).toEqual(["/home/maya/Apps/Lydie.AppImage", "--clipper"]);
     expect(
       launchCommand({
         platform: "linux",

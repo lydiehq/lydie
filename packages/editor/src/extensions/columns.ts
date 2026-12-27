@@ -2,13 +2,14 @@ import { mergeAttributes, Node } from "@tiptap/core";
 import { Fragment } from "@tiptap/pm/model";
 import type { Node as ProseMirrorNode, Slice } from "@tiptap/pm/model";
 import { NodeSelection, Plugin, PluginKey, TextSelection } from "@tiptap/pm/state";
-import type { EditorState, Transaction } from "@tiptap/pm/state";
-import { dropPoint } from "@tiptap/pm/transform";
+import type { Transaction } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
 
+import { draggedBlocks } from "./block-drag";
 import { sideHit } from "./column-layout";
 import type { Box, LayoutBlock, Point, Side } from "./column-layout";
 import { columnResize, columnsStacked, columnStacking, columnWidths } from "./column-resize";
+import { dropTargetAt } from "./drop-target";
 
 // Blocks side by side, as in Notion: a `columnList` row of `column`s, stored in Markdown as
 // `::::columns` / `:::column{width="40%"}` directives (@lydie/markdown). Rows are made by dropping
@@ -49,18 +50,6 @@ function columnDepth(doc: ProseMirrorNode, pos: number) {
     if (isColumn($pos.node(depth))) return depth;
   }
   return -1;
-}
-
-// The dragged blocks: whole nodes of one parent (a NodeSelection or TipTap's NodeRangeSelection).
-export function blockSource(state: EditorState): BlockRange | null {
-  const { from, to } = state.selection;
-  if (from >= to) return null;
-  const $from = state.doc.resolve(from);
-  const $to = state.doc.resolve(to);
-  if ($from.depth !== $to.depth || !$from.sameParent($to) || $from.parent.inlineContent) {
-    return null;
-  }
-  return { from, to };
 }
 
 // What a column holds when `source` moves into one: the blocks themselves, or list items and the
@@ -107,7 +96,8 @@ export function canDropBeside(doc: ProseMirrorNode, source: BlockRange, target: 
   return list.childCount < MAX_COLUMNS;
 }
 
-// Deletes whole blocks; a column (or row) they were all of goes with them.
+// Deletes whole blocks; a column (or row), a list or another container they were all of goes
+// with them.
 export function removeBlocks(tr: Transaction, from: number, to: number) {
   const $from = tr.doc.resolve(from);
   for (let depth = $from.depth; depth > 0; depth--) {
@@ -117,7 +107,7 @@ export function removeBlocks(tr: Transaction, from: number, to: number) {
     from = $from.before(depth);
     to = $from.after(depth);
   }
-  tr.delete(from, to);
+  tr.deleteRange(from, to);
 }
 
 // A row down to one column becomes that column's blocks.
@@ -193,14 +183,35 @@ export function dropBeside(tr: Transaction, source: BlockRange, target: SideTarg
   return true;
 }
 
-// Moves `source` to `insert` (a drop between blocks), clearing up a column it leaves empty.
-export function moveBlocks(tr: Transaction, source: BlockRange, insert: number): boolean {
+// Moves `source` to `insert` (a drop between blocks), clearing up a column it leaves empty. With
+// `wrap` the blocks go in a copy of their parent (list items outside a list); with `split` the
+// list around `insert` is cut in two there and the blocks go between the halves.
+export function moveBlocks(
+  tr: Transaction,
+  source: BlockRange,
+  insert: number,
+  how: { wrap?: boolean; split?: boolean } = {},
+): boolean {
   if (insert >= source.from && insert <= source.to) return false;
   const { doc } = tr;
-  const content = doc.slice(source.from, source.to).content;
+  let content = doc.slice(source.from, source.to).content;
   if (containsColumns(content) && columnDepth(doc, insert) > 0) return false;
+  if (how.wrap) {
+    const parent = doc.resolve(source.from).parent;
+    content = Fragment.from(parent.type.create(parent.attrs, content));
+  }
   const sourceRow = rowOf(doc, source.from);
   const start = tr.steps.length;
+  if (how.split) {
+    const $insert = doc.resolve(insert);
+    const list = $insert.parent;
+    tr.split(insert, 1);
+    insert += 1;
+    // An ordered list's numbering goes on after the blocks.
+    if (typeof list.attrs.start === "number") {
+      tr.setNodeAttribute(insert, "start", list.attrs.start + $insert.index());
+    }
+  }
   tr.insert(insert, content);
   const inserted = tr.mapping.slice(start).map(insert, -1);
   const afterInsert = tr.steps.length;
@@ -264,25 +275,23 @@ export function sideTargetAt(
   view: EditorView,
   point: Point,
 ): { target: SideTarget; box: Box } | null {
-  if (!view.dragging?.move || columnsStacked(view.state)) return null;
-  const source = blockSource(view.state);
-  if (!source) return null;
+  const source = draggedBlocks(view);
+  if (!source || columnsStacked(view.state)) return null;
   const hit = sideHit(nearbyBlocks(view, point), point);
   if (!hit) return null;
   const target = { pos: hit.key, side: hit.side };
   return canDropBeside(view.state.doc, source, target) ? { target, box: hit.box } : null;
 }
 
-// Drops from the block handle: beside a block (columns), or between blocks when columns are
-// involved (a column left empty goes, a row cannot go inside a column). Other drops are
-// ProseMirror's own.
-const columnDrops = () =>
+// Drops from the block handle: beside a block (columns) or between blocks (`dropTargetAt`).
+// Drops of anything else are ProseMirror's own.
+const blockDrops = () =>
   new Plugin({
     key: new PluginKey("columnDrops"),
     props: {
       handleDrop(view, event, slice, moved) {
-        if (!moved || !view.dragging || !view.editable) return false;
-        const source = blockSource(view.state);
+        if (!moved || !view.editable) return false;
+        const source = draggedBlocks(view);
         if (!source) return false;
         const point = { x: event.clientX, y: event.clientY };
         const { tr, doc } = view.state;
@@ -290,13 +299,10 @@ const columnDrops = () =>
         if (side) {
           if (!dropBeside(tr, source, side.target)) return false;
         } else {
-          const fromColumn = columnDepth(doc, source.from) > 0;
-          if (!fromColumn && !containsColumns(slice.content)) return false;
-          const hit = view.posAtCoords({ left: point.x, top: point.y });
-          if (!hit) return false;
-          const insert = dropPoint(doc, hit.pos, slice) ?? hit.pos;
-          if (refusesDrop(doc, insert, slice)) return true;
-          if (!moveBlocks(tr, source, insert)) return true;
+          // Nowhere to go, or back among themselves: nothing moves.
+          const target = dropTargetAt(view, source, point);
+          if (!target || refusesDrop(doc, target.pos, slice)) return true;
+          if (!moveBlocks(tr, source, target.pos, target)) return true;
         }
         view.focus();
         view.dispatch(tr.scrollIntoView().setMeta("uiEvent", "drop"));
@@ -349,7 +355,7 @@ export const ColumnList = Node.create({
   },
 
   addProseMirrorPlugins() {
-    return [columnWidths(), columnStacking(), columnDrops(), columnResize()];
+    return [columnWidths(), columnStacking(), blockDrops(), columnResize()];
   },
 });
 

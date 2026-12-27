@@ -16,6 +16,7 @@
     "@lydie/plugin-api": "workspace:*"
   },
   "devDependencies": {
+    "@testing-library/react": "catalog:",
     "@types/bun": "catalog:",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",

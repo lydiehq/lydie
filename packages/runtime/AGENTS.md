@@ -51,10 +51,6 @@ runtime.execute(id, input, options?: ExecuteOptions)
   //                   replay?: boolean (an uploaded log entry: trust its automation marks) }
 runtime.as(actor, scopes?, { sessionId?, scope?, ... }?)  // e.g. an MCP session; own undo scope
 runtime.transaction(label, async (ops) => { ... }, options?)  // one DB transaction, one undo step
-runtime.reindexBodies(workspaceId, { batchSize? (100) }?) → { documents }
-  // re-extracts stored bodies (links, `^id` blocks) with this runtime's extractor through the same
-  // `indexBody` as doc.updateBody; derived rows only (no log, journal, events). Bodies are parsed
-  // between write transactions; one saved meanwhile is skipped (its save indexed it). LYD-208.
 runtime.history: {
   undo(scope?), redo(scope?): Promise<boolean>;     // run inverses as ordinary operations
   canUndo(scope?), canRedo(scope?), state(scope?): { canUndo, canRedo, undoLabel, redoLabel };
@@ -101,14 +97,16 @@ exportWorkspace({ read, blob? }, workspaceId, { attachmentsFolder?, onEntry?, re
   // one body or attachment at a time (each `read` may be its own transaction). The hosted core runs
   // it over its Postgres ports, so it exports exactly what the caller can read. `rewriteLinks`
   // (@lydie/markdown's, passed in: the runtime does not depend on it) turns links to files by id
-  // (`attachment:<id>`, API URLs; the core passes it) into the files' paths in the folder.
+  // (`attachment:<id>`, API URLs; the core passes it) into the files' paths in the folder, and
+  // embeds of databases by id into their names (`planFolder`'s `databaseLink`).
   // `sections` (contract `FolderSections`) puts top-level documents in a folder per section (the
   // core: per teamspace unless there is one shared space, "Private", "Shared with you").
 zipStream(entries) → ReadableStream<Uint8Array>   // fflate, one entry in memory; text deflated
 exportFilename(name, now) → "Notes 2026-11-15.zip"
 // workspace.export (handlers/workspace.ts): zips exportWorkspace over the query's transaction
 // and hands it to the `exports?: Exports` port of createRuntime ({ save({ workspaceId, filename,
-// data }) → { url, expiresAt }, workspaceName? /* when the workspace has no row here */ }): the
+// data }) → { url, expiresAt }, workspaceName? /* when the workspace has no row here */,
+// rewriteLinks? /* passed to exportWorkspace; the browser's port has it */ }): the
 // zip is named after the workspace's row (`workspaces` port). A blob URL in the browser (apps/web), a save
 // dialog on the desktop, the current directory in the CLI. Without the port it fails `internal`.
 // `ExecuteOptions.onProgress({ done, total })` (`ctx.progress` in query handlers) hears how many
@@ -129,7 +127,9 @@ type Prepare<O>, Prepares<R>, PrepareContext { versions, now, read(fn) }   // se
 //   (see "Activity"); QueryContext has `prepared?` too
 
 // Databases (src/database/, handlers/database.ts)
-runView(rows, { config, database? }, window, ctx): ViewResult   // the reference view engine (JS)
+runView(rows, { config, database?, aggregates? }, window, ctx): ViewResult   // the reference view
+  // engine (JS); `aggregates` adds `summaries` to the result and its groups
+viewSummaries(config, properties) → { property, name }[]   // the summaries an engine computes
 matchFilter, matchCondition, sortRank, groupKeys, groupRank, groupCmp, allGroupKeys, groupList,
 countKey, bucketOf, cellValue, computeCells, rollupValue, formulaValue, rowScope, needsEvaluation,
 resolveScalar, scalarsOf, dateKey, asciiLower, toViewRow; type ViewContext, RowDoc, PropertyLike, ViewSpec
@@ -141,6 +141,8 @@ rollupTarget(relation, targetId, ctx), isComputed(type), MAX_HOPS
 planRelated(properties, { targets, schemas }) → RelatedPlan   // relations each hop follows, from
 //   the relations themselves, rollups and what formulas read (refsIn)
 resolveSchemas(properties, targets, loadProperties) → DatabaseProperty[]  // ViewQuery.schemas
+viewQueryOf({ database, properties }, { config, window, me, now, today, aggregates? }, { byId, ofDatabases })
+  → ViewQuery   // a view's query with its rollup targets and schemas; database.query and liveView
 loadRelated(rows, plan, load) → Map<id, RowDoc>   // one load (live docs among ids) per hop
 queryRelated(q: ViewQuery, rows, load), queryContext(q, related): ViewContext, schemaMap(props)
 // What SQL computes (LYD-486): rollupPlan(p, ctx) → RollupPlan | null (null: JavaScript only),
@@ -152,15 +154,17 @@ truthy, isEmptyValue, toJson, toText, EvalError, MAX_LIST, MAX_TEXT, MAX_STEPS
 pageFile(row, schema, ctx)                    // a page as Bases' file type (see "Formulas")
 definitionOf(tx, id), queryView(ctx, def, config, window, today), requireDatabase(tx, id)
 targetKey(target)                             // link target → title key; "X.base" → "x"
+reconcileTwoWay({ forward, reverse }, rows, changed?) → Map<rowId, { key: ids | null }>
+                                              // two-way pair agreement (see "Two-way relations")
 
 // Ports (types): Versions, VersionsPort (+ restore?), RestoredVersion, BodyChange,
 //   Db { read, write }, DbRead { docs, bodies, links, blocks?, attachments?,
 //   history?, activity?, databases? }, DatabasesRead { get, list, properties, property, views, view, query? },
 //   DatabasesWrite { insert, update, insertProperty, updateProperty, insertView, updateView },
-//   DatabasePatch, PropertyPatch, ViewPatch, ViewQuery; docs.getMany? / docs.updateMany? (bulk)
-// DbTx (+ writes, oplog, savepoint?). Optional capabilities: docs.childEntries/ancestors/
-// findAllByLinkKey/findAllByLinkKeys/slotKeys/trashed/purge, links.blockBacklinks/from/unresolved,
-// activity.latestMany/insertMany/updateMany, Search.mentions, Blob.has. Plus LinkRow, BlockRow,
+//   DatabasePatch, PropertyPatch, ViewPatch, ViewQuery; docs.getMany / docs.updateMany (bulk)
+// DbTx (+ writes, oplog, savepoint?). Optional capabilities: docs.slotKeys/withPropertyValue
+// (doc.deletePropertyValue; without it the handler reads the tree), links.blockBacklinks/from/
+// outgoing, activity.insertMany/updateMany, Blob.has, the bulk index writes. Plus LinkRow, BlockRow,
 // HistoryRow, SlotAnchor, SlotKeys, AttachmentPatch, MentionsQuery. `workspaces?` (WorkspacesRead
 // { get } / WorkspacesWrite { update(id, WorkspacePatch) }, WorkspaceRecord): the workspace's own
 // row, which `workspace.rename` writes (role "owner" in its output: a workspace on a device is
@@ -193,8 +197,7 @@ type LayoutAction = open (replace | tab | background; a replace of a document or
 // fillEmptyWindows(layout, newId): what parseLayout uses to give older saved empty windows Home
 createLayoutController({ initial?, persist?, debounceMs? (300), newId? }) → { getState, dispatch,
   subscribe, subscribeTab(id), getTab(id), subscribeGroup(id), getGroup(id), flush, close }
-openLayoutController({ persist: { load, save }, ... })   // restores (invalid → empty layout);
-//   a version 1 layout (route objects) is upgraded to paths
+openLayoutController({ persist: { load, save }, ... })   // restores (invalid → empty layout)
 parseLayout(value): Layout | null
 ```
 
@@ -213,7 +216,7 @@ parseLayout(value): Layout | null
   (`link.file()`); `link.asFile()` / `file(link)` give a `FileValue` whose `properties` are the
   linked page's stored values, typed by its collection's schema (dates as dates, relations as
   links, one hop further). `note.Tasks.filter(!value.asFile().properties.Done)
-  .map(value.asFile().properties.Estimate).sum()` (or `.reduce(acc + value, 0)`).
+.map(value.asFile().properties.Estimate).sum()` (or `.reduce(acc + value, 0)`).
 - Loading (`related.ts`): a formula that reads a relation loads its pages (every relation is
   followed anyway). When it also opens pages (`asFile`, `linksTo`, `file(…)`), the planner asks
   for the related collection's schema (`resolveSchemas`) and follows that collection's
@@ -336,9 +339,9 @@ properties) are operations and do go on the stack; typing in a title should pass
   are composite: they run `doc.*` and `database.setValues`, so the log holds only those (the core
   replays them without a database view engine).
 - `database.setValues` is the one bulk write: checks values by type (`checkValue`), adds unknown select
-  options (pinned as `newOptions`), keeps two-way relations consistent (both sides, `limit: "one"`
-  reassigns), writes all rows with `docs.updateMany`, and records one `setValues { exact: true }`
-  inverse per database with the previous values. `exact` skips checks, options and relation syncing.
+  options (pinned as `newOptions`), keeps two-way relations consistent (see "Two-way relations"),
+  writes all rows with `docs.updateMany`, and records one `setValues { exact: true }` inverse per
+  database with the previous values. `exact` skips checks, options and relation syncing.
 - Option renames/deletes, key changes and type conversions rewrite rows through the same path
   (`rewriteRows`), so each is one undo step that restores the exact previous values.
 - `database.query` uses `databases.query` when the backend has it (SQL in @lydie/store) and otherwise
@@ -346,6 +349,38 @@ properties) are operations and do go on the stack; typing in a title should pass
 - View semantics live in `database/view.ts` (top comment); @lydie/store's SQL must match them
   (`store/src/database.test.ts` runs 126 view cases on both).
 - Link targets `X.base` resolve to the document titled X (inline databases, `![[Tasks.base#View]]`).
+
+## Two-way relations (lydiehq/lydie#124)
+
+A two-way pair is one set of links shown from both ends, as Obsidian derives backlinks from the
+links in properties. Each end is stored (a row's frontmatter lists its own end, so Obsidian shows
+it), and every way a value changes keeps the two ends equal:
+
+- **A change on one end** (`syncTwoWay`, from `database.setValues` unless `exact`, and from
+  `doc.setProperties` and `doc.create` on a row of a live database: `syncRowRelations`) reaches the
+  other end as link adds and removes. A row also gets added where an end it names lacks it, so
+  writing the same value repairs a pair that drifted apart. A `limit: "one"` end that gains a link
+  loses its previous one, and that row loses the link back (a rewrite, LYD-246).
+  `doc.setProperties` and `doc.create` record exact `setValues` inverses for the row's relation keys
+  and the other rows, so undo restores both ends as they were, drifted or not.
+- **Setting a pair up** (`adoptRelation`: `database.addProperty` of a relation, `updateProperty`
+  making one two-way or naming an existing relation of the other database as its other side, which
+  is then made to point back, `restoreProperty` of a two-way side, `setDefinition` adding or pairing
+  a relation): values already under the key that are `[[links]]` naming a row of the related
+  database by title become its id (frontmatter read before the property existed;
+  `changePropertyType` to relation does the same before converting), then `reconcileTwoWay` makes
+  each end the union of both. One rewrite of both databases' rows per side, with exact inverses,
+  in the same undo step. Undo of a pairing re-pairs on redo, which reconciles again.
+- **`reconcileTwoWay(pair, rows, changed?)`** (pure, `database/two-way.ts`) is the rule for many
+  rows at once, also used by the file bridge when it indexes a folder. `changed`: rows whose values
+  came from an edit made elsewhere, with their previous values. A link such a row dropped is dropped
+  from the other end, unless that row changed too and still lists it; everything else is a union. A
+  limit-one end keeps the link it holds (with none, the first implied one); the links it would
+  exceed the limit with are removed from the other rows.
+- Not touched: rows in the trash (as either end; they keep their values, as `doc.delete` leaves
+  them), links to purged pages (dangling ids stay, as Obsidian keeps a link to a deleted note), ids
+  outside the related database, a pair whose other side is deleted (one-way until restored).
+- Tests: `database/two-way.test.ts`.
 
 ## Automations and buttons (`database/automations.ts`, LYD-501)
 
@@ -426,8 +461,6 @@ hosted core (which runs these handlers).
   child someone else added later blocks undoing the create.
 - Queries search through `ctx.tx.search` when the port provides it. A search outside the read
   transaction hangs where reads share one connection (the browser).
-- `doc.listChildren` on ports without `docs.childEntries` does two reads, `children` and then `tree`
-  under the parent. That reads the whole subtree, so ports should implement `childEntries`.
 
 - `doc.outgoingLinks` uses `links.outgoing` when the port has it. Otherwise it builds the result from
   `links.from` plus one `docs.get` per distinct target.
@@ -474,8 +507,8 @@ hosted core (which runs these handlers).
   operations queued (the runtime wraps `tx.savepoint`). Handlers that know the target's title pass
   it (`writeBody`, `writeRows`), so a bulk change reads none. A composite's own `apply`
   records only events it emits itself; its steps record theirs, so nothing is counted twice.
-  `history: false` operations and system actors (the file bridge) are recorded; `reindexBodies`
-  (no journal) is not. Nothing is skipped by event type.
+  `history: false` operations and system actors (the file bridge) are recorded. Nothing is
+  skipped by event type.
 - Not recorded (LYD-410), events still published:
   - `ExecuteOptions.activity: false` (execute, `as`, `transaction`): nothing from that execution
     or transaction, composite steps included. Every `createGettingStarted` caller passes it: the
@@ -555,10 +588,19 @@ hosted core (which runs these handlers).
 - Tests: `versions.test.ts` (including "calls the provider outside the database's
   transactions"); the undo scenario for `doc.restoreVersion` in `undo.test.ts`.
 
+## Favorites (`handlers/favorite.ts`)
+
+- Port: `favorites?: FavoritesRead (& FavoritesWrite)` on `DbRead`/`DbTx`: `get(documentId)`,
+  `list(workspaceId)` (id order), `insert`, `remove(documentId)`, `purgeFor(docIds)`. The acting
+  person is the backend's business: a hosted one keeps them per user, a local one has one person.
+- `favorite.add` pins its id and records `favorite.remove`; `favorite.remove` records
+  `favorite.add` with the old id, so undo puts it back in its place. Purges remove them.
+- Tests: `favorites.test.ts`, undo scenarios in `undo.test.ts`.
+
 ## Threads (`handlers/thread.ts`)
 
 - Ports: `threads?: ThreadsRead (& ThreadsWrite)` on `DbRead`/`DbTx`: `get`, `list(documentId,
-  { includeDeleted? })` (threads and replies, oldest first), `insert`, `update`, `purgeFor(docIds)`.
+{ includeDeleted? })` (threads and replies, oldest first), `insert`, `update`, `purgeFor(docIds)`.
   One `ThreadRow` per thread and per reply (`parentId`); `assembleThreads(rows)` builds `Thread[]`
   and leaves deleted replies out. `openThreads(tx, documentId)` is for `doc.get`.
 - `thread.create` with a quote finds it in `ctx.extract(body).text` (as given, then as plain text

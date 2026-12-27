@@ -2,10 +2,11 @@
 // app's code is in (`main.tsx`), before React renders anything, and runs once per page: StrictMode
 // runs effects twice, and two hosts would fight over one layout. What is shown meanwhile is
 // `LydieWeb`'s business (and the app lock's, which only decides what is shown).
-import { startApp, syncUrl } from "@lydie/app";
+import { startApp, syncBrowserTab, syncUrl } from "@lydie/app";
 import type { Host } from "@lydie/app";
 import { docIdOf } from "@lydie/plugin-api";
 
+import { appStarted } from "./after-index.ts";
 import { compose } from "./compose.ts";
 import { EMBED, SEED } from "./early.ts";
 import { cachedWorkspaceSlug, webBase } from "./hosted.ts";
@@ -50,16 +51,8 @@ export function bootOnce(): Promise<Host> {
 
 async function boot(onProgress: (label: string) => void): Promise<Host> {
   const tc = performance.now();
-  const composition = await compose({ benchmark: SEED === "large", embed: EMBED });
+  const composition = await compose({ benchmark: SEED === "large", embed: EMBED, onProgress });
   performance.measure("lydie:compose", { start: tc });
-  if (SEED === "large" && composition.local) {
-    onProgress("Seeding 15,000 documents…");
-    const ts = performance.now();
-    await composition.local.seedLarge((done, total) =>
-      onProgress(`Seeding ${done.toLocaleString()} / ${total.toLocaleString()}`),
-    );
-    performance.measure("lydie:seed", { start: ts });
-  }
   const t0 = performance.now();
   const host = await startApp({
     backend: composition.backend,
@@ -68,6 +61,7 @@ async function boot(onProgress: (label: string) => void): Promise<Host> {
     services: composition.services,
   });
   performance.measure("lydie:start-app", { start: t0 });
+  appStarted();
   const welcome = composition.welcomeDocId;
   if (welcome) {
     // A hosted page arrives with the first sync: the shell paints now and the page opens then.
@@ -76,6 +70,8 @@ async function boot(onProgress: (label: string) => void): Promise<Host> {
     else if (docIdOf(host.app.activeTab()?.path) === null) host.app.openDoc(welcome);
   }
   if (EMBED) host.shell.set((s) => ({ ...s, sidebarWidth: 220, panelOpen: false }));
+  // The browser tab is named after the page it shows, and wears its icon.
+  if (composition.platform.capabilities.browserTab && !EMBED) syncBrowserTab(host);
   // The address bar follows the focused tab. Not in the site's embed: a frame's history entries
   // land in the page around it. Not while a workspace waits for sign-in either: the URL is what
   // the window comes back to.

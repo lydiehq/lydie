@@ -84,18 +84,66 @@ Headless:
 - Extensions: Callout, WikiLink, WikiLinkSuggestions, Embed, MathInline, MathBlock,
   FootnoteReference, FootnoteDefinition, Directive, ColumnList, Column, RawBlock, RawInline,
   OrderedList, Image, Link,
-  CodeBlock (lowlight `common` grammars in their own chunk, `loadGrammars()`, fetched when an
-  editor first shows a code block or at idle; blocks are highlighted again when they arrive;
-  `code-highlight.ts` in place of TipTap's lowlight plugin: only the code blocks a transaction
+  CodeBlock (TipTap's, highlighted with lowlight's `common` grammars in their own chunk,
+  `loadGrammars()`, fetched when an editor first shows a code block or at idle; blocks are
+  highlighted again when they arrive; `code-highlight.ts` rather than TipTap's lowlight extension: only the code blocks a transaction
   touches are highlighted again, results are cached by language and text, and an unlabelled
   block's language is guessed (highlightAuto) when it is first seen and again `GUESS_DELAY` after
   typing in it pauses, never per key; `code-highlight.test.ts` checks it against a full rebuild),
   IndentHandler, KeyboardShortcuts, NotionShortcuts, EscapeSelectsBlock, SlashCommands,
   DragFeedback (`drag-feedback.ts`, in place of StarterKit's dropcursor: the drop line,
   `.lydie-drop-indicator` with `data-kind="block" | "inline"`, spans the block's content box,
-  not its padded border box; and `setDragSource(view, range | null)` decorates the dragged blocks
-  with `.lydie-drag-source`; beside a block, where a drop makes columns, the line stands upright,
-  `data-kind="column"`; looks in `@lydie/ui`'s editor-content.css).
+  not its padded border box; the dragged blocks get `.lydie-drag-source`; beside a block, where a
+  drop makes columns, the line stands upright, `data-kind="column"`; looks in `@lydie/ui`'s
+  editor-content.css).
+- What a drag from the block handle moves (`block-drag.ts`): `dragBlocks(view, range)` starts it
+  (selects the blocks, sets `view.dragging`) and records the range in plugin state, mapped through
+  changes during the drag, until `endBlockDrag(view)`; `draggedBlocks(view)` is what the drop, the
+  drop line and the dimming read (or the block node ProseMirror drags by itself). Never the
+  selection: prosemirror-tables turns a selected table into a `CellSelection` whose from/to are
+  its last cell's content, so a table dragged by its selection moved only that.
+- Blocks selected as blocks (`block-selection.ts`, Notion's): `BlockSelection`, whole sibling
+  blocks of one parent (`create(doc, from, to, backward?)`; JSON type `blocks`; invisible, so no
+  caret or text highlight), tinted through `.lydie-block-selected` decorations kept in plugin
+  state (rebuilt only when the selection or document changes; a text block selected with Escape,
+  a NodeSelection, gets the tint too). `BlockSelect` (priority 120) binds, while blocks are
+  selected: Shift-ArrowUp/Down grow the selection from its anchor block and shrink it back
+  (also from an Escape-selected block; past the first or last block of a list or other container
+  the container becomes the selected block, `extendBlocks`), ArrowUp/Down select the block next
+  to the head alone, Enter puts the caret at the end of the anchor block, Backspace/Delete remove
+  the blocks (`deleteRange`: a list left empty goes), Tab/Shift-Tab nest and lift selected list
+  items and do nothing otherwise, typed text is dropped (none of these may replace the blocks),
+  Escape goes to the host. Shift-click with blocks selected reaches to the clicked block
+  (`blocksBetween(doc, a, b)`: the sibling blocks covering a to b; rows, cells and columns stand
+  for the block they are in). Mod-d, Mod-Shift-Arrow, copy and paste act on the blocks; the
+  handle on one of them drags all. Not yet: blocks of different parents in one selection (an
+  area over a paragraph and part of a list takes the whole list), and a collaborator's edit
+  turns the selection into a text selection (y-tiptap restores selections as text).
+- Area selection (`marquee.ts`): a press beside the text (left or right of the block on its row,
+  in the page's margin or a top-level block's gutter, or below the last block) and a drag of 4 px
+  draws `.lydie-marquee` in the editor's offset parent and selects the blocks it touches
+  (`blocksInArea(view, area)`: top-level blocks; over a single list its touched items, an item by
+  its own line, else the items nested in it; over a single row of columns the blocks of the one
+  column touched; a quote, callout, toggle or table is one block); a press in text still selects
+  text. The press is prevented (no text selection by the browser), so a click there sets the caret
+  itself, through `posAtCoords`. One update per animation frame; the top-level boxes are read
+  once per drag (per document) in page coordinates and searched by bisection, the pointer near
+  the scroller's top or bottom edge scrolls it, and the area's corner stays on the page.
+- Where dragged blocks land (`drop-target.ts`, Notion's rules, for drags from the block handle;
+  ProseMirror's own choice follows the text position under the pointer, so the left half of a
+  one-line block meant "above" and the right half "below"): `dropTargetAt(view, source, point)`
+  takes the innermost block on the pointer's row, wherever the pointer is along it, and the gap
+  above it over its upper half, below it over its lower half (between blocks, the nearer one);
+  nothing over the dragged blocks themselves. Where that gap is the edge of several containers
+  (below a list item's line: under the item or after it; at the end of a nested list: in it,
+  after the item around it, after the whole list), how far right the blocks are held picks the
+  level: the deepest whose left edge the blocks' own left edge has reached, as measured from
+  where they were grabbed (`setDragGrab`), so a drag straight down keeps its level and one to
+  the right nests. A target may `wrap` (list items outside a list of their kind go in a copy of
+  their own list, and join a list of that kind beside the gap) or `split` (a block that is no
+  item, between two items: the list is cut in two around it, an ordered one's numbering going
+  on). `gapLine(view, pos)` is the line for a gap, starting at a list's markers for an item. The
+  drop line and the drop (`blockDrops` in `columns.ts`, through `moveBlocks`) both ask it.
 - Toggles and "Turn into" (`turn-into.ts`, headless; `toggle.ts`, the extension): a Notion toggle
   is a callout of kind `toggle` (`TOGGLE_KIND`, `isToggle`) whose first block is its line, a
   paragraph or a heading (a toggle heading): `> [!toggle]-` and the line inside it in Markdown, no
@@ -107,12 +155,26 @@ Headless:
   kind beside it. `canTurnInto`, `canTurnRangeInto`, `turnIntoTypeOf(node, parent)`,
   `turnIntoTargets(state)` (the selection's blocks; the caret in a list item's, toggle's or
   quote's line stands for it). Commands `turnInto(type, range?)`, `setFold(pos, fold)`. Keys
-  (Notion's): Enter in a closed toggle's line starts the next toggle with the text after the
+  (Notion's): Enter at the start of a toggle's non-empty line moves the whole toggle down below an
+  empty toggle (a toggle heading below an empty paragraph), caret staying on the line; elsewhere in a closed toggle's line it starts the next toggle with the text after the
   caret (after a toggle heading, a paragraph), in an open one goes on inside it, in an empty
-  toggle turns it into text; Backspace at the line's start unwraps the toggle; ArrowDown/Right at
+  toggle turns it into text; Backspace at the line's start unwraps the toggle; across a callout's
+  edge (toggles included) Backspace and Delete join text to the line shown beside it, never two
+  callouts into one or text into a closed toggle's hidden blocks: an empty line after a callout
+  goes, a line after one joins its last visible line, the first line of a callout or quote after
+  one is lifted out, Delete before a toggle unwraps it (`callout-edges.ts`, in place of
+  ProseMirror's joinBackward/joinForward, which join the callout with the next one); Tab on blocks right
+  after a toggle moves them into it, at the end, and opens it (a toggle nests; a list's first item
+  goes in a list of its kind, joining one the toggle ends with; a later item still nests under the
+  item above), Shift-Tab on blocks under a toggle's line moves them to just after it
+  (`toggle-indent.ts`; the caret, a selection of sibling blocks or a selected block, anywhere in the
+  line; not in code, math or tables, never a row of columns); ArrowDown/Right at
   the end of a closed toggle's line skip its hidden blocks, and a caret that lands in them (arrowing
   up, closing the toggle it is in) goes to the end of the line. A new toggle with nothing under its
-  line is closed, one with blocks under it open. The empty line's placeholder is "Toggle".
+  line is closed, one with blocks under it open. The empty line's placeholder is "Toggle". A
+  heading pasted or dropped into the line of a toggle, list item, to-do or quote goes in as text,
+  so the block keeps its kind (`paste-into-line.ts`, Notion's rule); an empty paragraph still
+  becomes the heading, as in Notion.
 - Commands: `setCallout/toggleCallout/unsetCallout`, `insertWikiLink`, `insertEmbed`,
   `insertMathInline`, `setMathBlock`, `insertFootnoteReference`, `setDirective`, `openLinkEditor`,
   `turnIntoText`, `toggleFoldableCallout` (turns the block into a toggle, or unwraps the toggle or
@@ -120,21 +182,45 @@ Headless:
   `moveBlock("up" | "down")`, `activateBlock` (Notion's Mod-Enter), `insertColumns(count)` (2 to
   `MAX_COLUMNS` = 5 empty columns, in place of an empty paragraph or after the caret's top-level
   block; caret in the first).
+- `imageWidthOf(alias)`, `readImageAlias`/`writeImageAlias`, `splitImageAlt`/`joinImageAlt`,
+  `withImageWidth(alt, width)`, `IMAGE_ALIGNS`, types `ImageAlign`, `ImageOptions`: an image's
+  width and alignment in the file (`![[pic.png|right|300]]`, `![A cat|right|300](cat.png)`), from
+  `@lydie/markdown/image-size`. `imageAlignOf(node)` (an `image`'s or embed's, "left" when the
+  file says none, undefined for other nodes) and `setImageAlign(tr, pos, align)`
+  (`extensions/image-align.ts`; left is written as nothing; an embed that holds its whole source
+  in `target` is split first).
 - Columns (`columns.ts`, transforms on a Transaction, see "Columns" below): `dropBeside(tr, source,
-  target)`, `moveBlocks(tr, source, insert)`, `canDropBeside(doc, source, target)`; the geometry
+target)`, `moveBlocks(tr, source, insert, how?)`, `canDropBeside(doc, source, target)`; the geometry
   (`column-layout.ts`, plain numbers): `sideHit(blocks, point)`, `columnShares(widths)` (from
   `@lydie/markdown/columns`, which share pages and embeds use too), `resizeColumns(shares, index,
-  dx, total)`; stacking (`column-resize.ts`): `columnsStacked(state)`, `setColumnsStacked(view,
-  stacked)`, `STACK_BELOW_REM` (40).
+dx, total)`; stacking (`column-resize.ts`): `columnsStacked(state)`, `setColumnsStacked(view,
+stacked)`, `STACK_BELOW_REM` (40).
 - Table edits (`table-tools.ts`, by table position + row/column index, not by selection; what the
   table handles run): `editTable(state, target, edit)` → transaction or null, `canEditTable`, edits
   insert before/after, move before/after, duplicate, clear, delete, align (columns: every cell's
   `align`, Markdown's `:-:`). Markdown pins the header: row 0 cannot be moved, deleted, duplicated
   or have a row inserted above it, and nothing moves into it. `selectTableLine` (a row/column
-  CellSelection), `tableSize`, `columnAlign`.
+  CellSelection), `tableSize`, `columnAlign`. A column inserted into a table with widths takes its
+  neighbour's (`setTableColumnWidths(tr, tablePos, widths)`, internal, sets every cell's
+  `colwidth`).
+- Table column widths (`table-resize.ts`, the `TableResize` extension; Notion's): hovering a column
+  border (5 px either side) shows `.lydie-table-resize` along it, which a drag moves: that column
+  grows or shrinks (`resizeTableColumn(widths, index, dx)`, whole pixels,
+  `MIN_TABLE_COLUMN_WIDTH` 48 to 9999) and the others keep theirs, so the table grows or shrinks
+  and scrolls in its wrapper when wider than the text column. The first drag fixes every column
+  at its width on screen. The drag only redraws the `<colgroup>`; release writes every cell's
+  `colwidth` (`[px]`, prosemirror-tables' shape) in one transaction: one undo step, one sync. A
+  double click on a border clears the whole table's widths (with only some columns sized, the
+  browser spreads the space over all of them, so clearing one would move the rest). Pointer only,
+  as in Notion; prosemirror-tables' own resizing stays off. Tables are drawn by `LydieTableView`
+  (TipTap's TableView, which draws the `<colgroup>`, plus `data-column-widths` on a table whose
+  every column has a width, laid out fixed by editor-content.css). In the file the widths are
+  `:::table{widths="160 auto 240"}` around the table (`@lydie/markdown`).
 - Helpers: `parseWikiLink`, `wikiLinkLabel`, `calloutLabel`, `parseFold`, `directiveLabel`,
   `filterSlashItems`, `suggestionToAttrs`, `blockTypeActions` (the "Turn into" kinds, then H4/H5),
-  `markActions`, `getActiveBlockType`,
+  `markActions`, `getActiveBlockType` (the first selected block's kind, which Notion checks in its
+  menu), `getBlockTypeLabel` ("Multiple types" when the selection covers blocks of different kinds,
+  as Notion's toolbar says, otherwise the active kind's label),
   `setLinkHref` (ported from v1's formatting-actions), `defaultSlashItems`, `blockRangeOf(state)`
   (the blocks a block command acts on), `linkContent(suggestion)` (what a `[[`/`+` pick inserts),
   `pageSuggestionPluginKey`. Types: `CreateSubPage`; `WikiLinkSuggestion.create` marks the `+`
@@ -143,8 +229,9 @@ Headless:
 React:
 
 - `<LydieEditor>`: `content` (ProseMirror JSON; re-applied when it changes to something the editor did
-  not emit), `onUpdate(json, editor)` (the document is serialised per change only when this is
-  set), `onCreate(editor)`, `editable`, `autofocus`, `ydoc`/`ydocField`,
+  not emit, replacing only the blocks that differ: the selection, the undo history and the other
+  blocks stay, and the change itself is no undo step), `onUpdate(json, editor)` (the document is serialised per change only when this is
+  set), `onCreate(editor)`, `editable`, `autofocus`,
   `collab: { ydoc, awareness?, readOnly?, field?, user?, renderCaret?, renderSelection? }` (hosted
   mode: binds the Yjs document, shows other people's carets through
   `@tiptap/extension-collaboration-caret` when `awareness` is given; the editor is rebuilt when the
@@ -157,6 +244,13 @@ React:
   `dragHandle` (a node, or `(block: DragHandleBlock | null) => node` for the block under the
   pointer, `{ type, label? }` with `label` "H1"…"H6" for headings; the function form sets
   `data-block-labels` on the content so `editor-content.css` drops its own heading hover label;
+  the handle is on the innermost block on the pointer's row, wherever the pointer is along it
+  (margin, indents and an embed's or divider's lower half included), as in Notion:
+  `react/drag-handle-pointer.ts` re-aims TipTap's hit test into that block, keeps the handle while
+  the pointer travels to it, and puts it back on that block after a change the editor did not type
+  (TipTap moves it to the top-level block); a quote's, a footnote definition's and a toggle's first
+  line is the block itself (as a list item's), a callout's and a directive's header row; in an
+  editor too narrow for the margin it is pushed inside the scroller;
   the handle is as tall as the block's first line; for a bulleted or numbered item it is measured
   from the list's left edge, so it sits left of the marker as in Notion; a table's is measured
   from the text column (its wrapper, which scrolls a wide table inside the column), and a bare embed's (a collection, which the
@@ -166,32 +260,53 @@ React:
   blocks as a card, `.lydie-drag-preview`, lifted from where they were (`react/drag-preview.ts`,
   replacing TipTap's bare clone), dims them in place and hides the handle until it ends, then
   forgets the block it was on, so the next hover shows it (TipTap re-targets it on the drop and only
-  shows it for a different block); it never
+  shows it for a different block); a handle on a block inside a selection of several sibling
+  blocks drags all of them, as in Notion (`selectedBlocksAt`, then `dragBlocks`; a selection ending at a block's very start leaves that block
+  out), and a drop among the dragged blocks moves nothing; it never
   targets a table cell's content, the table moves as one block; blocks in a column have their own
-  handles, a column none), `renderCodeLanguagePicker`,
+  handles, a column and a row of columns none, as in Notion),
+  `addBlockButton` (Notion's `+` left of the grip, 2 px apart: a click adds an empty block below the block,
+  Option/Alt-click above, of the kind its parent takes (a new item in a list), with `/` typed in
+  it so the `/` menu opens; an empty paragraph gets the `/` itself (`react/add-block.ts`); Alt
+  held over the handle does not hide it, as other keys do), `renderHandleHint({ trigger, hints })`
+  (wraps the `+` and the grip in the host's tooltip with Notion's hints, "Drag to move" / "Click to
+  open menu" and "Click to add below" / "Option-click to add a block above"; `@lydie/ui`'s
+  `BlockHandleHint`), `renderCodeBlockToolbar(props: CodeBlockToolbarProps)` (a code block's
+  corner, `{ language, languages, onLanguageChange, isEditable, copy }`: the language picker,
+  a label when read-only, and a copy button; `copy()` writes the node's text as it is when
+  called to the clipboard, and changes nothing in the document; the editor shows it while the
+  block is hovered, holds the caret or focus or its menu is open, always on screens without
+  hover; `@lydie/ui`'s `CodeBlockToolbar`; a native select and a "Copy" button otherwise),
   `renderBlockMenu(props: BlockMenuProps)` (a click on the drag handle, Notion's ⋮⋮ menu: the
   block is selected and the handle stays on it while the menu is open; `blockMenuFor(editor, pos)`
-  in `react/block-menu.ts` builds `{ label, embed, turnInto, actions }`: the kinds the block can
-  turn into, the current one `isSelected`, then duplicate, move up/down and delete, each acting on
+  in `react/block-menu.ts` builds `{ label, embed, turnInto, align, actions }`: the kinds the block can
+  turn into, the current one `isSelected`, an image's left/center/right (`align`: an `image`, or
+  an embed whose view draws `[data-image-frame]`; empty otherwise), then duplicate, move up/down and delete, each acting on
   the block it was opened for, and doing nothing when that block changed meanwhile; a table, an
   embed or a divider has no "Turn into"; `trigger` is the grip to anchor to; `@lydie/ui`'s
-  `BlockHandleMenu` draws it), `renderTableHandle(props: TableHandleProps)` (Tiptap's Table Node, `react/TableControls.tsx`:
+  `BlockHandleMenu` draws it, `align` as an "Align" submenu), `renderTableHandle(props: TableHandleProps)` (Tiptap's Table Node, `react/TableControls.tsx`:
   while editable, hovering a table shows a grip on the hovered column's top edge and row's left
   edge, drawn by this slot (`@lydie/ui`'s `TableHandleMenu`; a plain fallback otherwise) with
   `{ axis, actions: TableHandleAction[], onOpenChange }`; opening it selects the line and keeps
   the controls in place; plus "+" bars along the right and bottom edges, `.lydie-table-add`, that
   add a column or row at the end and put the caret in its first cell; positioned against the
-  editor's root, which is `relative`), `extensions`, `renderEmbed({ target, selected })`
-  (installs a React node view for `embed`; without it embeds show as source; a drag the browser
+  editor's root, which is `relative`), `extensions`, `renderEmbed({ target, selected, onTargetChange? })`
+  (installs a React node view for `embed`; without it embeds show as source; `onTargetChange(text)`
+  rewrites the text between the brackets, as resizing an image does with its `|300`, and is absent
+  when the editor is read-only; a drag the browser
   starts inside it, e.g. on an attachment's image, moves the embed as its block handle does:
   TipTap's node view keeps drag events from ProseMirror, so the browser's own drag used to drop
   a copy, an `image` with a `blob:` URL, beside it), `filterSlashItems(items,
-  query)` (replaces the default `/` filter). Renderers get `SuggestionMenuProps`
-  (`items, query, selectedIndex, onSelect, onHighlight`); keys and positioning are handled here.
+query)` (replaces the default `/` filter). Renderers get `SuggestionMenuProps`
+  (`items, query, loading, selectedIndex, onSelect, onHighlight`); keys and positioning are
+  handled here. While the next results load the last ones stay on screen (the menu first shows
+  once results arrive), and Enter or Tab waits for them and takes the first; Escape is TipTap's.
 - Building blocks for plugin extensions (plugins reach TipTap/ProseMirror only through here):
   `Extension`, `getMarkRange`, `EditorState` (for headless tests), `Plugin`, `PluginKey`,
   `NodeSelection`, `TextSelection`, `Decoration`, `DecorationSet`, `Step`, `StepMap`, `Mapping`,
   `Fragment`, `Slice`, `dropPoint` (where a slice fits near a position), `Suggestion`, `SuggestionPopup`;
+  `trackPosition(editor, pos)` (a position followed through later transactions, `get()` null once
+  the content around it is deleted: for results that arrive asynchronously, an upload);
   `startUndoStep(state, tr)` (`undo-step.ts`: `tr` starts its own undo step, in ProseMirror's
   history and in Yjs's, which both merge changes made close together; the Vim plugin's commands); `changedRanges(tr)` and
   `changedTextblocks(tr)` (`changed-ranges.ts`: where a transaction changed the document, in its
@@ -206,19 +321,29 @@ React:
 
 - `collaboration` needs `loadCollaboration()` first (the Yjs binding is its own chunk);
   `<LydieEditor>` with a Y.Doc waits for it (an `aria-busy` placeholder), so local windows never
-  load Yjs. TipTap's drag handle imports y-tiptap too: it is `lazy` (preloaded at idle).
+  load Yjs. TipTap's drag handle imports y-tiptap too: it is lazy (preloaded at idle).
+- Every lazily loaded chunk (the Yjs binding, the drag handle, KaTeX, the code grammars) is a
+  `lazyChunk(load)` (`lazy-chunk.ts`: idle, loading, ready or failed, with `subscribe`): a failed
+  load is never cached, the next `load()` tries again. The Yjs binding failing shows "Try again"
+  in place of the placeholder; the drag handle is left out and retried by the next editor; math
+  keeps its source and retries on the next change; grammars retry when the next editor opens.
 - The view is created empty; the content goes in after `EditorContent` has installed the node views
   (a layout effect, before the host's `onCreate`), with `addToHistory: false` and `preventUpdate`:
   TipTap re-sets node views on mount and ProseMirror redraws everything when they change.
-- Code blocks and callouts are plain ProseMirror node views (`codeBlockView`, `calloutView`; the
-  code language picker alone is React, a portal that `CodeLanguagePickers` in `<LydieEditor>` draws
-  for every code block at once: TipTap's `ReactRenderer` copies its whole renderer map per picker
-  mounted or destroyed): TipTap's React node views read the DOM selection in a ref callback on
-  mount, a forced layout per block.
+- Code blocks, callouts and raw sources (`rawBlockView`, `rawInlineView`: an MDX or HTML file is
+  mostly these) are plain ProseMirror node views (`codeBlockView`, `calloutView`; the
+  code block toolbar alone is React, a portal that `CodeBlockToolbars` in `<LydieEditor>` draws
+  for every code block at once: TipTap's `ReactRenderer` copies its whole renderer map per
+  toolbar mounted or destroyed): TipTap's React node views read the DOM selection in a ref
+  callback on mount, a forced layout per block. A block's toolbar mounts only when it is first
+  hovered, focused or holds the caret (LYD-664: React Aria's Select draws a hidden native
+  `<select>` of every language), and in a read-only editor all of them at idle, so Tab reaches
+  the copy buttons.
 - Math (`react/node-views/math-view.ts`, also plain node views) is typeset with KaTeX, which is
-  large: `react/node-views/katex.ts` (KaTeX and its stylesheet) is imported only by `loadKatex()`,
-  the first time a document shows math, so it lands in its own chunk. Until then the source
-  stands in. The source shows while the caret is in the node: the math plugin (`math.ts`, headless)
+  large: `react/node-views/katex.ts` is imported only by `loadKatex()`, the first time a document
+  shows math, so it lands in its own chunk. Its stylesheet is imported as a URL (`?url`) and
+  linked then, so it is in no page's stylesheets before; `loadKatex()` resolves once it has
+  loaded, so math never shows unstyled. Until then the source stands in. The source shows while the caret is in the node: the math plugin (`math.ts`, headless)
   marks that node `data-editing` with a decoration, and `editor-content.css` swaps the two (a block
   keeps the typeset form under its source as a live preview). A click on the typeset form puts the
   caret at the end of the source; arrow keys that reach a math node from outside go into its
@@ -239,7 +364,7 @@ Tab/Shift-Tab nest/lift list and task items or insert/remove a tab (v1 indent ha
 nothing to outdent returns false, so a host extension (or the browser) takes it. On a selected node
 (Escape, a click on an image, the drag handle) Tab never types over it (LYD-378): a list or task
 item indents (Shift-Tab outdents) and stays selected, an inline node gets the tab after it, any
-other block is left alone (Shift-Tab passes to the host); a selected table (all its cells, as
+other block is left alone (Shift-Tab passes to the host) unless a toggle takes it (Toggles, above); a selected table (all its cells, as
 prosemirror-tables makes it) puts the caret in its first cell. Mod-k calls
 `onOpenLink` when there is a selection or a link under the caret, otherwise bubbles up; without
 `onOpenLink` it always bubbles and leaves the selection alone. From a selected inline node (a
@@ -247,23 +372,35 @@ clicked wiki link, inline math), End/Home/PageUp/PageDown, Up/Down and modified 
 collapse to the side they head to (the far side with Shift) and then let the browser move: the
 browser alone kept the node selected, so typing replaced it (`keyboard-shortcuts.ts`).
 
+Below a container's last block there is always somewhere to type, as in Notion (`caret-below.ts`,
+priority 115, ahead of the table, code block, math and toggle bindings). A table, code or math
+block, atom (embed, image, divider) or folded callout ends in no line that Enter leads out of, so
+ArrowDown or ArrowRight out of it, when it is the last block of a toggle, callout, quote, column,
+list item, footnote, directive or table cell, stops in an empty paragraph added at the container's
+end instead of skipping past it; so does a click inside the container below that block. The
+paragraph is no undo step and goes again when the caret leaves it unused (Markdown cannot store
+it); once typed in, it stays. Lists, quotes and open callouts end in a line, and are left alone.
+
 Notion's shortcuts (`notion-shortcuts.ts`, priority 110, above TipTap's own bindings):
 
 - Block types: Mod-Alt-0 text (also lifts out of lists), 1–3 H1–H3, 4 to-do, 5 bullet list,
   6 numbered list (these replace TipTap's H4–H6; type `####` for those), 7 toggle = turn into a
   toggle / unwrap the toggle (a foldable callout is lifted out of), 8 code block (Mod-Alt-c too),
   9 turn the line into a page (needs `createSubPage`; the paragraph or heading becomes a paragraph
-  holding a link to the new child page titled with its text). Off macOS also Notion's
+  holding a link to the new child page titled with its text, in place of that text: what was
+  typed around it meanwhile stays; pressed again before the page is in, nothing; the host
+  reports a page it could not create and returns null). Off macOS also Notion's
   Mod-Shift-0…6; Mod-Shift-7/8/9 stay TipTap's ordered/bullet/task list (macOS reserves
   Cmd-Shift-3/4/5 for screenshots, Ctrl-Alt is AltGr on many Windows layouts).
 - Mod-Enter: toggles the task the caret is in, else follows the wiki link at the caret
   (`onOpenWikiLink`), else folds/unfolds the foldable callout around it; never a hard break
   (Shift-Enter is), so it is always handled. Mod-d duplicates the block(s) below and moves into the
   copy; Mod-Shift-ArrowUp/Down move the block within its parent (a list item's first paragraph
-  stands for the item); Mod-Alt-t opens all foldable callouts, or closes all when any is open;
+  stands for the item; a selected table, all its cells, is the table: `blockRangeOf`); Mod-Alt-t opens all foldable callouts, or closes all when any is open;
   Mod-a selects the block's text, then (second press, empty block) the document.
 - Escape (`EscapeSelectsBlock`, priority 10 so suggestion menus and the links plugin get it first)
-  selects the top-level block as a NodeSelection; with one already selected it returns false.
+  selects the top-level block as a NodeSelection; with one already selected (a top-level table:
+  all its cells, `wholeTable` in `table-tools.ts`) it returns false.
   Typing over a selected container block appends to its end instead of replacing it.
 - Typing: `" ` (and `“ `) → blockquote besides `> `; `~s~` → strike besides `~~s~~` (no space
   inside the tildes); `[] ` → to-do is TipTap's own rule.
@@ -271,6 +408,8 @@ Notion's shortcuts (`notion-shortcuts.ts`, priority 110, above TipTap's own bind
   once a letter follows, only in paragraphs and headings and not in inline code. Items: "new
   sub-page" (`create: true`, calls `createSubPage(query)` and inserts the link when it resolves,
   position mapped meanwhile), then `searchDocuments` hits.
+- `insertSubPage(title)` (command, with `createSubPage`): the same new sub-page and link at the
+  caret, for a host's `/` menu item; false outside paragraphs and headings.
 
 ## Columns
 
@@ -286,8 +425,9 @@ dragging blocks with the handle beside another block:
   beside a block in a column, one more column in that row (widths reset to equal). List items are
   wrapped in a copy of their list. No target: beside the dragged blocks or around them, a row,
   a full row (`MAX_COLUMNS`), or a column's only content back where it is.
-- Leaving (`moveBlocks`, ProseMirror's own drop otherwise): a column whose blocks all moved goes,
-  a row down to one column becomes its blocks. A row is never dropped into a column (no line shows).
+- Leaving (`moveBlocks`, which every drop between blocks from the handle goes through): a column
+  whose blocks all moved goes, a row down to one column becomes its blocks, and a list or other
+  container left empty goes too. A row is never dropped into a column (no line shows).
 - Widths: `column.width` (percent, null = equal part of the rest) drawn as flex-grow by a
   decoration (`column-resize.ts`; renderHTML cannot see siblings). Hovering the gap between columns
   shows `.lydie-column-resize`; dragging it previews through plugin state and writes all widths
@@ -299,7 +439,10 @@ dragging blocks with the handle beside another block:
   move it by `COLUMN_RESIZE_STEP` (2%), Shift by `COLUMN_RESIZE_STEP_LARGE` (10%), Home/End to the
   minimum; Tab/Shift-Tab go to the next/previous gap and past the last/first back into the text;
   Escape returns to the end of the column left of the bar. The presses preview like a drag and
-  are written once, when the bar loses focus: one undo step.
+  are written once, when the bar loses focus: one undo step. The bar is in one mode at a time
+  (hidden, hover, drag, keyboard): a press during a keyboard run writes the run and starts a
+  drag, and an editor that turns read-only during a drag or run writes nothing (also for a
+  table's column border).
 - Narrow (LYD-373): below `STACK_BELOW_REM` (40rem) of the editor's own width (a ResizeObserver on
   the root, so a narrow pane stacks too, not only a phone) the root gets `data-columns="stacked"`
   and editor-content.css stacks every row, as share pages do below a 40rem viewport. Stacked,
@@ -313,13 +456,21 @@ dragging blocks with the handle beside another block:
 through `handleKeyDown`, since TipTap's `keyboardShortcut` command keeps only document steps, not
 selection changes, and always returns true); `test/setup.ts` (preloaded via `bunfig.toml`) registers happy-dom, which is enough for
 ProseMirror and React here. `schema.test.ts` (proves headless by importing the schema in a separate
-`bun -e` process without the DOM preload), `html.test.ts` (`htmlToMarkdown`, a case per web construct,
-checking that the Markdown reads back the same), `extensions/extensions.test.ts` (input rules and
-commands, typed through the input-rule plugin), `extensions/indent-handler.test.ts` (Tab and
-Shift-Tab on a selected block of every kind never remove it), `react/LydieEditor.test.tsx` (mount, update,
-controlled content, editable, Yjs, the drag handle after a drop), `extensions/columns.test.ts` (insert, drop beside, move out,
+`bun -e` process without the DOM preload), `extensions/extensions.test.ts` (input rules and
+commands, typed through the input-rule plugin), `extensions/paste-into-line.test.ts` (headings pasted into a
+toggle's, list item's, to-do's or quote's line, through `view.pasteHTML`, which runs the paste
+props), `extensions/indent-handler.test.ts` (Tab and
+Shift-Tab on a selected block of every kind never remove it), `extensions/toggle-indent.test.ts` (Tab into
+and Shift-Tab out of toggles, Notion's Enter-Backspace-Tab flow), `extensions/callout-edges.test.ts`
+(Backspace and Delete across a callout's edge), `react/LydieEditor.test.tsx` (mount, update,
+controlled content, editable, Yjs, the drag handle on an editor useEditor destroyed before its
+effects ran (LYD-651), the drag handle after a drop and which block it is on, with
+stubbed block boxes and `posAtCoords`, its `+`), `react/block-handle.test.ts` (headless: what the
+`+` adds where, which blocks a selection drags), `extensions/columns.test.ts` (insert, drop beside, move out,
 refusals, undo, HTML round trip, and `handleDrop` with stubbed block boxes since happy-dom has no
-layout), `extensions/column-layout.test.ts` (zones and widths), `extensions/column-resize.test.ts`
+layout), `extensions/block-selection.test.ts` (selected blocks and the keys, that no key replaces them,
+mapping and undo, which blocks an area touches, with stubbed boxes), `extensions/drop-target.test.ts` (where a drop between blocks lands: halves, levels by how
+far right, lists split and items wrapped, also with stubbed boxes), `extensions/column-layout.test.ts` (zones and widths), `extensions/column-resize.test.ts`
 (the resize bar from the keyboard, with real keydown events on an editor mounted in the document;
 stacking in a narrow editor). Note: TipTap 3 runs input-rule handlers after the typed character
 is in the document; derive positions from `range`, not from "text not yet inserted".

@@ -8,7 +8,7 @@ import {
   useShortcut,
   useStatus,
 } from "@lydie/plugin-api";
-import type { TabInfo } from "@lydie/plugin-api";
+import type { TabFill, TabInfo, TabTint } from "@lydie/plugin-api";
 import { groupsOf } from "@lydie/runtime/layout";
 import type { Side } from "@lydie/runtime/layout";
 import {
@@ -27,9 +27,10 @@ import type { ContextMenuItem } from "@lydie/ui";
 import clsx from "clsx";
 import {
   memo,
+  useEffect,
+  useEffectEvent,
   useId,
   useLayoutEffect,
-  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
@@ -49,7 +50,6 @@ import {
   dragStyle,
   noDragStyle,
   TOP_ROW_HEIGHT,
-  topRowButtonClass,
   topRowPad,
   useTitleBarInset,
 } from "./title-bar.ts";
@@ -72,7 +72,7 @@ function shapeOf(node: LayoutNode): Shape {
   };
 }
 
-export function windowOf(layout: Layout, windowId: string) {
+function windowOf(layout: Layout, windowId: string) {
   return layout.windows.find((w) => w.id === windowId) ?? layout.windows[0]!;
 }
 
@@ -560,11 +560,8 @@ const TabSlot = memo(function TabSlot({
 }) {
   const path = useTabPath(tabId);
   const views = useContributions("view");
-  const tab: TabInfo | null = useMemo(
-    () => (path ? { id: tabId, groupId, path, isActive: active, isFocused: focused } : null),
-    [tabId, groupId, path, active, focused],
-  );
-  if (!path || !tab) return null;
+  if (!path) return null;
+  const tab: TabInfo = { id: tabId, groupId, path, isActive: active, isFocused: focused };
   const view = findView(views, path);
   const key = pageKey(path);
   return (
@@ -646,6 +643,18 @@ function TabBar({
   const sidebarKeys = useShortcut("core.toggleSidebar");
   const newTabKeys = useShortcut("core.newTab");
   const [dropIndex, setDropIndex] = useState<number | null>(null);
+  // A drag cancelled over the row ends without a dragleave that says it left.
+  const dropping = dropIndex !== null;
+  useEffect(() => {
+    if (!dropping) return;
+    const clear = () => setDropIndex(null);
+    document.addEventListener("dragend", clear, true);
+    document.addEventListener("drop", clear, true);
+    return () => {
+      document.removeEventListener("dragend", clear, true);
+      document.removeEventListener("drop", clear, true);
+    };
+  }, [dropping]);
   const list = useRef<HTMLDivElement>(null);
   const drag = useSyncExternalStore(tabDrag.subscribe, tabDrag.strip, tabDrag.strip);
   // The slot the dragged tab holds in this row, among the row's other tabs.
@@ -663,7 +672,9 @@ function TabBar({
   const [shown, setShown] = useState(tabIds);
   if (seen.join() !== tabIds.join()) {
     setSeen(tabIds);
-    const added = tabIds.filter((id) => !seen.includes(id) && !tabDrag.landed(id));
+    const added = prefersReducedMotion()
+      ? []
+      : tabIds.filter((id) => !seen.includes(id) && !tabDrag.landed(id));
     if (added.length > 0) setOpening([...opening.filter((id) => tabIds.includes(id)), ...added]);
     const closed = seen.filter((id) => !tabIds.includes(id) && !host.layout.getTab(id));
     const stay = prefersReducedMotion()
@@ -722,7 +733,7 @@ function TabBar({
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const index = tabIds.indexOf(activeTabId ?? "");
-    let next = -1;
+    let next: number;
     if (event.key === "ArrowRight") next = Math.min(index + 1, tabIds.length - 1);
     else if (event.key === "ArrowLeft") next = Math.max(index - 1, 0);
     else if (event.key === "Home") next = 0;
@@ -881,7 +892,7 @@ function TabBar({
           aria-label={sidebarOpen ? "Collapse sidebar" : "Expand sidebar"}
           tooltipOptions={{ hotkeys: sidebarKeys }}
           // As far in from the card's edge as the first tab is from it.
-          className={clsx("relative z-20 ml-1 shrink-0 text-gray-500", topRowButtonClass)}
+          className="relative z-20 ml-1 shrink-0 text-gray-500"
           style={noDragStyle}
           onPress={() => host.app.panels.toggle("left")}
         >
@@ -977,7 +988,7 @@ function TabBar({
         size="icon-sm"
         aria-label="New tab"
         tooltipOptions={{ hotkeys: newTabKeys }}
-        className={clsx("relative z-20 shrink-0 text-gray-500", topRowButtonClass)}
+        className="relative z-20 shrink-0 text-gray-500"
         style={noDragStyle}
         onPress={openNewTab}
       >
@@ -1032,7 +1043,7 @@ function OfflineStatus() {
   );
 }
 
-const TabButton = memo(function TabButton({
+function TabButton({
   tabId,
   groupId,
   active,
@@ -1080,6 +1091,20 @@ const TabButton = memo(function TabButton({
   onContextMenu: (x: number, y: number) => void;
 }) {
   const host = useHostInternal();
+  // The transitions' ends are the way out of opening and leaving; these are for transitions
+  // that never run (a row out of view, a hidden window).
+  const opened = useEffectEvent(onOpened);
+  const left = useEffectEvent(onLeft);
+  useEffect(() => {
+    if (!opening) return;
+    const timer = setTimeout(opened, TAB_TRANSITION_FALLBACK_MS);
+    return () => clearTimeout(timer);
+  }, [opening]);
+  useEffect(() => {
+    if (!leaving) return;
+    const timer = setTimeout(left, TAB_TRANSITION_FALLBACK_MS);
+    return () => clearTimeout(timer);
+  }, [leaving]);
   const getPosition = () => (dragging ? tabDrag.position() : null);
   const position = useSyncExternalStore(tabDrag.subscribe, getPosition, getPosition);
   // Docked in a row the tab is part of the card as ever; between rows it is a card of its own.
@@ -1101,6 +1126,12 @@ const TabButton = memo(function TabButton({
   );
   // Only the active tab is drawn as part of the card, and only that runs on into the view.
   const tint = active && !floating ? tintOf : null;
+  // A fill's end coming down through the tab takes the tint's ink with it once it passes the
+  // label's middle, as the page bar's does.
+  const tone =
+    tint?.fill && tint.fill.y + tint.fill.height < TAB_SEAM + TAB_LABEL_RISE
+      ? undefined
+      : tint?.tone;
   if (!path) return null;
   const view = findView(views, path);
   const Title = view?.tabTitle;
@@ -1199,10 +1230,7 @@ const TabButton = memo(function TabButton({
                 pinned ? "max-w-[190px]" : frozen ? "w-(--tab-frozen-width)" : "w-[190px]",
               ),
           active
-            ? clsx(
-                "z-10",
-                tint?.tone ? TINT_INK[tint.tone] : groupFocused ? "text-gray-900" : "text-gray-700",
-              )
+            ? clsx("z-10", tone ? TINT_INK[tone] : groupFocused ? "text-gray-900" : "text-gray-700")
             : "text-gray-600 hover:bg-gray-950/3",
           floating && "surface-depth bg-surface opacity-90",
           opening &&
@@ -1231,9 +1259,7 @@ const TabButton = memo(function TabButton({
               : undefined
         }
       >
-        {active && !floating && (
-          <ActiveTabShape atEdge={atEdge && !dragging} tint={tint?.color ?? null} />
-        )}
+        {active && !floating && <ActiveTabShape atEdge={atEdge && !dragging} tint={tint} />}
         {/* The title runs to the tab's padding and fades out instead of an ellipsis (also a
             plugin's `tabTitle`); where the close button shows, it fades out before it, so the
             button lies over the end of the title instead of taking its room. A mask, so it
@@ -1297,28 +1323,129 @@ const TabButton = memo(function TabButton({
       </div>
     </>
   );
-});
+}
 
 // The active tab is part of its group's card, as in Dia: the card's colour and hairline run up
 // around it and its feet flare out into the card's top edge. It reaches 7px below the tab, to the
 // bottom of the tab list (2px into the card), and 3px above it so the label sits near its middle.
 // As in Dia, its top edge catches the light (`--depth-shine`, dark mode only), fading down the sides.
-// `tint`: the colour its view has at the top (`useSetTabTint`: a page's cover), in place of the card's.
-function ActiveTabShape({ atEdge, tint }: { atEdge: boolean; tint: string | null }) {
+// `tint`: what its view has at the top (`useSetTabTint`: a page's cover). A colour takes the
+// card's place; a gradient (`fill`) is mirrored in the card's edge (`TabGradient`); anything else
+// (an image), which the feet would lie over, has the tab stop at the card's edge, on its hairline,
+// without feet.
+function ActiveTabShape({ atEdge, tint }: { atEdge: boolean; tint: TabTint | null }) {
+  const detached = tint !== null && tint.color === null && !tint.fill;
+  const height = detached ? TAB_HEIGHT - TAB_INTO_CARD : TAB_HEIGHT;
+  const leftFoot = !atEdge && !detached;
+  const rightFoot = !detached;
+  // Under a gradient the parts draw only their edges.
+  const color = tint?.fill ? "transparent" : (tint?.color ?? null);
   return (
     <span
       aria-hidden
-      className="pointer-events-none absolute inset-x-0 -top-[3px] -bottom-[7px] -z-10"
+      className={clsx(
+        "pointer-events-none absolute inset-x-0 -top-[3px] -z-10",
+        detached ? "-bottom-[5px]" : "-bottom-[7px]",
+      )}
     >
-      <TabSide foot={!atEdge} tint={tint} />
+      {tint?.fill && (
+        <TabGradient fill={tint.fill} leftFoot={leftFoot} rightFoot={rightFoot} height={height} />
+      )}
+      <TabSide foot={leftFoot} height={height} tint={color} />
       {/* bg-clip-padding: the top edge over the canvas, as the sides' (`TabSide`). */}
       <span
         className="absolute inset-y-0 border-t border-(--depth-shine) bg-surface bg-clip-padding"
-        style={{ left: TAB_CORNER, right: TAB_CORNER, ...(tint ? { backgroundColor: tint } : {}) }}
+        style={{
+          left: TAB_CORNER,
+          right: TAB_CORNER,
+          ...(color ? { backgroundColor: color } : {}),
+        }}
       />
-      <TabSide foot right tint={tint} />
+      <TabSide foot={rightFoot} right height={height} tint={color} />
     </span>
   );
+}
+
+// A gradient at the view's top, painted over the whole tab, feet included: one element masked to
+// the tab's shape (the sides' outlines as SVG, the middle below its 1px top edge), so the
+// gradient runs on unbroken. It is the view's top mirrored in the tab's bottom edge: where the two
+// meet they show the same row, also while the view scrolls, and a gradient that changes downwards
+// (aurora) has no step there. As the image leaves the view's top its end comes down through the
+// tab, the card's colour above it, as the page bar's surface follows a cover's edge (a fade
+// stood pale over the strip still showing). Laid out against the card, which the view fills, so
+// it lines up with the view's; measured again when the card resizes or the tab moves along the row.
+function TabGradient({
+  fill,
+  leftFoot,
+  rightFoot,
+  height,
+}: {
+  fill: TabFill;
+  leftFoot: boolean;
+  rightFoot: boolean;
+  height: number;
+}) {
+  const box = useRef<HTMLSpanElement>(null);
+  const image = useRef<HTMLSpanElement>(null);
+  const align = useEffectEvent(() => {
+    const el = box.current;
+    const card = el
+      ?.closest("section")
+      ?.querySelector<HTMLElement>('[data-testid="tab-group-card"]');
+    if (!el || !card || !image.current) return;
+    const own = el.getBoundingClientRect();
+    const edge = card.getBoundingClientRect();
+    // The image is flipped about its middle, so laid out as if it stood just under the tab.
+    const x = fill.x - (own.left - edge.left - card.clientLeft);
+    const y = fill.y - (own.bottom - edge.top - card.clientTop);
+    image.current.style.backgroundPosition = `${x}px ${y}px`;
+  });
+  useLayoutEffect(() => align(), [fill]);
+  useLayoutEffect(() => {
+    const el = box.current;
+    const card = el?.closest("section")?.querySelector('[data-testid="tab-group-card"]');
+    const row = el?.closest('[role="tablist"]');
+    const resize = new ResizeObserver(() => align());
+    if (card) resize.observe(card);
+    row?.addEventListener("transitionend", align);
+    row?.addEventListener("scroll", align, { passive: true });
+    return () => {
+      resize.disconnect();
+      row?.removeEventListener("transitionend", align);
+      row?.removeEventListener("scroll", align);
+    };
+  }, []);
+  const left = leftFoot ? TAB_FOOT_WIDTH : 0;
+  const right = rightFoot ? TAB_FOOT_WIDTH : 0;
+  const leftWidth = left + TAB_CORNER;
+  const rightWidth = right + TAB_CORNER;
+  return (
+    <span
+      ref={box}
+      className="absolute inset-y-0 bg-surface"
+      style={{
+        left: -left,
+        right: -right,
+        maskImage: `${sideMask(leftFoot, height)}, linear-gradient(#000 0 0), ${sideMask(rightFoot, height, true)}`,
+        maskPosition: `0 0, ${leftWidth}px 1px, 100% 0`,
+        maskSize: `${leftWidth}px ${height}px, calc(100% - ${leftWidth + rightWidth}px) calc(100% - 1px), ${rightWidth}px ${height}px`,
+        maskRepeat: "no-repeat",
+      }}
+    >
+      <span
+        ref={image}
+        className="absolute inset-0 -scale-y-100 bg-no-repeat"
+        style={{ backgroundImage: fill.image, backgroundSize: `${fill.width}px ${fill.height}px` }}
+      />
+    </span>
+  );
+}
+
+function sideMask(foot: boolean, height: number, right = false): string {
+  const { width, area } = tabSidePaths(foot, height);
+  const flip = right ? ` transform="matrix(-1 0 0 1 ${width} 0)"` : "";
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><path${flip} d="${area}"/></svg>`;
+  return `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
 }
 
 // The ink of a tinted tab, by how light the tint is; literal white and black, as the bar's over a
@@ -1333,7 +1460,11 @@ const TINT_INK = {
 // side quickly and running a long way along the card's edge.
 const TAB_GAP = 6; // the tab list's gap-1.5
 const TAB_SETTLE = { duration: 350, easing: "ease" }; // back from a frozen width
+const TAB_TRANSITION_FALLBACK_MS = 400; // longer than opening's 160ms and leaving's 200ms
 const TAB_HEIGHT = 40; // ActiveTabShape: the tab's 30px, 3 above, 7 below
+const TAB_INTO_CARD = 2; // of those 7, how far into the card
+const TAB_SEAM = TAB_INTO_CARD - 1; // the tab's bottom below the top of the view, inside the card's 1px border
+const TAB_LABEL_RISE = 22; // the label's middle above the tab's bottom: 7, and half the tab's 30
 const TAB_CORNER = 10;
 const TAB_FOOT_WIDTH = 16; // also the tab list's side padding
 const TAB_FOOT_HEIGHT = 14;
@@ -1341,14 +1472,12 @@ const CORNER_HANDLE = 0.5523; // a circle's
 const FOOT_SIDE_HANDLE = 0.35;
 const FOOT_BASE_HANDLE = 0.7;
 
-// One side of the active tab as a single path, so the hairline runs unbroken from the card's top
-// edge, round the foot, up the side and round the top corner. Coordinates are hairline centres;
-// the right side is the left one mirrored.
-function TabSide({ foot, right, tint }: { foot: boolean; right?: boolean; tint: string | null }) {
-  const shine = useId();
+// One side of the active tab: its outline as a single path, so the hairline runs unbroken from
+// the card's top edge, round the foot, up the side and round the top corner, and the area inside
+// it. Coordinates are hairline centres, for the left side.
+function tabSidePaths(foot: boolean, h: number) {
   const f = foot ? TAB_FOOT_WIDTH : 0;
   const width = f + TAB_CORNER;
-  const h = TAB_HEIGHT;
   const x = f + 0.5; // the side
   const base = h - 1.5; // the card's top hairline, with the highlight row under it
   const top = base - TAB_FOOT_HEIGHT; // where the foot leaves the side
@@ -1361,6 +1490,23 @@ function TabSide({ foot, right, tint }: { foot: boolean; right?: boolean; tint: 
     `C${x} ${r + 0.5 - CORNER_HANDLE * r} ${x + r - CORNER_HANDLE * r} 0.5 ${x + r} 0.5`,
     `L${width} 0.5`,
   ].join("");
+  return { f, width, top, outline, area: `${outline}L${width} ${h}L0.5 ${h}Z` };
+}
+
+// The right side is the left one mirrored.
+function TabSide({
+  foot,
+  right,
+  height: h,
+  tint,
+}: {
+  foot: boolean;
+  right?: boolean;
+  height: number;
+  tint: string | null;
+}) {
+  const shine = useId();
+  const { f, width, top, outline, area } = tabSidePaths(foot, h);
   return (
     <svg
       viewBox={`0 0 ${width} ${h}`}
@@ -1374,11 +1520,7 @@ function TabSide({ foot, right, tint }: { foot: boolean; right?: boolean; tint: 
         <stop offset="0" style={{ stopColor: "var(--depth-shine)" }} />
         <stop offset="1" style={{ stopColor: "var(--depth-border)" }} />
       </linearGradient>
-      <path
-        d={`${outline}L${width} ${h}L0.5 ${h}Z`}
-        className="fill-surface"
-        style={tint ? { fill: tint } : undefined}
-      />
+      <path d={area} className="fill-surface" style={tint ? { fill: tint } : undefined} />
       {/* The card's hairline is a translucent border over the window's canvas (its background
           stops inside it), so this one is laid over the canvas too: over the tab's fill, and over
           the card's own hairline where the foot meets it, it would come out lighter and doubled,

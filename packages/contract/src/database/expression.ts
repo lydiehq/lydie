@@ -14,19 +14,7 @@ export type Index = { kind: "index"; object: Expr; index: Expr };
 export type Call = { kind: "call"; callee: Expr; args: Expr[] };
 export type Unary = { kind: "unary"; op: "!" | "-"; arg: Expr };
 export type BinaryOp =
-  | "+"
-  | "-"
-  | "*"
-  | "/"
-  | "%"
-  | "=="
-  | "!="
-  | ">"
-  | "<"
-  | ">="
-  | "<="
-  | "&&"
-  | "||";
+  "+" | "-" | "*" | "/" | "%" | "==" | "!=" | ">" | "<" | ">=" | "<=" | "&&" | "||";
 export type Binary = { kind: "binary"; op: BinaryOp; left: Expr; right: Expr };
 export type ListExpr = { kind: "list"; items: Expr[] };
 export type Expr = Literal | Ident | Member | Index | Call | Unary | Binary | ListExpr;
@@ -247,7 +235,7 @@ export function tryParseExpression(source: string): Expr | null {
   }
 }
 
-// ---- Printing (canonical form: double quotes, minimal parentheses)
+// Printing (canonical form: double quotes, minimal parentheses)
 
 const IDENT = /^[\p{L}_$][\p{L}\p{N}_$]*$/u;
 
@@ -290,8 +278,6 @@ export function printExpression(e: Expr): string {
     }
   }
 }
-
-// ---- Property references
 
 export type PropertyNamespace = "note" | "file" | "formula";
 export type PropertyRef = { ns: PropertyNamespace; name: string };

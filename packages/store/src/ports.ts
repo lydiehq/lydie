@@ -20,6 +20,8 @@ import type {
   DocPatch,
   DocsRead,
   DocsWrite,
+  FavoritesRead,
+  FavoritesWrite,
   HistoryRead,
   HistoryWrite,
   LinksRead,
@@ -42,6 +44,7 @@ import {
   blockBacklinks,
   childEntriesSql,
   outgoingLinks,
+  pagesWithValue,
   search as searchQuery,
   treeParameters,
   treeSql,
@@ -54,6 +57,7 @@ import {
   DATABASE_COLUMNS,
   DOCUMENT_COLUMNS,
   documentColumns,
+  FAVORITE_COLUMNS,
   HISTORY_COLUMNS,
   PROPERTY_COLUMNS,
   THREAD_COLUMNS,
@@ -63,6 +67,7 @@ import {
   toChildEntry,
   toDatabase,
   toDocument,
+  toFavorite,
   toHistoryRow,
   toHistorySession,
   toLinkRow,
@@ -167,12 +172,6 @@ function docsRead(tx: LockContext): DocsRead {
       const rows = await tx.getAll<Row>(treeSql(), treeParameters(workspaceId, options));
       return rows.map(toTreeEntry);
     },
-    async findByLinkKey(workspaceId, key) {
-      return (await docs.findAllByLinkKey!(workspaceId, key))[0] ?? null;
-    },
-    async findAllByLinkKey(workspaceId, key) {
-      return (await docs.findAllByLinkKeys!(workspaceId, [key])).get(key) ?? [];
-    },
     async findAllByLinkKeys(workspaceId, keys) {
       // doc_keys holds lower(trim(title)), indexed. SQLite's lower() only folds ASCII, so the
       // index finds ASCII keys (and titles ending in ".md"); every candidate is checked in JS.
@@ -255,6 +254,10 @@ function docsRead(tx: LockContext): DocsRead {
         [json(ids)],
       );
       return rows.map(toDocument);
+    },
+    async withPropertyValue(workspaceId, key, value) {
+      const q = pagesWithValue(workspaceId, key, value);
+      return (await tx.getAll<Row>(q.sql, [...q.parameters])).map(toDocument);
     },
     async trashed(workspaceId, options) {
       // The roots first (limited), then what was deleted together with each, in one statement.
@@ -345,7 +348,9 @@ function docsWrite(tx: LockContext): DocsWrite {
       const groups = new Map<string, { id: string; patch: DocPatch }[]>();
       for (const u of updates) {
         const key = Object.keys(u.patch).sort().join(",");
-        groups.set(key, [...(groups.get(key) ?? []), u]);
+        const group = groups.get(key);
+        if (group) group.push(u);
+        else groups.set(key, [u]);
       }
       for (const group of groups.values()) {
         const columns = Object.keys(group[0]!.patch) as (keyof DocPatch)[];
@@ -426,11 +431,14 @@ function bodiesWrite(tx: LockContext): BodiesWrite {
       );
       // Existing bodies are updated, the others inserted: two statements for any number.
       await tx.execute(
-        `UPDATE document_bodies SET (workspace_id, markdown, version, updated_at) = (
-           SELECT value ->> 'workspaceId', value ->> 'markdown', value ->> 'version', value ->> 'updatedAt'
-           FROM json_each(?) WHERE value ->> 'id' = document_bodies.id)
-         WHERE id IN (SELECT value ->> 'id' FROM json_each(?))`,
-        [rows, rows],
+        `UPDATE document_bodies SET workspace_id = u.workspace_id, markdown = u.markdown,
+           version = u.version, updated_at = u.updated_at
+         FROM (SELECT value ->> 'id' AS id, value ->> 'workspaceId' AS workspace_id,
+                 value ->> 'markdown' AS markdown, value ->> 'version' AS version,
+                 value ->> 'updatedAt' AS updated_at
+               FROM json_each(?)) AS u
+         WHERE document_bodies.id = u.id`,
+        [rows],
       );
       await tx.execute(
         `INSERT INTO document_bodies (id, workspace_id, markdown, version, updated_at)
@@ -723,6 +731,45 @@ function threads(tx: LockContext): ThreadsRead & ThreadsWrite {
       if (documentIds.length === 0) return;
       await tx.execute(
         "DELETE FROM threads WHERE document_id IN (SELECT value FROM json_each(?))",
+        [json(documentIds)],
+      );
+    },
+  };
+}
+
+// The table holds one person's favorites: a hosted database is per user and its stream sends that
+// user's only; a local one has one person.
+function favorites(tx: LockContext): FavoritesRead & FavoritesWrite {
+  return {
+    async get(documentId) {
+      const row = await tx.getOptional<Row>(
+        `SELECT ${FAVORITE_COLUMNS} FROM favorites WHERE document_id = ? ORDER BY id LIMIT 1`,
+        [documentId],
+      );
+      return row ? toFavorite(row) : null;
+    },
+    async list(workspaceId) {
+      const rows = await tx.getAll<Row>(
+        `SELECT ${FAVORITE_COLUMNS} FROM favorites WHERE workspace_id = ? ORDER BY id`,
+        [workspaceId],
+      );
+      return rows.map(toFavorite);
+    },
+    async insert(f) {
+      await tx.execute(`INSERT INTO favorites (${FAVORITE_COLUMNS}) VALUES (?, ?, ?, ?)`, [
+        f.id,
+        f.workspaceId,
+        f.documentId,
+        f.createdAt,
+      ]);
+    },
+    async remove(documentId) {
+      await tx.execute("DELETE FROM favorites WHERE document_id = ?", [documentId]);
+    },
+    async purgeFor(documentIds) {
+      if (documentIds.length === 0) return;
+      await tx.execute(
+        "DELETE FROM favorites WHERE document_id IN (SELECT value FROM json_each(?))",
         [json(documentIds)],
       );
     },
@@ -1103,6 +1150,7 @@ function readApi(tx: LockContext): DbRead {
     blocks: blocks(tx),
     attachments: attachments(tx),
     threads: threads(tx),
+    favorites: favorites(tx),
     history: history(tx),
     activity: activity(tx),
     databases: databases(tx),
@@ -1131,6 +1179,7 @@ export function createDbPort(db: CommonPowerSyncDatabase, options: DbPortOptions
           blocks: blocks(tx),
           attachments: attachments(tx),
           threads: threads(tx),
+          favorites: favorites(tx),
           history: history(tx),
           activity: activity(tx),
           databases: databases(tx),

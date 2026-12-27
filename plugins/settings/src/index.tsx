@@ -23,6 +23,7 @@ import { applyPreferences, DEFAULTS, PREFS } from "./preferences.ts";
 import type { Theme } from "./preferences.ts";
 import { SettingsShell } from "./SettingsShell.tsx";
 import type { SettingsOverlayProps } from "./SettingsShell.tsx";
+import { changeTextSize } from "./text-size.ts";
 
 export { PREFS } from "./preferences.ts";
 export type { SettingsOverlayProps } from "./SettingsShell.tsx";
@@ -31,6 +32,12 @@ const THEME_COMMANDS: { value: Theme; title: string; icon: ReactNode }[] = [
   { value: "light", title: "Switch to light theme", icon: <SunRegular /> },
   { value: "dark", title: "Switch to dark theme", icon: <MoonRegular /> },
   { value: "system", title: "Use system theme", icon: <BrightnessRegular /> },
+];
+
+const TEXT_SIZE_COMMANDS: [id: string, title: string, direction: 1 | -1 | 0][] = [
+  ["settings.textBigger", "Bigger text", 1],
+  ["settings.textSmaller", "Smaller text", -1],
+  ["settings.textReset", "Default text size", 0],
 ];
 
 function SettingsMenuItem({ close }: { close: () => void }) {
@@ -119,6 +126,17 @@ export const settingsPlugin = definePlugin({
         ),
     });
 
+    // No default keys: in a browser Mod+= and Mod+- are its zoom. The desktop's View menu sends
+    // these on them (apps/desktop/src/main/menus.ts).
+    for (const [id, title, direction] of TEXT_SIZE_COMMANDS) {
+      ctx.commands.register({
+        id,
+        title,
+        group: "View",
+        run: () => changeTextSize(app, direction),
+      });
+    }
+
     ctx.settings.register({
       id: "general",
       title: "General",
@@ -142,7 +160,15 @@ export const settingsPlugin = definePlugin({
         },
         {
           title: "Editor",
-          keywords: ["font size", "line width", "check spelling", "spellcheck"],
+          keywords: [
+            "font",
+            "serif",
+            "mono",
+            "font size",
+            "line width",
+            "check spelling",
+            "spellcheck",
+          ],
         },
         {
           title: "Desktop app",
@@ -160,6 +186,11 @@ export const settingsPlugin = definePlugin({
             "screenshots",
           ],
           when: (app) => Boolean(app.appLock || app.screenCapture),
+        },
+        {
+          title: "Delete workspace",
+          keywords: ["delete workspace", "remove workspace"],
+          when: (app) => app.services?.account?.scope.kind === "hosted",
         },
       ],
       component: GeneralPage,
@@ -228,6 +259,7 @@ export const settingsPlugin = definePlugin({
       title: "Plugins",
       order: 10,
       description: "Turn built-in features on or off on this device.",
+      sections: (app) => app.plugins?.list().map((plugin) => ({ title: plugin.name })) ?? [],
       component: PluginsPage,
     });
     ctx.settings.register({

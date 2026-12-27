@@ -1,18 +1,15 @@
 import { expect, spyOn, test } from "bun:test";
 
 import type { Attachment } from "@lydie/contract";
+import { useImageUrl } from "@lydie/ui";
 import { renderToString } from "react-dom/server";
 
-import {
-  loadAttachmentBytes,
-  loadAttachmentUrl,
-  useAttachmentNamed,
-  useAttachmentUrl,
-} from "./attachments.ts";
+import { loadAttachmentBytes, loadAttachmentUrl, useAttachmentNamed } from "./attachments.ts";
 import type { Backend, LiveState } from "./backend.ts";
 import { BackendProvider } from "./react.tsx";
 
-const attachment = (id: string, filename: string) => ({ id, filename }) as Attachment;
+const attachment = (id: string, filename: string, documentId: string | null = null) =>
+  ({ id, filename, documentId }) as Attachment;
 
 function backendWith(state: LiveState<Attachment>) {
   return {
@@ -21,15 +18,15 @@ function backendWith(state: LiveState<Attachment>) {
   } as unknown as Backend;
 }
 
-function Probe({ filename }: { filename: string | null }) {
-  const { attachment, isLoading } = useAttachmentNamed(filename);
+function Probe({ filename, documentId }: { filename: string | null; documentId?: string }) {
+  const { attachment, isLoading } = useAttachmentNamed(filename, documentId);
   return isLoading ? "loading" : (attachment?.id ?? "none");
 }
 
-const show = (state: LiveState<Attachment>, filename: string | null) =>
+const show = (state: LiveState<Attachment>, filename: string | null, documentId?: string) =>
   renderToString(
     <BackendProvider backend={backendWith(state)}>
-      <Probe filename={filename} />
+      <Probe filename={filename} documentId={documentId} />
     </BackendProvider>,
   );
 
@@ -48,6 +45,22 @@ test("an attachment by file name: case-insensitive, from a path, the first of a 
   expect(show(state, "missing.png")).toBe("none");
   expect(show(state, null)).toBe("none");
   expect(show({ data: [], isLoading: true, error: undefined }, "cover.png")).toBe("loading");
+});
+
+test("two pages with an image.png each show their own, then a workspace file's", () => {
+  // Newest first, as `attachment.list` returns them.
+  const state: LiveState<Attachment> = {
+    data: [
+      attachment("b", "image.png", "page-b"),
+      attachment("shared", "image.png"),
+      attachment("a", "image.png", "page-a"),
+    ],
+    isLoading: false,
+    error: undefined,
+  };
+  expect(show(state, "image.png", "page-a")).toBe("a");
+  expect(show(state, "image.png", "page-b")).toBe("b");
+  expect(show(state, "image.png", "page-c")).toBe("shared");
 });
 
 function deferred() {
@@ -114,20 +127,27 @@ test("an attachment URL is shown, then revoked on cancel; other URLs are left al
   }
 });
 
-function UrlProbe({ value }: { value: string | null }) {
-  return useAttachmentUrl(value) ?? "none";
+function ImageProbe({ src }: { src: string }) {
+  return useImageUrl(src) ?? "none";
 }
 
-test("useAttachmentUrl passes http(s) URLs through and has nothing for an id before it loads", () => {
-  const render = (value: string | null) =>
+test("a cloud workspace never hands out a remote image's own address, a local one does", () => {
+  const render = (attachments: Partial<Backend["attachments"]>) =>
     renderToString(
-      <BackendProvider backend={backendWith({ data: [], isLoading: false, error: undefined })}>
-        <UrlProbe value={value} />
+      <BackendProvider
+        backend={
+          {
+            ...backendWith({ data: [], isLoading: false, error: undefined }),
+            attachments,
+          } as Backend
+        }
+      >
+        <ImageProbe src="https://example.com/a.png?d=note" />
       </BackendProvider>,
     );
-  expect(render("https://example.com/a.png")).toBe("https://example.com/a.png");
-  expect(render("some-id")).toBe("none");
-  expect(render(null)).toBe("none");
+  const url = async () => null;
+  expect(render({ url, remoteImageUrl: async () => "https://api/v1/images?…" })).toBe("none");
+  expect(render({ url })).toBe("https://example.com/a.png?d=note");
 });
 
 test("attachment bytes come from this device first, else from the server's link", async () => {

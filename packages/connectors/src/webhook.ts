@@ -32,10 +32,7 @@ type Config = z.infer<typeof Config>;
 
 export type WebhookEvent = {
   type:
-    | "publication.published"
-    | "publication.updated"
-    | "publication.unpublished"
-    | "connection.test";
+    "publication.published" | "publication.updated" | "publication.unpublished" | "connection.test";
   timestamp: string;
   data: Record<string, unknown>;
 };
@@ -76,7 +73,7 @@ function stableJson(value: unknown): string {
       .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
     return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${stableJson(v)}`).join(",")}}`;
   }
-  return JSON.stringify(value);
+  return JSON.stringify(value ?? null);
 }
 
 export const webhookConnector: Connector<Settings, Config> = {

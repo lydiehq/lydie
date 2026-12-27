@@ -15,6 +15,7 @@
     "typecheck": "bun check"
   },
   "devDependencies": {
+    "@lydie/contract": "workspace:*",
     "@types/bun": "catalog:"
   }
 }

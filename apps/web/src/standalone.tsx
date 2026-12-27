@@ -1,47 +1,34 @@
-// Pages that run outside the app (invitation, OAuth consent): one session for the hosted API, the
-// signed-in state, and an inline sign-in / sign-up form. No workspace is opened for them.
+// Pages that run outside the app (invitation, OAuth consent, password reset): one session for the
+// hosted API, the signed-in state, and an inline sign-in / sign-up form. No workspace is opened for
+// them.
 import { LYDIE_VERSION } from "@lydie/contract";
 import { createApiCaller } from "@lydie/sdk";
-import {
-  acceptProviderReturn,
-  beginProviderSignIn,
-  createSession,
-  withoutProviderReturn,
-} from "@lydie/sync";
+import { createSession, TWO_FACTOR_REQUIRED } from "@lydie/sync";
 import { Button, TextField } from "@lydie/ui";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useReducer, useState, useSyncExternalStore } from "react";
 import type { FormEvent } from "react";
 
-import { apiUrl, toHostedError } from "./hosted.ts";
+import { authReducer, initialAuth, secondFactorFailure } from "./auth-form.ts";
+import type { AuthMode } from "./auth-form.ts";
+import { ForgotPasswordForm } from "./ForgotPassword.tsx";
+import { apiUrl, toHostedError, WEB_CLIENT } from "./hosted.ts";
 import { createWebPlatform } from "./platform.ts";
+import { beginSignIn, finishSignIn } from "./provider-sign-in.ts";
+import { SecondFactorForm } from "./SecondFactorForm.tsx";
 
 export const session = createSession({
   baseUrl: apiUrl(),
   secrets: createWebPlatform().secrets,
   version: LYDIE_VERSION,
+  client: WEB_CLIENT,
 });
 
 // Back from signing in with Google on this page: the token becomes the session (the page then
 // renders signed in); an error code is shown by the form. Resolves to that code or null. Only a
 // sign-in this browser started counts, and never over a signed-in session (see acceptProviderReturn).
-const providerReturn: Promise<string | null> = (async () => {
-  const here = new URL(window.location.href);
-  if (!here.searchParams.has("login") && !here.searchParams.has("login_error")) return null;
-  const current = await session.load().catch(() => session.state.get());
-  const returned = acceptProviderReturn(here, localStorage, {
-    signedIn: current.status === "signed-in",
-  });
-  if (!returned) return null;
-  window.history.replaceState(window.history.state, "", withoutProviderReturn(here).toString());
-  if ("ignored" in returned) return null;
-  if ("error" in returned) return returned.error;
-  try {
-    await session.signInWithToken(returned.token);
-    return null;
-  } catch (error) {
-    return toHostedError(error).code ?? "failed";
-  }
-})();
+const providerReturn: Promise<string | null> = finishSignIn(session).then(
+  (finished) => finished?.error ?? null,
+);
 
 const GOOGLE_ERRORS: Record<string, string> = {
   access_denied: "Google sign-in was cancelled.",
@@ -67,53 +54,107 @@ export function useSessionState() {
   );
 }
 
-export function AuthForm({ initialMode = "sign-up" }: { initialMode?: "sign-in" | "sign-up" }) {
-  const [mode, setMode] = useState<"sign-in" | "sign-up">(initialMode);
+export function AuthForm({ initialMode = "sign-up" }: { initialMode?: AuthMode }) {
+  const [state, send] = useReducer(authReducer, initialMode, initialAuth);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [name, setName] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [code, setCode] = useState("");
   useEffect(() => {
     void providerReturn.then((code) => {
-      if (code) setError(GOOGLE_ERRORS[code] ?? "Signing in with Google did not work. Try again.");
+      if (code) {
+        send({
+          type: "failed",
+          error: GOOGLE_ERRORS[code] ?? "Signing in with Google did not work. Try again.",
+        });
+      }
     });
   }, []);
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    setBusy(true);
-    setError(null);
+    if (state.step !== "credentials" || state.pending) return;
+    send({ type: "submit" });
     const credentials = { email: email.trim(), password };
     // Not `try`: the React Compiler skips a component with a condition inside one.
     const failed = await (
-      mode === "sign-up"
+      state.mode === "sign-up"
         ? session.signUp({ ...credentials, ...(name.trim() ? { name: name.trim() } : {}) })
         : session.signIn(credentials)
     ).then(
       () => null,
       (e: unknown) => toHostedError(e),
     );
-    if (failed) {
-      const exists = /already/i.test(failed.message) || /ALREADY/.test(failed.code ?? "");
-      setError(
-        exists
-          ? "There is already an account with this email. Sign in instead."
-          : failed.status === 401
-            ? "That password does not match."
-            : failed.message,
-      );
-      if (exists) setMode("sign-in");
+    if (!failed) return send({ type: "done" });
+    if (failed.code === TWO_FACTOR_REQUIRED) {
+      setPassword("");
+      setCode("");
+      return send({ type: "two-factor" });
     }
-    setBusy(false);
+    const exists = /already/i.test(failed.message) || /ALREADY/.test(failed.code ?? "");
+    send({
+      type: "failed",
+      error: exists
+        ? "There is already an account with this email. Sign in instead."
+        : failed.status === 401
+          ? "That password does not match."
+          : failed.message,
+      ...(exists ? { mode: "sign-in" as const } : {}),
+    });
   };
+  const verify = async () => {
+    if (state.step !== "second-factor" || state.pending) return;
+    send({ type: "submit" });
+    const failed = await session.verifySignIn({ code: code.trim(), method: state.method }).then(
+      () => null,
+      (e: unknown) => toHostedError(e),
+    );
+    if (!failed) return send({ type: "done" });
+    const next = secondFactorFailure(failed);
+    if (next.type === "expired") setCode("");
+    send(next);
+  };
+  if (state.step === "forgot") {
+    return (
+      <ForgotPasswordForm
+        email={email}
+        onEmailChange={setEmail}
+        request={(address) =>
+          session.requestPasswordReset(address).catch((e: unknown) => {
+            throw toHostedError(e);
+          })
+        }
+        onBack={() => send({ type: "back" })}
+        autoFocus
+      />
+    );
+  }
+  if (state.step === "second-factor") {
+    return (
+      <SecondFactorForm
+        method={state.method}
+        code={code}
+        onCodeChange={setCode}
+        pending={state.pending}
+        error={state.error}
+        onSubmit={() => void verify()}
+        onSwitchMethod={() => {
+          setCode("");
+          send({ type: "method" });
+        }}
+      />
+    );
+  }
+  const { mode, error } = state;
+  const busy = state.pending !== null;
   return (
     <form onSubmit={(event) => void submit(event)} className="flex flex-col gap-3">
       {/* Comes back to this page (the invitation or consent request) signed in. */}
       <Button
         variant="secondary"
+        isDisabled={busy}
         onPress={() =>
           window.location.assign(
-            session.socialUrl("google", beginProviderSignIn(localStorage, window.location.href)),
+            beginSignIn(session, "google", { returnTo: window.location.href, intent: null }).url,
           )
         }
       >
@@ -137,6 +178,17 @@ export function AuthForm({ initialMode = "sign-up" }: { initialMode?: "sign-in" 
         autoComplete={mode === "sign-up" ? "new-password" : "current-password"}
         description={mode === "sign-up" ? "At least 8 characters." : undefined}
       />
+      {mode === "sign-in" && (
+        <Button
+          variant="ghost"
+          size="xs"
+          className="-mt-1.5 self-end"
+          isDisabled={busy}
+          onPress={() => send({ type: "forgot" })}
+        >
+          Forgot password?
+        </Button>
+      )}
       {error && (
         <p role="alert" className="text-sm text-red-600">
           {error}
@@ -148,7 +200,8 @@ export function AuthForm({ initialMode = "sign-up" }: { initialMode?: "sign-in" 
       <Button
         variant="ghost"
         size="sm"
-        onPress={() => setMode(mode === "sign-up" ? "sign-in" : "sign-up")}
+        isDisabled={busy}
+        onPress={() => send({ type: "mode", mode: mode === "sign-up" ? "sign-in" : "sign-up" })}
       >
         {mode === "sign-up" ? "I already have an account" : "Create an account instead"}
       </Button>

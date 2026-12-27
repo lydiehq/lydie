@@ -1,6 +1,6 @@
 // Which page a URL is: a page outside the app (no workspace is opened for it), the playground, or
 // the workspace. Read by the entry before the app's code loads.
-export type Route = "invite" | "share" | "consent" | "playground" | "workspace";
+export type Route = "invite" | "share" | "consent" | "reset-password" | "playground" | "workspace";
 
 export function routeOf(pathname: string): Route {
   // The playground (design system and editor check) stays available in development only.
@@ -12,6 +12,7 @@ export function routeOf(pathname: string): Route {
   if (/^invite\/?$/.test(rest)) return "invite";
   if (/^s\/[^/]+/.test(rest)) return "share";
   if (/^oauth\/consent\/?$/.test(rest)) return "consent";
+  if (/^reset-password\/?$/.test(rest)) return "reset-password";
   return "workspace";
 }
 

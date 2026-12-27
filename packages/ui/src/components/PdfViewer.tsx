@@ -8,7 +8,7 @@ import { twMerge } from "tailwind-merge";
 import { pageAt, renderScale } from "./pdf/layout";
 import { loadPdfJs } from "./pdf/load-pdf";
 
-export { pageFromFragment } from "./pdf/layout";
+export { heightFromFragment, pageFromFragment, withPdfHeight } from "./pdf/layout";
 
 export type PdfViewerProps = {
   // The file's bytes. The viewer copies them: pdf.js hands its input to the worker.
@@ -17,6 +17,8 @@ export type PdfViewerProps = {
   label: string;
   // The page to show first (1-based).
   initialPage?: number | null;
+  // The scrolling box's height in pixels; without it the box fits the pages, up to 640 px.
+  height?: number | null;
   className?: string;
 };
 
@@ -25,7 +27,7 @@ type Loaded = { doc: PDFDocumentProxy; ratio: number };
 // Room around the viewport in which pages are drawn ahead of scrolling to them.
 const AHEAD = "600px 0px";
 
-export function PdfViewer({ data, label, initialPage, className }: PdfViewerProps) {
+export function PdfViewer({ data, label, initialPage, height, className }: PdfViewerProps) {
   const [state, setState] = useState<Loaded | { error: string } | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const pages = useRef<(HTMLDivElement | null)[]>([]);
@@ -57,7 +59,11 @@ export function PdfViewer({ data, label, initialPage, className }: PdfViewerProp
   useEffect(() => {
     const element = scroller.current;
     if (!element) return;
-    const observer = new ResizeObserver(() => setWidth(element.clientWidth));
+    // A taller or shorter box has another page across its middle.
+    const observer = new ResizeObserver(() => {
+      setWidth(element.clientWidth);
+      setCurrent(pageInView(element, pages.current));
+    });
     observer.observe(element);
     setWidth(element.clientWidth);
     return () => observer.disconnect();
@@ -81,9 +87,7 @@ export function PdfViewer({ data, label, initialPage, className }: PdfViewerProp
 
   const onScroll = () => {
     const element = scroller.current;
-    if (!element) return;
-    const tops = pages.current.map((page) => (page ? page.offsetTop - element.offsetTop : 0));
-    setCurrent(pageAt(tops, element.scrollTop, element.clientHeight));
+    if (element) setCurrent(pageInView(element, pages.current));
   };
 
   const pageWidth = Math.max(0, width - 24);
@@ -97,7 +101,10 @@ export function PdfViewer({ data, label, initialPage, className }: PdfViewerProp
       <div
         ref={scroller}
         onScroll={onScroll}
-        className="flex max-h-[640px] min-h-40 flex-col items-center gap-3 overflow-y-auto bg-gray-950/4 p-3"
+        data-pdf-scroller=""
+        // Both in the style, so React puts back what a drag of the box's height changed.
+        style={height ? { height, maxHeight: "none" } : { maxHeight: 640 }}
+        className="flex min-h-40 flex-col items-center gap-3 overflow-y-auto bg-gray-950/4 p-3"
       >
         {state && "error" in state ? (
           <p className="self-stretch py-6 text-center text-sm text-gray-500">
@@ -128,6 +135,11 @@ export function PdfViewer({ data, label, initialPage, className }: PdfViewerProp
       )}
     </section>
   );
+}
+
+function pageInView(element: HTMLElement, pages: readonly (HTMLElement | null)[]): number {
+  const tops = pages.map((page) => (page ? page.offsetTop - element.offsetTop : 0));
+  return pageAt(tops, element.scrollTop, element.clientHeight);
 }
 
 function PdfPage({

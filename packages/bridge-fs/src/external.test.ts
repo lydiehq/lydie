@@ -121,6 +121,36 @@ describe("external changes (rescan)", () => {
     expect(await idOf(vault, "Copy")).not.toBe(id);
   });
 
+  for (const when of ["open", "closed"] as const) {
+    test(`a note without an id edited and then moved while Lydie is ${when} keeps its id and history`, async () => {
+      const folder = fixtureVault({ "Note.md": "Top.\n\nBottom.\n", "Ref.md": "[[Note]]\n" });
+      const databasePath = join(tempDir("lydie-db-"), "w.sqlite");
+      let vault = await openTestVault(folder, { databasePath });
+      const id = (await idOf(vault, "Note"))!;
+      await vault.runtime.ops.doc.updateBody({ id, markdown: "Top.\n\nBottom, edited.\n" });
+      const versions = (await vault.runtime.ops.doc.listVersions({ id })).versions;
+      expect(versions).toHaveLength(2);
+      if (when === "closed") await vault.close();
+
+      // In place, as most editors save: the file stays the same file.
+      writeFileSync(join(folder, "Note.md"), "Top, from another program.\n\nBottom, edited.\n");
+      mkdirSync(join(folder, "Folder"));
+      renameSync(join(folder, "Note.md"), join(folder, "Folder/Moved.md"));
+      if (when === "closed") vault = await openTestVault(folder, { databasePath });
+      else await vault.bridge.rescan(["Note.md", "Folder"]);
+
+      expect(vault.bridge.pathOf(id)).toBe("Folder/Moved.md");
+      expect((await vault.store.getDoc(id))?.body?.markdown).toBe(
+        "Top, from another program.\n\nBottom, edited.\n",
+      );
+      expect((await vault.runtime.ops.doc.listVersions({ id })).versions.slice(-2)).toEqual(
+        versions,
+      );
+      expect((await vault.store.backlinks(id)).map((b) => b.source.title)).toEqual(["Ref"]);
+      expect(await titles(vault)).toEqual(["Folder", "  Moved", "Ref"]);
+    });
+  }
+
   test("a folder move keeps every id under it", async () => {
     const folder = fixtureVault({
       "Projects/One.md": "1\n",

@@ -5,7 +5,6 @@ import {
   Database,
   DatabaseDefinition,
   DatabaseProperty,
-  DatabaseRows,
   DatabaseSource,
   DatabaseView,
   DefinitionInput,
@@ -52,16 +51,13 @@ const write = {
   emits: ["database.changed"] as const,
 };
 
-// ---- Databases
-
 export const databaseCreate = defineOperation({
   id: "database.create",
   summary: "Create a database",
   description:
     "Creates a database: a document whose children are its rows. With documentId, turns an " +
     "existing document into a database (its children become rows). Starts with a title " +
-    'property and one view. With rows "records" it is a sheet: its rows have a title and ' +
-    "values but no body and no sub-pages.",
+    "property and one view.",
   input: z.object({
     workspaceId: WorkspaceId,
     id: Uuid.optional().describe("Client-minted id of the new database document."),
@@ -81,10 +77,6 @@ export const databaseCreate = defineOperation({
       ),
     ...placement,
     viewType: ViewType.default("table"),
-    rows: DatabaseRows.default("pages").describe(
-      'What a row is: "pages" (each row is a page) or "records" (a sheet: rows without a ' +
-        "body). Not with documentId.",
-    ),
     titlePropertyId: Uuid.optional(),
     viewId: Uuid.optional(),
   }),
@@ -170,10 +162,12 @@ export const databaseSetDefinition = defineOperation({
   description:
     "Applies a whole definition (what fromBase reads from a .base file): properties and views " +
     "with a known id are updated, new ones created, live ones missing from it deleted. Row " +
-    "values are not touched.",
+    "values are not touched, except by a relation it adds or makes two-way (as " +
+    "database.addProperty).",
   input: z.object({ id: Uuid, definition: DefinitionInput }),
   output: DatabaseDefinition,
   ...write,
+  emits: ["database.changed", "doc.propertiesChanged"],
   destructive: true,
   idempotent: true,
   rest: { method: "PUT", path: "/databases/{id}/definition" },
@@ -255,15 +249,15 @@ export const databaseQuery = defineQuery({
   cli: { command: ["db", "query"], args: ["databaseId"] },
 });
 
-// ---- Properties
-
 export const databaseAddProperty = defineOperation({
   id: "database.addProperty",
   summary: "Add a database property",
   description:
-    "Adds a property. key defaults to the name (the frontmatter key in a folder). A two-way " +
-    "relation also adds the synced property on the related database " +
-    "(config.relation.reversePropertyId is its id). A uniqueId (config.prefix, e.g. LYD) numbers " +
+    "Adds a property. key defaults to the name (the frontmatter key in a folder). A relation " +
+    "turns values rows already hold under its key that are [[links]] to pages of the related " +
+    "database into those pages. A two-way relation also adds the synced property on the " +
+    "related database (config.relation.reversePropertyId is its id) and fills both sides with " +
+    "every link either side holds. A uniqueId (config.prefix, e.g. LYD) numbers " +
     'the existing rows in creation order; its key may not be "id".',
   input: z.object({
     databaseId: Uuid,
@@ -306,7 +300,9 @@ export const databaseUpdateProperty = defineOperation({
   summary: "Update a database property",
   description:
     "Replaces the property's configuration and/or its key. A new key moves every row's value " +
-    "to it (one undo step).",
+    "to it (one undo step). Making a relation two-way creates the synced property on the " +
+    "related database, or takes config.relation.reversePropertyId (a relation of that " +
+    "database to this one) as it, and fills both sides with every link either side holds.",
   input: z.object({
     id: Uuid,
     key: PropertyKeyName.optional(),
@@ -377,17 +373,19 @@ export const databaseDeleteProperty = defineOperation({
 export const databaseRestoreProperty = defineOperation({
   id: "database.restoreProperty",
   summary: "Restore a database property",
+  description:
+    "Brings a deleted property back. Restoring one side of a two-way relation pairs it again: " +
+    "both sides then hold every link either side holds.",
   input: z.object({ id: Uuid }),
   output: DatabaseProperty,
   ...write,
+  emits: ["database.changed", "doc.propertiesChanged"],
   destructive: false,
   idempotent: true,
   rest: { method: "POST", path: "/database-properties/{id}/restore" },
   mcp: { none: "Restoring is done in the app; undo_session reverts an agent's own changes." },
   cli: { command: ["db", "prop", "restore"], args: ["id"] },
 });
-
-// ---- Select, multi-select and status options
 
 const OptionInput = SelectOption.extend({ id: Uuid.optional() });
 
@@ -459,8 +457,6 @@ export const databaseDeleteOption = defineOperation({
   mcp: { none: "change_database_schema sets a property's options." },
   cli: { command: ["db", "option", "rm"], args: ["propertyId", "optionId"] },
 });
-
-// ---- Views
 
 export const databaseCreateView = defineOperation({
   id: "database.createView",
@@ -574,7 +570,7 @@ export const databaseRestoreView = defineOperation({
   cli: { command: ["db", "view", "restore"], args: ["id"] },
 });
 
-// ---- Rows (rows are documents; these run doc.* operations and database.setValues)
+// Rows (rows are documents; these run doc.* operations and database.setValues)
 
 // Values by property id. Each type's encoding is in the docs (`docs` of @lydie/contract,
 // "Database values"); relation values are document ids, person values user ids.
@@ -624,7 +620,9 @@ export const databaseSetValues = defineOperation({
   description:
     "Sets property values on one or many rows in one step: rowIds with set/unset applies the " +
     "same values to every row; updates gives each row its own. Values are checked against the " +
-    "property type; unknown select options are added. Relation changes update the two-way side. " +
+    "property type; unknown select options are added. A two-way relation's other side gets " +
+    "the links added and loses the ones removed, and a page this writes that the other side " +
+    "lacks is added there too (writing the same value repairs it). " +
     'uniqueId values are positive whole numbers: pass 12 or "LYD-12".',
   input: z
     .object({
@@ -761,7 +759,7 @@ export const databaseRestoreRows = defineOperation({
   cli: { command: ["db", "row", "restore"], args: ["databaseId"] },
 });
 
-// ---- Agent-level tools: each runs the fine-grained operations above in one step (composite), so
+// Agent-level tools: each runs the fine-grained operations above in one step (composite), so
 // undo, history and events are theirs. Properties and views are named by id, key or name.
 
 const PropertyRef = PropertyReference;
@@ -802,8 +800,7 @@ export const databaseWriteRows = defineOperation({
     "updated (title renames it); delete: true moves it to the trash. values are keyed by property " +
     "id, frontmatter key or name; relation values are row ids; select values are option names " +
     '(new names become options); uniqueId values are numbers (pass 12 or "LYD-12"; new rows ' +
-    "get the next number). unset clears properties. markdown sets the row's page content " +
-    "(not in a sheet, whose rows have none).",
+    "get the next number). unset clears properties. markdown sets the row's page content.",
   input: z.object({
     databaseId: Uuid,
     rows: z

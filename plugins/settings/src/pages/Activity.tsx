@@ -1,8 +1,12 @@
 import {
+  ActorAvatar,
   actorsInActivityPath,
   docPath,
+  LOCAL_USER_ID,
   PageLink,
+  plural,
   useApp,
+  usePeople,
   useQuery,
   useWorkspace,
 } from "@lydie/plugin-api";
@@ -34,12 +38,12 @@ import {
   VersionsIllustration,
 } from "@lydie/plugin-api/ui";
 import type { TimelineTimeFormat } from "@lydie/plugin-api/ui";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
-import { describeActor, LOCAL_USER_ID } from "../activity/actors.ts";
-import type { ActorInfo, Person } from "../activity/actors.ts";
-import { describeActivity, formatRange, plural } from "../activity/describe.ts";
+import { describeActor } from "../activity/actors.ts";
+import type { ActorInfo } from "../activity/actors.ts";
+import { describeActivity, formatRange } from "../activity/describe.ts";
 import type { SentencePart } from "../activity/describe.ts";
 import {
   addActors,
@@ -81,14 +85,14 @@ function useActivityList(
   const key = JSON.stringify(query);
   const [state, setState] = useState<ListState>(() => initial(key));
   const [reloads, setReloads] = useState(0);
-  const latest = useRef(key);
-  useLayoutEffect(() => {
-    latest.current = key;
-  });
+  // Each load of the first page starts a generation; a later page applies only to its own (a reload
+  // of the same query while one was loading would otherwise append it to the fresh list).
+  const generation = useRef(0);
   const current = state.key === key ? state : initial(key);
 
   useEffect(() => {
     let stale = false;
+    generation.current += 1;
     setState((s) => (s.key === key && s.status === "loading" ? s : initial(key)));
     source.list(query).then(
       (page) => {
@@ -115,10 +119,11 @@ function useActivityList(
   const loadMore = () => {
     const cursor = current.nextCursor;
     if (!cursor || current.loadingMore) return;
+    const mine = generation.current;
     setState((s) => ({ ...s, loadingMore: true }));
     source.list({ ...query, cursor }).then(
       (page) => {
-        if (latest.current !== key) return;
+        if (generation.current !== mine) return;
         handlers.onItems(page.items);
         setState((s) => ({
           ...s,
@@ -128,7 +133,7 @@ function useActivityList(
         }));
       },
       (error: unknown) => {
-        if (latest.current !== key) return;
+        if (generation.current !== mine) return;
         setState((s) => ({ ...s, loadingMore: false }));
         handlers.onMoreFailed(error);
       },
@@ -178,22 +183,13 @@ export function ActivityPage({
   const app = useApp();
   const workspace = useWorkspace();
   const workspaceId = workspace.workspaceId;
+  // An effect follows it: one per app, also where the compiler does not run (tests).
   const source = useMemo(() => activitySource(app), [app]);
   const local = !source.hosted;
   const { state: account } = useAccount();
   const me = local ? LOCAL_USER_ID : account.status === "signed-out" ? null : account.user.id;
 
-  const { data: memberRows } = useQuery("workspace.members", { workspaceId });
-  const members = useMemo(
-    () =>
-      new Map<string, Person>(
-        memberRows.map((m) => [
-          m.userId,
-          { name: m.userName, email: m.userEmail, image: m.userImage },
-        ]),
-      ),
-    [memberRows],
-  );
+  const members = usePeople();
 
   const [filters, setFiltersState] = useState<ActivityFilters>(NO_FILTERS);
   const [search, setSearch] = useState("");
@@ -220,11 +216,8 @@ export function ActivityPage({
     setFiltersState(next);
     if (path) navigate?.(null);
   };
-  const options = useMemo(() => personOptions(members, local, seen), [members, local, seen]);
-  // One object per distinct query, so the list reloads only when the query changes.
-  const queryKey = JSON.stringify(toQuery(workspaceId, filters, options, PAGE_SIZE));
-  const query = useMemo(() => JSON.parse(queryKey) as ActivityQuery, [queryKey]);
-  const list = useActivityList(source, query, {
+  const options = personOptions(members, local, seen);
+  const list = useActivityList(source, toQuery(workspaceId, filters, options, PAGE_SIZE), {
     onItems: (items) => setSeen((s) => addSeen(s, items)),
     onMoreFailed: (error) =>
       app.notify({
@@ -235,7 +228,7 @@ export function ActivityPage({
   });
   const sessions = useUndoableSessions(source, workspaceId, me);
 
-  const entries = useMemo(() => collapseSessions(list.items), [list.items]);
+  const entries = collapseSessions(list.items);
   const groups = groupByDate(entries, entryTime);
   const actorOf = (activity: Pick<Activity, "actor">) =>
     describeActor(activity.actor, members, local);
@@ -379,24 +372,6 @@ export function ActivityPage({
   );
 }
 
-// A person on paper, an agent on a screen (with whom it worked for), Lydie in its green.
-function ActorIcon({ actor }: { actor: ActorInfo }) {
-  if (actor.kind === "user") {
-    return <Avatar seed={actor.userId ?? actor.key} image={actor.image} size={20} />;
-  }
-  if (actor.kind === "agent") {
-    return (
-      <BotAvatar
-        seed={actor.key}
-        mark={actor.mark}
-        behalf={actor.behalf && { seed: actor.behalf.userId, image: actor.behalf.image }}
-        size={20}
-      />
-    );
-  }
-  return <LydieAvatar size={20} />;
-}
-
 function ActorName({ actor }: { actor: ActorInfo }) {
   return (
     <>
@@ -420,7 +395,7 @@ function ActivityRow({
   return (
     <TimelineEvent
       data-testid="activity-item"
-      icon={<ActorIcon actor={actor} />}
+      icon={<ActorAvatar avatar={actor.avatar} />}
       actor={<ActorName actor={actor} />}
       action={<SentenceView activity={activity} />}
       timestamp={activity.lastAt}
@@ -558,7 +533,7 @@ function SessionRow({
   return (
     <TimelineEvent
       data-testid="activity-session"
-      icon={<ActorIcon actor={actor} />}
+      icon={<ActorAvatar avatar={actor.avatar} />}
       actor={<ActorName actor={actor} />}
       action={
         <>
@@ -628,7 +603,7 @@ function FilterPopover({
 }) {
   return (
     <DialogTrigger>
-      <Button variant="secondary" size="sm" rounded>
+      <Button variant="secondary" size="sm">
         <Filter2Regular data-icon="inline-start" />
         Add filter
       </Button>
@@ -643,16 +618,8 @@ function FilterPopover({
                 key={option.key}
                 label={option.label}
                 icon={
-                  <ActorIcon
-                    actor={{
-                      kind: option.kind,
-                      key: option.key,
-                      name: option.label,
-                      onBehalfOf: null,
-                      userId: option.userId,
-                      image: option.image,
-                    }}
-                  />
+                  // One option stands for every person an agent worked for.
+                  <ActorAvatar avatar={option.avatar} behalf={false} />
                 }
                 selected={filters.people.includes(option.key)}
                 onToggle={() => onChange({ people: toggle(filters.people, option.key) })}
@@ -722,7 +689,6 @@ function FilterChip({
     <Button
       variant="secondary"
       size="sm"
-      rounded
       aria-label={`Remove filter ${prefix}: ${label}`}
       tooltip={false}
       className="max-w-64"

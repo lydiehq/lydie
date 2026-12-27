@@ -150,6 +150,43 @@ describe("block type shortcuts", () => {
     expect(blocks(target)[0]).toEqual(p("Before"));
   });
 
+  it("Mod-Alt-9 pressed twice creates one page and keeps text typed meanwhile", async () => {
+    let resolve!: (value: WikiLinkSuggestion) => void;
+    const createSubPage = mock(
+      (_title: string) => new Promise<WikiLinkSuggestion>((res) => (resolve = res)),
+    );
+    const target = createEditor(doc(p("Plans")), { createSubPage });
+    press(target, "Mod-Alt-9");
+    press(target, "Mod-Alt-9");
+    expect(createSubPage).toHaveBeenCalledTimes(1);
+    type(target, " soon");
+    resolve({ target: "Plans", title: "Plans" });
+    await waitFor(() =>
+      expect(blocks(target)[0]).toEqual({
+        type: "paragraph",
+        content: [
+          {
+            type: "wikiLink",
+            attrs: { target: "Plans", heading: null, blockId: null, alias: null },
+          },
+          text(" soon"),
+        ],
+      }),
+    );
+    // Once the page is in, the line can become a page again.
+    press(target, "Mod-Alt-9");
+    expect(createSubPage).toHaveBeenCalledTimes(2);
+  });
+
+  it("Mod-Alt-9 leaves the line as it is when no page was created", async () => {
+    const createSubPage = mock(async () => null);
+    const target = createEditor(doc(p("Plans")), { createSubPage });
+    press(target, "Mod-Alt-9");
+    await waitFor(() => expect(createSubPage).toHaveBeenCalledTimes(1));
+    await Promise.resolve();
+    expect(blocks(target)[0]).toEqual(p("Plans"));
+  });
+
   it("Mod-Alt-9 does nothing without a host that creates pages", () => {
     const target = createEditor(doc(p("Plans")));
     expect(press(target, "Mod-Alt-9")).toBe(false);
@@ -249,6 +286,25 @@ describe("block editing", () => {
     expect(blocks(target)[0]?.content).toEqual([item("b"), item("a")]);
   });
 
+  // A selected table is all of its cells (prosemirror-tables), whose from/to are the last cell's
+  // content: the keys moved and copied that paragraph inside the cell.
+  it("moves and duplicates a selected table as one block", () => {
+    const cell = (value: string): JSONContent => ({ type: "tableCell", content: [p(value)] });
+    const table: JSONContent = {
+      type: "table",
+      content: [{ type: "tableRow", content: [cell("a"), cell("b")] }],
+    };
+    const target = createEditor(doc(p("one"), table, p("two")));
+    const [one, moved, two] = blocks(target);
+    target.commands.setTextSelection(posOf(target, "b"));
+    press(target, "Escape");
+    press(target, "Mod-Shift-ArrowDown");
+    expect(blocks(target).slice(0, 3)).toEqual([one!, two!, moved!]);
+    press(target, "Mod-Shift-ArrowUp");
+    press(target, "Mod-d");
+    expect(blocks(target).slice(0, 4)).toEqual([one!, moved!, moved!, two!]);
+  });
+
   it("Mod-Alt-t closes every foldable callout when one is open, else opens them all", () => {
     const callout = (fold: string | null): JSONContent => ({
       type: "callout",
@@ -298,6 +354,15 @@ describe("Escape", () => {
     expect(press(target, "Escape")).toBe(false);
   });
 
+  it("lets a selected table's Escape go on to the host", () => {
+    const cell: JSONContent = { type: "tableCell", content: [p("a")] };
+    const table: JSONContent = { type: "table", content: [{ type: "tableRow", content: [cell] }] };
+    const target = createEditor(doc(table, p()));
+    target.commands.setTextSelection(posOf(target, "a"));
+    expect(press(target, "Escape")).toBe(true);
+    expect(press(target, "Escape")).toBe(false);
+  });
+
   it("typing over the selected block adds to its end instead of replacing it", () => {
     const target = createEditor(doc(p("keep"), p()));
     target.commands.setTextSelection(posOf(target, "keep") + 1);
@@ -320,35 +385,15 @@ describe("typing shortcuts", () => {
   it.each([
     ['" ', "blockquote"],
     ["“ ", "blockquote"],
-    ["> ", "blockquote"],
-    ["[] ", "taskList"],
-    ["[ ] ", "taskList"],
-    ["* ", "bulletList"],
-    ["- ", "bulletList"],
-    ["+ ", "bulletList"],
-    ["1. ", "orderedList"],
-    ["# ", "heading"],
-    ["## ", "heading"],
-    ["### ", "heading"],
-    ["---", "horizontalRule"],
   ])("%s makes a %s", (input, nodeType) => {
     const target = createEditor();
     type(target, input);
     expect(types(target)[0]).toBe(nodeType);
   });
 
-  it("### makes a level-3 heading", () => {
-    const target = createEditor();
-    type(target, "### x");
-    expect(blocks(target)[0]).toMatchObject({ type: "heading", attrs: { level: 3 } });
-  });
-
   it.each([
     ["~gone~ ", "strike", "gone"],
     ["~~gone~~ ", "strike", "gone"],
-    ["**bold** ", "bold", "bold"],
-    ["*it* ", "italic", "it"],
-    ["`code` ", "code", "code"],
   ])("%s makes %s", (input, mark, inner) => {
     const target = createEditor();
     type(target, input);

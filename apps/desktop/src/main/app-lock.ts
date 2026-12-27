@@ -5,10 +5,12 @@
 // Electron-free; index.ts wires the system events and Touch ID.
 import { randomBytes, scrypt, timingSafeEqual } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { rename, rm, writeFile } from "node:fs/promises";
 
 import type { AppLockState } from "@lydie/platform";
 import { z } from "zod";
+
+import { fileWriter } from "./file-writer.ts";
+import type { FileWriter } from "./file-writer.ts";
 
 const fileSchema = z.object({
   // scrypt of the PIN or password, both base64.
@@ -20,7 +22,6 @@ const fileSchema = z.object({
 
 type Stored = z.infer<typeof fileSchema>;
 
-export const IDLE_CHOICES = [1, 5, 15, 60] as const;
 // After this many wrong tries in a row, each further try waits, doubling from 30 s up to 15 min.
 const FREE_TRIES = 5;
 const MAX_WAIT_MS = 15 * 60_000;
@@ -54,12 +55,16 @@ export class AppLock {
   private locked: boolean;
   private failures = 0;
   private retryAt: number | null = null;
+  // Tries take turns, so the wait is checked for each one after the one before it counted: tries
+  // sent together cannot all start before the first wrong one is counted.
+  private tries: Promise<unknown> = Promise.resolve();
   private readonly listeners = new Set<(state: AppLockState) => void>();
   private readonly now: () => number;
-  private writing: Promise<void> = Promise.resolve();
+  private readonly writer: FileWriter;
 
   constructor(private readonly options: AppLockOptions) {
     this.now = options.now ?? Date.now;
+    this.writer = fileWriter(options.file, { mode: 0o600 });
     let raw: unknown = null;
     try {
       raw = JSON.parse(readFileSync(options.file, "utf8"));
@@ -148,7 +153,13 @@ export class AppLock {
     if (minutes && idleSeconds >= minutes * 60) this.lock();
   }
 
-  async unlock(secret: string): Promise<boolean> {
+  unlock(secret: string): Promise<boolean> {
+    const turn = this.tries.then(() => this.tryUnlock(secret));
+    this.tries = turn.catch(() => {});
+    return turn;
+  }
+
+  private async tryUnlock(secret: string): Promise<boolean> {
     if (!this.stored || !this.locked) return true;
     if (this.retryAt !== null && this.retryAt > this.now()) return false;
     if (!(await this.matches(secret))) {
@@ -203,17 +214,7 @@ export class AppLock {
   }
 
   private persist(stored: Stored | null): Promise<void> {
-    const file = this.options.file;
-    this.writing = this.writing.then(async () => {
-      if (!stored) {
-        await rm(file, { force: true });
-        return;
-      }
-      const temp = `${file}.tmp`;
-      await writeFile(temp, JSON.stringify(stored), { mode: 0o600 });
-      await rename(temp, file);
-    });
-    return this.writing;
+    return this.writer.write(stored ? JSON.stringify(stored) : null);
   }
 
   private emit() {

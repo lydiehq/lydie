@@ -4,8 +4,8 @@ import {
   DocIcon,
   docIdOf,
   docPath,
-  DOCUMENT_HEAD_TRANSITION,
-  DocumentHeadProvider,
+  DOCUMENT_PINNED_X,
+  DocumentScrollerProvider,
   DocumentSlots,
   linkStyleOf,
   linkTargetFor,
@@ -20,18 +20,15 @@ import {
   useBackend,
   useContributions,
   useIsDatabase,
-  useIsSheet,
   useOps,
   useQuery,
   useQuerySelect,
   useSetTabTint,
-  useTabState,
   useTabStateSnapshot,
 } from "@lydie/plugin-api";
 import type {
   AppApi,
   Backend,
-  DocumentHead,
   DocWithBody,
   JSONContent,
   ParsedDocument,
@@ -43,8 +40,11 @@ import { defaultSlashItems, Extension, LydieEditor } from "@lydie/plugin-api/edi
 import type { BlockMenuProps, Editor, WikiLinkSuggestion } from "@lydie/plugin-api/editor";
 import { useCollabDocument } from "@lydie/plugin-api/hosted";
 import {
+  AddBlockGlyph,
+  BlockHandleHint,
   BlockHandleMenu,
   Button,
+  CodeBlockToolbar,
   CommandList,
   DocumentThumbnailIcon,
   DragHandleGrip,
@@ -55,11 +55,11 @@ import {
   NotFoundIllustration,
   StatusBanner,
   TableHandleMenu,
-  useAutosize,
 } from "@lydie/plugin-api/ui";
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { CSSProperties, KeyboardEvent, RefObject } from "react";
 
+import { BodySaver } from "./body-save.ts";
 import { Breadcrumbs } from "./Breadcrumbs.tsx";
 import { BubbleMenu } from "./BubbleMenu.tsx";
 import { ConflictBanner, EXTERNAL, useFileSession } from "./file-session.tsx";
@@ -68,10 +68,6 @@ import { PageMenu, shownFullWidth } from "./PageMenu.tsx";
 import { rankSlash, recordSlashUse } from "./slash-ranking.ts";
 import type { SlashRecents } from "./slash-ranking.ts";
 import { clearTitleDraft, setTitleDraft, useTitleDraft } from "./title-drafts.ts";
-
-// A collection's own page: whether its head (cover, icon, title, description) is folded away
-// (`useDocumentHead`). Per tab, kept with the tab; a page opened anew starts unfolded.
-export const HEAD_COLLAPSED_KEY = "head:collapsed";
 
 const SAVE_DELAY = 400;
 // Renames wait for a pause in typing: each one is a write, and in a folder a file rename that
@@ -118,17 +114,7 @@ export function DocView({ tab }: ViewProps) {
   // A collection's own page: full width unless it says no, with a smaller head, so its views
   // get the window (`--page-pad` is the full-width padding everything in the page lines up on).
   const collection = useIsDatabase(entry?.document.id);
-  // A sheet's page is its views and nothing else; a sheet's row has a name and values, no body.
-  const sheet = useIsSheet(entry?.document.id);
-  const record = useIsSheet(entry?.document.parentId);
   const fullWidth = pageFullWidthOf(entry?.document.properties, collection);
-  // A collection's own page fills the tab: its views scroll inside, and the head above them
-  // folds away as they are scrolled (the databases plugin asks, through `useDocumentHead`).
-  const foldable = collection && !sheet && !record;
-  const [headCollapsed, setHeadCollapsed] = useTabState<boolean>(HEAD_COLLAPSED_KEY, false);
-  const head: DocumentHead | null = foldable
-    ? { collapsed: headCollapsed, setCollapsed: setHeadCollapsed }
-    : null;
   const shownId = entry?.document.id;
   useEffect(() => {
     if (shownId) shownFullWidth.set(shownId, fullWidth);
@@ -145,12 +131,7 @@ export function DocView({ tab }: ViewProps) {
     bar,
     surface,
     underlay,
-    pageCoverOf(entry?.document.properties) !== null &&
-      !entry?.document.deletedAt &&
-      !sheet &&
-      !record &&
-      // Folded, the cover is gone from under the bar.
-      !head?.collapsed,
+    pageCoverOf(entry?.document.properties) !== null && !entry?.document.deletedAt,
     bare ? NO_TINT : setTabTint,
   );
   if (!route) return null;
@@ -185,7 +166,6 @@ export function DocView({ tab }: ViewProps) {
       data-doc-id={route.id}
       data-full-width={fullWidth || undefined}
       data-collection={collection || undefined}
-      data-head-collapsed={head?.collapsed || undefined}
     >
       {overlay && (
         // Behind the scroll container: what shows when the page is pulled past the top (see
@@ -238,54 +218,15 @@ export function DocView({ tab }: ViewProps) {
           This document is in the trash.
         </StatusBanner>
       )}
-      {sheet ? (
-        <div className="flex min-h-0 grow flex-col" data-sheet="">
-          <DocumentSlots slot="body" docId={entry.document.id} fallback={null} />
-        </div>
-      ) : record ? (
-        <RecordBody entry={entry} tabId={tab.id} active={tab.isActive} />
-      ) : (
-        <DocEditor
-          entry={entry}
-          tabId={tab.id}
-          heading={route.heading ?? null}
-          blockId={route.blockId ?? null}
-          active={tab.isActive}
-          fullWidth={fullWidth}
-          head={head}
-        />
-      )}
-    </div>
-  );
-}
-
-// A row of a sheet: its name and its values (the "header" slot, where a page's properties are).
-// No editor is made for it, so nothing can be written into a body it does not have.
-function RecordBody({
-  entry,
-  tabId,
-  active,
-}: {
-  entry: DocWithBody;
-  tabId: string;
-  active: boolean;
-}) {
-  const app = useApp();
-  const readTabState = useTabStateSnapshot();
-  const titleRef = useRef<HTMLTextAreaElement>(null);
-  const id = entry.document.id;
-  return (
-    <div data-scroll-root="" className="flex min-h-0 grow flex-col overflow-y-auto" data-record="">
-      <div className={`${pageColumnClass(false)} pt-12 pb-16`}>
-        <TitleField
-          id={id}
-          inputRef={titleRef}
-          title={entry.document.title}
-          autoFocus={active && readTabState("focusTitle") === true}
-          onDone={() => app.setTabState(tabId, { focusTitle: null })}
-        />
-        <DocumentSlots slot="header" docId={id} />
-      </div>
+      <DocEditor
+        entry={entry}
+        tabId={tab.id}
+        heading={route.heading ?? null}
+        blockId={route.blockId ?? null}
+        active={tab.isActive}
+        fullWidth={fullWidth}
+        collection={collection}
+      />
     </div>
   );
 }
@@ -304,9 +245,6 @@ const BAR_OVERLAY = { "--page-bar-overlay": "2.25rem" } as CSSProperties;
 // How far short of the cover's bottom edge the underlay stops: more than a frame of fast scrolling.
 const UNDERLAY_SLACK = 60;
 
-// Over how many px of the cover left at the card's top the tab fades back to the card's colour.
-const TINT_FADE = 12;
-
 // A host's panel has no tab of its own to tint.
 const NO_TINT = () => {};
 
@@ -319,6 +257,11 @@ type CoverGeometry = {
   tone: "light" | "dark";
   // The cover's computed background when it is a colour (`data-cover-color`), else null.
   color: string | null;
+  // A colour or gradient cover as a background image, and the cover's box in the view; null for
+  // an image.
+  fill: { image: string; left: number; width: number; height: number } | null;
+  // The scroll container's top in the view.
+  scrollerTop: number;
 };
 
 // When the page opens on a cover (page-decor's `data-page-cover` at the very top of the scroll
@@ -328,9 +271,10 @@ type CoverGeometry = {
 // Scrolling is followed without a render, from `scrollTop` alone: the bar's surface (`surface`, a
 // layer under its controls) moves with the cover's bottom edge as it passes through the bar, so
 // the bar is the page's colour exactly where the cover has gone; the ink turns once the edge
-// passes the bar's middle; and a colour cover's tab takes the cover's colour while the cover still
-// reaches the top, fading to the card's over its last few px (`setTint`). The editor's own changes
-// are skipped: they never move the cover.
+// passes the bar's middle; and the tab shows a colour or gradient cover while any of it reaches the
+// top (`setTint`, `fill`), the shell bringing its end down through the tab as the bar's surface
+// follows it here; over an image the tab stops at the card's edge. The editor's own changes are
+// skipped: they never move the cover.
 //
 // Pulled past the top (macOS rubber-banding), the scroll container's content moves down and what is
 // behind the container shows above the cover; content above the top is not drawn, so the cover
@@ -355,7 +299,10 @@ function useCoverBar(
     let geometry: CoverGeometry | null = null;
     let painted = "";
     const tint = (next: TabTint | null) => {
-      const key = next ? `${next.color} ${next.tone ?? ""}` : "";
+      const fill = next?.fill;
+      const key = next
+        ? `${next.color} ${next.tone ?? ""} ${fill ? `${fill.image} ${fill.x} ${fill.y} ${fill.width} ${fill.height}` : ""}`
+        : "";
       if (key === painted) return;
       painted = key;
       setTint(next);
@@ -373,23 +320,28 @@ function useCoverBar(
         under.style.backgroundColor = geometry?.color ?? "";
       }
       if (!geometry || !scroller || !b) return tint(null);
-      const { bottom, barTop, barHeight, tone, color } = geometry;
+      const { bottom, barTop, barHeight, tone, fill, scrollerTop } = geometry;
       // How far down the bar the cover still reaches.
       const edge = Math.min(barHeight, Math.max(0, bottom - scroller.scrollTop - barTop));
       if (surface.current) surface.current.style.transform = `translateY(${edge}px)`;
       const over = edge > barHeight / 2;
       if (over) b.dataset.overCover = tone;
       else delete b.dataset.overCover;
-      // The tab is what touches it at the card's top: the cover's colour while any of the cover
-      // is there, fading only over its last TINT_FADE px. Faded by the edge's way through the bar,
-      // it stood dimmed over a strip of the full colour.
+      // The tab shows what touches it at the card's top, the cover (`fill`, mirrored by the
+      // shell), whose end comes down through it as the cover leaves.
       const reach = bottom - scroller.scrollTop;
-      if (!color || reach <= 0) return tint(null);
-      const share = Math.round(Math.min(1, reach / TINT_FADE) * 100);
+      if (reach <= 0) return tint(null);
+      if (!fill) return tint({ color: null });
       tint({
-        color:
-          share === 100 ? color : `color-mix(in srgb, ${color} ${share}%, var(--color-surface))`,
-        ...(share > 50 ? { tone } : {}),
+        color: null,
+        tone,
+        fill: {
+          image: fill.image,
+          x: fill.left,
+          y: scrollerTop + reach - fill.height,
+          width: fill.width,
+          height: fill.height,
+        },
       });
     };
     const measure = () => {
@@ -402,12 +354,28 @@ function useCoverBar(
         const box = cover.getBoundingClientRect();
         if (box.top - view.top + scroller.scrollTop < 1) {
           const barBox = bar.current.getBoundingClientRect();
+          const own = el.getBoundingClientRect();
+          const style = getComputedStyle(cover);
+          const color = cover.dataset.coverColor ? style.backgroundColor : null;
+          const image =
+            style.backgroundImage !== "none"
+              ? style.backgroundImage
+              : color && `linear-gradient(${color}, ${color})`;
           geometry = {
             bottom: box.bottom - view.top + scroller.scrollTop,
             barTop: barBox.top - view.top,
             barHeight: barBox.height,
             tone: cover.dataset.coverTone === "light" ? "light" : "dark",
-            color: cover.dataset.coverColor ? getComputedStyle(cover).backgroundColor : null,
+            color,
+            fill: !image
+              ? null
+              : {
+                  image,
+                  left: box.left - own.left,
+                  width: box.width,
+                  height: box.height,
+                },
+            scrollerTop: view.top - own.top,
           };
         }
       }
@@ -427,8 +395,14 @@ function useCoverBar(
       subtree: true,
       childList: true,
       attributes: true,
-      attributeFilter: ["data-cover-tone", "data-cover-color"],
+      // data-cover: one gradient for another, which can leave the tone as it was.
+      attributeFilter: ["data-cover", "data-cover-tone", "data-cover-color"],
     });
+    // A gradient's tab is laid out to the cover's width.
+    const resize = new ResizeObserver(() => {
+      if (!measureFrame) measureFrame = requestAnimationFrame(measure);
+    });
+    resize.observe(el);
     // Scroll does not bubble: caught on the way down, and only the page's own.
     const onScroll = (event: Event) => {
       if (event.target === scroller && !paintFrame) paintFrame = requestAnimationFrame(paint);
@@ -438,6 +412,7 @@ function useCoverBar(
     measure();
     return () => {
       observer.disconnect();
+      resize.disconnect();
       el.removeEventListener("scroll", onScroll, { capture: true });
       if (measureFrame) cancelAnimationFrame(measureFrame);
       if (paintFrame) cancelAnimationFrame(paintFrame);
@@ -503,13 +478,21 @@ function slashItems(app: AppApi): SlashCommandItem[] {
 let lastGesture = { metaKey: false, ctrlKey: false, shiftKey: false, altKey: false, button: 0 };
 
 // `![[target]]`: the first plugin embed renderer that takes the target.
-function EmbedSlot({ target, sourceId }: { target: string; sourceId: string }) {
+function EmbedSlot({
+  target,
+  sourceId,
+  onTargetChange,
+}: {
+  target: string;
+  sourceId: string;
+  onTargetChange?: (target: string) => void;
+}) {
   const renderers = useContributions("link");
   const renderer = renderers.find((r) => r.kind === "embed" && r.match(target));
   if (!renderer) return <span className="text-gray-500">{`![[${target}]]`}</span>;
   return (
     <ContributionBoundary pluginId={renderer.pluginId} label="Embed" compact>
-      <renderer.component target={target} sourceId={sourceId} />
+      <renderer.component target={target} sourceId={sourceId} onTargetChange={onTargetChange} />
     </ContributionBoundary>
   );
 }
@@ -601,6 +584,43 @@ async function wikiLinkTarget(
   }
 }
 
+// Mod-Alt-9 and the `+` menu: a child of `parentId`, first among its children, linked as the
+// folder's settings say. Outside the component: the React Compiler cannot compile conditionals
+// inside a try/catch.
+async function createChildPage(
+  app: AppApi,
+  ops: ReturnType<typeof useOps>,
+  backend: Backend,
+  parentId: string,
+  title: string,
+): Promise<WikiLinkSuggestion | null> {
+  const workspaceId = backend.info.workspaceId;
+  const name = title.trim().slice(0, 255) || "Untitled";
+  try {
+    const created = await ops.doc.create({
+      workspaceId,
+      parentId,
+      title: name,
+      ...(await atTop(backend, workspaceId, parentId)),
+    });
+    const style = linkStyleOf(app);
+    if (!style) return { target: name, title: name };
+    const target = await linkTargetFor(backend, parentId, created.id, style.path);
+    return {
+      target,
+      title: name,
+      ...(style.format === "markdown" ? { href: markdownHref(target) } : {}),
+    };
+  } catch (error) {
+    app.notify({
+      title: "Could not create the page",
+      description: error instanceof Error ? error.message : String(error),
+      kind: "error",
+    });
+    return null;
+  }
+}
+
 function DocEditor({
   entry,
   tabId,
@@ -608,7 +628,7 @@ function DocEditor({
   blockId,
   active,
   fullWidth,
-  head,
+  collection,
 }: {
   entry: DocWithBody;
   tabId: string;
@@ -616,8 +636,9 @@ function DocEditor({
   blockId: string | null;
   active: boolean;
   fullWidth: boolean;
-  // A head that folds (a collection's own page): the page does not scroll, its body fills it.
-  head: DocumentHead | null;
+  // A collection's own page: its views scroll with the page, in both directions
+  // (`useDocumentScroller`).
+  collection: boolean;
 }) {
   const app = useApp();
   const ops = useOps();
@@ -643,7 +664,6 @@ function DocEditor({
   // went out; an echo is not someone else's change (taking it would reset the content and the
   // selection under the user's hands).
   const ours = useRef<string[]>([markdown]);
-  const dirty = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const editorRef = useRef<Editor | null>(null);
   const [editor, setEditor] = useState<Editor | null>(null);
@@ -669,41 +689,41 @@ function DocEditor({
   const scroller = useRef<HTMLDivElement>(null);
   const scrollTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Folder vaults in Electron: edits go through the file bridge's session (LYD-196).
-  const file = useFileSession(id, editorRef, dirty, !binding);
+  const [saver] = useState(() => new BodySaver());
+  const file = useFileSession(id, editorRef, () => saver.unsaved, !binding);
   const [dismissedConflict, setDismissedConflict] = useState<string | null>(null);
 
-  const save = () => {
-    if (timer.current) clearTimeout(timer.current);
-    timer.current = null;
-    if (binding) return;
+  const write = (): Promise<void> | null => {
+    if (binding) return null;
     const editor = editorRef.current;
-    if (!editor || editor.isDestroyed || !dirty.current || !parsed.current) return;
-    dirty.current = false;
-    if (file.active) {
-      // Main has the document through the session's block patches: nothing to serialise here.
-      void file.save().catch((error: unknown) => {
-        app.notify({
-          title: "Could not save",
-          description: (error as Error).message,
-          kind: "error",
-        });
-      });
-      return;
-    }
-    const next = app.editor.toMarkdown(parsed.current, editor.getJSON());
-    if (next === lastSaved.current) return;
-    lastSaved.current = next;
+    if (!editor || editor.isDestroyed || !parsed.current) return null;
+    // Main has the document through the session's block patches: nothing to serialise here.
+    if (file.active) return file.save();
+    const next = app.editor.toMarkdown(parsed.current, editor.state.doc);
+    if (next === lastSaved.current) return null;
     // The next save splices into this text, so it re-serialises only what changes from here on.
     // The save parsed it to verify it: this finds that parse (its content is never read).
     parsed.current = app.editor.fromMarkdown(next);
     ours.current = [...ours.current.slice(-9), next];
-    void ops.doc.updateBody({ id, markdown: next }, { history: false }).catch((error: unknown) => {
-      app.notify({ title: "Could not save", description: (error as Error).message, kind: "error" });
+    return ops.doc.updateBody({ id, markdown: next }, { history: false }).then(() => {
+      lastSaved.current = next;
     });
+  };
+  const save = () => {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+    void saver.flush();
   };
   const saveRef = useRef(save);
   const fileRef = useRef(file);
   useLayoutEffect(() => {
+    saver.connect(write, (error) =>
+      app.notify({
+        title: "Could not save",
+        description: error instanceof Error ? error.message : String(error),
+        kind: "error",
+      }),
+    );
     saveRef.current = save;
     fileRef.current = file;
   });
@@ -716,13 +736,14 @@ function DocEditor({
     // With a file session, changes on disk arrive as steps instead; a collaborative editor has
     // the Yjs document as its content.
     if (live || file.active || !active) return;
-    if (markdown === lastSaved.current || dirty.current) return;
+    if (markdown === lastSaved.current || saver.unsaved) return;
     if (ours.current.includes(markdown)) return;
+    saver.reset();
     lastSaved.current = markdown;
     ours.current = [markdown];
     parsed.current = app.editor.fromMarkdown(markdown);
     setContent(parsed.current.content);
-  }, [markdown, app, file.active, live, active]);
+  }, [markdown, app, file.active, live, active, saver]);
 
   useEffect(() => {
     const flush = () => saveRef.current();
@@ -738,10 +759,13 @@ function DocEditor({
     };
   }, [app, tabId]);
 
+  const opensAsCollection = useRef(collection);
   // Restore the scroll position (from the tab state bag) or jump to a heading from the route.
   useLayoutEffect(() => {
     const el = scroller.current;
     if (!el) return;
+    // A collection's views are not there yet: it would stop partway down the head.
+    if (opensAsCollection.current) return;
     const scroll = readTabState("scroll");
     if (typeof scroll === "number") el.scrollTop = scroll;
   }, [readTabState]);
@@ -753,7 +777,7 @@ function DocEditor({
       if (!transaction.docChanged) return;
       fileRef.current.track(transaction);
       if (transaction.getMeta(EXTERNAL)) return;
-      dirty.current = true;
+      saver.edit();
       if (timer.current) clearTimeout(timer.current);
       timer.current = setTimeout(() => saveRef.current(), SAVE_DELAY);
     });
@@ -831,30 +855,11 @@ function DocEditor({
     );
   };
 
-  // Mod-Alt-9 and the `+` menu: a child of this page, first among its children, linked as the
-  // folder's settings say.
-  const createSubPage = async (title: string): Promise<WikiLinkSuggestion> => {
-    const workspaceId = backend.info.workspaceId;
-    const name = title.trim().slice(0, 255) || "Untitled";
-    const created = await ops.doc.create({
-      workspaceId,
-      parentId: id,
-      title: name,
-      ...(await atTop(backend, workspaceId, id)),
-    });
-    const style = linkStyleOf(app);
-    if (!style) return { target: name, title: name };
-    const target = await linkTargetFor(backend, id, created.id, style.path);
-    return {
-      target,
-      title: name,
-      ...(style.format === "markdown" ? { href: markdownHref(target) } : {}),
-    };
-  };
+  const createSubPage = (title: string) => createChildPage(app, ops, backend, id, title);
 
   const openWikiLink = async (attrs: { target: string; heading?: string | null }) => {
-    // Without the links plugin: Mod-click follows (as Obsidian does while editing).
-    const mode = app.modeFor(lastGesture, "edit");
+    // Without the links plugin: Mod-click follows.
+    const mode = app.modeFor(lastGesture);
     let docId = await wikiLinkTarget(backend, id, attrs.target);
     if (!docId) {
       const created = await ops.doc.create({
@@ -882,8 +887,9 @@ function DocEditor({
       ref={scroller}
       // Overlays find the scroll container by this (no computed-style walk). One that puts
       // something beside the text (comments) sets `--doc-margin` for room on the right.
+      // A collection's page: `isolate` keeps its table's layers under the bar over a cover.
       data-scroll-root=""
-      className={`flex min-h-0 grow flex-col ${head ? "overflow-hidden" : "overflow-y-auto"} pr-[var(--doc-margin,0px)] motion-safe:transition-[padding] motion-safe:duration-200`}
+      className={`flex min-h-0 grow flex-col ${collection ? "isolate [container-type:size] overflow-auto" : "overflow-y-auto"} pr-[var(--doc-margin,0px)] motion-safe:transition-[padding] motion-safe:duration-200`}
       onScroll={(event) => {
         const top = event.currentTarget.scrollTop;
         if (scrollTimer.current) clearTimeout(scrollTimer.current);
@@ -900,136 +906,136 @@ function DocEditor({
       }}
     >
       {editor && !editor.isDestroyed && <FindBar editor={editor} tabId={tabId} />}
-      {binding?.readOnly && (
-        <StatusBanner kind="info">You can view this page but not edit it.</StatusBanner>
-      )}
-      {file.conflict && file.conflict.at !== dismissedConflict && (
-        <ConflictBanner
-          docId={id}
-          conflict={file.conflict}
-          editorRef={editorRef}
-          onDone={() => setDismissedConflict(file.conflict?.at ?? null)}
-        />
-      )}
-      {/* The head. Where it folds (`head`), it slides up and fades while its row closes (a grid
-          row from 1fr to 0fr: no measuring), and the body below grows into the room. Elsewhere
-          the wrappers have no box. They are always there, so a page that becomes a collection
-          (or stops being one) keeps the same tree and its editor is not remounted. */}
-      <div
-        data-doc-head=""
-        inert={head?.collapsed || undefined}
-        className={
-          head
-            ? `grid shrink-0 transition-[grid-template-rows,opacity] ${DOCUMENT_HEAD_TRANSITION} ${head.collapsed ? "grid-rows-[0fr] opacity-0" : "grid-rows-[1fr]"}`
-            : "contents"
-        }
-      >
-        <div
-          className={
-            head
-              ? `min-h-0 overflow-hidden transition-transform ${DOCUMENT_HEAD_TRANSITION} ${head.collapsed ? "-translate-y-4" : ""}`
-              : "contents"
-          }
-        >
-          <DocumentSlots slot="top" docId={id} />
-          {/* The body's column (editor-content.css: 720px blocks, 1rem padding; full width: 5rem
-              padding), so the text lines up. */}
-          <div className={`${pageColumnClass(fullWidth)} pt-12 in-data-collection:pt-3`}>
-            <TitleField
-              id={id}
-              inputRef={titleRef}
-              title={entry.document.title}
-              autoFocus={active && readTabState("focusTitle") === true}
-              onDone={() => {
-                app.setTabState(tabId, { focusTitle: null });
-                const editor = editorRef.current;
-                // Synchronously, so keys typed right after Enter land in the body (TipTap's focus
-                // command waits a frame).
-                if (editor && !editor.isDestroyed) {
-                  editor.commands.setTextSelection(1);
-                  editor.view.focus();
-                } else {
-                  // The editor is not there yet: focus it as soon as it is.
-                  focusOnCreate.current = true;
-                  scroller.current?.querySelector<HTMLElement>("[data-doc-content]")?.focus();
-                }
-              }}
+      {/* What scrolls. On a collection's page as wide as its widest part (a table), so that what is
+          pinned to the left (the head here, the bar of views) stays there however far the table is
+          scrolled sideways. Elsewhere these wrappers have no box. They are always there, so a page
+          that becomes a collection (or stops being one) keeps the same tree and its editor is not
+          remounted. */}
+      <div className={collection ? "flex w-max min-w-full shrink-0 grow flex-col" : "contents"}>
+        <div className={collection ? `${DOCUMENT_PINNED_X} shrink-0` : "contents"}>
+          {binding?.readOnly && (
+            <StatusBanner kind="info">You can view this page but not edit it.</StatusBanner>
+          )}
+          {file.conflict && file.conflict.at !== dismissedConflict && (
+            <ConflictBanner
+              docId={id}
+              conflict={file.conflict}
+              editorRef={editorRef}
+              onDone={() => setDismissedConflict(file.conflict?.at ?? null)}
             />
-            <DocumentSlots slot="header" docId={id} />
+          )}
+          <div data-doc-head="" className={collection ? "" : "contents"}>
+            <DocumentSlots slot="top" docId={id} />
+            {/* The body's column (editor-content.css: `--page-text-width`, 1rem padding; full
+                width: 5rem padding), so the text lines up. The title follows the text size, as
+                the body. */}
+            <div
+              className={`${pageColumnClass(fullWidth)} pt-[calc(var(--doc-rem)*3)] in-data-collection:pt-3`}
+            >
+              <TitleField
+                id={id}
+                inputRef={titleRef}
+                title={entry.document.title}
+                autoFocus={active && readTabState("focusTitle") === true}
+                onDone={() => {
+                  app.setTabState(tabId, { focusTitle: null });
+                  const editor = editorRef.current;
+                  // Synchronously, so keys typed right after Enter land in the body (TipTap's focus
+                  // command waits a frame).
+                  if (editor && !editor.isDestroyed) {
+                    editor.commands.setTextSelection(1);
+                    editor.view.focus();
+                  } else {
+                    // The editor is not there yet: focus it as soon as it is.
+                    focusOnCreate.current = true;
+                    scroller.current?.querySelector<HTMLElement>("[data-doc-content]")?.focus();
+                  }
+                }}
+              />
+              <DocumentSlots slot="header" docId={id} />
+            </div>
           </div>
         </div>
+        <DocumentScrollerProvider value={collection ? scroller : null}>
+          <DocumentSlots
+            slot="body"
+            docId={id}
+            fallback={
+              collab === "loading" ? (
+                // As in v1: the body this device has, read-only, until the collaborative document is
+                // loaded and takes its place (a few ms; a spinner there made every page jump).
+                <LydieEditor
+                  key="local"
+                  aria-label="Document content"
+                  content={content}
+                  editable={false}
+                  extensions={app.editor.extensions()}
+                  renderCodeBlockToolbar={(toolbar) => <CodeBlockToolbar {...toolbar} />}
+                  renderEmbed={({ target, onTargetChange }) => (
+                    <EmbedSlot target={target} sourceId={id} onTargetChange={onTargetChange} />
+                  )}
+                  fullWidth={fullWidth}
+                  className="grow"
+                />
+              ) : (
+                <LydieEditor
+                  key="live"
+                  aria-label="Document content"
+                  content={content}
+                  collab={
+                    binding
+                      ? {
+                          ydoc: binding.session.ydoc as never,
+                          awareness: binding.session.awareness,
+                          readOnly: binding.readOnly,
+                          user: binding.session.user,
+                        }
+                      : undefined
+                  }
+                  onCreate={onCreate}
+                  placeholder="Write something, or press / for commands"
+                  slashItems={slashItems(app)}
+                  filterSlashItems={(items, query) =>
+                    rankSlash(items, query, app.storage.get<SlashRecents>(SLASH_RECENTS) ?? {})
+                  }
+                  renderSlashMenu={(menu) => <CommandList aria-label="Insert block" {...menu} />}
+                  searchDocuments={searchDocuments}
+                  createSubPage={createSubPage}
+                  renderWikiLinkMenu={(menu) => (
+                    <CommandList
+                      aria-label="Link to document"
+                      emptyLabel="No matching documents"
+                      {...menu}
+                      items={menu.items.map((item) => ({
+                        // The `+` menu's "new page" entry can share its title with a hit.
+                        id: item.create ? `new:${item.target}` : item.target,
+                        title: item.title ?? item.target,
+                        ...(item.description ? { description: item.description } : {}),
+                        icon: <DocumentThumbnailIcon size="sm" />,
+                      }))}
+                    />
+                  )}
+                  onOpenWikiLink={(attrs) => void openWikiLink(attrs)}
+                  bubbleMenu={(editor) => <BubbleMenu editor={editor} docId={id} tabId={tabId} />}
+                  bubbleMenuWhenReadOnly={mayComment}
+                  dragHandle={(block) => <DragHandleGrip label={block?.label} />}
+                  addBlockButton={<AddBlockGlyph />}
+                  renderHandleHint={(hint) => <BlockHandleHint {...hint} />}
+                  renderTableHandle={(handle) => <TableHandleMenu {...handle} />}
+                  renderCodeBlockToolbar={(toolbar) => <CodeBlockToolbar {...toolbar} />}
+                  renderBlockMenu={(menu) => <BlockMenu app={app} menu={menu} />}
+                  extensions={[...app.editor.extensions(), titleShortcut]}
+                  renderEmbed={({ target, onTargetChange }) => (
+                    <EmbedSlot target={target} sourceId={id} onTargetChange={onTargetChange} />
+                  )}
+                  fullWidth={fullWidth}
+                  className="grow"
+                />
+              )
+            }
+          />
+        </DocumentScrollerProvider>
       </div>
-      <DocumentHeadProvider value={head}>
-        <DocumentSlots
-          slot="body"
-          docId={id}
-          fallback={
-            collab === "loading" ? (
-              // As in v1: the body this device has, read-only, until the collaborative document is
-              // loaded and takes its place (a few ms; a spinner there made every page jump).
-              <LydieEditor
-                key="local"
-                aria-label="Document content"
-                content={content}
-                editable={false}
-                extensions={app.editor.extensions()}
-                renderEmbed={({ target }) => <EmbedSlot target={target} sourceId={id} />}
-                fullWidth={fullWidth}
-                className="grow"
-              />
-            ) : (
-              <LydieEditor
-                key="live"
-                aria-label="Document content"
-                content={content}
-                collab={
-                  binding
-                    ? {
-                        ydoc: binding.session.ydoc as never,
-                        awareness: binding.session.awareness,
-                        readOnly: binding.readOnly,
-                        user: binding.session.user,
-                      }
-                    : undefined
-                }
-                onCreate={onCreate}
-                placeholder="Write something, or press / for commands"
-                slashItems={slashItems(app)}
-                filterSlashItems={(items, query) =>
-                  rankSlash(items, query, app.storage.get<SlashRecents>(SLASH_RECENTS) ?? {})
-                }
-                renderSlashMenu={(menu) => <CommandList aria-label="Insert block" {...menu} />}
-                searchDocuments={searchDocuments}
-                createSubPage={createSubPage}
-                renderWikiLinkMenu={(menu) => (
-                  <CommandList
-                    aria-label="Link to document"
-                    emptyLabel="No matching documents"
-                    {...menu}
-                    items={menu.items.map((item) => ({
-                      // The `+` menu's "new page" entry can share its title with a hit.
-                      id: item.create ? `new:${item.target}` : item.target,
-                      title: item.title ?? item.target,
-                      ...(item.description ? { description: item.description } : {}),
-                      icon: <DocumentThumbnailIcon size="sm" />,
-                    }))}
-                  />
-                )}
-                onOpenWikiLink={(attrs) => void openWikiLink(attrs)}
-                bubbleMenu={(editor) => <BubbleMenu editor={editor} docId={id} tabId={tabId} />}
-                bubbleMenuWhenReadOnly={mayComment}
-                dragHandle={(block) => <DragHandleGrip label={block?.label} />}
-                renderTableHandle={(handle) => <TableHandleMenu {...handle} />}
-                renderBlockMenu={(menu) => <BlockMenu app={app} menu={menu} />}
-                extensions={[...app.editor.extensions(), titleShortcut]}
-                renderEmbed={({ target }) => <EmbedSlot target={target} sourceId={id} />}
-                fullWidth={fullWidth}
-                className="grow"
-              />
-            )
-          }
-        />
-      </DocumentHeadProvider>
       {editor && !editor.isDestroyed && <EditorOverlays editor={editor} docId={id} tabId={tabId} />}
     </div>
   );
@@ -1072,12 +1078,20 @@ function TitleField({
   // What was typed since the last rename; null when it is written.
   const pending = useRef<string | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const latest = useRef({ title, value, mounted: true });
+  useLayoutEffect(() => {
+    latest.current = { title, value, mounted: true };
+  });
+  useEffect(
+    () => () => {
+      latest.current.mounted = false;
+    },
+    [],
+  );
 
   useEffect(() => {
     if (!focused.current) setValue(shown(title));
   }, [title]);
-
-  useAutosize(ref, value);
 
   useEffect(() => {
     if (autoFocus) ref.current?.focus();
@@ -1097,13 +1111,18 @@ function TitleField({
     }
     void ops.doc
       .rename({ id, title: trimmed }, { coalesce: `title:${id}`, label: "Rename document" })
-      .catch((error: unknown) =>
+      .catch((error: unknown) => {
         app.notify({
           title: "Could not rename",
           description: error instanceof Error ? error.message : String(error),
           kind: "error",
-        }),
-      )
+        });
+        // Back to the stored title, unless typing has moved on since.
+        const now = latest.current;
+        if (now.mounted && pending.current === null && cleanTitle(now.value) === trimmed) {
+          setValue(shown(now.title));
+        }
+      })
       .finally(() => clearTitleDraft(id, trimmed));
   };
   const flushRef = useRef(flush);
@@ -1153,7 +1172,7 @@ function TitleField({
         timer.current = setTimeout(() => flushRef.current(), RENAME_DELAY);
       }}
       onKeyDown={onKeyDown}
-      className="my-2 w-full resize-none overflow-hidden bg-transparent py-2 text-[1.75rem] leading-tight font-medium tracking-[-0.05rem] text-gray-950 outline-none placeholder:text-gray-300 in-data-collection:my-0 in-data-collection:text-[1.375rem] in-data-collection:tracking-[-0.03rem]"
+      className="my-[calc(var(--doc-rem)*0.5)] w-full resize-none overflow-hidden [field-sizing:content] bg-transparent py-[calc(var(--doc-rem)*0.5)] text-[length:calc(var(--doc-rem)*1.75)] leading-tight font-medium tracking-[calc(var(--doc-rem)*-0.05)] [font-family:var(--editor-font,inherit)] in-data-[editor-font=mono]:tracking-normal text-gray-950 outline-none placeholder:text-gray-300 in-data-collection:my-0 in-data-collection:text-[1.375rem] in-data-collection:tracking-[-0.03rem]"
     />
   );
 }

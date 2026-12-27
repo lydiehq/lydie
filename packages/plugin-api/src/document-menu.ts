@@ -21,27 +21,32 @@ export type DocumentMenuAction = "open-tab" | "open-split" | "new-child" | "rena
 type Contribution = Contributed<"documentMenu">;
 
 const PLUGIN_PREFIX = "plugin:";
+// Items that make something inside the document follow "New document inside".
+const NEW_GROUP = "new";
 const actionId = (m: Contribution) => `${PLUGIN_PREFIX}${m.pluginId}:${m.id}`;
 
 export function documentMenuItems(
   doc: DocumentRef,
   contributions: readonly Contribution[],
 ): ContextMenuItem[] {
+  const items = (list: readonly Contribution[]): ContextMenuItem[] =>
+    list.map((m) => ({
+      id: actionId(m),
+      label: documentMenuLabel(m, doc),
+      ...(m.icon ? { icon: m.icon } : {}),
+      ...(m.danger ? { danger: true } : {}),
+    }));
+  const shown = contributions
+    .filter((m) => !m.when || m.when(doc))
+    .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
   return [
     { id: "open-tab", label: "Open in new tab", icon: createElement(ExternalLinkRegular) },
     { id: "open-split", label: "Open to the right", icon: createElement(LayoutRightRegular) },
     { type: "separator", id: "s1" },
     { id: "new-child", label: "New document inside", icon: createElement(FileNewRegular) },
+    ...items(shown.filter((m) => m.group === NEW_GROUP)),
     { id: "rename", label: "Rename", icon: createElement(Pencil2Regular) },
-    ...contributions
-      .filter((m) => !m.when || m.when(doc))
-      .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
-      .map((m) => ({
-        id: actionId(m),
-        label: documentMenuLabel(m, doc),
-        ...(m.icon ? { icon: m.icon } : {}),
-        ...(m.danger ? { danger: true } : {}),
-      })),
+    ...items(shown.filter((m) => m.group !== NEW_GROUP)),
     { type: "separator", id: "s2" },
     { id: "delete", label: "Move to trash", icon: createElement(Delete2Regular), danger: true },
   ];

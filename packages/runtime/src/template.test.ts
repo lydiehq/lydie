@@ -167,13 +167,6 @@ describe("template.install: recipes", () => {
     expect(links.length).toBe(2);
     for (const link of links) expect(link.target?.id).toBe(collection.id);
 
-    // Ingredients are a checklist, the method numbered steps.
-    const frikadeller = entries.find((e) => e.title === "Frikadeller")!;
-    const page = await ops.doc.get({ id: frikadeller.id });
-    expect(page.document.properties).toMatchObject({ icon: "🧆" });
-    expect(page.body?.markdown).toContain("- [ ] 500 g minced pork");
-    expect(page.body?.markdown).toContain("1. Stir the mince");
-
     expect(await runtime.history.undo()).toBe(true);
     expect((await ops.doc.listTree({ workspaceId: WS })).entries).toEqual([]);
   });

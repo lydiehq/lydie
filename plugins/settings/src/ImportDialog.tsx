@@ -2,7 +2,7 @@
 // them, reading them into a plan (with a summary of what comes in), writing it with `runImport`,
 // and what did not carry over. Rendered by the settings page, not opened as an overlay, which
 // would close Settings.
-import { useApp } from "@lydie/plugin-api";
+import { plural, useApp } from "@lydie/plugin-api";
 import type { ImporterDef } from "@lydie/plugin-api";
 import { runImport, skipUnattachable } from "@lydie/plugin-api/import";
 import type {
@@ -12,11 +12,10 @@ import type {
   ImportRunProgress,
   ImportWarning,
 } from "@lydie/plugin-api/import";
-import { Button, Dialog, Heading, Modal, ProgressBar } from "@lydie/plugin-api/ui";
-import { useRef, useState } from "react";
-import type { DragEvent } from "react";
+import { Button, Dialog, DropZone, Heading, Modal, ProgressBar } from "@lydie/plugin-api/ui";
+import { useEffect, useRef, useState } from "react";
 
-import { describePlan, phaseLabel, plural } from "./import-summary.ts";
+import { describePlan, phaseLabel } from "./import-summary.ts";
 
 type Step =
   | { kind: "pick" }
@@ -69,8 +68,9 @@ export function ImportDialog({ importer, close }: { importer: ImporterDef; close
   const app = useApp();
   const [step, setStep] = useState<Step>({ kind: "pick" });
   const [error, setError] = useState<string | null>(null);
-  const [dragging, setDragging] = useState(false);
   const abort = useRef<AbortController | null>(null);
+  // Nothing keeps writing once the dialog is gone.
+  useEffect(() => () => abort.current?.abort(), []);
   const busy = step.kind === "reading" || step.kind === "running";
   const synced = app.workspace.mode === "synced";
 
@@ -85,7 +85,13 @@ export function ImportDialog({ importer, close }: { importer: ImporterDef; close
       const plan = await importer.read(files, {
         app,
         signal: controller.signal,
-        onProgress: (progress) => setStep({ kind: "reading", progress }),
+        // Only while still reading: a late report does not bring the step back.
+        onProgress: (progress) =>
+          setStep((current) =>
+            current.kind === "reading" && abort.current === controller && !controller.signal.aborted
+              ? { kind: "reading", progress }
+              : current,
+          ),
       });
       if (!plan.pages.length) throw new Error("There is nothing to import in these files.");
       // Shortcuts, programs, OS junk and (in a cloud workspace) types the core refuses are left
@@ -108,7 +114,12 @@ export function ImportDialog({ importer, close }: { importer: ImporterDef; close
     try {
       const result = await runImport(app, plan, {
         signal: controller.signal,
-        onProgress: (progress) => setStep({ kind: "running", plan, progress }),
+        onProgress: (progress) =>
+          setStep((current) =>
+            current.kind === "running" && current.plan === plan && !controller.signal.aborted
+              ? { kind: "running", plan, progress }
+              : current,
+          ),
       });
       setStep({ kind: "done", result });
     } catch (e) {
@@ -123,12 +134,6 @@ export function ImportDialog({ importer, close }: { importer: ImporterDef; close
     close();
     app.overlays.close("settings");
     app.openDoc(id);
-  };
-
-  const onDrop = (event: DragEvent) => {
-    event.preventDefault();
-    setDragging(false);
-    void read([...event.dataTransfer.files]);
   };
 
   return (
@@ -149,15 +154,15 @@ export function ImportDialog({ importer, close }: { importer: ImporterDef; close
             {importer.instructions && (
               <div className="text-sm text-gray-600">{importer.instructions}</div>
             )}
-            <div
+            <DropZone
               data-testid="import-drop"
-              onDragOver={(event) => {
-                event.preventDefault();
-                setDragging(true);
-              }}
-              onDragLeave={() => setDragging(false)}
-              onDrop={onDrop}
-              className={`flex flex-col items-center gap-2 rounded-lg border border-dashed px-4 py-6 text-center text-sm text-gray-600 ${dragging ? "border-gray-950/30 bg-gray-950/4" : "border-gray-950/15"}`}
+              aria-label="Drop the file here"
+              onDrop={(event) =>
+                void Promise.all(
+                  event.items.flatMap((item) => (item.kind === "file" ? [item.getFile()] : [])),
+                ).then(read)
+              }
+              className="flex flex-col items-center gap-2 rounded-lg border border-dashed border-gray-950/15 px-4 py-6 text-center text-sm text-gray-600 drop-target:border-gray-950/30 drop-target:bg-gray-950/4"
             >
               <span>Drop the file here, or</span>
               <Button
@@ -167,7 +172,7 @@ export function ImportDialog({ importer, close }: { importer: ImporterDef; close
               >
                 Choose file…
               </Button>
-            </div>
+            </DropZone>
           </>
         )}
 

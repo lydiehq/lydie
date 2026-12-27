@@ -1,15 +1,10 @@
 import { useRef } from "react";
 import type { ReactNode } from "react";
-import {
-  Menu as AriaMenu,
-  MenuItem as AriaMenuItem,
-  Popover as AriaPopover,
-} from "react-aria-components";
+import { Menu as AriaMenu, Popover as AriaPopover } from "react-aria-components";
 import { createPortal } from "react-dom";
-import { twMerge } from "tailwind-merge";
 
 import { Separator } from "../layout/Separator";
-import { dropdownItemStyles } from "./ListBox";
+import { MenuItem } from "./Menu";
 
 export type ContextMenuItem =
   | { type: "separator"; id: string }
@@ -77,36 +72,18 @@ export function ContextMenu({ position, items, onAction, onClose, label = "Actio
         >
           {items.map((item) =>
             "label" in item ? (
-              <AriaMenuItem
+              <MenuItem
                 key={item.id}
                 id={item.id}
                 textValue={item.label}
-                className={(state) =>
-                  dropdownItemStyles({
-                    ...state,
-                    className: twMerge(
-                      item.danger && "text-red-600",
-                      item.icon ? "gap-2 pr-2" : undefined,
-                    ),
-                  })
-                }
+                icon={item.icon}
+                danger={item.danger}
               >
-                {item.icon && (
-                  <span
-                    aria-hidden
-                    className={twMerge(
-                      "flex size-4 shrink-0 items-center justify-center [&_svg]:size-4",
-                      item.danger ? "text-red-600" : "text-gray-500",
-                    )}
-                  >
-                    {item.icon}
-                  </span>
-                )}
                 <span className="grow">{item.label}</span>
                 {item.shortcut && (
                   <span className="ml-4 text-xs text-gray-400">{item.shortcut}</span>
                 )}
-              </AriaMenuItem>
+              </MenuItem>
             ) : (
               <Separator key={item.id} className="mx-1 my-1" />
             ),

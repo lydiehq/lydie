@@ -11,7 +11,7 @@
 //   write   handleEvents(): for every document an operation touched, make the file match the
 //           database (create, write, rename/move with link rewriting, trash, restore, purge).
 //   merge   open documents (S2): external edits are reconciled with the editor's state.
-import { fromFileValue, isLydieError, toFileValue } from "@lydie/contract";
+import { fromFileValue, isLydieError, isUuid, toFileValue } from "@lydie/contract";
 import type {
   Actor,
   Attachment,
@@ -31,6 +31,7 @@ import {
   bodyVersion,
   linkKey,
   propertyLinks,
+  reconcileTwoWay,
   relationKeysOf,
   resolveLink,
   scheduleBlobCollection,
@@ -38,7 +39,7 @@ import {
   uuid,
 } from "@lydie/runtime";
 import type { BlobEntry, DbRead, Extracted, LinkRow, Runtime } from "@lydie/runtime";
-import type { FileIndexEntry, Store } from "@lydie/store";
+import type { DocWithBody, FileIndexEntry, Store } from "@lydie/store";
 import { generateKeyBetween, generateNKeysBetween } from "fractional-indexing";
 
 import { dominantEol, extractBody, fitBody, mergeFrontmatter, readContent } from "./content.ts";
@@ -48,14 +49,14 @@ import {
   baseDefinitionOf,
   baseFileFor,
   baseIdOf,
+  baseTargetOf,
   obsidianTypes,
   sameDefinition,
 } from "./databases.ts";
-import { defaultExtractWorker, ExtractPool } from "./extract-pool.ts";
-import type { ExtractWorker } from "./extract-pool.ts";
+import type { StartExtractPool } from "./extract-pool.ts";
 import { exists, isDirectory, readFileState } from "./files.ts";
 import type { FileRead, VaultFiles } from "./files.ts";
-import { sha256 } from "./hash.ts";
+import { hashOf } from "./hash.ts";
 import { assignId, defaultId, deriveId } from "./ids.ts";
 import { VaultMeta } from "./meta.ts";
 import type { AttachmentRecord } from "./meta.ts";
@@ -115,6 +116,9 @@ type Entry = {
   fmId: boolean;
   mtime: number;
   size: number;
+  // The file's identity on disk where the port has one (`VaultStat.id`): a file another program
+  // edited and moved before the bridge saw either is still this document.
+  fileId?: string;
   // Last agreed file text: the base for three-way merges.
   lca: string | null;
   trashed: boolean;
@@ -122,7 +126,14 @@ type Entry = {
   stale?: boolean;
 };
 
-type Read = { text: string; hash: string; content: FileContent; mtime: number; size: number };
+type Read = {
+  text: string;
+  hash: string;
+  content: FileContent;
+  mtime: number;
+  size: number;
+  fileId?: string;
+};
 
 type Observed = DiskEntry & { read?: Read | null };
 
@@ -168,17 +179,24 @@ export type BridgeOptions = {
   // The actor that editor saves run as.
   actor: Actor;
   onError?: (error: unknown) => void;
-  // Threads for the index's Markdown extraction: see `OpenVaultOptions.extractWorker`.
-  extractWorker?: ExtractWorker | null;
+  // Extracts many bodies off this thread while indexing (`extract-pool.ts`). Without it, here.
+  extractPool?: StartExtractPool;
 };
 
 // `base`: the last agreed text of an open document; `parsed`: its parse once known, the original
-// of the next save (parsing a large note is most of a save's cost).
-type Session = { id: string; handle: DocumentHandle; base: string; parsed: ParseResult | null };
+// of the next save (parsing a large note is most of a save's cost). `ended`: closed, or its
+// document went away; it saves nothing more.
+type Session = {
+  id: string;
+  handle: DocumentHandle;
+  base: string;
+  parsed: ParseResult | null;
+  ended: boolean;
+};
 
 // Operations whose files are written together (see handleEvents). `ids` has each operation's
-// documents, repeats included: one `pending` count each.
-type WriteBatch = { events: LydieEvent[]; ids: string[]; done: Promise<void> };
+// documents, repeats included: one `pending` count each (`bases`: its databases, `pendingBases`).
+type WriteBatch = { events: LydieEvent[]; ids: string[]; bases: string[]; done: Promise<void> };
 
 // A document and its body (null: none; undefined: not read).
 type Row = { document: Document; body?: DocumentBody | null };
@@ -228,7 +246,8 @@ export class Bridge {
   private watcher: FolderWatcher | null = null;
   // What the watcher reported and the queue has not come to yet.
   private reported: WatchBatch | null = null;
-  private readonly sessions = new Map<string, Session>();
+  // Open documents by document id: several windows can have one open.
+  private readonly sessions = new Map<string, Set<Session>>();
   // Bytes no attachment uses any more, by SHA-256: their file in the vault and when they were
   // released. The blob collector deletes them (Blob.list/delete); a new attachment with the same
   // bytes takes the file back (placeAttachment). In memory only: after a restart such a file stays
@@ -239,6 +258,11 @@ export class Bridge {
   private readonly schemas = new Map<string, DatabaseProperty[]>();
   // Databases whose .base file must be (re)written, with the file name it had before a move.
   private readonly baseDirty = new Map<string, string | undefined>();
+  // Databases whose .base file is not `<Folder>/<Folder>.base` but one found elsewhere whose
+  // filter names the folder: it is read and written where it is. Found again on every open.
+  private readonly basePaths = new Map<string, string>();
+  // The .base files at the top of the vault, as the last scan of the whole folder found them.
+  private rootBases: string[] = [];
   // `lydie.id`s whose relations are being followed (`retargetTo`), so two databases that relate to
   // each other are read again once.
   private readonly retargeting = new Set<string>();
@@ -251,8 +275,15 @@ export class Bridge {
   private types: Record<string, string> = {};
   // Documents with committed operations whose files are not written yet (count per document).
   private readonly pending = new Map<string, number>();
+  // The same for databases' .base files (`database.changed`).
+  private readonly pendingBases = new Map<string, number>();
+  // Documents whose files could not be written (the write failed): still ahead of the folder, so
+  // disk never overwrites them, and written again with the next batch.
+  private readonly unwritten = new Set<string>();
   // Operations' writes waiting for the queue; later operations join them.
   private waiting: WriteBatch | null = null;
+  // The `pending` counts of the batch being written: what goes beyond them committed after it.
+  private writing: Map<string, number> | null = null;
   private readonly unpersisted = new Set<Entry>();
   // Counts syncPaths runs: what was read before one may be out of date.
   private rescans = 0;
@@ -261,6 +292,13 @@ export class Bridge {
   // events; null until a rescan first needs it, then built from the rows (see resolveRowLinks).
   private rowLinks: { byName: Map<string, Set<string>>; ofRow: Map<string, string[]> } | null =
     null;
+  // Rows the bridge's own operations changed, with their properties as last changed: the file of a
+  // row whose two-way relation the runtime updated must be written (the bridge writes no file for
+  // its own operations). Rows whose file was just applied are taken out again.
+  private readonly synced = new Map<string, Properties>();
+  // Two-way relation values read from files edited elsewhere in this rescan (rows whose values
+  // changed): when several rows changed, links either end lists are kept (unionEdits).
+  private readonly relationEdits = new Map<string, Properties>();
   private readonly statusListeners = new Set<(status: VaultStatus) => void>();
   private readonly changeListeners = new Set<(change: ExternalChange) => void>();
   private readonly conflictListeners = new Set<(conflict: FileConflict) => void>();
@@ -405,7 +443,7 @@ export class Bridge {
       path: entry.file ? filePath(entry.key) : `${entry.key}/`,
       mtime: entry.mtime,
       size: entry.size,
-      hash: `${INDEX_VERSION}:${entry.fmId ? "f" : "-"}:${entry.hash}`,
+      hash: `${INDEX_VERSION}:${entry.fmId ? "f" : "-"}:${entry.hash}${entry.fileId ? `:${entry.fileId}` : ""}`,
       lca: entry.lca,
       indexedAt: new Date().toISOString(),
     };
@@ -423,7 +461,7 @@ export class Bridge {
   private fromRow(row: FileIndexEntry): Entry {
     const dirOnly = row.path.endsWith("/");
     const key = dirOnly ? row.path.slice(0, -1) : row.path.replace(/\.md$/, "");
-    const [version, fm, hash = ""] = row.hash.split(":");
+    const [version, fm, hash = "", ...fileId] = row.hash.split(":");
     return {
       id: row.id,
       key,
@@ -433,6 +471,7 @@ export class Bridge {
       fmId: fm === "f",
       mtime: row.mtime,
       size: row.size,
+      ...(fileId.length ? { fileId: fileId.join(":") } : {}),
       lca: row.lca,
       trashed: isTrashKey(key),
       stale: version !== INDEX_VERSION,
@@ -462,6 +501,9 @@ export class Bridge {
       e.key = rebase(e.key, from, to);
       e.trashed = isTrashKey(e.key);
       this.keyed(e);
+    }
+    for (const [id, path] of this.basePaths) {
+      if (isUnder(path, from)) this.basePaths.set(id, rebase(path, from, to));
     }
     return moved;
   }
@@ -497,13 +539,15 @@ export class Bridge {
   // read by it or reported, and applied after it. Both are the first task on the queue, so
   // everything queued meanwhile (watcher batches, operations' writes, open documents, rescans)
   // waits for them.
-  async open(options: { watch: boolean }): Promise<IndexReport> {
+  // `after`: the task holds the queue from now but starts once this settles.
+  async open(options: { watch: boolean; after?: Promise<unknown> }): Promise<IndexReport> {
     if (!this.loaded) await this.load();
     let report: IndexReport;
     // A folder that cannot be watched is still indexed, then opening fails.
     let unwatched: { error: unknown } | null;
     try {
       [report, unwatched] = await this.queue.run(async () => {
+        await options.after?.catch(() => {});
         const failed = options.watch
           ? await this.startWatching().then(
               () => null,
@@ -516,7 +560,8 @@ export class Bridge {
       });
     } catch (error) {
       this.fail(error);
-      this.setStatus({ state: "error" });
+      // A close that came meanwhile has the last word.
+      if (!this.closed) this.setStatus({ state: "error" });
       await this.stopWatching().catch((e: unknown) => this.onError(e));
       throw error;
     }
@@ -528,7 +573,11 @@ export class Bridge {
       { db: this.store.ports.db, blob: this.blob },
       { onError: (error) => this.onError(error) },
     );
-    if (unwatched) throw unwatched.error;
+    if (unwatched) {
+      const { error } = unwatched;
+      this.setStatus({ error: error instanceof Error ? error.message : String(error) });
+      throw error;
+    }
     if (options.watch) this.setStatus({ watching: true });
     return report;
   }
@@ -555,8 +604,7 @@ export class Bridge {
     void this.queue
       .run(async () => {
         this.reported = null;
-        // Nothing to compare the folder with when indexing it failed.
-        if (this.indexed) await this.syncPaths(batch.rescan ? [""] : [...batch.paths]);
+        await this.syncPaths(batch.rescan ? [""] : [...batch.paths]);
       })
       .catch((error: unknown) => this.fail(error));
   }
@@ -579,8 +627,7 @@ export class Bridge {
     this.blobCollection = null;
     await this.stopWatching();
     await this.queue.idle();
-    for (const session of this.sessions.values()) session.handle.onClosed?.("deleted");
-    this.sessions.clear();
+    for (const id of [...this.sessions.keys()]) this.endSessions(id);
     this.setStatus({ state: "closed", watching: false });
   }
 
@@ -589,7 +636,14 @@ export class Bridge {
     const started = performance.now();
     this.setStatus({ state: "indexing", indexed: 0, total: 0 });
     const ws = this.workspaceId;
-    const scanFolder = () => scan(this.files, "", { excluded: this.excluded, cleanTemp: true });
+    const scanFolder = () => {
+      this.rootBases = [];
+      return scan(this.files, "", {
+        excluded: this.excluded,
+        cleanTemp: true,
+        rootBases: this.rootBases,
+      });
+    };
     const [firstScan, trashDisk, rows, docs] = await Promise.all([
       scanFolder(),
       scan(this.files, TRASH_DIR, { excluded: () => false }),
@@ -642,6 +696,10 @@ export class Bridge {
     const touched: Entry[] = [];
     const apply = (entry: Entry, obs: Observed, read: Read | null | undefined) => {
       const previousKey = entry.key;
+      // A moved entry leaves its old key (links to it there no longer resolve).
+      if (previousKey !== obs.key && this.byKey.get(previousKey) === entry.id) {
+        this.byKey.delete(previousKey);
+      }
       entry.key = obs.key;
       entry.dir = obs.dir;
       entry.trashed = isTrashKey(obs.key);
@@ -651,11 +709,13 @@ export class Bridge {
         entry.hash = read.hash;
         entry.mtime = read.mtime;
         entry.size = read.size;
+        entry.fileId = read.fileId;
         entry.lca = read.text;
         contents.set(entry.id, read.content);
       } else if (obs.file) {
         entry.mtime = obs.file.mtime;
         entry.size = obs.file.size;
+        entry.fileId = obs.file.id;
       } else {
         entry.file = false;
         entry.hash = "";
@@ -668,7 +728,12 @@ export class Bridge {
       touched.push(entry);
     };
     for (const p of [...plan.same, ...trashPlan.same]) {
-      if (p.changed || p.entry.mtime !== p.obs.file?.mtime || p.entry.dir !== p.obs.dir) {
+      if (
+        p.changed ||
+        p.entry.mtime !== p.obs.file?.mtime ||
+        p.entry.dir !== p.obs.dir ||
+        p.entry.fileId !== p.obs.file?.id
+      ) {
         apply(p.entry, p.obs, p.obs.read);
       }
     }
@@ -729,11 +794,10 @@ export class Bridge {
     const retitled: Document[] = [];
     await this.store.ports.db.write(async (tx) => {
       const purge = [...dbDocs.keys()].filter((id) => !desired.has(id));
-      if (purge.length && tx.docs.purge) await tx.docs.purge(purge);
+      if (purge.length) await tx.docs.purge(purge);
       // New documents in one statement where the store can (a first open inserts them all).
       const fresh = [...desired.values()].filter((doc) => !dbDocs.has(doc.id));
-      if (tx.docs.insertMany) await tx.docs.insertMany(fresh);
-      else for (const doc of fresh) await tx.docs.insert(doc);
+      await tx.docs.insertMany!(fresh);
       created += fresh.length;
       retitled.push(...fresh);
       for (const doc of desired.values()) {
@@ -765,9 +829,7 @@ export class Bridge {
     // Many bodies are extracted on other threads, a few chunks ahead of the one being written:
     // enough to keep the threads busy, few enough that the extracts are not all held at once.
     const texts = bodies.map(([, content]) => content.body);
-    const workers =
-      this.options.extractWorker === undefined ? defaultExtractWorker : this.options.extractWorker;
-    const pool = workers ? ExtractPool.start(workers, texts) : null;
+    const pool = this.options.extractPool?.(texts) ?? null;
     const extracts: (() => Promise<Extracted[]>)[] = [];
     const schedule = (i: number) => {
       if (i >= texts.length) return;
@@ -824,34 +886,22 @@ export class Bridge {
             order: b.order,
           }));
         await this.store.ports.db.write(async (tx) => {
-          // A chunk in a few statements where the store can: per-row statements are round trips to
-          // the database worker, which dominated a first open.
-          const { bodies: b, links: l, blocks: k } = tx;
-          if (b.putMany && l.replaceFromMany && k?.replaceForMany) {
-            await b.putMany(
-              prepared.map(({ id, content, doc }) => ({
-                id,
-                workspaceId: ws,
-                body: { markdown: content.body, version: bodyVersion(content.body) },
-                updatedAt: doc.updatedAt,
-              })),
-            );
-            await l.replaceFromMany(prepared.map(({ id, links }) => ({ sourceId: id, links })));
-            await k.replaceForMany(
-              prepared.map(({ id, x }) => ({
-                docId: id,
-                workspaceId: ws,
-                blocks: blocksOf(id, x),
-              })),
-            );
-            return;
-          }
-          for (const { id, content, x, links, doc } of prepared) {
-            const markdown = content.body;
-            await b.put(id, ws, { markdown, version: bodyVersion(markdown) }, doc.updatedAt);
-            await l.replaceFrom(id, links);
-            await k?.replaceFor(id, ws, blocksOf(id, x));
-          }
+          // A chunk in a few statements: per-row statements are round trips to the database
+          // worker, which dominated a first open.
+          await tx.bodies.putMany!(
+            prepared.map(({ id, content, doc }) => ({
+              id,
+              workspaceId: ws,
+              body: { markdown: content.body, version: bodyVersion(content.body) },
+              updatedAt: doc.updatedAt,
+            })),
+          );
+          await tx.links.replaceFromMany!(
+            prepared.map(({ id, links }) => ({ sourceId: id, links })),
+          );
+          await tx.blocks!.replaceForMany!(
+            prepared.map(({ id, x }) => ({ docId: id, workspaceId: ws, blocks: blocksOf(id, x) })),
+          );
         });
         this.setStatus({ indexed: Math.min(i + chunk, bodies.length) });
       }
@@ -864,14 +914,13 @@ export class Bridge {
       const targets = retitled
         .filter((d) => !d.deletedAt)
         .map((d) => ({ key: linkKey(d.title), targetId: d.id }));
-      await this.store.ports.db.write(async (tx) => {
-        if (tx.links.resolveDanglingMany) await tx.links.resolveDanglingMany(ws, targets);
-        else for (const t of targets) await tx.links.resolveDangling(ws, t.key, t.targetId);
-      });
+      await this.store.ports.db.write((tx) => tx.links.resolveDanglingMany!(ws, targets));
     }
 
     await this.indexAttachments();
-    await this.indexDatabases(disk, contents, trashDisk);
+    await this.indexDatabases(disk, contents, trashDisk, dbDocs);
+    await this.relinkMoved(plan.moved.map((p) => p.entry));
+    await this.flushSynced();
     await this.forget(removed.map((e) => e.id));
     await this.persist(touched);
     for (const key of Object.keys(this.meta.files.ids)) {
@@ -965,7 +1014,8 @@ export class Bridge {
     known: Entry[],
     observed: Map<string, DiskEntry>,
     taken: Set<string>,
-    progress: { n: number },
+    // The index's progress, reported in the status; null for a rescan.
+    progress: { n: number } | null,
     idFor?: (key: string) => string | null,
     // Files read for an earlier plan, by key: not read again while unchanged.
     reads?: Map<string, Read>,
@@ -991,8 +1041,10 @@ export class Bridge {
         if (d.file) toRead.push(obs);
       }
     }
-    progress.n += toRead.length;
-    this.setStatus({ total: progress.n });
+    if (progress) {
+      progress.n += toRead.length;
+      this.setStatus({ total: progress.n });
+    }
     let done = 0;
     await mapLimit(toRead, 32, async (obs) => {
       const earlier = reads?.get(obs.key);
@@ -1010,10 +1062,11 @@ export class Bridge {
           content: readContent(state.text),
           mtime: state.mtime,
           size: state.size,
+          ...(state.id !== undefined ? { fileId: state.id } : {}),
         };
         reads?.set(obs.key, obs.read);
       }
-      if (++done % 200 === 0) this.setStatus({ indexed: done });
+      if (progress && ++done % 200 === 0) this.setStatus({ indexed: done });
     });
 
     for (const p of same) {
@@ -1058,6 +1111,14 @@ export class Bridge {
       const id = idFor?.(obs.key) ?? this.meta.files.ids[obs.key] ?? obs.read?.content.id ?? null;
       const entry = id ? gone.get(id) : undefined;
       if (entry) pair(entry, obs, true);
+    }
+    // A note without an `id:` that another program edited and moved before the bridge saw either:
+    // nothing but the file itself says which document it is.
+    const byFile = new Map<string, Entry>();
+    for (const e of gone.values()) if (e.file && e.fileId) byFile.set(e.fileId, e);
+    for (const obs of [...remaining]) {
+      const entry = obs.read?.fileId ? byFile.get(obs.read.fileId) : undefined;
+      if (entry && !obs.read?.content.id && gone.has(entry.id)) pair(entry, obs, true);
     }
     // Folders follow their contents: walk up from each moved pair while both sides are unpaired
     // folders at the same relative position.
@@ -1110,6 +1171,7 @@ export class Bridge {
     disk: Map<string, DiskEntry>,
     contents: Map<string, FileContent>,
     trashDisk: Map<string, DiskEntry>,
+    before: ReadonlyMap<string, Document>,
   ): Promise<void> {
     const listed = (
       (await this.runtime.execute("database.list", { workspaceId: this.workspaceId })) as {
@@ -1117,18 +1179,26 @@ export class Bridge {
       }
     ).databases;
     const found = new Set<string>();
-    for (const [key, d] of disk) {
-      if (!d.bases?.length) continue;
-      const entry = this.entryAt(key);
-      if (!entry || entry.trashed) continue;
-      const name = await this.pickBase(entry, d.bases);
-      if (!name) continue;
+    const apply = async (entry: Entry, path: string) => {
       found.add(entry.id);
       try {
-        await this.baseFromDisk(entry, name);
+        await this.baseFromDisk(entry, path);
       } catch (error) {
         this.onError(error);
       }
+    };
+    this.basePaths.clear();
+    const strays = [...this.rootBases];
+    for (const [key, d] of disk) {
+      if (!d.bases?.length) continue;
+      const entry = this.entryAt(key);
+      const own = entry && !entry.trashed ? await this.pickBase(entry, d.bases) : null;
+      for (const name of d.bases) if (name !== own) strays.push(joinKey(key, name));
+      if (entry && own) await apply(entry, joinKey(key, own));
+    }
+    for (const path of strays.sort()) {
+      const entry = await this.adoptBase(path, found);
+      if (entry) await apply(entry, path);
     }
     for (const { id } of listed) {
       const entry = this.entries.get(id);
@@ -1187,7 +1257,130 @@ export class Bridge {
         }
       });
     }
+    try {
+      await this.reconcilePairs(contents, before);
+    } catch (error) {
+      this.onError(error);
+    }
     await this.flushBases();
+  }
+
+  // After an index, both ends of every two-way relation agree (the runtime's reconcileTwoWay): a
+  // relation value edited elsewhere since the last index drives the other end (`before`: the
+  // database as it was), and the rest is a union, which also repairs pairs left one-sided. One read
+  // per database; only rows that change are written (their files by flushSynced).
+  private async reconcilePairs(
+    contents: ReadonlyMap<string, FileContent>,
+    before: ReadonlyMap<string, Document>,
+  ): Promise<void> {
+    const pairs = new Map<string, { forward: DatabaseProperty; reverse: DatabaseProperty }>();
+    for (const props of this.schemas.values()) {
+      for (const p of props) {
+        const relation = p.type === "relation" ? p.config.relation : undefined;
+        if (!relation?.twoWay || !relation.reversePropertyId) continue;
+        const r = this.schemas
+          .get(relation.databaseId)
+          ?.find((x) => x.id === relation.reversePropertyId);
+        if (r?.type !== "relation" || r.config.relation?.databaseId !== p.databaseId) continue;
+        const key = [p.id, r.id].sort().join(" ");
+        if (!pairs.has(key)) pairs.set(key, { forward: p, reverse: r });
+      }
+    }
+    const rowsOf = new Map<string, Document[]>();
+    const read = async (databaseId: string) => {
+      let rows = rowsOf.get(databaseId);
+      if (!rows) {
+        rows = await this.store.ports.db.read((tx) =>
+          tx.docs.children(this.workspaceId, databaseId),
+        );
+        rowsOf.set(databaseId, rows);
+      }
+      return rows;
+    };
+    for (const pair of pairs.values()) {
+      const { forward, reverse } = pair;
+      const own = await read(forward.databaseId);
+      const rows =
+        forward.databaseId === reverse.databaseId
+          ? own
+          : [...own, ...(await read(reverse.databaseId))];
+      const changed = new Map<string, Properties>();
+      for (const row of rows) {
+        if (!contents.has(row.id)) continue;
+        const was = before.get(row.id)?.properties ?? {};
+        for (const p of [forward, reverse]) {
+          if (row.parentId !== p.databaseId) continue;
+          if (
+            JSON.stringify(listOf(was[p.key])) !== JSON.stringify(listOf(row.properties[p.key]))
+          ) {
+            changed.set(row.id, was);
+          }
+        }
+      }
+      const out = reconcileTwoWay(pair, rows, changed);
+      if (out.size === 0) continue;
+      const parents = new Map(rows.map((r) => [r.id, r.parentId]));
+      const updates = new Map<string, { rowId: string; set: Properties; unset: string[] }[]>();
+      for (const [rowId, values] of out) {
+        const parentId = parents.get(rowId)!;
+        const set: Properties = {};
+        const unset: string[] = [];
+        for (const [key, value] of Object.entries(values)) {
+          const p = key === forward.key && parentId === forward.databaseId ? forward : reverse;
+          if (value === null) unset.push(p.id);
+          else set[p.id] = value;
+        }
+        const list = updates.get(parentId!) ?? [];
+        list.push({ rowId, set, unset });
+        updates.set(parentId!, list);
+      }
+      for (const [databaseId, list] of updates) {
+        await this.exec("database.setValues", { databaseId, updates: list, exact: true });
+        rowsOf.delete(databaseId);
+      }
+    }
+  }
+
+  // Writes the files of rows that the bridge's own operations changed through a two-way relation
+  // (`synced`). A file that already says the same is not written.
+  private async flushSynced(): Promise<void> {
+    for (let round = 0; round < 3 && this.synced.size > 0; round++) {
+      const ids = [...this.synced.keys()];
+      this.synced.clear();
+      const placed: Placed[] = [];
+      for (const id of ids) {
+        const entry = this.entries.get(id);
+        if (!entry || entry.trashed || this.isPending(id)) continue;
+        placed.push({ entry, created: false, isDatabase: this.schemas.has(id) });
+      }
+      await this.writeContents(placed, new Set(placed.map((p) => p.entry.id)));
+    }
+    this.synced.clear();
+  }
+
+  // Rows whose two-way relation values were edited elsewhere in one rescan: a link either edited
+  // end lists stays (reconcileTwoWay's rule), whichever file was applied first. Each row is read as
+  // the previous ones' changes left it.
+  private async unionEdits(): Promise<void> {
+    const edits = [...this.relationEdits];
+    this.relationEdits.clear();
+    if (edits.length < 2) return;
+    for (const [id, values] of edits) {
+      const row = await this.store.getDoc(id, { includeBody: false });
+      if (!row || row.document.deletedAt) continue;
+      const set: Properties = {};
+      for (const [key, value] of Object.entries(values)) {
+        const now = listOf(row.document.properties[key]);
+        const union = [...now, ...listOf(value).filter((x) => !now.includes(x))];
+        if (union.length > now.length) set[key] = union;
+      }
+      if (Object.keys(set).length === 0) continue;
+      try {
+        await this.exec("doc.setProperties", { id, set });
+      } catch (error) {
+        this.onError(error);
+      }
+    }
   }
 
   // Databases in the trash (a rebuilt index): their folder in `.trash/` still holds the .base file.
@@ -1209,7 +1402,7 @@ export class Bridge {
       if (!deletedAt) continue;
       await this.store.ports.db.write((tx) => tx.docs.update(entry.id, { deletedAt: null }));
       try {
-        await this.baseFromDisk(entry, name);
+        await this.baseFromDisk(entry, joinKey(entry.key, name));
       } catch (error) {
         this.onError(error);
       } finally {
@@ -1220,14 +1413,41 @@ export class Bridge {
     }
   }
 
-  // The .base file of a database folder: `<Folder>.base`, or (after the folder was renamed by
-  // another program) a .base file naming this document in `lydie.id`.
+  // The .base file of a database folder among the names in it: `<Folder>.base`, or (after the
+  // folder was renamed by another program) the file named after the folder it still names, with
+  // this document in `lydie.id`. Any other file is one to adopt where it is (`adoptBase`).
   private async pickBase(entry: Entry, names: readonly string[]): Promise<string | null> {
     const canonical = baseFileFor(entry.key);
     if (names.includes(canonical)) return canonical;
     for (const name of names) {
       const text = await this.readText(joinKey(entry.key, name));
-      if (text !== null && baseIdOf(text) === entry.id) return name;
+      if (text === null) continue;
+      const { id, folder } = baseTargetOf(text);
+      if (id === entry.id && (folder === null || baseFileFor(folder) === name)) return name;
+    }
+    return null;
+  }
+
+  private basePathOf(entry: Entry): string {
+    return this.basePaths.get(entry.id) ?? joinKey(entry.key, baseFileFor(entry.key));
+  }
+
+  // The folder a .base file outside its place is the database of, if it may be: the live folder
+  // its `lydie.id` names, else the one its filter names, whichever has no file yet (`claimed`:
+  // found in this pass). The file is not moved or renamed.
+  private async adoptBase(
+    path: string,
+    claimed: { has(id: string): boolean },
+  ): Promise<Entry | null> {
+    const text = await this.readText(path);
+    if (text === null) return null;
+    const { id, folder } = baseTargetOf(text);
+    for (const entry of [id ? this.entries.get(id) : undefined, folder && this.entryAt(folder)]) {
+      if (!entry || entry.trashed || !entry.dir || claimed.has(entry.id)) continue;
+      const home = this.basePathOf(entry);
+      if (home !== path && (await exists(this.files, home))) continue;
+      this.basePaths.set(entry.id, path);
+      return entry;
     }
     return null;
   }
@@ -1265,15 +1485,15 @@ export class Bridge {
   // Applies a database folder's .base file (the file wins for what Obsidian understands). A file
   // seen for the first time gets ids derived from the document id, so a rebuild gives the same
   // ones without writing to the file; ids minted for things added later are written back.
-  private async baseFromDisk(entry: Entry, name: string, force = false): Promise<void> {
-    const text = await this.readText(joinKey(entry.key, name));
+  private async baseFromDisk(entry: Entry, path: string, force = false): Promise<void> {
+    const text = await this.readText(path);
     if (text === null) return;
-    const canonical = baseFileFor(entry.key);
+    const home = this.basePathOf(entry);
     const current = await this.databaseDef(entry.id);
     if (
       !force &&
       current &&
-      name === canonical &&
+      path === home &&
       toBase(baseDefinitionOf(current), this.baseOptions(entry.key)) === text
     ) {
       this.agreedBases.set(entry.id, { text, definition: definitionKey(current) });
@@ -1300,18 +1520,24 @@ export class Bridge {
       idFor: (link) => this.idForLink(link),
     });
     for (const warning of read.warnings) {
-      this.onError(new Error(`${entry.key}/${name}: ${warning}`));
+      this.onError(new Error(`${path}: ${warning}`));
     }
     const retargeted = await this.retargetRelations(read.definition.properties);
     if (!current) {
       const title = read.definition.properties.find((p) => p.type === "title");
       const view = read.definition.views[0];
-      await this.exec("database.create", {
-        workspaceId: this.workspaceId,
-        documentId: entry.id,
-        ...(title ? { titlePropertyId: title.id } : {}),
-        ...(view ? { viewId: view.id, viewType: view.type } : {}),
+      // Not a database because an operation just made it a page again (or trashed it) and the
+      // file is not moved yet: the file is stale.
+      const created = await this.unlessPending([entry.id], async (exec) => {
+        if (this.pendingBases.has(entry.id)) throw PENDING;
+        await exec("database.create", {
+          workspaceId: this.workspaceId,
+          documentId: entry.id,
+          ...(title ? { titlePropertyId: title.id } : {}),
+          ...(view ? { viewId: view.id, viewType: view.type } : {}),
+        });
       });
+      if (!created) return;
     }
     const now = current ?? (await this.databaseDef(entry.id));
     if (now && !sameDefinition(now, read.definition)) {
@@ -1324,10 +1550,12 @@ export class Bridge {
       this.baseAliases.set(read.id, entry.id);
       await this.retargetTo(read.id);
     }
-    // Persist ids minted for an edit made elsewhere and relation targets found under another id, and
-    // move a renamed folder's file into place.
-    if ((current && minted > 0) || retargeted || name !== canonical) {
-      this.baseDirty.set(entry.id, name === canonical ? undefined : name);
+    // Persist ids minted for an edit made elsewhere and relation targets found under another id,
+    // move a renamed folder's file into place, and name the folder where a file Lydie wrote
+    // still names the one it was moved from.
+    const stale = read.id !== null && read.folder !== null && read.folder !== entry.key;
+    if ((current && minted > 0) || retargeted || path !== home || stale) {
+      this.baseDirty.set(entry.id, path === home ? undefined : baseName(path));
     }
   }
 
@@ -1360,10 +1588,8 @@ export class Bridge {
         }
         const entry = this.entries.get(id);
         if (!entry || entry.trashed) continue;
-        const name = baseFileFor(entry.key);
-        if (await exists(this.files, joinKey(entry.key, name))) {
-          await this.baseFromDisk(entry, name, true);
-        }
+        const path = this.basePathOf(entry);
+        if (await exists(this.files, path)) await this.baseFromDisk(entry, path, true);
       }
     } finally {
       this.retargeting.delete(baseId);
@@ -1377,7 +1603,7 @@ export class Bridge {
     if (alias && this.entries.get(alias)?.trashed === false) return alias;
     for (const e of this.entries.values()) {
       if (e.trashed || !e.dir) continue;
-      const text = await this.readText(joinKey(e.key, baseFileFor(e.key)));
+      const text = await this.readText(this.basePathOf(e));
       if (text !== null && baseIdOf(text) === baseId) return e.id;
     }
     return null;
@@ -1400,18 +1626,19 @@ export class Bridge {
     const entry = this.entries.get(id);
     if (!entry || entry.trashed) return;
     const dir = entry.key;
-    const canonical = joinKey(dir, baseFileFor(entry.key));
+    const home = this.basePathOf(entry);
     const def = await this.databaseDef(id);
     if (!def) {
       this.schemas.delete(id);
-      for (const name of [baseFileFor(entry.key), previousName]) {
-        if (!name || !(await exists(this.files, joinKey(dir, name)))) continue;
+      for (const path of [home, previousName && joinKey(dir, previousName)]) {
+        if (!path || !(await exists(this.files, path))) continue;
+        const name = baseName(path);
         const trashDir = joinKey(TRASH_DIR, entry.key);
         let target = joinKey(trashDir, name);
         for (let i = 1; await exists(this.files, target); i++) {
           target = joinKey(trashDir, `${name.slice(0, -BASE_EXT.length)} ${i}${BASE_EXT}`);
         }
-        await this.files.move(joinKey(dir, name), target);
+        await this.files.move(path, target);
       }
       return;
     }
@@ -1422,12 +1649,12 @@ export class Bridge {
       await this.persist([entry]);
     }
     const text = toBase(baseDefinitionOf(def), this.baseOptions(entry.key));
-    const current = await this.readText(canonical);
-    if (current !== text) await this.files.write(canonical, text);
+    const current = await this.readText(home);
+    if (current !== text) await this.files.write(home, text);
     this.agreedBases.set(id, { text, definition: definitionKey(def) });
     // Files from before a rename that still name this database.
     for (const name of await this.listNames(dir)) {
-      if (!name.endsWith(BASE_EXT) || joinKey(dir, name) === canonical) continue;
+      if (!name.endsWith(BASE_EXT) || joinKey(dir, name) === home) continue;
       const other = await this.readText(joinKey(dir, name));
       if (name === previousName || (other !== null && baseIdOf(other) === id)) {
         await this.files.remove(joinKey(dir, name));
@@ -1464,29 +1691,101 @@ export class Bridge {
     return props?.filter((p) => p.type === "relation" || p.type === "files") ?? null;
   }
 
+  private twoWay(parentId: string | null): DatabaseProperty[] {
+    return (this.rowSchema(parentId) ?? []).filter(
+      (p) => p.type === "relation" && p.config.relation?.twoWay,
+    );
+  }
+
+  // The document a link in a property value names. A relation prefers a page of its database by
+  // file name, as the runtime does when a relation adopts the values rows hold.
+  private idForValue(p: DatabaseProperty, target: string): string | null {
+    const id = this.idForLink(target);
+    const databaseId = p.type === "relation" ? p.config.relation?.databaseId : undefined;
+    const folder = databaseId ? this.entries.get(databaseId) : undefined;
+    if (!folder || folder.trashed) return id;
+    const found = id ? this.entries.get(id) : undefined;
+    if (found && parentKey(found.key) === folder.key) return id;
+    const name = target.trim().replace(/\.md$/i, "").split("/").pop() ?? "";
+    const row = this.named(name).find((e) => parentKey(e.key) === folder.key);
+    return row?.id ?? id;
+  }
+
   // A file's properties as the database stores them: in rows, relation and file links become ids.
-  private dbProperties(parentId: string | null, content: FileContent): Properties {
+  // `known`: the database's values, when the bridge wrote the file itself. Their ids are the truth
+  // and the links only say where those documents are, so a value the file holds as rendered from
+  // them, or with links to nothing in their place, stays the ids (`staleLinks` finds such files).
+  // Files edited elsewhere are read as written (Obsidian's rules).
+  private dbProperties(
+    parentId: string | null,
+    content: FileContent,
+    known?: Properties,
+  ): Properties {
     const linked = this.rowSchema(parentId);
     if (!linked?.length || !content.frontmatter) return content.properties;
     const out: Properties = { ...content.properties };
     for (const p of linked) {
       if (!Object.hasOwn(content.frontmatter, p.key)) continue;
-      out[p.key] = fromFileValue(p, content.frontmatter[p.key], {
-        idFor: (t) => this.idForLink(t),
-      });
+      const written = content.frontmatter[p.key];
+      const had = known?.[p.key];
+      if (had !== undefined && had !== null && sameFileValue(written, this.fileValue(p, had))) {
+        out[p.key] = had;
+        continue;
+      }
+      const value = fromFileValue(p, written, { idFor: (t) => this.idForValue(p, t) });
+      out[p.key] = had !== undefined && hasIds(had) && hasLinks(value) ? had : value;
     }
     return out;
   }
 
-  // The inverse: relation and file ids become `[[path]]` links in the row's frontmatter.
-  private fileProperties(parentId: string | null, properties: Properties): Properties {
+  // Whether a file the bridge wrote names other documents in relation or file values than the
+  // database's ids, which `dbProperties` kept: then it is written again from the database.
+  private staleLinks(parentId: string | null, content: FileContent, known: Properties): boolean {
+    if (!this.rowSchema(parentId)?.length) return false;
+    const kept = this.dbProperties(parentId, content, known);
+    return JSON.stringify(kept) !== JSON.stringify(this.dbProperties(parentId, content));
+  }
+
+  private fileValue(p: DatabaseProperty, value: NonNullable<Properties[string]>) {
+    return toFileValue(p, value, { linkFor: (id) => this.linkFor(id) });
+  }
+
+  // The inverse: relation and file ids become `[[path]]` links in the row's frontmatter. `current`:
+  // the file's frontmatter, whose links are kept as written where they still name the same
+  // documents (a value that already agrees is not rewritten, and a link added to a list leaves the
+  // others as they are).
+  private fileProperties(
+    parentId: string | null,
+    properties: Properties,
+    current?: Record<string, unknown> | null,
+  ): Properties {
     const linked = this.rowSchema(parentId);
     if (!linked?.length) return properties;
     const out: Properties = { ...properties };
     for (const p of linked) {
       const value = out[p.key];
       if (value === undefined || value === null) continue;
-      out[p.key] = toFileValue(p, value, { linkFor: (id) => this.linkFor(id) });
+      const written = current?.[p.key];
+      if (written === undefined || !Array.isArray(value)) {
+        out[p.key] = this.fileValue(p, value);
+        continue;
+      }
+      // Obsidian's reading of the link (not a relation's own fallback), so a stale path is renewed.
+      const read = fromFileValue(p, written, { idFor: (t) => this.idForLink(t) });
+      if (JSON.stringify(read) === JSON.stringify(value) && isFileValue(written)) {
+        out[p.key] = written;
+        continue;
+      }
+      const items = Array.isArray(written) ? written : [written];
+      const kept = new Map<string, string>();
+      for (const [i, id] of (Array.isArray(read) ? read : []).entries()) {
+        const text = items[i];
+        if (typeof text === "string" && !kept.has(id)) kept.set(id, text);
+      }
+      const rendered = this.fileValue(p, value);
+      out[p.key] = Array.isArray(rendered)
+        ? rendered.map((item, i) => kept.get(value[i]!) ?? item)
+        : rendered;
     }
     return out;
   }
@@ -1522,7 +1821,7 @@ export class Bridge {
       for (const p of linked) {
         const value = row.properties[p.key];
         if (!Array.isArray(value) || !value.some((x) => x.startsWith("[["))) continue;
-        const next = fromFileValue(p, value, { idFor: (t) => this.idForLink(t) });
+        const next = fromFileValue(p, value, { idFor: (t) => this.idForValue(p, t) });
         if (JSON.stringify(next) !== JSON.stringify(value)) set[p.key] = next;
       }
       if (Object.keys(set).length === 0) continue;
@@ -1635,8 +1934,11 @@ export class Bridge {
 
   // `gone`: documents whose files were already missing when this began (see `mayHaveMoved`).
   private async syncPaths(rawPaths: string[], gone = new Set<string>()): Promise<void> {
-    if (this.closed) return;
+    // Nothing to compare the folder with before it is indexed, or when indexing it failed: a
+    // comparison with half of it would create its other notes again.
+    if (this.closed || !this.indexed) return;
     this.rescans++;
+    this.relationEdits.clear();
     // Paths to the keys whose subtree to rescan; the trash and .lydie are handled separately.
     const roots = new Set<string>();
     // Folders whose .base file changed.
@@ -1651,7 +1953,7 @@ export class Bridge {
       }
       if (path.split("/").some(isHiddenName)) continue;
       if (path.endsWith(BASE_EXT)) {
-        if (path.includes("/")) baseFolders.add(parentKey(path));
+        baseFolders.add(parentKey(path));
         continue;
       }
       const key = path.endsWith(MD) ? path.slice(0, -MD.length) : path;
@@ -1667,7 +1969,9 @@ export class Bridge {
     const knownIds = new Set<string>();
     for (const top of tops) {
       // A file event names `<key>.md`, a folder event `<key>`: rescanning the key covers both.
-      for (const [k, d] of await scan(this.files, top, { excluded: this.excluded })) {
+      if (top === "") this.rootBases = [];
+      const options = { excluded: this.excluded, rootBases: this.rootBases };
+      for (const [k, d] of await scan(this.files, top, options)) {
         observed.set(k, d);
       }
       for (const e of top === "" ? this.entries.values() : this.subtree(top)) {
@@ -1679,17 +1983,21 @@ export class Bridge {
     }
     // A pending delete of `a` and create of `b` arrive as two roots: both are in `known`/`observed`.
     const taken = new Set(this.entries.keys());
-    const plan = await this.plan(known, observed, taken, { n: 0 });
+    const plan = await this.plan(known, observed, taken, null);
     // Only one of the two may have been reported or seen so far, and applying it alone would purge
     // the document or give its file a new id.
     if (await this.mayHaveMoved(plan, gone)) return this.syncPaths([...rawPaths, ""], gone);
     const changedIds = await this.applyPlan(plan);
+    await this.unionEdits();
+    // Another program moved documents: rows that relate to them still name their old paths.
+    await this.relinkMoved(plan.moved.map((m) => m.entry));
     if (trashTouched) changedIds.push(...(await this.syncTrash()));
     // Folders that arrived or moved may carry a database; a full rescan checks every database.
     for (const item of [...plan.created, ...plan.moved]) {
       if (item.obs.bases?.length) baseFolders.add(item.obs.key);
     }
     if (tops.includes("")) {
+      if (this.rootBases.length) baseFolders.add("");
       for (const [key, d] of observed) if (d.bases?.length) baseFolders.add(key);
       for (const id of this.schemas.keys()) {
         const entry = this.entries.get(id);
@@ -1704,6 +2012,7 @@ export class Bridge {
       changedIds.push(...(await this.resolveRowLinks(arrived)));
     }
     await this.flushBases();
+    await this.flushSynced();
     await this.meta.flush();
     if (changedIds.length) {
       for (const listener of this.changeListeners) listener({ ids: changedIds });
@@ -1723,41 +2032,80 @@ export class Bridge {
     // its old place been seen empty.
     const hashes = new Set<string>();
     const ids = new Set<string>();
+    const fileIds = new Set<string>();
     for (const { obs } of plan.created) {
       if (!obs.read) continue;
       hashes.add(obs.read.hash);
       const id = this.meta.files.ids[obs.key] ?? obs.read.content.id;
       if (id) ids.add(id);
+      else if (obs.read.fileId) fileIds.add(obs.read.fileId);
     }
     if (hashes.size === 0) return gone.size > before;
     const moved = new Set(plan.moved.map((m) => m.entry.id));
     for (const e of this.entries.values()) {
       if (!e.file || e.trashed || gone.has(e.id) || moved.has(e.id)) continue;
-      if (!hashes.has(e.hash) && !(e.seen && hashes.has(e.seen)) && !ids.has(e.id)) continue;
+      const named = ids.has(e.id) || (e.fileId !== undefined && fileIds.has(e.fileId));
+      if (!hashes.has(e.hash) && !(e.seen && hashes.has(e.seen)) && !named) continue;
       if (!(await this.present(e))) gone.add(e.id);
     }
     return gone.size > before;
   }
 
-  // Re-reads the .base files of these folders: a new or edited file is applied, a database whose
-  // file is gone becomes a page again.
+  // Re-reads the .base files of these folders ("": the top): a new or edited file is applied, a
+  // database whose file is gone becomes a page again. Every file is placed before any database is
+  // given up, so a file moved between two of the folders keeps its database.
   private async syncBases(folders: ReadonlySet<string>): Promise<string[]> {
-    const changed: string[] = [];
+    if (folders.size === 0) return [];
+    const lost = new Set<string>();
+    for (const [id, path] of [...this.basePaths]) {
+      const entry = this.entries.get(id);
+      if (!entry || entry.trashed || !this.schemas.has(id)) continue;
+      if (!isTrashKey(path) && (await exists(this.files, path))) continue;
+      this.basePaths.delete(id);
+      lost.add(id);
+    }
+    const claims = new Map<string, string>();
+    const strays: string[] = [];
     for (const folder of folders) {
-      const entry = this.entryAt(folder);
-      if (!entry || entry.trashed) continue;
       const names = (await this.listNames(folder)).filter((n) => n.endsWith(BASE_EXT));
+      const at = folder === "" ? undefined : this.entryAt(folder);
+      const entry = at && !at.trashed ? at : null;
+      let own: string | null = null;
       try {
-        const name = await this.pickBase(entry, names);
-        if (name) {
-          await this.baseFromDisk(entry, name);
-        } else if (this.schemas.has(entry.id)) {
-          await this.exec("database.delete", { id: entry.id });
-          this.schemas.delete(entry.id);
-        } else {
-          continue;
-        }
-        changed.push(entry.id);
+        own = entry ? await this.pickBase(entry, names) : null;
+      } catch (error) {
+        this.onError(error);
+      }
+      for (const name of names) if (name !== own) strays.push(joinKey(folder, name));
+      if (!entry) continue;
+      if (own) {
+        // A file in its own place replaces one adopted from elsewhere.
+        if (own === baseFileFor(entry.key)) this.basePaths.delete(entry.id);
+        claims.set(entry.id, joinKey(folder, own));
+      } else if (this.schemas.has(entry.id) && !this.basePaths.has(entry.id)) {
+        lost.add(entry.id);
+      }
+    }
+    for (const path of strays.sort()) {
+      const entry = await this.adoptBase(path, claims);
+      if (entry) claims.set(entry.id, path);
+    }
+    const changed: string[] = [];
+    for (const [id, path] of claims) {
+      lost.delete(id);
+      try {
+        await this.baseFromDisk(this.entries.get(id)!, path);
+        changed.push(id);
+      } catch (error) {
+        this.onError(error);
+      }
+    }
+    for (const id of lost) {
+      if (!this.schemas.has(id)) continue;
+      try {
+        await this.exec("database.delete", { id });
+        this.schemas.delete(id);
+        changed.push(id);
       } catch (error) {
         this.onError(error);
       }
@@ -1769,18 +2117,27 @@ export class Bridge {
     return this.runtime.execute(id, input as never, { actor: BRIDGE_ACTOR, history: false });
   }
 
+  // An operation changed the document and its file is not written yet (or its write failed).
+  private isPending(id: string): boolean {
+    return this.pending.has(id) || this.unwritten.has(id);
+  }
+
   // Runs operations in one transaction, unless an operation changed one of `ids`, or one given to
   // `check` on the way, and its file is not written yet: then nothing is changed. Returns whether
   // it ran. This cannot miss one: there is one writer at a time, and an operation is in `pending`
   // (its events are published in the same turn its commit resolves) before the next transaction's
   // first statement returns. It asks what happened, and compares nothing: what a file says and what
   // the database holds differ in too many rightful ways to tell an operation's change from them.
+  // `written`: operations per document that the caller is writing, which do not count.
   private async unlessPending(
     ids: readonly string[],
     run: (exec: Exec, check: (ids: readonly string[]) => void) => Promise<void>,
+    written: ReadonlyMap<string, number> = new Map(),
   ): Promise<boolean> {
     const check = (changing: readonly string[]) => {
-      if (changing.some((id) => this.pending.has(id))) throw PENDING;
+      const ahead = (id: string) =>
+        (this.pending.get(id) ?? 0) + (this.unwritten.has(id) ? 1 : 0) > (written.get(id) ?? 0);
+      if (changing.some(ahead)) throw PENDING;
     };
     try {
       await this.runtime.transaction(
@@ -1812,10 +2169,14 @@ export class Bridge {
     // document deletes its subtree.
     const removals = [...plan.removed].sort((a, b) => a.key.length - b.key.length);
     const kept = new Set<string>();
+    // The file index is recorded once, at the end: a crash before then re-reads these files on
+    // the next open, which finds their documents by id.
+    const forgotten: string[] = [];
+    const touched = new Map<string, Entry>();
     for (const entry of removals) {
       if (this.entries.get(entry.id) !== entry) continue;
       // Changed by an operation whose file is not written yet: writing it recreates the file.
-      if (this.pending.has(entry.id)) continue;
+      if (this.isPending(entry.id)) continue;
       try {
         const doc = await this.store.getDoc(entry.id, { includeBody: false });
         if (doc) {
@@ -1830,7 +2191,7 @@ export class Bridge {
           });
           if (!removed) {
             // Kept for a document inside it; looked at again once that is written.
-            if (!this.pending.has(entry.id)) kept.add(entry.id);
+            if (!this.isPending(entry.id)) kept.add(entry.id);
             continue;
           }
         }
@@ -1840,12 +2201,11 @@ export class Bridge {
       const gone = this.subtree(entry.key);
       for (const e of gone) {
         this.dropEntry(e.id);
-        this.sessions.get(e.id)?.handle.onClosed?.("deleted");
-        this.sessions.delete(e.id);
+        this.endSessions(e.id);
         if (this.meta.files.ids[e.key] === e.id) delete this.meta.files.ids[e.key];
         changed.push(e.id);
+        forgotten.push(e.id);
       }
-      await this.forget(gone.map((e) => e.id));
     }
 
     if (kept.size > 0) {
@@ -1869,7 +2229,7 @@ export class Bridge {
       const previous = item.entry.key;
       if (this.byKey.get(previous) === item.entry.id) this.byKey.delete(previous);
       item.entry.key = item.obs.key;
-      item.entry.trashed = false;
+      item.entry.trashed = isTrashKey(item.entry.key);
       this.keyed(item.entry);
       this.noteId(item.entry, previous);
     }
@@ -1908,12 +2268,13 @@ export class Bridge {
           });
         } else {
           const doc = await this.store.getDoc(id, { includeBody: true });
-          if (doc && doc.document.parentId !== parentId) {
-            await this.execPlaced(entry, parentId, "doc.move", { id, parentId });
-          }
-          if (doc && doc.document.title !== title) await this.exec("doc.rename", { id, title });
+          const moved = doc !== null && doc.document.parentId !== parentId;
+          const renamed = doc !== null && doc.document.title !== title;
+          if (moved) await this.execPlaced(entry, parentId, "doc.move", { id, parentId });
+          if (renamed) await this.exec("doc.rename", { id, title });
           if (doc && read && (item.changed || doc.body?.markdown !== read.content.body)) {
-            applied = await this.contentFromDisk(id, item.obs);
+            // The row read above is current unless this moved or renamed it.
+            applied = await this.contentFromDisk(id, item.obs, moved || renamed ? undefined : doc);
           }
         }
       } catch (error) {
@@ -1922,7 +2283,7 @@ export class Bridge {
       if (applied) this.applyObserved(entry, item.obs);
       else this.observedOnly(entry, item.obs);
       this.noteId(entry);
-      await this.persist([entry]);
+      touched.set(entry.id, entry);
       changed.push(id);
     }
 
@@ -1932,7 +2293,7 @@ export class Bridge {
       if (!contentChanged && !dirChanged) {
         if (obs.file && obs.file.mtime !== entry.mtime) {
           entry.mtime = obs.file.mtime;
-          await this.persist([entry]);
+          touched.set(entry.id, entry);
         }
         continue;
       }
@@ -1943,18 +2304,24 @@ export class Bridge {
       }
       if (applied) this.applyObserved(entry, obs);
       else this.observedOnly(entry, obs);
-      await this.persist([entry]);
+      touched.set(entry.id, entry);
       if (applied && contentChanged && obs.read) await this.notifySession(entry.id, obs.read.text);
     }
+    await this.forget(forgotten);
+    await this.persist(touched.values());
     return changed;
   }
 
   // Applies a file's content to its document, unless an operation changed the document and its
   // file is not written yet: writing that operation will merge the two (its base is the entry's
   // last agreed text, which is therefore left as it is). Returns whether it was applied.
-  private async contentFromDisk(id: string, obs: Observed): Promise<boolean> {
-    if (this.pending.has(id)) return false;
-    const doc = await this.store.getDoc(id, { includeBody: true });
+  private async contentFromDisk(
+    id: string,
+    obs: Observed,
+    read?: DocWithBody | null,
+  ): Promise<boolean> {
+    if (this.isPending(id)) return false;
+    const doc = read !== undefined ? read : await this.store.getDoc(id, { includeBody: true });
     if (!doc) return true;
     const content = obs.read ? obs.read.content : readContent("");
     const body = doc.body?.markdown ?? null;
@@ -1986,10 +2353,12 @@ export class Bridge {
       entry.hash = obs.read.hash;
       entry.mtime = obs.read.mtime;
       entry.size = obs.read.size;
+      entry.fileId = obs.read.fileId;
       entry.lca = obs.read.text;
     } else if (obs.file) {
       entry.mtime = obs.file.mtime;
       entry.size = obs.file.size;
+      entry.fileId = obs.file.id;
     } else {
       entry.file = false;
       entry.hash = "";
@@ -2002,6 +2371,7 @@ export class Bridge {
   // Makes a document's body and properties in the database match file content (as the bridge).
   // Returns false when the body changed in the database since `body` was read (an operation
   // committed meanwhile): then nothing is applied, and writing that operation merges both sides.
+  // `own`: the bridge wrote the file (see dbProperties).
   private async applyContent(
     id: string,
     doc: Document,
@@ -2009,6 +2379,7 @@ export class Bridge {
     content: FileContent,
     version?: string,
     exec: Exec = (op, input) => this.exec(op, input),
+    own = false,
   ): Promise<boolean> {
     if (body !== content.body) {
       try {
@@ -2022,7 +2393,7 @@ export class Bridge {
         throw error;
       }
     }
-    const properties = this.dbProperties(doc.parentId, content);
+    const properties = this.dbProperties(doc.parentId, content, own ? doc.properties : undefined);
     const set: Properties = {};
     const unset: string[] = [];
     for (const [key, value] of Object.entries(properties)) {
@@ -2033,6 +2404,19 @@ export class Bridge {
     }
     if (Object.keys(set).length || unset.length) {
       await exec("doc.setProperties", { id, set, unset });
+      if (JSON.stringify(this.synced.get(id)) === JSON.stringify(properties))
+        this.synced.delete(id);
+      if (!own) {
+        const edited = this.twoWay(doc.parentId).filter(
+          (p) => Object.hasOwn(set, p.key) || unset.includes(p.key),
+        );
+        if (edited.length) {
+          this.relationEdits.set(
+            id,
+            Object.fromEntries(edited.map((p) => [p.key, properties[p.key] ?? null])),
+          );
+        }
+      }
     }
     return true;
   }
@@ -2114,29 +2498,57 @@ export class Bridge {
   async handleEvents(events: readonly LydieEvent[]): Promise<void> {
     if (events.length === 0 || this.closed) return;
     this.trackRowLinks(events);
-    if (events.every((e) => e.actor.type === "system" && e.actor.id === BRIDGE_ACTOR.id)) return;
+    const own = (e: LydieEvent) => e.actor.type === "system" && e.actor.id === BRIDGE_ACTOR.id;
+    for (const e of events) {
+      if (own(e) && e.type === "doc.propertiesChanged")
+        this.synced.set(e.data.id, e.data.properties);
+    }
+    if (events.every(own)) return;
     const ids = idsOf(events);
+    const bases = events.flatMap((e) => (e.type === "database.changed" ? [e.data.id] : []));
     // Until their files are written, these documents are ahead of the folder: a watcher batch must
     // not overwrite them from disk (it would undo the operation).
     for (const id of ids) this.pending.set(id, (this.pending.get(id) ?? 0) + 1);
+    for (const id of bases) this.pendingBases.set(id, (this.pendingBases.get(id) ?? 0) + 1);
     let batch = this.waiting;
     if (batch) {
       batch.events.push(...events);
       batch.ids.push(...ids);
+      batch.bases.push(...bases);
     } else {
-      const next: WriteBatch = { events: [...events], ids: [...ids], done: Promise.resolve() };
+      const next: WriteBatch = {
+        events: [...events],
+        ids: [...ids],
+        bases: [...bases],
+        done: Promise.resolve(),
+      };
       this.waiting = batch = next;
       next.done = this.queue.run(
         async () => {
           // Operations from now on wait for the next batch.
           if (this.waiting === next) this.waiting = null;
+          const counts = new Map<string, number>();
+          for (const id of next.ids) counts.set(id, (counts.get(id) ?? 0) + 1);
+          this.writing = counts;
+          const ids = idsOf(next.events);
+          const retried = [...this.unwritten].filter((id) => !ids.includes(id));
+          this.unwritten.clear();
           try {
-            await this.writeEvents(next.events, idsOf(next.events));
+            await this.writeEvents(next.events, [...ids, ...retried]);
+          } catch (error) {
+            for (const id of [...ids, ...retried]) this.unwritten.add(id);
+            throw error;
           } finally {
-            for (const id of next.ids) {
-              const n = (this.pending.get(id) ?? 1) - 1;
-              if (n > 0) this.pending.set(id, n);
-              else this.pending.delete(id);
+            this.writing = null;
+            for (const [ids, pending] of [
+              [next.ids, this.pending],
+              [next.bases, this.pendingBases],
+            ] as const) {
+              for (const id of ids) {
+                const n = (pending.get(id) ?? 1) - 1;
+                if (n > 0) pending.set(id, n);
+                else pending.delete(id);
+              }
             }
           }
         },
@@ -2167,13 +2579,18 @@ export class Bridge {
           const p = await this.placeDoc(id, touchedFolders, new Set(), false, doc);
           if (p) placed.push(p);
         } catch (error) {
+          this.unwritten.add(id);
           this.fail(error);
         }
       }
       await this.writeContents(placed, propertiesOnly(events));
+      // Rows whose values were links to nothing may name a new document (Obsidian's rules).
+      const created = placed.filter((p) => p.created).map((p) => p.entry);
+      if (created.length) await this.resolveRowLinks(created);
       for (const folder of touchedFolders) await this.syncOrder(folder);
       if (attachments) await this.syncAttachments(events);
       await this.flushBases();
+      await this.flushSynced();
     } finally {
       await this.persistDeferred();
       await this.meta.flush();
@@ -2273,6 +2690,11 @@ export class Bridge {
       if (!parent || parent.trashed)
         throw new Error(`Parent ${doc.parentId} of ${id} has no files`);
       folder = parent.key;
+      // Writing this document's file makes the folder; the parent's next move must take it along.
+      if (!parent.dir) {
+        parent.dir = true;
+        await this.persist([parent]);
+      }
     }
 
     if (entry?.trashed) {
@@ -2336,6 +2758,7 @@ export class Bridge {
       try {
         return await this.writeContent(p, row);
       } catch (error) {
+        this.unwritten.add(p.entry.id);
         this.fail(error);
         return null;
       }
@@ -2345,7 +2768,9 @@ export class Bridge {
       try {
         if (w.conflicts) await this.saveConflict(w.entry, w.source, w.conflicts);
         // Nothing but what the database holds went into the file: it needs no second look.
-        await this.landed(w.entry, w.final, w.final === w.source && !w.external ? w.from : null);
+        await this.landed(w.entry, w.final, w.final === w.source && !w.external ? w.from : null, {
+          lca: w.source,
+        });
         // A document with a file has a body, if only an empty one (as a rebuild would read it).
         if (w.emptyBody) await this.exec("doc.updateBody", { id: w.entry.id, markdown: "" });
         this.noteId(w.entry);
@@ -2363,7 +2788,14 @@ export class Bridge {
     row: Row,
   ): Promise<Written | null> {
     let body = row.body === undefined ? undefined : (row.body?.markdown ?? null);
-    const properties = this.fileProperties(row.document.parentId, row.document.properties);
+    const current = entry.file ? await readFileState(this.files, filePath(entry.key)) : null;
+    if (current && current.text === null) return null; // not UTF-8: never written
+    const content = current?.text != null ? readContent(current.text) : null;
+    const properties = this.fileProperties(
+      row.document.parentId,
+      row.document.properties,
+      content?.frontmatter,
+    );
     const needsFile =
       (created && !isDatabase) ||
       entry.file ||
@@ -2374,16 +2806,13 @@ export class Bridge {
       this.persistLater(entry);
       return null;
     }
-    const current = entry.file ? await readFileState(this.files, filePath(entry.key)) : null;
-    if (current && current.text === null) return null; // not UTF-8: never written
     if (body === undefined && current?.text == null) {
       // The file is gone after all: the new one gets the database's body.
       body = (await this.store.getDoc(entry.id, { includeBody: true }))?.body?.markdown ?? null;
     }
     let source: string;
-    if (current?.text != null) {
+    if (current?.text != null && content) {
       const text = current.text;
-      const content = readContent(text);
       const eol = dominantEol(text);
       const nextBody = body == null ? content.body : fitBody(content.body, body, eol);
       let prefix = content.prefix;
@@ -2457,9 +2886,10 @@ export class Bridge {
 
   // Writes a document's file and brings the database to what landed (see writeFile).
   private async writeDocument(entry: Entry, source: string, state: FileRead | null) {
+    const agreed = { lca: entry.lca, hash: entry.hash };
     const { final, conflicts } = await this.writeFile(entry, source, state);
     if (conflicts) await this.saveConflict(entry, source, conflicts);
-    await this.landed(entry, final, null);
+    await this.landed(entry, final, null, agreed);
   }
 
   // Writes a document's file (`state`: what is on disk now), unless another program changed it
@@ -2483,14 +2913,17 @@ export class Bridge {
     const external = state !== null && state.hash !== entry.hash;
     if (current !== final) {
       // The bytes written are the text's UTF-8, so its hash is theirs: no reading back.
-      const { mtime, size } = await this.files.write(path, final);
-      entry.hash = sha256(final);
+      const hash = await hashOf(final);
+      const { mtime, size, id } = await this.files.write(path, final);
+      entry.hash = hash;
       entry.mtime = mtime;
       entry.size = size;
+      entry.fileId = id;
     } else if (state) {
       entry.hash = state.hash;
       entry.mtime = state.mtime;
       entry.size = state.size;
+      entry.fileId = state.id;
     }
     entry.file = true;
     entry.lca = final;
@@ -2500,22 +2933,63 @@ export class Bridge {
 
   // The database follows what landed on disk (a merge, or line endings fitted to the file).
   // `from`: the database state the file was written from, when nothing else went into it; then
-  // the database is read only if the file holds something else.
-  private async landed(entry: Entry, final: string, from: Written["from"] | null) {
+  // the database is read only if the file holds something else. `agreed`: the file text the
+  // database stood for before this write (`hash` of `lca` unless given).
+  private async landed(
+    entry: Entry,
+    final: string,
+    from: Written["from"] | null,
+    agreed: { lca: string | null; hash?: string },
+  ) {
     const landed = readContent(final);
     const same =
       from !== null &&
       (from.body === undefined || from.body === landed.body) &&
-      JSON.stringify(from.properties) === JSON.stringify(this.dbProperties(from.parentId, landed));
+      JSON.stringify(from.properties) ===
+        JSON.stringify(this.dbProperties(from.parentId, landed, from.properties));
     if (!same) {
       const row = await this.store.getDoc(entry.id, { includeBody: true });
-      if (
-        row &&
-        (row.body?.markdown !== landed.body ||
-          JSON.stringify(row.document.properties) !==
-            JSON.stringify(this.dbProperties(row.document.parentId, landed)))
-      ) {
-        await this.applyContent(entry.id, row.document, row.body?.markdown ?? null, landed);
+      if (row) {
+        const { document } = row;
+        if (
+          row.body?.markdown !== landed.body ||
+          JSON.stringify(document.properties) !==
+            JSON.stringify(this.dbProperties(document.parentId, landed, document.properties))
+        ) {
+          // An operation that committed after this write read the database is not in `final`, and
+          // writing `final` back would undo it. Its own write comes next: it merges the file with
+          // it three ways from `agreed`, and brings the database to the result.
+          const ran = await this.unlessPending(
+            [entry.id],
+            async (exec) => {
+              await this.applyContent(
+                entry.id,
+                document,
+                row.body?.markdown ?? null,
+                landed,
+                undefined,
+                exec,
+                true,
+              );
+            },
+            this.writing ?? undefined,
+          );
+          if (!ran) {
+            entry.hash = agreed.hash ?? (agreed.lca === null ? "" : await hashOf(agreed.lca));
+            entry.lca = agreed.lca;
+            entry.seen = await hashOf(final);
+            // Read again on the next open if that write never happens: the folder wins.
+            entry.mtime = 0;
+            return;
+          }
+        }
+        if (this.staleLinks(document.parentId, landed, document.properties)) {
+          await this.writeContents(
+            [{ entry, created: false, isDatabase: this.schemas.has(entry.id) }],
+            new Set([entry.id]),
+          );
+          return;
+        }
       }
     }
     await this.notifySession(entry.id, final);
@@ -2563,6 +3037,7 @@ export class Bridge {
         fmId: content.id === conflictId,
         mtime: state.mtime,
         size: state.size,
+        ...(state.id !== undefined ? { fileId: state.id } : {}),
         lca: state.text,
         trashed: false,
       };
@@ -2595,7 +3070,7 @@ export class Bridge {
       details: conflict,
       detectedAt: at,
     });
-    this.sessions.get(entry.id)?.handle.onConflict?.(conflict);
+    for (const session of this.sessions.get(entry.id) ?? []) session.handle.onConflict?.(conflict);
     for (const listener of this.conflictListeners) listener(conflict);
     return key;
   }
@@ -2612,18 +3087,49 @@ export class Bridge {
     await this.persist(moved);
     folders.add(oldFolder);
     await this.cleanupFolder(oldFolder);
+    // Rows first: their relation links are written from ids, so the body links rewritten next
+    // never decide what a relation points at.
+    await this.relinkRows(new Set(moved.map((e) => e.id)));
     await this.rewriteLinksTo(
       moved.map((e) => e.id),
       oldKeys,
     );
     // Moved databases: their .base file takes the folder's new name and membership filter.
     for (const e of moved) {
-      if (this.schemas.has(e.id)) this.baseDirty.set(e.id, baseFileFor(oldKeys.get(e.id)!));
+      if (!this.schemas.has(e.id)) continue;
+      const adopted = this.basePaths.has(e.id);
+      this.baseDirty.set(e.id, adopted ? undefined : baseFileFor(oldKeys.get(e.id)!));
     }
-    // Relation and file values in rows are paths in the files: rewrite the rows that point here.
-    for (const rowId of await this.rowsReferencing(new Set(moved.map((e) => e.id)))) {
-      if (!moved.some((e) => e.id === rowId)) await this.syncDocToDisk(rowId, folders, new Set());
+    // Rows whose values were links to nothing may name the new path (Obsidian's rules).
+    await this.resolveRowLinks(moved);
+  }
+
+  // After moves found on disk (another program, or while closed): Lydie keeps the ids, so it
+  // writes the paths, where Obsidian would leave such links broken.
+  private async relinkMoved(moved: readonly Entry[]): Promise<void> {
+    if (moved.length === 0) return;
+    const ids = new Set<string>();
+    for (const m of moved) for (const e of this.subtree(m.key)) ids.add(e.id);
+    try {
+      await this.relinkRows(ids);
+    } catch (error) {
+      this.onError(error);
     }
+    await this.persistDeferred();
+  }
+
+  // Relation and file values are ids in the database and `[[path]]` links in row files: the rows
+  // whose values point at `ids` (moved rows among them) get their links written again from the
+  // ids, naming where those documents are now. Only their frontmatter changes.
+  private async relinkRows(ids: ReadonlySet<string>): Promise<void> {
+    if (ids.size === 0) return;
+    const placed: Placed[] = [];
+    for (const rowId of await this.rowsReferencing(ids)) {
+      const entry = this.entries.get(rowId);
+      if (!entry || entry.trashed) continue;
+      placed.push({ entry, created: false, isDatabase: this.schemas.has(rowId) });
+    }
+    await this.writeContents(placed, new Set(placed.map((p) => p.entry.id)));
   }
 
   // A note's folder that lost its last child goes away (a folder without a note is a document and
@@ -2665,8 +3171,7 @@ export class Bridge {
         deletedAt: d?.deletedAt ?? deletedAt,
         ...(e.id === doc.id ? { parentId: doc.parentId, sortKey: doc.sortKey } : {}),
       };
-      this.sessions.get(e.id)?.handle.onClosed?.("deleted");
-      this.sessions.delete(e.id);
+      this.endSessions(e.id);
     }
     await this.persist(moved);
     folders.add(parentKey(from));
@@ -2694,6 +3199,8 @@ export class Bridge {
     await this.persist(moved);
     folders.add(folder);
     await this.removeEmptyTrashFolders(parentKey(from));
+    // Rows written meanwhile name it by id; it may also come back under another name.
+    await this.relinkRows(new Set(moved.map((e) => e.id)));
     return entry;
   }
 
@@ -2713,8 +3220,7 @@ export class Bridge {
     for (const e of affected) {
       delete this.meta.files.trash[e.id];
       this.dropEntry(e.id);
-      this.sessions.get(e.id)?.handle.onClosed?.("deleted");
-      this.sessions.delete(e.id);
+      this.endSessions(e.id);
     }
     await this.forget(affected.map((e) => e.id));
   }
@@ -2754,7 +3260,7 @@ export class Bridge {
       );
       const targets = new Map<string, string>();
       for (const l of links)
-        if (l.targetId) targets.set(`${l.syntax ?? ""}\u0000${l.targetRef}`, l.targetId);
+        if (l.targetId) targets.set(`${l.syntax}\u0000${l.targetRef}`, l.targetId);
       const state = await readFileState(this.files, filePath(entry.key));
       if (!state?.text) continue;
       const sourceMoved = moved.has(sourceId);
@@ -2766,6 +3272,8 @@ export class Bridge {
         if (!targetId) return undefined;
         const targetEntry = this.entries.get(targetId);
         if (!targetEntry || targetEntry.trashed) return undefined;
+        // An embed of a database by a file kept elsewhere names that file, which did not move.
+        if (this.basePaths.has(targetId) && /\.base$/i.test(link.target.trim())) return undefined;
         const relative = syntax === "markdown" && /^\.\.?\//.test(link.target);
         if (!moved.has(targetId) && !(sourceMoved && relative)) return undefined;
         const ref = newLinkTarget(
@@ -2794,7 +3302,7 @@ export class Bridge {
     if (!rewritten.size) return;
     const target = (l: LinkRow) =>
       l.targetId === null && !l.sourceProperty
-        ? rewritten.get(`${l.syntax ?? ""}\u0000${l.targetRef}`)
+        ? rewritten.get(`${l.syntax}\u0000${l.targetRef}`)
         : undefined;
     const links = await this.store.ports.db.read(
       async (tx) => (await tx.links.from?.(sourceId)) ?? [],
@@ -2973,25 +3481,42 @@ export class Bridge {
         const state = await readFileState(this.files, filePath(entry.key));
         source = state?.text ?? entry.lca ?? "";
       }
-      const session: Session = { id, handle, base: source, parsed: null };
-      this.sessions.set(id, session);
-      const open: OpenDocument = {
+      const session: Session = { id, handle, base: source, parsed: null, ended: false };
+      let open = this.sessions.get(id);
+      if (!open) this.sessions.set(id, (open = new Set()));
+      open.add(session);
+      return {
         get source() {
           return session.base;
         },
         save: (doc) => this.saveDocument(session, doc),
-        close: () => {
-          if (this.sessions.get(id) === session) this.sessions.delete(id);
-        },
+        close: () => this.endSession(session),
       };
-      return open;
     });
+  }
+
+  private endSession(session: Session): void {
+    session.ended = true;
+    const open = this.sessions.get(session.id);
+    open?.delete(session);
+    if (open?.size === 0) this.sessions.delete(session.id);
+  }
+
+  // The document's file was deleted or the document purged: every editor on it is told so.
+  private endSessions(id: string): void {
+    const open = this.sessions.get(id);
+    this.sessions.delete(id);
+    for (const session of open ?? []) {
+      session.ended = true;
+      session.handle.onClosed?.("deleted");
+    }
   }
 
   private async saveDocument(
     session: Session,
     doc: DocInput,
   ): Promise<{ changed: boolean; verified: boolean }> {
+    if (session.ended) return { changed: false, verified: true };
     const result = save({ original: session.parsed ?? session.base, doc });
     // The verification's parse of what was saved: the next save starts from it.
     session.parsed = result.parse;
@@ -3009,8 +3534,14 @@ export class Bridge {
   // The file of an open document now holds `final`: bring the editor there, keeping its unsaved
   // edits when they merge, or saving them next to the file when they conflict.
   private async notifySession(id: string, final: string): Promise<void> {
-    const session = this.sessions.get(id);
-    if (!session || session.base === final) return;
+    for (const session of [...(this.sessions.get(id) ?? [])]) {
+      if (!session.ended) await this.notifyOne(session, final);
+    }
+  }
+
+  private async notifyOne(session: Session, final: string): Promise<void> {
+    const id = session.id;
+    if (session.base === final) return;
     let doc: DocInput;
     try {
       doc = await session.handle.getDoc();
@@ -3088,6 +3619,32 @@ function linkedName(value: string): string {
   return (target.split("/").pop() ?? "").toLowerCase();
 }
 
+function hasIds(value: Properties[string]): boolean {
+  return Array.isArray(value) && value.some((x) => isUuid(x));
+}
+
+// Links that resolved to nothing, as `fromFileValue` leaves them.
+function hasLinks(value: Properties[string]): boolean {
+  return Array.isArray(value) && value.some((x) => x.trimStart().startsWith("[["));
+}
+
+// A frontmatter value as YAML gave it, compared with one the bridge would write.
+const listOf = (v: unknown): string[] =>
+  Array.isArray(v) ? v.map(String) : typeof v === "string" ? [v] : [];
+
+function isFileValue(value: unknown): value is string | string[] {
+  return (
+    typeof value === "string" || (Array.isArray(value) && value.every((x) => typeof x === "string"))
+  );
+}
+
+function sameFileValue(written: unknown, rendered: Properties[string]): boolean {
+  const text = (x: unknown) => (typeof x === "string" ? x : JSON.stringify(x));
+  const items = (v: unknown) =>
+    Array.isArray(v) ? v.map(text) : v === null || v === undefined ? [] : [text(v)];
+  return JSON.stringify(items(written)) === JSON.stringify(items(rendered));
+}
+
 // Documents whose only change is to their properties: their files keep the body they have.
 function propertiesOnly(events: readonly LydieEvent[]): Set<string> {
   const only = new Set<string>();
@@ -3158,7 +3715,10 @@ function memoryDocs(docs: Map<string, Document>): DbRead {
   return {
     docs: {
       get: async (id) => docs.get(id) ?? null,
+      getMany: async (ids) => ids.flatMap((id) => docs.get(id) ?? []),
       children: unsupported,
+      childEntries: unsupported,
+      trashed: unsupported,
       descendants: unsupported,
       tree: unsupported,
       ancestors: async (id) => {
@@ -3170,11 +3730,11 @@ function memoryDocs(docs: Map<string, Document>): DbRead {
         }
         return out;
       },
-      findByLinkKey: async (_ws, key) => byKey.get(key)?.[0] ?? null,
-      findAllByLinkKey: async (_ws, key) => byKey.get(key) ?? [],
+      findAllByLinkKeys: async (_ws, keys) =>
+        new Map(keys.flatMap((key) => (byKey.has(key) ? [[key, byKey.get(key)!]] : []))),
     },
     bodies: { get: unsupported },
-    links: { backlinks: unsupported },
+    links: { backlinks: unsupported, unresolved: unsupported },
   };
 }
 

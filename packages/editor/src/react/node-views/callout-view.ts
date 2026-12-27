@@ -45,7 +45,7 @@ const toggleView: NodeViewRenderer = ({ editor, node: initial, getPos }) => {
   fold.type = "button";
   fold.contentEditable = "false";
   fold.dataset.toggleButton = "";
-  const chevron = icon(CHEVRON_PATH, "size-4 transition-transform");
+  const chevron = icon(CHEVRON_PATH, "size-[1em] transition-transform");
   fold.append(chevron);
   const content = document.createElement("div");
   content.dataset.calloutContent = "";
@@ -128,12 +128,12 @@ export const calloutView: NodeViewRenderer = (props) => {
   title.className = "min-w-0 flex-1 bg-transparent outline-none placeholder:text-current";
   const fold = document.createElement("button");
   fold.type = "button";
-  fold.className = "rounded p-0.5 text-gray-500 hover:bg-gray-950/5";
-  const chevron = icon(CHEVRON_PATH, "size-3.5 transition-transform");
+  fold.className = "rounded p-[0.125em] text-gray-500 hover:bg-gray-950/5";
+  const chevron = icon(CHEVRON_PATH, "size-[0.875em] transition-transform");
   fold.append(chevron);
   const content = document.createElement("div");
   content.dataset.calloutContent = "";
-  header.append(icon(INFO_PATH, "size-4 shrink-0"), title, fold);
+  header.append(icon(INFO_PATH, "size-[1em] shrink-0"), title, fold);
   dom.append(header, content);
 
   const setAttrs = (patch: Partial<CalloutAttrs>) => {

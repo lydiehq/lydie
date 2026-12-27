@@ -7,8 +7,7 @@ noticed, and conflicts become diverged items instead of overwrites. A host provi
 the documents, the credentials and the scheduling: the hosted core over Postgres, a folder
 workspace over its own files.
 
-The hosted core is the first host. `@lydie/publishing/memory` is a host in memory, for tests and
-for running the engine without storage.
+The hosted core is the first host. `src/memory.ts` is a host in memory, for the engine's tests.
 
 Licence: AGPL-3.0-only.
 
@@ -30,6 +29,10 @@ for the fake connector's schemas).
   hosts and their tests see, and the publish markers (`state: "publishing"`, `pendingSince`,
   `pendingHash`) must be durable before `session.publish` is called, so a crash after a remote
   create is adopted instead of repeated.
+- Statuses move only along the transition tables in `rows.ts`, and hosts enforce them with a
+  compare and set: a run's end and retry count only under the claim (`attempt`) that ran it, and
+  an item is written only from the state the run read. A write that finds the row moved changes
+  nothing; the engine then leaves that run or item to whoever moved it.
 - A destination deleted there is never proposed (a pull request would put it back); keeping the
   deletion (`keepRemote`) leaves the item unpublished with a `keptAt` marker, and only manual runs
   publish it again.
@@ -43,6 +46,8 @@ for the fake connector's schemas).
 ```ts
 // rows.ts
 (itemStates, runStatuses, runActions, runTriggers, runStepStatuses, connectionStatuses);
+(itemTransitions, canMoveItem, itemStatesInto, openItemStates);  // where an item may move
+(runTransitions, canMoveRun, runStatusesInto, finishedRunStatuses); // where a run may move
 (ItemState, RunStatus, RunAction, RunTrigger, RunStepStatus, ConnectionStatus, RunStep);
 (Connection, Publication, PublicationItem, ItemPatch, NewItem, Run, ScopeDoc);
 
@@ -57,7 +62,7 @@ RunOutcome                                       // { status: RunStatus | "retry
 backoffMs(attempt, retryAfterMs, baseMs, random?)
 ```
 
-`src/memory.ts` (`@lydie/publishing/memory`):
+`src/memory.ts` (not exported; `engine.test.ts` imports it):
 
 ```ts
 createMemoryHost({ connectors, clock?, ids?, random?, policy?, fetch?, linkBase? }): MemoryHost

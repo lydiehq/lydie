@@ -1,5 +1,7 @@
-// @lydie/sync: the client's cloud sync peer. Node-only helpers are in "@lydie/sync/node".
+// @lydie/sync: the client's cloud sync peer.
 export { createAttachmentSync, sha256Hex } from "./attachments.ts";
+export { createImageProxy } from "./images.ts";
+export type { ImageProxy } from "./images.ts";
 export type {
   AttachmentProgress,
   AttachmentSync,
@@ -21,7 +23,12 @@ export type {
   CollabToken,
   CollabUser,
 } from "./collab/collab.ts";
-export { createIndexedDbYjsPersistence, createMemoryYjsPersistence } from "./collab/persistence.ts";
+export {
+  createIndexedDbYjsPersistence,
+  createMemoryYjsPersistence,
+  deleteIndexedDbYjsPersistence,
+  indexedDbYjsDirty,
+} from "./collab/persistence.ts";
 export type { YjsPersistence } from "./collab/persistence.ts";
 export { createConnector } from "./connector.ts";
 export type { ConnectorOptions, LydieConnector, SyncToken } from "./connector.ts";
@@ -37,13 +44,18 @@ export type {
   HandoffSummary,
   HandoffTarget,
 } from "./handoff.ts";
+export { createSignedOutUsers, forgetSignedOutUsers, hasUnsyncedChanges } from "./account-data.ts";
+export type { ForgetSignedOutOptions } from "./account-data.ts";
 export {
   colourFor,
   createHostedBackendParts,
+  forgetUnreadableWhenSynced,
   SignInRequiredError,
   whenServerHas,
 } from "./hosted.ts";
 export type { HostedParts, HostedPartsOptions } from "./hosted.ts";
+export { createHostedSearch } from "./search.ts";
+export type { HostedSearch, HostedSearchOptions, SearchHitShape } from "./search.ts";
 export { createHostedVersions, VERSIONS_OFFLINE } from "./versions.ts";
 export type { HostedVersions, HostedVersionsOptions } from "./versions.ts";
 export { ApiError, createApiClient, isApiError } from "./http.ts";

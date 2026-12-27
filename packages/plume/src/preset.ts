@@ -1,0 +1,288 @@
+import {
+  chainCommands,
+  createParagraphNear,
+  deleteSelection,
+  joinBackward,
+  joinForward,
+  lift,
+  liftEmptyBlock,
+  newlineInCode,
+  selectAll,
+  selectNodeBackward,
+  selectNodeForward,
+  setBlockType,
+  splitBlock,
+  toggleMark,
+  wrapIn,
+} from "prosemirror-commands";
+import { redo, undo } from "prosemirror-history";
+import type { NodeType, Schema } from "prosemirror-model";
+import { liftListItem, sinkListItem, splitListItem, wrapInList } from "prosemirror-schema-list";
+import { TextSelection } from "prosemirror-state";
+import type { Command } from "prosemirror-state";
+
+import type { BlockDefinition } from "./define";
+import { markRule, textblockTypeRule, wrappingRule } from "./input-rules";
+import type { InputRule } from "./input-rules";
+import type { CommandFactory, Preset } from "./session";
+
+const never: Command = () => false;
+
+// Blocks, keys, commands and input rules for the node and mark names TipTap's StarterKit
+// uses. Names the schema lacks are left out.
+export function standardPreset(schema: Schema): Preset {
+  const n = schema.nodes;
+  const m = schema.marks;
+  const lists = [n.bulletList, n.orderedList, n.taskList].filter((type) => type !== undefined);
+  const items = [n.listItem, n.taskItem].filter((type) => type !== undefined);
+
+  const blocks: Record<string, BlockDefinition> = {
+    bulletList: { tier: "container", style: () => ({ indent: 1 }) },
+    orderedList: { tier: "container", style: () => ({ indent: 1 }) },
+    taskList: { tier: "container", style: () => ({ indent: 1 }) },
+    listItem: {
+      tier: "container",
+      style: (_node, { parent, index }) => ({
+        marker:
+          parent.type === n.orderedList
+            ? { kind: "number", value: Number(parent.attrs.start ?? 1) + index }
+            : { kind: "bullet" },
+      }),
+    },
+    taskItem: {
+      tier: "container",
+      style: (node) => ({ marker: { kind: "checkbox", checked: node.attrs.checked === true } }),
+      on: {
+        toggle:
+          ({ node, pos }) =>
+          (state, dispatch) => {
+            dispatch?.(state.tr.setNodeAttribute(pos, "checked", node.attrs.checked !== true));
+            return true;
+          },
+      },
+    },
+    blockquote: { tier: "container", style: () => ({ bar: true }) },
+    horizontalRule: { tier: "atom", view: () => ({ kind: "rule" }), label: () => "Divider" },
+    image: {
+      tier: "atom",
+      view: (node) => ({
+        kind: "image",
+        src: String(node.attrs.src ?? ""),
+        ...(node.attrs.alt ? { alt: String(node.attrs.alt) } : {}),
+      }),
+      label: (node) => String(node.attrs.alt || "Image"),
+    },
+    table: {
+      tier: "atom",
+      view: (node) => {
+        const rows: string[][] = [];
+        node.forEach((row) => {
+          const cells: string[] = [];
+          row.forEach((cell) => cells.push(cell.textContent));
+          rows.push(cells);
+        });
+        return {
+          kind: "component",
+          name: "table",
+          props: { rows },
+          fallback: {
+            kind: "text",
+            text: rows.map((row) => row.join(" | ")).join("\n"),
+            style: "mono",
+          },
+        };
+      },
+      label: () => "Table",
+    },
+  };
+
+  const first = (...commands: (Command | false | undefined)[]) =>
+    chainCommands(...commands.filter((command): command is Command => !!command));
+  const mark = (name: string): Command => (m[name] ? toggleMark(m[name]) : never);
+  const block = (type: NodeType | undefined, attrs?: Record<string, unknown>): Command =>
+    type ? setBlockType(type, attrs) : never;
+
+  const lineBreak: Command = (state, dispatch) => {
+    if (!n.hardBreak || state.selection.$from.parent.type.spec.code) return false;
+    dispatch?.(state.tr.replaceSelectionWith(n.hardBreak.create()));
+    return true;
+  };
+
+  const toggleList =
+    (list: NodeType | undefined, item: NodeType | undefined): Command =>
+    (state, dispatch) => {
+      if (!list || !item) return false;
+      const { $from, anchor, head } = state.selection;
+      for (let depth = $from.depth; depth > 0; depth--) {
+        const node = $from.node(depth);
+        if (!lists.includes(node.type)) continue;
+        if (node.type === list) return liftListItem(item)(state, dispatch);
+        const children: ReturnType<NodeType["create"]>[] = [];
+        node.forEach((child) => children.push(item.create(null, child.content)));
+        const pos = $from.before(depth);
+        const tr = state.tr.replaceWith(pos, pos + node.nodeSize, list.create(null, children));
+        // The new list has the same shape, so every position inside it still holds.
+        dispatch?.(tr.setSelection(TextSelection.create(tr.doc, anchor, head)));
+        return true;
+      }
+      return wrapInList(list)(state, dispatch);
+    };
+
+  const toggleWrap =
+    (type: NodeType | undefined): Command =>
+    (state, dispatch) => {
+      if (!type) return false;
+      const { $from } = state.selection;
+      for (let depth = $from.depth; depth > 0; depth--) {
+        if ($from.node(depth).type === type) return lift(state, dispatch);
+      }
+      return wrapIn(type)(state, dispatch);
+    };
+
+  const toggleBlock =
+    (type: NodeType | undefined, attrs?: Record<string, unknown>): Command =>
+    (state, dispatch) => {
+      const parent = state.selection.$from.parent;
+      const active = type && parent.type === type && (!attrs || sameAttrs(parent.attrs, attrs));
+      return block(active ? n.paragraph : type, active ? undefined : attrs)(state, dispatch);
+    };
+
+  const insertRule: Command = (state, dispatch) => {
+    if (!n.horizontalRule) return false;
+    dispatch?.(state.tr.replaceSelectionWith(n.horizontalRule.create()));
+    return true;
+  };
+
+  const sink = first(...items.map((item) => sinkListItem(item)));
+  const raise = first(...items.map((item) => liftListItem(item)));
+  const level = (args: unknown) => {
+    const value = Number((args as { level?: unknown } | undefined)?.level ?? 1);
+    return { level: Math.min(6, Math.max(1, Math.trunc(value) || 1)) };
+  };
+
+  const commands: Record<string, CommandFactory> = {
+    bold: () => mark("bold"),
+    italic: () => mark("italic"),
+    strike: () => mark("strike"),
+    code: () => mark("code"),
+    highlight: () => mark("highlight"),
+    link: (args) => {
+      const href = (args as { href?: unknown } | undefined)?.href;
+      if (!m.link) return never;
+      return (state, dispatch) => {
+        const { from, to, empty } = state.selection;
+        if (empty) return false;
+        const tr = state.tr.removeMark(from, to, m.link);
+        if (typeof href === "string" && href) tr.addMark(from, to, m.link!.create({ href }));
+        else if (!state.doc.rangeHasMark(from, to, m.link!)) return false;
+        dispatch?.(tr);
+        return true;
+      };
+    },
+    paragraph: () => block(n.paragraph),
+    heading: (args) => toggleBlock(n.heading, level(args)),
+    codeBlock: () => toggleBlock(n.codeBlock),
+    bulletList: () => toggleList(n.bulletList, n.listItem),
+    orderedList: () => toggleList(n.orderedList, n.listItem),
+    taskList: () => toggleList(n.taskList, n.taskItem),
+    blockquote: () => toggleWrap(n.blockquote),
+    horizontalRule: () => insertRule,
+    indent: () => sink,
+    outdent: () => raise,
+    undo: () => undo,
+    redo: () => redo,
+    selectAll: () => selectAll,
+  };
+
+  const keymap: Record<string, Command> = {
+    Enter: first(
+      newlineInCode,
+      n.listItem && splitListItem(n.listItem),
+      n.taskItem && splitListItem(n.taskItem, { checked: false }),
+      createParagraphNear,
+      liftEmptyBlock,
+      splitBlock,
+    ),
+    "Shift-Enter": first(newlineInCode, lineBreak),
+    Backspace: first(deleteSelection, joinBackward, selectNodeBackward),
+    Delete: first(deleteSelection, joinForward, selectNodeForward),
+    Tab: sink,
+    "Shift-Tab": raise,
+    "Mod-b": mark("bold"),
+    "Mod-i": mark("italic"),
+    "Mod-Shift-s": mark("strike"),
+    "Mod-e": mark("code"),
+    "Mod-Shift-h": mark("highlight"),
+    "Mod-z": undo,
+    "Mod-Shift-z": redo,
+    "Mod-y": redo,
+    "Mod-a": selectAll,
+    "Mod-Alt-0": block(n.paragraph),
+    "Mod-Shift-7": toggleList(n.orderedList, n.listItem),
+    "Mod-Shift-8": toggleList(n.bulletList, n.listItem),
+    "Mod-Shift-9": toggleList(n.taskList, n.taskItem),
+    "Mod-Shift-b": toggleWrap(n.blockquote),
+    "Mod-Alt-c": toggleBlock(n.codeBlock),
+  };
+  for (let heading = 1; heading <= 6; heading++) {
+    keymap[`Mod-Alt-${heading}`] = toggleBlock(n.heading, { level: heading });
+  }
+
+  const inputRules: InputRule[] = [];
+  if (n.heading) {
+    inputRules.push(
+      textblockTypeRule(/^(#{1,6})\s$/, n.heading, (match) => ({ level: match[1]!.length })),
+    );
+  }
+  if (n.taskList) inputRules.push(wrappingRule(/^\s*\[[ x]?\]\s$/, n.taskList));
+  if (n.bulletList) inputRules.push(wrappingRule(/^\s*[-+*]\s$/, n.bulletList));
+  if (n.orderedList) {
+    inputRules.push(
+      wrappingRule(
+        /^(\d+)\.\s$/,
+        n.orderedList,
+        (match) => ({ start: Number(match[1]) }),
+        (match, before) => before.childCount + Number(before.attrs.start ?? 1) === Number(match[1]),
+      ),
+    );
+  }
+  if (n.blockquote) inputRules.push(wrappingRule(/^\s*>\s$/, n.blockquote));
+  if (n.codeBlock) {
+    inputRules.push(
+      textblockTypeRule(/^```([a-z0-9+#-]*)\s$/i, n.codeBlock, (match) => ({
+        language: match[1] || null,
+      })),
+    );
+  }
+  if (m.bold) inputRules.push(markRule(/(?:^|\s)(\*\*([^*\s][^*]*)\*\*)$/, m.bold));
+  if (m.italic) inputRules.push(markRule(/(?:^|[^*])(\*([^*\s][^*]*)\*)$/, m.italic));
+  if (m.strike) inputRules.push(markRule(/(?:^|\s)(~~([^~\s][^~]*)~~)$/, m.strike));
+  if (m.highlight) inputRules.push(markRule(/(?:^|\s)(==([^=\s][^=]*)==)$/, m.highlight));
+  if (m.code) inputRules.push(markRule(/(?:^|[^`])(`([^`]+)`)$/, m.code));
+
+  return {
+    definitions: { blocks, lineBreak: "hardBreak" },
+    keymap,
+    commands,
+    track: [
+      "bold",
+      "italic",
+      "strike",
+      "code",
+      "highlight",
+      "bulletList",
+      "orderedList",
+      "taskList",
+      "blockquote",
+      "codeBlock",
+      "indent",
+      "outdent",
+    ],
+    inputRules,
+  };
+}
+
+function sameAttrs(attrs: Record<string, unknown>, wanted: Record<string, unknown>) {
+  for (const name in wanted) if (attrs[name] !== wanted[name]) return false;
+  return true;
+}

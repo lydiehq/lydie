@@ -1,0 +1,9 @@
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Made-up secrets in tests"
+paths = [
+  '''^packages/connectors/src/webhook\.test\.ts$''',
+  '''^packages/contract/src/secrets\.test\.ts$''',
+]

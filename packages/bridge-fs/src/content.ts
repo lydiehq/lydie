@@ -3,26 +3,12 @@
 // live in `documents.properties`, and the file is `prefix + body`.
 import { normalizeId } from "@lydie/contract";
 import type { Properties, PropertyValue } from "@lydie/contract";
-import { extract as extractMarkdown } from "@lydie/markdown";
+import { extract as extractMarkdown, splitFrontmatter } from "@lydie/markdown";
 import type { Extract, Extracted, ExtractedLink } from "@lydie/runtime";
-
-// Same rules as @lydie/markdown's frontmatter split: `---` on the first line (after an optional
-// BOM), closed by `---` or `...` on a line of its own.
-const OPEN = /^---[ \t]*(\r\n|\n|\r)/;
 
 // Length of the frontmatter block (with its closing line ending) and BOM: the body starts there.
 export function prefixLength(source: string): number {
-  const from = source.startsWith("﻿") ? 1 : 0;
-  const open = OPEN.exec(source.slice(from));
-  if (!open) return from;
-  const yamlFrom = from + open[0].length;
-  const close = /^(?:---|\.\.\.)[ \t]*(?:\r\n|\n|\r|$)/gm;
-  close.lastIndex = yamlFrom;
-  for (let m = close.exec(source); m; m = close.exec(source)) {
-    if (m.index < yamlFrom) continue;
-    return m.index + m[0].length;
-  }
-  return from;
+  return splitFrontmatter(source)?.to ?? (source.startsWith("\uFEFF") ? 1 : 0);
 }
 
 export type FileContent = {
@@ -39,15 +25,11 @@ export type FileContent = {
 };
 
 export function readContent(source: string): FileContent {
-  const end = prefixLength(source);
+  const split = splitFrontmatter(source);
+  const end = split?.to ?? (source.startsWith("\uFEFF") ? 1 : 0);
   const prefix = source.slice(0, end);
-  let frontmatter: Record<string, unknown> | null = null;
-  let frontmatterError: string | null = null;
-  if (prefix.trim().replace(/^﻿/, "") !== "") {
-    const info = extractMarkdown(prefix);
-    frontmatter = info.properties;
-    frontmatterError = info.frontmatterError;
-  }
+  const frontmatter = split?.properties ?? null;
+  const frontmatterError = split?.error ?? null;
   const rawId = frontmatter?.id;
   const id = typeof rawId === "string" ? normalizeId(rawId) : null;
   return {

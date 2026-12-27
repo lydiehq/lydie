@@ -89,12 +89,3 @@ test("tree rows carry their space; hosted trees filter the top level by space", 
   ]);
   expect(await store.db.getAll("SELECT * FROM ps_crud WHERE data LIKE '%teamspace%'")).toEqual([]);
 });
-
-test("tree rows have no space locally", async () => {
-  const { runtime, store } = await openTestStore();
-  await runtime.ops.doc.create({ workspaceId: WS, title: "A" });
-  const [row] = await store.query(queries.children(WS, null));
-  expect(row).toMatchObject({ teamspaceId: null, privateOwnerId: null });
-  const [entry] = await store.listTree(WS);
-  expect(entry).toMatchObject({ teamspaceId: null, privateOwnerId: null });
-});

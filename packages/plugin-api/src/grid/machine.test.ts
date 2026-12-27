@@ -154,12 +154,6 @@ describe("keys", () => {
       source: { top: 2, bottom: 5, left: 1, right: 1 },
       target: { top: 2, bottom: 5, left: 2, right: 2 },
     });
-    // One cell: from the cell above / to the left.
-    expect(keyCommand(key("d", { ctrlKey: true }), at(4, 1), ctx)).toEqual({
-      type: "fill",
-      source: { top: 3, bottom: 3, left: 1, right: 1 },
-      target: { top: 4, bottom: 4, left: 1, right: 1 },
-    });
     // Nothing to copy from: still the grid's key, so the browser does not bookmark or reload.
     expect(keyCommand(key("d", { metaKey: true }), at(0, 1), ctx)).toEqual({ type: "ignore" });
     expect(keyCommand(key("r", { metaKey: true }), at(3, 0), ctx)).toEqual({ type: "ignore" });
@@ -205,10 +199,8 @@ describe("store", () => {
     store.setGeometry(g, scroll);
     expect(store.getState().size).toEqual({ rows: 100, cols: 2 });
     store.scrolled({ ...scroll, top: 31 });
-    const viewport = store.getState().viewport;
     calls = 0;
     store.scrolled({ ...scroll, top: 59 });
-    expect(store.getState().viewport).toBe(viewport);
     expect(calls).toBe(0);
     store.dispatch({ type: "pointerUp" });
     expect(calls).toBe(0);

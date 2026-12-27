@@ -33,8 +33,10 @@ import {
 import type { FilterChip } from "./chips-model.ts";
 import { useViewContext } from "./context.tsx";
 import { defaultCondition, defaultValue, needsValue, toRoot } from "./filter-model.ts";
-import { useFilterUi } from "./filter-ui.tsx";
+import { samePopover, useFilterUi } from "./filter-ui.tsx";
+import type { FilterPopover } from "./filter-ui.tsx";
 import { FilterBuilder, ValueInput } from "./FilterBuilder.tsx";
+import { relationLabel, RelationPicker, usePageTitles } from "./RelationFilterValue.tsx";
 import { MenuButtonItem, PanelSection, PopoverButton } from "./ui.tsx";
 
 // A pill of segments ("Label | value | ×"), each its own control, with hairlines between them.
@@ -136,10 +138,19 @@ function FilterChipItem({ chip: c }: { chip: FilterChip }) {
       { filter: replaceChip(view.config.filter, c.index, condition) },
       { label: "Change filter" },
     );
-  const controlled = (id: string) => ({
-    isOpen: ui.openChip === `${id}:${c.index}`,
-    onOpenChange: (open: boolean) => ui.setOpenChip(open ? `${id}:${c.index}` : null),
-  });
+  const controlled = (part: string) => {
+    const popover: FilterPopover = { kind: "chip", part, index: c.index };
+    return {
+      isOpen: samePopover(ui.open, popover),
+      onOpenChange: (open: boolean) => (open ? ui.show(popover) : ui.hide(popover)),
+    };
+  };
+  const relationIds = property?.type === "relation" ? valuesOf(c.condition) : [];
+  const titles = usePageTitles(relationIds);
+  const valueText =
+    property?.type === "relation" && c.valueLabel !== null
+      ? relationLabel(relationIds, titles)
+      : c.valueLabel;
   return (
     <div className={chip} data-testid="filter-chip">
       <PopoverButton
@@ -163,7 +174,7 @@ function FilterChipItem({ chip: c }: { chip: FilterChip }) {
               close();
               const next = defaultCondition(p);
               set(next);
-              if (needsValue(next.op)) ui.setOpenChip(`value:${c.index}`);
+              if (needsValue(next.op)) ui.show({ kind: "chip", part: "value", index: c.index });
             }}
           />
         )}
@@ -197,18 +208,30 @@ function FilterChipItem({ chip: c }: { chip: FilterChip }) {
           )}
         </PopoverButton>
       )}
-      {property && c.valueLabel !== null && (
+      {property && valueText !== null && (
         <PopoverButton
-          label={`Filter value: ${c.valueLabel}`}
-          button={c.valueLabel}
+          label={`Filter value: ${valueText}`}
+          button={<span className="max-w-60 truncate">{valueText}</span>}
           className={part}
           {...controlled("value")}
         >
-          {() => (
-            <div className="flex max-w-[480px] flex-col gap-2 p-2" data-testid="filter-value">
-              <ChipValue property={property} condition={c.condition} onChange={set} />
-            </div>
-          )}
+          {(close) =>
+            property.type === "relation" ? (
+              <div data-testid="filter-value">
+                <RelationPicker
+                  property={property}
+                  ids={relationIds}
+                  multiple
+                  onChange={(ids) => set(withValues(c.condition, property.type, ids))}
+                  onClose={close}
+                />
+              </div>
+            ) : (
+              <div className="flex max-w-[480px] flex-col gap-2 p-2" data-testid="filter-value">
+                <ChipValue property={property} condition={c.condition} onChange={set} />
+              </div>
+            )
+          }
         </PopoverButton>
       )}
       <button
@@ -320,10 +343,11 @@ export function FilterMenu({ close }: { close: () => void }) {
     : [];
   // A new filter on a property opens its value right away (a checkbox needs none).
   const add = (condition: FilterCondition, openValue: boolean) => {
-    const index = toRoot(view.config.filter).children.length;
-    updateView({ filter: addChip(view.config.filter, condition) }, { label: "Add filter" });
+    const filter = addChip(view.config.filter, condition);
+    updateView({ filter }, { label: "Add filter" });
     close();
-    if (openValue) ui.setOpenChip(`value:${index}`);
+    const index = toRoot(filter).children.length - 1;
+    if (openValue) ui.show({ kind: "chip", part: "value", index });
   };
   const items: { key: string; label: ReactNode; run: () => void }[] = [
     ...properties.map((p) => ({

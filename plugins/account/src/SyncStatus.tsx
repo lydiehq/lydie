@@ -1,11 +1,11 @@
-import { useApp, useObservable, useStatus } from "@lydie/plugin-api";
+import { formatRelativeTime, plural, useApp, useObservable, useStatus } from "@lydie/plugin-api";
 import type { RejectedChange } from "@lydie/plugin-api";
 import { useAccount } from "@lydie/plugin-api/hosted";
 import type { SyncDetails } from "@lydie/plugin-api/hosted";
 import { Button, CloseRegular, Dialog, Popover } from "@lydie/plugin-api/ui";
 import { useEffect, useRef, useState } from "react";
 
-import { describeRejected, plural, relativeTime } from "./format.ts";
+import { describeRejected } from "./format.ts";
 
 const LABELS: Record<SyncDetails["state"], string> = {
   "signed-out": "Signed out",
@@ -74,7 +74,8 @@ export function SyncDetailsBody({ details }: { details: SyncDetails }) {
       <div className="flex items-center justify-between">
         <span className="font-medium text-gray-900">{LABELS[details.state]}</span>
         <span className="text-xs text-gray-500">
-          Last synced {relativeTime(details.lastSyncedAt, now)}
+          Last synced{" "}
+          {details.lastSyncedAt ? formatRelativeTime(details.lastSyncedAt, { now }) : "never"}
         </span>
       </div>
       <dl className="grid grid-cols-[1fr_auto] gap-y-1 text-xs text-gray-600">
@@ -92,7 +93,9 @@ export function SyncDetailsBody({ details }: { details: SyncDetails }) {
         <p className="text-xs text-red-600">{details.error}</p>
       )}
       {details.retryAt && (
-        <p className="text-xs text-gray-500">Trying again {relativeTime(details.retryAt, now)}.</p>
+        <p className="text-xs text-gray-500">
+          Trying again {formatRelativeTime(details.retryAt, { now })}.
+        </p>
       )}
       <RejectedList
         rejected={details.rejected}

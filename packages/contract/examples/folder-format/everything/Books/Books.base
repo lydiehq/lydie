@@ -1,0 +1,21 @@
+filters:
+  and:
+    - file.inFolder("Books")
+properties:
+  file.name:
+    displayName: Name
+views:
+  - type: table
+    name: Table
+    order:
+      - file.name
+    lydie:
+      id: 01938000-0000-7000-8000-000000000004
+      columns: []
+lydie:
+  version: 1
+  id: 01938000-0000-7000-8000-000000000002
+  properties:
+    - id: 01938000-0000-7000-8000-000000000003
+      ref: file.name
+      type: title

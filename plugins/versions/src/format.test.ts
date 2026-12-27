@@ -1,36 +1,21 @@
 import { describe, expect, test } from "bun:test";
 
-import type { DocumentVersion } from "@lydie/plugin-api";
-
-import { authorName, versionTitle } from "./format.ts";
-
-const version = (patch: Partial<DocumentVersion>): DocumentVersion => ({
-  id: "v1",
-  documentId: "01JDOC00000000000000000000",
-  kind: "auto",
-  authors: [],
-  restoredFrom: null,
-  sizeBytes: 1,
-  createdAt: "2026-11-15T10:00:00.000Z",
-  ...patch,
-});
+import { authorName } from "./format.ts";
 
 describe("version labels", () => {
   test("name who changed the body", () => {
-    expect(authorName("local")).toBe("You");
-    expect(authorName("agent:claude:a1:local")).toBe("Claude");
-    expect(authorName("system:file-bridge")).toBe("Another program");
+    const none = new Map();
+    expect(authorName("local", none, "local")).toBe("You");
+    expect(authorName("agent:claude-code:a1:local", none, "local")).toBe("Claude Code");
+    expect(authorName("system:file-bridge", none, "local")).toBe("File sync");
   });
 
-  test("say what a version is", () => {
-    expect(versionTitle(version({ authors: ["local", "agent:claude:a1:local"] }))).toBe(
-      "Edited by You, Claude",
-    );
-    expect(versionTitle(version({ kind: "restore", authors: ["local"] }))).toBe("Restored by You");
-    expect(versionTitle(version({ kind: "before_write" }))).toBe("Earlier version");
-    expect(versionTitle(version({ kind: "external", label: "First notes (Someone)" }))).toBe(
-      "First notes (Someone)",
-    );
-    expect(versionTitle(version({ kind: "external" }))).toBe("Changed outside Lydie");
+  test("another member of a hosted workspace is named, not you", () => {
+    const people = new Map([
+      ["u1", { name: "Maya", email: "maya@example.com", image: null }],
+      ["u2", { name: "Sam", email: "sam@example.com", image: null }],
+    ]);
+    expect(authorName("u2", people, "u1")).toBe("Sam");
+    expect(authorName("u1", people, "u1")).toBe("You");
   });
 });

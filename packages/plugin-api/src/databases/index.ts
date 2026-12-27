@@ -1,8 +1,8 @@
 // `@lydie/plugin-api/databases`: what plugins need to show and edit database views and typed
 // properties: hooks over the database live queries, the shared value views and editors (one
 // implementation for the properties panel, table cells and cards), and the contract's pure helpers.
-export { pageRowViewParams, rowIdsOf, useDatabase, useDatabaseView } from "./hooks.ts";
-export type { ViewWindowState } from "./hooks.ts";
+export { pageRowViewParams, useDatabase, useDatabaseView, useViewRows } from "./hooks.ts";
+export type { ViewRowsState, ViewWindowState } from "./hooks.ts";
 export { ButtonValue, buttonLabel } from "./ButtonValue.tsx";
 export { EditorPopover } from "./EditorPopover.tsx";
 export { useMembers } from "./members.ts";
@@ -23,12 +23,12 @@ export {
   ExpressionError,
   formatsNumbers,
   formatUniqueId,
+  fromFileValue,
   FORMULA_FUNCTIONS,
   FORMULA_GROUPS,
   parseExpression,
   parseUniqueId,
   groupable,
-  isSheet,
   isStoredType,
   isUuid,
   LIST_TYPES,
@@ -43,6 +43,8 @@ export {
   splitUniqueId,
   STORED_TYPES,
   SUMMARY_FUNCTIONS,
+  SUMMARY_NAMES,
+  summaryValue,
   tryParseExpression,
   VIEW_TYPES,
 } from "@lydie/contract";
@@ -61,6 +63,7 @@ export type {
   DatabaseDefinition,
   DatabaseProperty,
   DatabaseView,
+  DefinitionInput,
   FilterCondition,
   FilterExpression,
   FilterGroup,
@@ -83,11 +86,14 @@ export type {
   RollupFunction,
   SelectOption,
   Sort,
+  SummaryName,
+  SummaryValue,
   ViewColumn,
   ViewConfig,
   ViewGroup,
   ViewLayout,
   ViewRow,
+  ViewSummaries,
   ViewType,
 } from "@lydie/contract";
 export type { DatabaseSummaryRow, DatabaseViewItem, DatabaseViewParams } from "../backend.ts";

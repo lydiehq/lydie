@@ -3,7 +3,8 @@ import type { Editor } from "@tiptap/core";
 import { liftListItem, sinkListItem } from "@tiptap/pm/schema-list";
 import { NodeSelection, Selection, TextSelection } from "@tiptap/pm/state";
 import type { Transaction } from "@tiptap/pm/state";
-import { CellSelection } from "@tiptap/pm/tables";
+
+import { wholeTable } from "./table-tools";
 
 const TAB_CHAR = "\u0009";
 
@@ -45,11 +46,6 @@ function tabOnSelectedNode(editor: Editor, selection: NodeSelection, outdent: bo
   return !outdent;
 }
 
-// Escape selects a table as all of its cells (prosemirror-tables turns a table NodeSelection into
-// that). Tab there goes into the first cell; the table's own Tab would add a row after the last.
-const wholeTable = (selection: Selection): selection is CellSelection =>
-  selection instanceof CellSelection && selection.isRowSelection() && selection.isColSelection();
-
 // Ported from v1. Tab at the start of a list item nests it, otherwise inserts a tab character
 // (keeping focus in the editor). Shift-Tab lifts the item or removes a preceding tab, and otherwise
 // passes. v2 also handles task items, and a selected node (`tabOnSelectedNode`).
@@ -68,6 +64,7 @@ export const IndentHandler = Extension.create({
       Tab: ({ editor }) => {
         const { selection } = editor.state;
         if (selection instanceof NodeSelection) return tabOnSelectedNode(editor, selection, false);
+        // The table's own Tab would add a row after the last.
         if (wholeTable(selection)) {
           // Just inside the table: its first row, whose first cell holds the caret.
           const first = Selection.near(editor.state.doc.resolve(selection.$anchorCell.start(-1)));

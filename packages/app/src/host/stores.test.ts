@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import {
+  createDeviceStorage,
   createMemoryStorage,
   DISABLED_PLUGINS_KEY,
   ENABLED_PLUGINS_KEY,
@@ -38,5 +39,21 @@ describe("which plugins run on this device", () => {
     const plugin = { id: "settings", essential: true };
     setPluginEnabled(storage, plugin, false);
     expect(pluginEnabled(storage, plugin)).toBe(true);
+  });
+});
+
+describe("device storage", () => {
+  it("device storage hears the browser's storage events for its own keys", () => {
+    const storage = createDeviceStorage("test:");
+    const heard: string[] = [];
+    const off = storage.subscribe!((key) => heard.push(key));
+    for (const key of ["test:theme", "other:theme"]) {
+      window.dispatchEvent(new StorageEvent("storage", { key, storageArea: localStorage }));
+    }
+    off();
+    window.dispatchEvent(
+      new StorageEvent("storage", { key: "test:keymap", storageArea: localStorage }),
+    );
+    expect(heard).toEqual(["theme"]);
   });
 });

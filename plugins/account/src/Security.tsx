@@ -1,4 +1,4 @@
-import { useApp } from "@lydie/plugin-api";
+import { formatRelativeTime, useApp } from "@lydie/plugin-api";
 import { useAccount, useHostedQuery } from "@lydie/plugin-api/hosted";
 import {
   Button,
@@ -11,28 +11,31 @@ import {
 } from "@lydie/plugin-api/ui";
 import { useEffect, useState } from "react";
 
-import { errorMessage, relativeTime } from "./format.ts";
+import { ChangePasswordDialog } from "./ChangePasswordDialog.tsx";
+import { errorMessage } from "./format.ts";
 import { TwoFactorDialog } from "./TwoFactorDialog.tsx";
 import type { TwoFactorAction } from "./TwoFactorDialog.tsx";
 
-// Two-step verification and where the account is signed in (hosted accounts, signed in).
-export function SecuritySections() {
+// The password, two-step verification and where the account is signed in (hosted accounts,
+// signed in).
+export function SecuritySections({ hasPassword }: { hasPassword: boolean | null }) {
   return (
     <>
-      <TwoFactorSection />
+      <PasswordSection hasPassword={hasPassword} />
       <DevicesSection />
     </>
   );
 }
 
-function TwoFactorSection() {
+// Whether the account has a password (one made with Google may not): null while unknown (or
+// offline), when the rows offer nothing they might have to take back.
+export function useHasPassword(): boolean | null {
   const { api, state } = useAccount();
-  const [action, setAction] = useState<TwoFactorAction | null>(null);
   const twoFactor = api?.twoFactor ?? null;
-  // null while unknown (or offline): the row then offers nothing it might have to take back.
+  const user = state.status === "signed-in" ? state.user.id : null;
   const [hasPassword, setHasPassword] = useState<boolean | null>(null);
   useEffect(() => {
-    if (!twoFactor) return;
+    if (!twoFactor || !user) return;
     let live = true;
     twoFactor.hasPassword().then(
       (has) => live && setHasPassword(has),
@@ -41,12 +44,27 @@ function TwoFactorSection() {
     return () => {
       live = false;
     };
-  }, [twoFactor]);
+  }, [twoFactor, user]);
+  return hasPassword;
+}
+
+function PasswordSection({ hasPassword }: { hasPassword: boolean | null }) {
+  const { api, state } = useAccount();
+  const [action, setAction] = useState<TwoFactorAction | "password" | null>(null);
+  const twoFactor = api?.twoFactor ?? null;
   if (!twoFactor || state.status !== "signed-in") return null;
   const on = state.user.twoFactorEnabled === true;
   return (
     <SettingsSection title="Security">
       <SettingsCard>
+        {/* An account that signs in only with Google has no password to change. */}
+        {hasPassword && (
+          <SettingsRow label="Password" description="The password you sign in with.">
+            <Button size="sm" variant="secondary" onPress={() => setAction("password")}>
+              Change password…
+            </Button>
+          </SettingsRow>
+        )}
         <SettingsRow
           label="Two-step verification"
           description={
@@ -77,7 +95,11 @@ function TwoFactorSection() {
             ))}
         </SettingsRow>
       </SettingsCard>
-      {action && <TwoFactorDialog action={action} close={() => setAction(null)} />}
+      {action === "password" ? (
+        <ChangePasswordDialog close={() => setAction(null)} />
+      ) : (
+        action && <TwoFactorDialog action={action} close={() => setAction(null)} />
+      )}
     </SettingsSection>
   );
 }
@@ -124,7 +146,7 @@ function DevicesSection() {
               data-testid="signed-in-device"
               title={s.device}
               meta={[
-                s.current ? "This device" : `Active ${relativeTime(s.lastActiveAt)}`,
+                s.current ? "This device" : `Active ${formatRelativeTime(s.lastActiveAt)}`,
                 s.ipAddress,
                 `Signed in ${new Date(s.createdAt).toLocaleDateString()}`,
               ]}

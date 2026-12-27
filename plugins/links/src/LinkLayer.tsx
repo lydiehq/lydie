@@ -23,13 +23,16 @@ import {
   smoothScroll,
   UnlinkRegular,
 } from "@lydie/plugin-api/ui";
-import { useCallback, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 
 import { applyLink, copyTextOf, currentHit, labelOf, targetTextOf, unlink } from "./actions.ts";
 import { anchorFor, hitAt, linkStoreOf } from "./extension.ts";
 import type { LinkHit, LinkStore, LinkUiState } from "./extension.ts";
+
+const CLOSED: LinkUiState = { mode: "closed" };
 import {
   DocPreview,
+  ExternalOpenButton,
   ExternalPreview,
   IconAction,
   OpenButton,
@@ -37,16 +40,25 @@ import {
   useResolved,
 } from "./LinkCard.tsx";
 import { LinkEditor } from "./LinkEditor.tsx";
-import { createNoteFor, follow, openExternal } from "./open.ts";
+import { createNoteFor, follow } from "./open.ts";
 import type { FollowTarget } from "./open.ts";
-import { headingMatches, hrefToTarget, isExternalHref, linkKey } from "./targets.ts";
-
-const CLOSED: LinkUiState = { mode: "closed" };
+import { headingMatches, hrefToTarget, isExternalHref, linkKey, pageOfAppUrl } from "./targets.ts";
 
 export function followTargetOf(hit: LinkHit): FollowTarget {
   if (hit.kind === "wiki") return hit.attrs;
   if (isExternalHref(hit.href)) return { target: hit.href, heading: null, blockId: null };
   return hrefToTarget(hit.href);
+}
+
+// Where a link goes. The web app's link to a page of this workspace is a page like any other link;
+// other URLs, and a page this workspace does not have, are external.
+function useDestination(hit: LinkHit, docId: string) {
+  const link = followTargetOf(hit);
+  const url = hit.kind === "href" && isExternalHref(hit.href) ? hit.href : null;
+  const page = url ? pageOfAppUrl(url) : null;
+  const resolved = useResolved(page ? page.id : url ? null : link.target, docId);
+  const external = url !== null && (!page || resolved.state === "missing");
+  return { link: page ? { ...page, target: page.id } : link, external, resolved };
 }
 
 // Scrolls an editor to a heading or a `^block` of its own document.
@@ -81,25 +93,32 @@ function useLinkState(store: LinkStore) {
 export function LinkLayer(props: EditorOverlayProps) {
   return (
     <>
-      <LinkIcons {...props} />
+      <LinkTargets {...props} />
       <LinkPopovers {...props} />
     </>
   );
 }
 
-// Page icons of the documents this one links to, drawn on its wiki links (LYD-253). `doc.links`
-// carries each target's icon (`target.icon`): one query for all of them.
-function LinkIcons({ editor, docId }: EditorOverlayProps) {
+// What the decoration draws on this document's links: its unresolved targets, from its own links,
+// live (creating or renaming a target resolves them), not the workspace's unresolved list; and the
+// page icons of resolved ones, which `doc.links` carries (`target.icon`): one query for all.
+function LinkTargets({ editor, docId }: EditorOverlayProps) {
   const store = linkStoreOf(editor);
   const links = useQuery("doc.links", { id: docId });
   useEffect(() => {
+    const unresolved = new Set<string>();
     const icons = new Map<string, string>();
     for (const { target, sourceProperty, syntax, targetRef } of links.data) {
-      if (!target || sourceProperty != null || syntax !== "wikilink") continue;
+      if (sourceProperty != null) continue;
+      if (target === null) {
+        unresolved.add(linkKey(targetRef));
+        continue;
+      }
+      if (syntax !== "wikilink") continue;
       const icon = pageIconOf({ [PAGE_ICON_KEY]: target.icon });
       if (icon) icons.set(linkKey(targetRef), icon);
     }
-    store.setIcons(icons);
+    store.setTargets({ unresolved, icons });
   }, [links.data, store]);
   return null;
 }
@@ -115,37 +134,22 @@ function LinkPopovers({ editor, docId }: EditorOverlayProps) {
   const state = useLinkState(store);
   const hover = useLinkHover(editor, store);
 
-  // Unresolved targets of this document, for the decoration: its own links, live (creating or
-  // renaming a target resolves them), not the workspace's unresolved list.
-  const links = useQuery("doc.links", { id: docId });
-  useEffect(() => {
-    const keys = new Set<string>();
-    for (const link of links.data) {
-      if (link.target === null && link.sourceProperty == null) keys.add(linkKey(link.targetRef));
-    }
-    store.setUnresolved(keys);
-  }, [links.data, store]);
-
-  const followHit = useCallback(
-    (hit: LinkHit, mode: OpenOptions["mode"]) => {
-      void follow(app, followTargetOf(hit), docId, mode, (part) =>
-        scrollToPart(editor, part),
-      ).catch((error: unknown) =>
+  const followHit = (hit: LinkHit, mode: OpenOptions["mode"]) => {
+    void follow(app, followTargetOf(hit), docId, mode, (part) => scrollToPart(editor, part)).catch(
+      (error: unknown) =>
         app.notify({ title: "Could not open link", description: String(error), kind: "error" }),
-      );
-    },
-    [app, docId, editor],
-  );
+    );
+  };
 
   useEffect(() => {
     setHandlers(store, {
-      follow: (hit, gesture) => followHit(hit, app.modeFor(gesture, "edit")),
+      follow: (hit, gesture) => followHit(hit, app.modeFor(gesture)),
     });
     return () => setHandlers(store, null);
   }, [store, app, followHit]);
 
   const close = (refocus: boolean) => {
-    store.set(CLOSED);
+    store.dispatch({ type: "close" });
     if (refocus && !editor.isDestroyed) editor.view.focus();
   };
 
@@ -178,9 +182,12 @@ function LinkPopovers({ editor, docId }: EditorOverlayProps) {
           initialTarget={hit ? targetTextOf(hit) : ""}
           onCancel={() => close(true)}
           onApply={(value) => {
+            // Read now: the editor may have written a block id (or someone else an edit) since.
+            const now = store.get();
+            if (now.mode !== "edit") return;
             applyLink(
               editor,
-              { hit, from: state.from, to: state.to },
+              { hit: now.hit, from: now.from, to: now.to },
               value,
               linkStyleOf(app)?.format ?? "wiki",
             );
@@ -216,23 +223,23 @@ function useLinkHover(editor: Editor, store: LinkStore): Hover {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pending = useRef<HTMLElement | null>(null);
 
-  const clear = useCallback(() => {
+  const clear = () => {
     if (timer.current) clearTimeout(timer.current);
     timer.current = null;
     pending.current = null;
-  }, []);
-  const leave = useCallback(() => {
+  };
+  const leave = () => {
     clear();
     timer.current = setTimeout(() => {
-      if (store.get().mode === "hover") store.set(CLOSED);
+      store.dispatch({ type: "unhover" });
     }, PREVIEW_CLOSE_DELAY);
-  }, [clear, store]);
+  };
 
   useEffect(() => {
     const dom = editor.view.dom;
     const show = (el: HTMLElement) => {
       const found = el.isConnected && !editor.isDestroyed ? hitAt(editor.view, el) : null;
-      if (found) store.set({ mode: "hover", hit: found.hit, anchor: found.el });
+      if (found) store.dispatch({ type: "hover", hit: found.hit, anchor: found.el });
     };
     const onOver = (event: PointerEvent) => {
       if (event.pointerType === "touch" || event.buttons !== 0) return;
@@ -262,7 +269,7 @@ function useLinkHover(editor: Editor, store: LinkStore): Hover {
     };
     const onDown = () => {
       clear();
-      if (store.get().mode === "hover") store.set(CLOSED);
+      store.dispatch({ type: "unhover" });
     };
     // Keys close it too (Mod+K's palette must not get a card on top), but not a bare modifier,
     // which may be the start of a Mod-click.
@@ -298,9 +305,7 @@ function HoverPreview({
   hover: Hover;
 }) {
   const { hit } = state;
-  const link = followTargetOf(hit);
-  const external = hit.kind === "href" && isExternalHref(hit.href);
-  const resolved = useResolved(external ? null : link.target, docId);
+  const { link, external, resolved } = useDestination(hit, docId);
   const backend = useBackend();
   const collab = useApp().services?.collab ?? null;
   const targetId = resolved.state === "found" ? resolved.id : null;
@@ -308,10 +313,10 @@ function HoverPreview({
   useEffect(() => {
     if (targetId) void prefetchDoc(backend, targetId, collab);
   }, [backend, collab, targetId]);
-  const anchor = useCallback(() => {
+  const anchor = () => {
     const el = state.anchor.isConnected ? state.anchor : anchorFor(editor, hit);
     return el ? el.getBoundingClientRect() : null;
-  }, [state.anchor, editor, hit]);
+  };
 
   return (
     <FloatingCard
@@ -358,17 +363,15 @@ function LinkMenu({
   const app = useApp();
   const ref = useRef<HTMLDivElement>(null);
   const { hit } = state;
-  const link = followTargetOf(hit);
-  const external = hit.kind === "href" && isExternalHref(hit.href);
+  const { link, external, resolved } = useDestination(hit, docId);
   // A person mention: nothing to open.
   const person = hit.kind === "href" && hit.href.startsWith("lydie:");
-  const resolved = useResolved(external ? null : link.target, docId);
   const editable = editor.isEditable;
 
-  const anchor = useCallback(() => {
+  const anchor = () => {
     const el = state.anchor?.isConnected ? state.anchor : anchorFor(editor, hit);
     return el ? el.getBoundingClientRect() : null;
-  }, [state.anchor, editor, hit]);
+  };
 
   // Opened from the keyboard: move focus into the card (Escape returns it to the editor).
   useLayoutEffect(() => {
@@ -409,13 +412,7 @@ function LinkMenu({
       }}
     >
       {person ? null : external ? (
-        <Button
-          size="sm"
-          variant="ghost"
-          onPress={() => openExternal((hit as { href: string }).href)}
-        >
-          Open in browser
-        </Button>
+        <ExternalOpenButton href={(hit as { href: string }).href} />
       ) : resolved.state === "missing" ? (
         <Button
           size="sm"
@@ -453,8 +450,8 @@ function LinkMenu({
             const live = currentHit(editor, hit);
             if (!live) return onClose(true);
             const range = live.kind === "wiki" ? { from: live.pos, to: live.pos + 1 } : live;
-            store.set({
-              mode: "edit",
+            store.dispatch({
+              type: "edit",
               hit: live,
               from: range.from,
               to: range.to,

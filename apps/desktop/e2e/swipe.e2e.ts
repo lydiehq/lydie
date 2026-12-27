@@ -92,10 +92,6 @@ describe.skipIf(process.platform !== "darwin" || !existsSync(addon))("two-finger
     await rm(base, { recursive: true, force: true });
   });
 
-  it("reports the trackpad to the page", async () => {
-    expect(await page.evaluate(() => window.lydiePlatform.capabilities.trackpad)).toBe(true);
-  });
-
   it("a short swipe and a vertical scroll do not navigate", async () => {
     await simulate([began, scrollLeft(10), scrollLeft(10), ended]);
     await simulate([

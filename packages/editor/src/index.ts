@@ -17,6 +17,16 @@ export { Callout, calloutLabel, parseFold } from "./extensions/callout";
 export { changedRanges, changedTextblocks } from "./extensions/changed-ranges";
 export type { CalloutAttrs, CalloutFold } from "./extensions/callout";
 export { columnShares, resizeColumns, sideHit } from "./extensions/column-layout";
+export {
+  IMAGE_ALIGNS,
+  imageWidthOf,
+  joinImageAlt,
+  readImageAlias,
+  splitImageAlt,
+  withImageWidth,
+  writeImageAlias,
+} from "@lydie/markdown/image-size";
+export type { ImageAlign, ImageOptions } from "@lydie/markdown/image-size";
 export type { Box, LayoutBlock, Side, SideHit } from "./extensions/column-layout";
 export { columnsStacked, setColumnsStacked, STACK_BELOW_REM } from "./extensions/column-resize";
 export {
@@ -28,6 +38,7 @@ export {
   moveBlocks,
 } from "./extensions/columns";
 export type { BlockRange, ColumnAttrs, SideTarget } from "./extensions/columns";
+export { blocksBetween, BlockSelect, BlockSelection } from "./extensions/block-selection";
 export { lowlight } from "./extensions/code-highlight";
 export { CodeBlock, Image, Link, OrderedList } from "./extensions/core-overrides";
 export { isDiagramLanguage, mountDiagram } from "./diagram";
@@ -75,6 +86,7 @@ export {
   linkContent,
   pageSuggestionPluginKey,
   suggestionToAttrs,
+  trackPosition,
   WikiLinkSuggestions,
   wikiLinkSuggestionPluginKey,
 } from "./extensions/wiki-link-suggestion";
@@ -92,20 +104,29 @@ export {
   tableSize,
 } from "./extensions/table-tools";
 export type { TableAlign, TableAxis, TableEdit, TableTarget } from "./extensions/table-tools";
-export { blockTypeActions, getActiveBlockType, markActions, setLinkHref } from "./formatting";
+export {
+  blockTypeActions,
+  getActiveBlockType,
+  getBlockTypeLabel,
+  markActions,
+  setLinkHref,
+} from "./formatting";
 export type { FormattingAction } from "./formatting";
 export { defaultSlashItems } from "./slash-items";
 
 // React
 export { LydieEditor } from "./react/LydieEditor";
 export { blockMenuFor } from "./react/block-menu";
+export { imageAlignOf, setImageAlign } from "./extensions/image-align";
 export type { DragHandleBlock, LydieEditorProps } from "./react/LydieEditor";
 export type {
   BlockMenuAction,
   BlockMenuItem,
   BlockMenuProps,
-  CodeLanguagePickerProps,
+  CodeBlockToolbarProps,
   EmbedRenderProps,
+  HandleHint,
+  HandleHintProps,
   TableHandleAction,
   TableHandleProps,
 } from "./react/context";

@@ -159,19 +159,17 @@ describe("link preview and menu", () => {
     );
   });
 
-  test("click modifiers: Mod same tab, Mod+Shift new tab, Mod+Alt split, back works", async () => {
+  test("click modifiers: Mod and Mod+Shift new tab, Mod+Alt split", async () => {
     await note("Alpha", "Alpha body");
     await note("Beta", "Go to [[Alpha]] now");
     await link("Alpha").click({ modifiers: [MOD] });
-    await until(async () => (await focusedTitle()) === "Alpha", 3000, "followed in place");
-    expect(await tabs(page).count()).toBe(1);
-    // A browser tab leaves Mod+[ to the browser, whose Back is the app's.
-    await page.goBack();
-    await until(async () => (await focusedTitle()) === "Beta", 3000, "back");
-
-    await link("Alpha").click({ modifiers: [MOD, "Shift"] });
     await until(async () => (await tabs(page).count()) === 2, 3000, "new tab");
     await until(async () => (await focusedTitle()) === "Alpha", 3000, "new tab focused");
+
+    await tabs(page).filter({ hasText: "Beta" }).click();
+    await link("Alpha").click({ modifiers: [MOD, "Shift"] });
+    await until(async () => (await tabs(page).count()) === 3, 3000, "another tab");
+    await until(async () => (await focusedTitle()) === "Alpha", 3000, "another tab focused");
 
     await tabs(page).filter({ hasText: "Beta" }).click();
     await link("Alpha").click({ modifiers: [MOD, "Alt"] });
@@ -185,21 +183,47 @@ describe("link preview and menu", () => {
     await shot("split");
   });
 
-  test("the menu opens the page here, and offers only open, edit, copy and remove", async () => {
-    await note("Gamma", "Gamma body");
-    await note("Delta", "Link [[Gamma]] here");
-    await link("Gamma").click();
-    const open = menu().getByRole("link", { name: "Open" });
-    await open.waitFor();
+  test("the web app's link to a page of this workspace opens it here, not in the browser", async () => {
+    await note("Rho", "Rho body");
+    let hex: string | undefined;
+    await until(
+      async () => (hex = /-([0-9a-f]{32})$/.exec(new URL(page.url()).pathname)?.[1]) !== undefined,
+      3000,
+      "titled URL",
+    );
+    const here = `https://app.lydie.co/w/acme/d/rho-${hex}`;
+    const gone = "https://app.lydie.co/w/acme/d/gone-01a26062a1017606b93681084d0632e8";
+    await note("Sigma", "to here", "to gone");
+    const linkWord = async (back: number, href: string) => {
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => r(null))));
+      for (let i = 0; i < back; i++) await page.keyboard.press("Shift+ArrowLeft");
+      await page.evaluate((h) => navigator.clipboard.writeText(h), href);
+      await page.keyboard.press(`${MOD}+v`);
+      await activeEditor(page).locator(`a[href='${href}']`).waitFor();
+    };
+    await linkWord(4, gone);
+    await page.keyboard.press("ArrowUp");
+    await page.keyboard.press("End");
+    await linkWord(4, here);
+    const urlLink = (href: string) => activeEditor(page).locator(`a[href='${href}']`);
+
+    await urlLink(here).click();
+    await menu()
+      .getByRole("link", { name: /^Open$/ })
+      .waitFor();
     expect(
       await menu()
-        .getByRole("button")
-        .evaluateAll((buttons) => buttons.map((b) => b.getAttribute("aria-label"))),
-    ).toEqual(["Edit link", "Copy link", "Remove link"]);
-    await shot("menu");
-    await open.click();
-    await until(async () => (await focusedTitle()) === "Gamma", 3000, "opened");
-    expect(await tabs(page).count()).toBe(1);
+        .getByRole("button", { name: /in browser$/ })
+        .count(),
+    ).toBe(0);
+    await away();
+    await urlLink(gone).click();
+    await menu().getByRole("button", { name: "Open app.lydie.co in browser" }).waitFor();
+    await away();
+
+    await urlLink(here).click({ modifiers: [MOD] });
+    await until(async () => (await focusedTitle()) === "Rho", 3000, "opened here");
+    expect(await tabs(page).count()).toBe(2);
   });
 
   test("keyboard: Mod+K beside or over a hovered link opens the palette; on a selected link, the menu", async () => {
@@ -258,7 +282,7 @@ describe("link preview and menu", () => {
     ).toBeTrue();
   });
 
-  test("edit a link's target with heading autocomplete, copy and unlink", async () => {
+  test("edit a link's target with heading autocomplete, copy, unlink, and open it here", async () => {
     await page.clock.install();
     await note("Omega", "## First", "a", "## Second", "b");
     await note("Psi", "go [[Omega]] end");
@@ -293,6 +317,11 @@ describe("link preview and menu", () => {
     // One Mod+Z brings the link back.
     await page.keyboard.press(`${MOD}+z`);
     await link("Omega > Second").waitFor();
+
+    await clickAgain(link("Omega > Second"));
+    await menu().getByRole("link", { name: "Open" }).click();
+    await until(async () => (await focusedTitle()) === "Omega", 3000, "opened");
+    expect(await tabs(page).count()).toBe(1);
   });
 
   test("Mod+K over selected text creates a link; pasting a URL over a selection makes a link", async () => {
@@ -327,7 +356,7 @@ describe("link preview and menu", () => {
     expect(await preview().innerText()).toContain("example.com");
   });
 
-  test("wiki links show the target's page icon and resolve live (doc.links)", async () => {
+  test("wiki links show the target's page icon; an unresolved one creates its note beside the source and resolves live", async () => {
     await note("Iconic", "has an icon");
     await page.evaluate(async () => {
       const { host } = (window as any).__lydie;
@@ -339,27 +368,9 @@ describe("link preview and menu", () => {
       const doc = hits.find((h: { title: string }) => h.title === "Iconic");
       await host.backend.ops.doc.setProperties({ id: doc.id, set: { icon: "🚀" } });
     });
-    await note("Linker", "see [[Iconic]] and [[Later]]");
+    await note("Home", "see [[Iconic]] and [[Not yet written]]");
     await activeEditor(page).locator('[data-page-icon="🚀"]').waitFor();
-    await link("Later").and(page.locator("[data-unresolved=true]")).waitFor();
-    // Creating the target elsewhere resolves the link without touching this note.
-    await page.evaluate(async () => {
-      const { host } = (window as any).__lydie;
-      await host.backend.ops.doc.create({
-        workspaceId: host.app.workspace.workspaceId,
-        title: "Later",
-      });
-    });
-    await until(
-      async () => (await activeEditor(page).locator("[data-unresolved=true]").count()) === 0,
-      3000,
-      "resolved",
-    );
-  });
-
-  test("an unresolved link shows as such and creates its note beside the source", async () => {
-    await note("Home", "todo [[Not yet written]]");
-    await activeEditor(page).locator("a[data-unresolved=true]").waitFor();
+    await link("Not yet written").and(page.locator("[data-unresolved=true]")).waitFor();
     await link("Not yet written").hover();
     await preview().getByTestId("unresolved-preview").waitFor();
     await link("Not yet written").click();
@@ -445,6 +456,157 @@ describe("link preview and menu", () => {
     await until(async () => (await blocks()).indexOf("pic") === 2, 3000, "moved");
     expect(await blocks()).toEqual(["before", "after one", "pic", "after two"]);
     expect(await editor.locator("img").count()).toBe(1);
+  });
+
+  test("dragging the grip on an image's edge sets its width, and its toolbar aligns it, in the file too", async () => {
+    const drawn = await page.evaluate(() => {
+      const canvas = document.createElement("canvas");
+      canvas.width = 400;
+      canvas.height = 200;
+      const context = canvas.getContext("2d")!;
+      context.fillStyle = "#4f7cff";
+      context.fillRect(0, 0, 400, 200);
+      return canvas.toDataURL("image/png").split(",")[1]!;
+    });
+    await upload("Sized", [
+      { name: "wide.png", mimeType: "image/png", buffer: Buffer.from(drawn, "base64") },
+    ]);
+    const editor = activeEditor(page);
+    const picture = editor.locator("img[alt='wide.png']");
+    await picture.waitFor();
+    const width = async () => Math.round((await picture.boundingBox())!.width);
+    await until(async () => (await width()) === 400, 5000, "image loaded");
+    const markdown = () =>
+      page.evaluate(async () => {
+        const { host } = (window as any).__lydie;
+        const hits = await host.backend.query("doc.search", {
+          workspaceId: host.app.workspace.workspaceId,
+          text: "Sized",
+          limit: 5,
+        });
+        const id = hits.find((h: { title: string }) => h.title === "Sized").id;
+        const [doc] = await host.backend.query("doc.get", { id, includeBody: true });
+        return (doc?.body?.markdown ?? "") as string;
+      });
+    const grip = editor.getByRole("separator", { name: "Resize image from the right" });
+    const drag = async (dx: number) => {
+      await picture.hover();
+      const box = (await grip.boundingBox())!;
+      const x = box.x + box.width / 2;
+      const y = box.y + box.height / 2;
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      for (let i = 1; i <= 5; i++) await page.mouse.move(x + (dx * i) / 5, y);
+      await page.mouse.up();
+    };
+
+    // Past the pause that ends an undo step, so undoing the width leaves the upload.
+    await page.waitForTimeout(1200);
+    // The image is on the left, so only the edge under the pointer moves.
+    await drag(-150);
+    expect(await width()).toBe(250);
+    const column = (await editor.locator("[data-type=embed]").boundingBox())!;
+    expect(Math.abs((await picture.boundingBox())!.x - column.x)).toBeLessThan(1);
+    await until(async () => (await markdown()).includes("![[wide.png|250]]"), 5000, "saved");
+    // The block stayed where it was: the drag resized it, it did not move or copy it.
+    expect(await editor.locator("img").count()).toBe(1);
+
+    await page.keyboard.press(`${MOD}+z`);
+    await until(async () => (await width()) === 400, 3000, "undone");
+
+    await drag(-100);
+    expect(await width()).toBe(300);
+    await picture.hover();
+    await page.getByTestId("image-toolbar").getByRole("button", { name: "Align right" }).click();
+    await until(
+      async () => {
+        const box = (await picture.boundingBox())!;
+        return Math.abs(box.x + box.width - (column.x + column.width)) < 1;
+      },
+      3000,
+      "on the right",
+    );
+    await until(
+      async () => (await markdown()).includes("![[wide.png|right|300]]"),
+      5000,
+      "aligned",
+    );
+
+    await picture.hover();
+    await grip.dblclick();
+    await until(async () => (await width()) === 400, 3000, "its own size again");
+    await until(async () => (await markdown()).includes("![[wide.png|right]]"), 5000, "kept right");
+  });
+
+  test("a tall image is as wide as its file makes it, however tall that is", async () => {
+    const drawn = await page.evaluate(() => {
+      const canvas = document.createElement("canvas");
+      canvas.width = 300;
+      canvas.height = 1500;
+      canvas.getContext("2d")!.fillRect(0, 0, 300, 1500);
+      return canvas.toDataURL("image/png").split(",")[1]!;
+    });
+    await upload("Tall", [
+      { name: "tall.png", mimeType: "image/png", buffer: Buffer.from(drawn, "base64") },
+    ]);
+    const picture = activeEditor(page).locator("img[alt='tall.png']");
+    await picture.waitFor();
+    await until(
+      async () => Math.round((await picture.boundingBox())?.height ?? 0) === 1500,
+      5000,
+      "its own height",
+    );
+    expect(Math.round((await picture.boundingBox())!.width)).toBe(300);
+  });
+
+  test("a Markdown image keeps its width at the end of its alt text", async () => {
+    await page.evaluate(async () => {
+      const { host } = (window as any).__lydie;
+      const canvas = document.createElement("canvas");
+      canvas.width = 400;
+      canvas.height = 200;
+      canvas.getContext("2d")!.fillRect(0, 0, 400, 200);
+      const doc = await host.backend.ops.doc.create({
+        workspaceId: host.app.workspace.workspaceId,
+        title: "Plain image",
+      });
+      await host.backend.ops.doc.updateBody({
+        id: doc.id,
+        markdown: `![A cat|200](${canvas.toDataURL("image/png")})\n`,
+      });
+      host.app.openDoc(doc.id);
+    });
+    const editor = activeEditor(page);
+    const picture = editor.locator("img[alt='A cat']");
+    await picture.waitFor();
+    const width = async () => Math.round((await picture.boundingBox())!.width);
+    await until(async () => (await width()) === 200, 5000, "the file's width");
+    await picture.hover();
+    const box = (await editor
+      .getByRole("separator", { name: "Resize image from the left" })
+      .boundingBox())!;
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    for (let i = 1; i <= 5; i++) await page.mouse.move(x - 10 * i, y);
+    await page.mouse.up();
+    expect(await width()).toBe(250);
+    await until(
+      async () =>
+        await page.evaluate(async () => {
+          const { host } = (window as any).__lydie;
+          const hits = await host.backend.query("doc.search", {
+            workspaceId: host.app.workspace.workspaceId,
+            text: "Plain image",
+            limit: 5,
+          });
+          const [doc] = await host.backend.query("doc.get", { id: hits[0].id, includeBody: true });
+          return ((doc?.body?.markdown ?? "") as string).startsWith("![A cat|250](data:image/png");
+        }),
+      5000,
+      "saved",
+    );
   });
 
   // Uploads files through the slash menu's "Image or file" into a new note.
@@ -565,6 +727,83 @@ describe("link preview and menu", () => {
     expect(await box.evaluate((b) => b.scrollTop)).toBe(0);
   });
 
+  test("dragging the grip under a PDF sets its height, in the file too, after a reload", async () => {
+    await upload("Big read", [
+      { name: "big.pdf", mimeType: "application/pdf", buffer: pdfWithPages(6) },
+    ]);
+    await note("Big link", "![[big.pdf#page=2]]");
+    const viewer = () => activeEditor(page).getByTestId("pdf-viewer");
+    const box = () => viewer().locator("[data-pdf-scroller]");
+    const grip = () => activeEditor(page).getByRole("separator", { name: "Resize PDF" });
+    const height = async () => Math.round((await box().boundingBox())!.height);
+    const markdown = () =>
+      page.evaluate(async () => {
+        const { host } = (window as any).__lydie;
+        const hits = await host.backend.query("doc.search", {
+          workspaceId: host.app.workspace.workspaceId,
+          text: "Big link",
+          limit: 5,
+        });
+        const id = hits.find((h: { title: string }) => h.title === "Big link").id;
+        const [doc] = await host.backend.query("doc.get", { id, includeBody: true });
+        return ((doc?.body?.markdown ?? "") as string).trim();
+      });
+    const opened = () =>
+      until(async () => (await viewer().getAttribute("data-pages")) === "6", 15_000, "opened");
+    const drag = async (dy: number, escape = false) => {
+      await grip().evaluate((el) => el.scrollIntoView({ block: "center" }));
+      await viewer().hover();
+      const b = (await grip().boundingBox())!;
+      const x = b.x + b.width / 2;
+      const y = b.y + b.height / 2;
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      for (let i = 1; i <= 5; i++) await page.mouse.move(x, y + (dy * i) / 5);
+      if (escape) await page.keyboard.press("Escape");
+      await page.mouse.up();
+    };
+
+    await opened();
+    expect(await height()).toBe(640);
+    await drag(-240);
+    expect(await height()).toBe(400);
+    await until(
+      async () => (await markdown()) === "![[big.pdf#page=2&height=400]]",
+      5000,
+      "saved with the page",
+    );
+    // Escape puts the height back and writes nothing.
+    await drag(200, true);
+    expect(await height()).toBe(400);
+
+    await page.reload();
+    await page.getByTestId("app-shell").waitFor({ timeout: 30_000 });
+    await treeItem(page, "Big link").first().click();
+    await opened();
+    await until(async () => (await height()) === 400, 5000, "the saved height");
+    expect(await markdown()).toBe("![[big.pdf#page=2&height=400]]");
+
+    await drag(300);
+    expect(await height()).toBe(700);
+    await until(
+      async () => (await markdown()) === "![[big.pdf#page=2&height=700]]",
+      5000,
+      "saved taller",
+    );
+    // Still a scrolling box of pages, drawn at the new height down to the last one.
+    expect(await box().evaluate((b) => b.scrollHeight > b.clientHeight)).toBe(true);
+    await box().evaluate((b) => (b.scrollTop = b.scrollHeight));
+    await viewer()
+      .locator("[data-testid=pdf-page][data-page='6'][data-drawn]")
+      .waitFor({ timeout: 15_000 });
+    await shot("pdf-resized");
+
+    await viewer().hover();
+    await grip().dblclick();
+    await until(async () => (await height()) === 640, 3000, "its own height again");
+    await until(async () => (await markdown()) === "![[big.pdf#page=2]]", 5000, "saved without");
+  });
+
   test("other files show a card or a player, and a missing file says so", async () => {
     await upload("Files", [
       { name: "notes.zip", mimeType: "application/zip", buffer: Buffer.alloc(2048, 1) },
@@ -648,13 +887,12 @@ const PNG =
   "iVBORw0KGgoAAAANSUhEUgAAAPAAAAB4CAIAAABD1OhwAAAA+UlEQVR42u3SAQkAAAzDsEm51Em/jXMCUVCaaeGNSIChwdBgaDA0hgZDg6HB0GBoDA2GBkODocHQGBoMDYYGQ4OhMTQYGgwNhgZDY2gwNBgaDA2GxtBgaDA0GBoMjaHB0GBoMDSGBkODocHQYGgMDYYGQ4OhwdAYGgwNhgZDg6ExNBgaDA2GBkNjaDA0GBoMDYbG0GBoMDQYGgyNocHQYGgwNBgaQ4OhwdBgaAwNhgZDg6HB0BgaDA2GBkODoTE0GBoMDYYGQ2NoMDQYGgwNhsbQYGgwNBgaDI2hwdBgaDA0GBpDg6HB0GBoDK0ChgZDg6HB0BgaDA23LE9Gl2OWx85OAAAAAElFTkSuQmCC";
 
 describe("slash menu", () => {
-  test("filters fuzzily, inserts blocks, and lists the recently used first", async () => {
+  test("/ inserts a heading and a task list", async () => {
     await note("Slashy", "start");
     await page.keyboard.press("Enter");
     await page.keyboard.type("/hd2", { delay: 20 });
     const menu = page.getByRole("listbox", { name: "Insert block" });
-    await menu.waitFor();
-    expect((await menu.getByRole("option").first().innerText()).trim()).toContain("Heading 2");
+    await menu.getByRole("option", { name: /Heading 2/, selected: true }).waitFor();
     await page.keyboard.press("Enter");
     await page.keyboard.type("A heading");
     await activeEditor(page).locator("h2", { hasText: "A heading" }).waitFor();
@@ -667,16 +905,11 @@ describe("slash menu", () => {
       .locator("ul[data-type=taskList]")
       .getByText("Buy milk", { exact: true })
       .waitFor();
-    await page.keyboard.press("Enter");
-    await page.keyboard.press("Enter");
-    await page.keyboard.type("/", { delay: 20 });
-    await menu.waitFor();
-    const first = await menu.getByRole("option").allInnerTexts();
-    expect(first[0]).toContain("Task List");
-    expect(first[1]).toContain("Heading 2");
     await shot("slash");
     // Commands on the open document are reachable by typing; app-wide ones stay in the palette.
-    await page.keyboard.type("document", { delay: 20 });
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("/document", { delay: 20 });
     await menu.getByRole("option", { name: /Delete document/ }).waitFor();
     expect(
       await menu.getByRole("option", { name: /New document|Collapse all documents/ }).count(),
@@ -724,21 +957,19 @@ describe("quick switcher", () => {
     return box;
   }
 
-  test("ranks by frecency, creates on Enter, opens in a new tab and to the side", async () => {
+  test("opens a fuzzy match here, in a new tab and to the side, and creates on Enter", async () => {
     await note("Roadmap notes", "a");
     await note("Quarterly roadmap", "b");
-    // Open "Quarterly roadmap" a few more times so it outranks the prefix match.
-    for (let i = 0; i < 14; i++) {
-      await treeItem(page, "Getting started").click();
-      await treeItem(page, "Quarterly roadmap").click();
-    }
     let box = await open();
-    // Recent documents on an empty query.
+    await box.pressSequentially("rdmpnts", { delay: 10 });
+    await page.getByRole("option", { name: /Roadmap notes/ }).waitFor();
+    await box.press("Enter");
+    await until(async () => (await focusedTitle()) === "Roadmap notes", 3000, "opened here");
+    expect(await tabs(page).count()).toBe(1);
+
+    box = await open();
+    await box.fill("Quarterly roadmap");
     await page.getByRole("option", { name: /Quarterly roadmap/ }).waitFor();
-    await box.fill("roadmap");
-    const options = page.getByRole("option");
-    await until(async () => (await options.count()) >= 2, 3000, "options");
-    expect(await options.first().innerText()).toContain("Quarterly roadmap");
     await box.press(`${MOD}+Enter`);
     await until(async () => (await tabs(page).count()) === 2, 3000, "new tab");
 
@@ -808,9 +1039,15 @@ describe("outline and backlinks", () => {
     await shot("outline");
   });
 
-  test("backlinks show context; an unlinked mention links in one click and Mod+Z undoes it", async () => {
+  test("a link picked after [[ is a backlink with context; an unlinked mention links in one click and Mod+Z undoes it", async () => {
     await note("Garden", "About plants.");
-    await note("Diary", "Spent the day in the [[Garden]] weeding.");
+    await note("Diary", "Spent the day in the ");
+    await page.keyboard.type("[[Gard", { delay: 20 });
+    await page.getByRole("listbox", { name: "Link to document" }).getByText("Garden").waitFor();
+    await page.keyboard.press("Enter");
+    await link("Garden").waitFor();
+    await page.keyboard.type(" weeding.");
+    await untilSaved(page, "Diary", "Garden weeding");
     await note("Plans", "Next week: water the garden again.");
     await treeItem(page, "Garden").click();
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
@@ -966,13 +1203,10 @@ describe("page covers", () => {
       2000,
       "focus in the field",
     );
-    await page.keyboard.type("http://images.example.com/peak.png");
-    await page.keyboard.press("Enter");
-    await picker().getByRole("alert").filter({ hasText: "https://" }).waitFor();
-    await field.fill("https://images.example.com/about");
+    await page.keyboard.type("https://images.example.com/about");
     await page.keyboard.press("Enter");
     await picker().getByRole("alert").filter({ hasText: "No image" }).waitFor();
-    await field.fill("images.example.com/peak.png");
+    await field.fill("https://images.example.com/peak.png");
     await page.keyboard.press("Enter");
     await picker().waitFor({ state: "detached" });
     expect(await image().getAttribute("src")).toBe("https://images.example.com/peak.png");
@@ -1162,9 +1396,24 @@ describe("pasting and dropping files", () => {
 
   const focusedEditor = "[data-testid=tab-view][data-focused] .ProseMirror";
 
-  test("a pasted screenshot is uploaded and shown where the caret is", async () => {
+  test("a pasted screenshot is uploaded where the caret is; text that comes with a picture of it pastes the text", async () => {
     await note("Pasted", "first", "second");
-    // The caret at the end of "first" (typing left it at the end of "second").
+    await page.keyboard.press("Enter");
+    await transfer(
+      "paste",
+      focusedEditor,
+      [{ name: "image.png", type: "image/png", base64: PNG }],
+      {
+        "text/html": "<p>Quarterly plan</p>",
+        "text/plain": "Quarterly plan",
+      },
+    );
+    await activeEditor(page).getByText("Quarterly plan").waitFor();
+    expect(await blocks()).toEqual(["first", "second", "Quarterly plan"]);
+    expect(await attachmentNames()).toEqual([]);
+
+    // The caret at the end of "first".
+    await page.keyboard.press("ArrowUp");
     await page.keyboard.press("ArrowUp");
     await page.keyboard.press("End");
     // The paste reads ProseMirror's selection, which takes the browser's caret move only on the
@@ -1181,7 +1430,8 @@ describe("pasting and dropping files", () => {
     await transfer("paste", focusedEditor, [{ name: "image.png", type: "image/png", base64: PNG }]);
     await until(
       async () =>
-        JSON.stringify(await blocks()) === JSON.stringify(["first", "embed:image.png", "second"]),
+        JSON.stringify(await blocks()) ===
+        JSON.stringify(["first", "embed:image.png", "second", "Quarterly plan"]),
       5000,
       "image between first and second",
     );
@@ -1189,21 +1439,18 @@ describe("pasting and dropping files", () => {
     expect(await attachmentNames()).toEqual(["image.png"]);
   });
 
-  test("a paste of text that comes with a picture of it pastes the text", async () => {
-    await note("Rich paste", "start");
-    await page.keyboard.press("Enter");
-    await transfer(
-      "paste",
-      focusedEditor,
-      [{ name: "image.png", type: "image/png", base64: PNG }],
-      {
-        "text/html": "<p>Quarterly plan</p>",
-        "text/plain": "Quarterly plan",
-      },
-    );
-    await activeEditor(page).getByText("Quarterly plan").waitFor();
-    expect(await blocks()).toEqual(["start", "Quarterly plan"]);
-    expect(await attachmentNames()).toEqual([]);
+  test("a second image.png pasted while the first is stored gets a name of its own", async () => {
+    await note("Screenshots", "text");
+    const screenshot = [{ name: "image.png", type: "image/png", base64: PNG }];
+    await transfer("paste", focusedEditor, screenshot);
+    await transfer("paste", focusedEditor, screenshot);
+    await activeEditor(page).locator("img[alt='image 2.png']").waitFor();
+    await activeEditor(page).locator("img[alt='image.png']").waitFor();
+    expect(await attachmentNames()).toEqual(["image 2.png", "image.png"]);
+    expect((await blocks()).filter((b) => b.startsWith("embed:")).sort()).toEqual([
+      "embed:image 2.png",
+      "embed:image.png",
+    ]);
   });
 
   test("files dropped on a page land between the blocks under the pointer", async () => {

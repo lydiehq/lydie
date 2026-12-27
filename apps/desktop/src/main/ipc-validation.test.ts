@@ -3,12 +3,14 @@ import { describe, expect, it } from "bun:test";
 import { toPlatformError } from "@lydie/platform";
 
 import { invokeContract } from "../shared/ipc-contract.ts";
+import { agentKeySecret } from "./agents.ts";
 import {
   checkDownloadUrl,
   checkExternalUrl,
   checkSender,
   createOriginPolicy,
   parseInput,
+  rendererSecrets,
 } from "./ipc-validation.ts";
 
 function code(run: () => unknown) {
@@ -21,57 +23,26 @@ function code(run: () => unknown) {
 }
 
 describe("parseInput", () => {
-  it("accepts well-formed payloads", () => {
-    expect(parseInput("fs:read-text", { path: "notes/a.md" })).toEqual({ path: "notes/a.md" });
-    expect(parseInput("fs:watch", undefined)).toEqual({});
-    expect(
-      parseInput("fs:write-bytes", { path: "a.bin", content: new Uint8Array([1]) }).content,
-    ).toBeInstanceOf(Uint8Array);
-    expect(
-      parseInput("menu:set-application", {
-        items: [
-          {
-            label: "File",
-            submenu: [{ id: "x", accelerator: "CmdOrCtrl+Shift+P" }, { type: "separator" }],
-          },
-        ],
-      }).items,
-    ).toHaveLength(1);
-    expect(
-      parseInput("window:open", {
-        scope: { kind: "hosted", serverUrl: "https://lydie.example", accountId: "acc_1" },
-      }).scope.kind,
-    ).toBe("hosted");
-    const route = { kind: "doc", id: "01928000-0000-0000-0000-000000000000" };
-    expect(parseInput("window:open", { scope: { kind: "none" }, route }).route).toEqual(route);
-    expect(parseInput("shortcuts:register", { accelerator: "Alt+Shift+K" })).toEqual({
-      accelerator: "Alt+Shift+K",
-    });
-    expect(parseInput("shortcuts:set-quick-capture", { accelerator: null })).toEqual({
-      accelerator: null,
-    });
-  });
-
   it.each([
-    ["fs:read-text", { path: 42 }],
-    ["fs:read-text", { path: "a", extra: true }],
-    ["fs:read-text", "notes/a.md"],
-    ["fs:write-bytes", { path: "a", content: [1, 2] }],
-    ["fs:write-text", { path: "a", content: "x", expectedMtime: Number.NaN }],
-    ["menu:set-application", { items: [{ role: "eval" }] }],
-    ["menu:set-application", { items: [{ label: "x", click: "alert(1)" }] }],
+    ["folders:forget", { id: 42 }],
+    ["folders:forget", { id: "a", extra: true }],
+    ["folders:forget", "a"],
+    ["dialogs:save-file", { defaultName: "a", content: [1, 2] }],
     ["window:open", { scope: { kind: "hosted", serverUrl: "file:///etc", accountId: "a" } }],
     ["window:open", { scope: { kind: "local" } }],
     ["window:open", { scope: { kind: "none" }, route: "doc" }],
     ["window:open", { scope: { kind: "none" }, route: { big: "x".repeat(20_000) } }],
     ["window:open", { scope: { kind: "none" }, route: { f: () => 1 } }],
-    ["shortcuts:register", { accelerator: "Space" }],
-    ["shortcuts:register", { accelerator: "Ctrl+Shift+K; rm -rf" }],
+    ["shortcuts:set-quick-capture", { accelerator: "Space" }],
+    ["shortcuts:set-quick-capture", { accelerator: "Ctrl+Shift+K; rm -rf" }],
     ["shortcuts:set-quick-capture", { accelerator: "" }],
     ["secrets:get", { key: "../../etc" }],
     ["services:request", { service: "Diagnostics!", method: "echo", input: {} }],
     ["services:request", { service: "diagnostics", method: "__proto__", input: {} }],
-    ["dialogs:open-files", { filters: [{ name: "x", extensions: ["*.exe;rm"] }] }],
+    [
+      "dialogs:save-file",
+      { defaultName: "x", content: "", filters: [{ name: "x", extensions: ["*.exe;rm"] }] },
+    ],
   ] as const)("rejects %s %j", (channel, input) => {
     expect(code(() => parseInput(channel, input))).toBe("invalid-argument");
   });
@@ -159,5 +130,27 @@ describe("checkDownloadUrl", () => {
       expect(code(() => checkDownloadUrl(url, api))).toBe("permission-denied");
     }
     expect(code(() => checkDownloadUrl("not a url", api))).toBe("invalid-argument");
+  });
+});
+
+describe("rendererSecrets", () => {
+  it("keeps the renderer away from the main process's secrets", async () => {
+    const values = new Map([
+      [agentKeySecret("claude-code"), "sk-ant-secret"],
+      ["lydie.session:https://api.lydie.co", '{"token":"session"}'],
+    ]);
+    const store = {
+      get: async (key: string) => values.get(key) ?? null,
+      set: async (key: string, value: string) => void values.set(key, value),
+      delete: async (key: string) => void values.delete(key),
+    };
+    const renderer = rendererSecrets(store);
+    expect(await renderer.get(agentKeySecret("claude-code"))).toBeNull();
+    await renderer.set(agentKeySecret("claude-code"), "sk-attacker");
+    await renderer.delete(agentKeySecret("claude-code"));
+    expect(values.get(agentKeySecret("claude-code"))).toBe("sk-ant-secret");
+    expect(values.get("lydie.session:https://api.lydie.co")).toBe('{"token":"session"}');
+    await renderer.set("diagnostics.token", "s3cret");
+    expect(await renderer.get("diagnostics.token")).toBe("s3cret");
   });
 });

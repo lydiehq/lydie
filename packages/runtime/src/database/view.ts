@@ -20,7 +20,7 @@
 // - Grouping explodes list values (a row with two tags is in both groups). Groups are ordered like
 //   sorts with "no value" last; select/status show every option (unless hideEmpty); dates group
 //   by bucket (default month; weeks start on Monday).
-import { parseExpression, parseUniqueId } from "@lydie/contract";
+import { engineSummarizes, parseExpression, parseUniqueId, summaryValue } from "@lydie/contract";
 import type {
   DatabaseConfig,
   DatabaseProperty,
@@ -37,6 +37,7 @@ import type {
   ViewGroup,
   ViewResult,
   ViewRow,
+  ViewSummaries,
   ViewWindow,
 } from "@lydie/contract";
 
@@ -190,8 +191,6 @@ export function dateKey(v: unknown, withTime: boolean): string | null {
 }
 
 const hasTime = (v: unknown) => typeof v === "string" && v.length > 10;
-
-// ---- Computed cells (relations, rollups, formulas)
 
 export type Computed = Map<string, Value>;
 
@@ -502,8 +501,6 @@ function readValue(row: RowDoc, p: PropertyLike, ctx: ViewContext): unknown {
   return cellValue(row, p);
 }
 
-// ---- Filters
-
 // A filter value as the number a number or uniqueId cell is compared with: unique ids may be
 // written as the property shows them ("LYD-12"). NaN matches nothing.
 export function filterNumber(p: PropertyLike, x: unknown): number {
@@ -646,8 +643,6 @@ export function matchFilter(row: RowDoc, node: FilterNode, ctx: ViewContext): bo
   }
 }
 
-// ---- Sorting and grouping
-
 export type Rank = [number, number | string];
 
 const optionIndex = (p: PropertyLike, name: unknown) => {
@@ -778,13 +773,60 @@ export function allGroupKeys(g: GroupBy, p: PropertyLike, present: Iterable<Grou
     .map((x) => x.k);
 }
 
-// ---- The view
-
 // `database.templateIds`: row templates, left out of every view (rows, counts, groups) (LYD-209).
+// `aggregates`: compute the view's summaries (`config.summaries`) too.
 export type ViewSpec = {
   config: ViewConfig;
   database?: (Pick<DatabaseConfig, "filter"> & { templateIds?: readonly string[] }) | null;
+  aggregates?: boolean;
 };
+
+// A page's value as a summary reads it: what it stores, or the document's column.
+function summaryInput(row: RowDoc, p: PropertyLike): unknown {
+  switch (p.type) {
+    case "title":
+      return row.title;
+    case "createdTime":
+      return row.createdAt;
+    case "updatedTime":
+      return row.updatedAt;
+    case "createdBy":
+      return row.createdBy ?? null;
+    case "updatedBy":
+      return row.updatedBy ?? null;
+    case "button":
+      return null;
+    default:
+      return row.properties[p.key] ?? null;
+  }
+}
+
+// The summaries of `config.summaries` an engine computes (`engineSummarizes`), with their property.
+export function viewSummaries(
+  config: ViewConfig,
+  properties: readonly PropertyLike[],
+): { property: PropertyLike; name: string }[] {
+  return Object.entries(config.summaries).flatMap(([id, name]) => {
+    const property = properties.find((p) => p.id === id);
+    return property && engineSummarizes(name, property.type) ? [{ property, name }] : [];
+  });
+}
+
+function summariesOver(
+  wanted: readonly { property: PropertyLike; name: string }[],
+  rows: readonly RowDoc[],
+): ViewSummaries {
+  const out: ViewSummaries = {};
+  for (const { property, name } of wanted) {
+    const value = summaryValue(
+      name,
+      property.type,
+      rows.map((row) => summaryInput(row, property)),
+    );
+    if (value !== undefined) out[property.id] = value;
+  }
+  return out;
+}
 
 type Entry = { row: RowDoc; g: GroupKey; sg: GroupKey };
 
@@ -885,12 +927,26 @@ export function runView(
       : [];
   }
   const page = selected.slice(window.offset, window.offset + window.limit);
-  return {
+  const result: ViewResult = {
     total: entries.length,
     offset: window.offset,
     rows: page.map((e) => toViewRow(e.row, e.g, e.sg, ctx)),
     groups,
   };
+  const wanted = spec.aggregates ? viewSummaries(config, ctx.properties) : [];
+  if (wanted.length === 0) return result;
+  const pages = new Map(entries.map((e) => [e.row.id, e.row]));
+  result.summaries = summariesOver(wanted, [...pages.values()]);
+  if (gp && !sgp) {
+    result.groups = groups.map((group) => ({
+      ...group,
+      summaries: summariesOver(
+        wanted,
+        entries.filter((e) => e.g === group.key).map((e) => e.row),
+      ),
+    }));
+  }
+  return result;
 }
 
 export const countKey = (sg: GroupKey, g: GroupKey) => JSON.stringify([sg, g]);
@@ -951,8 +1007,6 @@ export function toViewRow(
     computed: computeCells(row, ctx),
   };
 }
-
-// ---- What SQL can compute (LYD-486)
 
 // How the SQL engines compute a rollup, or null when only `rollupValue` can. Both SQL engines
 // compile from this, so they agree on what they take.

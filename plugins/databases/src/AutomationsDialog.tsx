@@ -26,7 +26,7 @@ import {
   Switch,
   TextField,
 } from "@lydie/plugin-api/ui";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import { ActionsEditor, LiteralValue } from "./ActionsEditor.tsx";
@@ -172,11 +172,21 @@ function Automations({
     propertyId ? newAutomation(app.backend.newId(), definition.properties, propertyId) : null,
   );
   const [error, setError] = useState<string | null>(null);
-  const save = (automations: Automation[], label: string) =>
-    ops.database.update(
-      { id: definition.database.id, automations },
-      { scope: app.historyScope(), label },
-    );
+  // The list as last written here, until the definition shows a newer one: a change made before
+  // the last one has come back starts from it, so two quick toggles both land.
+  const written = useRef<{ from: Automation[]; list: Automation[] } | null>(null);
+  const save = (change: (list: Automation[]) => Automation[], label: string) => {
+    const base = written.current?.from === all ? written.current.list : all;
+    const automations = change(base);
+    const entry = { from: all, list: automations };
+    written.current = entry;
+    return ops.database
+      .update({ id: definition.database.id, automations }, { scope: app.historyScope(), label })
+      .catch((error: unknown) => {
+        if (written.current === entry) written.current = null;
+        throw error;
+      });
+  };
 
   if (editing) {
     return (
@@ -187,7 +197,9 @@ function Automations({
         isNew={!all.some((a) => a.id === editing.id)}
         onCancel={() => (propertyId && all.length === 0 ? close() : setEditing(null))}
         onSave={(automation) =>
-          save(withAutomation(all, automation), "Edit automation").then(() => setEditing(null))
+          save((list) => withAutomation(list, automation), "Edit automation").then(() =>
+            setEditing(null),
+          )
         }
       />
     );
@@ -216,7 +228,7 @@ function Automations({
               isSelected={automation.enabled}
               onChange={(enabled) =>
                 void save(
-                  withAutomation(all, { ...automation, enabled }),
+                  (list) => withAutomation(list, { ...automation, enabled }),
                   enabled ? "Turn on automation" : "Turn off automation",
                 ).catch((e: unknown) => setError(errorText(e)))
               }
@@ -242,9 +254,10 @@ function Automations({
               aria-label={`Delete ${automation.name}`}
               className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
               onPress={() =>
-                void save(withoutAutomation(all, automation.id), "Delete automation").catch(
-                  (e: unknown) => setError(errorText(e)),
-                )
+                void save(
+                  (list) => withoutAutomation(list, automation.id),
+                  "Delete automation",
+                ).catch((e: unknown) => setError(errorText(e)))
               }
             >
               <DeleteRegular />

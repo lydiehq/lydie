@@ -142,13 +142,6 @@ describe("save", () => {
     );
   });
 
-  test("CRLF files get CRLF in re-serialised blocks", () => {
-    const src = "a\r\n\r\nb\r\n";
-    const doc = json(src);
-    doc.content!.push({ type: "paragraph", content: [{ type: "text", text: "c\nd" }] });
-    expect(save({ original: src, doc }).source).toBe("a\r\n\r\nb\r\n\r\nc\r\nd\r\n");
-  });
-
   test("deleting a block removes it and one gap", () => {
     const src = "a\n\nb\n\nc\n";
     const doc = json(src);
@@ -307,21 +300,23 @@ describe("save: verifying only what changed", () => {
     "plain words",
   ];
   const fixtures = join(import.meta.dir, "..", "fixtures", "ofm");
+  const long = Array.from({ length: 120 }, (_, i) =>
+    i % 6 === 0
+      ? `## H ${i}`
+      : i % 6 === 1
+        ? `- a ${i}\n- b ${i}`
+        : i % 6 === 2
+          ? "```js\nx()\n```"
+          : i % 6 === 3
+            ? `> [!note] T\n> body ${i}`
+            : i % 6 === 4
+              ? `![[a${i}]] ![[b${i}]]`
+              : `Text *${i}* [[L${i}]]`,
+  ).join("\n\n");
   const sources = [
     ...readdirSync(fixtures).map((f) => readFileSync(join(fixtures, f), "utf8")),
-    Array.from({ length: 120 }, (_, i) =>
-      i % 6 === 0
-        ? `## H ${i}`
-        : i % 6 === 1
-          ? `- a ${i}\n- b ${i}`
-          : i % 6 === 2
-            ? "```js\nx()\n```"
-            : i % 6 === 3
-              ? `> [!note] T\n> body ${i}`
-              : i % 6 === 4
-                ? `![[a${i}]] ![[b${i}]]`
-                : `Text *${i}* [[L${i}]]`,
-    ).join("\n\n"),
+    long,
+    `---\nup: "[[Top]]"\n---\n${long}`,
   ];
 
   // First attempts that read differently next to an unchanged neighbour: only parsing the

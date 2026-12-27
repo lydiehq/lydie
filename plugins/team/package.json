@@ -9,13 +9,14 @@
     ".": "./src/index.tsx"
   },
   "scripts": {
-    "test": "bun test --pass-with-no-tests",
+    "test": "bun test",
     "typecheck": "bun check"
   },
   "dependencies": {
     "@lydie/plugin-api": "workspace:*"
   },
   "devDependencies": {
+    "@testing-library/react": "catalog:",
     "@types/bun": "catalog:",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",

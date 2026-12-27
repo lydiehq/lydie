@@ -48,8 +48,8 @@ Licence: AGPL-3.0-only.
   no commas, digits or parentheses, not shelf words such as "New York Times bestseller").
 - iTunes Search was tried for films and dropped: its film search returns nothing (Nov 2026).
 - `http.ts`: `getText`/`getJson` turn failures into `SourceError` messages for the person.
-- Tests: `sources.test.ts` against recorded answers in `test/` (a made-up Letterboxd feed, Open
-  Library's and Wikipedia/Wikidata's real answers for "dune", trimmed).
+- Tests: one per source (`letterboxd.test.ts`, `rss.test.ts`, …) against recorded answers in
+  `src/sources/fixtures/`.
 
 ## What it adds
 
@@ -75,7 +75,10 @@ Licence: AGPL-3.0-only.
   by title four at a time; the result whose title matches (`titleKey`), else the first; one undo
   step. If every lookup fails, the error is shown instead of "0 of N".
 - One task per collection at a time (`track`): what runs shows on the button ("Syncing…",
-  "Looking up 3 of 12…") in every tab, through `useSyncExternalStore`.
+  "Looking up 3 of 12…") in every tab, through `useSyncExternalStore`. Connecting holds it from
+  reading the feed to the end of the first sync. While one runs, another (`BusyError`), Disconnect
+  and Connect are refused and say why; the sync on opening skips quietly. A sync cancelled while
+  reading its feed writes nothing.
 
 ## Not yet
 

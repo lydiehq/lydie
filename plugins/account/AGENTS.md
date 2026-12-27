@@ -41,10 +41,16 @@ dialog (`account.handoff`: choose a new or existing hosted workspace → dry-run
 in Settings and the command palette, except "Sign in to open your workspace" when the window was
 meant to open a cloud one; in a hosted one the sync state with a details popover: pending changes, last synced,
 retry time, Retry now, Sign in, refused changes with dismiss), the Account settings page,
+the palette's "Switch workspace" group (`switch-workspace.tsx`: a command per workspace of the
+menu's list other than this window's, titled with its name, so typing a name finds it as
+"Switch workspace › Name"; a name two of them share says where the local one is; registered again
+when the account's state changes and on window focus, not bindable),
 and `HostedBanner` (signed out / no longer a member: the workspace is missing from the
 account's list, checked on open, focus, every minute and when a change is refused; sync stuck
 behind another tab, `SyncDetails.stuck`, with "Reload Lydie tabs" where `sync.reloadTabs`
-exists, which the status popover also offers in place of Retry now), which the web app renders
+exists, which the status popover also offers in place of Retry now; an app too old for the
+server, `SyncDetails.outdated`, with "Reload Lydie" on the web and "update Lydie" on desktop,
+whose update offer is the changelog plugin's), which the web app renders
 under the content. Offline has no banner: nothing is at risk, and the status item
 says so (the shell shows it in the tab row while the sidebar is collapsed).
 
@@ -56,6 +62,14 @@ synced workspace's picture (`image` from `workspaces()`; this window's name and 
 `useWorkspaceName`, `useWorkspaceImage`). A new cloud workspace made by a move takes this
 workspace's name as it is now (`workspaceDetails`).
 
+Passwords: "Forgot password?" under the password in the sign-in dialog switches it to the email
+alone (prefilled) and `api.requestPasswordReset`, which ends on the same message whether or not
+there is an account (`RESET_SENT`); the emailed link finishes on the web app's
+`/reset-password` page. The Security section has "Change password…" for an account with a
+password (`twoFactor.hasPassword`; Google-only accounts see no row): `ChangePasswordDialog`
+(current, new twice, "Sign out my other devices"), `api.changePassword`. The rules and messages
+are `format.ts` (`newPasswordProblem`, `passwordMessage`, unit-tested).
+
 Two-step verification (LYD-384): the sign-in dialog asks for a code from the authenticator app (or
 a backup code) when `signIn` rejects with "two_factor_required". The Account page's Security section
 (`Security.tsx`) turns it on (`TwoFactorDialog`: password → QR code and setup key → code → backup
@@ -63,6 +77,16 @@ codes), off, or makes new backup codes; accounts without a password (Google only
 not apply. Its dialog is rendered by the page, not opened as an overlay, which would close
 Settings. "Signed-in devices" lists `authSession.list` (this device first) with sign-out per
 device and for all others.
+
+"Delete account" (`DeleteAccountSection.tsx`, the page's last section; `DeleteAccountDialog`,
+rendered by the page) runs `api.deleteAccount`: the password, or for a Google-only account a
+sign-in in the last 10 minutes, plus a code with two-step verification. Refusals are in plain
+words (`deleteAccountMessage`): an owner of a workspace with other members is told which ones to
+hand over or delete first. The account then signs out and its copy leaves the device.
+
+In the workspace menu a recent folder other than this window's has a "Remove from the list"
+button (`forgetLocalWorkspace`): the folder and its files stay on disk. This browser's own
+workspace has no such action: it is the only copy of its pages.
 
 "New cloud workspace…" creates the workspace with `gettingStarted: true` (the server adds the
 Getting started page); the hand-off does not, since it brings its own pages.

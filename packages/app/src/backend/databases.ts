@@ -96,6 +96,7 @@ export function viewItems(result: ViewResult & { viewType: string }): DatabaseVi
       total: result.total,
       offset: result.offset,
       viewType: result.viewType as never,
+      ...(result.summaries ? { summaries: result.summaries } : {}),
     },
   ];
 }

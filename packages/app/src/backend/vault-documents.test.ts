@@ -106,4 +106,19 @@ describe("vault document sessions", () => {
     expect(await session.save({ type: "doc" })).toEqual({ changed: true, seq: 2 });
     session.close();
   });
+
+  test("a closed session hears no more events and sends no more saves", async () => {
+    const vault = fakeVault();
+    const session = await createVaultDocuments(vault.channel).open(
+      "01928000-0000-0000-0000-000000000000",
+    );
+    const seen: DocumentSessionEvent[] = [];
+    session.subscribe((e) => seen.push(e));
+    await until(vault.connected);
+    session.close();
+    vault.emit({ type: "steps", steps: [], source: "Hi\n", version: 1, basedOn: 0 });
+    await expect(session.save({ type: "doc" })).rejects.toThrow("Document session is not open");
+    expect(seen).toEqual([]);
+    expect(vault.sent).toEqual([]);
+  });
 });

@@ -1,7 +1,7 @@
 import { useApp } from "@lydie/plugin-api";
 import { useAccount } from "@lydie/plugin-api/hosted";
-import { Button, Dialog, Heading, Modal, TextField } from "@lydie/plugin-api/ui";
-import { useState } from "react";
+import { Button, Dialog, GoogleIcon, Heading, Modal, TextField } from "@lydie/plugin-api/ui";
+import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 
 import { continueAfterSignIn } from "./after-sign-in.ts";
@@ -10,6 +10,7 @@ import {
   errorMessage,
   failureOf,
   providerMessage,
+  RESET_SENT,
   TWO_FACTOR_REQUIRED,
   twoFactorMessage,
 } from "./format.ts";
@@ -25,31 +26,71 @@ export type SignInProps = {
   error?: string;
 };
 
+type Screen =
+  | { kind: "credentials"; mode: "sign-in" | "sign-up" }
+  // `sent`: the reset link was asked for (the answer is the same whether or not there is an account).
+  | { kind: "forgot"; sent: boolean }
+  // The password was right and the account asks for a code too.
+  | { kind: "code"; method: "app" | "backup" };
+
+// What is on its way, one thing at a time. "google": on desktop, the browser is open on Google and
+// the dialog waits for it.
+type Pending = "google" | "password" | "reset" | "verify";
+
 export function SignInDialog({ close, props }: { close: () => void; props: unknown }) {
   const app = useApp();
   const { api, state } = useAccount();
   const options = (props ?? {}) as SignInProps;
-  const [mode, setMode] = useState(options.mode ?? "sign-in");
+  const [screen, setScreen] = useState<Screen>({
+    kind: "credentials",
+    mode: options.mode ?? "sign-in",
+  });
   const [email, setEmail] = useState(
     options.email ?? (state.status === "expired" ? state.user.email : ""),
   );
   const [password, setPassword] = useState("");
   const [name, setName] = useState("");
-  const [busy, setBusy] = useState(false);
-  // Desktop: the browser is open on Google and the dialog waits for it.
-  const [waiting, setWaiting] = useState(false);
+  const [pending, setPending] = useState<Pending | null>(null);
+  // Numbers each start; a result applies only while its run is still the current one (a
+  // cancelled Google wait, a closed dialog).
+  const run = useRef<{ id: number; pending: boolean }>({ id: 0, pending: false });
   const [error, setError] = useState<string | null>(
     options.error ? providerMessage(options.error) : null,
   );
-  // The password was right and the account asks for a code too.
-  const [secondFactor, setSecondFactor] = useState<"app" | "backup" | null>(null);
   const [code, setCode] = useState("");
+  useEffect(
+    () => () => {
+      run.current = { id: run.current.id + 1, pending: false };
+    },
+    [],
+  );
 
   if (!api) return null;
 
+  const begin = (kind: Pending): number | null => {
+    if (run.current.pending) return null;
+    run.current = { id: run.current.id + 1, pending: true };
+    setPending(kind);
+    setError(null);
+    return run.current.id;
+  };
+  // False when the run was cancelled or replaced: its result is dropped.
+  const end = (id: number): boolean => {
+    if (run.current.id !== id) return false;
+    run.current = { id, pending: false };
+    setPending(null);
+    return true;
+  };
+  const cancel = () => {
+    run.current = { id: run.current.id + 1, pending: false };
+    setPending(null);
+  };
+
   // The dialog closes first, so nothing after that may fail onto it: `continueAfterSignIn` reports
   // its own failures, and a hosted window that does not open says so in a toast.
-  const signedIn = async (how: "sign-in" | "sign-up") => {
+  const signedIn = async (id: number, how: "sign-in" | "sign-up") => {
+    if (run.current.id !== id) return;
+    cancel();
     close();
     // A hosted window opened without a session: now it can open what it was meant to.
     if (api.wanted) {
@@ -68,57 +109,73 @@ export function SignInDialog({ close, props }: { close: () => void; props: unkno
   };
 
   const google = async () => {
-    setError(null);
-    setWaiting(true);
+    const id = begin("google");
+    if (id === null) return;
     // The web app leaves the page here and finishes when it comes back.
     const failed = await failureOf(
-      api.signInWith("google", { then: options.then ?? null }).then(() => signedIn("sign-in")),
+      api.signInWith("google", { then: options.then ?? null }).then(() => signedIn(id, "sign-in")),
     );
-    if (failed) setError(providerMessage(failed.error));
-    setWaiting(false);
+    if (end(id) && failed) setError(providerMessage(failed.error));
   };
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    setBusy(true);
-    setError(null);
+    if (screen.kind !== "credentials") return;
+    const how = screen.mode;
+    const id = begin("password");
+    if (id === null) return;
     const credentials = { email: email.trim(), password };
     const account =
-      mode === "sign-up"
+      how === "sign-up"
         ? api.signUp({ ...credentials, ...(name.trim() ? { name: name.trim() } : {}) })
         : api.signIn(credentials);
-    const failed = await failureOf(account.then(() => signedIn(mode)));
-    if ((failed?.error as { code?: string } | null)?.code === TWO_FACTOR_REQUIRED) {
+    const failed = await failureOf(account.then(() => signedIn(id, how)));
+    if (!end(id) || !failed) return;
+    if ((failed.error as { code?: string } | null)?.code === TWO_FACTOR_REQUIRED) {
       setPassword("");
-      setSecondFactor("app");
-    } else if (failed) {
-      setError(authMessage(failed.error, mode));
+      setScreen({ kind: "code", method: "app" });
+    } else {
+      setError(authMessage(failed.error, how));
     }
-    setBusy(false);
+  };
+
+  const requestReset = async (event: FormEvent) => {
+    event.preventDefault();
+    const id = begin("reset");
+    if (id === null) return;
+    const failed = await failureOf(api.requestPasswordReset(email.trim()));
+    if (!end(id)) return;
+    if (failed) setError(errorMessage(failed.error));
+    else setScreen({ kind: "forgot", sent: true });
+  };
+
+  const show = (next: Screen) => {
+    setScreen(next);
+    setError(null);
   };
 
   const verify = async (event: FormEvent) => {
     event.preventDefault();
-    if (!secondFactor) return;
-    setBusy(true);
-    setError(null);
+    if (screen.kind !== "code") return;
+    const id = begin("verify");
+    if (id === null) return;
     const failed = await failureOf(
-      api.verifySignIn({ code: code.trim(), method: secondFactor }).then(() => signedIn("sign-in")),
+      api
+        .verifySignIn({ code: code.trim(), method: screen.method })
+        .then(() => signedIn(id, "sign-in")),
     );
-    if (failed) {
-      const failure = ((failed.error as { code?: string } | null)?.code ?? "").toUpperCase();
-      // The pending sign-in is gone: start again from the password.
-      if (/EXPIRED|TOO_MANY_ATTEMPTS|TWO_FACTOR_COOKIE/.test(failure)) {
-        setSecondFactor(null);
-        setCode("");
-      }
-      setError(twoFactorMessage(failed.error));
+    if (!end(id) || !failed) return;
+    const failure = ((failed.error as { code?: string } | null)?.code ?? "").toUpperCase();
+    // The pending sign-in is gone: start again from the password.
+    if (/EXPIRED|TOO_MANY_ATTEMPTS|TWO_FACTOR_COOKIE/.test(failure)) {
+      setScreen({ kind: "credentials", mode: "sign-in" });
+      setCode("");
     }
-    setBusy(false);
+    setError(twoFactorMessage(failed.error));
   };
 
-  if (secondFactor) {
-    const backup = secondFactor === "backup";
+  if (screen.kind === "code") {
+    const backup = screen.method === "backup";
     return (
       <Modal isOpen isDismissable onOpenChange={(open) => !open && close()} size="sm">
         <Dialog aria-label="Two-step verification" className="p-5">
@@ -132,7 +189,7 @@ export function SignInDialog({ close, props }: { close: () => void; props: unkno
                 : "Enter the six-digit code from your authenticator app."}
             </p>
             <TextField
-              key={secondFactor}
+              key={screen.method}
               label={backup ? "Backup code" : "Code"}
               isRequired
               value={code}
@@ -152,9 +209,8 @@ export function SignInDialog({ close, props }: { close: () => void; props: unkno
                 variant="ghost"
                 size="sm"
                 onPress={() => {
-                  setSecondFactor(backup ? "app" : "backup");
+                  show({ kind: "code", method: backup ? "app" : "backup" });
                   setCode("");
-                  setError(null);
                 }}
               >
                 {backup ? "Use the app instead" : "Use a backup code"}
@@ -163,7 +219,12 @@ export function SignInDialog({ close, props }: { close: () => void; props: unkno
                 <Button variant="secondary" size="sm" onPress={close}>
                   Cancel
                 </Button>
-                <Button type="submit" size="sm" isPending={busy} isDisabled={!code.trim()}>
+                <Button
+                  type="submit"
+                  size="sm"
+                  isPending={pending === "verify"}
+                  isDisabled={!code.trim()}
+                >
                   Verify
                 </Button>
               </div>
@@ -174,7 +235,74 @@ export function SignInDialog({ close, props }: { close: () => void; props: unkno
     );
   }
 
-  const signUp = mode === "sign-up";
+  if (screen.kind === "forgot") {
+    const resetSent = screen.sent;
+    return (
+      <Modal isOpen isDismissable onOpenChange={(open) => !open && close()} size="sm">
+        <Dialog aria-label="Reset your password" className="p-5">
+          <form onSubmit={(event) => void requestReset(event)} className="flex flex-col gap-3">
+            <Heading slot="title" className="text-base font-medium text-gray-900">
+              Reset your password
+            </Heading>
+            {resetSent ? (
+              <output className="block text-sm text-gray-600">{RESET_SENT}</output>
+            ) : (
+              <>
+                <p className="text-sm text-gray-600">
+                  Enter the email you sign in with. We'll send you a link to choose a new password.
+                </p>
+                <TextField
+                  label="Email"
+                  type="email"
+                  isRequired
+                  value={email}
+                  onChange={setEmail}
+                  autoComplete="email"
+                  // oxlint-disable-next-line jsx-a11y/no-autofocus -- the dialog's only field
+                  autoFocus
+                />
+              </>
+            )}
+            {error && (
+              <p role="alert" className="text-sm text-red-600">
+                {error}
+              </p>
+            )}
+            <div className="mt-1 flex items-center justify-between gap-2">
+              <Button
+                variant="ghost"
+                size="sm"
+                onPress={() => show({ kind: "credentials", mode: "sign-in" })}
+              >
+                Back to sign in
+              </Button>
+              {resetSent ? (
+                <Button size="sm" onPress={close}>
+                  Done
+                </Button>
+              ) : (
+                <div className="flex gap-2">
+                  <Button variant="secondary" size="sm" onPress={close}>
+                    Cancel
+                  </Button>
+                  <Button
+                    type="submit"
+                    size="sm"
+                    isPending={pending === "reset"}
+                    isDisabled={!email.trim()}
+                  >
+                    Send link
+                  </Button>
+                </div>
+              )}
+            </div>
+          </form>
+        </Dialog>
+      </Modal>
+    );
+  }
+
+  const signUp = screen.mode === "sign-up";
   return (
     <Modal isOpen isDismissable onOpenChange={(open) => !open && close()} size="sm">
       <Dialog aria-label={signUp ? "Create an account" : "Sign in"} className="p-5">
@@ -186,7 +314,7 @@ export function SignInDialog({ close, props }: { close: () => void; props: unkno
             {options.reason ??
               "Lydie Cloud keeps your notes on all your devices and lets you write with your team."}
           </p>
-          {waiting ? (
+          {pending === "google" ? (
             <div className="flex items-center justify-between gap-3 rounded-lg bg-gray-950/3 px-3 py-2.5 text-sm text-gray-700">
               <span>Continue in your browser…</span>
               <Button
@@ -194,7 +322,7 @@ export function SignInDialog({ close, props }: { close: () => void; props: unkno
                 size="xs"
                 onPress={() => {
                   api.cancelSignInWith();
-                  setWaiting(false);
+                  cancel();
                 }}
               >
                 Cancel
@@ -205,9 +333,10 @@ export function SignInDialog({ close, props }: { close: () => void; props: unkno
               variant="secondary"
               size="sm"
               className="w-full gap-2"
+              isDisabled={pending !== null}
               onPress={() => void google()}
             >
-              <GoogleLogo />
+              <GoogleIcon className="size-4 shrink-0" />
               Continue with Google
             </Button>
           )}
@@ -237,6 +366,16 @@ export function SignInDialog({ close, props }: { close: () => void; props: unkno
             autoComplete={signUp ? "new-password" : "current-password"}
             description={signUp ? "At least 8 characters." : undefined}
           />
+          {!signUp && (
+            <Button
+              variant="ghost"
+              size="xs"
+              className="-mt-1.5 self-end"
+              onPress={() => show({ kind: "forgot", sent: false })}
+            >
+              Forgot password?
+            </Button>
+          )}
           {error && (
             <p role="alert" className="text-sm text-red-600">
               {error}
@@ -246,10 +385,7 @@ export function SignInDialog({ close, props }: { close: () => void; props: unkno
             <Button
               variant="ghost"
               size="sm"
-              onPress={() => {
-                setMode(signUp ? "sign-in" : "sign-up");
-                setError(null);
-              }}
+              onPress={() => show({ kind: "credentials", mode: signUp ? "sign-in" : "sign-up" })}
             >
               {signUp ? "I have an account" : "Create an account"}
             </Button>
@@ -257,7 +393,7 @@ export function SignInDialog({ close, props }: { close: () => void; props: unkno
               <Button variant="secondary" size="sm" onPress={close}>
                 Cancel
               </Button>
-              <Button type="submit" size="sm" isPending={busy}>
+              <Button type="submit" size="sm" isPending={pending === "password"}>
                 {signUp ? "Create account" : "Sign in"}
               </Button>
             </div>
@@ -265,29 +401,5 @@ export function SignInDialog({ close, props }: { close: () => void; props: unkno
         </form>
       </Dialog>
     </Modal>
-  );
-}
-
-// Google's "G" mark (brand colours, unchanged in dark mode).
-function GoogleLogo() {
-  return (
-    <svg viewBox="0 0 48 48" className="size-4 shrink-0" aria-hidden>
-      <path
-        fill="#FFC107"
-        d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"
-      />
-      <path
-        fill="#FF3D00"
-        d="m6.3 14.7 6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"
-      />
-      <path
-        fill="#4CAF50"
-        d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"
-      />
-      <path
-        fill="#1976D2"
-        d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"
-      />
-    </svg>
   );
 }

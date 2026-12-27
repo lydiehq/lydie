@@ -30,6 +30,10 @@ const ERROR_DURATION = 6000;
 
 type Exit = "fade" | "swipe";
 
+// What the toaster knows of each toast it shows, by id. Entries of toasts no longer in the list
+// (trimmed by newer ones, or gone) are dropped at the next write and never read.
+type Shown = { height?: number; swiping?: boolean; exit?: Exit };
+
 const ICONS = {
   info: <InformationRegular className="text-blue-500" />,
   success: <CheckCircleRegular className="text-green-600" />,
@@ -45,30 +49,68 @@ const subscribeVisibility = (listener: () => void) => {
 export function Toasts() {
   const host = useHostInternal();
   const toasts = useSyncExternalStore(host.toasts.subscribe, host.toasts.get);
-  const [exits, setExits] = useState<ReadonlyMap<number, Exit>>(new Map());
-  const [heights, setHeights] = useState<ReadonlyMap<number, number>>(new Map());
+  const [shownById, setShown] = useState<ReadonlyMap<number, Shown>>(new Map());
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
-  const [swiping, setSwiping] = useState(false);
   const pageHidden = useSyncExternalStore(
     subscribeVisibility,
     () => document.hidden,
     () => false,
   );
 
-  const dismiss = (id: number, exit: Exit) => {
-    setExits((map) => new Map(map).set(id, exit));
-    setTimeout(() => {
-      host.toasts.set((list) => list.filter((t) => t.id !== id));
-      setExits((map) => withoutKey(map, id));
-      setHeights((map) => withoutKey(map, id));
-      // The pointer or focus may have left with the last toast without a leave or blur event.
-      if (host.toasts.get().length === 0) {
-        setHovered(false);
-        setFocused(false);
+  const update = (id: number, change: Partial<Shown>) =>
+    setShown((map) => {
+      const next = new Map<number, Shown>();
+      for (const toast of host.toasts.get()) {
+        const entry = map.get(toast.id);
+        if (toast.id === id) next.set(id, { ...entry, ...change });
+        else if (entry) next.set(toast.id, entry);
       }
-    }, EXIT_MS);
+      return next;
+    });
+
+  // Toasts on their way out, removed from the list when their exit ends (or the toaster goes).
+  const leaving = useRef(new Map<number, ReturnType<typeof setTimeout>>());
+  const remove = (id: number) => {
+    leaving.current.delete(id);
+    host.toasts.set((list) => list.filter((t) => t.id !== id));
   };
+  useEffect(() => {
+    const timers = leaving.current;
+    return () => {
+      for (const [id, timer] of timers) {
+        clearTimeout(timer);
+        remove(id);
+      }
+    };
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- once, on unmount
+  }, []);
+
+  const dismiss = (id: number, exit: Exit) => {
+    if (leaving.current.has(id)) return;
+    update(id, { exit, swiping: false });
+    leaving.current.set(
+      id,
+      setTimeout(() => {
+        remove(id);
+        // The pointer or focus may have left with the last toast without a leave or blur event.
+        if (host.toasts.get().length === 0) {
+          setHovered(false);
+          setFocused(false);
+        }
+      }, EXIT_MS),
+    );
+  };
+
+  const exits = new Map<number, Exit>();
+  const heights = new Map<number, number>();
+  let swiping = false;
+  for (const toast of toasts) {
+    const entry = shownById.get(toast.id);
+    if (entry?.exit) exits.set(toast.id, entry.exit);
+    if (entry?.height !== undefined) heights.set(toast.id, entry.height);
+    if (entry?.swiping) swiping = true;
+  }
 
   const active = toasts.filter((t) => !exits.has(t.id));
   const expanded = (hovered || focused) && active.length > 1;
@@ -116,8 +158,8 @@ export function Toasts() {
             height={behind ? frontHeight : height}
             z={z}
             paused={paused}
-            onHeight={(h) => setHeights((map) => new Map(map).set(toast.id, h))}
-            onSwipe={setSwiping}
+            onHeight={(h) => update(toast.id, { height: h })}
+            onSwipe={(on) => update(toast.id, { swiping: on })}
             onDismiss={(how) => dismiss(toast.id, how)}
           />
         );
@@ -316,11 +358,4 @@ function stackPositions(
     offset += heights.get(toast.id) ?? 0;
   }
   return items;
-}
-
-function withoutKey<V>(map: ReadonlyMap<number, V>, key: number): ReadonlyMap<number, V> {
-  if (!map.has(key)) return map;
-  const next = new Map(map);
-  next.delete(key);
-  return next;
 }

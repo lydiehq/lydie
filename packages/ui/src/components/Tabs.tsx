@@ -1,17 +1,10 @@
 import React from "react";
-import type {
-  TabListProps,
-  TabPanelProps,
-  TabPanelsProps,
-  TabProps,
-  TabsProps,
-} from "react-aria-components";
+import type { TabListProps, TabPanelProps, TabProps, TabsProps } from "react-aria-components";
 import {
   composeRenderProps,
   Tab as RACTab,
   TabList as RACTabList,
   TabPanel as RACTabPanel,
-  TabPanels as RACTabPanels,
   Tabs as RACTabs,
 } from "react-aria-components";
 import { tv } from "tailwind-variants";
@@ -84,10 +77,6 @@ export function Tab(props: TabProps) {
       )}
     />
   );
-}
-
-export function TabPanels<T extends object>(props: TabPanelsProps<T>) {
-  return <RACTabPanels {...props} />;
 }
 
 const tabPanelStyles = tv({

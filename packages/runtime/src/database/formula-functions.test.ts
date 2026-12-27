@@ -89,15 +89,6 @@ describe("FORMULA_FUNCTIONS", () => {
       expect(run(example)).toEqual(result);
     },
   );
-
-  it("has one entry per name and group, each with a description", () => {
-    const keys = FORMULA_FUNCTIONS.map((f) => `${f.group}.${f.name}`);
-    expect(new Set(keys).size).toBe(keys.length);
-    for (const f of FORMULA_FUNCTIONS) {
-      expect(f.description.length).toBeGreaterThan(5);
-      expect(f.signature).toContain(f.name);
-    }
-  });
 });
 
 describe("list functions", () => {

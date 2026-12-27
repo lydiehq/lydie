@@ -1,5 +1,4 @@
-// Driver-neutral entry. Open a database with `@lydie/store/node` or `@lydie/store/web`; React
-// bindings are in `@lydie/store/react`.
+// Driver-neutral entry. Open a database with `@lydie/store/node` or `@lydie/store/web`.
 export { createSchema, PLAIN_TABLES, SYNCED_TABLES } from "./schema.ts";
 export {
   assertSyncedSchema,
@@ -38,27 +37,19 @@ export {
   myAccess,
   outgoingLinks,
   teamspaceMembers,
+  teamspaceMemberships,
   teamspaces,
   workspaceMembers,
   listTree,
   queries,
   recent,
-  rows,
   search,
   toFtsQuery,
   toMentionQuery,
   unlinkedMentions,
   unresolvedLinks,
 } from "./queries.ts";
-export type {
-  DatabaseSummary,
-  Guard,
-  PropertyFilter,
-  PropertySort,
-  RowsOptions,
-  StoreQuery,
-  TreeOptions,
-} from "./queries.ts";
+export type { DatabaseSummary, Guard, StoreQuery, TreeOptions } from "./queries.ts";
 export type { DocWithBody } from "./rows.ts";
 export { DERIVED_TABLES } from "./derived.ts";
 export {

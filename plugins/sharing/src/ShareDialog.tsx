@@ -1,6 +1,7 @@
 import {
   PersonAvatar,
   useApp,
+  useAsyncAction,
   useQuery,
   useWorkspaceImage,
   useWorkspaceName,
@@ -123,7 +124,10 @@ export function ShareDialog({ close, props }: { close: () => void; props: unknow
     setDismissed(false);
   };
   const [level, setLevel] = useState<AccessLevel>("edit");
-  const [busy, setBusy] = useState(false);
+  // One change at a time: an invite, a grant, an access change or Restricted. Enter in the
+  // field, a suggestion and a row's menu are refused while one runs.
+  const action = useAsyncAction(<T,>(fn: () => Promise<T>) => fn());
+  const busy = action.pending;
   const [error, setError] = useState<string | null>(null);
   const listId = useId();
 
@@ -211,12 +215,11 @@ export function ShareDialog({ close, props }: { close: () => void; props: unknow
   const index = Math.min(active, Math.max(0, candidates.length - 1));
   const highlighted = open ? candidates[index] : undefined;
 
-  const grant = async (c: Candidate) => {
-    setBusy(true);
+  const grant = (c: Candidate) => action.run(() => grantNow(c));
+  const grantNow = async (c: Candidate) => {
     const ok = await run("share the page", () =>
       api.call("share.grant", { documentId, principalType: c.type, principalId: c.id, level }),
     );
-    setBusy(false);
     if (ok) {
       setQuery("");
       app.notify({ title: `Shared with ${c.label}` });
@@ -240,8 +243,9 @@ export function ShareDialog({ close, props }: { close: () => void; props: unknow
     }
   };
 
-  const invite = async (event: FormEvent) => {
+  const invite = (event: FormEvent) => {
     event.preventDefault();
+    if (busy) return;
     const email = query.trim();
     // A typed address is invited (as before) unless the arrows picked a suggestion.
     if (highlighted && (navigated || !EMAIL.test(email))) return void grant(highlighted);
@@ -249,7 +253,6 @@ export function ShareDialog({ close, props }: { close: () => void; props: unknow
       setError(`Enter an email address, or pick a person${shown ? " or teamspace" : ""}.`);
       return;
     }
-    setBusy(true);
     setError(null);
     // A promise chain rather than try/finally, which the React Compiler cannot compile.
     const attempt = async () => {
@@ -265,9 +268,9 @@ export function ShareDialog({ close, props }: { close: () => void; props: unknow
       setQuery("");
       await sharing.reload();
     };
-    await attempt()
-      .catch((e: unknown) => setError(`Could not invite ${email}: ${errorText(e)}`))
-      .finally(() => setBusy(false));
+    void action.run(() =>
+      attempt().catch((e: unknown) => setError(`Could not invite ${email}: ${errorText(e)}`)),
+    );
   };
 
   return (
@@ -286,7 +289,7 @@ export function ShareDialog({ close, props }: { close: () => void; props: unknow
           {info && (
             <>
               {canManage ? (
-                <form onSubmit={(event) => void invite(event)} className="relative">
+                <form onSubmit={invite} className="relative">
                   <div className="flex items-center gap-2">
                     {/* sm throughout, the Invite button's height. */}
                     {/* Focus stays in the field, which drives the suggestions below through
@@ -404,22 +407,24 @@ export function ShareDialog({ close, props }: { close: () => void; props: unknow
                         <LevelSelect
                           label={`Access for ${principalName(g)}`}
                           value={g.level}
-                          isDisabled={!canManage}
+                          isDisabled={!canManage || busy}
                           allowRemove
                           variant="ghost"
                           onChange={(next) =>
-                            void (next === "remove"
-                              ? run("remove access", () =>
-                                  api.call("share.revoke", { documentId, grantId: g.id }),
-                                )
-                              : run("change access", () =>
-                                  api.call("share.grant", {
-                                    documentId,
-                                    principalType: g.principalType,
-                                    principalId: g.principalId,
-                                    level: next,
-                                  }),
-                                ))
+                            void action.run(() =>
+                              next === "remove"
+                                ? run("remove access", () =>
+                                    api.call("share.revoke", { documentId, grantId: g.id }),
+                                  )
+                                : run("change access", () =>
+                                    api.call("share.grant", {
+                                      documentId,
+                                      principalType: g.principalType,
+                                      principalId: g.principalId,
+                                      level: next,
+                                    }),
+                                  ),
+                            )
                           }
                         />
                       </li>
@@ -464,10 +469,12 @@ export function ShareDialog({ close, props }: { close: () => void; props: unknow
                 <h3 className="text-xs font-medium text-gray-500">General access</h3>
                 <Switch
                   isSelected={info.restricted}
-                  isDisabled={!canManage}
+                  isDisabled={!canManage || busy}
                   onChange={(restricted) =>
-                    void run(restricted ? "restrict the page" : "lift the restriction", () =>
-                      api.call("share.setRestricted", { documentId, restricted }),
+                    void action.run(() =>
+                      run(restricted ? "restrict the page" : "lift the restriction", () =>
+                        api.call("share.setRestricted", { documentId, restricted }),
+                      ),
                     )
                   }
                 >

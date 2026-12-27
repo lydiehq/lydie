@@ -15,6 +15,7 @@ import type {
   DocumentAccess,
   DocumentBody,
   DocumentGrantRow,
+  Favorite,
   HistorySession,
   InverseStep,
   LinkKind,
@@ -110,15 +111,11 @@ export function toDocWithBody(row: Row): DocWithBody {
   };
 }
 
-// Rows written before the kind/syntax split (or synced from a peer that still writes them) say
-// "wikilink" or "markdown" in `kind`.
 export function linkKindOf(row: Row): { kind: LinkKind; syntax: LinkSyntax } {
-  const kind = String(row.kind);
-  const syntax = str(row.syntax);
-  if (kind === "embed")
-    return { kind: "embed", syntax: syntax === "markdown" ? "markdown" : "wikilink" };
-  if (kind === "markdown") return { kind: "link", syntax: "markdown" };
-  return { kind: "link", syntax: syntax === "markdown" ? "markdown" : "wikilink" };
+  return {
+    kind: row.kind === "embed" ? "embed" : "link",
+    syntax: row.syntax === "markdown" ? "markdown" : "wikilink",
+  };
 }
 
 const sourceOf = (row: Row) => ({
@@ -241,6 +238,17 @@ export function toThreadRow(row: Row): ThreadRow {
   };
 }
 
+export const FAVORITE_COLUMNS = "id, workspace_id, document_id, created_at";
+
+export function toFavorite(row: Row): Favorite {
+  return {
+    id: String(row.id),
+    workspaceId: String(row.workspace_id),
+    documentId: String(row.document_id),
+    createdAt: String(row.created_at),
+  };
+}
+
 export function toSearchHit(row: Row): SearchHit {
   return {
     id: String(row.id),
@@ -314,8 +322,6 @@ export function toActivity(row: Row): Activity {
   };
 }
 
-// ---- Databases
-
 export const DATABASE_COLUMNS =
   "id, workspace_id, config, created_at, updated_at, deleted_at, created_by, updated_by";
 export const PROPERTY_COLUMNS =
@@ -388,7 +394,7 @@ function parseOr<T>(
   return value as T;
 }
 
-// ---- Team and access rows (hosted only)
+// Team and access rows (hosted only)
 
 export function toWorkspace(row: Row): WorkspaceRow {
   return {

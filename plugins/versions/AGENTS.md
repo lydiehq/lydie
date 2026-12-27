@@ -49,7 +49,8 @@ calls the operations; a backend that cannot answer says why in the panel ("No ve
 and the error, e.g. offline in a hosted window). The right panel's "History" tab lists the open document's versions, newest first
 (`format.ts`, unit-tested: who changed it, when). A version opens to its Markdown; "Restore this
 version" asks first, then runs `doc.restoreVersion` on the tab's undo scope, so Cmd+Z takes it back.
-The list reloads when the document's `updatedAt` moves. Command: "Show version history".
+The list reloads when the document's `updatedAt` moves, once edits pause for 2 s. Authors are
+named as in Who worked on this (`whoIs`: members by name, you as "You", agents by their app). Command: "Show version history".
 
 Which provider a folder uses is a folder setting (`versionHistory`), on Settings → Files & links
 (the settings plugin).

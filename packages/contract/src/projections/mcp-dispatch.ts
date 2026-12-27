@@ -227,7 +227,7 @@ export function mcpErrorResult(
   return { isError: true, content: [{ type: "text", text: JSON.stringify(envelope, null, 2) }] };
 }
 
-// ---- Strict inputs. Zod drops keys it does not know, so `{ limit: 200 }` where the schema wants
+// Strict inputs. Zod drops keys it does not know, so `{ limit: 200 }` where the schema wants
 // `{ window: { limit } }` used to succeed with the defaults. Agents are told instead, against the
 // JSON Schema they were given.
 

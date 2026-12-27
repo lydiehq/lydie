@@ -10,6 +10,7 @@ import type {
 } from "@lydie/plugin-api/databases";
 import type { Matrix } from "@lydie/plugin-api/grid";
 
+import { notifyError } from "./notify.ts";
 import { mergeOverlay } from "./overlay.ts";
 import type { ViewOverlay } from "./overlay.ts";
 import { cellText } from "./table/cell-values.ts";
@@ -124,10 +125,6 @@ export async function saveViewCsv(
         kind: "success",
       });
   } catch (error) {
-    app.notify({
-      title: "Could not export the view",
-      description: error instanceof Error ? error.message : String(error),
-      kind: "error",
-    });
+    notifyError(app, "Could not export the view")(error);
   }
 }

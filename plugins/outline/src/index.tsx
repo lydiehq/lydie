@@ -3,7 +3,7 @@
 // editor's headings per tab; the panel shows the focused tab's.
 import { definePlugin, docIdOf } from "@lydie/plugin-api";
 import type { EditorOverlayProps, TabInfo } from "@lydie/plugin-api";
-import type { Editor } from "@lydie/plugin-api/editor";
+import type { Editor, ProseMirrorNode } from "@lydie/plugin-api/editor";
 import {
   EmptyState,
   focusRingInsetClass,
@@ -33,15 +33,21 @@ const subscribe = (l: () => void) => {
   return () => listeners.delete(l);
 };
 
+// Every heading, also those in toggles, callouts, lists and columns.
+function eachHeading(editor: Editor, visit: (node: ProseMirrorNode, pos: number) => void) {
+  editor.state.doc.descendants((node, pos) => {
+    if (node.type.name === "heading") visit(node, pos);
+    return !node.isTextblock;
+  });
+}
+
 export function headingsOf(editor: Editor): OutlineHeading[] {
   const out: OutlineHeading[] = [];
-  editor.state.doc.forEach((node) => {
-    if (node.type.name === "heading") {
-      out.push({
-        level: Number(node.attrs.level ?? 1),
-        text: node.textContent.replace(/\s\^[A-Za-z0-9-]+$/, ""),
-      });
-    }
+  eachHeading(editor, (node) => {
+    out.push({
+      level: Number(node.attrs.level ?? 1),
+      text: node.textContent.replace(/\s\^[A-Za-z0-9-]+$/, ""),
+    });
   });
   return out;
 }
@@ -49,9 +55,7 @@ export function headingsOf(editor: Editor): OutlineHeading[] {
 // Where each heading is now, in the same order as headingsOf.
 function headingPositions(editor: Editor): number[] {
   const out: number[] = [];
-  editor.state.doc.forEach((node, offset) => {
-    if (node.type.name === "heading") out.push(offset);
-  });
+  eachHeading(editor, (_node, pos) => out.push(pos));
   return out;
 }
 
@@ -79,7 +83,8 @@ function currentIndex(editor: Editor, scroller: HTMLElement | null) {
   let current = -1;
   for (let i = 0; i < positions.length; i++) {
     const dom = editor.view.nodeDOM(positions[i]!) as HTMLElement | null;
-    if (!dom || dom.nodeType !== 1) continue;
+    // A heading in a closed toggle has no box.
+    if (!dom || dom.nodeType !== 1 || dom.getClientRects().length === 0) continue;
     if (dom.getBoundingClientRect().top <= top) current = i;
     else break;
   }

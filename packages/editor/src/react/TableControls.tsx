@@ -112,8 +112,11 @@ function measure(container: HTMLElement, hover: Hover): Layout | null {
   };
 }
 
+// The layout is the hovered table's: another table's is never drawn for it, not even for a frame.
 function useLayout(container: RefObject<HTMLElement | null>, editor: Editor, hover: Hover | null) {
-  const [layout, setLayout] = useState<Layout | null>(null);
+  const [measured, setMeasured] = useState<{ table: HTMLTableElement; layout: Layout } | null>(
+    null,
+  );
   useEffect(() => {
     const root = container.current;
     if (!hover || !root) return;
@@ -122,7 +125,13 @@ function useLayout(container: RefObject<HTMLElement | null>, editor: Editor, hov
     let frame = 0;
     const update = () => {
       cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => setLayout((prev) => measure(root, hover) ?? prev));
+      frame = requestAnimationFrame(() =>
+        setMeasured((prev) => {
+          const layout = measure(root, hover);
+          if (layout) return { table: hover.table, layout };
+          return prev?.table === hover.table ? prev : null;
+        }),
+      );
     };
     update();
     const observer = new ResizeObserver(update);
@@ -139,7 +148,7 @@ function useLayout(container: RefObject<HTMLElement | null>, editor: Editor, hov
       editor.off("transaction", update);
     };
   }, [container, editor, hover]);
-  return layout;
+  return hover && measured?.table === hover.table ? measured.layout : null;
 }
 
 const AXIS_WORDS = {
@@ -238,6 +247,16 @@ function appendLine(editor: Editor, tablePos: number, axis: TableAxis) {
   editor.view.focus();
 }
 
+function createMenuState() {
+  let axis: TableAxis | null = null;
+  return {
+    get: () => axis,
+    set: (next: TableAxis | null) => {
+      axis = next;
+    },
+  };
+}
+
 type Props = {
   editor: Editor;
   container: RefObject<HTMLElement | null>;
@@ -247,17 +266,22 @@ type Props = {
 export function TableControls({ editor, container, renderHandle }: Props) {
   const [hover, setHover] = useState<Hover | null>(null);
   const [menu, setMenu] = useState<TableAxis | null>(null);
-  // For the pointer listeners, which are attached once.
-  const menuOpen = useRef<TableAxis | null>(null);
-  useEffect(() => {
-    menuOpen.current = menu;
-  }, [menu]);
+  // The same, for the pointer listeners, which are attached once: set together with the state, so
+  // a pointer move right after a menu opens already sees it.
+  const [menuOpen] = useState(createMenuState);
+  const changeMenu = (axis: TableAxis, open: boolean) => {
+    const current = menuOpen.get();
+    // Closing reports from the other handle too (when it unmounts): only this one's counts.
+    const next = open ? axis : current === axis ? null : current;
+    menuOpen.set(next);
+    setMenu(next);
+  };
 
   useEffect(() => {
     const root = container.current;
     if (!root) return;
     const onMove = (event: PointerEvent) => {
-      if (menuOpen.current || !(event.target instanceof Element)) return;
+      if (menuOpen.get() || !(event.target instanceof Element)) return;
       if (event.target.closest("[data-table-control]")) return;
       const cell = event.target.closest("td, th");
       if (cell instanceof HTMLTableCellElement && editor.view.dom.contains(cell)) {
@@ -277,7 +301,7 @@ export function TableControls({ editor, container, renderHandle }: Props) {
       });
     };
     const onLeave = () => {
-      if (!menuOpen.current) setHover(null);
+      if (!menuOpen.get()) setHover(null);
     };
     root.addEventListener("pointermove", onMove);
     root.addEventListener("pointerleave", onLeave);
@@ -285,7 +309,7 @@ export function TableControls({ editor, container, renderHandle }: Props) {
       root.removeEventListener("pointermove", onMove);
       root.removeEventListener("pointerleave", onLeave);
     };
-  }, [container, editor]);
+  }, [container, editor, menuOpen]);
 
   // Edits move cells around: re-read the hovered cell's place, or drop it once it is gone.
   useEffect(() => {
@@ -316,8 +340,7 @@ export function TableControls({ editor, container, renderHandle }: Props) {
       axis,
       actions: actionsFor(editor, target),
       onOpenChange: (open) => {
-        // Closing reports from the other handle too (when it unmounts): only this one's counts.
-        setMenu((current) => (open ? axis : current === axis ? null : current));
+        changeMenu(axis, open);
         if (!open) return;
         const tr = selectTableLine(editor.state, target);
         if (tr) editor.view.dispatch(tr);

@@ -4,7 +4,7 @@
 import type { InvitationPreview } from "@lydie/plugin-api/hosted";
 import { createScopePreference } from "@lydie/sync";
 import type { SessionState } from "@lydie/sync";
-import { Button, ErrorState, Heading, LoadingState, SpaceIcon } from "@lydie/ui";
+import { Button, ErrorState, Heading, LoadingState, SpaceIcon, useAsyncAction } from "@lydie/ui";
 import { useEffect, useState } from "react";
 
 import { localKv, rememberWorkspaceNames, webBase } from "./hosted.ts";
@@ -17,17 +17,20 @@ const ROLE: Record<string, string> = {
   guest: "a guest",
 };
 
+type Lookup = { preview: InvitationPreview } | { error: unknown };
+
 function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
 export function InvitePage() {
   const token = new URLSearchParams(window.location.search).get("token") ?? "";
-  const [preview, setPreview] = useState<InvitationPreview | null>(null);
-  const [error, setError] = useState<unknown>(null);
+  // What the lookup answered, and for whom: another account sees nothing of it.
+  const [lookup, setLookup] = useState<{ userId: string; result: Lookup } | null>(null);
   const [restored, setRestored] = useState(false);
   const state = useSessionState();
-  const signedIn = state.status === "signed-in";
+  const userId = state.status === "signed-in" ? state.user.id : null;
+  const signedIn = userId !== null;
 
   useEffect(() => {
     void session.restore().finally(() => setRestored(true));
@@ -35,13 +38,20 @@ export function InvitePage() {
 
   // The core shows an invitation only to a signed-in person.
   useEffect(() => {
-    if (!signedIn) return;
-    setError(null);
-    api
-      .call("invitation.lookup", { token })
-      .then(setPreview)
-      .catch((e: unknown) => setError(e));
-  }, [token, signedIn]);
+    if (!userId) return;
+    let current = true;
+    api.call("invitation.lookup", { token }).then(
+      (preview) => current && setLookup({ userId, result: { preview } }),
+      (error: unknown) => current && setLookup({ userId, result: { error } }),
+    );
+    return () => {
+      current = false;
+    };
+  }, [token, userId]);
+
+  const result = lookup && lookup.userId === userId ? lookup.result : null;
+  const error = result && "error" in result ? result.error : null;
+  const preview = result && "preview" in result ? result.preview : null;
 
   return (
     <div className="flex min-h-dvh items-center justify-center bg-canvas p-6">
@@ -97,25 +107,30 @@ function Invitation({
   state: SessionState;
 }) {
   const invitation = preview.invitation;
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const signedIn = state.status === "signed-in";
-  const wrongAccount =
-    signedIn && state.user.email.toLowerCase() !== invitation.email.toLowerCase();
-
-  const accept = async () => {
-    setBusy(true);
-    setError(null);
-    try {
+  // Accept and Decline both leave the page: one at a time, and nothing more once it is leaving.
+  const [leaving, setLeaving] = useState(false);
+  const respond = useAsyncAction(async (answer: "accept" | "decline") => {
+    if (answer === "accept") {
       const result = await api.call("invitation.accept", { token });
       rememberWorkspaceNames([{ id: result.workspaceId, name: preview.workspaceName }]);
       await createScopePreference(localKv).set({ kind: "hosted", workspaceId: result.workspaceId });
-      window.location.assign(webBase());
-    } catch (e) {
-      setError(message(e));
-      setBusy(false);
+    } else {
+      await api.call("invitation.decline", { token }).catch(() => {});
     }
+    setLeaving(true);
+    window.location.assign(webBase());
+  });
+  const [answer, setAnswer] = useState<"accept" | "decline" | null>(null);
+  const busy = respond.pending || leaving;
+  const run = (next: "accept" | "decline") => {
+    if (busy) return;
+    setAnswer(next);
+    void respond.run(next);
   };
+  const error = respond.error ? message(respond.error) : null;
+  const signedIn = state.status === "signed-in";
+  const wrongAccount =
+    signedIn && state.user.email.toLowerCase() !== invitation.email.toLowerCase();
 
   if (invitation.status !== "pending") {
     return (
@@ -143,16 +158,19 @@ function Invitation({
       </div>
       {signedIn && !wrongAccount ? (
         <div className="flex flex-col gap-2">
-          <Button onPress={() => void accept()} isPending={busy}>
+          <Button
+            onPress={() => run("accept")}
+            isPending={busy && answer === "accept"}
+            isDisabled={busy}
+          >
             Accept invitation
           </Button>
           <Button
             variant="ghost"
             size="sm"
-            onPress={async () => {
-              await api.call("invitation.decline", { token }).catch(() => {});
-              window.location.assign(webBase());
-            }}
+            isPending={busy && answer === "decline"}
+            isDisabled={busy}
+            onPress={() => run("decline")}
           >
             Decline
           </Button>
