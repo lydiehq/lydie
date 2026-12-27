@@ -18,16 +18,19 @@ function inLine($pos: ResolvedPos): boolean {
   return LINE_OF.has(wrapper.type.name) || isToggle(wrapper);
 }
 
-// @lydie/editor's paste-into-line.ts: a heading pasted into the line of a toggle, list item,
-// to-do or quote goes in as its text, as in Notion, so the block keeps its kind.
-function headingIntoLine(state: EditorState, slice: Slice): Transaction | null {
+// A heading that lands in the line of a toggle, list item, to-do or quote goes in as its text, as
+// in Notion, so the block keeps its kind. Null for anything else.
+export function headingAsLine(slice: Slice, $from: ResolvedPos, $to = $from): Slice | null {
   const heading = slice.content.childCount === 1 ? slice.content.firstChild : null;
-  const paragraph = state.schema.nodes.paragraph;
+  const paragraph = $from.doc.type.schema.nodes.paragraph;
   if (heading?.type.name !== "heading" || !paragraph) return null;
-  const { $from, $to } = state.selection;
   if (!inLine($from) || !$to.sameParent($from)) return null;
-  const line = paragraph.create(null, heading.content);
-  return state.tr.replaceSelection(new Slice(Fragment.from(line), 1, 1));
+  return new Slice(Fragment.from(paragraph.create(null, heading.content)), 1, 1);
+}
+
+function headingIntoLine(state: EditorState, slice: Slice): Transaction | null {
+  const line = headingAsLine(slice, state.selection.$from, state.selection.$to);
+  return line && state.tr.replaceSelection(line);
 }
 
 // TipTap's Link on paste: a URL pasted over a selection links the selection and leaves its

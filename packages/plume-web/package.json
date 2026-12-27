@@ -10,6 +10,7 @@
   },
   "scripts": {
     "test": "bun test ./src",
+    "test:e2e": "bun test --timeout 60000 ./e2e/*.e2e.ts",
     "demo": "bun ./demo/index.html --port 4321",
     "typecheck": "bun check && bun check -p demo/tsconfig.json"
   },

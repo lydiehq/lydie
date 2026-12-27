@@ -41,6 +41,11 @@ DOM), never TipTap. `@lydie/markdown` in tests and the demo only (Lydie's schema
 - A command that looks at the state a transaction leads to uses `stateAfter` (no plugins),
   never `state.apply`: a plugin's `apply` may act outside the state (the Yjs binding writes Yjs
   there).
+- A fold has two states: the document's (the definition's `folded`) and, over it, the view's
+  (`TextModel.folds`, by a find or a reader), which ends when the document's changes. What is
+  hidden has no blocks, so a position in it maps to the fold's row; `TextModel.hiding(pos)` says so.
+- The model is made lazily for `snapshot(first)`: whatever needs more than the first blocks goes
+  through `update` or `toPoint`, which make the rest.
 - Decorations change only the blocks they are on, and only those in the part an update touched
   are cut again (`Decorations.sync`).
 - Presets go by node and mark names and leave out what a schema lacks: `standardPreset` by
@@ -56,7 +61,8 @@ DOM), never TipTap. `@lydie/markdown` in tests and the demo only (Lydie's schema
 
 - `new Session({ schema, doc?, ...preset, plugins?, history?, undo?, mac? })`: `snapshot()`,
   `dispatch(intent)` → `Update`, `transact(tr)` (a change from elsewhere; subscribers get its
-  Update), `subscribe`, `afterDispatch`, `setDecorations(group, specs)` and `decorations`,
+  Update), `subscribe`, `afterDispatch`, `setDecorations(group, inputs)` and `decorations`,
+  `find(request)`, `quote(range?)`, `snapshot(first?)` and `more(count?)`,
   `changes()` (the top-level replacements since the last call, for saving; `@lydie/markdown`'s
   `saveChanges` takes them), `copy(range?)`, `can(name, args?)`, `state`, `blocks`. During a
   dispatch, `transact` and `setDecorations` send nothing: their change arrives in that Update.
@@ -72,12 +78,14 @@ DOM), never TipTap. `@lydie/markdown` in tests and the demo only (Lydie's schema
   commands, input rules, plugins, paste. Options: `mac`; `tables: "object"` (default: a table is
   one object, cells change through `editCell`) or `"grid"` (cells are containers;
   `gridTables(preset)` does it to any preset, `CellSelection` is its selection); for a host that
-  runs the preset in its own editor, `fold: "editor"` and `blocks` (`SelectedBlocks`; its
-  `siblings` is the web's block selection, which the preset's block keys then act on).
+  runs the preset in its own editor, `fold: "editor"` and `blocks` (`SelectedBlocks`: a
+  selection of whole blocks of its own, besides `BlockSelection`). `@lydie/plume/lydie` has what
+  such a host's views share with the preset: labels, `parseWikiLink`, `closedEnds`, `headingAsLine`.
 - A `Preset`/`SessionConfig` may have `paste(state, clip)`, `parseHTML(html)` and
   `toHTML(slice)`. `@lydie/plume/html` (a separate entry, so a host with a DOM does not load it)
   has `htmlClipboard(schema)`, `readHTML`, `writeHTML`: clipboard HTML without a DOM, by node and
-  mark names.
+  mark names. `html/lydie.ts` writes and reads Lydie's own nodes as @lydie/editor's `renderHTML`
+  has them; `clipboard-html.test.ts` there compares the two.
 - Commands ask the host through `Update.requests` (`request(tr, ...)`); one with an `id` is
   answered by the command `respond`.
 - For plume-web, which runs the preset inside prosemirror-view: `runInputRules`, `undoInputRule`,

@@ -7,6 +7,7 @@ import type { BrowserContext, Page } from "playwright";
 import {
   activeEditor,
   activeTitle,
+  browserType,
   createDoc,
   MOD,
   newProfile,
@@ -653,6 +654,7 @@ describe("typing", () => {
       "1. first{Enter}second",
       ["orderedList", "  listItem", "    paragraph first", "  listItem", "    paragraph second"],
     ],
+    ["Mod-Alt-1 takes a list item out as a heading", "- one{Mod+Alt+1}", ["heading(level=1) one"]],
     ["task", "[] buy milk", ["taskList", "  taskItem(checked=false)", "    paragraph buy milk"]],
     ["quote", "> wise words", ["blockquote", "  paragraph wise words"]],
     ["code fence", "```js{Enter}let a = 1", ["codeBlock(language=js) let a = 1"]],
@@ -767,6 +769,71 @@ describe("typing", () => {
     // One comparison, so a failure lists every case that differs.
     expect(got).toEqual(want);
   });
+
+  test("Shift-click reaches from a selected block to the clicked one; a click under code adds a line", async () => {
+    await createDoc(page, "Clicking");
+    await until(
+      async () => await activeEditor(page).evaluate((el) => el.contains(document.activeElement)),
+      3000,
+      "editor focus",
+    );
+    await keys("one{Enter}two{Enter}three{Enter}{ArrowUp}{ArrowUp}{ArrowUp}{Escape}");
+    await activeEditor(page)
+      .getByText("three", { exact: true })
+      .click({ modifiers: ["Shift"] });
+    await keys("{Backspace}");
+    expect(await outline()).toEqual(["paragraph"]);
+    await keys("> [!note] ```js{Enter}x");
+    const callout = (await activeEditor(page).locator('[data-type="callout"]').boundingBox())!;
+    await page.mouse.click(callout.x + callout.width / 2, callout.y + callout.height - 3);
+    await page.keyboard.type("below");
+    expect(await outline()).toEqual([
+      "callout(kind=note)",
+      "  codeBlock(language=js) x",
+      "  paragraph below",
+    ]);
+  });
+
+  test.skipIf(browserType().name() !== "chromium")(
+    "an input method's text goes in as it was committed, in a line and in a list item",
+    async () => {
+      await createDoc(page, "Composing");
+      await until(
+        async () => await activeEditor(page).evaluate((el) => el.contains(document.activeElement)),
+        3000,
+        "editor focus",
+      );
+      const cdp = await page.context().newCDPSession(page);
+      const compose = async (...texts: string[]) => {
+        for (const text of texts) {
+          await cdp.send("Input.imeSetComposition", {
+            text,
+            selectionStart: text.length,
+            selectionEnd: text.length,
+          });
+        }
+        await cdp.send("Input.insertText", { text: texts.at(-1)! });
+      };
+      await compose("に", "にほん", "日本");
+      await keys("{Enter}- ");
+      await compose("ㅎ", "하", "한");
+      await keys("{Enter}x");
+      const expected = [
+        "paragraph 日本",
+        "bulletList",
+        "  listItem",
+        "    paragraph 한",
+        "  listItem",
+        "    paragraph x",
+      ];
+      await until(
+        async () => JSON.stringify(await outline()) === JSON.stringify(expected),
+        3000,
+        "the composed text",
+      ).catch(() => {});
+      expect(await outline()).toEqual(expected);
+    },
+  );
 
   test("the block menu turns the block it was opened for into another kind", async () => {
     await createDoc(page, "Turning", "first");

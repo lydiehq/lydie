@@ -3,11 +3,10 @@
 // words and writes a new toggle's fold in this schema's form.
 import { turnInto as plumeTurnInto } from "@lydie/plume";
 import type { TurnIntoType } from "@lydie/plume";
-import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
+import { isToggle, TOGGLE_KIND } from "@lydie/plume/lydie";
 import type { Transaction } from "@tiptap/pm/state";
 
-import type { CalloutAttrs } from "./callout";
-
+export { isToggle, TOGGLE_KIND };
 export type { TurnIntoType } from "@lydie/plume";
 export { canTurnInto, canTurnRangeInto, turnIntoTargets, turnIntoTypeOf } from "@lydie/plume";
 
@@ -30,14 +29,6 @@ export const TURN_INTO_OPTIONS: readonly TurnIntoOption[] = [
   { id: "toggleHeading2", label: "Toggle heading 2" },
   { id: "toggleHeading3", label: "Toggle heading 3" },
 ];
-
-// A Notion toggle is a callout of this kind whose first block is the line that shows when it is
-// closed (`> [!toggle]-` in Markdown); a heading there makes it a toggle heading.
-export const TOGGLE_KIND = "toggle";
-
-export function isToggle(node: ProseMirrorNode | null | undefined): boolean {
-  return node?.type.name === "callout" && (node.attrs as CalloutAttrs).kind === TOGGLE_KIND;
-}
 
 // False, and `tr` untouched, when the blocks cannot be turned.
 export function turnInto(

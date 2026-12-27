@@ -3,7 +3,7 @@ import type {
   Block,
   Container,
   Decoration,
-  DecorationSpec,
+  DecorationInput,
   Intent,
   MarkValue,
   Point,
@@ -97,7 +97,7 @@ export class DomView {
     this.root.focus();
   }
 
-  decorate(group: string, decorations: readonly DecorationSpec[]) {
+  decorate(group: string, decorations: readonly DecorationInput[]) {
     this.session.setDecorations(group, decorations);
   }
 
@@ -655,12 +655,14 @@ export class DomView {
   };
 }
 
+// An open callout has `style.fold` only where its definition says `foldable`; until every one
+// does, its attributes say it folds.
 const foldable = (container: Container) =>
-  container.type === "callout" &&
-  container.attrs.fold !== null &&
-  container.attrs.fold !== undefined;
-const folded = (container: Container) =>
-  container.attrs.fold === "-" || container.attrs.fold === "closed";
+  container.style.fold !== undefined ||
+  (container.type === "callout" &&
+    container.attrs.fold !== null &&
+    container.attrs.fold !== undefined);
+const folded = (container: Container) => container.style.fold === "closed";
 
 function make(
   tag: string,
@@ -682,6 +684,8 @@ function caretOf(decoration: Decoration): HTMLElement {
     "data-caret": "",
     contenteditable: "false",
   });
+  if (decoration.type === "placeholder")
+    caret.append(make("span", "placeholder", { "data-label": String(decoration.attrs.text) }));
   if (name) caret.append(make("span", "caret-name", {}, name));
   return caret;
 }

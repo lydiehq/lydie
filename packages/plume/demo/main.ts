@@ -2,7 +2,7 @@ import { parse, schema } from "@lydie/markdown";
 
 import { htmlClipboard } from "../src/html/index";
 import { lydiePreset, Session } from "../src/index";
-import type { DecorationSpec, FormatState, Patch, Request } from "../src/index";
+import type { FormatState, Patch, Request } from "../src/index";
 import { installReplay } from "./replay-page";
 import { SAMPLE } from "./sample";
 import { DomView } from "./view";
@@ -144,29 +144,13 @@ function scheduleSave() {
   }, 400);
 }
 
-let finding = false;
 function find() {
-  const word = findBox.value;
-  const found: DecorationSpec[] = [];
-  if (word) {
-    const lower = word.toLowerCase();
-    session.state.doc.descendants((node, pos) => {
-      const text = node.text?.toLowerCase() ?? "";
-      for (let at = text.indexOf(lower); at >= 0; at = text.indexOf(lower, at + 1)) {
-        found.push({
-          id: `m${found.length}`,
-          type: "match",
-          from: pos + at,
-          to: pos + at + word.length,
-        });
-      }
-    });
-  }
-  finding = true;
-  view?.decorate("find", found);
-  finding = false;
-  document.querySelector("#matches")!.textContent = word ? `${found.length} found` : "";
+  const query = findBox.value;
+  session.find(query ? { query } : { close: true });
 }
+findBox.addEventListener("keydown", (event) => {
+  if (event.key === "Enter") session.find({ step: event.shiftKey ? -1 : 1 });
+});
 findBox.addEventListener("input", find);
 
 function onExchange({ intent, update, ms }: Exchange) {
@@ -190,10 +174,9 @@ function onExchange({ intent, update, ms }: Exchange) {
   }
   for (const request of update.requests) host(request);
   if (update.patches.length || update.reset) scheduleSave();
-  // New text may hold new matches; the decorations already follow the old ones.
-  if (intent && findBox.value && intent.type !== "select" && !finding) queueMicrotask(find);
+  const matches = document.querySelector("#matches")!;
+  matches.textContent = update.find ? `${update.find.current + 1} of ${update.find.count}` : "";
   if (intent?.type === "select" && !update.patches.length && !update.requests.length) return;
-  if (!intent && finding) return;
 
   const item = document.createElement("li");
   const head = document.createElement("div");

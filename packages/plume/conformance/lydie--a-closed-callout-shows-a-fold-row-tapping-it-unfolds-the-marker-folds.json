@@ -24,7 +24,7 @@
             "key": "k1",
             "type": "callout",
             "attrs": { "kind": "note", "title": "Closed", "fold": "-" },
-            "style": { "fill": "info", "title": "Closed" }
+            "style": { "fill": "info", "title": "Closed", "fold": "closed" }
           }
         ],
         "lead": 0,
@@ -71,7 +71,7 @@
                 "key": "k1",
                 "type": "callout",
                 "attrs": { "kind": "note", "title": "Closed", "fold": "+" },
-                "style": { "fill": "info", "title": "Closed" }
+                "style": { "fill": "info", "title": "Closed", "fold": "open" }
               }
             ],
             "lead": 0,
@@ -108,7 +108,7 @@
                 "key": "k1",
                 "type": "callout",
                 "attrs": { "kind": "note", "title": "Closed", "fold": "-" },
-                "style": { "fill": "info", "title": "Closed" }
+                "style": { "fill": "info", "title": "Closed", "fold": "closed" }
               }
             ],
             "lead": 0,

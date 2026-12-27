@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "bun:test";
 
+import { runCommand } from "@lydie/plume-web";
 import { Editor, isMacOS } from "@tiptap/core";
 import type { JSONContent } from "@tiptap/core";
 import { NodeSelection } from "@tiptap/pm/state";
@@ -80,6 +81,20 @@ describe("selected blocks and the keyboard", () => {
     press(e, "ArrowUp", true);
     press(e, "ArrowUp", true);
     expect(selected(e)).toEqual(["A", "B"]);
+  });
+
+  it("a Shift-click reaches back and forth from the anchor block, over whole items", () => {
+    const e = createEditor(p("A"), bullets(item("B"), item("C")), p("D"));
+    const clicked = (value: string) => {
+      runCommand(e.view, "extendBlocks", { pos: find(e, value) + 1 });
+      return selected(e);
+    };
+    e.view.dispatch(
+      e.state.tr.setSelection(NodeSelection.create(e.state.doc, find(e, "B", "listItem"))),
+    );
+    expect(clicked("C")).toEqual(["B", "C"]);
+    expect(clicked("A")).toEqual(["A", "BC"]);
+    expect(e.state.selection).toMatchObject({ backward: true });
   });
 
   it("grows past the end of a list by taking the list as a whole", () => {

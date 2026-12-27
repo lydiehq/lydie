@@ -27,8 +27,13 @@ export type Block = {
   decorations?: readonly Decoration[];
 };
 
-// A range that is not part of the document: a find match, a comment thread, someone else's
-// caret. One that spans blocks arrives as one piece in each, with the same id.
+// A range that is not part of the document. One that spans blocks arrives as one piece in each,
+// with the same id. `from === to` is a caret or a label at a place. The groups there are:
+// - "find", type "match": what `find` looks for, `attrs.current` true on the one it is at;
+// - "presence", types "caret" and "selection": other people, `attrs` `{ clientId, name, color }`;
+// - "syntax": the colours of code, the type being the token's ("keyword", "string", …);
+// - "placeholder", type "placeholder", from 0 to 0 of an empty block: `attrs.text` in grey;
+// - any other the host sets, such as "threads" with the type "comment".
 export type Decoration = {
   id: string;
   group: string;
@@ -52,6 +57,10 @@ export type ContainerStyle = {
   bar?: boolean;
   fill?: "neutral" | "info" | "warning" | "danger" | "success";
   title?: string;
+  // Set on a container that folds: draw a marker whose tap is the event "toggle". What a closed
+  // one hides is not in the view; a block of type "fold" stands for it. Go by this and not by the
+  // attributes: a fold may be open in the view alone, while a find is in it or for a reader.
+  fold?: "open" | "closed";
   // Side by side where there is room, stacked where there is not.
   column?: { index: number; width: number | null };
   // A table drawn as a grid (`tables: "grid"`): `columns` across, widths in points where the
@@ -160,6 +169,14 @@ export type Request =
   // ("createSubPage": `value` is the link to the new page as ProseMirror JSON, or null).
   | { type: "host"; name: string; payload?: unknown; id?: string };
 
+// How a find is going: `at` is the current match, to scroll to. `current` counts from 0.
+export type FindStatus = {
+  query: string;
+  count: number;
+  current: number;
+  at: SelectionRange | null;
+};
+
 export type Update = {
   rev: number;
   ack: number | null;
@@ -176,10 +193,19 @@ export type Update = {
   // The input rule this intent ended with (its name), or null. While it is set, a `delete
   // backward character` takes the rule back and leaves what was typed.
   ruled: string | null;
+  // While a find is open.
+  find?: FindStatus;
+  // Ids of the decorations just set whose quote is not in the document.
+  unplaced?: string[];
+  // The view does not hold the last blocks yet (`Snapshot.more`).
+  more?: true;
 };
 
 export type Snapshot = {
   rev: number;
+  // Only the first blocks were sent, as asked: `more` gives the next ones, and any other Update
+  // before that brings all of them.
+  more?: true;
   blocks: Block[];
   selection: SelectionRange | null;
   format: FormatState;

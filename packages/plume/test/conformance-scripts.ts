@@ -334,6 +334,46 @@ const BASE: Base[] = [
   },
 ];
 
+// Backspace right after each kind of rule, then Backspace again: the first takes the rule back.
+BASE.push(
+  ...(
+    [
+      ["a heading's rule", "## "],
+      ["a list's rule", "- "],
+      ["a numbered list's rule", "3. "],
+      ["a divider's rule", "---"],
+      ["a divider's rule after smart dashes", "\u2014-"],
+      ["a mark's rule", "a **b**"],
+    ] as const
+  ).map(([name, typed]): Base => ({
+    name: `Backspace takes back ${name} and leaves what was typed`,
+    doc: "after\n",
+    steps: [
+      { key: "Enter" },
+      { select: [0, 0] },
+      { type: typed },
+      { key: "Backspace" },
+      { key: "Backspace" },
+      { type: "x" },
+    ],
+  })),
+  {
+    name: "a rule stays once the caret moved, more was typed or someone else typed",
+    doc: "after\n",
+    steps: [
+      { key: "Enter" },
+      { select: [0, 0] },
+      { type: "## " },
+      { select: [-1, 0] },
+      { select: [0, 0] },
+      { key: "Backspace" },
+      { type: "- a" },
+      { key: "Backspace" },
+      { key: "Backspace" },
+    ],
+  },
+);
+
 const TABLE = "| A | B |\n| --- | --- |\n| c | d |\n\nafter\n";
 
 // With tables drawn as grids. Blocks: A 0, B 1, c 2, d 3, after 4.
@@ -573,6 +613,127 @@ const LYDIE: Base[] = [
   },
 ];
 
+const quote = (quote: string, prefix = "", suffix = "") => ({ quote, prefix, suffix });
+
+const VIEW_ONLY: Base[] = [
+  {
+    name: "find: matches while typing the query, the next and the last, one typed anew",
+    doc: "a cat\n\n- **C**at\n- dog\n\ncats\n",
+    steps: [
+      { find: { query: "c" } },
+      { find: { query: "cat" } },
+      { find: { step: 1 } },
+      { find: { step: 1 } },
+      { find: { step: 1 } },
+      { find: { step: -1 } },
+      { select: [2, -1] },
+      { type: " cat" },
+      { key: "Backspace" },
+      { find: { close: true } },
+    ],
+  },
+  {
+    name: "find opens the fold a match is in, in the view alone, and closes it when it moves on",
+    doc: "a cat\n\n> [!note]- Closed\n> hidden cat\n>\n> > [!tip]- Inner\n> > deep cat\n\n> [!toggle]-\n> Line\n>\n> cat inside\n\nafter\n",
+    steps: [
+      { find: { query: "cat" } },
+      { find: { step: 1 } },
+      { find: { step: 1 } },
+      { find: { step: 1 } },
+      { find: { step: 1 } },
+      { find: { close: true } },
+    ],
+  },
+  {
+    name: "comments by their quote and by points, a selection of someone else, over several blocks",
+    doc: "one word here\n\n- another word there\n- last\n\nend\n",
+    steps: [
+      {
+        decorate: "threads",
+        decorations: [
+          { id: "t1", type: "comment", quote: quote("word", "another ") },
+          { id: "t2", type: "comment", quote: quote("there last") },
+          { id: "gone", type: "comment", quote: quote("nowhere") },
+        ],
+      },
+      {
+        decorate: "threads",
+        decorations: (_doc, view) => [
+          {
+            id: "t3",
+            type: "comment",
+            attrs: { open: true },
+            anchor: { block: view.blocks[0]!.key, offset: 4 },
+            head: { block: view.blocks[1]!.key, offset: 7 },
+          },
+        ],
+      },
+      {
+        decorate: "presence",
+        decorations: [
+          { id: "7:selection", type: "selection", from: 1, to: 9, attrs: { name: "Ana" } },
+          { id: "7", type: "caret", from: 9, to: 9, attrs: { name: "Ana" } },
+        ],
+      },
+      { select: [0, 0] },
+      { type: "x" },
+    ],
+  },
+  {
+    name: "code coloured by its tokens, which typing in it moves",
+    doc: "```ts\nlet a = 1;\n```\n",
+    steps: [
+      {
+        decorate: "syntax",
+        decorations: [
+          { id: "0", type: "keyword", from: 1, to: 4 },
+          { id: "8", type: "number", from: 9, to: 10 },
+        ],
+      },
+      { select: [0, 5] },
+      { type: "bc" },
+      { key: "Enter" },
+    ],
+  },
+  {
+    name: "a placeholder on the empty line the caret is in",
+    open: { placeholder: "Write something" },
+    doc: "text\n",
+    steps: [
+      { key: "Enter" },
+      { select: [0, 0] },
+      { type: "#" },
+      { type: " " },
+      { type: "T" },
+      { key: "Enter" },
+      { select: [-1, 0] },
+    ],
+  },
+];
+
+const FOLDS: Base[] = [
+  {
+    name: "a callout folded around the caret: nothing it hides is typed in or deleted",
+    differs:
+      "the web's caret stays in the hidden text; the engine selects the callout when a key would change it",
+    doc: "before\n\n> [!note]+ Open\n> inside\n\nafter\n",
+    steps: [
+      { select: [1, 3] },
+      { event: "toggle", at: 1, container: 0 },
+      { key: "Backspace" },
+      { event: "unfold", at: 1 },
+      { select: [1, -1] },
+      { type: "!" },
+    ],
+  },
+  {
+    name: "a selection up to a fold's row covers the callout, one before it does not",
+    differs: "the web has no fold row to select up to",
+    doc: "before\n\n> [!note]- Closed\n> one\n>\n> two\n\nafter\n",
+    steps: [{ select: [0, 3], to: [1, 0] }, { select: [0, 3], to: [1, 1] }, { type: "x" }],
+  },
+];
+
 const EMBEDS: Base[] = [
   {
     name: "an embed of an image file is an image, one of a page is not",
@@ -588,6 +749,11 @@ const EMBEDS: Base[] = [
 ];
 
 const GRID: Base[] = [
+  {
+    name: "several lines pasted into a cell stay in it, and Tab goes on to the next",
+    doc: TABLE,
+    steps: [{ select: [2, 1] }, { paste: "x\ny\n\nz" }, { key: "Tab" }, { paste: "one" }],
+  },
   {
     name: "a selection over a table's edge goes past the tables right after it, to the text beyond",
     differs:
@@ -763,7 +929,10 @@ export const SCRIPTS: AuthoredScript[] = [
   })),
   ...BASE.map((script): AuthoredScript => ({ ...script, schema: "standard" })),
   ...BASE.map((script): AuthoredScript => ({ ...script, schema: "lydie" })),
-  ...[...LYDIE, ...EMBEDS].map((script): AuthoredScript => ({ ...script, schema: "lydie" })),
+  ...[...LYDIE, ...EMBEDS, ...VIEW_ONLY, ...FOLDS].map((script): AuthoredScript => ({
+    ...script,
+    schema: "lydie",
+  })),
   ...[...TABLES, ...GRID].map((script): AuthoredScript => ({
     ...script,
     schema: "lydie",

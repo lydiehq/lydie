@@ -27,6 +27,8 @@ written again in the same change. Do not edit them by hand.
 }
 ```
 
+A file with `open` (`{ "placeholder": "…" }`) has those options added to `open`'s config as well.
+
 The session for a file is opened with the schema's preset, the file's `preset` options, `mac:
 true`, and `htmlClipboard(schema)` from `@lydie/plume/html` for HTML pastes. On a host: a bundle
 whose `createHost({ schema, preset })` gets that preset, `open` with `{ doc, mac: true }`.
@@ -76,7 +78,10 @@ it, apply what the engine answers to the native view, then compare.
   Apply it through the adapter's path for changes from elsewhere: on a host, `transact(id,
 JSON.stringify(steps))`; on a Session, `session.transact(tr)` with the steps.
 - `{ "do": "decorate", "group": "find", "decorations": [ … ] }`: `setDecorations(group,
-decorations)` (on a host, `decorate(id, group, json)`); positions are ProseMirror positions.
+decorations)` (on a host, `decorate(id, group, json)`). A decoration has ProseMirror positions
+  (`from`, `to`), points in blocks (`anchor`, `head`, with ordinals to turn into keys) or a `quote`.
+- `{ "do": "decorate", "group": "find", "find": { … } }`: with `find` in place of `decorations`,
+  `session.find(find)` (on a host, `find(id, json)`).
 
 Every step's `rev` is the view's current revision.
 
@@ -100,5 +105,6 @@ Every step's `rev` is the view's current revision.
   command `respond`.
 - `composing`: the composition range as the engine has it, or null.
 - `ruled`: the input rule the step ended with, or null (a Backspace next takes it back).
+- `find`: only while a find is open: `query`, `count`, `current`, and `at`, a selection in ordinals.
 
 A step with several updates (typing a word, a remote change) is compared after the last one.

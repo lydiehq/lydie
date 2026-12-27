@@ -5,6 +5,8 @@ import type { Container, ContainerStyle, ViewNode } from "./types";
 
 export type EventContext = { node: PMNode; pos: number; payload: unknown };
 
+export type Token = { from: number; to: number; type: string };
+
 type Shared = {
   // What a tap on the block, its marker or its object does.
   on?: Record<string, (context: EventContext) => Command>;
@@ -12,7 +14,14 @@ type Shared = {
 
 export type BlockDefinition = Shared &
   (
-    | { tier: "text" }
+    | {
+        tier: "text";
+        // What an empty one says while the caret is in it, in place of the session's `placeholder`.
+        placeholder?: (node: PMNode) => string;
+        // Coloured ranges of its text (offsets in `node.textContent`), for a block of code: they
+        // reach the view as decorations of the group "syntax". Called once for each content.
+        tokens?: (node: PMNode) => readonly Token[];
+      }
     | {
         tier: "container";
         // `index` is the node's place in its parent. At the top level it is always 0:
@@ -27,6 +36,8 @@ export type BlockDefinition = Shared &
         // Its tap is the event "unfold", handled by this container's `on.unfold`.
         folded?: (node: PMNode) => boolean;
         shownWhenFolded?: (node: PMNode) => number;
+        // Whether an open one can be folded: the view then draws a marker (`ContainerStyle.fold`).
+        foldable?: (node: PMNode) => boolean;
       }
     | {
         // A node with content (a table) is one object to the view: its content is not text.

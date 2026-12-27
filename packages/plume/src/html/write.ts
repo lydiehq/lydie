@@ -1,6 +1,11 @@
 import { Fragment } from "prosemirror-model";
 import type { Mark, Node as PMNode } from "prosemirror-model";
 
+import { wikiLinkLabel, wikiLinkSource } from "../lydie/rules";
+import type { WikiLinkAttrs } from "../lydie/rules";
+import { writeOwn } from "./lydie";
+import type { Tag } from "./lydie";
+
 const escape = (text: string) =>
   text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const attr = (value: unknown) => escape(String(value)).replace(/"/g, "&quot;");
@@ -50,10 +55,35 @@ function leaf(node: PMNode): string {
     case "hardBreak":
       return "<br>";
     case "image":
-      return `<img src="${attr(node.attrs.src ?? "")}"${node.attrs.alt ? ` alt="${attr(node.attrs.alt)}"` : ""}>`;
+      return `<img src="${attr(node.attrs.src ?? "")}"${node.attrs.alt ? ` alt="${attr(node.attrs.alt)}"` : ""}${node.attrs.title ? ` title="${attr(node.attrs.title)}"` : ""}>`;
   }
-  const text = node.type.spec.leafText?.(node) ?? node.textContent;
-  return escape(text);
+  const own = writeOwn(node, escape);
+  if (own) return wrapped(own, escape(said(node)));
+  return escape(node.type.spec.leafText?.(node) ?? node.textContent);
+}
+
+// What another app shows of one of Lydie's own nodes.
+function said(node: PMNode): string {
+  const { attrs } = node;
+  switch (node.type.name) {
+    case "wikiLink":
+      return wikiLinkLabel(attrs as WikiLinkAttrs);
+    case "embed":
+      return `![[${wikiLinkSource(attrs as WikiLinkAttrs)}]]`;
+    case "footnoteReference":
+      return String(attrs.label);
+    case "rawBlock":
+    case "rawInline":
+      return String(attrs.source);
+  }
+  return node.textContent;
+}
+
+function wrapped({ tag, attrs, before = "", inside }: Tag, content: string): string {
+  let head = tag;
+  for (const name in attrs) head += ` ${name}="${attr(attrs[name])}"`;
+  const held = inside === undefined ? content : `<div${inside && ` ${inside}=""`}>${content}</div>`;
+  return `<${head}>${before}${held}</${tag}>`;
 }
 
 const children = (node: PMNode) => {
@@ -68,6 +98,8 @@ function cellAttrs(node: PMNode): string {
   const rowspan = Number(node.attrs.rowspan ?? 1);
   if (colspan > 1) out += ` colspan="${colspan}"`;
   if (rowspan > 1) out += ` rowspan="${rowspan}"`;
+  const widths = node.attrs.colwidth as unknown;
+  if (Array.isArray(widths) && widths.length) out += ` colwidth="${attr(widths.join(","))}"`;
   if (node.attrs.align) out += ` style="text-align: ${attr(node.attrs.align)}"`;
   return out;
 }
@@ -87,11 +119,11 @@ function block(node: PMNode): string {
     }
     case "listItem":
       return `<li>${children(node)}</li>`;
-    // GitHub's task list.
+    // GitHub's task list, with what the web editor (TipTap) knows one by.
     case "taskList":
-      return `<ul class="contains-task-list">${children(node)}</ul>`;
+      return `<ul class="contains-task-list" data-type="taskList">${children(node)}</ul>`;
     case "taskItem":
-      return `<li class="task-list-item"><input type="checkbox" disabled${node.attrs.checked ? " checked" : ""}>${children(node)}</li>`;
+      return `<li class="task-list-item" data-type="taskItem" data-checked="${node.attrs.checked === true}"><input type="checkbox" disabled${node.attrs.checked ? " checked" : ""}>${children(node)}</li>`;
     case "blockquote":
       return `<blockquote>${children(node)}</blockquote>`;
     case "codeBlock": {
@@ -110,6 +142,11 @@ function block(node: PMNode): string {
       return `<th${cellAttrs(node)}>${children(node)}</th>`;
     case "tableCell":
       return `<td${cellAttrs(node)}>${children(node)}</td>`;
+  }
+  const own = writeOwn(node, escape);
+  if (own) {
+    const text = node.isTextblock || node.isLeaf;
+    return wrapped(own, text ? escape(said(node)) : children(node));
   }
   if (node.isTextblock) return `<p>${inline(node.content)}</p>`;
   if (node.isLeaf) return `<p>${leaf(node)}</p>`;

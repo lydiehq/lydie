@@ -26,14 +26,7 @@ export const Toggle = Extension.create({
   addCommands() {
     return {
       turnInto: (type, range) => plumeCommand("turnInto", { type, range }),
-      setFold:
-        (pos, fold) =>
-        ({ state, tr, dispatch }) => {
-          const node = state.doc.nodeAt(pos);
-          if (node?.type.name !== "callout") return false;
-          if (dispatch) tr.setNodeMarkup(pos, undefined, { ...node.attrs, fold });
-          return true;
-        },
+      setFold: (pos, fold) => plumeCommand("setFold", { pos, open: fold === "open" }),
     };
   },
 });

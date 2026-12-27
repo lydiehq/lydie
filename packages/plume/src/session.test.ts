@@ -2,10 +2,11 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { schema } from "@lydie/markdown";
+import { parse, schema } from "@lydie/markdown";
 
-import { expectInStep, find, open } from "../test/open";
-import { lydiePreset } from "./index";
+import { expectInStep, find, open, preset } from "../test/open";
+import { ReferenceView } from "../test/view";
+import { highlightCode, lydiePreset, Session } from "./index";
 import type { Preset } from "./index";
 
 const FIXTURES = join(import.meta.dir, "../../markdown/fixtures/ofm");
@@ -347,4 +348,139 @@ test("random editing keeps the view, the engine and the document in step", () =>
       }
     }
   }
+});
+
+test.each([
+  ["heading", "## ", "## "],
+  ["bulletList", "- ", "- "],
+  ["orderedList", "3. ", "3. "],
+  ["taskItem", "[] ", "[] "],
+  ["blockquote", "> ", "> "],
+  ["codeBlock", "```ts ", "```ts "],
+  ["horizontalRule", "---", "---"],
+  // What a keyboard with smart punctuation makes of the second dash.
+  ["horizontalRule", "\u2014-", "\u2014-"],
+  ["quotationMark", "\u201C ", "\u201C "],
+  ["bold", "a **b**", "a **b**"],
+  ["wikiLink", "see [[Note]]", "see [[Note]]"],
+])("Backspace right after the rule %s gives back what was typed: %s", (name, typed, text) => {
+  for (const intent of [
+    { type: "delete", direction: "backward", unit: "character" } as const,
+    { type: "key", key: "Backspace" } as const,
+  ]) {
+    const { session, view } = open("\n");
+    let ruled: string | null = null;
+    for (const char of typed) ({ ruled } = view.type(char));
+    expect(ruled).toBe(name);
+    const update = view.send(intent);
+    expect(update.handled).toBe(true);
+    expect(update.ruled).toBeNull();
+    expect(view.blocks.map((block) => block.text)).toEqual([text]);
+    expect(view.selection!.head).toEqual({ block: view.blocks[0]!.key, offset: text.length });
+    expectInStep(session, view);
+  }
+});
+
+test("a rule is not taken back once anything else happened", () => {
+  const steps: ((opened: ReturnType<typeof open>) => void)[] = [
+    ({ view }) => view.type("x"),
+    ({ view }) => view.send({ type: "key", key: "Mod-b" }),
+    ({ caret }) => caret(1, 0),
+    ({ session }) =>
+      session.transact(session.state.tr.insertText("R", session.state.doc.content.size - 1)),
+  ];
+  for (const step of steps) {
+    const opened = open("\n\nafter\n");
+    const { session, view } = opened;
+    for (const char of "# ") view.type(char);
+    expect(view.ruled).toBe("heading");
+    step(opened);
+    expect(view.last!.ruled).toBeNull();
+    view.send({ type: "delete", direction: "backward", unit: "character" });
+    expect(view.blocks.map((block) => block.text).join("")).not.toContain("#");
+    expectInStep(session, view);
+  }
+});
+
+test("a long page opens with its first blocks, and the rest comes when asked or with any update", () => {
+  const markdown = Array.from({ length: 300 }, (_, index) =>
+    index % 9 === 4 ? `- item ${index}\n- two` : `Line **${index}**`,
+  ).join("\n\n");
+  const doc = parse(`${markdown}\n`).doc;
+  const make = () => new Session({ ...preset, schema, doc, mac: true });
+  const whole = make().snapshot();
+
+  const session = make();
+  const first = session.snapshot(40);
+  expect(first.more).toBe(true);
+  expect(first.blocks).toEqual(whole.blocks.slice(0, first.blocks.length));
+  expect(first.blocks.length).toBeLessThan(45);
+  expect(first.selection).toEqual(whole.selection);
+  expect(first.format).toEqual(whole.format);
+  const view = new ReferenceView(session, first);
+  let updates = 0;
+  while (view.partial) {
+    view.apply(session.more(60));
+    updates++;
+  }
+  expect(updates).toBe(5);
+  expect(view.blocks).toEqual(whole.blocks);
+  expect(whole.more).toBeUndefined();
+
+  // Typed before the rest was asked for: the answer brings it.
+  const early = make();
+  const typing = new ReferenceView(early, early.snapshot(40));
+  typing.type("x", { block: typing.blocks[3]!.key, offset: 2 });
+  expect(typing.partial).toBe(false);
+  expect(typing.blocks).toHaveLength(whole.blocks.length);
+  expectInStep(early, typing);
+
+  // Something from elsewhere, below what the view holds.
+  const remote = make();
+  const watching = new ReferenceView(remote, remote.snapshot(40));
+  const end = remote.state.doc.content.size - 1;
+  remote.transact(remote.state.tr.insertText("!", end));
+  expect(watching.blocks.at(-1)!.text).toBe("Line 299!");
+  expectInStep(remote, watching);
+  expect(make().snapshot(100_000).more).toBeUndefined();
+});
+
+test("a code block's tokens colour it, are kept while it is, and follow what is typed", () => {
+  let calls = 0;
+  const using = highlightCode(preset, (text, language) => {
+    calls++;
+    const tokens = [...text.matchAll(/\b(let|const)\b/g)];
+    return language === "ts"
+      ? tokens.map(({ index, 0: word }) => ({
+          from: index,
+          to: index + word.length,
+          type: "keyword",
+        }))
+      : [];
+  });
+  const { session, view, caret } = open("```ts\nlet a\nle b\n```\n\nlet it be\n", using);
+  const colours = () => view.blocks[0]!.decorations?.map(({ type, from, to }) => [type, from, to]);
+  expect(colours()).toEqual([["keyword", 0, 3]]);
+  expect(view.blocks[1]!.decorations).toBeUndefined();
+  caret(1, 1);
+  view.type("x");
+  const before = calls;
+  caret(0, 8);
+  const update = view.type("t");
+  expect(calls).toBe(before + 1);
+  expect(update.patches).toMatchObject([{ type: "update" }]);
+  // Only colours: safe while the word is being composed.
+  expect(update.patches[0]).not.toHaveProperty("text");
+  expect(colours()).toEqual([
+    ["keyword", 0, 3],
+    ["keyword", 6, 9],
+  ]);
+  session.setDecorations("find", [{ id: "m", type: "match", from: 2, to: 4 }]);
+  expect(colours()).toEqual([
+    ["keyword", 0, 3],
+    ["match", 1, 3],
+    ["keyword", 6, 9],
+  ]);
+  expect(calls).toBe(before + 1);
+  expectInStep(session, view);
 });

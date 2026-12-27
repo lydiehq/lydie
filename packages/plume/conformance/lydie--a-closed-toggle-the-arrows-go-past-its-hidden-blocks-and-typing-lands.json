@@ -27,7 +27,7 @@
             "key": "k1",
             "type": "callout",
             "attrs": { "kind": "toggle", "title": null, "fold": "-" },
-            "style": { "fill": "neutral" }
+            "style": { "fill": "neutral", "fold": "closed" }
           }
         ],
         "lead": 0,
@@ -46,7 +46,7 @@
             "key": "k1",
             "type": "callout",
             "attrs": { "kind": "toggle", "title": null, "fold": "-" },
-            "style": { "fill": "neutral" }
+            "style": { "fill": "neutral", "fold": "closed" }
           }
         ],
         "lead": 1,
@@ -196,7 +196,7 @@
                 "key": "k1",
                 "type": "callout",
                 "attrs": { "kind": "toggle", "title": null, "fold": "-" },
-                "style": { "fill": "neutral" }
+                "style": { "fill": "neutral", "fold": "closed" }
               }
             ],
             "lead": 0,

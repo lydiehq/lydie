@@ -349,6 +349,23 @@ h2 {
   background: color-mix(in srgb, #f5c400 45%, transparent);
   border-radius: 2px;
 }
+.placeholder::before {
+  content: attr(data-label);
+  position: absolute;
+  color: var(--soft);
+  white-space: nowrap;
+  pointer-events: none;
+}
+.caret.deco-placeholder {
+  border-color: transparent;
+}
+.deco-syntax {
+  color: #8250df;
+}
+.deco-threads {
+  background: color-mix(in srgb, #f5c400 22%, transparent);
+  border-bottom: 1px solid #d9a400;
+}
 .caret {
   position: relative;
   display: inline-block;

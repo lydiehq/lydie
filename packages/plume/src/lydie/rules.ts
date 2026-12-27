@@ -18,7 +18,7 @@ export type WikiLinkAttrs = {
   alias: string | null;
 };
 
-// The text between `[[` and `]]`, as @lydie/editor's parseWikiLink reads it.
+// Reads the text between `[[` and `]]`.
 export function parseWikiLink(inner: string): WikiLinkAttrs {
   const pipe = inner.indexOf("|");
   const ref = pipe === -1 ? inner : inner.slice(0, pipe);
@@ -30,6 +30,19 @@ export function parseWikiLink(inner: string): WikiLinkAttrs {
     return { target, heading: null, blockId: fragment.slice(1) || null, alias };
   }
   return { target, heading: fragment || null, blockId: null, alias };
+}
+
+// The text between the brackets. An embed stored before its attributes were split holds all of it
+// in `target`, which comes back unchanged.
+export function wikiLinkSource(attrs: WikiLinkAttrs): string {
+  const part = attrs.heading ? `#${attrs.heading}` : attrs.blockId ? `#^${attrs.blockId}` : "";
+  return `${attrs.target}${part}${attrs.alias ? `|${attrs.alias}` : ""}`;
+}
+
+export function wikiLinkLabel(attrs: WikiLinkAttrs): string {
+  if (attrs.alias) return attrs.alias;
+  const parts = [attrs.target, attrs.heading, attrs.blockId && `^${attrs.blockId}`].filter(Boolean);
+  return parts.join(" > ");
 }
 
 export function lydieInputRules(schema: Schema, form?: FoldForm): InputRule[] {

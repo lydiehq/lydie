@@ -1,5 +1,5 @@
 import { createHostParts, Session } from "@lydie/plume";
-import type { DecorationSpec, Intent, Preset, Update } from "@lydie/plume";
+import type { DecorationInput, FindRequest, Intent, Preset, Update } from "@lydie/plume";
 import type { Schema } from "prosemirror-model";
 import { Step } from "prosemirror-transform";
 import * as Y from "yjs";
@@ -16,7 +16,11 @@ import { requireRandom } from "./globals";
 export type YjsState = {
   // The page's whole state as a base64 Yjs update. Without one, an empty page.
   state?: string;
-  // The update format `state` is in (`encodeStateAsUpdate` or `encodeStateAsUpdateV2`).
+  // More of it: updates as they were stored, applied after `state` as one change. An app that keeps
+  // a page as a log of updates passes that here instead of loading the page to encode it.
+  updates?: string[];
+  // The update format `state` is in (`encodeStateAsUpdate` or `encodeStateAsUpdateV2`); `updates`
+  // are V1.
   version?: 1 | 2;
   // The name of the page's Y.XmlFragment. Default "default", as Hocuspocus and TipTap have it.
   fragment?: string;
@@ -28,6 +32,9 @@ export type YjsConfig = YjsState & {
   user?: CaretUser;
   // False for a page the person may only read.
   editable?: boolean;
+  // `HostConfig`'s.
+  placeholder?: string;
+  first?: number;
   // Whether the person is editing from the start; others see a caret only while they are.
   // Default false: say so with `setFocused` when the text view begins and ends editing.
   focused?: boolean;
@@ -132,7 +139,13 @@ export function createCollabHost(own: { schema: Schema; preset: Preset }) {
       const changed = () => (reason ??= CHANGED);
       doc.on("update", changed);
       const { session, binding } = collaborate(
-        { ...preset, schema, mac: config.mac, editable: config.editable },
+        {
+          ...preset,
+          schema,
+          mac: config.mac,
+          editable: config.editable,
+          placeholder: config.placeholder,
+        },
         fragment,
         {
           awareness,
@@ -156,7 +169,7 @@ export function createCollabHost(own: { schema: Schema; preset: Preset }) {
       });
       const id = add(session);
       pages.set(id, held);
-      return answer(id, held, { id, ...session.snapshot() });
+      return answer(id, held, { id, ...session.snapshot(config.first) });
     },
     // Whether a page can be edited here without losing any of it, before opening it. `openYjs`
     // asks the same itself.
@@ -231,8 +244,17 @@ export function createCollabHost(own: { schema: Schema; preset: Preset }) {
     decorate(id: number, group: string, json: string): string {
       const held = pages.get(id);
       if (!held) return plain.decorate(id, group, json);
-      const specs = JSON.parse(json) as DecorationSpec[];
-      return answer(id, held, held.session.setDecorations(group, specs));
+      const decorations = JSON.parse(json) as DecorationInput[];
+      return answer(id, held, held.session.setDecorations(group, decorations));
+    },
+    more(id: number, count?: number): string {
+      const held = pages.get(id);
+      return held ? answer(id, held, held.session.more(count)) : plain.more(id, count);
+    },
+    find(id: number, json: string): string {
+      const held = pages.get(id);
+      if (!held) return plain.find(id, json);
+      return answer(id, held, held.session.find(JSON.parse(json) as FindRequest));
     },
     // The server makes the Markdown of a Yjs page: there is nothing to save from here.
     changes(id: number): string {
@@ -266,14 +288,17 @@ export function createCollabHost(own: { schema: Schema; preset: Preset }) {
   return host;
 }
 
-function replica({ state, version, fragment = "default" }: YjsState) {
+function replica({ state, updates, version, fragment = "default" }: YjsState) {
   // The guid is for subdocuments and never leaves the replica; making one would ask the embedder
   // for randomness 32 times over. The client id still does, once.
   const doc = new Y.Doc({ guid: "replica" });
-  if (state) {
-    const bytes = decodeBase64(state);
-    if (version === 2) Y.applyUpdateV2(doc, bytes, REMOTE);
-    else Y.applyUpdate(doc, bytes, REMOTE);
-  }
+  doc.transact(() => {
+    if (state) {
+      const bytes = decodeBase64(state);
+      if (version === 2) Y.applyUpdateV2(doc, bytes, REMOTE);
+      else Y.applyUpdate(doc, bytes, REMOTE);
+    }
+    for (const update of updates ?? []) Y.applyUpdate(doc, decodeBase64(update), REMOTE);
+  }, REMOTE);
   return { doc, fragment: doc.getXmlFragment(fragment) };
 }

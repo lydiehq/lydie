@@ -55,6 +55,11 @@ or selection. Recordings with a step prosemirror-view has no part in (the phone'
 blocks picked by their handles, HTML) are left to the native adapters; the test lists them.
 Grid tables also run on the web editor's schema, whose cells hold any blocks.
 
+`bun run test:e2e` replays the same recordings in a real browser: typing, keys and composing are
+the browser's own, the rest goes through `test/web.ts`. `BROWSER=webkit` or `firefox` picks the
+engine. Only Chromium has an input method to drive (CDP); elsewhere its events are made around the
+browser's own edits, which is not what a real one does.
+
 ## Demo
 
 `bun run demo` (port 4321): @lydie/plume's sample page in Lydie's preset. `?pair` puts the

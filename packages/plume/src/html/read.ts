@@ -1,6 +1,10 @@
 import { Fragment, Mark, Slice } from "prosemirror-model";
 import type { Node as PMNode, NodeType, Schema } from "prosemirror-model";
 
+import { asOneLine } from "../lines";
+import { withLists } from "./lists";
+import { readOwn } from "./lydie";
+import type { Own } from "./lydie";
 import { parseHTMLTree } from "./parse";
 import type { HTMLElement, HTMLNode } from "./parse";
 
@@ -53,6 +57,12 @@ const LISTS = new Set(["ul", "ol"]);
 const hasBlock = (node: HTMLNode): boolean =>
   typeof node !== "string" && (BLOCK.has(node.tag) || node.children.some(hasBlock));
 
+// "[ ] " or "[x] " at the start of an item: how Notion copies a to-do.
+const TO_DO = /^\s*\[( |x|X|)\]\s+/;
+
+// Pictures the pasteboard names but no one else can load.
+const UNREACHABLE = /^\s*(data|file|blob|cid|webkit-fake-url|about):/i;
+
 const classes = (element: HTMLElement) => (element.attrs.class ?? "").split(/\s+/);
 
 function style(element: HTMLElement): Record<string, string> {
@@ -77,7 +87,9 @@ function textOf(node: HTMLNode): string {
 
 const safeHref = (href: string) => !/^\s*(javascript|vbscript|data):/i.test(href);
 
-type Context = { schema: Schema; marks: readonly Mark[]; pre: boolean };
+// `spaces`: the source keeps runs of spaces (`white-space: pre` or `pre-wrap` on something
+// around), though not line breaks, as ProseMirror's parser reads it.
+type Context = { schema: Schema; marks: readonly Mark[]; pre: boolean; spaces: boolean };
 
 // Builds the inline content of one textblock, collapsing whitespace as a browser lays it out.
 class Line {
@@ -88,9 +100,13 @@ class Line {
 
   constructor(private schema: Schema) {}
 
-  text(value: string, marks: readonly Mark[], pre: boolean) {
-    let text = pre ? value : value.replace(/[ \t\n\r\f]+/g, " ");
-    if (!pre && this.space) text = text.replace(/^ /, "");
+  text(value: string, marks: readonly Mark[], pre: boolean, spaces = false) {
+    let text = pre
+      ? value
+      : spaces
+        ? value.replace(/\r\n?|\n/g, " ")
+        : value.replace(/[ \t\n\r\f]+/g, " ");
+    if (!pre && !spaces && this.space) text = text.replace(/^ /, "");
     if (!text) return;
     this.space = !pre && text.endsWith(" ");
     this.nodes.push(this.schema.text(text, marks));
@@ -200,8 +216,15 @@ function marksFor(element: HTMLElement, context: Context): readonly Mark[] {
 function fit(type: NodeType, attrs: Record<string, unknown> | null, blocks: PMNode[]) {
   const content = Fragment.from(blocks);
   if (type.validContent(content)) return type.create(attrs, content);
-  const flat = flatten(type, blocks);
-  return type.createAndFill(attrs, Fragment.from(flat));
+  const made = type.createAndFill(attrs, Fragment.from(flatten(type, blocks)));
+  const paragraph = type.contentMatch.defaultType;
+  if (made || !paragraph?.isTextblock) return made;
+  // A cell of Markdown's holds one paragraph: several lines of text go on it with breaks.
+  const line = asOneLine(content, type.schema);
+  return type.createAndFill(
+    attrs,
+    paragraph.validContent(line) ? paragraph.create(null, line) : null,
+  );
 }
 
 function flatten(type: NodeType, blocks: PMNode[]): PMNode[] {
@@ -229,8 +252,18 @@ const childrenOf = (node: PMNode) => {
 };
 
 function checkboxOf(element: HTMLElement): boolean | null {
+  // Google Docs' checklists, and the web editor's own.
+  const said =
+    element.attrs.role === "checkbox"
+      ? element.attrs["aria-checked"]
+      : element.attrs["data-type"] === "taskItem"
+        ? element.attrs["data-checked"]
+        : undefined;
+  if (said !== undefined) return said === "true";
   for (const child of element.children) {
     if (typeof child === "string") {
+      const toDo = TO_DO.exec(child);
+      if (toDo) return toDo[1]!.toLowerCase() === "x";
       if (child.trim()) return null;
       continue;
     }
@@ -248,9 +281,17 @@ function checkboxOf(element: HTMLElement): boolean | null {
 }
 
 function withoutCheckbox(nodes: HTMLNode[]): HTMLNode[] {
+  let started = false;
   return nodes.flatMap((node): HTMLNode[] => {
-    if (typeof node === "string") return [node];
+    if (typeof node === "string") {
+      const text = started ? node : node.replace(TO_DO, "");
+      started ||= node.trim() !== "";
+      return [text];
+    }
     if (node.tag === "input" || classes(node).includes("checkbox")) return [];
+    if (node.tag === "img" && node.attrs["aria-roledescription"] === "checkbox") return [];
+    if (started || LISTS.has(node.tag)) return [node];
+    started = textOf(node).trim() !== "";
     return [{ ...node, children: withoutCheckbox(node.children) }];
   });
 }
@@ -294,23 +335,56 @@ class Reader {
       line = new Line(this.schema);
     };
     for (const node of nodes) {
+      const own = typeof node === "string" ? null : readOwn(node, this.schema);
+      if (own && !own.type.isInline) {
+        flush();
+        const made = this.own(own, context);
+        if (made) out.push(made);
+        continue;
+      }
       if (typeof node === "string" || !hasBlock(node)) {
         this.inline(node, context, line);
         continue;
       }
       flush();
-      const inner = { ...context, marks: marksFor(node, context) };
+      const inner = this.inside(node, context);
       const end = open && node === nodes[nodes.length - 1];
-      if (BLOCK.has(node.tag)) out.push(...this.block(node, context, parent));
+      if (BLOCK.has(node.tag))
+        out.push(...this.block(node, { ...inner, marks: context.marks }, parent));
       else out.push(...this.blocks(node.children, inner, node, end));
     }
     flush(true);
     return out;
   }
 
+  private inside(element: HTMLElement, context: Context): Context {
+    const space = style(element)["white-space"];
+    return {
+      ...context,
+      marks: marksFor(element, context),
+      spaces: space ? space.startsWith("pre") : context.spaces,
+    };
+  }
+
+  private own({ type, attrs, content, text }: Own, context: Context): PMNode | null {
+    if (type.isLeaf) {
+      return type.create("source" in (type.spec.attrs ?? {}) ? { source: text } : attrs);
+    }
+    if (type.isTextblock || type.isInline)
+      return type.create(attrs, text ? this.schema.text(text) : null);
+    const plain = { ...context, marks: Mark.none };
+    return fit(type, attrs, this.blocks(content.children, plain, content));
+  }
+
   private inline(node: HTMLNode, context: Context, line: Line) {
     if (typeof node === "string") {
-      line.text(node, context.marks, context.pre);
+      line.text(node, context.marks, context.pre, context.spaces);
+      return;
+    }
+    const own = readOwn(node, this.schema);
+    if (own?.type.isInline) {
+      const made = this.own(own, context);
+      if (made) line.atom(made.mark(context.marks));
       return;
     }
     if (node.tag === "br") {
@@ -324,18 +398,26 @@ class Reader {
       if (image?.isInline)
         line.atom(image.mark(context.marks.filter((mark) => image.type.allowsMarkType(mark.type))));
       else if (image) line.block(image);
-      else if (node.attrs.alt) line.text(node.attrs.alt, context.marks, false);
+      else if (node.attrs.alt && !UNREACHABLE.test(node.attrs.src ?? ""))
+        line.text(node.attrs.alt, context.marks, false);
       return;
     }
     if (node.tag === "input") return;
-    const inner = { ...context, marks: marksFor(node, context) };
+    // Safari's and Notes' way of keeping a plain space at an edge.
+    if (classes(node).includes("Apple-converted-space")) {
+      line.text(" ", context.marks, false, true);
+      return;
+    }
+    const inner = this.inside(node, context);
     for (const child of node.children) this.inline(child, inner, line);
   }
 
   private image(element: HTMLElement): PMNode | null {
     const type = this.node("image");
     const src = element.attrs.src;
-    if (!type || !src || !safeHref(src) || src.startsWith("data:")) return null;
+    if (!type || !src || !safeHref(src) || UNREACHABLE.test(src)) return null;
+    // An emoji drawn as a picture is its character (Slack, WordPress, X).
+    if ("data-stringify-emoji" in element.attrs || classes(element).includes("emoji")) return null;
     return type.create({ src, alt: element.attrs.alt || null, title: element.attrs.title || null });
   }
 
@@ -360,6 +442,9 @@ class Reader {
     const { tag } = element;
     const heading = /^h([1-6])$/.exec(tag);
     if (heading) return this.textblock("heading", { level: Number(heading[1]) }, element, context);
+    // Word's title style; its headings are headings.
+    if (tag === "p" && classes(element).includes("MsoTitle"))
+      return this.textblock("heading", { level: 1 }, element, context);
     if (tag === "p" || tag === "dt" || tag === "summary" || tag === "figcaption") {
       return this.textblock("paragraph", null, element, context);
     }
@@ -483,9 +568,12 @@ class Reader {
           attrs.colspan = Number(td.attrs.colspan);
         if ("rowspan" in type.spec.attrs! && Number(td.attrs.rowspan) > 1)
           attrs.rowspan = Number(td.attrs.rowspan);
+        const widths = (td.attrs.colwidth ?? "").split(",").map(Number);
+        if ("colwidth" in type.spec.attrs! && widths.every((width) => width > 0))
+          attrs.colwidth = widths;
         if ("align" in type.spec.attrs! && ["left", "center", "right"].includes(align ?? ""))
           attrs.align = align;
-        const made = fit(type, attrs, this.blocks(td.children, context, td));
+        const made = fit(type, attrs, this.blocks(td.children, this.inside(td, context), td));
         if (made) cells.push(made);
       }
       const line = fit(row, null, cells);
@@ -499,8 +587,8 @@ class Reader {
 // What other apps put on the pasteboard as HTML, as content of `schema`, by node and mark
 // names (StarterKit's and Lydie's), open at both ends as ProseMirror opens a parsed slice.
 export function readHTML(html: string, schema: Schema): Slice {
-  const tree = parseHTMLTree(html);
-  const context = { schema, marks: Mark.none, pre: false };
+  const tree = withLists(parseHTMLTree(html));
+  const context = { schema, marks: Mark.none, pre: false, spaces: false };
   const blocks = new Reader(schema).blocks(tree.children, context, null, true);
   if (!blocks.length) return Slice.empty;
   return Slice.maxOpen(Fragment.from(blocks));

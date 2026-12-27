@@ -25,7 +25,7 @@ import type { Command, EditorState, Transaction } from "prosemirror-state";
 
 import { blockKeys, selectBlock } from "./block-selection";
 import { orAfterClearing } from "./clear-nodes";
-import type { BlockDefinition } from "./define";
+import type { BlockDefinition, Token } from "./define";
 import { everyChild, gridTables } from "./grid";
 import { markRule, textblockTypeRule, wrappingRule } from "./input-rules";
 import type { InputRule } from "./input-rules";
@@ -80,6 +80,7 @@ export function standardPreset(schema: Schema, options: PresetOptions = {}): Pre
   const items = [n.listItem, n.taskItem].filter((type) => type !== undefined);
 
   const blocks: Record<string, BlockDefinition> = {
+    heading: { tier: "text", placeholder: (node) => `Heading ${String(node.attrs.level)}` },
     bulletList: { tier: "container", style: () => ({ indent: 1 }) },
     orderedList: { tier: "container", style: () => ({ indent: 1 }) },
     taskList: { tier: "container", style: () => ({ indent: 1 }) },
@@ -457,6 +458,23 @@ function inOneTextblock(state: EditorState) {
     $from.parent.isTextblock &&
     $from.sameParent($to)
   );
+}
+
+// The preset with its code blocks coloured: `highlight` gives the tokens of a text in a language
+// (null when the block names none). An app brings its own grammars.
+export function highlightCode(
+  preset: Preset,
+  highlight: (text: string, language: string | null) => readonly Token[],
+): Preset {
+  const codeBlock: BlockDefinition = {
+    tier: "text",
+    tokens: (node) => highlight(node.textContent, (node.attrs.language as string | null) ?? null),
+  };
+  const { definitions } = preset;
+  return {
+    ...preset,
+    definitions: { ...definitions, blocks: { ...definitions.blocks, codeBlock } },
+  };
 }
 
 // The caret after the block the last step put in, in the block that follows or in a new line.

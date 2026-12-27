@@ -54,7 +54,40 @@ const CLOSES_P = new Set([
   "ul",
 ]);
 
+// Latin-1's names, from U+00A0 on.
+const LATIN =
+  "nbsp iexcl cent pound curren yen brvbar sect uml copy ordf laquo not shy reg macr deg plusmn " +
+  "sup2 sup3 acute micro para middot cedil sup1 ordm raquo frac14 frac12 frac34 iquest Agrave " +
+  "Aacute Acirc Atilde Auml Aring AElig Ccedil Egrave Eacute Ecirc Euml Igrave Iacute Icirc Iuml " +
+  "ETH Ntilde Ograve Oacute Ocirc Otilde Ouml times Oslash Ugrave Uacute Ucirc Uuml Yacute THORN " +
+  "szlig agrave aacute acirc atilde auml aring aelig ccedil egrave eacute ecirc euml igrave iacute " +
+  "icirc iuml eth ntilde ograve oacute ocirc otilde ouml divide oslash ugrave uacute ucirc uuml " +
+  "yacute thorn yuml";
+
+// What &#128; to &#159; mean to browsers: Windows-1252, as old Word documents wrote them.
+const WINDOWS =
+  "\u20ac\u0081\u201a\u0192\u201e\u2026\u2020\u2021\u02c6\u2030\u0160\u2039\u0152\u008d\u017d\u008f" +
+  "\u0090\u2018\u2019\u201c\u201d\u2022\u2013\u2014\u02dc\u2122\u0161\u203a\u0153\u009d\u017e\u0178";
+
 const NAMED: Record<string, string> = {
+  euro: "\u20ac",
+  larr: "\u2190",
+  uarr: "\u2191",
+  rarr: "\u2192",
+  darr: "\u2193",
+  le: "\u2264",
+  ge: "\u2265",
+  ne: "\u2260",
+  minus: "\u2212",
+  infin: "\u221e",
+  sbquo: "\u201a",
+  bdquo: "\u201e",
+  lsaquo: "\u2039",
+  rsaquo: "\u203a",
+  ensp: "\u2002",
+  emsp: "\u2003",
+  thinsp: "\u2009",
+  check: "\u2713",
   amp: "&",
   lt: "<",
   gt: ">",
@@ -79,16 +112,20 @@ const NAMED: Record<string, string> = {
   zwnj: "‌",
 };
 
+for (const [index, name] of LATIN.split(" ").entries())
+  NAMED[name] ??= String.fromCharCode(0xa0 + index);
+
 export function decodeEntities(text: string): string {
-  return text.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (whole, name: string) => {
+  return text.replace(/&(#x[0-9a-f]+|#\d+|[a-z][a-z\d]*);/gi, (whole, name: string) => {
     if (name[0] === "#") {
       const code =
         name[1] === "x" || name[1] === "X"
           ? Number.parseInt(name.slice(2), 16)
           : Number.parseInt(name.slice(1), 10);
+      if (code >= 0x80 && code < 0xa0) return WINDOWS[code - 0x80]!;
       return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : whole;
     }
-    return NAMED[name.toLowerCase()] ?? whole;
+    return NAMED[name] ?? NAMED[name.toLowerCase()] ?? whole;
   });
 }
 
@@ -100,6 +137,24 @@ function parseAttrs(source: string): Record<string, string> {
     if (!(name in attrs)) attrs[name] = decodeEntities(match[2] ?? match[3] ?? match[4] ?? "");
   }
   return attrs;
+}
+
+// Where the tag that starts at `from` ends: the first `>` outside quotes, or any when a quote is
+// never closed. A picture in an attribute makes a tag of megabytes, so no pattern over all of it.
+function tagEnd(html: string, from: number): number {
+  let quote = "";
+  for (let at = from; at < html.length; at++) {
+    const char = html[at]!;
+    if (quote) {
+      const close = html.indexOf(quote, at);
+      if (close < 0) break;
+      at = close;
+      quote = "";
+    } else if (char === ">") return at;
+    else if ((char === '"' || char === "'") && /=\s*$/.test(html.slice(Math.max(from, at - 8), at)))
+      quote = char;
+  }
+  return html.indexOf(">", from);
 }
 
 export function parseHTMLTree(html: string): HTMLElement {
@@ -146,8 +201,9 @@ export function parseHTMLTree(html: string): HTMLElement {
       at = end < 0 ? html.length : end + 3;
       continue;
     }
-    const tag = /^<(\/?)([a-zA-Z][a-zA-Z0-9:-]*)([^>]*)>/.exec(html.slice(lt, lt + 4096));
-    if (!tag) {
+    const tag = /^<(\/?)([a-zA-Z][a-zA-Z0-9:-]*)/.exec(html.slice(lt, lt + 128));
+    const tagStop = tag ? tagEnd(html, lt + tag[0].length) : -1;
+    if (!tag || tagStop < 0) {
       if (/^<[!?]/.test(html.slice(lt, lt + 2))) {
         const end = html.indexOf(">", lt);
         at = end < 0 ? html.length : end + 1;
@@ -157,7 +213,8 @@ export function parseHTMLTree(html: string): HTMLElement {
       }
       continue;
     }
-    at = lt + tag[0].length;
+    at = tagStop + 1;
+    const inside = html.slice(lt + tag[0].length, tagStop);
     const name = tag[2]!.toLowerCase();
     if (tag[1]) {
       if (name === "p" && !isOpen("p")) open("p", {});
@@ -174,7 +231,7 @@ export function parseHTMLTree(html: string): HTMLElement {
       }
       continue;
     }
-    open(name, parseAttrs(tag[3]!.replace(/\/$/, "")));
+    open(name, parseAttrs(inside.replace(/\/$/, "")));
   }
   return root;
 }

@@ -1,12 +1,13 @@
 import { chainCommands, lift, setBlockType, wrapIn } from "prosemirror-commands";
-import type { Node as PMNode, Schema } from "prosemirror-model";
+import type { Node as PMNode, NodeType, Schema } from "prosemirror-model";
 import { liftListItem } from "prosemirror-schema-list";
 import { TextSelection } from "prosemirror-state";
 import type { Command, EditorState } from "prosemirror-state";
 
-import { blockKeys, blockSelection, selectBlock } from "./block-selection";
+import { blockKeys, blockSelection, extendBlocks, selectBlock } from "./block-selection";
 import { gridTables } from "./grid";
-import { lineBelow, unusedLineBelow } from "./lydie/caret-below";
+import { insertRule, toggleList, toggleQuote, toggleTextblock } from "./lydie/blocks";
+import { closedEnds, lineAt, lineBelow, unusedLineBelow } from "./lydie/caret-below";
 import { imageText, isImageTarget } from "./lydie/images";
 import {
   activateBlock,
@@ -34,20 +35,23 @@ import {
 } from "./lydie/keys";
 import type { SelectedBlocks } from "./lydie/keys";
 import { insertSubPage, pendingPages, respond, turnIntoPage } from "./lydie/pages";
-import { lydiePaste } from "./lydie/paste";
+import { headingAsLine, lydiePaste } from "./lydie/paste";
 import { caretOutOfFolds, trailingParagraph } from "./lydie/plugins";
-import { lydieInputRules, parseWikiLink } from "./lydie/rules";
+import { lydieInputRules, parseWikiLink, wikiLinkLabel, wikiLinkSource } from "./lydie/rules";
+import type { WikiLinkAttrs } from "./lydie/rules";
 import {
   backspaceAfterCallout,
   command,
   deleteAtCalloutEdge,
   foldValue,
   indentIntoToggle,
+  isCallout,
   isClosed,
   isFoldable,
   isToggle,
   newFold,
   outdentFromToggle,
+  TOGGLE_KIND,
   toggleBackspace,
   toggleEnter,
 } from "./lydie/toggles";
@@ -58,6 +62,19 @@ import { standardPreset } from "./preset";
 import type { PresetOptions } from "./preset";
 import type { CommandFactory, Preset } from "./session";
 import type { ViewNode } from "./types";
+
+// For a host that runs the preset in its own editor and draws these blocks itself.
+export {
+  closedEnds,
+  headingAsLine,
+  isToggle,
+  MAX_COLUMNS,
+  parseWikiLink,
+  TOGGLE_KIND,
+  wikiLinkLabel,
+  wikiLinkSource,
+};
+export type { WikiLinkAttrs };
 
 const FILLS = { note: "info", tip: "success", warning: "warning", danger: "danger" } as const;
 
@@ -85,10 +102,33 @@ const handled =
 
 const argsOf = (args: unknown) => (args ?? {}) as Record<string, unknown>;
 
+const setFold =
+  (pos: number | null, open: boolean, form: FoldForm | undefined): Command =>
+  (state, dispatch) => {
+    const node = pos === null ? null : state.doc.nodeAt(pos);
+    if (pos === null || !isCallout(node)) return false;
+    dispatch?.(
+      state.tr.setNodeAttribute(
+        pos,
+        "fold",
+        foldValue(open, node!.attrs.fold ?? newFold(form, open)),
+      ),
+    );
+    return true;
+  };
+
+// The page or file an embed names, whichever way its attributes hold it.
+const embedded = (node: PMNode) => parseWikiLink(wikiLinkSource(node.attrs as WikiLinkAttrs));
+
 const eitherBlocks = (first: SelectedBlocks, second: SelectedBlocks): SelectedBlocks => ({
   range: (state) => first.range(state) ?? second.range(state),
   select: (doc, from, to) => first.select(doc, from, to),
 });
+
+const positionOf = (args: unknown): number | null => {
+  const { pos } = argsOf(args);
+  return typeof pos === "number" ? pos : null;
+};
 
 const isRange = (value: unknown): value is { from: number; to: number } =>
   typeof value === "object" &&
@@ -102,7 +142,7 @@ export type LydiePresetOptions = PresetOptions & {
   // How the schema keeps a fold: @lydie/markdown's "+"/"-" (the default) or the web editor's
   // "open"/"closed". Callouts and toggles the preset makes are written so.
   fold?: FoldForm;
-  // A host's own selection of whole blocks (the web's block selection, a selected table), so
+  // A host's own selection of whole blocks besides Plume's (the web's selected table), so
   // Mod-d, Mod-Shift-Arrow and Tab act on its blocks and keep it.
   blocks?: SelectedBlocks;
 };
@@ -111,7 +151,7 @@ export function lydiePreset(schema: Schema, options: LydiePresetOptions = {}): P
   const { fold: form } = options;
   // A host's block selection first, then Plume's own.
   const blocks = options.blocks ? eitherBlocks(options.blocks, blockSelection) : blockSelection;
-  const onBlocks = blockKeys(options.blocks?.siblings);
+  const onBlocks = blockKeys();
   const preset = standardPreset(schema, { ...options, tables: "object" });
   const n = schema.nodes;
   const standardKeys = preset.keymap ?? {};
@@ -192,15 +232,38 @@ export function lydiePreset(schema: Schema, options: LydiePresetOptions = {}): P
       const tr = state.tr;
       if (empty) tr.replaceWith(from, from + block.nodeSize, row);
       else tr.insert(at, row);
-      dispatch(tr.setSelection(TextSelection.create(tr.doc, at + 3)));
+      dispatch(tr.setSelection(TextSelection.create(tr.doc, at + 3)).scrollIntoView());
       return true;
     };
+
+  const heading = (args: unknown): Command => {
+    const level = Math.min(6, Math.max(1, Math.trunc(Number(argsOf(args).level ?? 1)) || 1));
+    return n.heading
+      ? toggleTextblock(n.heading, run("setHeading", { level }), run("setParagraph"), level)
+      : never;
+  };
+  const codeBlock = n.codeBlock
+    ? toggleTextblock(n.codeBlock, run("setCodeBlock"), run("setParagraph"))
+    : never;
+  const list = (type: NodeType | undefined, item: NodeType | undefined): Command =>
+    type && item ? toggleList(type, item) : never;
+  const bulletList = list(n.bulletList, n.listItem);
+  const orderedList = list(n.orderedList, n.listItem);
+  const taskList = list(n.taskList, n.taskItem);
+  const blockquote = n.blockquote ? toggleQuote(n.blockquote) : never;
 
   const toggleIndent = command(indentIntoToggle);
   const toggleOutdent = command(outdentFromToggle);
 
   const commands: Record<string, CommandFactory> = {
     ...standardCommands,
+    heading,
+    codeBlock: () => codeBlock,
+    bulletList: () => bulletList,
+    orderedList: () => orderedList,
+    taskList: () => taskList,
+    blockquote: () => blockquote,
+    horizontalRule: () => (n.horizontalRule ? insertRule(n.horizontalRule) : never),
     indent: () => first(toggleIndent, run("indent")),
     outdent: () => first(toggleOutdent, run("outdent")),
     // `{ type, range? }`, or the type alone; `range` is ProseMirror positions, for a web host.
@@ -219,6 +282,14 @@ export function lydiePreset(schema: Schema, options: LydiePresetOptions = {}): P
       return moveBlock(direction === "down" ? "down" : "up", blocks);
     },
     activateBlock: () => activateBlock,
+    // For a web host, by ProseMirror positions: a click under a container's last block (`pos` one
+    // of `closedEnds`), a Shift-click with blocks selected, a fold button drawn by the host.
+    lineAt: (args) => lineAt(positionOf(args)),
+    extendBlocks: (args) => {
+      const pos = positionOf(args);
+      return pos === null ? never : extendBlocks(pos);
+    },
+    setFold: (args) => setFold(positionOf(args), argsOf(args).open === true, form),
     editLink: () => editLink,
     // The web editor's argument shapes too: a kind alone, a label alone, a target alone.
     callout: (args) => toggleCallout(calloutArgs(args)),
@@ -276,14 +347,14 @@ export function lydiePreset(schema: Schema, options: LydiePresetOptions = {}): P
   // Notion's block types by digit; 4…6 replace H4–H6, which stay typed as `####`.
   const digits: Record<number, Command> = {
     0: turnIntoText,
-    1: run("heading", { level: 1 }),
-    2: run("heading", { level: 2 }),
-    3: run("heading", { level: 3 }),
-    4: handled(run("taskList")),
-    5: handled(run("bulletList")),
-    6: handled(run("orderedList")),
+    1: heading({ level: 1 }),
+    2: heading({ level: 2 }),
+    3: heading({ level: 3 }),
+    4: handled(taskList),
+    5: handled(bulletList),
+    6: handled(orderedList),
     7: toggleFoldableCallout(form),
-    8: run("codeBlock"),
+    8: codeBlock,
   };
 
   const keymap: Record<string, Command> = {
@@ -319,6 +390,11 @@ export function lydiePreset(schema: Schema, options: LydiePresetOptions = {}): P
     "Shift-ArrowUp": onBlocks.extend("up"),
     ArrowRight: first(lineBelow(false), arrowPastFolds(1, true)),
     ArrowLeft: arrowPastFolds(-1, true),
+    "Mod-Shift-7": orderedList,
+    "Mod-Shift-8": bulletList,
+    "Mod-Shift-9": taskList,
+    "Mod-Shift-b": blockquote,
+    "Mod-Alt-c": codeBlock,
     "Mod-Enter": activateBlock,
     "Mod-k": editLink,
     "Mod-Alt-9": turnIntoPage,
@@ -349,6 +425,7 @@ export function lydiePreset(schema: Schema, options: LydiePresetOptions = {}): P
           }),
           // A closed callout shows nothing of its content, a closed toggle its line.
           folded: isClosed,
+          foldable: isFoldable,
           shownWhenFolded: (node) => (isToggle(node) ? 1 : 0),
           on: {
             toggle:
@@ -387,16 +464,16 @@ export function lydiePreset(schema: Schema, options: LydiePresetOptions = {}): P
           tier: "atom",
           view: (node) => ({
             kind: "pill",
-            text: String(node.attrs.alias ?? node.attrs.target),
+            text: wikiLinkLabel(node.attrs as WikiLinkAttrs),
             tone: "link",
           }),
-          label: (node) => `Link to ${String(node.attrs.alias ?? node.attrs.target)}`,
+          label: (node) => `Link to ${wikiLinkLabel(node.attrs as WikiLinkAttrs)}`,
         },
         embed: {
           tier: "atom",
           view: (node) => {
-            const target = String(node.attrs.target);
-            if (isImageTarget(target)) return imageView(target, imageText(node.attrs.alias, 0));
+            const { target, alias } = embedded(node);
+            if (isImageTarget(target)) return imageView(target, imageText(alias, 0));
             return {
               kind: "component",
               name: "embed",
@@ -405,9 +482,9 @@ export function lydiePreset(schema: Schema, options: LydiePresetOptions = {}): P
             };
           },
           label: (node) => {
-            const target = String(node.attrs.target);
+            const { target, alias } = embedded(node);
             if (!isImageTarget(target)) return `Embedded ${target}`;
-            return imageText(node.attrs.alias, 0) || target;
+            return imageText(alias, 0) || target;
           },
         },
         image: {

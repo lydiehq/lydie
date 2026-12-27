@@ -71,6 +71,11 @@ export function installReplay(editor: HTMLElement) {
       differences.push(`ruled ${last.ruled} expected ${expected.ruled}`);
     if (last && expected.handled !== undefined && last.handled !== expected.handled)
       differences.push(`handled ${last.handled} expected ${expected.handled}`);
+    if (last && expected.handled !== undefined) {
+      const find = JSON.stringify(ids.find(last.find));
+      if (find !== JSON.stringify(expected.find))
+        differences.push(`find ${find} expected ${JSON.stringify(expected.find)}`);
+    }
     if (expected.requests && JSON.stringify(requests) !== JSON.stringify(expected.requests))
       differences.push(
         `requests ${JSON.stringify(requests)} expected ${JSON.stringify(expected.requests)}`,
@@ -119,7 +124,10 @@ export function installReplay(editor: HTMLElement) {
         const tr = session!.state.tr;
         for (const json of step.steps) tr.step(Step.fromJSON(session!.state.schema, json));
         session!.transact(tr);
-      } else if (step.do === "decorate") view!.decorate(step.group, step.decorations);
+      } else if (step.do === "decorate") {
+        if ("find" in step) session!.find(step.find);
+        else view!.decorate(step.group, toKeys(step.decorations) as typeof step.decorations);
+      }
     },
     check,
     text: () => readText(editor),

@@ -2,12 +2,12 @@ import { Schema } from "prosemirror-model";
 import type { MarkSpec, NodeSpec } from "prosemirror-model";
 import { Step } from "prosemirror-transform";
 
-import type { DecorationSpec } from "./decorations";
+import type { FindRequest } from "./find";
 import { htmlClipboard } from "./html/index";
 import { standardPreset } from "./preset";
 import { standardSchema } from "./schema";
 import { Session } from "./session";
-import type { Preset } from "./session";
+import type { DecorationInput, Preset } from "./session";
 import type { Intent, SelectionRange } from "./types";
 
 export type HostConfig = {
@@ -17,6 +17,10 @@ export type HostConfig = {
   mac?: boolean;
   // False for a page the person may only read (`SessionConfig.editable`).
   editable?: boolean;
+  // `SessionConfig.placeholder`.
+  placeholder?: string;
+  // Send only about so many blocks at first (`Session.snapshot`), then ask with `more`.
+  first?: number;
 };
 
 // The engine for a host in another language: strings of JSON in, strings of JSON out, and
@@ -43,7 +47,14 @@ export function createHostParts(own?: { schema: Schema; preset: Preset }) {
   };
   const host = {
     open(config: string): string {
-      const { schema: spec, doc, mac, editable } = JSON.parse(config) as HostConfig;
+      const {
+        schema: spec,
+        doc,
+        mac,
+        editable,
+        placeholder,
+        first,
+      } = JSON.parse(config) as HostConfig;
       const schema = spec ? new Schema(spec) : (own?.schema ?? standardSchema);
       // A host has no DOM: HTML on the pasteboard is read and written by @lydie/plume/html.
       const preset =
@@ -56,8 +67,9 @@ export function createHostParts(own?: { schema: Schema; preset: Preset }) {
         doc: doc ?? undefined,
         mac,
         editable,
+        placeholder,
       });
-      return JSON.stringify({ id: add(session), ...session.snapshot() });
+      return JSON.stringify({ id: add(session), ...session.snapshot(first) });
     },
     dispatch(id: number, intent: string): string {
       return JSON.stringify(get(id).dispatch(JSON.parse(intent) as Intent));
@@ -65,9 +77,22 @@ export function createHostParts(own?: { schema: Schema; preset: Preset }) {
     snapshot(id: number): string {
       return JSON.stringify(get(id).snapshot());
     },
-    // Replaces one group of decorations: `json` is an array of `DecorationSpec`.
+    // The next `count` blocks of a page opened with `first`, all without it: an Update.
+    more(id: number, count?: number): string {
+      return JSON.stringify(get(id).more(count));
+    },
+    // Find in the page: `json` is a `FindRequest`. An Update, with `find`.
+    find(id: number, json: string): string {
+      return JSON.stringify(get(id).find(JSON.parse(json) as FindRequest));
+    },
+    // The selection, or a SelectionRange, as a `Quote` for a comment on it, or null.
+    quote(id: number, range?: string): string {
+      const parsed = range ? (JSON.parse(range) as SelectionRange) : undefined;
+      return JSON.stringify(get(id).quote(parsed));
+    },
+    // Replaces one group of decorations: `json` is an array of `DecorationInput`.
     decorate(id: number, group: string, json: string): string {
-      return JSON.stringify(get(id).setDecorations(group, JSON.parse(json) as DecorationSpec[]));
+      return JSON.stringify(get(id).setDecorations(group, JSON.parse(json) as DecorationInput[]));
     },
     // The top-level nodes that changed since the last call, for saving only those (`Changes`,
     // or null).

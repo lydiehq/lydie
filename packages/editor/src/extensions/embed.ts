@@ -1,3 +1,4 @@
+import { wikiLinkSource as embedSource } from "@lydie/plume/lydie";
 import { mergeAttributes, Node } from "@tiptap/core";
 
 import { plumeCommand } from "./plume";
@@ -9,12 +10,7 @@ import type { WikiLinkAttrs } from "./wiki-link";
 // @lydie/markdown's embed. Embeds written before they were split hold the whole text in `target`,
 // which `embedSource` gives back unchanged.
 export type EmbedAttrs = WikiLinkAttrs;
-
-// The text between `![[` and `]]`.
-export function embedSource(attrs: EmbedAttrs): string {
-  const part = attrs.heading ? `#${attrs.heading}` : attrs.blockId ? `#^${attrs.blockId}` : "";
-  return `${attrs.target}${part}${attrs.alias ? `|${attrs.alias}` : ""}`;
-}
+export { embedSource };
 
 declare module "@tiptap/core" {
   interface Commands<ReturnType> {

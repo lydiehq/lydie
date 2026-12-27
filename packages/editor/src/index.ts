@@ -39,6 +39,7 @@ export {
 } from "./extensions/columns";
 export type { BlockRange, ColumnAttrs, SideTarget } from "./extensions/columns";
 export { blocksBetween } from "@lydie/plume";
+export { isImageTarget } from "@lydie/plume";
 export { BlockSelect, BlockSelection } from "./extensions/block-selection";
 export { lowlight } from "./extensions/code-highlight";
 export { CodeBlock, Image, Link, OrderedList } from "./extensions/core-overrides";

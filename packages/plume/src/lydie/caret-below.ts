@@ -68,9 +68,26 @@ type Pending = { pos: number } | null;
 
 const caretBelowKey = new PluginKey<Pending>("plumeCaretBelow");
 
-export function lineBelow(vertical: boolean): Command {
+// The ends of the containers around `pos`, innermost first, whose last block the caret cannot get
+// below: where a click under that block adds a line.
+export function closedEnds(doc: PMNode, pos: number): number[] {
+  const $pos = doc.resolve(pos);
+  const ends: number[] = [];
+  for (let depth = $pos.depth; depth >= 1; depth--) {
+    const container = $pos.node(depth);
+    const last = container.lastChild;
+    if (last && closedAtEnd(last) && takesParagraphAtEnd(container)) ends.push($pos.end(depth));
+  }
+  return ends;
+}
+
+export const lineBelow =
+  (vertical: boolean): Command =>
+  (state, dispatch) =>
+    lineAt(stopBelow(state, vertical))(state, dispatch);
+
+export function lineAt(pos: number | null): Command {
   return (state, dispatch) => {
-    const pos = stopBelow(state, vertical);
     const paragraph = state.schema.nodes.paragraph;
     if (pos === null || !paragraph) return false;
     if (dispatch) {
@@ -80,7 +97,8 @@ export function lineBelow(vertical: boolean): Command {
         tr
           .setSelection(TextSelection.create(tr.doc, pos + 1))
           .setMeta(caretBelowKey, pending)
-          .setMeta("addToHistory", false),
+          .setMeta("addToHistory", false)
+          .scrollIntoView(),
       );
     }
     return true;

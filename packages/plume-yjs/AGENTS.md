@@ -57,12 +57,16 @@ in tests only.
 number; `open` still opens plain ones) plus pages bound to a replica Y.Doc. Only base64 Yjs and
 awareness updates cross to the document's owner, which holds the connection.
 
-- `openYjs(config)`: `{ state?, version? (1 | 2), fragment? ("default"), user? ({ name, color }),
-mac?, editable?, focused? (false) }` → `{ id, ...snapshot, ...output }`.
+- `openYjs(config)`: `{ state?, updates?, version? (1 | 2), fragment? ("default"), user? ({ name, color }),
+mac?, editable?, focused? (false), first?, placeholder? }` → `{ id, ...snapshot, ...output }`.
 - Every answer about such a page carries `yjs: string[]` and `awareness: string[]` (this side's
   updates since the last answer, V1), `editable`, `reason` (what the schema has no place for, or
   null) and `gap` (an update builds on one that never arrived). `onUpdate(id, base64)` and
   `onAwareness(id, base64)` can be set to get the same updates by callback instead.
+- `updates` are V1 updates as they were stored, applied after `state` as one change. An app that
+  keeps a page as such a log can open it here before (or without) loading it itself: encoding a
+  loaded page again costs about what Yjs takes to load it.
+- `first`, `more(id, count?)`, `find(id, json)`, `quote(id, range?)`: @lydie/plume's.
 - `applyUpdate(id, base64)`, `applyUpdates(id, jsonArray)`, `applyAwareness(id, base64)`: one
   Update for the view, however much changed. What came in is never sent back.
 - `setFocused(id, focused)`: a caret is published only while editing. `tick(id, now?)`: every 10
@@ -97,7 +101,8 @@ const hosted = createCollabHost(own(hostedSchema, { fold: "editor" })); // `open
   throw without it; there is no fallback to `Math.random`, since two clients with one id corrupt a
   document. It may be set after the script is evaluated, before the first `openYjs`.
 - Nothing else beyond the language. The bundle brings base64 (native on `Uint8Array` where the
-  engine has it) and defines `TextEncoder` if there is none.
+  engine has it) and defines `TextEncoder` and `TextDecoder` if there are none. lib0's own fallback for the
+  latter reads a character at a time, 40% of the time Yjs takes to load a page without a JIT.
 
 ## Tests
 
@@ -112,6 +117,9 @@ step; an `exhaustive` session driven by the same edits must leave the same Yjs d
 - Random edits leave undo out: Yjs's `UndoManager` (`redoItem`) can bring text back between
   neighbours in the wrong order, and replicas then place it differently. The web has it too.
 
-## Not built yet
+## Left out on purpose
 
-Snapshots and version history. Opening converts every element.
+- Snapshots and version history (y-prosemirror's `snapshot` rendering): the server keeps a page's
+  versions as Markdown and restores them itself, so no client renders one from Yjs.
+- Converting only what is on screen: of the time to open a page two thirds are Yjs reading it, which
+  has to be whole, and an unread element could not be checked for what the schema lacks.

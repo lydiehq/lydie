@@ -73,8 +73,8 @@ host.close(opened.id);
 
 An app with its own schema builds its own bundle and passes `{ schema, preset }` to `createHost`.
 Besides `open`, `dispatch`, `snapshot` and `close`, a host has `decorate(id, group, json)`,
-`transact(id, steps)` (ProseMirror steps from elsewhere), `changes(id)` (what to save) and
-`copy(id, range?)` (`{ text, fragment, html }` for the pasteboard). `open` with `editable: false`
+`find(id, json)`, `more(id, count?)`, `quote(id, range?)`, `transact(id, steps)` (ProseMirror
+steps from elsewhere), `changes(id)` (what to save) and `copy(id, range?)` (`{ text, fragment, html }` for the pasteboard). `open` with `editable: false`
 is a page to read: it selects and copies, and refuses whatever would change the document. Each Update's `requests` is for
 the host to act on.
 
@@ -132,8 +132,29 @@ name stands for. `alt` leaves out a width or alignment written after it (`A cat|
 which are still in the block's `attrs` (`alt`, an embed's `alias`).
 
 **Folds.** A folded container shows its first `shownWhenFolded` children and then one atom block
-of type `"fold"`, a button whose tap is the `event` intent `"unfold"`. A foldable container's
-marker sends `"toggle"`, as a task's checkbox does.
+of type `"fold"`, a button whose tap is the `event` intent `"unfold"`. What it hides is not in the
+view at all. `style.fold` ("open" or "closed") on a container says to draw a marker; its tap is the
+event `"toggle"`, as a task's checkbox is. Draw by `style.fold`, not by the node's attributes: a
+find opens a fold in the view alone, and so does a reader (`editable: false`), whose taps change
+no document. A selection that ends at offset 1 of a fold's row covers the whole container, at
+offset 0 none of it. When the caret is in what a fold hides (the callout around it was folded), a
+key that would change the text selects the container instead.
+
+**Find.** `find` (on a host `find(id, json)`) takes `{ query }`, `{ step: 1 | -1 }` and
+`{ close: true, select? }`. The matches come as decorations of the group "find", the current one
+with `attrs.current`, and follow every edit; `Update.find` has the count, which one is current, and
+where it is, to scroll to. Close with `select` to leave the match selected.
+
+**Decorations.** The groups and types are listed at `Decoration` in `src/types.ts`. A host sets a
+group with `setDecorations` (`decorate`) by ProseMirror positions, by points (`anchor`, `head`), or
+by a `quote` with the text around it, which is how comments are kept; those that are nowhere are
+named in `Update.unplaced`. `quote(range?)` makes one from the selection. A `placeholder` given to
+the session puts a decoration on the empty line the caret is in, and `highlightCode(preset,
+highlight)` colours code as the group "syntax" with the app's own highlighter.
+
+**Opening a long page.** Open with `first: 60` and the snapshot has about so many blocks and `more:
+true`. Draw them, then call `more(count?)` until an Update comes without `more`. Any other Update
+before that brings all the rest, so nothing has to wait.
 
 **Grids.** With `tables: "grid"` a table arrives as containers: each block in a cell has the
 table (`style.grid`: `columns`, and `widths` in points or null), the row (`style.row`) and the
@@ -170,7 +191,10 @@ there and UTF-16 here.
 - `@lydie/plume-yjs`: collaboration, a Yjs binding in y-prosemirror's layout, and a host
   (`@lydie/plume-yjs/host`) that keeps a replica of the page's Y.Doc beside the engine and
   trades base64 updates with the app that holds the connection.
-- `@lydie/plume/html`: reading and writing clipboard HTML without a DOM.
+- `@lydie/plume/html`: reading and writing clipboard HTML without a DOM, tested with what Word,
+  Word on the web, Google Docs and Sheets, Notion, Apple Notes, GitHub and Chrome put there.
+  Lydie's own blocks go as the web editor writes them, so a callout copied on the phone is one on
+  the web.
 - Proofs of adapters: iOS (`native/ios`, one UITextView on TextKit 2) and Rune (`native/rune`, a
   Rust text widget with QuickJS).
 
@@ -178,8 +202,8 @@ there and UTF-16 here.
 
 - Finished adapters. iOS and Rune are proofs and Android has none. Rune draws neither grids nor
   checkboxes, callouts or deep nesting.
-- Opening a long document in steps. It is parsed and built whole before anything shows: on a
-  phone without a JIT that is most of the time to open it.
+- Reading a long document in steps. The view can take its first blocks alone, but the ProseMirror
+  document is still made whole first, about half the time to open a page without Yjs.
 - Saving in time proportional to the change alone. With `changes()` a save no longer converts
   every block, but it still passes over every top-level block once.
 - A repository of its own. Plume lives in Lydie's for now and goes by Lydie's preset where a

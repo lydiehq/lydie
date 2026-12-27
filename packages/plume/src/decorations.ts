@@ -150,7 +150,7 @@ export class Decorations {
   }
 }
 
-function order(a: Decoration, b: Decoration) {
+export function order(a: Decoration, b: Decoration) {
   return (
     a.from - b.from ||
     a.to - b.to ||

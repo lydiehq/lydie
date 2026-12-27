@@ -25,12 +25,18 @@ export class ReferenceView {
   requests: Request[] = [];
   // The input rule the last update ended with: a Backspace now takes it back.
   ruled: string | null = null;
+  // The last blocks have not come yet.
+  partial: boolean;
   private stop: () => void;
   // Where the view just deleted text itself, and the marks text typed there gets.
   private carried: { at: Point; marks: readonly MarkValue[] } | null = null;
 
-  constructor(private session: Session) {
-    const snapshot = session.snapshot();
+  // `snapshot`: what the session was opened with, when that was only its first blocks.
+  constructor(
+    private session: Session,
+    snapshot = session.snapshot(),
+  ) {
+    this.partial = snapshot.more === true;
     this.blocks = [...snapshot.blocks];
     this.rev = snapshot.rev;
     this.selection = snapshot.selection;
@@ -104,8 +110,9 @@ export class ReferenceView {
     return index;
   }
 
-  private apply(update: Update) {
+  apply(update: Update) {
     this.last = update;
+    this.partial = update.more === true;
     this.ruled = update.ruled;
     this.requests.push(...update.requests);
     this.rev = update.rev;

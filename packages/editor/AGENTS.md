@@ -91,19 +91,19 @@ Headless:
   drop line and the dimming read (or the block node ProseMirror drags by itself). Never the
   selection: prosemirror-tables turns a selected table into a `CellSelection` whose from/to are
   its last cell's content, so a table dragged by its selection moved only that.
-- Blocks selected as blocks (`block-selection.ts`, Notion's): `BlockSelection`, whole sibling
-  blocks of one parent (`create(doc, from, to, backward?)`; JSON type `blocks`; invisible, so no
-  caret or text highlight), tinted through `.lydie-block-selected` decorations kept in plugin
+- Blocks selected as blocks (`block-selection.ts`, Notion's): Plume's `BlockSelection`, whole
+  sibling blocks of one parent (`create(doc, from, to, backward?)`; JSON type `plumeBlocks`;
+  invisible, so no caret or text highlight), tinted through `.lydie-block-selected` decorations kept in plugin
   state (rebuilt only when the selection or document changes; a text block selected with Escape,
-  a NodeSelection, gets the tint too). `BlockSelect` (priority 120) binds, while blocks are
-  selected: Shift-ArrowUp/Down grow the selection from its anchor block and shrink it back
+  a NodeSelection, gets the tint too). The preset's keys (`PlumeSelectedBlockKeys`, priority 120), while
+  blocks are selected: Shift-ArrowUp/Down grow the selection from its anchor block and shrink it back
   (also from an Escape-selected block; past the first or last block of a list or other container
-  the container becomes the selected block, `extendBlocks`), ArrowUp/Down select the block next
+  the container becomes the selected block), ArrowUp/Down select the block next
   to the head alone, Enter puts the caret at the end of the anchor block, Backspace/Delete remove
   the blocks (`deleteRange`: a list left empty goes), Tab/Shift-Tab nest and lift selected list
   items and do nothing otherwise, typed text is dropped (none of these may replace the blocks),
   Escape goes to the host. Shift-click with blocks selected reaches to the clicked block
-  (`blocksBetween(doc, a, b)`: the sibling blocks covering a to b; rows, cells and columns stand
+  (the preset's `extendBlocks`; `blocksBetween(doc, a, b)`: the sibling blocks covering a to b; rows, cells and columns stand
   for the block they are in). Mod-d, Mod-Shift-Arrow, copy and paste act on the blocks; the
   handle on one of them drags all. Not yet: blocks of different parents in one selection (an
   area over a paragraph and part of a list takes the whole list), and a collaborator's edit
@@ -348,8 +348,9 @@ The typing rules, most keys and most editing commands are not TipTap's: they are
 `lydiePreset`, the same definitions the phone's native editor runs, installed by
 `@lydie/plume-web` (`extensions/plume.ts`; what moved, what did not and why is in
 `MIGRATION.md`). `editorPreset(schema)` is `lydiePreset(schema, { fold: "editor", mac, blocks })`:
-folds written `open`/`closed`, and the web's `BlockSelection` and whole-table `CellSelection`
-handed to it, so Mod-d, Mod-Shift-Arrow and Tab act on them and keep them. `toPlume` takes the
+folds written `open`/`closed`, and the web's whole-table `CellSelection` handed to it, so Mod-d,
+Mod-Shift-Arrow and Tab act on it and keep it. `@lydie/plume/lydie` is what this package's own
+views and mouse handling share with it (labels, `parseWikiLink`, `closedEnds`, `headingAsLine`). `toPlume` takes the
 rules, bindings and commands that moved out of TipTap's own extensions. The key routers
 (`PlumeSimpleKeys`, `PlumeNotionKeys`, `PlumeBlockKeys`, `PlumeLinkKey` with `onOpenLink`,
 `PlumeRuleKeys`) hand a key to the preset at the place in TipTap's order the bindings they
@@ -384,8 +385,9 @@ clicked wiki link, inline math), End/Home/PageUp/PageDown, Up/Down and modified 
 collapse to the side they head to (the far side with Shift) and then let the browser move: the
 browser alone kept the node selected, so typing replaced it (`keyboard-shortcuts.ts`).
 
-Below a container's last block there is always somewhere to type, as in Notion (`caret-below.ts`,
-priority 115, ahead of the table, code block, math and toggle bindings). A table, code or math
+Below a container's last block there is always somewhere to type, as in Notion (the
+preset's, asked at priority 115, ahead of the table, code block, math and toggle bindings;
+`caret-below.ts` has the click). A table, code or math
 block, atom (embed, image, divider) or folded callout ends in no line that Enter leads out of, so
 ArrowDown or ArrowRight out of it, when it is the last block of a toggle, callout, quote, column,
 list item, footnote, directive or table cell, stops in an empty paragraph added at the container's
@@ -486,7 +488,8 @@ stubbed block boxes and `posAtCoords`, its `+`), `react/block-handle.test.ts` (h
 `+` adds where, which blocks a selection drags), `extensions/columns.test.ts` (insert, drop beside, move out,
 refusals, undo, HTML round trip, and `handleDrop` with stubbed block boxes since happy-dom has no
 layout), `extensions/block-selection.test.ts` (selected blocks and the keys, that no key replaces them,
-mapping and undo, which blocks an area touches, with stubbed boxes), `extensions/drop-target.test.ts` (where a drop between blocks lands: halves, levels by how
+mapping and undo, which blocks an area touches, with stubbed boxes), `clipboard-html.test.ts` (every node and
+mark through `@lydie/plume/html`, the phone's clipboard, and this schema's HTML, both ways), `extensions/drop-target.test.ts` (where a drop between blocks lands: halves, levels by how
 far right, lists split and items wrapped, also with stubbed boxes), `extensions/column-layout.test.ts` (zones and widths), `extensions/column-resize.test.ts`
 (the resize bar from the keyboard, with real keydown events on an editor mounted in the document;
 stacking in a narrow editor). Note: TipTap 3 runs input-rule handlers after the typed character

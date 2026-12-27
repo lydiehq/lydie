@@ -12,18 +12,25 @@ import type { Changes } from "./changes";
 import type { DecorationSpec } from "./decorations";
 import type { Definitions } from "./define";
 import { installFastIndex } from "./fast-index";
+import { Finder } from "./find";
+import type { FindRequest } from "./find";
 import { Availability, canRun, formatState } from "./format";
 import { CellSelection, overTables } from "./grid";
 import { stateAfter } from "./hypothetical";
 import { firesOnReturn, INPUT_RULE, runInputRules, undoInputRule } from "./input-rules";
 import type { AppliedRule, InputRule } from "./input-rules";
 import { normalizeKey } from "./keys";
+import { plainText } from "./lines";
 import { TextModel } from "./model";
 import { pasteText } from "./paste";
 import { diff, editNatively, marksAt } from "./patch";
+import { findQuote, quoteOf, readDocument } from "./quote";
+import type { Quote } from "./quote";
 import { request, requestsOf } from "./requests";
 import type {
+  Attrs,
   Block,
+  FindStatus,
   FormatState,
   Intent,
   MarkValue,
@@ -77,7 +84,15 @@ export type SessionConfig = Preset & {
   // False: the person may select and copy, and nothing they do changes the document; `transact`
   // still does. Default true.
   editable?: boolean;
+  // What an empty top-level line says while the caret is in it (a decoration of the group
+  // "placeholder"). Without it the view gets none.
+  placeholder?: string;
 };
+
+// A decoration by what the host knows: positions, points in the view's blocks, or a quoted passage.
+export type DecorationInput = { id: string; type: string; attrs?: Attrs } & (
+  { from: number; to: number } | { anchor: Point; head: Point } | { quote: Quote }
+);
 
 type EditIntent = Extract<Intent, { type: "edit" }>;
 type Carried = { block: string; offset: number; marks: readonly MarkValue[] };
@@ -113,6 +128,9 @@ export class Session {
   // the person's since the last intent.
   private outside: Transaction | null = null;
   private refused = false;
+  private finder: Finder | null = null;
+  private placeholder: DecorationSpec | null = null;
+  private unplaced: string[] = [];
 
   constructor(private config: SessionConfig) {
     installFastIndex();
@@ -136,7 +154,7 @@ export class Session {
     for (const [key, command] of Object.entries(config.keymap ?? {})) {
       this.keymap.set(normalizeKey(key, config.mac ?? false), command);
     }
-    this.model = new TextModel(doc, config.definitions);
+    this.model = new TextModel(doc, config.definitions, true);
     this.shown = this.model.blocks;
     this.reported = doc;
   }
@@ -172,19 +190,44 @@ export class Session {
     return this.model.blocks;
   }
 
-  // Everything a view needs to start. Also how a view that lost track starts over.
-  snapshot(): Snapshot {
-    this.model.update(this.state.doc);
-    this.model.takeUnchanged();
-    this.shown = this.model.blocks;
+  // Everything a view needs to start. Also how a view that lost track starts over. With `first`,
+  // only about so many blocks from the start, to show a long page at once; the rest is not even
+  // made. `more` gives it, and so does the next Update of any other kind.
+  snapshot(first?: number): Snapshot {
+    const { model } = this;
+    if (first !== undefined && model.partial && model.doc === this.state.doc) {
+      if (!model.blocks.length) model.grow(first);
+    } else model.update(this.state.doc);
+    this.follow();
+    const selection = this.selection();
+    model.takeUnchanged();
+    this.shown = model.blocks;
     this.edited.clear();
     this.stale.clear();
     this.lost = false;
     return {
       rev: this.rev,
-      blocks: this.model.blocks,
-      selection: this.selection(),
+      blocks: model.blocks,
+      selection,
       format: this.format(),
+      ...(model.partial ? { more: true } : {}),
+    };
+  }
+
+  // The next `count` blocks (all of them without it) after a `snapshot` that gave the first.
+  more(count?: number): Update {
+    const { model } = this;
+    if (count === undefined || !model.partial || model.doc !== this.state.doc)
+      return this.flush(null, true);
+    const after = this.shown[this.shown.length - 1]?.key ?? null;
+    const insert = [...model.grow(count)];
+    model.takeUnchanged();
+    this.shown = model.blocks;
+    this.rev++;
+    return {
+      ...this.answer(null, true),
+      patches: [{ type: "splice", after, remove: [], insert }],
+      ...(model.partial ? { more: true } : {}),
     };
   }
 
@@ -243,10 +286,160 @@ export class Session {
 
   // Replaces one named group ("find", "threads", "presence"). The decorations then follow
   // their text through every change; one whose text is deleted is dropped, a caret stays.
-  setDecorations(group: string, decorations: readonly DecorationSpec[]): Update {
+  setDecorations(group: string, decorations: readonly DecorationInput[]): Update {
     this.model.update(this.state.doc);
-    this.model.decorate(group, decorations);
+    this.model.decorate(group, this.placed(decorations));
     return this.dispatching ? this.unsent() : this.broadcast();
+  }
+
+  // Those that are nowhere in the document are left out and named in the Update.
+  private placed(decorations: readonly DecorationInput[]): DecorationSpec[] {
+    const specs: DecorationSpec[] = [];
+    let read: ReturnType<typeof readDocument> | undefined;
+    this.unplaced = [];
+    for (const decoration of decorations) {
+      if ("from" in decoration) {
+        specs.push(decoration);
+        continue;
+      }
+      const { id, type, attrs } = decoration;
+      let range: { from: number; to: number } | null;
+      if ("quote" in decoration) {
+        read ??= readDocument(this.state.doc, this.config.definitions);
+        range = findQuote(read, decoration.quote);
+      } else {
+        const from = this.model.toPos(decoration.anchor);
+        const to = this.model.toPos(decoration.head);
+        range = from === null || to === null ? null : { from, to };
+      }
+      if (range) specs.push({ id, type, ...range, ...(attrs ? { attrs } : {}) });
+      else this.unplaced.push(id);
+    }
+    return specs;
+  }
+
+  // The passage in `range` (by default the selection) as a quote, for a comment on it; null
+  // when it holds no text.
+  quote(range?: SelectionRange): Required<Quote> | null {
+    const selection = range ? this.toSelection(range.anchor, range.head) : this.state.selection;
+    if (!selection) return null;
+    const read = readDocument(this.state.doc, this.config.definitions);
+    return quoteOf(read, selection.from, selection.to);
+  }
+
+  // Find in the page. The matches are the decorations of the group "find" and follow every
+  // change; `Update.find` says how many there are and where the current one is. A fold that hides
+  // the current match is open in the view until the find moves on or ends; it opens in the
+  // document only when the person goes into it.
+  find(asked: FindRequest): Update {
+    this.model.update(this.state.doc);
+    if ("close" in asked) {
+      const at = asked.select ? this.finder?.matches[this.finder.current] : undefined;
+      this.finder = null;
+      this.model.decorate("find", []);
+      if (at) {
+        this.openFolds(at.from);
+        const { doc } = this.state;
+        this.apply(this.state.tr.setSelection(TextSelection.create(doc, at.from, at.to)));
+      }
+      this.model.update(this.state.doc);
+      this.model.conceal("find");
+    } else {
+      const { from } = this.state.selection;
+      this.finder ??= new Finder(this.state.doc, this.config.definitions, from);
+      if ("query" in asked) this.finder.search(asked.query);
+      else this.finder.step(asked.step);
+      this.model.decorate("find", this.finder.decorations());
+      const at = this.finder.matches[this.finder.current];
+      this.model.conceal("find", at?.from);
+      if (at) this.model.reveal(at.from, "find");
+    }
+    return this.dispatching ? this.unsent() : this.broadcast();
+  }
+
+  private findStatus(): { find?: FindStatus } {
+    const { finder, model } = this;
+    if (!finder) return {};
+    const { query, matches, current } = finder;
+    const match = matches[current];
+    const anchor = match ? model.toPoint(match.from, 1) : null;
+    let head = match ? model.toPoint(match.to, -1) : null;
+    // Inside a table drawn as one object: the object.
+    if (anchor && model.kindOf(anchor.block) === "atom") head = { block: anchor.block, offset: 1 };
+    const at = anchor && head ? { anchor, head } : null;
+    return { find: { query, count: matches.length, current, at } };
+  }
+
+  // Decorations the session makes itself, brought in step with the document and the caret.
+  private follow() {
+    const { finder, model } = this;
+    if (finder) {
+      const held = model.decorationSpecs().get("find") ?? [];
+      finder.update(this.state.doc, held);
+      const wanted = finder.decorations();
+      const same = (spec: DecorationSpec, index: number) => {
+        const other = held[index]!;
+        return (
+          spec.id === other.id &&
+          spec.from === other.from &&
+          spec.to === other.to &&
+          spec.attrs === other.attrs
+        );
+      };
+      if (wanted.length !== held.length || !wanted.every(same)) model.decorate("find", wanted);
+    }
+    const placeholder = this.placeholderNow();
+    if (
+      placeholder?.from !== this.placeholder?.from ||
+      placeholder?.attrs!.text !== this.placeholder?.attrs!.text
+    )
+      model.decorate("placeholder", placeholder ? [placeholder] : []);
+    this.placeholder = placeholder;
+  }
+
+  private placeholderNow(): DecorationSpec | null {
+    const { placeholder, definitions } = this.config;
+    if (!placeholder || !this.canEdit) return null;
+    const { selection } = this.state;
+    const { $from } = selection;
+    const node = $from.parent;
+    if (!(selection instanceof TextSelection) || !selection.empty || node.content.size) return null;
+    const definition = definitions.blocks[node.type.name];
+    const own = definition?.tier === "text" ? definition.placeholder?.(node) : undefined;
+    if (own === undefined && ($from.depth !== 1 || node.type.spec.code)) return null;
+    const { pos } = $from;
+    const attrs = { text: own ?? placeholder };
+    return { id: "placeholder", type: "placeholder", from: pos, to: pos, attrs };
+  }
+
+  // Opens in the document the folds around `pos` that a find opened in the view, as the person
+  // would by their marker, but not as something of theirs to undo.
+  private openFolds(pos: number) {
+    const point = this.model.toPoint(pos, 1);
+    if (!this.canEdit || !point) return;
+    for (const key of this.model.revealedAround(point.block)) {
+      const found = this.model.locate(key);
+      if (!found) continue;
+      const unfold = this.config.definitions.blocks[found.node.type.name]?.on?.unfold;
+      unfold?.({ ...found, payload: undefined })(this.state, (tr) =>
+        this.apply(tr.setMeta("addToHistory", false)),
+      );
+    }
+    this.model.update(this.state.doc);
+  }
+
+  // The caret is in what a fold hides (the callout it was in was folded, or undo put it there):
+  // the container is selected instead, so nothing out of sight is typed in or deleted.
+  private leaveFold(): boolean {
+    const { selection, doc } = this.state;
+    if (!this.canEdit || !(selection instanceof TextSelection) || !selection.empty) return false;
+    this.model.update(doc);
+    const hiding = this.model.hiding(selection.head);
+    if (!hiding) return false;
+    const { pos, node } = hiding;
+    if (!NodeSelection.isSelectable(node)) return false;
+    this.apply(this.state.tr.setSelection(NodeSelection.create(doc, pos)));
+    return true;
   }
 
   // Where each group's decorations are now, in positions of the current document.
@@ -256,17 +449,27 @@ export class Session {
 
   private unsent(): Update {
     this.model.update(this.state.doc);
+    const format = this.formatWith(this.available.get(this.state, this.config));
+    return { ...this.answer(null, true, format), requests: [] };
+  }
+
+  // An Update without patches.
+  private answer(ack: number | null, handled: boolean, format = this.format()): Update {
+    const unplaced = this.unplaced;
+    this.unplaced = [];
     return {
       rev: this.rev,
-      ack: null,
-      handled: true,
+      ack,
+      handled,
       reset: null,
       patches: [],
       selection: this.selection(),
       composing: this.composingRange(),
-      format: this.formatWith(this.available.get(this.state, this.config)),
-      requests: [],
+      format,
+      requests: this.requests.splice(0),
       ruled: this.ruledName(),
+      ...this.findStatus(),
+      ...(unplaced.length ? { unplaced } : {}),
     };
   }
 
@@ -291,7 +494,7 @@ export class Session {
     if (!selection) return null;
     const slice = selection.content();
     const copied = {
-      text: slice.content.textBetween(0, slice.content.size, "\n", "\uFFFC"),
+      text: plainText(slice.content, "\uFFFC"),
       fragment: slice.toJSON(),
     };
     return this.config.toHTML ? { ...copied, html: this.config.toHTML(slice) } : copied;
@@ -327,6 +530,11 @@ export class Session {
         this.inputRules();
         return true;
       case "select": {
+        this.model.update(this.state.doc);
+        for (const point of [intent.anchor, intent.head]) {
+          const pos = this.model.toPos(point);
+          if (pos !== null && this.model.revealedAround(point.block).length) this.openFolds(pos);
+        }
         const selection = this.toSelection(intent.anchor, intent.head, intent.blocks === true);
         if (!selection) return this.lose();
         if (!selection.eq(this.state.selection)) this.apply(this.state.tr.setSelection(selection));
@@ -334,14 +542,20 @@ export class Session {
         return true;
       }
       case "split":
+        this.leaveFold();
         return this.key("Enter");
       case "lineBreak":
-        return this.key("Shift-Enter");
+        return this.leaveFold() || this.key("Shift-Enter");
       case "delete":
-        return this.delete(intent.direction, intent.unit);
-      case "key":
-        return this.key(intent.key);
+        return this.leaveFold() || this.delete(intent.direction, intent.unit);
+      case "key": {
+        const name = normalizeKey(intent.key, this.config.mac ?? false);
+        const deletes = name === "Backspace" || name === "Delete";
+        if (this.leaveFold() && deletes) return true;
+        return (name === "Backspace" && this.undoRule()) || this.key(intent.key);
+      }
       case "paste":
+        if (this.leaveFold()) return true;
         return this.paste(intent.text, intent.fragment, intent.html);
       case "command": {
         const factory = this.config.commands?.[intent.name];
@@ -357,6 +571,9 @@ export class Session {
             : this.model.toPos({ block: intent.key, offset: intent.offset });
         const node = pos === undefined || pos === null ? null : this.state.doc.nodeAt(pos);
         if (pos === undefined || pos === null || !node) return false;
+        // A reader's folds are the view's alone.
+        if (!this.canEdit && (intent.name === "unfold" || intent.name === "toggle"))
+          return this.model.toggleFold(intent.key);
         const handler = this.config.definitions.blocks[node.type.name]?.on?.[intent.name];
         return handler
           ? handler({ node, pos, payload: intent.payload })(this.state, this.apply)
@@ -428,6 +645,13 @@ export class Session {
     let a = this.model.toPos(intent.from);
     let b = this.model.toPos(intent.to);
     if (a === null || b === null) return this.lose();
+    if (intent.from.block === intent.to.block && this.model.isFold(intent.from.block)) {
+      this.stale.add(intent.from.block);
+      this.leaveFold();
+      return false;
+    }
+    a = this.outOfFold(intent.from, a);
+    b = this.outOfFold(intent.to, b);
     let { from, to } = intent;
     if (a > b) {
       [a, b] = [b, a];
@@ -495,6 +719,10 @@ export class Session {
         if (index > 0 && canSplit(tr.doc, end)) {
           tr.split(end);
           end += 2;
+        } else if (index > 0) {
+          const type = schema.nodes[this.config.definitions.lineBreak];
+          tr.insert(end, type ? type.create() : schema.text(" ", marks));
+          end += 1;
         }
         if (line) {
           tr.insert(end, schema.text(line, marks));
@@ -619,6 +847,7 @@ export class Session {
 
   private flush(ack: number | null, handled: boolean): Update {
     this.model.update(this.state.doc);
+    this.follow();
     const next = this.model.blocks;
     if (this.lost) {
       this.rev++;
@@ -635,6 +864,7 @@ export class Session {
         format,
         requests: this.requests.splice(0),
         ruled: null,
+        ...this.findStatus(),
       };
     }
     const patches = diff(this.shown, next, this.stale, this.edited, this.model.takeUnchanged());
@@ -642,18 +872,7 @@ export class Session {
     this.edited.clear();
     this.stale.clear();
     if (patches.length) this.rev++;
-    return {
-      rev: this.rev,
-      ack,
-      handled,
-      reset: null,
-      patches,
-      selection: this.selection(),
-      composing: this.composingRange(),
-      format: this.format(),
-      requests: this.requests.splice(0),
-      ruled: this.ruledName(),
-    };
+    return { ...this.answer(ack, handled), patches };
   }
 
   private composingRange() {
@@ -670,6 +889,10 @@ export class Session {
     const h = this.model.toPos(head);
     if (a === null || h === null) return null;
     const doc = this.state.doc;
+    if (!blocks && anchor.block !== head.block) {
+      const over = this.overFolds(anchor, head, a, h);
+      if (over) return over;
+    }
     if (blocks) {
       const around = BlockSelection.around(doc, Math.min(a, h), Math.max(a, h));
       if (!around || a <= h) return around;
@@ -686,6 +909,36 @@ export class Session {
     const $h = doc.resolve(h);
     if ($a.parent.inlineContent && $h.parent.inlineContent) return new TextSelection($a, $h);
     return TextSelection.between($a, $h);
+  }
+
+  // A range that ends on a fold's row covers the container, and one that starts before it does
+  // not: never a part of what it hides.
+  private outOfFold(point: Point, pos: number): number {
+    if (!this.model.isFold(point.block)) return pos;
+    const { pos: start, node } = this.model.locate(point.block)!;
+    if (point.offset > 0) return start + node.nodeSize;
+    return this.model.hiding(pos)?.shown ? pos : start;
+  }
+
+  private overFolds(anchor: Point, head: Point, a: number, h: number): Selection | null {
+    const { model } = this;
+    if (!model.isFold(anchor.block) && !model.isFold(head.block)) return null;
+    const { doc } = this.state;
+    // The nearest text in view, as a text selection needs: past the container or before it.
+    const near = (pos: number, dir: 1 | -1): number | null => {
+      for (const way of [dir, -dir as 1 | -1]) {
+        let found = Selection.findFrom(doc.resolve(pos), way, true);
+        for (let hiding; found && (hiding = model.hiding(found.head));) {
+          const edge = way > 0 ? hiding.pos + hiding.node.nodeSize : hiding.pos;
+          found = Selection.findFrom(doc.resolve(edge), way, true);
+        }
+        if (found) return found.head;
+      }
+      return null;
+    };
+    const from = near(this.outOfFold(anchor, a), anchor.offset > 0 ? 1 : -1);
+    const to = near(this.outOfFold(head, h), head.offset > 0 ? 1 : -1);
+    return from === null || to === null ? null : TextSelection.create(doc, from, to);
   }
 
   private selection(): SelectionRange | null {

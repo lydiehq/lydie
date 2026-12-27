@@ -128,6 +128,12 @@ const LydieStarterKit = StarterKit.extend({
   },
 });
 
+const LydieTableKit = TableKit.extend({
+  addExtensions() {
+    return (this.parent?.() ?? []).map(toPlume);
+  },
+});
+
 // The Yjs binding. `createLydieExtensions` with `collaboration` needs it loaded.
 export const collaborationChunk = lazyChunk(() => import("./collaboration"));
 export const loadCollaboration = () => collaborationChunk.load();
@@ -159,7 +165,7 @@ export function createLydieExtensions(options: LydieExtensionsOptions = {}): Any
     TaskItem.configure({ nested: true }),
     PlumeBlockKeys,
     // Column widths are TableResize's, not prosemirror-tables' resizing.
-    TableKit.configure({
+    LydieTableKit.configure({
       table: { resizable: false, cellMinWidth: MIN_TABLE_COLUMN_WIDTH, View: LydieTableView },
     }),
     Image,

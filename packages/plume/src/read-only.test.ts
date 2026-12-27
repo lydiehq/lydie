@@ -56,7 +56,8 @@ test("a read-only session refuses whatever would change the document, and the vi
       if (key) view.send({ type: "event", key, name: "toggle" });
     }
     if (session.state.doc !== before) throw new Error(`step ${step} changed the document`);
-    expectInStep(session, view, preset.definitions);
+    // A fold a reader opened is the view's alone, so a model made fresh would not have it.
+    expect(view.blocks).toEqual([...session.blocks]);
   }
 });
 

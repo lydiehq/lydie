@@ -11,7 +11,8 @@ import { htmlClipboard } from "../src/html/index";
 import { lydiePreset, Session, standardPreset, standardSchema } from "../src/index";
 import type {
   Block,
-  DecorationSpec,
+  DecorationInput,
+  FindRequest,
   Intent,
   Point,
   Preset,
@@ -39,16 +40,24 @@ export type AuthoredStep =
   // A tap on the block at `at`, or on its container `container` deep (0 outermost).
   | { event: string; at: number; container?: number; offset?: number; payload?: unknown }
   | { remote: (doc: PMNode) => PMStep[] }
-  | { decorate: string; decorations: DecorationSpec[] | ((doc: PMNode) => DecorationSpec[]) };
+  | {
+      decorate: string;
+      decorations: DecorationInput[] | ((doc: PMNode, view: ReferenceView) => DecorationInput[]);
+    }
+  | { find: FindRequest };
 
 // "lydie" is a folder's page (Markdown's schema), "hosted" a hosted workspace's (the web
 // editor's).
 export type SchemaName = "standard" | "lydie" | "hosted";
 
+// What the page is opened with besides its document (`HostConfig`).
+export type OpenOptions = { placeholder?: string };
+
 export type AuthoredScript = {
   name: string;
   schema: SchemaName;
   tables?: "grid";
+  open?: OpenOptions;
   // Markdown, or the document's blocks as JSON where Markdown has no such content.
   doc: string | object[];
   steps: AuthoredStep[];
@@ -62,7 +71,8 @@ export type ConformanceStep =
   | { do: "replace"; from: Point; to: Point; text: string; selection: SelectionRange }
   | { do: "intent"; intent: Record<string, unknown> }
   | { do: "remote"; steps: unknown[] }
-  | { do: "decorate"; group: string; decorations: DecorationSpec[] };
+  | { do: "decorate"; group: string; decorations: DecorationInput[] }
+  | { do: "decorate"; group: "find"; find: FindRequest };
 
 export type Expected = {
   // A block the same as in the expectation before is its id alone.
@@ -73,12 +83,15 @@ export type Expected = {
   requests: unknown[];
   composing: unknown;
   ruled: string | null;
+  // Only while a find is open.
+  find?: unknown;
 };
 
 export type ConformanceScript = {
   name: string;
   schema: SchemaName;
   preset: { tables?: "grid"; fold?: "editor" };
+  open?: OpenOptions;
   differs?: string;
   doc: unknown;
   start: Omit<Expected, "handled" | "requests" | "ruled">;
@@ -95,13 +108,23 @@ export const schemaFor = (name: SchemaName): Schema => SCHEMAS[name];
 
 // The session a harness opens for a script: the schema's preset with the script's options, HTML
 // pasted through `@lydie/plume/html`, Mac keys.
-export function sessionFor(script: Pick<ConformanceScript, "schema" | "preset">, doc: unknown) {
+export function sessionFor(
+  script: Pick<ConformanceScript, "schema" | "preset" | "open">,
+  doc: unknown,
+) {
   const schema = schemaFor(script.schema);
   const preset: Preset =
     script.schema === "standard"
       ? standardPreset(schema, { mac: true, ...script.preset })
       : lydiePreset(schema, { mac: true, ...script.preset });
-  return new Session({ ...preset, ...htmlClipboard(schema), schema, doc, mac: true });
+  return new Session({
+    ...preset,
+    ...htmlClipboard(schema),
+    ...script.open,
+    schema,
+    doc,
+    mac: true,
+  });
 }
 
 // Keys become k1, k2, … in the order a view first holds them: each block's containers,
@@ -158,6 +181,10 @@ export class Ordinals {
     return composing ? { ...composing, block: this.of(composing.block) } : null;
   }
 
+  find(find: Update["find"]) {
+    return find && { ...find, at: this.selection(find.at) };
+  }
+
   intent(intent: Record<string, unknown>): Record<string, unknown> {
     const out = { ...intent };
     for (const name of ["from", "to", "anchor", "head"]) {
@@ -190,7 +217,8 @@ export function record(script: AuthoredScript): ConformanceScript {
     ...(script.tables ? { tables: script.tables } : {}),
     ...(script.schema === "hosted" ? { fold: "editor" } : {}),
   };
-  const session = sessionFor({ schema: script.schema, preset }, doc);
+  const open = script.open ? { open: script.open } : {};
+  const session = sessionFor({ schema: script.schema, preset, ...open }, doc);
   const view = new ReferenceView(session);
   const ids = new Ordinals();
   ids.learn(view.blocks);
@@ -211,6 +239,7 @@ export function record(script: AuthoredScript): ConformanceScript {
     name: script.name,
     schema: script.schema,
     preset,
+    ...open,
     ...(script.differs ? { differs: script.differs } : {}),
     doc: doc.toJSON(),
     start: {
@@ -270,13 +299,24 @@ export function record(script: AuthoredScript): ConformanceScript {
       for (const made of steps) tr.step(made);
       session.transact(tr);
       step = { do: "remote", steps: steps.map((made) => made.toJSON()) };
+    } else if ("find" in authored) {
+      session.find(authored.find);
+      step = { do: "decorate", group: "find", find: authored.find };
     } else if ("decorate" in authored) {
       const decorations =
         typeof authored.decorations === "function"
-          ? authored.decorations(session.state.doc)
+          ? authored.decorations(session.state.doc, view)
           : authored.decorations;
       session.setDecorations(authored.decorate, decorations);
-      step = { do: "decorate", group: authored.decorate, decorations };
+      step = {
+        do: "decorate",
+        group: authored.decorate,
+        decorations: decorations.map((made) =>
+          "anchor" in made
+            ? { ...made, anchor: ids.point(made.anchor), head: ids.point(made.head) }
+            : made,
+        ),
+      };
     } else {
       const intent = intentOf(authored, view);
       send(intent);
@@ -295,6 +335,7 @@ export function record(script: AuthoredScript): ConformanceScript {
         requests: view.requests.slice(requested),
         composing: ids.composing(last.composing),
         ruled: last.ruled,
+        ...(last.find ? { find: ids.find(last.find) } : {}),
       },
     });
   }

@@ -24,6 +24,7 @@ import { decodeBase64, encodeBase64 } from "./base64";
 import { YBinding } from "./binding";
 import { createCollabHost } from "./host";
 import type { YjsCheck, YjsConfig, YjsOutput } from "./host";
+import { decodeUtf8 } from "./utf8";
 
 const preset = lydiePreset(schema, { mac: true, tables: "grid", fold: "editor" });
 const FIXTURES = join(import.meta.dir, "../../markdown/fixtures/ofm");
@@ -486,4 +487,88 @@ test("base64 both ways, for every length of the last group", () => {
     expect(encodeBase64(bytes)).toBe(text);
     expect([...decodeBase64(text)]).toEqual([...bytes]);
   }
+});
+
+test("the decoder reads UTF-8 of any length as TextDecoder does, and refuses what is not", () => {
+  for (const text of [
+    "",
+    "plain",
+    "caf\u00E9 \u{1F600}",
+    "\uFEFFx",
+    "\u00E9".repeat(20_000),
+    "a".repeat(70_000),
+  ])
+    expect(decodeUtf8(new TextEncoder().encode(text))).toBe(text);
+  expect(() => decodeUtf8(Uint8Array.of(0x61, 0xc3))).toThrow();
+});
+
+test("a page opens from the updates it was stored as, with or without a state to start from", () => {
+  const app = markdown("one\n\ntwo\n");
+  const state = encodeBase64(Y.encodeStateAsUpdateV2(app));
+  const first = encodeBase64(Y.encodeStateAsUpdate(app));
+  const later: string[] = [];
+  app.on("update", (update: Uint8Array) => later.push(encodeBase64(update)));
+  const text = (app.getXmlFragment("default").get(0) as Y.XmlElement).get(0) as Y.XmlText;
+  for (const char of "abc") text.insert(0, char);
+  const host = createCollabHost({ schema, preset });
+  const shown = (config: YjsConfig) => {
+    const opened = JSON.parse(host.openYjs(JSON.stringify(config))) as Update["reset"] & {
+      blocks: { text: string }[];
+    } & YjsOutput;
+    return [opened.blocks.map((block) => block.text).join("|"), opened.gap, opened.yjs.length];
+  };
+  expect(shown({ state, version: 2, updates: later })).toEqual(["cbaone|two", false, 0]);
+  expect(shown({ updates: [first, ...later] })).toEqual(["cbaone|two", false, 0]);
+  // One that was lost is said, as it is while the page is open.
+  expect(shown({ updates: [first, later[0]!, later[2]!] })).toEqual(["aone|two", true, 0]);
+});
+
+test("a shared page opens with its first blocks, takes a change from someone else, and finds", () => {
+  const app = markdown(Array.from({ length: 80 }, (_, index) => `line ${index}`).join("\n\n"));
+  const host = createCollabHost({ schema, preset });
+  const state = encodeBase64(Y.encodeStateAsUpdate(app));
+  const open = () =>
+    JSON.parse(host.openYjs(JSON.stringify({ state, first: 10 }))) as {
+      id: number;
+      more?: true;
+      blocks: { text: string }[];
+    };
+  const opened = open();
+  expect(opened.blocks).toHaveLength(10);
+  expect(opened.more).toBe(true);
+  type Answer = Update & YjsOutput;
+  const next = JSON.parse(host.more(opened.id, 30)) as Answer;
+  expect(next.patches).toMatchObject([{ type: "splice", remove: [] }]);
+  expect(next).toMatchObject({ more: true, yjs: [] });
+  expect((JSON.parse(host.more(opened.id)) as Answer).more).toBeUndefined();
+  const found = JSON.parse(host.find(opened.id, JSON.stringify({ query: "LINE 7" }))) as Answer;
+  // "line 7" and "line 70" to "line 79".
+  expect(found.find).toMatchObject({ count: 11, current: 0 });
+  expect(found.yjs).toEqual([]);
+
+  const other = open();
+  const before = Y.encodeStateVector(app);
+  const text = (app.getXmlFragment("default").get(60) as Y.XmlElement).get(0) as Y.XmlText;
+  text.insert(0, "new ");
+  const update = encodeBase64(Y.encodeStateAsUpdate(app, before));
+  const answer = JSON.parse(host.applyUpdate(other.id, update)) as Answer;
+  const inserted = answer.patches.flatMap((patch) => (patch.type === "splice" ? patch.insert : []));
+  expect(inserted).toHaveLength(70);
+  expect(inserted[50]!.text).toBe("new line 60");
+});
+
+test("a fold a find opened, then gone into, opens for everyone, and undo leaves it", () => {
+  const app = markdown("a\n\n> [!note]- Closed\n> hidden\n\nend\n");
+  const engine = open(app);
+  const { host, id } = engine;
+  const callout = () => app.getXmlFragment("default").get(1) as Y.XmlElement;
+  const quiet = JSON.parse(host.find(id, JSON.stringify({ query: "hidden" }))) as YjsOutput;
+  expect(quiet.yjs).toEqual([]);
+  const chosen = JSON.parse(
+    host.find(id, JSON.stringify({ close: true, select: true })),
+  ) as Update & YjsOutput;
+  expect(chosen.yjs).toHaveLength(1);
+  for (const update of chosen.yjs) Y.applyUpdate(app, decodeBase64(update));
+  expect(callout().getAttribute("fold")).toBe("+");
+  expect(chosen.format.canUndo).toBe(false);
 });

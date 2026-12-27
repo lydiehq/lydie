@@ -10,17 +10,20 @@ import { CellSelection } from "@tiptap/pm/tables";
 import type { EditorView } from "@tiptap/pm/view";
 
 import { blockNode, BlockSelection } from "./block-selection";
+import { slashCommandsPluginKey } from "./slash-commands";
 import { wholeTable } from "./table-tools";
 import type { WikiLinkAttrs } from "./wiki-link";
-import { linkContent } from "./wiki-link-suggestion";
+import {
+  linkContent,
+  pageSuggestionPluginKey,
+  wikiLinkSuggestionPluginKey,
+} from "./wiki-link-suggestion";
 import type { CreateSubPage } from "./wiki-link-suggestion";
 
-// The web's own selections of whole blocks, so the preset's Mod-d, Mod-Shift-Arrow and Tab act on
-// them and keep them: blocks selected as blocks, and a table with all its cells selected.
+// Whole blocks selected the web's own way, a table with all its cells selected, so the preset's
+// Mod-d, Mod-Shift-Arrow and Tab act on it and keep it.
 const editorBlocks: SelectedBlocks = {
-  range(state) {
-    const { selection } = state;
-    if (selection instanceof BlockSelection) return { from: selection.from, to: selection.to };
+  range({ selection }) {
     if (!wholeTable(selection)) return null;
     const $cell = selection.$anchorCell;
     return { from: $cell.before($cell.depth - 1), to: $cell.after($cell.depth - 1) };
@@ -34,13 +37,6 @@ const editorBlocks: SelectedBlocks = {
   },
   // Escape selects the block as a node, which typing goes into the end of (EscapeSelectsBlock).
   selectOne: (doc, pos) => NodeSelection.create(doc, pos),
-  siblings: {
-    ends: ({ selection }) =>
-      selection instanceof BlockSelection
-        ? { anchor: selection.anchorBlock.from, head: selection.headBlock.from }
-        : null,
-    select: (doc, from, to, backward) => BlockSelection.create(doc, from, to, backward),
-  },
 };
 
 const lastCell = (table: ProseMirrorNode) => table.lastChild!.lastChild!;
@@ -175,6 +171,7 @@ export function plumeKeys(
   name: string,
   priority: number,
   keys: (mac: boolean) => readonly string[],
+  asked: (state: EditorState) => boolean = () => true,
 ) {
   return Extension.create({
     name,
@@ -189,7 +186,7 @@ export function plumeKeys(
           props: {
             handleKeyDown(view, event) {
               const preset = plumeKey.getState(view.state)?.preset;
-              if (!preset) return false;
+              if (!preset || !asked(view.state)) return false;
               // The name Plume would act on, so Mod-Shift-B stays the preset's blockquote and is
               // not taken as Mod-b.
               const known = boundNames(preset, mac);
@@ -262,6 +259,15 @@ const PLUME_COMMANDS: Record<string, Record<string, string>> = {
   code: { toggleCode: "code" },
   highlight: { toggleHighlight: "highlight" },
   undoRedo: { undo: "undo", redo: "redo" },
+  paragraph: { setParagraph: "setParagraph" },
+  heading: { setHeading: "setHeading", toggleHeading: "heading" },
+  bulletList: { toggleBulletList: "bulletList" },
+  orderedList: { toggleOrderedList: "orderedList" },
+  taskList: { toggleTaskList: "taskList" },
+  blockquote: { toggleBlockquote: "blockquote" },
+  codeBlock: { setCodeBlock: "setCodeBlock", toggleCodeBlock: "codeBlock" },
+  horizontalRule: { setHorizontalRule: "horizontalRule" },
+  table: { insertTable: "insertTable" },
 };
 
 // Asked where the TipTap bindings they replace were.
@@ -277,8 +283,7 @@ export const PlumeSimpleKeys = plumeKeys("plumeSimpleKeys", 100, () => [
   "Shift-Enter",
 ]);
 
-// Notion's keys the preset has; Mod-Alt-9 stays NotionShortcuts' (it waits for the host to make a
-// page).
+// Notion's keys the preset has; Mod-Alt-9 is asked only with a host that makes pages (PlumePageKey).
 export const PlumeNotionKeys = plumeKeys("plumeNotionKeys", 110, (mac) => [
   ...[0, 1, 2, 3, 4, 5, 6, 7, 8].map((digit) => `Mod-Alt-${digit}`),
   // Off macOS, Notion's Ctrl+Shift digits; macOS keeps Cmd+Shift+3…5 for screenshots.
@@ -355,14 +360,20 @@ export const PlumePageKey = plumeKeys("plumePageKey", 110, () => ["Mod-Alt-9"]);
 // that close on Escape get it first.
 export const PlumeEscapeKey = plumeKeys("plumeEscapeKey", 10, () => ["Escape"]);
 
-// The arrows past a closed toggle's hidden blocks and out of a code block; up and down reach
-// the preset only from a block's first or last line (plume-web asks the view).
-export const PlumeArrowKeys = plumeKeys("plumeArrowKeys", 110, () => [
-  "ArrowUp",
-  "ArrowDown",
-  "ArrowLeft",
-  "ArrowRight",
-]);
+const menuOpen = (state: EditorState) =>
+  [slashCommandsPluginKey, wikiLinkSuggestionPluginKey, pageSuggestionPluginKey].some(
+    (key) => (key.getState(state) as { active?: boolean } | undefined)?.active,
+  );
+
+// The arrows out of a container's last block, past a closed toggle's hidden blocks and out of a
+// code block, ahead of the table's own; up and down reach the preset only from a block's first or
+// last line (plume-web asks the view). An open menu has them instead.
+export const PlumeArrowKeys = plumeKeys(
+  "plumeArrowKeys",
+  115,
+  () => ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"],
+  (state) => !menuOpen(state),
+);
 
 // Mod-k, where KeyboardShortcuts had it, only with a host link editor: otherwise it goes on to
 // the host's command palette.
@@ -402,7 +413,7 @@ export function toPlume<T extends AnyExtension>(extension: T): T {
             const moved = Object.fromEntries(
               Object.entries(commands).map(([command, plume]) => [
                 command,
-                () => plumeCommand(plume),
+                (args?: unknown) => plumeCommand(plume, args),
               ]),
             );
             return { ...this.parent?.(), ...moved };

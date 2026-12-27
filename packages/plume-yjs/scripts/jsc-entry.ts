@@ -78,6 +78,39 @@ function exchange() {
   if (engine.opened.editable || !/kanban/.test(engine.opened.reason ?? ""))
     throw new Error("a page with an unknown block opened for editing");
   print("4 pages, 400 edits each, both ways and in batches");
+  clipboard();
+}
+
+// HTML read and written, and find, with nothing but the language.
+function clipboard() {
+  const doc = schema.nodeFromJSON(root.PAGE);
+  const host = createCollabHost(own);
+  const json = JSON.stringify({ doc: doc.toJSON(), mac: true });
+  type Opened = { id: number; blocks: { key: string; text: string }[] };
+  const { id, blocks } = JSON.parse(host.open(json)) as Opened;
+  const last = blocks[blocks.length - 1]!;
+  const range = {
+    anchor: { block: blocks[0]!.key, offset: 0 },
+    head: { block: last.key, offset: last.text.length },
+  };
+  const { html } = JSON.parse(host.copy(id, JSON.stringify(range))) as { html: string };
+  const empty = (JSON.parse(host.open("{}")) as Opened).id;
+  host.dispatch(empty, JSON.stringify({ type: "paste", html }));
+  const kinds = (node: PageJSON): string[] => [
+    node.type,
+    ...((node.content ?? []) as PageJSON[]).flatMap(kinds),
+  ];
+  const pasted = kinds(JSON.parse(host.document(empty)) as PageJSON);
+  for (const kind of new Set(kinds(doc.toJSON() as PageJSON)))
+    if (!pasted.includes(kind)) throw new Error(`"${kind}" was lost on the clipboard`);
+  const word =
+    "<p class=MsoListParagraph style='mso-list:l0 level1 lfo1'><span style='mso-list:Ignore'>&middot;&nbsp;</span>caf&eacute; \u{1F600}</p>";
+  host.dispatch(empty, JSON.stringify({ type: "paste", html: word }));
+  const { find } = JSON.parse(host.find(empty, JSON.stringify({ query: "CAF\u00C9" }))) as {
+    find: { count: number };
+  };
+  if (find.count !== 1) throw new Error("the pasted word is not found");
+  print(`copied and pasted as ${(html.length / 1024).toFixed(1)} KB of HTML`);
 }
 
 function noRandom() {
@@ -116,9 +149,38 @@ function measure(name: string, times: number, run: (index: number) => void) {
   print(`${name.padEnd(50)} median ${at(0.5).padStart(7)} ms   p95 ${at(0.95).padStart(7)} ms`);
 }
 
+// What opening a page costs before anything shows, and how it splits.
+function open(size: number) {
+  const line = "The quick brown fox jumps over the lazy dog and keeps on running. ";
+  const paragraph = (index: number) =>
+    schema.nodes.paragraph.create(null, schema.text(line + String(index)));
+  const doc = schema.nodes.doc.create(
+    null,
+    Array.from({ length: size }, (_, at) => paragraph(at)),
+  );
+  const state = Y.encodeStateAsUpdate(page(doc));
+  const encoded = encodeBase64(state);
+  const plain = createHost(own);
+  const host = createCollabHost(own);
+  const done = (name: string, target: typeof plain | typeof host, run: () => string) =>
+    measure(name, 7, () => target.close((JSON.parse(run()) as { id: number }).id));
+  const json = doc.toJSON() as object;
+  print(`${size} paragraphs`);
+  const whole = JSON.stringify({ doc: json });
+  const some = JSON.stringify({ doc: json, first: 60 });
+  done("  plain host", plain, () => plain.open(whole));
+  done("  plain host, the first 60", plain, () => plain.open(some));
+  const all = JSON.stringify({ state: encoded });
+  const part = JSON.stringify({ state: encoded, first: 60 });
+  done("  collab host", host, () => host.openYjs(all));
+  done("  collab host, the first 60", host, () => host.openYjs(part));
+  measure("    of it Y.applyUpdate", 7, () => Y.applyUpdate(new Y.Doc({ guid: "" }), state));
+}
+
 function bench() {
   const n = schema.nodes;
   const sentence = "The quick brown fox jumps over the lazy dog and keeps on running. ";
+  for (const size of [1500, 10_000]) open(size);
   const blocks = Array.from({ length: 5000 }, (_, index) =>
     n.paragraph.create(null, schema.text(sentence + String(index))),
   );

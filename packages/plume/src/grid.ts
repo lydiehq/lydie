@@ -11,6 +11,7 @@ import { canSplit, Transform } from "prosemirror-transform";
 
 import { BlockSelection } from "./block-selection";
 import type { BlockDefinition } from "./define";
+import { asOneLine } from "./lines";
 import type { Preset } from "./session";
 import type { ContainerStyle } from "./types";
 
@@ -706,8 +707,34 @@ export function pasteIntoTable(
     );
     return insertCells(state, tablePos, { top, left }, clipped);
   }
-  if (!cells) return null;
+  if (!cells) return pasteOnOneLine(state, clip);
   return insertCells(state, tablePos, rectOf(grid, $cell.pos - $cell.start(-1)), cells);
+}
+
+// Several lines pasted into a cell that holds one paragraph (Markdown's) stay in it, with line
+// breaks: ProseMirror would close the table around them. Null where the cell takes more.
+function pasteOnOneLine(
+  state: EditorState,
+  clip: { text: string | null; fragment: Slice | null },
+): Transaction | null {
+  const { schema } = state;
+  const { $from, $to } = state.selection;
+  if (!$from.sameParent($to) || !$from.parent.isTextblock || canSplit(state.doc, $from.pos))
+    return null;
+  const { paragraph } = schema.nodes;
+  if (!paragraph) return null;
+  let blocks = clip.fragment?.content;
+  if (!blocks) {
+    const lines = (clip.text ?? "").split(/(?:\r\n?|\n)+/).filter(Boolean);
+    const marks = $from.marks();
+    blocks = Fragment.from(lines.map((line) => paragraph.create(null, schema.text(line, marks))));
+  }
+  const only = blocks.childCount === 1 ? blocks.firstChild! : null;
+  if (!blocks.childCount || only?.isInline || only?.type === paragraph) return null;
+  const line = asOneLine(blocks, schema);
+  if (!line.size || !$from.parent.type.validContent(line)) return null;
+  const tr = state.tr.replaceWith($from.pos, $to.pos, line);
+  return tr.setSelection(TextSelection.create(tr.doc, $from.pos + line.size));
 }
 
 const alignOf = (cell: PMNode): "left" | "center" | "right" | null => {

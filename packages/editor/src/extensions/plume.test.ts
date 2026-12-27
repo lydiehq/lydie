@@ -110,6 +110,16 @@ describe("the preset inside TipTap", () => {
     );
   });
 
+  it("leaves the arrows to an open menu, also right above a closed toggle", () => {
+    const toggle = { type: "callout", attrs: { kind: "toggle", title: null, fold: "closed" } };
+    const target = createEditor(doc(p(), { ...toggle, content: [p(), p(text("under"))] }));
+    target.commands.setTextSelection(3 + 1);
+    type(target, "/");
+    const { from } = target.state.selection;
+    press(target, "ArrowDown");
+    expect(target.state.selection.from).toBe(from);
+  });
+
   it("Mod-b on a partly bold selection makes all of it bold", () => {
     const target = createEditor(doc(p(text("ab", ["bold"]), text("cd"))));
     target.commands.setTextSelection({ from: 1, to: 5 });

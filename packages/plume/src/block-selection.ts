@@ -1,6 +1,6 @@
 import type { Node as PMNode, ResolvedPos } from "prosemirror-model";
 import { NodeSelection, Selection, TextSelection } from "prosemirror-state";
-import type { Command, EditorState } from "prosemirror-state";
+import type { Command, EditorState, SelectionBookmark } from "prosemirror-state";
 import type { Mappable } from "prosemirror-transform";
 
 // Whole sibling blocks, from the anchor block to the head block (positions before each), as
@@ -12,29 +12,27 @@ export class BlockSelection extends Selection {
   readonly headBlock: number;
 
   constructor(doc: PMNode, anchorBlock: number, headBlock: number) {
-    const from = Math.min(anchorBlock, headBlock);
+    const $from = doc.resolve(Math.min(anchorBlock, headBlock));
     const last = Math.max(anchorBlock, headBlock);
-    const to = last + doc.nodeAt(last)!.nodeSize;
-    super(doc.resolve(from), doc.resolve(to));
+    const $to = doc.resolve(last + doc.nodeAt(last)!.nodeSize);
+    const backward = headBlock < anchorBlock;
+    super(backward ? $to : $from, backward ? $from : $to);
     this.anchorBlock = anchorBlock;
     this.headBlock = headBlock;
   }
 
+  // The sibling blocks from `from` to `to`, the anchor at the end when `backward`.
+  static create(doc: PMNode, from: number, to: number, backward = false): BlockSelection {
+    const last = to - doc.resolve(to).nodeBefore!.nodeSize;
+    return backward ? new BlockSelection(doc, last, from) : new BlockSelection(doc, from, last);
+  }
+
+  get backward(): boolean {
+    return this.headBlock < this.anchorBlock;
+  }
+
   override map(doc: PMNode, mapping: Mappable): Selection {
-    const anchor = mapping.mapResult(this.anchorBlock, 1);
-    const head = mapping.mapResult(this.headBlock, 1);
-    const $anchor = doc.resolve(anchor.pos);
-    const $head = doc.resolve(head.pos);
-    if (
-      !anchor.deleted &&
-      !head.deleted &&
-      $anchor.nodeAfter?.isBlock &&
-      $head.nodeAfter?.isBlock &&
-      $anchor.sameParent($head)
-    ) {
-      return new BlockSelection(doc, anchor.pos, head.pos);
-    }
-    return Selection.near(doc.resolve(mapping.map(this.head)), 1);
+    return resolved(doc, mapping.map(this.from, 1), mapping.map(this.to, -1), this.backward);
   }
 
   override eq(other: Selection): boolean {
@@ -53,6 +51,10 @@ export class BlockSelection extends Selection {
     return new BlockSelection(doc, json.anchor, json.head);
   }
 
+  override getBookmark() {
+    return bookmark(this.from, this.to, this.backward);
+  }
+
   // The sibling blocks that cover `a` to `b` (the web's `blocksBetween`): the block itself when
   // both are in one, the container when they are in different ones. A list item's first line
   // stands for the item, as its handle does.
@@ -64,9 +66,25 @@ export class BlockSelection extends Selection {
       if ($block.depth === 0 || $block.index() !== 0 || !ITEMS.has($block.parent.type.name)) break;
       range = { from: $block.before(), to: $block.after() };
     }
-    return range && selectRange(doc, range, a > b);
+    return range && BlockSelection.create(doc, range.from, range.to, a > b);
   }
 }
+
+// The blocks between two mapped positions, or a caret near where they were.
+function resolved(doc: PMNode, from: number, to: number, backward: boolean): Selection {
+  if (from < to && to <= doc.content.size) {
+    const $from = doc.resolve(from);
+    if ($from.nodeAfter?.isBlock && $from.sameParent(doc.resolve(to))) {
+      return BlockSelection.create(doc, from, to, backward);
+    }
+  }
+  return Selection.near(doc.resolve(Math.min(from, doc.content.size)));
+}
+
+const bookmark = (from: number, to: number, backward: boolean): SelectionBookmark => ({
+  map: (mapping) => bookmark(mapping.map(from, 1), mapping.map(to, -1), backward),
+  resolve: (doc) => resolved(doc, from, to, backward),
+});
 
 type Range = { from: number; to: number };
 
@@ -108,19 +126,41 @@ const blockAt = (doc: PMNode, pos: number): Range => ({
   to: pos + doc.nodeAt(pos)!.nodeSize,
 });
 
-// The blocks of `range`, the anchor at the end when `backward`.
-function selectRange(doc: PMNode, range: Range, backward: boolean): BlockSelection {
-  const last = range.to - doc.resolve(range.to).nodeBefore!.nodeSize;
-  return backward
-    ? new BlockSelection(doc, last, range.from)
-    : new BlockSelection(doc, range.from, last);
-}
-
 BlockSelection.prototype.visible = false;
-Selection.jsonID("plumeBlocks", BlockSelection);
+try {
+  Selection.jsonID("plumeBlocks", BlockSelection);
+} catch {
+  // Registered already: a hot reload evaluated this module again.
+}
 
 const isBlocks = (state: EditorState): BlockSelection | null =>
   state.selection instanceof BlockSelection ? state.selection : null;
+
+// The positions before the anchor block and the head block. A block selected as a node (the web's
+// Escape) counts, an image or another object does not.
+function endsOf(selection: Selection): { anchor: number; head: number } | null {
+  if (selection instanceof BlockSelection)
+    return { anchor: selection.anchorBlock, head: selection.headBlock };
+  if (!(selection instanceof NodeSelection)) return null;
+  const { node, from } = selection;
+  return node.isBlock && !node.isAtom ? { anchor: from, head: from } : null;
+}
+
+// Shift-click with blocks selected: the selection reaches from its anchor block to the block at
+// `pos`.
+export function extendBlocks(pos: number): Command {
+  return (state, dispatch) => {
+    const { doc, selection } = state;
+    const ends = endsOf(selection);
+    if (!ends) return false;
+    const anchor = blockAt(doc, ends.anchor);
+    const backward = pos < anchor.from;
+    const range = blocksBetween(doc, backward ? pos : anchor.from, backward ? anchor.to : pos);
+    if (!range) return false;
+    dispatch?.(state.tr.setSelection(BlockSelection.create(doc, range.from, range.to, backward)));
+    return true;
+  };
+}
 
 // Escape: the top-level block the selection is in, as the web selects it. With blocks already
 // selected the key is the host's.
@@ -139,25 +179,8 @@ export const selectBlock: Command = (state, dispatch) => {
   return true;
 };
 
-// A selection of sibling blocks the arrows grow and move: Plume's own, or a host's
-// (`SelectedBlocks.siblings`).
-export type SiblingBlocks = {
-  // The positions before the anchor block and before the head block; null for other selections.
-  ends(state: EditorState): { anchor: number; head: number } | null;
-  // The blocks from `from` to `to`, the anchor at the end when `backward`.
-  select(doc: PMNode, from: number, to: number, backward: boolean): Selection;
-};
-
-const ownSiblings: SiblingBlocks = {
-  ends: (state) => {
-    const blocks = isBlocks(state);
-    return blocks && { anchor: blocks.anchorBlock, head: blocks.headBlock };
-  },
-  select: (doc, from, to, backward) => selectRange(doc, { from, to }, backward),
-};
-
 // The keys on selected blocks.
-export function blockKeys(blocks: SiblingBlocks = ownSiblings) {
+export function blockKeys() {
   // Shift-ArrowUp/Down: the head moves one block on, growing the selection or, on the anchor's
   // other side, shrinking it. Past the first or last block of a list or another container, the
   // container itself becomes the selected block and the head moves on from there.
@@ -165,13 +188,7 @@ export function blockKeys(blocks: SiblingBlocks = ownSiblings) {
     (direction: "up" | "down"): Command =>
     (state, dispatch) => {
       const { doc, selection } = state;
-      let ends = blocks.ends(state);
-      if (!ends && selection instanceof NodeSelection) {
-        // A block selected as a node (the web's Escape) starts a selection of blocks; an image or
-        // another object does not.
-        const { node, from } = selection;
-        if (node.isBlock && !node.isAtom) ends = { anchor: from, head: from };
-      }
+      const ends = endsOf(selection);
       if (!ends) return false;
       const down = direction === "down";
       let anchor = blockAt(doc, ends.anchor);
@@ -188,7 +205,7 @@ export function blockKeys(blocks: SiblingBlocks = ownSiblings) {
             : down
               ? { from: anchor.from, to: head.to + next.nodeSize }
               : { from: head.from - next.nodeSize, to: anchor.to };
-          const made = blocks.select(doc, range.from, range.to, shrinking === down);
+          const made = BlockSelection.create(doc, range.from, range.to, shrinking === down);
           dispatch?.(state.tr.setSelection(made).scrollIntoView());
           return true;
         }
@@ -202,11 +219,11 @@ export function blockKeys(blocks: SiblingBlocks = ownSiblings) {
   const move =
     (direction: "up" | "down"): Command =>
     (state, dispatch) => {
-      const ends = blocks.ends(state);
+      const ends = isBlocks(state);
       if (!ends) return false;
       const { doc } = state;
       const down = direction === "down";
-      let head = blockAt(doc, ends.head);
+      let head = blockAt(doc, ends.headBlock);
       for (;;) {
         const $edge = doc.resolve(down ? head.to : head.from);
         const next = down ? $edge.nodeAfter : $edge.nodeBefore;
@@ -217,7 +234,7 @@ export function blockKeys(blocks: SiblingBlocks = ownSiblings) {
         }
         const from = !next ? head.from : down ? head.to : head.from - next.nodeSize;
         const to = from + (next ?? doc.nodeAt(from)!).nodeSize;
-        dispatch?.(state.tr.setSelection(blocks.select(doc, from, to, false)).scrollIntoView());
+        dispatch?.(state.tr.setSelection(BlockSelection.create(doc, from, to)).scrollIntoView());
         return true;
       }
     };
@@ -225,9 +242,9 @@ export function blockKeys(blocks: SiblingBlocks = ownSiblings) {
   // Return: the caret at the end of the anchor block's text. Never a new line in place of the
   // blocks.
   const enter: Command = (state, dispatch) => {
-    const ends = blocks.ends(state);
-    if (!ends) return false;
-    const { from, to } = blockAt(state.doc, ends.anchor);
+    const blocks = isBlocks(state);
+    if (!blocks) return false;
+    const { from, to } = blockAt(state.doc, blocks.anchorBlock);
     const caret = Selection.findFrom(state.doc.resolve(to), -1, true);
     if (caret && caret.from > from) dispatch?.(state.tr.setSelection(caret).scrollIntoView());
     return true;
@@ -235,7 +252,7 @@ export function blockKeys(blocks: SiblingBlocks = ownSiblings) {
 
   // Backspace and Delete: the blocks go, and a list all of whose items went.
   const remove: Command = (state, dispatch) => {
-    if (!blocks.ends(state)) return false;
+    if (!isBlocks(state)) return false;
     const { from, to } = state.selection;
     dispatch?.(state.tr.deleteRange(from, to).scrollIntoView());
     return true;
@@ -264,8 +281,6 @@ export const blockSelection = {
     const blocks = isBlocks(state);
     return blocks ? { from: blocks.from, to: blocks.to } : null;
   },
-  select: (doc: PMNode, from: number, to: number): Selection => {
-    const $to = doc.resolve(to);
-    return new BlockSelection(doc, from, to - ($to.nodeBefore?.nodeSize ?? 0));
-  },
+  select: (doc: PMNode, from: number, to: number): Selection =>
+    BlockSelection.create(doc, from, to),
 };
