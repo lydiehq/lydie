@@ -239,6 +239,55 @@ describe("findRecipe", () => {
   });
 });
 
+describe("a recipe's odd corners", () => {
+  const recipe = (fields: Record<string, unknown>) =>
+    findRecipe([{ "@type": "Recipe", recipeIngredient: ["x"], ...fields }])!;
+  const steps = (recipeInstructions: unknown) =>
+    recipe({ recipeInstructions }).sections.flatMap((s) => s.steps.map((step) => step.text));
+
+  it("reads thousands separators", () => {
+    const { calories, nutrition } = recipe({
+      nutrition: { calories: "1,200 kcal", sodiumContent: "1.050 mg", fatContent: "0.125 g" },
+    });
+    expect(calories).toBe(1200);
+    expect(nutrition).toEqual([
+      ["Calories", "1200 kcal"],
+      ["Fat", "0.1 g"],
+      ["Sodium", "1050 mg"],
+    ]);
+  });
+
+  it("finds a step's text in its directions, or in the item a ListItem holds", () => {
+    const direction = (text: string) => ({ "@type": "HowToDirection", text });
+    expect(
+      steps([{ "@type": "HowToStep", itemListElement: [direction("Mix."), direction("Rest.")] }]),
+    ).toEqual(["Mix. Rest."]);
+    expect(
+      steps({
+        "@type": "ItemList",
+        itemListElement: [
+          { "@type": "ListItem", position: 1, item: { "@type": "HowToStep", text: "Bake." } },
+        ],
+      }),
+    ).toEqual(["Bake."]);
+  });
+
+  it("strips a step's number only when it is the step's place", () => {
+    expect(steps(["1. Mix.", "350. degrees is hot.", "3. Bake."])).toEqual([
+      "Mix.",
+      "350. degrees is hot.",
+      "Bake.",
+    ]);
+  });
+
+  it("knows the type by its full address, and drops empty categories", () => {
+    for (const type of ["http://schema.org/Recipe", "https://schema.org/Recipe"]) {
+      expect(findRecipe([{ "@type": type, recipeIngredient: ["Egg"] }])).not.toBeNull();
+    }
+    expect(recipe({ recipeCategory: "Dinner, " }).category).toBe("Dinner");
+  });
+});
+
 describe("groupIngredients", () => {
   const items = ["1 onion", "2 carrots", "Sour cream", "Chives, sliced"];
   const card = (groups: { name: string; items: string[] }[]) => ({ groups, notesHtml: "" });

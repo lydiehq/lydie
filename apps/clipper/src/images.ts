@@ -4,6 +4,7 @@
 // referred to as `![[<filename>]]`; one that can't be copied, for whatever reason, stays a linked
 // image. Pure: fetching, hashing and storing are passed in.
 import { LYDIE_VERSION, LYDIE_VERSION_HEADER, normaliseContentType } from "@lydie/contract";
+import { extract } from "@lydie/markdown";
 
 import type { Clip } from "./clip/build.ts";
 import type { CaptureTarget } from "./connection.ts";
@@ -11,6 +12,7 @@ import { normaliseApiUrl } from "./connection.ts";
 
 export const MAX_IMAGES = 20;
 export const MAX_IMAGE_BYTES = 15 * 1024 * 1024;
+export const IMAGE_TIMEOUT_MS = 10_000;
 
 export type ClipAttachment = {
   filename: string;
@@ -38,8 +40,7 @@ type ImageRef = { start: number; end: number; url: string };
 
 // `![alt](url "title")`, with the alt's escapes and an angle-bracketed or bare destination.
 const IMAGE =
-  /!\[((?:\\.|[^\\\]])*)\]\(\s*(<(?:\\.|[^\\>\n])*>|(?:\\.|[^\s()\\]|\((?:\\.|[^\s()\\])*\))+)(?:\s+(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'))?\s*\)/g;
-const CODE = /^(`{3,}|~{3,})[^\n]*\n[\s\S]*?^\1[ \t]*$|`[^`\n]+`/gm;
+  /^!\[((?:\\.|[^\\\]])*)\]\(\s*(<(?:\\.|[^\\>\n])*>|(?:\\.|[^\s()\\]|\((?:\\.|[^\s()\\])*\))+)(?:\s+(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'))?\s*\)$/;
 
 function destinationUrl(raw: string): string {
   const inner = raw.startsWith("<") ? raw.slice(1, -1) : raw;
@@ -49,14 +50,12 @@ function destinationUrl(raw: string): string {
 // Remote images in the Markdown, outside code. An image that is itself a link's text stays put:
 // an embed can't be one.
 export function remoteImageRefs(markdown: string): ImageRef[] {
-  const code = [...markdown.matchAll(CODE)].map((m) => [m.index, m.index + m[0].length]);
+  const { links } = extract(markdown);
   const refs: ImageRef[] = [];
-  for (const match of markdown.matchAll(IMAGE)) {
-    const start = match.index;
-    const end = start + match[0].length;
-    if (code.some(([from, to]) => start >= from! && start < to!)) continue;
-    if (markdown[start - 1] === "[" && markdown.startsWith("](", end)) continue;
-    const url = destinationUrl(match[2] ?? "");
+  for (const { kind, from: start, to: end } of links) {
+    if (kind !== "image") continue;
+    if (links.some((l) => l.kind === "markdown" && l.from < start && end < l.to)) continue;
+    const url = destinationUrl(IMAGE.exec(markdown.slice(start, end))?.[2] ?? "");
     if (/^https?:\/\//i.test(url)) refs.push({ start, end, url });
   }
   return refs;
@@ -210,7 +209,7 @@ export async function copyImagesTo(
   const copyOne = async (url: string, index: number) => {
     const signal = AbortSignal.any([
       overall.signal,
-      AbortSignal.timeout(options.imageTimeoutMs ?? 10_000),
+      AbortSignal.timeout(options.imageTimeoutMs ?? IMAGE_TIMEOUT_MS),
     ]);
     const image = await options.fetchImage(url, signal);
     const contentType = imageType(image);

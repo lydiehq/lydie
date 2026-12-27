@@ -78,6 +78,17 @@ function mathOutput(doc: Document, latex: string, display: boolean, at: Element)
   return element;
 }
 
+// Between dollars only a backslash escapes: a bare `$`, a last `\\`, or a line of `$$` in display
+// math would end the formula early and leave the rest of it as Markdown.
+function containLatex(latex: string, block: boolean): string {
+  if (block) {
+    return latex.replace(/^[ \t]*\${2,}[ \t]*$/gm, (line) => line.replaceAll("$", "\\$"));
+  }
+  return latex
+    .replace(/\\[\s\S]|\$/g, (match) => (match === "$" ? "\\$" : match))
+    .replace(/(?<!\\)((?:\\\\)*)\\$/, "$1");
+}
+
 function latexOfMathml(math: Element): string {
   const annotation = math.querySelector(
     'annotation[encoding="application/x-tex"], annotation[encoding="TeX"], annotation[encoding="application/x-latex"]',
@@ -149,6 +160,11 @@ function math(root: ParentNode, doc: Document) {
     const latex = cleanLatex(image.getAttribute("alt") ?? "");
     if (latex)
       image.replaceWith(mathOutput(doc, latex, image.classList.contains("display"), image));
+  }
+  for (const formula of all(root, "[data-type=math-inline], [data-type=math-block]")) {
+    const latex = formula.textContent ?? "";
+    const contained = containLatex(latex, formula.getAttribute("data-type") === "math-block");
+    if (contained !== latex) formula.textContent = contained;
   }
 }
 
@@ -492,6 +508,17 @@ function isEmptyCell(cell: Element): boolean {
   return !text(cell) && !cell.querySelector("img, [data-type]");
 }
 
+// A cell holds one line, where paragraphs are joined with a space and a list's items with nothing.
+function cellParagraphs(cell: Element, doc: Document) {
+  for (const list of all(cell, "ul, ol").reverse()) {
+    list.replaceWith(
+      ...Array.from(list.children).map((item) =>
+        el(doc, hasBlockChild(item) ? "div" : "p", {}, Array.from(item.childNodes)),
+      ),
+    );
+  }
+}
+
 function tables(root: ParentNode, doc: Document) {
   for (const table of all(root, "table").reverse()) {
     const rows = rowsOf(table);
@@ -551,6 +578,7 @@ function tables(root: ParentNode, doc: Document) {
         if (align && ["left", "center", "right"].includes(align))
           out.setAttribute("style", `text-align: ${align}`);
         if (cell) {
+          cellParagraphs(cell, doc);
           const content = Array.from(cell.childNodes);
           out.append(
             ...(!header && allHeaders && text(cell) ? [el(doc, "strong", {}, content)] : content),
@@ -704,7 +732,7 @@ function embeds(root: ParentNode, doc: Document) {
     const kind = media.localName === "video" ? "Video" : "Audio";
     const embed = src ? embedOf(src) : null;
     const label = embedTitle(media) ?? (fileName(src) ? `${kind}: ${fileName(src)}` : kind);
-    if (poster && !/^data:/.test(poster)) {
+    if (poster && !poster.startsWith("data:")) {
       const image = el(doc, "img", { src: poster, alt: label });
       media.replaceWith(
         src ? linkedThumbnail(doc, embed?.url ?? src, poster, label) : el(doc, "p", {}, [image]),
@@ -770,8 +798,14 @@ function imageSource(image: Element): string | null {
     const url = set ? largest(set) : null;
     if (url && !url.startsWith("data:")) return url;
   }
-  // A real image inlined as data (not a few-byte placeholder) is kept.
-  return src.startsWith("data:") && src.length > 1024 ? src : null;
+  return null;
+}
+
+// A picture inlined as data, not a lazy image's few-byte placeholder. Its base64 has no place in
+// Markdown; its alt text does.
+function isInlined(image: Element): boolean {
+  const src = image.getAttribute("src")?.trim() ?? "";
+  return src.startsWith("data:") && src.length > 1024;
 }
 
 // A link to the image it wraps (a full-size view) adds nothing in Markdown.
@@ -802,7 +836,8 @@ function images(root: ParentNode, doc: Document, refs: ImageRef[]) {
     while (previous?.nodeType === 3 && !(previous.textContent ?? "").trim())
       previous = previous.previousSibling;
     if (previous?.nodeType === 1 && (previous as Element).localName === "img") {
-      if (imageSource(previous as Element) === imageSource(image)) {
+      const src = imageSource(image);
+      if (src && imageSource(previous as Element) === src) {
         image.remove();
         continue;
       }
@@ -812,7 +847,7 @@ function images(root: ParentNode, doc: Document, refs: ImageRef[]) {
     const href = anchor.getAttribute("href") ?? "";
     const only = anchor.children.length === 1 && !text(anchor) ? anchor.firstElementChild : null;
     const self = only?.localName === "img" && sameResource(href, imageSource(only));
-    if (self || anchor.getAttribute("role") === "button" || /#$/.test(href)) unwrap(anchor);
+    if (self || anchor.getAttribute("role") === "button" || href.endsWith("#")) unwrap(anchor);
   }
   for (const image of all(root, "img")) {
     const alt = (image.getAttribute("alt") ?? "").replace(/\s+/g, " ").trim();
@@ -826,7 +861,8 @@ function images(root: ParentNode, doc: Document, refs: ImageRef[]) {
     const src = imageSource(image);
     const tiny = image.getAttribute("width") === "1" && image.getAttribute("height") === "1";
     if (!src || tiny) {
-      image.remove();
+      if (alt && !tiny && isInlined(image)) image.replaceWith(alt);
+      else image.remove();
       continue;
     }
     refs.push({ src, alt, title: image.getAttribute("title") || null });

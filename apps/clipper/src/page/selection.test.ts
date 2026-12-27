@@ -44,6 +44,14 @@ describe("selectionHtml", () => {
     );
   });
 
+  it("keeps a code block's <br> lines, and the page's own markup", () => {
+    document.body.innerHTML = "<pre>a<br>b</pre>";
+    const pre = document.querySelector("pre")!;
+    select([pre, 0, pre, 3]);
+    expect(selectionHtml(document)).toBe("<pre><code>a\nb</code></pre>");
+    expect(document.body.innerHTML).toBe("<pre>a<br>b</pre>");
+  });
+
   it("puts list items back in their list", () => {
     document.body.innerHTML = "<ol><li>One</li><li>Two</li><li>Three</li></ol>";
     select([text("li:nth-child(1)"), 1, text("li:nth-child(2)"), 3]);

@@ -102,8 +102,8 @@ is authoritative.
   `fbclid`, …). Same-page links stay for Defuddle (footnotes); afterwards, those whose target was
   left out point at the page. - `partial.ts`: the article is likely a paywall's teaser (JSON-LD
   `isAccessibleForFree` with the marked part missing, a declared length far above what is there, "to
-  continue reading" at the end, a visible sign-in prompt). The popup then says so, and the prompt is
-  left out of the clip. - `recipe-card.ts`: a recipe plugin's card (WP Recipe Maker, Tasty, Dotdash,
+  continue reading" at the end, a visible sign-in prompt). The popup then says so. The prompt is
+  left out of the clip only when something besides its own words says the page is cut. - `recipe-card.ts`: a recipe plugin's card (WP Recipe Maker, Tasty, Dotdash,
   Mediavine, Chefkoch, a generic fallback): ingredient groups and notes, which JSON-LD leaves out. -
   `selection.ts`: the selection as blocks: words inside a paragraph become one, inside a code block
   stay code (with its language), list items and table rows keep their list or table.
@@ -154,8 +154,9 @@ is authoritative.
   post's title is the caption's first line that is not only hashtags (80 characters, cut at a word),
   else "@handle on Instagram"; Author is "@handle", Published the day the reader's clock gives it.
   Its body is the pictures, the caption, a line for a video or for slides that were not loaded, and
-  the link. Hashtags stay in the caption: a `tags` property would fill the workspace's tags and go
-  out through connectors.
+  the link. Hashtags stay in the caption, where Lydie reads them as tags.
+- **Every clip's text** (`clip/text.ts`). Markdown over the capture limit
+  (`CAPTURE_MARKDOWN_MAX`) is cut between blocks and ends with a link to the page.
 - **Recipes** (`clip/recipe.ts`, `clip/recipe-text.ts`). From schema.org/Recipe JSON-LD: the
   page's own recipe on a roundup (by URL, then title), with `@id` references resolved. Properties:
   Servings, Prep time, Cook time, Total time ("12 h 25 min"; prep + cook when missing), Category,
@@ -175,7 +176,7 @@ is authoritative.
   (the player's, else the description's when it starts at 0:00), then `## Transcript` with a
   `###` per chapter and paragraphs of a few sentences, each starting with a timestamp link
   (`watch?v=ID&t=754s`). Generated captions say so in a line under the heading. A transcript that
-  would pass the capture limit (`CAPTURE_MARKDOWN_MAX`) stops with a note saying where.
+  would pass the capture limit stops with a note saying where.
 - **Copying images** (`src/images.ts`, pure; `src/ui/image-fetch.ts` does the fetching). On save,
   the remote `![](…)` images in the Markdown (not in code, not a link's text; at most 20, 15 MB
   each) are fetched, four at a time, within 15 s overall and 10 s each. The worker fetches first (a

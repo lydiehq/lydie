@@ -37,9 +37,15 @@ export type VideoData = VideoRef & {
   live: boolean;
   // null until fetchVideoExtras has run (YouTube), or when there is none.
   transcript: Transcript | null;
+  // There may be one: asking for it failed.
+  transcriptFailed?: boolean;
 };
 
-export type VideoExtras = { details: Partial<VideoData>; transcript: Transcript | null };
+export type VideoExtras = {
+  details: Partial<VideoData>;
+  transcript: Transcript | null;
+  transcriptFailed?: boolean;
+};
 
 export function readVideo(doc: Document, href: string, jsonLd: unknown[]): VideoData | null {
   const ref = parseVideoUrl(href);
@@ -199,6 +205,8 @@ export async function fetchVideoExtras(
   const signal = AbortSignal.timeout(timeoutMs);
   const init = { credentials: "omit", signal } as const;
   let details: Partial<VideoData> = {};
+  let hasTrack = false;
+  let hasNone = false;
   for (const client of PLAYER_CLIENTS) {
     try {
       const response = await fetch(`${origin}/youtubei/v1/player?prettyPrint=false`, {
@@ -209,10 +217,16 @@ export async function fetchVideoExtras(
       });
       if (!response.ok) continue;
       const player: unknown = await response.json();
-      details = detailsFromPlayer(player, ref.id) ?? details;
+      const own = detailsFromPlayer(player, ref.id);
+      if (!own) continue;
+      details = own;
       if (details.live) return { details, transcript: null };
       const track = pickCaptionTrack(player);
-      if (!track) continue;
+      if (!track) {
+        hasNone = true;
+        continue;
+      }
+      hasTrack = true;
       const url = new URL(track.baseUrl, origin);
       if (!/(^|\.)youtube\.com$/.test(url.hostname)) continue;
       url.protocol = location.protocol;
@@ -227,5 +241,5 @@ export async function fetchVideoExtras(
       if (signal.aborted) break;
     }
   }
-  return { details, transcript: null };
+  return { details, transcript: null, transcriptFailed: hasTrack || !hasNone };
 }

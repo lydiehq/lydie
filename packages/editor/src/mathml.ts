@@ -348,14 +348,14 @@ function convert(el: Element, context: Context): string {
     case "msubsup":
       return `${scripted(children[0], context)}_${group(row(children.slice(1, 2), script))}^${group(row(children.slice(2, 3), script))}`;
     case "mfrac": {
-      const [top, bottom] = children.map((child) => convert(child, context).trim());
+      const [top = "", bottom = ""] = children.map((child) => convert(child, context).trim());
       if (el.getAttribute("linethickness") === "0") return `{${top} \\atop ${bottom}}`;
-      return `\\frac{${top ?? ""}}{${bottom ?? ""}}`;
+      return `\\frac{${top}}{${bottom}}`;
     }
     case "msqrt":
       return `\\sqrt{${row(children, context).trim()}}`;
     case "mroot":
-      return `\\sqrt[${convert(children[1] ?? el, script).trim()}]{${children[0] ? convert(children[0], context).trim() : ""}}`;
+      return `\\sqrt[${children[1] ? convert(children[1], script).trim() : ""}]{${children[0] ? convert(children[0], context).trim() : ""}}`;
     case "mover": {
       const [base, over] = children;
       const mark = (over?.textContent ?? "").trim();

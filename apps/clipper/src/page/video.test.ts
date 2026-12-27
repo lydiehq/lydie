@@ -1,7 +1,7 @@
-import { describe, expect, it } from "bun:test";
+import { afterEach, describe, expect, it } from "bun:test";
 
 import { readJsonLd } from "./extract.ts";
-import { decodeEntities, inlineJson, isoSeconds, readVideo } from "./video.ts";
+import { decodeEntities, fetchVideoExtras, inlineJson, isoSeconds, readVideo } from "./video.ts";
 
 const ID = "aircAruvnKk";
 
@@ -108,6 +108,55 @@ describe("readVideo", () => {
   it("is null for other pages, and for a video page with nothing to read", () => {
     expect(read("<p>Hi</p>", "https://example.com/")).toBeNull();
     expect(read("<p>Hi</p>", `https://www.youtube.com/watch?v=${ID}`)).toBeNull();
+  });
+});
+
+describe("fetchVideoExtras", () => {
+  const realFetch = globalThis.fetch;
+  const { happyDOM } = window as unknown as { happyDOM: { setURL(url: string): void } };
+  const href = `https://www.youtube.com/watch?v=${ID}`;
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+    happyDOM.setURL("about:blank");
+  });
+
+  const track = { baseUrl: "https://www.youtube.com/api/timedtext?v=x", languageCode: "en" };
+  const player = (videoId: string, captionTracks: unknown[]) =>
+    Response.json({
+      videoDetails: { videoId, title: "T" },
+      captions: { playerCaptionsTracklistRenderer: { captionTracks } },
+    });
+  function answer(playerResponse: () => Response, captions: () => Response) {
+    happyDOM.setURL(href);
+    globalThis.fetch = (async (url: string | URL) =>
+      String(url).includes("/player") ? playerResponse() : captions()) as unknown as typeof fetch;
+  }
+  const spoken = () => Response.json({ events: [{ tStartMs: 0, segs: [{ utf8: "Hi" }] }] });
+
+  it("reads the video's transcript", async () => {
+    answer(() => player(ID, [track]), spoken);
+    const extras = await fetchVideoExtras(href);
+    expect(extras?.transcript?.cues).toEqual([{ start: 0, text: "Hi" }]);
+    expect(extras?.transcriptFailed).toBeUndefined();
+  });
+
+  it("takes nothing from a response about another video", async () => {
+    answer(() => player("kYB8IZa5AuE", [track]), spoken);
+    expect(await fetchVideoExtras(href)).toEqual({
+      details: {},
+      transcript: null,
+      transcriptFailed: true,
+    });
+  });
+
+  it("tells a failed request from a video without captions", async () => {
+    answer(
+      () => player(ID, [track]),
+      () => new Response(null, { status: 429 }),
+    );
+    expect((await fetchVideoExtras(href))?.transcriptFailed).toBe(true);
+    answer(() => player(ID, []), spoken);
+    expect((await fetchVideoExtras(href))?.transcriptFailed).toBe(false);
   });
 });
 

@@ -3,7 +3,7 @@
 // whose origin the site's own images are served to. The tab is reached through activeTab, so
 // neither way needs a host permission.
 import type { FetchedImage, ImageFetcher } from "../images.ts";
-import { MAX_IMAGE_BYTES } from "../images.ts";
+import { IMAGE_TIMEOUT_MS, MAX_IMAGE_BYTES } from "../images.ts";
 
 async function fromPopup(url: string, signal: AbortSignal): Promise<FetchedImage> {
   const response = await fetch(url, { signal, credentials: "omit", referrerPolicy: "no-referrer" });
@@ -21,19 +21,33 @@ type TabResult = { base64: string; contentType: string } | { error: string };
 
 // Serialised into the tab by executeScript: it may use nothing from this module. Bytes come back
 // as base64, since the result is copied as JSON.
-async function fetchInTab(url: string, maxBytes: number): Promise<TabResult> {
+async function fetchInTab(url: string, maxBytes: number, timeoutMs: number): Promise<TabResult> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const response = await fetch(url, { credentials: "omit" });
+    const response = await fetch(url, { credentials: "omit", signal: controller.signal });
     if (!response.ok) return { error: `HTTP ${response.status}` };
-    const bytes = new Uint8Array(await response.arrayBuffer());
-    if (bytes.byteLength > maxBytes) return { error: "Too large" };
+    if (Number(response.headers.get("content-length") ?? 0) > maxBytes) {
+      return { error: "Too large" };
+    }
+    const reader = response.body?.getReader();
+    if (!reader) return { error: "No body" };
+    let size = 0;
     let binary = "";
-    for (let i = 0; i < bytes.length; i += 0x8000) {
-      binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    for (let read = await reader.read(); !read.done; read = await reader.read()) {
+      size += read.value.length;
+      if (size > maxBytes) return { error: "Too large" };
+      for (let i = 0; i < read.value.length; i += 0x8000) {
+        binary += String.fromCharCode(...read.value.subarray(i, i + 0x8000));
+      }
     }
     return { base64: btoa(binary), contentType: response.headers.get("content-type") ?? "" };
   } catch (error) {
     return { error: String(error) };
+  } finally {
+    clearTimeout(timer);
+    // Ends a download that was given up on.
+    controller.abort();
   }
 }
 
@@ -41,7 +55,7 @@ async function fromTab(tabId: number, url: string, signal: AbortSignal): Promise
   const run = chrome.scripting.executeScript({
     target: { tabId },
     func: fetchInTab,
-    args: [url, MAX_IMAGE_BYTES],
+    args: [url, MAX_IMAGE_BYTES, IMAGE_TIMEOUT_MS],
   });
   let onAbort = () => {};
   const aborted = new Promise<never>((_, reject) => {

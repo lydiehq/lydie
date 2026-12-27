@@ -54,9 +54,12 @@ function isObject(value: unknown): value is Json {
   return !!value && typeof value === "object" && !Array.isArray(value);
 }
 
+const SCHEMA_ORG = /^(?:https?:\/\/schema\.org\/|schema:)/;
+
 function isType(value: Json, type: string): boolean {
-  const t = value["@type"];
-  return Array.isArray(t) ? t.includes(type) : t === type;
+  return [value["@type"]]
+    .flat()
+    .some((t) => typeof t === "string" && t.replace(SCHEMA_ORG, "") === type);
 }
 
 function text(value: unknown): string {
@@ -71,6 +74,12 @@ function list(value: unknown): string[] {
   if (Array.isArray(value)) return value.map(text).filter(Boolean);
   const one = text(value);
   return one ? [one] : [];
+}
+
+// ["Dinner, Soup", "Soup", "Lunch, "] → "Dinner, Soup, Lunch".
+function labels(value: unknown): string {
+  const all = list(value).flatMap((label) => label.split(/\s*,\s*/));
+  return [...new Set(all.filter(Boolean))].join(", ");
 }
 
 // Every object in the JSON-LD, including those in @graph, mainEntity and arrays.
@@ -244,10 +253,14 @@ const UNITS: [RegExp, string][] = [
   [/^(?:µg|mcg|micrograms?)$/i, "µg"],
 ];
 
+// "1,200" and "1.200", not "0.125" or "399.2222".
+const THOUSANDS = /^[1-9]\d{0,2}(?:[.,]\d{3})+(?!\d)/;
+
 // "7 grams carbohydrates" → "7 g", "399.2222" → "399 kcal"; null for nothing or zero (sites fill
 // fields they don't know with "0 g").
 function amount(value: string, key: string): { number: number; text: string } | null {
-  const match = /^(\d+(?:[.,]\d+)?)\s*([a-zµ]*)/i.exec(value.trim());
+  const plain = value.trim().replace(THOUSANDS, (digits) => digits.replace(/[.,]/g, ""));
+  const match = /^(\d+(?:[.,]\d+)?)\s*([a-zµ]*)/i.exec(plain);
   if (!match) return null;
   const number = Number(match[1]!.replace(",", "."));
   if (!(number > 0)) return null;
@@ -280,22 +293,40 @@ function ratingOf(value: unknown): number | null {
   return Math.round(rating * 10) / 10;
 }
 
-// "Step 1:", "1.", "2)" in front of a step's text: the list numbers it already.
-function stripNumber(step: string): string {
-  return step.replace(
-    /^(?:(?:step|schritt|étape|paso|passo)\s*\d+\s*[.:)–-]?|\d+\s*[.:)])\s+/i,
-    "",
-  );
+// "Step 1:", "1.", "2)" in front of a step's text: the list numbers it already. A bare number is
+// the site's only when it is the step's place, in its section or in the recipe; "350. degrees" isn't.
+function stripNumber(step: string, places: number[]): string {
+  const text = step.replace(/^(?:step|schritt|étape|paso|passo)\s*\d+\s*[.:)–-]?\s+/i, "");
+  const number = /^(\d+)\s*[.:)]\s+/.exec(text);
+  return number && places.includes(Number(number[1])) ? text.slice(number[0].length) : text;
+}
+
+function stripNumbers(sections: Section[]): void {
+  let place = 0;
+  for (const section of sections) {
+    section.steps.forEach((step, i) => {
+      step.text = stripNumber(step.text, [i + 1, ++place]);
+    });
+  }
+}
+
+// A step's own parts (HowToDirection, HowToTip) as one text.
+function partsText(value: unknown): string {
+  return [value]
+    .flat()
+    .map((part) => (isObject(part) ? text(part.text) || text(part.item) : text(part)))
+    .filter(Boolean)
+    .join(" ");
 }
 
 function stepOf(item: unknown): Step | null {
   if (typeof item === "string") {
-    const body = stripNumber(clean(item));
+    const body = clean(item);
     return body ? { title: "", text: body, image: "" } : null;
   }
   if (!isObject(item)) return null;
   const name = text(item.name);
-  const body = text(item.text ?? item.description ?? "") || name;
+  const body = text(item.text ?? item.description ?? "") || partsText(item.itemListElement) || name;
   if (!body) return null;
   // Plugins fill a step's name with its text, or the start of it cut short: that is no title.
   const cut = /(?:…|\.\.\.)$/.test(name);
@@ -304,7 +335,7 @@ function stepOf(item: unknown): Step | null {
   const isTitle = !!short && !copy && short.length <= 80;
   return {
     title: isTitle ? short.replace(/:$/, "") : "",
-    text: stripNumber(body),
+    text: body,
     image: widest(images(item.image))?.url ?? "",
   };
 }
@@ -335,7 +366,9 @@ function sectionsOf(value: unknown): Section[] {
     if (loose.length) sections.push({ name: "", steps: loose });
     loose = [];
   };
-  for (const item of items) {
+  for (const entry of items) {
+    // A ListItem holds the step or section it stands for.
+    const item = isObject(entry) && isObject(entry.item) ? entry.item : entry;
     if (isObject(item) && isType(item, "HowToSection")) {
       flush();
       const name = text(item.name);
@@ -407,6 +440,7 @@ export function findRecipe(jsonLd: readonly unknown[], context: RecipeContext = 
     .map((i) => (typeof i === "string" ? cleanIngredient(i) : cleanIngredient(text(i))))
     .filter(Boolean);
   const sections = sectionsOf(found.recipeInstructions);
+  stripNumbers(sections);
   // One section's name ("Instructions", "Zubereitung") only repeats "Steps".
   if (sections.length === 1) sections[0]!.name = "";
   if (!ingredients.length && !sections.length) return null;
@@ -428,10 +462,8 @@ export function findRecipe(jsonLd: readonly unknown[], context: RecipeContext = 
     prepTime: prep ? formatMinutes(prep) : "",
     cookTime: cook ? formatMinutes(cook) : "",
     totalTime: total ? formatMinutes(total) : "",
-    category: [...new Set(list(found.recipeCategory).flatMap((c) => c.split(/\s*,\s*/)))].join(
-      ", ",
-    ),
-    cuisine: [...new Set(list(found.recipeCuisine).flatMap((c) => c.split(/\s*,\s*/)))].join(", "),
+    category: labels(found.recipeCategory),
+    cuisine: labels(found.recipeCuisine),
     calories: nutrition.calories,
     rating: ratingOf(found.aggregateRating),
     nutrition: nutrition.rows,

@@ -58,6 +58,16 @@ describe("the page reader", () => {
     expect(page.partial).toBe(false);
   });
 
+  it("keeps the last paragraph of a free article that sounds like a teaser", () => {
+    const words = Array.from({ length: 200 }, (_, i) => `word${i}`).join(" ");
+    const last = "Subscribe to the feed to continue reading about migrations.";
+    const { contentHtml } = extractPage(
+      documentOf(`<html><head><title>A post</title></head><body>
+        <article><h1>A post</h1><p>${words}</p><p>${words}</p><p>${last}</p></article></body></html>`),
+    );
+    expect(contentHtml).toContain(last);
+  });
+
   it("leaves the site's name out of the title", () => {
     expect(titleOf("A post | Example", "Example")).toBe("A post");
     expect(titleOf("A post - The Example", "the example")).toBe("A post");

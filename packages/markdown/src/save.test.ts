@@ -198,6 +198,7 @@ describe("save", () => {
       Answer: "yes",
       Big: "1_000",
       Bits: "0b101",
+      Mixed: ["yes", "18:40", "plain", 4],
       Plain: "18:40 min",
       Date: "2026-11-03",
       Count: 4,
@@ -205,7 +206,7 @@ describe("save", () => {
     const plain = parse("x\n");
     const out = save({ original: plain, doc: plain.doc, properties }).source;
     expect(out).toBe(
-      '---\nDuration: "18:40"\nLong: "1:02:03"\nAnswer: "yes"\nBig: "1_000"\nBits: "0b101"\nPlain: 18:40 min\nDate: 2026-11-03\nCount: 4\n---\nx\n',
+      '---\nDuration: "18:40"\nLong: "1:02:03"\nAnswer: "yes"\nBig: "1_000"\nBits: "0b101"\nMixed:\n  - "yes"\n  - "18:40"\n  - plain\n  - 4\nPlain: 18:40 min\nDate: 2026-11-03\nCount: 4\n---\nx\n',
     );
     expect(parse(out).properties).toEqual(properties);
   });

@@ -200,6 +200,17 @@ describe("videoMarkdown", () => {
   });
 });
 
+describe("a description longer than a clip", () => {
+  it("is cut, with the link to the video", () => {
+    const markdown = videoMarkdown(video({ description: "word ".repeat(41_000) }));
+    expect(markdown.length).toBeLessThanOrEqual(CAPTURE_MARKDOWN_MAX);
+    expect(markdown).toContain("word word");
+    expect(markdown.trimEnd().split("\n").at(-1)).toContain(
+      `[on the page](https://www.youtube.com/watch?v=${ID})`,
+    );
+  });
+});
+
 describe("transcriptParagraphs", () => {
   it("groups sentences into paragraphs of a few, at sentence ends", () => {
     const sentence = "This sentence has a fair number of words in it, to fill the paragraph.";
@@ -290,6 +301,14 @@ describe("a video page", () => {
       thumbnail: `https://i.ytimg.com/vi/${ID}/maxresdefault.jpg`,
       transcript,
     });
-    expect(withVideoExtras(before, null)).toBe(before);
+  });
+
+  it("tells a transcript that couldn't be fetched from a video without one", () => {
+    const before = page(video());
+    const none = { details: {}, transcript: null };
+    expect(withVideoExtras(before, none).video?.transcriptFailed).toBeUndefined();
+    const failed = withVideoExtras(before, { ...none, transcriptFailed: true });
+    expect(failed.video?.transcriptFailed).toBe(true);
+    expect(withVideoExtras(before, null).video?.transcriptFailed).toBe(true);
   });
 });

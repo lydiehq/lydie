@@ -169,7 +169,7 @@ describe("folders through Lydie", () => {
       capture: {
         title: "A read",
         url: "https://example.com/a-read",
-        markdown: "[https://example.com/a-read](https://example.com/a-read)\n",
+        markdown: "https://example.com/a-read\n",
         type: "bookmark",
       },
     });

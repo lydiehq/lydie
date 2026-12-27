@@ -120,7 +120,7 @@ describe("clipText", () => {
 
     const bookmark = buildClip(page(), "bookmark", htmlToMarkdown);
     expect(clipText(bookmark, DAY)).toEndWith(
-      "# A post\n\nWhat it is about.\n\n[https://www.example.com/post](https://www.example.com/post)\n",
+      "# A post\n\nWhat it is about.\n\nhttps://www.example.com/post\n",
     );
     roundTrip(clipText(bookmark, DAY), bookmark);
   });

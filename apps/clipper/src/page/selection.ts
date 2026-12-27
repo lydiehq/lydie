@@ -1,4 +1,4 @@
-import { blockLanguage, normaliseCodeBlocks } from "./code.ts";
+import { blockLanguage, codeText, normaliseCodeBlocks } from "./code.ts";
 import { resolveImages } from "./images.ts";
 import { resolveLinks } from "./urls.ts";
 
@@ -43,7 +43,7 @@ function rangeBlock(range: Range, out: Document): Node {
     const code = out.createElement("code");
     const language = blockLanguage(pre);
     if (language) code.className = `language-${language}`;
-    code.textContent = fragment.textContent ?? "";
+    code.textContent = codeText(fragment);
     block.append(code);
     return block;
   }
@@ -53,7 +53,7 @@ function rangeBlock(range: Range, out: Document): Node {
     const paragraph = out.createElement("p");
     if (ancestor?.closest("code")) {
       const code = out.createElement("code");
-      code.textContent = fragment.textContent ?? "";
+      code.textContent = codeText(fragment);
       paragraph.append(code);
     } else {
       paragraph.append(fragment);

@@ -103,7 +103,7 @@ function ogFor(doc: Document, id: string): Og {
     handle: ogUrl.handle,
     name,
     caption: normaliseText(caption),
-    image: /^https:/.test(image) ? image : "",
+    image: image.startsWith("https:") ? image : "",
   };
 }
 
@@ -245,7 +245,7 @@ function mediaImage(scope: Element, base: string): { src: string; alt: string } 
   }
   const video = scope.querySelector("video");
   const poster = video && isMedia(video) ? (video.getAttribute("poster") ?? "") : "";
-  return /^https:/.test(poster) ? { src: poster, alt: "" } : null;
+  return poster.startsWith("https:") ? { src: poster, alt: "" } : null;
 }
 
 function translateX(li: Element): number | null {

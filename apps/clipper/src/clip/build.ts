@@ -1,11 +1,14 @@
 // What a page becomes when clipped as each type: a title, a Markdown body and properties, which
 // the popup previews and `inbox.capture` saves. Pure: the HTML-to-Markdown step is passed in.
 import type { CaptureType, Properties } from "@lydie/contract";
+import { schema, serialize } from "@lydie/markdown";
 
 import type { ClipAttachment } from "../images.ts";
 import type { PageData } from "../page/extract.ts";
+import { localDate } from "./copy.ts";
 import { postMarkdown, postProperties, postTitle } from "./post.ts";
-import { findRecipe, type RecipeContext, recipeMarkdown } from "./recipe.ts";
+import { findRecipe, type Recipe, recipeMarkdown } from "./recipe.ts";
+import { fitMarkdown, restNote } from "./text.ts";
 import { videoMarkdown, videoProperties } from "./video.ts";
 
 export type Clip = {
@@ -47,15 +50,20 @@ export function typesFor(page: PageData): CaptureType[] {
   return [
     ...(page.selectionHtml.trim() ? (["selection"] as const) : []),
     ...(page.post ? (["post"] as const) : []),
-    ...(findRecipe(page.jsonLd, recipeContext(page)) ? (["recipe"] as const) : []),
+    ...(recipeOf(page) ? (["recipe"] as const) : []),
     ...(long ? (["article"] as const) : []),
     "bookmark" as const,
     ...(hasArticle && !long ? (["article"] as const) : []),
   ];
 }
 
-function recipeContext(page: PageData): RecipeContext {
-  return { url: page.url, title: page.title, image: page.image, card: page.recipeCard };
+function recipeOf(page: PageData): Recipe | null {
+  const { url, title, image, recipeCard: card } = page;
+  try {
+    return findRecipe(page.jsonLd, { url, title, image, card });
+  } catch {
+    return null;
+  }
 }
 
 export function siteOf(page: PageData): string {
@@ -67,12 +75,19 @@ export function siteOf(page: PageData): string {
   }
 }
 
-// "2026-11-03T10:00:00Z" → "2026-11-03"; anything not a date is left out.
+const TIME_ZONE = /\b(?:GMT|UTC|[ECMP][SD]T)\b|:\d{2}(?:\.\d+)?\s*(?:Z|[+-]\d{2}:?\d{2})\b/i;
+
+// "2026-11-03T10:00:00Z" → "2026-11-03"; anything not a date is left out. A date without a time
+// zone is parsed as local time, so its day is the local one.
 export function dateOf(value: string): string | null {
-  const match = /^(\d{4}-\d{2}-\d{2})/.exec(value.trim());
-  if (match) return match[1] ?? null;
-  const time = Date.parse(value);
-  return Number.isNaN(time) ? null : new Date(time).toISOString().slice(0, 10);
+  const day = /^\d{4}-\d{2}-\d{2}/.exec(value.trim())?.[0];
+  if (day) {
+    const date = new Date(`${day}T00:00:00Z`);
+    return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(day) ? day : null;
+  }
+  const date = new Date(value);
+  if (!/(?<!\d)\d{4}(?!\d)/.test(value) || Number.isNaN(date.getTime())) return null;
+  return TIME_ZONE.test(value) ? date.toISOString().slice(0, 10) : localDate(date);
 }
 
 function base(page: PageData): Properties {
@@ -86,15 +101,43 @@ function base(page: PageData): Properties {
 }
 
 function bookmarkMarkdown(page: PageData): string {
-  const parts: string[] = [];
-  if (page.image) parts.push(`![](${page.image})`);
-  if (page.description) parts.push(page.description);
   const url = page.video?.url ?? page.url;
-  parts.push(`[${url}](${url})`);
-  return `${parts.join("\n\n")}\n`;
+  const paragraphs = [
+    ...(page.image ? [schema.node("image", { src: page.image, alt: "", title: null })] : []),
+    ...page.description
+      .split(/\s*\n\s*\n\s*/)
+      .filter((text) => text.trim())
+      .map((text) => schema.text(text)),
+    ...(url ? [schema.text(url, [schema.mark("link", { href: url, title: null })])] : []),
+  ].map((content) => schema.node("paragraph", null, [content]));
+  return serialize(schema.node("doc", null, paragraphs));
 }
 
+// A page that can't be converted (malformed markup) is still a bookmark.
 export function buildClip(page: PageData, type: CaptureType, toMarkdown: ToMarkdown): Clip {
+  let clip: Clip;
+  try {
+    clip = convert(page, type, toMarkdown);
+  } catch {
+    clip = convert(page, "bookmark", toMarkdown);
+  }
+  const markdown = fitMarkdown(clip.markdown, () => restNote(clip.url));
+  return { ...clip, markdown, properties: fitProperties(clip.properties) };
+}
+
+// A capture refuses a longer property value, which a badly marked-up page can produce.
+const PROPERTY_TEXT_MAX = 2_000;
+
+function fitProperties(properties: Properties): Properties {
+  return Object.fromEntries(
+    Object.entries(properties).map(([key, value]) => [
+      key,
+      typeof value === "string" ? value.slice(0, PROPERTY_TEXT_MAX) : value,
+    ]),
+  );
+}
+
+function convert(page: PageData, type: CaptureType, toMarkdown: ToMarkdown): Clip {
   const title = page.title || siteOf(page) || page.url;
   const clip = {
     type,
@@ -109,7 +152,7 @@ export function buildClip(page: PageData, type: CaptureType, toMarkdown: ToMarkd
     case "article":
       return { ...clip, markdown: toMarkdown(page.contentHtml) || bookmarkMarkdown(page) };
     case "recipe": {
-      const recipe = findRecipe(page.jsonLd, recipeContext(page));
+      const recipe = recipeOf(page);
       if (!recipe) return { ...clip, markdown: bookmarkMarkdown(page) };
       const properties: Properties = { ...clip.properties };
       if (recipe.author && !properties.Author) properties.Author = recipe.author;

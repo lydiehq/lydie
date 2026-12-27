@@ -1,13 +1,13 @@
 // A video as a clip: the thumbnail linked to the video, the description, the chapters and the
 // transcript, every timestamp a link that plays the video from there. Built as a document and
 // serialised by @lydie/markdown, so titles and captions are escaped the way Lydie reads them.
-import { CAPTURE_MARKDOWN_MAX } from "@lydie/contract";
 import type { Properties } from "@lydie/contract";
 import { schema, serialize } from "@lydie/markdown";
 
 import type { PageData } from "../page/extract.ts";
 import type { Chapter, Cue, VideoData, VideoExtras } from "../page/video.ts";
 import { parseClock } from "../page/youtube.ts";
+import { fitMarkdown, restNote } from "./text.ts";
 
 // "0:07", "18:40", "1:02:03": how YouTube writes times, for timestamps and the Duration property.
 export function formatClock(seconds: number): string {
@@ -288,7 +288,7 @@ export function transcriptParagraphs(cues: Cue[], chapters: Chapter[]): Transcri
   return out;
 }
 
-function transcriptNodes(video: VideoData, chapters: Chapter[], budget: number): Node[] {
+function transcriptNodes(video: VideoData, chapters: Chapter[]): Node[] {
   const transcript = video.transcript;
   if (!transcript) return [];
   const nodes: Node[] = [schema.node("heading", { level: 2 }, [textNode("Transcript")])];
@@ -298,15 +298,8 @@ function transcriptNodes(video: VideoData, chapters: Chapter[], budget: number):
   }
   const paragraphs = transcriptParagraphs(transcript.cues, chapters);
   let next = 0;
-  let used = 0;
   for (const p of paragraphs) {
     const at = timestampUrl(video, p.start);
-    used += p.text.length + at.length + 16;
-    if (used > budget) {
-      const note = `The transcript stops at ${formatClock(p.start)}: the rest is longer than a clip can hold.`;
-      nodes.push(paragraph([textNode(note, [schema.mark("italic")])]));
-      break;
-    }
     while (next < chapters.length && chapters[next]!.start <= p.start) {
       nodes.push(schema.node("heading", { level: 3 }, [textNode(chapters[next]!.title)]));
       next++;
@@ -314,6 +307,16 @@ function transcriptNodes(video: VideoData, chapters: Chapter[], budget: number):
     nodes.push(paragraph([textNode(formatClock(p.start), [link(at)]), textNode(` ${p.text}`)]));
   }
   return nodes;
+}
+
+// Where the transcript was cut: the next paragraph's timestamp.
+function cutNote(video: VideoData, kept: string, rest: string): string {
+  const next = /(?:^|\n)## Transcript\n/.test(kept)
+    ? /^\[([\d:]+)\]\(/m.exec(rest)?.[1]
+    : undefined;
+  return next
+    ? `*The transcript stops at ${next}: the rest is longer than a clip can hold.*`
+    : restNote(video.url);
 }
 
 export function videoMarkdown(video: VideoData): string {
@@ -344,21 +347,17 @@ export function videoMarkdown(video: VideoData): string {
       ),
     );
   }
-  const before = serialize(schema.node("doc", null, head));
-  let budget = CAPTURE_MARKDOWN_MAX - before.length - 1000;
-  for (;;) {
-    const markdown = serialize(
-      schema.node("doc", null, [...head, ...transcriptNodes(video, chapters, budget)]),
-    );
-    if (markdown.length <= CAPTURE_MARKDOWN_MAX) return markdown;
-    budget -= markdown.length - CAPTURE_MARKDOWN_MAX + 1000;
-  }
+  const markdown = serialize(
+    schema.node("doc", null, [...head, ...transcriptNodes(video, chapters)]),
+  );
+  return fitMarkdown(markdown, (kept, rest) => cutNote(video, kept, rest));
 }
 
 // The page with what fetchVideoExtras found: YouTube's player data is about this video, so it
 // wins over what the page showed.
 export function withVideoExtras(page: PageData, extras: VideoExtras | null): PageData {
-  if (!page.video || !extras) return page;
+  if (!page.video) return page;
+  if (!extras) return { ...page, video: { ...page.video, transcriptFailed: true } };
   return {
     ...page,
     video: {
@@ -368,6 +367,7 @@ export function withVideoExtras(page: PageData, extras: VideoExtras | null): Pag
       thumbnail: page.video.thumbnail || extras.details.thumbnail || "",
       live: page.video.live || !!extras.details.live,
       ...(extras.transcript ? { transcript: extras.transcript } : {}),
+      ...(extras.transcriptFailed ? { transcriptFailed: true } : {}),
     },
   };
 }

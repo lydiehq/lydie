@@ -7,7 +7,7 @@ import Defuddle from "defuddle";
 
 import { markCodeLanguages } from "./code.ts";
 import { resolveImages } from "./images.ts";
-import { isPartial, removePrompt } from "./partial.ts";
+import { type Cut, readCut, removePrompt } from "./partial.ts";
 import { extractPost } from "./post.ts";
 import type { PostData } from "./post.ts";
 import { readRecipeCard, type RecipeCard } from "./recipe-card.ts";
@@ -50,7 +50,7 @@ export function extractPage(doc: Document): PageData {
   const result = attempt(() => new Defuddle(prepare(doc), { url, useAsync: false }).parse(), null);
   if (!result) return fallback;
   const { contentHtml, partial } = finish(result.content, base, (html) =>
-    isPartial(doc, jsonLd, html, result.wordCount),
+    readCut(doc, jsonLd, html, result.wordCount),
   );
   return {
     ...fallback,
@@ -96,14 +96,14 @@ function prepare(doc: Document): Document {
 function finish(
   html: string,
   base: string,
-  partialAt: (html: string) => boolean,
+  cutOf: (html: string) => Cut,
 ): { contentHtml: string; partial: boolean } {
-  const partial = attempt(() => partialAt(html), false);
+  const { partial, prompt } = attempt(() => cutOf(html), { partial: false, prompt: false });
   if (!html) return { contentHtml: "", partial };
   const contentHtml = attempt(() => {
     const body = new DOMParser().parseFromString(html, "text/html").body;
     resolveFragmentLinks(body, base);
-    if (partial) removePrompt(body);
+    if (prompt) removePrompt(body);
     return body.innerHTML;
   }, html);
   return { contentHtml, partial };

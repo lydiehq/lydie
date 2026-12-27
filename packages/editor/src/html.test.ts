@@ -63,6 +63,23 @@ describe("math", () => {
     ).toBe("| f |\n| --- |\n| $x^2$ |");
   });
 
+  it("survives MathML with missing parts", () => {
+    expect(md("<p><math><mroot><mi>x</mi></mroot></math></p>")).toBe("$\\sqrt[]{x}$");
+    expect(md('<p><math><mfrac linethickness="0"><mi>x</mi></mfrac></math></p>')).toBe(
+      "${x \\atop }$",
+    );
+  });
+
+  it("keeps a formula's own dollars and last backslash inside it", () => {
+    const inline = md('<p>pay <math alttext="a$ b \\$ c\\"><mi>x</mi></math> ok</p>');
+    expect(inline).toBe("pay $a\\$ b \\$ c$ ok");
+    roundTrips(inline);
+    const block = md('<math display="block" alttext="x\n$$\n# hi\n![[secret]]"><mi>x</mi></math>');
+    expect(types(block)).toEqual(["doc", "mathBlock", "text"]);
+    const own = md('<div data-type="math-block">x\n  $$$ \n# hi</div>');
+    expect(types(own)).toEqual(["doc", "mathBlock", "text"]);
+  });
+
   it("prefers a TeX annotation, and reads KaTeX, MathJax 2 and Wikipedia markup", () => {
     expect(
       md(
@@ -210,6 +227,14 @@ describe("tables", () => {
     roundTrips(out);
   });
 
+  it("keeps a list's items apart in a cell", () => {
+    expect(
+      md(
+        "<table><tr><th>a</th><th>b</th></tr><tr><td>1</td><td><ul><li>x</li><li>y<ol><li>z</li></ol></li></ul></td></tr></table>",
+      ),
+    ).toBe("| a | b |\n| --- | --- |\n| 1 | x y z |");
+  });
+
   it("keeps a caption and bolds a second header row", () => {
     expect(
       md(
@@ -283,6 +308,13 @@ describe("images", () => {
       ),
     ).toBe("![](https://x.test/l.jpg)");
     expect(md('<p>a<img src="data:image/gif;base64,R0lGODlhAQABAAAAACw="></p>')).toBe("a");
+  });
+
+  it("leaves a picture inlined as data out, but for its alt text", () => {
+    const data = (letter: string) => `data:image/png;base64,${letter.repeat(2000)}`;
+    expect(md(`<p>a <img src="${data("A")}" alt="A chart"><img src="${data("B")}"> b</p>`)).toBe(
+      "a A chart b",
+    );
   });
 
   it("keeps images inline, with their link, and drops a link to the image itself", () => {

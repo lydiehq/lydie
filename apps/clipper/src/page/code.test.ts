@@ -77,6 +77,12 @@ describe("code languages", () => {
     );
   });
 
+  it("keeps line breaks written as <br>", () => {
+    const root = box("<pre>a<br>b</pre>");
+    normaliseCodeBlocks(root);
+    expect(root.innerHTML).toBe("<pre><code>a\nb</code></pre>");
+  });
+
   it("rebuilds blocks the editor can read, for HTML that skips Defuddle", () => {
     const root = box(
       '<div class="highlight highlight-source-ts"><pre class="x"><span class="pl-k">let</span> a</pre></div>',

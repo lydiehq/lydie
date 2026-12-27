@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "bun:test";
 
-import { isPartial, removePrompt } from "./partial.ts";
+import { readCut, removePrompt } from "./partial.ts";
 
 afterEach(() => {
   document.body.replaceChildren();
@@ -9,7 +9,9 @@ afterEach(() => {
 const words = (n: number) => Array.from({ length: n }, (_, i) => `w${i}`).join(" ");
 const notFree = { "@type": "NewsArticle", isAccessibleForFree: false };
 
-describe("isPartial", () => {
+const isPartial = (...args: Parameters<typeof readCut>) => readCut(...args).partial;
+
+describe("readCut", () => {
   it("is not partial for a whole article, even one marked not free", () => {
     const html = `<p>${words(900)}</p><p>The end.</p>`;
     expect(isPartial(document, [], html, 902)).toBe(false);
@@ -21,6 +23,19 @@ describe("isPartial", () => {
     expect(isPartial(document, [], html, 126)).toBe(true);
     const medium = `<p>${words(120)}</p><p>Create an account to read the full story.</p>`;
     expect(isPartial(document, [], medium, 128)).toBe(true);
+  });
+
+  it("leaves a free article's own last words", () => {
+    const html = `<p>${words(300)}</p><p>Migrations are covered in the rest of this post series.</p>`;
+    expect(readCut(document, [], html, 310)).toEqual({ partial: false, prompt: false });
+    expect(readCut(document, [notFree], html, 310)).toEqual({ partial: true, prompt: true });
+  });
+
+  it("calls the last words a prompt only when something else agrees", () => {
+    const html = `<p>${words(300)}</p><p>Subscribe to continue reading.</p>`;
+    expect(readCut(document, [], html, 304)).toEqual({ partial: true, prompt: false });
+    document.body.innerHTML = '<div class="paywall">Subscribe for unlimited access.</div>';
+    expect(readCut(document, [], html, 304)).toEqual({ partial: true, prompt: true });
   });
 
   it("takes a sign-in invitation as a cut only on a page that is not free", () => {

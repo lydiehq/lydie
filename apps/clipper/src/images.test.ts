@@ -109,6 +109,16 @@ describe("remoteImages", () => {
     ]);
   });
 
+  it("leaves every kind of code alone", () => {
+    const markdown = [
+      "- do\n\n  ```\n  ![a](https://e.example.com/a.png)\n  ```",
+      "``  ` ![b](https://e.example.com/b.png) ``",
+      "> ~~~\n> ![c](https://e.example.com/c.png)\n> ~~~",
+      "- see ![d](https://e.example.com/d.png)",
+    ].join("\n\n");
+    expect(remoteImages(markdown)).toEqual(["https://e.example.com/d.png"]);
+  });
+
   it("takes at most the cap", () => {
     const markdown = Array.from({ length: 30 }, (_, i) => `![](https://e.example.com/${i}.jpg)`);
     expect(remoteImages(markdown.join("\n\n"))).toHaveLength(MAX_IMAGES);

@@ -98,7 +98,7 @@ function fromClasses(el: Element): string {
       return SCOPES[scope] ?? normalise(scope.replace(/^(?:source|text)-/, "").split("-")[0] ?? "");
     }
     // `brush: js` (SyntaxHighlighter, MDN), as one token or two.
-    if (/^brush:/.test(token)) return normalise(token.slice(6) || (tokens[i + 1] ?? ""));
+    if (token.startsWith("brush:")) return normalise(token.slice(6) || (tokens[i + 1] ?? ""));
     const prefixed = /^(?:language|lang|highlight|brush|syntax)-(.+)$/.exec(token);
     if (prefixed?.[1] && prefixed[1] !== "source") {
       const name = normalise(prefixed[1]);
@@ -131,6 +131,13 @@ export function blockLanguage(pre: Element): string {
   return found;
 }
 
+// Code's text, where some sites break lines with <br> (textContent drops those).
+export function codeText(node: Node): string {
+  const copy = node.cloneNode(true) as ParentNode & Node;
+  for (const br of [...copy.querySelectorAll("br")]) br.replaceWith("\n");
+  return copy.textContent ?? "";
+}
+
 // Code editors (CodeMirror 6 and 5) draw a line per div, which would come out as paragraphs.
 function editorsToBlocks(root: ParentNode): void {
   const doc = (root as Node).ownerDocument ?? (root as Document);
@@ -160,7 +167,7 @@ export function normaliseCodeBlocks(root: ParentNode): void {
     const language = blockLanguage(pre);
     const code = doc.createElement("code");
     if (language) code.className = `language-${language}`;
-    code.textContent = pre.textContent ?? "";
+    code.textContent = codeText(pre);
     pre.replaceChildren(code);
     for (const name of [...pre.getAttributeNames()]) pre.removeAttribute(name);
   }

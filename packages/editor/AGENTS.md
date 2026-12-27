@@ -77,7 +77,7 @@ Headless:
   their content); iframes → a linked YouTube thumbnail or a link named by provider, `<video>`/`<audio>`
   → poster or link; lazy images → their real source; `sup`/`sub` → Unicode (x², H₂O), else `x^(…)`;
   checkbox lists → task lists; code language from `language-`/`lang-`/`highlight-source-`/`data-lang`.
-  Images travel through the parse as placeholder text so they stay inline with their links
+  A picture inlined as `data:` leaves only its alt text. Images travel through the parse as placeholder text so they stay inline with their links
   (`[![alt](src)](href)`). Lydie's own HTML (`data-type` elements) passes through unchanged.
 - `contentLineStart(fullWidth)`: the `--editor-content-line-start` value the editor sets (where
   the text column starts; collection embeds line up with it). Share pages set it on their body too.

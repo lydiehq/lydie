@@ -1,6 +1,6 @@
 // YAML frontmatter: split it off the body, read it as properties, and edit single keys without
 // touching the bytes of the others.
-import { isMap, isScalar, parseDocument, stringify } from "yaml";
+import { Document, isMap, isScalar, parseDocument, visit } from "yaml";
 
 export type Properties = Record<string, unknown>;
 
@@ -77,14 +77,14 @@ const YAML_11_SCALAR =
   /^(?:y|n|yes|no|on|off|[-+]?\d[\d_]*(?::[0-5]?\d)+(?:\.\d*)?|[-+]?0b[01_]+|[-+]?\d[\d_]*_[\d_]*(?:\.\d*)?)$/i;
 
 function stringifyPair(key: string, value: unknown, eol: string): string {
-  const quote = typeof value === "string" && YAML_11_SCALAR.test(value);
-  const text = stringify(
-    { [key]: value },
-    {
-      lineWidth: 0,
-      ...(quote ? { defaultStringType: "QUOTE_DOUBLE", defaultKeyType: "PLAIN" } : {}),
+  const doc = new Document({ [key]: value });
+  visit(doc, {
+    Scalar(position, node) {
+      if (position === "key" || typeof node.value !== "string") return;
+      if (YAML_11_SCALAR.test(node.value)) node.type = "QUOTE_DOUBLE";
     },
-  ).replace(/\n$/, "");
+  });
+  const text = doc.toString({ lineWidth: 0 }).replace(/\n$/, "");
   return text.split("\n").join(eol);
 }
 
