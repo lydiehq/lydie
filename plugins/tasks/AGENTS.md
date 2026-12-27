@@ -30,9 +30,9 @@ Registers the page `/tasks`, its row under Home (`ctx.navigation`) and the comma
 shared value views are not in the startup chunk.
 
 - **Add box**: Enter adds a task and keeps the focus. `database.ensureOwned` (with the contract's
-  `TASKS_PLAN`) runs first when there is no collection or a role has lost its property, in the same
-  undo step as `database.createRow`. So undoing the very first task puts the collection in the trash
-  too, and restoring it brings that task back.
+  `TASKS_PLAN`) runs first when there is no collection or a role has lost its property, as a step of
+  its own that is not on the undo stack: undoing the first task takes back the task, and the
+  collection stays.
 - **Open tasks**: an ad-hoc view of the collection, live: every task whose status is not an option of
   the `complete` group (no status counts as open), by due date with undated ones last, then in the
   collection's order. The collection's own filter applies too, its saved views do not. A due date

@@ -72,26 +72,29 @@ const isWhole = (definition: DatabaseDefinition) =>
   );
 
 // `trashedId`: the collection is in the trash, and nothing was added.
-export function addTask(
+export async function addTask(
   backend: Backend,
   definition: DatabaseDefinition | null,
   title: string,
   scope: string,
 ): Promise<{ trashedId: string | null }> {
-  return backend.transaction(
+  let databaseId = definition?.database.id;
+  if (!definition || !isWhole(definition)) {
+    // Off the undo stack: undoing the first task takes the task back, not the collection.
+    const owned = await backend.transaction(
+      "Set up tasks",
+      (ops) => ensure(ops, backend.info.workspaceId),
+      { history: false },
+    );
+    databaseId = owned.definition.database.id;
+    if (owned.state === "trashed") return { trashedId: databaseId };
+  }
+  await backend.transaction(
     "Add task",
-    async (ops) => {
-      let databaseId = definition?.database.id;
-      if (!definition || !isWhole(definition)) {
-        const owned = await ensure(ops, backend.info.workspaceId);
-        databaseId = owned.definition.database.id;
-        if (owned.state === "trashed") return { trashedId: databaseId };
-      }
-      await ops.database.createRow({ databaseId: databaseId!, title });
-      return { trashedId: null };
-    },
+    (ops) => ops.database.createRow({ databaseId: databaseId!, title }),
     { scope },
   );
+  return { trashedId: null };
 }
 
 export function completeTask(

@@ -57,7 +57,12 @@ type Call = { operation: string; input: Record<string, unknown> };
 
 let data: Record<string, unknown[]>;
 let asked: { name: string; params: Record<string, unknown> }[];
-let steps: { label: string; scope: string | undefined; calls: Call[] }[];
+let steps: {
+  label: string;
+  scope: string | undefined;
+  history?: boolean | undefined;
+  calls: Call[];
+}[];
 let ensured: "created" | "trashed";
 let handles: Map<string, unknown>;
 
@@ -88,7 +93,7 @@ const backend = {
   transaction: async (
     label: string,
     fn: (ops: unknown) => Promise<unknown>,
-    options?: { scope?: string },
+    options?: { scope?: string; history?: boolean },
   ) => {
     const calls: Call[] = [];
     const record =
@@ -105,7 +110,7 @@ const backend = {
       },
       doc: { restore: record("restore") },
     });
-    steps.push({ label, scope: options?.scope, calls });
+    steps.push({ label, scope: options?.scope, history: options?.history, calls });
     return result;
   },
 } as unknown as Backend;
@@ -170,10 +175,12 @@ test("the first task makes the collection and the task in one step", async () =>
   fireEvent.change(addBox(), { target: { value: " Buy milk " } });
   fireEvent.keyDown(addBox(), { key: "Enter" });
   expect(addBox().value).toBe("");
-  await waitFor(() => expect(steps).toHaveLength(1));
-  expect(steps[0]!.scope).toBe("tab-1");
-  expect(steps[0]!.calls.map((c) => c.operation)).toEqual(["ensureOwned", "createRow"]);
-  expect(steps[0]!.calls[1]!.input).toEqual({ databaseId: TASKS, title: "Buy milk" });
+  await waitFor(() => expect(steps).toHaveLength(2));
+  expect(steps[0]).toMatchObject({ history: false, calls: [{ operation: "ensureOwned" }] });
+  expect(steps[1]).toMatchObject({ scope: "tab-1", history: undefined });
+  expect(steps[1]!.calls).toEqual([
+    { operation: "createRow", input: { databaseId: TASKS, title: "Buy milk" } },
+  ]);
 });
 
 test("open tasks are those without a status of the complete group, by due date", () => {
