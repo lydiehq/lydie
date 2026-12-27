@@ -21,6 +21,28 @@ export const CAPTURE_MARKDOWN_MAX = 200_000;
 
 export const MAX_CAPTURE_ATTACHMENTS = 20;
 
+// Refinements, not a schema of its own: the JSON Schema keeps its reference to Properties, which
+// the agent tool list has room for.
+const CaptureProperties = Properties.refine(
+  (p) => Object.keys(p).length <= 32,
+  "At most 32 properties",
+)
+  .refine(
+    (p) => Object.keys(p).every((key) => key.length <= 100),
+    "A property's key can be at most 100 characters",
+  )
+  .refine(
+    (p) =>
+      Object.values(p)
+        .flat()
+        .every((value) => typeof value !== "string" || value.length <= 2000),
+    "A property's text can be at most 2,000 characters",
+  )
+  .refine(
+    (p) => Object.values(p).every((value) => !Array.isArray(value) || value.length <= 50),
+    "A property's list can have at most 50 items",
+  );
+
 // A file of a titled capture, its bytes already stored under their SHA-256.
 export const CaptureAttachment = z
   .object({
@@ -59,9 +81,10 @@ export const inboxCapture = defineOperation({
         .max(4096)
         .optional(),
       type: CaptureType.optional().describe("What a titled capture is (its Type property)."),
-      properties: Properties.refine((p) => Object.keys(p).length <= 32, "At most 32 properties")
-        .optional()
-        .describe("More properties, by frontmatter key (e.g. Site, Author, Published)."),
+      properties: CaptureProperties.optional().describe(
+        "More properties, by frontmatter key (e.g. Site, Author, Published): at most 32, text up " +
+          "to 2,000 characters, lists up to 50 items.",
+      ),
       attachments: z
         .array(CaptureAttachment)
         .max(MAX_CAPTURE_ATTACHMENTS)

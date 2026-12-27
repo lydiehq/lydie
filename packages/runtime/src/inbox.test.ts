@@ -269,6 +269,48 @@ describe("inbox.capture (LYD-385)", () => {
     expect((await typeOf()).config.options).toEqual(options);
   });
 
+  it("undoing the capture that added a type's option leaves the options alone", async () => {
+    const { runtime } = setup();
+    const first = await runtime.ops.inbox.capture({ workspaceId: WS, markdown: "x", title: "A" });
+    const typeOf = async () =>
+      (await runtime.ops.database.get({ id: first.inboxId })).properties.find(
+        (p) => p.name === "Type",
+      )!;
+    const names = async () => (await typeOf()).config.options!.map((o) => o.name);
+    const type = await typeOf();
+    const video = type.config.options!.find((o) => o.name === "video")!;
+    await runtime.ops.database.deleteOption({ propertyId: type.id, optionId: video.id });
+
+    const capture = { workspaceId: WS, markdown: "x", title: "A video", type: "video" as const };
+    const undone = await runtime.ops.inbox.capture(capture);
+    await runtime.execute(
+      "database.addOption",
+      { propertyId: type.id, option: { name: "podcast", color: "green" } },
+      { history: false },
+    );
+    expect(await runtime.history.undo()).toBe(true);
+    const page = await runtime.ops.doc.get({ id: undone.documentId });
+    expect(page.document.deletedAt).not.toBeNull();
+    expect(await names()).toContain("podcast");
+
+    await runtime.ops.inbox.capture(capture);
+    expect((await names()).filter((name) => name === "video")).toHaveLength(1);
+    expect(await names()).toContain("podcast");
+  });
+
+  it("refuses property values past the capture's limits, writing nothing", async () => {
+    const { runtime, ports } = setup();
+    const capture = (properties: Record<string, string | string[]>) =>
+      runtime.ops.inbox.capture({ workspaceId: WS, markdown: "x", title: "A", properties });
+    await expect(capture({ Site: "x".repeat(2001) })).rejects.toThrow("2,000 characters");
+    await expect(capture({ Tags: ["x".repeat(2001)] })).rejects.toThrow("2,000 characters");
+    await expect(capture({ Tags: Array(51).fill("x") })).rejects.toThrow("50 items");
+    await expect(capture({ ["k".repeat(101)]: "x" })).rejects.toThrow("100 characters");
+    expect(ports.state.oplog).toEqual([]);
+    const largest = { ["k".repeat(100)]: "x".repeat(2000), Tags: Array(50).fill("x") };
+    expect((await capture(largest)).created).toBe(true);
+  });
+
   it("a capture with a type still saves when the inbox has no Type property", async () => {
     const { runtime } = setup();
     const first = await runtime.ops.inbox.capture({ workspaceId: WS, markdown: "x", title: "A" });

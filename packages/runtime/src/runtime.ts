@@ -120,11 +120,11 @@ export type MutationContext = BaseContext & {
   // input of the operation. The upload queue still gets the real input.
   journal?(input: Record<string, unknown>): void;
   // Run another mutation inside this transaction (composite operations only). It is logged on its
-  // own; the composite is not.
+  // own; the composite is not. `keep`: undoing the composite leaves this step's change in place.
   exec(
     op: string,
     input: unknown,
-    options?: { rewrite?: SchemaRewrite; undo?: boolean },
+    options?: { rewrite?: SchemaRewrite; undo?: boolean; keep?: boolean },
   ): Promise<unknown>;
   // Run after the transaction commits (side effects that cannot roll back, e.g. deleting bytes).
   afterCommit(fn: () => void | Promise<void>): void;
@@ -393,6 +393,7 @@ export function createRuntime<R extends Registry = Operations>(
   type ApplyOptions = {
     rewrite?: SchemaRewrite | undefined;
     undo?: boolean | undefined;
+    keep?: boolean | undefined;
     prepared?: Prepared;
   };
 
@@ -470,6 +471,8 @@ export function createRuntime<R extends Registry = Operations>(
         pinned = { ...pinned, ...values };
       },
       inverse(stepOp, stepInput, stepOptions) {
+        // Journaled with no steps rather than null, which would make the whole undo step impossible.
+        if (applyOptions.keep) return;
         steps.push({
           op: stepOp,
           input: stepInput,
@@ -485,7 +488,14 @@ export function createRuntime<R extends Registry = Operations>(
           throw new LydieError("internal", `${op.id} is not composite and cannot run ${subId}`);
         }
         const undo = execOptions?.undo ?? applyOptions.undo;
-        return apply(frame, subId, subInput, { ...execOptions, ...(undo ? { undo } : {}) }, true);
+        const keep = execOptions?.keep ?? applyOptions.keep;
+        return apply(
+          frame,
+          subId,
+          subInput,
+          { ...execOptions, ...(undo ? { undo } : {}), ...(keep ? { keep } : {}) },
+          true,
+        );
       },
       afterCommit(fn) {
         frame.afterCommit.push(fn);

@@ -62,6 +62,8 @@ CaptureAttachment, MAX_CAPTURE_ATTACHMENTS // inbox.capture's `attachments` (≤
                                           // captures only, filenames unique ignoring case):
                                           // { filename, contentType, size, sha256 }, bytes
                                           // stored first (hosted: the core's inbox.prepareUpload)
+                                          // its `properties`: at most 32, keys ≤ 100 characters,
+                                          // text ≤ 2,000, lists ≤ 50 items
 encodeClipperKey(c), decodeClipperKey(key) → ClipperConnection | null
                                           // "lydie-clip:" + base64url {v:1, apiUrl, workspaceId,
                                           // token}: the web clipper's key (src/clipper-key.ts)
