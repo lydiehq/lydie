@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { affected } from "./test-affected";
+import { affected, commands } from "./test-affected";
 
 const all = [
   { name: "@lydie/contract", dir: "packages/contract", deps: [] },
@@ -23,4 +23,12 @@ describe("affected", () => {
   ])("%s", (_, changed, expected) => {
     expect(affected(changed, all)).toEqual(expected);
   });
+});
+
+test("a selection of packages also runs the tests in scripts/, which read every package", () => {
+  expect(commands(["@lydie/store"])).toEqual([
+    ["bun", "test", "--timeout", "30000", "./scripts"],
+    ["bun", "run", "--filter=@lydie/store", "test"],
+  ]);
+  expect(commands("all")).toEqual([["bun", "run", "test"]]);
 });
