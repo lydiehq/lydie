@@ -1294,6 +1294,14 @@ describe("page icons and quick capture", () => {
       .filter({ hasText: "Rocket" })
       .locator("[data-page-icon='doodle:spiral:blue'] svg[data-doodle=spiral]")
       .waitFor();
+    // From the row's menu in the tree, for a page that is not the open one: the same picker beside
+    // the menu. A pick closes both.
+    await treeItem(page, "Mission").click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Icon" }).hover();
+    await picker.getByRole("searchbox", { name: "Search icons" }).fill("rocket");
+    await picker.getByRole("option", { name: "Rocket", exact: true }).first().click();
+    await treeItem(page, "Mission").locator("[data-page-icon^='mingcute:rocket']").waitFor();
+    await page.getByRole("menu").waitFor({ state: "detached" });
   });
 
   test("quick capture appends to the inbox", async () => {

@@ -1,10 +1,16 @@
 import { useRef } from "react";
 import type { ReactNode } from "react";
-import { Menu as AriaMenu, Popover as AriaPopover } from "react-aria-components";
+import {
+  Dialog as AriaDialog,
+  Menu as AriaMenu,
+  Popover as AriaPopover,
+  SubmenuTrigger,
+} from "react-aria-components";
 import { createPortal } from "react-dom";
 
 import { Separator } from "../layout/Separator";
 import { MenuItem } from "./Menu";
+import { Popover } from "./Popover";
 
 export type ContextMenuItem =
   | { type: "separator"; id: string }
@@ -16,6 +22,9 @@ export type ContextMenuItem =
       danger?: boolean;
       disabled?: boolean;
       shortcut?: ReactNode;
+      // The item opens this beside the menu instead of acting (a picker, say). `close` closes
+      // the whole menu.
+      submenu?: (close: () => void) => ReactNode;
     };
 
 type Props = {
@@ -70,8 +79,9 @@ export function ContextMenu({ position, items, onAction, onClose, label = "Actio
           disabledKeys={items.filter((i) => "label" in i && i.disabled).map((i) => i.id)}
           className="max-h-[inherit] scroll-fade-b overflow-auto p-1 outline-none"
         >
-          {items.map((item) =>
-            "label" in item ? (
+          {items.map((item) => {
+            if (!("label" in item)) return <Separator key={item.id} className="mx-1 my-1" />;
+            const row = (
               <MenuItem
                 key={item.id}
                 id={item.id}
@@ -84,10 +94,22 @@ export function ContextMenu({ position, items, onAction, onClose, label = "Actio
                   <span className="ml-4 text-xs text-gray-400">{item.shortcut}</span>
                 )}
               </MenuItem>
-            ) : (
-              <Separator key={item.id} className="mx-1 my-1" />
-            ),
-          )}
+            );
+            if (!item.submenu) return row;
+            return (
+              <SubmenuTrigger key={item.id}>
+                {row}
+                <Popover placement="right top">
+                  <AriaDialog
+                    aria-label={item.label}
+                    className="max-h-[inherit] overflow-y-auto overscroll-contain p-2 outline-none"
+                  >
+                    {item.submenu(onClose)}
+                  </AriaDialog>
+                </Popover>
+              </SubmenuTrigger>
+            );
+          })}
         </AriaMenu>
       </AriaPopover>
     </>
