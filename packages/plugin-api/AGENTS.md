@@ -430,7 +430,8 @@ PropertyEditor({ property: PropertyLike, value, related?, initialText?, rowId?, 
   // page's own value (a tag) has "Delete from every page", `doc.deletePropertyValue` after a
   // confirmation with the number of pages). Needs the host above it
 OptionList({ property })   // a select, multi-select or status property's options in their order,
-  // which sorting and grouping follow: drag (or the up and down buttons), rename, recolour, add,
+  // which sorting and grouping follow: drag (the option follows the pointer and the others glide
+  // aside, as a dragged tab; no drop line), the up and down buttons, rename, recolour, add,
   // delete (always shown; the arrows on hover); a status by group, moved between groups too. Each change is an operation. In the
   // column's menu and the properties panel's
 EditorPopover({ anchor, label, cover /* anchor height */, onClose, fill?, strong?, nonModal? })
