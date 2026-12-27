@@ -285,7 +285,7 @@ belowBase(base, pathname)
   the panel opens and closes: it sits over the end of the top-right tab row, or of the open
   panel's own row, and both leave it room (`panelToggleRoom`). As in Linear, the sidebar's
   top differs by frame: with a drawn title bar (`inset.custom`, macOS desktop) a row of its own
-  holds the window buttons above the workspace row; otherwise (web, native frame) the workspace
+  holds the window buttons above the workspace row; otherwise (web, native frame, full screen) the workspace
   row is level with the tab row. Search (the command palette) and New document are rows in the
   sidebar (`ActionRow` in `Sidebar.tsx`) with their shortcuts at the end, grouped under a leading
   section that is itself a row (Home). While any command has `newMenu`, hovering "New document"
