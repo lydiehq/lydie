@@ -123,6 +123,13 @@ belowBase(base, pathname)
   that show them before the write commits (`patchers` in `local.ts`); the store's emission replaces
   the patch, a failure restores the real rows. Undo/redo wait for in-flight operations, so Cmd+Z
   right after an action undoes that action.
+- **First screen** (`Host.firstScreen(limitMs = 600)`): resolves once the window as it starts has
+  what it reads: a navigation still held has landed, the focused page's `ViewDef.preload` has
+  resolved, and no running live query is without its first result (`Backend.pendingReads`) for two
+  frames in a row, since a result paints a frame after it arrives and what it paints reads more.
+  Whoever mounts `LydieApp` keeps it transparent until then (the web shell, over its boot frame),
+  so a reload shows the sidebar, the tabs and the page at once instead of part by part. Lazy
+  chunks and the network are not waited for. Test: "the first screen waits…" in `shell.test.tsx`.
 - **Held navigation** (`whenReady` in `host/host.ts`, after TanStack Router's loaders and pending
   threshold): `open` (replace, tab) calls the target view's `ViewDef.preload`. When it
   returns a promise, the layout changes once it resolves or after `holdMs` (150), so the page on

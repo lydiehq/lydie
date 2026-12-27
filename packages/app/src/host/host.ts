@@ -142,6 +142,10 @@ export type Host = {
   // `app.open`, and whether the page landed or was dropped (a held page the next action replaced,
   // a page being created that failed). `settled` runs before the action that dropped it applies.
   open(path: TabPath, options?: OpenOptions, settled?: (outcome: Navigation) => void): void;
+  // Resolves once the window as it starts has what it reads (the focused page's preload, then
+  // every live query the mounted app runs), or after `limitMs`. Whoever mounts the app keeps it
+  // out of sight until then, so it appears whole instead of part by part.
+  firstScreen(limitMs?: number): Promise<void>;
   subscribeLayout: (listener: () => void) => () => void;
   getLayout: () => Layout;
   // In a browser tab the window has a history of its own (the address bar's): Back and Forward
@@ -207,6 +211,17 @@ function inKeyedWidget(target: EventTarget | null): boolean {
 
 // How long the second key of a sequence ("G", then "H") may take.
 const SEQUENCE_MS = 1500;
+
+// A hidden window gets no frames, and tests may have none.
+function nextFrame(): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, 50);
+    globalThis.requestAnimationFrame?.(() => {
+      clearTimeout(timer);
+      resolve();
+    });
+  });
+}
 
 const MODIFIER_KEYS = new Set(["Shift", "Control", "Alt", "Meta", "CapsLock", "Fn"]);
 
@@ -315,6 +330,29 @@ export function createHost(options: HostOptions): Host {
     if (!hold.after) return load();
     setHeld(mine);
     hold.after.then(load, mine.drop);
+  };
+
+  const firstScreen = (limitMs = 600): Promise<void> => {
+    const read = async () => {
+      if (held) {
+        await new Promise<void>((resolve) => {
+          const check = () => {
+            if (held) return;
+            heldListeners.delete(check);
+            resolve();
+          };
+          heldListeners.add(check);
+        });
+      }
+      const path = activeTab()?.path;
+      if (path) await Promise.resolve(preloadOf(path)).catch(() => {});
+      // A result is painted a frame after it arrives, and what it paints reads more.
+      for (let quiet = 0; quiet < 2;) {
+        await nextFrame();
+        quiet = (backend.pendingReads?.() ?? 0) === 0 ? quiet + 1 : 0;
+      }
+    };
+    return Promise.race([read(), new Promise<void>((resolve) => setTimeout(resolve, limitMs))]);
   };
 
   const dispatch = (action: LayoutAction) => {
@@ -1339,6 +1377,7 @@ export function createHost(options: HostOptions): Host {
     mac,
     dispatch,
     open,
+    firstScreen,
     subscribeLayout: (listener) => layout.subscribe(listener),
     getLayout: () => layout.getState(),
     attachWindowHistory(history) {
