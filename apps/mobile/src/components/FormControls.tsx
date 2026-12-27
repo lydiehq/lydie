@@ -70,6 +70,8 @@ export function ChoiceRow({ mark, title, detail, selected = false, onPress }: Ro
   return (
     <Pressable
       accessibilityRole="button"
+      // Without the mark's letter and the tick.
+      accessibilityLabel={[title, detail].filter(Boolean).join(", ")}
       accessibilityState={{ selected }}
       onPress={onPress}
       style={({ pressed }) => [styles.row, pressed && { backgroundColor: colors.pressed }]}

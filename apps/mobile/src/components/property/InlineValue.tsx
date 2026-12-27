@@ -1,6 +1,6 @@
 import type { DatabaseProperty, PropertyValue } from "@lydie/contract";
 import { useEffect, useRef, useState } from "react";
-import { Alert, AppState, StyleSheet, TextInput } from "react-native";
+import { Alert, AppState, Pressable, StyleSheet, Text, TextInput } from "react-native";
 import type { KeyboardTypeOptions } from "react-native";
 
 import { collectionProbeHooks } from "@/core/collection-probe-hooks";
@@ -88,10 +88,25 @@ export function InlineValue({ pageId, property, value, shown, onWrite, alone = f
     };
   }, []);
 
+  // A field of several lines has no ellipsis: at rest a long text would show parts of two lines.
+  const resting = draft ?? shown;
+  if (property.type === "text" && !alone && !editing && resting)
+    return (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`${property.name}: ${resting}`}
+        onPress={() => setEditing(true)}
+        style={styles.resting}
+      >
+        <Text numberOfLines={1} style={[styles.words, { color: colors.text }]}>
+          {resting}
+        </Text>
+      </Pressable>
+    );
   return (
     <TextInput
       accessibilityLabel={property.name}
-      autoFocus={alone}
+      autoFocus={alone || editing}
       value={draft ?? (editing ? fieldText(value) : shown)}
       placeholder="Empty"
       placeholderTextColor={colors.tertiary}
@@ -122,6 +137,8 @@ export function InlineValue({ pageId, property, value, shown, onWrite, alone = f
 
 const styles = StyleSheet.create({
   field: { flex: 1, fontSize: 15, lineHeight: 20, padding: 0 },
+  words: { fontSize: 15, lineHeight: 20 },
+  resting: { flex: 1, alignSelf: "stretch", justifyContent: "center" },
   line: { maxHeight: 24 },
   editing: { maxHeight: 160 },
   alone: {

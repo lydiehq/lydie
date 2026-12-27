@@ -130,6 +130,18 @@ export function CollectionScreen({ definition, head, readOnly = false, onScrolle
     );
   return (
     <>
+      {/* Before the bars: the system fades what scrolls under them for the first native view. */}
+      {view.type === "board" && grouped ? (
+        <CollectionBoard key={view.id} {...shown} readOnly={readOnly} onAdd={onAdd} />
+      ) : view.type === "calendar" ? (
+        <CollectionCalendar key={view.id} {...shown} readOnly={readOnly} />
+      ) : view.type === "chart" ? (
+        <CollectionChart key={view.id} {...shown} />
+      ) : view.type === "table" ? (
+        <CollectionTable key={view.id} {...shown} readOnly={readOnly} onAdd={onAdd} />
+      ) : (
+        <CollectionList key={view.id} {...shown} readOnly={readOnly} onAdd={onAdd} />
+      )}
       <Stack.SearchBar
         placeholder="Search"
         hideWhenScrolling={false}
@@ -150,17 +162,6 @@ export function CollectionScreen({ definition, head, readOnly = false, onScrolle
           {templateMenu}
           {newButton}
         </Stack.Toolbar>
-      )}
-      {view.type === "board" && grouped ? (
-        <CollectionBoard key={view.id} {...shown} readOnly={readOnly} onAdd={onAdd} />
-      ) : view.type === "calendar" ? (
-        <CollectionCalendar key={view.id} {...shown} readOnly={readOnly} />
-      ) : view.type === "chart" ? (
-        <CollectionChart key={view.id} {...shown} />
-      ) : view.type === "table" ? (
-        <CollectionTable key={view.id} {...shown} readOnly={readOnly} onAdd={onAdd} />
-      ) : (
-        <CollectionList key={view.id} {...shown} readOnly={readOnly} onAdd={onAdd} />
       )}
     </>
   );

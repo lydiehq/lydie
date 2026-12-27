@@ -14,6 +14,7 @@ import { useOpenPage } from "@/components/use-open-page";
 import { useDefinition } from "@/core/collection-hooks";
 import { markOpen } from "@/core/open-marks";
 import { titleGoneAt } from "@/core/page-cover";
+import { indexCollections } from "@/core/page-kind";
 import { useCore, useLive } from "@/core/react";
 import { useTheme } from "@/theme";
 
@@ -32,6 +33,9 @@ export default function HostedPageScreen() {
   // A collection's rows, which can be thousands, belong to its views.
   const isPlain = !collection.isLoading && !definition;
   const pages = useLive(isPlain ? queries.children(workspaceId, id) : null);
+  const collections = indexCollections(
+    useLive(pages.data.length > 0 ? queries.databases(workspaceId) : null).data,
+  );
   const access = useLive(queries.myAccess(id)).data[0]?.level;
   const page = data[0] && !data[0].document.deletedAt ? data[0].document : null;
   const [titleGone, setTitleGone] = useState(false);
@@ -90,7 +94,14 @@ export default function HostedPageScreen() {
   const children =
     page && pages.data.length > 0
       ? pages.data.map((child) => (
-          <PageRow key={child.id} page={child} onPrepare={prepare} onOpen={open} menu />
+          <PageRow
+            key={child.id}
+            page={child}
+            collection={collections.has(child.id)}
+            onPrepare={prepare}
+            onOpen={open}
+            menu
+          />
         ))
       : null;
 

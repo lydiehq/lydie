@@ -193,7 +193,11 @@ function Calendar({
         <View>
           {head}
           <View style={styles.bar}>
-            <Text accessibilityRole="header" style={[styles.month, { color: colors.text }]}>
+            <Text
+              accessibilityRole="header"
+              maxFontSizeMultiplier={1.4}
+              style={[styles.month, { color: colors.text }]}
+            >
               {monthLabel(day)}
             </Text>
             <Step
@@ -207,7 +211,9 @@ function Calendar({
               onPress={() => pick(today)}
               style={styles.today}
             >
-              <Text style={[styles.todayText, { color: colors.text }]}>Today</Text>
+              <Text maxFontSizeMultiplier={1.4} style={[styles.todayText, { color: colors.text }]}>
+                Today
+              </Text>
             </Pressable>
             <Step
               icon={{ ios: "chevron.right", android: "chevron_right" }}

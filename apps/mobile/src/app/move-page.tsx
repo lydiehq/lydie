@@ -2,7 +2,7 @@ import { isSheet } from "@lydie/contract";
 import { queries } from "@lydie/store";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
-import { FlatList, StyleSheet, Text, TextInput, View } from "react-native";
+import { FlatList, StyleSheet, Text, TextInput } from "react-native";
 
 import { alertFailure } from "@/components/alert-failure";
 import { PageRow } from "@/components/PageRow";
@@ -15,10 +15,13 @@ import { findPages } from "@/core/find-pages";
 import type { FoundPage } from "@/core/find-pages";
 import { movePage } from "@/core/page-actions";
 import { createPageTree } from "@/core/page-tree";
+import type { TreeItem } from "@/core/page-tree";
 import { useCore, useLive } from "@/core/react";
 import { useTheme } from "@/theme";
 
 const nothing = () => {};
+
+type Listed = TreeItem | { kind: "hit"; key: string; hit: FoundPage };
 
 // The tree, to pick where a page goes.
 export default function MovePageScreen() {
@@ -73,95 +76,86 @@ export default function MovePageScreen() {
     if (page) collectionProbeHooks()?.movingPage({ pageId: id, pick });
   });
 
-  const search = (
-    <TextInput
-      accessibilityLabel="Search pages"
-      placeholder="Search pages"
-      placeholderTextColor={colors.secondary}
-      selectionColor={colors.text}
-      autoCorrect={false}
-      clearButtonMode="while-editing"
-      onChangeText={(typed) => setText(typed.trim())}
-      style={[styles.search, { color: colors.text, backgroundColor: colors.pressed }]}
-    />
-  );
-  const listed = {
-    contentInsetAdjustmentBehavior: "automatic",
-    automaticallyAdjustKeyboardInsets: true,
-    keyboardShouldPersistTaps: "handled",
-    contentContainerStyle: styles.list,
-  } as const;
+  // Not into the page itself, what is in it, or a sheet and its rows.
+  const refused = ({ id: other, place }: FoundPage) =>
+    other === id ||
+    sheets.has(other) ||
+    (place?.above.some((crumb) => crumb.id === id || sheets.has(crumb.id)) ?? false);
+  const listed: Listed[] = text
+    ? found.filter((each) => !refused(each)).map((hit) => ({ kind: "hit", key: hit.id, hit }))
+    : [...items];
 
-  if (text) {
-    // Not into the page itself, what is in it, or a sheet and its rows.
-    const refused = ({ id: other, place }: FoundPage) =>
-      other === id ||
-      sheets.has(other) ||
-      (place?.above.some((crumb) => crumb.id === id || sheets.has(crumb.id)) ?? false);
-    return (
-      <View style={styles.sheet}>
-        {search}
-        <FlatList
-          {...listed}
-          data={found.filter((each) => !refused(each))}
-          keyExtractor={(each) => each.id}
-          renderItem={({ item }) => <Hit page={item} onPrepare={nothing} onOpen={pick} />}
-          ListEmptyComponent={
-            <Text style={[styles.empty, { color: colors.secondary }]}>No pages match “{text}”</Text>
-          }
-        />
-      </View>
-    );
-  }
+  // One list for the tree and what is found, so the field in it keeps the keyboard.
   return (
-    <View style={styles.sheet}>
-      {search}
-      <FlatList
-        {...listed}
-        data={items}
-        keyExtractor={(item) => item.key}
-        ListHeaderComponent={
-          <PickRow
-            label="Top level"
-            selected={page?.parentId === null}
-            onPress={() => pick(null)}
+    <FlatList
+      data={listed}
+      keyExtractor={(item) => item.key}
+      contentInsetAdjustmentBehavior="automatic"
+      automaticallyAdjustKeyboardInsets
+      keyboardShouldPersistTaps="handled"
+      contentContainerStyle={styles.list}
+      ListHeaderComponent={
+        <>
+          <TextInput
+            accessibilityLabel="Search pages"
+            placeholder="Search pages"
+            placeholderTextColor={colors.secondary}
+            selectionColor={colors.text}
+            autoCorrect={false}
+            clearButtonMode="while-editing"
+            onChangeText={(typed) => setText(typed.trim())}
+            style={[styles.search, { color: colors.text, backgroundColor: colors.pressed }]}
           />
-        }
-        renderItem={({ item }) => {
-          if (item.kind === "section")
-            return <SectionHeader section={item.section} onToggle={tree.toggleSection} />;
-          if (item.kind === "empty") return <EmptySection />;
-          if (item.kind === "more")
-            return <ShowMore depth={item.depth} onPress={() => tree.showMore(item.level)} />;
-          if (item.kind === "jump") return null;
-          const { row } = item;
-          return (
-            <PageRow
-              page={row.page}
-              depth={row.depth}
-              collection={row.collection}
-              // The page itself stays closed: it cannot go into what is in it.
-              expanded={row.expandable && row.id !== id ? row.expanded : undefined}
-              disabled={row.id === id || sheets.has(row.id)}
-              onToggle={tree.toggle}
-              onPrepare={nothing}
-              onOpen={pick}
+          {text ? null : (
+            <PickRow
+              label="Top level"
+              selected={page?.parentId === null}
+              onPress={() => pick(null)}
             />
-          );
-        }}
-      />
-    </View>
+          )}
+        </>
+      }
+      renderItem={({ item }) => {
+        if (item.kind === "hit") return <Hit page={item.hit} onPrepare={nothing} onOpen={pick} />;
+        if (item.kind === "section")
+          return <SectionHeader section={item.section} onToggle={tree.toggleSection} />;
+        if (item.kind === "empty") return <EmptySection />;
+        if (item.kind === "more")
+          return <ShowMore depth={item.depth} onPress={() => tree.showMore(item.level)} />;
+        if (item.kind === "jump") return null;
+        const { row } = item;
+        return (
+          <PageRow
+            page={row.page}
+            depth={row.depth}
+            collection={row.collection}
+            // The page itself stays closed: it cannot go into what is in it.
+            expanded={row.expandable && row.id !== id ? row.expanded : undefined}
+            disabled={row.id === id || sheets.has(row.id)}
+            onToggle={tree.toggle}
+            onPrepare={nothing}
+            onOpen={pick}
+          />
+        );
+      }}
+      ListEmptyComponent={
+        text ? (
+          <Text style={[styles.empty, { color: colors.secondary }]}>No pages match “{text}”</Text>
+        ) : null
+      }
+    />
   );
 }
 
 const styles = StyleSheet.create({
-  sheet: { flex: 1, paddingTop: 12 },
   search: {
     fontSize: 17,
     minHeight: 44,
     borderRadius: 10,
     paddingHorizontal: 12,
     marginHorizontal: 12,
+    marginTop: 12,
+    marginBottom: 4,
   },
   list: { paddingTop: 4, paddingBottom: 32 },
   empty: { fontSize: 15, textAlign: "center", marginTop: 32, paddingHorizontal: 20 },

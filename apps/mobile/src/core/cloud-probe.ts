@@ -95,7 +95,9 @@ export async function runCloudProbe(router: ReturnType<typeof useRouter>): Promi
     check("the tree has the server's pages", rows().length > 0 && missing.length === 0, {
       rows: rows().length,
       missing: missing.length,
+      error: core.tree.getSnapshot().error?.message,
     });
+    if (rows().length === 0) throw new Error("Home has no pages");
 
     const page = rows()[0]!;
     const { title } = page.page;
@@ -277,7 +279,8 @@ async function probeEditor(
     const left = await settles(async () => (await markdown()).includes("after the background!"));
     check("leaving the page right after typing loses nothing", left, await markdown());
     await probeEarlyTyping(core, router, api, check);
-    await probeOpenTimes(core, router, api, check);
+    await probeOpenTimes(core, router, api, check, 12);
+    await probeOpenTimes(core, router, api, check, 1500);
     check("the native editor reported no errors", errors.length === 0, errors);
   } finally {
     delete (globalThis as { __plumeProbe?: unknown }).__plumeProbe;
@@ -334,6 +337,8 @@ async function probeEarlyTyping(
       15_000,
       () => "the long page did not sync down",
     );
+    // Opened from its copy it would be there before the first key.
+    await forgetCopy(core, id);
     router.push({ pathname: "/cloud/[id]", params: { id } });
     await until(
       () => opened !== null,
@@ -341,8 +346,13 @@ async function probeEarlyTyping(
       () => "the long page did not open",
     );
     const view: ProbeView = opened!;
+    // The page can be open before its screen is in the window, where nobody can tap it yet.
+    await until(
+      async () => (await view.probe([{ op: "focus" }])).focused,
+      5_000,
+      () => "the long page did not take the keyboard",
+    );
     const typed = await view.probe([
-      { op: "focus" },
       { op: "caret", text: "Line 0 of a long page", at: "end" },
       { op: "press", text: ", at once" },
     ]);
@@ -371,15 +381,26 @@ async function probeEarlyTyping(
   }
 }
 
-// Where the time goes as a long page opens: first from the server, then from its copy on this phone, once
-// with the finger's head start. Milliseconds since the first mark; `native` is what the view measured.
+// Every page is fetched ahead as it arrives: this one is to come from the server when it is opened.
+async function forgetCopy({ store, hosted }: Core, id: string) {
+  await until(
+    async () => (await store.yjs.stored()).includes(id) && !hosted!.isHeld(id),
+    20_000,
+    () => "the page was not fetched ahead",
+  );
+  await store.yjs.clear(id);
+}
+
+// Where the time goes as a page opens: first from the server, then from its copy on this phone, once with
+// the finger's head start, which must be soon enough that nothing says it is loading. Milliseconds since the first mark; `native` is what the view measured.
 async function probeOpenTimes(
   core: Core,
   router: ReturnType<typeof useRouter>,
   api: ApiClient,
   check: (name: string, ok: boolean, detail?: unknown) => void,
+  length: number,
 ) {
-  const lines = Array.from({ length: 1500 }, (_, n) => `Line ${n} of a page that is timed`);
+  const lines = Array.from({ length }, (_, n) => `Line ${n} of a page that is timed`);
   const { id } = await api.post<{ id: string }>("/v1/documents", {
     workspaceId: core.workspaceId,
     parentId: null,
@@ -433,8 +454,13 @@ async function probeOpenTimes(
       15_000,
       () => "the timed page did not sync down",
     );
+    await forgetCopy(core, id);
     const times = { fromServer: await run(0), fromPhone: await run(0), afterPress: await run(100) };
-    check("a long page opens, timed", true, times);
+    // `Skeleton` waits for 150 ms.
+    const shows = [times.fromPhone, times.afterPress].every(
+      ({ pushed = 0, text = Infinity }) => text - pushed < 150,
+    );
+    check(`a page of ${length} blocks opens from its copy with no sign of loading`, shows, times);
   } finally {
     delete hooks.attach;
     await api.request("DELETE", `/v1/documents/${id}`).catch(() => {});

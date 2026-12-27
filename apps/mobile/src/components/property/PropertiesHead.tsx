@@ -63,6 +63,7 @@ export function PropertiesHead({ definition, page, readOnly, limit }: Props) {
       {more > 0 ? (
         <Pressable
           accessibilityRole="button"
+          accessibilityLabel={more === 1 ? "1 more property" : `${more} more properties`}
           onPress={() => router.push({ pathname: "/properties", params: { page: page.id } })}
           style={({ pressed }) => [
             styles.more,

@@ -115,6 +115,7 @@ export function Hit({ page, onPrepare, onOpen }: HitProps) {
   return (
     <Pressable
       accessibilityRole="button"
+      accessibilityLabel={spoken(page)}
       onPressIn={() => onPrepare(page.id)}
       onPress={() => onOpen(page.id)}
       style={({ pressed }) => [
@@ -138,7 +139,7 @@ export function Hit({ page, onPrepare, onOpen }: HitProps) {
             {where}
           </Text>
         ) : null}
-        <Snippet text={page.snippet} />
+        {says(page) ? <Snippet text={page.snippet} /> : null}
       </View>
     </Pressable>
   );
@@ -147,16 +148,24 @@ export function Hit({ page, onPrepare, onOpen }: HitProps) {
 const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
 const plainSnippet = (text: string) => oneLine(text.replace(/<\/?mark>/g, ""));
 
-function spoken({ title, place, snippet }: FoundPage): string {
+// Where only the title matched, the snippet is the title again.
+function says({ title, snippet }: FoundPage): boolean {
+  const plain = plainSnippet(snippet);
+  return plain !== "" && plain !== oneLine(title);
+}
+
+function spoken(page: FoundPage): string {
+  const { title, place } = page;
   const where = place ? placeLine(place) : "";
-  return [title, where && `in ${where}`, plainSnippet(snippet)].filter(Boolean).join(", ");
+  return [title, where && `in ${where}`, says(page) && plainSnippet(page.snippet)]
+    .filter(Boolean)
+    .join(", ");
 }
 
 // The store marks what matched with <mark></mark>.
 function Snippet({ text }: { text: string }) {
   const { colors } = useTheme();
   const plain = oneLine(text);
-  if (!plain) return null;
   return (
     <Text numberOfLines={2} style={[styles.snippet, { color: colors.secondary }]}>
       {plain.split(/<\/?mark>/).map((part, i) =>

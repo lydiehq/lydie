@@ -11,6 +11,7 @@ import { JumpBackIn } from "@/components/JumpBackIn";
 import { PageRow } from "@/components/PageRow";
 import { SearchResults } from "@/components/SearchResults";
 import { EmptySection, SectionHeader, ShowMore } from "@/components/SectionHeader";
+import { closeSwipedRow } from "@/components/SwipeRow";
 import { useOpenPage } from "@/components/use-open-page";
 import { useSettled } from "@/components/use-settled";
 import { homeNotice, newPageSpace } from "@/core/home";
@@ -101,26 +102,7 @@ export default function HomeScreen() {
         onCancelButtonPress={leaveSearch}
         onClose={leaveSearch}
       />
-      {Platform.OS === "ios" ? (
-        <Stack.Toolbar placement="bottom">
-          <Stack.Toolbar.SearchBarSlot />
-          <Stack.Toolbar.Spacer />
-          {newButton}
-        </Stack.Toolbar>
-      ) : (
-        <Stack.Toolbar placement="right">{newButton}</Stack.Toolbar>
-      )}
-      {cloud ? (
-        <Stack.Toolbar placement="left">
-          <Stack.Toolbar.Button
-            icon={Platform.OS === "ios" ? "person.crop.circle" : undefined}
-            accessibilityLabel="Workspaces"
-            onPress={() => router.push("/account")}
-          >
-            {Platform.OS === "ios" ? undefined : "Workspaces"}
-          </Stack.Toolbar.Button>
-        </Stack.Toolbar>
-      ) : null}
+      {/* Before the toolbars: the large title follows the screen's first native view. */}
       {search || searching ? (
         <SearchResults
           text={search}
@@ -134,6 +116,7 @@ export default function HomeScreen() {
           data={rows.length === 0 && status?.awaitingFirstSync ? [] : items}
           keyExtractor={(item) => item.key}
           contentInsetAdjustmentBehavior="automatic"
+          onScrollBeginDrag={closeSwipedRow}
           onLayout={() => {
             if (!isLoading) SplashScreen.hide();
           }}
@@ -168,7 +151,11 @@ export default function HomeScreen() {
             )
           }
           ListHeaderComponent={
-            notice ? (
+            error && items.length > 0 ? (
+              <Text style={[styles.notice, styles.status, { color: colors.secondary }]}>
+                Some of your pages could not be read. {error.message}
+              </Text>
+            ) : notice ? (
               <Pressable
                 accessibilityRole="button"
                 onPress={() => router.push("/account")}
@@ -182,6 +169,7 @@ export default function HomeScreen() {
             isLoading ? null : (
               <Pressable
                 accessibilityRole="button"
+                accessibilityLabel="Trash"
                 onPress={() => router.push("/trash")}
                 style={({ pressed }) => [
                   styles.trash,
@@ -210,6 +198,26 @@ export default function HomeScreen() {
           }
         />
       )}
+      {Platform.OS === "ios" ? (
+        <Stack.Toolbar placement="bottom">
+          <Stack.Toolbar.SearchBarSlot />
+          <Stack.Toolbar.Spacer />
+          {newButton}
+        </Stack.Toolbar>
+      ) : (
+        <Stack.Toolbar placement="right">{newButton}</Stack.Toolbar>
+      )}
+      {cloud ? (
+        <Stack.Toolbar placement="left">
+          <Stack.Toolbar.Button
+            icon={Platform.OS === "ios" ? "person.crop.circle" : undefined}
+            accessibilityLabel="Workspaces"
+            onPress={() => router.push("/account")}
+          >
+            {Platform.OS === "ios" ? undefined : "Workspaces"}
+          </Stack.Toolbar.Button>
+        </Stack.Toolbar>
+      ) : null}
     </>
   );
 }

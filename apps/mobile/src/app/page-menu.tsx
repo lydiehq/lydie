@@ -111,6 +111,7 @@ function ActionRow({ title, icon, color, onPress }: ActionProps) {
   return (
     <Pressable
       accessibilityRole="button"
+      accessibilityLabel={title}
       onPress={onPress}
       style={({ pressed }) => [
         styles.row,

@@ -31,3 +31,23 @@ type Signal = { aborted: boolean; reason?: unknown; throwIfAborted?: () => void 
 (AbortSignal.prototype as Signal).throwIfAborted ??= function (this: Signal) {
   if (this.aborted) throw this.reason ?? new DOMException("Aborted", "AbortError");
 };
+
+// ES2023, which Bun has, so only the app itself shows that Hermes does not. Not enumerable: a
+// `for in` over an array must not find them.
+const copies: Record<string, (this: unknown[], ...args: never[]) => unknown[]> = {
+  toSorted(compare?: (a: unknown, b: unknown) => number) {
+    return this.slice().sort(compare);
+  },
+  toReversed() {
+    return this.slice().reverse();
+  },
+  toSpliced(...args: [number, number, ...unknown[]]) {
+    const copy = this.slice();
+    copy.splice(...args);
+    return copy;
+  },
+};
+for (const [name, value] of Object.entries(copies)) {
+  if (name in Array.prototype) continue;
+  Object.defineProperty(Array.prototype, name, { value, writable: true, configurable: true });
+}

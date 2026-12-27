@@ -67,6 +67,8 @@ export function PageTitle({ page, autoFocus }: Props) {
     <TextInput
       accessibilityLabel="Title"
       autoFocus={autoFocus}
+      // Large already: at the largest sizes long words would break in the middle.
+      maxFontSizeMultiplier={1.6}
       multiline
       scrollEnabled={false}
       submitBehavior="blurAndSubmit"

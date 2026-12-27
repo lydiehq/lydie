@@ -27,6 +27,9 @@ const BUTTON = 76;
 // The row that is open; another one closes it.
 let closeOpen: (() => void) | null = null;
 
+// As the system's lists: scrolling closes the row that is open.
+export const closeSwipedRow = () => closeOpen?.();
+
 // Every row of Home is one, so until a finger moves sideways it is two plain views: no recognizer, no
 // buttons, no animation. That is why it asks for the touch itself and is not the gesture library's.
 export function SwipeRow({ left, right, children }: Props) {

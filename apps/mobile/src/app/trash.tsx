@@ -133,7 +133,7 @@ type EntryProps = {
 function Entry({ entry, busy, onRestore, onDelete }: EntryProps) {
   const { colors } = useTheme();
   const title = entry.title || "Untitled";
-  const inside = entry.descendantCount > 0 ? ` · with ${entry.descendantCount} inside` : "";
+  const inside = entry.descendantCount > 0 ? `, with ${entry.descendantCount} inside` : "";
   return (
     <View style={styles.entry}>
       <View style={styles.text}>
@@ -141,7 +141,11 @@ function Entry({ entry, busy, onRestore, onDelete }: EntryProps) {
           {title}
         </Text>
         <Text numberOfLines={1} style={[styles.detail, { color: colors.secondary }]}>
-          Deleted {new Date(entry.deletedAt).toLocaleString()}
+          Deleted{" "}
+          {new Date(entry.deletedAt).toLocaleDateString(undefined, {
+            month: "short",
+            day: "numeric",
+          })}
           {inside}
         </Text>
       </View>

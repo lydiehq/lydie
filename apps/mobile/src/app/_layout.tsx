@@ -52,6 +52,8 @@ export default function RootLayout() {
   }
   if (state.kind === "opening") return null;
   const { core } = state;
+  // Its own ground: through the system's glass a table's colours smear behind the words.
+  const sheet = { ...SHEET, contentStyle: { backgroundColor: colors.surface } };
   const navigation = {
     ...DefaultTheme,
     dark,
@@ -82,19 +84,19 @@ export default function RootLayout() {
                 <Stack.Screen name="cloud/[id]" options={PAGE} />
               </Stack.Protected>
               <Stack.Screen name="trash" />
-              <Stack.Screen name="property" options={SHEET} />
-              <Stack.Screen name="properties" options={{ ...SHEET, title: "Properties" }} />
-              <Stack.Screen name="page-menu" options={SHEET} />
-              <Stack.Screen name="collection-views" options={{ ...SHEET, title: "Views" }} />
+              <Stack.Screen name="property" options={sheet} />
+              <Stack.Screen name="properties" options={{ ...sheet, title: "Properties" }} />
+              <Stack.Screen name="page-menu" options={sheet} />
+              <Stack.Screen name="collection-views" options={{ ...sheet, title: "Views" }} />
               <Stack.Screen
                 name="collection-filter"
-                options={{ ...SHEET, title: "Filter and sort" }}
+                options={{ ...sheet, title: "Filter and sort" }}
               />
-              <Stack.Screen name="move" options={{ ...SHEET, title: "Move to" }} />
-              <Stack.Screen name="move-page" options={{ ...SHEET, title: "Move to" }} />
+              <Stack.Screen name="move" options={{ ...sheet, title: "Move to" }} />
+              <Stack.Screen name="move-page" options={{ ...sheet, title: "Move to" }} />
               <Stack.Protected guard={cloud !== null}>
-                <Stack.Screen name="account" options={SHEET} />
-                <Stack.Screen name="sign-in" options={{ ...SHEET, sheetAllowedDetents: [1] }} />
+                <Stack.Screen name="account" options={sheet} />
+                <Stack.Screen name="sign-in" options={{ ...sheet, sheetAllowedDetents: [1] }} />
               </Stack.Protected>
             </Stack>
             <UndoBar />

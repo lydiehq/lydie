@@ -54,7 +54,11 @@ plugins/                  Expo config plugins
 - The UI never writes SQL: it calls contract operations through the runtime and reads with
   `@lydie/store` queries. Nothing from `@lydie/app`, `ui`, `plugin-api` or `plugins/*`: DOM code.
 - `src/core/polyfills.ts` is imported first. Add a polyfill there when the core uses something Hermes
-  lacks; do not change the core for it.
+  lacks; do not change the core for it. Bun has more than Hermes (`toSorted`, `toReversed`), so its tests
+  pass on what throws in the app: only a probe shows it.
+- A screen's list comes before its toolbars: the system collapses the large title, and fades what is
+  under the bar, by the screen's first native view. In a sheet too, a list is that view, and a field above
+  it goes in its header.
 - Anything that can be free of React Native is, so `bun test` covers it.
 - Follow the platform: system navigation bars, search, symbols, colour scheme and text size.
 - Two type-check programs: `tsconfig.json` (the app, no DOM) and `tsconfig.test.json` (tests, which use

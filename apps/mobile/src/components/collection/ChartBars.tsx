@@ -17,8 +17,12 @@ export function ChartBars({ marks }: { marks: readonly ChartMark[] }) {
           style={styles.bar}
         >
           <View style={styles.words}>
-            <Text style={[styles.label, { color: colors.text }]}>{mark.label}</Text>
-            <Text style={[styles.value, { color: colors.text }]}>{mark.text}</Text>
+            <Text maxFontSizeMultiplier={2} style={[styles.label, { color: colors.text }]}>
+              {mark.label}
+            </Text>
+            <Text maxFontSizeMultiplier={2} style={[styles.value, { color: colors.text }]}>
+              {mark.text}
+            </Text>
           </View>
           <View style={[styles.track, { backgroundColor: colors.pressed }]}>
             <View
