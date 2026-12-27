@@ -1,0 +1,298 @@
+{
+  "title": "captures",
+  "version": 1,
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "state": {
+      "$ref": "#/$defs/CapturesState"
+    },
+    "action": {
+      "$ref": "#/$defs/CapturesAction"
+    },
+    "effect": {
+      "$ref": "#/$defs/CapturesEffect"
+    }
+  },
+  "required": [
+    "state",
+    "action",
+    "effect"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "CapturesState": {
+      "type": "object",
+      "properties": {
+        "message": {
+          "default": null,
+          "description": "Where nothing waits: how something would come here.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CapturesItem"
+          }
+        },
+        "retry": {
+          "default": null,
+          "description": "What the button says that tries them all again.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "busy": {
+          "type": "boolean"
+        },
+        "widgets": {
+          "default": null,
+          "description": "A switch: `setWidgetTitles`. Null where there are no widgets.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CapturesWidgets"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "message",
+        "items",
+        "retry",
+        "busy",
+        "widgets"
+      ],
+      "additionalProperties": false
+    },
+    "CapturesItem": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string",
+          "description": "Why it is not saved, and where it was to go."
+        },
+        "redirect": {
+          "default": null,
+          "description": "What the button says that saves it here instead.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "reason",
+        "redirect"
+      ],
+      "additionalProperties": false
+    },
+    "CapturesWidgets": {
+      "type": "object",
+      "properties": {
+        "label": {
+          "type": "string"
+        },
+        "note": {
+          "type": "string"
+        },
+        "on": {
+          "type": "boolean"
+        },
+        "enabled": {
+          "type": "boolean",
+          "description": "Off until it is read."
+        }
+      },
+      "required": [
+        "label",
+        "note",
+        "on",
+        "enabled"
+      ],
+      "additionalProperties": false
+    },
+    "CapturesAction": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "retry"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "redirectItem"
+            },
+            "item": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "item"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "deleteItem"
+            },
+            "item": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "item"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "setWidgetTitles"
+            },
+            "on": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "type",
+            "on"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "answer"
+            },
+            "ask": {
+              "type": "string"
+            },
+            "yes": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "type",
+            "ask",
+            "yes"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "CapturesEffect": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "confirm"
+            },
+            "ask": {
+              "type": "string"
+            },
+            "message": {
+              "type": "string"
+            },
+            "detail": {
+              "default": null,
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "confirm": {
+              "type": "string",
+              "description": "What yes is called."
+            },
+            "destructive": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "type",
+            "ask",
+            "message",
+            "detail",
+            "confirm",
+            "destructive"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "toast"
+            },
+            "style": {
+              "$ref": "#/$defs/ToastStyle"
+            },
+            "message": {
+              "type": "string"
+            },
+            "detail": {
+              "default": null,
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "style",
+            "message",
+            "detail"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "ToastStyle": {
+      "type": "string",
+      "enum": [
+        "info",
+        "success",
+        "error"
+      ]
+    }
+  }
+}

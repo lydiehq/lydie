@@ -1,36 +1,29 @@
-import { queries } from "@lydie/store";
-import { useRouter } from "expo-router";
 import { Pressable, StyleSheet, Text, useWindowDimensions } from "react-native";
 
 import { Icon } from "@/components/Icon";
-import { placesOf } from "@/core/find-pages";
-import { useCore, useLive } from "@/core/react";
 import { useTheme } from "@/theme";
 
 // Room for the buttons on both sides of the bar.
 const BESIDE = 104;
 
 type Props = {
-  id: string;
+  // What the page is in.
+  inside: string;
   // The page's own, once it has scrolled under the bar; empty before.
   title: string;
+  onPress: () => void;
 };
 
 // The bar of a page: what the page is in, then its title. Pressed, the way up and the page's actions.
-export function PageHeaderTitle({ id, title }: Props) {
-  const { tree, hosted } = useCore();
-  const router = useRouter();
+export function PageHeaderTitle({ inside, title, onPress }: Props) {
   const { colors } = useTheme();
   const { width } = useWindowDimensions();
-  const place = placesOf(useLive(queries.paths([id])).data, tree).get(id)?.place;
-  if (!place) return null;
-  const inside = place.above.at(-1)?.title ?? place.section ?? (hosted ? "Lydie Cloud" : "Notes");
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={title || `In ${inside}`}
       accessibilityHint="Shows where the page is and what you can do with it"
-      onPress={() => router.push({ pathname: "/page-menu", params: { page: id } })}
+      onPress={onPress}
       style={({ pressed }) => [
         styles.title,
         { maxWidth: width - 2 * BESIDE },

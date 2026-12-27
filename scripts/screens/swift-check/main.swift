@@ -16,6 +16,7 @@ struct Start: Decodable {
 }
 struct Recording: Decodable {
     let name: String
+    let screen: String
     let start: Start
     let steps: [Step]
 }
@@ -50,28 +51,44 @@ func same<T: Codable>(_ value: JSONValue, as type: T.Type, _ place: String) {
     }
 }
 
+// What reads the parts of one screen.
+struct Types {
+    let state: (JSONValue, String) -> Void
+    let action: (JSONValue, String) -> Void
+    let effect: (JSONValue, String) -> Void
+    let read: (JSONValue) throws -> Void
+
+    init<S: Codable, A: Codable, E: Codable>(_ state: S.Type, _ action: A.Type, _ effect: E.Type) {
+        self.state = { same($0, as: state, $1) }
+        self.action = { same($0, as: action, $1) }
+        self.effect = { same($0, as: effect, $1) }
+        read = { _ = try $0.decoded(as: state) }
+    }
+}
 let data = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1]))
 let cases = try JSONDecoder().decode([Case].self, from: data)
 var slowest = (ms: 0.0, name: "")
 for each in cases {
     let recording = each.recording
     var state = recording.start.state
-    same(state, as: CollectionState.self, "\(recording.name) start")
-    for effect in recording.start.effects { same(effect, as: CollectionEffect.self, "\(recording.name) start") }
+    guard let types = screens[recording.screen] else { fatalError("No types for \(recording.screen)") }
+    let name = "\(recording.screen) \(recording.name)"
+    types.state(state, "\(name) start")
+    for effect in recording.start.effects { types.effect(effect, "\(name) start") }
     for (index, step) in recording.steps.enumerated() {
-        let place = "\(recording.name) step \(index)"
-        if let action = step.action { same(action, as: CollectionAction.self, place) }
-        for effect in step.expect.effects { same(effect, as: CollectionEffect.self, place) }
+        let place = "\(name) step \(index)"
+        if let action = step.action { types.action(action, place) }
+        for effect in step.expect.effects { types.effect(effect, place) }
         let begun = DispatchTime.now().uptimeNanoseconds
         try state.apply(step.expect.patches)
-        _ = try state.decoded(as: CollectionState.self)
+        try types.read(state)
         let ms = Double(DispatchTime.now().uptimeNanoseconds - begun) / 1_000_000
         if ms > slowest.ms { slowest = (ms, place) }
         if state != each.states[index] {
             failures += 1
             print("\(place): the patches give another State")
         }
-        same(state, as: CollectionState.self, place)
+        types.state(state, place)
     }
 }
 

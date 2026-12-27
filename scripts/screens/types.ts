@@ -32,6 +32,9 @@ export type Schema = {
 // Handed on as they are: a union without a tag, or a depth no type can say.
 const OPAQUE = new Set(["FilterNode"]);
 
+// "copy-link" as a name: copyLink.
+export const camel = (text: string) =>
+  text.replace(/-(\w)/g, (_, letter: string) => letter.toUpperCase());
 export const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 const refName = (ref: string) => ref.replace("#/$defs/", "");
 const fails = (at: string, why: string): never => {

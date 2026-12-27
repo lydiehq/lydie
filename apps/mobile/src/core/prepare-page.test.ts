@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { pageHeadScreen } from "@lydie/contract/screens";
 import { uuid } from "@lydie/runtime";
 import { queries } from "@lydie/store";
 import { openNodeStore } from "@lydie/store/node";
@@ -10,6 +11,7 @@ import { openNodeStore } from "@lydie/store/node";
 import { assembleCore } from "./core-host";
 import { until } from "./hosted-test-utils";
 import { openLocalWorkspace } from "./local-workspace";
+import { pagePorts, settable } from "./page-ports";
 import { preparePage } from "./prepare-page";
 
 const cleanups: (() => unknown)[] = [];
@@ -47,4 +49,12 @@ test("a pressed row's screen finds the page, and whether it is in a collection, 
   expect(page.getSnapshot().data[0]?.document.title).toBe("Below");
   expect(core.live.definition(id).getSnapshot().isLoading).toBe(false);
   expect(core.live.definition(parentId).getSnapshot().isLoading).toBe(false);
+  const head = pageHeadScreen(id, {
+    ...pagePorts(core, () => ({ me: null, api: null })),
+    views: core.live,
+    context: settable({ me: "local", today: "2027-01-05", names: new Map() }),
+  });
+  await until(() => !core.live.get(queries.paths([id])).getSnapshot().isLoading, "its place");
+  expect(head.state).toMatchObject({ phase: "ready", title: "Below", inside: "Above" });
+  head.close();
 });

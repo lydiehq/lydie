@@ -1,71 +1,59 @@
-import type { DatabaseDefinition, Document } from "@lydie/contract";
-import { useRouter } from "expo-router";
+import type { PageHeadAction, PageHeadState } from "@lydie/contract/screens";
 import { useEffect } from "react";
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 
 import { Icon } from "@/components/Icon";
 import { PropertyRow } from "@/components/property/PropertyRow";
 import { ROW } from "@/components/RowSurface";
-import { useNames, useRow } from "@/core/collection-hooks";
 import { collectionProbeHooks } from "@/core/collection-probe-hooks";
-import { headProperties, valueParts } from "@/core/collection-row";
 import { useTheme } from "@/theme";
 
 const LINE = 44;
 
 type Props = {
-  // The collection the page is in.
-  definition: DatabaseDefinition;
-  page: Document;
-  readOnly: boolean;
-  // How many show at most, the rest being behind "more".
-  limit?: number;
+  pageId: string;
+  state: Pick<PageHeadState, "properties" | "more">;
+  dispatch: (action: PageHeadAction) => void;
 };
 
-export function PropertiesHead({ definition, page, readOnly, limit }: Props) {
-  const router = useRouter();
+export function PropertiesHead({ pageId, state: { properties, more }, dispatch }: Props) {
   const { colors } = useTheme();
   const { fontScale } = useWindowDimensions();
-  const names = useNames();
-  const row = useRow(definition, page);
-  const { shown, more } = headProperties(definition, page, limit);
   const height = Math.round(LINE * Math.max(1, fontScale));
 
   useEffect(() => {
+    if (properties.length === 0) return;
     collectionProbeHooks()?.head({
-      pageId: page.id,
-      height: height * (shown.length + (more > 0 ? 1 : 0)),
-      lines: shown.map((property) => {
-        const parts = valueParts(property, row, names);
-        return `${property.name}: ${parts.map((part) => part.text).join(", ")}`;
-      }),
-      more,
+      pageId,
+      height: height * (properties.length + (more ? 1 : 0)),
+      lines: properties.map(
+        ({ name, values }) => `${name}: ${values.map((value) => value.text).join(", ")}`,
+      ),
+      more: more ? parseInt(more, 10) : 0,
       open(name) {
-        const property = definition.properties.find((p) => p.name === name);
-        if (property)
-          router.push({ pathname: "/property", params: { page: page.id, property: property.id } });
+        const line = properties.find((each) => each.name === name);
+        if (line) dispatch({ type: "pressProperty", property: line.id });
       },
     });
   });
 
-  if (shown.length === 0 && more === 0) return null;
+  if (properties.length === 0 && !more) return null;
   return (
     <View>
-      {shown.map((property) => (
+      {properties.map((line) => (
         <PropertyRow
-          key={property.id}
-          property={property}
-          row={row}
-          names={names}
-          readOnly={readOnly}
+          key={line.id}
+          pageId={pageId}
+          line={line}
+          dispatch={dispatch}
           height={height}
         />
       ))}
-      {more > 0 ? (
+      {more ? (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={more === 1 ? "1 more property" : `${more} more properties`}
-          onPress={() => router.push({ pathname: "/properties", params: { page: page.id } })}
+          accessibilityLabel={more}
+          onPress={() => dispatch({ type: "showProperties" })}
           style={({ pressed }) => [
             styles.more,
             { minHeight: height },
@@ -78,9 +66,7 @@ export function PropertiesHead({ definition, page, readOnly, limit }: Props) {
             weight="medium"
             color={colors.tertiary}
           />
-          <Text style={[styles.moreText, { color: colors.secondary }]}>
-            {more === 1 ? "1 more property" : `${more} more properties`}
-          </Text>
+          <Text style={[styles.moreText, { color: colors.secondary }]}>{more}</Text>
         </Pressable>
       ) : null}
     </View>

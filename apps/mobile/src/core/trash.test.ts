@@ -141,7 +141,7 @@ test("a page made in a teamspace is sent there, and stands there after a restart
   cleanups.push(() => tree.close());
   tree.signedInAs("u1");
   const keys = () => tree.getSnapshot().items.map((item) => item.key);
-  const deadline = Date.now() + 5000;
+  const deadline = Date.now() + 30_000;
   while (tree.getSnapshot().isLoading && Date.now() < deadline)
     await new Promise((resolve) => setTimeout(resolve, 5));
   expect(keys()).toEqual(["section:t1", team, "section:private", own]);

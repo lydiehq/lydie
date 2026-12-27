@@ -27,19 +27,24 @@ crosses the boundary; that part is ours.
 
 Each screen has a folder: `contract.ts` has the schemas, `screen.ts` the driver.
 
-| Screen     | What it is                                                                       |
-| ---------- | -------------------------------------------------------------------------------- |
-| collection | the views of a collection; a `*-body.ts` is the state of each way to draw one    |
-| home       | the page tree in its sections                                                    |
-| pageMenu   | what can be done with a page: a row's menu and swipes, and the sheet over a page |
-| movePage   | picking where a page goes                                                        |
-| trash      | what is in the trash                                                             |
-| search     | the pages to go back to, then what is found                                      |
+| Screens                                | What they are                                                                                                  |
+| -------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| collection                             | the views of a collection; a `*-body.ts` is the state of each way to draw one                                  |
+| collectionViews, viewOptions, moveCard | the sheets over it (`collection-sheets/`): its views, what one shows, a card's column                          |
+| home                                   | the page tree in its sections                                                                                  |
+| pageMenu                               | what can be done with a page: a row's menu and swipes, and the sheet over a page                               |
+| pageHead, pageProperties, editProperty | what stands over a page's text, every property, and the editor of one (`page-head/`). The text is the editor's |
+| movePage, trash, search                | picking where a page goes, what was deleted, the pages to go back to and what is found                         |
+| inbox, comments                        | what others said to the person, and the comments of a page                                                     |
+| workspaces, signIn, deleteAccount      | the account on a phone (`account/`)                                                                            |
+| captures                               | what other apps sent and is not saved yet, and what the widgets show                                           |
 
 A sheet is a screen of its own. So is a row's menu: whatever list shows a page opens `pageMenu` for it
 when it is pressed, so that Home, search and a collection need not each say what a page offers.
 
-`pages/` is what the last five share: the tree, where pages are, moving them, finding them. `PageReads`
+`pages/` is what those over the page tree share: the tree, where pages are, moving them, finding them,
+who wrote something and when. `pages/move-rule.ts` says when a move is refused and when it asks first; the
+web's sidebar and dialogs ask there too (`confirmMove` in @lydie/plugin-api). `PageReads`
 (`pages/reads.ts`) names what they read; an app answers each name with a query of its store
 (`apps/mobile/src/core/page-reads.ts`). `schema.ts` has the parts of contracts that several have: a
 toast, a haptic, a question (`confirm`, answered by the action `answer`).
@@ -64,6 +69,10 @@ toast, a haptic, a question (`confirm`, answered by the action `answer`).
   over (the cells of a table to their columns) say its short `key`, which `createKeys` gives and the
   thing says beside its id. A key is the same for as long as the screen is open and means nothing
   elsewhere: actions and effects have ids. Recording fails when a State says an id more than four times.
+- **What is secret goes in and never comes out.** A password or a code is in the one action that uses it,
+  not in a State or an Effect, and stays in the shell's field until then; a token is not in the contract at
+  all. Recording fails when a State or an Effect says a `password` or `code` that an action had. A shell
+  does not log these actions.
 - **Null and left out are the same.** Swift and Kotlin leave a null out when they write one, so no field
   may mean different things by the two. A field is `nullable().default(null)`, not `optional()`.
 
@@ -113,7 +122,8 @@ this is for updates that bring only one of them.
 `generated/screens/parity.md` has every Action and Effect of every screen, and which app does it. It is
 read from the code (`scripts/screens/ledger.ts`): an app has a screen when it opens its driver, does an
 Effect when its switch over them names it, and an Action when it dispatches it. `scripts/screens/uis.ts`
-says where each app draws a screen, and why it leaves something out. `check:generated` fails when an app
+says where each app draws a screen, which other screen does the same (`elsewhere`), and why it leaves
+something out. `check:generated` fails when an app
 lacks something without a reason, or has a reason for something it does.
 
 The switch over Effects has to be one the compiler holds complete: in TypeScript it ends in `default:

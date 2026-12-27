@@ -1,6 +1,6 @@
 {
  "name": "offline",
- "about": "without the server the titles stand, and the search is done",
+ "about": "without the server the titles stand, and it can be tried again",
  "screen": "search",
  "open": "",
  "context": {
@@ -141,6 +141,7 @@
     }
    ],
    "message": null,
+   "retry": null,
    "create": null
   },
   "effects": []
@@ -205,7 +206,282 @@
       "path": [
        "phase"
       ],
+      "value": "failed"
+     },
+     {
+      "op": "set",
+      "path": [
+       "message"
+      ],
+      "value": "Only what is on this device was searched. Offline"
+     },
+     {
+      "op": "set",
+      "path": [
+       "retry"
+      ],
+      "value": "Try again"
+     }
+    ],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "search",
+    "text": "zebra"
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "text"
+      ],
+      "value": "zebra"
+     },
+     {
+      "op": "set",
+      "path": [
+       "phase"
+      ],
+      "value": "loading"
+     },
+     {
+      "op": "set",
+      "path": [
+       "hits"
+      ],
+      "value": []
+     },
+     {
+      "op": "set",
+      "path": [
+       "message"
+      ],
+      "value": "Searching text…"
+     },
+     {
+      "op": "set",
+      "path": [
+       "retry"
+      ],
+      "value": null
+     }
+    ],
+    "effects": []
+   }
+  },
+  {
+   "do": "wait",
+   "ms": 200,
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "phase"
+      ],
+      "value": "failed"
+     },
+     {
+      "op": "set",
+      "path": [
+       "message"
+      ],
+      "value": "Only what is on this device was searched. Offline"
+     },
+     {
+      "op": "set",
+      "path": [
+       "retry"
+      ],
+      "value": "Try again"
+     },
+     {
+      "op": "set",
+      "path": [
+       "create"
+      ],
+      "value": "New page “zebra”"
+     }
+    ],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "search",
+    "text": "trip"
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "text"
+      ],
+      "value": "trip"
+     },
+     {
+      "op": "set",
+      "path": [
+       "phase"
+      ],
+      "value": "loading"
+     },
+     {
+      "op": "set",
+      "path": [
+       "hits"
+      ],
+      "value": [
+       {
+        "id": "00000000-0000-7000-8000-000000000100",
+        "title": "Trip",
+        "icon": null,
+        "collection": false,
+        "where": "Private",
+        "snippet": []
+       }
+      ]
+     },
+     {
+      "op": "set",
+      "path": [
+       "message"
+      ],
+      "value": "Searching text…"
+     },
+     {
+      "op": "set",
+      "path": [
+       "retry"
+      ],
+      "value": null
+     },
+     {
+      "op": "set",
+      "path": [
+       "create"
+      ],
+      "value": null
+     }
+    ],
+    "effects": []
+   }
+  },
+  {
+   "do": "wait",
+   "ms": 200,
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "phase"
+      ],
+      "value": "failed"
+     },
+     {
+      "op": "set",
+      "path": [
+       "message"
+      ],
+      "value": "Only what is on this device was searched. Offline"
+     },
+     {
+      "op": "set",
+      "path": [
+       "retry"
+      ],
+      "value": "Try again"
+     }
+    ],
+    "effects": []
+   }
+  },
+  {
+   "do": "release",
+   "expect": {
+    "patches": [],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "retry"
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "phase"
+      ],
+      "value": "loading"
+     },
+     {
+      "op": "set",
+      "path": [
+       "message"
+      ],
+      "value": "Searching text…"
+     },
+     {
+      "op": "set",
+      "path": [
+       "retry"
+      ],
+      "value": null
+     }
+    ],
+    "effects": []
+   }
+  },
+  {
+   "do": "wait",
+   "ms": 200,
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "phase"
+      ],
       "value": "ready"
+     },
+     {
+      "op": "list",
+      "path": [
+       "hits"
+      ],
+      "ids": [
+       "00000000-0000-7000-8000-000000000100",
+       "00000000-0000-7000-8000-000000000102"
+      ],
+      "added": [
+       {
+        "id": "00000000-0000-7000-8000-000000000102",
+        "title": "Shopping",
+        "icon": null,
+        "collection": false,
+        "where": null,
+        "snippet": [
+         {
+          "text": "for the ",
+          "marked": false
+         },
+         {
+          "text": "trip",
+          "marked": true
+         }
+        ]
+       }
+      ]
      },
      {
       "op": "set",
@@ -215,6 +491,16 @@
       "value": null
      }
     ],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "retry"
+   },
+   "expect": {
+    "patches": [],
     "effects": []
    }
   }

@@ -33,6 +33,8 @@ export type HostedWorkspace = {
   store: Store;
   runtime: Runtime<Operations>;
   workspaceId: string;
+  // Whose copy it is; the session may be someone else's by now, or nobody's.
+  userId: string;
   status: Observable<SyncStatus>;
   // Changes the server refused, until dismissed.
   rejected: Observable<readonly RejectedChange[]>;
@@ -167,6 +169,7 @@ export async function openHostedWorkspace(options: {
     store,
     runtime: parts.runtime,
     workspaceId,
+    userId: user.id,
     status: parts.status,
     rejected: parts.sync.rejected,
     dismissRejected: () => parts.sync.dismissRejected(),

@@ -1,4 +1,4 @@
-import type { DatabaseDefinition, Document } from "@lydie/contract";
+import type { PageHeadAction, PageHeadState } from "@lydie/contract/screens";
 import { StyleSheet, Text, View } from "react-native";
 
 import { PageCover } from "@/components/PageCover";
@@ -8,39 +8,33 @@ import { PropertiesHead } from "@/components/property/PropertiesHead";
 import { useTheme } from "@/theme";
 
 type Props = {
-  page: Document;
-  collection: boolean;
-  // The collection the page is in, whose properties it has.
-  parent: DatabaseDefinition | undefined;
+  pageId: string;
+  state: PageHeadState;
+  dispatch: (action: PageHeadAction) => void;
   autoFocus: boolean;
-  readOnly?: boolean;
-  // How many properties show at most.
-  limit?: number;
 };
 
-export function PageHead({ page, collection, parent, autoFocus, readOnly = false, limit }: Props) {
+export function PageHead({ pageId, state, dispatch, autoFocus }: Props) {
   const { colors } = useTheme();
+  const { cover, icon, content, canEdit, title } = state;
   return (
     <View>
-      <PageCover page={page} />
+      <PageCover pageId={pageId} cover={cover} />
       <View style={styles.head}>
-        {page.properties.icon ? (
-          <PageMark properties={page.properties} collection={collection} size={40} />
+        {icon ? (
+          <PageMark properties={{ icon }} collection={content === "collection"} size={40} />
         ) : null}
-        {readOnly ? (
-          <Text style={[styles.title, { color: colors.text }]}>{page.title}</Text>
+        {canEdit ? (
+          <PageTitle key={pageId} state={state} dispatch={dispatch} autoFocus={autoFocus} />
         ) : (
-          <PageTitle key={page.id} page={page} autoFocus={autoFocus} />
+          <Text style={[styles.title, { color: colors.text }]}>{title}</Text>
         )}
-        {parent ? (
-          <PropertiesHead
-            key={page.id}
-            definition={parent}
-            page={page}
-            readOnly={readOnly}
-            limit={limit}
-          />
-        ) : null}
+        <PropertiesHead
+          key={`${pageId} properties`}
+          pageId={pageId}
+          state={state}
+          dispatch={dispatch}
+        />
       </View>
     </View>
   );

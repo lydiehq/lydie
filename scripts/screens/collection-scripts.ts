@@ -1,12 +1,12 @@
 import { BLANK } from "@lydie/contract/screens";
 import type { CollectionAction, Script, SeedStep, Step } from "@lydie/contract/screens";
 
-import { WORKSPACE } from "./harness.ts";
+import { WORKSPACE } from "./written.ts";
 
 const uuid = (n: number) => `00000000-0000-7000-8000-${n.toString(16).padStart(12, "0")}`;
 
-const TASKS = uuid(0x10);
-const P = {
+export const TASKS = uuid(0x10);
+export const P = {
   title: uuid(0x20),
   status: uuid(0x21),
   due: uuid(0x22),
@@ -16,7 +16,7 @@ const P = {
   owner: uuid(0x26),
   finish: uuid(0x27),
 };
-const V = {
+export const V = {
   table: uuid(0x30),
   list: uuid(0x31),
   grouped: uuid(0x32),
@@ -25,7 +25,7 @@ const V = {
   chart: uuid(0x35),
   heatmap: uuid(0x36),
 };
-const R = { paint: uuid(0x40), plan: uuid(0x41), buy: uuid(0x42), sand: uuid(0x43) };
+export const R = { paint: uuid(0x40), plan: uuid(0x41), buy: uuid(0x42), sand: uuid(0x43) };
 
 const run = (operation: string, input: unknown, repeat?: number): SeedStep => ({
   operation,
@@ -34,9 +34,9 @@ const run = (operation: string, input: unknown, repeat?: number): SeedStep => ({
 });
 const property = (id: string, name: string, type: string, config: object = {}) =>
   run("database.addProperty", { databaseId: TASKS, id, name, type, config });
-const view = (id: string, name: string, type: string, config: object) =>
+export const view = (id: string, name: string, type: string, config: object) =>
   run("database.createView", { databaseId: TASKS, id, name, type, config });
-const row = (id: string, title: string, values: object) =>
+export const row = (id: string, title: string, values: object) =>
   run("database.createRow", { databaseId: TASKS, id, title, values });
 
 const create = (viewType: string) =>
@@ -73,9 +73,9 @@ const rows: SeedStep[] = [
   row(R.plan, "Plan", { [P.status]: "Doing", [P.due]: "2027-01-04", [P.points]: 3 }),
   row(R.buy, "Buy", { [P.status]: "Todo", [P.due]: "2027-01-06/2027-01-08", [P.points]: 2 }),
 ];
-const tasks = [...schema, ...rows];
+export const tasks = [...schema, ...rows];
 
-const context = {
+export const context = {
   me: "u1",
   today: "2027-01-05",
   names: { u1: "Ada" },

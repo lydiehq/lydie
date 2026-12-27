@@ -4,22 +4,25 @@ import Foundation
 public struct SearchState: Codable, Equatable, Sendable {
     /// What is searched for.
     public var text: String
-    /// Loading until all of the answer is there; what is found meanwhile is in `hits`.
+    /// Loading until all of the answer is there; what is found meanwhile is in `hits`. Failed: some of it could not be searched.
     public var phase: SearchPhase
     public var heading: String?
     /// Of the text before, until something is known of this one, so nothing blinks.
     public var hits: [LydiePageHit]
     /// Under the hits, or in place of them.
     public var message: String?
+    /// What the button says that searches again.
+    public var retry: String?
     /// What the button says that makes a page of the text.
     public var create: String?
 
-    public init(text: String, phase: SearchPhase, heading: String? = nil, hits: [LydiePageHit], message: String? = nil, create: String? = nil) {
+    public init(text: String, phase: SearchPhase, heading: String? = nil, hits: [LydiePageHit], message: String? = nil, retry: String? = nil, create: String? = nil) {
         self.text = text
         self.phase = phase
         self.heading = heading
         self.hits = hits
         self.message = message
+        self.retry = retry
         self.create = create
     }
 }
@@ -28,6 +31,7 @@ public enum SearchPhase: String, Codable, Equatable, Sendable {
     case loading
     case ready
     case empty
+    case failed
     /// One this build does not know.
     case unknown
 
@@ -41,6 +45,7 @@ public enum SearchAction: Codable, Equatable, Sendable {
     case search(Search)
     case pressPage(PressPage)
     case openPage(OpenPage)
+    case retry
     case createPage
     /// One this build does not know.
     case unknown(String)
@@ -77,6 +82,7 @@ public enum SearchAction: Codable, Equatable, Sendable {
         case "search": self = .search(try Search(from: decoder))
         case "pressPage": self = .pressPage(try PressPage(from: decoder))
         case "openPage": self = .openPage(try OpenPage(from: decoder))
+        case "retry": self = .retry
         case "createPage": self = .createPage
         default: self = .unknown(value)
         }
@@ -94,6 +100,8 @@ public enum SearchAction: Codable, Equatable, Sendable {
         case .openPage(let held):
             try container.encode("openPage", forKey: .type)
             try held.encode(to: encoder)
+        case .retry:
+            try container.encode("retry", forKey: .type)
         case .createPage:
             try container.encode("createPage", forKey: .type)
         case .unknown(let value): try container.encode(value, forKey: .type)

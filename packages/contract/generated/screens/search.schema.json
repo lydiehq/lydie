@@ -29,7 +29,7 @@
           "description": "What is searched for."
         },
         "phase": {
-          "description": "Loading until all of the answer is there; what is found meanwhile is in `hits`.",
+          "description": "Loading until all of the answer is there; what is found meanwhile is in `hits`. Failed: some of it could not be searched.",
           "$ref": "#/$defs/SearchPhase"
         },
         "heading": {
@@ -54,6 +54,14 @@
             "null"
           ]
         },
+        "retry": {
+          "default": null,
+          "description": "What the button says that searches again.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "create": {
           "default": null,
           "description": "What the button says that makes a page of the text.",
@@ -69,6 +77,7 @@
         "heading",
         "hits",
         "message",
+        "retry",
         "create"
       ],
       "additionalProperties": false
@@ -78,7 +87,8 @@
       "enum": [
         "loading",
         "ready",
-        "empty"
+        "empty",
+        "failed"
       ]
     },
     "PageHit": {
@@ -194,6 +204,19 @@
           "required": [
             "type",
             "page"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "retry"
+            }
+          },
+          "required": [
+            "type"
           ],
           "additionalProperties": false
         },

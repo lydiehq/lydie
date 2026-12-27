@@ -225,30 +225,16 @@
  "version": 1,
  "start": {
   "state": {
-   "phase": "ready",
-   "message": null,
+   "phase": "failed",
+   "message": "Your pages could not be read. The file is damaged",
    "title": "Lydie Cloud",
-   "notice": {
-    "text": "Some of your pages could not be read. The file is damaged",
-    "pressable": false
-   },
+   "notice": null,
    "inbox": {
     "unread": 0,
     "badge": null
    },
    "canSwitch": true,
-   "sections": [
-    {
-     "id": "private",
-     "kind": "pages",
-     "title": "Private",
-     "collapsed": false,
-     "canAdd": true,
-     "canArrange": true,
-     "message": "No pages yet",
-     "entries": []
-    }
-   ]
+   "sections": []
   },
   "effects": []
  },
@@ -270,6 +256,20 @@
      {
       "op": "set",
       "path": [
+       "phase"
+      ],
+      "value": "ready"
+     },
+     {
+      "op": "set",
+      "path": [
+       "message"
+      ],
+      "value": null
+     },
+     {
+      "op": "set",
+      "path": [
        "title"
       ],
       "value": "Acme"
@@ -277,21 +277,9 @@
      {
       "op": "set",
       "path": [
-       "notice"
-      ],
-      "value": null
-     },
-     {
-      "op": "list",
-      "path": [
        "sections"
       ],
-      "ids": [
-       "t-design",
-       "t-general",
-       "private"
-      ],
-      "added": [
+      "value": [
        {
         "id": "t-design",
         "kind": "pages",
@@ -322,35 +310,27 @@
           "sheet": false
          }
         ]
-       }
-      ]
-     },
-     {
-      "op": "set",
-      "path": [
-       "sections",
-       "private",
-       "message"
-      ],
-      "value": null
-     },
-     {
-      "op": "set",
-      "path": [
-       "sections",
-       "private",
-       "entries"
-      ],
-      "value": [
+       },
        {
-        "kind": "page",
-        "id": "00000000-0000-7000-8000-000000000104",
-        "title": "Diary",
-        "icon": null,
-        "page": "page",
-        "depth": 0,
-        "expanded": null,
-        "sheet": false
+        "id": "private",
+        "kind": "pages",
+        "title": "Private",
+        "collapsed": false,
+        "canAdd": true,
+        "canArrange": true,
+        "message": null,
+        "entries": [
+         {
+          "kind": "page",
+          "id": "00000000-0000-7000-8000-000000000104",
+          "title": "Diary",
+          "icon": null,
+          "page": "page",
+          "depth": 0,
+          "expanded": null,
+          "sheet": false
+         }
+        ]
        }
       ]
      }

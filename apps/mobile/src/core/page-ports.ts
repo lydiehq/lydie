@@ -60,6 +60,10 @@ export const searchPorts = ({
   searchThere: hosted ? (text, limit, signal) => hosted.search(text, limit, signal) : null,
 });
 
+// A map of names reads as {} in JSON.
+const said = (value: unknown) =>
+  JSON.stringify(value, (_, each: unknown) => (each instanceof Map ? [...each] : each));
+
 export type Settable<T> = LiveEntry<T> & { set: (next: T) => void };
 
 // A value the hooks of a screen hand to its driver.
@@ -73,7 +77,7 @@ export function settable<T>(first: T): Settable<T> {
       return () => listeners.delete(listener);
     },
     set(next) {
-      if (JSON.stringify(next) === JSON.stringify(value)) return;
+      if (said(next) === said(value)) return;
       value = next;
       for (const listener of [...listeners]) listener();
     },

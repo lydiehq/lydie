@@ -40,7 +40,7 @@ test("a page found says where it is and has its icon", async () => {
     properties: { icon: "🦓" },
   });
   await runtime.ops.doc.create({ workspaceId, title: "Zebra" });
-  const found: FoundPage[][] = [];
+  const found: (readonly FoundPage[])[] = [];
   await findPages(core, "zebra", (pages) => found.push(pages));
   expect(found[0]!.map(line).sort()).toEqual(["Zebra []", "Zebra crossing [Projects / Website]"]);
   expect(found[0]!.find((p) => p.title === "Zebra crossing")?.properties.icon).toBe("🦓");

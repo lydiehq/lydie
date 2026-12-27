@@ -1,0 +1,43 @@
+import {
+  capturesContract,
+  collectionContract,
+  collectionViewsContract,
+  commentsContract,
+  deleteAccountContract,
+  editPropertyContract,
+  homeContract,
+  inboxContract,
+  moveCardContract,
+  movePageContract,
+  pageHeadContract,
+  pageMenuContract,
+  pagePropertiesContract,
+  searchContract,
+  signInContract,
+  trashContract,
+  viewOptionsContract,
+  workspacesContract,
+} from "@lydie/contract/screens";
+import type { ScreenContract } from "@lydie/contract/screens";
+import type { z } from "zod";
+
+export const contracts: readonly ScreenContract<z.ZodType, z.ZodType, z.ZodType>[] = [
+  collectionContract,
+  collectionViewsContract,
+  viewOptionsContract,
+  moveCardContract,
+  homeContract,
+  pageMenuContract,
+  pageHeadContract,
+  pagePropertiesContract,
+  editPropertyContract,
+  movePageContract,
+  trashContract,
+  searchContract,
+  inboxContract,
+  commentsContract,
+  workspacesContract,
+  signInContract,
+  deleteAccountContract,
+  capturesContract,
+];

@@ -1,97 +1,94 @@
-import type { DatabaseProperty, PropertyValue, ViewRow } from "@lydie/contract";
-import { isEditableType, rowValue } from "@lydie/contract/collection";
-import { useRouter } from "expo-router";
+import type { PagePropertiesAction, PropertyLine } from "@lydie/contract/screens";
 import { useEffect } from "react";
-import { Linking, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import type { ReactNode } from "react";
+import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 
-import { alertFailure } from "@/components/alert-failure";
 import { CheckMark } from "@/components/collection/CheckMark";
 import { TYPE_SYMBOLS } from "@/components/collection/symbols";
 import { ValueParts } from "@/components/collection/ValueParts";
 import { Icon } from "@/components/Icon";
-import { ButtonValue } from "@/components/property/ButtonValue";
+import { ButtonFace } from "@/components/property/ButtonFace";
 import { InlineValue } from "@/components/property/InlineValue";
-import { useCheck } from "@/components/property/use-check";
 import { ROW } from "@/components/RowSurface";
 import { collectionProbeHooks } from "@/core/collection-probe-hooks";
-import { setValue, valueParts } from "@/core/collection-row";
-import type { Names } from "@/core/collection-row";
-import { useCore } from "@/core/react";
 import { useTheme } from "@/theme";
-
-const INLINE = new Set<DatabaseProperty["type"]>(["text", "number", "url", "email", "phone"]);
 
 const NAME_WIDTH = 128;
 
 type Props = {
-  property: DatabaseProperty;
-  row: ViewRow;
-  names: Names;
-  readOnly: boolean;
+  pageId: string;
+  line: PropertyLine;
+  dispatch: (action: PagePropertiesAction) => void;
   // The least it takes; it grows while a text is being edited.
   height: number;
 };
 
-export function PropertyRow({ property, row, names, readOnly, height }: Props) {
-  const core = useCore();
-  const router = useRouter();
+export function PropertyRow({ pageId, line, dispatch, height }: Props) {
   const { colors } = useTheme();
   const { fontScale } = useWindowDimensions();
-  const { type, name } = property;
-  const value = rowValue(property, row);
-  const parts = valueParts(property, row, names);
-  const text = parts.map((part) => part.text).join(", ");
-  const editable = !readOnly && isEditableType(type) && type !== "files";
-  const write = (next: PropertyValue) =>
-    setValue(core, property, row.id, next).then(
-      () => true,
-      (error: unknown) => {
-        alertFailure(`Could not change ${name}`)(error);
-        return false;
-      },
-    );
+  const { id, name, type, edit, checked, enabled, link } = line;
+  const text = line.values.map((value) => value.text).join(", ");
+  const press = () => dispatch({ type: "pressProperty", property: id });
+  useEffect(() => {
+    if (edit === "toggle")
+      collectionProbeHooks()?.field({
+        pageId,
+        name,
+        toggle: (on) => on !== checked && press(),
+      });
+  });
 
-  const plain =
-    parts.length > 0 ? (
-      <ValueParts parts={parts} size={15} wrap strong />
+  let content: ReactNode =
+    line.values.length > 0 ? (
+      <ValueParts parts={line.values} size={15} wrap strong />
     ) : (
       <Text style={[styles.value, { color: colors.tertiary }]}>Empty</Text>
     );
-  let content = plain;
-  if (type === "checkbox") {
-    content = <CheckValue property={property} row={row} readOnly={readOnly} height={height} />;
-  } else if (type === "button") {
-    content = <ButtonValue property={property} rowId={row.id} readOnly={readOnly} />;
-  } else if (editable && INLINE.has(type)) {
+  if (edit === "toggle") {
+    content = (
+      <Pressable
+        accessibilityRole="checkbox"
+        accessibilityLabel={name}
+        accessibilityState={{ checked, disabled: !enabled }}
+        disabled={!enabled}
+        onPress={press}
+        style={[styles.press, { minHeight: height }]}
+      >
+        <CheckMark on={checked} />
+      </Pressable>
+    );
+  } else if (edit === "run") {
+    content = (
+      <ButtonFace label={line.button ?? name} enabled={enabled} busy={line.busy} onPress={press} />
+    );
+  } else if (edit === "type") {
     content = (
       <InlineValue
-        key={row.id}
-        pageId={row.id}
-        property={property}
-        value={value}
+        key={pageId}
+        pageId={pageId}
+        name={name}
+        type={type}
+        text={line.text}
         shown={text}
-        onWrite={write}
+        onWrite={(typed) => dispatch({ type: "writeProperty", property: id, text: typed })}
       />
     );
-  } else if (editable) {
+  } else if (edit === "open") {
     content = (
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`${name}: ${text || "Empty"}`}
-        onPress={() =>
-          router.push({ pathname: "/property", params: { page: row.id, property: property.id } })
-        }
+        onPress={press}
         style={({ pressed }) => [
           styles.press,
           { minHeight: height },
           pressed && { backgroundColor: colors.pressed },
         ]}
       >
-        {plain}
+        {content}
       </Pressable>
     );
   }
-  const address = addressOf(type, value);
   return (
     <View style={[styles.row, { minHeight: height }]}>
       <View style={[styles.label, { width: NAME_WIDTH * Math.min(fontScale, 1.4) }]}>
@@ -101,14 +98,12 @@ export function PropertyRow({ property, row, names, readOnly, height }: Props) {
         </Text>
       </View>
       {content}
-      {address ? (
+      {link ? (
         <Pressable
           accessibilityRole="link"
           accessibilityLabel={`Open ${name}`}
           hitSlop={8}
-          onPress={() => {
-            Linking.openURL(address).catch(alertFailure(`Could not open ${name}`));
-          }}
+          onPress={() => dispatch({ type: "openAddress", property: id })}
         >
           <Icon
             name={{ ios: "arrow.up.right", android: "open_in_new" }}
@@ -118,37 +113,6 @@ export function PropertyRow({ property, row, names, readOnly, height }: Props) {
         </Pressable>
       ) : null}
     </View>
-  );
-}
-
-function addressOf(type: DatabaseProperty["type"], value: unknown): string | null {
-  if (typeof value !== "string" || value.trim() === "") return null;
-  const text = value.trim();
-  if (type === "email") return `mailto:${text}`;
-  if (type === "phone") return `tel:${text.replace(/\s+/g, "")}`;
-  // Only web addresses: a value can come from anywhere, and another scheme opens another app.
-  if (type === "url") return /^https?:\/\//i.test(text) ? text : `https://${text}`;
-  return null;
-}
-
-type CheckProps = { property: DatabaseProperty; row: ViewRow; readOnly: boolean; height: number };
-
-function CheckValue({ property, row, readOnly, height }: CheckProps) {
-  const { on, set } = useCheck(property, row);
-  useEffect(() => {
-    collectionProbeHooks()?.field({ pageId: row.id, name: property.name, toggle: set });
-  });
-  return (
-    <Pressable
-      accessibilityRole="checkbox"
-      accessibilityLabel={property.name}
-      accessibilityState={{ checked: on, disabled: readOnly }}
-      disabled={readOnly}
-      onPress={() => set(!on)}
-      style={[styles.press, { minHeight: height }]}
-    >
-      <CheckMark on={on} />
-    </Pressable>
   );
 }
 

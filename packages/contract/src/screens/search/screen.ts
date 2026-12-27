@@ -1,6 +1,6 @@
 import type { PagePorts } from "../pages/actions.ts";
 import { newPageInSection, newPageSpace } from "../pages/actions.ts";
-import { findPages, hitOf, pagesToJumpTo } from "../pages/find.ts";
+import { findPages, hitOf, pagesToJumpTo, RETRY, searchFailed } from "../pages/find.ts";
 import type { FindPorts, Found } from "../pages/find.ts";
 import { failed } from "../pages/questions.ts";
 import { createScreen } from "../screen.ts";
@@ -44,11 +44,13 @@ export function searchScreen(ports: SearchPorts, first = ""): SearchScreen {
       };
       const finding = asked
         ? findPages(ports, asked, signal, show)
-        : pagesToJumpTo(ports).then((pages) => show({ text: asked, pages, isDone: true }));
+        : pagesToJumpTo(ports).then((pages) =>
+            show({ text: asked, pages, isDone: true, failed: null, searched: true }),
+          );
       finding.catch((error: unknown) => {
         if (signal.aborted) return;
         report("Search", error);
-        show({ text: asked, pages: [], isDone: true });
+        show(searchFailed(asked, error));
       });
     };
 
@@ -70,20 +72,24 @@ export function searchScreen(ports: SearchPorts, first = ""): SearchScreen {
       state() {
         const isDone = found?.text === text && found.isDone;
         const hits = found?.pages ?? [];
+        const failed = isDone ? found!.failed : null;
         const isNone = isDone && hits.length === 0;
         return {
           text,
-          phase: !isDone ? "loading" : isNone ? "empty" : "ready",
+          phase: !isDone ? "loading" : failed ? "failed" : isNone ? "empty" : "ready",
           heading: found?.text === "" && hits.length > 0 ? "Jump back in" : null,
           hits: hits.map(hitOf),
-          message: !text
-            ? null
-            : isNone
-              ? `No pages match “${text}”`
-              : hosted && !isDone
-                ? "Searching text…"
-                : null,
-          create: text && isNone ? `New page “${text}”` : null,
+          message: failed
+            ? failed
+            : !text
+              ? null
+              : isNone
+                ? `No pages match “${text}”`
+                : hosted && !isDone
+                  ? "Searching text…"
+                  : null,
+          retry: failed ? RETRY : null,
+          create: text && isNone && found?.searched ? `New page “${text}”` : null,
         };
       },
       dispatch(action) {
@@ -91,6 +97,12 @@ export function searchScreen(ports: SearchPorts, first = ""): SearchScreen {
           case "search":
             if (action.text.trim() === text) return;
             text = action.text.trim();
+            find();
+            changed();
+            return;
+          case "retry":
+            if (!found?.failed) return;
+            found = { ...found, isDone: false, failed: null };
             find();
             changed();
             return;

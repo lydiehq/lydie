@@ -3,7 +3,7 @@ import { Stack, useFocusEffect } from "expo-router";
 import { useCallback, useEffect } from "react";
 import { AppState, FlatList, Pressable, StyleSheet, Text, View } from "react-native";
 
-import { askFirst, showToast, unhandled } from "@/components/effects";
+import { askFirst, showToast, unhandled, useEffects } from "@/components/effects";
 import { Icon } from "@/components/Icon";
 import { ROW } from "@/components/RowSurface";
 import { collectionProbeHooks } from "@/core/collection-probe-hooks";
@@ -28,7 +28,7 @@ export default function TrashScreen() {
         unhandled(effect);
     }
   };
-  useEffect(() => screen.onEffect(perform));
+  useEffects(screen, perform);
 
   useFocusEffect(useCallback(() => dispatch({ type: "refresh" }), [dispatch]));
   useEffect(() => {

@@ -1,5 +1,6 @@
 // Keeps the words of the hosted pages this phone has searchable without a connection: a page's text is
 // indexed as its copy is stored, whether it was opened or fetched ahead. Free of React Native.
+import { cutText } from "@lydie/contract";
 import type { PageTexts, Store } from "@lydie/store";
 
 import { plainText } from "./hosted-text";
@@ -64,7 +65,7 @@ export function createTextIndex(options: {
   async function read(id: string) {
     const updates = await yjs.load(id);
     if (updates.length === 0) await texts.remove(id);
-    else await texts.put(id, plainText(updates).slice(0, MAX_CHARS));
+    else await texts.put(id, cutText(plainText(updates), MAX_CHARS));
   }
 
   const later = (id: string) => {

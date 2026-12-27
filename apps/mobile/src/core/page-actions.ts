@@ -1,7 +1,7 @@
 // What the editor's screens and the app's shortcuts do with pages, as the screens' drivers do it
 // (@lydie/contract/screens).
 import * as screens from "@lydie/contract/screens";
-import type { Beside, MadePage, PagePorts } from "@lydie/contract/screens";
+import type { Beside, MadePage, MoveTarget } from "@lydie/contract/screens";
 import { uuid } from "@lydie/runtime";
 
 import type { Core } from "./core-host";
@@ -65,10 +65,10 @@ export const moveToSection = (
 
 export const moveQuestion = (
   core: Pick<Core, "store" | "hosted" | "workspaceId">,
-  ...rest: Rest<typeof screens.moveQuestion>
-) => screens.moveQuestion(reading(core), ...rest);
-type Rest<F extends (ports: Pick<PagePorts, "reads" | "hosted">, ...rest: never[]) => unknown> =
-  Parameters<F> extends [unknown, ...infer R] ? R : never;
+  me: string,
+  id: string,
+  to: MoveTarget,
+) => screens.moveQuestion(screens.moveReads(reading(core).reads), me, id, to);
 
 export const trashPage = ({ runtime }: Pick<Core, "runtime">, id: string) =>
   screens.trashPage({ writer: runtime }, id);

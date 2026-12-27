@@ -14,13 +14,15 @@ import kotlinx.serialization.modules.SerializersModule
 data class SearchState(
     /** What is searched for. */
     val text: String,
-    /** Loading until all of the answer is there; what is found meanwhile is in `hits`. */
+    /** Loading until all of the answer is there; what is found meanwhile is in `hits`. Failed: some of it could not be searched. */
     val phase: SearchPhase = SearchPhase.Unknown,
     val heading: String? = null,
     /** Of the text before, until something is known of this one, so nothing blinks. */
     val hits: kotlin.collections.List<LydiePageHit>,
     /** Under the hits, or in place of them. */
     val message: String? = null,
+    /** What the button says that searches again. */
+    val retry: String? = null,
     /** What the button says that makes a page of the text. */
     val create: String? = null,
 )
@@ -30,6 +32,7 @@ enum class SearchPhase {
     @SerialName("loading") Loading,
     @SerialName("ready") Ready,
     @SerialName("empty") Empty,
+    @SerialName("failed") Failed,
     /** One this build does not know. */
     @SerialName("unknown") Unknown,
 }
@@ -54,6 +57,10 @@ sealed interface SearchAction {
     data class OpenPage(
         val page: String,
     ) : SearchAction
+
+    @Serializable
+    @SerialName("retry")
+    data object Retry : SearchAction
 
     @Serializable
     @SerialName("createPage")

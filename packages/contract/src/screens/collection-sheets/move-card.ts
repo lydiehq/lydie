@@ -1,0 +1,94 @@
+import { groupLabel, optionFor } from "../../collection/index.ts";
+import type { GroupKey } from "../../database/index.ts";
+import { sectionId } from "../collection/body.ts";
+import { createViewReader } from "../collection/list.ts";
+import { listParams } from "../collection/query.ts";
+import { moveRow } from "../collection/writes.ts";
+import { failed } from "../pages/questions.ts";
+import type { PageReads } from "../pages/reads.ts";
+import { createScreen } from "../screen.ts";
+import type { Screen } from "../screen.ts";
+import type { MoveCardAction, MoveCardEffect, MoveCardState } from "./contract.ts";
+import { sheetSource } from "./open.ts";
+import type { SheetPorts } from "./open.ts";
+
+// `from`: the id of the column the card is in.
+export type MoveCardOpen = { collection: string; view: string; card: string; from: string };
+export type MoveCardPorts = SheetPorts & { reads: Pick<PageReads, "once"> };
+export type MoveCardScreen = Screen<MoveCardState, MoveCardAction, MoveCardEffect>;
+
+const NO_ROWS = { offset: 0, limit: 0 };
+
+export function moveCardScreen(
+  { collection, view: viewId, card, from }: MoveCardOpen,
+  ports: MoveCardPorts,
+): MoveCardScreen {
+  return createScreen<MoveCardState, MoveCardAction, MoveCardEffect>(({ send, changed }) => {
+    const source = sheetSource(ports, collection, viewId);
+    const reader = createViewReader(ports.views);
+    let moving = false;
+    const ask = () => {
+      const open = source.now();
+      if (typeof open === "string") return;
+      const { definition, view } = open;
+      reader.ask({ ...listParams(definition, view, ports.context.getSnapshot()), window: NO_ROWS });
+    };
+
+    const pick = (group: string) => {
+      const open = source.now();
+      if (moving || typeof open === "string") return;
+      if (group === from) {
+        send({ type: "close" });
+        return;
+      }
+      moving = true;
+      const move = async () => {
+        const [page] = await ports.reads.once("page", { id: card });
+        if (page)
+          await moveRow(ports.writer, open.definition, open, {
+            row: page.document,
+            group: JSON.parse(group) as GroupKey,
+            from: JSON.parse(from) as GroupKey,
+          });
+      };
+      move()
+        .then(() => send({ type: "close" }), failed(send, "Could not move the page"))
+        .finally(() => {
+          moving = false;
+        });
+    };
+
+    return {
+      state() {
+        const open = source.now();
+        if (typeof open === "string") return { phase: open, groups: [] };
+        const { definition, view } = open;
+        const { groups, isLoading } = reader.getSnapshot();
+        const by = definition.properties.find((p) => p.id === view.config.groupBy?.propertyId);
+        return {
+          phase: isLoading && groups.length === 0 ? "loading" : "ready",
+          groups: groups.map(({ key }) => ({
+            id: sectionId(key),
+            label: groupLabel(key, by),
+            color: (by && key !== null && optionFor(by, key)?.color) || null,
+            selected: sectionId(key) === from,
+          })),
+        };
+      },
+      dispatch: ({ group }) => pick(group),
+      connect() {
+        const offs = [
+          source.follow(() => {
+            ask();
+            changed();
+          }),
+          reader.subscribe(changed),
+        ];
+        ask();
+        return () => {
+          for (const off of offs) off();
+        };
+      },
+    };
+  });
+}

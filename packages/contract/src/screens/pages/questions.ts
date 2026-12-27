@@ -2,9 +2,10 @@ import type { z } from "zod";
 
 // Questions a screen asks before it goes on, and the moves that ask them.
 import type { ToastStyle } from "../schema.ts";
-import { movePage, moveQuestion, moveToSection, teamspaceName } from "./actions.ts";
+import { movePage, moveReads, moveToSection } from "./actions.ts";
 import type { PagePorts } from "./actions.ts";
 import type { Placement } from "./arrange.ts";
+import { checkMove, teamspaceName } from "./move-rule.ts";
 
 type Confirm = {
   type: "confirm";
@@ -74,20 +75,23 @@ export function createMover(
         const name =
           teamspaceId === null
             ? "Private"
-            : ((await teamspaceName(ports, teamspaceId)) ?? "the teamspace");
+            : ((await teamspaceName(moveReads(ports.reads), teamspaceId)) ?? "the teamspace");
         send({ type: "toast", style: "success", message: `Moved to ${name}`, detail: null });
       } else await movePage(ports, id, parentId, beside);
       onMoved();
     };
     const target =
       parentId !== null ? { parentId } : teamspaceId !== undefined ? { teamspaceId } : null;
-    const asked = target
-      ? moveQuestion(ports, ports.me() ?? "", id, target)
-      : Promise.resolve(null);
-    asked
-      .then((question) => {
-        if (!question) return run();
-        questions.ask({ ...question, confirm: "Move", destructive: false }, () => {
+    const checked =
+      target && ports.hosted
+        ? checkMove(moveReads(ports.reads), ports.me() ?? "", [id], target)
+        : Promise.resolve(null);
+    checked
+      .then((found) => {
+        if (!found) return run();
+        if ("refusal" in found) throw new Error(found.refusal);
+        // It is looked at again when the answer is yes: access may change while the question stands.
+        questions.ask({ ...found.question, confirm: "Move", destructive: false }, () => {
           run().catch(fail);
         });
         return undefined;

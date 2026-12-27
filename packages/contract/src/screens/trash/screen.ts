@@ -1,6 +1,6 @@
 import type { TrashItem } from "../../entities.ts";
 import type { PagePorts } from "../pages/actions.ts";
-import { onlyReads } from "../pages/actions.ts";
+import { onlyReads } from "../pages/move-rule.ts";
 import { createQuestions, failed } from "../pages/questions.ts";
 import { createScreen } from "../screen.ts";
 import type { Screen } from "../screen.ts";

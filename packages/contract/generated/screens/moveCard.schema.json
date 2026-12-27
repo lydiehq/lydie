@@ -1,0 +1,177 @@
+{
+  "title": "moveCard",
+  "version": 1,
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "state": {
+      "$ref": "#/$defs/MoveCardState"
+    },
+    "action": {
+      "$ref": "#/$defs/MoveCardAction"
+    },
+    "effect": {
+      "$ref": "#/$defs/MoveCardEffect"
+    }
+  },
+  "required": [
+    "state",
+    "action",
+    "effect"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "MoveCardState": {
+      "type": "object",
+      "properties": {
+        "phase": {
+          "$ref": "#/$defs/SheetPhase"
+        },
+        "groups": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MoveCardGroup"
+          }
+        }
+      },
+      "required": [
+        "phase",
+        "groups"
+      ],
+      "additionalProperties": false
+    },
+    "SheetPhase": {
+      "type": "string",
+      "enum": [
+        "loading",
+        "ready",
+        "gone"
+      ]
+    },
+    "MoveCardGroup": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "color": {
+          "default": null,
+          "description": "An option, drawn as a chip of this colour.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Color"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "selected": {
+          "type": "boolean",
+          "description": "The card is in it."
+        }
+      },
+      "required": [
+        "id",
+        "label",
+        "color",
+        "selected"
+      ],
+      "additionalProperties": false
+    },
+    "Color": {
+      "type": "string",
+      "enum": [
+        "default",
+        "gray",
+        "brown",
+        "orange",
+        "yellow",
+        "green",
+        "blue",
+        "purple",
+        "pink",
+        "red"
+      ]
+    },
+    "MoveCardAction": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "pickGroup"
+            },
+            "group": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "group"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "MoveCardEffect": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "close"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "additionalProperties": false,
+          "description": "It is moved, or is there already. A refused move stays."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "toast"
+            },
+            "style": {
+              "$ref": "#/$defs/ToastStyle"
+            },
+            "message": {
+              "type": "string"
+            },
+            "detail": {
+              "default": null,
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "style",
+            "message",
+            "detail"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "ToastStyle": {
+      "type": "string",
+      "enum": [
+        "info",
+        "success",
+        "error"
+      ]
+    }
+  }
+}

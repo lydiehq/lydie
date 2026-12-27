@@ -42,6 +42,7 @@ export const MovePageState = named(
     sections: z.array(MovePageSection).describe("While nothing is searched for."),
     found: z.array(PageHit),
     message: maybe(z.string()).describe("In place of what is found."),
+    retry: maybe(z.string()).describe("What the button says that searches again."),
   }),
 );
 export type MovePageState = z.output<typeof MovePageState>;
@@ -52,6 +53,7 @@ export const MovePageAction = named(
   "MovePageAction",
   z.discriminatedUnion("type", [
     act("search", { text: z.string() }),
+    act("retry", {}),
     act("toggleSection", { section: z.string() }),
     act("togglePage", { page: z.string() }),
     act("showMore", { entry: z.string() }),

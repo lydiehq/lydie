@@ -1,0 +1,238 @@
+{
+ "name": "held",
+ "about": "tried again, saved here instead, and deleted",
+ "screen": "captures",
+ "open": "",
+ "context": {
+  "held": [
+   {
+    "id": "i1",
+    "title": "Recipe",
+    "place": "Acme",
+    "reason": "Sign in to save it."
+   },
+   {
+    "id": "i2",
+    "title": null,
+    "place": null,
+    "reason": "What was shared could not be read."
+   }
+  ],
+  "titles": true
+ },
+ "seed": [],
+ "version": 1,
+ "start": {
+  "state": {
+   "message": null,
+   "items": [
+    {
+     "id": "i1",
+     "title": "Recipe",
+     "reason": "For Acme. Sign in to save it.",
+     "redirect": "Save on this phone instead"
+    },
+    {
+     "id": "i2",
+     "title": "Shared item",
+     "reason": "What was shared could not be read.",
+     "redirect": null
+    }
+   ],
+   "retry": "Try again",
+   "busy": false,
+   "widgets": {
+    "label": "Page titles in widgets",
+    "note": "The titles of the pages you opened last, on your Home Screen. Never their text.",
+    "on": true,
+    "enabled": true
+   }
+  },
+  "effects": []
+ },
+ "steps": [
+  {
+   "do": "hold",
+   "what": "server",
+   "expect": {
+    "patches": [],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "retry"
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "busy"
+      ],
+      "value": true
+     }
+    ],
+    "effects": []
+   }
+  },
+  {
+   "do": "release",
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "busy"
+      ],
+      "value": false
+     }
+    ],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "redirectItem",
+    "item": "i2"
+   },
+   "expect": {
+    "patches": [],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "redirectItem",
+    "item": "i1"
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "list",
+      "path": [
+       "items"
+      ],
+      "ids": [
+       "i2"
+      ],
+      "added": []
+     }
+    ],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "deleteItem",
+    "item": "i2"
+   },
+   "expect": {
+    "patches": [],
+    "effects": [
+     {
+      "type": "confirm",
+      "ask": "1",
+      "message": "Delete “Shared item”?",
+      "detail": "It was not saved anywhere else in Lydie.",
+      "confirm": "Delete",
+      "destructive": true
+     }
+    ]
+   }
+  },
+  {
+   "do": "fail",
+   "what": "server",
+   "message": "Offline",
+   "expect": {
+    "patches": [],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "answer",
+    "ask": "1",
+    "yes": true
+   },
+   "expect": {
+    "patches": [],
+    "effects": [
+     {
+      "type": "toast",
+      "style": "error",
+      "message": "That did not work",
+      "detail": "Offline"
+     }
+    ]
+   }
+  },
+  {
+   "do": "release",
+   "expect": {
+    "patches": [],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "deleteItem",
+    "item": "i2"
+   },
+   "expect": {
+    "patches": [],
+    "effects": [
+     {
+      "type": "confirm",
+      "ask": "2",
+      "message": "Delete “Shared item”?",
+      "detail": "It was not saved anywhere else in Lydie.",
+      "confirm": "Delete",
+      "destructive": true
+     }
+    ]
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "answer",
+    "ask": "2",
+    "yes": true
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "message"
+      ],
+      "value": "Share a link, text, a photo or a file from another app and choose Lydie. It becomes a page the next time you open Lydie. Nothing is waiting now."
+     },
+     {
+      "op": "set",
+      "path": [
+       "items"
+      ],
+      "value": []
+     },
+     {
+      "op": "set",
+      "path": [
+       "retry"
+      ],
+      "value": null
+     }
+    ],
+    "effects": []
+   }
+  }
+ ]
+}

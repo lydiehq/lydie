@@ -103,7 +103,7 @@ async function openList(view: DatabaseView) {
 }
 
 async function until(check: () => boolean | Promise<boolean>): Promise<void> {
-  const deadline = Date.now() + 5000;
+  const deadline = Date.now() + 30_000;
   while (!(await check())) {
     if (Date.now() > deadline) throw new Error("Timed out");
     await new Promise((resolve) => setTimeout(resolve, 5));

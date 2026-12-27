@@ -130,11 +130,7 @@ test("saved for everyone, a change is nobody's own, and a later one of someone e
   const choices = createViewChoices(store);
   await choices.load(databaseId);
   choices.change(before, { filter: is("Todo") });
-  await saveForEveryone(
-    { runtime },
-    before,
-    shownView(before, await personalOf(choices, before)).view,
-  );
+  await saveForEveryone(runtime, before, shownView(before, await personalOf(choices, before)).view);
   // Until the saved view is here, what the person sees does not change.
   expect(shownView(before, await personalOf(choices, before)).edited).toBe(true);
   const after = await saved();
@@ -154,7 +150,7 @@ test("saving writes only what was changed, over what someone else changed meanwh
     groupBy: { propertyId: status.id, direction: "asc" },
   });
   await runtime.ops.database.updateView({ id: before.id, config: { filter: is("Done") } });
-  await saveForEveryone({ runtime }, before, view);
+  await saveForEveryone(runtime, before, view);
   expect((await saved()).config).toMatchObject({
     columns,
     groupBy: { propertyId: status.id },

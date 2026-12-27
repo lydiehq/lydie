@@ -11,6 +11,7 @@ import {
   named,
   pageFace,
   PageKind,
+  StepBy,
   toast,
 } from "../schema.ts";
 import type { ScreenContract } from "../screen.ts";
@@ -106,7 +107,7 @@ export const HomeAction = named(
     }),
     act("stepPage", {
       page: z.string(),
-      by: named("Step", z.enum(["up", "down"])).describe("Past the page beside it."),
+      by: StepBy.describe("Past the page beside it."),
     }),
     answer,
 

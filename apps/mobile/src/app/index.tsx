@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import type { ComponentProps } from "react";
 import { Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 
-import { askFirst, feel, showToast, unhandled } from "@/components/effects";
+import { askFirst, feel, showToast, unhandled, useEffects } from "@/components/effects";
 import { Icon } from "@/components/Icon";
 import { markSize } from "@/components/PageMark";
 import { ROW, RowSurface } from "@/components/RowSurface";
@@ -67,7 +67,7 @@ export default function HomeScreen() {
         unhandled(effect);
     }
   };
-  useEffect(() => screen.onEffect(perform));
+  useEffects(screen, perform);
 
   // Dev builds' end-to-end check of the native editor; this branch is not in other bundles.
   const probed = useRef(false);

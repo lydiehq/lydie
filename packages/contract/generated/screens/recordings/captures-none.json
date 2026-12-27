@@ -1,0 +1,23 @@
+{
+ "name": "none",
+ "about": "a phone without widgets",
+ "screen": "captures",
+ "open": "",
+ "context": {
+  "held": [],
+  "titles": null
+ },
+ "seed": [],
+ "version": 1,
+ "start": {
+  "state": {
+   "message": "Share a link, text, a photo or a file from another app and choose Lydie. It becomes a page the next time you open Lydie. Nothing is waiting now.",
+   "items": [],
+   "retry": null,
+   "busy": false,
+   "widgets": null
+  },
+  "effects": []
+ },
+ "steps": []
+}

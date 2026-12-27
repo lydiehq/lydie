@@ -103,7 +103,8 @@
     }
    ],
    "found": [],
-   "message": null
+   "message": null,
+   "retry": null
   },
   "effects": []
  },
@@ -321,6 +322,103 @@
       "type": "close"
      }
     ]
+   }
+  },
+  {
+   "do": "fail",
+   "what": "pages",
+   "message": "The file is damaged",
+   "expect": {
+    "patches": [],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "search",
+    "text": "ideas"
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "search"
+      ],
+      "value": "ideas"
+     },
+     {
+      "op": "set",
+      "path": [
+       "found"
+      ],
+      "value": []
+     },
+     {
+      "op": "set",
+      "path": [
+       "message"
+      ],
+      "value": "The search did not work. The file is damaged"
+     },
+     {
+      "op": "set",
+      "path": [
+       "retry"
+      ],
+      "value": "Try again"
+     }
+    ],
+    "effects": []
+   }
+  },
+  {
+   "do": "release",
+   "expect": {
+    "patches": [],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "retry"
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "found"
+      ],
+      "value": [
+       {
+        "id": "00000000-0000-7000-8000-000000000103",
+        "title": "List of ideas",
+        "icon": null,
+        "collection": false,
+        "where": null,
+        "snippet": []
+       }
+      ]
+     },
+     {
+      "op": "set",
+      "path": [
+       "message"
+      ],
+      "value": null
+     },
+     {
+      "op": "set",
+      "path": [
+       "retry"
+      ],
+      "value": null
+     }
+    ],
+    "effects": []
    }
   }
  ]

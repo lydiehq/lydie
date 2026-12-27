@@ -18,6 +18,8 @@ data class MovePageState(
     val found: kotlin.collections.List<LydiePageHit>,
     /** In place of what is found. */
     val message: String? = null,
+    /** What the button says that searches again. */
+    val retry: String? = null,
 )
 
 @Serializable
@@ -77,6 +79,10 @@ sealed interface MovePageAction {
     data class Search(
         val text: String,
     ) : MovePageAction
+
+    @Serializable
+    @SerialName("retry")
+    data object Retry : MovePageAction
 
     @Serializable
     @SerialName("toggleSection")

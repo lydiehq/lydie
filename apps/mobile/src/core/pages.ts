@@ -5,15 +5,27 @@ import { uuid } from "@lydie/runtime";
 
 import type { Core } from "./core-host";
 import { bodiesBlocked } from "./hosted-workspace";
+import { pageReads } from "./page-reads";
 
 export { UNTITLED } from "@lydie/contract/screens";
 
 export const createPage = (
-  { runtime, workspaceId, hosted }: Pick<Core, "runtime" | "workspaceId" | "hosted">,
+  {
+    store,
+    runtime,
+    workspaceId,
+    hosted,
+  }: Pick<Core, "store" | "runtime" | "workspaceId" | "hosted">,
   parentId: string | null = null,
 ) =>
   screens.createPage(
-    { writer: runtime, newId: uuid, workspaceId, hosted: hosted !== null },
+    {
+      reads: pageReads(store, workspaceId),
+      writer: runtime,
+      newId: uuid,
+      workspaceId,
+      hosted: hosted !== null,
+    },
     parentId,
   );
 

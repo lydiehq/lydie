@@ -1,4 +1,4 @@
-import { capital } from "./types.ts";
+import { camel, capital } from "./types.ts";
 import type { Declared, Field, Type } from "./types.ts";
 
 const RESERVED = new Set([
@@ -38,12 +38,16 @@ export function swiftType(type: Type): string {
   }
 }
 
+const hasId = (fields: Field[]) =>
+  fields.some(({ name, type }) => name === "id" && type.is === "string");
+const isEntry = ({ cases }: Extract<Declared, { is: "union" }>) =>
+  cases.every(({ fields }) => hasId(fields));
+
 const about = (field: Field) => (field.about ? [`/// ${field.about}`] : []);
 const indent = (lines: string[]) => lines.map((line) => (line ? `    ${line}` : line));
 
 function struct(name: string, fields: Field[], nested = false): string[] {
-  const isKeyed =
-    !nested && fields.some(({ name: key, type }) => key === "id" && type.is === "string");
+  const isKeyed = !nested && hasId(fields);
   const taken = fields.map(({ name: key, type }) => {
     const none = type.is === "optional" ? " = nil" : "";
     return `${word(key)}: ${swiftType(type)}${none}`;
@@ -71,7 +75,9 @@ function declaration(declared: Declared): string[] {
     return [
       `public enum ${name}: String, Codable, Equatable, Sendable {`,
       ...indent([
-        ...declared.values.map((value) => `case ${word(value)}`),
+        ...declared.values.map((value) =>
+          camel(value) === value ? `case ${word(value)}` : `case ${camel(value)} = "${value}"`,
+        ),
         "/// One this build does not know.",
         "case unknown",
         "",
@@ -85,7 +91,7 @@ function declaration(declared: Declared): string[] {
   const { tag, cases } = declared;
   const holds = cases.filter(({ fields }) => fields.length > 0);
   return [
-    `public enum ${name}: Codable, Equatable, Sendable {`,
+    `public enum ${name}: Codable, Equatable, Sendable${isEntry(declared) ? ", Identifiable" : ""} {`,
     ...indent([
       ...cases.map(({ value, fields }) =>
         fields.length > 0 ? `case ${word(value)}(${capital(value)})` : `case ${word(value)}`,
@@ -93,6 +99,18 @@ function declaration(declared: Declared): string[] {
       "/// One this build does not know.",
       "case unknown(String)",
       "",
+      // An entry of a list goes by its id, whichever case it is.
+      ...(isEntry(declared)
+        ? [
+            "public var id: String {",
+            "    switch self {",
+            ...cases.map(({ value }) => `    case .${value}(let held): held.id`),
+            "    case .unknown(let value): value",
+            "    }",
+            "}",
+            "",
+          ]
+        : []),
       ...holds.flatMap(({ value, fields }) => [...struct(capital(value), fields, true), ""]),
       `private enum Tag: String, CodingKey { case ${word(tag)} }`,
       "",

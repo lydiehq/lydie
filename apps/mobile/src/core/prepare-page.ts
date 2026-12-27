@@ -8,7 +8,10 @@ export function preparePage({ live, hosted }: Pick<Core, "live" | "hosted">, id:
   hosted?.prepare(id);
   live.definition(id);
   if (hosted) live.get(queries.myAccess(id));
-  const page = live.get(queries.getDoc(id));
+  // Its text, which is in this database only on the notes on this phone.
+  else live.get(queries.getDoc(id));
+  live.get(queries.paths([id]));
+  const page = live.get(queries.getDoc(id, { includeBody: false }));
   const readParent = () => {
     const { data, isLoading } = page.getSnapshot();
     if (isLoading) return false;

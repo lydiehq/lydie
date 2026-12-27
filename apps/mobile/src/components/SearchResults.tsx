@@ -1,8 +1,7 @@
 import type { PageHit, SearchEffect } from "@lydie/contract/screens";
-import { useEffect } from "react";
 import { FlatList, Pressable, StyleSheet, Text, View } from "react-native";
 
-import { feel, showToast, unhandled } from "@/components/effects";
+import { feel, showToast, unhandled, useEffects } from "@/components/effects";
 import { PageMark } from "@/components/PageMark";
 import { PageMenu } from "@/components/PageMenu";
 import { ROW, RowSurface } from "@/components/RowSurface";
@@ -16,7 +15,7 @@ export function SearchResults({ text }: { text: string }) {
   const { prepare, open } = useOpenPage();
   const { state, screen } = useSearch(text);
   const { dispatch } = screen;
-  const { phase, heading, hits, message, create } = state;
+  const { phase, heading, hits, message, retry, create } = state;
 
   const perform = (effect: SearchEffect) => {
     switch (effect.type) {
@@ -36,7 +35,7 @@ export function SearchResults({ text }: { text: string }) {
         unhandled(effect);
     }
   };
-  useEffect(() => screen.onEffect(perform));
+  useEffects(screen, perform);
 
   return (
     <FlatList
@@ -70,33 +69,46 @@ export function SearchResults({ text }: { text: string }) {
       )}
       // Under the rows that are there: what comes adds more below them.
       ListFooterComponent={
-        message && phase === "loading" ? (
-          <Text style={[styles.searching, { color: colors.secondary }]}>{message}</Text>
+        hits.length > 0 || phase === "loading" ? (
+          <>
+            {message ? (
+              <Text style={[styles.searching, { color: colors.secondary }]}>{message}</Text>
+            ) : null}
+            {retry ? <Wide label={retry} onPress={() => dispatch({ type: "retry" })} /> : null}
+          </>
         ) : null
       }
       ListEmptyComponent={
-        phase === "empty" && message ? (
+        phase !== "loading" && message ? (
           <View style={styles.empty}>
             <Text style={[styles.emptyText, { color: colors.secondary }]}>{message}</Text>
+            {retry ? <Wide label={retry} onPress={() => dispatch({ type: "retry" })} /> : null}
             {create ? (
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => dispatch({ type: "createPage" })}
-                style={({ pressed }) => [
-                  styles.create,
-                  { borderColor: colors.outline },
-                  pressed && { backgroundColor: colors.pressed },
-                ]}
-              >
-                <Text numberOfLines={1} style={[styles.createText, { color: colors.text }]}>
-                  {create}
-                </Text>
-              </Pressable>
+              <Wide label={create} onPress={() => dispatch({ type: "createPage" })} />
             ) : null}
           </View>
         ) : null
       }
     />
+  );
+}
+
+export function Wide({ label, onPress }: { label: string; onPress: () => void }) {
+  const { colors } = useTheme();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.create,
+        { borderColor: colors.outline },
+        pressed && { backgroundColor: colors.pressed },
+      ]}
+    >
+      <Text numberOfLines={1} style={[styles.createText, { color: colors.text }]}>
+        {label}
+      </Text>
+    </Pressable>
   );
 }
 
@@ -171,6 +183,7 @@ const styles = StyleSheet.create({
   empty: { alignItems: "center", gap: 16, marginTop: 48, paddingHorizontal: 20 },
   emptyText: { fontSize: 15, textAlign: "center" },
   create: {
+    alignSelf: "center",
     minHeight: 44,
     maxWidth: "100%",
     justifyContent: "center",

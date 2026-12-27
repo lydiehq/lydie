@@ -55,7 +55,10 @@ function setup(
     documentMenu = NONE,
     expanded = null,
     linkClicks = "app",
+    access = {},
   }: {
+    // The space of a page and the level of who drags it; others: full access to a page in "t1".
+    access?: Record<string, object>;
     activeDocId?: string;
     documentMenu?: readonly Contributed<"documentMenu">[];
     // Who handles modified clicks on links: the desktop app's way by default.
@@ -99,6 +102,20 @@ function setup(
       const page = top.find((p) => p.id === params.id);
       if (name === "doc.get" && page)
         return [{ document: page, body: { markdown: bodies[page.id] ?? "", version: 1 } }];
+      if (name === "doc.access" && page)
+        return [
+          {
+            teamspaceId: page.teamspaceId ?? null,
+            privateOwnerId: page.teamspaceId ? null : "me",
+            level: "full",
+            ...access[page.id],
+          },
+        ];
+      if (name === "workspace.teamspaces")
+        return [
+          { id: "t0", name: "General", isDefault: true },
+          { id: "t1", name: "Design", isDefault: false },
+        ];
       return [];
     },
     live: (name: string, params: Record<string, unknown>) => {
@@ -146,6 +163,9 @@ function setup(
   const host = {
     app: {
       backend,
+      services: {
+        account: { state: { get: () => ({ status: "signed-in", user: { id: "me" } }) } },
+      },
       storage: { get: () => expanded, set() {} },
       notify: (toast: ToastOptions) => void toasts.push(toast),
       confirm: async (options: ConfirmOptions) => {
@@ -279,6 +299,72 @@ describe("document tree over one space", () => {
     await act(async () => drag(row("General", "Roadmap"), row("Private", "Diary")));
     expect(executed.filter((e) => e.id === "doc.move")).toHaveLength(1);
     expect(foreign).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("a move that changes who sees a page", () => {
+  const trees = async (options: Parameters<typeof setup>[1] = {}) => {
+    const made = setup(pages, options);
+    const foreign = mock(async () => {});
+    render(
+      <BackendProvider backend={made.backend}>
+        <HostProvider host={made.host}>
+          <DocumentTree
+            label="Design"
+            scroll="parent"
+            dragKey="t1"
+            space={{ teamspaceId: "t1" }}
+            onForeignDrop={foreign}
+          />
+          <DocumentTree
+            label="Private"
+            scroll="parent"
+            dragKey="private"
+            space={{ teamspaceId: null }}
+            onForeignDrop={foreign}
+          />
+        </HostProvider>
+      </BackendProvider>,
+    );
+    await act(async () => {});
+    return { ...made, foreign };
+  };
+
+  test("asks first, in the phone's words, and goes only on yes", async () => {
+    const { confirms, foreign, setAnswer } = await trees();
+    setAnswer(false);
+    await act(async () => drag(row("Private", "Diary"), row("Design", "Roadmap")));
+    expect(confirms).toEqual([
+      {
+        message: "Everyone in Design will see this page",
+        detail: "The pages inside it move with it.",
+        confirmLabel: "Move",
+      },
+    ]);
+    expect(foreign).not.toHaveBeenCalled();
+
+    setAnswer(true);
+    await act(async () => drag(row("Design", "Roadmap"), row("Private", "Diary")));
+    expect(confirms.at(-1)?.message).toBe("Only you will see this page");
+    expect(foreign).toHaveBeenCalledTimes(1);
+  });
+
+  test("asks nothing among the same people", async () => {
+    const { confirms, executed } = await trees();
+    await act(async () => drag(row("Design", "Notes"), row("Design", "Roadmap")));
+    expect(confirms).toEqual([]);
+    expect(executed.at(-1)?.id).toBe("doc.move");
+  });
+
+  test("says why it cannot be done, without asking", async () => {
+    const { confirms, foreign, toasts } = await trees({ access: { B1: { level: "edit" } } });
+    await act(async () => drag(row("Private", "Diary"), row("Design", "Roadmap")));
+    expect(confirms).toEqual([]);
+    expect(foreign).not.toHaveBeenCalled();
+    expect(toasts.at(-1)).toMatchObject({
+      title: "Could not move",
+      description: expect.stringContaining("takes full access to the page"),
+    });
   });
 });
 

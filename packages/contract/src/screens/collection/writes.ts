@@ -91,7 +91,7 @@ export async function setValues(
 }
 
 export type CardMove = {
-  row: ViewRow;
+  row: Pick<ViewRow, "id" | "properties">;
   // The group it goes to, when that is another one, and the one it was in.
   group?: GroupKey;
   from?: GroupKey;

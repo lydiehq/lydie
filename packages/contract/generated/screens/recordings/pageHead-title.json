@@ -1,0 +1,296 @@
+{
+ "name": "title",
+ "about": "a title typed, saved as the typing stops and as it is left",
+ "screen": "pageHead",
+ "open": "00000000-0000-7000-8000-000000000100",
+ "context": {
+  "me": null,
+  "hosted": false,
+  "today": "2027-01-05",
+  "names": {
+   "local": "Me"
+  }
+ },
+ "seed": [
+  {
+   "operation": "doc.create",
+   "input": {
+    "workspaceId": "00000000-0000-7000-8000-000000000001",
+    "id": "00000000-0000-7000-8000-000000000100",
+    "title": "Trip",
+    "parentId": null
+   }
+  }
+ ],
+ "version": 1,
+ "start": {
+  "state": {
+   "phase": "ready",
+   "message": null,
+   "content": "text",
+   "canEdit": true,
+   "canAddInside": true,
+   "inside": "Notes",
+   "title": "Trip",
+   "titleText": "Trip",
+   "placeholder": "Untitled",
+   "icon": null,
+   "cover": null,
+   "properties": [],
+   "more": null
+  },
+  "effects": []
+ },
+ "steps": [
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "typeTitle",
+    "text": "Tri"
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "titleText"
+      ],
+      "value": "Tri"
+     }
+    ],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "typeTitle",
+    "text": "Road\n trip"
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "titleText"
+      ],
+      "value": "Road trip"
+     }
+    ],
+    "effects": []
+   }
+  },
+  {
+   "do": "change",
+   "operation": "doc.rename",
+   "input": {
+    "id": "00000000-0000-7000-8000-000000000100",
+    "title": "Tour"
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "title"
+      ],
+      "value": "Tour"
+     }
+    ],
+    "effects": []
+   }
+  },
+  {
+   "do": "wait",
+   "ms": 300,
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "title"
+      ],
+      "value": "Road trip"
+     }
+    ],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "leaveTitle"
+   },
+   "expect": {
+    "patches": [],
+    "effects": []
+   }
+  },
+  {
+   "do": "change",
+   "operation": "doc.rename",
+   "input": {
+    "id": "00000000-0000-7000-8000-000000000100",
+    "title": "Tour"
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "title"
+      ],
+      "value": "Tour"
+     },
+     {
+      "op": "set",
+      "path": [
+       "titleText"
+      ],
+      "value": "Tour"
+     }
+    ],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "typeTitle",
+    "text": " "
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "titleText"
+      ],
+      "value": " "
+     }
+    ],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "leaveTitle"
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "title"
+      ],
+      "value": "Untitled"
+     },
+     {
+      "op": "set",
+      "path": [
+       "titleText"
+      ],
+      "value": ""
+     }
+    ],
+    "effects": []
+   }
+  },
+  {
+   "do": "fail",
+   "what": "writes",
+   "message": "The disk is full",
+   "expect": {
+    "patches": [],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "typeTitle",
+    "text": "Lost"
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "titleText"
+      ],
+      "value": "Lost"
+     }
+    ],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "leaveTitle"
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "titleText"
+      ],
+      "value": ""
+     }
+    ],
+    "effects": [
+     {
+      "type": "toast",
+      "style": "error",
+      "message": "Could not rename the page",
+      "detail": "The disk is full"
+     }
+    ]
+   }
+  },
+  {
+   "do": "release",
+   "expect": {
+    "patches": [],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "openMenu"
+   },
+   "expect": {
+    "patches": [],
+    "effects": [
+     {
+      "type": "openMenu",
+      "page": "00000000-0000-7000-8000-000000000100"
+     }
+    ]
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "newPageInside"
+   },
+   "expect": {
+    "patches": [],
+    "effects": [
+     {
+      "type": "haptic",
+      "style": "selection"
+     },
+     {
+      "type": "openPage",
+      "page": "00000000-0000-7000-a000-000000000001",
+      "isNew": true
+     }
+    ]
+   }
+  }
+ ]
+}

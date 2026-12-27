@@ -1,0 +1,187 @@
+{
+ "name": "people",
+ "about": "who it is for",
+ "screen": "editProperty",
+ "open": "{\"page\":\"00000000-0000-7000-8000-000000000040\",\"property\":\"00000000-0000-7000-8000-000000000026\"}",
+ "context": {
+  "me": "u1",
+  "hosted": true,
+  "today": "2027-01-05",
+  "names": {
+   "u1": "Ada",
+   "u2": "Bo"
+  }
+ },
+ "seed": [
+  {
+   "operation": "database.create",
+   "input": {
+    "workspaceId": "00000000-0000-7000-8000-000000000001",
+    "id": "00000000-0000-7000-8000-000000000010",
+    "title": "Tasks",
+    "titlePropertyId": "00000000-0000-7000-8000-000000000020"
+   }
+  },
+  {
+   "operation": "database.addProperty",
+   "input": {
+    "databaseId": "00000000-0000-7000-8000-000000000010",
+    "id": "00000000-0000-7000-8000-000000000021",
+    "name": "Status",
+    "type": "status",
+    "config": {
+     "options": [
+      {
+       "name": "Done",
+       "color": "green",
+       "group": "complete"
+      },
+      {
+       "name": "Todo",
+       "color": "red",
+       "group": "todo"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "operation": "database.addProperty",
+   "input": {
+    "databaseId": "00000000-0000-7000-8000-000000000010",
+    "id": "00000000-0000-7000-8000-000000000022",
+    "name": "Due",
+    "type": "date",
+    "config": {
+     "range": true
+    }
+   }
+  },
+  {
+   "operation": "database.addProperty",
+   "input": {
+    "databaseId": "00000000-0000-7000-8000-000000000010",
+    "id": "00000000-0000-7000-8000-000000000023",
+    "name": "Points",
+    "type": "number",
+    "config": {}
+   }
+  },
+  {
+   "operation": "database.addProperty",
+   "input": {
+    "databaseId": "00000000-0000-7000-8000-000000000010",
+    "id": "00000000-0000-7000-8000-000000000025",
+    "name": "Paid",
+    "type": "checkbox",
+    "config": {}
+   }
+  },
+  {
+   "operation": "database.addProperty",
+   "input": {
+    "databaseId": "00000000-0000-7000-8000-000000000010",
+    "id": "00000000-0000-7000-8000-000000000026",
+    "name": "Owner",
+    "type": "person",
+    "config": {}
+   }
+  },
+  {
+   "operation": "database.createRow",
+   "input": {
+    "databaseId": "00000000-0000-7000-8000-000000000010",
+    "id": "00000000-0000-7000-8000-000000000040",
+    "title": "Paint",
+    "values": {
+     "00000000-0000-7000-8000-000000000021": "Todo",
+     "00000000-0000-7000-8000-000000000022": "2027-01-05",
+     "00000000-0000-7000-8000-000000000023": 1
+    }
+   }
+  }
+ ],
+ "version": 1,
+ "start": {
+  "state": {
+   "phase": "ready",
+   "title": "Owner",
+   "editor": {
+    "kind": "choices",
+    "placeholder": "Search people",
+    "choices": [
+     {
+      "id": "u1",
+      "label": "Ada",
+      "selected": false,
+      "color": null,
+      "heading": null
+     },
+     {
+      "id": "u2",
+      "label": "Bo",
+      "selected": false,
+      "color": null,
+      "heading": null
+     }
+    ],
+    "create": null,
+    "note": null,
+    "other": null
+   }
+  },
+  "effects": []
+ },
+ "steps": [
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "pickChoice",
+    "choice": "u2"
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "editor",
+       "choices",
+       "u2",
+       "selected"
+      ],
+      "value": true
+     }
+    ],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "search",
+    "text": "nobody"
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "editor",
+       "choices"
+      ],
+      "value": []
+     },
+     {
+      "op": "set",
+      "path": [
+       "editor",
+       "note"
+      ],
+      "value": "Nobody by that name"
+     }
+    ],
+    "effects": []
+   }
+  }
+ ]
+}

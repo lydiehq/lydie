@@ -1,5 +1,6 @@
 import {
   atTop,
+  confirmMove,
   createAndOpen,
   DocIcon,
   docIdOf,
@@ -646,27 +647,40 @@ export function DocumentTree(props: DocumentTreeProps) {
     const from = types.find((t) => t.startsWith(DRAG_KEY_PREFIX));
     const foreign = Boolean(from) && from !== dragKeyType(dragKey);
     if (foreign && !onForeignDrop) return;
+    // At the top level of its own tree a page stays in its space.
+    const to = placement.parentId
+      ? { parentId: placement.parentId }
+      : foreign
+        ? { teamspaceId: props.space?.teamspaceId ?? null }
+        : null;
+    const move = () =>
+      foreign
+        ? inTurn(steps, (step) => onForeignDrop!(step.id, step.placement))
+        : steps.length === 1 && only
+          ? ops.doc.move({ id: only.id, ...only.placement })
+          : backend.transaction(
+              `Move ${steps.length} documents`,
+              (tx) => inTurn(steps, (step) => tx.doc.move({ id: step.id, ...step.placement })),
+              { scope: historyScope() },
+            );
     // Promise handlers rather than try/catch, which the React Compiler cannot compile here.
-    const moved = foreign
-      ? inTurn(steps, (step) => onForeignDrop!(step.id, step.placement))
-      : steps.length === 1 && only
-        ? ops.doc.move({ id: only.id, ...only.placement })
-        : backend.transaction(
-            `Move ${steps.length} documents`,
-            (tx) => inTurn(steps, (step) => tx.doc.move({ id: step.id, ...step.placement })),
-            { scope: historyScope() },
-          );
-    await moved.then(
-      () => {
-        if (target.id !== null && target.where === "inside") expandToShow(target.id);
-      },
-      (error: unknown) =>
-        app.notify({
-          title: "Could not move",
-          description: (error as Error).message,
-          kind: "error",
-        }),
-    );
+    const asked = to ? confirmMove(app, ids, to) : Promise.resolve(true);
+    await asked
+      .then(async (yes) => {
+        if (yes) await move();
+        return yes;
+      })
+      .then(
+        (moved) => {
+          if (moved && target.id !== null && target.where === "inside") expandToShow(target.id);
+        },
+        (error: unknown) =>
+          app.notify({
+            title: "Could not move",
+            description: (error as Error).message,
+            kind: "error",
+          }),
+      );
   };
 
   // A menu on a row outside the selection is about that row alone, so the selection goes.

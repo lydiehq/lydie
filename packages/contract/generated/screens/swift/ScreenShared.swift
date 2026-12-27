@@ -348,11 +348,10 @@ public enum LydieToastStyle: String, Codable, Equatable, Sendable {
     }
 }
 
-public enum LydiePageKind: String, Codable, Equatable, Sendable {
-    case page
-    case collection
-    case row
-    case record
+public enum LydieSheetPhase: String, Codable, Equatable, Sendable {
+    case loading
+    case ready
+    case gone
     /// One this build does not know.
     case unknown
 
@@ -374,6 +373,20 @@ public enum LydieStep: String, Codable, Equatable, Sendable {
     }
 }
 
+public enum LydiePageKind: String, Codable, Equatable, Sendable {
+    case page
+    case collection
+    case row
+    case record
+    /// One this build does not know.
+    case unknown
+
+    public init(from decoder: Decoder) throws {
+        let value = try decoder.singleValueContainer().decode(String.self)
+        self = Self(rawValue: value) ?? .unknown
+    }
+}
+
 public struct LydieCrumb: Codable, Equatable, Sendable, Identifiable {
     public var id: String
     public var title: String
@@ -386,6 +399,56 @@ public struct LydieCrumb: Codable, Equatable, Sendable, Identifiable {
         self.title = title
         self.icon = icon
         self.collection = collection
+    }
+}
+
+public struct LydiePropertyLine: Codable, Equatable, Sendable, Identifiable {
+    public var id: String
+    public var name: String
+    public var type: LydiePropertyType
+    /// What it says; none: it is empty.
+    public var values: [CollectionValue]
+    /// Type: a field where it stands, `writeProperty` as it is left. The others are `pressProperty`.
+    public var edit: LydiePropertyEdit
+    /// What a field starts with.
+    public var text: String
+    public var checked: Bool
+    /// What the button says.
+    public var button: String?
+    /// Whether a box or a button can be pressed.
+    public var enabled: Bool
+    /// A button that is running.
+    public var busy: Bool
+    /// It leads somewhere: `openAddress`.
+    public var link: Bool
+
+    public init(id: String, name: String, type: LydiePropertyType, values: [CollectionValue], edit: LydiePropertyEdit, text: String, checked: Bool, button: String? = nil, enabled: Bool, busy: Bool, link: Bool) {
+        self.id = id
+        self.name = name
+        self.type = type
+        self.values = values
+        self.edit = edit
+        self.text = text
+        self.checked = checked
+        self.button = button
+        self.enabled = enabled
+        self.busy = busy
+        self.link = link
+    }
+}
+
+public enum LydiePropertyEdit: String, Codable, Equatable, Sendable {
+    case none
+    case toggle
+    case run
+    case type
+    case open
+    /// One this build does not know.
+    case unknown
+
+    public init(from decoder: Decoder) throws {
+        let value = try decoder.singleValueContainer().decode(String.self)
+        self = Self(rawValue: value) ?? .unknown
     }
 }
 
@@ -418,5 +481,27 @@ public struct LydieSnippetPart: Codable, Equatable, Sendable {
     public init(text: String, marked: Bool) {
         self.text = text
         self.marked = marked
+    }
+}
+
+public struct LydieAccountUpdate: Codable, Equatable, Sendable {
+    public var text: String
+    public var button: String
+
+    public init(text: String, button: String) {
+        self.text = text
+        self.button = button
+    }
+}
+
+public enum LydieAccountProvider: String, Codable, Equatable, Sendable {
+    case apple
+    case google
+    /// One this build does not know.
+    case unknown
+
+    public init(from decoder: Decoder) throws {
+        let value = try decoder.singleValueContainer().decode(String.self)
+        self = Self(rawValue: value) ?? .unknown
     }
 }

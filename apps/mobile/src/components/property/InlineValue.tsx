@@ -1,10 +1,9 @@
-import type { DatabaseProperty, PropertyValue } from "@lydie/contract";
+import type { DatabaseProperty } from "@lydie/contract";
 import { useEffect, useRef, useState } from "react";
-import { Alert, AppState, Pressable, StyleSheet, Text, TextInput } from "react-native";
+import { AppState, Pressable, StyleSheet, Text, TextInput } from "react-native";
 import type { KeyboardTypeOptions } from "react-native";
 
 import { collectionProbeHooks } from "@/core/collection-probe-hooks";
-import { fieldText, typedValue } from "@/core/collection-row";
 import { useTheme } from "@/theme";
 
 const KEYBOARDS: Partial<Record<DatabaseProperty["type"], KeyboardTypeOptions>> = {
@@ -17,53 +16,35 @@ const KEYBOARDS: Partial<Record<DatabaseProperty["type"], KeyboardTypeOptions>> 
 
 type Props = {
   pageId: string;
-  property: DatabaseProperty;
-  value: unknown;
-  // How the value reads while it is not being edited.
+  name: string;
+  type: DatabaseProperty["type"];
+  // What the field starts with, and how the value reads while it is not being edited.
+  text: string;
   shown: string;
-  // Resolves to false when it could not be written.
-  onWrite: (value: PropertyValue) => Promise<boolean>;
+  // What is typed shows at once as the value, or what is stored when it was refused.
+  onWrite: (text: string) => void;
   // Alone in a sheet: it is being edited from the start.
   alone?: boolean;
 };
 
 // Text, numbers and addresses, edited where they stand. One line until it is being edited, so the
 // head's height does not depend on what is in it.
-export function InlineValue({ pageId, property, value, shown, onWrite, alone = false }: Props) {
+export function InlineValue(props: Props) {
+  const { pageId, name, type, text, shown, onWrite, alone = false } = props;
   const { colors } = useTheme();
   const [draft, setDraft] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const typed = useRef<string | null>(null);
 
   const commit = () => {
-    const text = typed.current;
+    if (typed.current !== null) onWrite(typed.current);
     typed.current = null;
-    if (text === null || text === fieldText(value)) {
-      setDraft(null);
-      return;
-    }
-    const next = typedValue(property.type, text);
-    if (next === undefined) {
-      setDraft(null);
-      Alert.alert("Not a number", `“${text}” cannot be the ${property.name}.`);
-      return;
-    }
-    // Written as it was ("5.0" for 5): nothing will come back to replace the draft.
-    if (next === (value ?? null)) setDraft(null);
-    else
-      void onWrite(next).then((written) => {
-        if (!written) setDraft(null);
-      });
+    setDraft(null);
   };
-  const change = (text: string) => {
-    typed.current = text;
-    setDraft(text);
+  const change = (next: string) => {
+    typed.current = next;
+    setDraft(next);
   };
-
-  // The draft stands until the written value is back, so the old one never flashes.
-  useEffect(() => {
-    if (typed.current === null) setDraft(null);
-  }, [value]);
 
   // Leaving the page or the app must not lose what was typed.
   const latest = useRef(commit);
@@ -71,9 +52,9 @@ export function InlineValue({ pageId, property, value, shown, onWrite, alone = f
     latest.current = commit;
     collectionProbeHooks()?.field({
       pageId,
-      name: property.name,
-      type(text) {
-        change(text);
+      name,
+      type(next) {
+        change(next);
         commit();
       },
     });
@@ -90,11 +71,11 @@ export function InlineValue({ pageId, property, value, shown, onWrite, alone = f
 
   // A field of several lines has no ellipsis: at rest a long text would show parts of two lines.
   const resting = draft ?? shown;
-  if (property.type === "text" && !alone && !editing && resting)
+  if (type === "text" && !alone && !editing && resting)
     return (
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`${property.name}: ${resting}`}
+        accessibilityLabel={`${name}: ${resting}`}
         onPress={() => setEditing(true)}
         style={styles.resting}
       >
@@ -105,17 +86,17 @@ export function InlineValue({ pageId, property, value, shown, onWrite, alone = f
     );
   return (
     <TextInput
-      accessibilityLabel={property.name}
+      accessibilityLabel={name}
       autoFocus={alone || editing}
-      value={draft ?? (editing ? fieldText(value) : shown)}
+      value={draft ?? (editing ? text : shown)}
       placeholder="Empty"
       placeholderTextColor={colors.tertiary}
       selectionColor={colors.text}
-      multiline={property.type === "text"}
-      keyboardType={KEYBOARDS[property.type]}
-      autoCapitalize={property.type === "text" ? "sentences" : "none"}
-      autoCorrect={property.type === "text"}
-      returnKeyType={property.type === "text" ? "default" : "done"}
+      multiline={type === "text"}
+      keyboardType={KEYBOARDS[type]}
+      autoCapitalize={type === "text" ? "sentences" : "none"}
+      autoCorrect={type === "text"}
+      returnKeyType={type === "text" ? "default" : "done"}
       onFocus={() => setEditing(true)}
       onChangeText={change}
       onBlur={() => {

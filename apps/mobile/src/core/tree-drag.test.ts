@@ -33,7 +33,7 @@ const items: TreeItem[] = [
   page("b"), // 280
   { kind: "more", key: "more:t1", level: "t1", depth: 0 }, // 320
   section("private", null), // 360
-  { kind: "empty", key: "empty:private" }, // 400
+  { kind: "empty", key: "empty:private", failed: false }, // 400
   section("shared"), // 440
   page("s"), // 480
   page("sheet", 1, "s", { sheet: true }), // 520

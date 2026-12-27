@@ -1,0 +1,231 @@
+{
+ "name": "advanced",
+ "about": "what a desktop nested stays, as one entry",
+ "screen": "viewOptions",
+ "open": "{\"collection\":\"00000000-0000-7000-8000-000000000010\",\"view\":\"00000000-0000-7000-8000-000000000031\"}",
+ "seed": [
+  {
+   "operation": "database.create",
+   "input": {
+    "workspaceId": "00000000-0000-7000-8000-000000000001",
+    "id": "00000000-0000-7000-8000-000000000010",
+    "title": "Tasks",
+    "titlePropertyId": "00000000-0000-7000-8000-000000000020",
+    "viewId": "00000000-0000-7000-8000-000000000030",
+    "viewType": "table"
+   }
+  },
+  {
+   "operation": "database.addProperty",
+   "input": {
+    "databaseId": "00000000-0000-7000-8000-000000000010",
+    "id": "00000000-0000-7000-8000-000000000021",
+    "name": "Status",
+    "type": "status",
+    "config": {
+     "options": [
+      {
+       "name": "Todo",
+       "color": "red",
+       "group": "todo"
+      },
+      {
+       "name": "Doing",
+       "color": "blue",
+       "group": "inProgress"
+      },
+      {
+       "name": "Done",
+       "color": "green",
+       "group": "complete"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "operation": "database.addProperty",
+   "input": {
+    "databaseId": "00000000-0000-7000-8000-000000000010",
+    "id": "00000000-0000-7000-8000-000000000022",
+    "name": "Due",
+    "type": "date",
+    "config": {
+     "range": true
+    }
+   }
+  },
+  {
+   "operation": "database.addProperty",
+   "input": {
+    "databaseId": "00000000-0000-7000-8000-000000000010",
+    "id": "00000000-0000-7000-8000-000000000023",
+    "name": "Points",
+    "type": "number",
+    "config": {}
+   }
+  },
+  {
+   "operation": "database.addProperty",
+   "input": {
+    "databaseId": "00000000-0000-7000-8000-000000000010",
+    "id": "00000000-0000-7000-8000-000000000025",
+    "name": "Paid",
+    "type": "checkbox",
+    "config": {}
+   }
+  },
+  {
+   "operation": "database.createRow",
+   "input": {
+    "databaseId": "00000000-0000-7000-8000-000000000010",
+    "id": "00000000-0000-7000-8000-000000000040",
+    "title": "Paint",
+    "values": {
+     "00000000-0000-7000-8000-000000000021": "Todo",
+     "00000000-0000-7000-8000-000000000022": "2027-01-05",
+     "00000000-0000-7000-8000-000000000023": 1,
+     "00000000-0000-7000-8000-000000000025": true
+    }
+   }
+  },
+  {
+   "operation": "database.createRow",
+   "input": {
+    "databaseId": "00000000-0000-7000-8000-000000000010",
+    "id": "00000000-0000-7000-8000-000000000041",
+    "title": "Plan",
+    "values": {
+     "00000000-0000-7000-8000-000000000021": "Doing",
+     "00000000-0000-7000-8000-000000000022": "2027-01-04",
+     "00000000-0000-7000-8000-000000000023": 3
+    }
+   }
+  },
+  {
+   "operation": "database.createRow",
+   "input": {
+    "databaseId": "00000000-0000-7000-8000-000000000010",
+    "id": "00000000-0000-7000-8000-000000000042",
+    "title": "Buy",
+    "values": {
+     "00000000-0000-7000-8000-000000000021": "Todo",
+     "00000000-0000-7000-8000-000000000022": "2027-01-06/2027-01-08",
+     "00000000-0000-7000-8000-000000000023": 2
+    }
+   }
+  },
+  {
+   "operation": "database.createView",
+   "input": {
+    "databaseId": "00000000-0000-7000-8000-000000000010",
+    "id": "00000000-0000-7000-8000-000000000031",
+    "name": "Checklist",
+    "type": "list",
+    "config": {
+     "filter": {
+      "type": "group",
+      "combinator": "and",
+      "children": [
+       {
+        "type": "group",
+        "combinator": "or",
+        "children": [
+         {
+          "type": "condition",
+          "propertyId": "00000000-0000-7000-8000-000000000021",
+          "op": "eq",
+          "value": "Todo"
+         },
+         {
+          "type": "condition",
+          "propertyId": "00000000-0000-7000-8000-000000000025",
+          "op": "eq",
+          "value": true
+         }
+        ]
+       }
+      ]
+     }
+    }
+   }
+  }
+ ],
+ "context": {
+  "me": "u1",
+  "today": "2027-01-05",
+  "names": {
+   "u1": "Ada"
+  },
+  "canEdit": true,
+  "hosted": false
+ },
+ "version": 1,
+ "start": {
+  "state": {
+   "phase": "ready",
+   "title": "View options",
+   "canGoBack": false,
+   "page": {
+    "kind": "all",
+    "filters": [
+     {
+      "index": 0,
+      "label": "Advanced filter, 2 rules",
+      "editable": false
+     }
+    ],
+    "canAddFilter": true,
+    "filterNote": null,
+    "sorts": [],
+    "properties": "Properties, 4 shown",
+    "grouping": "Group"
+   },
+   "edited": null
+  },
+  "effects": []
+ },
+ "steps": [
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "openFilter",
+    "index": 0
+   },
+   "expect": {
+    "patches": [],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "removeFilter",
+    "index": 0
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "page",
+       "filters"
+      ],
+      "value": []
+     },
+     {
+      "op": "set",
+      "path": [
+       "edited"
+      ],
+      "value": {
+       "canSave": true,
+       "saving": false
+      }
+     }
+    ],
+    "effects": []
+   }
+  }
+ ]
+}

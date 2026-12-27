@@ -1,21 +1,34 @@
+import type { CapturesAction, CapturesEffect, CapturesState } from "@lydie/contract/screens";
 import { Stack } from "expo-router";
-import { Alert, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ScrollView, StyleSheet, Text, View } from "react-native";
 
-import { alertFailure } from "@/components/alert-failure";
 import { WidgetTitles } from "@/components/capture/WidgetTitles";
+import { askFirst, showToast, unhandled, useEffects } from "@/components/effects";
 import { FormButton, Note } from "@/components/FormControls";
 import { ROW } from "@/components/RowSurface";
-import { captureQueue, useCaptures } from "@/core/capture";
-import { titleOf } from "@/core/capture-item";
-import { hasShareSheet } from "@/core/capture-native";
-import type { HeldItem } from "@/core/capture-queue";
+import { useCapturesScreen } from "@/core/account-hooks";
 import { useTheme } from "@/theme";
-
-const failed = alertFailure("That did not work");
 
 export default function CaptureScreen() {
   const { colors } = useTheme();
-  const { held, busy } = useCaptures();
+  const { state, screen } = useCapturesScreen();
+  const { dispatch } = screen;
+  const { message, items, retry, busy, widgets } = state;
+
+  const perform = (effect: CapturesEffect) => {
+    switch (effect.type) {
+      case "confirm":
+        askFirst(effect, dispatch);
+        return;
+      case "toast":
+        showToast(effect);
+        return;
+      default:
+        unhandled(effect);
+    }
+  };
+  useEffects(screen, perform);
+
   return (
     <ScrollView
       style={{ backgroundColor: colors.surface }}
@@ -23,55 +36,54 @@ export default function CaptureScreen() {
       contentInsetAdjustmentBehavior="automatic"
     >
       <Stack.Screen options={{ title: "Sharing and widgets" }} />
-      {held.map((item) => (
-        <Held key={item.id} held={item} busy={busy} />
+      {items.map((item) => (
+        <Held key={item.id} item={item} busy={busy} dispatch={dispatch} />
       ))}
-      {held.length > 0 ? (
+      {retry ? (
         <FormButton
-          title="Try again"
+          title={retry}
           primary
           pending={busy}
-          onPress={() => void captureQueue?.drain().catch(failed)}
+          onPress={() => dispatch({ type: "retry" })}
         />
-      ) : (
-        <Note>
-          Share a link, text, a photo or a file from another app and choose Lydie. It becomes a page
-          the next time you open Lydie. Nothing is waiting now.
-        </Note>
-      )}
-      {hasShareSheet ? <WidgetTitles /> : null}
+      ) : null}
+      {message ? <Note>{message}</Note> : null}
+      {widgets ? (
+        <WidgetTitles
+          widgets={widgets}
+          onChange={(on) => dispatch({ type: "setWidgetTitles", on })}
+        />
+      ) : null}
     </ScrollView>
   );
 }
 
-function Held({ held, busy }: { held: HeldItem; busy: boolean }) {
+type HeldProps = {
+  item: CapturesState["items"][number];
+  busy: boolean;
+  dispatch: (action: CapturesAction) => void;
+};
+
+function Held({ item: { id, title, reason, redirect }, busy, dispatch }: HeldProps) {
   const { colors } = useTheme();
-  const { id, item, reason } = held;
-  const title = item ? titleOf(item) : "Shared item";
-  const place = item?.destination.kind === "hosted" ? item.destination.name : null;
-  const discard = () =>
-    Alert.alert(`Delete “${title}”?`, "It was not saved anywhere else in Lydie.", [
-      { text: "Cancel", style: "cancel" },
-      {
-        text: "Delete",
-        style: "destructive",
-        onPress: () => void captureQueue?.discard(id).catch(failed),
-      },
-    ]);
   return (
     <View style={[styles.held, { borderColor: colors.border }]}>
       <Text numberOfLines={2} style={[styles.title, { color: colors.text }]}>
         {title}
       </Text>
-      <Note>{place ? `For ${place}. ${reason}` : reason}</Note>
-      {place ? (
+      <Note>{reason}</Note>
+      {redirect ? (
         <FormButton
-          title="Save on this phone instead"
+          title={redirect}
           disabled={busy}
-          onPress={() => void captureQueue?.redirect(id, { kind: "local" }).catch(failed)}
+          onPress={() => dispatch({ type: "redirectItem", item: id })}
         />
       ) : null}
-      <FormButton title="Delete" disabled={busy} onPress={discard} />
+      <FormButton
+        title="Delete"
+        disabled={busy}
+        onPress={() => dispatch({ type: "deleteItem", item: id })}
+      />
     </View>
   );
 }

@@ -1,26 +1,37 @@
-import { queries } from "@lydie/store";
+import type { EditPropertyEffect } from "@lydie/contract/screens";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 
+import { showToast, unhandled, useEffects } from "@/components/effects";
 import { PropertySheet } from "@/components/property/PropertySheet";
-import { useDefinition } from "@/core/collection-hooks";
-import { useLive } from "@/core/react";
+import { useEditProperty } from "@/core/page-hooks";
 
 // One property of a page, edited in a sheet over it.
 export default function PropertyScreen() {
   const router = useRouter();
-  const params = useLocalSearchParams<{ page: string; property: string }>();
-  const page = useLive(queries.getDoc(params.page, { includeBody: false })).data[0]?.document;
-  const definition = useDefinition(page?.parentId ?? null).data[0];
-  const property = definition?.properties.find((p) => p.id === params.property);
+  const { page, property } = useLocalSearchParams<{ page: string; property: string }>();
+  const { state, screen } = useEditProperty({ page, property });
+  const perform = (effect: EditPropertyEffect) => {
+    switch (effect.type) {
+      case "close":
+        router.back();
+        return;
+      case "toast":
+        showToast(effect);
+        return;
+      default:
+        unhandled(effect);
+    }
+  };
+  useEffects(screen, perform);
   return (
     <>
-      <Stack.Screen options={{ title: property?.name ?? "" }} />
-      {page && definition && property ? (
+      <Stack.Screen options={{ title: state.title }} />
+      {state.editor ? (
         <PropertySheet
-          definition={definition}
-          property={property}
-          page={page}
-          onDone={() => router.back()}
+          open={{ page, property }}
+          title={state.title}
+          editor={state.editor}
+          dispatch={screen.dispatch}
         />
       ) : null}
     </>

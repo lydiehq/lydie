@@ -1,0 +1,203 @@
+import type { Thread, ThreadAnchor } from "../../thread.ts";
+import type { Names } from "../collection/values.ts";
+import type { PagePorts } from "../pages/actions.ts";
+import { ago } from "../pages/ago.ts";
+import type { Clock } from "../pages/ago.ts";
+import { authorName } from "../pages/people.ts";
+import { failed } from "../pages/questions.ts";
+import { createAsker } from "../pages/reads.ts";
+import { createScreen } from "../screen.ts";
+import type { LiveEntry, Screen } from "../screen.ts";
+import type {
+  CommentsAction,
+  CommentsEffect,
+  CommentsField,
+  CommentsState,
+  CommentsThread,
+} from "./contract.ts";
+import { mayDelete, pageThreads, startThread, threadAccess } from "./threads.ts";
+import type { ThreadAccess } from "./threads.ts";
+
+// What the editor of a page and its sheet of comments tell each other: they are two screens.
+export type CommentsView = {
+  // The passage a new comment is about.
+  draft: ThreadAnchor | null;
+  // The thread that is open in the sheet.
+  current: string | null;
+  // Threads whose passage is not in the page any more.
+  unplaced: readonly string[];
+};
+
+export type CommentsPorts = Pick<PagePorts, "reads" | "writer" | "hosted"> &
+  Clock & {
+    context: LiveEntry<{ me: string | null; names: Names }>;
+    view: LiveEntry<CommentsView> & { set(next: Partial<CommentsView>): void };
+  };
+// `thread`: the one it opens with.
+export type CommentsOpen = { page: string; thread?: string };
+export type CommentsScreen = Screen<CommentsState, CommentsAction, CommentsEffect>;
+
+const NOBODY: ThreadAccess = { comment: false, moderate: false };
+// The field of a comment of its own, beside those of the threads.
+const NEW = "";
+const oneLine = (text: string) => text.replace(/\s+/g, " ");
+
+export function commentsScreen(
+  { page: id, thread: asked }: CommentsOpen,
+  ports: CommentsPorts,
+): CommentsScreen {
+  const { reads, writer, hosted, context, view } = ports;
+  return createScreen<CommentsState, CommentsAction, CommentsEffect>(({ send, changed }) => {
+    const asker = createAsker(reads, changed);
+    const typed = new Map<string, string>();
+    const sending = new Set<string>();
+    let showsResolved = false;
+
+    const threads = () => pageThreads(hosted ? asker.ask("threads", { page: id }).data : []);
+    const accessNow = (): ThreadAccess => {
+      if (!hosted) return NOBODY;
+      const page = asker.ask("page", { id }).data[0]?.document;
+      const access = asker.ask("access", { id });
+      return page && !page.deletedAt && !access.isLoading
+        ? threadAccess(access.data[0]?.level)
+        : NOBODY;
+    };
+
+    const fieldOf = (key: string, label: string, button: string): CommentsField => {
+      const text = typed.get(key) ?? "";
+      return {
+        label,
+        button,
+        text,
+        canSend: text.trim() !== "" && !sending.has(key),
+        busy: sending.has(key),
+      };
+    };
+
+    const threadOf = (thread: Thread, access: ThreadAccess): CommentsThread => {
+      const { me, names } = context.getSnapshot();
+      const { current, unplaced } = view.getSnapshot();
+      const open = thread.id === current;
+      const said = (each: Pick<Thread, "id" | "createdBy" | "createdAt" | "body">) => ({
+        id: each.id,
+        by: authorName(each.createdBy, names, me),
+        when: ago(each.createdAt, ports),
+        text: each.body,
+        canDelete: open && mayDelete(each, access, me),
+      });
+      const count = thread.replies.length;
+      const isResolved = thread.resolvedAt !== null;
+      return {
+        ...said(thread),
+        open,
+        passage: thread.anchor && oneLine(thread.anchor.quote),
+        passageGone: thread.anchor !== null && unplaced.includes(thread.id),
+        replies: open ? thread.replies.map(said) : [],
+        replyCount: open || count === 0 ? null : count === 1 ? "1 reply" : `${count} replies`,
+        reply: open && access.comment && !isResolved ? fieldOf(thread.id, "Reply", "Reply") : null,
+        resolve: open && access.comment ? (isResolved ? "Reopen" : "Resolve") : null,
+      };
+    };
+
+    const sendComment = (key: string) => {
+      const body = (typed.get(key) ?? "").trim();
+      if (!body || sending.has(key) || !accessNow().comment) return;
+      sending.add(key);
+      changed();
+      const { draft } = view.getSnapshot();
+      const saved =
+        key === NEW
+          ? startThread(writer, id, body, draft).then((made) =>
+              view.set({ draft: null, current: made.id }),
+            )
+          : writer.execute("thread.reply", { threadId: key, body });
+      Promise.resolve(saved)
+        .then(() => void typed.delete(key), failed(send, "The comment could not be saved"))
+        .finally(() => {
+          sending.delete(key);
+          changed();
+        });
+    };
+
+    return {
+      state() {
+        const access = accessNow();
+        const { open, resolved } = threads();
+        const isLoading = hosted && asker.ask("threads", { page: id }).isLoading;
+        const { draft } = view.getSnapshot();
+        const isAsked = resolved.some((thread) => thread.id === asked);
+        const shown = showsResolved || isAsked;
+        return {
+          phase: isLoading ? "loading" : "ready",
+          passage: draft && oneLine(draft.quote),
+          compose: access.comment
+            ? fieldOf(NEW, draft ? "Add a comment" : "Comment on this page", "Comment")
+            : null,
+          threads: open.map((thread) => threadOf(thread, access)),
+          message: !isLoading && open.length === 0 ? "No open comments" : null,
+          resolved:
+            resolved.length === 0
+              ? null
+              : {
+                  label: shown ? "Resolved" : `Show resolved (${resolved.length})`,
+                  shown,
+                  canToggle: !isAsked,
+                  threads: shown ? resolved.map((thread) => threadOf(thread, access)) : [],
+                },
+        };
+      },
+      dispatch(action) {
+        switch (action.type) {
+          case "openThread":
+            view.set({ current: action.thread });
+            return;
+          case "toggleResolved":
+            showsResolved = !showsResolved;
+            changed();
+            return;
+          case "typeComment":
+            typed.set(action.thread ?? NEW, action.text);
+            changed();
+            return;
+          case "sendComment":
+            sendComment(action.thread ?? NEW);
+            return;
+          case "resolveThread": {
+            const { open } = threads();
+            const resolved = open.some((thread) => thread.id === action.thread);
+            writer
+              .execute("thread.resolve", { id: action.thread, resolved })
+              .catch(failed(send, "The comment could not be changed"));
+            return;
+          }
+          case "deleteComment": {
+            const { open, resolved } = threads();
+            const isThread = [...open, ...resolved].some((each) => each.id === action.comment);
+            const message = isThread ? "Comment deleted" : "Reply deleted";
+            writer
+              .execute("thread.delete", { id: action.comment })
+              .then(
+                () => send({ type: "deleted", comment: action.comment, message, undo: "Undo" }),
+                failed(send, "The comment could not be deleted"),
+              );
+            return;
+          }
+          case "undoDelete":
+            writer
+              .execute("thread.restore", { id: action.comment })
+              .catch(failed(send, "The comment could not be brought back"));
+        }
+      },
+      connect() {
+        asker.follow();
+        const offs = [context.subscribe(changed), view.subscribe(changed)];
+        view.set({ current: asked ?? null });
+        return () => {
+          for (const off of offs) off();
+          asker.leave();
+          view.set({ current: null, draft: null });
+        };
+      },
+    };
+  });
+}

@@ -10,6 +10,7 @@ import type { TemplateRef } from "../../collection/index.ts";
 import type { Database, DatabaseDefinition } from "../../database/index.ts";
 import type { ChildEntry, Document, Properties } from "../../entities.ts";
 import type { Favorite } from "../../favorite.ts";
+import type { ThreadRow } from "../../thread.ts";
 import type { LiveRows } from "../screen.ts";
 
 // Of a level of the tree, the pages of one section: a teamspace's, the person's own, or those that
@@ -49,6 +50,7 @@ export type PageQueries = {
   memberships: { ask: { of: string }; row: TeamspaceMemberRow };
   access: { ask: { id: string }; row: DocumentAccess };
   workspace: { ask: NoAsk; row: WorkspaceRow };
+  threads: { ask: { page: string }; row: ThreadRow };
 };
 export type PageQuery = keyof PageQueries;
 

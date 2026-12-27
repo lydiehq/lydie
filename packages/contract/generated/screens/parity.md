@@ -7,12 +7,24 @@ done. –: the app does not use the screen's driver.
 
 | Screen | Phone (React Native) | iOS proof (SwiftUI) | Web |
 | --- | --- | --- | --- |
-| collection | 28 of 34 | 31 of 34 | – |
+| collection | all | 32 of 34 | – |
+| collectionViews | all | – | – |
+| viewOptions | all | – | – |
+| moveCard | all | – | – |
 | home | all | – | – |
 | pageMenu | all | – | – |
+| pageHead | all | – | – |
+| pageProperties | all | – | – |
+| editProperty | all | – | – |
 | movePage | all | – | – |
 | trash | all | – | – |
 | search | all | – | – |
+| inbox | all | – | – |
+| comments | all | – | – |
+| workspaces | all | – | – |
+| signIn | all | – | – |
+| deleteAccount | all | – | – |
+| captures | all | – | – |
 
 ## collection (version 1)
 
@@ -22,12 +34,12 @@ done. –: the app does not use the screen's driver.
 | Action | `showViews` | ✓ | ✓ |  |
 | Action | `showOptions` | ✓ | ✓ |  |
 | Action | `search` | ✓ | ✓ |  |
-| Action | `setFilter` | no (1) | ✓ |  |
-| Action | `setSorts` | no (1) | ✓ |  |
-| Action | `setGrouping` | no (1) | no (2) |  |
-| Action | `setColumns` | no (1) | no (2) |  |
+| Action | `setFilter` | in viewOptions | ✓ |  |
+| Action | `setSorts` | in viewOptions | ✓ |  |
+| Action | `setGrouping` | in viewOptions | ✓ |  |
+| Action | `setColumns` | in viewOptions | no (1) |  |
 | Action | `resetView` | ✓ | ✓ |  |
-| Action | `saveView` | no (1) | ✓ |  |
+| Action | `saveView` | in viewOptions | ✓ |  |
 | Action | `showItems` | ✓ | ✓ |  |
 | Action | `showColumns` | ✓ | ✓ |  |
 | Action | `showCards` | ✓ | ✓ |  |
@@ -38,7 +50,7 @@ done. –: the app does not use the screen's driver.
 | Action | `pressCell` | ✓ | ✓ |  |
 | Action | `newPage` | ✓ | ✓ |  |
 | Action | `dropCard` | ✓ | ✓ |  |
-| Action | `moveCard` | no (1) | ✓ |  |
+| Action | `moveCard` | in moveCard | ✓ |  |
 | Action | `chooseColumn` | ✓ | ✓ |  |
 | Action | `showPeriod` | ✓ | ✓ |  |
 | Action | `pickDay` | ✓ | ✓ |  |
@@ -52,6 +64,54 @@ done. –: the app does not use the screen's driver.
 | Effect | `scrollToPeriod` | ✓ | ✓ |  |
 | Effect | `haptic` | ✓ | ✓ |  |
 | Effect | `toast` | ✓ | ✓ |  |
+
+## collectionViews (version 1)
+
+|  |  | Phone (React Native) | iOS proof (SwiftUI) | Web |
+| --- | --- | --- | --- | --- |
+| Action | `pickView` | ✓ |  |  |
+| Effect | `close` | ✓ |  |  |
+
+## viewOptions (version 1)
+
+|  |  | Phone (React Native) | iOS proof (SwiftUI) | Web |
+| --- | --- | --- | --- | --- |
+| Action | `goBack` | ✓ |  |  |
+| Action | `addFilter` | ✓ |  |  |
+| Action | `addSort` | ✓ |  |  |
+| Action | `openColumns` | ✓ |  |  |
+| Action | `openGrouping` | ✓ |  |  |
+| Action | `pickProperty` | ✓ |  |  |
+| Action | `openFilter` | ✓ |  |  |
+| Action | `removeFilter` | ✓ |  |  |
+| Action | `filterProperty` | ✓ |  |  |
+| Action | `turnSort` | ✓ |  |  |
+| Action | `removeSort` | ✓ |  |  |
+| Action | `sortProperty` | ✓ |  |  |
+| Action | `pickOperator` | ✓ |  |  |
+| Action | `pickValue` | ✓ |  |  |
+| Action | `pickDay` | ✓ |  |  |
+| Action | `typeValue` | ✓ |  |  |
+| Action | `removeCondition` | ✓ |  |  |
+| Action | `showColumn` | ✓ |  |  |
+| Action | `stepColumn` | ✓ |  |  |
+| Action | `groupBy` | ✓ |  |  |
+| Action | `pickBucket` | ✓ |  |  |
+| Action | `pickDirection` | ✓ |  |  |
+| Action | `toggleEmpty` | ✓ |  |  |
+| Action | `showGroup` | ✓ |  |  |
+| Action | `stepGroup` | ✓ |  |  |
+| Action | `saveView` | ✓ |  |  |
+| Action | `resetView` | ✓ |  |  |
+| Effect | `toast` | ✓ |  |  |
+
+## moveCard (version 1)
+
+|  |  | Phone (React Native) | iOS proof (SwiftUI) | Web |
+| --- | --- | --- | --- | --- |
+| Action | `pickGroup` | ✓ |  |  |
+| Effect | `close` | ✓ |  |  |
+| Effect | `toast` | ✓ |  |  |
 
 ## home (version 1)
 
@@ -99,11 +159,61 @@ done. –: the app does not use the screen's driver.
 | Effect | `toast` | ✓ |  |  |
 | Effect | `haptic` | ✓ |  |  |
 
+## pageHead (version 1)
+
+|  |  | Phone (React Native) | iOS proof (SwiftUI) | Web |
+| --- | --- | --- | --- | --- |
+| Action | `typeTitle` | ✓ |  |  |
+| Action | `leaveTitle` | ✓ |  |  |
+| Action | `pressProperty` | ✓ |  |  |
+| Action | `writeProperty` | ✓ |  |  |
+| Action | `openAddress` | ✓ |  |  |
+| Action | `showProperties` | ✓ |  |  |
+| Action | `openMenu` | ✓ |  |  |
+| Action | `newPageInside` | ✓ |  |  |
+| Effect | `editProperty` | ✓ |  |  |
+| Effect | `openAddress` | ✓ |  |  |
+| Effect | `toast` | ✓ |  |  |
+| Effect | `showProperties` | ✓ |  |  |
+| Effect | `openMenu` | ✓ |  |  |
+| Effect | `openPage` | ✓ |  |  |
+| Effect | `haptic` | ✓ |  |  |
+
+## pageProperties (version 1)
+
+|  |  | Phone (React Native) | iOS proof (SwiftUI) | Web |
+| --- | --- | --- | --- | --- |
+| Action | `pressProperty` | ✓ |  |  |
+| Action | `writeProperty` | ✓ |  |  |
+| Action | `openAddress` | ✓ |  |  |
+| Effect | `editProperty` | ✓ |  |  |
+| Effect | `openAddress` | ✓ |  |  |
+| Effect | `toast` | ✓ |  |  |
+
+## editProperty (version 1)
+
+|  |  | Phone (React Native) | iOS proof (SwiftUI) | Web |
+| --- | --- | --- | --- | --- |
+| Action | `search` | ✓ |  |  |
+| Action | `pickChoice` | ✓ |  |  |
+| Action | `createChoice` | ✓ |  |  |
+| Action | `toggleOther` | ✓ |  |  |
+| Action | `pickDay` | ✓ |  |  |
+| Action | `pickToday` | ✓ |  |  |
+| Action | `pickEnd` | ✓ |  |  |
+| Action | `typeTime` | ✓ |  |  |
+| Action | `setRanged` | ✓ |  |  |
+| Action | `clear` | ✓ |  |  |
+| Action | `writeText` | ✓ |  |  |
+| Effect | `close` | ✓ |  |  |
+| Effect | `toast` | ✓ |  |  |
+
 ## movePage (version 1)
 
 |  |  | Phone (React Native) | iOS proof (SwiftUI) | Web |
 | --- | --- | --- | --- | --- |
 | Action | `search` | ✓ |  |  |
+| Action | `retry` | ✓ |  |  |
 | Action | `toggleSection` | ✓ |  |  |
 | Action | `togglePage` | ✓ |  |  |
 | Action | `showMore` | ✓ |  |  |
@@ -133,13 +243,102 @@ done. –: the app does not use the screen's driver.
 | Action | `search` | ✓ |  |  |
 | Action | `pressPage` | ✓ |  |  |
 | Action | `openPage` | ✓ |  |  |
+| Action | `retry` | ✓ |  |  |
 | Action | `createPage` | ✓ |  |  |
 | Effect | `openPage` | ✓ |  |  |
 | Effect | `preparePage` | ✓ |  |  |
 | Effect | `toast` | ✓ |  |  |
 | Effect | `haptic` | ✓ |  |  |
 
+## inbox (version 1)
+
+|  |  | Phone (React Native) | iOS proof (SwiftUI) | Web |
+| --- | --- | --- | --- | --- |
+| Action | `pressItem` | ✓ |  |  |
+| Action | `openItem` | ✓ |  |  |
+| Action | `readAll` | ✓ |  |  |
+| Action | `pressOffer` | ✓ |  |  |
+| Effect | `openPage` | ✓ |  |  |
+| Effect | `preparePage` | ✓ |  |  |
+| Effect | `turnOnNotifications` | ✓ |  |  |
+| Effect | `openSettings` | ✓ |  |  |
+
+## comments (version 1)
+
+|  |  | Phone (React Native) | iOS proof (SwiftUI) | Web |
+| --- | --- | --- | --- | --- |
+| Action | `openThread` | ✓ |  |  |
+| Action | `toggleResolved` | ✓ |  |  |
+| Action | `typeComment` | ✓ |  |  |
+| Action | `sendComment` | ✓ |  |  |
+| Action | `resolveThread` | ✓ |  |  |
+| Action | `deleteComment` | ✓ |  |  |
+| Action | `undoDelete` | ✓ |  |  |
+| Effect | `deleted` | ✓ |  |  |
+| Effect | `toast` | ✓ |  |  |
+
+## workspaces (version 1)
+
+|  |  | Phone (React Native) | iOS proof (SwiftUI) | Web |
+| --- | --- | --- | --- | --- |
+| Action | `pickWorkspace` | ✓ |  |  |
+| Action | `retry` | ✓ |  |  |
+| Action | `update` | ✓ |  |  |
+| Action | `dismissRefused` | ✓ |  |  |
+| Action | `shareText` | ✓ |  |  |
+| Action | `deleteText` | ✓ |  |  |
+| Action | `signIn` | ✓ |  |  |
+| Action | `signOut` | ✓ |  |  |
+| Action | `deleteAccount` | ✓ |  |  |
+| Action | `openCaptures` | ✓ |  |  |
+| Action | `answer` | ✓ |  |  |
+| Effect | `goHome` | ✓ |  |  |
+| Effect | `signIn` | ✓ |  |  |
+| Effect | `deleteAccount` | ✓ |  |  |
+| Effect | `openCaptures` | ✓ |  |  |
+| Effect | `openStore` | ✓ |  |  |
+| Effect | `share` | ✓ |  |  |
+| Effect | `confirm` | ✓ |  |  |
+| Effect | `toast` | ✓ |  |  |
+
+## signIn (version 1)
+
+|  |  | Phone (React Native) | iOS proof (SwiftUI) | Web |
+| --- | --- | --- | --- | --- |
+| Action | `useProvider` | ✓ |  |  |
+| Action | `signIn` | ✓ |  |  |
+| Action | `verify` | ✓ |  |  |
+| Action | `useOther` | ✓ |  |  |
+| Action | `update` | ✓ |  |  |
+| Effect | `signedIn` | ✓ |  |  |
+| Effect | `clearCode` | ✓ |  |  |
+| Effect | `openStore` | ✓ |  |  |
+
+## deleteAccount (version 1)
+
+|  |  | Phone (React Native) | iOS proof (SwiftUI) | Web |
+| --- | --- | --- | --- | --- |
+| Action | `retry` | ✓ |  |  |
+| Action | `deleteAccount` | ✓ |  |  |
+| Action | `update` | ✓ |  |  |
+| Action | `answer` | ✓ |  |  |
+| Effect | `goHome` | ✓ |  |  |
+| Effect | `deleted` | ✓ |  |  |
+| Effect | `openStore` | ✓ |  |  |
+| Effect | `confirm` | ✓ |  |  |
+
+## captures (version 1)
+
+|  |  | Phone (React Native) | iOS proof (SwiftUI) | Web |
+| --- | --- | --- | --- | --- |
+| Action | `retry` | ✓ |  |  |
+| Action | `redirectItem` | ✓ |  |  |
+| Action | `deleteItem` | ✓ |  |  |
+| Action | `setWidgetTitles` | ✓ |  |  |
+| Action | `answer` | ✓ |  |  |
+| Effect | `confirm` | ✓ |  |  |
+| Effect | `toast` | ✓ |  |  |
+
 ## Why not
 
-1. The sheet behind it writes this itself (`viewChoices`, `moveRow`); it is to get a driver.
-2. The proof's options sheet does not offer it yet.
+1. It takes every column and State does not say which are hidden: hiding one would show those again.

@@ -1,27 +1,61 @@
-// A collection screen's driver over a real store and runtime, for the recordings. Ids and the clock
+// The screens' drivers over a real store and runtime, for the recordings. Ids and the clock
 // are counted, so that a script records the same every time.
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { operations } from "@lydie/contract";
-import type { Operations } from "@lydie/contract";
-import { collectionScreen, createViewChoices } from "@lydie/contract/screens";
+import type { Operations, SearchHit } from "@lydie/contract";
+import type { ViewParams } from "@lydie/contract/collection";
+import {
+  collectionScreen,
+  collectionViewsScreen,
+  commentsScreen,
+  createInbox,
+  createPageTree,
+  createViewChoices,
+  editPropertyScreen,
+  homeScreen,
+  inboxScreen,
+  moveCardScreen,
+  movePageScreen,
+  pageHeadScreen,
+  pageMenuScreen,
+  pagePropertiesScreen,
+  rememberedView,
+  searchScreen,
+  trashScreen,
+  viewOptionsScreen,
+} from "@lydie/contract/screens";
 import type {
   CollectionContext,
+  CommentsOpen,
+  CommentsView,
+  EditPropertyOpen,
+  FindPorts,
   Gate,
   Harness,
+  HomeContext,
+  InboxContext,
   LiveEntry,
   LiveRows,
+  MoveCardOpen,
+  OpenQuery,
+  PagePorts,
+  PageReads,
+  PageTreeOptions,
   Script,
+  ViewOptionsOpen,
   Writer,
 } from "@lydie/contract/screens";
 import { coreHandlers, createRuntime } from "@lydie/runtime";
-import { liveDefinition, queries } from "@lydie/store";
-import type { LiveQuery } from "@lydie/store";
+import { assignedTo, liveDefinition, queries, saidTo } from "@lydie/store";
 import { openNodeStore } from "@lydie/store/node";
 
-export const WORKSPACE = "00000000-0000-7000-8000-000000000001";
+import { pageReads } from "../../apps/mobile/src/core/page-reads.ts";
+import { openAccountScreen } from "./account-harness.ts";
+import { WORKSPACE } from "./written.ts";
+
 const NOW = new Date("2027-01-05T12:00:00.000Z");
 const PATIENCE_MS = 15_000;
 
@@ -44,12 +78,12 @@ function filled(value: unknown, n: number): unknown {
   );
 }
 
-type Watched = { live: LiveQuery<unknown>; again: () => LiveQuery<unknown>; gate: Gate };
+type Watched = { live: OpenQuery<unknown>; again: () => OpenQuery<unknown>; gate: Gate };
 
 const pause = () => new Promise((resolve) => setTimeout(resolve, 1));
 
 // What a query answers, or why it cannot.
-async function answered(live: LiveQuery<unknown>): Promise<string> {
+async function answered(live: OpenQuery<unknown>): Promise<string> {
   const deadline = Date.now() + PATIENCE_MS;
   while (live.state.isLoading) {
     if (Date.now() > deadline) throw new Error("A query did not answer");
@@ -62,32 +96,57 @@ export async function openHarness(script: Omit<Script, "steps">): Promise<Harnes
   const dir = mkdtempSync(join(tmpdir(), "lydie-screens-"));
   const store = await openNodeStore({ path: join(dir, "workspace.sqlite") });
   const uuid = counted("9000");
+  const about = script.context as { me: string | null; hosted: boolean; webUrl?: string };
   const runtime = createRuntime<Operations>({
     ...store.ports,
     registry: handled,
-    actor: { type: "user", id: "local" },
+    actor: { type: "user", id: about.hosted ? (about.me ?? "local") : "local" },
     ids: { uuid },
     clock: { now: () => NOW },
   });
-  const execute = (operation: string, input: unknown) =>
-    runtime.execute(operation as "doc.create", input as never);
+  const execute = (operation: string, input: unknown): Promise<unknown> =>
+    operation === "sync"
+      ? synced(input as Synced)
+      : runtime.execute(operation as "doc.create", input as never);
+  // A row as sync brings it.
+  type Synced = { table: string; id: string; set: Record<string, string | number | null> };
+  async function synced({ table, id, set }: Synced) {
+    const columns = Object.keys(set);
+    const values = Object.values(set);
+    const known = await store.db.getOptional(`SELECT id FROM ${table} WHERE id = ?`, [id]);
+    if (known)
+      await store.db.execute(
+        `UPDATE ${table} SET ${columns.map((column) => `${column} = ?`).join(", ")} WHERE id = ?`,
+        [...values, id],
+      );
+    else
+      await store.db.execute(
+        `INSERT INTO ${table} (id, ${columns.join(", ")}) VALUES (?, ${columns.map(() => "?").join(", ")})`,
+        [id, ...values],
+      );
+  }
   // In one step, which is many times faster.
   await runtime.transaction("Seed", async (ops) => {
     for (const { operation, input, repeat = 1 } of script.seed) {
+      if (operation === "sync") continue;
       const [area, name] = operation.split(".") as ["doc", "create"];
       for (let n = 1; n <= repeat; n++) await ops[area][name](filled(input, n) as never);
     }
   });
 
+  for (const { operation, input } of script.seed)
+    if (operation === "sync") await execute(operation, input);
+
   const watched = new Map<string, Watched>();
   const listeners = new Set<() => void>();
   const gates = new Map<Gate, { error: Error | null; known: Map<string, LiveRows<unknown>> }>();
+  const closing: (() => void)[] = [];
   let release = () => {};
   let opened = Promise.resolve();
-  let writing = 0;
-  let heldWrites = 0;
+  let running = 0;
+  let waiting = 0;
 
-  function entry<T>(key: string, gate: Gate, again: () => LiveQuery<T>): LiveEntry<LiveRows<T>> {
+  function entry<T>(key: string, gate: Gate, again: () => OpenQuery<T>): LiveEntry<LiveRows<T>> {
     let found = watched.get(key);
     if (!found) watched.set(key, (found = { live: again(), again, gate }));
     const { live } = found;
@@ -116,56 +175,264 @@ export async function openHarness(script: Omit<Script, "steps">): Promise<Harnes
     };
   }
 
-  // Runs a write of the screen's when the gate lets it.
-  async function written<T>(write: () => Promise<T>): Promise<T> {
-    const shut = gates.get("writes");
+  // Does something of the screen's when its gate lets it.
+  async function gated<T>(gate: Gate, run: () => Promise<T>): Promise<T> {
+    const shut = gates.get(gate);
     if (shut?.error) throw shut.error;
     if (shut) {
-      heldWrites++;
+      waiting++;
       await opened;
-      heldWrites--;
+      waiting--;
     }
-    writing++;
+    running++;
     try {
-      return await write();
+      return await run();
     } finally {
-      writing--;
+      running--;
     }
   }
-  const writer: Writer = {
-    execute: (id, input) => written(() => execute(id, input)),
-    transaction: (label, run) => written(() => runtime.transaction(label, run)),
-  };
+  const writer = {
+    execute: (id: string, input: unknown) =>
+      gated(id === "trash.list" ? "pages" : "writes", () => execute(id, input)),
+    transaction: (label: string, run: never) =>
+      gated("writes", () => runtime.transaction(label, run)),
+  } as unknown as Writer;
 
-  let context = contextOf(script.context);
+  let context = script.context;
   const contextListeners = new Set<() => void>();
-  let clock = 0;
-  const timers = new Set<{ at: number; then: () => void }>();
-
-  const screen = collectionScreen(script.open, {
-    definition: (id) => entry(`definition ${id}`, "definition", () => liveDefinition(store, id)),
-    templates: (id) =>
-      entry(`templates ${id}`, "definition", () => store.live(queries.databaseTemplates(id))),
-    views: {
-      view: (params) => entry(JSON.stringify(params), "pages", () => store.liveView(params)),
-    },
-    context: {
-      getSnapshot: () => context,
+  // The same object while the context is.
+  function contextAs<T>(make: (from: Record<string, unknown>) => T): LiveEntry<T> {
+    let of = context;
+    let now = make(of);
+    return {
+      getSnapshot() {
+        if (of !== context) now = make((of = context));
+        return now;
+      },
       subscribe(listener) {
         contextListeners.add(listener);
         return () => contextListeners.delete(listener);
       },
+    };
+  }
+  let clock = 0;
+  const timers = new Set<{ at: number; then: () => void }>();
+  const wait = (ms: number, then: () => void) => {
+    const timer = { at: clock + ms, then };
+    timers.add(timer);
+    return () => void timers.delete(timer);
+  };
+  const newId = counted("a000");
+
+  const reading = pageReads(store, WORKSPACE);
+  const reads: PageReads = {
+    live(name, ask) {
+      const read = entry(`${name} ${JSON.stringify(ask)}`, "pages", () => reading.live(name, ask));
+      return {
+        get state() {
+          return read.getSnapshot();
+        },
+        subscribe: read.subscribe,
+        close() {},
+      };
     },
-    choices: createViewChoices(store),
-    writer,
-    prefetch() {},
-    newId: counted("a000"),
-    wait(ms, then) {
-      const timer = { at: clock + ms, then };
-      timers.add(timer);
-      return () => void timers.delete(timer);
-    },
-  });
+    once: (name, ask) => gated("pages", () => reading.once(name, ask)),
+  };
+
+  const setContext = (next: Record<string, unknown>) => {
+    context = { ...context, ...next };
+    for (const listener of [...contextListeners]) listener();
+  };
+
+  const screen =
+    openAccountScreen({
+      script,
+      gated,
+      now: () => context,
+      set: setContext,
+      context: contextAs,
+    }) ?? (await openScreen());
+  async function openScreen(): Promise<Harness["screen"]> {
+    const { open, screen: name } = script;
+    if (name === "collection")
+      return collectionScreen(open, {
+        definition: (id) =>
+          entry(`definition ${id}`, "definition", () => liveDefinition(store, id)),
+        templates: (id) =>
+          entry(`templates ${id}`, "definition", () => store.live(queries.databaseTemplates(id))),
+        views: {
+          view: (params) => entry(JSON.stringify(params), "pages", () => store.liveView(params)),
+        },
+        context: contextAs(collectionContext),
+        choices: createViewChoices(store),
+        writer,
+        prefetch() {},
+        newId,
+        wait,
+      });
+
+    const sheet = () => ({
+      definition: (id: string) =>
+        entry(`definition ${id}`, "definition" as const, () => liveDefinition(store, id)),
+      views: {
+        view: (params: ViewParams) =>
+          entry(JSON.stringify(params), "pages" as const, () => store.liveView(params)),
+      },
+      context: contextAs(collectionContext),
+      choices: createViewChoices(store),
+      writer,
+      reads,
+    });
+    if (name === "collectionViews") return collectionViewsScreen(open, sheet());
+    if (name === "viewOptions")
+      return viewOptionsScreen(JSON.parse(open) as ViewOptionsOpen, sheet());
+    if (name === "moveCard") return moveCardScreen(JSON.parse(open) as MoveCardOpen, sheet());
+
+    const kept = (script.kept ?? {}) as PageTreeOptions;
+    const tree = createPageTree(reads, { ...kept, onOpenedChange() {} });
+    if (about.me !== null) tree.signedInAs(about.me);
+    closing.push(() => tree.close());
+    // It opens over Home, which is there by then. Search can come first.
+    if (name === "movePage") while (tree.getSnapshot().isLoading) await pause();
+    const answers = (script.server?.search ?? {}) as Record<string, SearchHit[]>;
+    const { hosted } = about;
+    const ports: PagePorts = {
+      workspaceId: WORKSPACE,
+      hosted,
+      me: () => about.me,
+      reads,
+      writer,
+      tree,
+      keptView: (id) => rememberedView(store, id),
+      sendToSection: hosted ? () => gated("server", async () => {}) : null,
+      newId,
+      wait,
+      report() {},
+    };
+    const values = () => ({
+      ...ports,
+      views: {
+        view: (params: ViewParams) =>
+          entry(JSON.stringify(params), "pages" as const, () => store.liveView(params)),
+      },
+      context: contextAs((from) => {
+        const {
+          me,
+          today,
+          names: known,
+        } = from as {
+          me: string | null;
+          today: string;
+          names: Record<string, string>;
+        };
+        return { me: me ?? "local", today, names: new Map(Object.entries(known)) };
+      }),
+    });
+    const find: Pick<FindPorts, "search" | "searchHere" | "searchThere"> = {
+      search: (text, limit) => gated("pages", () => store.search(WORKSPACE, text, { limit })),
+      searchHere: null,
+      searchThere: hosted ? (text) => gated("server", async () => answers[text] ?? []) : null,
+    };
+    switch (name) {
+      case "inbox": {
+        const following = <T>(key: string, again: () => OpenQuery<T>): OpenQuery<T> => {
+          const read = entry(key, "pages", again);
+          return {
+            get state() {
+              return read.getSnapshot();
+            },
+            subscribe: read.subscribe,
+            close() {},
+          };
+        };
+        const news = createInbox({
+          said: () => following("said", () => store.live(saidTo(WORKSPACE, "u1", { limit: 200 }))),
+          assigned: () => following("assigned", () => store.live(assignedTo(WORKSPACE, "u1"))),
+          layouts: {
+            load: (id) => gated("pages", () => store.layouts.load(id)),
+            save: (id, value) => store.layouts.save(id, value),
+          },
+          workspaceId: WORKSPACE,
+          userId: "u1",
+          status: {
+            get: () => ({ awaitingFirstSync: Boolean(context.awaitingFirstSync) }),
+            subscribe(listener) {
+              const tell = () =>
+                listener({ awaitingFirstSync: Boolean(context.awaitingFirstSync) });
+              contextListeners.add(tell);
+              return () => contextListeners.delete(tell);
+            },
+          },
+        });
+        return inboxScreen({
+          ...clockPorts,
+          inbox: hosted ? news : null,
+          context: contextAs((from) => ({
+            ...(from as Pick<InboxContext, "me" | "notifications">),
+            names: new Map(Object.entries(from.names as Record<string, string>)),
+          })),
+        });
+      }
+      case "comments": {
+        const given = () =>
+          (context.view ?? {}) as { draft?: CommentsView["draft"]; unplaced?: string };
+        let view: CommentsView = { draft: given().draft ?? null, current: null, unplaced: [] };
+        const listeners = new Set<() => void>();
+        const tell = () => {
+          for (const listener of [...listeners]) listener();
+        };
+        contextListeners.add(() => {
+          // The editor finds none of the passages any more.
+          if (given().unplaced)
+            void store.query(queries.threads(id)).then((rows) => {
+              view = { ...view, unplaced: rows.map((row) => row.id) };
+              tell();
+            });
+        });
+        const { page: id } = JSON.parse(open) as CommentsOpen;
+        return commentsScreen(JSON.parse(open) as CommentsOpen, {
+          ...ports,
+          ...clockPorts,
+          context: contextAs((from) => ({
+            me: from.me as string | null,
+            names: new Map(Object.entries(from.names as Record<string, string>)),
+          })),
+          view: {
+            getSnapshot: () => view,
+            subscribe(listener) {
+              listeners.add(listener);
+              return () => listeners.delete(listener);
+            },
+            set(next) {
+              view = { ...view, ...next };
+              tell();
+            },
+          },
+        });
+      }
+      case "home":
+        return homeScreen({
+          ...ports,
+          context: contextAs((from) => from as unknown as HomeContext),
+        });
+      case "pageMenu":
+        return pageMenuScreen(open, { ...ports, webUrl: about.webUrl ?? null });
+      case "pageHead":
+        return pageHeadScreen(open, values());
+      case "pageProperties":
+        return pagePropertiesScreen(open, values());
+      case "editProperty":
+        return editPropertyScreen(JSON.parse(open) as EditPropertyOpen, values());
+      case "movePage":
+        return movePageScreen(open, { ...ports, ...find });
+      case "trash":
+        return trashScreen({ ...ports, dayText: monthDay });
+      case "search":
+        return searchScreen({ ...ports, ...find, prefetch() {} });
+      default:
+        throw new Error(`There is no screen ${name}`);
+    }
+  }
 
   // Whether every open query has what it would answer now.
   async function current(): Promise<boolean> {
@@ -187,8 +454,8 @@ export async function openHarness(script: Omit<Script, "steps">): Promise<Harnes
         if (Date.now() > deadline) throw new Error(`${script.name} did not come to rest`);
         const queriesBefore = watched.size;
         await pause();
-        const rests = writing === 0 && (await current());
-        still = rests && writing === 0 && watched.size === queriesBefore ? still + 1 : 0;
+        const rests = running === 0 && (await current());
+        still = rests && running === 0 && watched.size === queriesBefore ? still + 1 : 0;
       }
     },
     async act(step) {
@@ -197,8 +464,7 @@ export async function openHarness(script: Omit<Script, "steps">): Promise<Harnes
           await execute(step.operation, step.input);
           return;
         case "context":
-          context = contextOf({ ...plain(context), ...step.set });
-          for (const listener of [...contextListeners]) listener();
+          setContext(step.set);
           return;
         case "wait":
           clock += step.ms;
@@ -219,23 +485,25 @@ export async function openHarness(script: Omit<Script, "steps">): Promise<Harnes
             error: step.do === "fail" ? new Error(step.message) : null,
             known,
           });
-          if (step.do === "hold" && step.what === "writes")
+          if (step.do === "hold")
             opened = new Promise((resolve) => {
               release = resolve;
             });
-          if (step.what !== "writes") for (const listener of [...listeners]) listener();
+          if (step.what !== "writes" && step.what !== "server")
+            for (const listener of [...listeners]) listener();
           return;
         }
         case "release": {
           gates.clear();
           release();
           for (const listener of [...listeners]) listener();
-          while (heldWrites > 0) await pause();
+          while (waiting > 0) await pause();
         }
       }
     },
     async close() {
       release();
+      for (const close of closing) close();
       for (const { live } of watched.values()) await live.close();
       await store.close();
       rmSync(dir, { recursive: true, force: true });
@@ -248,13 +516,21 @@ export async function openHarness(script: Omit<Script, "steps">): Promise<Harnes
   return harness;
 }
 
-type PlainContext = Omit<CollectionContext, "names"> & { names: Record<string, string> };
-
-function contextOf(from: Record<string, unknown>): CollectionContext {
-  const { names, ...rest } = from as PlainContext;
+function collectionContext(from: Record<string, unknown>): CollectionContext {
+  const { names, ...rest } = from as Omit<CollectionContext, "names"> & {
+    names: Record<string, string>;
+  };
   return { ...rest, names: new Map(Object.entries(names)) };
 }
-const plain = ({ names, ...rest }: CollectionContext): Record<string, unknown> => ({
-  ...rest,
-  names: Object.fromEntries(names),
-});
+
+const clockPorts = {
+  now: () => NOW.getTime(),
+  dayText: (timestamp: string) => monthDay(timestamp),
+};
+
+const monthDay = (timestamp: string) =>
+  new Date(timestamp).toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    timeZone: "UTC",
+  });

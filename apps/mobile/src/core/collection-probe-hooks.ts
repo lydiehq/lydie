@@ -29,7 +29,7 @@ export type CollectionProbeHooks = {
   filter(sheet: {
     lines: string[];
     change: (patch: Personal | null) => void;
-    save: () => Promise<void>;
+    save: () => void;
   }): void;
   views(sheet: { names: string[]; pick: (name: string) => void }): void;
   board(board: {

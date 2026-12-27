@@ -1,6 +1,9 @@
 // New pages made from the UI go first among their siblings, as in Notion, where they are seen at
 // once. `doc.create` itself appends, which is what the API, MCP and CLI want: an agent writing
 // a list of pages expects them in the order it made them.
+import { checkMove } from "@lydie/contract/screens";
+import type { MoveTarget } from "@lydie/contract/screens";
+
 import type { Backend } from "./backend.ts";
 import type { AppApi, OpenOptions } from "./plugin.ts";
 
@@ -28,4 +31,29 @@ export async function createAndOpen(
   app.openDoc(id, { ...options, after: created });
   await created;
   return id;
+}
+
+// Whether the pages may go there: asks first when other people would see them, or fewer. Rejects with why
+// when the server would turn it down.
+export async function confirmMove(
+  app: Pick<AppApi, "backend" | "confirm" | "services">,
+  ids: readonly string[],
+  to: MoveTarget,
+): Promise<boolean> {
+  const { backend, services } = app;
+  const { mode, workspaceId } = backend.info;
+  if (mode !== "synced") return true;
+  const state = services?.account?.state.get();
+  const found = await checkMove(
+    {
+      access: async (id) => (await backend.query("doc.access", { id }))[0],
+      teamspaces: () => backend.query("workspace.teamspaces", { workspaceId }),
+    },
+    !state || state.status === "signed-out" ? "" : state.user.id,
+    ids,
+    to,
+  );
+  if (!found) return true;
+  if ("refusal" in found) throw new Error(found.refusal);
+  return app.confirm({ ...found.question, confirmLabel: "Move" });
 }

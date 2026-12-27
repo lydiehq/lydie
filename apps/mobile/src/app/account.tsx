@@ -1,90 +1,56 @@
-import type { WindowScope, WorkspaceSummary } from "@lydie/sync";
+import type { WorkspacesEffect } from "@lydie/contract/screens";
 import { Stack, useRouter } from "expo-router";
 import type { Href } from "expo-router";
-import { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Alert, ScrollView, Share, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, ScrollView, Share, StyleSheet, Text, View } from "react-native";
 
-import { alertFailure } from "@/components/alert-failure";
+import { askFirst, showToast, unhandled, useEffects } from "@/components/effects";
 import { ChoiceRow, FormButton, Note } from "@/components/FormControls";
 import { Icon } from "@/components/Icon";
 import { ROW } from "@/components/RowSurface";
-import { UpdateNeeded, useOutdated } from "@/components/UpdateNeeded";
-import { LOCAL, openWorkspace, signOutHere } from "@/core/core";
-import { syncLine, UnsentChangesError } from "@/core/hosted-workspace";
-import type { HostedWorkspace, KeptText } from "@/core/hosted-workspace";
-import { useAccount, useCore, useSyncStatus } from "@/core/react";
-import { cloud } from "@/core/session-native";
+import { openStore, UpdateNeeded } from "@/components/UpdateNeeded";
+import { useWorkspaces } from "@/core/account-hooks";
 import { useTheme } from "@/theme";
-
-type Listed =
-  { kind: "loading" } | { kind: "loaded"; workspaces: WorkspaceSummary[] } | { kind: "failed" };
 
 // Which notes the app shows: the ones on this phone, or a workspace of the signed-in account.
 export default function AccountScreen() {
   const router = useRouter();
   const { colors } = useTheme();
-  const { hosted } = useCore();
-  const account = useAccount();
-  const status = useSyncStatus();
-  const outdated = useOutdated();
-  const [listed, setListed] = useState<Listed>({ kind: "loading" });
-  const [attempt, setAttempt] = useState(0);
-  const [signingOut, setSigningOut] = useState(false);
-  const leaving = useRef(false);
-  const token = account.status === "signed-in" ? account.token : null;
+  const { state, screen } = useWorkspaces();
+  const { dispatch } = screen;
+  const { workspaces, heading, loading, message, retry, update, sync, refused, kept } = state;
+  const { account, signIn, canSignOut, signingOut, canDelete } = state;
 
-  useEffect(() => {
-    if (!token || !cloud) return;
-    let stale = false;
-    cloud.session.workspaces().then(
-      (workspaces) => {
-        if (!stale) setListed({ kind: "loaded", workspaces });
-      },
-      () => {
-        if (!stale) setListed({ kind: "failed" });
-      },
-    );
-    return () => {
-      stale = true;
-    };
-  }, [token, attempt]);
-
-  const choose = (scope: WindowScope) => {
-    if (leaving.current) return;
-    leaving.current = true;
-    // Back on Home first: the screens are made again for the other workspace.
-    router.dismissTo("/");
-    openWorkspace(scope).catch(alertFailure("Could not switch"));
+  const perform = (effect: WorkspacesEffect) => {
+    switch (effect.type) {
+      case "goHome":
+        router.dismissTo("/");
+        return;
+      case "signIn":
+        router.push("/sign-in");
+        return;
+      case "deleteAccount":
+        router.push("/delete-account");
+        return;
+      case "openCaptures":
+        router.push("/capture" as Href);
+        return;
+      case "openStore":
+        openStore();
+        return;
+      case "share":
+        void Share.share({ message: effect.text });
+        return;
+      case "confirm":
+        askFirst(effect, dispatch);
+        return;
+      case "toast":
+        showToast(effect);
+        return;
+      default:
+        unhandled(effect);
+    }
   };
-
-  const signOut = (discard: boolean) => {
-    if (leaving.current) return;
-    leaving.current = true;
-    setSigningOut(true);
-    signOutHere({ discard })
-      .catch((error: unknown) => {
-        if (!(error instanceof UnsentChangesError)) {
-          alertFailure("Could not sign out")(error);
-          return;
-        }
-        Alert.alert(
-          "Some changes have not been sent",
-          "They are only on this phone. Signing out now deletes them.",
-          [
-            { text: "Stay signed in", style: "cancel" },
-            {
-              text: "Delete and sign out",
-              style: "destructive",
-              onPress: () => signOut(true),
-            },
-          ],
-        );
-      })
-      .finally(() => {
-        leaving.current = false;
-        setSigningOut(false);
-      });
-  };
+  useEffects(screen, perform);
 
   return (
     <ScrollView
@@ -93,84 +59,77 @@ export default function AccountScreen() {
       contentInsetAdjustmentBehavior="automatic"
     >
       <Stack.Screen options={{ title: "Workspaces" }} />
-      <ChoiceRow
-        mark={<Tile icon />}
-        title="Notes on this phone"
-        detail="Only here, never sent to Lydie Cloud"
-        selected={!hosted}
-        onPress={() => (hosted ? choose(LOCAL) : router.dismissTo("/"))}
-      />
-      {account.status === "signed-in" ? (
-        <Text accessibilityRole="header" style={[styles.heading, { color: colors.secondary }]}>
-          Lydie Cloud
-        </Text>
-      ) : null}
-      {account.status === "signed-in" && listed.kind === "loaded"
-        ? listed.workspaces.map((workspace) => (
-            <ChoiceRow
-              key={workspace.id}
-              title={workspace.name}
-              mark={<Tile name={workspace.name} />}
-              selected={hosted?.workspaceId === workspace.id}
-              onPress={() =>
-                hosted?.workspaceId === workspace.id
-                  ? router.dismissTo("/")
-                  : choose({ kind: "hosted", workspaceId: workspace.id })
-              }
-            />
-          ))
-        : null}
-      <View style={styles.section}>
-        {account.status === "signed-in" && listed.kind === "loading" ? <ActivityIndicator /> : null}
-        {account.status === "signed-in" && listed.kind === "failed" && !outdated ? (
-          <>
-            <Note>Your workspaces could not be listed. Check your connection.</Note>
-            <FormButton
-              title="Try again"
-              onPress={() => {
-                setListed({ kind: "loading" });
-                setAttempt(attempt + 1);
-              }}
-            />
-          </>
-        ) : null}
-        {outdated ? <UpdateNeeded /> : null}
-        {hosted && status && !outdated ? <Note>{syncLine(status)}</Note> : null}
-        {hosted && status && status.rejected > 0 ? (
-          <Refused onDismiss={() => hosted.dismissRejected()} />
-        ) : null}
-        {hosted ? <KeptTexts hosted={hosted} /> : null}
-        {account.status === "signed-out" ? (
-          <FormButton
-            title="Sign in to Lydie Cloud"
-            primary
-            onPress={() => router.push("/sign-in")}
+      {workspaces.map(({ id, name, detail, selected }) => (
+        <View key={id ?? "phone"}>
+          <ChoiceRow
+            mark={<Tile name={name} icon={id === null} />}
+            title={name}
+            detail={detail ?? undefined}
+            selected={selected}
+            onPress={() => dispatch({ type: "pickWorkspace", workspace: id })}
           />
-        ) : (
+          {id === null && heading ? (
+            <Text accessibilityRole="header" style={[styles.heading, { color: colors.secondary }]}>
+              {heading}
+            </Text>
+          ) : null}
+        </View>
+      ))}
+      <View style={styles.section}>
+        {loading ? <ActivityIndicator /> : null}
+        {message ? <Note>{message}</Note> : null}
+        {retry ? <FormButton title={retry} onPress={() => dispatch({ type: "retry" })} /> : null}
+        {update ? (
+          <UpdateNeeded update={update} onPress={() => dispatch({ type: "update" })} />
+        ) : null}
+        {sync ? <Note>{sync}</Note> : null}
+        {refused ? (
           <>
-            <Note>
-              {account.status === "expired"
-                ? `Your sign-in as ${account.user.email} has ended. Changes are kept on this phone until you sign in again.`
-                : `Signed in as ${account.user.email}`}
-            </Note>
-            {account.status === "expired" ? (
-              <FormButton title="Sign in again" primary onPress={() => router.push("/sign-in")} />
-            ) : null}
-            <FormButton title="Sign out" pending={signingOut} onPress={() => signOut(false)} />
-            {account.status === "signed-in" ? (
-              <FormButton
-                title="Delete account…"
-                disabled={signingOut}
-                onPress={() => router.push("/delete-account")}
-              />
-            ) : null}
+            {refused.reasons.map((reason) => (
+              <Note key={reason}>{reason}</Note>
+            ))}
+            <FormButton
+              title={refused.button}
+              onPress={() => dispatch({ type: "dismissRefused" })}
+            />
           </>
-        )}
+        ) : null}
+        {kept.map(({ id, text }) => (
+          <View key={id} style={styles.kept}>
+            <Note>{text}</Note>
+            <FormButton
+              title="Copy or share the text"
+              onPress={() => dispatch({ type: "shareText", text: id })}
+            />
+            <FormButton
+              title="Delete the text"
+              onPress={() => dispatch({ type: "deleteText", text: id })}
+            />
+          </View>
+        ))}
+        {account ? <Note>{account}</Note> : null}
+        {signIn ? (
+          <FormButton title={signIn} primary onPress={() => dispatch({ type: "signIn" })} />
+        ) : null}
+        {canSignOut ? (
+          <FormButton
+            title="Sign out"
+            pending={signingOut}
+            onPress={() => dispatch({ type: "signOut" })}
+          />
+        ) : null}
+        {canDelete ? (
+          <FormButton
+            title="Delete account…"
+            disabled={signingOut}
+            onPress={() => dispatch({ type: "deleteAccount" })}
+          />
+        ) : null}
       </View>
       <ChoiceRow
         title="Sharing and widgets"
         detail="What other apps send to Lydie, and what its widgets show"
-        onPress={() => router.push("/capture" as Href)}
+        onPress={() => dispatch({ type: "openCaptures" })}
       />
     </ScrollView>
   );
@@ -193,67 +152,6 @@ function Tile({ name = "", icon = false }: { name?: string; icon?: boolean }) {
         </Text>
       )}
     </View>
-  );
-}
-
-// Writing on pages that are gone from this phone and that nobody else has. The share sheet copies it
-// or puts it in another app.
-function KeptTexts({ hosted }: { hosted: HostedWorkspace }) {
-  const [kept, setKept] = useState<KeptText[]>([]);
-  useEffect(() => {
-    let stale = false;
-    const read = () =>
-      hosted.keptTexts().then(
-        (texts) => {
-          if (!stale) setKept(texts);
-        },
-        (error: unknown) => console.error("Reading kept texts", error),
-      );
-    void read();
-    const off = hosted.onKept(() => void read());
-    return () => {
-      stale = true;
-      off();
-    };
-  }, [hosted]);
-
-  const remove = ({ documentId }: KeptText) =>
-    Alert.alert("Delete this text?", "It is only on this phone.", [
-      { text: "Cancel", style: "cancel" },
-      {
-        text: "Delete",
-        style: "destructive",
-        onPress: () => {
-          hosted.discardText(documentId).then(
-            () => setKept((texts) => texts.filter((text) => text.documentId !== documentId)),
-            (error: unknown) => console.error("Deleting a kept text", error),
-          );
-        },
-      },
-    ]);
-
-  return kept.map((item) => (
-    <View key={item.documentId} style={styles.kept}>
-      <Note>From a page that is gone, not sent: “{item.text.slice(0, 120)}”</Note>
-      <FormButton
-        title="Copy or share the text"
-        onPress={() => void Share.share({ message: item.text })}
-      />
-      <FormButton title="Delete the text" onPress={() => remove(item)} />
-    </View>
-  ));
-}
-
-function Refused({ onDismiss }: { onDismiss: () => void }) {
-  const { hosted } = useCore();
-  const reasons = hosted?.rejected.get().map((change) => change.reason.message) ?? [];
-  return (
-    <>
-      {[...new Set(reasons)].map((reason) => (
-        <Note key={reason}>{reason}</Note>
-      ))}
-      <FormButton title="Dismiss" onPress={onDismiss} />
-    </>
   );
 }
 

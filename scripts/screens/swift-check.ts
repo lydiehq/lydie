@@ -7,8 +7,10 @@ import { join } from "node:path";
 import { applyPatches } from "@lydie/contract/screens";
 import type { Recording } from "@lydie/contract/screens";
 
+import { contracts } from "./contracts.ts";
 import { GENERATED } from "./generate.ts";
 import { RECORDINGS } from "./recordings.ts";
+import { capital } from "./types.ts";
 
 const swiftDir = join(GENERATED, "swift");
 const sources = [
@@ -35,7 +37,15 @@ try {
   const input = join(dir, "cases.json");
   writeFileSync(input, JSON.stringify(cases));
   const program = join(dir, "check");
-  run(["swiftc", "-O", "-o", program, ...sources, join(import.meta.dir, "swift-check/main.swift")]);
+  // The screens there are, for main.swift.
+  const list = join(dir, "Screens.swift");
+  const typesOf = contracts.map(({ name }) => {
+    const types = ["State", "Action", "Effect"].map((part) => `${capital(name)}${part}.self`);
+    return `  "${name}": Types(${types.join(", ")}),`;
+  });
+  writeFileSync(list, `let screens: [String: Types] = [\n${typesOf.join("\n")}\n]\n`);
+  const main = join(import.meta.dir, "swift-check/main.swift");
+  run(["swiftc", "-O", "-o", program, ...sources, list, main]);
   run([program, input]);
 } finally {
   rmSync(dir, { recursive: true, force: true });

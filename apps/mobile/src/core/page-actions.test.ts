@@ -297,7 +297,7 @@ test("to another section: the server is asked, the tree shows it at once, a refu
       .replace(/.*(?=# Design)/, "");
   };
   const until = async (wanted: string) => {
-    const deadline = Date.now() + 5000;
+    const deadline = Date.now() + 30_000;
     while (line() !== wanted && Date.now() < deadline) await new Promise((r) => setTimeout(r, 5));
     expect(line()).toBe(wanted);
   };

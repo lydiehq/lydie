@@ -1,0 +1,625 @@
+{
+  "title": "pageHead",
+  "version": 1,
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "state": {
+      "$ref": "#/$defs/PageHeadState"
+    },
+    "action": {
+      "$ref": "#/$defs/PageHeadAction"
+    },
+    "effect": {
+      "$ref": "#/$defs/PageHeadEffect"
+    }
+  },
+  "required": [
+    "state",
+    "action",
+    "effect"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "PageHeadState": {
+      "type": "object",
+      "properties": {
+        "phase": {
+          "description": "Loading until the head's height is known.",
+          "$ref": "#/$defs/PageHeadPhase"
+        },
+        "message": {
+          "default": null,
+          "description": "In place of the page: gone.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "content": {
+          "description": "What stands under the head. A record, a row of a sheet, has nothing.",
+          "$ref": "#/$defs/PageHeadContent"
+        },
+        "canEdit": {
+          "type": "boolean"
+        },
+        "canAddInside": {
+          "type": "boolean"
+        },
+        "inside": {
+          "default": null,
+          "description": "What the page is in, for the bar.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "title": {
+          "type": "string"
+        },
+        "titleText": {
+          "type": "string",
+          "description": "Of the field: empty for a page without a name."
+        },
+        "placeholder": {
+          "type": "string"
+        },
+        "icon": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "cover": {
+          "default": null,
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PageHeadCover"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "properties": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PropertyLine"
+          }
+        },
+        "more": {
+          "default": null,
+          "description": "What the button says that shows every property.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "phase",
+        "message",
+        "content",
+        "canEdit",
+        "canAddInside",
+        "inside",
+        "title",
+        "titleText",
+        "placeholder",
+        "icon",
+        "cover",
+        "properties",
+        "more"
+      ],
+      "additionalProperties": false
+    },
+    "PageHeadPhase": {
+      "type": "string",
+      "enum": [
+        "loading",
+        "ready",
+        "gone"
+      ]
+    },
+    "PageHeadContent": {
+      "type": "string",
+      "enum": [
+        "text",
+        "collection",
+        "record"
+      ]
+    },
+    "PageHeadCover": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "fill"
+            },
+            "fill": {
+              "type": "string",
+              "description": "The name of a colour, `gradient:` and one's name, or #rrggbb."
+            }
+          },
+          "required": [
+            "kind",
+            "fill"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "image"
+            },
+            "image": {
+              "type": "string",
+              "description": "An attachment's id or an address."
+            },
+            "position": {
+              "type": "number",
+              "description": "Which part of a tall image shows, from 0 (its top) to 100."
+            }
+          },
+          "required": [
+            "kind",
+            "image",
+            "position"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "PropertyLine": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "type": {
+          "$ref": "#/$defs/PropertyType"
+        },
+        "values": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CollectionValue"
+          },
+          "description": "What it says; none: it is empty."
+        },
+        "edit": {
+          "description": "Type: a field where it stands, `writeProperty` as it is left. The others are `pressProperty`.",
+          "$ref": "#/$defs/PropertyEdit"
+        },
+        "text": {
+          "type": "string",
+          "description": "What a field starts with."
+        },
+        "checked": {
+          "type": "boolean"
+        },
+        "button": {
+          "default": null,
+          "description": "What the button says.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "enabled": {
+          "type": "boolean",
+          "description": "Whether a box or a button can be pressed."
+        },
+        "busy": {
+          "type": "boolean",
+          "description": "A button that is running."
+        },
+        "link": {
+          "type": "boolean",
+          "description": "It leads somewhere: `openAddress`."
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "type",
+        "values",
+        "edit",
+        "text",
+        "checked",
+        "button",
+        "enabled",
+        "busy",
+        "link"
+      ],
+      "additionalProperties": false
+    },
+    "PropertyType": {
+      "type": "string",
+      "enum": [
+        "title",
+        "text",
+        "number",
+        "select",
+        "multiSelect",
+        "status",
+        "date",
+        "checkbox",
+        "url",
+        "email",
+        "phone",
+        "person",
+        "files",
+        "relation",
+        "rollup",
+        "formula",
+        "uniqueId",
+        "createdTime",
+        "updatedTime",
+        "createdBy",
+        "updatedBy",
+        "button"
+      ]
+    },
+    "CollectionValue": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "string",
+          "description": "Its own among the values beside it, and no more than that."
+        },
+        "text": {
+          "type": "string"
+        },
+        "color": {
+          "default": null,
+          "description": "An option, drawn as a chip of this colour.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Color"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "page": {
+          "type": "boolean",
+          "description": "A linked page, drawn as a chip without a colour."
+        }
+      },
+      "required": [
+        "key",
+        "text",
+        "color",
+        "page"
+      ],
+      "additionalProperties": false
+    },
+    "Color": {
+      "type": "string",
+      "enum": [
+        "default",
+        "gray",
+        "brown",
+        "orange",
+        "yellow",
+        "green",
+        "blue",
+        "purple",
+        "pink",
+        "red"
+      ]
+    },
+    "PropertyEdit": {
+      "type": "string",
+      "enum": [
+        "none",
+        "toggle",
+        "run",
+        "type",
+        "open"
+      ]
+    },
+    "PageHeadAction": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "typeTitle"
+            },
+            "text": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "text"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "leaveTitle"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "additionalProperties": false,
+          "description": "The field is left, or the app: what is typed is saved now."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "pressProperty"
+            },
+            "property": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "property"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "writeProperty"
+            },
+            "property": {
+              "type": "string"
+            },
+            "text": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "property",
+            "text"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "openAddress"
+            },
+            "property": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "property"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "showProperties"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "openMenu"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "newPageInside"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "PageHeadEffect": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "editProperty"
+            },
+            "page": {
+              "type": "string"
+            },
+            "property": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "page",
+            "property"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "openAddress"
+            },
+            "address": {
+              "type": "string"
+            },
+            "failed": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "address",
+            "failed"
+          ],
+          "additionalProperties": false,
+          "description": "Outside the app; says `failed` when nothing opens it."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "toast"
+            },
+            "style": {
+              "$ref": "#/$defs/ToastStyle"
+            },
+            "message": {
+              "type": "string"
+            },
+            "detail": {
+              "default": null,
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "style",
+            "message",
+            "detail"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "showProperties"
+            },
+            "page": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "page"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "openMenu"
+            },
+            "page": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "page"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "openPage"
+            },
+            "page": {
+              "type": "string"
+            },
+            "isNew": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "type",
+            "page",
+            "isNew"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "haptic"
+            },
+            "style": {
+              "$ref": "#/$defs/HapticStyle"
+            }
+          },
+          "required": [
+            "type",
+            "style"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "ToastStyle": {
+      "type": "string",
+      "enum": [
+        "info",
+        "success",
+        "error"
+      ]
+    },
+    "HapticStyle": {
+      "type": "string",
+      "enum": [
+        "selection",
+        "light",
+        "success"
+      ]
+    }
+  }
+}

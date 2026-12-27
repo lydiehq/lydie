@@ -25,7 +25,7 @@ export const findPorts = (core: FindCore): FindPorts => ({
 export async function findPages(
   core: FindCore,
   text: string,
-  onPages: (pages: FoundPage[]) => void,
+  onPages: (pages: readonly FoundPage[]) => void,
 ): Promise<void> {
   let count = -1;
   await screens.findPages(

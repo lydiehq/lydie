@@ -39,8 +39,8 @@ export type TreeItem =
   // "Jump back in": beside each other, not below.
   | { kind: "jump"; key: string; rows: readonly TreeRow[] }
   | { kind: "section"; key: string; section: TreeSection }
-  // A section without pages.
-  | { kind: "empty"; key: string }
+  // A section without pages, or whose pages could not be read.
+  | { kind: "empty"; key: string; failed: boolean }
   | { kind: "page"; key: string; row: TreeRow }
   // The level goes on; `showMore(level)`.
   | { kind: "more"; key: string; level: string; depth: number };
@@ -389,12 +389,18 @@ export function createPageTree(
             ? shared
             : group.space
               ? [
-                  ...askLevel(level, null, group.space),
+                  // Made here a moment ago, and new pages go first.
                   ...unsent.filter((page) => placeOf(page) === group.key),
+                  ...askLevel(level, null, group.space),
                 ]
               : unsent.filter((page) => placeOf(page) === undefined);
         const pages = arriving.size > 0 ? withArriving(group.teamspaceId, found) : found;
-        if (pages.length === 0) items.push({ kind: "empty", key: `empty:${group.key}` });
+        if (pages.length === 0)
+          items.push({
+            kind: "empty",
+            key: `empty:${group.key}`,
+            failed: slots.get(level)?.live.state.error !== undefined,
+          });
         walk(level, pages, 0);
       }
     }

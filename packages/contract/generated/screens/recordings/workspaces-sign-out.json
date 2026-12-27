@@ -1,0 +1,265 @@
+{
+ "name": "sign-out",
+ "about": "signing out asks before it deletes what was not sent",
+ "screen": "workspaces",
+ "open": "",
+ "context": {
+  "account": {
+   "status": "signed-in",
+   "id": "u1",
+   "email": "ada@example.com"
+  },
+  "open": "w1",
+  "sync": {
+   "state": "synced",
+   "pendingOperations": 0,
+   "rejected": 0,
+   "outdated": false,
+   "awaitingFirstSync": false
+  },
+  "outdated": false,
+  "refused": [],
+  "kept": []
+ },
+ "server": {
+  "workspaces": [
+   {
+    "id": "w1",
+    "name": "Acme"
+   },
+   {
+    "id": "w2",
+    "name": "Home"
+   }
+  ],
+  "answers": [
+   "unsent",
+   "unsent",
+   "ok"
+  ]
+ },
+ "seed": [],
+ "version": 1,
+ "start": {
+  "state": {
+   "workspaces": [
+    {
+     "id": null,
+     "name": "Notes on this phone",
+     "detail": "Only here, never sent to Lydie Cloud",
+     "selected": false
+    },
+    {
+     "id": "w1",
+     "name": "Acme",
+     "detail": null,
+     "selected": true
+    },
+    {
+     "id": "w2",
+     "name": "Home",
+     "detail": null,
+     "selected": false
+    }
+   ],
+   "heading": "Lydie Cloud",
+   "loading": false,
+   "message": null,
+   "retry": null,
+   "update": null,
+   "sync": "Synced",
+   "refused": null,
+   "kept": [],
+   "account": "Signed in as ada@example.com",
+   "signIn": null,
+   "canSignOut": true,
+   "signingOut": false,
+   "canDelete": true
+  },
+  "effects": []
+ },
+ "steps": [
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "signOut"
+   },
+   "expect": {
+    "patches": [],
+    "effects": [
+     {
+      "type": "confirm",
+      "ask": "1",
+      "message": "Some changes have not been sent",
+      "detail": "They are only on this phone. Signing out now deletes them.",
+      "confirm": "Delete and sign out",
+      "destructive": true
+     }
+    ]
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "answer",
+    "ask": "1",
+    "yes": false
+   },
+   "expect": {
+    "patches": [],
+    "effects": []
+   }
+  },
+  {
+   "do": "fail",
+   "what": "server",
+   "message": "Offline",
+   "expect": {
+    "patches": [],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "signOut"
+   },
+   "expect": {
+    "patches": [],
+    "effects": [
+     {
+      "type": "toast",
+      "style": "error",
+      "message": "Could not sign out",
+      "detail": "Offline"
+     }
+    ]
+   }
+  },
+  {
+   "do": "release",
+   "expect": {
+    "patches": [],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "signOut"
+   },
+   "expect": {
+    "patches": [],
+    "effects": [
+     {
+      "type": "confirm",
+      "ask": "2",
+      "message": "Some changes have not been sent",
+      "detail": "They are only on this phone. Signing out now deletes them.",
+      "confirm": "Delete and sign out",
+      "destructive": true
+     }
+    ]
+   }
+  },
+  {
+   "do": "hold",
+   "what": "server",
+   "expect": {
+    "patches": [],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "answer",
+    "ask": "2",
+    "yes": true
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "signingOut"
+      ],
+      "value": true
+     }
+    ],
+    "effects": []
+   }
+  },
+  {
+   "do": "release",
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "workspaces"
+      ],
+      "value": [
+       {
+        "id": null,
+        "name": "Notes on this phone",
+        "detail": "Only here, never sent to Lydie Cloud",
+        "selected": true
+       }
+      ]
+     },
+     {
+      "op": "set",
+      "path": [
+       "heading"
+      ],
+      "value": null
+     },
+     {
+      "op": "set",
+      "path": [
+       "sync"
+      ],
+      "value": null
+     },
+     {
+      "op": "set",
+      "path": [
+       "account"
+      ],
+      "value": null
+     },
+     {
+      "op": "set",
+      "path": [
+       "signIn"
+      ],
+      "value": "Sign in to Lydie Cloud"
+     },
+     {
+      "op": "set",
+      "path": [
+       "canSignOut"
+      ],
+      "value": false
+     },
+     {
+      "op": "set",
+      "path": [
+       "signingOut"
+      ],
+      "value": false
+     },
+     {
+      "op": "set",
+      "path": [
+       "canDelete"
+      ],
+      "value": false
+     }
+    ],
+    "effects": []
+   }
+  }
+ ]
+}

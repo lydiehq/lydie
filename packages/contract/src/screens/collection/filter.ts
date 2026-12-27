@@ -155,10 +155,12 @@ export function withEntry(
   filter: FilterNode | null,
   index: number,
   entry: FilterNode | null,
+  // 0: beside what is there.
+  replaces: 0 | 1 = 1,
 ): FilterNode | null {
   const list = toList(filter);
   const children = [...list.children];
-  children.splice(index, 1, ...(entry ? [entry] : []));
+  children.splice(index, replaces, ...(entry ? [entry] : []));
   return children.length === 0 ? null : { ...list, children };
 }
 

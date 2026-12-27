@@ -142,7 +142,7 @@ test("a workspace with one teamspace calls it Workspace, as the web does", async
   const id = await add("Agenda");
   await shows(["# Workspace", "Handbook", "# Private", "Agenda"]);
   tree.place(id, "t1");
-  expect(lines()).toEqual(["# Workspace", "Handbook", "Agenda", "# Private", "(empty)"]);
+  expect(lines()).toEqual(["# Workspace", "Agenda", "Handbook", "# Private", "(empty)"]);
 });
 
 test("favorites stand on top in the order added, without those in the trash", async () => {

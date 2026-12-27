@@ -3,6 +3,7 @@ import { expect, test } from "bun:test";
 import { uuid } from "@lydie/runtime";
 import { createApiClient } from "@lydie/sync";
 
+import { until } from "./hosted-test-utils";
 import { createPush, pushTarget } from "./inbox-push";
 import type { NativePush } from "./inbox-push";
 
@@ -15,6 +16,8 @@ function setup(server: Server) {
   let permission: Awaited<ReturnType<NativePush["permission"]>> = "undetermined";
   let answers = true;
   let questions = 0;
+  // Resolves before the server answers a request of this kind.
+  const holds: Record<string, Promise<void>> = {};
   const api = createApiClient({
     baseUrl: "http://localhost:1",
     token: () => "token",
@@ -25,6 +28,7 @@ function setup(server: Server) {
         path,
         body: init?.body ? JSON.parse(String(init.body)) : null,
       });
+      await holds[init?.method ?? "GET"];
       if (server === "down") throw new TypeError("Network down");
       // What a server without these routes says today.
       if (server === "before") {
@@ -60,6 +64,7 @@ function setup(server: Server) {
     });
   return {
     calls,
+    holds,
     launch,
     questions: () => questions,
     refuse: () => (answers = false),
@@ -110,6 +115,27 @@ test("it is off until turned on, then says its address at each start, and forget
   expect(calls.at(-1)).toMatchObject({ method: "DELETE", path: registered.path });
   await launch().check();
   expect(calls.at(-1)!.method).toBe("GET");
+});
+
+test("a check that is under way when the person signs out does not turn it on again", async () => {
+  for (const held of ["GET", "PUT"]) {
+    const { launch, calls, holds } = setup("after");
+    const push = launch();
+    await push.turnOn();
+    calls.length = 0;
+    let answer = () => {};
+    holds[held] = new Promise((resolve) => (answer = resolve));
+    const checking = push.check();
+    await until(() => calls.some(({ method }) => method === held), "the request");
+    const leaving = push.turnOff();
+    await new Promise((resolve) => setImmediate(resolve));
+    answer();
+    await Promise.all([checking, leaving]);
+    expect(calls.map(({ method }) => method)).toEqual(
+      held === "GET" ? ["GET", "DELETE"] : ["GET", "PUT", "DELETE"],
+    );
+    expect(push.state.get()).toBe("off");
+  }
 });
 
 test("a refusal is told apart, since only the system's settings can change it", async () => {

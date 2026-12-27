@@ -28,16 +28,17 @@ src/core/local-images.ts  the same for the notes on this phone → a file, and a
 src/core/page-cover.ts    a page's `cover` as a colour, a gradient or an image
 src/core/local-workspace.ts  the workspace over an opened store; free of React Native, tested in Bun
 src/core/page-tree.ts     the tree of @lydie/contract/screens over the store here
-src/core/page-*.ts        the screens over the page tree (Home, a page's menu, Move, the trash, search):
+src/core/page-*.ts        the screens over the page tree (Home, a page's menu, head and properties, Move, the
+                          trash, search, the inbox, comments):
                           page-hooks.ts opens their drivers, page-ports.ts and page-reads.ts are what
                           those are given; page-actions.ts is the same logic for the other screens
+src/core/account-hooks.ts the account's screens and capture's over this phone's session: tokens stay here
 src/core/live-cache.ts    shared live queries that linger; a press starts the page's query
 src/core/pages.ts         what the screens do, each one contract operation
 src/core/collection*.ts   the collection screen's driver over what is open here (collection.ts:
                           `openCollection`), and what only a phone needs: the layout, where a dragged
                           card would land, what a chart's drawing takes. What the screen shows and
                           does is @lydie/contract/screens (its README.md)
-                          (collection-row.ts: what an edit makes of a value, for the property sheets)
 src/components/collection/  the collection screen: table, list, board, calendar, chart (plain views, no SVG),
                           the bar of the view (ViewBar) and the sheets behind it (routes collection-views,
                           collection-filter)
@@ -108,6 +109,10 @@ plugins/                  Expo config plugins
   changes included.
 - A build the server refuses as too old (426) is told so without the network for ten minutes at a time
   (`holdWhileOutdated`): PowerSync would ask every few seconds. `UpdateNeeded` says what to do.
+- The account's screens draw `workspaces`, `signIn` and `deleteAccount` of @lydie/contract/screens
+  (`account-hooks.ts`). A password or code stays in its field and goes to the core in one Action; no State
+  has it, and nothing logs those Actions. Google's and Apple's sign-in, and every token, stay in
+  `session-native.ts`.
 - Signing out removes the account's database and token. With unsent changes it refuses until the
   person agrees to lose them.
 - Probe (dev builds): `EXPO_PUBLIC_CLOUD_PROBE=1` with a local `EXPO_PUBLIC_LYDIE_API_URL` runs
@@ -201,8 +206,8 @@ plugins/                  Expo config plugins
   (`useCollection`, `perform`). Nothing under it asks the store or decides what is shown, except an
   image from a page's text. To change what a view shows or does, change `@lydie/contract/screens` and
   record it again; change here how it looks and feels.
-- The sheets behind it (views, view options, moving a card) are not on a driver yet. They share
-  `viewChoices` with it.
+- The sheets behind it are screens of their own (`collectionViews`, `viewOptions`, `moveCard`), over the
+  same `viewChoices`. Moving a card, its sheet closes once the move is written.
 - Under the title, in every view's head: the open view (a sheet with the others) and "View options":
   filter, sort, the properties shown and their order, and the grouping (table, list, board). Search, "New" and the templates are in the bottom bar, within reach of the thumb.
 - What is changed there is the person's own (`viewChoices`, kept by collection in the store's
@@ -252,6 +257,10 @@ plugins/                  Expo config plugins
 - A page in a collection has its first six properties above its text (`headProperties`, pinned first by
   the page's layout), the rest in the sheet `properties`. The head lies over the editor and does not
   scroll it, so it must stay short; its height follows from the definition, not from the values.
+- The head, the sheet of every property and the editor of one are the screens `pageHead`,
+  `pageProperties` and `editProperty` (`useHead`, `page-hooks.ts`). What is typed or picked shows at once
+  and goes back when it is refused; the title's draft is the driver's too. A sheet that picks one thing
+  closes once that is written.
 - Values are written with `database.setValues` only. Its checks and conversions are the contract's: the
   phone reports what they refuse. A new option name adds the option, and the runtime keeps the other
   side of a two-way relation.

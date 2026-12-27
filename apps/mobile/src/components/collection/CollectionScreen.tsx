@@ -1,4 +1,3 @@
-import type { DatabaseDefinition } from "@lydie/contract";
 import { BLANK } from "@lydie/contract/screens";
 import type { CollectionEffect } from "@lydie/contract/screens";
 import { Stack, useRouter } from "expo-router";
@@ -13,13 +12,13 @@ import { CollectionList } from "@/components/collection/CollectionList";
 import { CollectionTable } from "@/components/collection/CollectionTable";
 import { ViewBar } from "@/components/collection/ViewBar";
 import { Waiting } from "@/components/collection/Waiting";
-import { feel, showToast, unhandled } from "@/components/effects";
+import { feel, showToast, unhandled, useEffects } from "@/components/effects";
 import { useOpenPage } from "@/components/use-open-page";
 import { useCollection } from "@/core/collection-hooks";
 import { collectionProbeHooks } from "@/core/collection-probe-hooks";
 
 type Props = {
-  definition: DatabaseDefinition;
+  collection: string;
   head: ReactNode;
   // Without the right to change it: no new pages.
   readOnly?: boolean;
@@ -27,12 +26,11 @@ type Props = {
 };
 
 // Draws the collection screen's State, says what is done on it, and does what it asks for.
-export function CollectionScreen({ definition, head, readOnly = false, onScrolled }: Props) {
+export function CollectionScreen({ collection, head, readOnly = false, onScrolled }: Props) {
   const router = useRouter();
   const { prepare, open } = useOpenPage();
-  const { state, screen } = useCollection(definition, !readOnly);
+  const { state, screen } = useCollection(collection, !readOnly);
   const { dispatch } = screen;
-  const { id: collection } = definition.database;
   const pager = useRef<((period: number) => void) | null>(null);
 
   const perform = (effect: CollectionEffect) => {
@@ -75,7 +73,7 @@ export function CollectionScreen({ definition, head, readOnly = false, onScrolle
         unhandled(effect);
     }
   };
-  useEffect(() => screen.onEffect(perform));
+  useEffects(screen, perform);
 
   const view = state.views.find(({ id }) => id === state.view);
   useEffect(() => {

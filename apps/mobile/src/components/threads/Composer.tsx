@@ -1,30 +1,18 @@
-import { useState } from "react";
+import type { CommentsField } from "@lydie/contract/screens";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 
-import { alertFailure } from "@/components/alert-failure";
 import { useTheme } from "@/theme";
 
 type Props = {
-  label: string;
-  // The button.
-  send: string;
+  field: CommentsField;
   autoFocus?: boolean;
-  onSend: (body: string) => Promise<unknown>;
+  onType: (text: string) => void;
+  onSend: () => void;
 };
 
-// What is written stays in the field until it is saved.
-export function Composer({ label, send, autoFocus = false, onSend }: Props) {
+export function Composer({ field, autoFocus = false, onType, onSend }: Props) {
   const { colors } = useTheme();
-  const [text, setText] = useState("");
-  const [busy, setBusy] = useState(false);
-  const body = text.trim();
-  const submit = () => {
-    if (!body || busy) return;
-    setBusy(true);
-    onSend(body)
-      .then(() => setText(""), alertFailure("The comment could not be saved"))
-      .finally(() => setBusy(false));
-  };
+  const { label, button, text, canSend, busy } = field;
   return (
     <View style={[styles.field, { borderColor: colors.outline }]}>
       <TextInput
@@ -36,22 +24,22 @@ export function Composer({ label, send, autoFocus = false, onSend }: Props) {
         autoFocus={autoFocus}
         maxLength={20_000}
         value={text}
-        onChangeText={setText}
+        onChangeText={onType}
         style={[styles.input, { color: colors.text }]}
       />
-      {body ? (
+      {canSend || busy ? (
         <Pressable
           accessibilityRole="button"
           accessibilityState={{ disabled: busy, busy }}
           disabled={busy}
-          onPress={submit}
+          onPress={onSend}
           hitSlop={{ top: 6, bottom: 6, left: 8, right: 8 }}
           style={({ pressed }) => [
             styles.send,
             { backgroundColor: colors.text, opacity: pressed || busy ? 0.6 : 1 },
           ]}
         >
-          <Text style={[styles.sendText, { color: colors.surface }]}>{send}</Text>
+          <Text style={[styles.sendText, { color: colors.surface }]}>{button}</Text>
         </Pressable>
       ) : null}
     </View>

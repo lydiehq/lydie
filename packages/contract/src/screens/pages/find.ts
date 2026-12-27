@@ -66,7 +66,26 @@ async function describe(
 }
 
 // `isDone` is false while the server may still add to it, so "nothing found" waits.
-export type Found = { text: string; pages: FoundPage[]; isDone: boolean };
+// `failed`: what could not be searched, and why.
+export type Found = {
+  text: string;
+  pages: readonly FoundPage[];
+  isDone: boolean;
+  failed: string | null;
+  // Whether this device was searched: only then is a page that is not found not here.
+  searched: boolean;
+};
+
+export const RETRY = "Try again";
+const because = (what: string, error: unknown) =>
+  `${what} ${error instanceof Error ? error.message : String(error)}`;
+export const searchFailed = (text: string, error: unknown): Found => ({
+  text,
+  pages: [],
+  isDone: true,
+  failed: because("The search did not work.", error),
+  searched: false,
+});
 
 // Rows that show stay where they are: a later answer only adds rows under them.
 export async function findPages(
@@ -77,8 +96,8 @@ export async function findPages(
   delayMs = DELAY_MS,
 ): Promise<void> {
   const { search, searchHere, searchThere, wait } = ports;
-  const say = (pages: FoundPage[], isDone: boolean) => {
-    if (!signal.aborted) onFound({ text, pages, isDone });
+  const say = (pages: FoundPage[], isDone: boolean, failed: string | null = null) => {
+    if (!signal.aborted) onFound({ text, pages, isDone, failed, searched: true });
   };
   const [titles, texts] = await Promise.all([
     search(text, LIMIT),
@@ -97,7 +116,13 @@ export async function findPages(
     });
   });
   if (signal.aborted) return;
-  const there = await searchThere(text.trim().slice(0, MAX_QUERY), LIMIT, signal).catch(() => []);
+  let there: SearchHit[];
+  try {
+    there = await searchThere(text.trim().slice(0, MAX_QUERY), LIMIT, signal);
+  } catch (error) {
+    say(pages, true, because("Only what is on this device was searched.", error));
+    return;
+  }
   const known = new Set(here.map((hit) => hit.id));
   const more = there.filter((hit) => !known.has(hit.id));
   const all = more.length > 0 ? [...pages, ...(await describe(ports, more))] : pages;

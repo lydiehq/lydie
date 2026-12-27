@@ -255,7 +255,8 @@
     }
    ],
    "found": [],
-   "message": null
+   "message": null,
+   "retry": null
   },
   "effects": []
  },
@@ -356,27 +357,6 @@
     "patches": [],
     "effects": [
      {
-      "type": "confirm",
-      "ask": "2",
-      "message": "The people it is shared with there will see this page",
-      "detail": "The pages inside it move with it.",
-      "confirm": "Move",
-      "destructive": false
-     }
-    ]
-   }
-  },
-  {
-   "do": "dispatch",
-   "action": {
-    "type": "answer",
-    "ask": "2",
-    "yes": true
-   },
-   "expect": {
-    "patches": [],
-    "effects": [
-     {
       "type": "toast",
       "style": "error",
       "message": "Could not move the page",
@@ -396,7 +376,7 @@
     "effects": [
      {
       "type": "confirm",
-      "ask": "3",
+      "ask": "2",
       "message": "Everyone in Design will see this page",
       "detail": "The pages inside it move with it.",
       "confirm": "Move",
@@ -409,7 +389,7 @@
    "do": "dispatch",
    "action": {
     "type": "answer",
-    "ask": "3",
+    "ask": "2",
     "yes": true
    },
    "expect": {

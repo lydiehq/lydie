@@ -8,7 +8,7 @@ import { requireOptionalNativeModule } from "expo";
 import { File } from "expo-file-system";
 import { Alert, AppState } from "react-native";
 
-import { assembleCore, createCoreHost } from "./core-host";
+import { assembleCore, createCoreHost, orClose } from "./core-host";
 import type { Core } from "./core-host";
 import {
   forgetSignedOut,
@@ -102,7 +102,7 @@ const copies: AccountCopies = {
 async function openLocal(): Promise<Core> {
   const store = await openNativeStore({ dbFilename: LOCAL_DATABASE });
   const files = createImageFiles();
-  const workspace = await openLocalWorkspace(store, files);
+  const workspace = await orClose(store, () => openLocalWorkspace(store, files));
   return assembleCore(workspace, null, createLocalImages(workspace, files));
 }
 
@@ -114,7 +114,7 @@ async function openHosted(workspaceId: string): Promise<Core> {
     openStore: openNativeStore,
     ...(PHOTOS_ON ? { files: createImageFiles(accountImages(cloud.session.user()!.id)) } : {}),
   });
-  const userId = cloud.session.user()!.id;
+  const userId = hosted.userId;
   keepOutOfBackups(userId);
   native?.prepareHosted?.();
   const core = await assembleCore(hosted, hosted);

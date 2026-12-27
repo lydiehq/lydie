@@ -1,72 +1,53 @@
+import type { SignInEffect } from "@lydie/contract/screens";
 import { Stack, useRouter } from "expo-router";
 import { useRef, useState } from "react";
 import { ScrollView, StyleSheet } from "react-native";
 import type { TextInput } from "react-native";
 
 import { AppleButton } from "@/components/AppleButton";
+import { unhandled, useEffects } from "@/components/effects";
 import { Field, FormButton, Note } from "@/components/FormControls";
-import { UpdateNeeded, useOutdated } from "@/components/UpdateNeeded";
-import { accountChanged } from "@/core/core";
-import { signInFailure } from "@/core/session";
-import { appleSignIn, cloud, googleSignIn, hasAppleSignIn } from "@/core/session-native";
+import { openStore, UpdateNeeded } from "@/components/UpdateNeeded";
+import { useSignIn } from "@/core/account-hooks";
+import { cloud } from "@/core/session-native";
+import type { Cloud } from "@/core/session-native";
 import { useTheme } from "@/theme";
 
-type Way = "apple" | "google" | "form";
-type Step = { kind: "password" } | { kind: "code"; method: "app" | "backup" };
-
 export default function SignInScreen() {
+  return cloud ? <SignIn account={cloud} /> : null;
+}
+
+// What is typed stays in the fields here: it goes to the core only to sign in.
+function SignIn({ account }: { account: Cloud }) {
   const router = useRouter();
   const { colors } = useTheme();
-  // An expired session's account, which is most likely the one coming back.
-  const [email, setEmail] = useState(() => cloud?.session.user()?.email ?? "");
+  const { state, screen } = useSignIn(account);
+  const { dispatch } = screen;
+  const { step, providers, note, pending, other, error, update } = state;
+  const [email, setEmail] = useState(state.email);
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
-  const [step, setStep] = useState<Step>({ kind: "password" });
-  const [pending, setPending] = useState<Way | null>(null);
-  const [offersApple, setOffersApple] = useState(hasAppleSignIn);
-  const outdated = useOutdated();
-  const [error, setError] = useState<string | null>(null);
   const passwordField = useRef<TextInput>(null);
-  // State is a render late for a second tap.
-  const running = useRef(false);
 
-  // `attempt` answers null when the person changed their mind.
-  const run = async (kind: Way, attempt: () => Promise<unknown>) => {
-    if (running.current || !cloud) return;
-    running.current = true;
-    setPending(kind);
-    setError(null);
-    const before = cloud.session.user()?.id ?? null;
-    const failure = await attempt().then(
-      async (user) => {
-        if (!user) return null;
-        await accountChanged(before);
+  const perform = (effect: SignInEffect) => {
+    switch (effect.type) {
+      case "signedIn":
         router.dismissTo("/account");
-        return null;
-      },
-      (reason: unknown) => signInFailure(reason),
-    );
-    running.current = false;
-    setPending(null);
-    if (!failure) return;
-    setCode("");
-    if (failure.kind === "code-required") {
-      setStep({ kind: "code", method: "app" });
-      return;
+        return;
+      case "clearCode":
+        setCode("");
+        return;
+      case "openStore":
+        openStore();
+        return;
+      default:
+        unhandled(effect);
     }
-    if (failure.kind === "no-apple") setOffersApple(false);
-    if (failure.kind === "start-over") setStep({ kind: "password" });
-    setError(failure.message);
   };
+  useEffects(screen, perform);
 
-  if (!cloud) return null;
-  const here = cloud;
-  const { session } = here;
-  const signIn = () => void run("form", () => session.signIn({ email: email.trim(), password }));
-  const verify = () => {
-    if (step.kind === "code")
-      void run("form", () => session.verifySignIn({ code, method: step.method }));
-  };
+  const signIn = () => dispatch({ type: "signIn", email, password });
+  const verify = () => dispatch({ type: "verify", code });
 
   return (
     <ScrollView
@@ -77,22 +58,29 @@ export default function SignInScreen() {
       keyboardShouldPersistTaps="handled"
     >
       <Stack.Screen options={{ title: "Sign in to Lydie Cloud" }} />
-      {step.kind === "password" ? (
+      {step === "password" ? (
         <>
-          {outdated ? <UpdateNeeded /> : null}
-          {offersApple ? (
-            <AppleButton
-              pending={pending === "apple"}
-              disabled={pending !== null}
-              onPress={() => void run("apple", () => appleSignIn(here))}
-            />
+          {update ? (
+            <UpdateNeeded update={update} onPress={() => dispatch({ type: "update" })} />
           ) : null}
-          <FormButton
-            title="Continue with Google"
-            pending={pending === "google"}
-            disabled={pending !== null}
-            onPress={() => void run("google", () => googleSignIn(here))}
-          />
+          {providers.map((provider) =>
+            provider === "apple" ? (
+              <AppleButton
+                key={provider}
+                pending={pending === "apple"}
+                disabled={pending !== null}
+                onPress={() => dispatch({ type: "useProvider", provider })}
+              />
+            ) : (
+              <FormButton
+                key={provider}
+                title="Continue with Google"
+                pending={pending === "google"}
+                disabled={pending !== null}
+                onPress={() => dispatch({ type: "useProvider", provider })}
+              />
+            ),
+          )}
           <Note>Or with your email and password:</Note>
           <Field
             label="Email"
@@ -127,22 +115,18 @@ export default function SignInScreen() {
         </>
       ) : (
         <>
-          <Note>
-            {step.method === "app"
-              ? "Enter the code from your authenticator app."
-              : "Enter one of your backup codes."}
-          </Note>
+          <Note>{note}</Note>
           <Field
-            key={step.method}
+            key={step}
             label="Code"
             value={code}
             onChangeText={setCode}
             autoFocus
             autoCapitalize="none"
             autoCorrect={false}
-            autoComplete={step.method === "app" ? "one-time-code" : "off"}
-            keyboardType={step.method === "app" ? "number-pad" : "default"}
-            textContentType={step.method === "app" ? "oneTimeCode" : "none"}
+            autoComplete={step === "code" ? "one-time-code" : "off"}
+            keyboardType={step === "code" ? "number-pad" : "default"}
+            textContentType={step === "code" ? "oneTimeCode" : "none"}
             onSubmitEditing={verify}
           />
           <FormButton
@@ -152,15 +136,13 @@ export default function SignInScreen() {
             disabled={!code.trim()}
             onPress={verify}
           />
-          <FormButton
-            title={step.method === "app" ? "Use a backup code" : "Use the authenticator app"}
-            disabled={pending !== null}
-            onPress={() => {
-              setCode("");
-              setError(null);
-              setStep({ kind: "code", method: step.method === "app" ? "backup" : "app" });
-            }}
-          />
+          {other ? (
+            <FormButton
+              title={other}
+              disabled={pending !== null}
+              onPress={() => dispatch({ type: "useOther" })}
+            />
+          ) : null}
         </>
       )}
       {error ? <Note>{error}</Note> : null}

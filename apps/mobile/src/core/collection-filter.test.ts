@@ -1,14 +1,13 @@
 import { expect, test } from "bun:test";
 
 import type { DatabaseProperty, FilterCondition, FilterNode } from "@lydie/contract";
-
 import {
   conditionOf,
   conditionText,
   filterEntries,
   takesEntry,
   withEntry,
-} from "./collection-filter";
+} from "@lydie/contract/screens";
 
 const property = (name: string, type: DatabaseProperty["type"], config = {}) =>
   ({ id: name, name, key: name, type, config }) as DatabaseProperty;

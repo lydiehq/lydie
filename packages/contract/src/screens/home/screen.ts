@@ -1,7 +1,8 @@
-import { newPageInSection, newPageSpace, onlyReads, openInTree } from "../pages/actions.ts";
+import { newPageInSection, newPageSpace, openInTree } from "../pages/actions.ts";
 import type { PagePorts } from "../pages/actions.ts";
 import { rowIn, stepMove } from "../pages/arrange.ts";
 import { faceOf } from "../pages/kind.ts";
+import { onlyReads } from "../pages/move-rule.ts";
 import { createMover, createQuestions, failed } from "../pages/questions.ts";
 import { createAsker } from "../pages/reads.ts";
 import { homeNotice } from "../pages/status.ts";
@@ -66,7 +67,8 @@ function sectionsOf(items: readonly TreeItem[], entry: (row: TreeRow) => HomeEnt
     if (item.kind === "section") {
       const { key, title, collapsed, teamspaceId } = item.section;
       sections.push(sectionOf(key, { title, collapsed, canAdd: teamspaceId !== undefined }));
-    } else if (item.kind === "empty") last().message = "No pages yet";
+    } else if (item.kind === "empty")
+      last().message = item.failed ? "Could not be read" : "No pages yet";
     else if (item.kind === "jump") last().entries = item.rows.map(entry);
     else if (item.kind === "more")
       last().entries.push({ kind: "more", id: item.key, depth: item.depth });
@@ -167,7 +169,9 @@ export function homeScreen(ports: HomePorts): HomeScreen {
         const { canSwitch, unread, sync } = context.getSnapshot();
         const isSyncing = sync?.awaitingFirstSync ?? false;
         // Sections of a workspace that is still on its way would all say they are empty.
-        const sections = rows.length === 0 && isSyncing ? [] : sectionsOf(items, entry);
+        // So would those of one that cannot be read.
+        const none = rows.length === 0 && (isSyncing || error !== undefined);
+        const sections = none ? [] : sectionsOf(items, entry);
         const bare = sections.length === 0;
         const phase = isLoading
           ? "loading"

@@ -3,11 +3,11 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect } from "react";
 import { FlatList, StyleSheet, Text, TextInput } from "react-native";
 
-import { askFirst, showToast, unhandled } from "@/components/effects";
+import { askFirst, showToast, unhandled, useEffects } from "@/components/effects";
 import { Icon } from "@/components/Icon";
 import { PageRow } from "@/components/PageRow";
 import { ROW, RowSurface } from "@/components/RowSurface";
-import { Hit } from "@/components/SearchResults";
+import { Hit, Wide } from "@/components/SearchResults";
 import { SectionHeader, ShowMore } from "@/components/SectionHeader";
 import { collectionProbeHooks } from "@/core/collection-probe-hooks";
 import { useMovePage } from "@/core/page-hooks";
@@ -45,7 +45,7 @@ export default function MovePageScreen() {
         unhandled(effect);
     }
   };
-  useEffect(() => screen.onEffect(perform));
+  useEffects(screen, perform);
 
   const pick = (page: string) => dispatch({ type: "pickPage", page });
   const [first] = state.sections;
@@ -148,7 +148,12 @@ export default function MovePageScreen() {
       }}
       ListEmptyComponent={
         state.message ? (
-          <Text style={[styles.empty, { color: colors.secondary }]}>{state.message}</Text>
+          <>
+            <Text style={[styles.empty, { color: colors.secondary }]}>{state.message}</Text>
+            {state.retry ? (
+              <Wide label={state.retry} onPress={() => dispatch({ type: "retry" })} />
+            ) : null}
+          </>
         ) : null
       }
     />
@@ -167,5 +172,11 @@ const styles = StyleSheet.create({
   },
   top: { flex: 1, fontSize: 17, paddingVertical: 10 },
   list: { paddingTop: 4, paddingBottom: 32, paddingHorizontal: ROW.inset },
-  empty: { fontSize: 15, textAlign: "center", marginTop: 32, paddingHorizontal: 20 },
+  empty: {
+    fontSize: 15,
+    textAlign: "center",
+    marginTop: 32,
+    marginBottom: 16,
+    paddingHorizontal: 20,
+  },
 });

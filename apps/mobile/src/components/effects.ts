@@ -1,6 +1,7 @@
 // What several screens ask of the phone, done one way (`Effect`s of @lydie/contract/screens).
-import type { HomeEffect, PageMenuEffect } from "@lydie/contract/screens";
+import type { HomeEffect, PageMenuEffect, Screen } from "@lydie/contract/screens";
 import * as Haptics from "expo-haptics";
+import { useEffect } from "react";
 import { Alert } from "react-native";
 
 import { toasts } from "@/core/toast";
@@ -35,3 +36,21 @@ export function askFirst(
 // The end of a switch over every Effect: a new one does not compile until it is done here, and one
 // from a newer core is passed over.
 export function unhandled(_: never) {}
+
+// Does a screen's Effects while it is mounted. Afterwards only its toasts and `lasting` ones are: a write can
+// outlast the sheet it was made in.
+export function useEffects<Effect extends { type: string }>(
+  screen: Pick<Screen<unknown, never, Effect>, "onEffect">,
+  perform: (effect: Effect) => void,
+  lasting: readonly Effect["type"][] = [],
+) {
+  useEffect(() => {
+    const off = screen.onEffect(perform);
+    return () => {
+      off();
+      screen.onEffect((effect) => {
+        if (effect.type === "toast" || lasting.includes(effect.type)) perform(effect);
+      });
+    };
+  });
+}

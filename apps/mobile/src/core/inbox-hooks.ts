@@ -1,13 +1,13 @@
+import type { InboxNews } from "@lydie/contract/screens";
 import { useSyncExternalStore } from "react";
 
-import type { InboxState } from "./inbox";
 import { useCore } from "./react";
 
-const NONE: InboxState = { items: [], unread: 0, isLoading: false };
+const NONE: InboxNews = { items: [], unread: 0, isLoading: false };
 const never = () => () => {};
 
 // Empty on the notes on this phone: nobody else is there.
-export function useInbox(): InboxState {
+export function useInbox(): InboxNews {
   const inbox = useCore().hosted?.inbox;
   return useSyncExternalStore(inbox?.subscribe ?? never, inbox?.get ?? (() => NONE));
 }

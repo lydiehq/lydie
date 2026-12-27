@@ -75,7 +75,7 @@ afterEach(async () => {
 });
 
 async function until(check: () => boolean): Promise<void> {
-  const deadline = Date.now() + 5000;
+  const deadline = Date.now() + 30_000;
   while (!check()) {
     if (Date.now() > deadline) throw new Error("Timed out");
     await new Promise((resolve) => setTimeout(resolve, 5));

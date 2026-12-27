@@ -72,14 +72,20 @@ export function audienceChange(
   to: Space,
   me: string,
   name: string | null,
+  count = 1,
 ): Audience | null {
   // A page in no space yet is the person's own.
   const owner = (space: Space) => (space.teamspaceId ? null : (space.privateOwnerId ?? me));
   if (from.teamspaceId === to.teamspaceId && owner(from) === owner(to)) return null;
+  const pages = count === 1 ? "this page" : "these pages";
   const message = to.teamspaceId
-    ? `Everyone in ${name ?? "the teamspace"} will see this page`
+    ? `Everyone in ${name ?? "the teamspace"} will see ${pages}`
     : owner(to) === me
-      ? "Only you will see this page"
-      : "The people it is shared with there will see this page";
-  return { message, detail: "The pages inside it move with it." };
+      ? `Only you will see ${pages}`
+      : `The people it is shared with there will see ${pages}`;
+  return {
+    message,
+    detail:
+      count === 1 ? "The pages inside it move with it." : "The pages inside them move with them.",
+  };
 }

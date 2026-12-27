@@ -1,37 +1,23 @@
-import { useSyncExternalStore } from "react";
+import type { WorkspacesState } from "@lydie/contract/screens";
 import { Linking, Platform } from "react-native";
 
 import { alertFailure } from "@/components/alert-failure";
 import { FormButton, Note } from "@/components/FormControls";
-import { cloud } from "@/core/session-native";
 import { updateLink } from "@/core/update-link";
 
 const LINK = updateLink(process.env.EXPO_PUBLIC_LYDIE_UPDATE_URL, Platform.OS);
 
-const never = () => () => {};
-const no = () => false;
+export const openStore = () =>
+  void Linking.openURL(LINK).catch(alertFailure("Could not open the store"));
 
-// Whether Lydie Cloud refuses this version of the app as too old.
-export function useOutdated(): boolean {
-  const outdated = cloud?.session.outdated;
-  return useSyncExternalStore(outdated?.subscribe ?? never, outdated?.get ?? no);
-}
+type Props = { update: NonNullable<WorkspacesState["update"]>; onPress: () => void };
 
-export function UpdateNeeded() {
+// Lydie Cloud refuses this version of the app as too old.
+export function UpdateNeeded({ update, onPress }: Props) {
   return (
     <>
-      <Note>
-        Update Lydie to keep syncing. This version is too old for Lydie Cloud. What you change until
-        then is kept on this phone and sent after the update, and the notes on this phone work as
-        before.
-      </Note>
-      <FormButton
-        title="Update Lydie"
-        primary
-        onPress={() => {
-          Linking.openURL(LINK).catch(alertFailure("Could not open the store"));
-        }}
-      />
+      <Note>{update.text}</Note>
+      <FormButton title={update.button} primary onPress={onPress} />
     </>
   );
 }

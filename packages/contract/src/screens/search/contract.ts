@@ -9,14 +9,15 @@ export const SearchState = named(
   "SearchState",
   z.object({
     text: z.string().describe("What is searched for."),
-    phase: named("SearchPhase", z.enum(["loading", "ready", "empty"])).describe(
-      "Loading until all of the answer is there; what is found meanwhile is in `hits`.",
+    phase: named("SearchPhase", z.enum(["loading", "ready", "empty", "failed"])).describe(
+      "Loading until all of the answer is there; what is found meanwhile is in `hits`. Failed: some of it could not be searched.",
     ),
     heading: maybe(z.string()),
     hits: z
       .array(PageHit)
       .describe("Of the text before, until something is known of this one, so nothing blinks."),
     message: maybe(z.string()).describe("Under the hits, or in place of them."),
+    retry: maybe(z.string()).describe("What the button says that searches again."),
     create: maybe(z.string()).describe("What the button says that makes a page of the text."),
   }),
 );
@@ -28,6 +29,7 @@ export const SearchAction = named(
     act("search", { text: z.string() }),
     act("pressPage", { page: z.string() }),
     act("openPage", { page: z.string() }),
+    act("retry", {}),
     act("createPage", {}),
   ]),
 );

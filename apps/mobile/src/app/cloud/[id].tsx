@@ -1,4 +1,3 @@
-import { isSheet } from "@lydie/contract";
 import { queries } from "@lydie/store";
 import { useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
@@ -12,7 +11,7 @@ import { PageRow } from "@/components/PageRow";
 import { ROW } from "@/components/RowSurface";
 import { Skeleton } from "@/components/Skeleton";
 import { useOpenPage } from "@/components/use-open-page";
-import { useDefinition } from "@/core/collection-hooks";
+import { useHead } from "@/components/use-page-head";
 import { markOpen } from "@/core/open-marks";
 import { titleGoneAt } from "@/core/page-cover";
 import { indexCollections } from "@/core/page-kind";
@@ -28,64 +27,48 @@ export default function HostedPageScreen() {
   const { workspaceId, hosted } = useCore();
   const { colors } = useTheme();
   const { prepare, open } = useOpenPage();
-  const { data, isLoading } = useLive(queries.getDoc(id));
-  const collection = useDefinition(id);
-  const definition = collection.data[0];
+  const { state, dispatch } = useHead(id);
+  const { phase, content } = state;
   // A collection's rows, which can be thousands, belong to its views.
-  const isPlain = !collection.isLoading && !definition;
+  const isPlain = phase === "ready" && content !== "collection";
   const pages = useLive(isPlain ? queries.children(workspaceId, id) : null);
   const collections = indexCollections(
     useLive(pages.data.length > 0 ? queries.databases(workspaceId) : null).data,
   );
-  const access = useLive(queries.myAccess(id)).data[0]?.level;
-  const page = data[0] && !data[0].document.deletedAt ? data[0].document : null;
   const [titleGone, setTitleGone] = useState(false);
-  const goneAt = titleGoneAt(page?.properties ?? {}, true);
-  const onScrolled = (offset: number) => setTitleGone(offset > goneAt);
-  // A page made a moment ago has no access row until the server has it.
-  const readOnly = access === "view" || access === "comment";
-
-  const parent = useDefinition(page?.parentId ?? null);
-  const inCollection = parent.data[0];
-  const record = inCollection !== undefined && isSheet(inCollection.database.config);
+  const onScrolled = (offset: number) => setTitleGone(offset > titleGoneAt(state.cover));
 
   useEffect(() => markOpen(id, "screen"), [id]);
   useEffect(() => {
     hosted?.prefetch(pages.data.slice(0, NEXT).map((child) => child.id));
   }, [hosted, pages.data]);
 
-  // Which of the screens this is, and how tall the head: both follow from the collections.
-  if (page ? collection.isLoading || parent.isLoading : isLoading) {
+  if (phase === "loading") {
     return (
       <ScrollView
         style={{ backgroundColor: colors.surface }}
         contentInsetAdjustmentBehavior="automatic"
       >
-        <PageBar id={id} title={page?.title} />
+        <PageBar state={state} dispatch={dispatch} />
         <Skeleton title />
       </ScrollView>
     );
   }
 
-  const head = page ? (
-    <PageHead
-      page={page}
-      collection={definition !== undefined}
-      parent={inCollection}
-      autoFocus={isNew === "1"}
-      readOnly={readOnly}
-      limit={record ? Number.POSITIVE_INFINITY : undefined}
-    />
-  ) : null;
+  const bar = <PageBar state={state} dispatch={dispatch} titleGone={titleGone} />;
+  const head =
+    phase === "ready" ? (
+      <PageHead pageId={id} state={state} dispatch={dispatch} autoFocus={isNew === "1"} />
+    ) : null;
 
-  if (page && definition) {
+  if (head && content === "collection") {
     return (
       <>
-        <PageBar id={id} title={page.title} titleGone={titleGone} />
+        {bar}
         <CollectionScreen
-          definition={definition}
+          collection={id}
           head={head}
-          readOnly={readOnly}
+          readOnly={!state.canEdit}
           onScrolled={onScrolled}
         />
       </>
@@ -93,7 +76,7 @@ export default function HostedPageScreen() {
   }
 
   const children =
-    page && pages.data.length > 0 ? (
+    head && pages.data.length > 0 ? (
       <View style={styles.pages}>
         {pages.data.map((child) => (
           <PageRow
@@ -108,13 +91,13 @@ export default function HostedPageScreen() {
       </View>
     ) : null;
 
-  if (page && !record) {
+  if (head && content === "text") {
     return (
       <View style={[styles.screen, { backgroundColor: colors.surface }]}>
-        <PageBar id={id} title={page.title} titleGone={titleGone} canAdd={!readOnly} />
+        {bar}
         <HostedPageBody
-          key={page.id}
-          documentId={page.id}
+          key={id}
+          documentId={id}
           head={head}
           pages={children}
           onScrolled={onScrolled}
@@ -135,16 +118,14 @@ export default function HostedPageScreen() {
         onScrolled(contentOffset.y + contentInset.top)
       }
     >
-      <PageBar id={id} title={page?.title} titleGone={titleGone} />
-      {page ? (
+      {bar}
+      {head ? (
         <>
           {head}
           {children}
         </>
       ) : (
-        <Text style={[styles.missing, { color: colors.secondary }]}>
-          This page is not on this device
-        </Text>
+        <Text style={[styles.missing, { color: colors.secondary }]}>{state.message}</Text>
       )}
     </ScrollView>
   );

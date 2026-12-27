@@ -1,45 +1,28 @@
-import { queries } from "@lydie/store";
-import { useEffect, useState } from "react";
+import type { CapturesState } from "@lydie/contract/screens";
 import { StyleSheet, Switch, Text, View } from "react-native";
 
-import { alertFailure } from "@/components/alert-failure";
 import { Note } from "@/components/FormControls";
-import { publishPages, widgetShowsTitles } from "@/core/capture-native";
-import { WIDGET_PAGES, widgetPages } from "@/core/capture-widget";
-import { useCore } from "@/core/react";
 import { useTheme } from "@/theme";
 
-export function WidgetTitles() {
-  const { store, tree, workspaceId, hosted } = useCore();
+type Props = {
+  widgets: NonNullable<CapturesState["widgets"]>;
+  onChange: (on: boolean) => void;
+};
+
+export function WidgetTitles({ widgets: { label, note, on, enabled }, onChange }: Props) {
   const { colors } = useTheme();
-  const [on, setOn] = useState<boolean | null>(null);
-  useEffect(() => {
-    void widgetShowsTitles().then(setOn);
-  }, []);
-
-  const change = async (titles: boolean) => {
-    setOn(titles);
-    const opened = tree.opened();
-    const [known, changed] = await Promise.all([
-      store.query(queries.documentsById(opened.slice(0, 2 * WIDGET_PAGES).map(({ id }) => id))),
-      store.query(queries.recent(workspaceId, { limit: 2 * WIDGET_PAGES })),
-    ]);
-    const pages = widgetPages(opened, known, changed);
-    await publishPages({ hosted: hosted !== null, pages }, titles);
-  };
-
   return (
     <View style={styles.setting}>
       <View style={styles.row}>
-        <Text style={[styles.label, { color: colors.text }]}>Page titles in widgets</Text>
+        <Text style={[styles.label, { color: colors.text }]}>{label}</Text>
         <Switch
-          accessibilityLabel="Page titles in widgets"
-          disabled={on === null}
-          value={on ?? true}
-          onValueChange={(titles) => void change(titles).catch(alertFailure("That did not work"))}
+          accessibilityLabel={label}
+          disabled={!enabled}
+          value={on}
+          onValueChange={onChange}
         />
       </View>
-      <Note>The titles of the pages you opened last, on your Home Screen. Never their text.</Note>
+      <Note>{note}</Note>
     </View>
   );
 }

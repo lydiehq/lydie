@@ -16,7 +16,7 @@ import type {
 } from "./contract.ts";
 import type { LiveViews } from "./list.ts";
 import type { Asking } from "./query.ts";
-import { rowValues } from "./values.ts";
+import { rowValues, valueParts } from "./values.ts";
 import type { Names, RowValue } from "./values.ts";
 import { setValue } from "./writes.ts";
 
@@ -94,6 +94,9 @@ export const lineOf = (
   row: ViewRow,
   names: Names,
 ): CollectionValue[] => valuesOf(rowValues(properties, row, names));
+
+export const lineOfOne = (property: DatabaseProperty, row: ViewRow, names: Names) =>
+  valuesOf(valueParts(property, row, names));
 
 export function pageOf({ id, title, properties }: ViewRow) {
   const icon =

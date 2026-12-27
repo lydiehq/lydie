@@ -1,145 +1,91 @@
-import type { ActorRef, Thread } from "@lydie/contract";
+import type { CommentsAction, CommentsThread } from "@lydie/contract/screens";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
-import { alertFailure } from "@/components/alert-failure";
 import { Composer } from "@/components/threads/Composer";
-import { useNames } from "@/core/collection-hooks";
-import { ago } from "@/core/inbox-when";
-import { useCore } from "@/core/react";
-import { authorName, mayDelete } from "@/core/threads";
-import type { ThreadAccess } from "@/core/threads";
-import { toasts } from "@/core/toast";
 import { useTheme } from "@/theme";
 
-type Props = {
-  thread: Thread;
-  access: ThreadAccess;
-  me: string | null;
-  // Every reply, the field for another, and what can be done with it. Closed: the first message.
-  isOpen: boolean;
-  // Its passage is gone from the text.
-  isUnplaced: boolean;
-  onPress: () => void;
-};
+type Props = { thread: CommentsThread; dispatch: (action: CommentsAction) => void };
 
-export function ThreadCard({ thread, access, me, isOpen, isUnplaced, onPress }: Props) {
-  const { runtime } = useCore();
-  const names = useNames();
+export function ThreadCard({ thread, dispatch }: Props) {
   const { colors } = useTheme();
-  const isResolved = thread.resolvedAt !== null;
-  const replies = thread.replies.length;
-
-  const resolve = () =>
-    void runtime
-      .execute("thread.resolve", { id: thread.id, resolved: !isResolved })
-      .catch(alertFailure("The comment could not be changed"));
-  const remove = (id: string, message: string) =>
-    void runtime.execute("thread.delete", { id }).then(
-      () =>
-        toasts.show({
-          message,
-          action: {
-            label: "Undo",
-            run: () =>
-              void runtime
-                .execute("thread.restore", { id })
-                .catch(alertFailure("The comment could not be brought back")),
-          },
-        }),
-      alertFailure("The comment could not be deleted"),
-    );
-
+  const { id, open, passage, passageGone, replies, replyCount, reply, resolve, canDelete } = thread;
+  const remove = (comment: string) => dispatch({ type: "deleteComment", comment });
   return (
     <Pressable
       // Open, what is in it is pressed and read piece by piece.
-      accessible={!isOpen}
+      accessible={!open}
       accessibilityRole="button"
-      accessibilityLabel={`${authorName(thread.createdBy, names, me)}: ${thread.body}`}
-      disabled={isOpen}
-      onPress={onPress}
+      accessibilityLabel={`${thread.by}: ${thread.text}`}
+      disabled={open}
+      onPress={() => dispatch({ type: "openThread", thread: id })}
       style={({ pressed }) => [
         styles.card,
         { borderColor: colors.border, backgroundColor: pressed ? colors.rowPressed : undefined },
       ]}
     >
-      {thread.anchor ? (
+      {passage ? (
         <View style={[styles.passage, { borderColor: colors.outline }]}>
           <Text numberOfLines={2} style={[styles.small, { color: colors.secondary }]}>
-            {thread.anchor.quote.replace(/\s+/g, " ")}
+            {passage}
           </Text>
-          {isUnplaced ? (
+          {passageGone ? (
             <Text style={[styles.small, { color: colors.secondary }]}>No longer in the page</Text>
           ) : null}
         </View>
       ) : null}
-      <Message
-        by={thread.createdBy}
-        at={thread.createdAt}
-        body={thread.body}
-        me={me}
-        short={!isOpen}
-      />
-      {isOpen
-        ? thread.replies.map((reply) => (
-            <View key={reply.id}>
-              <Message by={reply.createdBy} at={reply.createdAt} body={reply.body} me={me} />
-              {mayDelete(reply, access, me) ? (
-                <Action title="Delete reply" onPress={() => remove(reply.id, "Reply deleted")} />
-              ) : null}
-            </View>
-          ))
-        : null}
-      {!isOpen && replies > 0 ? (
-        <Text style={[styles.small, { color: colors.secondary }]}>
-          {replies === 1 ? "1 reply" : `${replies} replies`}
-        </Text>
+      <Message message={thread} short={!open} />
+      {replies.map((each) => (
+        <View key={each.id}>
+          <Message message={each} />
+          {each.canDelete ? <Action title="Delete reply" onPress={() => remove(each.id)} /> : null}
+        </View>
+      ))}
+      {replyCount ? (
+        <Text style={[styles.small, { color: colors.secondary }]}>{replyCount}</Text>
       ) : null}
-      {isOpen && access.comment ? (
-        <>
-          {isResolved ? null : (
-            <Composer
-              label="Reply"
-              send="Reply"
-              onSend={(body) => runtime.execute("thread.reply", { threadId: thread.id, body })}
+      {reply ? (
+        <Composer
+          field={reply}
+          onType={(text) => dispatch({ type: "typeComment", thread: id, text })}
+          onSend={() => dispatch({ type: "sendComment", thread: id })}
+        />
+      ) : null}
+      {resolve || canDelete ? (
+        <View style={styles.actions}>
+          {resolve ? (
+            <Action
+              title={resolve}
+              onPress={() => dispatch({ type: "resolveThread", thread: id })}
             />
-          )}
-          <View style={styles.actions}>
-            <Action title={isResolved ? "Reopen" : "Resolve"} onPress={resolve} />
-            {mayDelete(thread, access, me) ? (
-              <Action title="Delete" danger onPress={() => remove(thread.id, "Comment deleted")} />
-            ) : null}
-          </View>
-        </>
+          ) : null}
+          {canDelete ? <Action title="Delete" danger onPress={() => remove(id)} /> : null}
+        </View>
       ) : null}
     </Pressable>
   );
 }
 
 type MessageProps = {
-  by: ActorRef | null;
-  at: string;
-  body: string;
-  me: string | null;
+  message: Pick<CommentsThread, "by" | "when" | "text">;
   short?: boolean;
 };
 
-function Message({ by, at, body, me, short = false }: MessageProps) {
+function Message({ message: { by, when, text }, short = false }: MessageProps) {
   const { colors } = useTheme();
-  const names = useNames();
   return (
     <View style={styles.message}>
       <View style={styles.who}>
         <Text numberOfLines={1} style={[styles.name, { color: colors.text }]}>
-          {authorName(by, names, me)}
+          {by}
         </Text>
-        <Text style={[styles.small, { color: colors.secondary }]}>{ago(at)}</Text>
+        <Text style={[styles.small, { color: colors.secondary }]}>{when}</Text>
       </View>
       <Text
         numberOfLines={short ? 3 : undefined}
         selectable={!short}
         style={[styles.body, { color: colors.text }]}
       >
-        {body}
+        {text}
       </Text>
     </View>
   );

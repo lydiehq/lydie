@@ -51,10 +51,33 @@ async function unsentPlaces(store: Store): Promise<Map<string, string>> {
   return places;
 }
 
-export async function assembleCore(
+// `open` with what it was given closed again when it fails: a database that stays open keeps the next
+// attempt, and the removal of an account's copy, from having it.
+export async function orClose<T>(
+  resource: { close(): Promise<void> },
+  open: () => Promise<T>,
+): Promise<T> {
+  try {
+    return await open();
+  } catch (error) {
+    await resource.close().catch(() => {});
+    throw error;
+  }
+}
+
+// Owns the workspace from here: closes it when it cannot be put together.
+export function assembleCore(
   workspace: Pick<Core, "store" | "runtime" | "workspaceId">,
   hosted: HostedWorkspace | null,
   images: LocalImages | null = null,
+): Promise<Core> {
+  return orClose(hosted ?? workspace.store, () => assemble(workspace, hosted, images));
+}
+
+async function assemble(
+  workspace: Pick<Core, "store" | "runtime" | "workspaceId">,
+  hosted: HostedWorkspace | null,
+  images: LocalImages | null,
 ): Promise<Core> {
   const { store, runtime, workspaceId } = workspace;
   // One hosted database has every workspace of the account.

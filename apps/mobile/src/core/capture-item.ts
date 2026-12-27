@@ -1,4 +1,5 @@
 // What the share extension leaves for the app (targets/share/CaptureQueue.swift writes it), as a page.
+import { cutText } from "@lydie/contract";
 import { z } from "zod";
 
 const Destination = z.discriminatedUnion("kind", [
@@ -54,13 +55,7 @@ export function titleOf(item: CaptureItem): string {
     firstLine(item.text ?? "") ||
     (item.url ? hostOf(item.url) : "") ||
     (item.files[0]?.name.replace(/\.[^.]+$/, "") ?? "");
-  // Never through the middle of a character.
-  return (
-    title
-      .slice(0, MAX_TITLE)
-      .replace(/[\uD800-\uDBFF]$/, "")
-      .trim() || "Untitled"
-  );
+  return cutText(title, MAX_TITLE).trim() || "Untitled";
 }
 
 // `embeds` show the files, in their order.

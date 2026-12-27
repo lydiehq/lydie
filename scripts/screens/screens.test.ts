@@ -2,12 +2,10 @@ import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { basename } from "node:path";
 
-import type { Recording } from "@lydie/contract/screens";
-
-import { collectionScripts } from "./collection-scripts.ts";
 import { generateTypes, outOfDate } from "./generate.ts";
 import { kotlin } from "./kotlin.ts";
-import { recordingFile, RECORDINGS, replayRecording } from "./recordings.ts";
+import { readLedger } from "./ledger.ts";
+import { recordingFile, RECORDINGS, recordOne, scripts } from "./recordings.ts";
 import { swift } from "./swift.ts";
 import { declarations } from "./types.ts";
 import type { Schema } from "./types.ts";
@@ -16,20 +14,23 @@ test("the generated types are those of the contracts (else: bun run screens)", (
   expect(outOfDate(generateTypes())).toEqual([]);
 });
 
+test("every app does all of the screens it has, or says why not (scripts/screens/uis.ts)", () => {
+  expect(readLedger().problems).toEqual([]);
+});
+
 describe("recordings", () => {
   test("there is one of every script, and no other", () => {
-    const names = collectionScripts.map((script) => basename(recordingFile(script)));
+    const names = scripts.map((script) => basename(recordingFile(script)));
     expect(readdirSync(RECORDINGS).sort()).toEqual(names.sort());
   });
 
-  for (const script of collectionScripts) {
+  for (const script of scripts) {
     test(`${script.screen}: ${script.about}`, async () => {
-      const recording = JSON.parse(readFileSync(recordingFile(script), "utf8")) as Recording;
-      const { start: _, steps, version: __, ...said } = recording;
-      const { steps: asked, ...rest } = JSON.parse(JSON.stringify(script)) as typeof script;
-      expect(said, "the script is another: bun run screens").toEqual(rest);
-      expect(steps.map((step) => step.do)).toEqual(asked.map((step) => step.do));
-      expect(await replayRecording(recording)).toEqual([]);
+      const { text, wrong } = await recordOne(script);
+      expect(wrong).toEqual([]);
+      // Told step by step first, which says more than two long texts do.
+      const recorded: unknown = JSON.parse(readFileSync(recordingFile(script), "utf8"));
+      expect(JSON.parse(text), "if this is meant: bun run screens").toEqual(recorded);
     });
   }
 });
@@ -59,7 +60,7 @@ describe("types from a schema", () => {
       ],
     },
     Row: object({ id: { type: "string" }, default: { type: "integer" } }),
-    Color: { type: "string", enum: ["default", "red"] },
+    Color: { type: "string", enum: ["default", "red", "dark-red"] },
   };
   const types = declared({ $ref: "#/$defs/Body" }, defs);
 
@@ -72,6 +73,7 @@ describe("types from a schema", () => {
     expect(text).toContain("val color: Color = Color.Unknown,");
     expect(text).toContain("val note: String? = null,");
     expect(text).toContain('@SerialName("default") Default,');
+    expect(text).toContain('@SerialName("dark-red") DarkRed,');
     expect(text).toContain(
       "polymorphicDefaultDeserializer(Body::class) { Body.Unknown.serializer() }",
     );
@@ -82,6 +84,7 @@ describe("types from a schema", () => {
     expect(text).toContain("public struct Row: Codable, Equatable, Sendable, Identifiable {");
     expect(text).toContain("public var `default`: Int");
     expect(text).toContain("case list(List)");
+    expect(text).toContain('case darkRed = "dark-red"');
     expect(text).toContain("default: self = .unknown(value)");
   });
 

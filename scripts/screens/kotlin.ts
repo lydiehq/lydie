@@ -1,4 +1,4 @@
-import { capital } from "./types.ts";
+import { camel, capital } from "./types.ts";
 import type { Declared, Field, Type } from "./types.ts";
 
 const RESERVED = new Set(
@@ -66,7 +66,7 @@ export function kotlin(
         "@Serializable",
         `enum class ${name} {`,
         ...indent([
-          ...each.values.map((value) => `@SerialName("${value}") ${capital(value)},`),
+          ...each.values.map((value) => `@SerialName("${value}") ${capital(camel(value))},`),
           "/** One this build does not know. */",
           `@SerialName("unknown") Unknown,`,
         ]),

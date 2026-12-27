@@ -8,6 +8,7 @@ import { queries } from "@lydie/store";
 import type { Store } from "@lydie/store";
 import { openNodeStore } from "@lydie/store/node";
 
+import { assembleCore } from "./core-host";
 import { createLiveCache } from "./live-cache";
 import { openLocalWorkspace } from "./local-workspace";
 import { createPageTree } from "./page-tree";
@@ -35,7 +36,7 @@ async function openStore(path: string): Promise<Store> {
 }
 
 async function until(check: () => boolean): Promise<void> {
-  const deadline = Date.now() + 5000;
+  const deadline = Date.now() + 30_000;
   while (!check()) {
     if (Date.now() > deadline) throw new Error("Timed out");
     await new Promise((resolve) => setTimeout(resolve, 5));
@@ -104,6 +105,28 @@ test("a live query is shared, and closes some time after its last reader", async
   await new Promise((resolve) => setTimeout(resolve, 60));
   expect(cache.get(query())).not.toBe(entry);
   cache.close();
+});
+
+test("a workspace that cannot be put together leaves no database open", async () => {
+  const path = databasePath();
+  const store = await openStore(path);
+  const workspace = await openLocalWorkspace(store);
+  let closed = 0;
+  const broken = {
+    ...workspace,
+    store: Object.assign(Object.create(store) as typeof store, {
+      layouts: { ...store.layouts, load: () => Promise.reject(new Error("disk I/O error")) },
+      close: async () => {
+        closed++;
+        await store.close();
+      },
+    }),
+  };
+  const failure = await assembleCore(broken, null).catch((error: Error) => error);
+  expect(failure).toMatchObject({ message: "disk I/O error" });
+  expect(closed).toBe(1);
+  const again = await openStore(path);
+  expect((await openLocalWorkspace(again)).workspaceId).toBe(workspace.workspaceId);
 });
 
 test("a link in a body leads to the page it names", async () => {

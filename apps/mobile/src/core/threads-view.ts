@@ -1,27 +1,18 @@
 // What the editor of a page and its sheet of comments tell each other: they are two screens.
-import type { ThreadAnchor } from "@lydie/contract";
+import type { CommentsPorts, CommentsView } from "@lydie/contract/screens";
 import { useSyncExternalStore } from "react";
 
-export type ThreadsView = {
-  // The passage a new comment is about.
-  draft: ThreadAnchor | null;
-  // The thread that is open in the sheet.
-  current: string | null;
-  // Threads whose passage is not in the page any more.
-  unplaced: readonly string[];
-};
+const NOTHING: CommentsView = { draft: null, current: null, unplaced: [] };
 
-const NOTHING: ThreadsView = { draft: null, current: null, unplaced: [] };
-
-const views = new Map<string, ThreadsView>();
+const views = new Map<string, CommentsView>();
 const listeners = new Set<() => void>();
 const tell = () => {
   for (const listener of [...listeners]) listener();
 };
 
 export const threadsView = {
-  get: (documentId: string): ThreadsView => views.get(documentId) ?? NOTHING,
-  set(documentId: string, next: Partial<ThreadsView>) {
+  get: (documentId: string): CommentsView => views.get(documentId) ?? NOTHING,
+  set(documentId: string, next: Partial<CommentsView>) {
     views.set(documentId, { ...threadsView.get(documentId), ...next });
     tell();
   },
@@ -37,6 +28,13 @@ const subscribe = (listener: () => void) => {
   return () => listeners.delete(listener);
 };
 
-export function useThreadsView(documentId: string): ThreadsView {
+export function useThreadsView(documentId: string): CommentsView {
   return useSyncExternalStore(subscribe, () => threadsView.get(documentId));
 }
+
+// For the sheet's driver.
+export const threadsViewOf = (documentId: string): CommentsPorts["view"] => ({
+  getSnapshot: () => threadsView.get(documentId),
+  subscribe,
+  set: (next) => threadsView.set(documentId, next),
+});

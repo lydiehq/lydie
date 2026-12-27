@@ -16,6 +16,8 @@ export const documentTreePlugin = definePlugin({
   id: "document-tree",
   name: "Document tree",
   description: "The sidebar tree of documents: open, create, rename, move and delete.",
+  // Who is signed in, for whether a move changes who sees a page.
+  permissions: ["account"],
   activate(ctx) {
     const { app } = ctx;
     ctx.sidebar.register({

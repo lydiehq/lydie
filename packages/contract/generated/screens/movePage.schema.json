@@ -47,13 +47,22 @@
             "string",
             "null"
           ]
+        },
+        "retry": {
+          "default": null,
+          "description": "What the button says that searches again.",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [
         "search",
         "sections",
         "found",
-        "message"
+        "message",
+        "retry"
       ],
       "additionalProperties": false
     },
@@ -279,6 +288,19 @@
           "required": [
             "type",
             "text"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "retry"
+            }
+          },
+          "required": [
+            "type"
           ],
           "additionalProperties": false
         },

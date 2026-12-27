@@ -1,14 +1,12 @@
-import type { Thread } from "@lydie/contract";
-import { useEffect, useState } from "react";
+import type { CommentsEffect, CommentsThread } from "@lydie/contract/screens";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
+import { showToast, unhandled, useEffects } from "@/components/effects";
 import { Skeleton } from "@/components/Skeleton";
 import { Composer } from "@/components/threads/Composer";
 import { ThreadCard } from "@/components/threads/ThreadCard";
-import { useCore } from "@/core/react";
-import { startThread } from "@/core/threads";
-import { useMe, usePageComments } from "@/core/threads-hooks";
-import { threadsView, useThreadsView } from "@/core/threads-view";
+import { useComments } from "@/core/page-hooks";
+import { toasts } from "@/core/toast";
 import { useTheme } from "@/theme";
 
 type Props = {
@@ -20,31 +18,32 @@ type Props = {
 };
 
 export function CommentsSheet({ documentId, thread, isNew }: Props) {
-  const core = useCore();
-  const me = useMe();
   const { colors } = useTheme();
-  const { threads, access, isLoading } = usePageComments(documentId);
-  const { draft, current, unplaced } = useThreadsView(documentId);
-  const asked = threads.resolved.some(({ id }) => id === thread);
-  const [showsResolved, setShowsResolved] = useState(false);
-  const withResolved = showsResolved || asked;
+  const { state, screen } = useComments({ page: documentId, ...(thread ? { thread } : {}) });
+  const { dispatch } = screen;
+  const { phase, passage, compose, threads, message, resolved } = state;
 
-  // The passage of the open one is marked in the text while the sheet is there.
-  useEffect(() => {
-    threadsView.set(documentId, { current: thread });
-    return () => threadsView.set(documentId, { current: null, draft: null });
-  }, [documentId, thread]);
+  const perform = (effect: CommentsEffect) => {
+    switch (effect.type) {
+      case "deleted": {
+        const { comment } = effect;
+        toasts.show({
+          message: effect.message,
+          action: { label: effect.undo, run: () => dispatch({ type: "undoDelete", comment }) },
+        });
+        return;
+      }
+      case "toast":
+        showToast(effect);
+        return;
+      default:
+        unhandled(effect);
+    }
+  };
+  useEffects(screen, perform, ["deleted"]);
 
-  const card = (shown: Thread) => (
-    <ThreadCard
-      key={shown.id}
-      thread={shown}
-      access={access}
-      me={me}
-      isOpen={shown.id === current}
-      isUnplaced={unplaced.includes(shown.id)}
-      onPress={() => threadsView.set(documentId, { current: shown.id })}
-    />
+  const card = (each: CommentsThread) => (
+    <ThreadCard key={each.id} thread={each} dispatch={dispatch} />
   );
 
   return (
@@ -55,46 +54,39 @@ export function CommentsSheet({ documentId, thread, isNew }: Props) {
       automaticallyAdjustKeyboardInsets
       keyboardShouldPersistTaps="handled"
     >
-      {access.comment ? (
+      {compose ? (
         <View style={styles.new}>
-          {draft ? (
+          {passage ? (
             <Text
               numberOfLines={2}
               style={[styles.passage, { color: colors.secondary, borderColor: colors.outline }]}
             >
-              {draft.quote.replace(/\s+/g, " ")}
+              {passage}
             </Text>
           ) : null}
           <Composer
-            label={draft ? "Add a comment" : "Comment on this page"}
-            send="Comment"
+            field={compose}
             autoFocus={isNew}
-            onSend={async (body) => {
-              const made = await startThread(core, documentId, body, draft);
-              threadsView.set(documentId, { draft: null, current: made.id });
-            }}
+            onType={(text) => dispatch({ type: "typeComment", text })}
+            onSend={() => dispatch({ type: "sendComment" })}
           />
         </View>
       ) : null}
-      {isLoading ? <Skeleton /> : null}
-      {threads.open.map(card)}
-      {!isLoading && threads.open.length === 0 ? (
-        <Text style={[styles.empty, { color: colors.secondary }]}>No open comments</Text>
-      ) : null}
-      {threads.resolved.length > 0 ? (
+      {phase === "loading" ? <Skeleton /> : null}
+      {threads.map(card)}
+      {message ? <Text style={[styles.empty, { color: colors.secondary }]}>{message}</Text> : null}
+      {resolved ? (
         <Pressable
           accessibilityRole="button"
-          accessibilityState={{ expanded: withResolved }}
-          disabled={asked}
-          onPress={() => setShowsResolved(!showsResolved)}
+          accessibilityState={{ expanded: resolved.shown }}
+          disabled={!resolved.canToggle}
+          onPress={() => dispatch({ type: "toggleResolved" })}
           style={({ pressed }) => [styles.resolved, { opacity: pressed ? 0.6 : 1 }]}
         >
-          <Text style={[styles.heading, { color: colors.secondary }]}>
-            {withResolved ? "Resolved" : `Show resolved (${threads.resolved.length})`}
-          </Text>
+          <Text style={[styles.heading, { color: colors.secondary }]}>{resolved.label}</Text>
         </Pressable>
       ) : null}
-      {withResolved ? threads.resolved.map(card) : null}
+      {resolved?.threads.map(card)}
     </ScrollView>
   );
 }

@@ -1,0 +1,274 @@
+{
+ "name": "new",
+ "about": "a comment about a passage, one tap for one comment",
+ "screen": "comments",
+ "open": "{\"page\":\"00000000-0000-7000-8000-000000000100\"}",
+ "context": {
+  "me": "u1",
+  "hosted": true,
+  "names": {
+   "u1": "Ada",
+   "u2": "Ben"
+  },
+  "view": {
+   "draft": {
+    "quote": "on\nFriday",
+    "prefix": "",
+    "suffix": ""
+   }
+  }
+ },
+ "seed": [
+  {
+   "operation": "sync",
+   "input": {
+    "table": "teamspaces",
+    "id": "t1",
+    "set": {
+     "workspace_id": "00000000-0000-7000-8000-000000000001",
+     "name": "General",
+     "visibility": "open",
+     "is_default": 1,
+     "created_at": "2027-01-01",
+     "updated_at": "2027-01-01"
+    }
+   }
+  },
+  {
+   "operation": "doc.create",
+   "input": {
+    "workspaceId": "00000000-0000-7000-8000-000000000001",
+    "id": "00000000-0000-7000-8000-000000000100",
+    "title": "Plan",
+    "parentId": null
+   }
+  },
+  {
+   "operation": "sync",
+   "input": {
+    "table": "documents",
+    "id": "00000000-0000-7000-8000-000000000100",
+    "set": {
+     "teamspace_id": "t1",
+     "private_owner_id": null,
+     "scope_id": "scope-00000000-0000-7000-8000-000000000100"
+    }
+   }
+  },
+  {
+   "operation": "sync",
+   "input": {
+    "table": "access_scope_members",
+    "id": "scope-00000000-0000-7000-8000-000000000100",
+    "set": {
+     "workspace_id": "00000000-0000-7000-8000-000000000001",
+     "scope_id": "scope-00000000-0000-7000-8000-000000000100",
+     "level": "full"
+    }
+   }
+  }
+ ],
+ "version": 1,
+ "start": {
+  "state": {
+   "phase": "ready",
+   "passage": "on Friday",
+   "compose": {
+    "label": "Add a comment",
+    "button": "Comment",
+    "text": "",
+    "canSend": false,
+    "busy": false
+   },
+   "threads": [],
+   "message": "No open comments",
+   "resolved": null
+  },
+  "effects": []
+ },
+ "steps": [
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "sendComment",
+    "thread": null
+   },
+   "expect": {
+    "patches": [],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "typeComment",
+    "thread": null,
+    "text": "Sure?"
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "compose",
+       "text"
+      ],
+      "value": "Sure?"
+     },
+     {
+      "op": "set",
+      "path": [
+       "compose",
+       "canSend"
+      ],
+      "value": true
+     }
+    ],
+    "effects": []
+   }
+  },
+  {
+   "do": "hold",
+   "what": "writes",
+   "expect": {
+    "patches": [],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "sendComment",
+    "thread": null
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "compose",
+       "canSend"
+      ],
+      "value": false
+     },
+     {
+      "op": "set",
+      "path": [
+       "compose",
+       "busy"
+      ],
+      "value": true
+     }
+    ],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "sendComment",
+    "thread": null
+   },
+   "expect": {
+    "patches": [],
+    "effects": []
+   }
+  },
+  {
+   "do": "release",
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "passage"
+      ],
+      "value": null
+     },
+     {
+      "op": "set",
+      "path": [
+       "compose",
+       "label"
+      ],
+      "value": "Comment on this page"
+     },
+     {
+      "op": "set",
+      "path": [
+       "compose",
+       "text"
+      ],
+      "value": ""
+     },
+     {
+      "op": "set",
+      "path": [
+       "compose",
+       "busy"
+      ],
+      "value": false
+     },
+     {
+      "op": "set",
+      "path": [
+       "threads"
+      ],
+      "value": [
+       {
+        "id": "00000000-0000-7000-9000-000000000007",
+        "by": "You",
+        "when": "now",
+        "text": "Sure?",
+        "canDelete": true,
+        "open": true,
+        "passage": "on Friday",
+        "passageGone": false,
+        "replies": [],
+        "replyCount": null,
+        "reply": {
+         "label": "Reply",
+         "button": "Reply",
+         "text": "",
+         "canSend": false,
+         "busy": false
+        },
+        "resolve": "Resolve"
+       }
+      ]
+     },
+     {
+      "op": "set",
+      "path": [
+       "message"
+      ],
+      "value": null
+     }
+    ],
+    "effects": []
+   }
+  },
+  {
+   "do": "context",
+   "set": {
+    "view": {
+     "unplaced": "all"
+    }
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "threads",
+       "00000000-0000-7000-9000-000000000007",
+       "passageGone"
+      ],
+      "value": true
+     }
+    ],
+    "effects": []
+   }
+  }
+ ]
+}

@@ -1,0 +1,1238 @@
+{
+  "title": "viewOptions",
+  "version": 1,
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "state": {
+      "$ref": "#/$defs/ViewOptionsState"
+    },
+    "action": {
+      "$ref": "#/$defs/ViewOptionsAction"
+    },
+    "effect": {
+      "$ref": "#/$defs/ViewOptionsEffect"
+    }
+  },
+  "required": [
+    "state",
+    "action",
+    "effect"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "ViewOptionsState": {
+      "type": "object",
+      "properties": {
+        "phase": {
+          "$ref": "#/$defs/SheetPhase"
+        },
+        "title": {
+          "type": "string"
+        },
+        "canGoBack": {
+          "type": "boolean"
+        },
+        "page": {
+          "default": null,
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ViewOptionsPage"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "edited": {
+          "default": null,
+          "description": "The view is shown as this person changed it, which only they see.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ViewOptionsEdited"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "phase",
+        "title",
+        "canGoBack",
+        "page",
+        "edited"
+      ],
+      "additionalProperties": false
+    },
+    "SheetPhase": {
+      "type": "string",
+      "enum": [
+        "loading",
+        "ready",
+        "gone"
+      ]
+    },
+    "ViewOptionsPage": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "all"
+            },
+            "filters": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ViewOptionsFilter"
+              }
+            },
+            "canAddFilter": {
+              "type": "boolean"
+            },
+            "filterNote": {
+              "default": null,
+              "description": "In place of the button that adds one.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "sorts": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ViewOptionsSort"
+              }
+            },
+            "properties": {
+              "default": null,
+              "description": "What the button says that opens them.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "grouping": {
+              "default": null,
+              "description": "What the button says that opens it.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "filters",
+            "canAddFilter",
+            "filterNote",
+            "sorts",
+            "properties",
+            "grouping"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "properties"
+            },
+            "properties": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ViewOptionsProperty"
+              },
+              "description": "To sort or to filter by."
+            }
+          },
+          "required": [
+            "kind",
+            "properties"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "columns"
+            },
+            "columns": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ViewOptionsArranged"
+              }
+            }
+          },
+          "required": [
+            "kind",
+            "columns"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "grouping"
+            },
+            "heading": {
+              "type": "string"
+            },
+            "nothing": {
+              "default": null,
+              "description": "A board always has columns.",
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ViewOptionsNothing"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "properties": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ViewOptionsGrouper"
+              }
+            },
+            "buckets": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ViewOptionsBucketChoice"
+              }
+            },
+            "directions": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ViewOptionsDirectionChoice"
+              }
+            },
+            "hidesEmpty": {
+              "default": null,
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "groupsHeading": {
+              "type": "string"
+            },
+            "groups": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ViewOptionsArranged"
+              }
+            }
+          },
+          "required": [
+            "kind",
+            "heading",
+            "nothing",
+            "properties",
+            "buckets",
+            "directions",
+            "hidesEmpty",
+            "groupsHeading",
+            "groups"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "property"
+            },
+            "canSort": {
+              "type": "boolean"
+            },
+            "sorted": {
+              "default": null,
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ViewOptionsDirection"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "filter": {
+              "default": null,
+              "description": "What the button says that filters by it.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "canSort",
+            "sorted",
+            "filter"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "condition"
+            },
+            "key": {
+              "type": "string",
+              "description": "Another one is another condition: a field starts over."
+            },
+            "operators": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ViewOptionsOperator"
+              }
+            },
+            "value": {
+              "$ref": "#/$defs/ViewOptionsValue"
+            },
+            "canRemove": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "kind",
+            "key",
+            "operators",
+            "value",
+            "canRemove"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "ViewOptionsFilter": {
+      "type": "object",
+      "properties": {
+        "index": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991,
+          "description": "Its place: nothing else tells two alike apart."
+        },
+        "label": {
+          "type": "string"
+        },
+        "editable": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "index",
+        "label",
+        "editable"
+      ],
+      "additionalProperties": false
+    },
+    "ViewOptionsSort": {
+      "type": "object",
+      "properties": {
+        "property": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "direction": {
+          "$ref": "#/$defs/ViewOptionsDirection"
+        },
+        "label": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "property",
+        "name",
+        "direction",
+        "label"
+      ],
+      "additionalProperties": false
+    },
+    "ViewOptionsDirection": {
+      "type": "string",
+      "enum": [
+        "asc",
+        "desc"
+      ]
+    },
+    "ViewOptionsProperty": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "type": {
+          "$ref": "#/$defs/PropertyType"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "type"
+      ],
+      "additionalProperties": false
+    },
+    "PropertyType": {
+      "type": "string",
+      "enum": [
+        "title",
+        "text",
+        "number",
+        "select",
+        "multiSelect",
+        "status",
+        "date",
+        "checkbox",
+        "url",
+        "email",
+        "phone",
+        "person",
+        "files",
+        "relation",
+        "rollup",
+        "formula",
+        "uniqueId",
+        "createdTime",
+        "updatedTime",
+        "createdBy",
+        "updatedBy",
+        "button"
+      ]
+    },
+    "ViewOptionsArranged": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "type": {
+          "default": null,
+          "description": "Of a property; a group has none.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PropertyType"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "shown": {
+          "type": "boolean"
+        },
+        "canToggle": {
+          "type": "boolean"
+        },
+        "canMoveUp": {
+          "type": "boolean"
+        },
+        "canMoveDown": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "label",
+        "type",
+        "shown",
+        "canToggle",
+        "canMoveUp",
+        "canMoveDown"
+      ],
+      "additionalProperties": false
+    },
+    "ViewOptionsNothing": {
+      "type": "object",
+      "properties": {
+        "label": {
+          "type": "string"
+        },
+        "selected": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "label",
+        "selected"
+      ],
+      "additionalProperties": false
+    },
+    "ViewOptionsGrouper": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "type": {
+          "$ref": "#/$defs/PropertyType"
+        },
+        "selected": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "type",
+        "selected"
+      ],
+      "additionalProperties": false
+    },
+    "ViewOptionsBucketChoice": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/ViewOptionsBucket"
+        },
+        "label": {
+          "type": "string"
+        },
+        "selected": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "label",
+        "selected"
+      ],
+      "additionalProperties": false
+    },
+    "ViewOptionsBucket": {
+      "type": "string",
+      "enum": [
+        "day",
+        "week",
+        "month",
+        "year"
+      ]
+    },
+    "ViewOptionsDirectionChoice": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/ViewOptionsDirection"
+        },
+        "label": {
+          "type": "string"
+        },
+        "selected": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "label",
+        "selected"
+      ],
+      "additionalProperties": false
+    },
+    "ViewOptionsOperator": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "selected": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "label",
+        "selected"
+      ],
+      "additionalProperties": false
+    },
+    "ViewOptionsValue": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "none"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "choices"
+            },
+            "choices": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ViewOptionsChoice"
+              }
+            },
+            "day": {
+              "default": null,
+              "description": "A calendar under the choices, to pick another day from (`pickDay`).",
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ViewOptionsDay"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "choices",
+            "day"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "text"
+            },
+            "text": {
+              "type": "string",
+              "description": "What the field says as it opens; the shell keeps what is typed."
+            },
+            "number": {
+              "type": "boolean"
+            },
+            "label": {
+              "type": "string"
+            },
+            "placeholder": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "text",
+            "number",
+            "label",
+            "placeholder"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "ViewOptionsChoice": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "color": {
+          "default": null,
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Color"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "selected": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "label",
+        "color",
+        "selected"
+      ],
+      "additionalProperties": false
+    },
+    "Color": {
+      "type": "string",
+      "enum": [
+        "default",
+        "gray",
+        "brown",
+        "orange",
+        "yellow",
+        "green",
+        "blue",
+        "purple",
+        "pink",
+        "red"
+      ]
+    },
+    "ViewOptionsDay": {
+      "type": "object",
+      "properties": {
+        "selected": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "today": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "selected",
+        "today"
+      ],
+      "additionalProperties": false
+    },
+    "ViewOptionsEdited": {
+      "type": "object",
+      "properties": {
+        "canSave": {
+          "type": "boolean"
+        },
+        "saving": {
+          "type": "boolean",
+          "description": "The save is on its way."
+        }
+      },
+      "required": [
+        "canSave",
+        "saving"
+      ],
+      "additionalProperties": false
+    },
+    "ViewOptionsAction": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "goBack"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "addFilter"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "addSort"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "openColumns"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "openGrouping"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "pickProperty"
+            },
+            "property": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "property"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "openFilter"
+            },
+            "index": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": [
+            "type",
+            "index"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "removeFilter"
+            },
+            "index": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": [
+            "type",
+            "index"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "filterProperty"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "additionalProperties": false,
+          "description": "By the property the sheet was opened for."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "turnSort"
+            },
+            "property": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "property"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "removeSort"
+            },
+            "property": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "property"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "sortProperty"
+            },
+            "direction": {
+              "$ref": "#/$defs/ViewOptionsDirection"
+            }
+          },
+          "required": [
+            "type",
+            "direction"
+          ],
+          "additionalProperties": false,
+          "description": "Again the same: not at all."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "pickOperator"
+            },
+            "operator": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "operator"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "pickValue"
+            },
+            "value": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "pickDay"
+            },
+            "day": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "day"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "typeValue"
+            },
+            "text": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "text"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "removeCondition"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "showColumn"
+            },
+            "property": {
+              "type": "string"
+            },
+            "shown": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "type",
+            "property",
+            "shown"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "stepColumn"
+            },
+            "property": {
+              "type": "string"
+            },
+            "by": {
+              "$ref": "#/$defs/Step"
+            }
+          },
+          "required": [
+            "type",
+            "property",
+            "by"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "groupBy"
+            },
+            "property": {
+              "default": null,
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "property"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "pickBucket"
+            },
+            "bucket": {
+              "$ref": "#/$defs/ViewOptionsBucket"
+            }
+          },
+          "required": [
+            "type",
+            "bucket"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "pickDirection"
+            },
+            "direction": {
+              "$ref": "#/$defs/ViewOptionsDirection"
+            }
+          },
+          "required": [
+            "type",
+            "direction"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "toggleEmpty"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "showGroup"
+            },
+            "group": {
+              "type": "string"
+            },
+            "shown": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "type",
+            "group",
+            "shown"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "stepGroup"
+            },
+            "group": {
+              "type": "string"
+            },
+            "by": {
+              "$ref": "#/$defs/Step"
+            }
+          },
+          "required": [
+            "type",
+            "group",
+            "by"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "saveView"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "resetView"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "Step": {
+      "type": "string",
+      "enum": [
+        "up",
+        "down"
+      ]
+    },
+    "ViewOptionsEffect": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "toast"
+            },
+            "style": {
+              "$ref": "#/$defs/ToastStyle"
+            },
+            "message": {
+              "type": "string"
+            },
+            "detail": {
+              "default": null,
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "style",
+            "message",
+            "detail"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "ToastStyle": {
+      "type": "string",
+      "enum": [
+        "info",
+        "success",
+        "error"
+      ]
+    }
+  }
+}

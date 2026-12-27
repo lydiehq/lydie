@@ -217,11 +217,10 @@ enum class LydieToastStyle {
 }
 
 @Serializable
-enum class LydiePageKind {
-    @SerialName("page") Page,
-    @SerialName("collection") Collection,
-    @SerialName("row") Row,
-    @SerialName("record") Record,
+enum class LydieSheetPhase {
+    @SerialName("loading") Loading,
+    @SerialName("ready") Ready,
+    @SerialName("gone") Gone,
     /** One this build does not know. */
     @SerialName("unknown") Unknown,
 }
@@ -235,6 +234,16 @@ enum class LydieStep {
 }
 
 @Serializable
+enum class LydiePageKind {
+    @SerialName("page") Page,
+    @SerialName("collection") Collection,
+    @SerialName("row") Row,
+    @SerialName("record") Record,
+    /** One this build does not know. */
+    @SerialName("unknown") Unknown,
+}
+
+@Serializable
 data class LydieCrumb(
     val id: String,
     val title: String,
@@ -242,6 +251,39 @@ data class LydieCrumb(
     val icon: String? = null,
     val collection: Boolean,
 )
+
+@Serializable
+data class LydiePropertyLine(
+    val id: String,
+    val name: String,
+    val type: LydiePropertyType = LydiePropertyType.Unknown,
+    /** What it says; none: it is empty. */
+    val values: kotlin.collections.List<CollectionValue>,
+    /** Type: a field where it stands, `writeProperty` as it is left. The others are `pressProperty`. */
+    val edit: LydiePropertyEdit = LydiePropertyEdit.Unknown,
+    /** What a field starts with. */
+    val text: String,
+    val checked: Boolean,
+    /** What the button says. */
+    val button: String? = null,
+    /** Whether a box or a button can be pressed. */
+    val enabled: Boolean,
+    /** A button that is running. */
+    val busy: Boolean,
+    /** It leads somewhere: `openAddress`. */
+    val link: Boolean,
+)
+
+@Serializable
+enum class LydiePropertyEdit {
+    @SerialName("none") None,
+    @SerialName("toggle") Toggle,
+    @SerialName("run") Run,
+    @SerialName("type") Type,
+    @SerialName("open") Open,
+    /** One this build does not know. */
+    @SerialName("unknown") Unknown,
+}
 
 @Serializable
 data class LydiePageHit(
@@ -262,6 +304,20 @@ data class LydieSnippetPart(
     /** What was searched for. */
     val marked: Boolean,
 )
+
+@Serializable
+data class LydieAccountUpdate(
+    val text: String,
+    val button: String,
+)
+
+@Serializable
+enum class LydieAccountProvider {
+    @SerialName("apple") Apple,
+    @SerialName("google") Google,
+    /** One this build does not know. */
+    @SerialName("unknown") Unknown,
+}
 
 val screenSharedModule = SerializersModule {
     polymorphicDefaultDeserializer(CoreMessage::class) { CoreMessage.Unknown.serializer() }

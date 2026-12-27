@@ -1,16 +1,17 @@
 // What a page offers, and what each choice does. The operations keep their own rules (a page cannot go
 // into its own subtree); here is what can be said before one is tried.
 import type { AccessLevelValue, WorkspaceRow } from "../../access.ts";
+import { cutText } from "../../cut-text.ts";
 import type { Favorite } from "../../favorite.ts";
-import { spaceName, teamspacesShown } from "../../spaces.ts";
 import { hasContent } from "../../trash-rule.ts";
 import { webDocUrl } from "../../web-url.ts";
 import { createRow } from "../collection/writes.ts";
 import type { PageAction } from "../page-menu/contract.ts";
 import type { PageKind } from "../schema.ts";
 import type { Wait, Writer } from "../screen.ts";
-import { audienceChange } from "./arrange.ts";
-import type { Audience, Beside, Space } from "./arrange.ts";
+import type { Beside } from "./arrange.ts";
+import { moveRefusal, onlyReads, UNSENT } from "./move-rule.ts";
+import type { MoveReads } from "./move-rule.ts";
 import type { PageReads } from "./reads.ts";
 import type { PageTree, TreeItem } from "./tree.ts";
 
@@ -49,9 +50,6 @@ export type PageSituation = {
   link: boolean;
 };
 
-export const onlyReads = (level: AccessLevelValue | null | undefined) =>
-  level === "view" || level === "comment";
-
 export function pageActions(page: PageSituation): PageAction[] {
   const { kind, hosted, level } = page;
   const edits = !hosted || (level !== undefined && !onlyReads(level));
@@ -81,7 +79,7 @@ export async function setFavorite(
   await writer.execute(on ? "favorite.add" : "favorite.remove", { documentId: id });
 }
 
-const titleOf = (text: string) => text.trim().slice(0, 255) || UNTITLED;
+const titleOf = (text: string) => cutText(text.trim(), 255).trim() || UNTITLED;
 
 export async function renamePage(
   { writer }: Pick<PagePorts, "writer">,
@@ -91,28 +89,38 @@ export async function renamePage(
   await writer.execute("doc.rename", { id, title: titleOf(title) }, { coalesce: `title:${id}` });
 }
 
-type Making = Pick<PagePorts, "writer" | "newId" | "workspaceId" | "hosted">;
+type Making = Pick<PagePorts, "reads" | "writer" | "newId" | "workspaceId" | "hosted">;
+
+// New pages go first among those beside them, where they are seen at once. `doc.create` itself puts
+// them last, for an agent that writes a list of pages in order.
+async function first(reads: PageReads, parentId: string | null): Promise<Beside> {
+  const [page] = await reads.once("children", { parentId, limit: 1 });
+  return page ? { beforeId: page.id } : {};
+}
 
 // The id is minted here, so the page can open before the write has finished. A hosted top-level page
 // goes into the person's private section: without `teamspaceId` every member would see it.
 export function createPage(
-  { writer, newId, workspaceId, hosted }: Making,
+  { reads, writer, newId, workspaceId, hosted }: Making,
   parentId: string | null = null,
 ) {
   const id = newId();
-  const created = writer.execute("doc.create", {
-    workspaceId,
-    id,
-    parentId,
-    title: UNTITLED,
-    ...(hosted && parentId === null ? { teamspaceId: null } : {}),
-  });
+  const created = first(reads, parentId).then((beside) =>
+    writer.execute("doc.create", {
+      workspaceId,
+      id,
+      parentId,
+      title: UNTITLED,
+      ...beside,
+      ...(hosted && parentId === null ? { teamspaceId: null } : {}),
+    }),
+  );
   return { id, created };
 }
 
 // A top-level page in a section of the tree: a teamspace, or null for the private one.
 export async function newPageInSection(
-  { writer, newId, workspaceId, hosted, tree }: Making & { tree: Pick<PageTree, "place"> },
+  { reads, writer, newId, workspaceId, hosted, tree }: Making & { tree: Pick<PageTree, "place"> },
   teamspaceId: string | null,
   title = UNTITLED,
 ): Promise<string> {
@@ -123,6 +131,7 @@ export async function newPageInSection(
     id,
     parentId: null,
     title: titleOf(title),
+    ...(await first(reads, null)),
     // Said also for the private section: without it every member would see the page.
     ...(hosted ? { teamspaceId } : {}),
   });
@@ -149,7 +158,7 @@ export type MadePage = { id: string; withoutText: boolean };
 
 // In a collection it is a row of the view last open there, made as its "New" makes one.
 export async function newPageInside(
-  ports: Making & Pick<PagePorts, "reads" | "keptView" | "tree">,
+  ports: Making & Pick<PagePorts, "keptView" | "tree">,
   id: string,
 ): Promise<MadePage> {
   const { reads, keptView, tree, writer, newId, hosted } = ports;
@@ -193,26 +202,10 @@ export async function duplicateRow(
   await writer.execute("database.duplicateRows", { databaseId, rowIds: [id] });
 }
 
-// Why the server would turn a move down, so it is not shown here and then taken back.
-export async function moveRefusal(
-  { reads, hosted }: Pick<PagePorts, "reads" | "hosted">,
-  id: string,
-  parentId: string | null,
-): Promise<string | null> {
-  if (!hosted || parentId === null) return null;
-  const [[page], [target]] = await Promise.all([
-    reads.once("access", { id }),
-    reads.once("access", { id: parentId }),
-  ]);
-  if (!page || !target) return "That page is not on this device.";
-  if (onlyReads(target.level)) return "You can view that page but not add to it.";
-  const sameSpace =
-    page.teamspaceId === target.teamspaceId && page.privateOwnerId === target.privateOwnerId;
-  // Another space means other people: that takes full access. A page not sent yet has no space here.
-  if (!sameSpace && page.level === "edit") return TAKES_FULL;
-  return null;
-}
-const TAKES_FULL = "Moving it there changes who can see it, which takes full access to the page.";
+export const moveReads = (reads: PageReads): MoveReads => ({
+  access: async (id) => (await reads.once("access", { id }))[0],
+  teamspaces: () => reads.once("teamspaces", {}),
+});
 
 const only = ({ beforeId, afterId }: Beside) => ({
   ...(beforeId ? { beforeId } : {}),
@@ -226,7 +219,10 @@ export async function movePage(
   parentId: string | null,
   beside: Beside = {},
 ): Promise<void> {
-  const refusal = await moveRefusal(ports, id, parentId);
+  const refusal =
+    ports.hosted && parentId !== null
+      ? await moveRefusal(moveReads(ports.reads), id, { parentId })
+      : null;
   if (refusal) throw new Error(refusal);
   await ports.writer.execute("doc.move", { id, parentId, ...only(beside) });
 }
@@ -239,13 +235,11 @@ export async function moveToSection(
   teamspaceId: string | null,
   beside: Beside = {},
 ): Promise<void> {
-  const [[access], [found]] = await Promise.all([
-    reads.once("access", { id }),
+  const [refusal, [found]] = await Promise.all([
+    moveRefusal(moveReads(reads), id, { teamspaceId }),
     reads.once("page", { id }),
   ]);
-  if (!access?.level || !found || !sendToSection)
-    throw new Error("The page has not been sent yet. Try again in a moment.");
-  if (access.level !== "full") throw new Error(TAKES_FULL);
+  if (refusal || !found || !sendToSection) throw new Error(refusal ?? UNSENT);
   const takeBack = tree.send(found.document, { teamspaceId, ...only(beside) });
   try {
     await sendToSection(id, teamspaceId, only(beside));
@@ -253,40 +247,6 @@ export async function moveToSection(
     takeBack();
     throw error;
   }
-}
-
-// What to ask before the page goes to a parent, or to the top of a section; null when the same people see it.
-export async function moveQuestion(
-  { reads, hosted }: Pick<PagePorts, "reads" | "hosted">,
-  me: string,
-  id: string,
-  to: { parentId: string } | { teamspaceId: string | null },
-): Promise<Audience | null> {
-  if (!hosted) return null;
-  const space = async (page: string): Promise<Space> => {
-    const [access] = await reads.once("access", { id: page });
-    return {
-      teamspaceId: access?.teamspaceId ?? null,
-      privateOwnerId: access?.privateOwnerId ?? null,
-    };
-  };
-  const [from, target] = await Promise.all([
-    space(id),
-    "parentId" in to
-      ? space(to.parentId)
-      : { teamspaceId: to.teamspaceId, privateOwnerId: to.teamspaceId ? null : me },
-  ]);
-  return audienceChange(from, target, me, await teamspaceName({ reads }, target.teamspaceId));
-}
-
-export async function teamspaceName(
-  { reads }: Pick<PagePorts, "reads">,
-  id: string | null,
-): Promise<string | null> {
-  if (id === null) return null;
-  const teamspaces = await reads.once("teamspaces", {});
-  const found = teamspaces.find((each) => each.id === id);
-  return found ? spaceName(found, teamspacesShown(teamspaces)) : null;
 }
 
 export async function trashPage({ writer }: Pick<PagePorts, "writer">, id: string): Promise<void> {

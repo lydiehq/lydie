@@ -1,0 +1,466 @@
+{
+  "title": "comments",
+  "version": 1,
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "state": {
+      "$ref": "#/$defs/CommentsState"
+    },
+    "action": {
+      "$ref": "#/$defs/CommentsAction"
+    },
+    "effect": {
+      "$ref": "#/$defs/CommentsEffect"
+    }
+  },
+  "required": [
+    "state",
+    "action",
+    "effect"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "CommentsState": {
+      "type": "object",
+      "properties": {
+        "phase": {
+          "$ref": "#/$defs/SheetPhase"
+        },
+        "passage": {
+          "default": null,
+          "description": "What a new comment is about.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "compose": {
+          "default": null,
+          "description": "Null: this person may not comment.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CommentsField"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "threads": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CommentsThread"
+          }
+        },
+        "message": {
+          "default": null,
+          "description": "Where there are none.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "resolved": {
+          "default": null,
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CommentsResolved"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "phase",
+        "passage",
+        "compose",
+        "threads",
+        "message",
+        "resolved"
+      ],
+      "additionalProperties": false
+    },
+    "SheetPhase": {
+      "type": "string",
+      "enum": [
+        "loading",
+        "ready",
+        "gone"
+      ]
+    },
+    "CommentsField": {
+      "type": "object",
+      "properties": {
+        "label": {
+          "type": "string"
+        },
+        "button": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string",
+          "description": "What is written, until it is saved."
+        },
+        "canSend": {
+          "type": "boolean"
+        },
+        "busy": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "label",
+        "button",
+        "text",
+        "canSend",
+        "busy"
+      ],
+      "additionalProperties": false
+    },
+    "CommentsThread": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "by": {
+          "type": "string"
+        },
+        "when": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "canDelete": {
+          "type": "boolean"
+        },
+        "open": {
+          "type": "boolean",
+          "description": "With every reply and what can be done; closed, the first message."
+        },
+        "passage": {
+          "default": null,
+          "description": "Of the text, that it is about.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "passageGone": {
+          "type": "boolean",
+          "description": "That passage is no longer in the page."
+        },
+        "replies": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CommentsReply"
+          },
+          "description": "While it is open."
+        },
+        "replyCount": {
+          "default": null,
+          "description": "While it is closed: how many there are, in words.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "reply": {
+          "default": null,
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CommentsField"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "resolve": {
+          "default": null,
+          "description": "What the button says: `resolveThread`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "by",
+        "when",
+        "text",
+        "canDelete",
+        "open",
+        "passage",
+        "passageGone",
+        "replies",
+        "replyCount",
+        "reply",
+        "resolve"
+      ],
+      "additionalProperties": false
+    },
+    "CommentsReply": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "by": {
+          "type": "string"
+        },
+        "when": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "canDelete": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "by",
+        "when",
+        "text",
+        "canDelete"
+      ],
+      "additionalProperties": false
+    },
+    "CommentsResolved": {
+      "type": "object",
+      "properties": {
+        "label": {
+          "type": "string"
+        },
+        "shown": {
+          "type": "boolean"
+        },
+        "canToggle": {
+          "type": "boolean",
+          "description": "One of them was asked for: they stay."
+        },
+        "threads": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CommentsThread"
+          }
+        }
+      },
+      "required": [
+        "label",
+        "shown",
+        "canToggle",
+        "threads"
+      ],
+      "additionalProperties": false
+    },
+    "CommentsAction": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "openThread"
+            },
+            "thread": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "thread"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "toggleResolved"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "typeComment"
+            },
+            "thread": {
+              "default": null,
+              "description": "Null: a comment of its own.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "text": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "thread",
+            "text"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "sendComment"
+            },
+            "thread": {
+              "default": null,
+              "description": "Null: a comment of its own.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "thread"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "resolveThread"
+            },
+            "thread": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "thread"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "deleteComment"
+            },
+            "comment": {
+              "type": "string",
+              "description": "A thread, or a reply."
+            }
+          },
+          "required": [
+            "type",
+            "comment"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "undoDelete"
+            },
+            "comment": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "comment"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "CommentsEffect": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "deleted"
+            },
+            "comment": {
+              "type": "string"
+            },
+            "message": {
+              "type": "string"
+            },
+            "undo": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "comment",
+            "message",
+            "undo"
+          ],
+          "additionalProperties": false,
+          "description": "A toast with a button, which is the action `undoDelete`."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "toast"
+            },
+            "style": {
+              "$ref": "#/$defs/ToastStyle"
+            },
+            "message": {
+              "type": "string"
+            },
+            "detail": {
+              "default": null,
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "style",
+            "message",
+            "detail"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "ToastStyle": {
+      "type": "string",
+      "enum": [
+        "info",
+        "success",
+        "error"
+      ]
+    }
+  }
+}

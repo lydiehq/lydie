@@ -1,4 +1,4 @@
-import { useApp, useQuery } from "@lydie/plugin-api";
+import { confirmMove, useApp, useQuery } from "@lydie/plugin-api";
 import type { DocumentRef } from "@lydie/plugin-api";
 import { useAccount, useHostedQuery } from "@lydie/plugin-api/hosted";
 import {
@@ -49,6 +49,10 @@ export function MoveToSpaceDialog({ close, props }: { close: () => void; props: 
     const teamspaceId = target === PRIVATE ? null : target;
     const moved = `Moved “${doc.title || "Untitled"}” to ${nameOf(target)}`;
     try {
+      if (!(await confirmMove(app, [doc.id], { teamspaceId }))) {
+        setBusy(false);
+        return;
+      }
       await app.services!.account!.call("doc.moveToSpace", { id: doc.id, teamspaceId });
       app.notify({ title: moved });
       close();

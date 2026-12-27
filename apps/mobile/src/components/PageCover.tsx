@@ -1,23 +1,22 @@
-import type { Document } from "@lydie/contract";
+import type { PageHeadState } from "@lydie/contract/screens";
 import { useEffect, useState } from "react";
 import { Image, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 
-import { COVER_HEIGHT, pageCover, placeCover } from "@/core/page-cover";
+import { COVER_HEIGHT, drawnCover, placeCover } from "@/core/page-cover";
 import { useCore } from "@/core/react";
 import { useTheme } from "@/theme";
 
-type Props = { page: Pick<Document, "id" | "properties"> };
+type Props = { pageId: string; cover: PageHeadState["cover"] };
 
 // As tall while an image loads, or cannot be found, as with it: the text below does not move.
-export function PageCover({ page }: Props) {
-  const { hosted } = useCore();
-  const cover = pageCover(page.properties, hosted !== null);
-  if (!cover) return null;
+export function PageCover({ pageId, cover: said }: Props) {
+  if (!said) return null;
+  const cover = drawnCover(said);
   if (cover.kind === "image")
     return (
       <CoverImage
-        key={`${page.id} ${cover.src}`}
-        documentId={page.id}
+        key={`${pageId} ${cover.src}`}
+        documentId={pageId}
         src={cover.src}
         position={cover.position}
       />

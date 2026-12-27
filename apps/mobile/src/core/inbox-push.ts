@@ -74,12 +74,20 @@ export function createPush(options: {
     }
   }
 
-  async function register() {
+  // Telling the server the address, while it lasts: turning off waits for it, so its own request is
+  // the last one.
+  let telling: Promise<unknown> | null = null;
+
+  // False when it is not wanted any more, by the time all that takes long before it is done: the person
+  // may have signed out, or turned it off.
+  async function register(isWanted: () => Promise<boolean>): Promise<boolean> {
     const address = await native!.address();
-    await api.request("PUT", `${DEVICES}/${await here()}`, {
-      body: address,
-      timeoutMs: TIMEOUT_MS,
-    });
+    const path = `${DEVICES}/${await here()}`;
+    if (!(await isWanted())) return false;
+    const told = api.request("PUT", path, { body: address, timeoutMs: TIMEOUT_MS });
+    telling = told.catch(() => {});
+    await told;
+    return isWanted();
   }
 
   return {
@@ -93,14 +101,15 @@ export function createPush(options: {
       const permission = await native.permission();
       if (permission === "denied") return state.set("denied");
       if (permission !== "granted" || !(await kv.get(chosen(user.id)))) return state.set("off");
-      await register();
-      state.set("on");
+      const isWanted = async () =>
+        session.user()?.id === user.id && (await kv.get(chosen(user.id))) !== null;
+      if (await register(isWanted)) state.set("on");
     },
     async turnOn() {
       const user = session.user();
       if (!native || !user || state.get() === "unsupported") return;
       if (!(await native.request())) return state.set("denied");
-      await register();
+      if (!(await register(async () => session.user()?.id === user.id))) return;
       await kv.set(chosen(user.id), "1");
       state.set("on");
     },
@@ -109,6 +118,7 @@ export function createPush(options: {
       if (!native || !user || !(await kv.get(chosen(user.id)))) return;
       await kv.delete(chosen(user.id));
       state.set("off");
+      await Promise.race([telling, new Promise((resolve) => setTimeout(resolve, OFF_TIMEOUT_MS))]);
       await api
         .request("DELETE", `${DEVICES}/${await here()}`, { timeoutMs: OFF_TIMEOUT_MS })
         // The server drops it with the session, or when Apple says the address is gone.

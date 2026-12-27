@@ -1,10 +1,10 @@
 // The queue of this app: what the screens and `CaptureHost` use.
-import { useSyncExternalStore } from "react";
+import type { CapturesPorts } from "@lydie/contract/screens";
 
 import { titleOf } from "./capture-item";
 import { queueFiles, saveItem } from "./capture-native";
 import { createCaptureQueue } from "./capture-queue";
-import type { CaptureReport, CaptureState } from "./capture-queue";
+import type { CaptureReport } from "./capture-queue";
 import { toasts } from "./toast";
 
 let showHeld: () => void = () => {};
@@ -40,12 +40,24 @@ export const captureQueue = queueFiles
   ? createCaptureQueue({ files: queueFiles, save: saveItem, onReport: report })
   : null;
 
-const NONE: CaptureState = { busy: false, held: [] };
-const noSubscription = () => () => {};
+const never = () => () => {};
 
-export function useCaptures(): CaptureState {
-  return useSyncExternalStore(
-    captureQueue?.subscribe ?? noSubscription,
-    captureQueue?.getSnapshot ?? (() => NONE),
-  );
-}
+// The same for the screen that lists what waits (@lydie/contract/screens).
+export const capturePorts: CapturesPorts["queue"] = {
+  subscribe: captureQueue?.subscribe ?? never,
+  getSnapshot() {
+    const { busy, held } = captureQueue?.getSnapshot() ?? { busy: false, held: [] };
+    return {
+      busy,
+      held: held.map(({ id, item, reason }) => ({
+        id,
+        title: item && titleOf(item),
+        place: item?.destination.kind === "hosted" ? item.destination.name : null,
+        reason,
+      })),
+    };
+  },
+  drain: async () => captureQueue?.drain(),
+  redirect: async (id) => captureQueue?.redirect(id, { kind: "local" }),
+  discard: async (id) => captureQueue?.discard(id),
+};

@@ -1,7 +1,7 @@
 import { isSheet } from "../../database/index.ts";
 import type { PagePorts } from "../pages/actions.ts";
-import { findPages, hitOf } from "../pages/find.ts";
-import type { FindPorts, FoundPage } from "../pages/find.ts";
+import { findPages, hitOf, RETRY, searchFailed } from "../pages/find.ts";
+import type { FindPorts, Found, FoundPage } from "../pages/find.ts";
 import { faceOf } from "../pages/kind.ts";
 import { createMover, createQuestions } from "../pages/questions.ts";
 import { createAsker } from "../pages/reads.ts";
@@ -34,7 +34,7 @@ export function movePageScreen(id: string, ports: MovePagePorts): MovePageScreen
     if (hosted && me !== null) tree.signedInAs(me);
 
     let text = "";
-    let found: { text: string; pages: readonly FoundPage[] } | null = null;
+    let found: Found | null = null;
     let searching = new AbortController();
 
     const page = () => asker.ask("page", { id }).data[0]?.document;
@@ -69,23 +69,28 @@ export function movePageScreen(id: string, ports: MovePagePorts): MovePageScreen
       isSheetPage(other) ||
       (place?.above.some((crumb) => crumb.id === id || isSheetPage(crumb.id)) ?? false);
 
-    const search = (typed: string) => {
-      if (typed === text) return;
-      text = typed;
+    const search = () => {
       searching.abort();
       searching = new AbortController();
-      if (text === "") found = null;
+      const asked = text;
+      const { signal } = searching;
+      if (asked === "") found = null;
       else
         findPages(
           // Only pages on this device can be moved to.
           { ...ports, searchHere: null, searchThere: null },
-          text,
-          searching.signal,
+          asked,
+          signal,
           (next) => {
             found = next;
             changed();
           },
-        ).catch((error: unknown) => report("Search", error));
+        ).catch((error: unknown) => {
+          if (signal.aborted) return;
+          report("Search", error);
+          found = searchFailed(asked, error);
+          changed();
+        });
       changed();
     };
 
@@ -132,18 +137,24 @@ export function movePageScreen(id: string, ports: MovePagePorts): MovePageScreen
       state() {
         const { items } = tree.getSnapshot();
         const hits = text ? (found?.pages.filter((each) => !isRefused(each)) ?? []) : [];
+        const now = text && found?.text === text ? found : null;
         return {
           search: text,
           sections: text ? [] : sectionsOf(items),
           found: hits.map(hitOf),
-          message:
-            text && found?.text === text && hits.length === 0 ? `No pages match “${text}”` : null,
+          message: now?.failed ?? (now && hits.length === 0 ? `No pages match “${text}”` : null),
+          retry: now?.failed ? RETRY : null,
         };
       },
       dispatch(action) {
         switch (action.type) {
           case "search":
-            search(action.text.trim());
+            if (action.text.trim() === text) return;
+            text = action.text.trim();
+            search();
+            return;
+          case "retry":
+            if (found?.failed) search();
             return;
           case "toggleSection":
             tree.toggleSection(action.section);

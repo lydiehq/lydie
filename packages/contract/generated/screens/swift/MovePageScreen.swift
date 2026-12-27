@@ -8,12 +8,15 @@ public struct MovePageState: Codable, Equatable, Sendable {
     public var found: [LydiePageHit]
     /// In place of what is found.
     public var message: String?
+    /// What the button says that searches again.
+    public var retry: String?
 
-    public init(search: String, sections: [MovePageSection], found: [LydiePageHit], message: String? = nil) {
+    public init(search: String, sections: [MovePageSection], found: [LydiePageHit], message: String? = nil, retry: String? = nil) {
         self.search = search
         self.sections = sections
         self.found = found
         self.message = message
+        self.retry = retry
     }
 }
 
@@ -120,6 +123,7 @@ public enum MovePageEntry: Codable, Equatable, Sendable, Identifiable {
 
 public enum MovePageAction: Codable, Equatable, Sendable {
     case search(Search)
+    case retry
     case toggleSection(ToggleSection)
     case togglePage(TogglePage)
     case showMore(ShowMore)
@@ -193,6 +197,7 @@ public enum MovePageAction: Codable, Equatable, Sendable {
         let value = try decoder.container(keyedBy: Tag.self).decode(String.self, forKey: .type)
         switch value {
         case "search": self = .search(try Search(from: decoder))
+        case "retry": self = .retry
         case "toggleSection": self = .toggleSection(try ToggleSection(from: decoder))
         case "togglePage": self = .togglePage(try TogglePage(from: decoder))
         case "showMore": self = .showMore(try ShowMore(from: decoder))
@@ -209,6 +214,8 @@ public enum MovePageAction: Codable, Equatable, Sendable {
         case .search(let held):
             try container.encode("search", forKey: .type)
             try held.encode(to: encoder)
+        case .retry:
+            try container.encode("retry", forKey: .type)
         case .toggleSection(let held):
             try container.encode("toggleSection", forKey: .type)
             try held.encode(to: encoder)

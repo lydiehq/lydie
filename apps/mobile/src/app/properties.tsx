@@ -1,34 +1,17 @@
-import type { DatabaseDefinition, Document } from "@lydie/contract";
-import { queries } from "@lydie/store";
 import { useLocalSearchParams } from "expo-router";
 import { ScrollView, StyleSheet, useWindowDimensions } from "react-native";
 
+import { useEffects } from "@/components/effects";
 import { PropertyRow } from "@/components/property/PropertyRow";
-import { useDefinition, useNames, useRow } from "@/core/collection-hooks";
-import { allProperties } from "@/core/collection-row";
-import { useLive } from "@/core/react";
+import { usePropertyEffects } from "@/components/property/use-property-effects";
+import { usePageProperties } from "@/core/page-hooks";
 
 // Every property of a page: those above its text are only the first of them.
 export default function PropertiesScreen() {
-  const { page: id } = useLocalSearchParams<{ page: string }>();
-  const page = useLive(queries.getDoc(id, { includeBody: false })).data[0]?.document;
-  const definition = useDefinition(page?.parentId ?? null).data[0];
-  const access = useLive(queries.myAccess(id)).data[0]?.level;
-  return page && definition ? (
-    <Properties
-      page={page}
-      definition={definition}
-      readOnly={access === "view" || access === "comment"}
-    />
-  ) : null;
-}
-
-type Props = { page: Document; definition: DatabaseDefinition; readOnly: boolean };
-
-function Properties({ page, definition, readOnly }: Props) {
+  const { page } = useLocalSearchParams<{ page: string }>();
   const { fontScale } = useWindowDimensions();
-  const names = useNames();
-  const row = useRow(definition, page);
+  const { state, screen } = usePageProperties(page);
+  useEffects(screen, usePropertyEffects());
   return (
     <ScrollView
       contentInsetAdjustmentBehavior="automatic"
@@ -36,13 +19,12 @@ function Properties({ page, definition, readOnly }: Props) {
       keyboardShouldPersistTaps="handled"
       contentContainerStyle={styles.list}
     >
-      {allProperties(definition, page).map((property) => (
+      {state.properties.map((line) => (
         <PropertyRow
-          key={property.id}
-          property={property}
-          row={row}
-          names={names}
-          readOnly={readOnly}
+          key={line.id}
+          pageId={page}
+          line={line}
+          dispatch={screen.dispatch}
           height={Math.round(44 * Math.max(1, fontScale))}
         />
       ))}

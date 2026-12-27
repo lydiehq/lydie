@@ -8,7 +8,7 @@ import { ValueParts } from "@/components/collection/ValueParts";
 import { WaitingBar } from "@/components/collection/Waiting";
 import { PageMark } from "@/components/PageMark";
 import { PageMenu } from "@/components/PageMenu";
-import { ButtonFace } from "@/components/property/ButtonValue";
+import { ButtonFace } from "@/components/property/ButtonFace";
 import { collectionProbeHooks } from "@/core/collection-probe-hooks";
 import type { TableColumn } from "@/core/collection-table";
 import type { PageKind } from "@/core/page-kind";

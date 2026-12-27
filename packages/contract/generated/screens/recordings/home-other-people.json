@@ -539,12 +539,10 @@
     "patches": [],
     "effects": [
      {
-      "type": "confirm",
-      "ask": "4",
-      "message": "Everyone in General will see this page",
-      "detail": "The pages inside it move with it.",
-      "confirm": "Move",
-      "destructive": false
+      "type": "toast",
+      "style": "error",
+      "message": "Could not move the page",
+      "detail": "Moving it there changes who can see it, which takes full access to the page."
      }
     ]
    }
@@ -552,9 +550,12 @@
   {
    "do": "dispatch",
    "action": {
-    "type": "answer",
-    "ask": "4",
-    "yes": true
+    "type": "dropPage",
+    "page": "00000000-0000-7000-8000-000000000103",
+    "section": "t-design",
+    "parent": null,
+    "before": null,
+    "after": null
    },
    "expect": {
     "patches": [],
