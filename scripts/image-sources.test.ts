@@ -15,6 +15,7 @@ const NOT_FROM_CONTENT: Record<string, string> = {
   "packages/ui/src/components/QrCode.tsx": "a data: URL it draws itself",
   "packages/plugin-api/src/sources/feeds.ts": "reads <img> out of feed HTML; draws nothing",
   "packages/app/src/shell/tab-drag.ts": "a blank GIF constant",
+  "packages/plugin-api/src/databases/OptionList.tsx": "a blank GIF constant",
   "packages/app/src/shell/LayoutView.tsx": "the tab's copy of a colour or gradient cover",
   "plugins/editor-view/src/DocView.tsx":
     "reads a cover's computed gradient for the tab; an image cover is an <img> and gives none",
