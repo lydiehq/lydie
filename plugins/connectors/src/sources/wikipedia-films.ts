@@ -4,42 +4,25 @@
 // everywhere. Posters are the article's lead image (often non-free, `pilicense=any`), linked from
 // upload.wikimedia.org, not copied.
 import { defineSource, markdownText } from "@lydie/plugin-api/sources";
-import type { SourceContext, SourceItem } from "@lydie/plugin-api/sources";
+import type { SourceItem } from "@lydie/plugin-api/sources";
 
-import { getJson, joinBlocks, posterMarkdown } from "./http.ts";
-
-type Page = {
-  pageid: number;
-  title: string;
-  index?: number;
-  description?: string;
-  thumbnail?: { source: string };
-  pageprops?: { wikibase_item?: string };
-};
-type SearchAnswer = { query?: { pages?: Page[] } };
-
-type Claim = { mainsnak: { datavalue?: { value: unknown } | null } };
-type Entity = {
-  id: string;
-  claims?: Record<string, Claim[]>;
-  labels?: Record<string, { value: string }>;
-};
-type EntitiesAnswer = { entities?: Record<string, Entity> };
+import { joinBlocks, posterMarkdown } from "./http.ts";
+import {
+  articleLink,
+  cleanImage,
+  earliestYear,
+  entities,
+  itemIds,
+  linkedLabels,
+  searchPages,
+  values,
+} from "./wikipedia.ts";
+import type { EntitiesAnswer, Entity, SearchAnswer } from "./wikipedia.ts";
 
 const DIRECTOR = "P57";
 const GENRE = "P136";
-const PUBLISHED = "P577";
 const DURATION = "P2047";
 const MINUTE = "http://www.wikidata.org/entity/Q7727";
-
-const values = (e: Entity | undefined, p: string) =>
-  (e?.claims?.[p] ?? []).map((c) => c.mainsnak.datavalue?.value).filter((v) => v != null);
-
-const itemIds = (e: Entity | undefined, p: string) =>
-  values(e, p).flatMap((v) => {
-    const id = (v as { id?: unknown }).id;
-    return typeof id === "string" ? [id] : [];
-  });
 
 // "Dune (2021 film)", "Dragon (2011 Hong Kong film)" → "Dune", "Dragon".
 export const filmTitle = (title: string) =>
@@ -51,15 +34,6 @@ export const genreName = (label: string) => {
   return s ? s[0]!.toUpperCase() + s.slice(1) : s;
 };
 
-function earliestYear(e: Entity | undefined): number | null {
-  const years = values(e, PUBLISHED).flatMap((v) => {
-    const time = (v as { time?: unknown }).time;
-    const m = typeof time === "string" ? /^\+?(\d{4})-/.exec(time) : null;
-    return m ? [Number(m[1])] : [];
-  });
-  return years.length ? Math.min(...years) : null;
-}
-
 function minutes(e: Entity | undefined): number | null {
   for (const v of values(e, DURATION)) {
     const q = v as { amount?: string; unit?: string };
@@ -70,10 +44,6 @@ function minutes(e: Entity | undefined): number | null {
   }
   return null;
 }
-
-// A thumbnail address without Wikimedia's tracking query.
-const cleanImage = (url: string | undefined) =>
-  url?.startsWith("https://") ? url.replace(/\?utm_[^#]*$/, "") : null;
 
 export function wikipediaFilmItems(
   search: SearchAnswer,
@@ -100,7 +70,7 @@ export function wikipediaFilmItems(
     ].slice(0, 5);
     const director = directors.length ? directors.slice(0, 3).join(", ") : null;
     return {
-      link: `https://en.wikipedia.org/wiki/${encodeURIComponent(page.title.replace(/ /g, "_"))}`,
+      link: articleLink(page.title),
       title,
       values: {
         Poster: poster ? [poster] : null,
@@ -117,17 +87,6 @@ export function wikipediaFilmItems(
       ...(poster ? { image: poster } : {}),
     };
   });
-}
-
-const WIKIPEDIA = "https://en.wikipedia.org/w/api.php";
-const WIKIDATA = "https://www.wikidata.org/w/api.php";
-
-async function entities(ctx: SourceContext, ids: readonly string[], props: string) {
-  if (ids.length === 0) return {};
-  const url =
-    `${WIKIDATA}?action=wbgetentities&format=json&origin=*&props=${props}&languages=en` +
-    `&ids=${ids.slice(0, 50).map(encodeURIComponent).join("%7C")}`;
-  return getJson<EntitiesAnswer>(ctx, url, "Wikidata");
 }
 
 export const wikipediaFilms = defineSource({
@@ -157,21 +116,13 @@ export const wikipediaFilms = defineSource({
   async search(query, _settings, ctx) {
     const q = query.trim();
     if (!q) return [];
-    const search = await getJson<SearchAnswer>(
-      ctx,
-      `${WIKIPEDIA}?action=query&format=json&formatversion=2&origin=*&generator=search` +
-        `&gsrsearch=${encodeURIComponent(`${q} hastemplate:"Infobox film"`)}&gsrlimit=8` +
-        "&prop=pageimages%7Cpageprops%7Cdescription&piprop=thumbnail&pithumbsize=600" +
-        "&pilicense=any&ppprop=wikibase_item",
-      "Wikipedia",
-    );
+    const search = await searchPages(ctx, q, "Infobox film");
     const ids = (search.query?.pages ?? []).flatMap((p) => p.pageprops?.wikibase_item ?? []);
     const claims = await entities(ctx, ids, "claims");
-    const linked = new Set<string>();
-    for (const e of Object.values(claims.entities ?? {})) {
-      for (const id of [...itemIds(e, DIRECTOR), ...itemIds(e, GENRE)]) linked.add(id);
-    }
-    const labels = await entities(ctx, [...linked], "labels");
+    const labels = await linkedLabels(ctx, claims, (e) => [
+      ...itemIds(e, DIRECTOR),
+      ...itemIds(e, GENRE),
+    ]);
     return wikipediaFilmItems(search, claims, labels);
   },
 });

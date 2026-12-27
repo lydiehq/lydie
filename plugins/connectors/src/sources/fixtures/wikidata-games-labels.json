@@ -1,0 +1,292 @@
+{
+  "entities": {
+    "Q2633052": {
+      "id": "Q2633052",
+      "labels": {
+        "en": {
+          "language": "en",
+          "value": "Nintendo Research & Development 1"
+        }
+      }
+    },
+    "Q132358": {
+      "id": "Q132358",
+      "labels": {
+        "en": {
+          "language": "en",
+          "value": "Epoch Co."
+        }
+      }
+    },
+    "Q8093": {
+      "id": "Q8093",
+      "labels": {
+        "en": {
+          "language": "en",
+          "value": "Nintendo"
+        }
+      }
+    },
+    "Q343568": {
+      "id": "Q343568",
+      "labels": {
+        "en": {
+          "language": "en",
+          "value": "action-adventure game"
+        }
+      }
+    },
+    "Q846224": {
+      "id": "Q846224",
+      "labels": {
+        "en": {
+          "language": "en",
+          "value": "fighting game"
+        }
+      }
+    },
+    "Q215034": {
+      "id": "Q215034",
+      "labels": {
+        "en": {
+          "language": "en",
+          "value": "Game & Watch series"
+        }
+      }
+    },
+    "Q638749": {
+      "id": "Q638749",
+      "labels": {
+        "en": {
+          "language": "en",
+          "value": "Barcode Battler"
+        }
+      }
+    },
+    "Q2668532": {
+      "id": "Q2668532",
+      "labels": {
+        "en": {
+          "language": "en",
+          "value": "Nintendo Research & Development 2"
+        }
+      }
+    },
+    "Q2081432": {
+      "id": "Q2081432",
+      "labels": {
+        "en": {
+          "language": "en",
+          "value": "St.GIGA"
+        }
+      }
+    },
+    "Q1193565": {
+      "id": "Q1193565",
+      "labels": {
+        "en": {
+          "language": "en",
+          "value": "Satellaview"
+        }
+      }
+    },
+    "Q183259": {
+      "id": "Q183259",
+      "labels": {
+        "en": {
+          "language": "en",
+          "value": "Super Nintendo Entertainment System"
+        }
+      }
+    },
+    "Q3073236": {
+      "id": "Q3073236",
+      "labels": {
+        "en": {
+          "language": "en",
+          "value": "Flagship"
+        }
+      }
+    },
+    "Q14428": {
+      "id": "Q14428",
+      "labels": {
+        "en": {
+          "language": "en",
+          "value": "Capcom"
+        }
+      }
+    },
+    "Q203992": {
+      "id": "Q203992",
+      "labels": {
+        "en": {
+          "language": "en",
+          "value": "Game Boy Color"
+        }
+      }
+    },
+    "Q20972825": {
+      "id": "Q20972825",
+      "labels": {
+        "en": {
+          "language": "en",
+          "value": "Nintendo Entertainment Planning & Development"
+        }
+      }
+    },
+    "Q1239326": {
+      "id": "Q1239326",
+      "labels": {
+        "en": {
+          "language": "en",
+          "value": "Monolith Soft Inc."
+        }
+      }
+    },
+    "Q744038": {
+      "id": "Q744038",
+      "labels": {
+        "en": {
+          "language": "en",
+          "value": "role-playing video game"
+        }
+      }
+    },
+    "Q115101598": {
+      "id": "Q115101598",
+      "labels": {
+        "en": {
+          "language": "en",
+          "value": "post-apocalyptic video game"
+        }
+      }
+    },
+    "Q56942": {
+      "id": "Q56942",
+      "labels": {
+        "en": {
+          "language": "en",
+          "value": "Wii U"
+        }
+      }
+    },
+    "Q19610114": {
+      "id": "Q19610114",
+      "labels": {
+        "en": null
+      }
+    },
+    "Q122761124": {
+      "id": "Q122761124",
+      "labels": {
+        "en": null
+      }
+    },
+    "Q170420": {
+      "id": "Q170420",
+      "labels": {
+        "en": {
+          "language": "en",
+          "value": "Nintendo Entertainment Analysis & Development"
+        }
+      }
+    },
+    "Q188642": {
+      "id": "Q188642",
+      "labels": {
+        "en": null
+      }
+    },
+    "Q172742": {
+      "id": "Q172742",
+      "labels": {
+        "en": {
+          "language": "en",
+          "value": "Nintendo Entertainment System"
+        }
+      }
+    },
+    "Q135321": {
+      "id": "Q135321",
+      "labels": {
+        "en": {
+          "language": "en",
+          "value": "Famicom Disk System"
+        }
+      }
+    },
+    "Q8079": {
+      "id": "Q8079",
+      "labels": {
+        "en": {
+          "language": "en",
+          "value": "Wii"
+        }
+      }
+    },
+    "Q821067": {
+      "id": "Q821067",
+      "labels": {
+        "en": {
+          "language": "en",
+          "value": "Virtual Console"
+        }
+      }
+    },
+    "Q184839": {
+      "id": "Q184839",
+      "labels": {
+        "en": {
+          "language": "en",
+          "value": "Nintendo 64"
+        }
+      }
+    },
+    "Q182172": {
+      "id": "Q182172",
+      "labels": {
+        "en": {
+          "language": "en",
+          "value": "Nintendo GameCube"
+        }
+      }
+    },
+    "Q203597": {
+      "id": "Q203597",
+      "labels": {
+        "en": {
+          "language": "en",
+          "value": "Nintendo 3DS"
+        }
+      }
+    },
+    "Q285025": {
+      "id": "Q285025",
+      "labels": {
+        "en": {
+          "language": "en",
+          "value": "iQue Player"
+        }
+      }
+    },
+    "Q1422746": {
+      "id": "Q1422746",
+      "labels": {
+        "en": {
+          "language": "en",
+          "value": "action role-playing game"
+        }
+      }
+    },
+    "Q186437": {
+      "id": "Q186437",
+      "labels": {
+        "en": {
+          "language": "en",
+          "value": "Game Boy"
+        }
+      }
+    }
+  }
+}

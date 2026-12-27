@@ -1,0 +1,1390 @@
+{
+  "entities": {
+    "Q11897237": {
+      "id": "Q11897237",
+      "claims": {
+        "P178": [
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "entity-type": "item",
+                  "numeric-id": 2633052,
+                  "id": "Q2633052"
+                },
+                "type": "wikibase-entityid"
+              }
+            }
+          },
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "entity-type": "item",
+                  "numeric-id": 132358,
+                  "id": "Q132358"
+                },
+                "type": "wikibase-entityid"
+              }
+            }
+          }
+        ],
+        "P123": [
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "entity-type": "item",
+                  "numeric-id": 8093,
+                  "id": "Q8093"
+                },
+                "type": "wikibase-entityid"
+              }
+            }
+          },
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "entity-type": "item",
+                  "numeric-id": 132358,
+                  "id": "Q132358"
+                },
+                "type": "wikibase-entityid"
+              }
+            }
+          }
+        ],
+        "P136": [
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "entity-type": "item",
+                  "numeric-id": 343568,
+                  "id": "Q343568"
+                },
+                "type": "wikibase-entityid"
+              }
+            }
+          },
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "entity-type": "item",
+                  "numeric-id": 846224,
+                  "id": "Q846224"
+                },
+                "type": "wikibase-entityid"
+              }
+            }
+          }
+        ],
+        "P400": [
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "entity-type": "item",
+                  "numeric-id": 215034,
+                  "id": "Q215034"
+                },
+                "type": "wikibase-entityid"
+              }
+            }
+          },
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "entity-type": "item",
+                  "numeric-id": 638749,
+                  "id": "Q638749"
+                },
+                "type": "wikibase-entityid"
+              }
+            }
+          }
+        ],
+        "P577": [
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "time": "+1989-08-26T00:00:00Z",
+                  "timezone": 0,
+                  "before": 0,
+                  "after": 0,
+                  "precision": 11,
+                  "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+                },
+                "type": "time"
+              }
+            }
+          },
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "time": "+1989-10-05T00:00:00Z",
+                  "timezone": 0,
+                  "before": 0,
+                  "after": 0,
+                  "precision": 11,
+                  "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+                },
+                "type": "time"
+              }
+            }
+          }
+        ]
+      }
+    },
+    "Q63225346": {
+      "id": "Q63225346",
+      "claims": {
+        "P178": [
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "entity-type": "item",
+                  "numeric-id": 2668532,
+                  "id": "Q2668532"
+                },
+                "type": "wikibase-entityid"
+              }
+            }
+          }
+        ],
+        "P123": [
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "entity-type": "item",
+                  "numeric-id": 2081432,
+                  "id": "Q2081432"
+                },
+                "type": "wikibase-entityid"
+              }
+            }
+          }
+        ],
+        "P136": [
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "entity-type": "item",
+                  "numeric-id": 343568,
+                  "id": "Q343568"
+                },
+                "type": "wikibase-entityid"
+              }
+            }
+          }
+        ],
+        "P400": [
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "entity-type": "item",
+                  "numeric-id": 1193565,
+                  "id": "Q1193565"
+                },
+                "type": "wikibase-entityid"
+              }
+            }
+          },
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "entity-type": "item",
+                  "numeric-id": 183259,
+                  "id": "Q183259"
+                },
+                "type": "wikibase-entityid"
+              }
+            }
+          }
+        ],
+        "P577": [
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "time": "+1995-08-06T00:00:00Z",
+                  "timezone": 0,
+                  "before": 0,
+                  "after": 0,
+                  "precision": 11,
+                  "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+                },
+                "type": "time"
+              }
+            }
+          },
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "time": "+1995-08-06T00:00:00Z",
+                  "timezone": 0,
+                  "before": 0,
+                  "after": 0,
+                  "precision": 11,
+                  "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+                },
+                "type": "time"
+              }
+            }
+          },
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "time": "+1995-12-30T00:00:00Z",
+                  "timezone": 0,
+                  "before": 0,
+                  "after": 0,
+                  "precision": 11,
+                  "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+                },
+                "type": "time"
+              }
+            }
+          }
+        ]
+      }
+    },
+    "Q889739": {
+      "id": "Q889739",
+      "claims": {
+        "P178": [
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "entity-type": "item",
+                  "numeric-id": 3073236,
+                  "id": "Q3073236"
+                },
+                "type": "wikibase-entityid"
+              }
+            }
+          },
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "entity-type": "item",
+                  "numeric-id": 14428,
+                  "id": "Q14428"
+                },
+                "type": "wikibase-entityid"
+              }
+            }
+          }
+        ],
+        "P123": [
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "entity-type": "item",
+                  "numeric-id": 8093,
+                  "id": "Q8093"
+                },
+                "type": "wikibase-entityid"
+              }
+            }
+          }
+        ],
+        "P136": [
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "entity-type": "item",
+                  "numeric-id": 343568,
+                  "id": "Q343568"
+                },
+                "type": "wikibase-entityid"
+              }
+            }
+          }
+        ],
+        "P400": [
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "entity-type": "item",
+                  "numeric-id": 203992,
+                  "id": "Q203992"
+                },
+                "type": "wikibase-entityid"
+              }
+            }
+          }
+        ],
+        "P577": [
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "time": "+2001-02-27T00:00:00Z",
+                  "timezone": 0,
+                  "before": 0,
+                  "after": 0,
+                  "precision": 11,
+                  "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+                },
+                "type": "time"
+              }
+            }
+          }
+        ]
+      }
+    },
+    "Q17185964": {
+      "id": "Q17185964",
+      "claims": {
+        "P178": [
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "entity-type": "item",
+                  "numeric-id": 20972825,
+                  "id": "Q20972825"
+                },
+                "type": "wikibase-entityid"
+              }
+            }
+          },
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "entity-type": "item",
+                  "numeric-id": 1239326,
+                  "id": "Q1239326"
+                },
+                "type": "wikibase-entityid"
+              }
+            }
+          }
+        ],
+        "P123": [
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "entity-type": "item",
+                  "numeric-id": 8093,
+                  "id": "Q8093"
+                },
+                "type": "wikibase-entityid"
+              }
+            }
+          }
+        ],
+        "P136": [
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "entity-type": "item",
+                  "numeric-id": 343568,
+                  "id": "Q343568"
+                },
+                "type": "wikibase-entityid"
+              }
+            }
+          },
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "entity-type": "item",
+                  "numeric-id": 744038,
+                  "id": "Q744038"
+                },
+                "type": "wikibase-entityid"
+              }
+            }
+          },
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "entity-type": "item",
+                  "numeric-id": 115101598,
+                  "id": "Q115101598"
+                },
+                "type": "wikibase-entityid"
+              }
+            }
+          }
+        ],
+        "P400": [
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "entity-type": "item",
+                  "numeric-id": 56942,
+                  "id": "Q56942"
+                },
+                "type": "wikibase-entityid"
+              }
+            }
+          },
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "entity-type": "item",
+                  "numeric-id": 19610114,
+                  "id": "Q19610114"
+                },
+                "type": "wikibase-entityid"
+              }
+            }
+          },
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "entity-type": "item",
+                  "numeric-id": 122761124,
+                  "id": "Q122761124"
+                },
+                "type": "wikibase-entityid"
+              }
+            }
+          }
+        ],
+        "P577": [
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "time": "+2017-03-03T00:00:00Z",
+                  "timezone": 0,
+                  "before": 0,
+                  "after": 0,
+                  "precision": 11,
+                  "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+                },
+                "type": "time"
+              }
+            }
+          }
+        ]
+      }
+    },
+    "Q12395": {
+      "id": "Q12395",
+      "claims": {
+        "P178": [
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "entity-type": "item",
+                  "numeric-id": 170420,
+                  "id": "Q170420"
+                },
+                "type": "wikibase-entityid"
+              }
+            }
+          },
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "entity-type": "item",
+                  "numeric-id": 8093,
+                  "id": "Q8093"
+                },
+                "type": "wikibase-entityid"
+              }
+            }
+          }
+        ],
+        "P123": [
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "entity-type": "item",
+                  "numeric-id": 8093,
+                  "id": "Q8093"
+                },
+                "type": "wikibase-entityid"
+              }
+            }
+          }
+        ],
+        "P136": [
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "entity-type": "item",
+                  "numeric-id": 343568,
+                  "id": "Q343568"
+                },
+                "type": "wikibase-entityid"
+              }
+            }
+          }
+        ],
+        "P400": [
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "entity-type": "item",
+                  "numeric-id": 188642,
+                  "id": "Q188642"
+                },
+                "type": "wikibase-entityid"
+              }
+            }
+          },
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "entity-type": "item",
+                  "numeric-id": 172742,
+                  "id": "Q172742"
+                },
+                "type": "wikibase-entityid"
+              }
+            }
+          },
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "entity-type": "item",
+                  "numeric-id": 135321,
+                  "id": "Q135321"
+                },
+                "type": "wikibase-entityid"
+              }
+            }
+          },
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "entity-type": "item",
+                  "numeric-id": 183259,
+                  "id": "Q183259"
+                },
+                "type": "wikibase-entityid"
+              }
+            }
+          },
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "entity-type": "item",
+                  "numeric-id": 8079,
+                  "id": "Q8079"
+                },
+                "type": "wikibase-entityid"
+              }
+            }
+          },
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "entity-type": "item",
+                  "numeric-id": 821067,
+                  "id": "Q821067"
+                },
+                "type": "wikibase-entityid"
+              }
+            }
+          },
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "entity-type": "item",
+                  "numeric-id": 19610114,
+                  "id": "Q19610114"
+                },
+                "type": "wikibase-entityid"
+              }
+            }
+          },
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "entity-type": "item",
+                  "numeric-id": 56942,
+                  "id": "Q56942"
+                },
+                "type": "wikibase-entityid"
+              }
+            }
+          }
+        ],
+        "P577": [
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "time": "+1986-02-21T00:00:00Z",
+                  "timezone": 0,
+                  "before": 0,
+                  "after": 0,
+                  "precision": 11,
+                  "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+                },
+                "type": "time"
+              }
+            }
+          },
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "time": "+1987-11-15T00:00:00Z",
+                  "timezone": 0,
+                  "before": 0,
+                  "after": 0,
+                  "precision": 11,
+                  "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+                },
+                "type": "time"
+              }
+            }
+          },
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "time": "+1987-08-22T00:00:00Z",
+                  "timezone": 0,
+                  "before": 0,
+                  "after": 0,
+                  "precision": 11,
+                  "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+                },
+                "type": "time"
+              }
+            }
+          }
+        ]
+      }
+    },
+    "Q213911": {
+      "id": "Q213911",
+      "claims": {
+        "P178": [
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "entity-type": "item",
+                  "numeric-id": 170420,
+                  "id": "Q170420"
+                },
+                "type": "wikibase-entityid"
+              }
+            }
+          },
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "entity-type": "item",
+                  "numeric-id": 8093,
+                  "id": "Q8093"
+                },
+                "type": "wikibase-entityid"
+              }
+            }
+          }
+        ],
+        "P123": [
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "entity-type": "item",
+                  "numeric-id": 8093,
+                  "id": "Q8093"
+                },
+                "type": "wikibase-entityid"
+              }
+            }
+          }
+        ],
+        "P136": [
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "entity-type": "item",
+                  "numeric-id": 343568,
+                  "id": "Q343568"
+                },
+                "type": "wikibase-entityid"
+              }
+            }
+          }
+        ],
+        "P400": [
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "entity-type": "item",
+                  "numeric-id": 184839,
+                  "id": "Q184839"
+                },
+                "type": "wikibase-entityid"
+              }
+            }
+          },
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "entity-type": "item",
+                  "numeric-id": 182172,
+                  "id": "Q182172"
+                },
+                "type": "wikibase-entityid"
+              }
+            }
+          },
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "entity-type": "item",
+                  "numeric-id": 8079,
+                  "id": "Q8079"
+                },
+                "type": "wikibase-entityid"
+              }
+            }
+          },
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "entity-type": "item",
+                  "numeric-id": 821067,
+                  "id": "Q821067"
+                },
+                "type": "wikibase-entityid"
+              }
+            }
+          },
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "entity-type": "item",
+                  "numeric-id": 203597,
+                  "id": "Q203597"
+                },
+                "type": "wikibase-entityid"
+              }
+            }
+          },
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "entity-type": "item",
+                  "numeric-id": 285025,
+                  "id": "Q285025"
+                },
+                "type": "wikibase-entityid"
+              }
+            }
+          },
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "entity-type": "item",
+                  "numeric-id": 56942,
+                  "id": "Q56942"
+                },
+                "type": "wikibase-entityid"
+              }
+            }
+          }
+        ],
+        "P577": [
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "time": "+1998-11-21T00:00:00Z",
+                  "timezone": 0,
+                  "before": 0,
+                  "after": 0,
+                  "precision": 11,
+                  "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+                },
+                "type": "time"
+              }
+            }
+          },
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "time": "+1998-11-23T00:00:00Z",
+                  "timezone": 0,
+                  "before": 0,
+                  "after": 0,
+                  "precision": 11,
+                  "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+                },
+                "type": "time"
+              }
+            }
+          },
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "time": "+1998-12-11T00:00:00Z",
+                  "timezone": 0,
+                  "before": 0,
+                  "after": 0,
+                  "precision": 11,
+                  "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+                },
+                "type": "time"
+              }
+            }
+          },
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "time": "+1998-12-18T00:00:00Z",
+                  "timezone": 0,
+                  "before": 0,
+                  "after": 0,
+                  "precision": 11,
+                  "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+                },
+                "type": "time"
+              }
+            }
+          },
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "time": "+2002-11-28T00:00:00Z",
+                  "timezone": 0,
+                  "before": 0,
+                  "after": 0,
+                  "precision": 11,
+                  "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+                },
+                "type": "time"
+              }
+            }
+          },
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "time": "+2003-02-18T00:00:00Z",
+                  "timezone": 0,
+                  "before": 0,
+                  "after": 0,
+                  "precision": 11,
+                  "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+                },
+                "type": "time"
+              }
+            }
+          },
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "time": "+2003-05-03T00:00:00Z",
+                  "timezone": 0,
+                  "before": 0,
+                  "after": 0,
+                  "precision": 11,
+                  "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+                },
+                "type": "time"
+              }
+            }
+          },
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "time": "+2003-11-00T00:00:00Z",
+                  "timezone": 0,
+                  "before": 0,
+                  "after": 0,
+                  "precision": 10,
+                  "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+                },
+                "type": "time"
+              }
+            }
+          },
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "time": "+2007-02-23T00:00:00Z",
+                  "timezone": 0,
+                  "before": 0,
+                  "after": 0,
+                  "precision": 11,
+                  "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+                },
+                "type": "time"
+              }
+            }
+          },
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "time": "+2007-02-26T00:00:00Z",
+                  "timezone": 0,
+                  "before": 0,
+                  "after": 0,
+                  "precision": 11,
+                  "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+                },
+                "type": "time"
+              }
+            }
+          },
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "time": "+2007-02-27T00:00:00Z",
+                  "timezone": 0,
+                  "before": 0,
+                  "after": 0,
+                  "precision": 11,
+                  "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+                },
+                "type": "time"
+              }
+            }
+          },
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "time": "+1998-11-21T00:00:00Z",
+                  "timezone": 0,
+                  "before": 0,
+                  "after": 0,
+                  "precision": 11,
+                  "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+                },
+                "type": "time"
+              }
+            }
+          }
+        ]
+      }
+    },
+    "Q187339": {
+      "id": "Q187339",
+      "claims": {
+        "P178": [
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "entity-type": "item",
+                  "numeric-id": 170420,
+                  "id": "Q170420"
+                },
+                "type": "wikibase-entityid"
+              }
+            }
+          }
+        ],
+        "P123": [
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "entity-type": "item",
+                  "numeric-id": 8093,
+                  "id": "Q8093"
+                },
+                "type": "wikibase-entityid"
+              }
+            }
+          }
+        ],
+        "P136": [
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "entity-type": "item",
+                  "numeric-id": 1422746,
+                  "id": "Q1422746"
+                },
+                "type": "wikibase-entityid"
+              }
+            }
+          },
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "entity-type": "item",
+                  "numeric-id": 744038,
+                  "id": "Q744038"
+                },
+                "type": "wikibase-entityid"
+              }
+            }
+          }
+        ],
+        "P400": [
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "entity-type": "item",
+                  "numeric-id": 188642,
+                  "id": "Q188642"
+                },
+                "type": "wikibase-entityid"
+              }
+            }
+          },
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "entity-type": "item",
+                  "numeric-id": 172742,
+                  "id": "Q172742"
+                },
+                "type": "wikibase-entityid"
+              }
+            }
+          },
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "entity-type": "item",
+                  "numeric-id": 135321,
+                  "id": "Q135321"
+                },
+                "type": "wikibase-entityid"
+              }
+            }
+          },
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "entity-type": "item",
+                  "numeric-id": 56942,
+                  "id": "Q56942"
+                },
+                "type": "wikibase-entityid"
+              }
+            }
+          }
+        ],
+        "P577": [
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "time": "+1987-01-14T00:00:00Z",
+                  "timezone": 0,
+                  "before": 0,
+                  "after": 0,
+                  "precision": 11,
+                  "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+                },
+                "type": "time"
+              }
+            }
+          },
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "time": "+1988-09-26T00:00:00Z",
+                  "timezone": 0,
+                  "before": 0,
+                  "after": 0,
+                  "precision": 11,
+                  "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+                },
+                "type": "time"
+              }
+            }
+          },
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "time": "+1988-12-01T00:00:00Z",
+                  "timezone": 0,
+                  "before": 0,
+                  "after": 0,
+                  "precision": 11,
+                  "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+                },
+                "type": "time"
+              }
+            }
+          }
+        ]
+      }
+    },
+    "Q1060323": {
+      "id": "Q1060323",
+      "claims": {
+        "P178": [
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "entity-type": "item",
+                  "numeric-id": 170420,
+                  "id": "Q170420"
+                },
+                "type": "wikibase-entityid"
+              }
+            }
+          }
+        ],
+        "P123": [
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "entity-type": "item",
+                  "numeric-id": 8093,
+                  "id": "Q8093"
+                },
+                "type": "wikibase-entityid"
+              }
+            }
+          }
+        ],
+        "P136": [
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "entity-type": "item",
+                  "numeric-id": 343568,
+                  "id": "Q343568"
+                },
+                "type": "wikibase-entityid"
+              }
+            }
+          }
+        ],
+        "P400": [
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "entity-type": "item",
+                  "numeric-id": 186437,
+                  "id": "Q186437"
+                },
+                "type": "wikibase-entityid"
+              }
+            }
+          },
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "entity-type": "item",
+                  "numeric-id": 203992,
+                  "id": "Q203992"
+                },
+                "type": "wikibase-entityid"
+              }
+            }
+          }
+        ],
+        "P577": [
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "time": "+1993-06-06T00:00:00Z",
+                  "timezone": 0,
+                  "before": 0,
+                  "after": 0,
+                  "precision": 11,
+                  "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+                },
+                "type": "time"
+              }
+            }
+          },
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "time": "+1993-08-00T00:00:00Z",
+                  "timezone": 0,
+                  "before": 0,
+                  "after": 0,
+                  "precision": 10,
+                  "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+                },
+                "type": "time"
+              }
+            }
+          },
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "time": "+1993-11-18T00:00:00Z",
+                  "timezone": 0,
+                  "before": 0,
+                  "after": 0,
+                  "precision": 11,
+                  "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+                },
+                "type": "time"
+              }
+            }
+          },
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "time": "+1993-12-00T00:00:00Z",
+                  "timezone": 0,
+                  "before": 0,
+                  "after": 0,
+                  "precision": 10,
+                  "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+                },
+                "type": "time"
+              }
+            }
+          },
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "time": "+1998-12-12T00:00:00Z",
+                  "timezone": 0,
+                  "before": 0,
+                  "after": 0,
+                  "precision": 11,
+                  "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+                },
+                "type": "time"
+              }
+            }
+          },
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "time": "+1998-12-15T00:00:00Z",
+                  "timezone": 0,
+                  "before": 0,
+                  "after": 0,
+                  "precision": 11,
+                  "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+                },
+                "type": "time"
+              }
+            }
+          },
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "time": "+1999-01-01T00:00:00Z",
+                  "timezone": 0,
+                  "before": 0,
+                  "after": 0,
+                  "precision": 11,
+                  "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+                },
+                "type": "time"
+              }
+            }
+          },
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "time": "+1993-12-31T00:00:00Z",
+                  "timezone": 0,
+                  "before": 0,
+                  "after": 0,
+                  "precision": 11,
+                  "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+                },
+                "type": "time"
+              }
+            }
+          },
+          {
+            "mainsnak": {
+              "datavalue": {
+                "value": {
+                  "time": "+1993-08-31T00:00:00Z",
+                  "timezone": 0,
+                  "before": 0,
+                  "after": 0,
+                  "precision": 11,
+                  "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+                },
+                "type": "time"
+              }
+            }
+          }
+        ]
+      }
+    }
+  }
+}

@@ -1,0 +1,60 @@
+{
+  "resultCount": 5,
+  "results": [
+    {
+      "collectionId": 1109714933,
+      "collectionName": "In Rainbows",
+      "artistName": "Radiohead",
+      "releaseDate": "2007-10-10T07:00:00Z",
+      "primaryGenreName": "Alternative",
+      "trackCount": 10,
+      "collectionViewUrl": "https://music.apple.com/us/album/in-rainbows/1109714933?uo=4",
+      "artworkUrl100": "https://is1-ssl.mzstatic.com/image/thumb/Music126/v4/dd/50/c7/dd50c790-99ac-d3d0-5ab8-e3891fb8fd52/634904032463.png/100x100bb.jpg",
+      "collectionType": "Album"
+    },
+    {
+      "collectionId": 1561693435,
+      "collectionName": "[In  Rainbows] - EP",
+      "artistName": "[Pink Hapless]",
+      "releaseDate": "2021-04-05T07:00:00Z",
+      "primaryGenreName": "Funk",
+      "trackCount": 4,
+      "collectionViewUrl": "https://music.apple.com/us/album/in-rainbows-ep/1561693435?uo=4",
+      "artworkUrl100": "https://is1-ssl.mzstatic.com/image/thumb/Music114/v4/c8/3b/22/c83b2266-8ae1-9f63-1067-fcefcf637a77/artwork.jpg/100x100bb.jpg",
+      "collectionType": "Album"
+    },
+    {
+      "collectionId": 1579189968,
+      "collectionName": "In Rainbows - Single",
+      "artistName": "Swans of London",
+      "releaseDate": "2021-08-03T07:00:00Z",
+      "primaryGenreName": "Ambient",
+      "trackCount": 2,
+      "collectionViewUrl": "https://music.apple.com/us/album/in-rainbows-single/1579189968?uo=4",
+      "artworkUrl100": "https://is1-ssl.mzstatic.com/image/thumb/Music115/v4/1f/0e/7c/1f0e7c76-59c7-34d3-f9b6-343c9dacde55/3216.jpg/100x100bb.jpg",
+      "collectionType": "Album"
+    },
+    {
+      "collectionId": 6772875066,
+      "collectionName": "in Rainbows",
+      "artistName": "ChroniCloop",
+      "releaseDate": "2019-03-27T07:00:00Z",
+      "primaryGenreName": "J-Pop",
+      "trackCount": 10,
+      "collectionViewUrl": "https://music.apple.com/us/album/in-rainbows/6772875066?uo=4",
+      "artworkUrl100": "https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/57/05/3b/57053b44-b025-31b5-d12f-99a2b6f1eee7/4538182818077.png/100x100bb.jpg",
+      "collectionType": "Album"
+    },
+    {
+      "collectionId": 1756970154,
+      "collectionName": "In Rainbows",
+      "artistName": "Coin Hercules",
+      "releaseDate": "2024-08-01T07:00:00Z",
+      "primaryGenreName": "Electronica",
+      "trackCount": 12,
+      "collectionViewUrl": "https://music.apple.com/us/album/in-rainbows/1756970154?uo=4",
+      "artworkUrl100": "https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/eb/88/fd/eb88fdec-803c-28cd-8aae-780ef6a0e59f/0.jpg/100x100bb.jpg",
+      "collectionType": "Album"
+    }
+  ]
+}
