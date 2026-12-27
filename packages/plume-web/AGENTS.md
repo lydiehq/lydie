@@ -26,6 +26,9 @@ Nothing of Lydie's, tests included.
   (`view.endOfTextblock`), as a native adapter sends them.
 - A paste tries the preset's `paste` first; plain text is then the Session's (one paragraph a
   line). HTML is the browser's to parse.
+- A container made closed around the caret is open while the caret is in it (`src/caret-fold.ts`, the
+  Session's `openForCaret`). `plumePlugins` marks it with a node decoration; a node view that hides
+  closed content asks `isOpenForCaret(decorations)`, and its button tries `closeForCaret` first.
 
 ## Public API (`src/index.ts`)
 

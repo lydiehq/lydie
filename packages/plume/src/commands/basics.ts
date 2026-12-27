@@ -76,6 +76,21 @@ export function caretAfterBlock(tr: Transaction): Transaction {
   return tr.insert($to.pos, line).setSelection(TextSelection.create(tr.doc, $to.pos + 1));
 }
 
+// The caret in the line at `end`, made when what is there is no line of text: never on an object,
+// which the next insertion would replace, nor in a list or a closed container.
+export function caretInLineAt(tr: Transaction, end: number): Transaction {
+  const $end = tr.doc.resolve(end);
+  if ($end.parent.isTextblock) return tr.setSelection(TextSelection.create(tr.doc, end));
+  const after = $end.nodeAfter;
+  if (!after?.isTextblock || after.type.spec.code) {
+    const line = $end.parent.type.contentMatch.defaultType;
+    const index = $end.index();
+    if (!line?.isTextblock || !$end.parent.canReplaceWith(index, index, line)) return tr;
+    tr.insert(end, line.create());
+  }
+  return tr.setSelection(TextSelection.create(tr.doc, end + 1));
+}
+
 // prosemirror-commands' `markApplies`, as `toggleMark` calls it.
 export function markApplies(state: EditorState, type: MarkType): boolean | null {
   const { selection } = state;

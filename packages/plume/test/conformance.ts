@@ -45,7 +45,8 @@ export type AuthoredStep =
   | { html: string; text: string }
   // A tap on the block at `at`, or on its container `container` deep (0 outermost).
   | { event: string; at: number; container?: number; offset?: number; payload?: unknown }
-  | { remote: (doc: PMNode) => PMStep[] }
+  // `undoable: false`: the person's undo leaves it alone (`TransactOptions`).
+  | { remote: (doc: PMNode) => PMStep[]; undoable?: false }
   | {
       decorate: string;
       decorations: DecorationInput[] | ((doc: PMNode, view: ReferenceView) => DecorationInput[]);
@@ -93,7 +94,7 @@ export type ConformanceStep =
   | { do: "wait"; ms: number }
   | { do: "replace"; from: Point; to: Point; text: string; selection: SelectionRange }
   | { do: "intent"; intent: Record<string, unknown>; times?: number }
-  | { do: "remote"; steps: unknown[] }
+  | { do: "remote"; steps: unknown[]; undoable?: false }
   | { do: "decorate"; group: string; decorations: DecorationInput[] }
   | { do: "decorate"; group: "find"; find: FindRequest };
 
@@ -352,8 +353,10 @@ function recordNow(suite: Suite, script: AuthoredScript): ConformanceScript {
       const steps = authored.remote(session.state.doc);
       const tr = session.state.tr;
       for (const made of steps) tr.step(made);
-      session.transact(tr);
-      step = { do: "remote", steps: steps.map((made) => made.toJSON()) };
+      const { undoable } = authored;
+      session.transact(undoable === false ? tr.setMeta("addToHistory", false) : tr);
+      const json = steps.map((made) => made.toJSON() as unknown);
+      step = { do: "remote", steps: json, ...(undoable === false ? { undoable } : {}) };
     } else if ("find" in authored) {
       session.find(authored.find);
       step = { do: "decorate", group: "find", find: authored.find };

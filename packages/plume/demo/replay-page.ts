@@ -147,7 +147,7 @@ export function installReplay(suite: Suite) {
       } else if (step.do === "remote") {
         const tr = session!.state.tr;
         for (const json of step.steps) tr.step(Step.fromJSON(session!.state.schema, json));
-        session!.transact(tr);
+        session!.transact(step.undoable === false ? tr.setMeta("addToHistory", false) : tr);
       } else if (step.do === "decorate") {
         if ("find" in step) session!.find(step.find);
         else view!.decorate(step.group, toKeys(step.decorations) as typeof step.decorations);

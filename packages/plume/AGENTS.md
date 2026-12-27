@@ -45,7 +45,7 @@ Lydie's, tests included (`bun run check:boundaries`, rule e): tests write docume
   never `state.apply`: a plugin's `apply` may act outside the state (the Yjs binding writes Yjs
   there).
 - A fold has two states: the document's (the definition's `folded`) and, over it, the view's
-  (`TextModel.folds`, by a find or a reader), which ends when the document's changes. What is
+  (`TextModel.folds`, by a find, a reader, or the caret in a container made closed), which ends when the document's changes. What is
   hidden has no blocks, so a position in it maps to the fold's row; `TextModel.hiding(pos)` says so.
 - The model is made lazily for `snapshot(first)`: whatever needs more than the first blocks goes
   through `update` or `toPoint`, which make the rest.

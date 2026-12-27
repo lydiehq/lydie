@@ -14,6 +14,7 @@ import { Plugin, PluginKey, TextSelection } from "prosemirror-state";
 import type { Command, EditorState, Transaction } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
 
+import { caretFold } from "./caret-fold";
 import { keyNames } from "./keys";
 
 export type PlumeOptions = {
@@ -194,6 +195,7 @@ export function plumePlugins(preset: Preset, options: PlumeOptions = {}): Plugin
         },
       }),
     }),
+    caretFold(preset.definitions),
     ...(preset.plugins ?? []),
   ];
 }

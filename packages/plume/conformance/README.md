@@ -84,7 +84,8 @@ it, apply what the engine answers to the native view, then compare.
   `times`, so many times in a row, compared after the last.
 - `{ "do": "remote", "steps": [ … ] }`: a collaborator's change, as ProseMirror steps in JSON.
   Apply it through the adapter's path for changes from elsewhere: on a host, `transact(id,
-JSON.stringify(steps))`; on a Session, `session.transact(tr)` with the steps.
+JSON.stringify(steps))`; on a Session, `session.transact(tr)` with the steps. With `"undoable": false`,
+  `transact(id, steps, '{"undoable":false}')`: undo leaves it alone.
 - `{ "do": "decorate", "group": "find", "decorations": [ … ] }`: `setDecorations(group,
 decorations)` (on a host, `decorate(id, group, json)`). A decoration has ProseMirror positions
   (`from`, `to`), points in blocks (`anchor`, `head`, with ordinals to turn into keys) or a `quote`.

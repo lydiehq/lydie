@@ -85,6 +85,7 @@ const commands: Definition["commands"] = {
     respond: "respond",
     insertWikiLink: step("insertReference", { node: "wikiLink" }),
     insertEmbed: step("insertReference", { node: "embed", whole: true }),
+    insertEmbeds: step("insertReferences", { node: "embed" }),
     insertMathInline: step("insertNode", {
       node: "mathInline",
       text: alone("latex", { type: "string" }),

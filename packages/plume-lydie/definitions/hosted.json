@@ -1411,6 +1411,12 @@
         "whole": true
       }
     ],
+    "insertEmbeds": [
+      {
+        "do": "insertReferences",
+        "node": "embed"
+      }
+    ],
     "insertMathInline": [
       {
         "do": "insertNode",

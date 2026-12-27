@@ -45,8 +45,9 @@ type Keyed = {
   } | null;
 };
 
-// Who opened (or closed) a fold in the view alone: a find that is in it, or a reader.
-type FoldedBy = "find" | "reader";
+// Who opened (or closed) a fold in the view alone: a find that is in it, a reader, or the caret of
+// the person who made it closed.
+type FoldedBy = "find" | "reader" | "caret";
 
 const NO_CONTAINERS: readonly Container[] = [];
 const NO_ATTRS: Attrs = {};
@@ -305,16 +306,25 @@ export class TextModel {
     return true;
   }
 
-  // Puts back the folds `reveal` opened, but for those around `keep`.
-  conceal(by: FoldedBy, keep = -1) {
+  // Puts back the folds `reveal` opened, but for those around one of `keep`.
+  conceal(by: FoldedBy, ...keep: number[]) {
     for (const [key, fold] of this.folds) {
       const keyed = this.byKey.get(key);
       if (fold.by !== by || !keyed) continue;
       const pos = this.before(keyed);
-      if (pos < keep && keep < pos + keyed.node.nodeSize) continue;
+      if (keep.some((at) => pos < at && at < pos + keyed.node.nodeSize)) continue;
       this.folds.delete(key);
       this.fold(keyed);
     }
+  }
+
+  // Closes a container that is open only for the caret in it. False for any other.
+  closeForCaret(key: string): boolean {
+    const keyed = this.byKey.get(key);
+    if (!keyed || this.folds.get(key)?.by !== "caret") return false;
+    this.folds.delete(key);
+    this.fold(keyed);
+    return true;
   }
 
   // The containers around a block that a find opened, outermost first.

@@ -1719,6 +1719,20 @@
           "properties": {
             "do": {
               "type": "string",
+              "const": "insertReferences"
+            },
+            "node": {
+              "$ref": "#/$defs/__schema0"
+            }
+          },
+          "required": ["do", "node"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "do": {
+              "type": "string",
               "const": "splitItem"
             },
             "item": {

@@ -1,5 +1,6 @@
 import { Schema } from "prosemirror-model";
 import type { MarkSpec, NodeSpec } from "prosemirror-model";
+import type { Transaction } from "prosemirror-state";
 import { Step } from "prosemirror-transform";
 
 import type { FindRequest } from "./find";
@@ -22,6 +23,16 @@ export type HostConfig = {
   // Send only about so many blocks at first (`Session.snapshot`), then ask with `more`.
   first?: number;
 };
+
+export type TransactOptions = {
+  // False: the person's undo leaves the change alone. Default true.
+  undoable?: boolean;
+};
+
+export function undoable(tr: Transaction, options?: string): Transaction {
+  const { undoable = true } = options ? (JSON.parse(options) as TransactOptions) : {};
+  return undoable ? tr : tr.setMeta("addToHistory", false);
+}
 
 // The engine for a host in another language: strings of JSON in, strings of JSON out, and
 // sessions by number. This is what a bundle puts on `globalThis.Plume`. An app with its own
@@ -104,10 +115,11 @@ export function createHostParts(own?: { schema: Schema; preset: Preset }) {
       return JSON.stringify(get(id).state.doc.toJSON());
     },
     // ProseMirror steps (an array of their JSON) made elsewhere, applied as a collaborator's
-    // change: what the conformance scripts' `remote` steps send.
-    transact(id: number, steps: string): string {
+    // change: what the conformance scripts' `remote` steps send. The person's undo takes them back
+    // too, unless `options` (`TransactOptions` as JSON) says `undoable: false`.
+    transact(id: number, steps: string, options?: string): string {
       const session = get(id);
-      const tr = session.state.tr;
+      const tr = undoable(session.state.tr, options);
       for (const step of JSON.parse(steps) as unknown[])
         tr.step(Step.fromJSON(tr.doc.type.schema, step));
       return JSON.stringify(session.transact(tr));

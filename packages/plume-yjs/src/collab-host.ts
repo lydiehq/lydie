@@ -1,4 +1,4 @@
-import { createHostParts, Session } from "@lydie/plume";
+import { createHostParts, Session, undoable } from "@lydie/plume";
 import type { DecorationInput, FindRequest, Intent, Preset, Update } from "@lydie/plume";
 import type { Schema } from "prosemirror-model";
 import { Step } from "prosemirror-transform";
@@ -260,10 +260,10 @@ export function createCollabHost(own: { schema: Schema; preset: Preset }) {
     changes(id: number): string {
       return pages.has(id) ? "null" : plain.changes(id);
     },
-    transact(id: number, steps: string): string {
-      if (!pages.has(id)) return plain.transact(id, steps);
+    transact(id: number, steps: string, options?: string): string {
+      if (!pages.has(id)) return plain.transact(id, steps, options);
       const held = writable(id);
-      const { tr } = held.session.state;
+      const tr = undoable(held.session.state.tr, options);
       for (const step of JSON.parse(steps) as unknown[]) tr.step(Step.fromJSON(schema, step));
       return answer(id, held, held.session.transact(tr));
     },

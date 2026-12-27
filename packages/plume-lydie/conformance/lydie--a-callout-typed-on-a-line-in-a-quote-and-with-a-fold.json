@@ -134,42 +134,40 @@
     },
     {
       "do": "type",
-      "text": "> [!note]- ",
+      "text": "> [!note]- two",
       "expect": {
         "blocks": [
           "k3",
           {
             "key": "k7",
-            "type": "fold",
+            "type": "paragraph",
             "attrs": {},
             "containers": [
               {
                 "key": "k6",
                 "type": "callout",
                 "attrs": { "kind": "note", "title": null, "fold": "-" },
-                "style": { "fill": "info", "fold": "closed" }
+                "style": { "fill": "info", "fold": "open" }
               }
             ],
             "lead": 0,
-            "kind": "atom",
-            "text": "￼",
+            "kind": "text",
+            "text": "two",
             "runs": [],
             "atoms": [],
-            "code": false,
-            "view": { "kind": "button", "label": "1 hidden block", "event": "unfold" },
-            "label": "1 hidden block"
+            "code": false
           },
           "k1"
         ],
         "selection": {
-          "anchor": { "block": "k7", "offset": 0 },
-          "head": { "block": "k7", "offset": 0 }
+          "anchor": { "block": "k7", "offset": 3 },
+          "head": { "block": "k7", "offset": 3 }
         },
         "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
         "handled": true,
         "requests": [],
         "composing": null,
-        "ruled": "callout"
+        "ruled": null
       }
     }
   ]

@@ -40,6 +40,10 @@ export function expectInStep(session: Session, view: ReferenceView) {
   session.state.doc.check();
   expect(view.blocks).toEqual([...session.blocks]);
   const fresh = new TextModel(session.state.doc, session.definitions);
+  // A container made closed is open in the view for the caret in it: the view's state alone.
+  const { head } = session.state.selection;
+  const at = view.selection?.head.block;
+  if (fresh.hiding(head) && at && view.block(at).type !== "fold") fresh.reveal(head, "caret");
   for (const [group, specs] of session.decorations) fresh.decorate(group, specs);
   expect(unkeyed(session.blocks)).toEqual(unkeyed(fresh.blocks));
 }

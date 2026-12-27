@@ -1,3 +1,4 @@
+export { closeForCaret, isOpenForCaret, openForCaret } from "./caret-fold";
 export { createEditor } from "./editor";
 export type { Editor, EditorConfig } from "./editor";
 export { keyNames } from "./keys";

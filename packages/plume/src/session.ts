@@ -364,7 +364,7 @@ export class Session {
       else this.finder.step(asked.step);
       this.model.decorate("find", this.finder.decorations());
       const at = this.finder.matches[this.finder.current];
-      this.model.conceal("find", at?.from);
+      this.model.conceal("find", ...(at ? [at.from] : []));
       if (at) this.model.reveal(at.from, "find");
     }
     return this.dispatching ? this.unsent() : this.broadcast();
@@ -453,6 +453,23 @@ export class Session {
     if (!NodeSelection.isSelectable(node)) return false;
     this.apply(this.state.tr.setSelection(NodeSelection.create(doc, pos)));
     return true;
+  }
+
+  // A container made closed around the caret (`[!note]- ` typed) is open in the view while the
+  // caret is in it, so what is typed next is seen. One that was there and is closed around the caret
+  // stays closed.
+  private openForCaret() {
+    const { model } = this;
+    const { selection } = this.state;
+    model.conceal("caret", selection.anchor, selection.head);
+    if (!this.canEdit || !(selection instanceof TextSelection)) return;
+    const hiding = model.hiding(selection.head);
+    if (!hiding) return;
+    const { key, node } = hiding;
+    const known = this.shown.some((block) =>
+      block.containers.some((held) => held.key === key && held.type === node.type.name),
+    );
+    if (!known) model.reveal(selection.head, "caret");
   }
 
   // Where each group's decorations are now, in positions of the current document.
@@ -587,6 +604,7 @@ export class Session {
         // A reader's folds are the view's alone.
         if (!this.canEdit && (intent.name === "unfold" || intent.name === "toggle"))
           return this.model.toggleFold(intent.key);
+        if (intent.name === "toggle" && this.model.closeForCaret(intent.key)) return true;
         const handler = this.config.definitions.blocks[node.type.name]?.on?.[intent.name];
         return handler
           ? handler({ node, pos, payload: intent.payload })(this.state, this.apply)
@@ -870,6 +888,7 @@ export class Session {
 
   private flush(ack: number | null, handled: boolean): Update {
     this.model.update(this.state.doc);
+    this.openForCaret();
     this.follow();
     const next = this.model.blocks;
     if (this.lost) {

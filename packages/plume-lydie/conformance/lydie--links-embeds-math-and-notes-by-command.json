@@ -472,14 +472,26 @@
             },
             "label": "Embedded Page"
           },
+          {
+            "key": "k5",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [],
+            "lead": 0,
+            "kind": "text",
+            "text": "",
+            "runs": [],
+            "atoms": [],
+            "code": false
+          },
           "k2",
           "k3"
         ],
         "selection": {
-          "anchor": { "block": "k2", "offset": 0 },
-          "head": { "block": "k2", "offset": 0 }
+          "anchor": { "block": "k5", "offset": 0 },
+          "head": { "block": "k5", "offset": 0 }
         },
-        "format": { "marks": [], "block": { "type": "mathBlock", "attrs": {} } },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
         "handled": true,
         "requests": [],
         "composing": null,

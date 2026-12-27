@@ -58,7 +58,7 @@ named: the first three, and how many there are.
 - `lineBreak`: `standard--shift-return-delete-at-a-block-s-end-select-all-and-type`
 - `moveBlockSelection`: `standard--blocks-selected-by-keys-grown-shrunk-moved-along-left-with-return-remo`
 - `newlineInCode`: `standard--a-quote-from-and-a-code-block-from-ts-where-return-is-a-newline`
-- `redo`: `standard--undo-and-redo-by-key-and-command-across-an-input-rule`, `standard--undo-by-pauses-what-is-typed-within-half-a-second-is-one-step`, `standard--undo-remembers-a-hundred-steps-and-a-few-more` and 1 more
+- `redo`: `standard--undo-and-redo-by-key-and-command-across-an-input-rule`, `standard--undo-by-pauses-what-is-typed-within-half-a-second-is-one-step`, `standard--undo-remembers-a-hundred-steps-and-a-few-more` and 2 more
 - `rule mark`: `standard--bold-italic-code-strike-and-highlight-typed-in-markdown`, `standard--backspace-right-after-an-input-rule-takes-it-back-and-only-then`, `standard--code-before-the-caret-stops-a-rule-code-after-it-does-not` and 4 more
 - `rule textblock`: `standard--headings-from-and-and-stays-text`, `standard--a-quote-from-and-a-code-block-from-ts-where-return-is-a-newline`, `standard--undo-right-after-a-rule-takes-back-only-the-rule` and 3 more
 - `rule wrap`: `standard--a-bullet-list-from-return-to-the-next-item-return-twice-to-leave-it`, `standard--a-numbered-list-from-1-and-one-that-goes-on-from-2`, `standard--tasks-from-and` and 6 more
@@ -76,7 +76,7 @@ named: the first three, and how many there are.
 - `toggleList`: `standard--block-types-by-key-option-shortcuts-and-shift-digits`, `standard--block-types-by-command`
 - `toggleMark`: `standard--marks-toggled-by-key-on-a-selection-and-switched-on-before-typing`, `standard--a-mark-toggled-on-a-partly-marked-selection-marks-all-of-it`, `standard--marks-and-a-link-by-command-on-a-selection-and-with-only-a-caret` and 1 more
 - `toggleWrap`: `standard--block-types-by-key-option-shortcuts-and-shift-digits`, `standard--a-quote-and-list-levels-by-command-and-out-again`
-- `undo`: `standard--undo-and-redo-by-key-and-command-across-an-input-rule`, `standard--undo-right-after-a-rule-takes-back-only-the-rule`, `standard--undo-by-pauses-what-is-typed-within-half-a-second-is-one-step` and 2 more
+- `undo`: `standard--undo-and-redo-by-key-and-command-across-an-input-rule`, `standard--undo-right-after-a-rule-takes-back-only-the-rule`, `standard--undo-by-pauses-what-is-typed-within-half-a-second-is-one-step` and 3 more
 
 ## Steps of chains
 
@@ -129,13 +129,13 @@ named: the first three, and how many there are.
 - `Mod-Shift-b`: `standard--block-types-by-key-option-shortcuts-and-shift-digits`
 - `Mod-Shift-h`: `standard--marks-toggled-by-key-on-a-selection-and-switched-on-before-typing`
 - `Mod-Shift-s`: `standard--marks-toggled-by-key-on-a-selection-and-switched-on-before-typing`
-- `Mod-Shift-z`: `standard--undo-and-redo-by-key-and-command-across-an-input-rule`, `standard--undo-by-pauses-what-is-typed-within-half-a-second-is-one-step`, `standard--undo-remembers-a-hundred-steps-and-a-few-more` and 1 more
+- `Mod-Shift-z`: `standard--undo-and-redo-by-key-and-command-across-an-input-rule`, `standard--undo-by-pauses-what-is-typed-within-half-a-second-is-one-step`, `standard--undo-remembers-a-hundred-steps-and-a-few-more` and 2 more
 - `Mod-a`: `standard--shift-return-delete-at-a-block-s-end-select-all-and-type`
 - `Mod-b`: `standard--marks-toggled-by-key-on-a-selection-and-switched-on-before-typing`, `standard--a-mark-toggled-on-a-partly-marked-selection-marks-all-of-it`
 - `Mod-e`: `standard--marks-toggled-by-key-on-a-selection-and-switched-on-before-typing`
 - `Mod-i`: `standard--marks-toggled-by-key-on-a-selection-and-switched-on-before-typing`
 - `Mod-y`: `standard--undo-and-redo-by-key-and-command-across-an-input-rule`
-- `Mod-z`: `standard--undo-and-redo-by-key-and-command-across-an-input-rule`, `standard--undo-right-after-a-rule-takes-back-only-the-rule`, `standard--undo-by-pauses-what-is-typed-within-half-a-second-is-one-step` and 2 more
+- `Mod-z`: `standard--undo-and-redo-by-key-and-command-across-an-input-rule`, `standard--undo-right-after-a-rule-takes-back-only-the-rule`, `standard--undo-by-pauses-what-is-typed-within-half-a-second-is-one-step` and 3 more
 - `Shift-ArrowDown`: `standard--blocks-selected-by-keys-grown-shrunk-moved-along-left-with-return-remo`, `standard--blocks-selected-while-someone-else-types-in-them-and-adds-one`
 - `Shift-ArrowUp`: `standard--blocks-selected-by-keys-grown-shrunk-moved-along-left-with-return-remo`
 - `Shift-Enter`: `standard--shift-return-delete-at-a-block-s-end-select-all-and-type`, `standard--shift-return-in-a-code-block-leaves-it`

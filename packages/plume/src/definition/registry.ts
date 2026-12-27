@@ -26,6 +26,7 @@ import { caretOutOfFolds, trailingParagraph } from "../commands/behaviours";
 import { insertAtLine, switchList, toggleQuote, toggleTextblock } from "../commands/blocks";
 import { lineAt, lineBelow, unusedLineBelow } from "../commands/caret-below";
 import { cellText, editCell } from "../commands/cells";
+import { insertReferences } from "../commands/files";
 import {
   backspaceAfterFold,
   command,
@@ -305,6 +306,11 @@ export const STEPS = {
     { node: "node", "whole?": "boolean" },
     (_, { node, whole }, args) => insertReference(node, whole === true, args),
     ["target", "heading", "blockId", "alias"],
+  ),
+  insertReferences: step(
+    { node: "node" },
+    (_, { node }, args) => insertReferences(node, argsOf(args).targets),
+    ["targets"],
   ),
 
   splitItem: step(

@@ -7,6 +7,7 @@ import type { EditorState } from "prosemirror-state";
 import { Step as PMStep } from "prosemirror-transform";
 import type { EditorView } from "prosemirror-view";
 
+import { openForCaret } from "../src/caret-fold";
 import { createEditor } from "../src/editor";
 import { waitingForComposition } from "../src/plugins";
 import { waitFor } from "./wait";
@@ -26,7 +27,7 @@ export type Step =
   | { select: At; to?: At }
   | { paste: string }
   // ProseMirror steps (JSON) from elsewhere, as a collaborator's change.
-  | { remote: unknown[] }
+  | { remote: unknown[]; undoable?: false }
   // A tap on the block at `at`, or on its container `container` deep: a fold row's "unfold", a
   // fold or checkbox button's "toggle".
   | { event: string; at: number; container?: number };
@@ -121,13 +122,20 @@ function browserDefault(view: EditorView, key: string) {
   view.dispatch(tr);
 }
 
-function toPos(state: EditorState, preset: Preset, at: At): number {
+// The blocks as the view shows them: with the containers open that the caret keeps open.
+function modelOf(state: EditorState, preset: Preset): TextModel {
   const model = new TextModel(state.doc, preset.definitions);
+  if (openForCaret(state).length) model.reveal(state.selection.head, "caret");
+  return model;
+}
+
+function toPos(state: EditorState, preset: Preset, at: At): number {
+  const model = modelOf(state, preset);
   return model.toPos(resolveAt(model.blocks, at))!;
 }
 
 function selectionAt(state: EditorState, preset: Preset, anchor: At, head: At): Selection {
-  const model = new TextModel(state.doc, preset.definitions);
+  const model = modelOf(state, preset);
   const a = resolveAt(model.blocks, anchor);
   const h = resolveAt(model.blocks, head);
   if (a.block === h.block && model.kindOf(a.block) === "atom") {
@@ -144,7 +152,7 @@ function selectionAt(state: EditorState, preset: Preset, anchor: At, head: At): 
 
 // The button plainViews draws for the event: a fold row's, a foldable container's, a task's box.
 function tap(view: EditorView, preset: Preset, step: Extract<Step, { event: string }>) {
-  const model = new TextModel(view.state.doc, preset.definitions);
+  const model = modelOf(view.state, preset);
   const block = model.blocks.at(step.at)!;
   const key = step.container === undefined ? block.key : block.containers[step.container]!.key;
   const pos = model.locate(key)!.pos;
@@ -230,7 +238,7 @@ export function webDriver(
       } else if ("remote" in step) {
         const tr = view.state.tr;
         for (const json of step.remote) tr.step(PMStep.fromJSON(schema, json));
-        view.dispatch(tr);
+        view.dispatch(step.undoable === false ? tr.setMeta("addToHistory", false) : tr);
       } else view.pasteText(step.paste);
     },
     outcome: () => ({

@@ -1,11 +1,14 @@
 import type { BlockDefinition, Preset } from "@lydie/plume";
 import type { Mark, Node as PMNode, Schema } from "prosemirror-model";
 import type {
+  Decoration,
   EditorView,
   MarkViewConstructor,
   NodeView,
   NodeViewConstructor,
 } from "prosemirror-view";
+
+import { closeForCaret, isOpenForCaret } from "./caret-fold";
 
 const BLOCK_TAGS: Record<string, string> = {
   paragraph: "p",
@@ -54,7 +57,8 @@ function send(
   const node = pos === undefined ? null : view.state.doc.nodeAt(pos);
   const handler = definition.on?.[name];
   if (!handler || pos === undefined || !node) return;
-  handler({ node, pos, payload: undefined })(view.state, view.dispatch, view);
+  if (name !== "toggle" || !closeForCaret(view, pos))
+    handler({ node, pos, payload: undefined })(view.state, view.dispatch, view);
   view.focus();
 }
 
@@ -80,10 +84,12 @@ function foldable(
   view: EditorView,
   getPos: () => number | undefined,
   definition: Extract<BlockDefinition, { tier: "container" }>,
+  decorations: readonly Decoration[],
 ): NodeView {
   const dom = element(BLOCK_TAGS[node.type.name] ?? "div", node);
   if (node.type.name === "callout") dom.dataset.kind = String(node.attrs.kind ?? "note");
-  const folded = definition.folded?.(node) === true;
+  const forCaret = isOpenForCaret(decorations);
+  const folded = !forCaret && definition.folded?.(node) === true;
   const shown = folded ? Math.min(node.childCount, definition.shownWhenFolded?.(node) ?? 0) : 0;
   if (definition.on?.toggle && node.attrs.fold !== null && node.attrs.fold !== undefined) {
     dom.append(
@@ -107,6 +113,7 @@ function foldable(
   return {
     dom,
     contentDOM,
+    update: (next, drawn) => next.sameMarkup(node) && isOpenForCaret(drawn) === forCaret,
     ignoreMutation: (record) => !contentDOM.contains(record.target),
   };
 }
@@ -121,6 +128,7 @@ function nodeView(
   view: EditorView,
   getPos: () => number | undefined,
   preset: Preset,
+  decorations: readonly Decoration[],
 ): NodeView {
   const name = node.type.name;
   const definition = preset.definitions.blocks[name];
@@ -170,7 +178,7 @@ function nodeView(
     return { dom, contentDOM, ignoreMutation: (record) => record.target === box };
   }
   if (definition?.tier === "container" && (definition.folded || definition.on?.toggle)) {
-    return foldable(node, view, getPos, definition);
+    return foldable(node, view, getPos, definition, decorations);
   }
   const dom = element(BLOCK_TAGS[name] ?? (node.isInline ? "span" : "div"), node);
   if (name === "orderedList" && node.attrs.start !== 1)
@@ -201,7 +209,8 @@ export function plainViews(
   const nodeViews: Record<string, NodeViewConstructor> = {};
   for (const [name, type] of Object.entries(schema.nodes)) {
     if (type.spec.toDOM || type.isText || type === schema.topNodeType) continue;
-    nodeViews[name] = (node, view, getPos) => nodeView(node, view, getPos, preset);
+    nodeViews[name] = (node, view, getPos, decorations) =>
+      nodeView(node, view, getPos, preset, decorations);
   }
   const markViews: Record<string, MarkViewConstructor> = {};
   for (const [name, type] of Object.entries(schema.marks)) {

@@ -722,6 +722,39 @@ const MORE: Base[] = [
     ],
   },
   {
+    name: "several embeds inserted at once land in order, the caret after the last, one undo for all",
+    doc: "one\n\n---\n\n- item\n",
+    steps: [
+      { select: [0, 1], to: [0, 2] },
+      { command: "insertEmbeds", args: { targets: ["1.jpg", "", "a#2.jpg", "3.jpg"] } },
+      { wait: 700 },
+      { type: "x" },
+      { key: "Mod-z" },
+      { key: "Mod-z" },
+      { select: [-1, 2] },
+      { command: "insertEmbeds", args: { targets: ["4.jpg", "5.jpg"] } },
+      { command: "insertEmbeds", args: { targets: ["6.jpg"] } },
+      { command: "insertEmbeds", args: { targets: [] } },
+      { command: "insertEmbeds" },
+    ],
+  },
+  {
+    name: "an embed inserted twice in a row is two, and what follows stays",
+    doc: "one two\n\n---\n",
+    steps: [
+      { select: [0, 3] },
+      { command: "insertEmbed", args: "A" },
+      { command: "insertEmbed", args: "B" },
+      { select: [0, 0] },
+      { command: "insertEmbed", args: "C" },
+      { select: [-1, 0] },
+      { type: "end" },
+      { command: "insertEmbed", args: "D" },
+      { command: "insertEmbed", args: "E" },
+      { type: "x" },
+    ],
+  },
+  {
     name: "a directive, columns and a table by command",
     doc: "one\n\ntwo\n\n\n",
     steps: [
@@ -945,7 +978,37 @@ const MORE: Base[] = [
   {
     name: "a callout typed on a line, in a quote, and with a fold",
     doc: "\n",
-    steps: [{ type: "[!TIP] one" }, { key: "Enter" }, { key: "Enter" }, { type: "> [!note]- " }],
+    steps: [{ type: "[!TIP] one" }, { key: "Enter" }, { key: "Enter" }, { type: "> [!note]- two" }],
+  },
+  {
+    name: "a callout made closed is open in the view while the caret is in it",
+    doc: "\nafter\n",
+    steps: [
+      { select: [0, 0] },
+      { key: "Enter" },
+      { select: [0, 0] },
+      { type: "[!note]- one" },
+      { key: "Enter" },
+      { type: "two" },
+      { select: [-1, 0] },
+      { event: "unfold", at: 0 },
+      { select: [0, 1] },
+      { event: "toggle", at: 0, container: 0 },
+    ],
+  },
+  {
+    name: "a callout made closed: its marker closes it around the caret, Return twice leaves it",
+    doc: "\n",
+    steps: [
+      { type: "> [!tip]- a" },
+      { event: "toggle", at: 0, container: 0 },
+      { event: "unfold", at: 0 },
+      { select: [-1, 0] },
+      { type: "[!tip]- b" },
+      { key: "Enter" },
+      { key: "Enter" },
+      { type: "out" },
+    ],
   },
   {
     name: "marks typed with underscores and one tilde",
@@ -1022,6 +1085,16 @@ function foldable(doc: PMNode): number {
 }
 
 const GRID_KEYS: Base[] = [
+  {
+    name: "embeds inserted from a cell go after the table, and after a selected embed",
+    doc: `${TABLE}\n![[old.png]]\n`,
+    steps: [
+      { select: [2, 1] },
+      { command: "insertEmbeds", args: { targets: ["1.jpg", "2.jpg"] } },
+      { select: [-2, 0], to: [-2, 1] },
+      { command: "insertEmbeds", args: { targets: ["3.jpg"] } },
+    ],
+  },
   {
     name: "arrows with cells selected, and the shortcuts that clear them",
     doc: "| A | B |\n| --- | --- |\n| c | d |\n| e | f |\n\nafter\n",

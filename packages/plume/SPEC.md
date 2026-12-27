@@ -390,7 +390,17 @@ the engine in an editor of their own.
 
 - **`insertReference`** (`node`, `whole`?; reads `target`, `heading`, `blockId`, `alias`): the node in place of the
   selection. An argument that is a text is read as a reference; an object gives the attributes, and with `whole` one
-  with only a `target` is read as text too. Declines without a text for `target`.
+  with only a `target` is read as text too. Declines without a text for `target`. A node in a line goes in as with
+  `insertNode`. After a block, the caret goes in **the line after it**: in the text the insertion split off;
+  else at the start of the block that follows when that is a textblock without `code`; else in a new default block
+  made there. The node put in is never left selected, so the same command again adds a second one.
+- **`insertReferences`** (`node`; reads `targets`): one node for each text in the list `targets` that is not empty, in order,
+  with it as `target` as it is (not read as a reference: a file's name may have a `#`). Declines when none is left.
+  They take no text's place, and leave a selected node where it is: they go in at the selection's end when that is
+  between blocks that take them; else, from the innermost block around it outwards, in place of the block when it is an
+  empty block of the document's default type and its parent takes them there, or else after it when its parent takes
+  them there (so after a table whose cell does not). Declines without a place. The caret goes in the line after the
+  last, as above. All of it is one transaction, so one undo.
 - **`lineIntoPage`** (`request`): declines unless the selection's start is in a line. Asks the host for `request` with
   `{ title }`, the line's trimmed text, and an id (`page1`, `page2`, … in the order a session asks). Asked for the
   same line again while waiting, it only applies.
@@ -522,9 +532,21 @@ The same in every engine, and nothing a definition can change.
 **Undo** is `prosemirror-history`'s, with its defaults as constants: at least 100 steps are kept (the oldest go
 when there are more than 120, down to 100), and a change belongs to the step before it when it comes within 500
 milliseconds and touches what that step changed. A composition is one step however long it takes, and a rule is
-one of its own. A change of the selection alone ends no step; the selection before a step comes back with it. A change
-the host puts in (`transact`) is a step like any other unless its transaction says `addToHistory: false`. With
+one of its own. A change of the selection alone ends no step; the selection before a step comes back with it. With
 collaboration, undo is the Yjs binding's.
+
+**The host's changes** (`transact`) are steps like any other, on purpose: without collaboration the
+person's undo takes them back too. A host that does not want that gives them with `undoable: false`
+(`transact(id, steps, '{"undoable":false}')`, in ProseMirror's terms the meta `addToHistory: false`);
+undo then leaves them alone and goes on with the person's own steps around them.
+
+**A container made closed around the caret** (`[!note]- ` typed, a command, a wrap) is closed in the
+document, as written, and open in the view for as long as an end of the selection is in it: its
+`style.fold` is `open` and its blocks are there to type in. When the selection leaves, it is closed in the
+view too. That is the view's state alone, as a find's is: no step, nothing to undo or save. Its marker
+(`toggle`) closes it at once, with the caret in it. A container that was there before and is closed
+around the caret stays closed. This is the session's, not a built-in's: an editor that draws its own
+folds does it itself (`plume-web` marks the container with a decoration, `isOpenForCaret`).
 
 **Typed text** has the stored marks, else the marks at its place (`ResolvedPos.marks`), or those of the text it
 replaces (`marksAcross`), in each case only the ones the block allows. Text typed right after a deletion has the

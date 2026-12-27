@@ -675,6 +675,23 @@ BASE.push(
     ],
   },
   {
+    name: "undo takes back what the host put in too, unless the host says not to",
+    doc: "one\n\ntwo\n",
+    steps: [
+      { select: [0, 3] },
+      { type: "!" },
+      { wait: 700 },
+      { remote: insert("two", 0, "from the host ") },
+      { key: "Mod-z" },
+      { key: "Mod-Shift-z" },
+      { wait: 700 },
+      { remote: insert("one", 0, "kept "), undoable: false },
+      { key: "Mod-z" },
+      { key: "Mod-z" },
+      { key: "Mod-z" },
+    ],
+  },
+  {
     name: "changes from elsewhere inside and around selected text, then typing over it",
     doc: "one two three\n\nfour\n",
     steps: [

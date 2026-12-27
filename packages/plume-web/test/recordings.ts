@@ -45,7 +45,11 @@ export function stepsOf(script: Recorded): Step[] | null {
         return { composed: recorded.texts as string[] };
       if (recorded.do === "compose") return { compose: recorded.text as string };
       if (recorded.do === "wait") return { wait: recorded.ms as number };
-      if (recorded.do === "remote") return { remote: recorded.steps as unknown[] };
+      if (recorded.do === "remote")
+        return {
+          remote: recorded.steps as unknown[],
+          ...(recorded.undoable === false ? { undoable: false } : {}),
+        };
       if (recorded.do !== "intent") return null;
       const intent = recorded.intent as Json;
       switch (intent.type) {

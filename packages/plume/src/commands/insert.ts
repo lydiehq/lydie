@@ -11,6 +11,7 @@ import type { Names } from "../names";
 import {
   blockTypeApplies,
   caretAfterBlock,
+  caretInLineAt,
   checkedLocally,
   markApplies,
   sameAttrs,
@@ -129,7 +130,21 @@ export function insertReference(type: NodeType, whole: boolean, args: unknown): 
   const alone =
     attrs.heading === undefined && attrs.blockId === undefined && attrs.alias === undefined;
   const parse = typeof args === "string" || (whole && alone);
-  return insertNode(type.create(parse ? parseReference(target) : attrs));
+  const node = type.create(parse ? parseReference(target) : attrs);
+  if (type.isInline) return insertNode(node);
+  // Left selected, it would be what the next one replaces.
+  return (state, dispatch) => {
+    if (!takesBlock(state.selection.$from, type)) return false;
+    if (!dispatch) return true;
+    const tr = state.tr.replaceSelectionWith(node);
+    let end = tr.doc.content.size;
+    tr.steps
+      .at(-1)
+      ?.getMap()
+      .forEach((_from, _to, _newFrom, newTo) => (end = newTo));
+    dispatch(caretInLineAt(tr, end));
+    return true;
+  };
 }
 
 // The caret goes into the block after the one put in, or a new line made there.

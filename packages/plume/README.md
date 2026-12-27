@@ -169,7 +169,7 @@ of type `"fold"`, a button whose tap is the `event` intent `"unfold"`. What it h
 view at all. `style.fold` ("open" or "closed") on a container says to draw a marker; its tap is the
 event `"toggle"`, as a task's checkbox is. Draw by `style.fold`, not by the node's attributes: a
 find opens a fold in the view alone, and so does a reader (`editable: false`), whose taps change
-no document. A selection that ends at offset 1 of a fold's row covers the whole container, at
+no document, and the caret of someone who just made the container closed. A selection that ends at offset 1 of a fold's row covers the whole container, at
 offset 0 none of it. When the caret is in what a fold hides (the callout around it was folded), a
 key that would change the text selects the container instead.
 

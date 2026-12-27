@@ -1,5 +1,5 @@
-export { createHost, createHostParts } from "./host";
-export type { HostConfig } from "./host";
+export { createHost, createHostParts, undoable } from "./host";
+export type { HostConfig, TransactOptions } from "./host";
 export { standardSchema } from "./schema";
 export { Session } from "./session";
 export type { CommandFactory, DecorationInput, Preset, SessionConfig, UndoState } from "./session";

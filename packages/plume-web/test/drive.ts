@@ -70,7 +70,8 @@ export function sessionDriver(schema: Schema, doc: PMNode, preset: Preset): Driv
       } else if ("remote" in step) {
         const tr = session.state.tr;
         for (const json of step.remote) tr.step(PMStep.fromJSON(schema, json));
-        ({ format } = session.transact(tr));
+        const made = step.undoable === false ? tr.setMeta("addToHistory", false) : tr;
+        ({ format } = session.transact(made));
       } else send({ type: "paste", text: step.paste });
       expectInStep(session, view);
     },

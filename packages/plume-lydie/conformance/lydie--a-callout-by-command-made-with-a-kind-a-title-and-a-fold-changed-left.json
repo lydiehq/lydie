@@ -55,24 +55,22 @@
         "blocks": [
           {
             "key": "k4",
-            "type": "fold",
+            "type": "paragraph",
             "attrs": {},
             "containers": [
               {
                 "key": "k3",
                 "type": "callout",
                 "attrs": { "kind": "tip", "title": "T", "fold": "-" },
-                "style": { "fill": "success", "title": "T", "fold": "closed" }
+                "style": { "fill": "success", "title": "T", "fold": "open" }
               }
             ],
             "lead": 0,
-            "kind": "atom",
-            "text": "￼",
+            "kind": "text",
+            "text": "one",
             "runs": [],
             "atoms": [],
-            "code": false,
-            "view": { "kind": "button", "label": "1 hidden block", "event": "unfold" },
-            "label": "1 hidden block"
+            "code": false
           },
           "k2"
         ],
@@ -93,7 +91,7 @@
       "expect": {
         "blocks": [
           {
-            "key": "k5",
+            "key": "k4",
             "type": "paragraph",
             "attrs": {},
             "containers": [
@@ -104,6 +102,36 @@
                 "style": { "fill": "success", "title": "T", "fold": "open" }
               }
             ],
+            "lead": 0,
+            "kind": "text",
+            "text": "one",
+            "runs": [],
+            "atoms": [],
+            "code": false
+          },
+          "k2"
+        ],
+        "selection": {
+          "anchor": { "block": "k4", "offset": 0 },
+          "head": { "block": "k4", "offset": 0 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    },
+    {
+      "do": "intent",
+      "intent": { "type": "command", "name": "callout", "args": { "kind": "tip" } },
+      "expect": {
+        "blocks": [
+          {
+            "key": "k5",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [],
             "lead": 0,
             "kind": "text",
             "text": "one",
@@ -126,14 +154,21 @@
     },
     {
       "do": "intent",
-      "intent": { "type": "command", "name": "callout", "args": { "kind": "tip" } },
+      "intent": { "type": "command", "name": "callout", "args": "warning" },
       "expect": {
         "blocks": [
           {
-            "key": "k6",
+            "key": "k7",
             "type": "paragraph",
             "attrs": {},
-            "containers": [],
+            "containers": [
+              {
+                "key": "k6",
+                "type": "callout",
+                "attrs": { "kind": "warning", "title": null, "fold": null },
+                "style": { "fill": "warning" }
+              }
+            ],
             "lead": 0,
             "kind": "text",
             "text": "one",
@@ -144,8 +179,8 @@
           "k2"
         ],
         "selection": {
-          "anchor": { "block": "k6", "offset": 0 },
-          "head": { "block": "k6", "offset": 0 }
+          "anchor": { "block": "k7", "offset": 0 },
+          "head": { "block": "k7", "offset": 0 }
         },
         "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
         "handled": true,
@@ -156,21 +191,14 @@
     },
     {
       "do": "intent",
-      "intent": { "type": "command", "name": "callout", "args": "warning" },
+      "intent": { "type": "command", "name": "unsetCallout" },
       "expect": {
         "blocks": [
           {
             "key": "k8",
             "type": "paragraph",
             "attrs": {},
-            "containers": [
-              {
-                "key": "k7",
-                "type": "callout",
-                "attrs": { "kind": "warning", "title": null, "fold": null },
-                "style": { "fill": "warning" }
-              }
-            ],
+            "containers": [],
             "lead": 0,
             "kind": "text",
             "text": "one",
@@ -195,40 +223,10 @@
       "do": "intent",
       "intent": { "type": "command", "name": "unsetCallout" },
       "expect": {
-        "blocks": [
-          {
-            "key": "k9",
-            "type": "paragraph",
-            "attrs": {},
-            "containers": [],
-            "lead": 0,
-            "kind": "text",
-            "text": "one",
-            "runs": [],
-            "atoms": [],
-            "code": false
-          },
-          "k2"
-        ],
+        "blocks": ["k8", "k2"],
         "selection": {
-          "anchor": { "block": "k9", "offset": 0 },
-          "head": { "block": "k9", "offset": 0 }
-        },
-        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
-        "handled": true,
-        "requests": [],
-        "composing": null,
-        "ruled": null
-      }
-    },
-    {
-      "do": "intent",
-      "intent": { "type": "command", "name": "unsetCallout" },
-      "expect": {
-        "blocks": ["k9", "k2"],
-        "selection": {
-          "anchor": { "block": "k9", "offset": 0 },
-          "head": { "block": "k9", "offset": 0 }
+          "anchor": { "block": "k8", "offset": 0 },
+          "head": { "block": "k8", "offset": 0 }
         },
         "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
         "handled": false,
@@ -245,7 +243,7 @@
         "head": { "block": "k2", "offset": 0 }
       },
       "expect": {
-        "blocks": ["k9", "k2"],
+        "blocks": ["k8", "k2"],
         "selection": {
           "anchor": { "block": "k2", "offset": 0 },
           "head": { "block": "k2", "offset": 0 }
@@ -262,14 +260,14 @@
       "intent": { "type": "command", "name": "setCallout" },
       "expect": {
         "blocks": [
-          "k9",
+          "k8",
           {
-            "key": "k11",
+            "key": "k10",
             "type": "paragraph",
             "attrs": {},
             "containers": [
               {
-                "key": "k10",
+                "key": "k9",
                 "type": "callout",
                 "attrs": { "kind": "note", "title": null, "fold": null },
                 "style": { "fill": "info" }
@@ -296,8 +294,8 @@
           }
         ],
         "selection": {
-          "anchor": { "block": "k11", "offset": 0 },
-          "head": { "block": "k11", "offset": 0 }
+          "anchor": { "block": "k10", "offset": 0 },
+          "head": { "block": "k10", "offset": 0 }
         },
         "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
         "handled": true,
@@ -311,20 +309,20 @@
       "intent": { "type": "command", "name": "setCallout", "args": { "kind": "danger" } },
       "expect": {
         "blocks": [
-          "k9",
+          "k8",
           {
-            "key": "k13",
+            "key": "k12",
             "type": "paragraph",
             "attrs": {},
             "containers": [
               {
-                "key": "k10",
+                "key": "k9",
                 "type": "callout",
                 "attrs": { "kind": "note", "title": null, "fold": null },
                 "style": { "fill": "info" }
               },
               {
-                "key": "k12",
+                "key": "k11",
                 "type": "callout",
                 "attrs": { "kind": "danger", "title": null, "fold": null },
                 "style": { "fill": "danger" }
@@ -340,8 +338,8 @@
           "k2"
         ],
         "selection": {
-          "anchor": { "block": "k13", "offset": 0 },
-          "head": { "block": "k13", "offset": 0 }
+          "anchor": { "block": "k12", "offset": 0 },
+          "head": { "block": "k12", "offset": 0 }
         },
         "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
         "handled": true,
