@@ -1161,6 +1161,34 @@ describe("shell", () => {
     expect(start).not.toBe("/slow/here");
   });
 
+  test("the first screen waits for the focused page's data, and no longer than its limit", async () => {
+    let ready = () => {};
+    const slow = definePlugin({
+      id: "test-slow",
+      name: "Slow pages",
+      activate(ctx) {
+        ctx.views.register({
+          path: "/slow/:id",
+          component: () => null,
+          preload: () => new Promise<void>((resolve) => (ready = resolve)),
+        });
+      },
+    });
+    const { host } = await setup({ plugins: [slow], holdMs: 0 });
+    host.app.open("/slow/a");
+
+    let shown = false;
+    void host.firstScreen(5000).then(() => (shown = true));
+    // Proves it is not shown while the page's data is still coming.
+    await settle(120);
+    expect(shown).toBe(false);
+    ready();
+    await waitFor(() => shown);
+
+    host.app.open("/slow/b");
+    await host.firstScreen(50);
+  });
+
   test("while a page is held, the focused tab says where it is going", async () => {
     let ready = () => {};
     const slow = definePlugin({

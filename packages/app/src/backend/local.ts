@@ -625,6 +625,7 @@ export function createLocalBackend(options: LocalBackendOptions): LocalBackend {
         return saving;
       },
     },
+    pendingReads: () => registry.loading(),
     async close() {
       offEvents?.();
       await blobCollection?.stop();

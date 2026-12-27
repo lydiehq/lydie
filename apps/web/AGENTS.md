@@ -234,13 +234,16 @@ through `CollabApi.prefetch`. Test: `warm-bodies.test.ts`.
   database 35 ms, 3,000 notes in about 230 ms of which 25 ms: the rest is the folder's scan, about
   65 µs a note (one `getFile()` each). The database alone, which is all the browser opened before
   its workspace was a folder, is the lower bound.
+- The app first renders transparent over the boot frame and is shown once its first screen has
+  its data (`Host.firstScreen`, 600 ms at most; `Boot`'s `ready.shown` in `src/boot-state.ts`), so
+  a reload paints the sidebar, the tabs and the page in one frame. The boot frame goes then.
 - `public/theme.js` (head) applies the saved theme before the first paint; light by default. It
   reads the settings plugin's key (`lydie:plugin:settings:appearance.theme`), then its name before
   plugins had storage of their own.
 - `public/boot-shell.js` (after `#root`) paints the shell's frame (window background and content
   card, at the saved sidebar width) before any module loads, so a reload never shows a blank page.
-  It mirrors `LydieApp`'s geometry: keep them in step. `src/boot-shell.ts` removes it once the app,
-  an error or another page renders; the loading label fades in only after 1.5 s.
+  It mirrors `LydieApp`'s geometry: keep them in step. `src/boot-shell.ts` removes it once the app is
+  shown, or an error or another page renders; the loading label fades in only after 1.5 s.
 - Both are classic same-origin scripts, not inline: the desktop CSP forbids inline scripts.
 - Vendor chunks (`vite.config.ts`, LYD-226): `react`, `editor` (ProseMirror/TipTap), `markdown`
   (micromark/mdast) and `powersync` split out of the entry, so a deploy that changes only the app

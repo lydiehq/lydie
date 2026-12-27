@@ -308,6 +308,7 @@ export async function createRemoteBackend(
       },
     },
     ...(options.documents ? { documents: options.documents } : {}),
+    pendingReads: () => registry.loading(),
     async close() {
       offHistory();
       offStatus();

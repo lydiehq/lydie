@@ -412,5 +412,8 @@ export type Backend = {
   // Folder vaults in Electron only: edit through the file bridge, so changes made on disk merge
   // into an open editor live. Absent elsewhere.
   readonly documents?: BackendDocuments;
+  // How many running live queries have no first result yet. The host shows a window once its
+  // first screen has none.
+  pendingReads?(): number;
   close(): Promise<void>;
 };

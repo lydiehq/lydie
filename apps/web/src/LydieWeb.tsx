@@ -48,6 +48,9 @@ export function LydieWeb() {
       .then((host) => {
         if (cancelled) return;
         send({ type: "ready", host });
+        void host.firstScreen().then(() => {
+          if (!cancelled) send({ type: "shown" });
+        });
         if (EMBED && window.parent !== window) {
           window.parent.postMessage({ type: "lydie:embed-ready" }, "*");
         }
@@ -77,9 +80,13 @@ export function LydieWeb() {
     };
   }, []);
 
+  const covered =
+    boot_.state === "loading" ||
+    boot_.state === "updating" ||
+    (boot_.state === "ready" && !boot_.shown);
   useEffect(() => {
-    if (boot_.state !== "loading" && boot_.state !== "updating") removeBootShell();
-  }, [boot_.state]);
+    if (!covered) removeBootShell();
+  }, [covered]);
 
   // Opening takes a second or two. Much longer means another tab holds the database and has
   // stopped answering (it is frozen, asleep or stuck): only reloading the tabs frees it.
@@ -158,5 +165,11 @@ export function LydieWeb() {
       </div>
     );
   }
-  return <LydieApp host={boot_.host} banner={<HostedBanner />} />;
+  // Transparent rather than hidden: the app lays out, focuses, measures and takes input as it
+  // will when shown.
+  return (
+    <div style={boot_.shown ? undefined : { opacity: 0 }}>
+      <LydieApp host={boot_.host} banner={<HostedBanner />} />
+    </div>
+  );
 }
