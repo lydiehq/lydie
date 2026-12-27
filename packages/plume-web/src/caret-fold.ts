@@ -44,7 +44,8 @@ function follow(tr: Transaction, open: readonly number[], definitions: Definitio
       if (!node || !isFolded(node, definitions)) return false;
       return [anchor, head].some((at) => pos < at && at < pos + node.nodeSize);
     });
-  if (tr.selection instanceof TextSelection) {
+  // Not when a page is loaded, nor for what someone else made: only what the person did.
+  if (tr.selection instanceof TextSelection && tr.getMeta("addToHistory") !== false) {
     const hidden = hiding(tr.selection, definitions).filter((pos) => !kept.includes(pos));
     if (hidden.length && !wasThere(tr, hidden[0]!)) kept.push(...hidden);
   }

@@ -661,7 +661,7 @@
       "type": "array",
       "items": {
         "type": "string",
-        "enum": ["cells", "headingIntoLine", "linkOverSelection"]
+        "enum": ["cells", "headingIntoLine", "linkOverSelection", "markWritten"]
       }
     },
     "decorations": {

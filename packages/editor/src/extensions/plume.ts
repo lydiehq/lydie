@@ -233,6 +233,10 @@ const PLUME_RULES = new Set([
   "image",
 ]);
 
+// Marks and links in pasted text are the preset's too (`markWritten`): run after it, TipTap's own rules
+// would find more in what it left.
+const PLUME_PASTES = new Set(["link", "bold", "italic", "strike", "code", "highlight"]);
+
 // TipTap bindings taken out, by extension: all of them, or the keys listed.
 const PLUME_KEYS: Record<string, "all" | string[]> = {
   bold: "all",
@@ -395,9 +399,10 @@ export function toPlume<T extends AnyExtension>(extension: T): T {
   const name = extension.name;
   const commands = PLUME_COMMANDS[name];
   const keys = PLUME_KEYS[name];
-  if (!PLUME_RULES.has(name) && !keys && !commands) return extension;
+  if (!PLUME_RULES.has(name) && !PLUME_PASTES.has(name) && !keys && !commands) return extension;
   return extension.extend({
     ...(PLUME_RULES.has(name) ? { addInputRules: () => [] } : {}),
+    ...(PLUME_PASTES.has(name) ? { addPasteRules: () => [] } : {}),
     ...(keys
       ? {
           addKeyboardShortcuts() {

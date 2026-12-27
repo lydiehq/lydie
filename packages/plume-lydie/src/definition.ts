@@ -414,7 +414,7 @@ export function lydieBehaviour({
     keys: allKeys,
     track: standard.track,
     always: ["trailingParagraph", "caretOutOfFolds", "pendingPages", "unusedLineBelow"],
-    paste: ["headingIntoLine", "linkOverSelection"],
+    paste: ["linkOverSelection", "markWritten"],
     decorations: [
       ...standard.decorations,
       { group: "threads", by: "host" },

@@ -1,14 +1,18 @@
 // What replay.ts drives: a recording opened in prosemirror-view, its steps other than keys
 // and typing, and what the editor holds.
+import type { Node as PMNode } from "prosemirror-model";
 import { Selection } from "prosemirror-state";
 
 import { waitingForComposition } from "../src/plugins";
-import type { Recorded, RunsOf } from "../test/recordings";
-import { webDriver } from "../test/web";
-import type { Step } from "../test/web";
+import type { Recorded, Run, RunsOf } from "../test/recordings";
+import { driverOf, webDriver } from "../test/web";
+import type { Mounted, Step } from "../test/web";
 
 // The runs of the recordings this page is asked to open.
 let runsOf: RunsOf;
+// An editor other than Plume's own (createEditor).
+type Mount = (doc: PMNode, run: Run) => Promise<Mounted>;
+let mount: Mount | null = null;
 let web: ReturnType<typeof webDriver> | null = null;
 let clock = Date.UTC(2026, 0, 1);
 let handled = false;
@@ -17,10 +21,13 @@ Date.now = () => clock;
 addEventListener("keydown", (event) => (handled = event.defaultPrevented));
 
 const page = {
-  open(script: Recorded, run: number) {
+  async open(script: Recorded, index: number) {
     web?.destroy();
-    const { schema, preset } = runsOf(script)[run]!;
-    web = webDriver(schema, schema.nodeFromJSON(script.doc), preset);
+    web = null;
+    const run = runsOf(script)[index]!;
+    const { schema, preset } = run;
+    const doc = schema.nodeFromJSON(script.doc);
+    web = mount ? driverOf(await mount(doc, run)) : webDriver(schema, doc, preset);
     web.view.focus();
   },
   // A second apart, so each step is its own undo step.
@@ -45,13 +52,28 @@ const page = {
     }
     dom.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: held }));
   },
+  // Goes on from the engine's document and selection, after a difference that is known.
+  adopt(outcome: { doc: unknown; selection: unknown }) {
+    const { view } = web!;
+    const { schema } = view.state;
+    const doc = schema.nodeFromJSON(outcome.doc);
+    const all = view.state.tr.replaceWith(0, view.state.doc.content.size, doc.content);
+    view.dispatch(all.setMeta("addToHistory", false).setMeta("preventAutolink", true));
+    try {
+      page.select(outcome.selection);
+    } catch {
+      // A kind of selection this editor does not have: the next step makes its own.
+    }
+    view.focus();
+  },
   outcome: () => JSON.stringify(web!.outcome()),
   settled: () => !web!.view.composing && !waitingForComposition(web!.view),
 };
 
 export type ReplayPage = typeof page;
 
-export function installReplay(runs: RunsOf) {
+export function installReplay(runs: RunsOf, own?: Mount) {
   runsOf = runs;
+  mount = own ?? null;
   Object.assign(window, { replay: page });
 }

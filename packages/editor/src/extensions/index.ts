@@ -169,7 +169,13 @@ export function createLydieExtensions(options: LydieExtensionsOptions = {}): Any
       table: { resizable: false, cellMinWidth: MIN_TABLE_COLUMN_WIDTH, View: LydieTableView },
     }),
     Image,
-    Link.configure({ openOnClick: false, autolink: true, defaultProtocol: "https" }),
+    // An address pasted over a selection is the preset's (`linkOverSelection`).
+    Link.configure({
+      openOnClick: false,
+      autolink: true,
+      linkOnPaste: false,
+      defaultProtocol: "https",
+    }),
     Highlight,
     CodeBlock,
     Callout,

@@ -11,8 +11,8 @@ import type { Browser, CDPSession, Page } from "playwright";
 import { sessionDriver } from "../test/drive";
 import { recorded } from "../test/read-recordings";
 import { stepsOf } from "../test/recordings";
-import type { RunsOf } from "../test/recordings";
-import type { Step } from "../test/web";
+import type { Recorded, RunsOf } from "../test/recordings";
+import type { Outcome, Step } from "../test/web";
 import type { ReplayPage } from "./replay-page";
 
 declare const replay: ReplayPage;
@@ -20,16 +20,41 @@ declare const replay: ReplayPage;
 const ENGINES = { chromium, firefox, webkit };
 const engine = (process.env.BROWSER ?? "chromium") as keyof typeof ENGINES;
 
+// The parts of two outcomes that are not the same, short enough to read.
+function apart(expected: object, got: object): string {
+  const [a, b] = [expected, got] as Record<string, unknown>[];
+  return Object.keys(a!)
+    .filter((part) => !Bun.deepEquals(a![part], b![part]))
+    .map((part) => {
+      const [want, have] = [JSON.stringify(a![part]), JSON.stringify(b![part])];
+      let from = 0;
+      while (want[from] === have[from]) from++;
+      const cut = (text: string) => text.slice(Math.max(0, from - 60), from + 140);
+      return `  ${part}\n    engine …${cut(want)}\n    web    …${cut(have)}`;
+    })
+    .join("\n");
+}
+
 // `root`: the package whose e2e/index.html installs the same runs (`installReplay`).
 export function replayInBrowser(options: {
   root: string;
   dir: string;
+  // What is changed in them for this editor (null: not for it).
+  adapt?: (script: Recorded) => Recorded | null;
   runsOf: RunsOf;
   // The schema the tests of input methods are on.
   blankSchema: string;
+  // Also whole blocks selected and HTML pasted (`stepsOf`).
+  more?: boolean;
+  // Differences that are known, by the test and its step: the replay goes on from what the engine
+  // has. One that is not there fails, and so does one that is no longer a difference.
+  known?: (test: string, browser: string) => ReadonlySet<number>;
+  // What the editor has in the engine's words, where it has its own for the same.
+  same?: (outcome: Outcome, engine: Outcome) => Outcome;
 }) {
-  const { root, dir, runsOf, blankSchema } = options;
-  const scripts = recorded(dir);
+  const { root, dir, runsOf, blankSchema, more, known, same = (outcome) => outcome } = options;
+  const { adapt = (script) => script } = options;
+  const scripts = recorded(dir).flatMap((script) => adapt(script) ?? []);
   let server: Bun.Subprocess;
   let browser: Browser;
   let page: Page;
@@ -100,15 +125,18 @@ export function replayInBrowser(options: {
   }
 
   // The browser tells the editor of a caret it moved a moment later.
-  async function outcomeLike(expected: string) {
+  async function outcomeLike(engineHas: Outcome) {
+    const expected = JSON.stringify(engineHas);
     await page
-      .waitForFunction((wanted) => replay.outcome() === wanted, expected, { timeout: 1500 })
+      .waitForFunction((wanted) => replay.outcome() === wanted, expected, {
+        timeout: known ? 400 : 1500,
+      })
       .catch(() => {});
-    return JSON.parse(await page.evaluate(() => replay.outcome())) as unknown;
+    return same(JSON.parse(await page.evaluate(() => replay.outcome())) as Outcome, engineHas);
   }
 
   for (const script of scripts) {
-    const steps = stepsOf(script);
+    const steps = stepsOf(script, more);
     // One that differs may leave the page: WebKit goes back on a Backspace nothing takes.
     if (!steps || script.differs) continue;
     for (const [index, { name, schema, preset }] of runsOf(script).entries()) {
@@ -117,6 +145,9 @@ export function replayInBrowser(options: {
         const session = sessionDriver(schema, schema.nodeFromJSON(script.doc), preset);
         await page.evaluate(([s, i]) => replay.open(s, i), [script, index] as const);
         const start = Date.UTC(2026, 0, 1);
+        const expectedHere = known?.(script.name, engine);
+        const met: number[] = [];
+        const unknown: string[] = [];
         try {
           for (const [at, step] of steps.entries()) {
             setSystemTime(start + at * 1000);
@@ -135,9 +166,19 @@ export function replayInBrowser(options: {
                 await page.evaluate((json) => replay.select(json), outcome.selection);
             }
             const expected = JSON.parse(JSON.stringify(outcome)) as object;
-            const got = (await outcomeLike(JSON.stringify(outcome))) as object;
-            expect({ step: at, ...got }).toEqual({ step: at, ...expected });
+            const got = (await outcomeLike(outcome)) as object;
+            if (!expectedHere) {
+              expect({ step: at, ...got }).toEqual({ step: at, ...expected });
+              continue;
+            }
+            if (Bun.deepEquals(got, expected)) continue;
+            if (expectedHere.has(at)) met.push(at);
+            else unknown.push(`step ${at} ${JSON.stringify(step)}\n${apart(expected, got)}`);
+            await page.evaluate((value) => replay.adopt(value), outcome);
           }
+          if (!expectedHere) return;
+          if (unknown.length) throw new Error(`Not in the ledger:\n${unknown.join("\n")}`);
+          expect(met, "steps the ledger has that differ").toEqual([...expectedHere]);
         } finally {
           setSystemTime();
           session.destroy();

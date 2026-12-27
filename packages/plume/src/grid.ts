@@ -722,7 +722,7 @@ function rowsWithoutCells({ content }: Slice): boolean {
 // The grid's paste: null where it leaves the paste to the preset.
 export function pasteIntoTable(
   state: EditorState,
-  clip: { text: string | null; fragment: Slice | null },
+  clip: { text: string | null; fragment: Slice | null; own?: boolean },
 ): Transaction | null {
   const { selection, schema } = state;
   const $cell = selectionCell(state);

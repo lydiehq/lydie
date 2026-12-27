@@ -47,6 +47,8 @@ const waiting = new WeakSet<EditorView>();
 // The plain text of the paste under way (from transformPastedText to handlePaste): handlePaste
 // pastes it the Session's way, while plugins asked before it see a real slice.
 const plainPaste = new WeakMap<EditorView, string>();
+// Those whose HTML a ProseMirror editor wrote.
+const ownPaste = new WeakSet<EditorView>();
 
 // What prosemirror-view makes of plain text by default (a paragraph per line, in the marks
 // around), without the DOM; the text itself in code.
@@ -128,7 +130,6 @@ export function plumePlugins(preset: Preset, options: PlumeOptions = {}): Plugin
       },
       props: {
         handleKeyDown(view, event) {
-          if (event.keyCode === INPUT_METHOD) emptyCells(view);
           const { ruled } = plumeKey.getState(view.state)!;
           if (ruled && keyNames(event, mac)[0] === "Backspace") {
             view.dispatch(undoInputRule(view.state, ruled));
@@ -166,6 +167,8 @@ export function plumePlugins(preset: Preset, options: PlumeOptions = {}): Plugin
         transformPastedHTML: pasting
           ? (html, view) => {
               plainPaste.delete(view);
+              if (html.includes("data-pm-slice")) ownPaste.add(view);
+              else ownPaste.delete(view);
               return html;
             }
           : undefined,
@@ -177,7 +180,11 @@ export function plumePlugins(preset: Preset, options: PlumeOptions = {}): Plugin
               const { state } = view;
               const clip =
                 text === undefined
-                  ? { text: event.clipboardData?.getData("text/plain") || null, fragment: slice }
+                  ? {
+                      text: event.clipboardData?.getData("text/plain") || null,
+                      fragment: slice,
+                      own: ownPaste.has(view),
+                    }
                   : { text, fragment: null };
               const tr =
                 preset.paste?.(state, clip) ?? (text === undefined ? null : pasteText(state, text));
@@ -190,6 +197,10 @@ export function plumePlugins(preset: Preset, options: PlumeOptions = {}): Plugin
             }
           : undefined,
         handleDOMEvents: {
+          keydown(view, event) {
+            if (event.keyCode === INPUT_METHOD) emptyCells(view);
+            return false;
+          },
           // Without such a key before it (WebKit's comes after).
           compositionstart(view) {
             emptyCells(view);

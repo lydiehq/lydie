@@ -83,7 +83,7 @@ import {
 } from "../commands/keys";
 import type { SelectedBlocks } from "../commands/keys";
 import { insertPage, lineIntoPage, pendingPages, respond } from "../commands/pages";
-import { headingIntoLine, linkOverSelection } from "../commands/paste";
+import { headingIntoLine, linkOverSelection, pasteAndMark } from "../commands/paste";
 import { TURN_INTO_TYPES } from "../commands/turn-into";
 import type { TurnIntoType } from "../commands/turn-into";
 import type { EventContext } from "../define";
@@ -577,4 +577,5 @@ export const PASTE: Record<
     const link = names.mark(state.schema, "link");
     return link ? linkOverSelection(link, state, text, fragment) : null;
   },
+  markWritten: (state, clip, names) => pasteAndMark(names, state, clip),
 };

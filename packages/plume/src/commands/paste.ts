@@ -2,7 +2,9 @@ import { Fragment, Slice } from "prosemirror-model";
 import type { MarkType, ResolvedPos } from "prosemirror-model";
 import type { EditorState, Transaction } from "prosemirror-state";
 
-import type { Names } from "../names";
+import { addressesIn } from "../addresses";
+import type { MarkRole, Names } from "../names";
+import { pasteSlice, pasteText } from "../paste";
 
 function inLine(names: Names, $pos: ResolvedPos): boolean {
   if (!names.is($pos.parent, "paragraph") || $pos.depth < 2) return false;
@@ -35,11 +37,7 @@ export function headingIntoLine(
   return line && state.tr.replaceSelection(line);
 }
 
-// TipTap's Link on paste: a URL pasted over a selection links the selection and leaves its
-// text. TipTap finds URLs with linkifyjs; this takes a scheme, `www.` or a bare domain.
-const URL =
-  /^(?:[a-z][a-z\d+.-]*:\/\/\S+|www\.\S+\.\S+|[a-z\d-]+(?:\.[a-z\d-]+)*\.[a-z]{2,}(?:[/?#]\S*)?)$/i;
-
+// TipTap's Link on paste: an address pasted over a selection links the selection and leaves its text.
 export function linkOverSelection(
   link: MarkType,
   state: EditorState,
@@ -51,11 +49,90 @@ export function linkOverSelection(
   let pasted = "";
   if (fragment) fragment.content.forEach((node) => (pasted += node.textContent));
   else pasted = text ?? "";
-  if (!URL.test(pasted)) return null;
-  const href = /^[a-z][a-z\d+.-]*:/i.test(pasted) ? pasted : `https://${pasted}`;
+  const [address] = addressesIn(pasted);
+  const all = address?.from === 0 && address.to === pasted.length;
+  const local = /^localhost(?::\d+)?(?:[/?#]\S*)?$/i.test(pasted);
+  if (!all && !local) return null;
+  const href = all ? address.href : `https://${pasted}`;
   const tr = state.tr;
   for (const range of selection.ranges) {
     tr.addMark(range.$from.pos, range.$to.pos, link.create({ href }));
+  }
+  return tr;
+}
+
+// TipTap's paste rules: what marks look like in Markdown, at the start of what was pasted into a
+// block or after a space. Group 1 goes, group 2 stays, marked. In TipTap's order, which matters for one in another.
+const WRITTEN: [role: MarkRole, pattern: RegExp][] = [
+  ["highlight", /(?:^|\s)(==(?!\s+==)([^=]+)==(?!\s+==))/g],
+  ["code", /(?<!`)(`([^`]+)`)(?!`)/g],
+  ["strike", /(?:^|\s)(~~(?!\s+~~)([^~]+)~~(?!\s+~~))/g],
+  ["italic", /(?:^|\s)(\*(?!\s+\*)([^*]+)\*(?!\s+\*))/g],
+  ["italic", /(?:^|\s)(_(?!\s+_)([^_]+)_(?!\s+_))/g],
+  ["bold", /(?:^|\s)(\*\*(?!\s+\*\*)([^*]+)\*\*(?!\s+\*\*))/g],
+  ["bold", /(?:^|\s)(__(?!\s+__)([^_]+)__(?!\s+__))/g],
+];
+
+// The parts of `tr`'s document that it put in, by the block they are in: [start, text].
+function pastedLines(tr: Transaction): [start: number, text: string][] {
+  let from = tr.doc.content.size;
+  let to = 0;
+  tr.mapping.maps.forEach((map, index) => {
+    const after = tr.mapping.slice(index + 1);
+    map.forEach((_from, _to, start, end) => {
+      from = Math.min(from, after.map(start, -1));
+      to = Math.max(to, after.map(end, 1));
+    });
+  });
+  const lines: [number, string][] = [];
+  if (from >= to) return lines;
+  tr.doc.nodesBetween(from, to, (node, pos) => {
+    if (!node.isTextblock) return !node.isInline;
+    if (node.type.spec.code) return false;
+    const start = Math.max(from, pos + 1);
+    const end = Math.min(to, pos + 1 + node.content.size);
+    if (start < end)
+      lines.push([start, node.textBetween(start - pos - 1, end - pos - 1, undefined, "\uFFFC")]);
+    return false;
+  });
+  return lines;
+}
+
+// `headingIntoLine` or the default paste, and then, in what came from another app: addresses become links, and marks written
+// as in Markdown marks. One step to undo, as on the web.
+export function pasteAndMark(
+  names: Names,
+  state: EditorState,
+  clip: { text: string | null; fragment: Slice | null; own?: boolean },
+): Transaction | null {
+  const tr = clip.fragment
+    ? (headingIntoLine(names, state, clip.fragment) ?? pasteSlice(state, clip.fragment))
+    : clip.text
+      ? pasteText(state, clip.text)
+      : null;
+  if (!tr || clip.own) return tr;
+  const { schema } = state;
+  const link = names.mark(schema, "link");
+  if (link)
+    for (const [start, text] of pastedLines(tr))
+      for (const { from, to, href } of addressesIn(text))
+        if (tr.doc.resolve(start).parent.type.allowsMarkType(link))
+          tr.addMark(start + from, start + to, link.create({ href }));
+  for (const [role, pattern] of WRITTEN) {
+    const type = names.mark(schema, role);
+    if (!type) continue;
+    // From the last on, so that the places before stay.
+    for (const [start, text] of pastedLines(tr).reverse()) {
+      if (!tr.doc.resolve(start).parent.type.allowsMarkType(type)) continue;
+      for (const match of [...text.matchAll(pattern)].reverse()) {
+        const [whole, written, inside] = match as unknown as [string, string, string];
+        const at = start + match.index + whole.length - written.length;
+        const edge = (written.length - inside.length) / 2;
+        const end = at + written.length;
+        tr.delete(end - edge, end).delete(at, at + edge);
+        tr.addMark(at, at + inside.length, type.create());
+      }
+    }
   }
   return tr;
 }

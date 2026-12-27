@@ -32,4 +32,5 @@ replaySuite(join(import.meta.dir, "../conformance"), runsOf, [
   "punctuation a keyboard rewrites: an ellipsis, a full stop for two spaces, quotes",
   "text beside a composition removed by someone else",
   "the block a composition is in moved into a quote by someone else",
+  "what is pasted into code or copied in the editor keeps its characters",
 ]);

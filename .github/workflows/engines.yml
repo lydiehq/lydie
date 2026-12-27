@@ -153,6 +153,12 @@ jobs:
         if: ${{ !cancelled() }}
         working-directory: packages/plume-lydie
         run: bun run test:e2e
+      # The editor of the web app, with every extension around the preset: its differences from the phone
+      # are in packages/editor/e2e/ledger.json, and any other fails.
+      - name: Lydie's web editor
+        if: ${{ !cancelled() }}
+        working-directory: packages/editor
+        run: bun run test:e2e
       # The demo's view, an adapter like a phone's; only Chromium has an input method to drive.
       - name: The demo's adapter
         if: ${{ !cancelled() && matrix.browser == 'chromium' }}

@@ -52,6 +52,25 @@ const HTML = [
   '<img src="https://a.co/i.png">',
 ];
 
+const TEXT = [
+  "**b** c",
+  "a **b** c",
+  "a**b**c",
+  "**a**\n**b**",
+  "***x***",
+  "**a *b* c**",
+  "*a* **b**",
+  "_i_ snake_case_name 2*3*4",
+  "~~s~~ ==h== `c`",
+  "`**x**` **`y`**",
+  "https://a.co. (www.b.co)",
+  "https://a.co/x_y_z?q=a,b#c me@d.co mailto:me@d.co",
+  "a.co file.md node.js readme.txt 1.2.3 192.168.0.1 localhost:3000",
+  "javascript:alert(1)",
+  "**https://a.co**",
+  "[a](https://b.co)",
+];
+
 const CONTENT: Record<string, JSONContent> = {
   "a paragraph in a paragraph": box("paragraph", p("x")),
   "paragraphs in a list": box("bulletList", p("x"), p("y")),
@@ -67,20 +86,25 @@ const CONTENT: Record<string, JSONContent> = {
   "bold in code": box("codeBlock", { ...text("x"), marks: [{ type: "bold" }] }),
 };
 
-function onTheWeb(block: JSONContent, at: number, html: string): unknown {
+function onTheWeb(block: JSONContent, at: number, clip: { html?: string; text?: string }): unknown {
   const editor = new Editor({
     extensions: createLydieExtensions(),
     content: { type: "doc", content: [block] },
   });
   const { view } = editor;
   view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, at)));
-  view.pasteHTML(html);
+  if (clip.html) view.pasteHTML(clip.html);
+  else view.pasteText(clip.text!);
   const json: unknown = view.state.doc.toJSON();
   editor.destroy();
   return json;
 }
 
-function onThePhone(block: JSONContent, at: number, clip: { html?: string; fragment?: unknown }) {
+function onThePhone(
+  block: JSONContent,
+  at: number,
+  clip: { html?: string; text?: string; fragment?: unknown },
+) {
   const session = new Session({
     ...lydiePreset(schema, { fold: "editor", tables: "grid", mac: true }),
     ...lydieClipboard(schema),
@@ -109,7 +133,15 @@ for (const [place, [block, at]] of Object.entries(PLACES)) {
     for (const html of HTML)
       expect({ html, doc: onThePhone(block, at, { html }) }).toEqual({
         html,
-        doc: onTheWeb(block, at, html),
+        doc: onTheWeb(block, at, { html }),
+      });
+  });
+
+  test(`plain text pasted into ${place}`, () => {
+    for (const text of TEXT)
+      expect({ text, doc: onThePhone(block, at, { text }) }).toEqual({
+        text,
+        doc: onTheWeb(block, at, { text }),
       });
   });
 
@@ -117,7 +149,7 @@ for (const [place, [block, at]] of Object.entries(PLACES)) {
     for (const [name, content] of Object.entries(CONTENT))
       expect({ name, doc: onThePhone(block, at, { fragment: [content] }) }).toEqual({
         name,
-        doc: onTheWeb(block, at, copied(content)),
+        doc: onTheWeb(block, at, { html: copied(content) }),
       });
   });
 }

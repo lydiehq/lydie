@@ -168,3 +168,12 @@ test.each([
     expectInStep(session, view);
   }
 });
+
+test("the line a page gets at its end at the first tap is nothing to undo", () => {
+  const { session, view, caret } = open("one\n\n- two\n");
+  caret(1, 1);
+  expect(session.state.doc.childCount).toBe(3);
+  expect(view.last?.format.canUndo).toBe(false);
+  view.type("x");
+  expect(view.last?.format.canUndo).toBe(true);
+});

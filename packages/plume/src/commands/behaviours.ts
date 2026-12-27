@@ -21,7 +21,11 @@ export function trailingParagraph(names: Names, schema: Schema): Plugin | null {
     appendTransaction(transactions, _old, state) {
       if (transactions.some((tr) => tr.getMeta("skipTrailingNode"))) return null;
       if (!key.getState(state)) return null;
-      return state.tr.insert(state.doc.content.size, type.create());
+      const tr = state.tr.insert(state.doc.content.size, type.create());
+      // A page that came without one gets it at the first tap: nothing the person did, to undo.
+      return transactions.some(({ docChanged }) => docChanged)
+        ? tr
+        : tr.setMeta("addToHistory", false);
     },
   });
 }

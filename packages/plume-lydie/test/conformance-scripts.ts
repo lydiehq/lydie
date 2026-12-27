@@ -760,6 +760,62 @@ const MORE: Base[] = [
     steps: [{ select: [1, 2], to: [0, 0] }, { key: "Enter" }, { type: "new" }, { key: "Mod-z" }],
   },
   {
+    name: "Markdown's marks pasted as text become marks, and undo takes all of it back",
+    doc: "\nend\n",
+    steps: [
+      { key: "Enter" },
+      { select: [0, 0] },
+      { paste: "**b** _i_ ~~s~~ ==h== `c` a**b**c *x *y" },
+      { type: "!" },
+      { key: "Mod-z" },
+      { key: "Mod-z" },
+      { paste: "**a *b* c**\n`**d**`" },
+      { type: "e" },
+    ],
+  },
+  {
+    name: "addresses pasted as text become links, but nothing that only looks like one",
+    doc: "see it\n",
+    steps: [
+      { select: [0, 4], to: [0, 4] },
+      { paste: "https://a.co/x_y_z. (www.b.co) c.co/d?e=1 me@f.co" },
+      { select: [0, 0] },
+      { paste: "node.js 1.2.3 e.g. this javascript:alert(1) " },
+      { select: [0, 0], to: [0, 4] },
+      { paste: "g.co" },
+    ],
+  },
+  {
+    name: "what is pasted into code or copied in the editor keeps its characters",
+    doc: "```\nx\n```\n\nend\n",
+    steps: [
+      { select: [0, 1] },
+      { paste: "**b** https://a.co" },
+      { select: [1, 0] },
+      { fragment: { content: [p("**b** a.co ")], openStart: 1, openEnd: 1 } },
+      { html: '<p data-pm-slice="1 1 []">_i_ </p>', text: "_i_" },
+      { html: "<p>_i_ <b>and</b> c.co </p>", text: "_i_ and c.co" },
+    ],
+  },
+  {
+    name: "typing after Escape selected the block",
+    doc: "one\n\ntwo\n",
+    steps: [{ select: [0, 1] }, { key: "Escape" }, { type: "x" }, { type: "y" }],
+  },
+  {
+    name: "addresses typed, ended by a space or by Return",
+    doc: "\nend\n",
+    steps: [
+      { key: "Enter" },
+      { select: [0, 0] },
+      { type: "see a.co " },
+      { type: "https://b.co" },
+      { key: "Enter" },
+      { type: "me@c.co " },
+      { type: "https://d.co/e. " },
+    ],
+  },
+  {
     name: "a position that is nowhere in the document, or where no line can be, is refused",
     doc: "> [!note]- T\n> one\n\ntwo\n",
     steps: [

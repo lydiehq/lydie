@@ -19,6 +19,8 @@ from the preset, what stays here and why, and where the two editors differ.
   selects (`extendBlocks`).
 - The line below a container's last block, for arrows and clicks (`lineAt`, `closedEnds`), the
   trailing paragraph, and the caret kept out of a closed toggle.
+- Markdown's marks and addresses in what is pasted (`markWritten`, `linkOverSelection`), instead of TipTap's
+  paste rules and `linkOnPaste`.
 - Plain-text paste, and a heading pasted into a list item's, to-do's, quote's or toggle's line
   (`headingAsLine`).
 - Toolbar state (`editorFormat`), "Turn into", wiki link and embed text (`parseWikiLink`,

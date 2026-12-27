@@ -61,7 +61,8 @@ export function sessionDriver(schema: Schema, doc: PMNode, preset: Preset): Driv
       } else if ("command" in step) send({ type: "command", name: step.command, args: step.args });
       else if ("select" in step) {
         const anchor = resolveAt(view.blocks, step.select);
-        send({ type: "select", anchor, head: step.to ? resolveAt(view.blocks, step.to) : anchor });
+        const head = step.to ? resolveAt(view.blocks, step.to) : anchor;
+        send({ type: "select", anchor, head, ...(step.blocks ? { blocks: true } : {}) });
       } else if ("event" in step) {
         const block = view.blocks.at(step.at)!;
         const key =
@@ -72,7 +73,8 @@ export function sessionDriver(schema: Schema, doc: PMNode, preset: Preset): Driv
         for (const json of step.remote) tr.step(PMStep.fromJSON(schema, json));
         const made = step.undoable === false ? tr.setMeta("addToHistory", false) : tr;
         ({ format } = session.transact(made));
-      } else send({ type: "paste", text: step.paste });
+      } else if ("html" in step) send({ type: "paste", text: step.text, html: step.html });
+      else send({ type: "paste", text: step.paste });
       expectInStep(session, view);
     },
     outcome: () => ({

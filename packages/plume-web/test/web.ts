@@ -1,5 +1,5 @@
 // Drives a preset in prosemirror-view, in happy-dom and in a browser's page (e2e/page.ts).
-import { CellSelection, formatState, TextModel } from "@lydie/plume";
+import { BlockSelection, CellSelection, formatState, TextModel } from "@lydie/plume";
 import type { FormatState, Point, Preset } from "@lydie/plume";
 import type { Node as PMNode, Schema } from "prosemirror-model";
 import { NodeSelection, Selection, TextSelection } from "prosemirror-state";
@@ -24,8 +24,10 @@ export type Step =
   | { wait: number }
   | { key: string; times?: number }
   | { command: string; args?: unknown }
-  | { select: At; to?: At }
+  // `blocks`: whole blocks, as by their handles.
+  | { select: At; to?: At; blocks?: true }
   | { paste: string }
+  | { html: string; text: string }
   // ProseMirror steps (JSON) from elsewhere, as a collaborator's change.
   | { remote: unknown[]; undoable?: false }
   // A tap on the block at `at`, or on its container `container` deep: a fold row's "unfold", a
@@ -134,7 +136,21 @@ function toPos(state: EditorState, preset: Preset, at: At): number {
   return model.toPos(resolveAt(model.blocks, at))!;
 }
 
-function selectionAt(state: EditorState, preset: Preset, anchor: At, head: At): Selection {
+function blocksAt(state: EditorState, preset: Preset, anchor: At, head: At): Selection {
+  const [a, h] = [toPos(state, preset, anchor), toPos(state, preset, head)];
+  const around = BlockSelection.around(state.doc, Math.min(a, h), Math.max(a, h))!;
+  return a <= h ? around : new BlockSelection(state.doc, around.headBlock, around.anchorBlock);
+}
+
+type CellsBetween = (doc: PMNode, anchor: number, head: number) => Selection | null;
+
+function selectionAt(
+  state: EditorState,
+  preset: Preset,
+  anchor: At,
+  head: At,
+  cellsBetween: CellsBetween,
+): Selection {
   const model = modelOf(state, preset);
   const a = resolveAt(model.blocks, anchor);
   const h = resolveAt(model.blocks, head);
@@ -142,7 +158,7 @@ function selectionAt(state: EditorState, preset: Preset, anchor: At, head: At): 
     return NodeSelection.create(state.doc, model.locate(a.block)!.pos);
   }
   // A drag from one cell into another selects cells (prosemirror-tables' mouse handling).
-  const cells = CellSelection.across(state.doc, model.toPos(a)!, model.toPos(h)!);
+  const cells = cellsBetween(state.doc, model.toPos(a)!, model.toPos(h)!);
   if (cells) return cells;
   const $a = state.doc.resolve(toPos(state, preset, anchor));
   const $h = state.doc.resolve(toPos(state, preset, head));
@@ -151,7 +167,8 @@ function selectionAt(state: EditorState, preset: Preset, anchor: At, head: At): 
 }
 
 // The button plainViews draws for the event: a fold row's, a foldable container's, a task's box.
-function tap(view: EditorView, preset: Preset, step: Extract<Step, { event: string }>) {
+function tap(mounted: Mounted, preset: Preset, step: Extract<Step, { event: string }>) {
+  const { view } = mounted;
   const model = modelOf(view.state, preset);
   const block = model.blocks.at(step.at)!;
   const key = step.container === undefined ? block.key : block.containers[step.container]!.key;
@@ -161,10 +178,27 @@ function tap(view: EditorView, preset: Preset, step: Extract<Step, { event: stri
     step.event === "unfold"
       ? ":scope > .plume-fold .plume-unfold"
       : ":scope > .plume-fold-toggle, :scope > input[type=checkbox]";
-  const target = dom.querySelector<HTMLElement>(selector);
+  const target = mounted.button
+    ? mounted.button(dom, step.event)
+    : dom.querySelector<HTMLElement>(selector);
   if (!target) throw new Error(`no button for "${step.event}" on ${dom.outerHTML.slice(0, 120)}`);
   target.click();
 }
+
+// An editor on the page, as the driver needs it.
+export type Mounted = {
+  view: EditorView;
+  // Which blocks the page has, for the places in a recording.
+  preset: Preset;
+  // What its toolbar shows, where that is another preset's.
+  format?: () => FormatState;
+  command: (name: string, args?: unknown) => boolean;
+  destroy: () => void;
+  // The button in a node's element that a tap is for, where they are not plainViews'.
+  button?: (dom: HTMLElement, event: string) => HTMLElement | null;
+  // Its own kind of selected cells.
+  cellsBetween?: CellsBetween;
+};
 
 export function webDriver(
   schema: Schema,
@@ -174,7 +208,20 @@ export function webDriver(
   const element = document.createElement("div");
   document.body.append(element);
   const editor = createEditor(element, { schema, doc, preset, mac: true });
-  const { view } = editor;
+  return driverOf({
+    ...editor,
+    preset,
+    destroy() {
+      editor.destroy();
+      element.remove();
+    },
+  });
+}
+
+export function driverOf(mounted: Mounted): Driver & { view: EditorView } {
+  const { view, preset } = mounted;
+  const { schema } = view.state;
+  const cellsBetween = mounted.cellsBetween ?? CellSelection.across;
 
   // A character as prosemirror-view hands it over: from a DOM change inside one textblock
   // (readDOMChange), or from keypress when the selection spans blocks or is a node.
@@ -228,27 +275,28 @@ export function webDriver(
         }
         view.dom.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
         await waitFor(() => !waitingForComposition(view));
-      } else if ("command" in step) editor.command(step.command, step.args);
+      } else if ("command" in step) mounted.command(step.command, step.args);
       else if ("select" in step) {
-        const selection = selectionAt(view.state, preset, step.select, step.to ?? step.select);
+        const { select, to = select } = step;
+        const selection = step.blocks
+          ? blocksAt(view.state, preset, select, to)
+          : selectionAt(view.state, preset, select, to, cellsBetween);
         if (!selection.eq(view.state.selection))
           view.dispatch(view.state.tr.setSelection(selection));
       } else if ("event" in step) {
-        tap(view, preset, step);
+        tap(mounted, preset, step);
       } else if ("remote" in step) {
         const tr = view.state.tr;
         for (const json of step.remote) tr.step(PMStep.fromJSON(schema, json));
         view.dispatch(step.undoable === false ? tr.setMeta("addToHistory", false) : tr);
-      } else view.pasteText(step.paste);
+      } else if ("html" in step) view.pasteHTML(step.html);
+      else view.pasteText(step.paste);
     },
     outcome: () => ({
       doc: view.state.doc.toJSON(),
       selection: view.state.selection.toJSON(),
-      format: formatState(view.state, preset),
+      format: mounted.format?.() ?? formatState(view.state, preset),
     }),
-    destroy() {
-      editor.destroy();
-      element.remove();
-    },
+    destroy: mounted.destroy,
   };
 }

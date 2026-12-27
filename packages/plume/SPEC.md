@@ -509,7 +509,8 @@ its block the caret is.
 `always` keeps something true after every change, in this order, again until nothing changes:
 
 - **`trailingParagraph`**: after a change, a document whose last child is not the top node's default block gets an
-  empty one at its end.
+  empty one at its end. A page that came without one
+  gets it at the first change of anything, and then it is no step to undo.
 - **`caretOutOfFolds`**: after a change or a new selection of the person's, a caret in a block that a closed toggle
   hides goes to the end of the toggle's line. Not after a change that is no undo step.
 - **`pendingPages`**: keeps the places `respond` needs. Without it `lineIntoPage` and `insertPage` ask in vain.
@@ -539,8 +540,20 @@ same (`packages/editor/src/paste-parity.test.ts`). HTML opens as `Slice.maxOpen`
   over places already taken by another leaves them to that one.
 - **`headingIntoLine`**: a single heading pasted into a paragraph that is the first child of an item, a quote or a
   toggle goes in as its text.
-- **`linkOverSelection`**: with text selected, a pasted address (a scheme and `://`, `www.`, or a bare domain, nothing
-  else around it) puts the mark with the role `link` on the selection, `https://` before one without a scheme.
+- **`linkOverSelection`**: with text selected, a pasted text that is all one **address** (or `localhost`, with a port or
+  path) puts the mark with the role `link` on the selection.
+- **`markWritten`**: `headingIntoLine` or the default, and then, in the text that went into each block without `code`,
+  first addresses get the mark with the role `link`, and then marks written as in Markdown become marks: what is
+  between the signs keeps its text and gets the mark, the signs go. In this order, each on what the one before
+  left, `\s` or the start of the pasted text before them (but for code): `==highlight==`, `` `code` ``, `~~strike~~`,
+  `*italic*`, `_italic_`, `**bold**`, `__bold__` (the patterns are `WRITTEN` in `src/commands/paste.ts`). Not in content copied
+  in a ProseMirror editor: a `fragment`, or HTML with `data-pm-slice`. All of it is one step to undo.
+
+An **address** (`src/addresses.ts`) begins where no letter or digit is before it and is one of: `http`, `https`, `ftp`, `ftps`
+with `://`, or `mailto:`, up to the next space; a mail address; a name with dots, whose last part is in
+`src/top-level-domains.json`, with a port and what follows a `/`, `?` or `#`. It ends in no quote, bracket or
+`. , : ; ! ?`, but for a closing bracket whose opening one is in it. Without a scheme the link is to `https://`, or
+`mailto:`.
 
 `decorations` lists the groups the page may have. `find` and `placeholder` are the engine's; the host sets the
 others by name. `syntax` may name the `node` whose text is coloured and the attribute with its `language`. A

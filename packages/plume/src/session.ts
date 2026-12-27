@@ -61,10 +61,10 @@ export type Preset = {
   // replace them when spread over a preset: list both.
   plugins?: Plugin[];
   // Tried before the default paste. `fragment` is what was copied as ProseMirror content, `text`
-  // the plain text; either may be missing.
+  // the plain text; either may be missing. `own`: it was copied in a ProseMirror editor.
   paste?: (
     state: EditorState,
-    clip: { text: string | null; fragment: Slice | null },
+    clip: { text: string | null; fragment: Slice | null; own?: boolean },
   ) => Transaction | null;
   // HTML from the pasteboard as content, for a `paste` with `html` and no `fragment`
   // (`htmlClipboard` in `@lydie/plume/html` reads it without a DOM); null leaves the text.
@@ -906,9 +906,10 @@ export class Session {
           ? this.config.parseHTML(html)
           : null
         : readFragment(schema, fragment);
-    const own = this.config.paste?.(state, { text: text ?? null, fragment: slice });
-    if (own) {
-      this.apply(own);
+    const own = Boolean(slice) && (!html || html.includes("data-pm-slice"));
+    const tried = this.config.paste?.(state, { text: text ?? null, fragment: slice, own });
+    if (tried) {
+      this.apply(tried);
       return true;
     }
     if (slice) {

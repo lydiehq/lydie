@@ -469,6 +469,13 @@ dragging blocks with the handle beside another block:
 
 ## Tests
 
+`bun run test:e2e` (`BROWSER=webkit` for the other engine) replays the phone's recordings
+(`packages/plume-lydie/conformance`) in this editor in a real browser, every extension of this package
+around the preset, and compares document, selection and toolbar with the engine after each step. A
+difference passes only if `e2e/ledger.json` has it with a reason (`accepted`, or `toFix` when one side is to
+change), and an entry that no longer differs fails too. Extensions the app's plugins add (links, mentions,
+threads, vim, file drop) are not in it.
+
 `bun test`; `extensions/notion-shortcuts.test.ts` (every Notion key and typing rule; presses keys
 through `handleKeyDown`, since TipTap's `keyboardShortcut` command keeps only document steps, not
 selection changes, and always returns true); `test/setup.ts` (preloaded via `bunfig.toml`) registers happy-dom, which is enough for

@@ -2194,7 +2194,7 @@
     "outdent"
   ],
   "always": ["trailingParagraph", "caretOutOfFolds", "pendingPages", "unusedLineBelow"],
-  "paste": ["cells", "headingIntoLine", "linkOverSelection"],
+  "paste": ["cells", "linkOverSelection", "markWritten"],
   "decorations": [
     {
       "group": "find",

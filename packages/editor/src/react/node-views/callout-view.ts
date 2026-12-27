@@ -1,5 +1,8 @@
+import { closeForCaret, isOpenForCaret } from "@lydie/plume-web";
 import type { NodeViewRenderer } from "@tiptap/core";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
+import { Selection } from "@tiptap/pm/state";
+import type { Transaction } from "@tiptap/pm/state";
 
 import { calloutLabel } from "../../extensions/callout";
 import type { CalloutAttrs } from "../../extensions/callout";
@@ -111,6 +114,19 @@ const toggleView: NodeViewRenderer = ({ editor, node: initial, getPos }) => {
   };
 };
 
+// The caret in what a fold hides has nowhere to be drawn and its keys do nothing: it goes on after
+// the callout, or before it when nothing follows.
+function caretOutOf(tr: Transaction, pos: number): Transaction {
+  const node = tr.doc.nodeAt(pos);
+  const end = pos + (node?.nodeSize ?? 0);
+  const { from, to } = tr.selection;
+  if (to <= pos || from >= end || (from <= pos && to >= end)) return tr;
+  const outside =
+    Selection.findFrom(tr.doc.resolve(end), 1, true) ??
+    Selection.findFrom(tr.doc.resolve(pos), -1, true);
+  return outside ? tr.setSelection(outside) : tr;
+}
+
 // A callout: a title row (icon, editable title, fold toggle) over the editable content. A plain
 // ProseMirror node view, not a React one: TipTap's React node views move their content element in a
 // ref callback that reads the DOM selection, which forces a layout per block on open.
@@ -118,6 +134,8 @@ export const calloutView: NodeViewRenderer = (props) => {
   if ((props.node.attrs as CalloutAttrs).kind === TOGGLE_KIND) return toggleView(props);
   const { editor, node: initial, getPos } = props;
   let node = initial;
+  let forCaret = isOpenForCaret(props.decorations);
+  const isFolded = () => !forCaret && (node.attrs as CalloutAttrs).fold === "closed";
   const dom = document.createElement("div");
   dom.dataset.type = "callout";
   const header = document.createElement("div");
@@ -144,13 +162,23 @@ export const calloutView: NodeViewRenderer = (props) => {
     );
   };
   title.addEventListener("input", () => setAttrs({ title: title.value || null }));
-  fold.addEventListener("click", () =>
-    setAttrs({ fold: (node.attrs as CalloutAttrs).fold === "closed" ? "open" : "closed" }),
-  );
+  // The focus stays in the text, so the keys go on working after a fold.
+  fold.addEventListener("mousedown", (event) => event.preventDefault());
+  fold.addEventListener("click", () => {
+    const pos = getPos();
+    if (typeof pos !== "number") return;
+    const { view } = editor;
+    if (closeForCaret(view, pos)) view.dispatch(caretOutOf(view.state.tr, pos));
+    else if (isFolded()) setAttrs({ fold: "open" });
+    else {
+      const tr = view.state.tr.setNodeMarkup(pos, undefined, { ...node.attrs, fold: "closed" });
+      view.dispatch(caretOutOf(tr, pos));
+    }
+  });
 
   const render = (next: ProseMirrorNode) => {
     const attrs = next.attrs as CalloutAttrs;
-    const folded = attrs.fold === "closed";
+    const folded = isFolded();
     dom.dataset.kind = attrs.kind;
     dom.dataset.folded = String(folded);
     title.placeholder = calloutLabel({ kind: attrs.kind, title: null });
@@ -167,11 +195,12 @@ export const calloutView: NodeViewRenderer = (props) => {
   return {
     dom,
     contentDOM: content,
-    update(next) {
+    update(next, decorations) {
       if (next.type !== node.type || (next.attrs as CalloutAttrs).kind === TOGGLE_KIND) {
         return false;
       }
       node = next;
+      forCaret = isOpenForCaret(decorations);
       render(next);
       return true;
     },

@@ -15,6 +15,7 @@
   },
   "scripts": {
     "test": "bun test",
+    "test:e2e": "bun test --timeout 60000 ./e2e/*.e2e.ts",
     "typecheck": "bun check"
   },
   "dependencies": {

@@ -1,0 +1,99 @@
+{
+  "about": "How Lydie's web editor differs from the engine the phone has, as e2e/recordings.e2e.ts finds it by replaying the recordings: a step that differs and is in neither list fails, and so does one here that no longer differs. `accepted` stays so, for the reason given. `toFix` is a disagreement: the reason names both sides and what is proposed.",
+  "replayed": 159,
+  "notDriven": [
+    {
+      "reason": "Autocorrection: a phone's keyboard replaces a word by itself, away from the caret. No driver can make a desktop browser do it.",
+      "recordings": [
+        "a word corrected after the caret, in an item, with the caret staying in its word",
+        "a word corrected after the caret leaves the caret before it",
+        "an autocorrection in the middle of a word leaves the caret where the view put it",
+        "autocorrections: a word before the caret, in an item, a heading and a quote",
+        "autocorrections in a cell, before and after the caret",
+        "autocorrections keep the marks of the word they replace",
+        "punctuation a keyboard rewrites: an ellipsis, a full stop for two spaces, quotes"
+      ]
+    },
+    {
+      "reason": "A composition left open while something else happens: the driver's input method commits at the end of each step. prosemirror-view keeps such a composition itself, and its own tests cover that.",
+      "recordings": [
+        "a composition ends where it is when blocks are selected or the caret goes elsewhere",
+        "a composition in a callout while someone else writes in it and folds another",
+        "a slow composition is one step to undo",
+        "changes from elsewhere during a composition: another block, before it, after it",
+        "changes from elsewhere in the table a composition is in, and with cells selected",
+        "text beside a composition removed by someone else",
+        "the block a composition is in moved into a quote by someone else"
+      ]
+    },
+    {
+      "reason": "Content on the clipboard as ProseMirror JSON, which only the phone's pasteboard has: the web has HTML. src/paste-parity.test.ts pastes the same content in both.",
+      "recordings": [
+        "cells pasted into a table with short rows, which get their missing cells",
+        "pasted content that the schema does not allow is put right",
+        "what is pasted into code or copied in the editor keeps its characters"
+      ]
+    },
+    {
+      "reason": "Tables drawn as one object with a sheet for a cell. The web, and the phone app today, draw them as grids.",
+      "recordings": [
+        "a table as one object: a cell of two paragraphs edited, one with an image refused",
+        "a table as one object, a cell edited through editCell",
+        "a table from the lines beside it: selected by Backspace and Delete"
+      ]
+    },
+    {
+      "reason": "A folder's page may have an image inside a line. The web editor's schema has images as blocks and refuses the page.",
+      "recordings": ["objects: a divider selected and removed, an image in a line"]
+    }
+  ],
+  "accepted": [
+    {
+      "reason": "Mod-k at a caret in a link: the phone opens its link editor. On the web a bare caret leaves the key to the app's command palette (plugins/links), so nothing is selected.",
+      "steps": {
+        "Mod-k asks to edit a link, Mod-Enter beside a wiki link asks to open it": [1]
+      }
+    },
+    {
+      "reason": "prosemirror-tables gives short rows their missing cells as soon as the page is open; the engine does when cells are pasted. No page the apps write has short rows.",
+      "steps": {
+        "Tab past the last cell of a table whose last row is short": [0, 1, 2]
+      }
+    }
+  ],
+  "toFix": [
+    {
+      "reason": "Typing with blocks selected. Phone: the text replaces them. Web: nothing happens (BlockSelect). Proposed: the phone does as the web, so that a stray key deletes nothing. The second step is undo, which then has nothing to take back.",
+      "steps": {
+        "blocks selected by their handles, and typing over them": [1, 2]
+      }
+    },
+    {
+      "reason": "Typing after Escape selected a block. Phone: the text replaces the block. Web: it goes to the block's end (EscapeSelectsBlock). Proposed: one rule for both, the one above.",
+      "steps": {
+        "typing after Escape selected the block": [2]
+      }
+    },
+    {
+      "reason": "A callout closed with the caret in it. Phone: the caret stays, hidden. Web: it goes to the next text outside (callout-view). Proposed: the phone does as the web.",
+      "steps": {
+        "a callout made closed is open in the view while the caret is in it": [9],
+        "a callout made closed: its marker closes it around the caret, Return twice leaves it": [1],
+        "a closed callout shows a fold row, tapping it unfolds, the marker folds again": [1]
+      }
+    },
+    {
+      "reason": "Addresses typed. Web (TipTap's autolink): a.co and me@c.co become links too, and Return ends one as a space does. Phone: only https:// and www. before a space. Proposed: the phone does as the web, as it now does for pasting.",
+      "steps": {
+        "addresses typed, ended by a space or by Return": [2, 4, 5]
+      }
+    },
+    {
+      "reason": "Spaces at the edges of pasted HTML. Phone: the space after a copied phrase stays, one that would begin a line goes. Web: the other way round, so words run together. Proposed: the web does as the phone.",
+      "steps": {
+        "HTML pasted: a Google Docs line into a paragraph, a list after it": [1],
+        "HTML pasted: an image inside a paragraph splits it": [1]
+      }
+    }
+  ]
+}

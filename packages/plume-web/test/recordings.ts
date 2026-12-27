@@ -17,8 +17,9 @@ export type Recorded = {
 };
 
 // The recording's steps as the drivers take them, or null when prosemirror-view has no part in
-// one. A block named by id is found by its place in what the view held before the step.
-export function stepsOf(script: Recorded): Step[] | null {
+// one. A block named by id is found by its place in what the view held before the step. `more`: also
+// whole blocks selected and HTML pasted, for an editor that has its own way of both.
+export function stepsOf(script: Recorded, more = false): Step[] | null {
   let held = new Map<string, Json>();
   const order = (blocks: (Json | string)[]) => {
     const list = blocks.map((block) => (typeof block === "string" ? held.get(block)! : block));
@@ -66,13 +67,16 @@ export function stepsOf(script: Recorded): Step[] | null {
         case "command":
           return intent.block ? null : { command: intent.name as string, args: intent.args };
         case "select":
-          return intent.blocks
-            ? null
-            : { select: at(intent.anchor as Json), to: at(intent.head as Json) };
+          if (intent.blocks && !more) return null;
+          return {
+            select: at(intent.anchor as Json),
+            to: at(intent.head as Json),
+            ...(intent.blocks ? { blocks: true } : {}),
+          };
         case "paste":
-          return intent.html === undefined && intent.fragment === undefined
-            ? { paste: intent.text as string }
-            : null;
+          if (intent.fragment !== undefined) return null;
+          if (intent.html === undefined) return { paste: intent.text as string };
+          return more ? { html: intent.html as string, text: intent.text as string } : null;
         case "event": {
           // The taps plainViews draws a button for.
           if (intent.name !== "unfold" && intent.name !== "toggle") return null;
