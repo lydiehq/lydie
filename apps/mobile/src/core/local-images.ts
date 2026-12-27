@@ -34,8 +34,6 @@ export type PhotoStore = {
   add(image: NewImage): Promise<Attachment>;
   // One that did not get into the page after all: nothing of it stays.
   remove(id: string): Promise<void>;
-  // Told the names of files a server would not take. Absent where there is no server.
-  onRefused?(listener: (filename: string) => void): () => void;
 };
 
 export type LocalImages = {

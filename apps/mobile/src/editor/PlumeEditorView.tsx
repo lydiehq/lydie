@@ -45,6 +45,8 @@ type Props = {
   onTypeahead?: (typeahead: Typeahead | null) => void;
   onFind?: (report: FindReport) => void;
   onFindAsked?: () => void;
+  // Images pasted into the text, as files.
+  onPasteImages?: (uris: string[]) => void;
   style?: StyleProp<ViewStyle>;
 };
 
@@ -66,6 +68,7 @@ export function PlumeEditorView({
   onTypeahead,
   onFind,
   onFindAsked,
+  onPasteImages,
   style,
 }: Props) {
   const native = useRef<NativeRef>(null);
@@ -196,6 +199,8 @@ export function PlumeEditorView({
       }}
       onFind={({ nativeEvent }) => onFind?.(nativeEvent.report)}
       onFindAsked={() => onFindAsked?.()}
+      pastesImages={onPasteImages !== undefined}
+      onPasteImages={({ nativeEvent }) => onPasteImages?.(nativeEvent.uris)}
       onError={({ nativeEvent }) => {
         probeHooks()?.error(nativeEvent.message);
         onError?.(nativeEvent.message);

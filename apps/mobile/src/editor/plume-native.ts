@@ -86,6 +86,8 @@ type NativeProps = {
   ) => void;
   onFind: (event: NativeSyntheticEvent<{ report: FindReport }>) => void;
   onFindAsked: () => void;
+  pastesImages: boolean;
+  onPasteImages: (event: NativeSyntheticEvent<{ uris: string[] }>) => void;
   onError: (event: NativeSyntheticEvent<{ id: string; message: string }>) => void;
   onState: (event: NativeSyntheticEvent<PlumeState>) => void;
   onScrolled: (event: NativeSyntheticEvent<{ y: number; end: number }>) => void;

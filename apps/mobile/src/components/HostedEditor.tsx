@@ -84,6 +84,8 @@ export function HostedEditor({ ref, documentId, body, editable, framed }: Hosted
       onYjs={({ nativeEvent }) => attached.current?.received(nativeEvent)}
       onFind={({ nativeEvent }) => framed.onFind(nativeEvent.report)}
       onFindAsked={framed.onFindAsked}
+      pastesImages={framed.onPasteImages !== undefined}
+      onPasteImages={({ nativeEvent }) => framed.onPasteImages?.(nativeEvent.uris)}
       onError={({ nativeEvent }) => {
         probeHooks()?.error(nativeEvent.message);
         console.error("Editor:", nativeEvent.message);

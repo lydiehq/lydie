@@ -62,6 +62,10 @@ final class CellTextView: UITextView {
     override var undoManager: UndoManager? { editor?.textView.undoManager }
 
     override func paste(_ sender: Any?) { editor?.pasteFromPasteboard() }
+    override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+        if action == #selector(paste(_:)) { return isEditable && editor?.textView.canPaste == true }
+        return super.canPerformAction(action, withSender: sender)
+    }
     override func copy(_ sender: Any?) { editor?.copy(cut: false) }
     override func cut(_ sender: Any?) { editor?.copy(cut: true) }
 }

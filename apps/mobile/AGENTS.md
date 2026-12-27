@@ -43,6 +43,7 @@ src/components/property/  a page's properties: the rows above its text, and the 
 src/editor/               the editor's native side: WebView, toolbar, protocol
 editor-web/               the editor's page (Vite, one HTML file), the only web code
 modules/plume/            the native editor as an Expo module (iOS): a thin wrapper around PlumeKit
+modules/photos/           photos made ready for a page, and the document scanner (iOS)
 modules/capture/          quick actions that start the app, and photos as JPEG (iOS)
 targets/                  the share extension and the widgets, plain Swift (@bacons/apple-targets)
 plugins/                  Expo config plugins
@@ -451,15 +452,18 @@ was not yet written to the database.
   `core/insert-menu.ts`: the web's `/` list and its Turn into kinds, held to them by a test.
 - Find: `core/page-find.ts` is the bar's state, the engine does the finding. The page's menu reaches the
   open page through `findable`.
-- Photos are not switched on: `photoSources` is empty until the native module `LydiePhotos`, the engine
-  command `insertEmbeds` and, for hosted pages, `photos` in `hosted-workspace.ts` exist. The rest is there:
-  `core/photos.ts`. The system's picker needs no permission. Every image goes through the
-  `LydiePhotos` module, which turns it upright, scales it down and leaves its place behind; without the
-  module no photos are offered. Several go in with one `insertEmbeds`, and when the page no longer takes
-  them their attachments are removed again.
+- Photos: `core/photos.ts`, off until a phone has run the native parts (`PHOTOS_ON`), and until the engine
+  has the command `insertEmbeds`. The system's picker needs no permission. Every image goes through
+  `modules/photos` (`LydiePhotos`), which turns it upright, scales it down and leaves its place behind.
+  Several go in with one command, and when the page no longer takes them their attachments are removed again.
+  Images pasted into the text come as files (`onPasteImages`) and go the same way.
 - Hosted photos (`core/hosted-photos.ts`) are kept in a folder of the account, which is also sync's `blob`:
   its upload queue sends them, offline ones later. They show from this phone until sent; the next start
-  removes the files that were.
+  removes the files that were. One the server refused stays under `refused`, which `UploadLine` shows with
+  its reason and "Try again".
+- Mod-f without a caret: `modules/plume/ios/FindKey.swift` watches the hardware keyboard itself, since UIKit
+  gives keys only to a first responder.
+- "Delete" is the native view's own (`PlumeEditor.deleteBlock`): it selects the block, then deletes.
 
 ## Covers and local images
 

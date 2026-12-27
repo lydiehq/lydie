@@ -46,4 +46,5 @@ export const ACTION_SYMBOLS: Record<BlockAction["id"], Symbol> = {
   duplicate: { ios: "plus.square.on.square", android: "content_copy" },
   moveUp: { ios: "arrow.up", android: "arrow_upward" },
   moveDown: { ios: "arrow.down", android: "arrow_downward" },
+  delete: { ios: "trash", android: "delete" },
 };

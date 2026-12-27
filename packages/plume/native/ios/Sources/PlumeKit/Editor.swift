@@ -85,6 +85,12 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
     public var onError: ((String) -> Void)?
     // An unfinished `[[query` or `/query` before the caret, as the person types; nil when it ends.
     public var onTypeahead: ((Typeahead?) -> Void)?
+    // How a find is going, each time that changes; nil once there is none.
+    public var onFind: ((FindStatus?) -> Void)?
+    // Mod-f in the page. Without it the key is UIKit's.
+    public var onFindAsked: (() -> Void)?
+    // Images pasted, as files that are the app's from then on. Without it images are not pasted.
+    public var onPasteImages: (([URL]) -> Void)?
     public private(set) var typeahead: Typeahead?
     // Shown on an empty page, in its first line, and on the empty line being typed in. The engine is told
     // as a page opens.
@@ -175,6 +181,7 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
         }
         textView.onSelectAll = { [weak self] in self?.finishOpening() }
         textView.onKey = { [weak self] name in self?.hardwareKey(name) ?? false }
+        textView.takesImages = { [weak self] in self?.onPasteImages != nil }
         textView.onPaste = { [weak self] in self?.pasteFromPasteboard() }
         textView.onCopy = { [weak self] cut in self?.copy(cut: cut) }
         textView.onFormat = { [weak self] name in self?.command(name) }
@@ -231,7 +238,9 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
 
     // MARK: Find
 
-    public private(set) var findStatus: FindStatus?
+    public private(set) var findStatus: FindStatus? {
+        didSet { if findStatus != oldValue { onFind?(findStatus) } }
+    }
 
     // { query }, { step: 1 | -1 } or { close: true, select? }; the current match is scrolled to.
     public func find(_ request: [String: Any]) {
@@ -323,6 +332,7 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
     private func show(_ snapshot: Snapshot) {
         selection = snapshot.selection
         format = snapshot.format
+        findStatus = nil
         applying = true
         replaceAll(snapshot.blocks)
         // A page that begins with an object opens with it selected.
@@ -366,11 +376,26 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
 
     // MARK: Commands from outside the text view
 
-    public func command(_ name: String, args: [String: Any]? = nil) {
+    // False when the engine did nothing with it.
+    @discardableResult
+    public func command(_ name: String, args: [String: Any]? = nil) -> Bool {
         syncSelection()
         var intent: [String: Any] = ["type": "command", "name": name]
         if let args { intent["args"] = args }
-        send(intent)
+        return send(intent).handled
+    }
+
+    // The block the caret is in, or those the selection covers, as their handles select them.
+    @discardableResult
+    public func deleteBlock() -> Bool {
+        syncSelection()
+        guard textView.isEditable, let selection else { return false }
+        if selection.blocks != true {
+            send(["type": "select", "anchor": selection.anchor.json, "head": selection.head.json, "blocks": true])
+            // An image or a divider is selected as the object it is.
+            guard let made = self.selection, made.blocks == true || isObject(made) else { return false }
+        }
+        return send(["type": "delete", "direction": "backward", "unit": "character"]).handled
     }
 
     // The engine maps the selection through a change from elsewhere: the view takes it, as text
@@ -406,9 +431,16 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
     // handled.
     @discardableResult
     public func hardwareKey(_ name: String) -> Bool {
+        if asksForFind(name) { return true }
         guard wantsKey(name) else { return false }
         keysSent += 1
         return key(name)
+    }
+
+    func asksForFind(_ name: String) -> Bool {
+        guard name == "Meta-f", let onFindAsked else { return false }
+        onFindAsked()
+        return true
     }
 
     // How many hardware keys went to the engine, for the self-test.
@@ -497,7 +529,7 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
     private var copiedChange: Int?
 
     // The pasteboard, best first: what this view copied (its fragment), HTML (from Notes, Safari,
-    // other apps), plain text. Images are not taken: the app has no attachments yet.
+    // other apps), plain text. Images are the app's to store.
     public func pasteFromPasteboard(_ pasteboard: UIPasteboard = .general) {
         guard textView.isEditable else { return }
         if pasteboard.changeCount == copiedChange,
@@ -508,8 +540,11 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
             send(["type": "paste", "fragment": fragment, "text": pasteboard.string ?? ""])
             return
         }
-        let html = pasteboard.data(forPasteboardType: UTType.html.identifier).flatMap { String(data: $0, encoding: .utf8) }
-            ?? pasteboard.value(forPasteboardType: UTType.html.identifier) as? String
+        if let onPasteImages {
+            let images = pastedImages(pasteboard)
+            if !images.isEmpty { return onPasteImages(images) }
+        }
+        let html = Self.html(on: pasteboard)
         if let html, !html.isEmpty {
             syncSelection()
             var intent: [String: Any] = ["type": "paste", "html": html]
@@ -1496,6 +1531,7 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
     // Shift-ArrowRight at the end; every key while cells are selected; and the rest as anywhere.
     @discardableResult
     func cellKey(_ name: String, in view: CellTextView) -> Bool {
+        if asksForFind(name) { return true }
         activeCell = view.key
         syncSelection()
         let parts = name.split(separator: "-")

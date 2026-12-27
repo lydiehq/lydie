@@ -19,6 +19,8 @@ import { openHostedBody } from "./hosted-body";
 import type { HostedBody } from "./hosted-body";
 import { createImageResolver } from "./hosted-images";
 import type { ImageAnswer, ImageRequest } from "./hosted-images";
+import { createHostedPhotos } from "./hosted-photos";
+import type { AccountFiles, HostedPhotos } from "./hosted-photos";
 import { createPrefetch } from "./hosted-prefetch";
 import { plainText } from "./hosted-text";
 import { createInbox } from "./inbox";
@@ -52,6 +54,8 @@ export type HostedWorkspace = {
   // The text of a page. Close it when its screen goes.
   openBody(documentId: string): HostedBody;
   resolveImage: (request: ImageRequest) => Promise<ImageAnswer>;
+  // Adding photos to pages; absent without `files`.
+  photos?: HostedPhotos;
   // What was written here on pages that are gone from this phone and never reached the server.
   // Kept until `discardText`; a page that comes back takes it up again.
   keptTexts(): Promise<KeptText[]>;
@@ -92,6 +96,8 @@ export async function openHostedWorkspace(options: {
   session: Session;
   workspaceId: string;
   openStore: OpenSyncedStore;
+  // Where this account's photos are kept until they are sent.
+  files?: AccountFiles;
   // Tests only: a WebSocket that can be slowed down and cut.
   webSocket?: unknown;
 }): Promise<HostedWorkspace> {
@@ -108,6 +114,7 @@ export async function openHostedWorkspace(options: {
     // Used only without a `session`.
     secrets: { get: async () => null, set: async () => {}, delete: async () => {} },
     openStore: options.openStore,
+    ...(options.files ? { blob: options.files } : {}),
     yjs(_user, store) {
       texts = createPageTexts(store.db);
       index = createTextIndex({ yjs: store.yjs, texts, isBusy });
@@ -125,6 +132,10 @@ export async function openHostedWorkspace(options: {
   });
   const { user, store } = parts;
   const collab = parts.collab!;
+  const remoteImage = createImageResolver({ api: session.api, store, workspaceId });
+  const photos = options.files
+    ? createHostedPhotos({ store, runtime: parts.runtime, workspaceId }, options.files)
+    : undefined;
   const inbox = createInbox({
     store,
     workspaceId,
@@ -185,7 +196,9 @@ export async function openHostedWorkspace(options: {
         },
       };
     },
-    resolveImage: createImageResolver({ api: session.api, store, workspaceId }),
+    resolveImage: (request) =>
+      photos ? photos.resolve(request, remoteImage) : remoteImage(request),
+    ...(photos ? { photos } : {}),
     async keptTexts() {
       const kept: KeptText[] = [];
       for (const documentId of await store.yjs.dirty()) {
@@ -224,6 +237,7 @@ export async function openHostedWorkspace(options: {
     async close() {
       offSeed();
       prefetch.close();
+      photos?.close();
       await inbox.close();
       // Before the pool: it lets go of the documents the views still write to.
       await Promise.all([...bodies].map((body) => body.close()));

@@ -40,7 +40,7 @@ test("every tile is a command the engine carries out", () => {
 });
 
 test("block actions act on the whole list item the caret is in", () => {
-  const results = BLOCK_ACTIONS.map(({ command, args }) =>
+  const results = BLOCK_ACTIONS.filter(({ id }) => id !== "delete").map(({ command, args }) =>
     edited("- one\n- two\n- three\n", 1, command, args),
   );
   expect(results).toEqual([
@@ -48,4 +48,32 @@ test("block actions act on the whole list item the caret is in", () => {
     "- two\n- one\n- three\n",
     "- one\n- three\n- two\n",
   ]);
+});
+
+// `PlumeEditor.deleteBlock` sends these two.
+function deleted(markdown: string, block: number) {
+  const original = parse(markdown);
+  const session = new Session({
+    ...lydiePreset(schema, { tables: "grid" }),
+    schema,
+    doc: original.doc,
+  });
+  const text = () => save({ original, doc: session.state.doc }).source;
+  const { blocks, rev } = session.snapshot();
+  const at = { block: blocks[block]!.key, offset: 0 };
+  session.dispatch({ type: "select", anchor: at, head: at, rev });
+  session.dispatch({ type: "select", anchor: at, head: at, blocks: true });
+  session.dispatch({ type: "delete", direction: "backward", unit: "character" });
+  const result = text();
+  session.dispatch({ type: "command", name: "undo" });
+  expect(text()).toBe(markdown);
+  return result;
+}
+
+test("Delete takes the block the caret is in, an item with what is under it, and one undo brings it back", () => {
+  expect(deleted("One\n\nTwo\n\nThree\n", 1)).toBe("One\n\nThree\n");
+  expect(deleted("- a\n  - x\n- c\n", 0)).toBe("- c\n");
+  expect(deleted("A\n\n- a\n", 1)).toBe("A\n");
+  expect(deleted("A\n\n![[x.png]]\n\nB\n", 1)).toBe("A\n\nB\n");
+  expect(deleted("A\n\n| a | b |\n| - | - |\n| c | d |\n\nZ\n", 3)).toBe("A\n\nZ\n");
 });

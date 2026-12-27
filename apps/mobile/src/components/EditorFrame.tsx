@@ -1,6 +1,6 @@
 import type { FindRequest } from "@lydie/plume";
 import * as Haptics from "expo-haptics";
-import { useLocalSearchParams } from "expo-router";
+import { useLocalSearchParams, useNavigation } from "expo-router";
 import { useEffect, useReducer, useState } from "react";
 import type { ReactNode, RefObject } from "react";
 import { Animated, Linking, StyleSheet, View } from "react-native";
@@ -47,6 +47,8 @@ export type FramedEditor = {
   onFind: (report: FindReport) => void;
   // Mod-f on a hardware keyboard.
   onFindAsked: () => void;
+  // Images pasted into the text, as files. Absent where none can be added.
+  onPasteImages?: (uris: string[]) => void;
 };
 
 type Props = {
@@ -74,6 +76,7 @@ export function EditorFrame({ editor, head, foot, onScrolled, children }: Props)
   const [footAt] = useState(() => new Animated.Value(0));
   // Until the text says where it ends there is no place for what comes after it.
   const [ended, setEnded] = useState(false);
+  const navigation = useNavigation();
   const { id } = useLocalSearchParams<{ id: string }>();
   const [find, dispatchFind] = useReducer(findReducer, FIND_CLOSED);
   const [hasTools, setHasTools] = useState(false);
@@ -160,7 +163,11 @@ export function EditorFrame({ editor, head, foot, onScrolled, children }: Props)
               onScrolled?.(y);
             },
             onFind: (report) => dispatchFind({ type: "told", report }),
-            onFindAsked: openFind,
+            onFindAsked() {
+              // Not from under a sheet.
+              if (navigation.isFocused()) openFind();
+            },
+            onPasteImages: photos?.paste,
           })
         : null}
       {foot ? (
@@ -237,7 +244,7 @@ export function EditorFrame({ editor, head, foot, onScrolled, children }: Props)
           }}
         />
       ) : null}
-      {core.hosted ? <UploadLine bottom={safe.bottom + bar} /> : null}
+      {core.hosted ? <UploadLine documentId={id} bottom={safe.bottom + bar} /> : null}
     </View>
   );
 }

@@ -1,5 +1,6 @@
 import type { WindowScope, WorkspaceSummary } from "@lydie/sync";
 import { Stack, useRouter } from "expo-router";
+import type { Href } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Alert, ScrollView, Share, StyleSheet, Text, View } from "react-native";
 
@@ -166,6 +167,11 @@ export default function AccountScreen() {
           </>
         )}
       </View>
+      <ChoiceRow
+        title="Sharing and widgets"
+        detail="What other apps send to Lydie, and what its widgets show"
+        onPress={() => router.push("/capture" as Href)}
+      />
     </ScrollView>
   );
 }

@@ -2,6 +2,9 @@
 import type { HostedPhotos } from "./hosted-photos";
 import type { LocalImages, NewImage, PhotoStore } from "./local-images";
 
+// The switch of the whole feature: no phone has run the native parts yet.
+export const PHOTOS_ON: boolean = false;
+
 export type PhotoSource = "library" | "camera" | "scan" | "clipboard";
 
 // A file the system gave. `name` as the photo library has it, when it says.

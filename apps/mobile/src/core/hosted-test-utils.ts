@@ -16,6 +16,7 @@ import type * as Y from "yjs";
 
 import type { AttachedView, HostedBody } from "./hosted-body";
 import { createHostedEngine } from "./hosted-engine";
+import type { AccountFiles } from "./hosted-photos";
 import type { Replica, ReplicaAnswer } from "./hosted-replica";
 import { openHostedWorkspace } from "./hosted-workspace";
 import type { AccountCopies, HostedWorkspace } from "./hosted-workspace";
@@ -79,12 +80,17 @@ export function createPhone(
         version: "0.1.0",
         system: "iPhone",
       }),
-    async openWorkspace(session: ReturnType<typeof createMobileSession>, workspaceId: string) {
+    async openWorkspace(
+      session: ReturnType<typeof createMobileSession>,
+      workspaceId: string,
+      files?: AccountFiles,
+    ) {
       const hosted = await openHostedWorkspace({
         session,
         workspaceId,
         openStore: ({ dbFilename, mode }) => openNodeStore({ path: path(dbFilename), mode }),
         webSocket: network.WebSocket,
+        ...(files ? { files } : {}),
       });
       open.add(hosted);
       return hosted;

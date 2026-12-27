@@ -21,6 +21,7 @@ Pod::Spec.new do |s|
   s.static_framework = true
   s.source_files = '*.swift'
   s.resource_bundles = { 'PlumeEngine' => engines }
+  s.frameworks = 'GameController'
   s.dependency 'ExpoModulesCore'
   # Added to the Podfile by plugins/with-plume-kit.js.
   s.dependency 'PlumeKit'

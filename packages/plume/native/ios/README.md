@@ -15,9 +15,10 @@ PLUME_TABLES=object SIMULATOR=<udid> ./build.sh -selftest   # tables as one obje
 SIMULATOR=<udid> ./build.sh -selftest -conformance [-only <part of a name>]   # replay the recordings
 ```
 
-`-conformance` replays every recording in `packages/plume/conformance` (README there) on the
+`-conformance` replays every recording in `packages/plume/conformance` (README there) and
+`packages/plume-lydie/conformance` on the
 engine bundle its schema and options ask for (`plume.js`, `lydie-object.js`, `lydie-grid.js`,
-`hosted-object.js` or `hosted-grid.js`, the last two from `hosted.ts`): typing through the text view,
+`hosted-object.js` or `hosted-grid.js`, the last two from `packages/plume-lydie/native/hosted.ts`): typing through the text view,
 autocorrection through `UITextInput.replace(_:withText:)`, keys through `hardwareKey` (`Mod` as `Meta`), Return, Backspace and forward
 delete as the keyboard makes them, pastes through a pasteboard, taps through the tap handlers,
 remote steps through `transact`. After each step it compares the blocks as the adapter holds

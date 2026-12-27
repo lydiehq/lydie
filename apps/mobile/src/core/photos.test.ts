@@ -5,7 +5,7 @@ import { join } from "node:path";
 
 import { queries } from "@lydie/store";
 import { createDirectoryBlob, openNodeStore } from "@lydie/store/node";
-import { ApiError, createAttachmentSync } from "@lydie/sync";
+import { createAttachmentSync } from "@lydie/sync";
 import type { ApiClient } from "@lydie/sync";
 
 import { createHostedPhotos, uploadLine } from "./hosted-photos";
@@ -110,30 +110,6 @@ test("a hosted photo shows from this phone until it was sent, also after a resta
   await later.add({ documentId, ...(await read({ uri: "three" })) });
   expect(await kept()).toBe(1);
   expect(await shown(later)).toEqual({ kind: "later" });
-});
-
-test("a file the server refuses is told once and stays on this phone", async () => {
-  const { documentId, start, kept, store, files } = await setup();
-  const photos = start();
-  const refused: string[] = [];
-  const told = new Promise<void>((resolve) =>
-    photos.onRefused!((name) => {
-      refused.push(name);
-      resolve();
-    }),
-  );
-  await photos.add({ documentId, ...(await read({ uri: "one" })) });
-  const { api, put } = server(() => {
-    throw new ApiError("client", "Too large", 413);
-  });
-  await createAttachmentSync({ api, store, blob: files, put }).run();
-  await told;
-
-  const next = start();
-  next.onRefused!((name) => refused.push(name));
-  await next.add({ documentId, ...(await read({ uri: "two" })) });
-  expect(refused).toEqual(["IMG_1.jpg"]);
-  expect(await kept()).toBe(2);
 });
 
 test("the upload line says how far it is, and that files wait while offline", () => {

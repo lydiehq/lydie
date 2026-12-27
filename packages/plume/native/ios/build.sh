@@ -10,7 +10,7 @@
 #                           from the line above a table into it)
 #   ./build.sh -selftest    run the self-test (both schemas) and print its result
 #   ./build.sh -selftest -long    time a 5,000-block document (-blocks N for another size)
-#   ./build.sh -selftest -conformance    replay packages/plume/conformance (-only <part of a name>)
+#   ./build.sh -selftest -conformance    replay the recordings of packages/plume and packages/plume-lydie (-only <part of a name>)
 # SIMULATOR=<udid> picks a device when more than one is booted.
 set -e
 cd "$(dirname "$0")"
@@ -25,7 +25,7 @@ rm -rf build && mkdir -p "$APP"
 for tables in grid object; do
   bun build ../../../../apps/mobile/modules/plume/engine.ts --outfile "$APP/lydie-$tables.js" --format iife \
     --target browser --minify --define "PLUME_TABLES=\"$tables\"" >/dev/null
-  bun build hosted.ts --outfile "$APP/hosted-$tables.js" --format iife \
+  bun build ../../../plume-lydie/native/hosted.ts --outfile "$APP/hosted-$tables.js" --format iife \
     --target browser --minify --define "PLUME_TABLES=\"$tables\"" >/dev/null
 done
 cp "$APP/lydie-${PLUME_TABLES:-grid}.js" "$APP/lydie.js"
@@ -33,7 +33,7 @@ cp "$APP/lydie-${PLUME_TABLES:-grid}.js" "$APP/lydie.js"
 bun build ../../../../apps/mobile/modules/plume/hosted.ts --outfile "$APP/shared.js" --format iife \
   --target browser --minify >/dev/null
 mkdir -p "$APP/conformance"
-cp ../../conformance/*.json "$APP/conformance/"
+cp ../../conformance/*.json ../../../plume-lydie/conformance/*.json "$APP/conformance/"
 # The pod's deployment target, so nothing newer slips into PlumeKit.
 xcrun -sdk iphonesimulator swiftc -O -target arm64-apple-ios16.4-simulator \
   -module-name PlumeProof -parse-as-library Sources/PlumeKit/*.swift Sources/Proof/*.swift -o "$APP/PlumeProof"

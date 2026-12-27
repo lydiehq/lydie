@@ -1,7 +1,8 @@
 // Photos added to hosted pages on this phone. As in the web app, the attachment is made here at once
 // and sync's upload queue sends the bytes when it can; until then they show from this phone.
 import { queries } from "@lydie/store";
-import type { SyncStatus } from "@lydie/sync";
+import { createObservable } from "@lydie/sync";
+import type { Observable, SyncStatus } from "@lydie/sync";
 
 import type { ImageAnswer, ImageRequest } from "./hosted-images";
 import { createPhotoStore, findAttachment } from "./local-images";
@@ -14,8 +15,23 @@ export type HostedPhotos = PhotoStore & {
     request: ImageRequest,
     remote: (request: ImageRequest) => Promise<ImageAnswer>,
   ): Promise<ImageAnswer>;
+  // Files the server would not take, oldest first: they show on this phone alone.
+  refused: Observable<readonly RefusedPhoto[]>;
+  // Sends a refused one again.
+  retry(id: string): Promise<void>;
   close(): void;
 };
+
+export type RefusedPhoto = {
+  id: string;
+  documentId: string | null;
+  filename: string;
+  reason: string;
+};
+
+// The queue keeps the API client's message, which names the request first.
+const reasonIn = (error: string | null) =>
+  (error ?? "").replace(/^[A-Z]+ \S+ -> \d+: /, "") || "The server did not take it";
 
 export type AccountFiles = ImageFiles & Required<Pick<ImageFiles, "list">>;
 
@@ -23,7 +39,8 @@ export type AccountFiles = ImageFiles & Required<Pick<ImageFiles, "list">>;
 export function createHostedPhotos(workspace: LocalWorkspace, files: AccountFiles): HostedPhotos {
   const { store, workspaceId } = workspace;
   const photos = createPhotoStore(workspace, files);
-  const listeners = new Set<(filename: string) => void>();
+  const refused = createObservable<readonly RefusedPhoto[]>([]);
+  let closed = false;
 
   // The database has every workspace of the account, and so has the folder.
   async function removeSent() {
@@ -38,30 +55,37 @@ export function createHostedPhotos(workspace: LocalWorkspace, files: AccountFile
     for (const { key } of await files.list()) if (!needed.has(key)) await files.delete(key);
   }
 
-  const refused = async () => (await store.uploads.list({ state: "rejected" })).map(({ id }) => id);
-  const told = new Set<string>();
-  // Before the first photo is added: its bytes are stored before its row.
-  const ready = Promise.all([
-    removeSent(),
-    refused().then((ids) => {
-      for (const id of ids) told.add(id);
-    }),
-  ]).catch((error: unknown) => console.warn("Photos already sent", error));
+  let reading = 0;
+  async function readRefused() {
+    const mine = ++reading;
+    const uploads = await store.uploads.list({ state: "rejected" });
+    const known = new Map(
+      uploads.length > 0
+        ? (await store.query(queries.attachments(workspaceId))).map((row) => [row.id, row])
+        : [],
+    );
+    if (closed || mine !== reading) return;
+    if (uploads.length === 0 && refused.get().length === 0) return;
+    refused.set(
+      uploads.flatMap(({ id, error }) => {
+        const row = known.get(id);
+        return row
+          ? [{ id, documentId: row.documentId, filename: row.filename, reason: reasonIn(error) }]
+          : [];
+      }),
+    );
+  }
+  const refresh = () =>
+    void readRefused().catch((error: unknown) => console.warn("Refused uploads", error));
 
-  const off = store.status.subscribe(() => {
-    if (listeners.size === 0) return;
-    ready
-      .then(refused)
-      .then(async (ids) => {
-        const fresh = ids.filter((id) => !told.has(id));
-        if (fresh.length === 0) return;
-        for (const id of fresh) told.add(id);
-        const all = await store.query(queries.attachments(workspaceId, { includeDeleted: true }));
-        for (const { id, filename } of all)
-          if (fresh.includes(id)) for (const listener of [...listeners]) listener(filename);
-      })
-      .catch((error: unknown) => console.warn("Refused uploads", error));
-  });
+  // Before the first photo is added: its bytes are stored before its row.
+  const ready = removeSent().catch((error: unknown) => console.warn("Photos already sent", error));
+  // Not sync's status: its counts are the same again when a file was refused at once.
+  const off = store.db.onChange(
+    { onChange: refresh },
+    { tables: ["attachment_uploads"], throttleMs: 100 },
+  );
+  refresh();
 
   return {
     async add(image) {
@@ -77,13 +101,11 @@ export function createHostedPhotos(workspace: LocalWorkspace, files: AccountFile
         return { kind: "url", url: files.urlOf(attachment.sha256) };
       return remote(request);
     },
-    onRefused(listener) {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
+    refused,
+    retry: (id) => store.uploads.set(id, "local"),
     close() {
+      closed = true;
       off();
-      listeners.clear();
     },
   };
 }

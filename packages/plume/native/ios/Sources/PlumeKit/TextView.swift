@@ -26,6 +26,7 @@ public final class PlumeTextView: UITextView {
     var onSelectAll: (() -> Void)?
     var onKey: ((String) -> Bool)?
     var onPaste: (() -> Void)?
+    var takesImages: (() -> Bool)?
     var onCopy: ((_ cut: Bool) -> Void)?
     var onFormat: ((String) -> Void)?
     var onContentSize: (() -> Void)?
@@ -154,9 +155,14 @@ public final class PlumeTextView: UITextView {
         case #selector(toggleBoldface(_:)), #selector(toggleItalics(_:)): return isEditable
         case #selector(toggleUnderline(_:)): return false
         case #selector(paste(_:)):
-            return isEditable && (UIPasteboard.general.hasStrings || UIPasteboard.general.contains(pasteboardTypes: ["public.html"]))
+            return isEditable && canPaste
         default: return super.canPerformAction(action, withSender: sender)
         }
+    }
+
+    var canPaste: Bool {
+        let board = UIPasteboard.general
+        return board.hasStrings || board.contains(pasteboardTypes: ["public.html"]) || (board.hasImages && takesImages?() == true)
     }
 
     public override var accessibilityCustomActions: [UIAccessibilityCustomAction]? {

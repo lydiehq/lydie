@@ -49,7 +49,7 @@ public class PlumeModule: Module {
         }
 
         View(PlumeView.self) {
-            Events("onDocument", "onState", "onScrolled", "onOpenLink", "onRequest", "onTypeahead", "onFind", "onFindAsked", "onImage", "onYjs", "onError")
+            Events("onDocument", "onState", "onScrolled", "onOpenLink", "onRequest", "onTypeahead", "onFind", "onFindAsked", "onPasteImages", "onImage", "onYjs", "onError")
 
             // { id, json }: the document as ProseMirror JSON. A new id opens it; the same id
             // with other JSON replaces what is shown (a change from elsewhere), unless there are
@@ -86,6 +86,11 @@ public class PlumeModule: Module {
             AsyncFunction("answerImage") { (view: PlumeView, request: Int, answer: [String: String]) in
                 view.answer(request: request, answer)
             }.runOnQueue(.main)
+
+            // Whether pasted images are the app's to store: `onPasteImages` with { uris }, files it removes.
+            Prop("pastesImages") { (view: PlumeView, pastes: Bool) in
+                view.pastesImages(pastes)
+            }
 
             Prop("placeholder") { (view: PlumeView, placeholder: String?) in
                 view.editor.placeholder = placeholder
@@ -166,6 +171,7 @@ final class PlumeView: ExpoView {
     let onTypeahead = EventDispatcher()
     let onFind = EventDispatcher()
     let onFindAsked = EventDispatcher()
+    let onPasteImages = EventDispatcher()
     let onImage = EventDispatcher()
     let onYjs = EventDispatcher()
     let onError = EventDispatcher()
@@ -225,7 +231,7 @@ final class PlumeView: ExpoView {
             let report: Any = status.map { ["query": $0.query, "count": $0.count, "current": $0.current] as [String: Any] } ?? NSNull()
             self?.onFind(["report": report])
         }
-        editor.onFindAsked = { [weak self] in self?.onFindAsked() }
+        editor.onFindAsked = { [weak self] in self?.findAsked() }
         editor.resolveImage = { [weak self] src, fresh, done in
             // Asked while the view is being mounted, an event would have no one to hear it yet.
             DispatchQueue.main.async {
@@ -345,6 +351,18 @@ final class PlumeView: ExpoView {
         fatalError("\(name).js is not in the app: run `bun run build:plume` before building")
     }
 
+    func findAsked() { onFindAsked() }
+
+    func pastesImages(_ pastes: Bool) {
+        editor.onPasteImages = pastes
+            ? { [weak self] files in self?.onPasteImages(["uris": files.map(\.absoluteString)]) } : nil
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window == nil { FindKey.shared.remove(self) } else { FindKey.shared.add(self) }
+    }
+
     override func didMoveToSuperview() {
         super.didMoveToSuperview()
         editor.scrolls(
@@ -434,6 +452,7 @@ final class PlumeView: ExpoView {
         switch name {
         case "focus": editor.focus()
         case "blur": editor.blur()
+        case "deleteBlock": return editor.deleteBlock()
         default: return editor.command(name, args: args)
         }
         return true

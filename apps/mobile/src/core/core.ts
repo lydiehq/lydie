@@ -20,8 +20,9 @@ import {
 import type { AccountCopies } from "./hosted-workspace";
 import { push } from "./inbox-push-native";
 import { createLocalImages } from "./local-images";
-import { createImageFiles } from "./local-images-native";
+import { accountImages, createImageFiles } from "./local-images-native";
 import { openLocalWorkspace } from "./local-workspace";
+import { PHOTOS_ON } from "./photos";
 import { cloud } from "./session-native";
 import { threadsView } from "./threads-view";
 
@@ -60,6 +61,8 @@ function keepOutOfBackups(userId: string) {
     const path = databasePath(userId);
     // SQLite makes the last two again when it opens, without the mark.
     if (path) native?.excludeFromBackup?.([path, `${path}-wal`, `${path}-shm`]);
+    const images = accountImages(userId);
+    if (images.exists) native?.excludeFromBackup?.([decodeURI(images.uri.replace("file://", ""))]);
   } catch (error) {
     // Tried again each time the app leaves the foreground.
     console.warn("Keeping notes out of backups", error);
@@ -83,6 +86,8 @@ const copies: AccountCopies = {
   exists: async (userId) => databasePath(userId) !== null,
   open: (userId) => openNativeStore({ dbFilename: hostedDatabaseName(userId), mode: "synced" }),
   async remove(userId) {
+    const images = accountImages(userId);
+    if (images.exists) images.delete();
     const path = databasePath(userId);
     if (!path) return;
     // op-sqlite's own `delete` leaves the write-ahead log, which has the account's rows too. The
@@ -107,6 +112,7 @@ async function openHosted(workspaceId: string): Promise<Core> {
     session: cloud.session,
     workspaceId,
     openStore: openNativeStore,
+    ...(PHOTOS_ON ? { files: createImageFiles(accountImages(cloud.session.user()!.id)) } : {}),
   });
   const userId = cloud.session.user()!.id;
   keepOutOfBackups(userId);

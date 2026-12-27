@@ -42,7 +42,7 @@ export const TURN_INTO: { id: TurnIntoType; label: string }[] = [
 ];
 
 export type BlockAction = {
-  id: "duplicate" | "moveUp" | "moveDown";
+  id: "duplicate" | "moveUp" | "moveDown" | "delete";
   label: string;
   command: string;
   args: Record<string, unknown> | null;
@@ -60,4 +60,6 @@ export const BLOCK_ACTIONS: BlockAction[] = [
     args: { direction: "down" },
     stays: true,
   },
+  // The native view's own (`PlumeEditor.deleteBlock`): it selects the block and deletes that.
+  { id: "delete", label: "Delete", command: "deleteBlock", args: null, stays: false },
 ];

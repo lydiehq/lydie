@@ -1,16 +1,18 @@
-import { useEffect, useRef } from "react";
+import { useRef } from "react";
 import { Alert, Linking } from "react-native";
 
 import { alertFailure } from "@/components/alert-failure";
 import type { EditorTools } from "@/core/editor-tools";
 import { addPhotos, photosOf } from "@/core/photos";
 import type { PhotoSource, PickedPhoto } from "@/core/photos";
-import { CameraRefusedError, pickPhotos, readPhoto } from "@/core/photos-native";
+import { CameraRefusedError, canAddPhotos, pickPhotos, readPhoto } from "@/core/photos-native";
 import { useCore } from "@/core/react";
 import { toasts } from "@/core/toast";
 
 type AddPhotos = {
   choose: (source: PhotoSource) => void;
+  // Files the native view wrote.
+  paste: (uris: string[]) => void;
 };
 
 // Null where the workspace takes no photos. `tools` is asked again once the photos are ready: the
@@ -21,20 +23,7 @@ export function useAddPhotos(
 ): AddPhotos | null {
   const store = photosOf(useCore());
   const busy = useRef(false);
-
-  useEffect(
-    () =>
-      store?.onRefused?.((filename) =>
-        toasts.show({
-          message: "A photo could not be uploaded",
-          detail: `${filename} is only on this phone.`,
-          kind: "error",
-        }),
-      ),
-    [store],
-  );
-
-  if (!store) return null;
+  if (!store || !canAddPhotos) return null;
 
   const add = async (picked: readonly PickedPhoto[], source: PhotoSource) => {
     if (picked.length === 0) return;
@@ -74,6 +63,10 @@ export function useAddPhotos(
 
   return {
     choose: (source) => once(async () => add(await pickPhotos(source), source)),
+    paste: (uris) => {
+      const picked = uris.map((uri) => ({ uri }));
+      once(() => add(picked, "clipboard"));
+    },
   };
 }
 

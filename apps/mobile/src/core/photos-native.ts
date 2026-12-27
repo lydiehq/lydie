@@ -4,7 +4,7 @@ import { File, Paths } from "expo-file-system";
 import * as ImagePicker from "expo-image-picker";
 
 import type { NewImage } from "./local-images";
-import { photoName } from "./photos";
+import { photoName, PHOTOS_ON } from "./photos";
 import type { PhotoSource, PickedPhoto } from "./photos";
 
 type PhotosModule = {
@@ -20,7 +20,9 @@ type PhotosModule = {
   scan(): Promise<string[]>;
 };
 
-const native = requireOptionalNativeModule<PhotosModule>("LydiePhotos");
+const native = PHOTOS_ON ? requireOptionalNativeModule<PhotosModule>("LydiePhotos") : null;
+
+export const canAddPhotos = native !== null;
 
 // Longer than any iPhone's screenshot, so those keep their pixels.
 const MAX_SIDE = 3000;
