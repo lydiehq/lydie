@@ -1,6 +1,17 @@
 import { describe, expect, test } from "bun:test";
 
-import { decide, describeRedirect, describeScope, loadRequest, safeLogo } from "./oauth-consent.ts";
+import { CLIPPER_EXTENSION_IDS } from "@lydie/contract";
+import type { HostedWorkspaceSummary } from "@lydie/plugin-api/hosted";
+
+import {
+  decide,
+  describeScope,
+  FIREFOX_CLIPPER_HOSTS,
+  loadRequest,
+  redirectOf,
+  safeLogo,
+  workspacesFor,
+} from "./oauth-consent.ts";
 import type { ConsentApi } from "./oauth-consent.ts";
 
 // A fake of the server's consent routes.
@@ -75,13 +86,46 @@ describe("OAuth consent", () => {
   });
 });
 
-describe("describeRedirect", () => {
-  test("names a browser extension's sign-in window as the browser", () => {
-    expect(describeRedirect("abcdefghijklmnopabcdefghijklmnop.chromiumapp.org")).toBe(
-      "your browser",
+describe("redirectOf", () => {
+  const other = "abcdefghijklmnopabcdefghijklmnop";
+  const sha1 = "0a1b2c3d4e5f60718293a4b5c6d7e8f901234567";
+
+  test("only Lydie's own extension goes without its id", () => {
+    expect(redirectOf(`${CLIPPER_EXTENSION_IDS.chrome[0]}.chromiumapp.org`)).toEqual({
+      kind: "clipper",
+    });
+    expect(redirectOf(`${other}.chromiumapp.org`)).toEqual({ kind: "extension", id: other });
+    expect(redirectOf(`${sha1}.extensions.allizom.org`)).toEqual({ kind: "extension", id: sha1 });
+    // A Chrome id under Firefox's host is not the clipper.
+    expect(redirectOf(`${CLIPPER_EXTENSION_IDS.chrome[0]}.extensions.allizom.org`).kind).toBe(
+      "extension",
     );
-    expect(describeRedirect("0a1b2c3d.extensions.allizom.org")).toBe("your browser");
-    expect(describeRedirect("claude.ai")).toBe("claude.ai");
-    expect(describeRedirect("chromiumapp.org.evil.test")).toBe("chromiumapp.org.evil.test");
   });
+
+  test("the Firefox hosts are the hashes of the clipper's Firefox ids", () => {
+    const hashes = CLIPPER_EXTENSION_IDS.firefox.map((id) =>
+      new Bun.CryptoHasher("sha1").update(id).digest("hex"),
+    );
+    expect(FIREFOX_CLIPPER_HOSTS).toEqual(hashes);
+    expect(redirectOf(`${hashes[0]}.extensions.allizom.org`)).toEqual({ kind: "clipper" });
+  });
+
+  test("any other host is shown as it is", () => {
+    for (const host of ["claude.ai", `${other}.chromiumapp.org.evil.test`, "chromiumapp.org"]) {
+      expect(redirectOf(host)).toEqual({ kind: "site", host });
+    }
+  });
+});
+
+test("an app that adds to the inbox is not offered workspaces where the person is a guest", () => {
+  const workspace = (id: string, role: HostedWorkspaceSummary["role"]) => ({
+    id,
+    name: id,
+    role,
+    createdAt: "2026-11-13T04:00:00.000Z",
+    updatedAt: "2026-11-13T04:00:00.000Z",
+  });
+  const all = [workspace("a", "guest"), workspace("b", "member"), workspace("c", "owner")];
+  expect(workspacesFor(["inbox:write"], all).map((w) => w.id)).toEqual(["b", "c"]);
+  expect(workspacesFor(["docs:read"], all).map((w) => w.id)).toEqual(["a", "b", "c"]);
 });
