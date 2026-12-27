@@ -251,8 +251,14 @@ describe("option list", () => {
   ];
   const propertyId = select.id;
 
-  // happy-dom's drag events carry no data of their own.
-  function drag(handle: Element, target: Element, clientY: number) {
+  // happy-dom lays nothing out and its drag events carry no data: every option and the "add"
+  // field under them is 28 px high, and the option is dragged to `clientY` from the list's top.
+  function drag(view: ReturnType<typeof list>, handle: Element, clientY: number) {
+    const root = view.getByTestId("option-list");
+    root.querySelectorAll("[data-option-id], [data-option-end]").forEach((el, index) => {
+      Object.defineProperty(el, "offsetTop", { value: index * 28, configurable: true });
+      Object.defineProperty(el, "offsetHeight", { value: 28, configurable: true });
+    });
     const data = new Map<string, string>();
     const dataTransfer = {
       setData: (type: string, value: string) => data.set(type, value),
@@ -262,11 +268,14 @@ describe("option list", () => {
         return [...data.keys()];
       },
     };
-    fireEvent.dragStart(handle, { dataTransfer });
-    const over = new MouseEvent("dragover", { bubbles: true, cancelable: true, clientY });
-    Object.defineProperty(over, "dataTransfer", { value: dataTransfer });
-    act(() => void target.dispatchEvent(over));
-    fireEvent.drop(target, { dataTransfer });
+    const fire = (type: string, target: Element, clientY: number) => {
+      const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientY });
+      Object.defineProperty(event, "dataTransfer", { value: dataTransfer });
+      act(() => void target.dispatchEvent(event));
+    };
+    fire("dragstart", handle, 0);
+    fire("dragover", root, clientY);
+    fireEvent.drop(root, { dataTransfer });
   }
 
   test("each option's delete is always shown, not only on hover", () => {
@@ -280,16 +289,16 @@ describe("option list", () => {
     ]);
   });
 
-  test("dragging puts an option before the one it is dropped on", () => {
+  test("a dragged option goes to the place it is nearest when dropped", () => {
     const view = list("select", priority);
-    const [high, low, medium] = view.getAllByRole("listitem");
-    drag(within(medium!).getByTestId("option-handle"), low!, 0);
+    const [high, , medium] = view.getAllByRole("listitem");
+    // Without Medium the places are at 0 (before High), 28 (before Low) and 56 (last).
+    drag(view, within(medium!).getByTestId("option-handle"), 20);
     expect(executed).toEqual([
       { id: "database.moveOption", input: { propertyId, optionId: "m", index: 1 } },
     ]);
     executed.length = 0;
-    // On the lower half: after it.
-    drag(within(high!).getByTestId("option-handle"), medium!, 1);
+    drag(view, within(high!).getByTestId("option-handle"), 60);
     expect(executed).toEqual([
       { id: "database.moveOption", input: { propertyId, optionId: "h", index: 2 } },
     ]);

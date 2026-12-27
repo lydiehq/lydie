@@ -14,7 +14,7 @@ import {
   UpRegular,
 } from "@lydie/ui";
 import { useLayoutEffect, useRef, useState } from "react";
-import type { DragEvent, KeyboardEvent } from "react";
+import type { CSSProperties, DragEvent, KeyboardEvent } from "react";
 
 import type { Backend, BackendOps } from "../backend.ts";
 import type { AppApi } from "../plugin.ts";
@@ -83,15 +83,16 @@ function useOptionOps(property: PropertyLike) {
         "Could not add the option",
       ),
     // Before `beforeId`, or last (in `group`, for a status).
+    // Null when it is there already.
     move: (option: SelectOption, group: StatusGroup | undefined, beforeId: string | null) => {
-      if (beforeId === option.id) return;
+      if (beforeId === option.id) return null;
       const rest = options.filter((o) => o.id !== option.id);
       const index = optionIndex(property.type, rest, { group }, beforeId);
       const regroups = group !== undefined && group !== statusGroupOf(option);
-      if (!regroups && options[index]?.id === option.id) return;
+      if (!regroups && options[index]?.id === option.id) return null;
       const move = { propertyId, optionId: option.id, index };
       const label = "Reorder options";
-      void done(
+      return done(
         regroups
           ? backend.transaction(
               label,
@@ -321,6 +322,49 @@ export function ValueSettings({
 
 type Drop = { group: StatusGroup | undefined; beforeId: string | null };
 
+// The dragged option is drawn by the list, as a dragged tab is: it follows the pointer and the
+// others glide aside. Places are from the list's top, as laid out (`offsetTop`), not as drawn.
+type Drag = {
+  id: string;
+  // The pointer below the option's top.
+  grabY: number;
+  height: number;
+  from: number;
+  top: number;
+  // Where `target` would put it.
+  slot: number;
+  target: Drop;
+  // Dropped: held in its new place until the options arrive in their new order.
+  settling: boolean;
+};
+
+const glide = "transition-transform duration-200 ease-out motion-reduce:transition-none";
+const shifted = (by: number): CSSProperties | undefined =>
+  by ? { transform: `translateY(${by}px)` } : undefined;
+const endKey = (group: StatusGroup | undefined) => `end:${group ?? ""}`;
+
+// Every place the dragged option can take, with the top it would have there.
+function slotsOf(root: HTMLElement, id: string, from: number, height: number) {
+  return [...root.querySelectorAll<HTMLElement>("[data-option-id], [data-option-end]")]
+    .filter((el) => el.dataset.optionId !== id)
+    .map((el) => ({
+      drop: {
+        group: (el.dataset.group || undefined) as StatusGroup | undefined,
+        beforeId: el.dataset.optionId ?? null,
+      },
+      top: el.offsetTop - (el.offsetTop > from ? height : 0),
+    }));
+}
+
+// The browser's own drag image is an empty one, which has to have loaded before the drag starts.
+const EMPTY_GIF = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+let emptyImage: HTMLImageElement | null = null;
+function prepareDragImage() {
+  if (emptyImage || typeof Image === "undefined") return;
+  emptyImage = new Image();
+  emptyImage.src = EMPTY_GIF;
+}
+
 export function OptionList({ property }: { property: PropertyLike }) {
   const ops = useOptionOps(property);
   const options = optionsOf(property);
@@ -329,8 +373,7 @@ export function OptionList({ property }: { property: PropertyLike }) {
   const inGroup = (group: StatusGroup | undefined) =>
     group ? options.filter((o) => statusGroupOf(o) === group) : options;
   const [colouring, setColouring] = useState<string | null>(null);
-  const [dragging, setDragging] = useState<string | null>(null);
-  const [drop, setDrop] = useState<Drop | null>(null);
+  const [drag, setDrag] = useState<Drag | null>(null);
   const root = useRef<HTMLDivElement>(null);
 
   // An option moved from the keyboard takes its buttons with it (moving the element drops focus).
@@ -344,6 +387,12 @@ export function OptionList({ property }: { property: PropertyLike }) {
     row?.querySelector<HTMLElement>("input")?.focus();
     row?.querySelector<HTMLElement>(`[data-control="${target.control}"]:enabled`)?.focus();
   }, [options]);
+
+  // Before paint, so the option is never drawn back where it came from.
+  const order = groups.map((group) => inGroup(group).map((o) => o.id)).join("|");
+  useLayoutEffect(() => {
+    setDrag((current) => (current?.settling ? null : current));
+  }, [order]);
 
   // One place up or down; past the end of its group, a status moves to the next one.
   const step = (option: SelectOption, by: -1 | 1): Drop | null => {
@@ -363,86 +412,149 @@ export function OptionList({ property }: { property: PropertyLike }) {
     };
   };
 
-  const over = (event: DragEvent, target: Drop) => {
-    if (!event.dataTransfer.types.includes(OPTION_MIME)) return;
+  // Everything between where the dragged option was and where it would go stands one option
+  // further along, headings and "add" fields too, so a status can go to another group.
+  const flow = groups.flatMap((group) => [
+    `head:${group ?? ""}`,
+    ...inGroup(group).map((o) => o.id),
+    endKey(group),
+  ]);
+  const shiftOf = (key: string) => {
+    if (!drag) return 0;
+    const from = flow.indexOf(drag.id);
+    const to = flow.indexOf(drag.target.beforeId ?? endKey(drag.target.group));
+    const at = flow.indexOf(key);
+    if (from < at && at < to) return -drag.height;
+    if (to <= at && at < from) return drag.height;
+    return 0;
+  };
+
+  const over = (event: DragEvent<HTMLElement>) => {
+    const el = root.current;
+    if (!drag || drag.settling || !el || !event.dataTransfer.types.includes(OPTION_MIME)) return;
     event.preventDefault();
     event.stopPropagation();
     event.dataTransfer.dropEffect = "move";
-    if (drop?.group !== target.group || drop?.beforeId !== target.beforeId) setDrop(target);
+    const row = el.querySelector<HTMLElement>(`[data-option-id="${drag.id}"]`);
+    if (!row) return;
+    const from = row.offsetTop;
+    const height = row.offsetHeight;
+    const slots = slotsOf(el, drag.id, from, height);
+    const tops = slots.map((slot) => slot.top);
+    const pointer = event.clientY - el.getBoundingClientRect().top - drag.grabY;
+    const top = Math.round(Math.min(Math.max(pointer, Math.min(...tops)), Math.max(...tops)));
+    let nearest = slots[0];
+    for (const slot of slots)
+      if (nearest && Math.abs(slot.top - top) < Math.abs(nearest.top - top)) nearest = slot;
+    if (!nearest) return;
+    const same =
+      drag.top === top &&
+      drag.from === from &&
+      drag.height === height &&
+      drag.target.group === nearest.drop.group &&
+      drag.target.beforeId === nearest.drop.beforeId;
+    if (!same) setDrag({ ...drag, from, height, top, slot: nearest.top, target: nearest.drop });
   };
   const onDrop = (event: DragEvent) => {
-    const option = options.find((o) => o.id === event.dataTransfer.getData(OPTION_MIME));
-    setDrop(null);
-    setDragging(null);
-    if (!option || !drop) return;
+    if (!drag || drag.settling) return;
     event.preventDefault();
     event.stopPropagation();
-    ops.move(option, drop.group, drop.beforeId);
+    const option = options.find((o) => o.id === drag.id);
+    const moved = option ? ops.move(option, drag.target.group, drag.target.beforeId) : null;
+    if (!moved) return setDrag(null);
+    setDrag({ ...drag, top: drag.slot, settling: true });
+    void moved.then((ok) => {
+      if (!ok) setDrag((current) => (current?.id === drag.id && current.settling ? null : current));
+    });
   };
 
   return (
     <div
       ref={root}
       data-testid="option-list"
-      className="flex flex-col gap-0.5"
+      className="relative flex flex-col gap-0.5"
+      onDragOver={over}
       onDrop={onDrop}
       onDragLeave={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDrop(null);
+        // By position: `relatedTarget` is null in Safari.
+        const box = event.currentTarget.getBoundingClientRect();
+        const inside =
+          event.clientX >= box.left &&
+          event.clientX < box.right &&
+          event.clientY >= box.top &&
+          event.clientY < box.bottom;
+        if (inside || !drag || drag.settling) return;
+        const option = options.find((o) => o.id === drag.id);
+        if (!option) return;
+        const group = groups.length > 1 ? statusGroupOf(option) : undefined;
+        const list = inGroup(group);
+        const beforeId = list[list.indexOf(option) + 1]?.id ?? null;
+        setDrag({ ...drag, top: drag.from, slot: drag.from, target: { group, beforeId } });
       }}
     >
       {groups.map((group) => {
         const list = inGroup(group);
         const label = group ? STATUS_GROUP_LABELS[group] : "Options";
         return (
-          <div key={group ?? "all"} onDragOver={(event) => over(event, { group, beforeId: null })}>
-            <p className={sectionHeaderClass}>{label}</p>
+          <div key={group ?? "all"}>
+            <p
+              className={`${sectionHeaderClass} ${drag ? glide : ""}`}
+              style={shifted(shiftOf(`head:${group ?? ""}`))}
+            >
+              {label}
+            </p>
             <ul aria-label={label}>
               {list.map((option, index) => {
-                const target = drop?.group === group ? drop : null;
-                const line =
-                  target?.beforeId === option.id
-                    ? "shadow-[inset_0_2px_0_var(--color-blue-500)]"
-                    : target?.beforeId === null && index === list.length - 1
-                      ? "shadow-[inset_0_-2px_0_var(--color-blue-500)]"
-                      : "";
+                const dragged = drag?.id === option.id ? drag : null;
                 const move = (by: -1 | 1, control: string) => {
                   const to = step(option, by);
                   if (!to) return;
                   refocus.current = { id: option.id, control };
-                  ops.move(option, to.group, to.beforeId);
+                  void ops.move(option, to.group, to.beforeId);
                 };
                 return (
                   <li
                     key={option.id}
                     data-option-id={option.id}
-                    onDragOver={(event) => {
-                      const box = event.currentTarget.getBoundingClientRect();
-                      const after = event.clientY > box.top + box.height / 2;
-                      over(event, {
-                        group,
-                        beforeId: after ? (list[index + 1]?.id ?? null) : option.id,
-                      });
-                    }}
-                    className={`group/option rounded-md focus-within:bg-gray-950/3 hover:bg-gray-950/3 ${line} ${dragging === option.id ? "opacity-50" : ""}`}
+                    data-group={group ?? ""}
+                    data-dragging={dragged ? "" : undefined}
+                    className={`group/option rounded-md focus-within:bg-gray-950/3 hover:bg-gray-950/3 ${
+                      dragged
+                        ? `relative z-10 bg-elevated shadow-popover ${dragged.settling ? glide : ""}`
+                        : drag
+                          ? glide
+                          : ""
+                    }`}
+                    style={shifted(dragged ? dragged.top - dragged.from : shiftOf(option.id))}
                   >
                     <div className="flex items-center gap-0.5 pr-0.5">
                       {/* Only the handle drags: text in the name can still be selected. */}
                       <span
                         draggable
                         data-testid="option-handle"
+                        onPointerDown={prepareDragImage}
                         onDragStart={(event) => {
                           event.stopPropagation();
+                          const row = event.currentTarget.closest("li");
+                          if (!row) return;
                           event.dataTransfer.setData(OPTION_MIME, option.id);
                           event.dataTransfer.effectAllowed = "move";
-                          const row = event.currentTarget.closest("li");
-                          if (row) event.dataTransfer.setDragImage(row, 8, 14);
-                          setDragging(option.id);
+                          prepareDragImage();
+                          if (emptyImage) event.dataTransfer.setDragImage(emptyImage, 0, 0);
+                          const top = row.offsetTop;
+                          setDrag({
+                            id: option.id,
+                            grabY: event.clientY - row.getBoundingClientRect().top,
+                            height: row.offsetHeight,
+                            from: top,
+                            top,
+                            slot: top,
+                            target: { group, beforeId: list[index + 1]?.id ?? null },
+                            settling: false,
+                          });
                           setColouring(null);
                         }}
-                        onDragEnd={() => {
-                          setDragging(null);
-                          setDrop(null);
-                        }}
+                        onDragEnd={() => setDrag((current) => (current?.settling ? current : null))}
                         className="flex h-7 w-5 shrink-0 cursor-grab items-center justify-center text-gray-400 active:cursor-grabbing"
                       >
                         <DotsVerticalRegular aria-hidden className="size-3.5 rotate-90" />
@@ -513,7 +625,13 @@ export function OptionList({ property }: { property: PropertyLike }) {
                 );
               })}
             </ul>
-            <AddOption label={group ? `Add to ${label}` : "Add option"} group={group} ops={ops} />
+            <AddOption
+              label={group ? `Add to ${label}` : "Add option"}
+              group={group}
+              ops={ops}
+              className={drag ? glide : ""}
+              style={shifted(shiftOf(endKey(group)))}
+            />
           </div>
         );
       })}
@@ -530,10 +648,14 @@ function AddOption({
   label,
   group,
   ops,
+  className = "",
+  style,
 }: {
   label: string;
   group: StatusGroup | undefined;
   ops: OptionOps;
+  className?: string;
+  style?: CSSProperties;
 }) {
   const [name, setName] = useState("");
   const add = () => {
@@ -543,7 +665,12 @@ function AddOption({
   };
   return (
     // The plus and the text under the colours and the names.
-    <div className="flex items-center gap-0.5 pr-0.5 pl-5.5">
+    <div
+      data-option-end=""
+      data-group={group ?? ""}
+      className={`flex items-center gap-0.5 pr-0.5 pl-5.5 ${className}`}
+      style={style}
+    >
       <span aria-hidden className="flex size-6 shrink-0 items-center justify-center">
         <AddRegular className="size-3.5 text-gray-400" />
       </span>
