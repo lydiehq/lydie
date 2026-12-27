@@ -1055,6 +1055,13 @@ describe("shell", () => {
       await waitFor(() => !host.shell.get().sidebarOpen);
       expect(screen.queryByTestId("sidebar-drawer")).toBeNull();
 
+      // Settings fill a phone's screen: the drawer would cover them.
+      await act(async () => host.shell.set((s) => ({ ...s, sidebarOpen: true })));
+      await screen.findByTestId("sidebar-drawer");
+      await act(async () => host.app.overlays.open("core.palette"));
+      await waitFor(() => !host.shell.get().sidebarOpen);
+      await act(async () => host.app.overlays.close("core.palette"));
+
       await act(async () => host.shell.set((s) => ({ ...s, sidebarOpen: true })));
       fireEvent.pointerDown(await screen.findByTestId("sidebar-drawer-backdrop"));
       await waitFor(() => !host.shell.get().sidebarOpen);
