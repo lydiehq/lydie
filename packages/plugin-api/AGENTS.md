@@ -463,6 +463,7 @@ PropertyLike { id, name, type, key, config, databaseId? }; rowValue(property, ro
 // re-exported from the contract: operatorsFor, groupable, sortable, convertValue, checkValue,
 // parseExpression, ExpressionError, tryParseExpression, isStoredType, isUuid, normalizeId, COLORS, PROPERTY_TYPES,
 // VIEW_TYPES, ROLLUP_FUNCTIONS, SUMMARY_FUNCTIONS, LIST_TYPES, STORED_TYPES + database entity types
+// for a collection a plugin owns: sameOwner, ownedId, statusGroupOf, TASKS_OWNER, TASKS_PLAN
 ```
 
 ## Adding a feature as a plugin

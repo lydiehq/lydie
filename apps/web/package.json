@@ -62,6 +62,7 @@
     "@lydie/plugin-settings": "workspace:*",
     "@lydie/plugin-sharing": "workspace:*",
     "@lydie/plugin-slash-menu": "workspace:*",
+    "@lydie/plugin-tasks": "workspace:*",
     "@lydie/plugin-team": "workspace:*",
     "@lydie/plugin-templates": "workspace:*",
     "@lydie/plugin-threads": "workspace:*",

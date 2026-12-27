@@ -23,6 +23,7 @@ import { quickCapturePlugin } from "@lydie/plugin-quick-capture";
 import { quickSwitcherPlugin } from "@lydie/plugin-quick-switcher";
 import { searchPlugin } from "@lydie/plugin-search";
 import { slashMenuPlugin } from "@lydie/plugin-slash-menu";
+import { tasksPlugin } from "@lydie/plugin-tasks";
 import { templatesPlugin } from "@lydie/plugin-templates";
 import { threadsPlugin } from "@lydie/plugin-threads";
 import { trashPlugin } from "@lydie/plugin-trash";
@@ -132,6 +133,7 @@ export const plugins: PluginDef[] = [
   feedbackPlugin,
   templatesPlugin,
   vimPlugin,
+  tasksPlugin,
   ...devPlugins,
 ];
 
