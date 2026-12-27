@@ -1,0 +1,52 @@
+{
+  "expect": "undo took back someone else's change",
+  "seed": 1126,
+  "devices": [
+    {
+      "user": "ada",
+      "skew": 0
+    },
+    {
+      "user": "ben",
+      "skew": 0
+    },
+    {
+      "user": "cleo",
+      "skew": 0
+    }
+  ],
+  "steps": [
+    {
+      "after": 0,
+      "device": 1,
+      "act": {
+        "do": "create",
+        "under": null,
+        "isPrivate": false
+      }
+    },
+    {
+      "after": 245,
+      "device": 2,
+      "act": {
+        "do": "rename",
+        "page": 0
+      }
+    },
+    {
+      "after": 10,
+      "device": 0,
+      "act": {
+        "do": "rename",
+        "page": 0
+      }
+    },
+    {
+      "after": 324,
+      "device": 2,
+      "act": {
+        "do": "undo"
+      }
+    }
+  ]
+}

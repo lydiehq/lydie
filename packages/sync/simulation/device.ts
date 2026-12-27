@@ -1,0 +1,515 @@
+import { LYDIE_VERSION, operations } from "@lydie/contract";
+import type { Operations } from "@lydie/contract";
+// A device with the app on it: its disk, its key chain, its network, and the app itself, put together
+// from this package as the apps put it together. What a person does here goes through the runtime and
+// the editor; the notes kept beside it are what the checks at the end go by.
+import { coreHandlers, createRuntime } from "@lydie/runtime";
+import type { Handlers, Runtime } from "@lydie/runtime";
+import { createStore } from "@lydie/store";
+
+import {
+  createSignedOutUsers,
+  forgetSignedOutUsers,
+  hasUnsyncedChanges,
+} from "../src/account-data.ts";
+import type { CollabDocument } from "../src/collab/collab.ts";
+import { createHostedBackendParts } from "../src/hosted.ts";
+import type { HostedParts } from "../src/hosted.ts";
+import { createSession, hostedDatabaseName } from "../src/session.ts";
+import type { Session } from "../src/session.ts";
+import type { SecretStorage } from "../src/types.ts";
+import { DiskFile, SimulatedDatabase } from "./disk.ts";
+import { Link } from "./network.ts";
+import type { Act } from "./plan.ts";
+import { PASSWORD, WORKSPACE } from "./server.ts";
+import type { SimulatedServer } from "./server.ts";
+import { Typist } from "./typist.ts";
+import type { Process, World } from "./world.ts";
+
+export const BASE = "http://core.test";
+
+type App = {
+  process: Process;
+  session: Session;
+  parts: HostedParts<Runtime<Operations>> | null;
+  pages: Map<string, { doc: CollabDocument; typist: Typist | null }>;
+  isLeaving: boolean;
+  isOpening: boolean;
+};
+
+// Something typed, by its own words: they are nowhere else.
+export type Typed = {
+  text: string;
+  page: string;
+  user: string;
+  at: number;
+  // The run of the app it was typed in.
+  run: string;
+  gone: string | null;
+};
+export type Violation = { kind: string; detail: string };
+
+const registry = Object.fromEntries(
+  Object.entries(operations).filter(([id]) => id in coreHandlers),
+) as unknown as Operations;
+// As the phone: a hosted page's text is never written as Markdown.
+const withoutBodies: Handlers<Operations> = {
+  "doc.updateBody": () => Promise.reject(new Error("Not here")),
+};
+
+export const LEAK_MS = 45_000;
+
+type Step = { undo: { id: string; title: string } | null };
+
+export class Device {
+  readonly link: Link;
+  readonly files = new Map<string, DiskFile>();
+  readonly secrets = new Map<string, string>();
+  readonly blobs = new Map<string, Uint8Array>();
+  app: App | null = null;
+  readonly typed: Typed[] = [];
+  // When this device's app was last ended without warning.
+  readonly kills = new Map<string, number>();
+  readonly violations: Violation[] = [];
+  private launches = 0;
+  private count = 0;
+  private names = 0;
+  private undoable: Step[] = [];
+  // What a person does is done one thing after another.
+  private doing: Promise<unknown> = Promise.resolve();
+  busy = 0;
+
+  constructor(
+    readonly world: World,
+    private readonly server: SimulatedServer,
+    readonly name: string,
+    public user: string,
+    private readonly skew: number,
+  ) {
+    this.link = new Link(world, name, server);
+  }
+
+  private readonly kv: SecretStorage = {
+    get: async (key) => this.secrets.get(key) ?? null,
+    set: async (key, value) => void this.secrets.set(key, value),
+    delete: async (key) => void this.secrets.delete(key),
+  };
+
+  file(user: string): DiskFile {
+    const name = hostedDatabaseName(user);
+    let file = this.files.get(name);
+    if (!file) this.files.set(name, (file = new DiskFile(this.world, `${this.name} ${name}`)));
+    return file;
+  }
+  get store() {
+    return this.app?.parts?.store ?? null;
+  }
+
+  // MARK: the app
+
+  launch(): Promise<void> {
+    if (this.app) return Promise.resolve();
+    const process: Process = {
+      name: `${this.name}#${++this.launches}`,
+      alive: true,
+      skew: this.skew,
+      fetch: this.link.fetch,
+    };
+    this.undoable = [];
+    return this.world.as(process, async () => {
+      const session = createSession({
+        baseUrl: BASE,
+        secrets: this.kv,
+        version: LYDIE_VERSION,
+        fetch: this.link.fetch,
+        revokeLater: true,
+      });
+      const app: App = {
+        process,
+        session,
+        parts: null,
+        pages: new Map(),
+        isLeaving: false,
+        isOpening: false,
+      };
+      this.app = app;
+      await session.load();
+      void session.check();
+      const state = session.state.get();
+      await this.forget(session);
+      if (state.status !== "signed-out") {
+        this.user = state.user.id;
+        await this.openWorkspace(app);
+      }
+    });
+  }
+
+  private async openWorkspace(app: App) {
+    app.isOpening = true;
+    try {
+      await this.openParts(app);
+    } finally {
+      app.isOpening = false;
+    }
+  }
+  private async openParts(app: App) {
+    const { blobs } = this;
+    const parts = await createHostedBackendParts({
+      scope: { kind: "hosted", workspaceId: WORKSPACE },
+      baseUrl: BASE,
+      version: LYDIE_VERSION,
+      session: app.session,
+      secrets: this.kv,
+      openStore: async () => {
+        const database = new SimulatedDatabase(this.file(app.session.user()!.id), this.link.fetch);
+        return createStore(database, { maintenanceDelayMs: 2 ** 31 });
+      },
+      yjs: (_user, store) => store.yjs,
+      blob: {
+        put: async (key, data) => void blobs.set(key, data),
+        get: async (key) => blobs.get(key) ?? null,
+        delete: async (key) => void blobs.delete(key),
+      },
+      WebSocketPolyfill: this.link.webSocket(),
+      createRuntime: ({ store, actor, versions }) =>
+        createRuntime<Operations>({
+          ...store.ports,
+          registry,
+          handlers: withoutBodies,
+          actor,
+          versions,
+        }),
+    });
+    if (this.app !== app) return;
+    app.parts = parts;
+    await parts.start();
+  }
+
+  // The process is ended: nothing it had under way comes to its end.
+  kill(): void {
+    const { app } = this;
+    if (!app) return;
+    this.app = null;
+    this.kills.set(app.process.name, this.world.now);
+    this.world.kill(app.process);
+    this.link.cut();
+    for (const file of this.files.values()) file.crash();
+    this.doing = Promise.resolve();
+    this.busy = 0;
+  }
+
+  // The app is closed as it should be, and then may have nothing left to do.
+  async quit(): Promise<void> {
+    const { app } = this;
+    if (!app || app.isLeaving) return;
+    // Still opening: nothing to close in order yet.
+    if (!app.parts || app.isOpening) return this.kill();
+    app.isLeaving = true;
+    await this.world.as(app.process, async () => {
+      for (const id of [...app.pages.keys()]) this.closePage(id);
+      await app.parts?.close();
+      await this.world.wait(1);
+    });
+    if (this.app !== app) return;
+    this.app = null;
+    this.busy = 0;
+    this.doing = Promise.resolve();
+    // One that fires once more and finds nothing to do is no leak: PowerSync leaves some of those.
+    this.world.schedule(
+      LEAK_MS,
+      () => {
+        const kept = this.world.timersOf(app.process);
+        if (kept.length > 0)
+          this.violations.push({
+            kind: "a timer outlives the app",
+            detail: `${app.process.name}: ${kept.length}\n${kept[0]!.origin ?? ""}`,
+          });
+        this.world.kill(app.process);
+      },
+      "io",
+      this.server.process,
+    );
+  }
+
+  private async forget(session: Session): Promise<void> {
+    const state = session.state.get();
+    const { removed } = await forgetSignedOutUsers({
+      kv: this.kv,
+      currentUserId: state.status === "signed-out" ? null : state.user.id,
+      unsynced: async (user) => {
+        if (!this.file(user).exists) return false;
+        const store = await createStore(new SimulatedDatabase(this.file(user), this.link.fetch), {
+          maintenanceDelayMs: 2 ** 31,
+        });
+        try {
+          return await hasUnsyncedChanges(store, store.yjs);
+        } finally {
+          await store.close();
+        }
+      },
+      remove: async (user) => this.file(user).remove(),
+    });
+    for (const user of removed) this.forgetTyped(user);
+  }
+
+  private forgetTyped(user: string) {
+    for (const typed of this.typed) if (typed.user === user) typed.gone ??= "discarded";
+  }
+
+  async signOut(discard: boolean): Promise<void> {
+    const { app } = this;
+    const user = app?.session.user();
+    if (!app || !user || !app.parts || app.isLeaving || app.isOpening) return;
+    if (!discard) {
+      await app.parts.collab?.flush();
+      if (await hasUnsyncedChanges(app.parts.store, app.parts.store.yjs)) return;
+    }
+    app.isLeaving = true;
+    for (const id of [...app.pages.keys()]) this.closePage(id);
+    await app.parts.close();
+    app.parts = null;
+    app.isLeaving = false;
+    if (discard) this.forgetTyped(user.id);
+    await createSignedOutUsers(this.kv).add(user.id, { deleted: discard });
+    await app.session.signOut();
+    await this.forget(app.session);
+    this.undoable = [];
+  }
+  async signIn(user: string): Promise<void> {
+    const { app } = this;
+    if (!app || app.isLeaving) return;
+    const state = app.session.state.get();
+    // A session that ended is taken up again by the same person.
+    if (state.status === "signed-in") return;
+    const id = state.status === "expired" ? state.user.id : user;
+    await app.session.signIn({ email: `${id}@x`, password: PASSWORD });
+    this.user = id;
+    if (!app.parts) await this.openWorkspace(app);
+  }
+
+  // MARK: what a person does
+
+  // Starts it; the plan does not wait. An action that fails says so to the person, which is all right:
+  // what matters is what it leaves.
+  act(act: Act): void {
+    const { app } = this;
+    if (!app) return;
+    this.busy++;
+    this.doing = this.doing.then(async () => {
+      const said = await this.world
+        .as(app.process, () => this.perform(app, act))
+        .then(
+          () => "",
+          (error: unknown) => ` failed: ${(error as Error).message.split("\n")[0]}`,
+        );
+      this.world.note(`${app.process.name} ${act.do}${said}`);
+      this.busy--;
+    });
+  }
+
+  private rows(sql: string): { id: string }[] {
+    const { store } = this;
+    return store ? (this.file(this.user).read(sql) as { id: string }[]) : [];
+  }
+  private pick(share: number, trashed = false): string | null {
+    const pages = this.rows(
+      `SELECT id FROM documents WHERE deleted_at IS ${trashed ? "NOT" : ""} NULL ORDER BY title, id`,
+    );
+    return pages[Math.floor(share * pages.length)]?.id ?? null;
+  }
+  // Said once and nowhere else.
+  private word(kind: string): string {
+    return `${kind}-${this.name}-${++this.names}`;
+  }
+
+  private async perform(app: App, act: Act): Promise<void> {
+    const { parts } = app;
+    if (act.do === "sign out") return this.signOut(act.discard);
+    if (!parts || app.isLeaving) return;
+    const { runtime, sync, collab } = parts;
+    const run = async (id: string, input: object, step: Step = { undo: null }) => {
+      const answer = await runtime.execute(id as "doc.create", input as never);
+      this.undoable.push(step);
+      return answer as { id: string };
+    };
+    switch (act.do) {
+      case "create": {
+        const parentId = act.under === null ? null : this.pick(act.under);
+        const place = parentId === null && act.isPrivate ? { teamspaceId: null } : {};
+        await run("doc.create", {
+          workspaceId: WORKSPACE,
+          parentId,
+          title: this.word("page"),
+          ...place,
+        });
+        return;
+      }
+      case "rename": {
+        const id = this.pick(act.page);
+        const title = this.word("title");
+        if (id) await run("doc.rename", { id, title }, { undo: { id, title } });
+        return;
+      }
+      case "move": {
+        const id = this.pick(act.page);
+        const parentId = act.under === null ? null : this.pick(act.under);
+        if (id) await run("doc.move", { id, parentId });
+        return;
+      }
+      case "trash":
+      case "purge": {
+        const id = this.pick(act.page, act.do === "purge");
+        if (id) await run(act.do === "trash" ? "doc.delete" : "doc.purge", { id });
+        return;
+      }
+      case "restore": {
+        const id = this.pick(act.page, true);
+        if (id) await run("doc.restore", { id });
+        return;
+      }
+      case "comment": {
+        const documentId = this.pick(act.page);
+        if (documentId)
+          await run("thread.create", { documentId, kind: "comment", body: this.word("comment") });
+        return;
+      }
+      case "resolve": {
+        const threads = this.rows("SELECT id FROM threads WHERE deleted_at IS NULL ORDER BY body");
+        const thread = threads[Math.floor(act.thread * threads.length)];
+        if (thread) await run("thread.resolve", { id: thread.id });
+        return;
+      }
+      case "set property": {
+        const id = this.pick(act.page);
+        if (id) await run("doc.setProperties", { id, properties: { said: this.word("value") } });
+        return;
+      }
+      case "make collection": {
+        const documentId = this.pick(act.page);
+        if (documentId) await run("database.create", { workspaceId: WORKSPACE, documentId });
+        return;
+      }
+      case "add row": {
+        const all = this.rows("SELECT id FROM databases WHERE deleted_at IS NULL ORDER BY id");
+        const database = all[Math.floor(act.page * all.length)];
+        if (database)
+          await run("database.createRow", { databaseId: database.id, title: this.word("row") });
+        return;
+      }
+      case "attach": {
+        const documentId = this.pick(act.page);
+        if (!documentId) return;
+        const filename = `${this.word("file")}.png`;
+        const data = new TextEncoder().encode(filename);
+        const sha256 = new Bun.CryptoHasher("sha256").update(data).digest("hex");
+        this.blobs.set(sha256, data);
+        const input = { workspaceId: WORKSPACE, documentId, filename, sha256 };
+        await run("attachment.create", { ...input, contentType: act.type, size: data.length });
+        return;
+      }
+      case "undo": {
+        const step = this.undoable.pop();
+        const title = (id: string) =>
+          (this.file(this.user).read("SELECT title FROM documents WHERE id = ?", id)[0]?.title ??
+            null) as string | null;
+        const before = step?.undo ? title(step.undo.id) : null;
+        await runtime.history.undo();
+        if (!step?.undo || before === null || before === step.undo.title) return;
+        const after = title(step.undo.id);
+        if (after !== null && after !== before)
+          this.violations.push({
+            kind: "undo took back someone else's change",
+            detail: `“${before}” became “${after}”, by undoing “${step.undo.title}”`,
+          });
+        return;
+      }
+      case "redo":
+        await runtime.history.redo();
+        this.undoable.push({ undo: null });
+        return;
+      case "open": {
+        const id = this.pick(act.page);
+        if (id) await this.openPage(app, id);
+        return;
+      }
+      case "type": {
+        const id = this.pick(act.page);
+        if (id) await this.type(app, id, act.at, act.onNewLine);
+        return;
+      }
+      case "erase": {
+        const mine = this.typed.filter(({ gone, page }) => gone === null && app.pages.has(page));
+        const typed = mine[Math.floor(act.which * mine.length)];
+        const page = typed && app.pages.get(typed.page);
+        if (
+          typed &&
+          page?.typist &&
+          !page.doc.state.get().readOnly &&
+          page.typist.remove(typed.text)
+        )
+          typed.gone = "erased";
+        return;
+      }
+      case "close": {
+        const open = [...app.pages.keys()];
+        const id = open[Math.floor(act.page * open.length)];
+        if (id) this.closePage(id);
+        return;
+      }
+      case "background":
+        await collab!.flush();
+        return;
+      case "foreground":
+        collab!.wake();
+        await sync.flush().catch(() => {});
+        return;
+    }
+  }
+
+  private async openPage(app: App, id: string) {
+    let page = app.pages.get(id);
+    if (!page) {
+      page = { doc: app.parts!.collab!.open(id), typist: null };
+      app.pages.set(id, page);
+    }
+    await page.doc.loaded.catch(() => {});
+    return page;
+  }
+
+  private async type(app: App, id: string, at: number, onNewLine: boolean) {
+    const page = await this.openPage(app, id);
+    // As the apps: nobody writes on a page whose text may only not have come yet.
+    if (!page.doc.hasBody()) {
+      const [access] = this.file(this.user).read(
+        "SELECT a.level FROM documents d JOIN access_scope_members a ON a.scope_id = d.scope_id WHERE d.id = ?",
+        id,
+      );
+      if (access) {
+        await Promise.race([page.doc.body, this.world.wait(2000)]);
+        if (!page.doc.hasBody()) return;
+      }
+    }
+    if (app.pages.get(id) !== page) return;
+    const { readOnly, status } = page.doc.state.get();
+    if (readOnly || status === "unavailable" || status === "loading") return;
+    page.typist ??= new Typist(page.doc.ydoc);
+    const text = `‹${this.name}.${++this.count}›`;
+    page.typist.type(text, at, onNewLine);
+    this.typed.push({
+      text,
+      page: id,
+      user: this.user,
+      at: this.world.now,
+      run: app.process.name,
+      gone: null,
+    });
+  }
+
+  closePage(id: string) {
+    const page = this.app?.pages.get(id);
+    if (!page) return;
+    this.app!.pages.delete(id);
+    page.typist?.destroy();
+    page.doc.release();
+  }
+}
