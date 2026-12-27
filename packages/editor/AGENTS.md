@@ -65,8 +65,20 @@ Headless:
   `extensions` (extra, e.g. from plugins).
 - `getLydieSchema()`, `describeSchema(schema)`, `LYDIE_NODE_NAMES`, `LYDIE_MARK_NAMES`.
 - `parseHtml(node)` (`html.ts`): a DOM node as a Lydie document (JSON) through the editor's parse
-  rules, as pasting reads HTML. Needs a DOM when called, not when imported. Importers reach it
-  through the host's `app.editor.fromHtml`.
+  rules, as pasting reads HTML. Needs a DOM when called, not when imported.
+- `htmlToMarkdown(html)` (`html.ts`, also `@lydie/editor/html`): HTML as Lydie Markdown, for the
+  web clipper and importers (the host's `app.editor.fromHtml`). Parses into an inert `<template>`
+  (needs `document`), then `normalizeHtml` (`html-normalize.ts`) rewrites web markup into what the
+  parse rules read: MathML (Defuddle's `data-latex`, TeX annotations, KaTeX, MathJax, Wikipedia;
+  `mathml.ts` rebuilds LaTeX when the page has only MathML) → math; Defuddle's, GitHub's and
+  Pandoc's footnotes → footnotes without backrefs; `[data-callout]` and GitHub alerts → callouts;
+  `<details>` → a foldable callout titled with its summary; `<dl>` → a list of `**term**: definition`;
+  `<figcaption>`/`<caption>` → an italic line; spanned tables → full rows (layout and gallery tables →
+  their content); iframes → a linked YouTube thumbnail or a link named by provider, `<video>`/`<audio>`
+  → poster or link; lazy images → their real source; `sup`/`sub` → Unicode (x², H₂O), else `x^(…)`;
+  checkbox lists → task lists; code language from `language-`/`lang-`/`highlight-source-`/`data-lang`.
+  A picture inlined as `data:` leaves only its alt text. Images travel through the parse as placeholder text so they stay inline with their links
+  (`[![alt](src)](href)`). Lydie's own HTML (`data-type` elements) passes through unchanged.
 - `contentLineStart(fullWidth)`: the `--editor-content-line-start` value the editor sets (where
   the text column starts; collection embeds line up with it). Share pages set it on their body too.
 - Extensions: Callout, WikiLink, WikiLinkSuggestions, Embed, MathInline, MathBlock,

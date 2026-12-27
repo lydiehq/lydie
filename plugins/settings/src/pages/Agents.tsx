@@ -106,17 +106,25 @@ function accessLabel(scopes: readonly string[]): string {
   return ACCESS.inbox.label;
 }
 
+function lostAccess(scopes: readonly string[]): string {
+  if (scopes.includes("docs:write")) return "It can no longer read or change your pages.";
+  if (scopes.includes("docs:read")) return "It can no longer read your pages.";
+  return "It can no longer add to your inbox.";
+}
+
 // Personal API tokens for the open hosted workspace: the secret is shown once, at creation.
 function ApiTokens({ onSecret }: { onSecret: (secret: string) => void }) {
   const app = useApp();
   const api = app.services!.account!;
+  const { state } = useAccount();
+  // The web clipper is not out yet, and signs in by itself: its key is a fallback for testing it.
+  const admin = state.status !== "signed-out" && state.user.admin === true;
   const workspaceId = app.workspace.workspaceId;
   const tokens = useHostedQuery("apiToken.list", { workspaceId });
   const [name, setName] = useState("");
   const [access, setAccess] = useState<keyof typeof ACCESS>("write");
   const [expiry, setExpiry] = useState<keyof typeof EXPIRY>("d90");
   const [secret, setSecret] = useState<string | null>(null);
-  // A capture-only token is what the web clipper uses: its key is shown with the secret.
   const [clipperKey, setClipperKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -134,7 +142,7 @@ function ApiTokens({ onSecret }: { onSecret: (secret: string) => void }) {
       });
       setSecret(result.secret);
       setClipperKey(
-        access === "inbox"
+        admin && access === "inbox"
           ? encodeClipperKey({ apiUrl: api.apiUrl, workspaceId, token: result.secret })
           : null,
       );
@@ -156,7 +164,11 @@ function ApiTokens({ onSecret }: { onSecret: (secret: string) => void }) {
             <Copyable value={secret} label="API token" />
             {clipperKey && (
               <>
-                For the web clipper, paste this key in its settings instead:
+                <span className="mt-1 flex items-center gap-1.5">
+                  <span className="font-medium">Web clipper key</span>
+                  <span className="rounded bg-gray-950/5 px-1.5 py-0.5 text-gray-600">Alpha</span>
+                </span>
+                If the clipper cannot sign in, paste this key in its settings.
                 <Copyable value={clipperKey} label="clipper key" />
               </>
             )}
@@ -382,7 +394,7 @@ function ConnectedApps() {
               onPress={async () => {
                 const yes = await app.confirm({
                   message: `Disconnect ${g.client.name}?`,
-                  detail: "It can no longer read or change your pages.",
+                  detail: lostAccess(g.scopes),
                   confirmLabel: "Disconnect",
                   destructive: true,
                 });

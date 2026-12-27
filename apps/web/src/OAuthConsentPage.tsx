@@ -12,8 +12,16 @@ import {
 } from "@lydie/ui";
 import { useEffect, useRef, useState } from "react";
 
-import { decide, describeScope, loadRequest, safeLogo } from "./oauth-consent.ts";
-import type { ConsentRequest, LoadResult } from "./oauth-consent.ts";
+import { toHostedError } from "./hosted.ts";
+import {
+  decide,
+  describeScope,
+  loadRequest,
+  redirectOf,
+  safeLogo,
+  workspacesFor,
+} from "./oauth-consent.ts";
+import type { ConsentRequest, LoadResult, Redirect } from "./oauth-consent.ts";
 import { api, AuthForm, session, useSessionState } from "./standalone.tsx";
 
 const NEW_WORKSPACE = "My notes";
@@ -25,7 +33,14 @@ type ConsentPhase =
   | { kind: "redirecting"; approve: boolean }
   | { kind: "failed"; error: string };
 
-const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
+type Workspaces =
+  | { kind: "loading" }
+  | { kind: "failed"; error: string }
+  // `guestOnly`: the account has workspaces, but is a guest in all of them.
+  | { kind: "ready"; list: HostedWorkspaceSummary[]; guestOnly: boolean };
+
+// The server's own words: it may refuse for a reason only it knows.
+const message = (error: unknown) => toHostedError(error).message;
 
 export function OAuthConsentPage() {
   const id = new URLSearchParams(window.location.search).get("request") ?? "";
@@ -86,30 +101,41 @@ export function OAuthConsentPage() {
 }
 
 function Consent({ request: req, email }: { request: ConsentRequest; email: string }) {
-  const [workspaces, setWorkspaces] = useState<HostedWorkspaceSummary[] | null>(null);
+  const [workspaces, setWorkspaces] = useState<Workspaces>({ kind: "loading" });
+  const [attempt, setAttempt] = useState(0);
   const [workspaceId, setWorkspaceId] = useState<string | null>(null);
   const [phase, setPhase] = useState<ConsentPhase>({ kind: "idle" });
   // Two calls in one tick would both see the same render's phase.
   const deciding = useRef(false);
   const logo = safeLogo(req.client.logoUri);
 
+  const { scopes } = req;
   useEffect(() => {
-    session
-      .workspaces()
-      .then((list) => {
-        setWorkspaces(list);
+    let current = true;
+    session.workspaces().then(
+      (all) => {
+        if (!current) return;
+        const list = workspacesFor(scopes, all);
+        setWorkspaces({ kind: "ready", list, guestOnly: all.length > 0 && list.length === 0 });
         setWorkspaceId(list[0]?.id ?? null);
-      })
-      .catch((e: unknown) => setPhase({ kind: "failed", error: message(e) }));
-  }, []);
+      },
+      (e: unknown) => {
+        if (current) setWorkspaces({ kind: "failed", error: message(e) });
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [scopes, attempt]);
 
+  const list = workspaces.kind === "ready" ? workspaces.list : [];
   // Someone who signed up to connect an app has no workspace yet: approving makes one for it.
-  const none = workspaces?.length === 0;
+  const none = workspaces.kind === "ready" && list.length === 0;
   const target = async (): Promise<string | null> => {
     if (!none) return workspaceId;
     const created = await session.createWorkspace({ name: NEW_WORKSPACE, gettingStarted: true });
     // Chosen from then on: approving again after a failure does not make a second one.
-    setWorkspaces([created]);
+    setWorkspaces({ kind: "ready", list: [created], guestOnly: false });
     setWorkspaceId(created.id);
     return created.id;
   };
@@ -140,6 +166,7 @@ function Consent({ request: req, email }: { request: ConsentRequest; email: stri
     phase.kind === "creating" || phase.kind === "deciding" || phase.kind === "redirecting";
   const pressed = busy ? (phase.approve ? "approve" : "deny") : null;
   const error = phase.kind === "failed" ? phase.error : null;
+  const redirect = redirectOf(req.client.redirectHost);
 
   return (
     <div className="flex flex-col gap-4">
@@ -154,9 +181,16 @@ function Consent({ request: req, email }: { request: ConsentRequest; email: stri
             {req.client.name} wants to use Lydie
           </Heading>
           <p className="text-xs text-gray-500">
-            It will send you back to {req.client.redirectHost}
+            It will send you back to <RedirectTarget redirect={redirect} />
             {req.client.uri ? ` · ${req.client.uri}` : ""}
           </p>
+          {redirect.kind !== "clipper" && (
+            <p className="mt-1 text-xs text-gray-500">
+              {req.client.uri
+                ? "The name and site are what the app says about itself."
+                : "The name is what the app says about itself."}
+            </p>
+          )}
         </div>
       </div>
       <div className="flex flex-col gap-1">
@@ -167,13 +201,13 @@ function Consent({ request: req, email }: { request: ConsentRequest; email: stri
           ))}
         </ul>
       </div>
-      {workspaces && workspaces.length > 0 && (
+      {list.length > 0 && (
         <Select
           label="Workspace"
           selectedKey={workspaceId}
           onSelectionChange={(key) => setWorkspaceId(String(key))}
         >
-          {workspaces.map((w) => (
+          {list.map((w) => (
             <SelectItem key={w.id} id={w.id}>
               {w.name}
             </SelectItem>
@@ -182,9 +216,28 @@ function Consent({ request: req, email }: { request: ConsentRequest; email: stri
       )}
       {none && (
         <p className="text-sm text-gray-600">
-          You have no cloud workspace yet. Approving creates one called “{NEW_WORKSPACE}” for it to
-          work in.
+          {workspaces.kind === "ready" && workspaces.guestOnly
+            ? "You are a guest in your cloud workspaces, and guests have no inbox there."
+            : "You have no cloud workspace yet."}{" "}
+          Approving creates one called “{NEW_WORKSPACE}” for it to work in.
         </p>
+      )}
+      {workspaces.kind === "failed" && (
+        <div className="flex flex-col items-start gap-2">
+          <p role="alert" className="text-sm text-red-600">
+            Could not load your workspaces: {workspaces.error}
+          </p>
+          <Button
+            size="sm"
+            variant="secondary"
+            onPress={() => {
+              setWorkspaces({ kind: "loading" });
+              setAttempt((n) => n + 1);
+            }}
+          >
+            Try again
+          </Button>
+        </div>
       )}
       {error && (
         <p role="alert" className="text-sm text-red-600">
@@ -210,4 +263,19 @@ function Consent({ request: req, email }: { request: ConsentRequest; email: stri
       </div>
     </div>
   );
+}
+
+function RedirectTarget({ redirect }: { redirect: Redirect }) {
+  switch (redirect.kind) {
+    case "clipper":
+      return "your browser";
+    case "extension":
+      return (
+        <>
+          a browser extension (<code className="break-all">{redirect.id}</code>)
+        </>
+      );
+    case "site":
+      return redirect.host;
+  }
 }

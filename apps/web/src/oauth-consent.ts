@@ -2,6 +2,8 @@
 // signed-in person in one of their workspaces. The server keeps the pending request; this page
 // shows it and sends the decision, then follows the redirect back to the app.
 
+import { CLIPPER_EXTENSION_IDS } from "@lydie/contract";
+import type { HostedWorkspaceSummary } from "@lydie/plugin-api/hosted";
 import type { ApiCaller, ApiOperations } from "@lydie/sdk";
 
 export type ConsentRequest = ApiOperations["oauth.getRequest"]["output"];
@@ -43,6 +45,36 @@ const SCOPES: Record<string, string> = {
 // A scope in plain words (unknown ones as they are).
 export function describeScope(scope: string): string {
   return SCOPES[scope] ?? scope;
+}
+
+// A guest cannot add top-level pages, so an app that adds to the inbox would be refused every time
+// in a workspace where the person is one.
+export function workspacesFor(
+  scopes: readonly string[],
+  workspaces: readonly HostedWorkspaceSummary[],
+): HostedWorkspaceSummary[] {
+  return workspaces.filter((w) => w.role !== "guest" || !scopes.includes("inbox:write"));
+}
+
+export type Redirect =
+  { kind: "clipper" } | { kind: "extension"; id: string } | { kind: "site"; host: string };
+
+// Firefox makes the host from the SHA-1 of the add-on's id: these are CLIPPER_EXTENSION_IDS.firefox.
+export const FIREFOX_CLIPPER_HOSTS: readonly string[] = [
+  "818b7fab7b63484c19d3445576815e44d5759949",
+];
+
+// Where approving sends the browser. It is the only thing on the page the app did not write about
+// itself, so only Lydie's own extension goes without its id: any extension can call itself
+// "Lydie Clipper".
+export function redirectOf(host: string): Redirect {
+  const [, id, domain] = /^([^.]+)\.(chromiumapp\.org|extensions\.allizom\.org)$/i.exec(host) ?? [];
+  if (!id || !domain) return { kind: "site", host };
+  const ours =
+    domain.toLowerCase() === "chromiumapp.org"
+      ? CLIPPER_EXTENSION_IDS.chrome
+      : FIREFOX_CLIPPER_HOSTS;
+  return ours.includes(id.toLowerCase()) ? { kind: "clipper" } : { kind: "extension", id };
 }
 
 // Only http(s) logos; anything else is not shown.

@@ -122,8 +122,8 @@ type ExtractedLink = { kind, syntax, target, heading, blockId, sourceBlockId }
 type Handler<O>, Handlers<R>, MutationContext, QueryContext, OpsProxy<R>, Runtime<R>, History, HistoryStep
 type Prepare<O>, Prepares<R>, PrepareContext { versions, now, read(fn) }   // see "Version history"
 // MutationContext: { tx, now, actor, actorRef, sessionId, operationId, groupId, search, blob, ids,
-//   extract, emit(type, ws, data), pin(values), inverse(op, input), exec(op, input) (composite only),
-//   afterCommit(fn), prepared?, ranRemotely?() }; emit takes an optional 4th `ActivityHint`
+//   extract, emit(type, ws, data), pin(values), inverse(op, input), exec(op, input, { keep? })
+//   (composite only; keep: undo leaves that step's change), afterCommit(fn), prepared?, ranRemotely?() }; emit takes an optional 4th `ActivityHint`
 //   (see "Activity"); QueryContext has `prepared?` too
 
 // Databases (src/database/, handlers/database.ts)
@@ -266,7 +266,8 @@ Parity with Bases (help.obsidian.md/bases/functions, checked Nov 2026; added in 
   `database.changeSchema` adding `INBOX_PROPERTIES`: Link, Type, Site, Captured); an inbox that was a
   collection and was turned back into a page (its database row has `deletedAt`) is left a page.
   An inbox collection whose Type select lacks the captured type (made before that type existed)
-  gets the option (`database.addOption`), since `doc.create` adds none. `attachments` become
+  gets the option (`database.addOption`), since `doc.create` adds none; it stays when the capture
+  is undone (`exec`'s `keep`). `attachments` become
   `attachment.create` steps on the new page. Its steps run without their own scope check
   (`exec`): the composite's `inbox:write` authorises them.
 - `doc.update` (composite, LYD-443; MCP `update_doc`): runs `doc.rename`, then the properties

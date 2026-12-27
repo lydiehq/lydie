@@ -28,7 +28,7 @@ Licence: AGPL-3.0; the packages marked MIT below are MIT.
 | `@lydie/mcp-local`, `@lydie/cli` | Local MCP server and CLI over the runtime.                                                                 | contract, runtime, store, bridge-fs (cli also mcp-local)                   |
 | `plugins/*`                      | Built-in features.                                                                                         | `@lydie/plugin-api` only                                                   |
 | `apps/web`, `apps/desktop`       | Thin shells implementing `@lydie/platform`.                                                                | every package above except cli (mcp-local: desktop only), plus `plugins/*` |
-| `apps/clipper`                   | Web clipper browser extension: saves a page to the hosted inbox (`inbox.capture`).                         | contract, markdown, editor, ui                                             |
+| `apps/clipper`                   | Web clipper browser extension: saves a page to an inbox (`inbox.capture`), cloud or folder.                | contract, markdown, editor, ui                                             |
 | `apps/mobile`                    | The phone app: native screens (Expo, React Native) over the shared core; the editor in a WebView.          | contract, runtime, store, markdown, sync, sdk, platform, editor            |
 
 The "May depend on" column is enforced by `scripts/check-boundaries.ts` (`bun run check:boundaries`),

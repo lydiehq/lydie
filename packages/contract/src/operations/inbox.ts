@@ -5,11 +5,43 @@ import { Properties, Uuid, WorkspaceId } from "../entities.ts";
 
 // What a titled capture is: the web clipper's kinds of page. The inbox's Type property offers
 // these options; a capture without a type leaves it empty.
-export const CAPTURE_TYPES = ["article", "selection", "bookmark", "recipe", "post"] as const;
+export const CAPTURE_TYPES = [
+  "article",
+  "selection",
+  "bookmark",
+  "recipe",
+  "video",
+  "post",
+] as const;
 export const CaptureType = z.enum(CAPTURE_TYPES).meta({ id: "CaptureType" });
 export type CaptureType = z.infer<typeof CaptureType>;
 
+// The longest body a capture may have (a long video's transcript can come close).
+export const CAPTURE_MARKDOWN_MAX = 200_000;
+
 export const MAX_CAPTURE_ATTACHMENTS = 20;
+
+// Refinements, not a schema of its own: the JSON Schema keeps its reference to Properties, which
+// the agent tool list has room for.
+const CaptureProperties = Properties.refine(
+  (p) => Object.keys(p).length <= 32,
+  "At most 32 properties",
+)
+  .refine(
+    (p) => Object.keys(p).every((key) => key.length <= 100),
+    "A property's key can be at most 100 characters",
+  )
+  .refine(
+    (p) =>
+      Object.values(p)
+        .flat()
+        .every((value) => typeof value !== "string" || value.length <= 2000),
+    "A property's text can be at most 2,000 characters",
+  )
+  .refine(
+    (p) => Object.values(p).every((value) => !Array.isArray(value) || value.length <= 50),
+    "A property's list can have at most 50 items",
+  );
 
 // A file of a titled capture, its bytes already stored under their SHA-256.
 export const CaptureAttachment = z
@@ -32,32 +64,27 @@ export const inboxCapture = defineOperation({
   id: "inbox.capture",
   summary: "Add to the inbox",
   description:
-    "Adds to the workspace's inbox, a top-level page named Inbox that is created when missing. " +
-    "Without a title the text is appended to the inbox as a list item (prefixed with `time`, " +
-    "e.g. 09:41, when given). With a title it becomes a page inside the inbox, with the text as " +
-    "its body, `url` as its Link property, `type` as its Type and `properties` as its other " +
-    "properties; the first titled capture turns the inbox into a collection with Link, Type, " +
-    "Site and Captured properties (unless it was a collection once and was turned back into a " +
-    "page). `attachments` (titled captures only) become files of the new page, stored first " +
-    "(hosted: an upload URL from POST /workspaces/{workspaceId}/inbox/uploads). Needs only " +
-    "the inbox:write scope, so a capture-only token (a web clipper, an automation) cannot " +
-    "read or change anything else. Returns ids only, never content.",
+    "Adds to the workspace's inbox, a top-level page named Inbox (made when missing). Without a " +
+    "title the text is appended as a list item, after `time` (e.g. 09:41) when given. With a " +
+    "title it becomes a page in the inbox: the text as its body, `url` as its Link, `type` as " +
+    "its Type, `properties` as its other properties and `attachments` as its files (stored " +
+    "first; hosted: POST /workspaces/{workspaceId}/inbox/uploads); the first one makes the " +
+    "inbox a collection. Needs only inbox:write, so a capture-only token (a web clipper, an " +
+    "automation) can't read or change anything else. Returns ids only.",
   input: z
     .object({
       workspaceId: WorkspaceId,
-      markdown: z.string().trim().min(1).max(200_000),
+      markdown: z.string().trim().min(1).max(CAPTURE_MARKDOWN_MAX),
       title: z.string().trim().min(1).max(255).optional(),
       url: z
         .url({ protocol: /^https?$/ })
         .max(4096)
         .optional(),
       type: CaptureType.optional().describe("What a titled capture is (its Type property)."),
-      properties: Properties.refine((p) => Object.keys(p).length <= 32, "At most 32 properties")
-        .optional()
-        .describe(
-          "More properties of a titled capture, by frontmatter key (e.g. Site, Author, " +
-            "Published). Link and Type come from `url` and `type`.",
-        ),
+      properties: CaptureProperties.optional().describe(
+        "More properties, by frontmatter key (e.g. Site, Author, Published): at most 32, text up " +
+          "to 2,000 characters, lists up to 50 items.",
+      ),
       attachments: z
         .array(CaptureAttachment)
         .max(MAX_CAPTURE_ATTACHMENTS)

@@ -1,0 +1,104 @@
+{
+  "url": "https://www.chefkoch.de/rezepte/745721177147257/Lasagne.html",
+  "title": "Lasagne Rezept - wie beim Italiener",
+  "image": "https://img.chefkoch-cdn.de/rezepte/745721177147257/bilder/1631500/crop-960x540/lasagne.jpg",
+  "jsonLd": [
+    {
+      "@context": "https://schema.org",
+      "@graph": [
+        {
+          "@type": "Recipe",
+          "@id": "https://www.chefkoch.de/rezepte/745721177147257/Lasagne.html#recipe",
+          "inLanguage": "de-DE",
+          "recipeCuisine": "Italien",
+          "recipeCategory": "Pasta & Nudel",
+          "author": {
+            "@id": "https://www.chefkoch.de/user/profil/d0b8828005b8ed4799696264928a4514#author"
+          },
+          "name": "Lasagne Rezept - wie beim Italiener",
+          "description": "Original Lasagne Rezept: klassisch geschichtet mit Bolognese, cremiger Béchamel und Parmesan. Gelingsicher, auch für Kochanfänger — mit Tipps zum Vorbereiten. Der Chefkoch-Klassiker seit 2007.",
+          "mainEntityOfPage": {
+            "@id": "https://www.chefkoch.de/rezepte/745721177147257/Lasagne.html"
+          },
+          "image": {
+            "@id": "https://www.chefkoch.de/rezepte/745721177147257/Lasagne.html#primaryimage"
+          },
+          "prepTime": "PT30M",
+          "cookTime": "PT1H10M",
+          "totalTime": "PT1H40M",
+          "recipeYield": ["4", "4 Portionen"],
+          "keywords": "Fleisch, Hauptspeise, Rind, Nudeln, Europa, Auflauf, Pasta, Saucen, Schwein, Käse",
+          "datePublished": "2007-04-21",
+          "recipeIngredient": [
+            "1 Zwiebel(n)",
+            "2 Knoblauchzehe(n)",
+            "1 Bund Petersilie (oder TK)",
+            "2 EL Olivenöl",
+            "500 g Hackfleisch, gemischtes",
+            "1 EL Tomatenmark",
+            "1 Dose Tomaten, geschälte (800 g)",
+            "etwas Rotwein (und Brühe oder Balsamico, ca. 50 - 100 ml)",
+            "Salz und Pfeffer",
+            "30 g Butter",
+            "40 g Mehl",
+            "0.5 Liter Milch",
+            "Salz und Pfeffer",
+            "2 TL Zitronensaft",
+            "1 Msp. Muskatnuss, frisch geriebene",
+            "Fett für die Form",
+            "300 g Lasagneplatte(n)",
+            "200 g Käse, geriebener (z. B. Gouda, Emmentaler oder Mozzarella)",
+            "20 g Butterflöckchen"
+          ],
+          "recipeInstructions": [
+            {
+              "@type": "HowToSection",
+              "name": "Zubereitung",
+              "itemListElement": [
+                {
+                  "@type": "HowToStep",
+                  "position": 1,
+                  "text": "Für die Bolognesesauce Zwiebel schälen und fein würfeln. Knoblauch schälen und fein hacken (oder in sehr feine Scheiben schneiden). Petersilie waschen, trocken schütteln und fein hacken.",
+                  "url": "https://www.chefkoch.de/rezepte/745721177147257/Lasagne.html#step1"
+                },
+                {
+                  "@type": "HowToStep",
+                  "position": 2,
+                  "text": "1 - 2 EL Olivenöl in einem breiten Topf stark erhitzen. Hackfleisch hineingeben und 5 - 7 Min. krümelig anbraten. Erst nach 1 - 2 Min. mit einem Kochlöffel oder Pfannenwender das Hackfleisch wenden, damit Röstaromen entstehen.\nTipp: Tritt viel Flüssigkeit aus dem Hackfleisch aus, sodass das Fleisch eher kocht, Hitze erhöhen und weiter braten, bis die Flüssigkeit verdampft ist. Bei Bedarf in zwei Portionen anbraten.",
+                  "url": "https://www.chefkoch.de/rezepte/745721177147257/Lasagne.html#step2"
+                }
+              ]
+            }
+          ],
+          "nutrition": {
+            "@type": "NutritionInformation",
+            "servingSize": "1 Portion",
+            "calories": "1015 kcal",
+            "proteinContent": "48.9 g",
+            "fatContent": "56.7 g",
+            "carbohydrateContent": "74.9 g"
+          },
+          "aggregateRating": {
+            "@type": "AggregateRating",
+            "worstRating": 0,
+            "bestRating": 5,
+            "ratingCount": 5056,
+            "ratingValue": 4.7
+          }
+        },
+        {
+          "@type": "ImageObject",
+          "@id": "https://www.chefkoch.de/rezepte/745721177147257/Lasagne.html#primaryimage",
+          "url": "https://img.chefkoch-cdn.de/rezepte/745721177147257/bilder/1631500/crop-960x540/lasagne.jpg",
+          "width": 960,
+          "height": 540
+        },
+        {
+          "@type": "Person",
+          "@id": "https://www.chefkoch.de/user/profil/d0b8828005b8ed4799696264928a4514#author",
+          "name": "hexe107810"
+        }
+      ]
+    }
+  ]
+}

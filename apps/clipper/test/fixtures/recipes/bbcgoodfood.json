@@ -1,0 +1,81 @@
+{
+  "url": "https://www.bbcgoodfood.com/recipes/easy-pancakes",
+  "title": "Easy pancakes",
+  "image": "https://images.immediate.co.uk/production/volatile/sites/30/2020/08/recipe-image-legacy-id-1273477_8-ad36e3b.jpg?quality=90&webp=true&resize=500,454",
+  "jsonLd": [
+    {
+      "@id": "https://www.bbcgoodfood.com/recipes/easy-pancakes#Recipe",
+      "@type": "Recipe",
+      "author": [
+        {
+          "@type": "Person",
+          "name": "Cassie Best",
+          "url": "https://www.bbcgoodfood.com/author/cassiebest"
+        }
+      ],
+      "cookTime": "PT20M",
+      "datePublished": "2025-03-31T17:35:17+01:00",
+      "description": "Learn how to make the perfect pancakes every time with our foolproof easy crêpe recipe – elaborate flip optional",
+      "image": [
+        {
+          "@type": "ImageObject",
+          "url": "https://images.immediate.co.uk/production/volatile/sites/30/2020/08/recipe-image-legacy-id-1273477_8-ad36e3b.jpg?resize=440,400",
+          "width": 440,
+          "height": 400
+        }
+      ],
+      "keywords": "Cassie Best, Cook school, Crepe, Crêpes, easy pancakes, Flip, Flipping, healthy pancakes, How to make pancakes, Make ahead, Pancake day, Pancake filling, Shrove Tuesday, Skills, thin pancakes",
+      "mainEntityOfPage": {
+        "@id": "https://www.bbcgoodfood.com/recipes/easy-pancakes",
+        "@type": "WebPage"
+      },
+      "name": "Easy pancakes",
+      "nutrition": {
+        "@type": "NutritionInformation",
+        "calories": "61 calories",
+        "carbohydrateContent": "7 grams carbohydrates",
+        "fatContent": "2 grams fat",
+        "proteinContent": "3 grams protein",
+        "saturatedFatContent": "1 grams saturated fat",
+        "sodiumContent": "0.1 milligram of sodium",
+        "sugarContent": "1 grams sugar"
+      },
+      "prepTime": "PT10M",
+      "recipeCategory": "Breakfast, Brunch, Main course",
+      "recipeCuisine": "British",
+      "recipeIngredient": [
+        "100g plain flour",
+        "2 large eggs",
+        "300ml milk",
+        "1 tbsp sunflower or vegetable oil plus a little extra for frying",
+        "lemon wedges to serve (optional)",
+        "caster sugar to serve (optional)"
+      ],
+      "recipeInstructions": [
+        {
+          "@type": "HowToStep",
+          "text": "Put 100g plain flour, 2 large eggs, 300ml milk, 1 tbsp sunflower or vegetable oil and a pinch of salt into a bowl or large jug, then whisk to a smooth batter. This should be similar in consistency to single cream."
+        },
+        {
+          "@type": "HowToStep",
+          "text": "Set aside for 30 mins to rest if you have time, or start cooking straight away."
+        },
+        {
+          "@type": "HowToStep",
+          "text": "Set a medium frying pan or crêpe pan over a medium heat and carefully wipe it with some oiled kitchen paper."
+        },
+        {
+          "@type": "HowToStep",
+          "text": "When hot, cook your pancakes for 1 min on each side until golden, using around half a ladleful of batter per pancake. Keep them warm in a low oven as you make the rest."
+        },
+        {
+          "@type": "HowToStep",
+          "text": "Serve with lemon wedges and caster sugar, or your favourite filling. Once cold, you can layer the pancakes between baking parchment, then wrap in cling film and freeze for up to two months."
+        }
+      ],
+      "recipeYield": "Makes 12",
+      "totalTime": "PT30M",
+      "url": "https://www.bbcgoodfood.com/recipes/easy-pancakes"
+    }
+  ]
+}

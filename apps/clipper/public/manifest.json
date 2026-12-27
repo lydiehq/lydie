@@ -1,10 +1,11 @@
 {
   "manifest_version": 3,
-  "name": "Lydie Clipper",
+  "name": "Lydie Clipper (alpha)",
   "short_name": "Lydie",
-  "description": "Save articles, recipes, posts, selections and links to your Lydie inbox as Markdown.",
+  "description": "Save articles, recipes, videos, posts, selections and links to your Lydie inbox as Markdown.",
   "version": "0.1.0",
-  "minimum_chrome_version": "120",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA3yQVq8dY/GpbRBKIkJVlBsODHKilnOiiVKwbJj2HstyHnOu+C3vwkKKIl70pKO3UJIuJiaQLlSCQPYzo7GkWCD/mKd2J/RlY+CuPg5Q6j6BCYUPdEQ7jXh1fP8nC5ME0QW4m4I49baDn41Q4XREMgC+J1+53JnucnPI0SsklqmR6+Pys/eQmViq0fUmRDIW65MVSNmeF9Xf83zuvLHtlgPQzbibQN8HH2DWKvEXa7rslu/zLd2hFYDN0G7ak8sgbi1ibPfbYMlMe+EaI7UiuBqerUgJDFP2pscGhJvxHkKoUtE6LD0U7oT7hNVO5jc7O8Ot04yDLJKC/oloXnuorRQIDAQAB",
+  "minimum_chrome_version": "127",
   "action": {
     "default_title": "Save to Lydie",
     "default_popup": "popup.html",
@@ -19,15 +20,16 @@
     "48": "icons/icon-48.png",
     "128": "icons/icon-128.png"
   },
-  "background": {
-    "service_worker": "background.js",
-    "type": "module"
-  },
   "options_ui": {
     "page": "options.html",
     "open_in_tab": true
   },
-  "permissions": ["activeTab", "offscreen", "scripting", "storage"],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "permissions": ["activeTab", "identity", "offscreen", "scripting", "storage"],
+  "optional_permissions": ["nativeMessaging"],
+  "host_permissions": ["https://api.lydie.co/*"],
   "optional_host_permissions": ["https://*/*", "http://localhost/*", "http://127.0.0.1/*"],
   "commands": {
     "_execute_action": {

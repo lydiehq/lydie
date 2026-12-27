@@ -1,6 +1,6 @@
 // YAML frontmatter: split it off the body, read it as properties, and edit single keys without
 // touching the bytes of the others.
-import { isMap, isScalar, parseDocument, stringify } from "yaml";
+import { Document, isMap, isScalar, parseDocument, visit } from "yaml";
 
 export type Properties = Record<string, unknown>;
 
@@ -71,8 +71,20 @@ export function deepEqual(a: unknown, b: unknown): boolean {
   );
 }
 
+// Strings YAML 1.2 writes plain but YAML 1.1 readers (PyYAML, Ruby, Jekyll) take for booleans or
+// numbers: "yes", "18:40" (sexagesimal, 1120), "1_000", "0b101". Quoted, every reader agrees.
+const YAML_11_SCALAR =
+  /^(?:y|n|yes|no|on|off|[-+]?\d[\d_]*(?::[0-5]?\d)+(?:\.\d*)?|[-+]?0b[01_]+|[-+]?\d[\d_]*_[\d_]*(?:\.\d*)?)$/i;
+
 function stringifyPair(key: string, value: unknown, eol: string): string {
-  const text = stringify({ [key]: value }, { lineWidth: 0 }).replace(/\n$/, "");
+  const doc = new Document({ [key]: value });
+  visit(doc, {
+    Scalar(position, node) {
+      if (position === "key" || typeof node.value !== "string") return;
+      if (YAML_11_SCALAR.test(node.value)) node.type = "QUOTE_DOUBLE";
+    },
+  });
+  const text = doc.toString({ lineWidth: 0 }).replace(/\n$/, "");
   return text.split("\n").join(eol);
 }
 

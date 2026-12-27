@@ -1,13 +1,13 @@
 // Builds the extension into dist/, ready for "Load unpacked": the popup, settings and offscreen
-// pages (Vite, React, Tailwind), background.js (the service worker) and page.js, the reader
-// injected into the clipped tab, as one classic script (a script injected from a file cannot be a
-// module). `--watch` rebuilds on change.
+// pages (Vite, React, Tailwind), page.js, the reader injected into the clipped tab, and
+// background.js, the service worker (connecting to Lydie, the toolbar icon), each as one classic
+// script (a script injected from a file cannot be a module). `--watch` rebuilds on change.
 import { join } from "node:path";
 
 import babel from "@rolldown/plugin-babel";
 import tailwindcss from "@tailwindcss/vite";
 import react, { reactCompilerPreset } from "@vitejs/plugin-react";
-import { build } from "vite";
+import { build, defaultClientConditions } from "vite";
 
 const root = join(import.meta.dir, "..");
 const outDir = join(root, "dist");
@@ -36,35 +36,23 @@ await build({
   },
 });
 
-await build({
-  root,
-  configFile: false,
-  publicDir: false,
-  build: {
-    outDir,
-    emptyOutDir: false,
-    lib: {
-      entry: join(root, "src/page/entry.ts"),
-      formats: ["iife"],
-      name: "lydieClipPage",
-      fileName: () => "page.js",
+for (const [entry, file, name] of [
+  ["src/page/entry.ts", "page.js", "lydieClipPage"],
+  ["src/background.ts", "background.js", "lydieClipBackground"],
+] as const) {
+  await build({
+    root,
+    configFile: false,
+    publicDir: false,
+    // A service worker has no document, which some packages' browser builds reach for.
+    ...(file === "background.js"
+      ? { resolve: { conditions: ["worker", ...defaultClientConditions] } }
+      : {}),
+    build: {
+      outDir,
+      emptyOutDir: false,
+      lib: { entry: join(root, entry), formats: ["iife"], name, fileName: () => file },
+      watch,
     },
-    watch,
-  },
-});
-
-await build({
-  root,
-  configFile: false,
-  publicDir: false,
-  build: {
-    outDir,
-    emptyOutDir: false,
-    lib: {
-      entry: join(root, "src/background.ts"),
-      formats: ["es"],
-      fileName: () => "background.js",
-    },
-    watch,
-  },
-});
+  });
+}
