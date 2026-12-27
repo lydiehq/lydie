@@ -1,0 +1,323 @@
+{
+  "about": "Positions between the halves of a surrogate pair, and halves that find each other.",
+  "schema": {
+    "nodes": {
+      "doc": {
+        "content": "block+"
+      },
+      "paragraph": {
+        "content": "inline*",
+        "group": "block"
+      },
+      "blockquote": {
+        "content": "block+",
+        "group": "block",
+        "defining": true
+      },
+      "horizontal_rule": {
+        "group": "block"
+      },
+      "heading": {
+        "attrs": {
+          "level": {
+            "default": 1,
+            "validate": "number"
+          }
+        },
+        "content": "inline*",
+        "group": "block",
+        "defining": true
+      },
+      "code_block": {
+        "content": "text*",
+        "marks": "",
+        "group": "block",
+        "code": true,
+        "defining": true
+      },
+      "text": {
+        "group": "inline"
+      },
+      "image": {
+        "inline": true,
+        "attrs": {
+          "src": {
+            "validate": "string"
+          },
+          "alt": {
+            "default": null,
+            "validate": "string|null"
+          },
+          "title": {
+            "default": null,
+            "validate": "string|null"
+          }
+        },
+        "group": "inline",
+        "draggable": true
+      },
+      "hard_break": {
+        "inline": true,
+        "group": "inline",
+        "selectable": false
+      },
+      "ordered_list": {
+        "attrs": {
+          "order": {
+            "default": 1,
+            "validate": "number"
+          }
+        },
+        "content": "list_item+",
+        "group": "block"
+      },
+      "bullet_list": {
+        "content": "list_item+",
+        "group": "block"
+      },
+      "list_item": {
+        "defining": true,
+        "content": "paragraph block*"
+      }
+    },
+    "marks": {
+      "link": {
+        "attrs": {
+          "href": {
+            "validate": "string"
+          },
+          "title": {
+            "default": null,
+            "validate": "string|null"
+          }
+        },
+        "inclusive": false
+      },
+      "em": {},
+      "strong": {},
+      "code": {
+        "code": true
+      }
+    }
+  },
+  "input": {
+    "doc": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "a😀b\ud83d"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "\ude00c"
+            }
+          ]
+        }
+      ]
+    },
+    "ops": [
+      {
+        "op": "resolve",
+        "pos": 3
+      },
+      {
+        "op": "slice",
+        "from": 0,
+        "to": 3,
+        "parents": false
+      },
+      {
+        "op": "join",
+        "pos": 7,
+        "depth": 1,
+        "force": true
+      },
+      {
+        "op": "delete",
+        "from": 2,
+        "to": 3
+      },
+      {
+        "op": "invertAll"
+      },
+      {
+        "op": "json"
+      }
+    ]
+  },
+  "expected": [
+    {
+      "pos": 3,
+      "depth": 1,
+      "parentOffset": 2,
+      "textOffset": 2,
+      "path": [
+        ["doc", 0, 1, 0, 11, null, null],
+        ["paragraph", 0, 1, 1, 6, 0, 7]
+      ],
+      "nodeBefore": {
+        "type": "text",
+        "text": "a\ud83d"
+      },
+      "nodeAfter": {
+        "type": "text",
+        "text": "\ude00b\ud83d"
+      },
+      "marks": [],
+      "text": "paragraph_0:2"
+    },
+    [
+      [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "a\ud83d"
+            }
+          ]
+        }
+      ],
+      0,
+      1,
+      3
+    ],
+    {
+      "value": true,
+      "steps": [
+        {
+          "stepType": "replace",
+          "from": 6,
+          "to": 8,
+          "structure": true
+        }
+      ],
+      "maps": [[false, [6, 2, 0]]],
+      "doc": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "a😀b😀c"
+              }
+            ]
+          }
+        ]
+      },
+      "shared": []
+    },
+    {
+      "steps": [
+        {
+          "stepType": "replace",
+          "from": 2,
+          "to": 3
+        }
+      ],
+      "maps": [[false, [2, 1, 0]]],
+      "doc": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "a\ude00b😀c"
+              }
+            ]
+          }
+        ]
+      },
+      "shared": []
+    },
+    {
+      "steps": [
+        {
+          "stepType": "replace",
+          "from": 2,
+          "to": 2,
+          "slice": {
+            "content": [
+              {
+                "type": "text",
+                "text": "\ud83d"
+              }
+            ]
+          }
+        },
+        {
+          "stepType": "replace",
+          "from": 6,
+          "to": 6,
+          "slice": {
+            "content": [
+              {
+                "type": "paragraph"
+              },
+              {
+                "type": "paragraph"
+              }
+            ],
+            "openStart": 1,
+            "openEnd": 1
+          }
+        }
+      ],
+      "doc": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "a😀b\ud83d"
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "\ude00c"
+              }
+            ]
+          }
+        ]
+      },
+      "eq": true
+    },
+    {
+      "doc": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "a\ude00b😀c"
+              }
+            ]
+          }
+        ]
+      },
+      "text": "doc(paragraph(\"a\\ude00b😀c\"))",
+      "size": 8
+    }
+  ]
+}

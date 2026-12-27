@@ -1,0 +1,151 @@
+{
+  "about": "The fitter copies a text node with children; reading its text is a TypeError. Fuzzer seed 2551220781.",
+  "schema": {
+    "nodes": {
+      "3": {},
+      "doc": {
+        "content": "((c{2} | f){0,2})* | d{2, 3}"
+      },
+      "k": {
+        "inline": true,
+        "content": "text?"
+      },
+      "f": {
+        "content": "k | (k{2} inline? k{0,2})*"
+      },
+      "a": {
+        "content": "(3)+ | block | ((e | f{1,2}) 3{2})",
+        "isolating": true
+      },
+      "text": {
+        "group": "inline"
+      },
+      "e": {},
+      "d": {
+        "group": "block"
+      },
+      "c": {}
+    },
+    "marks": {}
+  },
+  "input": {
+    "doc": {
+      "type": "doc",
+      "content": []
+    },
+    "ops": [
+      {
+        "op": "replaceRange",
+        "from": 0,
+        "to": 0,
+        "slice": {
+          "content": [
+            {
+              "type": "text",
+              "text": "a"
+            },
+            {
+              "type": "a",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "a"
+                }
+              ]
+            },
+            {
+              "type": "text",
+              "text": "a"
+            }
+          ],
+          "openStart": 0,
+          "openEnd": 0
+        }
+      },
+      {
+        "op": "text",
+        "from": 0,
+        "to": 0,
+        "separator": null,
+        "leaf": ""
+      }
+    ]
+  },
+  "expected": [
+    {
+      "steps": [
+        {
+          "stepType": "replace",
+          "from": 0,
+          "to": 0,
+          "slice": {
+            "content": [
+              {
+                "type": "f",
+                "content": [
+                  {
+                    "type": "k",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "a"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "k"
+                  },
+                  {
+                    "type": "text",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "a"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "maps": [[false, [0, 0, 8]]],
+      "doc": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "f",
+            "content": [
+              {
+                "type": "k",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "a"
+                  }
+                ]
+              },
+              {
+                "type": "k"
+              },
+              {
+                "type": "text",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "a"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "shared": []
+    },
+    {
+      "error": "TypeError"
+    }
+  ]
+}
