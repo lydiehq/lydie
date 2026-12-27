@@ -1,5 +1,6 @@
 import type { DatabaseDefinition, Document } from "@lydie/contract";
 import { useRouter } from "expo-router";
+import { SymbolView } from "expo-symbols";
 import { useEffect } from "react";
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 
@@ -9,7 +10,7 @@ import { collectionProbeHooks } from "@/core/collection-probe-hooks";
 import { headProperties, valueParts } from "@/core/collection-row";
 import { useTheme } from "@/theme";
 
-const LINE = 40;
+const LINE = 44;
 
 type Props = {
   // The collection the page is in.
@@ -69,6 +70,12 @@ export function PropertiesHead({ definition, page, readOnly, limit }: Props) {
             pressed && { backgroundColor: colors.pressed },
           ]}
         >
+          <SymbolView
+            name={{ ios: "chevron.down", android: "keyboard_arrow_down" }}
+            size={13}
+            weight="medium"
+            tintColor={colors.tertiary}
+          />
           <Text style={[styles.moreText, { color: colors.secondary }]}>
             {more === 1 ? "1 more property" : `${more} more properties`}
           </Text>
@@ -79,6 +86,6 @@ export function PropertiesHead({ definition, page, readOnly, limit }: Props) {
 }
 
 const styles = StyleSheet.create({
-  more: { justifyContent: "center" },
+  more: { flexDirection: "row", alignItems: "center", gap: 9 },
   moreText: { fontSize: 15, lineHeight: 20 },
 });

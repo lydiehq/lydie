@@ -6,15 +6,18 @@ import type {
   ViewRow,
 } from "@lydie/contract";
 import { rowValue } from "@lydie/contract/collection";
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
+import { ScrollView, StyleSheet } from "react-native";
 
 import { alertFailure } from "@/components/alert-failure";
 import { ValueParts } from "@/components/collection/ValueParts";
 import { DateSheet } from "@/components/property/DateSheet";
-import { PickList, PickNote, PickRow } from "@/components/property/PickList";
+import { InlineValue } from "@/components/property/InlineValue";
+import { PickHeading, PickList, PickNote, PickRow } from "@/components/property/PickList";
 import { useAsking, useDefinition, useNames, useRow, useViewWindow } from "@/core/collection-hooks";
 import { collectionProbeHooks } from "@/core/collection-probe-hooks";
 import {
+  fieldText,
   optionChoices,
   personChoices,
   pickOption,
@@ -61,9 +64,45 @@ export function PropertySheet({ definition, property, page, onDone }: Props) {
       return <Relation {...edit} />;
     case "date":
       return <DateSheet {...edit} value={rowValue(property, row)} today={today} />;
+    case "text":
+    case "number":
+    case "url":
+    case "email":
+    case "phone":
+      return <Typed property={property} row={stored} />;
     default:
       return <PickNote>{property.name} is not edited here.</PickNote>;
   }
+}
+
+// What is typed is written as the field is left, which closing the sheet does too.
+function Typed({ property, row }: { property: DatabaseProperty; row: ViewRow }) {
+  const core = useCore();
+  const value = rowValue(property, row);
+  return (
+    <ScrollView
+      contentInsetAdjustmentBehavior="automatic"
+      keyboardShouldPersistTaps="handled"
+      contentContainerStyle={styles.typed}
+    >
+      <InlineValue
+        alone
+        pageId={row.id}
+        property={property}
+        value={value}
+        shown={fieldText(value)}
+        onWrite={(next) =>
+          setValue(core, property, row.id, next).then(
+            () => true,
+            (error: unknown) => {
+              alertFailure(`Could not change ${property.name}`)(error);
+              return false;
+            },
+          )
+        }
+      />
+    </ScrollView>
+  );
 }
 
 type EditProps = {
@@ -94,10 +133,13 @@ function Options({ property, row, onWrite, onDone }: EditProps) {
   );
   return (
     <PickList placeholder="Search or create" onType={setTyped}>
-      {choices.map(({ name, color, selected }) => (
-        <PickRow key={name} label={name} selected={selected} onPress={() => pick(name)}>
-          <ValueParts parts={[{ key: name, text: name, color }]} size={16} />
-        </PickRow>
+      {choices.map(({ name, color, selected, heading }) => (
+        <Fragment key={name}>
+          {heading ? <PickHeading>{heading}</PickHeading> : null}
+          <PickRow label={name} selected={selected} onPress={() => pick(name)}>
+            <ValueParts parts={[{ key: name, text: name, color }]} size={16} />
+          </PickRow>
+        </Fragment>
       ))}
       {create ? <PickRow label={`Create “${create}”`} onPress={() => pick(create)} /> : null}
       {choices.length === 0 && !create ? <PickNote>Type to create an option</PickNote> : null}
@@ -171,3 +213,5 @@ function Relation({ property, row, onWrite, onDone }: EditProps) {
     </PickList>
   );
 }
+
+const styles = StyleSheet.create({ typed: { flexDirection: "row", padding: 16 } });

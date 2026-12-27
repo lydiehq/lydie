@@ -7,11 +7,13 @@ import { useEffect, useRef, useState } from "react";
 import { FlatList, Platform, Pressable, StyleSheet, Text } from "react-native";
 
 import { alertFailure } from "@/components/alert-failure";
+import { JumpBackIn } from "@/components/JumpBackIn";
 import { PageRow } from "@/components/PageRow";
 import { SearchResults } from "@/components/SearchResults";
-import { EmptySection, SectionHeader } from "@/components/SectionHeader";
+import { EmptySection, SectionHeader, ShowMore } from "@/components/SectionHeader";
 import { useOpenPage } from "@/components/use-open-page";
-import { syncLine } from "@/core/hosted-workspace";
+import { useSettled } from "@/components/use-settled";
+import { homeNotice, newPageSpace } from "@/core/home";
 import { newPageInSection } from "@/core/page-actions";
 import { useCore, useLive, usePageTree, useSyncStatus } from "@/core/react";
 import { cloud } from "@/core/session-native";
@@ -26,6 +28,12 @@ export default function HomeScreen() {
   const status = useSyncStatus();
   const workspace = useLive(queries.workspace(core.workspaceId)).data[0];
   const [search, setSearch] = useState("");
+  const [searching, setSearching] = useState(false);
+  const leaveSearch = () => {
+    setSearch("");
+    setSearching(false);
+  };
+  const notice = useSettled(status ? homeNotice(status) : null);
 
   // Dev builds' end-to-end check of the native editor; this branch is not in other bundles.
   const probed = useRef(false);
@@ -54,12 +62,11 @@ export default function HomeScreen() {
 
   // A second tap while the first page is being made would make two.
   const creating = useRef(false);
-  // Private unless a section's own "+" says where.
-  const newPage = (teamspaceId: string | null = null) => {
+  const newPage = (teamspaceId: string | null, title?: string) => {
     if (creating.current) return;
     creating.current = true;
     void Haptics.selectionAsync();
-    newPageInSection(core, teamspaceId)
+    newPageInSection(core, teamspaceId, title)
       .then((id) => open(id, { isNew: true }), alertFailure("Could not make a page"))
       .finally(() => {
         creating.current = false;
@@ -69,7 +76,7 @@ export default function HomeScreen() {
     <Stack.Toolbar.Button
       icon={Platform.OS === "ios" ? "square.and.pencil" : undefined}
       accessibilityLabel="New page"
-      onPress={() => newPage()}
+      onPress={() => newPage(newPageSpace(items))}
     >
       {Platform.OS === "ios" ? undefined : "New"}
     </Stack.Toolbar.Button>
@@ -88,8 +95,11 @@ export default function HomeScreen() {
         hideWhenScrolling={false}
         obscureBackground={false}
         onChangeText={(event) => setSearch(event.nativeEvent.text.trim())}
-        onCancelButtonPress={() => setSearch("")}
-        onClose={() => setSearch("")}
+        onFocus={() => setSearching(true)}
+        // Whichever way the field is left. What was typed keeps its results.
+        onBlur={() => setSearching(false)}
+        onCancelButtonPress={leaveSearch}
+        onClose={leaveSearch}
       />
       {Platform.OS === "ios" ? (
         <Stack.Toolbar placement="bottom">
@@ -111,8 +121,13 @@ export default function HomeScreen() {
           </Stack.Toolbar.Button>
         </Stack.Toolbar>
       ) : null}
-      {search ? (
-        <SearchResults text={search} onPrepare={prepare} onOpen={open} />
+      {search || searching ? (
+        <SearchResults
+          text={search}
+          onPrepare={prepare}
+          onOpen={open}
+          onCreate={(title) => newPage(newPageSpace(items), title)}
+        />
       ) : (
         <FlatList
           // Sections of a workspace that is still on its way would all say they are empty.
@@ -134,6 +149,10 @@ export default function HomeScreen() {
               />
             ) : item.kind === "empty" ? (
               <EmptySection />
+            ) : item.kind === "more" ? (
+              <ShowMore depth={item.depth} onPress={() => core.tree.showMore(item.level)} />
+            ) : item.kind === "jump" ? (
+              <JumpBackIn rows={item.rows} onPrepare={prepare} onOpen={open} />
             ) : (
               <PageRow
                 page={item.row.page}
@@ -144,14 +163,18 @@ export default function HomeScreen() {
                 onPrepare={prepare}
                 onOpen={open}
                 menu={item.row.kind}
+                swipes
               />
             )
           }
-          // Always there in a hosted workspace, so the list does not jump as the words change.
           ListHeaderComponent={
-            status ? (
-              <Pressable accessibilityRole="button" onPress={() => router.push("/account")}>
-                <Text style={[styles.status, { color: colors.secondary }]}>{syncLine(status)}</Text>
+            notice ? (
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => router.push("/account")}
+                style={styles.notice}
+              >
+                <Text style={[styles.status, { color: colors.secondary }]}>{notice}</Text>
               </Pressable>
             ) : null
           }
@@ -181,7 +204,7 @@ export default function HomeScreen() {
                   ? `Your pages could not be read. ${error.message}`
                   : status?.awaitingFirstSync
                     ? "Getting your pages"
-                    : "No pages yet"}
+                    : "No pages yet. Make the first one with the button below."}
               </Text>
             )
           }
@@ -193,7 +216,7 @@ export default function HomeScreen() {
 
 const styles = StyleSheet.create({
   trash: {
-    minHeight: 46,
+    minHeight: 44,
     marginTop: 16,
     flexDirection: "row",
     alignItems: "center",
@@ -201,6 +224,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 23,
   },
   trashText: { fontSize: 17 },
-  status: { fontSize: 13, paddingHorizontal: 20, paddingBottom: 8 },
+  notice: { minHeight: 44, justifyContent: "center", paddingHorizontal: 20 },
+  status: { fontSize: 15 },
   empty: { fontSize: 15, textAlign: "center", marginTop: 48, paddingHorizontal: 20 },
 });

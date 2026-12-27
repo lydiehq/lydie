@@ -8,12 +8,15 @@ import { queries } from "@lydie/store";
 import { File, Paths } from "expo-file-system";
 import type { useRouter } from "expo-router";
 
-import { rememberedView } from "./collection";
 import type { CollectionProbeHooks } from "./collection-probe-hooks";
+import { rememberedView } from "./collection-view";
 import type { Core } from "./core-host";
 
 type Screen = Parameters<CollectionProbeHooks["screen"]>[0];
 type List = Parameters<CollectionProbeHooks["list"]>[0];
+type Cell = Parameters<CollectionProbeHooks["cell"]>[0];
+type Filter = Parameters<CollectionProbeHooks["filter"]>[0];
+type Views = Parameters<CollectionProbeHooks["views"]>[0];
 type Head = Parameters<CollectionProbeHooks["head"]>[0];
 type Field = Parameters<CollectionProbeHooks["field"]>[0];
 type Board = Parameters<CollectionProbeHooks["board"]>[0];
@@ -35,6 +38,9 @@ export async function runCollectionProbe(
   const check = (name: string, ok: boolean, detail?: unknown) => steps.push({ name, ok, detail });
   let screen: Screen | null = null;
   let list: List | null = null;
+  const cells = new Map<string, Cell>();
+  let filter: Filter | null = null;
+  let views: Views | null = null;
   const heads: Head[] = [];
   const fields = new Map<string, Field>();
   const sheets = new Map<string, Sheet>();
@@ -53,6 +59,13 @@ export async function runCollectionProbe(
     },
     list: (shown) => {
       list = shown;
+    },
+    cell: (shown) => void cells.set(`${shown.pageId} ${shown.name}`, shown),
+    filter: (shown) => {
+      filter = shown;
+    },
+    views: (shown) => {
+      views = shown;
     },
     head: (shown) => {
       if (heads.at(-1)?.height !== shown.height || heads.at(-1)?.pageId !== shown.pageId)
@@ -86,6 +99,9 @@ export async function runCollectionProbe(
     },
   };
   const current = () => screen;
+  const currentList = () => list;
+  const currentFilter = () => filter;
+  const currentViews = () => views;
   const currentBoard = () => board;
   const currentCalendar = () => calendar;
   const currentChart = () => chart;
@@ -227,6 +243,71 @@ export async function runCollectionProbe(
     await shows("and ends", table.id, ["Paint", "Plan", "Buy", "Untitled"]);
 
     const paint = titled("Paint");
+    const beside = currentList()?.columns;
+    check(
+      "a table has its columns",
+      JSON.stringify(beside) ===
+        JSON.stringify(["Status", "Due", "Points", "Twice", "Note", "Paid"]),
+      beside,
+    );
+    // Only the columns near the screen are drawn, and the box is the last.
+    cells.get(`${paint} Status`)?.press();
+    const fromCell = await waitFor(
+      () => sheets.get("Status"),
+      (found) => found !== undefined,
+    );
+    await pause(600);
+    fromCell?.write("Done");
+    const celled = await waitFor(
+      () => store(paint),
+      (values) => values.Status === "Done",
+    );
+    check("a cell is edited in a sheet", celled.Status === "Done", celled);
+    fromCell?.write("Todo");
+    await waitFor(
+      () => store(paint),
+      (values) => values.Status === "Todo",
+    );
+    sheets.clear();
+    router.back();
+    await pause(600);
+
+    const toFilter = { collection: databaseId, view: table.id };
+    router.push({ pathname: "/collection-filter", params: toFilter });
+    (await waitFor(currentFilter, (found) => found !== null))?.change({
+      filter: { type: "condition", propertyId: status.id, op: "eq", value: "Todo" },
+      sorts: [{ propertyId: points.id, direction: "desc" }],
+    });
+    await shows("a filter and a sort of one's own", table.id, ["Buy", "Paint"]);
+    const said = await waitFor(currentFilter, (found) => found?.lines.length === 2);
+    check(
+      "the sheet says them",
+      JSON.stringify(said?.lines) === JSON.stringify(["Points desc", "Status is Todo"]),
+      said?.lines,
+    );
+    const savedView = async () =>
+      (await ops.database.get({ id: databaseId })).views.find((v) => v.id === table.id);
+    check("and the view is as it was", (await savedView())?.config.filter === null);
+    said?.change(null);
+    await shows("until they are reset", table.id, ["Paint", "Plan", "Buy", "Untitled"]);
+    await pause(600);
+    router.back();
+    await pause(600);
+
+    router.push({ pathname: "/collection-views", params: { collection: databaseId } });
+    const offeredViews = await waitFor(currentViews, (found) => found !== null);
+    check("the views are listed", offeredViews?.names.length === 5, offeredViews?.names);
+    await pause(600);
+    offeredViews?.pick("By status");
+    await waitFor(
+      () => current()?.view.id,
+      (viewId) => viewId === grouped.id,
+    );
+    check("and one opens", current()?.view.id === grouped.id, current()?.view.name);
+    await pause(600);
+    current()?.choose(table.id);
+    await pause(600);
+
     router.push({ pathname: "/d/[id]", params: { id: paint } });
     const head = await waitFor(
       () => heads.findLast((shown) => shown.pageId === paint),

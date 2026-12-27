@@ -1,7 +1,8 @@
 import type { WindowScope, WorkspaceSummary } from "@lydie/sync";
 import { Stack, useRouter } from "expo-router";
+import { SymbolView } from "expo-symbols";
 import { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Alert, ScrollView, Share, StyleSheet, View } from "react-native";
+import { ActivityIndicator, Alert, ScrollView, Share, StyleSheet, Text, View } from "react-native";
 
 import { ChoiceRow, FormButton, Note } from "@/components/FormControls";
 import { LOCAL, openWorkspace, signOutHere } from "@/core/core";
@@ -90,17 +91,23 @@ export default function AccountScreen() {
     >
       <Stack.Screen options={{ title: "Workspaces" }} />
       <ChoiceRow
+        mark={<Tile icon />}
         title="Notes on this phone"
         detail="Only here, never sent to Lydie Cloud"
         selected={!hosted}
         onPress={() => (hosted ? choose(LOCAL) : router.dismissTo("/"))}
       />
+      {account.status === "signed-in" ? (
+        <Text accessibilityRole="header" style={[styles.heading, { color: colors.secondary }]}>
+          Lydie Cloud
+        </Text>
+      ) : null}
       {account.status === "signed-in" && listed.kind === "loaded"
         ? listed.workspaces.map((workspace) => (
             <ChoiceRow
               key={workspace.id}
               title={workspace.name}
-              detail="Lydie Cloud"
+              mark={<Tile name={workspace.name} />}
               selected={hosted?.workspaceId === workspace.id}
               onPress={() =>
                 hosted?.workspaceId === workspace.id
@@ -150,6 +157,25 @@ export default function AccountScreen() {
         )}
       </View>
     </ScrollView>
+  );
+}
+
+function Tile({ name = "", icon = false }: { name?: string; icon?: boolean }) {
+  const { colors } = useTheme();
+  return (
+    <View accessible={false} style={[styles.tile, { backgroundColor: colors.pressed }]}>
+      {icon ? (
+        <SymbolView
+          name={{ ios: "iphone", android: "smartphone" }}
+          size={18}
+          tintColor={colors.secondary}
+        />
+      ) : (
+        <Text allowFontScaling={false} style={[styles.initial, { color: colors.secondary }]}>
+          {Array.from(name.trim())[0]?.toUpperCase()}
+        </Text>
+      )}
+    </View>
   );
 }
 
@@ -216,6 +242,9 @@ function Refused({ onDismiss }: { onDismiss: () => void }) {
 
 const styles = StyleSheet.create({
   content: { paddingVertical: 8 },
+  heading: { fontSize: 14, fontWeight: "600", paddingHorizontal: 20, paddingTop: 16 },
+  tile: { width: 32, height: 32, borderRadius: 8, alignItems: "center", justifyContent: "center" },
+  initial: { fontSize: 15, fontWeight: "600" },
   section: { padding: 20, gap: 12 },
   kept: { gap: 8 },
 });

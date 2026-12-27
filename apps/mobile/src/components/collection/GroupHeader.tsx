@@ -11,6 +11,7 @@ type Props = {
   collapsed: boolean;
   property: DatabaseProperty | undefined;
   height: number;
+  inset?: number;
   onToggle?: (key: GroupKey) => void;
   // Left out where a page cannot be put in the group.
   onAdd?: (key: GroupKey) => void;
@@ -21,6 +22,7 @@ export const GroupHeader = memo(function GroupHeader({
   collapsed,
   property,
   height,
+  inset = 20,
   onToggle,
   onAdd,
 }: Props) {
@@ -29,7 +31,7 @@ export const GroupHeader = memo(function GroupHeader({
   const option = property && group.key !== null ? optionFor(property, group.key) : null;
   const chip = option ? options[option.color] : null;
   return (
-    <View style={[styles.header, { height }]}>
+    <View style={[styles.header, { height, paddingLeft: inset }]}>
       <Pressable
         accessibilityRole={onToggle ? "button" : "header"}
         accessibilityLabel={`${label}, ${group.count}`}
@@ -81,10 +83,10 @@ export const GroupHeader = memo(function GroupHeader({
 });
 
 const styles = StyleSheet.create({
-  header: { flexDirection: "row", alignItems: "stretch", paddingLeft: 20 },
-  name: { flex: 1, flexDirection: "row", alignItems: "flex-end", gap: 8, paddingBottom: 6 },
-  add: { width: 52, alignItems: "center", justifyContent: "flex-end", paddingBottom: 8 },
-  label: { fontSize: 15, lineHeight: 20, fontWeight: "600", flexShrink: 1 },
-  chip: { paddingHorizontal: 8, borderRadius: 5, overflow: "hidden" },
-  count: { fontSize: 15, lineHeight: 20 },
+  header: { flexDirection: "row", alignItems: "stretch" },
+  name: { flex: 1, flexDirection: "row", alignItems: "center", gap: 8 },
+  add: { width: 52, alignItems: "center", justifyContent: "center" },
+  label: { fontSize: 14, lineHeight: 20, fontWeight: "600", flexShrink: 1 },
+  chip: { paddingHorizontal: 7, borderRadius: 5, overflow: "hidden" },
+  count: { fontSize: 14, lineHeight: 20, fontVariant: ["tabular-nums"] },
 });

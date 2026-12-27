@@ -3,6 +3,7 @@
 import type { DatabaseView, GroupKey, PropertyValue, ViewRow } from "@lydie/contract";
 
 import type { Chart } from "./collection-chart";
+import type { Personal } from "./collection-view";
 
 export type CollectionProbeHooks = {
   screen(screen: {
@@ -12,7 +13,22 @@ export type CollectionProbeHooks = {
     search: (text: string) => void;
   }): void;
   // The list as it is drawn: a group as "# key", a row by its title, null for one not read yet.
-  list(list: { viewId: string; isLoading: boolean; lines: (string | null)[] }): void;
+  list(list: {
+    viewId: string;
+    isLoading: boolean;
+    lines: (string | null)[];
+    // Of a table, beside the title.
+    columns?: string[];
+  }): void;
+  // A table's cell that is drawn; `press` taps it.
+  cell(cell: { pageId: string; name: string; press: () => void }): void;
+  // The sheet that filters and sorts, as it is opened.
+  filter(sheet: {
+    lines: string[];
+    change: (patch: Personal | null) => void;
+    save: () => Promise<void>;
+  }): void;
+  views(sheet: { names: string[]; pick: (name: string) => void }): void;
   board(board: { viewId: string; move: (row: ViewRow, from: GroupKey) => void }): void;
   // A column that is read: the one on screen and those beside it.
   column(column: { key: GroupKey; rows: readonly ViewRow[] }): void;

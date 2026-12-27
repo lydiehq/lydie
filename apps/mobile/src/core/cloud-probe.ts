@@ -14,7 +14,10 @@ import type { ProbeHooks, ProbeView } from "@/editor/plume-probe-hooks";
 
 import { coreHost, LOCAL, openWorkspace, signOutHere } from "./core";
 import type { Core } from "./core";
+import { listenToMarks, markOpen } from "./open-marks";
+import type { OpenStep } from "./open-marks";
 import { createPage, renamePage, saveBody } from "./pages";
+import { preparePage } from "./prepare-page";
 import { createMobileSession, isLocalAddress } from "./session";
 import { cloud } from "./session-native";
 
@@ -274,6 +277,7 @@ async function probeEditor(
     const left = await settles(async () => (await markdown()).includes("after the background!"));
     check("leaving the page right after typing loses nothing", left, await markdown());
     await probeEarlyTyping(core, router, api, check);
+    await probeOpenTimes(core, router, api, check);
     check("the native editor reported no errors", errors.length === 0, errors);
   } finally {
     delete (globalThis as { __plumeProbe?: unknown }).__plumeProbe;
@@ -363,6 +367,76 @@ async function probeEarlyTyping(
     router.back();
   } finally {
     delete hooks.mounted;
+    await api.request("DELETE", `/v1/documents/${id}`).catch(() => {});
+  }
+}
+
+// Where the time goes as a long page opens: first from the server, then from its copy on this phone, once
+// with the finger's head start. Milliseconds since the first mark; `native` is what the view measured.
+async function probeOpenTimes(
+  core: Core,
+  router: ReturnType<typeof useRouter>,
+  api: ApiClient,
+  check: (name: string, ok: boolean, detail?: unknown) => void,
+) {
+  const lines = Array.from({ length: 1500 }, (_, n) => `Line ${n} of a page that is timed`);
+  const { id } = await api.post<{ id: string }>("/v1/documents", {
+    workspaceId: core.workspaceId,
+    parentId: null,
+    teamspaceId: null,
+    title: "Cloud probe, timed",
+    markdown: `${lines.join("\n\n")}\n`,
+  });
+  const hooks = (globalThis as { __plumeProbe?: Partial<ProbeHooks> }).__plumeProbe!;
+  let view: ProbeView | null = null;
+  hooks.attach = (documentId, attached) => {
+    if (documentId === id) view = attached;
+  };
+  const run = async (pressMs: number) => {
+    view = null;
+    const marks: Partial<Record<OpenStep, number>> = {};
+    let start: number | null = null;
+    const stop = listenToMarks((documentId, step) => {
+      if (documentId !== id) return;
+      start ??= performance.now();
+      marks[step] ??= Math.round((performance.now() - start) * 10) / 10;
+    });
+    try {
+      if (pressMs > 0) {
+        markOpen(id, "pressed");
+        preparePage(core, id);
+        await new Promise((resolve) => setTimeout(resolve, pressMs));
+      }
+      markOpen(id, "pushed");
+      router.push({ pathname: "/cloud/[id]", params: { id } });
+      await until(
+        () => view !== null,
+        30_000,
+        () => "the timed page did not open",
+      );
+      const { timings } = await view!.probe([]);
+      return { ...marks, native: timings };
+    } finally {
+      stop();
+      router.back();
+      // Until the page has been let go of, and the next opening reads its copy.
+      await until(
+        () => !core.hosted!.isHeld(id),
+        20_000,
+        () => "the timed page was not let go of",
+      );
+    }
+  };
+  try {
+    await until(
+      async () => (await titleHere(core, id)) !== undefined,
+      15_000,
+      () => "the timed page did not sync down",
+    );
+    const times = { fromServer: await run(0), fromPhone: await run(0), afterPress: await run(100) };
+    check("a long page opens, timed", true, times);
+  } finally {
+    delete hooks.attach;
     await api.request("DELETE", `/v1/documents/${id}`).catch(() => {});
   }
 }

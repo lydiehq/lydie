@@ -16,7 +16,7 @@ export type HostedEditorProps = {
   ref?: Ref<EditorWebViewRef>;
   documentId: string;
   // The text to edit. Null while there is none to show: the view is then empty and only scrolls
-  // what stands around it. Give the component another `key` when that changes.
+  // what stands around it. Give the component another `key` when a text it showed goes.
   body: HostedBody | null;
   // Whether the text view takes input, once the page is open in it: until then the native view takes
   // none whatever this says.

@@ -36,3 +36,18 @@ export function itemsOnScreen(
   const end = Math.min(count, indexAt(offsets, top + height) + 1);
   return { start, end: Math.max(start + 1, end) };
 }
+
+// A table's row is one line, never lower than a finger needs.
+export function tableHeights(fontScale: number): ListHeights {
+  const row = Math.max(44, Math.round(24 + TITLE_LINE * fontScale));
+  return { row, group: listHeights(fontScale, false).group };
+}
+
+const COLUMN_MOST = 340;
+
+// The width of a board's column: the next one shows at the edge, so it is clear there is one.
+export const boardColumn = (screen: number) => Math.min(COLUMN_MOST, Math.round(screen * 0.8));
+
+// The last column that is on screen by more than an edge, when each takes `step`.
+export const columnAt = (scrolled: number, step: number) =>
+  Math.max(0, Math.ceil(scrolled / step - 0.1));

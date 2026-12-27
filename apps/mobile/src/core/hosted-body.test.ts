@@ -92,6 +92,11 @@ test("the native editor's schema is the web editor's, so no page of the web's is
   expect(shape(hostedSchema)).toEqual(shape(getLydieSchema() as unknown as Schema));
 });
 
+test("the page's state crosses to the native view once", async () => {
+  const { view } = await relayed("one");
+  expect(view.calls).toEqual(["open"]);
+});
+
 test("a burst from the server behind a slow view goes in order, in few calls that never overlap", async () => {
   const { web, view, relay } = await relayed("one");
   view.latencyMs = 20;
@@ -156,7 +161,10 @@ test("a page that becomes read-only while someone types keeps what was typed and
 test("a page the engine would change by reading it opens read-only, and gives nothing back", async () => {
   const { web, ydoc } = await relayed("one");
   const strict = new NativeView();
-  strict.check = async () => ({ ok: false, reason: "reading the page changed it" });
+  const reason = "reading the page changed it";
+  const { open } = strict;
+  strict.open = async (config) =>
+    Object.assign(await open.call(strict, config), { editable: false, reason });
   const second = createRelay({
     ydoc,
     awareness: new Awareness(ydoc),

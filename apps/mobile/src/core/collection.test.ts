@@ -20,9 +20,6 @@ import {
   listParams,
   listProperties,
   moveRow,
-  openView,
-  rememberedView,
-  rememberView,
   setValues,
 } from "./collection";
 import type { CollectionList } from "./collection";
@@ -257,7 +254,7 @@ test("a new row lands in the view it was made in, from the default template", as
   const { list, off } = await openList(view);
 
   const { id, created } = createRow({ store, runtime, hosted: null }, await definition(), {
-    viewId: view.id,
+    view,
   });
   await created;
   await until(() => lines(list).length === 1);
@@ -267,7 +264,7 @@ test("a new row lands in the view it was made in, from the default template", as
 
   const grouped = await addView({ groupBy: { propertyId: status.id } });
   const inGroup = createRow({ store, runtime, hosted: null }, await definition(), {
-    viewId: grouped.id,
+    view: grouped,
     group: "Todo",
   });
   await inGroup.created;
@@ -276,21 +273,11 @@ test("a new row lands in the view it was made in, from the default template", as
   // A template in the trash is a default no more.
   await runtime.ops.doc.delete({ id: template.id });
   const plain = createRow({ store, runtime, hosted: null }, await definition(), {
-    viewId: view.id,
+    view,
   });
   await plain.created;
   expect((await store.getDoc(plain.id))?.document.properties).toEqual({ Status: "Doing" });
   off();
-});
-
-test("the view last open is remembered, until it is deleted", async () => {
-  const id = tasks.database.id;
-  const second = await addView({});
-  expect(openView(await definition(), await rememberedView(store, id))?.name).toBe("Table");
-  await rememberView(store, id, second.id);
-  expect(openView(await definition(), await rememberedView(store, id))?.name).toBe("Mine");
-  await runtime.ops.database.deleteView({ id: second.id });
-  expect(openView(await definition(), await rememberedView(store, id))?.name).toBe("Table");
 });
 
 test("a row's second line says its values, but not the group's again", async () => {

@@ -48,6 +48,8 @@ type AccountNative = {
   excludeFromBackup?(paths: string[]): void;
   // Forgets the images and responses kept from the network.
   clearNetworkCaches?(): void;
+  // Starts the engine of hosted pages, so that the first one opened does not wait for it.
+  prepareHosted?(): void;
 };
 const native = requireOptionalNativeModule<AccountNative>("Plume");
 
@@ -106,6 +108,7 @@ async function openHosted(workspaceId: string): Promise<Core> {
   });
   const userId = cloud.session.user()!.id;
   keepOutOfBackups(userId);
+  native?.prepareHosted?.();
   const core = await assembleCore(hosted, hosted);
   const offKept = hosted.onKept(() =>
     Alert.alert(

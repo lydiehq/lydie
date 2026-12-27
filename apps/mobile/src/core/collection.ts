@@ -1,5 +1,5 @@
 // A collection's views and rows on the phone, over the shared model in @lydie/contract/collection.
-// Views are made on the desktop and used here: nothing in this file changes one.
+// Views are made on the desktop and used here.
 import type {
   DatabaseDefinition,
   DatabaseProperty,
@@ -15,6 +15,8 @@ import {
   createWindowCache,
   dataWindow,
   effectiveDefault,
+  groupedValues,
+  impliedValues,
   PENDING_SHAPE,
   shapeOf,
   tableItems,
@@ -32,30 +34,10 @@ import type {
 } from "@lydie/contract/collection";
 import { uuid } from "@lydie/runtime";
 import { queries } from "@lydie/store";
-import type { Store } from "@lydie/store";
 
 import type { Core } from "./core-host";
 import type { LiveCache, LiveEntry } from "./live-cache";
 import { UNTITLED } from "./pages";
-
-// The desktop keeps the open view in each tab, so there is no choice of a device's to share.
-const viewLayout = (databaseId: string) => `mobile-view:${databaseId}`;
-
-export async function rememberedView(
-  store: Pick<Store, "layouts">,
-  databaseId: string,
-): Promise<string | null> {
-  const saved = await store.layouts.load(viewLayout(databaseId));
-  return typeof saved === "string" ? saved : null;
-}
-
-export async function rememberView(
-  store: Pick<Store, "layouts">,
-  databaseId: string,
-  viewId: string,
-): Promise<void> {
-  await store.layouts.save(viewLayout(databaseId), viewId);
-}
 
 // The view last open here, or the first when that one is gone.
 export function openView(
@@ -94,7 +76,7 @@ export function listParams(
 ): ViewParams {
   const date = placingDate(definition, view);
   const uniqueIds = definition.properties.filter((p) => p.type === "uniqueId");
-  const { filter } = view.config;
+  const { filter, sorts } = view.config;
   const found = withSearch(filter, titleProperty(definition)?.id ?? null, search, uniqueIds);
   return {
     databaseId: view.databaseId,
@@ -103,10 +85,9 @@ export function listParams(
       config: {
         // A list has one level of groups; a board's lanes would repeat them.
         subGroupBy: null,
-        ...(found === filter ? {} : { filter: found }),
-        ...(date && view.config.sorts.length === 0
-          ? { sorts: [{ propertyId: date.id, direction: "asc" }] }
-          : {}),
+        // Said in full: `view` can differ from the saved one the id names.
+        filter: found,
+        sorts: date && sorts.length === 0 ? [{ propertyId: date.id, direction: "asc" }] : sorts,
       },
     },
     me,
@@ -296,24 +277,50 @@ export function createCollectionList(live: Pick<LiveCache, "view">): CollectionL
 // database, nor does the server add it.
 export type CreatedRow = { withoutText: boolean };
 
-// The collection's default template applies, as with "New" on the desktop, and so does what the
-// view's filter and the group imply, unless `values` (by property id) says otherwise. The id is
-// minted here, so the page can open at once.
+export type NewRow = {
+  // As it is shown, and whether that is not how it is saved.
+  view?: DatabaseView;
+  edited?: boolean;
+  // Who "me" filters mean.
+  me?: string;
+  group?: GroupKey;
+  // By property id, over what the view implies.
+  values?: Record<string, PropertyValue>;
+  // Default: the collection's default template. Null: an empty page.
+  templateId?: string | null;
+};
+
+// A page has what the view's filter and its group imply, so it shows in the view it was made in. The
+// id is minted here, so the page can open at once.
 export function createRow(
   core: Pick<Core, "store" | "runtime" | "hosted">,
-  definition: DatabaseDefinition,
-  input: { viewId?: string; group?: GroupKey; values?: Record<string, PropertyValue> } = {},
+  { database: { id: databaseId, config }, properties }: DatabaseDefinition,
+  { view, edited = false, me, group, values, templateId: chosen }: NewRow = {},
 ) {
-  const { id: databaseId, config } = definition.database;
   const id = uuid();
   const create = async (): Promise<CreatedRow> => {
-    const templates = await core.store.query(queries.databaseTemplates(databaseId));
-    const templateId = effectiveDefault(templates, config.defaultTemplateId);
+    const templateId =
+      chosen === undefined
+        ? effectiveDefault(
+            await core.store.query(queries.databaseTemplates(databaseId)),
+            config.defaultTemplateId,
+          )
+        : chosen;
+    // The operation reads the saved view, which is not the one the person sees.
+    const implied =
+      view && edited
+        ? groupedValues(
+            properties,
+            [[view.config.groupBy, group]],
+            impliedValues(view.config.filter, properties, me ?? null),
+          )
+        : {};
     await core.runtime.execute("database.createRow", {
       databaseId,
       id,
       title: UNTITLED,
-      ...input,
+      ...(view && !edited ? { viewId: view.id, ...(group === undefined ? {} : { group }) } : {}),
+      values: { ...implied, ...values },
       ...(templateId ? { templateId } : {}),
     });
     return { withoutText: core.hosted !== null && Boolean(templateId) };

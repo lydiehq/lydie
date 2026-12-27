@@ -56,9 +56,16 @@ export function FormButton({ title, onPress, primary, pending, disabled }: Butto
   );
 }
 
-type RowProps = { title: string; detail?: string; selected?: boolean; onPress: () => void };
+type RowProps = {
+  // Beside the title.
+  mark?: ReactNode;
+  title: string;
+  detail?: string;
+  selected?: boolean;
+  onPress: () => void;
+};
 
-export function ChoiceRow({ title, detail, selected = false, onPress }: RowProps) {
+export function ChoiceRow({ mark, title, detail, selected = false, onPress }: RowProps) {
   const { colors } = useTheme();
   return (
     <Pressable
@@ -67,6 +74,7 @@ export function ChoiceRow({ title, detail, selected = false, onPress }: RowProps
       onPress={onPress}
       style={({ pressed }) => [styles.row, pressed && { backgroundColor: colors.pressed }]}
     >
+      {mark}
       <View style={styles.rowText}>
         <Text numberOfLines={1} style={[styles.rowTitle, { color: colors.text }]}>
           {title}

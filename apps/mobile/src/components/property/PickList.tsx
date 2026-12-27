@@ -1,4 +1,5 @@
 import { SymbolView } from "expo-symbols";
+import type { SymbolViewProps } from "expo-symbols";
 import type { ReactNode } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, TextInput } from "react-native";
 
@@ -31,9 +32,15 @@ export function PickList({ placeholder, onType, children }: Props) {
   );
 }
 
-type RowProps = { label: string; selected?: boolean; onPress: () => void; children?: ReactNode };
+type RowProps = {
+  label: string;
+  selected?: boolean;
+  onPress: () => void;
+  icon?: SymbolViewProps["name"];
+  children?: ReactNode;
+};
 
-export function PickRow({ label, selected = false, onPress, children }: RowProps) {
+export function PickRow({ label, selected = false, onPress, icon, children }: RowProps) {
   const { colors } = useTheme();
   return (
     <Pressable
@@ -43,6 +50,7 @@ export function PickRow({ label, selected = false, onPress, children }: RowProps
       onPress={onPress}
       style={({ pressed }) => [styles.row, pressed && { backgroundColor: colors.pressed }]}
     >
+      {icon ? <SymbolView name={icon} size={18} tintColor={colors.secondary} /> : null}
       {children ?? (
         <Text numberOfLines={1} style={[styles.label, { color: colors.text }]}>
           {label}
@@ -57,6 +65,15 @@ export function PickRow({ label, selected = false, onPress, children }: RowProps
         />
       ) : null}
     </Pressable>
+  );
+}
+
+export function PickHeading({ children }: { children: ReactNode }) {
+  const { colors } = useTheme();
+  return (
+    <Text accessibilityRole="header" style={[styles.heading, { color: colors.secondary }]}>
+      {children}
+    </Text>
   );
 }
 
@@ -77,5 +94,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
   },
   label: { flex: 1, fontSize: 17 },
+  heading: {
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: "500",
+    paddingHorizontal: 20,
+    paddingTop: 16,
+    paddingBottom: 4,
+  },
   note: { fontSize: 15, lineHeight: 20, paddingHorizontal: 20, paddingVertical: 12 },
 });

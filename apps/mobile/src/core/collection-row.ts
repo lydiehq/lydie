@@ -45,6 +45,8 @@ export type RowValue = {
   text: string;
   // Set for an option, which shows as a chip.
   color?: Color;
+  // A linked page.
+  page?: true;
 };
 
 const listOf = (value: unknown): string[] =>
@@ -77,10 +79,12 @@ export function valueParts(property: DatabaseProperty, row: ViewRow, names: Name
           .flatMap((ref) => personName(names, ref) ?? [])
           .join(", "),
       );
-    case "relation": {
-      const related = relatedRows(property, row);
-      return say(related ? valueText(property, value, related) : "");
-    }
+    case "relation":
+      return (relatedRows(property, row) ?? []).map((page) => ({
+        key: `${id}:${page.id}`,
+        text: page.title || "Untitled",
+        page: true,
+      }));
     default:
       return say(valueText(property, value));
   }
@@ -190,7 +194,15 @@ export function toggled(value: unknown, item: string, one = false): PropertyValu
   return one ? [item] : [...list, item];
 }
 
-export type OptionChoice = { name: string; color: Color; selected: boolean };
+export type OptionChoice = {
+  name: string;
+  color: Color;
+  selected: boolean;
+  // On the first of a status property's groups: "To do", "In progress", "Complete".
+  heading?: string;
+};
+
+const HEADINGS = { todo: "To do", inProgress: "In progress", complete: "Complete" } as const;
 
 // The options matching what was typed, and the name of the one that could be made of it: writing a
 // value with a new name adds the option.
@@ -209,11 +221,18 @@ export function optionChoices(
       ? STATUS_GROUPS.flatMap((group) => matching.filter((o) => statusGroupOf(o) === group))
       : matching;
   return {
-    choices: ordered.map((option) => ({
-      name: option.name,
-      color: option.color,
-      selected: selected.includes(option.name),
-    })),
+    choices: ordered.map((option, i) => {
+      const group = property.type === "status" ? statusGroupOf(option) : null;
+      const before = ordered[i - 1];
+      return {
+        name: option.name,
+        color: option.color,
+        selected: selected.includes(option.name),
+        ...(group && !(before && statusGroupOf(before) === group)
+          ? { heading: HEADINGS[group] }
+          : {}),
+      };
+    }),
     create: name && !options.some((o) => o.name.toLowerCase() === query) ? name : null,
   };
 }

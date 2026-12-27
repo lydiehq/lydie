@@ -7,50 +7,61 @@ import type {
   ViewRow,
 } from "@lydie/contract";
 import { isSheet } from "@lydie/contract";
+import { groupLabel, optionFor } from "@lydie/contract/collection";
 import type { ViewParams } from "@lydie/contract/collection";
 import * as Haptics from "expo-haptics";
 import { useRouter } from "expo-router";
-import { useHeaderHeight } from "expo-router/react-navigation";
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
-import { FlatList, Platform, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import {
+  FlatList,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+} from "react-native";
 
-import { CollectionRow } from "@/components/collection/CollectionRow";
+import { CollectionCard } from "@/components/collection/CollectionCard";
+import { EmptyView } from "@/components/collection/EmptyView";
 import { GroupHeader } from "@/components/collection/GroupHeader";
+import { NewPageRow } from "@/components/collection/NewPageRow";
 import { useOpenPage } from "@/components/use-open-page";
 import { listParams, listProperties, takesPages } from "@/core/collection";
 import { useAsking, useNames, useViewWindow } from "@/core/collection-hooks";
-import { listHeights } from "@/core/collection-layout";
-import type { ListHeights } from "@/core/collection-layout";
+import { boardColumn, columnAt } from "@/core/collection-layout";
 import { collectionProbeHooks } from "@/core/collection-probe-hooks";
 import type { Names } from "@/core/collection-row";
 import type { PageKind } from "@/core/page-kind";
 import { useTheme } from "@/theme";
 
-// The next column shows at the edge, so it is clear there is one.
-const COLUMN = 0.88;
-const PAGE = 100;
+const SIDE = 16;
+const GAP = 10;
+// Cards are drawn all at once, since the page scrolls as one: so many, then as many more.
+const PAGE = 25;
 // The most one query returns.
 const MOST = 1000;
 
 type Props = {
   definition: DatabaseDefinition;
   view: DatabaseView;
+  edited: boolean;
   head: ReactNode;
   search: string;
   readOnly: boolean;
-  onAdd?: (group: GroupKey) => void;
+  onAdd?: (group?: GroupKey) => void;
+  onScrolled: (offset: number) => void;
 };
 
-export function CollectionBoard({ definition, view, head, search, readOnly, onAdd }: Props) {
-  const { width, fontScale } = useWindowDimensions();
-  const { colors } = useTheme();
+export function CollectionBoard(props: Props) {
+  const { definition, view, edited, head, search, readOnly, onAdd, onScrolled } = props;
+  const { width } = useWindowDimensions();
   const router = useRouter();
-  // On iOS the screen goes under the bar, and only one scroll view could be inset for it by itself.
-  const header = useHeaderHeight();
-  const top = Platform.OS === "ios" ? header : 0;
   const names = useNames();
-  const [column, setColumn] = useState(0);
+  // The columns reached so far, and the one after: these are read, and stay, so the page does not
+  // get shorter under someone who swipes back.
+  const [reached, setReached] = useState(1);
   const params = listParams(definition, view, useAsking(), search);
   const { groups, isLoading, error } = useViewWindow({
     ...params,
@@ -59,7 +70,8 @@ export function CollectionBoard({ definition, view, head, search, readOnly, onAd
   const properties = listProperties(definition, view);
   const grouping = definition.properties.find((p) => p.id === view.config.groupBy?.propertyId);
   const movable = !readOnly && takesPages(grouping);
-  const step = Math.round(width * COLUMN);
+  const column = boardColumn(width);
+  const step = column + GAP;
 
   const move = (row: ViewRow, from: GroupKey) => {
     void Haptics.selectionAsync();
@@ -78,138 +90,152 @@ export function CollectionBoard({ definition, view, head, search, readOnly, onAd
   });
 
   return (
-    <View style={[styles.board, { paddingTop: top }]}>
+    <ScrollView
+      contentInsetAdjustmentBehavior="automatic"
+      contentContainerStyle={styles.content}
+      keyboardShouldPersistTaps="handled"
+      keyboardDismissMode="on-drag"
+      scrollEventThrottle={16}
+      onScroll={({ nativeEvent: { contentOffset, contentInset } }) =>
+        onScrolled(contentOffset.y + contentInset.top)
+      }
+    >
       {head}
+      {groups.length === 0 && !isLoading ? (
+        <EmptyView error={error} search={search} edited={edited} />
+      ) : null}
       <FlatList
         horizontal
         data={groups}
-        // Which columns are read; the rest are drawn from it.
-        extraData={column}
+        extraData={reached}
         keyExtractor={(group) => JSON.stringify(group.key)}
-        getItemLayout={(_, index) => ({ index, length: step, offset: step * index })}
+        getItemLayout={(_, index) => ({ index, length: step, offset: SIDE + step * index })}
         snapToInterval={step}
         decelerationRate="fast"
         showsHorizontalScrollIndicator={false}
-        contentContainerStyle={{ paddingRight: width - step }}
+        contentContainerStyle={styles.columns}
+        // A column taken out would change the page's height.
+        removeClippedSubviews={false}
+        windowSize={21}
         scrollEventThrottle={32}
-        onScroll={({ nativeEvent }) =>
-          setColumn(Math.max(0, Math.round(nativeEvent.contentOffset.x / step)))
-        }
-        style={styles.columns}
+        onScroll={({ nativeEvent }) => {
+          const next = columnAt(nativeEvent.contentOffset.x, step) + 1;
+          setReached((now) => Math.max(now, next));
+        }}
         renderItem={({ item, index }) => (
           <View style={{ width: step }}>
-            {Math.abs(index - column) <= 1 ? (
+            <View style={{ width: column }}>
               <Column
                 group={item}
+                read={index <= reached}
                 params={params}
                 property={grouping}
                 properties={properties}
                 names={names}
-                heights={listHeights(fontScale, properties.length > 0)}
+                tinted={view.config.layout.colorColumns === true}
                 onAdd={movable ? onAdd : undefined}
                 onMove={movable ? move : undefined}
                 menu={isSheet(definition.database.config) ? "record" : "row"}
               />
-            ) : null}
+            </View>
           </View>
         )}
-        ListEmptyComponent={
-          isLoading ? null : (
-            <Text style={[styles.empty, { width, color: colors.secondary }]}>
-              {error ? `This view could not be read. ${error.message}` : "No groups to show"}
-            </Text>
-          )
-        }
       />
-    </View>
+    </ScrollView>
   );
 }
 
 type ColumnProps = {
   group: ViewGroup;
+  read: boolean;
   params: ViewParams;
   property: DatabaseProperty | undefined;
   properties: readonly DatabaseProperty[];
   names: Names;
-  heights: ListHeights;
+  // On its option's colour.
+  tinted: boolean;
   onAdd?: (group: GroupKey) => void;
   onMove?: (row: ViewRow, from: GroupKey) => void;
   menu: PageKind;
 };
 
-function Column({
-  group,
-  params,
-  property,
-  properties,
-  names,
-  heights,
-  onAdd,
-  onMove,
-  menu,
-}: ColumnProps) {
-  const { colors } = useTheme();
+function Column(props: ColumnProps) {
+  const { group, read, params, property, properties, names, tinted, onAdd, onMove, menu } = props;
+  const { colors, options } = useTheme();
+  const { fontScale } = useWindowDimensions();
   const { prepare, open } = useOpenPage();
   const [limit, setLimit] = useState(PAGE);
-  const { key } = group;
-  const { rows, isLoading } = useViewWindow({
-    ...params,
-    window: { offset: 0, limit, group: key },
-  });
+  const { key, count } = group;
+  const { rows, isLoading } = useViewWindow(
+    read ? { ...params, window: { offset: 0, limit, group: key } } : null,
+  );
   useEffect(() => {
     if (!isLoading) collectionProbeHooks()?.column({ key, rows });
   }, [key, rows, isLoading]);
+  const option = tinted && property && key !== null ? optionFor(property, key) : null;
+  const label = groupLabel(key, property);
   return (
-    <FlatList
-      data={rows}
-      keyExtractor={(row) => row.id}
-      windowSize={5}
-      contentContainerStyle={styles.rows}
-      onEndReached={() => {
-        if (rows.length >= limit) setLimit(Math.min(MOST, limit + PAGE));
-      }}
-      ListHeaderComponent={
-        <GroupHeader
-          group={group}
-          collapsed={false}
-          property={property}
-          height={heights.group}
-          onAdd={onAdd}
-        />
-      }
-      renderItem={({ item }) => (
-        <CollectionRow
-          row={item}
-          properties={properties}
-          names={names}
-          height={heights.row}
-          onPrepare={prepare}
-          onOpen={open}
-          menu={menu}
-          regroup={
-            onMove && property
-              ? {
-                  // "Move to…" is the page's own, to another place in the tree.
-                  title: `Change ${property.name}…`,
-                  icon: "rectangle.split.3x1",
-                  onPress: (row) => onMove(row, key),
-                }
-              : undefined
-          }
-        />
-      )}
-      ListEmptyComponent={
-        isLoading ? null : (
-          <Text style={[styles.empty, { color: colors.secondary }]}>No pages here</Text>
-        )
-      }
-    />
+    <View
+      style={[
+        styles.column,
+        { backgroundColor: option ? options[option.color].fill : colors.sunken },
+      ]}
+    >
+      <GroupHeader
+        group={group}
+        collapsed={false}
+        property={property}
+        height={Math.round(44 * Math.max(1, fontScale))}
+        inset={12}
+        onAdd={onAdd}
+      />
+      <View style={styles.cards}>
+        {rows.map((row) => (
+          <CollectionCard
+            key={row.id}
+            row={row}
+            properties={properties}
+            names={names}
+            menu={menu}
+            onPrepare={prepare}
+            onOpen={open}
+            regroup={
+              onMove && property
+                ? {
+                    // "Move to…" is the page's own, to another place in the tree.
+                    title: `Change ${property.name}…`,
+                    icon: "rectangle.split.3x1",
+                    onPress: (moved) => onMove(moved, key),
+                  }
+                : undefined
+            }
+          />
+        ))}
+      </View>
+      {rows.length >= limit && limit < Math.min(MOST, count) ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Show more in ${label}`}
+          onPress={() => setLimit(Math.min(MOST, limit + PAGE))}
+          style={styles.more}
+        >
+          <Text style={[styles.moreText, { color: colors.text }]}>
+            Show more ({count - rows.length})
+          </Text>
+        </Pressable>
+      ) : null}
+      {onAdd ? (
+        <NewPageRow label={`New page in ${label}`} inset={14} onPress={() => onAdd(key)} />
+      ) : null}
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  board: { flex: 1 },
-  columns: { flex: 1 },
-  rows: { paddingBottom: 96 },
-  empty: { fontSize: 15, textAlign: "center", marginTop: 32, paddingHorizontal: 20 },
+  content: { paddingBottom: 120 },
+  columns: { paddingHorizontal: SIDE, alignItems: "flex-start" },
+  column: { borderRadius: 14, overflow: "hidden", paddingBottom: 6 },
+  cards: { gap: 8, paddingHorizontal: 8 },
+  more: { minHeight: 44, justifyContent: "center", paddingHorizontal: 14 },
+  moreText: { fontSize: 15, fontWeight: "500" },
 });

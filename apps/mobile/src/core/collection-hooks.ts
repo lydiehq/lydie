@@ -12,19 +12,13 @@ import type { LiveState } from "@lydie/store";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { AppState } from "react-native";
 
-import {
-  createCollectionList,
-  createViewReader,
-  listParams,
-  openView,
-  rememberedView,
-  rememberView,
-} from "./collection";
+import { createCollectionList, createViewReader, listParams, openView } from "./collection";
 import type { Asking, CollectionList, CollectionListState } from "./collection";
 import { createChartReader } from "./collection-chart";
 import type { ChartState } from "./collection-chart";
 import { pageRow } from "./collection-row";
 import type { Names } from "./collection-row";
+import { shownView, viewChoices } from "./collection-view";
 import type { LiveEntry } from "./live-cache";
 import { useAccount, useCore, useLive } from "./react";
 import { msLeftToday } from "./today";
@@ -43,36 +37,33 @@ export function useDefinition(id: string | null): LiveState<DatabaseDefinition> 
 }
 
 export type OpenView = {
+  // As it is saved, and as it is shown here.
+  saved: DatabaseView | null;
   view: DatabaseView | null;
-  // The view last open here is being read.
+  edited: boolean;
+  // What was chosen here is being read.
   isLoading: boolean;
-  choose: (viewId: string) => void;
 };
 
-export function useOpenView(definition: DatabaseDefinition): OpenView {
+// The view of a collection that is open on this phone, or the one named.
+export function useOpenView(definition: DatabaseDefinition, viewId?: string): OpenView {
   const { store } = useCore();
+  const choices = viewChoices(store);
   const { id } = definition.database;
-  const [chosen, setChosen] = useState<string | null | undefined>(undefined);
+  const chosen = useSyncExternalStore(choices.subscribe, () => choices.get(id));
+  const saved = chosen ? openView(definition, viewId ?? chosen.viewId) : null;
   useEffect(() => {
-    let stale = false;
-    rememberedView(store, id)
-      .catch(() => null)
-      .then((saved) => {
-        if (!stale) setChosen((now) => (now === undefined ? saved : now));
-      });
-    return () => {
-      stale = true;
-    };
-  }, [store, id]);
+    void choices.load(id);
+  }, [choices, id]);
+  useEffect(() => {
+    if (saved) choices.settle(saved);
+  }, [choices, saved]);
+  const shown = saved ? shownView(saved, chosen?.personal[saved.id]) : null;
   return {
-    view: chosen === undefined ? null : openView(definition, chosen),
-    isLoading: chosen === undefined,
-    choose(viewId) {
-      setChosen(viewId);
-      rememberView(store, id, viewId).catch((error: unknown) =>
-        console.warn("The open view was not kept", error),
-      );
-    },
+    saved,
+    view: shown?.view ?? null,
+    edited: shown?.edited ?? false,
+    isLoading: chosen === null,
   };
 }
 

@@ -1,30 +1,26 @@
 import type { DatabaseProperty, PropertyValue, ViewRow } from "@lydie/contract";
-import { buttonLabel, isEditableType, rowValue } from "@lydie/contract/collection";
+import { isEditableType, rowValue } from "@lydie/contract/collection";
 import { useRouter } from "expo-router";
 import { SymbolView } from "expo-symbols";
-import { useEffect, useState } from "react";
-import {
-  Linking,
-  Pressable,
-  StyleSheet,
-  Switch,
-  Text,
-  useWindowDimensions,
-  View,
-} from "react-native";
+import { useEffect } from "react";
+import { Linking, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 
 import { alertFailure } from "@/components/alert-failure";
+import { CheckMark } from "@/components/collection/CheckMark";
+import { TYPE_SYMBOLS } from "@/components/collection/symbols";
 import { ValueParts } from "@/components/collection/ValueParts";
+import { ButtonValue } from "@/components/property/ButtonValue";
 import { InlineValue } from "@/components/property/InlineValue";
+import { useCheck } from "@/components/property/use-check";
 import { collectionProbeHooks } from "@/core/collection-probe-hooks";
-import { pressButton, setValue, valueParts } from "@/core/collection-row";
+import { setValue, valueParts } from "@/core/collection-row";
 import type { Names } from "@/core/collection-row";
 import { useCore } from "@/core/react";
 import { useTheme } from "@/theme";
 
 const INLINE = new Set<DatabaseProperty["type"]>(["text", "number", "url", "email", "phone"]);
 
-const NAME_WIDTH = 112;
+const NAME_WIDTH = 128;
 
 type Props = {
   property: DatabaseProperty;
@@ -56,13 +52,13 @@ export function PropertyRow({ property, row, names, readOnly, height }: Props) {
 
   const plain =
     parts.length > 0 ? (
-      <ValueParts parts={parts} size={15} wrap />
+      <ValueParts parts={parts} size={15} wrap strong />
     ) : (
-      <Text style={[styles.value, { color: colors.secondary }]}>Empty</Text>
+      <Text style={[styles.value, { color: colors.tertiary }]}>Empty</Text>
     );
   let content = plain;
   if (type === "checkbox") {
-    content = <CheckValue property={property} row={row} readOnly={readOnly} onWrite={write} />;
+    content = <CheckValue property={property} row={row} readOnly={readOnly} height={height} />;
   } else if (type === "button") {
     content = <ButtonValue property={property} rowId={row.id} readOnly={readOnly} />;
   } else if (editable && INLINE.has(type)) {
@@ -97,15 +93,12 @@ export function PropertyRow({ property, row, names, readOnly, height }: Props) {
   const address = addressOf(type, value);
   return (
     <View style={[styles.row, { minHeight: height }]}>
-      <Text
-        numberOfLines={1}
-        style={[
-          styles.name,
-          { width: NAME_WIDTH * Math.min(fontScale, 1.4), color: colors.secondary },
-        ]}
-      >
-        {name}
-      </Text>
+      <View style={[styles.label, { width: NAME_WIDTH * Math.min(fontScale, 1.4) }]}>
+        <SymbolView name={TYPE_SYMBOLS[type]} size={15} tintColor={colors.tertiary} />
+        <Text numberOfLines={1} style={[styles.name, { color: colors.secondary }]}>
+          {name}
+        </Text>
+      </View>
       {content}
       {address ? (
         <Pressable
@@ -137,82 +130,31 @@ function addressOf(type: DatabaseProperty["type"], value: unknown): string | nul
   return null;
 }
 
-type CheckProps = {
-  property: DatabaseProperty;
-  row: ViewRow;
-  readOnly: boolean;
-  onWrite: (value: PropertyValue) => Promise<boolean>;
-};
+type CheckProps = { property: DatabaseProperty; row: ViewRow; readOnly: boolean; height: number };
 
-function CheckValue({ property, row, readOnly, onWrite }: CheckProps) {
-  const on = rowValue(property, row) === true;
-  // Ahead of the store, or the switch would jump back until the value has been written.
-  const [ahead, setAhead] = useState<{ from: boolean; to: boolean } | null>(null);
-  const toggle = (to: boolean) => {
-    setAhead({ from: on, to });
-    void onWrite(to).then((written) => {
-      if (!written) setAhead(null);
-    });
-  };
+function CheckValue({ property, row, readOnly, height }: CheckProps) {
+  const { on, set } = useCheck(property, row);
   useEffect(() => {
-    collectionProbeHooks()?.field({ pageId: row.id, name: property.name, toggle });
+    collectionProbeHooks()?.field({ pageId: row.id, name: property.name, toggle: set });
   });
   return (
-    <View style={styles.press}>
-      <Switch
-        accessibilityLabel={property.name}
-        disabled={readOnly}
-        value={ahead && ahead.from === on ? ahead.to : on}
-        onValueChange={toggle}
-      />
-    </View>
-  );
-}
-
-type ButtonProps = { property: DatabaseProperty; rowId: string; readOnly: boolean };
-
-function ButtonValue({ property, rowId, readOnly }: ButtonProps) {
-  const core = useCore();
-  const { colors } = useTheme();
-  const [pending, setPending] = useState(false);
-  const label = buttonLabel(property);
-  const off = readOnly || pending || !property.config.button?.actions.length;
-  return (
-    <View style={styles.press}>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityState={{ disabled: off, busy: pending }}
-        disabled={off}
-        onPress={() => {
-          setPending(true);
-          pressButton(core, property.id, rowId)
-            .catch(alertFailure(`“${label}” did not run`))
-            .finally(() => setPending(false));
-        }}
-        style={({ pressed }) => [
-          styles.button,
-          { borderColor: colors.tertiary },
-          (pressed || off) && styles.dimmed,
-        ]}
-      >
-        <Text numberOfLines={1} style={[styles.value, { color: colors.text }]}>
-          {label}
-        </Text>
-      </Pressable>
-    </View>
+    <Pressable
+      accessibilityRole="checkbox"
+      accessibilityLabel={property.name}
+      accessibilityState={{ checked: on, disabled: readOnly }}
+      disabled={readOnly}
+      onPress={() => set(!on)}
+      style={[styles.press, { minHeight: height }]}
+    >
+      <CheckMark on={on} />
+    </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
   row: { flexDirection: "row", alignItems: "center", gap: 12 },
-  name: { fontSize: 15, lineHeight: 20 },
+  label: { flexDirection: "row", alignItems: "center", gap: 7 },
+  name: { flexShrink: 1, fontSize: 15, lineHeight: 20 },
   value: { fontSize: 15, lineHeight: 20 },
   press: { flex: 1, justifyContent: "center", alignItems: "flex-start", overflow: "hidden" },
-  button: {
-    borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 4,
-  },
-  dimmed: { opacity: 0.5 },
 });

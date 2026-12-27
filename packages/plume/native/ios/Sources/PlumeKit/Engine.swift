@@ -67,14 +67,17 @@ public final class Engine {
         return context.objectForKeyedSubscript(name)
     }
 
-    // MARK: Shared pages
-
-    // Whether a page's state can be edited here without losing any of it; the reason when not.
-    public func checkShared(state: String) throws -> String? {
-        let answer = parse(plume.invokeMethod("checkYjs", withArguments: [string(["state": state])]))
-        try throwFailure()
-        return answer["ok"] as? Bool == true ? nil : answer["reason"] as? String ?? "unknown"
+    // Evaluates the script before the first call needs it, off the main thread. Nothing else may use
+    // the engine until `done`, on the main thread. The context was made with the engine, so its
+    // collector keeps the timers of the thread that made it.
+    public func prepare(done: @escaping () -> Void) {
+        DispatchQueue.global(qos: .utility).async {
+            _ = self.plume
+            DispatchQueue.main.async(execute: done)
+        }
     }
+
+    // MARK: Shared pages
 
     // `config`: { state, user: { name, color }, editable, focused }.
     public func openShared(_ config: [String: Any]) throws -> (Snapshot, SharedOutput) {

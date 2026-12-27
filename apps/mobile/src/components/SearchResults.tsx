@@ -1,26 +1,35 @@
-import type { SearchHit } from "@lydie/contract";
 import { useEffect, useState } from "react";
 import { FlatList, Pressable, StyleSheet, Text, View } from "react-native";
 
+import { PageMark } from "@/components/PageMark";
 import { PageMenu } from "@/components/PageMenu";
-import { searchPages } from "@/core/pages";
+import { findPages, pagesToJumpTo, placeLine } from "@/core/find-pages";
+import type { FoundPage } from "@/core/find-pages";
 import { useCore } from "@/core/react";
 import { useTheme } from "@/theme";
 
-type Props = { text: string; onPrepare: (id: string) => void; onOpen: (id: string) => void };
+type Props = {
+  // Empty before anything is typed: the pages to jump back to.
+  text: string;
+  onPrepare: (id: string) => void;
+  onOpen: (id: string) => void;
+  onCreate: (title: string) => void;
+};
 
-export function SearchResults({ text, onPrepare, onOpen }: Props) {
+export function SearchResults({ text, onPrepare, onOpen, onCreate }: Props) {
   const core = useCore();
   const { colors } = useTheme();
-  const [found, setFound] = useState<{ text: string; hits: SearchHit[] } | null>(null);
+  const [found, setFound] = useState<{ text: string; pages: FoundPage[] } | null>(null);
 
   useEffect(() => {
     let stale = false;
-    searchPages(core, text, (hits) => {
-      if (!stale) setFound({ text, hits });
-    }).catch((error: unknown) => {
+    const show = (pages: FoundPage[]) => {
+      if (!stale) setFound({ text, pages });
+    };
+    const finding = text ? findPages(core, text, show) : pagesToJumpTo(core).then(show);
+    finding.catch((error: unknown) => {
       console.error("Search failed", error);
-      if (!stale) setFound({ text, hits: [] });
+      show([]);
     });
     return () => {
       stale = true;
@@ -30,16 +39,24 @@ export function SearchResults({ text, onPrepare, onOpen }: Props) {
   return (
     <FlatList
       // The last results stay while the next ones are read, so the list does not blink.
-      data={found?.hits ?? []}
-      keyExtractor={(hit) => hit.id}
+      data={found?.pages ?? []}
+      keyExtractor={(page) => page.id}
       contentInsetAdjustmentBehavior="automatic"
       keyboardShouldPersistTaps="handled"
-      keyboardDismissMode="on-drag"
+      // Without a word typed, the list goes with the keyboard: a scroll must not take it away.
+      keyboardDismissMode={text ? "on-drag" : "none"}
+      ListHeaderComponent={
+        found?.text === "" && found.pages.length > 0 ? (
+          <Text accessibilityRole="header" style={[styles.heading, { color: colors.secondary }]}>
+            Jump back in
+          </Text>
+        ) : null
+      }
       renderItem={({ item }) => (
-        <PageMenu page={item} label={[item.title, plainSnippet(item.snippet)].join(", ")}>
+        <PageMenu page={item} label={spoken(item)}>
           {(onHold) => (
             <Hit
-              hit={item}
+              page={item}
               onPrepare={(id) => {
                 onHold();
                 onPrepare(id);
@@ -49,43 +66,80 @@ export function SearchResults({ text, onPrepare, onOpen }: Props) {
           )}
         </PageMenu>
       )}
-      ItemSeparatorComponent={() => (
-        <View style={[styles.separator, { backgroundColor: colors.border }]} />
-      )}
       ListEmptyComponent={
-        found?.text === text ? (
-          <Text style={[styles.empty, { color: colors.secondary }]}>No pages match “{text}”</Text>
+        text && found?.text === text ? (
+          <View style={styles.empty}>
+            <Text style={[styles.emptyText, { color: colors.secondary }]}>
+              No pages match “{text}”
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => onCreate(text)}
+              style={({ pressed }) => [
+                styles.create,
+                { borderColor: colors.outline },
+                pressed && { backgroundColor: colors.pressed },
+              ]}
+            >
+              <Text numberOfLines={1} style={[styles.createText, { color: colors.text }]}>
+                New page “{text}”
+              </Text>
+            </Pressable>
+          </View>
         ) : null
       }
     />
   );
 }
 
-type HitProps = { hit: SearchHit; onPrepare: (id: string) => void; onOpen: (id: string) => void };
+type HitProps = {
+  page: FoundPage;
+  onPrepare: (id: string) => void;
+  onOpen: (id: string) => void;
+};
 
-function Hit({ hit, onPrepare, onOpen }: HitProps) {
+export function Hit({ page, onPrepare, onOpen }: HitProps) {
   const { colors } = useTheme();
+  const where = page.place ? placeLine(page.place) : "";
   return (
     <Pressable
       accessibilityRole="button"
-      onPressIn={() => onPrepare(hit.id)}
-      onPress={() => onOpen(hit.id)}
+      onPressIn={() => onPrepare(page.id)}
+      onPress={() => onOpen(page.id)}
       style={({ pressed }) => [
         styles.hit,
         // A held row is lifted off the list and needs its own ground.
         { backgroundColor: pressed ? colors.pressed : colors.surface },
       ]}
     >
-      <Text numberOfLines={1} style={[styles.title, { color: colors.text }]}>
-        {hit.title}
-      </Text>
-      <Snippet text={hit.snippet} />
+      <PageMark properties={page.properties} collection={page.collection} />
+      <View style={styles.words}>
+        <Text numberOfLines={1} style={[styles.title, { color: colors.text }]}>
+          {page.title}
+        </Text>
+        {where ? (
+          // The nearest page says most, so a long way is cut at its start.
+          <Text
+            numberOfLines={1}
+            ellipsizeMode="head"
+            style={[styles.where, { color: colors.secondary }]}
+          >
+            {where}
+          </Text>
+        ) : null}
+        <Snippet text={page.snippet} />
+      </View>
     </Pressable>
   );
 }
 
 const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
 const plainSnippet = (text: string) => oneLine(text.replace(/<\/?mark>/g, ""));
+
+function spoken({ title, place, snippet }: FoundPage): string {
+  const where = place ? placeLine(place) : "";
+  return [title, where && `in ${where}`, plainSnippet(snippet)].filter(Boolean).join(", ");
+}
 
 // The store marks what matched with <mark></mark>.
 function Snippet({ text }: { text: string }) {
@@ -109,9 +163,28 @@ function Snippet({ text }: { text: string }) {
 }
 
 const styles = StyleSheet.create({
-  hit: { paddingHorizontal: 20, paddingVertical: 11, gap: 3 },
+  heading: { fontSize: 14, fontWeight: "600", paddingHorizontal: 20, paddingVertical: 10 },
+  hit: {
+    minHeight: 44,
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 10,
+    paddingHorizontal: 20,
+    paddingVertical: 9,
+  },
+  words: { flex: 1, gap: 2 },
   title: { fontSize: 17 },
-  snippet: { fontSize: 15, lineHeight: 20 },
-  separator: { height: StyleSheet.hairlineWidth, marginLeft: 20 },
-  empty: { fontSize: 15, textAlign: "center", marginTop: 48, paddingHorizontal: 20 },
+  where: { fontSize: 13 },
+  snippet: { fontSize: 14, lineHeight: 19 },
+  empty: { alignItems: "center", gap: 16, marginTop: 48, paddingHorizontal: 20 },
+  emptyText: { fontSize: 15, textAlign: "center" },
+  create: {
+    minHeight: 44,
+    maxWidth: "100%",
+    justifyContent: "center",
+    paddingHorizontal: 16,
+    borderRadius: 10,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  createText: { fontSize: 16, fontWeight: "500" },
 });

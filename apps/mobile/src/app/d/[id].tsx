@@ -7,6 +7,7 @@ import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { CollectionScreen } from "@/components/collection/CollectionScreen";
 import { PageEditor } from "@/components/PageEditor";
 import { PageHead } from "@/components/PageHead";
+import { Skeleton } from "@/components/Skeleton";
 import { useDefinition } from "@/core/collection-hooks";
 import { COVER_HEIGHT, pageCover } from "@/core/page-cover";
 import { useCore, useLive } from "@/core/react";
@@ -72,7 +73,13 @@ export default function PageScreen() {
         />
       );
     }
-  } else if (!page && !isLoading) {
+  } else if (page || isLoading) {
+    content = (
+      <ScrollView contentInsetAdjustmentBehavior="automatic">
+        <Skeleton title />
+      </ScrollView>
+    );
+  } else {
     content = (
       <Text style={[styles.missing, { color: colors.secondary }]}>
         This page is not on this device

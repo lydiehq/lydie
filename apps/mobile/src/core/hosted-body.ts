@@ -8,6 +8,7 @@ import * as Y from "yjs";
 import { createRelay, LEAVE_MS, within } from "./hosted-replica";
 import type { Relay, Replica, ReplicaAnswer } from "./hosted-replica";
 import { plainText } from "./hosted-text";
+import { markOpen } from "./open-marks";
 
 // How the page's changes travel. Whatever it says, what is typed is kept on this phone.
 export type BodySync = Exclude<CollabDocStatus, "loading" | "unavailable">;
@@ -58,6 +59,7 @@ export function openHostedBody(options: {
   user: CollabUser;
 }): HostedBody {
   const { collab, documentId } = options;
+  markOpen(documentId, "body");
   const doc = collab.open(documentId);
   // The replica is this person to the others; this document must not show them a second time.
   doc.awareness.setLocalState(null);
@@ -126,6 +128,7 @@ export function openHostedBody(options: {
     }
     if (JSON.stringify(next) === JSON.stringify(status)) return;
     const wasSynced = "sync" in status && status.sync === "synced";
+    if (status.kind === "loading" && "sync" in next) markOpen(documentId, "text");
     status = next;
     if (!wasSynced && "sync" in next && next.sync === "synced") relay?.announce();
     for (const listener of [...listeners]) listener(next);
@@ -136,10 +139,13 @@ export function openHostedBody(options: {
     access.subscribe(update),
     collab.status.subscribe(update),
   ];
-  doc.loaded.catch(() => {
-    unreadable = "The copy of this page on this phone could not be read";
-    update();
-  });
+  doc.loaded.then(
+    () => markOpen(documentId, "stored"),
+    () => {
+      unreadable = "The copy of this page on this phone could not be read";
+      update();
+    },
+  );
   void doc.body.then(update);
   update();
 
@@ -160,6 +166,7 @@ export function openHostedBody(options: {
       if (closed || !(status.kind === "ready" || status.kind === "read-only")) {
         throw new Error(`The text of this page cannot be opened now (${status.kind})`);
       }
+      markOpen(documentId, "attached");
       void relay?.close();
       const attached = createRelay({
         ydoc: doc.ydoc,

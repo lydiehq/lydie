@@ -1,17 +1,23 @@
-// The page tree as one flat list of rows, from one live query per open level: closed pages cost
-// nothing, and a change re-reads only the level it touched. In sections: the favorites, and in a
-// hosted workspace where the pages live (each teamspace, Private, Shared with you).
-import { spaceName, teamspacesShown } from "@lydie/contract";
-import type { ChildEntry, Document, TeamspaceMemberRow, TeamspaceRow } from "@lydie/contract";
+// Home as one flat list: the pages to jump back to, the favorites, and the page tree, which in a hosted
+// workspace stands in sections (each teamspace, Private, Shared with you). One live query per open
+// level and each cut off, so what Home reads and draws does not grow with the workspace.
+import { jumpList, recordOpen, spaceName, teamspacesShown } from "@lydie/contract";
+import type {
+  ChildEntry,
+  Document,
+  Opened,
+  TeamspaceMemberRow,
+  TeamspaceRow,
+} from "@lydie/contract";
 import { queries } from "@lydie/store";
-import type { LiveQuery, Store, StoreQuery } from "@lydie/store";
+import type { LiveQuery, Space, Store, StoreQuery } from "@lydie/store";
 
-import { pageKind } from "./page-kind";
+import { indexCollections, kindIn } from "./page-kind";
 import type { PageKind } from "./page-kind";
 
 export type TreeRow = {
   id: string;
-  page: ChildEntry;
+  page: Document;
   kind: PageKind;
   depth: number;
   // A collection's rows belong to its views, not to the tree.
@@ -27,16 +33,29 @@ export type TreeSection = {
   // Where a page made in it goes: a teamspace, or null for the person's private section. Absent
   // where none can be made.
   teamspaceId?: string | null;
+  // The teamspace every member is in.
+  isDefault?: boolean;
 };
 
 export type TreeItem =
+  // "Jump back in": beside each other, not below.
+  | { kind: "jump"; key: string; rows: readonly TreeRow[] }
   | { kind: "section"; key: string; section: TreeSection }
   // A section without pages.
   | { kind: "empty"; key: string }
-  | { kind: "page"; key: string; row: TreeRow };
+  | { kind: "page"; key: string; row: TreeRow }
+  // The level goes on; `showMore(level)`.
+  | { kind: "more"; key: string; level: string; depth: number };
+
+// Where a page is, as `queries.paths` says it of the page and of the topmost one above it.
+export type PageSpace = {
+  topId: string;
+  teamspaceId: string | null;
+  privateOwnerId: string | null;
+};
 
 export type TreeState = {
-  // The pages of the tree that show, without the favorites (which are in it too).
+  // The pages of the tree that show, without the favorites and the ones to jump back to.
   rows: readonly TreeRow[];
   // What the list draws.
   items: readonly TreeItem[];
@@ -49,6 +68,12 @@ export type PageTree = {
   subscribe: (listener: () => void) => () => void;
   toggle: (id: string) => void;
   toggleSection: (key: string) => void;
+  showMore: (level: string) => void;
+  // A page was opened on this phone.
+  visited: (id: string) => void;
+  opened: () => readonly Opened[];
+  // The name of the section a page stands in; null where there are none.
+  sectionOf: (page: PageSpace) => string | null;
   // Groups a hosted workspace's pages by where they live for this person. Until then, and on the
   // notes on this phone, they are one list.
   signedInAs: (userId: string) => void;
@@ -65,14 +90,36 @@ export type PageTreeOptions = {
   placed?: ReadonlyMap<string, string>;
   // Default: shown.
   favorites?: boolean;
+  // Left out, the tree neither shows nor keeps what was opened.
+  opened?: readonly Opened[];
+  onOpenedChange?: (opened: readonly Opened[]) => void;
 };
 
+// Of a level or section, at first and with each "Show more".
+export const LEVEL_FIRST = 30;
+const LEVEL_MORE = 100;
+const JUMP_LIMIT = 8;
+// Fewer say nothing the tree under them does not.
+const JUMP_LEAST = 3;
+
+const JUMP = "jump";
 const FAVORITES = "favorites";
 const DOCUMENTS = "documents";
 const PRIVATE = "private";
 const SHARED = "shared";
 
-type Group = { key: string; title: string; teamspaceId?: string | null; roots: ChildEntry[] };
+const rootLevel = (section: string) => `section:${section}`;
+
+type Group = {
+  key: string;
+  title: string;
+  teamspaceId?: string | null;
+  isDefault?: boolean;
+  space?: Space;
+};
+
+// A live query whose question changes: the last answer stands until the next one is there.
+type Slot = { asked: string; live: LiveQuery<unknown>; before: LiveQuery<unknown> | null };
 
 export function createPageTree(
   store: Pick<Store, "live">,
@@ -82,163 +129,216 @@ export function createPageTree(
   const expanded = new Set(options.expanded);
   const collapsed = new Set(options.collapsed);
   const placed = new Map(options.placed);
-  const levels = new Map<string | null, LiveQuery<ChildEntry>>();
+  const limits = new Map<string, number>();
+  const slots = new Map<string, Slot>();
   const listeners = new Set<() => void>();
-  const open = new Set<LiveQuery<unknown>>();
+  let opened = options.opened ?? [];
+  let me: string | null = null;
   let previous = new Map<string, TreeRow>();
   let state: TreeState = { rows: [], items: [], isLoading: true, error: undefined };
   let closed = false;
 
-  function watch<T>(query: StoreQuery<T>): LiveQuery<T> {
-    const live = store.live(query);
-    live.subscribe(update);
-    open.add(live);
-    return live;
-  }
-  const stop = (live: LiveQuery<unknown>) => {
-    open.delete(live);
-    void live.close();
-  };
+  const limitOf = (level: string) => limits.get(level) ?? LEVEL_FIRST;
 
-  const collections = watch(queries.databases(workspaceId));
-  const favorites = options.favorites === false ? null : watch(queries.favorites(workspaceId));
-  const favoritePages = new Map<string, LiveQuery<{ document: Document }>>();
-  let person: {
-    id: string;
-    teamspaces: LiveQuery<TeamspaceRow>;
-    memberships: LiveQuery<TeamspaceMemberRow>;
-  } | null = null;
-
-  const level = (parentId: string | null): LiveQuery<ChildEntry> => {
-    let live = levels.get(parentId);
-    if (!live) {
-      live = watch(queries.children(workspaceId, parentId));
-      levels.set(parentId, live);
-    }
-    return live;
-  };
-
-  function groups(roots: readonly ChildEntry[]): Group[] {
-    if (!person) return [{ key: DOCUMENTS, title: "Documents", roots: [...roots] }];
-    const me = person.id;
-    const joined = new Set(person.memberships.state.data.map((m) => m.teamspaceId));
-    const teamspaces = person.teamspaces.state.data;
+  function teamspaceGroups(
+    teamspaces: readonly TeamspaceRow[],
+    memberships: readonly TeamspaceMemberRow[],
+  ): Group[] {
+    const joined = new Set(memberships.map((m) => m.teamspaceId));
     const shown = teamspacesShown(teamspaces);
-    const spaces = new Map<string, Group>();
-    for (const t of teamspaces)
-      if (joined.has(t.id))
-        spaces.set(t.id, {
-          key: t.id,
-          title: spaceName(t, shown),
-          teamspaceId: t.id,
-          roots: [],
-        });
-    const mine: Group = { key: PRIVATE, title: "Private", teamspaceId: null, roots: [] };
-    const shared: Group = { key: SHARED, title: "Shared with you", roots: [] };
-    for (const page of roots) {
-      // A page made a moment ago has no owner yet: it is the person's own.
-      const own = !page.privateOwnerId || page.privateOwnerId === me;
-      const teamspaceId =
-        page.teamspaceId ?? (page.privateOwnerId ? null : (placed.get(page.id) ?? null));
-      const group = teamspaceId ? (spaces.get(teamspaceId) ?? shared) : own ? mine : shared;
-      group.roots.push(page);
-    }
-    return [...spaces.values(), mine, ...(shared.roots.length > 0 ? [shared] : [])];
-  }
-
-  function favoriteRows(): TreeRow[] {
-    const ids = favorites?.state.data.map((favorite) => favorite.documentId) ?? [];
-    for (const [id, live] of favoritePages) {
-      if (ids.includes(id)) continue;
-      favoritePages.delete(id);
-      stop(live);
-    }
-    return ids.flatMap((id) => {
-      let live = favoritePages.get(id);
-      if (!live) {
-        live = watch(queries.getDoc(id, { includeBody: false }));
-        favoritePages.set(id, live);
-      }
-      const page = live.state.data[0]?.document;
-      if (!page || page.deletedAt) return [];
-      const kind = pageKind(collections.state.data, page);
-      return [
-        {
-          id,
-          page: { ...page, childCount: 0 },
-          kind,
-          depth: 0,
-          collection: kind === "collection",
-          expandable: false,
-          expanded: false,
-        },
-      ];
-    });
+    return teamspaces
+      .filter((t) => joined.has(t.id))
+      .map((t) => ({
+        key: t.id,
+        title: spaceName(t, shown),
+        teamspaceId: t.id,
+        isDefault: t.isDefault,
+        space: { teamspaceId: t.id },
+      }));
   }
 
   function update() {
     if (closed) return;
     const rows: TreeRow[] = [];
     const items: TreeItem[] = [];
-    const shown = new Set<string | null>([null]);
+    const asked = new Set<string>();
+    const drawn = new Map<string, TreeRow>();
     let waiting = false;
     let error: Error | undefined;
-    const read = <T>(live: LiveQuery<T>): readonly T[] => {
-      waiting ||= live.state.isLoading;
-      error ??= live.state.error;
-      return live.state.data;
-    };
-    const known = read(collections);
-    if (favorites) read(favorites);
-    if (person) {
-      read(person.teamspaces);
-      read(person.memberships);
-    }
-    const walk = (pages: readonly ChildEntry[], depth: number) => {
-      for (const page of pages) {
-        const kind = pageKind(known, page);
-        const collection = kind === "collection";
-        const expandable = !collection && page.childCount > 0;
-        const isOpen = expandable && expanded.has(page.id);
-        const old = previous.get(page.id);
-        const row =
-          old?.page === page && old.depth === depth && old.kind === kind && old.expanded === isOpen
-            ? old
-            : { id: page.id, page, kind, depth, collection, expandable, expanded: isOpen };
-        rows.push(row);
-        items.push({ kind: "page", key: row.id, row });
-        if (!isOpen) continue;
-        shown.add(page.id);
-        walk(read(level(page.id)), depth + 1);
+
+    const ask = <T>(key: string, query: StoreQuery<T>): readonly T[] => {
+      asked.add(key);
+      const question = `${query.sql}\u0000${JSON.stringify(query.parameters)}`;
+      let slot = slots.get(key);
+      if (slot?.asked !== question) {
+        const loaded = slot && !slot.live.state.isLoading ? slot.live : slot?.before;
+        if (slot && slot.live !== loaded) void slot.live.close();
+        if (slot?.before && slot.before !== loaded) void slot.before.close();
+        slot = { asked: question, live: store.live(query), before: loaded ?? null };
+        slots.set(key, slot);
+        slot.live.subscribe(update);
       }
+      error ??= slot.live.state.error;
+      if (slot.live.state.isLoading && !slot.live.state.error) {
+        if (slot.before) return slot.before.state.data as readonly T[];
+        waiting = true;
+      } else if (slot.before) {
+        void slot.before.close();
+        slot.before = null;
+      }
+      return slot.live.state.data as readonly T[];
     };
-    const head = (key: string, title: string, teamspaceId?: string | null): boolean => {
+
+    const collections = indexCollections(ask("collections", queries.databases(workspaceId)));
+
+    // The same page keeps its row while nothing about it changed, so its component does not draw.
+    const rowOf = (
+      key: string,
+      page: ChildEntry | Document,
+      depth: number,
+      tree: { expandable: boolean; expanded: boolean } = { expandable: false, expanded: false },
+    ): TreeRow => {
+      const kind = kindIn(collections, page);
+      const old = previous.get(key);
+      const row =
+        old?.page === page &&
+        old.depth === depth &&
+        old.kind === kind &&
+        old.expandable === tree.expandable &&
+        old.expanded === tree.expanded
+          ? old
+          : { id: page.id, page, kind, depth, collection: kind === "collection", ...tree };
+      drawn.set(key, row);
+      return row;
+    };
+
+    const head = ({ key, title, teamspaceId, isDefault }: Group): boolean => {
       const section: TreeSection = { key, title, collapsed: collapsed.has(key) };
       if (teamspaceId !== undefined) section.teamspaceId = teamspaceId;
+      if (isDefault) section.isDefault = true;
       items.push({ kind: "section", key: `section:${key}`, section });
       return !section.collapsed;
     };
 
-    const starred = favoriteRows();
-    for (const live of favoritePages.values()) read(live);
-    if (starred.length > 0 && head(FAVORITES, "Favorites"))
-      for (const row of starred) items.push({ kind: "page", key: `favorite:${row.id}`, row });
-    // One list alone needs no heading.
-    const headed = person !== null || starred.length > 0;
-    for (const { key, title, teamspaceId, roots } of groups(read(level(null)))) {
-      if (headed && !head(key, title, teamspaceId)) continue;
-      if (roots.length === 0 && person) items.push({ kind: "empty", key: `empty:${key}` });
-      walk(roots, 0);
+    // One more than is shown says whether there are more.
+    const askLevel = (level: string, parentId: string | null, space?: Space) =>
+      ask(
+        level,
+        queries.firstChildren(workspaceId, parentId, {
+          limit: limitOf(level) + 1,
+          ...(space ? { space } : {}),
+        }),
+      );
+
+    const walk = (level: string, pages: readonly ChildEntry[], depth: number) => {
+      const limit = limitOf(level);
+      for (const page of pages.slice(0, limit)) {
+        const expandable = !collections.has(page.id) && page.childCount > 0;
+        const row = rowOf(page.id, page, depth, {
+          expandable,
+          expanded: expandable && expanded.has(page.id),
+        });
+        rows.push(row);
+        items.push({ kind: "page", key: row.id, row });
+        if (row.expanded) walk(page.id, askLevel(page.id, page.id), depth + 1);
+      }
+      if (pages.length > limit) items.push({ kind: "more", key: `more:${level}`, level, depth });
+    };
+
+    let headed = me !== null;
+    if (options.opened) {
+      const known = ask<Document>(
+        JUMP,
+        // A few to spare: some may be in the trash.
+        queries.documentsById(opened.slice(0, 2 * JUMP_LIMIT).map((o) => o.id)),
+      );
+      const pages = new Map(known.filter((d) => !d.deletedAt).map((d) => [d.id, d]));
+      const here = opened.filter((o) => pages.has(o.id));
+      if (here.length < JUMP_LIMIT)
+        for (const page of ask("changed", queries.recent(workspaceId, { limit: 2 * JUMP_LIMIT })))
+          if (!pages.has(page.id)) pages.set(page.id, page);
+      const ids = jumpList(here, [...pages.values()], JUMP_LIMIT);
+      if (ids.length >= JUMP_LEAST) {
+        headed = true;
+        if (head({ key: JUMP, title: "Jump back in" }))
+          items.push({
+            kind: "jump",
+            key: JUMP,
+            rows: ids.map((id) => rowOf(`jump:${id}`, pages.get(id)!, 0)),
+          });
+      }
+    }
+
+    if (options.favorites !== false) {
+      const ids = ask("favorites", queries.favorites(workspaceId)).map((f) => f.documentId);
+      const found = new Map(
+        ids.length > 0
+          ? ask("favorite pages", queries.documentsById(ids)).map((d) => [d.id, d])
+          : [],
+      );
+      const pages = ids.flatMap((id) => {
+        const page = found.get(id);
+        return page && !page.deletedAt ? [page] : [];
+      });
+      if (pages.length > 0) {
+        headed = true;
+        if (head({ key: FAVORITES, title: "Favorites" })) {
+          const limit = limitOf(FAVORITES);
+          for (const page of pages.slice(0, limit))
+            items.push({
+              kind: "page",
+              key: `favorite:${page.id}`,
+              row: rowOf(`favorite:${page.id}`, page, 0),
+            });
+          if (pages.length > limit)
+            items.push({ kind: "more", key: `more:${FAVORITES}`, level: FAVORITES, depth: 0 });
+        }
+      }
+    }
+
+    if (me === null) {
+      const level = rootLevel(DOCUMENTS);
+      const pages = askLevel(level, null);
+      // One list alone needs no heading.
+      if (!headed || head({ key: DOCUMENTS, title: "Documents" })) walk(level, pages, 0);
+    } else {
+      const unsent = askLevel(rootLevel(PRIVATE), null, { privateOf: me });
+      const shared = askLevel(rootLevel(SHARED), null, { sharedWith: me });
+      const placeOf = (page: ChildEntry) => (page.privateOwnerId ? undefined : placed.get(page.id));
+      const groups: Group[] = [
+        ...teamspaceGroups(
+          ask("teamspaces", queries.teamspaces(workspaceId)),
+          ask("memberships", queries.teamspaceMemberships(workspaceId, me)),
+        ),
+        { key: PRIVATE, title: "Private", teamspaceId: null },
+        ...(shared.length > 0 ? [{ key: SHARED, title: "Shared with you" }] : []),
+      ];
+      for (const group of groups) {
+        const level = rootLevel(group.key);
+        if (!head(group)) continue;
+        const pages =
+          group.key === SHARED
+            ? shared
+            : group.space
+              ? [
+                  ...askLevel(level, null, group.space),
+                  ...unsent.filter((page) => placeOf(page) === group.key),
+                ]
+              : unsent.filter((page) => placeOf(page) === undefined);
+        if (pages.length === 0) items.push({ kind: "empty", key: `empty:${group.key}` });
+        walk(level, pages, 0);
+      }
     }
 
     // The first paint waits for every open level, so the list does not grow under the finger.
     if (state.isLoading && waiting && !error) return;
-    for (const [parentId, live] of levels) {
-      if (shown.has(parentId)) continue;
-      levels.delete(parentId);
-      stop(live);
+    for (const [key, slot] of slots) {
+      if (asked.has(key)) continue;
+      slots.delete(key);
+      void slot.live.close();
+      void slot.before?.close();
     }
-    previous = new Map(rows.map((row) => [row.id, row]));
+    previous = drawn;
     state = { rows, items, isLoading: false, error };
     for (const listener of [...listeners]) listener();
   }
@@ -261,17 +361,29 @@ export function createPageTree(
       options.onCollapsedChange?.([...collapsed]);
       update();
     },
+    showMore(level) {
+      limits.set(level, limitOf(level) + LEVEL_MORE);
+      update();
+    },
+    visited(id) {
+      // Also when a sheet over the page closes.
+      if (!options.opened || closed || opened[0]?.id === id) return;
+      opened = recordOpen(opened, id, Date.now());
+      options.onOpenedChange?.(opened);
+      update();
+    },
+    opened: () => opened,
+    sectionOf({ topId, teamspaceId, privateOwnerId }) {
+      if (me === null) return null;
+      const space = teamspaceId ?? (privateOwnerId ? null : (placed.get(topId) ?? null));
+      if (!space) return !privateOwnerId || privateOwnerId === me ? "Private" : "Shared with you";
+      const data = <T>(key: string) => (slots.get(key)?.live.state.data ?? []) as readonly T[];
+      const groups = teamspaceGroups(data("teamspaces"), data("memberships"));
+      return groups.find((group) => group.key === space)?.title ?? "Shared with you";
+    },
     signedInAs(userId) {
-      if (closed || person?.id === userId) return;
-      if (person) {
-        stop(person.teamspaces);
-        stop(person.memberships);
-      }
-      person = {
-        id: userId,
-        teamspaces: watch(queries.teamspaces(workspaceId)),
-        memberships: watch(queries.teamspaceMemberships(workspaceId, userId)),
-      };
+      if (closed || me === userId) return;
+      me = userId;
       // Not in sections until it is known which: a teamspace's page would show as shared first.
       state = { ...state, isLoading: true };
       update();
@@ -283,8 +395,11 @@ export function createPageTree(
     close() {
       closed = true;
       listeners.clear();
-      for (const live of [...open]) stop(live);
-      levels.clear();
+      for (const { live, before } of slots.values()) {
+        void live.close();
+        void before?.close();
+      }
+      slots.clear();
     },
   };
 }

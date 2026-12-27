@@ -33,8 +33,12 @@ src/core/pages.ts         what the screens do, each one contract operation
 src/core/collection*.ts   a collection's views: the open one, its rows by window, new rows, the list's
                           layout; the model is @lydie/contract/collection
                           (collection-row.ts: what one row's values say and what an edit makes of them;
-                          collection-calendar.ts, collection-chart.ts: the days and the figures drawn)
-src/components/collection/  the collection screen: list, board, calendar, chart (plain views, no SVG)
+                          collection-calendar.ts, collection-chart.ts: the days and the figures drawn;
+                          collection-table.ts: a table's columns; collection-view.ts: the open view and
+                          what the person changed in it; collection-filter.ts: a filter as a list)
+src/components/collection/  the collection screen: table, list, board, calendar, chart (plain views, no SVG),
+                          the bar of the view (ViewBar) and the sheets behind it (routes collection-views,
+                          collection-filter)
 src/components/property/  a page's properties: the rows above its text, and the sheets that edit them
                           (routes property, properties, move)
 src/editor/               the editor's native side: WebView, toolbar, protocol
@@ -169,6 +173,25 @@ plugins/                  Expo config plugins
   without it. The data container's path changes between installs: look it up after installing.
   Building for a phone: `RELEASE.md`.
 
+## Collection views
+
+- Under the title, in every view's head: the open view (a sheet with the others) and "Filter and
+  sort". Search, "New" and the templates are in the bottom bar, within reach of the thumb.
+- A filter and sorts made here are the person's own (`viewChoices`, kept by collection in the store's
+  layouts) until "Save for everyone". Every component gets the view as it is shown (`shownView`), and
+  queries say its filter and sorts in full, since `viewId` names the saved one. A new page then takes
+  what the shown view implies (`createRow` with `edited`).
+- The desktop's personal changes are its own: nothing of them is here, or the other way round.
+- Filters are a list of conditions that all hold. Or-groups and expressions from the desktop are one
+  entry that can only be removed; another condition goes around them, never into an "or".
+- A table is a list inside a view that scrolls sideways. The head, the group lines and the titles are
+  moved with it by the native driver (`scrollX`), so they stand still. The system does not inset a list
+  in there: it is padded by the header's height. Only the columns near the screen are drawn.
+- A tap on a cell edits it (`cellPress`): a checkbox at once, the rest in the sheet `property`; what
+  cannot be edited opens the page.
+- A board's page scrolls as one, so its cards are not recycled: 25 a column, then "Show more". A column
+  is read when it is reached and stays.
+
 ## Calendar and chart
 
 - A calendar reads one month (or week) at a time with the window's `range`, as the web does. The
@@ -187,8 +210,8 @@ plugins/                  Expo config plugins
 - Values are written with `database.setValues` only. Its checks and conversions are the contract's: the
   phone reports what they refuse. A new option name adds the option, and the runtime keeps the other
   side of a two-way relation.
-- Text, numbers and addresses are edited in place, a checkbox is a switch, the rest opens the sheet
-  `property`. A sheet's row (`isSheet`) has no text and shows its properties alone.
+- Text, numbers and addresses are edited in place, a checkbox is pressed, the rest opens the sheet
+  `property` (from a table's cell, text too). A sheet's row (`isSheet`) has no text and shows its properties alone.
 - The phone does not change a property's settings: an end date or a time is offered only when the
   property, or the value, already has one.
 
@@ -215,12 +238,24 @@ plugins/                  Expo config plugins
   trash (`asksBeforeTrash`), by the rule every Lydie app has (`hasContent` in @lydie/contract).
 - "Moved to trash" shows with Undo for six seconds (`undo-notice.ts`, `UndoBar` over the stack).
 
-## Home's sections and the trash
+## Home, search and the trash
 
-- `page-tree.ts` gives Home `items`: headings and rows. Favorites stand on top; hosted, the pages stand
+- `page-tree.ts` gives Home `items`: "Jump back in", Favorites, then the pages; hosted, they stand
   in the teamspaces the person is in, Private and "Shared with you", named as on the web
   (`spaceName`). The web shows one list while a workspace has only its default teamspace. The phone
   always shows sections: its new pages are private, and one list would not say so.
+- Nothing Home reads grows with the workspace: each open level and section is one query cut off at
+  `LEVEL_FIRST` ("Show more" reads on), and favorites and opened pages are one query each. A test
+  counts the rows read of 5,000 pages. Do not add a query per row or one without a limit.
+- What was opened on this phone is kept per workspace (`mobile-opened` layout), recorded by
+  `RecordVisits` from the path, so links count too. The rules are the web's (`jumpList`).
+- `find-pages.ts` says where pages are (`queries.paths`) for search, the Move sheet and a page's bar.
+  `PageHeaderTitle` is set in `_layout.tsx`, and takes the title the screen sets: it opens
+  `page-menu`, the way up and the page's actions.
+- Swipes (`SwipeRow`) are on Home's rows only: other screens are left by a swipe from the left. They
+  repeat what is in the menu, which is what VoiceOver offers.
+- Home says something about sync only when it is not well (`homeNotice`).
+- `NEW_PAGES_GO` in `home.ts` decides where the New button puts a page.
 - A page made here in a teamspace has no space in its row until the server has it. `place` and the
   upload queue (`unsentPlaces`) say where it is until then.
 - The trash (`trash.ts`) is not a live query: the screen reads it when it is shown, when the app comes
@@ -237,7 +272,8 @@ to the page's body; `HostedPageBody.tsx` lays it out and says what state the tex
 `modules/plume/engine.ts` sets `globalThis.Plume`, `modules/plume/hosted.ts` sets
 `globalThis.PlumeHosted`. `bun run build:plume` builds both, and `pod install` fails when either is
 missing. A view evaluates a script when it first needs it, and a hosted view calls `PlumeHosted` for
-everything, `dispatch` too. Before the first `openYjs`, Swift sets `globalThis.crypto = { getRandomValues }`: fill the typed array's bytes in
+everything, `dispatch` too. `prepareHosted()` of the module evaluates `PlumeHosted` ahead of the first page, off the main thread, and each
+page opened has the next one's made. Before the first `openYjs`, Swift sets `globalThis.crypto = { getRandomValues }`: fill the typed array's bytes in
 place from `SecRandomCopyBytes` and return the same array. The engine throws without it.
 
 **Calls** (AsyncFunctions on the main queue, where the text view and the engine are). The relay makes
@@ -246,21 +282,21 @@ them one at a time through `replicaOf` (`src/editor/plume-native.ts`), which imp
 as a screen goes React may have removed the view, and a call of the view then fails with the last key
 pressed still in it. The module holds the replica until `closeYjs`.
 
-| Call             | Engine function              | Argument                                                      | Answer                                            |
-| ---------------- | ---------------------------- | ------------------------------------------------------------- | ------------------------------------------------- |
-| `checkYjs`       | `checkYjs(json)`             | `state: string` → `{"state": state}`                          | `{ ok: true }` or `{ ok: false, reason: string }` |
-| `openYjs`        | `openYjs(json)`              | `{ state, user: { name, color }, editable }`, add `mac: true` | `YjsAnswer`                                       |
-| `applyYjs`       | `applyUpdates(id, json)`     | `updates: string[]`                                           | `YjsAnswer`                                       |
-| `applyAwareness` | `applyAwareness(id, base64)` | `update: string`                                              | `YjsAnswer`                                       |
-| `tickYjs`        | `tick(id)`                   | none                                                          | `YjsAnswer`                                       |
-| `yjsStateVector` | `stateVector(id)`            | none                                                          | `string`                                          |
-| `yjsState`       | `state(id, vector)`          | `vector: string`                                              | `string`                                          |
-| `closeYjs`       | `close(id)`                  | none                                                          | `YjsAnswer`                                       |
+| Call             | Engine function              | Argument                                                      | Answer      |
+| ---------------- | ---------------------------- | ------------------------------------------------------------- | ----------- |
+| `openYjs`        | `openYjs(json)`              | `{ state, user: { name, color }, editable }`, add `mac: true` | `YjsAnswer` |
+| `applyYjs`       | `applyUpdates(id, json)`     | `updates: string[]`                                           | `YjsAnswer` |
+| `applyAwareness` | `applyAwareness(id, base64)` | `update: string`                                              | `YjsAnswer` |
+| `tickYjs`        | `tick(id)`                   | none                                                          | `YjsAnswer` |
+| `yjsStateVector` | `stateVector(id)`            | none                                                          | `string`    |
+| `yjsState`       | `state(id, vector)`          | `vector: string`                                              | `string`    |
+| `closeYjs`       | `close(id)`                  | none                                                          | `YjsAnswer` |
 
 `YjsAnswer` is `{ yjs: string[], awareness: string[], editable: boolean, reason: string | null, gap: boolean }`:
 those five fields of the engine's answer. The rest is the view's own update, applied to the text view
 before answering. `closeYjs` then `openYjs` on the same view happens when editing is
-allowed or withdrawn. Calls with none open reject.
+allowed or withdrawn. Calls with none open reject. `openYjs` checks the page itself: an answer with `editable: false` and a
+`reason` is a page that could not be edited without losing some of it, and nothing is taken from it.
 
 **Events.** `onYjs` with a `YjsAnswer`, for every engine call the view makes itself (`dispatch`,
 `setFocused`, commands), when `yjs` or `awareness` is not empty or `editable` or `reason` changed; send it
@@ -274,8 +310,24 @@ ten seconds.
 
 **In `HostedEditor`:** `body.attach(replica)` once the native view is there, `onYjs` to
 `attached.received`, `onError` to `attached.failed`, `attached.detach()` on unmount. `HostedPageBody`
-flushes as the slide starts and the core when the app leaves the foreground. The status is an error after `failed` until the person presses "Try again" (`body.retry()`). The native view
-stays mounted whatever the status, so the title above it is never mounted again.
+flushes as the slide starts and the core when the app leaves the foreground. The status is an error after `failed` until the person presses "Try again" (`body.retry()`). The native view is
+there before the text and is replaced only when a text it showed goes.
+
+**Opening fast.** Sync brings titles and properties, never text: that comes from the collaboration
+server the first time a page is opened on a phone. A page with a copy here shows from it and can be
+edited before the server answers; one without waits, since an empty document may only mean that
+nothing has arrived (`hasBody`). So the text is fetched ahead (`hosted-prefetch.ts`):
+
+- `hosted.prefetch(ids)`: pages that may be opened next. The workspace asks for favorites, the last edited
+  and the top level once per time in the foreground, a page for the pages in it. A list that shows other
+  pages should call it with the ones on screen. Two at a time, 200 pages or 10 MB while the workspace is open,
+  none while an opened page is on its way or the app is in the background.
+- `preparePage(core, id)` (`useOpenPage().prepare`, on press-in) reads the copy, or fetches it past those limits,
+  and starts every query the page's screen waits for. A query added to that screen belongs there too.
+- Neither shows this person on the page to others.
+- A wait shows nothing for 150 ms, then `Skeleton`; no spinners.
+- `open-marks.ts` names the steps of an opening; the cloud probe reports their times ("a long page opens,
+  timed").
 
 **Images.** `useCore().hosted!.resolveImage({ documentId, src, fresh? })` answers `{ kind: "url", url }`,
 `{ kind: "missing" }` or `{ kind: "later" }`. The URL is signed: no
@@ -308,6 +360,6 @@ was not yet written to the database.
 ## Not done yet
 
 Creating an account, adding images
-and files to a page, image covers in hosted workspaces, choosing a cover or an icon, making or changing
-views and properties, moving a page to another section, a page's place among its siblings, menus on
+and files to a page, image covers in hosted workspaces, choosing a cover or an icon, making views,
+grouping them or choosing their properties, changing properties, card images on boards, moving a page to another section, a page's place among its siblings, menus on
 Android.

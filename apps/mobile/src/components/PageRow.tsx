@@ -9,6 +9,8 @@ import type { PageKind } from "@/core/page-kind";
 import { useTheme } from "@/theme";
 
 const INDENT = 20;
+// Deeper rows stand under each other: the title needs the width more.
+const DEEPEST = 6;
 
 type Props = {
   page: Pick<Document, "id" | "title" | "properties">;
@@ -24,9 +26,10 @@ type Props = {
   // A long hold opens the page's menu. `true` where the list does not know what the page is; left
   // out where a row is only picked.
   menu?: PageKind | true;
+  swipes?: boolean;
 };
 
-export const PageRow = memo(function PageRow({ menu, ...row }: Props) {
+export const PageRow = memo(function PageRow({ menu, swipes, ...row }: Props) {
   if (!menu) return <Row {...row} />;
   const { page, expanded, onToggle, onPrepare } = row;
   return (
@@ -35,6 +38,7 @@ export const PageRow = memo(function PageRow({ menu, ...row }: Props) {
       kind={menu === true ? undefined : menu}
       expanded={expanded}
       onToggle={onToggle ? () => onToggle(page.id) : undefined}
+      swipes={swipes}
     >
       {(onHold) => (
         <Row
@@ -58,7 +62,7 @@ function Row({
   onPrepare,
   onOpen,
   disabled = false,
-}: Omit<Props, "menu">) {
+}: Omit<Props, "menu" | "swipes">) {
   const { colors } = useTheme();
   const toggles = expanded !== undefined && onToggle !== undefined;
   return (
@@ -79,7 +83,7 @@ function Row({
       style={({ pressed }) => [
         styles.row,
         // A held row is lifted off the list and needs its own ground.
-        { paddingLeft: 20 + depth * INDENT, backgroundColor: colors.surface },
+        { paddingLeft: 20 + Math.min(depth, DEEPEST) * INDENT, backgroundColor: colors.surface },
         disabled && styles.disabled,
         pressed && { backgroundColor: colors.pressed },
       ]}
@@ -113,7 +117,7 @@ function Row({
 }
 
 const styles = StyleSheet.create({
-  row: { minHeight: 46, flexDirection: "row", alignItems: "center", gap: 10 },
+  row: { minHeight: 44, flexDirection: "row", alignItems: "center", gap: 10 },
   disabled: { opacity: 0.4 },
   title: { flex: 1, fontSize: 17, paddingVertical: 10, paddingRight: 12 },
   // As tall as the row and 52 wide: the arrow is small, its target is not.

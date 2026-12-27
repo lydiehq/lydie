@@ -59,10 +59,30 @@ export function EmptySection() {
   return <Text style={[styles.empty, { color: colors.secondary }]}>No pages yet</Text>;
 }
 
+// `depth`: of the rows it adds to.
+export function ShowMore({ depth, onPress }: { depth: number; onPress: () => void }) {
+  const { colors } = useTheme();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.more,
+        { paddingLeft: 54 + Math.min(depth, 6) * 20 },
+        pressed && { backgroundColor: colors.pressed },
+      ]}
+    >
+      <Text style={[styles.moreText, { color: colors.secondary }]}>Show more</Text>
+    </Pressable>
+  );
+}
+
 const styles = StyleSheet.create({
   header: { minHeight: 44, marginTop: 8, flexDirection: "row" },
   name: { flex: 1, flexDirection: "row", alignItems: "center", gap: 6, paddingLeft: 20 },
   title: { flexShrink: 1, fontSize: 14, fontWeight: "600" },
   add: { width: 52, alignItems: "center", justifyContent: "center" },
+  more: { minHeight: 44, justifyContent: "center" },
+  moreText: { fontSize: 15 },
   empty: { fontSize: 15, paddingHorizontal: 20, paddingVertical: 8 },
 });

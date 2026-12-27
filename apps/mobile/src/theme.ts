@@ -9,6 +9,17 @@ const light = {
   tertiary: "#a1a1a1",
   pressed: "rgba(10, 10, 10, 0.05)",
   border: "rgba(10, 10, 10, 0.08)",
+  // Around something to press, where it is all that says so.
+  outline: "rgba(10, 10, 10, 0.22)",
+  danger: "#c81e1e",
+  // The buttons a swipe shows, white on all of them.
+  swipeFavorite: "#a85a00",
+  swipeMove: "#626262",
+  swipeTrash: "#d42a2a",
+  onAction: "#ffffff",
+  // What stands on a sunken ground, as a board's cards on their column.
+  raised: "#fffefc",
+  sunken: "rgba(10, 10, 10, 0.035)",
 };
 
 const dark: typeof light = {
@@ -18,6 +29,14 @@ const dark: typeof light = {
   tertiary: "#6e6e6e",
   pressed: "rgba(240, 240, 240, 0.07)",
   border: "rgba(240, 240, 240, 0.08)",
+  outline: "rgba(240, 240, 240, 0.26)",
+  danger: "#ff7a7a",
+  swipeFavorite: "#a85a00",
+  swipeMove: "#626262",
+  swipeTrash: "#d42a2a",
+  onAction: "#ffffff",
+  raised: "#212121",
+  sunken: "rgba(240, 240, 240, 0.035)",
 };
 
 export type OptionColors = Record<Color, { fill: string; text: string }>;

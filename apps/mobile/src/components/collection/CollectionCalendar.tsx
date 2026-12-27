@@ -49,6 +49,7 @@ type Props = {
   definition: DatabaseDefinition;
   view: DatabaseView;
   head: ReactNode;
+  edited: boolean;
   search: string;
   readOnly: boolean;
   onScrolled: (offset: number) => void;
@@ -72,6 +73,7 @@ function Calendar({
   definition,
   view,
   property,
+  edited,
   head,
   search,
   readOnly,
@@ -124,7 +126,9 @@ function Calendar({
     creating.current = true;
     void Haptics.selectionAsync();
     const { id, created } = createRow(core, definition, {
-      viewId: view.id,
+      view,
+      edited,
+      me: asking.me,
       values: { [property.id]: day },
     });
     created

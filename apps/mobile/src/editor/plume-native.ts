@@ -5,6 +5,7 @@ import type { NativeSyntheticEvent, StyleProp, ViewStyle } from "react-native";
 
 import type { ImageAnswer, ImageRequest } from "@/core/hosted-images";
 import type { Replica, ReplicaAnswer, ReplicaConfig } from "@/core/hosted-replica";
+import { markOpen } from "@/core/open-marks";
 
 import type { ProbeView } from "./plume-probe-hooks";
 import type { PlumeChanges, PlumeDocument, PlumeState } from "./plume-session";
@@ -19,7 +20,6 @@ export type NativeRef = {
   flush(): Promise<PlumeChanges | null>;
   document(): Promise<PlumeDocument | null>;
   // A hosted page.
-  checkYjs(state: string): Promise<{ ok: true } | { ok: false; reason: string }>;
   openYjs(key: string, documentId: string, config: ReplicaConfig): Promise<ReplicaAnswer>;
   applyYjs(updates: string[]): Promise<ReplicaAnswer>;
   applyAwareness(update: string): Promise<ReplicaAnswer>;
@@ -40,9 +40,10 @@ export function replicaOf(view: NativeRef, documentId: string, onOpen: () => voi
   const module = requireNativeModule<NativeModule>("Plume");
   const key = `${documentId} ${++replicas}`;
   return {
-    check: (state) => view.checkYjs(state),
     async open(config) {
+      markOpen(documentId, "encoded");
       const answer = await view.openYjs(key, documentId, config);
+      markOpen(documentId, "shown");
       onOpen();
       return answer;
     },

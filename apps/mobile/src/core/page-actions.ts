@@ -7,6 +7,7 @@ import { queries, queryDefinition } from "@lydie/store";
 
 import { createRow } from "./collection";
 import type { CreatedRow } from "./collection";
+import { rememberedView } from "./collection-view";
 import type { Core } from "./core-host";
 import type { PageKind } from "./page-kind";
 import { createPage, UNTITLED } from "./pages";
@@ -62,29 +63,34 @@ export async function setFavorite(
 }
 
 // A top-level page in a section of the tree: a teamspace, or null for the private one.
-export async function newPageInSection(core: Core, teamspaceId: string | null): Promise<string> {
-  if (teamspaceId === null) {
-    const page = createPage(core);
-    await page.created;
-    return page.id;
-  }
+export async function newPageInSection(
+  core: Core,
+  teamspaceId: string | null,
+  title = UNTITLED,
+): Promise<string> {
   const id = uuid();
-  core.tree.place(id, teamspaceId);
+  if (teamspaceId) core.tree.place(id, teamspaceId);
   await core.runtime.execute("doc.create", {
     workspaceId: core.workspaceId,
     id,
     parentId: null,
-    title: UNTITLED,
-    teamspaceId,
+    title: title.trim().slice(0, 255) || UNTITLED,
+    // Said also for the private section: without it every member would see the page.
+    ...(core.hosted ? { teamspaceId } : {}),
   });
   return id;
 }
 
-// In a collection it is a row, made as its "New" makes one: with the
-// default template and its ids.
+// In a collection it is a row of the view last open there, made as its "New" makes one.
 export async function newPageInside(core: Core, id: string): Promise<CreatedRow & { id: string }> {
-  const [definition] = await queryDefinition(core.store, id);
-  const made = definition ? createRow(core, definition) : createPage(core, id);
+  const [[definition], viewId] = await Promise.all([
+    queryDefinition(core.store, id),
+    rememberedView(core.store, id),
+  ]);
+  const view = definition?.views.find((v) => v.id === viewId) ?? definition?.views[0];
+  // `me` matters to a view that was changed and not saved, which this one is not.
+  const made =
+    definition && view ? createRow(core, definition, { view, me: "" }) : createPage(core, id);
   const created = await made.created;
   const withoutText = "withoutText" in created && created.withoutText;
   // So it is there to see on the way back.

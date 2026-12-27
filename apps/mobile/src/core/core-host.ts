@@ -1,6 +1,6 @@
 // The workspace the screens are on, and moving to another: the notes on this phone or a hosted
 // workspace, never two at once. Free of React Native.
-import type { Operations } from "@lydie/contract";
+import type { Opened, Operations } from "@lydie/contract";
 import type { Runtime } from "@lydie/runtime";
 import type { Store } from "@lydie/store";
 import type { WindowScope } from "@lydie/sync";
@@ -27,9 +27,17 @@ export type Core = {
 
 const EXPANDED_LAYOUT = "mobile-tree";
 const SECTIONS_LAYOUT = "mobile-sections";
+const OPENED_LAYOUT = "mobile-opened";
 
 const strings = (saved: unknown): string[] =>
   Array.isArray(saved) ? saved.filter((value) => typeof value === "string") : [];
+
+const openedPages = (saved: unknown): Opened[] =>
+  Array.isArray(saved)
+    ? saved.filter(
+        (o: Partial<Opened> | null) => typeof o?.id === "string" && typeof o.at === "number",
+      )
+    : [];
 
 // The teamspaces of pages made here that the server does not have yet: only what will be sent says
 // where they go.
@@ -52,9 +60,11 @@ export async function assembleCore(
   // One hosted database has every workspace of the account.
   const layout = hosted ? `${EXPANDED_LAYOUT}:${workspaceId}` : EXPANDED_LAYOUT;
   const sections = `${SECTIONS_LAYOUT}:${workspaceId}`;
-  const [expanded, collapsed, placed] = await Promise.all([
+  const openedLayout = `${OPENED_LAYOUT}:${workspaceId}`;
+  const [expanded, collapsed, opened, placed] = await Promise.all([
     store.layouts.load(layout),
     store.layouts.load(sections),
+    store.layouts.load(openedLayout),
     hosted ? unsentPlaces(store) : undefined,
   ]);
   const tree = createPageTree(store, workspaceId, {
@@ -63,6 +73,8 @@ export async function assembleCore(
     collapsed: strings(collapsed),
     onCollapsedChange: (keys) => void store.layouts.save(sections, keys).catch(() => {}),
     placed,
+    opened: openedPages(opened),
+    onOpenedChange: (pages) => void store.layouts.save(openedLayout, pages).catch(() => {}),
   });
   const live = createLiveCache(store);
   return {

@@ -190,8 +190,6 @@ export class NativeView implements Replica {
       return opened;
     });
   }
-  check = (state: string) =>
-    this.call("check", () => JSON.parse(this.engine.checkYjs(JSON.stringify({ state }))));
   applyUpdates = (updates: string[]) =>
     this.call("applyUpdates", () =>
       this.shown(this.engine.applyUpdates(this.id, JSON.stringify(updates))),

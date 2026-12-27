@@ -22,11 +22,26 @@ import { undoNotice } from "@/core/undo-notice";
 
 type Page = { id: string; title: string };
 
+// `fromSheet`: a screen it opens takes the sheet's place, and the sheet closes when there is nothing
+// more to do in it.
+export type RunOptions = { fromSheet?: boolean };
+
 // Carries out what was chosen in a page's menu.
-export function useRunPageAction() {
+export function useRunPageAction({ fromSheet = false }: RunOptions = {}) {
   const core = useCore();
   const router = useRouter();
-  const { open } = useOpenPage();
+  const { open: push, prepare, hrefOf } = useOpenPage();
+  const open = (id: string, options?: { isNew?: boolean }) => {
+    if (!fromSheet) {
+      push(id, options);
+      return;
+    }
+    prepare(id);
+    router.replace(hrefOf(id, options));
+  };
+  const done = () => {
+    if (fromSheet) router.back();
+  };
 
   const rename = ({ id, title }: Page) => {
     const save = (text?: string) => {
@@ -87,7 +102,7 @@ export function useRunPageAction() {
         rename(page);
         return;
       case "duplicate":
-        duplicateRow(core, page.id).catch(alertFailure("Could not duplicate the page"));
+        duplicateRow(core, page.id).then(done, alertFailure("Could not duplicate the page"));
         return;
       case "favorite":
         setFavorite(core, page.id, !now.favorite).catch(
@@ -95,12 +110,16 @@ export function useRunPageAction() {
         );
         return;
       case "move":
-        router.push({ pathname: "/move-page", params: { page: page.id } });
+        router[fromSheet ? "replace" : "push"]({
+          pathname: "/move-page",
+          params: { page: page.id },
+        });
         return;
       case "copy-link":
         if (!now.link) return;
         copyText(now.link);
         void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        done();
         return;
       case "trash":
         trash(page).catch(alertFailure("Could not move the page to the trash"));

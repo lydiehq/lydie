@@ -52,7 +52,7 @@ export async function asksBeforeTrash(
   const { store, workspaceId } = core;
   const [page, children, definition] = await Promise.all([
     store.getDoc(id),
-    store.query(queries.children(workspaceId, id)),
+    store.query(queries.firstChildren(workspaceId, id, { limit: 1 })),
     queryDefinition(store, id),
   ]);
   return hasContent({

@@ -30,9 +30,8 @@ export type ReplicaAnswer = {
 // The page inside the native view. Each call goes to the engine function of the same name, on the
 // thread the text view is on; calls are made one at a time.
 export type Replica = {
-  // `checkYjs`: whether the page can be edited there without losing any of it.
-  check(state: string): Promise<{ ok: true } | { ok: false; reason: string }>;
-  // `openYjs`. A replica that was closed can be opened again.
+  // `openYjs`, whose answer is not editable, with the reason, when the page could not be edited there
+  // without losing any of it. A replica that was closed can be opened again.
   open(config: ReplicaConfig): Promise<ReplicaAnswer>;
   applyUpdates(updates: string[]): Promise<ReplicaAnswer>;
   applyAwareness(update: string): Promise<ReplicaAnswer>;
@@ -159,15 +158,14 @@ export function createRelay(options: RelayOptions): Relay {
     updates.length = 0;
     difference = false;
     openedFor = wanted;
-    writable = false;
-    const page = toBase64(Y.encodeStateAsUpdate(ydoc));
-    const check = wanted ? await replica.check(page) : null;
-    const editable = check?.ok === true;
-    writable = editable;
-    const answer = await replica.open({ state: page, user, editable });
+    // An event for the first key can come before the answer.
+    writable = wanted;
+    const state = toBase64(Y.encodeStateAsUpdate(ydoc));
+    const answer = await replica.open({ state, user, editable: wanted });
+    if (!answer.editable) writable = false;
     opened = true;
     if (isOver()) return;
-    set({ kind: "open", unsupported: check?.ok === false ? check.reason : answer.reason });
+    set({ kind: "open", unsupported: answer.reason });
     took(answer);
     for (const client of awareness.getStates().keys()) {
       if (client !== awareness.clientID && !mine.has(client)) presence.add(client);

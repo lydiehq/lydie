@@ -1,11 +1,12 @@
 import { useNavigation } from "expo-router";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { ActivityIndicator, Share, StyleSheet, Text, View } from "react-native";
+import { Share, StyleSheet, Text, View } from "react-native";
 
 import { EditorFrame } from "@/components/EditorFrame";
 import { FormButton } from "@/components/FormControls";
 import { HostedEditor } from "@/components/HostedEditor";
+import { Skeleton } from "@/components/Skeleton";
 import { bodyLine, useHostedBody } from "@/core/use-hosted-body";
 import type { EditorWebViewRef } from "@/editor";
 import { useTheme } from "@/theme";
@@ -25,6 +26,10 @@ export function HostedPageBody({ documentId, head, pages }: Props) {
   const editor = useRef<EditorWebViewRef>(null);
   const line = bodyLine(status);
   const shown = status.kind === "ready" || status.kind === "read-only";
+  // A view that had a text and lost it is replaced by an empty one. The first is kept until its text
+  // comes: another would be a second text view and engine for every page opened.
+  const [hadText, setHadText] = useState(false);
+  if (shown && !hadText) setHadText(true);
 
   // The slide starts before the view is removed, while it still answers.
   useEffect(() => {
@@ -43,7 +48,7 @@ export function HostedPageBody({ documentId, head, pages }: Props) {
       head={
         <>
           {head}
-          {status.kind === "loading" ? <ActivityIndicator style={styles.loading} /> : null}
+          {status.kind === "loading" ? <Skeleton /> : null}
           {line ? <Text style={[styles.line, { color: colors.secondary }]}>{line}</Text> : null}
           {body && status.kind === "error" ? (
             <View style={styles.retry}>
@@ -64,7 +69,7 @@ export function HostedPageBody({ documentId, head, pages }: Props) {
     >
       {(framed) => (
         <HostedEditor
-          key={shown ? "text" : "none"}
+          key={hadText && !shown ? "none" : "text"}
           ref={editor}
           documentId={documentId}
           body={shown ? body : null}
@@ -77,7 +82,6 @@ export function HostedPageBody({ documentId, head, pages }: Props) {
 }
 
 const styles = StyleSheet.create({
-  loading: { paddingVertical: 12 },
   line: { fontSize: 15, lineHeight: 21, paddingHorizontal: 20, paddingBottom: 12 },
   retry: { paddingBottom: 12 },
 });

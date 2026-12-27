@@ -1031,11 +1031,10 @@ final class SelfTest {
             maya.press("- Hello")
             maya.press("\nWorld")
             let state = try maya.engine.state(vector: "AA==")
-            let refused = try ben.engine.checkShared(state: state)
             said = []
-            _ = try ben.openShared(["state": state, "user": user("Ben"), "editable": true])
+            let opened = try ben.openShared(["state": state, "user": user("Ben"), "editable": true])
             let same = maya.blocks.map(\.text) == ben.blocks.map(\.text) && maya.blocks.first?.text == "Hello"
-            check("a hosted page opens in another view from its Yjs state", refused == nil && same, "\(ben.blocks.map(\.text)) \(refused ?? "")")
+            check("a hosted page opens in another view from its Yjs state", opened.editable && same, "\(ben.blocks.map(\.text)) \(opened.reason ?? "")")
 
             // Longer than what one undo takes back together.
             Thread.sleep(forTimeInterval: 0.6)

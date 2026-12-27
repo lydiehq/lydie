@@ -1,50 +1,47 @@
 import type { DatabaseDefinition, DatabaseView, GroupKey } from "@lydie/contract";
 import { isSheet } from "@lydie/contract";
-import { useEffect, useRef, useState } from "react";
+import { useEffect } from "react";
 import type { ReactNode } from "react";
-import { FlatList, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { FlatList, StyleSheet, useWindowDimensions, View } from "react-native";
 
 import { CollectionRow } from "@/components/collection/CollectionRow";
+import { EmptyView } from "@/components/collection/EmptyView";
 import { GroupHeader } from "@/components/collection/GroupHeader";
+import { NewPageRow } from "@/components/collection/NewPageRow";
+import { useRowsOnScreen } from "@/components/collection/use-rows-on-screen";
 import { useOpenPage } from "@/components/use-open-page";
 import { listProperties, takesPages } from "@/core/collection";
 import { useCollectionList, useNames } from "@/core/collection-hooks";
-import { itemsOnScreen, listHeights, listOffsets } from "@/core/collection-layout";
+import { listHeights } from "@/core/collection-layout";
 import { collectionProbeHooks } from "@/core/collection-probe-hooks";
-import { useTheme } from "@/theme";
 
 type Props = {
   definition: DatabaseDefinition;
   view: DatabaseView;
+  edited: boolean;
   head: ReactNode;
   search: string;
-  // Makes a page in a group; left out where nothing can be made.
-  onAdd?: (group: GroupKey) => void;
+  // Makes a page, in a group if one is named; left out where nothing can be made.
+  onAdd?: (group?: GroupKey) => void;
   onScrolled: (offset: number) => void;
 };
 
-export function CollectionList({ definition, view, head, search, onAdd, onScrolled }: Props) {
-  const { colors } = useTheme();
+export function CollectionList(props: Props) {
+  const { definition, view, edited, head, search, onAdd, onScrolled } = props;
   const { fontScale } = useWindowDimensions();
   const { prepare, open } = useOpenPage();
   const names = useNames();
-  const [headHeight, setHeadHeight] = useState(0);
-  // Where the list is scrolled to and how tall it is.
-  const screen = useRef({ top: 0, height: 0 });
 
   const { list, items, rowAt, isLoading, error } = useCollectionList(definition, view, search);
 
   const properties = listProperties(definition, view);
   const grouping = definition.properties.find((p) => p.id === view.config.groupBy?.propertyId);
   const heights = listHeights(fontScale, properties.length > 0);
-  const offsets = listOffsets(items, heights);
-
-  const look = () => {
-    const { top, height } = screen.current;
-    const { start, end } = itemsOnScreen(offsets, top - headHeight, height);
-    list.show(start, end);
-  };
-  useEffect(look);
+  const { offsets, headHeight, setHeadHeight, onHeight, onTop } = useRowsOnScreen(
+    list,
+    items,
+    heights,
+  );
 
   useEffect(() => {
     collectionProbeHooks()?.list({
@@ -76,12 +73,10 @@ export function CollectionList({ definition, view, head, search, onAdd, onScroll
       keyboardDismissMode="on-drag"
       scrollEventThrottle={16}
       onLayout={({ nativeEvent }) => {
-        screen.current.height = nativeEvent.layout.height;
-        look();
+        onHeight(nativeEvent.layout.height);
       }}
       onScroll={({ nativeEvent: { contentOffset, contentInset } }) => {
-        screen.current.top = contentOffset.y;
-        look();
+        onTop(contentOffset.y);
         onScrolled(contentOffset.y + contentInset.top);
       }}
       ListHeaderComponent={
@@ -110,21 +105,13 @@ export function CollectionList({ definition, view, head, search, onAdd, onScroll
         )
       }
       ListEmptyComponent={
-        isLoading ? null : (
-          <Text style={[styles.empty, { color: colors.secondary }]}>
-            {error
-              ? `This view could not be read. ${error.message}`
-              : search
-                ? `No pages match “${search}”`
-                : "No pages in this view"}
-          </Text>
-        )
+        isLoading ? null : <EmptyView error={error} search={search} edited={edited} />
+      }
+      ListFooterComponent={
+        onAdd && !view.config.groupBy && !isLoading ? <NewPageRow onPress={() => onAdd()} /> : null
       }
     />
   );
 }
 
-const styles = StyleSheet.create({
-  content: { paddingBottom: 48 },
-  empty: { fontSize: 15, textAlign: "center", marginTop: 48, paddingHorizontal: 20 },
-});
+const styles = StyleSheet.create({ content: { paddingBottom: 96 } });

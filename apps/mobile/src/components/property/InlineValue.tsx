@@ -23,11 +23,13 @@ type Props = {
   shown: string;
   // Resolves to false when it could not be written.
   onWrite: (value: PropertyValue) => Promise<boolean>;
+  // Alone in a sheet: it is being edited from the start.
+  alone?: boolean;
 };
 
 // Text, numbers and addresses, edited where they stand. One line until it is being edited, so the
 // head's height does not depend on what is in it.
-export function InlineValue({ pageId, property, value, shown, onWrite }: Props) {
+export function InlineValue({ pageId, property, value, shown, onWrite, alone = false }: Props) {
   const { colors } = useTheme();
   const [draft, setDraft] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
@@ -89,6 +91,7 @@ export function InlineValue({ pageId, property, value, shown, onWrite }: Props) 
   return (
     <TextInput
       accessibilityLabel={property.name}
+      autoFocus={alone}
       value={draft ?? (editing ? fieldText(value) : shown)}
       placeholder="Empty"
       placeholderTextColor={colors.tertiary}
@@ -104,7 +107,15 @@ export function InlineValue({ pageId, property, value, shown, onWrite }: Props) 
         setEditing(false);
         commit();
       }}
-      style={[styles.field, { color: colors.text }, editing ? styles.editing : styles.line]}
+      style={[
+        styles.field,
+        { color: colors.text },
+        alone
+          ? [styles.alone, { backgroundColor: colors.pressed }]
+          : editing
+            ? styles.editing
+            : styles.line,
+      ]}
     />
   );
 }
@@ -113,4 +124,12 @@ const styles = StyleSheet.create({
   field: { flex: 1, fontSize: 15, lineHeight: 20, padding: 0 },
   line: { maxHeight: 24 },
   editing: { maxHeight: 160 },
+  alone: {
+    minHeight: 48,
+    fontSize: 17,
+    lineHeight: 23,
+    borderRadius: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+  },
 });

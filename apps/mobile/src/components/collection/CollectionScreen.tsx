@@ -1,8 +1,10 @@
-import type { DatabaseDefinition, DatabaseView, GroupKey, ViewType } from "@lydie/contract";
+import type { DatabaseDefinition, GroupKey } from "@lydie/contract";
+import { effectiveDefault, newMenuItems } from "@lydie/contract/collection";
+import { queries } from "@lydie/store";
 import * as Haptics from "expo-haptics";
 import { Stack } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import type { ComponentProps, ReactNode } from "react";
+import type { ReactNode } from "react";
 import { Platform, ScrollView } from "react-native";
 
 import { alertFailure } from "@/components/alert-failure";
@@ -10,20 +12,15 @@ import { CollectionBoard } from "@/components/collection/CollectionBoard";
 import { CollectionCalendar } from "@/components/collection/CollectionCalendar";
 import { CollectionChart } from "@/components/collection/CollectionChart";
 import { CollectionList } from "@/components/collection/CollectionList";
+import { CollectionTable } from "@/components/collection/CollectionTable";
+import { ViewBar } from "@/components/collection/ViewBar";
 import { sayWithoutText } from "@/components/say-without-text";
 import { useOpenPage } from "@/components/use-open-page";
 import { createRow } from "@/core/collection";
-import { useOpenView } from "@/core/collection-hooks";
+import { useAsking, useOpenView } from "@/core/collection-hooks";
 import { collectionProbeHooks } from "@/core/collection-probe-hooks";
-import { useCore } from "@/core/react";
-
-const VIEW_SYMBOLS: Record<ViewType, ComponentProps<typeof Stack.Toolbar.MenuAction>["icon"]> = {
-  table: "tablecells",
-  board: "rectangle.split.3x1",
-  list: "list.bullet",
-  calendar: "calendar",
-  chart: "chart.bar",
-};
+import { viewChoices } from "@/core/collection-view";
+import { useCore, useLive } from "@/core/react";
 
 type Props = {
   definition: DatabaseDefinition;
@@ -36,18 +33,21 @@ type Props = {
 export function CollectionScreen({ definition, head, readOnly = false, onScrolled }: Props) {
   const core = useCore();
   const { open } = useOpenPage();
-  const { view, isLoading, choose } = useOpenView(definition);
+  const { saved, view, edited, isLoading } = useOpenView(definition);
+  const { me } = useAsking();
+  const templates = useLive(queries.databaseTemplates(definition.database.id)).data;
   const [search, setSearch] = useState("");
 
   // A second tap while the first row is being made would make two.
   const creating = useRef(false);
-  const newRow = (inView: DatabaseView, group?: GroupKey) => {
+  const newRow = (group?: GroupKey, templateId?: string | null) => {
     if (creating.current) return;
     creating.current = true;
     void Haptics.selectionAsync();
     const { id, created } = createRow(core, definition, {
-      viewId: inView.id,
+      ...(view ? { view, edited, me } : {}),
       ...(group === undefined ? {} : { group }),
+      ...(templateId === undefined ? {} : { templateId }),
     });
     created
       .then((made) => {
@@ -63,32 +63,65 @@ export function CollectionScreen({ definition, head, readOnly = false, onScrolle
     if (view)
       collectionProbeHooks()?.screen({
         view,
-        choose,
-        newRow: (group) => newRow(view, group),
+        choose: (viewId) => viewChoices(core.store).choose(definition.database.id, viewId),
+        newRow: (group) => newRow(group),
         search: (text) => setSearch(text),
       });
   });
 
   if (isLoading) return null;
-  if (!view) return <ScrollView contentInsetAdjustmentBehavior="automatic">{head}</ScrollView>;
+  if (!view || !saved)
+    return <ScrollView contentInsetAdjustmentBehavior="automatic">{head}</ScrollView>;
 
   const shown = {
     definition,
     view,
-    head,
+    edited,
+    head: (
+      <>
+        {head}
+        <ViewBar definition={definition} saved={saved} view={view} edited={edited} />
+      </>
+    ),
     search,
-    onAdd: readOnly ? undefined : (group: GroupKey) => newRow(view, group),
+    onScrolled,
   };
+  const onAdd = readOnly ? undefined : (group?: GroupKey) => newRow(group);
+  const defaultTemplate = effectiveDefault(templates, definition.database.config.defaultTemplateId);
   const grouped = definition.properties.some((p) => p.id === view.config.groupBy?.propertyId);
   const newButton = readOnly ? null : (
     <Stack.Toolbar.Button
       icon={Platform.OS === "ios" ? "plus" : undefined}
       accessibilityLabel="New page in this collection"
-      onPress={() => newRow(view)}
+      onPress={() => newRow()}
     >
       {Platform.OS === "ios" ? undefined : "New"}
     </Stack.Toolbar.Button>
   );
+  const templateMenu =
+    readOnly || templates.length === 0 ? null : (
+      <Stack.Toolbar.Menu
+        title="New from a template"
+        accessibilityLabel="New page from a template"
+        icon={Platform.OS === "ios" ? "doc.on.doc" : undefined}
+      >
+        {newMenuItems(templates, defaultTemplate).flatMap((item) => {
+          // Templates are made and changed on the desktop.
+          if (item.kind !== "blank" && item.kind !== "template") return [];
+          const id = item.kind === "blank" ? null : item.id;
+          return (
+            <Stack.Toolbar.MenuAction
+              key={id ?? "blank"}
+              icon={Platform.OS === "ios" ? (id ? "doc.text" : "doc") : undefined}
+              isOn={item.isDefault}
+              onPress={() => newRow(undefined, id)}
+            >
+              {item.kind === "blank" ? "Empty page" : item.name}
+            </Stack.Toolbar.MenuAction>
+          );
+        })}
+      </Stack.Toolbar.Menu>
+    );
   return (
     <>
       <Stack.SearchBar
@@ -103,36 +136,25 @@ export function CollectionScreen({ definition, head, readOnly = false, onScrolle
         <Stack.Toolbar placement="bottom">
           <Stack.Toolbar.SearchBarSlot />
           <Stack.Toolbar.Spacer />
+          {templateMenu}
           {newButton}
         </Stack.Toolbar>
-      ) : null}
-      <Stack.Toolbar placement="right">
-        <Stack.Toolbar.Menu
-          title="Views"
-          accessibilityLabel={`View: ${view.name}`}
-          icon={Platform.OS === "ios" ? VIEW_SYMBOLS[view.type] : undefined}
-        >
-          {definition.views.map((each) => (
-            <Stack.Toolbar.MenuAction
-              key={each.id}
-              icon={Platform.OS === "ios" ? VIEW_SYMBOLS[each.type] : undefined}
-              isOn={each.id === view.id}
-              onPress={() => choose(each.id)}
-            >
-              {each.name}
-            </Stack.Toolbar.MenuAction>
-          ))}
-        </Stack.Toolbar.Menu>
-        {Platform.OS === "ios" ? null : newButton}
-      </Stack.Toolbar>
-      {view.type === "board" && grouped ? (
-        <CollectionBoard key={view.id} {...shown} readOnly={readOnly} />
-      ) : view.type === "calendar" ? (
-        <CollectionCalendar key={view.id} {...shown} readOnly={readOnly} onScrolled={onScrolled} />
-      ) : view.type === "chart" ? (
-        <CollectionChart key={view.id} {...shown} onScrolled={onScrolled} />
       ) : (
-        <CollectionList {...shown} onScrolled={onScrolled} />
+        <Stack.Toolbar placement="right">
+          {templateMenu}
+          {newButton}
+        </Stack.Toolbar>
+      )}
+      {view.type === "board" && grouped ? (
+        <CollectionBoard key={view.id} {...shown} readOnly={readOnly} onAdd={onAdd} />
+      ) : view.type === "calendar" ? (
+        <CollectionCalendar key={view.id} {...shown} readOnly={readOnly} />
+      ) : view.type === "chart" ? (
+        <CollectionChart key={view.id} {...shown} />
+      ) : view.type === "table" ? (
+        <CollectionTable key={view.id} {...shown} readOnly={readOnly} onAdd={onAdd} />
+      ) : (
+        <CollectionList key={view.id} {...shown} onAdd={onAdd} />
       )}
     </>
   );

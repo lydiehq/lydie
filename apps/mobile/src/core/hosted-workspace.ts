@@ -19,6 +19,7 @@ import { openHostedBody } from "./hosted-body";
 import type { HostedBody } from "./hosted-body";
 import { createImageResolver } from "./hosted-images";
 import type { ImageAnswer, ImageRequest } from "./hosted-images";
+import { createPrefetch } from "./hosted-prefetch";
 import { plainText } from "./hosted-text";
 import { handledOperations } from "./local-workspace";
 
@@ -34,6 +35,12 @@ export type HostedWorkspace = {
   needsReopen: Observable<boolean>;
   // Pages by their text on the server: this phone has only the titles.
   search(query: string, limit: number): Promise<SearchHit[]>;
+  // This page is about to be opened: call it as a finger goes down on its row.
+  prepare(documentId: string): void;
+  // Whether the page's document is in memory, open or kept a little longer.
+  isHeld(documentId: string): boolean;
+  // Pages that may be opened next, likeliest first: their text is fetched when it is not here.
+  prefetch(documentIds: readonly string[]): void;
   // The text of a page. Close it when its screen goes.
   openBody(documentId: string): HostedBody;
   resolveImage: (request: ImageRequest) => Promise<ImageAnswer>;
@@ -107,6 +114,22 @@ export async function openHostedWorkspace(options: {
     await Promise.all([...bodies].map((body) => body.flush()));
     await collab.flush();
   };
+  const prefetch = createPrefetch({
+    collab,
+    stored: () => store.yjs.stored(),
+    isBusy: () => [...bodies].some((body) => body.status.get().kind === "loading"),
+  });
+  // Once each time the app comes to the foreground, when the list of pages is up to date.
+  let isSeeded = false;
+  const seed = () => {
+    const { state, awaitingFirstSync } = parts.status.get();
+    if (isSeeded || state !== "synced" || awaitingFirstSync) return;
+    isSeeded = true;
+    likelyPages(store, workspaceId).then(prefetch.add, () => {
+      isSeeded = false;
+    });
+  };
+  const offSeed = parts.status.subscribe(seed);
   return {
     store,
     runtime: parts.runtime,
@@ -116,6 +139,9 @@ export async function openHostedWorkspace(options: {
     dismissRejected: () => parts.sync.dismissRejected(),
     needsReopen: parts.needsReopen,
     search: (query, limit) => parts.search({ workspaceId, query, limit }),
+    prepare: prefetch.prepare,
+    isHeld: (documentId) => documentId in collab.status.get().documents,
+    prefetch: prefetch.add,
     openBody(documentId) {
       const body = openHostedBody({
         documentId,
@@ -124,11 +150,14 @@ export async function openHostedWorkspace(options: {
         user: { name: user.name || user.email, color: colourFor(user.id) },
       });
       bodies.add(body);
+      const off = body.status.subscribe(prefetch.next);
       return {
         ...body,
         async close() {
+          off();
           await body.close();
           bodies.delete(body);
+          prefetch.next();
         },
       };
     },
@@ -155,17 +184,40 @@ export async function openHostedWorkspace(options: {
       });
     },
     start: () => parts.start(),
-    pause: flushBodies,
+    pause() {
+      prefetch.pause();
+      return flushBodies();
+    },
     resume() {
       collab.wake();
+      prefetch.resume();
+      isSeeded = false;
+      seed();
       void parts.sync.flush().catch(() => {});
     },
     async close() {
+      offSeed();
+      prefetch.close();
       // Before the pool: it lets go of the documents the views still write to.
       await Promise.all([...bodies].map((body) => body.close()));
       await parts.close();
     },
   };
+}
+
+// Favorites, what was edited last and the top of the workspace.
+const LIKELY = 25;
+async function likelyPages(store: Store, workspaceId: string): Promise<string[]> {
+  const [favorites, recent, top] = await Promise.all([
+    store.query(queries.favorites(workspaceId)),
+    store.query(queries.recent(workspaceId, { limit: LIKELY })),
+    store.query(queries.children(workspaceId, null)),
+  ]);
+  return [
+    ...favorites.slice(0, LIKELY).map(({ documentId }) => documentId),
+    ...recent.map(({ id }) => id),
+    ...top.slice(0, LIKELY).map(({ id }) => id),
+  ];
 }
 
 // The app is leaving the foreground. Storing what was typed comes first; `mark` keeps the account's

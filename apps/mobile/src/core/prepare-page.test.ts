@@ -1,0 +1,40 @@
+import { afterEach, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { uuid } from "@lydie/runtime";
+import { queries } from "@lydie/store";
+import { openNodeStore } from "@lydie/store/node";
+
+import { assembleCore } from "./core-host";
+import { until } from "./hosted-test-utils";
+import { openLocalWorkspace } from "./local-workspace";
+import { preparePage } from "./prepare-page";
+
+const cleanups: (() => unknown)[] = [];
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
+});
+
+test("a pressed row's screen finds the page, and whether it is in a collection, already read", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "lydie-prepare-"));
+  cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+  const store = await openNodeStore({ path: join(dir, "workspace.sqlite") });
+  const workspace = await openLocalWorkspace(store);
+  const core = await assembleCore(workspace, null);
+  cleanups.push(() => core.close());
+  const [parentId, id] = [uuid(), uuid()];
+  const { runtime, workspaceId } = core;
+  await runtime.execute("doc.create", { id: parentId, workspaceId, title: "Above" });
+  await runtime.execute("doc.create", { id, workspaceId, parentId, title: "Below" });
+
+  preparePage(core, id);
+  const page = core.live.get(queries.getDoc(id));
+  await until(() => !page.getSnapshot().isLoading, "the page");
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  // As the screen's first render asks.
+  expect(page.getSnapshot().data[0]?.document.title).toBe("Below");
+  expect(core.live.definition(id).getSnapshot().isLoading).toBe(false);
+  expect(core.live.definition(parentId).getSnapshot().isLoading).toBe(false);
+});

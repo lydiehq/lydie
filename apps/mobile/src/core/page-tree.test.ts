@@ -10,7 +10,7 @@ import { openNodeStore } from "@lydie/store/node";
 
 import { openLocalWorkspace } from "./local-workspace";
 import type { LocalWorkspace } from "./local-workspace";
-import { createPageTree } from "./page-tree";
+import { createPageTree, LEVEL_FIRST } from "./page-tree";
 import type { PageTree } from "./page-tree";
 
 let dir: string;
@@ -64,7 +64,11 @@ const lines = () =>
         ? `# ${item.section.title}`
         : item.kind === "empty"
           ? "(empty)"
-          : `${"  ".repeat(item.row.depth)}${item.row.page.title}`,
+          : item.kind === "jump"
+            ? `> ${item.rows.map((row) => row.page.title).join(", ")}`
+            : item.kind === "more"
+              ? "(more)"
+              : `${"  ".repeat(item.row.depth)}${item.row.page.title}`,
     );
 
 async function until(check: () => boolean): Promise<void> {
@@ -161,3 +165,78 @@ test("favorites stand on top in the order added, without those in the trash", as
   await ops.favorite.remove({ documentId: trip });
   await shows(["Trip"]);
 });
+
+test("what was opened stands first, filled up with what changed, without the trash", async () => {
+  const { ops } = workspace.runtime;
+  const ids: string[] = [];
+  for (const title of ["One", "Two", "Three"]) ids.push(await add(title));
+  const kept: string[][] = [];
+  tree = createPageTree(store, workspace.workspaceId, {
+    opened: [{ id: ids[0]!, at: 1 }],
+    onOpenedChange: (opened) => kept.push(opened.map((o) => o.id)),
+  });
+  await shows(["# Jump back in", "> One, Three, Two", "# Documents", "One", "Two", "Three"]);
+  tree.visited(ids[1]!);
+  await shows(["# Jump back in", "> Two, One, Three", "# Documents", "One", "Two", "Three"]);
+  expect(kept).toEqual([[ids[1]!, ids[0]!]]);
+  // Two pages are found as fast in the list itself.
+  await ops.doc.delete({ id: ids[1]! });
+  await shows(["One", "Three"]);
+});
+
+async function seed(count: number, parentId: string | null, owner: string | null) {
+  await store.db.writeTransaction(async (tx) => {
+    for (let i = 0; i < count; i++)
+      await tx.execute(
+        `INSERT INTO documents (id, workspace_id, parent_id, title, sort_key, properties, private_owner_id, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, '{}', ?, '2027-01-01', '2027-01-01')`,
+        [
+          uuid(),
+          workspace.workspaceId,
+          parentId,
+          `Page ${i}`,
+          `b${String(i).padStart(6, "0")}`,
+          owner,
+        ],
+      );
+  });
+}
+
+test("Home reads and draws as little of 5,000 pages as of 100", async () => {
+  const parent = await add("Archive");
+  await place(parent, null, "me");
+  await seed(2_500, null, "me");
+  await seed(2_500, parent, null);
+
+  let read = 0;
+  const counting = {
+    live: ((query, options) =>
+      store.live(
+        {
+          ...query,
+          map: (row) => {
+            read++;
+            return query.map(row);
+          },
+        },
+        options,
+      )) as Store["live"],
+  };
+  tree = createPageTree(counting, workspace.workspaceId, { expanded: [parent], opened: [] });
+  tree.signedInAs("me");
+  await until(() => !tree!.getSnapshot().isLoading);
+  const { items, rows } = tree.getSnapshot();
+  expect(rows).toHaveLength(2 * LEVEL_FIRST);
+  expect(items.length).toBeLessThan(2 * LEVEL_FIRST + 10);
+  // Twice: before it is known who is signed in the pages are asked for as one list.
+  expect(read).toBeLessThan(4 * LEVEL_FIRST + 60);
+
+  // More of a level, without the rows there leaving in between.
+  const most = items.find((item) => item.kind === "more" && item.depth === 1);
+  if (most?.kind !== "more") throw new Error("The opened page says nothing of the rest");
+  const seen: number[] = [];
+  tree.subscribe(() => seen.push(tree!.getSnapshot().rows.length));
+  tree.showMore(most.level);
+  await until(() => tree!.getSnapshot().rows.length > 3 * LEVEL_FIRST);
+  expect(Math.min(...seen)).toBeGreaterThanOrEqual(2 * LEVEL_FIRST);
+}, 60_000);

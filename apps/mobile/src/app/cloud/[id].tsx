@@ -1,27 +1,35 @@
 import { isSheet } from "@lydie/contract";
 import { queries } from "@lydie/store";
 import { Stack, useLocalSearchParams } from "expo-router";
+import { useEffect } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { CollectionScreen } from "@/components/collection/CollectionScreen";
 import { HostedPageBody } from "@/components/HostedPageBody";
 import { PageHead } from "@/components/PageHead";
 import { PageRow } from "@/components/PageRow";
+import { Skeleton } from "@/components/Skeleton";
 import { useOpenPage } from "@/components/use-open-page";
 import { useDefinition } from "@/core/collection-hooks";
+import { markOpen } from "@/core/open-marks";
 import { useCore, useLive } from "@/core/react";
 import { useTheme } from "@/theme";
+
+// How many of the pages in a page are fetched as it opens.
+const NEXT = 20;
 
 // A page of a hosted workspace: its title, its text and the pages in it.
 export default function HostedPageScreen() {
   const { id, new: isNew } = useLocalSearchParams<{ id: string; new?: string }>();
-  const { workspaceId } = useCore();
+  const { workspaceId, hosted } = useCore();
   const { colors } = useTheme();
   const { prepare, open } = useOpenPage();
   const { data, isLoading } = useLive(queries.getDoc(id));
   const collection = useDefinition(id);
   const definition = collection.data[0];
-  const pages = useLive(queries.children(workspaceId, id));
+  // A collection's rows, which can be thousands, belong to its views.
+  const isPlain = !collection.isLoading && !definition;
+  const pages = useLive(isPlain ? queries.children(workspaceId, id) : null);
   const access = useLive(queries.myAccess(id)).data[0]?.level;
   const page = data[0] && !data[0].document.deletedAt ? data[0].document : null;
   // A page made a moment ago has no access row until the server has it.
@@ -30,8 +38,24 @@ export default function HostedPageScreen() {
   const parent = useDefinition(page?.parentId ?? null);
   const inCollection = parent.data[0];
   const record = inCollection !== undefined && isSheet(inCollection.database.config);
+
+  useEffect(() => markOpen(id, "screen"), [id]);
+  useEffect(() => {
+    hosted?.prefetch(pages.data.slice(0, NEXT).map((child) => child.id));
+  }, [hosted, pages.data]);
+
   // Which of the screens this is, and how tall the head: both follow from the collections.
-  if (page && (collection.isLoading || parent.isLoading)) return null;
+  if (page ? collection.isLoading || parent.isLoading : isLoading) {
+    return (
+      <ScrollView
+        style={{ backgroundColor: colors.surface }}
+        contentInsetAdjustmentBehavior="automatic"
+      >
+        <Stack.Screen options={{ title: "" }} />
+        <Skeleton title />
+      </ScrollView>
+    );
+  }
 
   const head = page ? (
     <PageHead
@@ -88,7 +112,7 @@ export default function HostedPageScreen() {
           {head}
           {children}
         </>
-      ) : isLoading ? null : (
+      ) : (
         <Text style={[styles.missing, { color: colors.secondary }]}>
           This page is not on this device
         </Text>

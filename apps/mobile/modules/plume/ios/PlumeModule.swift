@@ -14,6 +14,11 @@ public class PlumeModule: Module {
             URLCache.shared.removeAllCachedResponses()
         }
 
+        // A hosted workspace is open: its first page should not wait for the engine to start.
+        Function("prepareHosted") {
+            DispatchQueue.main.async { PlumeView.prepareHosted() }
+        }
+
         // What the app still asks of a hosted page's replica as its screen goes, by the key it was
         // opened with. Not calls of the view: React may have removed that, and with it the event
         // that told of the last key pressed.
@@ -108,11 +113,6 @@ public class PlumeModule: Module {
             // A hosted page: a replica of its Yjs document, which the app's JavaScript holds
             // (apps/mobile/AGENTS.md, "The editor of hosted pages"). `onYjs` tells of what the person
             // does, at once; these answer with their own.
-            AsyncFunction("checkYjs") { (view: PlumeView, state: String) -> [String: Any] in
-                let reason = try view.hosted().engine.checkShared(state: state)
-                return reason.map { ["ok": false, "reason": $0] } ?? ["ok": true]
-            }.runOnQueue(.main)
-
             // `key`: the replica's name for the module's functions, until `closeYjs`.
             AsyncFunction("openYjs") { (view: PlumeView, key: String, id: String, config: [String: Any]) -> [String: Any] in
                 try view.openShared(key: key, id: id, config: config)
@@ -251,10 +251,30 @@ final class PlumeView: ExpoView {
     func hosted() -> PlumeEditor {
         guard !isHosted else { return editor }
         isHosted = true
-        let engine = Engine(script: Self.script("plume-hosted-engine"), name: "PlumeHosted")
+        let engine = Self.spare ?? Self.hostedEngine()
+        Self.spare = nil
         engine.onShared = { [weak self] output in self?.onYjs(output.json) }
         editor.use(engine)
         return editor
+    }
+
+    // An engine that has evaluated its script and has no page.
+    private static var spare: Engine?
+    private static var isPreparing = false
+
+    private static func hostedEngine() -> Engine {
+        let source = script("plume-hosted-engine")
+        return Engine(script: source, name: "PlumeHosted")
+    }
+
+    static func prepareHosted() {
+        guard spare == nil, !isPreparing else { return }
+        isPreparing = true
+        let engine = hostedEngine()
+        engine.prepare {
+            Self.isPreparing = false
+            Self.spare = engine
+        }
     }
 
     // Editors with a hosted page open, held until the app closes it.
@@ -271,6 +291,8 @@ final class PlumeView: ExpoView {
         editor.imageScope = id
         let output = try hosted().openShared(config)
         Self.replicas[key] = editor
+        // The next page's.
+        Self.prepareHosted()
         timings["openEngineMs"] = editor.openEngineMs
         timings["openViewMs"] = editor.openViewMs
         loads += 1

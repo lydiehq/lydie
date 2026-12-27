@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 
 import type { ListItem } from "./collection";
-import { itemsOnScreen, listOffsets } from "./collection-layout";
+import { columnAt, itemsOnScreen, listOffsets } from "./collection-layout";
 
 const group: ListItem = {
   kind: "group",
@@ -21,4 +21,8 @@ test("what is on screen follows from the scroll offset", () => {
   expect(itemsOnScreen(offsets, -40, 60)).toEqual({ start: 0, end: 1 });
   expect(itemsOnScreen(offsets, -90, 60)).toEqual({ start: 0, end: 0 });
   expect(itemsOnScreen([0], 0, 60)).toEqual({ start: 0, end: 0 });
+});
+
+test("the columns of a board that are read reach the one a swipe ends on", () => {
+  expect([0, 20, 160, 322, 600].map((x) => columnAt(x, 322))).toEqual([0, 0, 1, 1, 2]);
 });

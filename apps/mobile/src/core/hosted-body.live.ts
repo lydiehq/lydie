@@ -184,11 +184,57 @@ describe.skipIf(!up)("the text of a hosted page", () => {
     expect(await markdown()).toBe(before);
   });
 
+  test("a page with a copy here shows and is edited before the server has answered, and both sides' text stays", async () => {
+    const phone = newPhone();
+    const { hosted } = await openWorkspace(phone);
+    const first = await show(hosted);
+    await first.body.close();
+    await until(() => !hosted.isHeld(id), "the page to be let go of");
+    const { editor } = await web();
+    editor.type("Second", " from the web");
+    await serverHas("First\n\nSecond from the web\n");
+
+    let release = () => {};
+    phone.network.hold = new Promise<void>((resolve) => (release = resolve));
+    const body = hosted.openBody(id);
+    await until(() => kind(body) === "ready", "the copy", 1_000);
+    expect(sync(body)).not.toBe("synced");
+    const view = new NativeView().bind(body);
+    await until(() => view.view, "the native view", 1_000);
+    expect(view.texts).toEqual(["First", "Second"]);
+    view.type("First", " on the phone");
+    release();
+    await serverHas("First on the phone\n\nSecond from the web\n");
+    await until(() => view.texts[1] === "Second from the web", "the web's text");
+  });
+
+  test("a page is there offline though nobody opened it, and fetching it shows nobody on it", async () => {
+    const phone = newPhone();
+    const { doc } = await web();
+    const people = new Set<number>();
+    doc.awareness.on("change", () => {
+      for (const client of doc.awareness.getStates().keys()) people.add(client);
+    });
+    // The most recently edited page: the workspace fetches it by itself.
+    const { hosted } = await openWorkspace(phone);
+    await until(async () => (await hosted.store.yjs.stored()).includes(id), "the copy");
+    await until(() => !hosted.isHeld(id), "the page to be let go of");
+    phone.online = false;
+    const body = hosted.openBody(id);
+    await until(() => kind(body) === "ready", "the page");
+    expect(body.text()).toContain("Second");
+    people.delete(doc.awareness.clientID);
+    expect([...people]).toEqual([]);
+  });
+
   test("a page never opened here says so offline, and shows once there is a connection", async () => {
     const phone = newPhone();
+    // Or the workspace would have fetched the page by itself.
+    phone.network.hold = new Promise(() => {});
     const { hosted } = await openWorkspace(phone);
     await until(() => hosted.status.get().state === "synced", "the pages");
     phone.online = false;
+    phone.network.hold = Promise.resolve();
     const body = hosted.openBody(id);
     await until(() => kind(body) === "offline", "the offline status");
     expect(() => new NativeView().bind(body)).toThrow("cannot be opened now (offline)");
@@ -297,7 +343,10 @@ describe.skipIf(!up)("the text of a hosted page", () => {
   });
 
   test("a session that ends keeps what is typed until the next sign-in, on the same open page", async () => {
-    const { session, view, body } = await phoneOnPage();
+    const { session, view, body, hosted } = await phoneOnPage();
+    // A page fetched in the background would hear of the end first, while this one still sends.
+    await hosted.pause();
+    await new Promise((resolve) => setTimeout(resolve, 3_000));
     await fetch(`${API}/auth/sign-out`, {
       method: "POST",
       headers: { authorization: `Bearer ${session.token()}`, origin: "lydie://" },
