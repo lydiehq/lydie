@@ -1,5 +1,5 @@
 import { docIdOf, docPath, HOME_PATH } from "@lydie/contract";
-import type { Layout, LayoutNode, Tab, TabGroup, TabPath } from "@lydie/contract";
+import type { Layout, LayoutNode, Tab, TabGroup, TabHistoryEntry, TabPath } from "@lydie/contract";
 import {
   ContributionBoundary,
   DRAG_TYPES,
@@ -545,8 +545,25 @@ function useTabPinned(tabId: string): boolean {
   );
 }
 
-// One tab's view. Mounted while visible or pooled; hidden ones keep their DOM, state and scroll
+// How long a tab rests on a page before the pages beside it in its history are mounted.
+const NEIGHBOUR_DELAY_MS = 400;
+
+type Neighbour = { path: TabPath; state: TabHistoryEntry["state"] };
+
+function useTabNeighbours(tabId: string): readonly (Neighbour | null)[] {
+  const host = useHostInternal();
+  const subscribe = (l: () => void) => host.layout.subscribeTab(tabId, l);
+  const get = () => host.layout.getTab(tabId);
+  const back = useSelector(subscribe, get, (t: Tab | null) => t?.back.at(-1) ?? null);
+  const forward = useSelector(subscribe, get, (t: Tab | null) => t?.forward[0] ?? null);
+  return [back, forward];
+}
+
+// One tab's pages. Mounted while visible or pooled; hidden ones keep their DOM, state and scroll
 // position but are skipped by layout and paint (content-visibility) and by focus and the a11y tree.
+// The visible tab also keeps the pages one step back and forward in its history mounted, hidden:
+// going there shows a page that is already here, and a swipe slides the real one in
+// (swipe-cards.ts). A page that was not here yet is mounted once the tab has rested.
 const TabSlot = memo(function TabSlot({
   tabId,
   groupId,
@@ -559,28 +576,90 @@ const TabSlot = memo(function TabSlot({
   focused: boolean;
 }) {
   const path = useTabPath(tabId);
+  const neighbours = useTabNeighbours(tabId);
+  const current = path ? pageKey(path) : null;
+  const [rested, setRested] = useState<string | null>(null);
+  // In the order they were mounted, so a page never moves in the DOM (which would lose its scroll).
+  const [mounted, setMounted] = useState<readonly string[]>([]);
+  useEffect(() => {
+    if (!active || !current) return;
+    const timer = setTimeout(() => setRested(current), NEIGHBOUR_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [active, current]);
+  if (!path || !current) return null;
+
+  const kept = new Map<string, Neighbour>();
+  if (active) {
+    for (const neighbour of neighbours) {
+      const key = neighbour ? pageKey(neighbour.path) : null;
+      if (!neighbour || !key || key === current || kept.has(key)) continue;
+      if (mounted.includes(key) || rested === current) kept.set(key, neighbour);
+    }
+  }
+  const wanted = new Set([current, ...kept.keys()]);
+  const next = [...mounted.filter((key) => wanted.has(key))];
+  for (const key of wanted) if (!next.includes(key)) next.push(key);
+  if (next.length !== mounted.length || next.some((key, i) => key !== mounted[i])) setMounted(next);
+
+  return next.map((key) => {
+    const neighbour = kept.get(key);
+    return (
+      <TabPage
+        key={key}
+        tabId={tabId}
+        groupId={groupId}
+        path={neighbour ? neighbour.path : path}
+        kept={neighbour ?? null}
+        active={active}
+        focused={focused}
+      />
+    );
+  });
+});
+
+// A kept page (`kept`) is its view in a tab of its own that is not in the layout, with the state
+// its history entry holds: what it registers and writes by tab id stays apart from the page shown.
+function TabPage({
+  tabId,
+  groupId,
+  path,
+  kept,
+  active,
+  focused,
+}: {
+  tabId: string;
+  groupId: string;
+  path: TabPath;
+  kept: Neighbour | null;
+  active: boolean;
+  focused: boolean;
+}) {
   const views = useContributions("view");
-  if (!path) return null;
-  const tab: TabInfo = { id: tabId, groupId, path, isActive: active, isFocused: focused };
-  const view = findView(views, path);
   const key = pageKey(path);
+  const shown = kept === null;
+  const tab: TabInfo = shown
+    ? { id: tabId, groupId, path, isActive: active, isFocused: focused }
+    : { id: `${tabId}:kept:${key}`, groupId, path, isActive: false, isFocused: false };
+  const view = findView(views, path);
   return (
     <div
-      role="tabpanel"
-      id={`tabpanel-${tabId}`}
-      aria-labelledby={`tab-${tabId}`}
-      data-testid="tab-view"
+      role={shown ? "tabpanel" : undefined}
+      id={shown ? `tabpanel-${tabId}` : undefined}
+      aria-labelledby={shown ? `tab-${tabId}` : undefined}
+      data-testid={shown ? "tab-view" : undefined}
       data-tab-id={tabId}
-      data-active={active || undefined}
-      data-focused={focused || undefined}
-      inert={!active}
+      data-page={key}
+      data-page-kept={shown ? undefined : ""}
+      data-active={(shown && active) || undefined}
+      data-focused={(shown && focused) || undefined}
+      inert={!shown || !active}
       // isolate: a view's own z-indexes (sticky table headers, popovers) stay below the drop preview.
       // clip, not hidden: hidden can still be scrolled, so focus in something sliding in from the
       // edge (a collection's page panel and its title) would shift the whole view sideways.
       className="isolate absolute inset-0 flex flex-col overflow-clip"
       style={active ? undefined : { visibility: "hidden", contentVisibility: "hidden" }}
     >
-      <TabProvider tab={tab}>
+      <TabProvider tab={tab} state={kept?.state}>
         {view ? (
           <ContributionBoundary pluginId={view.pluginId} label="View" resetKey={key}>
             <view.component key={key} tab={tab} />
@@ -591,7 +670,7 @@ const TabSlot = memo(function TabSlot({
       </TabProvider>
     </div>
   );
-});
+}
 
 // The tab row's plus and close glyphs are drawn at different sizes; a stroke fixed in screen
 // pixels keeps them the same weight (MingCute's 2-unit stroke would scale with each).
@@ -1265,6 +1344,7 @@ function TabButton({
             button lies over the end of the title instead of taking its room. A mask, so it
             works over any background (the card, a hover pill). */}
         <span
+          data-tab-label=""
           className={clsx(
             "flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden [&_*]:text-clip",
             "[mask-image:linear-gradient(to_right,black_calc(100%_-_var(--tab-fade-end,0px)_-_16px),transparent_calc(100%_-_var(--tab-fade-end,0px)))]",

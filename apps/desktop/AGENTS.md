@@ -331,7 +331,10 @@ releases feed, default `GITHUB_REPOSITORY`, then lydiehq/lydie; `none` for no fe
   `native/build/trackpad.node` (gitignored; `node-api-headers` for the headers): `build`,
   `build:shell` and `test:e2e` run it and fail without Xcode's tools; `dev` runs it with
   `--optional` and starts without swipes. Packaged, it is unpacked from the asar. Its `simulate`
-  posts trackpad-like events into AppKit for `e2e/swipe.e2e.ts`. Three-finger swipes arrive as
+  posts trackpad-like events into AppKit for `e2e/swipe.e2e.ts`. Its `tick` is a light haptic
+  tap (`NSHapticFeedbackManager`'s alignment pattern; nothing on hardware without haptics), over
+  `trackpad:tick` (`platform.trackpad.tick`): the page asks for it when a swipe reaches the point
+  where lifting navigates. Three-finger swipes arrive as
   the window's `swipe` event and are delivered as the menu actions `core.back` ("left") /
   `core.forward` ("right").
 

@@ -934,10 +934,10 @@ describe("shell", () => {
       });
     await act(async () => {
       scroll("began", 0, 0);
-      for (let i = 1; i <= 20; i++) scroll("changed", -12, i * 16);
+      for (let i = 1; i <= 25; i++) scroll("changed", -12, i * 16);
     });
     expect(host.app.activeTab()?.path).toBe(docPath(b.id));
-    await act(async () => scroll("ended", 0, 21 * 16));
+    await act(async () => scroll("ended", 0, 26 * 16));
     expect(host.app.activeTab()?.path).toBe(docPath(a.id));
   });
 

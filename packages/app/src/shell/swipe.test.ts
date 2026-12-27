@@ -8,6 +8,8 @@ import type { SwipeDirection, SwipeFrame } from "./swipe.ts";
 type Options = {
   swipeEnabled?: boolean;
   canGo?: (d: SwipeDirection) => boolean;
+  atEnd?: (d: SwipeDirection) => boolean;
+  distance?: (d: SwipeDirection) => number;
   scrolls?: () => boolean;
 };
 
@@ -20,6 +22,8 @@ function touch(
 ) {
   const recognizer = createSwipeRecognizer({
     canGo: options.canGo ?? (() => true),
+    atEnd: options.atEnd,
+    distance: options.distance,
     scrolls: options.scrolls ?? (() => false),
   });
   const event = (phase: string, momentumPhase: string, dx: number, time: number) =>
@@ -63,12 +67,12 @@ describe("swipe recognizer", () => {
   // As in Chrome: with natural scrolling that is fingers moving right, without it fingers moving
   // left. The scroll deltas already carry the user's setting.
   test("the direction follows the content: scrolling right goes forward", () => {
-    expect(last(touch(20, 10))).toEqual({ type: "commit", direction: "forward" });
+    expect(last(touch(30, 10))).toEqual({ type: "commit", direction: "forward" });
   });
 
   test("a short, slow swipe retracts; a short, fast flick navigates", () => {
     expect(last(touch(10, -3))).toEqual({ type: "cancel" });
-    expect(last(touch(4, -16))).toEqual({ type: "commit", direction: "back" });
+    expect(last(touch(5, -24))).toEqual({ type: "commit", direction: "back" });
   });
 
   test("pulling back before lifting cancels", () => {
@@ -95,6 +99,20 @@ describe("swipe recognizer", () => {
     expect(touch(20, -10, { scrolls: () => true })).toEqual([]);
     expect(touch(20, -10, { canGo: (d) => d === "forward" })).toEqual([]);
     expect(touch(20, -10, { swipeEnabled: false })).toEqual([]);
+  });
+
+  test("at the end of the history a swipe resists and never navigates, however far", () => {
+    const frames = touch(60, -10, { canGo: () => false, atEnd: () => true });
+    expect(frames.slice(0, -1).every((f) => f.type === "resist")).toBe(true);
+    expect(last(frames)).toEqual({ type: "cancel" });
+  });
+
+  test("the caller's distance decides how far lifting navigates", () => {
+    expect(last(touch(30, -10, { distance: () => 400 }))).toEqual({ type: "cancel" });
+    expect(last(touch(45, -10, { distance: () => 400 }))).toEqual({
+      type: "commit",
+      direction: "back",
+    });
   });
 
   test("momentum alone never swipes, and a cancelled touch retracts", () => {

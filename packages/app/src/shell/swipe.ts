@@ -12,30 +12,38 @@ import type { TrackpadScroll } from "@lydie/platform";
 export type SwipeDirection = "back" | "forward";
 
 export type SwipeFrame =
-  // `progress`: travel over SWIPE_DISTANCE, 1 and above once lifting would navigate.
-  | { type: "progress"; direction: SwipeDirection; progress: number }
+  // `travel`: how far the content has been scrolled, in px. `progress`: that over the distance at
+  // which lifting navigates, so 1 and above once it would.
+  | { type: "progress"; direction: SwipeDirection; travel: number; progress: number }
+  // The same travel with nothing that way: the swipe is shown giving, and never navigates.
+  | { type: "resist"; direction: SwipeDirection; travel: number; progress: number }
   | { type: "commit"; direction: SwipeDirection }
   | { type: "cancel" };
 
 export type SwipeRecognizerOptions = {
   canGo: (direction: SwipeDirection) => boolean;
+  // The tab's history ends that way: the swipe is still one, and resists.
+  atEnd?: (direction: SwipeDirection) => boolean;
+  // Travel at which lifting navigates, asked when a swipe starts; SWIPE_DISTANCE without it.
+  distance?: (direction: SwipeDirection) => number;
   // Something at the point (CSS pixels) would scroll horizontally by `deltaX`.
   scrolls: (x: number, y: number, deltaX: number) => boolean;
 };
 
 // Movement before the axis is decided, and how much more horizontal than vertical it must be.
-const LOCK_DISTANCE = 8;
-const AXIS_RATIO = 1.3;
-// Travel at which lifting the fingers navigates.
-export const SWIPE_DISTANCE = 140;
+const LOCK_DISTANCE = 14;
+const AXIS_RATIO = 2;
+// Travel at which lifting the fingers navigates, unless the caller has its own (`distance`).
+export const SWIPE_DISTANCE = 240;
 // A shorter swipe still navigates when the fingers were this fast over the last FLICK_WINDOW_MS
 // before lifting (px/ms) and travelled at least FLICK_DISTANCE.
-const FLICK_DISTANCE = 50;
-const FLICK_VELOCITY = 0.8;
+const FLICK_DISTANCE = 100;
+const FLICK_VELOCITY = 1.4;
 const FLICK_WINDOW_MS = 100;
 
-export function createSwipeRecognizer({ canGo, scrolls }: SwipeRecognizerOptions) {
-  let state: "idle" | "pending" | "tracking" = "idle";
+export function createSwipeRecognizer({ canGo, atEnd, distance, scrolls }: SwipeRecognizerOptions) {
+  let need = SWIPE_DISTANCE;
+  let state: "idle" | "pending" | "tracking" | "resisting" = "idle";
   let sumX = 0;
   let sumY = 0;
   let direction: SwipeDirection = "back";
@@ -61,13 +69,13 @@ export function createSwipeRecognizer({ canGo, scrolls }: SwipeRecognizerOptions
   };
 
   const end = (event: TrackpadScroll): SwipeFrame | null => {
-    const wasTracking = state === "tracking";
+    const was = state;
     const flick = travel >= FLICK_DISTANCE && velocity(event.timeStamp) >= FLICK_VELOCITY;
-    const commit = wasTracking && (travel >= SWIPE_DISTANCE || flick);
+    const commit = was === "tracking" && (travel >= need || flick);
     const go = direction;
     reset();
     if (commit) return { type: "commit", direction: go };
-    return wasTracking ? { type: "cancel" } : null;
+    return was === "tracking" || was === "resisting" ? { type: "cancel" } : null;
   };
 
   return {
@@ -85,9 +93,9 @@ export function createSwipeRecognizer({ canGo, scrolls }: SwipeRecognizerOptions
         case "ended":
           return end(event);
         case "cancelled": {
-          const wasTracking = state === "tracking";
+          const shown = state === "tracking" || state === "resisting";
           reset();
-          return wasTracking ? { type: "cancel" } : null;
+          return shown ? { type: "cancel" } : null;
         }
         // Fingers resting ("stationary") hold the arrow where it is.
         default:
@@ -99,18 +107,16 @@ export function createSwipeRecognizer({ canGo, scrolls }: SwipeRecognizerOptions
         sumY += event.deltaY;
         if (Math.abs(sumX) + Math.abs(sumY) < LOCK_DISTANCE) return null;
         direction = sumX < 0 ? "back" : "forward";
-        if (
-          Math.abs(sumX) < Math.abs(sumY) * AXIS_RATIO ||
-          !canGo(direction) ||
-          scrolls(event.x, event.y, sumX)
-        ) {
+        if (Math.abs(sumX) < Math.abs(sumY) * AXIS_RATIO || scrolls(event.x, event.y, sumX)) {
           // A scroll, for the rest of this touch.
           state = "idle";
           return null;
         }
-        state = "tracking";
+        state = canGo(direction) ? "tracking" : atEnd?.(direction) ? "resisting" : "idle";
+        if (state === "idle") return null;
+        need = distance?.(direction) ?? SWIPE_DISTANCE;
         travel = Math.abs(sumX);
-      } else if (state === "tracking") {
+      } else if (state === "tracking" || state === "resisting") {
         travel = Math.max(0, travel + (direction === "back" ? -event.deltaX : event.deltaX));
       } else {
         return null;
@@ -118,7 +124,12 @@ export function createSwipeRecognizer({ canGo, scrolls }: SwipeRecognizerOptions
 
       samples.push({ time: event.timeStamp, travel });
       if (samples.length > 32) samples.shift();
-      return { type: "progress", direction, progress: travel / SWIPE_DISTANCE };
+      return {
+        type: state === "resisting" ? "resist" : "progress",
+        direction,
+        travel,
+        progress: travel / need,
+      };
     },
   };
 }

@@ -209,7 +209,10 @@ const platform: Platform = {
     },
   },
   trackpad: bootstrap.capabilities.trackpad
-    ? { onScroll: (listener) => trackpadScrolls.add(listener) }
+    ? {
+        onScroll: (listener) => trackpadScrolls.add(listener),
+        tick: () => void invoke("trackpad:tick"),
+      }
     : null,
   shortcuts: {
     quickCapture: () => invoke("shortcuts:quick-capture"),

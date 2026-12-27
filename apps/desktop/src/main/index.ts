@@ -494,6 +494,7 @@ async function start() {
   registerHandlers({
     policy,
     windows,
+    trackpad,
     store,
     secrets,
     updater,

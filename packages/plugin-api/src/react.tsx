@@ -229,16 +229,19 @@ export function useWorkspaceImage(): string | null {
 }
 
 // State kept in the tab's state bag: survives tab switches, eviction from the view pool, back/
-// forward and restarts. Values must be JSON. Outside a tab it behaves like useState.
+// forward and restarts. Values must be JSON. Outside a tab it behaves like useState. A tab outside
+// the layout reads the `state` its TabProvider was given, and keeps nothing.
 export function useTabState<T>(key: string, initial: T): [T, (value: T) => void] {
   const host = useHost();
   const tab = useTab();
   const tabId = tab?.id ?? null;
   const subscribe = (listener: () => void) =>
     tabId ? host.tabs.subscribe(tabId, listener) : () => {};
+  const given = use(TabStateContext);
   const getValue = () => {
     if (!tabId) return undefined;
-    return host.tabs.get(tabId)?.state[key] as T | undefined;
+    const kept = host.tabs.get(tabId);
+    return (kept ? kept.state[key] : given?.[key]) as T | undefined;
   };
   const stored = useSyncExternalStore(subscribe, getValue, getValue);
   const set = (value: T) => {

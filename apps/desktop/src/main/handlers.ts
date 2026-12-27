@@ -23,6 +23,7 @@ import type { SecretStore } from "./secrets.ts";
 import type { ServiceRegistry } from "./services.ts";
 import type { ShortcutRegistry } from "./shortcuts.ts";
 import type { StateStore } from "./state-store.ts";
+import type { TrackpadAddon } from "./trackpad.ts";
 import type { UpdaterController } from "./updater.ts";
 import type { WindowContext, WindowManager } from "./windows.ts";
 
@@ -33,6 +34,7 @@ export type HandlerDeps = {
   secrets: SecretStore;
   updater: UpdaterController;
   services: ServiceRegistry;
+  trackpad: TrackpadAddon | null;
   // Folders the user chose (picker, recent list, command line). A page can only open a window on
   // one of these, so a compromised page cannot bind itself to an arbitrary directory.
   grantedFolders: Set<string>;
@@ -134,6 +136,7 @@ export function registerHandlers(deps: HandlerDeps) {
   handle("shell:open-external", ({ url }) => shell.openExternal(checkExternalUrl(url).toString()));
   handle("net:get-text", ({ url }) => netGetText(url));
   // App-wide: native menus and dialogs, and new windows' background, follow the app's theme.
+  handle("trackpad:tick", () => deps.trackpad?.tick());
   handle("app:set-color-scheme", ({ scheme }) => {
     nativeTheme.themeSource = scheme;
   });

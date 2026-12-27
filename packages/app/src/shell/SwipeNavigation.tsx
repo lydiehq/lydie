@@ -1,10 +1,17 @@
-import { ArrowLeftRegular, ArrowRightRegular } from "@lydie/ui";
+import { ArrowLeftRegular, ArrowRightRegular, prefersReducedMotion } from "@lydie/ui";
 import clsx from "clsx";
 import { useEffect, useRef } from "react";
 
 import { useHostInternal } from "./context.ts";
-import { createSwipeRecognizer, scrollsHorizontally } from "./swipe.ts";
-import type { SwipeFrame } from "./swipe.ts";
+import { pageKey } from "./LayoutView.tsx";
+import { createSwipeCards } from "./swipe-cards.ts";
+import { createSwipeRecognizer, scrollsHorizontally, SWIPE_DISTANCE } from "./swipe.ts";
+import type { SwipeDirection, SwipeFrame } from "./swipe.ts";
+import { createTabLabels } from "./tab-labels.ts";
+
+// Lifting navigates once the page is this much of the card's width across, or this far.
+const COMMIT_AT = 0.4;
+const COMMIT_MAX = 420;
 
 // Hidden just past the window edge; fully swiped, 16 px inside it.
 const HIDDEN = -56;
@@ -13,9 +20,10 @@ const SHOWN = 16;
 const ARROW =
   "pointer-events-none fixed top-[calc(50%-1.25rem)] z-50 flex size-10 items-center justify-center rounded-full bg-elevated text-lg text-gray-700 opacity-0 shadow-popover transition-colors duration-100 data-[armed]:bg-gray-800 data-[armed]:text-surface";
 
-// Two-finger swipe navigation (swipe.ts) where the platform reports trackpad phases, with an arrow
-// that follows the fingers in from the window edge and turns solid once lifting would navigate,
-// as in Chrome. Styles are written to the DOM once per frame, never through React state.
+// Two-finger swipe navigation (swipe.ts) where the platform reports trackpad phases. The pages
+// slide in the tab's card as Safari's do (swipe-cards.ts); with reduced motion, an arrow follows the fingers in from the
+// window edge instead and turns solid once lifting would navigate, as in Chrome. Styles are
+// written to the DOM once per frame, never through React state.
 export function SwipeNavigation() {
   const host = useHostInternal();
   const trackpad = host.platform.trackpad;
@@ -24,13 +32,63 @@ export function SwipeNavigation() {
 
   useEffect(() => {
     if (!trackpad) return;
+    const card = () =>
+      document.querySelector<HTMLElement>(
+        '[data-testid="tab-group"][data-focused] [data-testid="tab-group-card"]',
+      );
+    const swipable = () => host.overlay.get() === null && host.confirms.get().length === 0;
+    const command = (direction: SwipeDirection) =>
+      host.app.commands().find((c) => c.id === `core.${direction}`);
     const recognizer = createSwipeRecognizer({
-      canGo: (direction) =>
-        host.overlay.get() === null &&
-        host.confirms.get().length === 0 &&
-        host.app.commands().some((c) => c.id === `core.${direction}` && c.enabled),
+      canGo: (direction) => swipable() && command(direction)?.enabled === true,
+      atEnd: (direction) => swipable() && command(direction)?.enabled === false,
+      // As the system's swipes: the page has to be most of the way to half across.
+      distance: () => {
+        const width = card()?.clientWidth ?? 0;
+        return width > 0 && !prefersReducedMotion()
+          ? Math.min(COMMIT_MAX, width * COMMIT_AT)
+          : SWIPE_DISTANCE;
+      },
       scrolls: (x, y, deltaX) => scrollsHorizontally(document.elementFromPoint(x, y), deltaX),
     });
+
+    const page = () => {
+      const tab = host.app.activeTab();
+      return tab ? `${tab.id}\n${pageKey(tab.path)}` : "";
+    };
+    const labels = createTabLabels(host.layout, pageKey);
+    const cards = createSwipeCards({
+      stage(direction) {
+        const group = card();
+        const view = group?.querySelector<HTMLElement>(":scope > [role=tabpanel][data-active]");
+        const tabId = view?.dataset.tabId;
+        if (!group || !view || !tabId) return null;
+        const history = host.layout.getTab(tabId);
+        const entry = direction === "back" ? history?.back.at(-1) : history?.forward[0];
+        const to = entry ? pageKey(entry.path) : null;
+        const kept = [...group.querySelectorAll<HTMLElement>(":scope > [data-page-kept]")];
+        const tab = document.querySelector<HTMLElement>(
+          `[role=tab][data-tab-id="${CSS.escape(tabId)}"]`,
+        );
+        return {
+          card: group,
+          view,
+          other: kept.find((el) => el.dataset.tabId === tabId && el.dataset.page === to) ?? null,
+          label: tab?.querySelector<HTMLElement>("[data-tab-label]") ?? null,
+          otherLabel: to ? labels.take(tabId, to) : null,
+        };
+      },
+      navigate: (direction) => void host.app.runCommand(`core.${direction}`),
+      arrived(listener) {
+        const from = page();
+        return host.layout.subscribe(() => {
+          if (page() !== from) listener();
+        });
+      },
+      armed: () => trackpad.tick?.(),
+    });
+    // How the touch under way is shown, decided by its first frame.
+    let shown: "cards" | "arrow" | null = null;
 
     const paint = (frame: SwipeFrame) => {
       for (const [direction, ref] of [
@@ -40,7 +98,8 @@ export function SwipeNavigation() {
         const el = ref.current;
         if (!el) continue;
         const side = direction === "back" ? 1 : -1;
-        const active = frame.type !== "cancel" && frame.direction === direction;
+        const active =
+          frame.type !== "cancel" && frame.type !== "resist" && frame.direction === direction;
         if (frame.type === "progress" && active) {
           const p = Math.min(1, frame.progress);
           const eased = 1 - (1 - p) ** 2;
@@ -67,6 +126,20 @@ export function SwipeNavigation() {
     const off = trackpad.onScroll((event) => {
       const frame = recognizer.scroll(event);
       if (!frame) return;
+      if (frame.type === "progress" || frame.type === "resist") {
+        const end = frame.type === "resist";
+        shown ??= !prefersReducedMotion() && cards.begin(frame.direction, end) ? "cards" : "arrow";
+      }
+      const as = shown;
+      if (frame.type === "commit" || frame.type === "cancel") shown = null;
+      if (as === "cards") {
+        if (frame.type === "commit") cards.commit();
+        else if (frame.type === "cancel") cards.cancel();
+        else cards.drag(frame.travel, frame.progress >= 1);
+        return;
+      }
+      // With reduced motion the end of the history shows nothing, as before.
+      if (frame.type === "resist") return;
       if (frame.type === "commit") void host.app.runCommand(`core.${frame.direction}`);
       pending = frame;
       if (raf) return;
@@ -79,6 +152,8 @@ export function SwipeNavigation() {
     return () => {
       off();
       cancelAnimationFrame(raf);
+      cards.dispose();
+      labels.dispose();
     };
   }, [host, trackpad]);
 

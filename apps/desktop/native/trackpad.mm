@@ -8,6 +8,7 @@
 //   observe(windowHandle: Buffer, listener: (event) => void): number   // main thread
 //   unobserve(id: number): void
 //   simulate(windowHandle: Buffer, events: object[]): void            // e2e tests: posts events
+//   tick(): void                                                       // a light haptic tap
 //
 // Built by scripts/build-native.ts (xcrun clang++, universal binary).
 #import <AppKit/AppKit.h>
@@ -251,11 +252,21 @@ napi_value Simulate(napi_env env, napi_callback_info info) {
   return nullptr;
 }
 
+// The tap Force Touch trackpads give when something lines up; nothing happens on other hardware
+// or with haptic feedback turned off in System Settings.
+napi_value Tick(napi_env, napi_callback_info) {
+  [[NSHapticFeedbackManager defaultPerformer]
+      performFeedbackPattern:NSHapticFeedbackPatternAlignment
+             performanceTime:NSHapticFeedbackPerformanceTimeNow];
+  return nullptr;
+}
+
 napi_value Init(napi_env env, napi_value exports) {
   napi_property_descriptor properties[] = {
       {"observe", nullptr, Observe, nullptr, nullptr, nullptr, napi_default, nullptr},
       {"unobserve", nullptr, Unobserve, nullptr, nullptr, nullptr, napi_default, nullptr},
       {"simulate", nullptr, Simulate, nullptr, nullptr, nullptr, napi_default, nullptr},
+      {"tick", nullptr, Tick, nullptr, nullptr, nullptr, napi_default, nullptr},
   };
   napi_define_properties(env, exports, sizeof(properties) / sizeof(properties[0]), properties);
   return exports;

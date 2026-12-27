@@ -145,6 +145,15 @@ belowBase(base, pathname)
   A pool (`host/tab-pool.ts`, default 8) keeps recently used tab views mounted but hidden
   (`visibility: hidden; content-visibility: hidden; inert`), so switching mounts nothing; evicted
   views remount and restore from the tab state bag (scroll, selection).
+  The visible tab also keeps the pages one step back and one step forward in its history mounted,
+  hidden the same way (`TabSlot`, `TabPage` in `LayoutView.tsx`): going there shows a page that
+  is already here, with its scroll and state, and a swipe slides the real page. One that is not
+  mounted yet is mounted 400 ms after the tab rests on a page; a tab that is not visible keeps
+  only its own page. A kept page is its view in a tab of its own outside the layout
+  (`<tab id>:kept:<page>`, `TabProvider`'s `state` from its history entry), so what a view
+  registers or writes by tab id (outline, comments, find, tint, scroll) stays apart from the page
+  shown. Pages are in the DOM in the order they were mounted and never move in it, which would
+  lose their scroll.
 - **Per-workspace device settings follow a hand-off** (`host/workspace-storage.ts`): plugins key
   some settings by workspace id (Home's recent pages, expanded folders; favorites are data and
   move with the hand-off itself). The host wraps `services.account.handoff`: once a run succeeds, every `app.storage`
@@ -220,12 +229,26 @@ belowBase(base, pathname)
   runs `core.back` / `core.forward`, as in Linear's desktop app and Chrome. Its direction follows
   the content, as in Chrome: scrolling left past the start goes back (fingers moving right with
   natural scrolling, left without; the deltas already follow the setting). A swipe is one touch:
-  its first 8 px must be clearly horizontal, with nothing under the pointer that scrolls that way
-  (wide tables, code blocks, text fields), no overlay or confirm open and history that way. An
-  arrow follows the fingers in from the window edge (painted once per frame) and turns solid at
-  140 px; lifting there navigates, as does a quick flick (50 px at 0.8 px/ms); otherwise it
-  retracts, also when the fingers pull back. Momentum after the lift is ignored. Mouse
-  back/forward buttons are handled in `LayoutView`.
+  it needs nothing under the pointer that scrolls that way
+  (wide tables, code blocks, text fields) and no overlay or confirm open. Its first 14 px must be
+  twice as horizontal as vertical. The pages slide in the tab's card as Safari's do
+  (`shell/swipe-cards.ts`, one loop that writes to the DOM once per frame): going back, the page
+  follows the fingers to the right one to one, with the page before it lying still underneath;
+  going forward, the next page comes in from the right over this one. The moving page has
+  rounded corners on its bare edge and casts a wide, faint shadow from it (a gradient strip of
+  its own: a box-shadow that soft stops short of the page's top and bottom). Pages are flat and
+  the page underneath is not dimmed: the active tab is cut from its card and runs on into
+  whichever page is under it, so a tray, lifted cards or a darker page there leave the tab
+  standing apart. Lifting navigates once the page is 40% of the card's width across (420 px at
+  most), or after a flick (100 px at 1.4 px/ms); otherwise the page goes back, also when the
+  fingers pull back. At that point the tab's label rolls over to the page it would go to (a
+  clone of what the tab said for it, `shell/tab-labels.ts`) and the trackpad ticks
+  (`platform.trackpad.tick`). The other page is the one the tab keeps mounted (Tabs, above), so
+  the tab navigates as the page lands and nothing is swapped; one that is not mounted yet is a
+  blank page that fades out over the real one. With no history that way the page gives up to
+  90 px and springs back. With reduced motion, an arrow follows the fingers in from the window
+  edge instead and turns solid at 240 px, as in Chrome, and the end of the history shows nothing.
+  Momentum after the lift is ignored. Mouse back/forward buttons are handled in `LayoutView`.
 - **Back/forward buttons** (`shell/NavigationButtons.tsx`): arrows at the start of the top-left tab
   row (after the sidebar toggle when the sidebar is collapsed), disabled when the focused tab has
   no history that way. Not in a browser tab (`capabilities.browserTab`), which has its own.

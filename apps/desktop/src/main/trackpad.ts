@@ -30,6 +30,7 @@ export type TrackpadAddon = {
   observe(windowHandle: Buffer, listener: (event: NativeScroll) => void): number;
   unobserve(id: number): void;
   simulate(windowHandle: Buffer, events: SimulatedScroll[]): void;
+  tick(): void;
 };
 
 // `mainDir`: the main bundle's directory (out/main), two levels below the addon's native/build;
