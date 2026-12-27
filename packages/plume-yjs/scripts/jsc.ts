@@ -5,7 +5,7 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { parse } from "@lydie/markdown";
+import { parse } from "@lydie/plume/testing/markdown";
 
 const JSC = "/System/Library/Frameworks/JavaScriptCore.framework/Versions/A/Helpers/jsc";
 if (!existsSync(JSC)) {
@@ -38,7 +38,7 @@ const EMBEDDER = `(() => {
 })();
 `;
 
-// A page as data: the Markdown parser needs a DOM or Node, and no engine bundle has it.
+// A page as data: no engine bundle reads Markdown.
 const PAGE = `globalThis.PAGE = ${JSON.stringify(
   parse(`# Title
 
@@ -49,8 +49,7 @@ Some **bold** text, a [link](https://a.co) and é 😀
 
 - [ ] to do
 
-> [!note] Callout
-> inside
+> quoted
 
 | A | B |
 | --- | --- |

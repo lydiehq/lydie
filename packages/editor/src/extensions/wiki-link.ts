@@ -1,5 +1,5 @@
-import { parseWikiLink, wikiLinkLabel } from "@lydie/plume/lydie";
-import type { WikiLinkAttrs } from "@lydie/plume/lydie";
+import { parseWikiLink, wikiLinkLabel } from "@lydie/plume-lydie";
+import type { WikiLinkAttrs } from "@lydie/plume-lydie";
 import { mergeAttributes, Node } from "@tiptap/core";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 

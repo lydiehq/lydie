@@ -2,10 +2,10 @@
 // host's, with nothing but base64 between them. Shared by the Bun tests and the jsc smoke run, so
 // nothing here may need more than the language.
 import type { Block, Intent, Snapshot, Update } from "@lydie/plume";
+// By path: the package's testing entry also loads Bun's test runner.
+import { ReferenceView } from "@lydie/plume/testing/view";
 import * as Y from "yjs";
 
-// By path: the package's testing entry also loads Bun's test runner.
-import { ReferenceView } from "../../plume/test/view";
 import { decodeBase64, encodeBase64 } from "../src/base64";
 import type { createCollabHost, YjsConfig, YjsOutput } from "../src/host";
 

@@ -1,24 +1,31 @@
 import { expect } from "bun:test";
 
-import { parse, schema } from "@lydie/markdown";
+import type { Node as PMNode, Schema } from "prosemirror-model";
 
-import { lydiePreset, Session, TextModel } from "../src/index";
-import type { Block, DecorationSpec, Definitions, Point, Preset } from "../src/index";
+import { Session, standardPreset, TextModel } from "../src/index";
+import type { Block, DecorationSpec, Point, Preset } from "../src/index";
+import { parse } from "./markdown";
+import { testSchema } from "./schema";
 import { ReferenceView } from "./view";
 
-export const preset = lydiePreset(schema, { mac: true });
-
-const definitionsOf = new WeakMap<Session, Definitions>();
-
-export function open(markdown: string, using: Preset = preset) {
-  const session = new Session({ ...using, schema, doc: parse(markdown).doc, mac: true });
-  definitionsOf.set(session, using.definitions);
-  const view = new ReferenceView(session);
-  const at = (block: number, offset: number): Point => ({ block: view.blocks[block]!.key, offset });
-  const caret = (block: number, offset: number) =>
-    view.send({ type: "select", anchor: at(block, offset), head: at(block, offset) });
-  return { session, view, at, caret };
+// `open` for tests on one schema and preset: a session on a document written as text, with the
+// reference view on it.
+export function opener(schema: Schema, preset: Preset, read: (text: string) => { doc: PMNode }) {
+  return (text: string, using: Preset = preset) => {
+    const session = new Session({ ...using, schema, doc: read(text).doc, mac: true });
+    const view = new ReferenceView(session);
+    const at = (block: number, offset: number): Point => ({
+      block: view.blocks[block]!.key,
+      offset,
+    });
+    const caret = (block: number, offset: number) =>
+      view.send({ type: "select", anchor: at(block, offset), head: at(block, offset) });
+    return { session, view, at, caret };
+  };
 }
+
+export const preset = standardPreset(testSchema, { mac: true });
+export const open = opener(testSchema, preset, parse);
 
 const unkeyed = (blocks: readonly Block[]) =>
   blocks.map((block) => ({
@@ -29,12 +36,10 @@ const unkeyed = (blocks: readonly Block[]) =>
 
 // The view holds what the engine holds, and the engine's incremental model is what a fresh
 // one would be.
-// `definitions` for a session `open` did not make; by default Lydie's.
-export function expectInStep(session: Session, view: ReferenceView, definitions?: Definitions) {
+export function expectInStep(session: Session, view: ReferenceView) {
   session.state.doc.check();
   expect(view.blocks).toEqual([...session.blocks]);
-  definitions ??= definitionsOf.get(session) ?? preset.definitions;
-  const fresh = new TextModel(session.state.doc, definitions);
+  const fresh = new TextModel(session.state.doc, session.definitions);
   for (const [group, specs] of session.decorations) fresh.decorate(group, specs);
   expect(unkeyed(session.blocks)).toEqual(unkeyed(fresh.blocks));
 }

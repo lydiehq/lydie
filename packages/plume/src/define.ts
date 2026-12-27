@@ -53,6 +53,8 @@ export type Definitions = {
   blocks: Record<string, BlockDefinition>;
   // The inline node drawn as a line break inside a block.
   lineBreak: string;
+  // The block whose text `highlightCode` colours, and its attribute that names the language.
+  syntax?: { node: string; language?: string };
 };
 
 export type Tier = "text" | "container" | "atom";

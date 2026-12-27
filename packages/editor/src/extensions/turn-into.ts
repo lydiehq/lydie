@@ -1,14 +1,13 @@
-// Notion's "Turn into" is Plume's preset's (@lydie/plume): a block (or a run of sibling blocks)
+// Notion's "Turn into" is the preset's (@lydie/plume-lydie): a block (or a run of sibling blocks)
 // becomes another kind in one step, its line and what hangs under it kept. This adds the menu's
 // words and writes a new toggle's fold in this schema's form.
-import { turnInto as plumeTurnInto } from "@lydie/plume";
-import type { TurnIntoType } from "@lydie/plume";
-import { isToggle, TOGGLE_KIND } from "@lydie/plume/lydie";
+import { isToggle, TOGGLE_KIND, turnInto as plumeTurnInto } from "@lydie/plume-lydie";
+import type { TurnIntoType } from "@lydie/plume-lydie";
 import type { Transaction } from "@tiptap/pm/state";
 
 export { isToggle, TOGGLE_KIND };
-export type { TurnIntoType } from "@lydie/plume";
-export { canTurnInto, canTurnRangeInto, turnIntoTargets, turnIntoTypeOf } from "@lydie/plume";
+export type { TurnIntoType } from "@lydie/plume-lydie";
+export { canTurnInto, canTurnRangeInto, turnIntoTargets, turnIntoTypeOf } from "@lydie/plume-lydie";
 
 export type TurnIntoOption = { id: TurnIntoType; label: string };
 

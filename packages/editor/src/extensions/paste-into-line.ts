@@ -1,7 +1,7 @@
 // A heading pasted or dropped into the line of a toggle, list item, to-do or quote goes in as its
 // text, as in Notion: the block keeps its kind. ProseMirror would replace an empty line with the
 // heading, which turns a toggle into a toggle heading and a list item into a heading.
-import { headingAsLine } from "@lydie/plume/lydie";
+import { headingAsLine } from "@lydie/plume-lydie";
 import { Extension } from "@tiptap/core";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 

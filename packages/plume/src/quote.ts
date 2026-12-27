@@ -4,7 +4,7 @@ import type { Definitions } from "./define";
 import { ReadText } from "./text";
 
 // A passage by its text and a little of the text around it, never by a position: how a comment
-// stays attached to a document that is edited elsewhere (@lydie/contract's ThreadAnchor).
+// stays attached to a document that is edited elsewhere.
 export type Quote = { quote: string; prefix?: string; suffix?: string };
 
 const CONTEXT = 32;

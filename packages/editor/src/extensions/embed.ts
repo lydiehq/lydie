@@ -1,4 +1,4 @@
-import { wikiLinkSource as embedSource } from "@lydie/plume/lydie";
+import { wikiLinkSource as embedSource } from "@lydie/plume-lydie";
 import { mergeAttributes, Node } from "@tiptap/core";
 
 import { plumeCommand } from "./plume";

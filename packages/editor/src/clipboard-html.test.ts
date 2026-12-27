@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
 
-import { readHTML, writeHTML } from "@lydie/plume/html";
+import { lydieClipboard } from "@lydie/plume-lydie";
 import type { JSONContent } from "@tiptap/core";
-import { DOMSerializer, Fragment } from "@tiptap/pm/model";
+import { DOMSerializer, Fragment, Slice } from "@tiptap/pm/model";
 
 import { LYDIE_MARK_NAMES, LYDIE_NODE_NAMES } from "./extensions/index";
 import { parseHtml } from "./html";
@@ -97,6 +97,7 @@ const BLOCKS: JSONContent[] = [
 ];
 
 const schema = getLydieSchema();
+const clipboard = lydieClipboard(schema);
 const doc = schema.nodeFromJSON({ type: "doc", content: BLOCKS });
 
 const nodesOf = (html: string) =>
@@ -115,10 +116,12 @@ for (const [index, content] of BLOCKS.entries()) {
   const node = doc.child(index);
   const json = { type: "doc", content: [node.toJSON() as JSONContent] };
   test(`${content.type} ${index}: what the phone copies is the same block on the web, and back`, () => {
-    expect(parseHtml(nodesOf(writeHTML(Fragment.from(node))))).toEqual(json);
+    expect(parseHtml(nodesOf(clipboard.toHTML(new Slice(Fragment.from(node), 0, 0))))).toEqual(
+      json,
+    );
     const holder = document.createElement("div");
     holder.append(DOMSerializer.fromSchema(schema).serializeNode(node));
-    const read = readHTML(holder.innerHTML, schema);
+    const read = lydieClipboard(schema).parseHTML(holder.innerHTML)!;
     expect({ type: "doc", content: read.content.toJSON() as JSONContent[] }).toEqual(json);
   });
 }

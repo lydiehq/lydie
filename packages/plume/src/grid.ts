@@ -10,18 +10,19 @@ import type { Mappable } from "prosemirror-transform";
 import { canSplit, Transform } from "prosemirror-transform";
 
 import { BlockSelection } from "./block-selection";
-import type { BlockDefinition } from "./define";
 import { asOneLine } from "./lines";
-import type { Preset } from "./session";
-import type { ContainerStyle } from "./types";
+import { namesOf } from "./names";
+import type { Names, NodeRole } from "./names";
+import type { Container, ContainerStyle } from "./types";
 
 const role = (node: PMNode) => node.type.spec.tableRole as string | undefined;
-export const isTable = (node: PMNode) => role(node) === "table" || node.type.name === "table";
-export const isRow = (node: PMNode) => role(node) === "row" || node.type.name === "tableRow";
+const named = (node: PMNode, role: NodeRole) => namesOf(node.type.schema).is(node, role);
+export const isTable = (node: PMNode) => role(node) === "table" || named(node, "table");
+export const isRow = (node: PMNode) => role(node) === "row" || named(node, "tableRow");
 export const isHeaderCell = (node: PMNode) =>
-  role(node) === "header_cell" || node.type.name === "tableHeader";
+  role(node) === "header_cell" || named(node, "tableHeader");
 export const isCell = (node: PMNode) =>
-  isHeaderCell(node) || role(node) === "cell" || node.type.name === "tableCell";
+  isHeaderCell(node) || role(node) === "cell" || named(node, "tableCell");
 
 // Where each cell is: `map[row * width + column]` is the offset of the cell covering that slot
 // from the table's start, -1 where a row is short.
@@ -382,7 +383,9 @@ function cellType(state: EditorState, row: PMNode | null): NodeType | undefined 
   const cell = row?.firstChild;
   if (cell && !isHeaderCell(cell)) return cell.type;
   return Object.values(state.schema.nodes).find(
-    (type) => type.spec.tableRole === "cell" || type.name === "tableCell",
+    (type) =>
+      type.spec.tableRole === "cell" ||
+      type === namesOf(state.schema).type(state.schema, "tableCell"),
   );
 }
 
@@ -428,12 +431,12 @@ export const deleteCells: Command = (state, dispatch) => {
 
 // Return in a cell that holds one paragraph (Markdown's) breaks the line instead.
 export const lineBreakInCell =
-  (lineBreak: string): Command =>
+  (names: Names): Command =>
   (state, dispatch) => {
     const { $from, $to } = state.selection;
     if (!cellAround($from) || !$from.sameParent($to) || $from.parent.type.spec.code) return false;
     if (canSplit(state.doc, $from.pos)) return false;
-    const type = state.schema.nodes[lineBreak];
+    const type = names.type(state.schema, "lineBreak");
     if (!type) return false;
     dispatch?.(state.tr.replaceSelectionWith(type.create()));
     return true;
@@ -508,8 +511,8 @@ type Cells = { width: number; height: number; rows: Fragment[] };
 
 function typesOf(schema: Schema) {
   const all = Object.values(schema.nodes);
-  const find = (role: string, name: string) =>
-    all.find((type) => type.spec.tableRole === role) ?? schema.nodes[name];
+  const find = (role: string, name: NodeRole) =>
+    all.find((type) => type.spec.tableRole === role) ?? namesOf(schema).type(schema, name);
   return {
     row: find("row", "tableRow"),
     cell: find("cell", "tableCell"),
@@ -676,9 +679,10 @@ export function pasteIntoTable(
   const $cell = selectionCell(state);
   if (!$cell) return null;
   let slice = clip.fragment;
-  if (!slice && clip.text && schema.nodes.paragraph) {
+  const paragraph = namesOf(schema).type(schema, "paragraph");
+  if (!slice && clip.text && paragraph) {
     const line = clip.text.replace(/\r\n?|\n/g, " ");
-    slice = new Slice(Fragment.from(schema.nodes.paragraph.create(null, schema.text(line))), 1, 1);
+    slice = new Slice(Fragment.from(paragraph.create(null, schema.text(line))), 1, 1);
   }
   if (!slice) return null;
   let cells = pastedCells(slice);
@@ -721,7 +725,7 @@ function pasteOnOneLine(
   const { $from, $to } = state.selection;
   if (!$from.sameParent($to) || !$from.parent.isTextblock || canSplit(state.doc, $from.pos))
     return null;
-  const { paragraph } = schema.nodes;
+  const paragraph = namesOf(schema).type(schema, "paragraph");
   if (!paragraph) return null;
   let blocks = clip.fragment?.content;
   if (!blocks) {
@@ -763,63 +767,24 @@ function columnWidths(table: PMNode): (number | null)[] {
   return widths;
 }
 
-const cellStyle: BlockDefinition = {
-  tier: "container",
-  style: (node, { parent, index, outer }) => {
-    let column = 0;
-    for (let at = 0; at < index; at++) column += span(parent.child(at), "colspan");
-    const row = outer[outer.length - 1]?.style.row ?? 0;
-    const style: ContainerStyle = {
-      cell: {
-        row,
-        column,
-        rowspan: span(node, "rowspan"),
-        colspan: span(node, "colspan"),
-        header: isHeaderCell(node),
-        align: alignOf(node),
-        width: widthOf(node),
-      },
-    };
-    return style;
-  },
-};
+type StyleAt = { parent: PMNode; index: number; outer: readonly Container[] };
 
-// A table as a grid instead of one object: its definitions, and its keys ahead of the preset's.
-export function gridTables(preset: Preset): Preset {
-  const names = { table: "table", row: "tableRow", cells: ["tableCell", "tableHeader"] };
-  const blocks: Record<string, BlockDefinition> = { ...preset.definitions.blocks };
-  blocks[names.table] = {
-    tier: "container",
-    style: (node) => ({ grid: { columns: gridOf(node).width, widths: columnWidths(node) } }),
-  };
-  blocks[names.row] = { tier: "container", style: (_node, { index }) => ({ row: index }) };
-  for (const name of names.cells) blocks[name] = cellStyle;
+export const gridStyle = (table: PMNode): ContainerStyle => ({
+  grid: { columns: gridOf(table).width, widths: columnWidths(table) },
+});
 
-  const keymap = { ...preset.keymap };
-  const before = (key: string, command: Command) => {
-    const own = keymap[key];
-    keymap[key] = own
-      ? (state, dispatch, view) => command(state, dispatch, view) || own(state, dispatch, view)
-      : command;
-  };
-  before("Tab", tabInTable);
-  before("Shift-Tab", goToCell(-1));
-  before("Enter", lineBreakInCell(preset.definitions.lineBreak));
-  for (const key of ["Backspace", "Delete", "Mod-Backspace", "Mod-Delete"])
-    before(key, deleteCells);
-  before("ArrowUp", arrowInTable("vert", -1));
-  before("ArrowDown", arrowInTable("vert", 1));
-  before("ArrowLeft", arrowInTable("horiz", -1));
-  before("ArrowRight", arrowInTable("horiz", 1));
-  before("Shift-ArrowUp", shiftArrowInTable("vert", -1));
-  before("Shift-ArrowDown", shiftArrowInTable("vert", 1));
-  before("Shift-ArrowLeft", shiftArrowInTable("horiz", -1));
-  before("Shift-ArrowRight", shiftArrowInTable("horiz", 1));
-  const paste = preset.paste;
+export function cellStyle(node: PMNode, { parent, index, outer }: StyleAt): ContainerStyle {
+  let column = 0;
+  for (let at = 0; at < index; at++) column += span(parent.child(at), "colspan");
   return {
-    ...preset,
-    definitions: { ...preset.definitions, blocks },
-    keymap,
-    paste: (state, clip) => pasteIntoTable(state, clip) ?? paste?.(state, clip) ?? null,
+    cell: {
+      row: outer[outer.length - 1]?.style.row ?? 0,
+      column,
+      rowspan: span(node, "rowspan"),
+      colspan: span(node, "colspan"),
+      header: isHeaderCell(node),
+      align: alignOf(node),
+      width: widthOf(node),
+    },
   };
 }

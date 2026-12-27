@@ -59,7 +59,7 @@ export function sessionDriver(schema: Schema, doc: PMNode, preset: Preset): Driv
         for (const json of step.remote) tr.step(PMStep.fromJSON(schema, json));
         session.transact(tr);
       } else send({ type: "paste", text: step.paste });
-      expectInStep(session, view, preset.definitions);
+      expectInStep(session, view);
     },
     outcome: () => ({
       doc: session.state.doc.toJSON(),

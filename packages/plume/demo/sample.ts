@@ -6,7 +6,7 @@ Type here. Every keystroke is shown by the browser first, then reported to the e
 Try \`- \`, \`1. \`, \`[] \`, \`> \` or \`# \` at the start of a line, and \`**bold**\`, \`*italic*\` or \`==highlight==\` anywhere. Type in the find box on the right to see decorations.
 
 - A list item
-- Another, with a [[Wiki link]] in it: Mod-Enter beside it asks the host to open it
+- Another
   - Nested, press Tab and Shift-Tab
 
 Tasks are a list of their own:
@@ -14,17 +14,9 @@ Tasks are a list of their own:
 - [ ] A task, click its box
 - [x] A finished one
 
-> [!toggle]-
-> A closed toggle: tap ▸ to open it, or press ArrowDown at the end of this line
->
-> Hidden until the toggle opens
+> A quote, from \`> \`
 
-> [!tip]- A folded callout
-> Its content is one fold row until you tap it.
-
-Press Escape in a paragraph to select it as a block, then Shift-ArrowDown, Mod-d or Backspace. Tapping the ⠿ handle in the margin selects a block too.
-
-Mod-Alt-9 on a line asks the host for a page: this demo's host answers after a moment with a link.
+Press Escape in a paragraph to select it as a block, then Shift-ArrowDown or Backspace. Tapping the ⠿ handle in the margin selects a block too.
 
 \`\`\`ts
 const session = new Session({ schema, doc });

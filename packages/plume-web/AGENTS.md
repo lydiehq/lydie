@@ -9,7 +9,7 @@ Licence: MIT. For Plume itself, `packages/plume/AGENTS.md` and its README.
 
 `@lydie/plume`; ProseMirror's `-model`, `-state`, `-transform`, `-history`, and `prosemirror-view`
 as a peer. Never `prosemirror-keymap`, `-inputrules` or TipTap: the preset is the definition.
-`@lydie/markdown` in tests and the demo only.
+Nothing of Lydie's, tests included.
 
 ## Rules
 
@@ -45,7 +45,8 @@ false`); `{ view, destroy, command, format }`.
 
 ## Tests
 
-`src/conformance.test.ts` replays @lydie/plume's recordings (`packages/plume/conformance`)
+`test/replay-suite.ts` replays a package's recordings (`packages/plume/conformance` from
+`src/conformance.test.ts`, Lydie's from `packages/plume-lydie`)
 through a Plume `Session` (with the reference view and `expectInStep`) and through this package in
 happy-dom, and requires equal documents, selections and format after every step. Typing is
 `handleTextInput` with prosemirror-view's own default transaction, keys are `keydown` events as a
@@ -53,7 +54,6 @@ US Mac keyboard sends them, taps click the buttons `plainViews` draws, and a key
 gets the browser's deletion. It proves the plugins and the preset, not the browser's editing, IME
 or selection. Recordings with a step prosemirror-view has no part in (the phone's cell sheet,
 blocks picked by their handles, HTML) are left to the native adapters; the test lists them.
-Grid tables also run on the web editor's schema, whose cells hold any blocks.
 
 `bun run test:e2e` replays the same recordings in a real browser: typing, keys and composing are
 the browser's own, the rest goes through `test/web.ts`. `BROWSER=webkit` or `firefox` picks the
@@ -62,7 +62,7 @@ browser's own edits, which is not what a real one does.
 
 ## Demo
 
-`bun run demo` (port 4321): @lydie/plume's sample page in Lydie's preset. `?pair` puts the
+`bun run demo` (port 4321): @lydie/plume's sample page in the standard preset. `?pair` puts the
 phone's kind of adapter (@lydie/plume's demo view over a session from plume-yjs) beside
 prosemirror-view on two Y.Docs exchanging updates and awareness in the page (`demo/pair.ts`;
-demo files reach those packages by path and are no package's API).
+demo files are no package's API).

@@ -6,7 +6,10 @@
   "type": "module",
   "sideEffects": false,
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./testing/*": "./test/*.ts",
+    "./testing/e2e/*": "./e2e/*.ts",
+    "./demo/*": "./demo/*.ts"
   },
   "scripts": {
     "test": "bun test ./src",
@@ -26,7 +29,6 @@
   },
   "devDependencies": {
     "@happy-dom/global-registrator": "^21.0.4",
-    "@lydie/markdown": "workspace:*",
     "@types/bun": "catalog:",
     "prosemirror-view": "1.42.9",
     "typescript": "catalog:"

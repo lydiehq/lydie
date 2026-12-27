@@ -1,13 +1,13 @@
 import { expect, test } from "bun:test";
 
-import { parse, schema } from "@lydie/markdown";
-
+import { parse } from "../test/markdown";
 import { expectInStep } from "../test/open";
+import { testSchema as schema } from "../test/schema";
 import { ReferenceView } from "../test/view";
-import { createHost, lydiePreset, Session } from "./index";
+import { createHost, Session, standardPreset } from "./index";
 import type { Snapshot, Update } from "./types";
 
-const preset = lydiePreset(schema, { mac: true, tables: "grid" });
+const preset = standardPreset(schema, { mac: true, tables: "grid" });
 const MARKDOWN =
   "# Title\n\nSome **bold** text\n\n- [ ] task\n- [x] done\n\n> [!note]- Folded\n> inside\n\n```\ncode\n```\n\n| A | B |\n| --- | --- |\n| c | d |\n";
 
@@ -79,7 +79,7 @@ test("a read-only session selects, copies, takes changes from elsewhere, and ask
   expect(view.blocks[0]!.text).toBe("New Title");
   // Only that change: the trailing paragraph an editable session appends would be written back.
   expect(session.state.doc.childCount).toBe(doc.childCount);
-  expectInStep(session, view, preset.definitions);
+  expectInStep(session, view);
 });
 
 test("a host opens a page for reading only", () => {
@@ -110,5 +110,5 @@ test("several changes from elsewhere in a batch are one update", () => {
   expect(updates).toHaveLength(1);
   expect(view.blocks.slice(0, 2).map((block) => block.text)).toEqual(["1one", "2two"]);
   expect(view.blocks[0]!.decorations).toHaveLength(1);
-  expectInStep(session, view, preset.definitions);
+  expectInStep(session, view);
 });

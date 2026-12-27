@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
 
-import { parse, schema } from "@lydie/markdown";
-import { hostedSchema } from "@lydie/markdown/hosted-schema";
 import type { Node as PMNode, Slice } from "prosemirror-model";
 
+import { parse } from "../../test/markdown";
 import { expectInStep, open, preset } from "../../test/open";
-import { lydiePreset, standardSchema } from "../index";
+import { testSchema as schema } from "../../test/schema";
+import { standardPreset, standardSchema } from "../index";
 import { htmlClipboard, readHTML, writeHTML } from "./index";
 
 // One line per block, indented by depth; marks wrap their text as <mark>…</mark>.
@@ -194,39 +194,6 @@ bun <span class="pl-c1">test</span></pre></div>
   });
 });
 
-test("what the writer writes the reader reads back as the same document", () => {
-  const doc = parse(`# Title
-
-Some **bold**, *italic*, ~~gone~~, \`code\`, ==marked== and [a link](https://a.co).\\
-Next line
-
-- one
-  - nested
-- two
-
-3. three
-
-- [x] done
-- [ ] todo
-
-> quoted
-
-\`\`\`ts
-let a = 1;
-\`\`\`
-
----
-
-| A | B |
-| :-- | --: |
-| c | d |
-
-![alt](https://a.co/i.png)
-`).doc;
-  const html = writeHTML(doc.content);
-  expect(readHTML(html, schema).content.toJSON()).toEqual(doc.content.toJSON());
-});
-
 test("copy gives HTML other apps read, with the hook", () => {
   const { session, view } = open("**Hi** there\n", { ...preset, ...htmlClipboard(schema) });
   const first = view.blocks[0]!.key;
@@ -370,26 +337,9 @@ describe("tables", () => {
     ]);
   });
 
-  test("a hosted page's cell holds the blocks", () => {
-    const read = outline(readHTML(html, hostedSchema));
-    expect(read.slice(4, 7)).toEqual([
-      "    tableCell",
-      "      paragraph one",
-      "      paragraph two",
-    ]);
-    expect(read.slice(-6)).toEqual([
-      "    tableCell",
-      "      bulletList",
-      "        listItem",
-      "          paragraph x",
-      "        listItem",
-      "          paragraph y",
-    ]);
-  });
-
   test("copied cells are tabs and lines as plain text", () => {
     const { session, view } = open("| A | B |\n| --- | --- |\n| c | d |\n", {
-      ...lydiePreset(schema, { mac: true, tables: "grid" }),
+      ...standardPreset(schema, { mac: true, tables: "grid" }),
       ...htmlClipboard(schema),
     });
     const key = (text: string) => view.blocks.find((block) => block.text === text)!.key;
@@ -438,38 +388,3 @@ Two
 
 <div>raw</div>
 `;
-
-test("Lydie's own blocks and links survive the clipboard, in both schemas' forms", () => {
-  const { doc } = parse(OWN);
-  const types = new Set<string>();
-  doc.descendants((node) => void types.add(node.type.name));
-  for (const name of ["callout", "wikiLink", "embed", "mathInline", "mathBlock", "directive"])
-    expect(types).toContain(name);
-  for (const name of ["footnoteReference", "footnoteDefinition", "column", "rawBlock", "rawInline"])
-    expect(types).toContain(name);
-  const html = writeHTML(doc.content);
-  expect(readHTML(html, schema).content.toJSON()).toEqual(doc.content.toJSON());
-  const folds: unknown[] = [];
-  readHTML(html, hostedSchema).content.descendants((node) => {
-    if (node.type.name === "callout") folds.push(node.attrs.fold);
-  });
-  expect(folds).toEqual(["closed", "open"]);
-});
-
-// What the web editor's own serializer (@lydie/editor) puts on the clipboard.
-test("the web editor's clipboard is read as what it was", () => {
-  const html = `<div data-kind="tip" data-title="T" data-fold="closed" data-type="callout" data-folded="true"><div data-callout-title="" contenteditable="false">T</div><div data-callout-content=""><p>in</p></div></div><p><code><mark>a</mark></code><a data-target="Note" data-heading="H" data-alias="al" data-type="wiki-link">al</a><sup data-label="1" data-type="footnote-reference"></sup><span data-type="math-inline">a^2</span><span data-type="raw-inline">&lt;br&gt;</span></p><div data-target="Note" data-block-id="b" data-type="embed"><span>![[Note#^b]]</span></div><ul data-type="taskList"><li data-checked="true" data-type="taskItem"><label><input type="checkbox" checked="checked"><span></span></label><div><p>t</p></div></li></ul><table style="width: 120px;"><colgroup><col style="width: 120px;"></colgroup><tbody><tr><th colwidth="120" style="text-align: right;"><p>h</p></th></tr></tbody></table>`;
-  expect(outline(readHTML(html, schema))).toEqual([
-    "callout(kind=tip,fold=-)",
-    "  paragraph in",
-    "paragraph <code><highlight>a</highlight></code>{wikiLink}{footnoteReference}{mathInline}{rawInline}",
-    "embed(target=Note,blockId=b)",
-    "taskList",
-    "  taskItem(checked=true)",
-    "    paragraph t",
-    "table",
-    "  tableRow",
-    "    tableHeader(colwidth=120,align=right)",
-    "      paragraph h",
-  ]);
-});

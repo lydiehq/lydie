@@ -1,11 +1,11 @@
 import { expect, test } from "bun:test";
 
-import { schema } from "@lydie/markdown";
 import { Fragment } from "prosemirror-model";
 
+import { testSchema as schema } from "../test/schema";
 import { topLevelChanges } from "./changes";
 
-const p = (text: string) => schema.nodes.paragraph.create(null, schema.text(text));
+const p = (text: string) => schema.nodes.paragraph!.create(null, schema.text(text));
 
 // Edits in several places between two saves: a block put in, one changed, one taken out.
 test("separate edits are separate replacements, each in the earlier document's indexes", () => {

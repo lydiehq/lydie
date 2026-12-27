@@ -1,0 +1,99 @@
+import { expect, test } from "bun:test";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+
+import { parse, schema } from "@lydie/markdown";
+import { hostedSchema } from "@lydie/markdown/hosted-schema";
+import type { Update } from "@lydie/plume";
+import { createCollabHost } from "@lydie/plume-yjs/host";
+import type { YjsOutput } from "@lydie/plume-yjs/host";
+import {
+  bindingSuite,
+  decodeBase64,
+  Embedder,
+  hostSuite,
+  structure,
+} from "@lydie/plume-yjs/testing";
+import { prosemirrorToYXmlFragment } from "@tiptap/y-tiptap";
+import * as Y from "yjs";
+
+import { lydiePreset } from "./index";
+
+const FIXTURES = join(import.meta.dir, "../../markdown/fixtures/ofm");
+const docs = Object.fromEntries(
+  readdirSync(FIXTURES)
+    .filter((name) => name.endsWith(".md"))
+    .map((name) => [name.slice(0, -3), parse(readFileSync(join(FIXTURES, name), "utf8")).doc]),
+);
+const preset = lydiePreset(schema, { mac: true, tables: "grid", fold: "editor" });
+const setup = {
+  schema,
+  preset: lydiePreset(schema, { mac: true }),
+  grid: preset,
+  parse,
+  docs,
+  edited: ["lists", "callouts", "obsidian-note", "columns", "headings"],
+};
+
+bindingSuite(setup);
+hostSuite(setup);
+
+function markdown(text: string) {
+  const app = new Y.Doc();
+  prosemirrorToYXmlFragment(parse(text).doc, app.getXmlFragment("default"));
+  return app;
+}
+const open = (app: Y.Doc) => new Embedder(createCollabHost({ schema, preset }), app);
+const content = (doc: Y.Doc) => structure(doc.getXmlFragment("default"));
+const texts = (embedder: Embedder) => embedder.view.blocks.map((block) => block.text);
+const caretIn = (embedder: Embedder, text: string, offset: number) => {
+  const block = embedder.view.blocks.find((shown) => shown.text === text)!.key;
+  embedder.view.send({ type: "select", anchor: { block, offset }, head: { block, offset } });
+};
+const element = (
+  name: string,
+  attrs: Record<string, unknown>,
+  ...children: (Y.XmlElement | Y.XmlText)[]
+) => {
+  const made = new Y.XmlElement(name);
+  for (const key in attrs) made.setAttribute(key, attrs[key] as string);
+  made.insert(0, children);
+  return made;
+};
+
+test("a page as the web editor writes it is edited with the hosted schema, and only read with Markdown's", () => {
+  const app = markdown("before\n\n| A |\n| --- |\n| c |\n");
+  const fragment = app.getXmlFragment("default");
+  fragment.insert(1, [element("image", { src: "https://a.co/i.png" })]);
+  const table = fragment.get(2) as Y.XmlElement;
+  const last = (table.get(1) as Y.XmlElement).get(0) as Y.XmlElement;
+  last.insert(1, [element("paragraph", {}, new Y.XmlText("second"))]);
+  expect(open(app).opened.editable).toBe(false);
+
+  const using = lydiePreset(hostedSchema, { mac: true, tables: "grid", fold: "editor" });
+  const engine = new Embedder(createCollabHost({ schema: hostedSchema, preset: using }), app);
+  expect(engine.opened.reason).toBeNull();
+  caretIn(engine, "second", 6);
+  engine.view.type("!");
+  caretIn(engine, "before", 0);
+  engine.view.type("Is ");
+  expect(engine.differences()).toBeNull();
+  expect(texts(engine).filter(Boolean)).toEqual(["Is before", "\uFFFC", "A", "c", "second!"]);
+  expect(JSON.stringify(content(app))).toContain("https://a.co/i.png");
+});
+
+test("a fold a find opened, then gone into, opens for everyone, and undo leaves it", () => {
+  const app = markdown("a\n\n> [!note]- Closed\n> hidden\n\nend\n");
+  const engine = open(app);
+  const { host, id } = engine;
+  const callout = () => app.getXmlFragment("default").get(1) as Y.XmlElement;
+  const quiet = JSON.parse(host.find(id, JSON.stringify({ query: "hidden" }))) as YjsOutput;
+  expect(quiet.yjs).toEqual([]);
+  const chosen = JSON.parse(
+    host.find(id, JSON.stringify({ close: true, select: true })),
+  ) as Update & YjsOutput;
+  expect(chosen.yjs).toHaveLength(1);
+  for (const update of chosen.yjs) Y.applyUpdate(app, decodeBase64(update));
+  expect(callout().getAttribute("fold")).toBe("+");
+  expect(chosen.format.canUndo).toBe(false);
+});

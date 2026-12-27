@@ -1,11 +1,10 @@
-import { parse, schema } from "@lydie/markdown";
-import { lydiePreset } from "@lydie/plume";
+import { standardPreset } from "@lydie/plume";
 import type { FormatState } from "@lydie/plume";
+import { SAMPLE } from "@lydie/plume/demo/sample";
+import { parse } from "@lydie/plume/testing/markdown";
+import { testSchema as schema } from "@lydie/plume/testing/schema";
 import { Plugin } from "prosemirror-state";
 
-// The sample both demos open. Demo files reach across packages by path: they are no package's
-// API, and plume-web itself depends on neither the demo nor plume-yjs.
-import { SAMPLE } from "../../plume/demo/sample";
 import { createEditor, formatState } from "../src/index";
 import { openPair } from "./pair";
 
@@ -35,7 +34,7 @@ const BUTTONS: {
   { label: "Redo", name: "redo" },
 ];
 
-const preset = lydiePreset(schema, { tables: "grid" });
+const preset = standardPreset(schema, { tables: "grid" });
 const pair = new URLSearchParams(location.search).has("pair");
 document.querySelector<HTMLAnchorElement>("#mode")!.href = pair ? "?" : "?pair";
 document.querySelector<HTMLAnchorElement>("#mode")!.textContent = pair

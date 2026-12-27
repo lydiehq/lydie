@@ -2,9 +2,9 @@
 // `preciseTime`. This file imports yjs itself, so the globals come first here too.
 import "../src/globals";
 
-import { hostedSchema as schema } from "@lydie/markdown/hosted-schema";
-import { createHost, lydiePreset } from "@lydie/plume";
+import { createHost, standardPreset } from "@lydie/plume";
 import { htmlClipboard } from "@lydie/plume/html";
+import { testSchema as schema } from "@lydie/plume/testing/schema";
 import type { Node as PMNode, Schema } from "prosemirror-model";
 import * as Y from "yjs";
 
@@ -20,7 +20,7 @@ type PageJSON = { type: string; content?: unknown[] };
 const root = globalThis as unknown as { arguments: string[]; PAGE: PageJSON };
 
 const preset = {
-  ...lydiePreset(schema, { mac: true, tables: "grid", fold: "editor" }),
+  ...standardPreset(schema, { mac: true, tables: "grid" }),
   ...htmlClipboard(schema),
 };
 const own = { schema: schema as Schema, preset };
@@ -153,8 +153,8 @@ function measure(name: string, times: number, run: (index: number) => void) {
 function open(size: number) {
   const line = "The quick brown fox jumps over the lazy dog and keeps on running. ";
   const paragraph = (index: number) =>
-    schema.nodes.paragraph.create(null, schema.text(line + String(index)));
-  const doc = schema.nodes.doc.create(
+    schema.nodes.paragraph!.create(null, schema.text(line + String(index)));
+  const doc = schema.nodes.doc!.create(
     null,
     Array.from({ length: size }, (_, at) => paragraph(at)),
   );
@@ -182,9 +182,9 @@ function bench() {
   const sentence = "The quick brown fox jumps over the lazy dog and keeps on running. ";
   for (const size of [1500, 10_000]) open(size);
   const blocks = Array.from({ length: 5000 }, (_, index) =>
-    n.paragraph.create(null, schema.text(sentence + String(index))),
+    n.paragraph!.create(null, schema.text(sentence + String(index))),
   );
-  const doc = n.doc.create(null, blocks);
+  const doc = n.doc!.create(null, blocks);
   const app = page(doc);
   const state = encodeBase64(Y.encodeStateAsUpdate(app));
   const v2 = encodeBase64(Y.encodeStateAsUpdateV2(app));

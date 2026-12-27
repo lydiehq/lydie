@@ -1,9 +1,12 @@
 import { Fragment } from "prosemirror-model";
 import type { Node as PMNode, Schema } from "prosemirror-model";
 
+import { isRow } from "./grid";
+import { namesOf } from "./names";
+
 // The text of `blocks` on one line of inline content, a line break between blocks: for a place
 // that holds a single paragraph, such as a cell of a Markdown table.
-export function asOneLine(blocks: Fragment, schema: Schema, lineBreak = "hardBreak"): Fragment {
+export function asOneLine(blocks: Fragment, schema: Schema): Fragment {
   const lines: Fragment[] = [];
   const add = (node: PMNode) => {
     if (node.isTextblock) {
@@ -12,7 +15,7 @@ export function asOneLine(blocks: Fragment, schema: Schema, lineBreak = "hardBre
     else node.forEach(add);
   };
   blocks.forEach(add);
-  const type = schema.nodes[lineBreak];
+  const type = namesOf(schema).type(schema, "lineBreak");
   let line = Fragment.empty;
   for (const next of lines) {
     if (line.size) line = line.append(Fragment.from(type ? type.create() : schema.text(" ")));
@@ -27,8 +30,6 @@ export function plainText(content: Fragment, object: string): string {
   const lines: string[] = [];
   let inline = "";
   const text = (node: PMNode) => node.textBetween(0, node.content.size, " ", object);
-  const isRow = (node: PMNode) =>
-    node.type.spec.tableRole === "row" || node.type.name === "tableRow";
   const add = (node: PMNode) => {
     if (isRow(node)) {
       const cells: string[] = [];

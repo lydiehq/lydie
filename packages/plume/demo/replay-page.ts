@@ -5,12 +5,13 @@ import { Step } from "prosemirror-transform";
 
 import type { Block, Request, Update } from "../src/index";
 import { Ordinals, sessionFor } from "../test/conformance";
-import type { ConformanceScript, Expected } from "../test/conformance";
+import type { ConformanceScript, Expected, Suite } from "../test/conformance";
 import { DomView, readText } from "./view";
 
 type Recorded = ConformanceScript;
 
-export function installReplay(editor: HTMLElement) {
+export function installReplay(suite: Suite) {
+  const editor = document.querySelector<HTMLElement>("#editor")!;
   let view: DomView | null = null;
   let session: ReturnType<typeof sessionFor> | null = null;
   let ids = new Ordinals();
@@ -89,7 +90,7 @@ export function installReplay(editor: HTMLElement) {
       ids = new Ordinals();
       held = new Map();
       last = null;
-      session = sessionFor(script, script.doc);
+      session = sessionFor(suite, script, script.doc);
       view = new DomView(editor, session, ({ update }) => {
         last = update;
         requests.push(...update.requests);

@@ -12,24 +12,18 @@ export { childStart } from "./fast-index";
 export type { DecorationSpec } from "./decorations";
 export { editNatively } from "./patch";
 export { highlightCode, standardPreset } from "./preset";
-export { CellSelection, gridTables } from "./grid";
+export { standardBehaviour, standardDefinition } from "./standard";
+export { fitDefinition, loadDefinition, schemaJSON } from "./definition/load";
+export type { Behaviour, Loaded, LoadOptions } from "./definition/load";
+export { PlumeDefinitionError } from "./definition/errors";
+export type { Issue } from "./definition/errors";
+export type { Definition } from "./definition/format";
+export { CellSelection } from "./grid";
 export type { PresetOptions } from "./preset";
 export { REQUEST, request } from "./requests";
-export { lydiePreset } from "./lydie";
-export type { LydiePresetOptions } from "./lydie";
-export {
-  canTurnInto,
-  canTurnRangeInto,
-  turnInto,
-  TURN_INTO_TYPES,
-  turnIntoTargets,
-  turnIntoTypeOf,
-} from "./lydie/turn-into";
-export type { TurnIntoType } from "./lydie/turn-into";
-export type { FoldForm } from "./lydie/toggles";
+export type { TurnIntoType } from "./commands/turn-into";
 export { BlockSelection, blocksBetween } from "./block-selection";
-export { isImageTarget } from "./lydie/images";
-export type { SelectedBlocks } from "./lydie/keys";
+export type { SelectedBlocks } from "./commands/keys";
 export {
   firesOnReturn,
   INPUT_RULE,

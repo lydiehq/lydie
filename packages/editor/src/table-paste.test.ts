@@ -1,7 +1,8 @@
 import { afterEach, expect, test } from "bun:test";
 
 import { importDoc, parse, schema } from "@lydie/markdown";
-import { CellSelection as PlumeCells, lydiePreset, Session } from "@lydie/plume";
+import { CellSelection as PlumeCells, Session } from "@lydie/plume";
+import { lydiePreset } from "@lydie/plume-lydie";
 import { Editor } from "@tiptap/core";
 import { Slice } from "@tiptap/pm/model";
 import type { Node as PMNode } from "@tiptap/pm/model";

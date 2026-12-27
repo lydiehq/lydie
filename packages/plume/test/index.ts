@@ -1,2 +1,15 @@
 export { ReferenceView } from "./view";
-export { expectInStep, find, open, preset } from "./open";
+export { expectInStep, find, opener } from "./open";
+export { fileName, Ordinals, record, sessionFor, STANDARD } from "./conformance";
+export type {
+  AuthoredScript,
+  ConformanceScript,
+  ConformanceStep,
+  Expected,
+  Suite,
+} from "./conformance";
+export { BASE } from "./conformance-scripts";
+export type { Base } from "./conformance-scripts";
+export { writeRecordings } from "./write-recordings";
+export { expectRecordings } from "./recordings";
+export { writeDocuments } from "./write-documents";

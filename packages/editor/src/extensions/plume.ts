@@ -1,5 +1,6 @@
-import { firesOnReturn, lydiePreset, normalizeKey } from "@lydie/plume";
+import { firesOnReturn, normalizeKey } from "@lydie/plume";
 import type { FormatState, Preset, Request, SelectedBlocks } from "@lydie/plume";
+import { lydiePreset } from "@lydie/plume-lydie";
 import { formatState, keyNames, plumeKey, plumePlugins, runCommand } from "@lydie/plume-web";
 import { Extension, isMacOS } from "@tiptap/core";
 import type { AnyExtension, CommandProps, Editor } from "@tiptap/core";
@@ -41,7 +42,7 @@ const editorBlocks: SelectedBlocks = {
 
 const lastCell = (table: ProseMirrorNode) => table.lastChild!.lastChild!;
 
-// Lydie's editing behaviour as Plume defines it for every surface (@lydie/plume), written in this
+// Lydie's editing behaviour as every surface has it (@lydie/plume-lydie), written in this
 // schema's form ("open"/"closed" folds), run inside this editor's view by @lydie/plume-web.
 export function editorPreset(schema: Schema): Preset {
   return lydiePreset(schema, { fold: "editor", mac: isMacOS(), blocks: editorBlocks });

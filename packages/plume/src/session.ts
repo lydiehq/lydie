@@ -159,6 +159,10 @@ export class Session {
     this.reported = doc;
   }
 
+  get definitions(): Definitions {
+    return this.config.definitions;
+  }
+
   get editable(): boolean {
     return this.canEdit;
   }

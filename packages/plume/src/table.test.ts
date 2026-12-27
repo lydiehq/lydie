@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
 
-import { parse, save } from "@lydie/markdown";
 import { Schema } from "prosemirror-model";
 
+import { parse } from "../test/markdown";
 import { expectInStep, open } from "../test/open";
 import { ReferenceView } from "../test/view";
 import { standardPreset } from "./preset";
@@ -28,9 +28,6 @@ test("a cell edited on its own changes that cell alone, in one undo step", () =>
     ["1", "two"],
   ]);
   expect(view.blocks[0]!.key).toBe(table.key);
-  expect(save({ original: parse(markdown), doc: session.state.doc.toJSON() }).source).toBe(
-    "| A | B |\n| --- | --- |\n| 1 | two |\n",
-  );
   expectInStep(session, view);
 
   view.send({ type: "command", name: "undo" });

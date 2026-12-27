@@ -6,7 +6,8 @@ JavaScriptCore, Hermes and QuickJS. Licence: MIT. Working name: it becomes its o
 once adapters prove it. The specification is "Spec: Plume, ProseMirror state drawn natively on
 every surface" in the Lydie workspace.
 
-Read next: `README.md` (what it is, a session, a host, writing an adapter, commands),
+Read next: `README.md` (what it is, a session, a host, writing an adapter, commands), `SPEC.md` (the
+definition format and every built-in),
 `conformance/README.md` (the recordings every adapter replays), `DESIGN-nested.md` (tables as
 grids of blocks), `native/ios/README.md` (the iOS adapter).
 
@@ -14,7 +15,9 @@ grids of blocks), `native/ios/README.md` (the iOS adapter).
 
 ProseMirror's own packages only: `prosemirror-model`, `-transform`, `-state`, `-commands`,
 `-history`, `-schema-list`. Never `prosemirror-view`, `-keymap` or `-inputrules` (they need the
-DOM), never TipTap. `@lydie/markdown` in tests and the demo only (Lydie's schema and fixtures).
+DOM), never TipTap. Zod in `src/definition/schema.ts` alone, which no phone bundle loads. Nothing of
+Lydie's, tests included (`bun run check:boundaries`, rule e): tests write documents with
+`test/markdown.ts` on `test/schema.ts`, and what needs Lydie's blocks is in `packages/plume-lydie`.
 
 ## Rules
 
@@ -48,10 +51,13 @@ DOM), never TipTap. `@lydie/markdown` in tests and the demo only (Lydie's schema
   through `update` or `toPoint`, which make the rest.
 - Decorations change only the blocks they are on, and only those in the part an update touched
   are cut again (`Decorations.sync`).
-- Presets go by node and mark names and leave out what a schema lacks: `standardPreset` by
-  TipTap's StarterKit, `lydiePreset` adds Lydie's nodes. Where the preset and the web editor
-  (TipTap) differ, the preset does what the web did; `packages/editor`'s tests and plume-web's
-  conformance test hold it to that.
+- Behaviour is data. An app's blocks, rules, commands and keys are a definition; what they name is in
+  `src/definition/registry.ts`, which is closed. A new built-in goes there with its parameters, in
+  `SPEC.md` (a test looks for it), and in the version of the format once it is released. No callbacks.
+- Built-ins find nodes and marks by role (`Names` in `src/names.ts`), never by a literal name. The test
+  that renames every node replays the recordings to hold this. Code without a definition at hand
+  (selections, clipboard) asks `namesOf(schema)`.
+- Where a built-in and TipTap differ, it does what TipTap did, unless a recording says otherwise.
 - What a session emits is deterministic (keys, request ids): recordings are compared across
   engines.
 - New behaviour goes through the reference view and `expectInStep`; a change to what a view
@@ -63,8 +69,7 @@ DOM), never TipTap. `@lydie/markdown` in tests and the demo only (Lydie's schema
   `dispatch(intent)` → `Update`, `transact(tr)` (a change from elsewhere; subscribers get its
   Update), `subscribe`, `afterDispatch`, `setDecorations(group, inputs)` and `decorations`,
   `find(request)`, `quote(range?)`, `snapshot(first?)` and `more(count?)`,
-  `changes()` (the top-level replacements since the last call, for saving; `@lydie/markdown`'s
-  `saveChanges` takes them), `copy(range?)`, `can(name, args?)`, `state`, `blocks`. During a
+  `changes()` (the top-level replacements since the last call, for saving), `copy(range?)`, `can(name, args?)`, `state`, `blocks`. During a
   dispatch, `transact` and `setDecorations` send nothing: their change arrives in that Update.
 - `editable: false` (or `setEditable(false)`): the person selects and copies; whatever they do
   that would change the document is refused (`handled: false`, typed text put back), plugins'
@@ -74,22 +79,21 @@ DOM), never TipTap. `@lydie/markdown` in tests and the demo only (Lydie's schema
   (`bun run bundle` → `dist/plume.js`, `globalThis.Plume`); its default preset reads and writes
   clipboard HTML. `open` takes `editable`. `createHostParts` is the host with its table of
   sessions, for `@lydie/plume-yjs/host`. `standardSchema` is what a host gets when it sends no schema.
-- `standardPreset(schema, options)`, `lydiePreset(schema, options)`: block definitions, keymap,
-  commands, input rules, plugins, paste. Options: `mac`; `tables: "object"` (default: a table is
-  one object, cells change through `editCell`) or `"grid"` (cells are containers;
-  `gridTables(preset)` does it to any preset, `CellSelection` is its selection); for a host that
-  runs the preset in its own editor, `fold: "editor"` and `blocks` (`SelectedBlocks`: a
-  selection of whole blocks of its own, besides `BlockSelection`). `@lydie/plume/lydie` has what
-  such a host's views share with the preset: labels, `parseWikiLink`, `closedEnds`, `headingAsLine`.
+- `loadDefinition(definition, { schema?, mac?, blocks? })` → `{ schema, preset }`; on a schema given, what it
+  lacks is left out. `fitDefinition(definition, schema)`: the document for that schema.
+  `standardDefinition()`, and `standardPreset(schema, { mac?, tables? })`: `tables: "object"` (default: a
+  table is one object, cells change through `editCell`) or `"grid"` (`withGrid` in `./build` does it to any
+  definition). `blocks` (`SelectedBlocks`) is a host's own selection of whole blocks.
+- `./definition` has `parseDefinition`, `loadDocument` and `definitionSchema` (Zod); `./build` the helpers to write
+  definitions in TypeScript; `./commands` the parts of built-ins a host's own views call.
 - A `Preset`/`SessionConfig` may have `paste(state, clip)`, `parseHTML(html)` and
   `toHTML(slice)`. `@lydie/plume/html` (a separate entry, so a host with a DOM does not load it)
-  has `htmlClipboard(schema)`, `readHTML`, `writeHTML`: clipboard HTML without a DOM, by node and
-  mark names. `html/lydie.ts` writes and reads Lydie's own nodes as @lydie/editor's `renderHTML`
-  has them; `clipboard-html.test.ts` there compares the two.
+  has `htmlClipboard(schema, definition?)`, `readHTML`, `writeHTML`: clipboard HTML without a DOM, by role,
+  and an app's own nodes by their `html`.
 - Commands ask the host through `Update.requests` (`request(tr, ...)`); one with an `id` is
   answered by the command `respond`.
 - For plume-web, which runs the preset inside prosemirror-view: `runInputRules`, `undoInputRule`,
-  `firesOnReturn`, `pasteText`, `formatState`, `normalizeKey`, the turn-into functions, `named`.
+  `firesOnReturn`, `pasteText`, `formatState`, `normalizeKey`, `named`.
 - `TextModel`, `BlockSelection`, `editNatively`, `topLevelChanges`, the input-rule builders
   (`textblockTypeRule`, `wrappingRule`, `markRule`; each its own undo step, taken back by a
   Backspace right after it), and the protocol's types.
@@ -100,8 +104,11 @@ DOM), never TipTap. `@lydie/markdown` in tests and the demo only (Lydie's schema
   `ReferenceView` (`test/view.ts`, an adapter without a text view that throws when a patch does
   not fit what it holds) and `expectInStep` (`test/open.ts`: the view, the incremental model and
   a model built fresh agree). The random-editing test in `src/session.test.ts` runs them over
-  @lydie/markdown's fixtures, with a grid table and `changes()` checked as it goes.
-- `src/conformance.test.ts` fails when `conformance/*.json` no longer matches the engine.
+  `test/samples.ts`, with a grid table and `changes()` checked as it goes.
+- `src/conformance.test.ts` fails when `conformance/*.json` no longer matches the engine
+  (`bun run conformance`), `src/definition/definition.test.ts` when `definitions/` does not match the builders
+  (`bun run definitions`). An app records its own scripts with the same runner: a `Suite` for `record` and
+  `writeRecordings`.
   `bun demo/replay.ts` replays the recordings through the demo's adapter in headless Chromium.
 - `bun run demo` (port 4320): a browser stand-in for a native view, no prosemirror-view.
 - The bench and the bundle shell out (`jsc`, `Bun.build`) and are never run by the tests.

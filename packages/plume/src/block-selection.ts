@@ -3,6 +3,8 @@ import { NodeSelection, Selection, TextSelection } from "prosemirror-state";
 import type { Command, EditorState, SelectionBookmark } from "prosemirror-state";
 import type { Mappable } from "prosemirror-transform";
 
+import { namesOf } from "./names";
+
 // Whole sibling blocks, from the anchor block to the head block (positions before each), as
 // Notion selects them: Escape on a block, then Shift-Arrow. It draws no caret and no text
 // highlight; views tint the blocks (`SelectionRange.blocks`).
@@ -63,7 +65,12 @@ export class BlockSelection extends Selection {
     for (;;) {
       if (!range || doc.nodeAt(range.from)!.nodeSize !== range.to - range.from) break;
       const $block = doc.resolve(range.from);
-      if ($block.depth === 0 || $block.index() !== 0 || !ITEMS.has($block.parent.type.name)) break;
+      if (
+        $block.depth === 0 ||
+        $block.index() !== 0 ||
+        !namesOf(doc.type.schema).isItem($block.parent)
+      )
+        break;
       range = { from: $block.before(), to: $block.after() };
     }
     return range && BlockSelection.create(doc, range.from, range.to, a > b);
@@ -88,18 +95,16 @@ const bookmark = (from: number, to: number, backward: boolean): SelectionBookmar
 
 type Range = { from: number; to: number };
 
-const ITEMS = new Set(["listItem", "taskItem"]);
-const LISTS = new Set(["bulletList", "orderedList", "taskList"]);
-const GRID = new Set(["table", "tableRow", "tableCell", "tableHeader", "columnList"]);
-
 // Rows, cells and columns are not blocks of their own: a range among them stands for the block
 // they are in. So does a nested list alone, which is its item's.
 function liftable($pos: ResolvedPos, depth: number) {
   if (depth === 0) return false;
   const parent = $pos.node(depth);
-  if (parent.type.spec.tableRole || GRID.has(parent.type.name)) return true;
+  const names = namesOf(parent.type.schema);
+  if (parent.type.spec.tableRole || names.isTablePart(parent) || names.is(parent, "columnList"))
+    return true;
   const self = depth < $pos.depth ? $pos.node(depth + 1) : null;
-  return Boolean(self && LISTS.has(self.type.name) && !LISTS.has(parent.type.name));
+  return Boolean(self && names.isList(self) && !names.isList(parent));
 }
 
 // The sibling blocks that cover the document from `a` to `b`.

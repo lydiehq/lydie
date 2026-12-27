@@ -6,8 +6,8 @@ web editor (TipTap through `@tiptap/y-tiptap`), live. No view, no DOM, no Node. 
 ## May depend on
 
 `@lydie/plume`, `yjs`, `lib0`, `prosemirror-model`, `-state`, `-transform`. Never
-`prosemirror-view` or TipTap at runtime. `@tiptap/y-tiptap`, `y-protocols` and `@lydie/markdown`
-in tests only.
+`prosemirror-view` or TipTap at runtime. `@tiptap/y-tiptap` and `y-protocols`
+in tests only. Nothing of Lydie's, tests included.
 
 ## Rules
 
@@ -76,23 +76,8 @@ mac?, editable?, focused? (false), first?, placeholder? }` → `{ id, ...snapsho
   awareness update that says this person left.
 - `changes(id)` is null for these pages: the server makes their Markdown.
 
-A hosted page's document has the web editor's schema, a folder page's Markdown's; with the wrong
-one, a page with an image opens read-only. An app with both kinds makes a host for each:
-
-```ts
-import { schema } from "@lydie/markdown";
-import { hostedSchema } from "@lydie/markdown/hosted-schema";
-
-const own = (schema: Schema, options: LydiePresetOptions) => ({
-  schema,
-  preset: {
-    ...lydiePreset(schema, { tables: "grid", mac: true, ...options }),
-    ...htmlClipboard(schema),
-  },
-});
-const folder = createHost(own(schema, {})); // `open`; folds are "+" and "-"
-const hosted = createCollabHost(own(hostedSchema, { fold: "editor" })); // `openYjs`
-```
+The preset's schema must be the one the document was written with; with another, a page that has something
+it lacks opens read-only. An app with two kinds of page makes a host for each.
 
 ### Required globals
 
@@ -106,10 +91,11 @@ const hosted = createCollabHost(own(hostedSchema, { fold: "editor" })); // `open
 
 ## Tests
 
-`src/binding.test.ts` runs the binding against y-tiptap's real sync and undo plugins on a second
-Y.Doc (`test/tiptap.ts`, no DOM), over @lydie/markdown's fixtures, with Plume's reference view in
+The suites (`test/binding-suite.ts`, `test/host-suite.ts`) take a schema, a preset and documents: `src/` runs
+them on Plume's own, `packages/plume-lydie` on Lydie's. The first runs the binding against y-tiptap's real sync and undo plugins on a second
+Y.Doc (`test/tiptap.ts`, no DOM), with Plume's reference view in
 step; an `exhaustive` session driven by the same edits must leave the same Yjs document.
-`src/host.test.ts` drives the host through JSON as an embedder does (`test/exchange.ts`).
+The second drives the host through JSON as an embedder does (`test/exchange.ts`).
 
 - `bun run smoke:jsc`: the bundled host in macOS's `jsc`, compilers off, every other global taken
   away: random edits both ways, batches, and the error without randomness.

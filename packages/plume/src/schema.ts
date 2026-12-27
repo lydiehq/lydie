@@ -1,8 +1,11 @@
 import { Schema } from "prosemirror-model";
 
+import type { SchemaJSON } from "./definition/format";
+
 // The nodes and marks of TipTap's StarterKit, with task lists and highlight: enough for a
 // host that has no schema of its own, and what `standardPreset` knows by name.
-export const standardSchema = new Schema({
+const STANDARD_SCHEMA = {
+  topNode: "doc",
   nodes: {
     doc: { content: "block+" },
     paragraph: { group: "block", content: "inline*" },
@@ -47,4 +50,8 @@ export const standardSchema = new Schema({
     highlight: {},
     code: {},
   },
-});
+} satisfies SchemaJSON;
+
+export const standardSchema = new Schema(
+  STANDARD_SCHEMA as ConstructorParameters<typeof Schema>[0],
+);

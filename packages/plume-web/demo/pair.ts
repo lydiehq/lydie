@@ -3,9 +3,12 @@
 // of adapter (the Plume demo's DomView: no prosemirror-view) over a session bound by plume-yjs;
 // the right pane is prosemirror-view with this package's preset and y-tiptap's plugins, as the
 // web editor has them.
-import { parse, schema } from "@lydie/markdown";
-import { lydiePreset } from "@lydie/plume";
+import { standardPreset } from "@lydie/plume";
+import { SAMPLE } from "@lydie/plume/demo/sample";
+import { DomView } from "@lydie/plume/demo/view";
 import { htmlClipboard } from "@lydie/plume/html";
+import { parse } from "@lydie/plume/testing/markdown";
+import { testSchema as schema } from "@lydie/plume/testing/schema";
 import {
   prosemirrorToYXmlFragment,
   yCursorPlugin,
@@ -17,8 +20,6 @@ import { applyAwarenessUpdate, Awareness, encodeAwarenessUpdate } from "y-protoc
 import * as Y from "yjs";
 
 import { collaborate } from "../../plume-yjs/src/index";
-import { SAMPLE } from "../../plume/demo/sample";
-import { DomView } from "../../plume/demo/view";
 import { createEditor } from "../src/index";
 import type { Editor } from "../src/index";
 
@@ -62,7 +63,7 @@ export function openPair(native: HTMLElement, web: HTMLElement, plugins: Plugin[
   }
 
   const mac = /Mac|iPhone|iPad/.test(navigator.platform);
-  const preset = lydiePreset(schema, { mac, tables: "grid" });
+  const preset = standardPreset(schema, { mac, tables: "grid" });
   const { session } = collaborate(
     { ...preset, ...htmlClipboard(schema), schema, mac },
     phoneDoc.getXmlFragment("default"),

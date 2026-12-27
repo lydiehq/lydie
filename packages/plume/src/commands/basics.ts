@@ -1,0 +1,107 @@
+import type { Attrs, MarkType, NodeType } from "prosemirror-model";
+import { NodeSelection, Selection, TextSelection } from "prosemirror-state";
+import type { Command, EditorState, Transaction } from "prosemirror-state";
+
+// TipTap's keepMarks on Return: the new line types with the marks the caret had, but a link's
+// (its `keepOnSplit: false`), which the web's schema makes inclusive and Markdown's does not.
+export function keepingMarks(command: Command, link: string | undefined): Command {
+  return (state, dispatch, view) => {
+    const { storedMarks, selection } = state;
+    const marks = storedMarks ?? (selection.$to.parentOffset ? selection.$from.marks() : null);
+    if (!marks || !dispatch) return command(state, dispatch, view);
+    const kept = marks.filter(
+      (mark) => mark.type.name !== link && mark.type.spec.inclusive !== false,
+    );
+    return command(state, (tr) => dispatch(tr.ensureMarks(kept)), view);
+  };
+}
+
+// TipTap's deleteCurrentNode, in its Delete: an empty block goes as a whole.
+export const deleteCurrentNode: Command = (state, dispatch) => {
+  const { $anchor } = state.selection;
+  const current = $anchor.parent;
+  if (current.content.size > 0) return false;
+  for (let depth = $anchor.depth; depth > 0; depth--) {
+    if ($anchor.node(depth).type !== current.type) continue;
+    dispatch?.(state.tr.delete($anchor.before(depth), $anchor.after(depth)));
+    return true;
+  }
+  return false;
+};
+
+export function sameAttrs(attrs: Record<string, unknown>, wanted: Record<string, unknown>) {
+  for (const name in wanted) if (attrs[name] !== wanted[name]) return false;
+  return true;
+}
+
+// ProseMirror's mark and block-type checks walk the document's top level from the start
+// (`nodesBetween`), and resolve the position before the block afresh. For a selection inside
+// one textblock the answer follows from the selection alone; `check` gives it, or null when it
+// cannot. Running the command is ProseMirror's.
+export function checkedLocally(
+  command: Command,
+  check: (state: EditorState) => boolean | null,
+): Command {
+  return (state, dispatch, view) => {
+    if (!dispatch) {
+      const answer = check(state);
+      if (answer !== null) return answer;
+    }
+    return command(state, dispatch, view);
+  };
+}
+
+function inOneTextblock(state: EditorState) {
+  const { $from, $to } = state.selection;
+  return (
+    state.selection.ranges.length === 1 &&
+    $from.depth > 0 &&
+    $from.parent.isTextblock &&
+    $from.sameParent($to)
+  );
+}
+
+// The caret after the block the last step put in, in the block that follows or in a new line.
+export function caretAfterBlock(tr: Transaction): Transaction {
+  // Right after what went in, as TipTap's insertContent leaves the selection.
+  let end = tr.doc.content.size;
+  tr.steps[tr.steps.length - 1]!.getMap().forEach((_from, _to, _newFrom, newTo) => (end = newTo));
+  const { $to } = Selection.near(tr.doc.resolve(end), -1);
+  const after = $to.nodeAfter;
+  if ($to.parent.isTextblock) return tr.setSelection(TextSelection.create(tr.doc, $to.pos));
+  if (after?.isTextblock) return tr.setSelection(TextSelection.create(tr.doc, $to.pos + 1));
+  if (after) return tr.setSelection(NodeSelection.create(tr.doc, $to.pos));
+  const line = $to.parent.type.contentMatch.defaultType?.create();
+  if (!line) return tr;
+  return tr.insert($to.pos, line).setSelection(TextSelection.create(tr.doc, $to.pos + 1));
+}
+
+// prosemirror-commands' `markApplies`, as `toggleMark` calls it.
+export function markApplies(state: EditorState, type: MarkType): boolean | null {
+  const { selection } = state;
+  if (selection.empty && !(selection as TextSelection).$cursor) return false;
+  if (!inOneTextblock(state)) return null;
+  const { $from, $to } = selection;
+  if ($from.parent.type.allowsMarkType(type)) return true;
+  let can = false;
+  $from.parent.nodesBetween($from.parentOffset, $to.parentOffset, (node) => {
+    if (can) return false;
+    can = node.inlineContent && node.type.allowsMarkType(type);
+  });
+  return can;
+}
+
+// prosemirror-commands' `setBlockType` check.
+export function blockTypeApplies(
+  state: EditorState,
+  type: NodeType,
+  attrs?: Attrs,
+): boolean | null {
+  if (!inOneTextblock(state)) return null;
+  const { $from } = state.selection;
+  const node = $from.parent;
+  if (node.hasMarkup(type, attrs)) return false;
+  if (node.type === type) return true;
+  const index = $from.index($from.depth - 1);
+  return $from.node($from.depth - 1).canReplaceWith(index, index + 1, type);
+}

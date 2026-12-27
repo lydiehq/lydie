@@ -1,8 +1,13 @@
 import type { Attrs, MarkType, Node as PMNode, NodeType } from "prosemirror-model";
-import type { EditorState, Selection, Transaction } from "prosemirror-state";
+import { Selection } from "prosemirror-state";
+import type { EditorState, Transaction } from "prosemirror-state";
 import { canJoin, findWrapping, StepMap } from "prosemirror-transform";
 
+import { caretAfterBlock } from "./commands/basics";
+import { parseReference } from "./commands/references";
 import { stateAfter } from "./hypothetical";
+import { namesOf } from "./names";
+import type { Names } from "./names";
 
 // Unlike prosemirror-inputrules, a rule runs after the text is in the document: `start` to
 // `end` is the matched text. The native view has already shown it.
@@ -32,10 +37,11 @@ export function runInputRules(state: EditorState, rules: readonly InputRule[]): 
   if (!selection.empty) return null;
   const $cursor = selection.$from;
   if (!$cursor.parent.isTextblock || $cursor.parent.type.spec.code) return null;
-  // Markdown typed in inline code stays text, as TipTap's rules left it. @lydie/markdown's code
-  // mark does not say `code: true`, TipTap's does.
+  // Markdown typed in inline code stays text, as TipTap's rules left it. Its code mark says
+  // `code: true`; a schema whose does not has the role.
+  const { code } = namesOf(state.schema).roles;
   const around = $cursor.nodeBefore ?? $cursor.nodeAfter;
-  if (around?.marks.some((mark) => mark.type.spec.code || mark.type.name === "code")) return null;
+  if (around?.marks.some((mark) => mark.type.spec.code || mark.type.name === code)) return null;
   const before = $cursor.parent.textBetween(
     Math.max(0, $cursor.parentOffset - 500),
     $cursor.parentOffset,
@@ -152,6 +158,110 @@ export function markRule(match: RegExp, type: MarkType): InputRule {
         .delete(from, from + open)
         .addMark(from, from + inner.length, type.create())
         .removeStoredMark(type);
+    },
+  };
+}
+
+// The match becomes a node. `range` is the group replaced, which ends the match (all of it without
+// one), `text` the group that becomes the node's text, `reference` the group read as the text
+// between double brackets.
+export function replaceRule(
+  match: RegExp,
+  type: NodeType,
+  given: {
+    attributes?: (match: RegExpExecArray) => Attrs;
+    range?: number;
+    text?: number;
+    reference?: number;
+  } = {},
+): InputRule {
+  const { attributes, range, text, reference } = given;
+  return {
+    match,
+    handler(state, found, _start, end) {
+      const from = end - (found[range ?? 0] ?? "").length;
+      const attrs =
+        reference === undefined
+          ? (attributes?.(found) ?? null)
+          : parseReference(found[reference] ?? "");
+      const inner = text === undefined ? "" : found[text];
+      const node = type.create(attrs, inner ? state.schema.text(inner) : null);
+      const tr = state.tr.replaceWith(from, end, node);
+      // TipTap leaves an image that is a block selected, and the next letter replaces it.
+      return type.isInline ? tr : caretAfterBlock(tr);
+    },
+  };
+}
+
+// A line that is nothing but the match becomes the block, and the caret goes to the next.
+export function replaceBlockRule(
+  match: RegExp,
+  type: NodeType,
+  reference: number,
+  names: Names,
+): InputRule {
+  return {
+    match,
+    handler(state, found, start, end) {
+      const $start = state.doc.resolve(start);
+      if (start !== $start.start() || end !== $start.end()) return null;
+      const before = $start.before();
+      const node = type.create(parseReference((found[reference] ?? "").trim()));
+      const tr = state.tr.replaceWith(before, $start.after(), node);
+      // There is always a line to go on in after the last block.
+      const paragraph = names.type(state.schema, "paragraph");
+      if (paragraph && before + 1 === tr.doc.content.size)
+        tr.insert(before + 1, paragraph.create());
+      return tr.setSelection(Selection.near(tr.doc.resolve(before + 1)));
+    },
+  };
+}
+
+export function ruleBlock(match: RegExp, type: NodeType): InputRule {
+  return {
+    match,
+    handler: (state, _found, start, end) =>
+      state.tr.insert(start - 1, type.create()).delete(start + 1, end + 1),
+  };
+}
+
+// The nearest `from` around the block becomes the node; without one the block is wrapped in it.
+export function convertRule(
+  match: RegExp,
+  type: NodeType,
+  from: NodeType,
+  attributes?: (match: RegExpExecArray) => Attrs,
+): InputRule {
+  return {
+    match,
+    handler(state, found, start, end) {
+      const attrs = attributes?.(found) ?? null;
+      const $from = state.doc.resolve(start);
+      const tr = state.tr.delete(start, end);
+      for (let depth = $from.depth - 1; depth > 0; depth--) {
+        if ($from.node(depth).type === from)
+          return tr.setNodeMarkup($from.before(depth), type, attrs);
+      }
+      const range = tr.doc.resolve(start).blockRange();
+      const wrapping = range && findWrapping(range, type, attrs);
+      return range && wrapping ? tr.wrap(range, wrapping) : null;
+    },
+  };
+}
+
+// The pattern's first group is the address, which becomes a link where no `not` mark is.
+export function linkRule(match: RegExp, link: MarkType, not?: MarkType): InputRule {
+  return {
+    match,
+    handler(state, found, start, end) {
+      const url = found[1]!;
+      const from = start + found[0].indexOf(url);
+      const to = from + url.length;
+      if (to > end || state.doc.rangeHasMark(from, to, link)) return null;
+      if (not && state.doc.rangeHasMark(from, to, not)) return null;
+      if (!state.doc.resolve(from).parent.type.allowsMarkType(link)) return null;
+      const href = url.startsWith("www.") ? `https://${url}` : url;
+      return state.tr.addMark(from, to, link.create({ href }));
     },
   };
 }

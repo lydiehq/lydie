@@ -1,7 +1,8 @@
 import { afterEach, expect, test } from "bun:test";
 
 import { importDoc, schema } from "@lydie/markdown";
-import { lydiePreset, Session } from "@lydie/plume";
+import { Session } from "@lydie/plume";
+import { lydiePreset } from "@lydie/plume-lydie";
 import { Editor } from "@tiptap/core";
 import type { JSONContent } from "@tiptap/core";
 import { TextSelection } from "@tiptap/pm/state";

@@ -1,14 +1,12 @@
-// Runs the conformance scripts (`conformance-scripts.ts`) through a Session and the reference
+// Runs conformance scripts (`conformance-scripts.ts`) through a Session and the reference
 // view and records, for each step, what the person did at the adapter's level and what the view
 // holds after it. `bun run conformance` writes the result to `conformance/`; `README.md` there
 // says how an adapter replays it.
-import { parse, schema as lydieSchema } from "@lydie/markdown";
-import { hostedSchema } from "@lydie/markdown/hosted-schema";
 import type { Node as PMNode, Schema } from "prosemirror-model";
 import type { Step as PMStep } from "prosemirror-transform";
 
 import { htmlClipboard } from "../src/html/index";
-import { lydiePreset, Session, standardPreset, standardSchema } from "../src/index";
+import { loadDefinition, Session, standardDefinition, standardSchema } from "../src/index";
 import type {
   Block,
   DecorationInput,
@@ -19,6 +17,7 @@ import type {
   SelectionRange,
   Update,
 } from "../src/index";
+import { parse } from "./markdown";
 import { ReferenceView } from "./view";
 
 // A block by its index in the view (negative from the end) and an offset in it (negative from
@@ -46,16 +45,28 @@ export type AuthoredStep =
     }
   | { find: FindRequest };
 
-// "lydie" is a folder's page (Markdown's schema), "hosted" a hosted workspace's (the web
-// editor's).
-export type SchemaName = "standard" | "lydie" | "hosted";
+// What a recording's `preset` asks for besides Mac keys.
+export type PresetChoice = { tables?: "grid" } & Record<string, unknown>;
+
+// The schemas a set of recordings is on, by the name in their files: each with the preset a harness
+// runs on it, HTML on the pasteboard included, and how its scripts write documents.
+export type Suite = Record<
+  string,
+  {
+    schema: Schema;
+    preset: (choice: PresetChoice) => Preset;
+    parse: (text: string) => PMNode;
+    // What every one of its recordings asks of the preset.
+    choice?: PresetChoice;
+  }
+>;
 
 // What the page is opened with besides its document (`HostConfig`).
 export type OpenOptions = { placeholder?: string };
 
 export type AuthoredScript = {
   name: string;
-  schema: SchemaName;
+  schema: string;
   tables?: "grid";
   open?: OpenOptions;
   // Markdown, or the document's blocks as JSON where Markdown has no such content.
@@ -89,8 +100,8 @@ export type Expected = {
 
 export type ConformanceScript = {
   name: string;
-  schema: SchemaName;
-  preset: { tables?: "grid"; fold?: "editor" };
+  schema: string;
+  preset: PresetChoice;
   open?: OpenOptions;
   differs?: string;
   doc: unknown;
@@ -98,33 +109,34 @@ export type ConformanceScript = {
   steps: (ConformanceStep & { expect: Expected })[];
 };
 
-const SCHEMAS: Record<SchemaName, Schema> = {
-  standard: standardSchema,
-  lydie: lydieSchema,
-  hosted: hostedSchema,
+// The standard definition, loaded from the document as another engine would read it.
+export const STANDARD: Suite = {
+  standard: {
+    schema: standardSchema,
+    preset: ({ tables }) => {
+      const document = JSON.stringify(standardDefinition(standardSchema, tables));
+      const definition = JSON.parse(document) as ReturnType<typeof standardDefinition>;
+      const { preset } = loadDefinition(definition, { schema: standardSchema, mac: true });
+      return { ...preset, ...htmlClipboard(standardSchema, definition) };
+    },
+    parse: (text) => parse(text, standardSchema).doc,
+  },
 };
 
-export const schemaFor = (name: SchemaName): Schema => SCHEMAS[name];
+function suited(suite: Suite, name: string) {
+  const found = suite[name];
+  if (!found) throw new Error(`conformance: no schema "${name}" here`);
+  return found;
+}
 
-// The session a harness opens for a script: the schema's preset with the script's options, HTML
-// pasted through `@lydie/plume/html`, Mac keys.
+// The session a harness opens for a script: the schema's preset with the script's options.
 export function sessionFor(
+  suite: Suite,
   script: Pick<ConformanceScript, "schema" | "preset" | "open">,
   doc: unknown,
 ) {
-  const schema = schemaFor(script.schema);
-  const preset: Preset =
-    script.schema === "standard"
-      ? standardPreset(schema, { mac: true, ...script.preset })
-      : lydiePreset(schema, { mac: true, ...script.preset });
-  return new Session({
-    ...preset,
-    ...htmlClipboard(schema),
-    ...script.open,
-    schema,
-    doc,
-    mac: true,
-  });
+  const { schema, preset } = suited(suite, script.schema);
+  return new Session({ ...preset(script.preset), ...script.open, schema, doc, mac: true });
 }
 
 // Keys become k1, k2, … in the order a view first holds them: each block's containers,
@@ -205,20 +217,20 @@ function resolve(view: ReferenceView, [index, offset]: At): Point {
   return { block: block.key, offset: offset < 0 ? block.text.length + 1 + offset : offset };
 }
 
-export function record(script: AuthoredScript): ConformanceScript {
-  const schema = schemaFor(script.schema);
+export function record(suite: Suite, script: AuthoredScript): ConformanceScript {
+  const { schema, parse: read, choice } = suited(suite, script.schema);
   const doc = schema.nodeFromJSON(
     typeof script.doc === "string"
-      ? parse(script.doc).doc.toJSON()
+      ? read(script.doc).toJSON()
       : { type: "doc", content: script.doc },
   );
   doc.check();
   const preset: ConformanceScript["preset"] = {
     ...(script.tables ? { tables: script.tables } : {}),
-    ...(script.schema === "hosted" ? { fold: "editor" } : {}),
+    ...choice,
   };
   const open = script.open ? { open: script.open } : {};
-  const session = sessionFor({ schema: script.schema, preset, ...open }, doc);
+  const session = sessionFor(suite, { schema: script.schema, preset, ...open }, doc);
   const view = new ReferenceView(session);
   const ids = new Ordinals();
   ids.learn(view.blocks);

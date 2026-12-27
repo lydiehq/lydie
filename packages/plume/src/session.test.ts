@@ -1,15 +1,12 @@
 import { expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 
-import { parse, schema } from "@lydie/markdown";
-
+import { parse } from "../test/markdown";
 import { expectInStep, find, open, preset } from "../test/open";
+import { SAMPLES } from "../test/samples";
+import { testSchema as schema } from "../test/schema";
 import { ReferenceView } from "../test/view";
-import { highlightCode, lydiePreset, Session } from "./index";
+import { highlightCode, Session, standardPreset } from "./index";
 import type { Preset } from "./index";
-
-const FIXTURES = join(import.meta.dir, "../../markdown/fixtures/ofm");
 
 test("typing the view already shows needs no patch", () => {
   const { session, view, caret } = open("hello\n");
@@ -216,32 +213,14 @@ test("a change from elsewhere reaches the view while it is typing in another blo
   expectInStep(session, view);
 });
 
-test("unfolding a callout puts its blocks in place of the fold block, and folding takes them out", () => {
-  const { session, view } = open("> [!toggle]-\n> Line\n>\n> hidden\n\nafter\n");
-  const [line, fold] = view.blocks;
-  expect(fold!.type).toBe("fold");
-  const unfolded = view.send({ type: "event", key: fold!.key, name: "unfold" });
-  expect(unfolded.patches.filter((patch) => patch.type === "splice")).toEqual([
-    { type: "splice", after: line!.key, remove: [fold!.key], insert: [session.blocks[1]!] },
-  ]);
-  expect(view.blocks.map((block) => block.text)).toEqual(["Line", "hidden", "after"]);
-  expectInStep(session, view);
-
-  session.transact(session.state.tr.setNodeAttribute(0, "fold", "-"));
-  expect(view.blocks.map((block) => block.type)).toEqual(["paragraph", "fold", "paragraph"]);
-  expect(view.blocks[0]!.key).toBe(line!.key);
-  expectInStep(session, view);
-});
-
 test("random editing keeps the view, the engine and the document in step", () => {
-  const grid = lydiePreset(schema, { mac: true, tables: "grid" });
+  const grid = standardPreset(schema, { mac: true, tables: "grid" });
   const sources: [string, Preset?][] = [
-    ["lists.md"],
-    ["callouts.md"],
-    ["obsidian-note.md"],
-    ["columns.md"],
-    ["code.md"],
-    ["tables.md", grid],
+    [SAMPLES.lists],
+    [SAMPLES.quotes],
+    [SAMPLES.mixed],
+    [SAMPLES.tables],
+    [SAMPLES.tables, grid],
   ];
   const typed = ["a", " ", "-", "#", "*", "x", "1", ".", ">", "`", "é", "😀", "["];
   const commands = [
@@ -261,7 +240,7 @@ test("random editing keeps the view, the engine and the document in step", () =>
   ];
   const keys = ["Tab", "Shift-Tab", "Shift-ArrowRight", "Shift-ArrowDown", "ArrowDown", "Escape"];
   for (const [index, [source, using]] of sources.entries()) {
-    const { session, view } = open(readFileSync(join(FIXTURES, source), "utf8"), using);
+    const { session, view } = open(source, using);
     // What a host saving only the changes holds: the top level as JSON, kept up by `changes`.
     const mirror = (session.state.doc.toJSON() as { content: unknown[] }).content;
     let seed = 1234 + index;
@@ -280,15 +259,6 @@ test("random editing keeps the view, the engine and the document in step", () =>
       session.setDecorations("find", find(session, "a"));
       session.setDecorations("threads", [{ id: "t", type: "comment", from: a, to: b }]);
       session.setDecorations("presence", [{ id: "p", type: "caret", from: a, to: a }]);
-      let callout: number | null = null;
-      session.state.doc.descendants((node, pos) => {
-        if (node.type.name === "callout") callout ??= pos;
-        return callout === null;
-      });
-      if (callout !== null) {
-        const fold = session.state.doc.nodeAt(callout)!.attrs.fold === "-" ? "+" : "-";
-        session.transact(session.state.tr.setNodeAttribute(callout, "fold", fold));
-      }
     };
     for (let step = 0; step < 400; step++) {
       if (step % 50 === 0) decorate();
@@ -354,15 +324,10 @@ test.each([
   ["heading", "## ", "## "],
   ["bulletList", "- ", "- "],
   ["orderedList", "3. ", "3. "],
-  ["taskItem", "[] ", "[] "],
+  ["taskList", "[] ", "[] "],
   ["blockquote", "> ", "> "],
   ["codeBlock", "```ts ", "```ts "],
-  ["horizontalRule", "---", "---"],
-  // What a keyboard with smart punctuation makes of the second dash.
-  ["horizontalRule", "\u2014-", "\u2014-"],
-  ["quotationMark", "\u201C ", "\u201C "],
   ["bold", "a **b**", "a **b**"],
-  ["wikiLink", "see [[Note]]", "see [[Note]]"],
 ])("Backspace right after the rule %s gives back what was typed: %s", (name, typed, text) => {
   for (const intent of [
     { type: "delete", direction: "backward", unit: "character" } as const,
@@ -390,7 +355,7 @@ test("a rule is not taken back once anything else happened", () => {
       session.transact(session.state.tr.insertText("R", session.state.doc.content.size - 1)),
   ];
   for (const step of steps) {
-    const opened = open("\n\nafter\n");
+    const opened = open("one\n\nafter\n");
     const { session, view } = opened;
     for (const char of "# ") view.type(char);
     expect(view.ruled).toBe("heading");

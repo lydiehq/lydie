@@ -16,10 +16,9 @@ written again in the same change. Do not edit them by hand.
 ```jsonc
 {
   "name": "a bullet list from '- ', Return to the next item, Return twice to leave it",
-  "schema": "lydie", // "lydie": @lydie/markdown's schema and lydiePreset;
-  // "hosted": @lydie/markdown/hosted-schema's and lydiePreset;
-  // "standard": standardSchema and standardPreset
-  // the preset's options besides { mac: true }: "tables": "grid", and "fold": "editor" (hosted)
+  "schema": "standard", // here always standardSchema and the standard definition; an app's own
+  // recordings name its schemas (Lydie's are in packages/plume-lydie/conformance)
+  // the preset's options besides { mac: true }, such as "tables": "grid"
   "preset": {},
   "doc": { "type": "doc", "content": [] }, // the document the session opens with
   "start": { "blocks": [], "selection": {}, "format": {}, "composing": null },
@@ -30,7 +29,7 @@ written again in the same change. Do not edit them by hand.
 A file with `open` (`{ "placeholder": "…" }`) has those options added to `open`'s config as well.
 
 The session for a file is opened with the schema's preset, the file's `preset` options, `mac:
-true`, and `htmlClipboard(schema)` from `@lydie/plume/html` for HTML pastes. On a host: a bundle
+true`, and `htmlClipboard` from `@lydie/plume/html` for HTML pastes. On a host: a bundle
 whose `createHost({ schema, preset })` gets that preset, `open` with `{ doc, mac: true }`.
 
 ### Keys

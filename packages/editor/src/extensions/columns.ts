@@ -1,4 +1,4 @@
-import { MAX_COLUMNS } from "@lydie/plume/lydie";
+import { MAX_COLUMNS } from "@lydie/plume-lydie";
 import { mergeAttributes, Node } from "@tiptap/core";
 import { Fragment } from "@tiptap/pm/model";
 import type { Node as ProseMirrorNode, Slice } from "@tiptap/pm/model";

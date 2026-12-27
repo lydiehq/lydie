@@ -1,8 +1,6 @@
 // @lydie/plume's conformance recordings as the drivers take them.
-import { schema as lydieSchema } from "@lydie/markdown";
-import { hostedSchema } from "@lydie/markdown/hosted-schema";
-import { lydiePreset, standardPreset, standardSchema } from "@lydie/plume";
 import type { Preset } from "@lydie/plume";
+import type { Suite } from "@lydie/plume/testing/conformance";
 import type { Schema } from "prosemirror-model";
 
 import type { Step } from "./web";
@@ -10,8 +8,8 @@ import type { Step } from "./web";
 type Json = Record<string, unknown>;
 export type Recorded = {
   name: string;
-  schema: "standard" | "lydie" | "hosted";
-  preset: { tables?: "grid"; fold?: "editor" };
+  schema: string;
+  preset: Parameters<Suite[string]["preset"]>[0];
   differs?: string;
   doc: Json;
   start: { blocks: (Json | string)[] };
@@ -88,27 +86,13 @@ export function stepsOf(script: Recorded): Step[] | null {
   return steps;
 }
 
-// The schemas each recording runs on: its own, and for grid tables also the web editor's.
-export function schemasOf(script: Recorded): { name: string; schema: Schema; preset: Preset }[] {
-  const options = { mac: true, ...script.preset };
-  if (script.schema === "standard") {
-    return [
-      { name: "standard", schema: standardSchema, preset: standardPreset(standardSchema, options) },
-    ];
-  }
-  if (script.schema === "hosted") {
-    const preset = lydiePreset(hostedSchema, options);
-    return [{ name: "hosted", schema: hostedSchema, preset }];
-  }
-  const runs: { name: string; schema: Schema; preset: Preset }[] = [
-    { name: "lydie", schema: lydieSchema, preset: lydiePreset(lydieSchema, options) },
-  ];
-  if (script.preset.tables === "grid") {
-    runs.push({
-      name: "lydie, blocks in a cell",
-      schema: hostedSchema,
-      preset: lydiePreset(hostedSchema, { ...options, fold: "editor" }),
-    });
-  }
-  return runs;
-}
+export type Run = { name: string; schema: Schema; preset: Preset };
+// The schemas a recording runs on, each with the preset it asks for.
+export type RunsOf = (script: Recorded) => Run[];
+
+export const runIn =
+  (suite: Suite): RunsOf =>
+  (script) => {
+    const { schema, preset } = suite[script.schema]!;
+    return [{ name: script.schema, schema, preset: preset(script.preset) }];
+  };

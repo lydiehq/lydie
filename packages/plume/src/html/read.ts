@@ -2,9 +2,11 @@ import { Fragment, Mark, Slice } from "prosemirror-model";
 import type { Node as PMNode, NodeType, Schema } from "prosemirror-model";
 
 import { asOneLine } from "../lines";
+import { namesOf } from "../names";
+import type { MarkRole, Names, NodeRole } from "../names";
 import { withLists } from "./lists";
-import { readOwn } from "./lydie";
-import type { Own } from "./lydie";
+import { readOwn } from "./own";
+import type { Own } from "./own";
 import { parseHTMLTree } from "./parse";
 import type { HTMLElement, HTMLNode } from "./parse";
 
@@ -89,7 +91,13 @@ const safeHref = (href: string) => !/^\s*(javascript|vbscript|data):/i.test(href
 
 // `spaces`: the source keeps runs of spaces (`white-space: pre` or `pre-wrap` on something
 // around), though not line breaks, as ProseMirror's parser reads it.
-type Context = { schema: Schema; marks: readonly Mark[]; pre: boolean; spaces: boolean };
+type Context = {
+  schema: Schema;
+  names: Names;
+  marks: readonly Mark[];
+  pre: boolean;
+  spaces: boolean;
+};
 
 // Builds the inline content of one textblock, collapsing whitespace as a browser lays it out.
 class Line {
@@ -98,7 +106,10 @@ class Line {
   private before: (PMNode | PMNode[])[] = [];
   private space = true;
 
-  constructor(private schema: Schema) {}
+  constructor(
+    private schema: Schema,
+    private names: Names,
+  ) {}
 
   text(value: string, marks: readonly Mark[], pre: boolean, spaces = false) {
     let text = pre
@@ -134,7 +145,7 @@ class Line {
   // A line of nothing but spaces and breaks is no line (Apple Notes' `<div><br></div>`).
   private get empty() {
     return this.nodes.every(
-      (node) => (node.isText && !node.text!.trim()) || node.type.name === "hardBreak",
+      (node) => (node.isText && !node.text!.trim()) || this.names.is(node, "lineBreak"),
     );
   }
 
@@ -142,7 +153,7 @@ class Line {
   // at its end stays (as ProseMirror's parser keeps it at an open end).
   private finish(open: boolean): PMNode[] {
     const nodes = this.nodes;
-    while (nodes.length && nodes[nodes.length - 1]!.type.name === "hardBreak") nodes.pop();
+    while (nodes.length && this.names.is(nodes[nodes.length - 1], "lineBreak")) nodes.pop();
     const last = nodes[nodes.length - 1];
     if (!open && last?.isText && last.text!.endsWith(" ")) {
       const text = last.text!.replace(/ +$/, "");
@@ -154,14 +165,14 @@ class Line {
 }
 
 function marksFor(element: HTMLElement, context: Context): readonly Mark[] {
-  const { schema } = context;
+  const { schema, names } = context;
   let marks = context.marks;
-  const add = (name: string, attrs?: Record<string, unknown>) => {
-    const type = schema.marks[name];
+  const add = (role: MarkRole, attrs?: Record<string, unknown>) => {
+    const type = names.mark(schema, role);
     if (type) marks = type.create(attrs).addToSet(marks);
   };
-  const remove = (name: string) => {
-    const type = schema.marks[name];
+  const remove = (role: MarkRole) => {
+    const type = names.mark(schema, role);
     if (type) marks = type.removeFromSet(marks);
   };
   const css = style(element);
@@ -229,7 +240,7 @@ function fit(type: NodeType, attrs: Record<string, unknown> | null, blocks: PMNo
 
 function flatten(type: NodeType, blocks: PMNode[]): PMNode[] {
   const out: PMNode[] = [];
-  const paragraph = type.schema.nodes.paragraph;
+  const paragraph = namesOf(type.schema).type(type.schema, "paragraph");
   for (const block of blocks) {
     if (
       type.contentMatch.matchType(block.type) ||
@@ -311,10 +322,13 @@ function codeLanguage(pre: HTMLElement, parent: HTMLElement | null): string | nu
 }
 
 class Reader {
-  constructor(private schema: Schema) {}
+  constructor(
+    private schema: Schema,
+    private names: Names,
+  ) {}
 
-  private node(name: string) {
-    return this.schema.nodes[name];
+  private node(role: NodeRole) {
+    return this.names.type(this.schema, role);
   }
 
   // `nodes` as blocks: inline runs between blocks become paragraphs.
@@ -325,17 +339,17 @@ class Reader {
     open = false,
   ): PMNode[] {
     const out: PMNode[] = [];
-    let line = new Line(this.schema);
+    let line = new Line(this.schema, this.names);
     const flush = (last = false) => {
       const paragraph = this.node("paragraph");
       for (const piece of line.pieces(last && open)) {
         if (!Array.isArray(piece)) out.push(piece);
         else if (paragraph) out.push(paragraph.create(null, piece));
       }
-      line = new Line(this.schema);
+      line = new Line(this.schema, this.names);
     };
     for (const node of nodes) {
-      const own = typeof node === "string" ? null : readOwn(node, this.schema);
+      const own = typeof node === "string" ? null : readOwn(node, this.schema, this.names);
       if (own && !own.type.isInline) {
         flush();
         const made = this.own(own, context);
@@ -368,7 +382,7 @@ class Reader {
 
   private own({ type, attrs, content, text }: Own, context: Context): PMNode | null {
     if (type.isLeaf) {
-      return type.create("source" in (type.spec.attrs ?? {}) ? { source: text } : attrs);
+      return type.create(attrs);
     }
     if (type.isTextblock || type.isInline)
       return type.create(attrs, text ? this.schema.text(text) : null);
@@ -381,14 +395,14 @@ class Reader {
       line.text(node, context.marks, context.pre, context.spaces);
       return;
     }
-    const own = readOwn(node, this.schema);
+    const own = readOwn(node, this.schema, this.names);
     if (own?.type.isInline) {
       const made = this.own(own, context);
       if (made) line.atom(made.mark(context.marks));
       return;
     }
     if (node.tag === "br") {
-      const hardBreak = this.node("hardBreak");
+      const hardBreak = this.node("lineBreak");
       if (hardBreak) line.atom(hardBreak.create(), true);
       else line.text("\n", context.marks, false);
       return;
@@ -422,20 +436,19 @@ class Reader {
   }
 
   private textblock(
-    name: string,
+    role: NodeRole,
     attrs: Record<string, unknown> | null,
     element: HTMLElement,
     context: Context,
   ): PMNode[] {
-    const type = this.node(name) ?? this.node("paragraph");
+    const own = this.node(role);
+    const type = own ?? this.node("paragraph");
     if (!type) return [];
-    const line = new Line(this.schema);
+    const line = new Line(this.schema, this.names);
     for (const child of element.children) this.inline(child, context, line);
     return line
       .pieces()
-      .map((piece) =>
-        Array.isArray(piece) ? type.create(name === type.name ? attrs : null, piece) : piece,
-      );
+      .map((piece) => (Array.isArray(piece) ? type.create(own ? attrs : null, piece) : piece));
   }
 
   private block(element: HTMLElement, context: Context, parent: HTMLElement | null): PMNode[] {
@@ -449,24 +462,24 @@ class Reader {
       return this.textblock("paragraph", null, element, context);
     }
     if (tag === "hr") {
-      const rule = this.node("horizontalRule");
+      const rule = this.node("rule");
       return rule ? [rule.create()] : [];
     }
     if (tag === "pre") return this.code(element, parent);
-    if (tag === "blockquote") return this.wrap("blockquote", null, element, context);
+    if (tag === "blockquote") return this.wrap("quote", null, element, context);
     if (LISTS.has(tag)) return this.list(element, context);
     if (tag === "table") return this.table(element, context);
     return this.blocks(element.children, context, element);
   }
 
   private wrap(
-    name: string,
+    role: NodeRole,
     attrs: Record<string, unknown> | null,
     element: HTMLElement,
     context: Context,
   ) {
     const blocks = this.blocks(element.children, context, element);
-    const type = this.node(name);
+    const type = this.node(role);
     const made = type && blocks.length ? fit(type, attrs, blocks) : null;
     return made ? [made] : blocks;
   }
@@ -510,13 +523,15 @@ class Reader {
       items.some((item) => item.checked !== null) ||
       classes(element).includes("contains-task-list") ||
       classes(element).includes("to-do-list");
-    const [listName, itemName] = tasks
-      ? ["taskList", "taskItem"]
-      : element.tag === "ol"
-        ? ["orderedList", "listItem"]
-        : ["bulletList", "listItem"];
-    const listType = this.node(listName);
-    const itemType = this.node(itemName);
+    const [listRole, itemRole] = (
+      tasks
+        ? ["taskList", "taskItem"]
+        : element.tag === "ol"
+          ? ["orderedList", "listItem"]
+          : ["bulletList", "listItem"]
+    ) as [NodeRole, NodeRole];
+    const listType = this.node(listRole);
+    const itemType = this.node(itemRole);
     if (!listType || !itemType) return items.flatMap((item) => item.blocks);
     const made: PMNode[] = [];
     for (const item of items) {
@@ -526,7 +541,7 @@ class Reader {
     }
     if (!made.length) return [];
     const start = Number(element.attrs.start);
-    const attrs = listName === "orderedList" && Number.isInteger(start) ? { start } : null;
+    const attrs = listRole === "orderedList" && Number.isInteger(start) ? { start } : null;
     const list = fit(listType, attrs, made);
     return list ? [list] : items.flatMap((item) => item.blocks);
   }
@@ -584,12 +599,12 @@ class Reader {
   }
 }
 
-// What other apps put on the pasteboard as HTML, as content of `schema`, by node and mark
-// names (StarterKit's and Lydie's), open at both ends as ProseMirror opens a parsed slice.
-export function readHTML(html: string, schema: Schema): Slice {
+// What other apps put on the pasteboard as HTML, as content of `schema`, by the roles of its nodes
+// and marks and the elements a definition gives the others, open at both ends as ProseMirror opens a parsed slice.
+export function readHTML(html: string, schema: Schema, names = namesOf(schema)): Slice {
   const tree = withLists(parseHTMLTree(html));
-  const context = { schema, marks: Mark.none, pre: false, spaces: false };
-  const blocks = new Reader(schema).blocks(tree.children, context, null, true);
+  const context = { schema, names, marks: Mark.none, pre: false, spaces: false };
+  const blocks = new Reader(schema, names).blocks(tree.children, context, null, true);
   if (!blocks.length) return Slice.empty;
   return Slice.maxOpen(Fragment.from(blocks));
 }

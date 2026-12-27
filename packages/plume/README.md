@@ -5,7 +5,10 @@ commands, history and input rules, and replaces `prosemirror-view` with a text m
 protocol, so a UITextView, an Android EditText or a Rust text widget can be the editor. It has no
 DOM and no Node APIs: the engine is plain JavaScript that runs in JavaScriptCore, Hermes and QuickJS.
 
-Plume is part of [Lydie](https://lydie.co) and is MIT licensed.
+An app describes its blocks, keys, commands and Markdown shortcuts as one JSON document, and Plume
+supplies the behaviour from a fixed set of built-ins, so the same definition runs on every surface.
+
+Plume was made for [Lydie](https://lydie.co) and is MIT licensed.
 
 ## How it fits together
 
@@ -23,19 +26,20 @@ Plume is part of [Lydie](https://lydie.co) and is MIT licensed.
   the blocks, the selection and the toolbar's state. Offsets are UTF-16 units inside one block.
 - An **adapter** draws the blocks in a native text view. Typing inside a block stays native; the
   engine only corrects the view when it disagrees.
-- A **preset** is the behaviour: block definitions, keymap, commands and input rules.
-  `standardPreset` works with TipTap's StarterKit node names; `lydiePreset` adds Lydie's.
+- A **definition** is the behaviour as data: schema, block definitions, input rules, commands and keys
+  (`SPEC.md`). `loadDefinition` makes it the `Preset` a session takes. `standardPreset(schema)` is the one
+  that comes with Plume, for the node names of TipTap's StarterKit.
 
 ## A session
 
 ```ts
-import { parse, schema } from "@lydie/markdown";
-import { lydiePreset, Session } from "@lydie/plume";
+import { Session, standardPreset, standardSchema as schema } from "@lydie/plume";
 
+const paragraph = { type: "paragraph", content: [{ type: "text", text: "Hello" }] };
 const session = new Session({
-  ...lydiePreset(schema, { mac: true }),
+  ...standardPreset(schema, { mac: true }),
   schema,
-  doc: parse("Hello\n").doc,
+  doc: { type: "doc", content: [paragraph] },
   mac: true,
 });
 const { blocks, rev } = session.snapshot();
@@ -54,6 +58,35 @@ const update = session.dispatch({
 });
 console.log(update.patches.length, session.state.doc.textContent); // 0 "Hello world"
 ```
+
+## Blocks of your own
+
+A definition is JSON, so it can be written by hand, kept in a file or made by a program. Here with
+the standard one as a start:
+
+```ts
+import { loadDefinition, standardDefinition } from "@lydie/plume";
+import { parseDefinition } from "@lydie/plume/definition";
+
+const standard = standardDefinition();
+const definition = parseDefinition({
+  ...standard,
+  name: "notes",
+  schema: {
+    ...standard.schema,
+    nodes: { ...standard.schema.nodes, note: { group: "block", content: "block+" } },
+  },
+  blocks: { ...standard.blocks, note: { tier: "container", style: { fill: "info" } } },
+  rules: [...standard.rules, { name: "note", kind: "wrap", match: "^!!\\s$", node: "note" }],
+  commands: { ...standard.commands, note: [{ do: "toggleWrap", node: "note" }] },
+});
+const { schema, preset } = loadDefinition(definition);
+```
+
+`parseDefinition` checks a document from elsewhere (with Zod, in an entry of its own that a bundle can leave
+out) and throws a `PlumeDefinitionError` that lists every problem with its path. `SPEC.md` has the whole
+format and every built-in, `definitions/standard.json` a complete example, `definitions/schema.json` the JSON
+Schema for an editor or another language.
 
 ## A host in another language
 
@@ -126,7 +159,7 @@ sends `select` with `blocks: true`); with `cells: true`, the cells of a grid in 
 from the anchor's cell to the head's (anchor at the start of its cell, head at the end of its). A text selection from outside a grid table into one of its cells comes back widened
 over the whole table.
 
-**Images.** An image, and an embed of an image file (`![[cat.png]]`; `isImageTarget`), has the
+**Images.** An image, and an embed of an image file (the built-in view `fileEmbed`), has the
 view `{ kind: "image", src, alt? }`. `src` is as the page has it, so the adapter finds the file a
 name stands for. `alt` leaves out a width or alignment written after it (`A cat|right|300`),
 which are still in the block's `attrs` (`alt`, an embed's `alias`).
@@ -165,8 +198,8 @@ rows above pushes it on, which the adapter places (Markdown tables have no row s
 adapter that cannot draw grids opens with `tables: "object"` and edits cells through the
 table's `editCell` event.
 
-**Requests.** `Update.requests` are what only the app can do: `openLink` (Mod-Enter on a wiki
-link) and `host` requests by name (`editLink`, `createSubPage`). One with an `id` waits for the
+**Requests.** `Update.requests` are what only the app can do: `openLink` (a node to
+follow) and `host` requests by name (`editLink`, `createSubPage`). One with an `id` waits for the
 command `respond` with `{ id, value }`.
 
 The Rune proof (`native/rune`, a Rust `TextEdit` with the bundle in QuickJS; build it with
@@ -178,11 +211,12 @@ there and UTF-16 here.
 
 ## What exists
 
-- The engine, with Lydie's preset: what the web editor does with keys, Markdown shortcuts, lists,
-  toggles, callouts, block selection, the `/` menu's commands and tables, whether a table is one
-  object or a grid of cells (with cells copied and pasted as the web's tables do).
+- The engine and its built-ins: lists, quotes, toggles and folding containers, block selection, turning
+  blocks into others, code blocks, and tables, as one object or a grid of cells (with cells copied and pasted
+  as prosemirror-tables does).
+- The standard definition, for StarterKit's nodes with task lists, highlight and tables.
 - `Session.changes()`: the top-level blocks that changed since the host last asked, so a host
-  saves only those (`@lydie/markdown`'s `saveChanges` takes them).
+  saves only those.
 - `@lydie/plume-web`: the same preset inside `prosemirror-view`, so the web and the phone behave
   the same. Its demo (`?pair`) shows a native-like adapter and prosemirror-view editing one
   document through Yjs.
@@ -193,8 +227,7 @@ there and UTF-16 here.
   trades base64 updates with the app that holds the connection.
 - `@lydie/plume/html`: reading and writing clipboard HTML without a DOM, tested with what Word,
   Word on the web, Google Docs and Sheets, Notion, Apple Notes, GitHub and Chrome put there.
-  Lydie's own blocks go as the web editor writes them, so a callout copied on the phone is one on
-  the web.
+  An app's own blocks go as its definition says (`html`), so one copied on a phone is the same on the web.
 - Proofs of adapters: iOS (`native/ios`, one UITextView on TextKit 2) and Rune (`native/rune`, a
   Rust text widget with QuickJS).
 
@@ -206,8 +239,7 @@ there and UTF-16 here.
   document is still made whole first, about half the time to open a page without Yjs.
 - Saving in time proportional to the change alone. With `changes()` a save no longer converts
   every block, but it still passes over every top-level block once.
-- A repository of its own. Plume lives in Lydie's for now and goes by Lydie's preset where a
-  choice had to be made.
+- A repository and a package name of its own. Plume lives in Lydie's for now.
 
 ## Running it
 
@@ -220,6 +252,7 @@ From `packages/plume`:
 - `bun run test`: the tests. A reference view (`test/view.ts`) checks after every step that the
   view, the engine and a model built fresh from the document agree.
 - `bun run bundle`: `dist/plume.js` for native hosts.
+- `bun run definitions`: writes `definitions/`, the standard definition and the JSON Schema.
 - `bun run conformance`: records the conformance scripts into `conformance/*.json`, which every
   adapter replays (`conformance/README.md`); `bun demo/replay.ts` replays them through the demo.
 

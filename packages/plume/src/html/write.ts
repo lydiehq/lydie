@@ -1,16 +1,16 @@
 import { Fragment } from "prosemirror-model";
 import type { Mark, Node as PMNode } from "prosemirror-model";
 
-import { wikiLinkLabel, wikiLinkSource } from "../lydie/rules";
-import type { WikiLinkAttrs } from "../lydie/rules";
-import { writeOwn } from "./lydie";
-import type { Tag } from "./lydie";
+import { namesOf } from "../names";
+import type { MarkRole, Names, NodeRole } from "../names";
+import { writeOwn } from "./own";
+import type { Tag } from "./own";
 
 const escape = (text: string) =>
   text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const attr = (value: unknown) => escape(String(value)).replace(/"/g, "&quot;");
 
-const MARKS: Record<string, string> = {
+const MARKS: { [role in MarkRole]?: string } = {
   bold: "strong",
   italic: "em",
   strike: "s",
@@ -19,78 +19,18 @@ const MARKS: Record<string, string> = {
   underline: "u",
 };
 
-function open(mark: Mark): string {
-  if (mark.type.name === "link") return `<a href="${attr(mark.attrs.href ?? "")}">`;
-  return `<${MARKS[mark.type.name] ?? "span"}>`;
+function image({ attrs }: PMNode): string {
+  const alt = attrs.alt ? ` alt="${attr(attrs.alt)}"` : "";
+  const title = attrs.title ? ` title="${attr(attrs.title)}"` : "";
+  return `<img src="${attr(attrs.src ?? "")}"${alt}${title}>`;
 }
 
-function close(mark: Mark): string {
-  if (mark.type.name === "link") return "</a>";
-  return `</${MARKS[mark.type.name] ?? "span"}>`;
-}
-
-function inline(content: Fragment): string {
-  let out = "";
-  let active: readonly Mark[] = [];
-  const closeFrom = (index: number) => {
-    for (let at = active.length - 1; at >= index; at--) out += close(active[at]!);
-    active = active.slice(0, index);
-  };
-  content.forEach((node) => {
-    let keep = 0;
-    while (keep < active.length && keep < node.marks.length && active[keep]!.eq(node.marks[keep]!))
-      keep++;
-    closeFrom(keep);
-    for (const mark of node.marks.slice(keep)) out += open(mark);
-    active = node.marks;
-    out += leaf(node);
-  });
-  closeFrom(0);
-  return out;
-}
-
-function leaf(node: PMNode): string {
-  if (node.isText) return escape(node.text!);
-  switch (node.type.name) {
-    case "hardBreak":
-      return "<br>";
-    case "image":
-      return `<img src="${attr(node.attrs.src ?? "")}"${node.attrs.alt ? ` alt="${attr(node.attrs.alt)}"` : ""}${node.attrs.title ? ` title="${attr(node.attrs.title)}"` : ""}>`;
-  }
-  const own = writeOwn(node, escape);
-  if (own) return wrapped(own, escape(said(node)));
-  return escape(node.type.spec.leafText?.(node) ?? node.textContent);
-}
-
-// What another app shows of one of Lydie's own nodes.
-function said(node: PMNode): string {
-  const { attrs } = node;
-  switch (node.type.name) {
-    case "wikiLink":
-      return wikiLinkLabel(attrs as WikiLinkAttrs);
-    case "embed":
-      return `![[${wikiLinkSource(attrs as WikiLinkAttrs)}]]`;
-    case "footnoteReference":
-      return String(attrs.label);
-    case "rawBlock":
-    case "rawInline":
-      return String(attrs.source);
-  }
-  return node.textContent;
-}
-
-function wrapped({ tag, attrs, before = "", inside }: Tag, content: string): string {
+function wrapped({ tag, attrs, before, inside }: Tag, content: string): string {
   let head = tag;
   for (const name in attrs) head += ` ${name}="${attr(attrs[name])}"`;
   const held = inside === undefined ? content : `<div${inside && ` ${inside}=""`}>${content}</div>`;
   return `<${head}>${before}${held}</${tag}>`;
 }
-
-const children = (node: PMNode) => {
-  let out = "";
-  node.forEach((child) => (out += block(child)));
-  return out;
-};
 
 function cellAttrs(node: PMNode): string {
   let out = "";
@@ -104,65 +44,121 @@ function cellAttrs(node: PMNode): string {
   return out;
 }
 
-function block(node: PMNode): string {
-  if (node.isInline) return inline(Fragment.from(node));
-  switch (node.type.name) {
-    case "paragraph":
-      return `<p>${inline(node.content)}</p>`;
-    case "heading":
-      return `<h${Number(node.attrs.level ?? 1)}>${inline(node.content)}</h${Number(node.attrs.level ?? 1)}>`;
-    case "bulletList":
-      return `<ul>${children(node)}</ul>`;
-    case "orderedList": {
-      const start = Number(node.attrs.start ?? 1);
-      return `<ol${start !== 1 ? ` start="${start}"` : ""}>${children(node)}</ol>`;
-    }
-    case "listItem":
-      return `<li>${children(node)}</li>`;
-    // GitHub's task list, with what the web editor (TipTap) knows one by.
-    case "taskList":
-      return `<ul class="contains-task-list" data-type="taskList">${children(node)}</ul>`;
-    case "taskItem":
-      return `<li class="task-list-item" data-type="taskItem" data-checked="${node.attrs.checked === true}"><input type="checkbox" disabled${node.attrs.checked ? " checked" : ""}>${children(node)}</li>`;
-    case "blockquote":
-      return `<blockquote>${children(node)}</blockquote>`;
-    case "codeBlock": {
-      const language = node.attrs.language ? ` class="language-${attr(node.attrs.language)}"` : "";
-      return `<pre><code${language}>${escape(node.textContent)}</code></pre>`;
-    }
-    case "horizontalRule":
-      return "<hr>";
-    case "image":
-      return leaf(node);
-    case "table":
-      return `<table><tbody>${children(node)}</tbody></table>`;
-    case "tableRow":
-      return `<tr>${children(node)}</tr>`;
-    case "tableHeader":
-      return `<th${cellAttrs(node)}>${children(node)}</th>`;
-    case "tableCell":
-      return `<td${cellAttrs(node)}>${children(node)}</td>`;
+class Writer {
+  constructor(private names: Names) {}
+
+  private tagOf(mark: Mark): string {
+    const role = this.names.roleOf(mark.type.name) as MarkRole | undefined;
+    if (role === "link") return "a";
+    return (role && MARKS[role]) ?? "span";
   }
-  const own = writeOwn(node, escape);
-  if (own) {
-    const text = node.isTextblock || node.isLeaf;
-    return wrapped(own, text ? escape(said(node)) : children(node));
+
+  inline(content: Fragment): string {
+    let out = "";
+    let active: readonly Mark[] = [];
+    const closeFrom = (index: number) => {
+      for (let at = active.length - 1; at >= index; at--) out += `</${this.tagOf(active[at]!)}>`;
+      active = active.slice(0, index);
+    };
+    content.forEach((node) => {
+      let keep = 0;
+      while (
+        keep < active.length &&
+        keep < node.marks.length &&
+        active[keep]!.eq(node.marks[keep]!)
+      )
+        keep++;
+      closeFrom(keep);
+      for (const mark of node.marks.slice(keep)) {
+        const tag = this.tagOf(mark);
+        out += tag === "a" ? `<a href="${attr(mark.attrs.href ?? "")}">` : `<${tag}>`;
+      }
+      active = node.marks;
+      out += this.leaf(node);
+    });
+    closeFrom(0);
+    return out;
   }
-  if (node.isTextblock) return `<p>${inline(node.content)}</p>`;
-  if (node.isLeaf) return `<p>${leaf(node)}</p>`;
-  return `<div>${children(node)}</div>`;
+
+  private leaf(node: PMNode): string {
+    if (node.isText) return escape(node.text!);
+    if (this.names.is(node, "lineBreak")) return "<br>";
+    if (this.names.is(node, "image")) return image(node);
+    const own = writeOwn(node, this.names, escape);
+    if (own) return wrapped(own, escape(own.text));
+    return escape(node.type.spec.leafText?.(node) ?? node.textContent);
+  }
+
+  private children(node: PMNode): string {
+    let out = "";
+    node.forEach((child) => (out += this.block(child)));
+    return out;
+  }
+
+  block(node: PMNode): string {
+    if (node.isInline) return this.inline(Fragment.from(node));
+    switch (this.names.roleOf(node.type.name) as NodeRole | undefined) {
+      case "paragraph":
+        return `<p>${this.inline(node.content)}</p>`;
+      case "heading": {
+        const level = Number(node.attrs.level ?? 1);
+        return `<h${level}>${this.inline(node.content)}</h${level}>`;
+      }
+      case "bulletList":
+        return `<ul>${this.children(node)}</ul>`;
+      case "orderedList": {
+        const start = Number(node.attrs.start ?? 1);
+        return `<ol${start !== 1 ? ` start="${start}"` : ""}>${this.children(node)}</ol>`;
+      }
+      case "listItem":
+        return `<li>${this.children(node)}</li>`;
+      // GitHub's task list, with what TipTap knows one by.
+      case "taskList":
+        return `<ul class="contains-task-list" data-type="taskList">${this.children(node)}</ul>`;
+      case "taskItem":
+        return `<li class="task-list-item" data-type="taskItem" data-checked="${node.attrs.checked === true}"><input type="checkbox" disabled${node.attrs.checked ? " checked" : ""}>${this.children(node)}</li>`;
+      case "quote":
+        return `<blockquote>${this.children(node)}</blockquote>`;
+      case "codeBlock": {
+        const { language } = node.attrs;
+        const name = language ? ` class="language-${attr(language)}"` : "";
+        return `<pre><code${name}>${escape(node.textContent)}</code></pre>`;
+      }
+      case "rule":
+        return "<hr>";
+      case "image":
+        return image(node);
+      case "table":
+        return `<table><tbody>${this.children(node)}</tbody></table>`;
+      case "tableRow":
+        return `<tr>${this.children(node)}</tr>`;
+      case "tableHeader":
+        return `<th${cellAttrs(node)}>${this.children(node)}</th>`;
+      case "tableCell":
+        return `<td${cellAttrs(node)}>${this.children(node)}</td>`;
+    }
+    const own = writeOwn(node, this.names, escape);
+    if (own)
+      return wrapped(own, node.isTextblock || node.isLeaf ? escape(own.text) : this.children(node));
+    if (node.isTextblock) return `<p>${this.inline(node.content)}</p>`;
+    if (node.isLeaf) return `<p>${this.leaf(node)}</p>`;
+    return `<div>${this.children(node)}</div>`;
+  }
 }
 
 // HTML for other apps to paste: the same tags `readHTML` reads, other blocks as what they hold.
-export function writeHTML(content: Fragment): string {
+export function writeHTML(content: Fragment, names?: Names): string {
+  const first = content.firstChild;
+  if (!first) return "";
+  const writer = new Writer(names ?? namesOf(first.type.schema));
   let out = "";
   let inlineRun = "";
   content.forEach((node) => {
     if (node.isInline) {
-      inlineRun += inline(Fragment.from(node));
+      inlineRun += writer.inline(Fragment.from(node));
       return;
     }
-    out += inlineRun + block(node);
+    out += inlineRun + writer.block(node);
     inlineRun = "";
   });
   return out + inlineRun;

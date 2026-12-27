@@ -349,7 +349,7 @@ The typing rules, most keys and most editing commands are not TipTap's: they are
 `@lydie/plume-web` (`extensions/plume.ts`; what moved, what did not and why is in
 `MIGRATION.md`). `editorPreset(schema)` is `lydiePreset(schema, { fold: "editor", mac, blocks })`:
 folds written `open`/`closed`, and the web's whole-table `CellSelection` handed to it, so Mod-d,
-Mod-Shift-Arrow and Tab act on it and keep it. `@lydie/plume/lydie` is what this package's own
+Mod-Shift-Arrow and Tab act on it and keep it. `@lydie/plume-lydie` is what this package's own
 views and mouse handling share with it (labels, `parseWikiLink`, `closedEnds`, `headingAsLine`). `toPlume` takes the
 rules, bindings and commands that moved out of TipTap's own extensions. The key routers
 (`PlumeSimpleKeys`, `PlumeNotionKeys`, `PlumeBlockKeys`, `PlumeLinkKey` with `onOpenLink`,
