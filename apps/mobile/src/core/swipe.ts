@@ -29,3 +29,30 @@ export function restsAt(x: number, speed: number, { left, right }: Room): number
   if (right > 0 && x < 0 && end < -right / 2) return -right;
   return 0;
 }
+
+// A toast is thrown away down or to a side: the web's numbers.
+const THROW_DISTANCE = 45;
+const THROW_SPEED = 0.11;
+const TOAST_START = 6;
+
+export type Way = "x" | "y";
+
+// Which way a finger on a toast goes, once it goes anywhere.
+export function wayOf(dx: number, dy: number): Way | null {
+  if (Math.max(Math.abs(dx), Math.abs(dy)) < TOAST_START) return null;
+  return Math.abs(dx) > Math.abs(dy) ? "x" : "y";
+}
+
+// Upwards it only gives a little.
+export const toastAt = (way: Way, by: number): number =>
+  way === "y" && by < 0 ? by / (1.5 + Math.abs(by) / 20) : by;
+
+// Whether it goes, and to which side of its way: 1 right or down, -1 left. `speed` in points per ms.
+export function throwsAway(way: Way, by: number, speed: number): 1 | -1 | null {
+  const side = by < 0 ? -1 : 1;
+  if (way === "y" && side < 0) return null;
+  // Brought back at the end, it stays.
+  if (speed * side < -THROW_SPEED) return null;
+  const goes = Math.abs(by) >= THROW_DISTANCE || (by !== 0 && speed * side > THROW_SPEED);
+  return goes ? side : null;
+}

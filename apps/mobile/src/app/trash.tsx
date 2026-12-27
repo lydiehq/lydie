@@ -1,9 +1,10 @@
 import { Stack, useFocusEffect } from "expo-router";
-import { SymbolView } from "expo-symbols";
 import { useCallback, useEffect, useState } from "react";
 import { Alert, AppState, FlatList, Pressable, StyleSheet, Text, View } from "react-native";
 
 import { alertFailure } from "@/components/alert-failure";
+import { Icon } from "@/components/Icon";
+import { ROW } from "@/components/RowSurface";
 import { collectionProbeHooks } from "@/core/collection-probe-hooks";
 import { useCore } from "@/core/react";
 import { deleteForever, emptyTrash, listTrash, restoreItem } from "@/core/trash";
@@ -155,7 +156,11 @@ function Entry({ entry, busy, onRestore, onDelete }: EntryProps) {
           accessibilityLabel={`Restore ${title}`}
           disabled={busy}
           onPress={onRestore}
-          style={({ pressed }) => [styles.button, (pressed || busy) && styles.dimmed]}
+          style={({ pressed }) => [
+            styles.button,
+            pressed && { backgroundColor: colors.rowPressed },
+            busy && styles.dimmed,
+          ]}
         >
           <Text style={[styles.restore, { color: colors.text }]}>Restore</Text>
         </Pressable>
@@ -166,13 +171,13 @@ function Entry({ entry, busy, onRestore, onDelete }: EntryProps) {
           accessibilityLabel={`Delete ${title} forever`}
           disabled={busy}
           onPress={onDelete}
-          style={({ pressed }) => [styles.button, (pressed || busy) && styles.dimmed]}
+          style={({ pressed }) => [
+            styles.button,
+            pressed && { backgroundColor: colors.rowPressed },
+            busy && styles.dimmed,
+          ]}
         >
-          <SymbolView
-            name={{ ios: "trash", android: "delete" }}
-            size={18}
-            tintColor={colors.secondary}
-          />
+          <Icon name={{ ios: "trash", android: "delete" }} size={18} color={colors.secondary} />
         </Pressable>
       ) : null}
     </View>
@@ -180,14 +185,14 @@ function Entry({ entry, busy, onRestore, onDelete }: EntryProps) {
 }
 
 const styles = StyleSheet.create({
-  list: { paddingBottom: 48 },
-  notice: { fontSize: 13, paddingHorizontal: 20, paddingVertical: 8 },
+  list: { paddingHorizontal: ROW.inset, paddingBottom: 48 },
+  notice: { fontSize: 13, paddingHorizontal: ROW.pad, paddingVertical: 8 },
   entry: {
     minHeight: 60,
     flexDirection: "row",
     alignItems: "center",
-    paddingLeft: 20,
-    paddingRight: 8,
+    paddingLeft: ROW.pad,
+    marginBottom: ROW.space,
   },
   text: { flex: 1, gap: 2, paddingVertical: 8 },
   title: { fontSize: 17 },
@@ -198,6 +203,8 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: 12,
+    borderRadius: ROW.radius,
+    borderCurve: "continuous",
   },
   restore: { fontSize: 15, fontWeight: "600" },
   dimmed: { opacity: 0.4 },

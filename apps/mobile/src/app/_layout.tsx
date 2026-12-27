@@ -8,7 +8,7 @@ import { KeyboardProvider } from "react-native-keyboard-controller";
 
 import { OpenFailed } from "@/components/OpenFailed";
 import { RecordVisits } from "@/components/RecordVisits";
-import { UndoBar } from "@/components/UndoBar";
+import { Toasts } from "@/components/Toasts";
 import { coreHost, LOCAL, openWorkspace } from "@/core/core";
 import { CoreContext } from "@/core/react";
 import { cloud } from "@/core/session-native";
@@ -99,7 +99,7 @@ export default function RootLayout() {
                 <Stack.Screen name="sign-in" options={{ ...sheet, sheetAllowedDetents: [1] }} />
               </Stack.Protected>
             </Stack>
-            <UndoBar />
+            <Toasts />
             <RecordVisits />
           </ThemeProvider>
         </CoreContext>

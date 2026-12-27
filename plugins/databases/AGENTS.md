@@ -405,7 +405,7 @@ Obsidian and read by the file bridge) set nothing off.
   Cmd/Ctrl+R fill down / right (the range's top row or leftmost column, or the cell above / to the
   left of a single cell; through `fill`, so one undo step, values converted per column type and
   computed columns skipped).
-- Group order (`group-order.ts`, pure, tested): a group's "Order" in Display can be "Manual", the
+- Group order (`group-order.ts` in the contract, pure, tested): a group's "Order" in Display can be "Manual", the
   view's `groupBy.order` (Bases `groupOrder`: only the listed groups show, in that order). Display
   then lists every group (the shown ones in order, then the rest, "No value" always among them; the
   full list comes from a query of the view without the order, `useAutomaticGroups`) with a switch,

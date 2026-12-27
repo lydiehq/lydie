@@ -1,11 +1,12 @@
 import { queries } from "@lydie/store";
 import { Stack, useLocalSearchParams, useNavigation, useRouter } from "expo-router";
-import { SymbolView } from "expo-symbols";
-import type { ComponentProps } from "react";
+import type { SymbolViewProps } from "expo-symbols";
 import { useEffect } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 
-import { PageMark } from "@/components/PageMark";
+import { Icon } from "@/components/Icon";
+import { markSize, PageMark } from "@/components/PageMark";
+import { ROW, RowSurface } from "@/components/RowSurface";
 import { useOpenPage } from "@/components/use-open-page";
 import { SYMBOLS, usePageMenu } from "@/components/use-page-menu";
 import { placesOf, screensBack } from "@/core/find-pages";
@@ -13,10 +14,7 @@ import type { Crumb } from "@/core/find-pages";
 import { useCore, useLive } from "@/core/react";
 import { useTheme } from "@/theme";
 
-const INDENT = 16;
-const DEEPEST = 6;
-
-// Over an open page: the pages it is in, to go up to, and what can be done with it.
+// Over an open page, or a list that has it: the pages it is in, to go up to, and what can be done with it.
 export default function PageMenuScreen() {
   const { page: id } = useLocalSearchParams<{ page: string }>();
   const { tree } = useCore();
@@ -30,11 +28,14 @@ export default function PageMenuScreen() {
     fromSheet: true,
   });
 
-  // Nothing is left to look at: the page's screen goes with the sheet.
+  // Nothing is left to look at.
   const gone = Boolean(found?.page.deletedAt);
   useEffect(() => {
-    if (gone) router.dismiss(2);
-  }, [gone, router]);
+    if (!gone) return;
+    // The page's screen goes with the sheet, when it is what the sheet is over.
+    const below = navigation.getState()?.routes ?? [];
+    router.dismiss(screensBack(below, id) === null ? 1 : 2);
+  }, [gone, router, navigation, id]);
 
   const goTo = (crumb: Crumb) => {
     const back = screensBack(navigation.getState()?.routes ?? [], crumb.id);
@@ -55,30 +56,28 @@ export default function PageMenuScreen() {
     >
       <Stack.Screen options={{ title }} />
       {place && (place.section || place.above.length > 0) ? (
-        <View style={[styles.path, { borderBottomColor: colors.border }]}>
+        <View style={styles.path}>
           {place.section ? (
             <Text style={[styles.section, { color: colors.secondary }]}>{place.section}</Text>
           ) : null}
           {place.above.map((crumb, depth) => (
-            <Pressable
+            <RowSurface
               key={crumb.id}
-              accessibilityRole="button"
+              depth={depth}
               accessibilityLabel={crumb.title}
               accessibilityHint="Goes up to this page"
               onPress={() => goTo(crumb)}
-              style={({ pressed }) => [
-                styles.row,
-                { paddingLeft: 20 + Math.min(depth, DEEPEST) * INDENT },
-                pressed && { backgroundColor: colors.pressed },
-              ]}
             >
               <PageMark properties={crumb.properties} collection={crumb.collection} />
               <Text numberOfLines={1} style={[styles.label, { color: colors.text }]}>
                 {crumb.title}
               </Text>
-            </Pressable>
+            </RowSurface>
           ))}
         </View>
+      ) : null}
+      {place && (place.section || place.above.length > 0) ? (
+        <View style={[styles.rule, { backgroundColor: colors.border }]} />
       ) : null}
       {actions
         ?.filter((action) => action.id !== "open")
@@ -101,38 +100,28 @@ export default function PageMenuScreen() {
 
 type ActionProps = {
   title: string;
-  icon: ComponentProps<typeof SymbolView>["name"];
+  icon: SymbolViewProps["name"];
   color: string;
   onPress: () => void;
 };
 
 function ActionRow({ title, icon, color, onPress }: ActionProps) {
-  const { colors } = useTheme();
+  const { fontScale } = useWindowDimensions();
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={title}
-      onPress={onPress}
-      style={({ pressed }) => [
-        styles.row,
-        styles.action,
-        pressed && { backgroundColor: colors.pressed },
-      ]}
-    >
-      <View style={styles.icon}>
-        <SymbolView name={icon} size={18} tintColor={color} />
+    <RowSurface accessibilityLabel={title} onPress={onPress}>
+      <View style={[styles.icon, { width: markSize(fontScale) }]}>
+        <Icon name={icon} size={18} color={color} />
       </View>
       <Text style={[styles.label, { color }]}>{title}</Text>
-    </Pressable>
+    </RowSurface>
   );
 }
 
 const styles = StyleSheet.create({
-  content: { paddingTop: 8, paddingBottom: 32 },
-  path: { paddingBottom: 8, marginBottom: 8, borderBottomWidth: StyleSheet.hairlineWidth },
-  section: { fontSize: 14, fontWeight: "600", paddingHorizontal: 20, paddingVertical: 8 },
-  row: { minHeight: 44, flexDirection: "row", alignItems: "center", gap: 10, paddingRight: 20 },
-  action: { paddingLeft: 20 },
-  icon: { width: 24, alignItems: "center" },
+  content: { paddingTop: 8, paddingBottom: 32, paddingHorizontal: ROW.inset },
+  path: { paddingBottom: 8 },
+  rule: { height: StyleSheet.hairlineWidth, marginHorizontal: ROW.pad, marginBottom: 8 },
+  section: { fontSize: 14, fontWeight: "600", paddingHorizontal: ROW.pad, paddingVertical: 8 },
+  icon: { alignItems: "center" },
   label: { flex: 1, fontSize: 17, paddingVertical: 10 },
 });

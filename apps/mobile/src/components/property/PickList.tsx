@@ -1,8 +1,9 @@
-import { SymbolView } from "expo-symbols";
 import type { SymbolViewProps } from "expo-symbols";
 import type { ReactNode } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, TextInput } from "react-native";
+import { ScrollView, StyleSheet, Text, TextInput } from "react-native";
 
+import { Icon } from "@/components/Icon";
+import { ROW, RowSurface } from "@/components/RowSurface";
 import { useTheme } from "@/theme";
 
 type Props = { placeholder: string; onType: (text: string) => void; children: ReactNode };
@@ -43,28 +44,27 @@ type RowProps = {
 export function PickRow({ label, selected = false, onPress, icon, children }: RowProps) {
   const { colors } = useTheme();
   return (
-    <Pressable
-      accessibilityRole="button"
+    <RowSurface
       accessibilityLabel={label}
       accessibilityState={{ selected }}
       onPress={onPress}
-      style={({ pressed }) => [styles.row, pressed && { backgroundColor: colors.pressed }]}
+      style={styles.row}
     >
-      {icon ? <SymbolView name={icon} size={18} tintColor={colors.secondary} /> : null}
+      {icon ? <Icon name={icon} size={18} color={colors.secondary} /> : null}
       {children ?? (
         <Text numberOfLines={1} style={[styles.label, { color: colors.text }]}>
           {label}
         </Text>
       )}
       {selected ? (
-        <SymbolView
+        <Icon
           name={{ ios: "checkmark", android: "check" }}
           size={16}
           weight="semibold"
-          tintColor={colors.text}
+          color={colors.text}
         />
       ) : null}
-    </Pressable>
+    </RowSurface>
   );
 }
 
@@ -85,14 +85,7 @@ export function PickNote({ children }: { children: ReactNode }) {
 const styles = StyleSheet.create({
   list: { paddingTop: 12, paddingBottom: 32 },
   search: { fontSize: 17, minHeight: 40, borderRadius: 10, paddingHorizontal: 12, margin: 12 },
-  row: {
-    minHeight: 48,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 12,
-    paddingHorizontal: 20,
-  },
+  row: { marginHorizontal: ROW.inset, justifyContent: "space-between", gap: 12 },
   label: { flex: 1, fontSize: 17 },
   heading: {
     fontSize: 13,

@@ -5,20 +5,24 @@
 // and never saved.
 import {
   allColumns,
+  canGroupBy,
   chartKind,
   chartMeasure,
   COLORS,
-  groupable,
+  groupEntries,
   groupLabel,
   heatmapDateProperty,
   MAX_WEEKS,
   measureCandidates,
   measureProperty,
   movedColumns,
+  moveGroup,
+  showGroup,
   sortable,
   TypeIcon,
   useDatabaseView,
   withColumn,
+  withOrder,
 } from "@lydie/plugin-api/databases";
 import type {
   ChartKind,
@@ -50,7 +54,6 @@ import type { DragEvent, ReactNode } from "react";
 import { useDraft, useViewContext } from "./context.tsx";
 import { useDragState } from "./drag-state.ts";
 import { FILTER_MENU, useFilterUi } from "./filter-ui.tsx";
-import { groupEntries, moveGroup, showGroup, withOrder } from "./group-order.ts";
 import { NewButton } from "./NewButton.tsx";
 import { PopoverButton } from "./ui.tsx";
 import { FilterMenu } from "./ViewChips.tsx";
@@ -331,9 +334,7 @@ function SortMenu() {
 
 function GroupMenu() {
   const { definition, view, updateView } = useViewContext();
-  const candidates = definition.properties.filter(
-    (p) => groupable(p.type) && p.type !== "title" && p.type !== "formula",
-  );
+  const candidates = definition.properties.filter(canGroupBy);
   return (
     <div className="flex flex-col gap-2" data-testid="group-menu">
       <GroupPicker

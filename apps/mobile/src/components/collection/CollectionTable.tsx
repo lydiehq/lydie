@@ -3,7 +3,6 @@ import { isSheet } from "@lydie/contract";
 import { columnsInView } from "@lydie/contract/collection";
 import { useRouter } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
-import { SymbolView } from "expo-symbols";
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import {
@@ -17,6 +16,7 @@ import {
   View,
 } from "react-native";
 
+import { BackEdge } from "@/components/collection/BackEdge";
 import { EmptyView } from "@/components/collection/EmptyView";
 import { GroupHeader } from "@/components/collection/GroupHeader";
 import { NewPageRow } from "@/components/collection/NewPageRow";
@@ -25,6 +25,7 @@ import { TableRow } from "@/components/collection/TableRow";
 import { usePrefetchRows } from "@/components/collection/use-prefetch-rows";
 import { useRowsOnScreen } from "@/components/collection/use-rows-on-screen";
 import { Waiting, WaitingGroup } from "@/components/collection/Waiting";
+import { Icon } from "@/components/Icon";
 import { useOpenPage } from "@/components/use-open-page";
 import { takesPages } from "@/core/collection";
 import type { ListItem } from "@/core/collection";
@@ -75,6 +76,7 @@ export function CollectionTable(props: Props) {
   const { titleWidth, columns, offsets } = tableColumns(definition, view, screen, fontScale);
   const width = Math.max(screen, titleWidth + offsets.at(-1)!);
   const beside = Math.max(0, screen - titleWidth);
+  const [isAside, setAside] = useState(false);
   const [range, setRange] = useState({ start: 0, end: 4 });
   const end = Math.min(range.end, columns.length);
   const start = Math.min(range.start, end);
@@ -137,6 +139,7 @@ export function CollectionTable(props: Props) {
           {
             useNativeDriver: true,
             listener: ({ nativeEvent }) => {
+              setAside(nativeEvent.contentOffset.x > 0);
               const next = columnsInView(offsets, nativeEvent.contentOffset.x, beside);
               setRange((now) => (now.start === next.start && now.end === next.end ? now : next));
             },
@@ -228,6 +231,8 @@ export function CollectionTable(props: Props) {
           }
         />
       </Animated.ScrollView>
+      {/* Its rows do not scroll or open from there, so only while there is something to scroll back. */}
+      {isAside ? <BackEdge /> : null}
     </View>
   );
 }
@@ -288,12 +293,12 @@ function ColumnNames(props: NamesProps) {
               pressed && { backgroundColor: colors.pressed },
             ]}
           >
-            <SymbolView name={TYPE_SYMBOLS[property.type]} size={13} tintColor={colors.tertiary} />
+            <Icon name={TYPE_SYMBOLS[property.type]} size={13} color={colors.tertiary} />
             <Text numberOfLines={1} style={[styles.name, { color: colors.secondary }]}>
               {property.name}
             </Text>
             {sort ? (
-              <SymbolView
+              <Icon
                 name={
                   sort.direction === "asc"
                     ? { ios: "arrow.up", android: "arrow_upward" }
@@ -301,7 +306,7 @@ function ColumnNames(props: NamesProps) {
                 }
                 size={11}
                 weight="semibold"
-                tintColor={colors.secondary}
+                color={colors.secondary}
               />
             ) : null}
           </Pressable>

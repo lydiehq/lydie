@@ -167,6 +167,7 @@ main entry point, which servers load.
 //   answered it), series, heatmap, measureText, axes
 // filter-model.ts: a filter as nested groups edited by path, operator and relative date labels;
 //   chips-model.ts: the same as a row of conditions, whose operators follow the number of values
+// group-order.ts: what can be grouped by, and a manual order of the groups
 // search.ts: withSearch; templates-model.ts: effectiveDefault and the "New" menu's items
 ```
 

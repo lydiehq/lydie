@@ -9,6 +9,7 @@ import { HostedPageBody } from "@/components/HostedPageBody";
 import { PageBar } from "@/components/PageBar";
 import { PageHead } from "@/components/PageHead";
 import { PageRow } from "@/components/PageRow";
+import { ROW } from "@/components/RowSurface";
 import { Skeleton } from "@/components/Skeleton";
 import { useOpenPage } from "@/components/use-open-page";
 import { useDefinition } from "@/core/collection-hooks";
@@ -92,8 +93,9 @@ export default function HostedPageScreen() {
   }
 
   const children =
-    page && pages.data.length > 0
-      ? pages.data.map((child) => (
+    page && pages.data.length > 0 ? (
+      <View style={styles.pages}>
+        {pages.data.map((child) => (
           <PageRow
             key={child.id}
             page={child}
@@ -102,8 +104,9 @@ export default function HostedPageScreen() {
             onOpen={open}
             menu
           />
-        ))
-      : null;
+        ))}
+      </View>
+    ) : null;
 
   if (page && !record) {
     return (
@@ -150,5 +153,6 @@ export default function HostedPageScreen() {
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   content: { paddingBottom: 48 },
+  pages: { paddingHorizontal: ROW.inset },
   missing: { fontSize: 15, textAlign: "center", marginTop: 48, paddingHorizontal: 20 },
 });

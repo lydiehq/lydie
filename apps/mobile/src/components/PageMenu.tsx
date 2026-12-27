@@ -1,4 +1,4 @@
-import { Link } from "expo-router";
+import { Link, useRouter } from "expo-router";
 import type { LinkMenuActionProps } from "expo-router";
 import { useEffect, useState } from "react";
 import type { ReactElement } from "react";
@@ -18,6 +18,7 @@ const OPEN: PageAction = { id: "open", title: "Open" };
 // The list's own action, to the probe and as an accessibility action.
 const EXTRA = "extra";
 const TOGGLE = "toggle";
+const SHEET = "sheet";
 
 export type ExtraAction = {
   title: string;
@@ -54,6 +55,7 @@ export function PageMenu({
   swipes = false,
   children,
 }: Props) {
+  const router = useRouter();
   const { hrefOf } = useOpenPage();
   const { colors } = useTheme();
   // Each action is a native view and what it depends on a query, so a row has them from its first
@@ -84,10 +86,14 @@ export function PageMenu({
       : []),
     ...(extra ? [{ name: EXTRA, label: extra.title }] : []),
     ...actions.flatMap(({ id, title }) => (id === "open" ? [] : [{ name: id, label: title }])),
+    // Not every service that uses these says it is on (Voice Control, Switch Control): before a row has
+    // its own actions, the sheet that has them all.
+    ...(described ? [] : [{ name: SHEET, label: "More actions" }]),
   ];
   const act = (name: string) => {
     if (name === TOGGLE) onToggle?.();
     else if (name === EXTRA) extra?.onPress();
+    else if (name === SHEET) router.push({ pathname: "/page-menu", params: { page: page.id } });
     else choose(name as PageActionId);
   };
   // Native views, so only for a row that was pressed.

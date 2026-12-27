@@ -4,6 +4,7 @@ export * from "./calendar-model.ts";
 export * from "./chart-model.ts";
 export * from "./chips-model.ts";
 export * from "./filter-model.ts";
+export * from "./group-order.ts";
 export * from "./implied.ts";
 export * from "./page-layout.ts";
 export * from "./parse.ts";

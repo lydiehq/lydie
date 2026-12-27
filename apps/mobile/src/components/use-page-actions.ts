@@ -17,8 +17,8 @@ import {
 import type { PageActionId } from "@/core/page-actions";
 import { renamePage, UNTITLED } from "@/core/pages";
 import { useCore } from "@/core/react";
+import { toasts } from "@/core/toast";
 import { asksBeforeTrash } from "@/core/trash";
-import { undoNotice } from "@/core/undo-notice";
 
 type Page = { id: string; title: string };
 
@@ -76,11 +76,13 @@ export function useRunPageAction({ fromSheet = false }: RunOptions = {}) {
   const moveToTrash = ({ id }: Page) => {
     trashPage(core, id).then(
       () =>
-        undoNotice.show({
-          text: "Moved to trash",
-          owner: core,
-          undo: () => {
-            restorePage(core, id).catch(alertFailure("Could not restore the page"));
+        toasts.show({
+          message: "Moved to trash",
+          action: {
+            label: "Undo",
+            run: () => {
+              restorePage(core, id).catch(alertFailure("Could not restore the page"));
+            },
           },
         }),
       alertFailure("Could not move the page to the trash"),
@@ -118,6 +120,7 @@ export function useRunPageAction({ fromSheet = false }: RunOptions = {}) {
       case "copy-link":
         if (!now.link) return;
         copyText(now.link);
+        toasts.show({ message: "Link copied", kind: "success" });
         void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
         done();
         return;

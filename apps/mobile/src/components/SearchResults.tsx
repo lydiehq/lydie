@@ -3,6 +3,7 @@ import { FlatList, Pressable, StyleSheet, Text, View } from "react-native";
 
 import { PageMark } from "@/components/PageMark";
 import { PageMenu } from "@/components/PageMenu";
+import { ROW, RowSurface } from "@/components/RowSurface";
 import { findPages, pagesToJumpTo, placeLine } from "@/core/find-pages";
 import type { FoundPage } from "@/core/find-pages";
 import { useCore } from "@/core/react";
@@ -53,6 +54,7 @@ export function SearchResults({ text, onPrepare, onOpen, onCreate }: Props) {
       data={found?.pages ?? []}
       keyExtractor={(page) => page.id}
       contentInsetAdjustmentBehavior="automatic"
+      contentContainerStyle={styles.list}
       keyboardShouldPersistTaps="handled"
       // Without a word typed, the list goes with the keyboard: a scroll must not take it away.
       keyboardDismissMode={text ? "on-drag" : "none"}
@@ -113,16 +115,11 @@ export function Hit({ page, onPrepare, onOpen }: HitProps) {
   const { colors } = useTheme();
   const where = page.place ? placeLine(page.place) : "";
   return (
-    <Pressable
-      accessibilityRole="button"
+    <RowSurface
       accessibilityLabel={spoken(page)}
       onPressIn={() => onPrepare(page.id)}
       onPress={() => onOpen(page.id)}
-      style={({ pressed }) => [
-        styles.hit,
-        // A held row is lifted off the list and needs its own ground.
-        { backgroundColor: pressed ? colors.pressed : colors.surface },
-      ]}
+      style={styles.hit}
     >
       <PageMark properties={page.properties} collection={page.collection} />
       <View style={styles.words}>
@@ -141,7 +138,7 @@ export function Hit({ page, onPrepare, onOpen }: HitProps) {
         ) : null}
         {says(page) ? <Snippet text={page.snippet} /> : null}
       </View>
-    </Pressable>
+    </RowSurface>
   );
 }
 
@@ -183,15 +180,9 @@ function Snippet({ text }: { text: string }) {
 }
 
 const styles = StyleSheet.create({
-  heading: { fontSize: 14, fontWeight: "600", paddingHorizontal: 20, paddingVertical: 10 },
-  hit: {
-    minHeight: 44,
-    flexDirection: "row",
-    alignItems: "flex-start",
-    gap: 10,
-    paddingHorizontal: 20,
-    paddingVertical: 9,
-  },
+  heading: { fontSize: 14, fontWeight: "600", paddingHorizontal: ROW.pad, paddingVertical: 10 },
+  list: { paddingHorizontal: ROW.inset, paddingBottom: 48 },
+  hit: { alignItems: "flex-start", paddingVertical: 9 },
   words: { flex: 1, gap: 2 },
   title: { fontSize: 17 },
   where: { fontSize: 13 },

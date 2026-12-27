@@ -16,6 +16,7 @@ import {
   dataWindow,
   effectiveDefault,
   groupedValues,
+  groupMoveValues,
   impliedValues,
   PENDING_SHAPE,
   shapeOf,
@@ -86,6 +87,7 @@ export function listParams(
         // A list has one level of groups; a board's lanes would repeat them.
         subGroupBy: null,
         // Said in full: `view` can differ from the saved one the id names.
+        groupBy: view.config.groupBy,
         filter: found,
         sorts: date && sorts.length === 0 ? [{ propertyId: date.id, direction: "asc" }] : sorts,
       },
@@ -340,9 +342,41 @@ export async function setValues(
   await core.runtime.execute("database.setValues", { databaseId, rowIds, set, unset });
 }
 
+export type CardMove = {
+  row: ViewRow;
+  // The group it goes to, when that is another one, and the one it was in.
+  group?: GroupKey;
+  from?: GroupKey;
+  // Its place among the pages of an unsorted view.
+  beforeId?: string;
+  afterId?: string;
+};
+
+// Puts a page in another group of a view, at another place, or both.
 export async function moveRow(
-  core: Pick<Core, "runtime">,
-  input: InputOf<Operations["database.moveRow"]>,
+  { runtime }: Pick<Core, "runtime">,
+  { properties }: Pick<DatabaseDefinition, "properties">,
+  // As it is shown, and whether that is not how it is saved.
+  { view, edited }: { view: DatabaseView; edited: boolean },
+  { row, group, from, beforeId, afterId }: CardMove,
 ): Promise<void> {
-  await core.runtime.execute("database.moveRow", input);
+  const place = beforeId ? { beforeId } : afterId ? { afterId } : null;
+  if (!edited || group === undefined) {
+    await runtime.execute("database.moveRow", {
+      rowId: row.id,
+      viewId: view.id,
+      ...place,
+      ...(group === undefined ? {} : { group, ...(from === undefined ? {} : { fromGroup: from }) }),
+    });
+    return;
+  }
+  // The operation reads the saved view's grouping, which may not be the one the person sees.
+  const values = groupMoveValues(properties, row.properties, [
+    { groupBy: view.config.groupBy, key: group, from },
+  ]);
+  if (!values) throw new Error("Pages cannot be moved between groups of a computed property");
+  await runtime.transaction("Move card", async (ops) => {
+    if (place) await ops.database.moveRow({ rowId: row.id, ...place });
+    await ops.database.setValues({ databaseId: view.databaseId, rowIds: [row.id], ...values });
+  });
 }

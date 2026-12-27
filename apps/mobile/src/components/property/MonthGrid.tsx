@@ -1,8 +1,8 @@
 import { gridDays, monthLabel, shiftAnchor } from "@lydie/contract/collection";
-import { SymbolView } from "expo-symbols";
 import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
+import { Icon } from "@/components/Icon";
 import { useTheme } from "@/theme";
 
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -30,7 +30,7 @@ export function MonthGrid({ from, to, today, onPick }: Props) {
       onPress={() => setAnchor(shiftAnchor(anchor, "month", by))}
       style={styles.step}
     >
-      <SymbolView
+      <Icon
         name={
           by < 0
             ? { ios: "chevron.left", android: "chevron_left" }
@@ -38,7 +38,7 @@ export function MonthGrid({ from, to, today, onPick }: Props) {
         }
         size={16}
         weight="semibold"
-        tintColor={colors.text}
+        color={colors.text}
       />
     </Pressable>
   );

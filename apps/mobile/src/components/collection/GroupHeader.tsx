@@ -1,9 +1,9 @@
 import type { DatabaseProperty, GroupKey, ViewGroup } from "@lydie/contract";
 import { groupLabel, optionFor } from "@lydie/contract/collection";
-import { SymbolView } from "expo-symbols";
 import { memo } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
+import { Icon } from "@/components/Icon";
 import { useTheme } from "@/theme";
 
 type Props = {
@@ -54,11 +54,11 @@ export const GroupHeader = memo(function GroupHeader({
         <Text style={[styles.count, { color: colors.secondary }]}>{group.count}</Text>
         {onToggle ? (
           <View style={{ transform: [{ rotate: collapsed ? "0deg" : "90deg" }] }}>
-            <SymbolView
+            <Icon
               name={{ ios: "chevron.right", android: "chevron_right" }}
               size={12}
               weight="semibold"
-              tintColor={colors.tertiary}
+              color={colors.tertiary}
             />
           </View>
         ) : null}
@@ -71,11 +71,7 @@ export const GroupHeader = memo(function GroupHeader({
           onPress={() => onAdd(group.key)}
           style={styles.add}
         >
-          <SymbolView
-            name={{ ios: "plus", android: "add" }}
-            size={16}
-            tintColor={colors.secondary}
-          />
+          <Icon name={{ ios: "plus", android: "add" }} size={16} color={colors.secondary} />
         </Pressable>
       ) : null}
     </View>

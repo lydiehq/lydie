@@ -1,10 +1,11 @@
 import type { DatabaseDefinition, Document } from "@lydie/contract";
 import { useRouter } from "expo-router";
-import { SymbolView } from "expo-symbols";
 import { useEffect } from "react";
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 
+import { Icon } from "@/components/Icon";
 import { PropertyRow } from "@/components/property/PropertyRow";
+import { ROW } from "@/components/RowSurface";
 import { useNames, useRow } from "@/core/collection-hooks";
 import { collectionProbeHooks } from "@/core/collection-probe-hooks";
 import { headProperties, valueParts } from "@/core/collection-row";
@@ -71,11 +72,11 @@ export function PropertiesHead({ definition, page, readOnly, limit }: Props) {
             pressed && { backgroundColor: colors.pressed },
           ]}
         >
-          <SymbolView
+          <Icon
             name={{ ios: "chevron.down", android: "keyboard_arrow_down" }}
             size={13}
             weight="medium"
-            tintColor={colors.tertiary}
+            color={colors.tertiary}
           />
           <Text style={[styles.moreText, { color: colors.secondary }]}>
             {more === 1 ? "1 more property" : `${more} more properties`}
@@ -87,6 +88,14 @@ export function PropertiesHead({ definition, page, readOnly, limit }: Props) {
 }
 
 const styles = StyleSheet.create({
-  more: { flexDirection: "row", alignItems: "center", gap: 9 },
+  more: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 9,
+    marginHorizontal: -ROW.pad,
+    paddingHorizontal: ROW.pad,
+    borderRadius: ROW.radius,
+    borderCurve: "continuous",
+  },
   moreText: { fontSize: 15, lineHeight: 20 },
 });

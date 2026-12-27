@@ -11,6 +11,10 @@ const FONT = { "Lydie page icons": require("../../assets/page-icons.otf") as num
 // At the largest accessibility sizes the title needs the row's width more than the icon does.
 const MAX_SCALE = 2;
 
+// How wide the mark is beside a title.
+export const markSize = (fontScale: number, size = 20): number =>
+  Math.round(size * Math.min(fontScale, MAX_SCALE)) + 4;
+
 type Props = { properties: Record<string, unknown>; collection?: boolean; size?: number };
 
 // A page's icon, else a symbol for what the page is. It grows with the system's text size.
@@ -20,9 +24,10 @@ export function PageMark({ properties, collection = false, size = 20 }: Props) {
   const [loaded, failed] = useFonts(FONT);
   const found = pageIcon(properties, { size, dark });
   const icon = found?.kind === "drawing" && failed ? null : found;
-  const side = Math.round(size * Math.min(fontScale, MAX_SCALE));
+  const box = markSize(fontScale, size);
+  const side = box - 4;
   return (
-    <View style={[styles.box, { width: side + 4, height: side + 4 }]}>
+    <View style={[styles.box, { width: box, height: box }]}>
       {!icon ? (
         <SymbolView
           name={

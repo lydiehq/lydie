@@ -1,8 +1,8 @@
 import { queries } from "@lydie/store";
 import { useRouter } from "expo-router";
-import { SymbolView } from "expo-symbols";
 import { Pressable, StyleSheet, Text, useWindowDimensions } from "react-native";
 
+import { Icon } from "@/components/Icon";
 import { placesOf } from "@/core/find-pages";
 import { useCore, useLive } from "@/core/react";
 import { useTheme } from "@/theme";
@@ -47,11 +47,12 @@ export function PageHeaderTitle({ id, title }: Props) {
       >
         {title || inside}
       </Text>
-      <SymbolView
+      <Icon
         name={{ ios: "chevron.down", android: "keyboard_arrow_down" }}
         size={10}
         weight="semibold"
-        tintColor={colors.secondary}
+        color={colors.secondary}
+        most={1.3}
       />
     </Pressable>
   );

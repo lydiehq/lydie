@@ -1,5 +1,10 @@
 // A manual group order (Bases `groupOrder`): only the listed groups show, in that order. Pure.
-import type { GroupBy, GroupKey } from "@lydie/plugin-api/databases";
+import { groupable } from "../database/index.ts";
+import type { DatabaseProperty, GroupBy, GroupKey } from "../database/index.ts";
+
+// What the apps offer to group by: a group per title or per result of a formula is no grouping.
+export const canGroupBy = ({ type }: Pick<DatabaseProperty, "type">): boolean =>
+  groupable(type) && type !== "title" && type !== "formula";
 
 export type GroupEntry = { key: GroupKey; shown: boolean };
 

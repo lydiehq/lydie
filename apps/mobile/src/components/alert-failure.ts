@@ -1,4 +1,8 @@
-import { Alert } from "react-native";
+import { toasts } from "@/core/toast";
 
 export const alertFailure = (title: string) => (error: unknown) =>
-  Alert.alert(title, error instanceof Error ? error.message : String(error));
+  toasts.show({
+    message: title,
+    detail: error instanceof Error ? error.message : String(error),
+    kind: "error",
+  });

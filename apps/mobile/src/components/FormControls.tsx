@@ -2,6 +2,7 @@ import type { ReactNode, Ref } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import type { TextInputProps } from "react-native";
 
+import { RowSurface } from "@/components/RowSurface";
 import { useTheme } from "@/theme";
 
 type FieldProps = TextInputProps & { ref?: Ref<TextInput>; label: string };
@@ -68,13 +69,13 @@ type RowProps = {
 export function ChoiceRow({ mark, title, detail, selected = false, onPress }: RowProps) {
   const { colors } = useTheme();
   return (
-    <Pressable
-      accessibilityRole="button"
+    <RowSurface
+      selected={selected}
       // Without the mark's letter and the tick.
       accessibilityLabel={[title, detail].filter(Boolean).join(", ")}
       accessibilityState={{ selected }}
       onPress={onPress}
-      style={({ pressed }) => [styles.row, pressed && { backgroundColor: colors.pressed }]}
+      style={styles.row}
     >
       {mark}
       <View style={styles.rowText}>
@@ -84,7 +85,7 @@ export function ChoiceRow({ mark, title, detail, selected = false, onPress }: Ro
         {detail ? <Note>{detail}</Note> : null}
       </View>
       {selected ? <Text style={[styles.rowTitle, { color: colors.text }]}>✓</Text> : null}
-    </Pressable>
+    </RowSurface>
   );
 }
 
@@ -111,14 +112,7 @@ const styles = StyleSheet.create({
   },
   buttonText: { fontSize: 17, fontWeight: "600" },
   dimmed: { opacity: 0.6 },
-  row: {
-    minHeight: 52,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-    paddingHorizontal: 20,
-    paddingVertical: 8,
-  },
+  row: { minHeight: 52, paddingVertical: 8 },
   rowText: { flex: 1, gap: 2 },
   rowTitle: { fontSize: 17 },
   note: { fontSize: 15, lineHeight: 20 },

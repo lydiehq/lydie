@@ -2,13 +2,23 @@ import { queries } from "@lydie/store";
 import * as Haptics from "expo-haptics";
 import { Stack, useRouter } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
-import { SymbolView } from "expo-symbols";
 import { useEffect, useRef, useState } from "react";
-import { FlatList, Platform, Pressable, StyleSheet, Text } from "react-native";
+import {
+  FlatList,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+} from "react-native";
 
 import { alertFailure } from "@/components/alert-failure";
+import { Icon } from "@/components/Icon";
 import { JumpBackIn } from "@/components/JumpBackIn";
+import { markSize } from "@/components/PageMark";
 import { PageRow } from "@/components/PageRow";
+import { ROW, RowSurface } from "@/components/RowSurface";
 import { SearchResults } from "@/components/SearchResults";
 import { EmptySection, SectionHeader, ShowMore } from "@/components/SectionHeader";
 import { closeSwipedRow } from "@/components/SwipeRow";
@@ -24,6 +34,7 @@ export default function HomeScreen() {
   const core = useCore();
   const router = useRouter();
   const { colors } = useTheme();
+  const { fontScale } = useWindowDimensions();
   const { items, rows, isLoading, error } = usePageTree();
   const { prepare, open } = useOpenPage();
   const status = useSyncStatus();
@@ -116,6 +127,7 @@ export default function HomeScreen() {
           data={rows.length === 0 && status?.awaitingFirstSync ? [] : items}
           keyExtractor={(item) => item.key}
           contentInsetAdjustmentBehavior="automatic"
+          contentContainerStyle={styles.list}
           onScrollBeginDrag={closeSwipedRow}
           onLayout={() => {
             if (!isLoading) SplashScreen.hide();
@@ -167,22 +179,20 @@ export default function HomeScreen() {
           }
           ListFooterComponent={
             isLoading ? null : (
-              <Pressable
-                accessibilityRole="button"
+              <RowSurface
                 accessibilityLabel="Trash"
                 onPress={() => router.push("/trash")}
-                style={({ pressed }) => [
-                  styles.trash,
-                  pressed && { backgroundColor: colors.pressed },
-                ]}
+                style={styles.trash}
               >
-                <SymbolView
-                  name={{ ios: "trash", android: "delete" }}
-                  size={18}
-                  tintColor={colors.secondary}
-                />
+                <View style={[styles.trashIcon, { width: markSize(fontScale) }]}>
+                  <Icon
+                    name={{ ios: "trash", android: "delete" }}
+                    size={18}
+                    color={colors.secondary}
+                  />
+                </View>
                 <Text style={[styles.trashText, { color: colors.secondary }]}>Trash</Text>
-              </Pressable>
+              </RowSurface>
             )
           }
           ListEmptyComponent={
@@ -223,16 +233,11 @@ export default function HomeScreen() {
 }
 
 const styles = StyleSheet.create({
-  trash: {
-    minHeight: 44,
-    marginTop: 16,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 13,
-    paddingHorizontal: 23,
-  },
+  list: { paddingHorizontal: ROW.inset, paddingBottom: 24 },
+  trash: { marginTop: 16 },
+  trashIcon: { alignItems: "center" },
   trashText: { fontSize: 17 },
-  notice: { minHeight: 44, justifyContent: "center", paddingHorizontal: 20 },
+  notice: { minHeight: 44, justifyContent: "center", paddingHorizontal: ROW.pad },
   status: { fontSize: 15 },
   empty: { fontSize: 15, textAlign: "center", marginTop: 48, paddingHorizontal: 20 },
 });

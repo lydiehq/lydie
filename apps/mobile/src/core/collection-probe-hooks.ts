@@ -29,7 +29,12 @@ export type CollectionProbeHooks = {
     save: () => Promise<void>;
   }): void;
   views(sheet: { names: string[]; pick: (name: string) => void }): void;
-  board(board: { viewId: string; move: (row: ViewRow, from: GroupKey) => void }): void;
+  board(board: {
+    viewId: string;
+    move: (row: ViewRow, from: GroupKey) => void;
+    // Lets a card go over the column at `index`, as its card number `at`.
+    drop: (row: ViewRow, from: GroupKey, index: number, at: number) => void;
+  }): void;
   // A column that is read: the one on screen and those beside it.
   column(column: { key: GroupKey; rows: readonly ViewRow[] }): void;
   // The days on screen that have pages, and the day listed under them.

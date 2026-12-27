@@ -3,6 +3,7 @@ import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions } from "re
 
 import { PageMark } from "@/components/PageMark";
 import { PageMenu } from "@/components/PageMenu";
+import { ROW } from "@/components/RowSurface";
 import type { TreeRow } from "@/core/page-tree";
 import { useTheme } from "@/theme";
 
@@ -23,6 +24,7 @@ export function JumpBackIn({ rows, onPrepare, onOpen }: Props) {
       ref={list}
       horizontal
       showsHorizontalScrollIndicator={false}
+      style={styles.strip}
       keyboardShouldPersistTaps="handled"
       contentContainerStyle={styles.list}
     >
@@ -68,7 +70,7 @@ function Face({ row, onPrepare, onOpen }: CardProps) {
           width: Math.round(132 * Math.min(fontScale, 1.8)),
           borderColor: colors.outline,
           // A held card is lifted off the list and needs its own ground.
-          backgroundColor: pressed ? colors.pressed : colors.surface,
+          backgroundColor: pressed ? colors.rowPressed : colors.surface,
         },
       ]}
     >
@@ -81,7 +83,9 @@ function Face({ row, onPrepare, onOpen }: CardProps) {
 }
 
 const styles = StyleSheet.create({
-  list: { paddingHorizontal: 20, paddingBottom: 4, gap: 10 },
+  // Past the list's padding: the cards go off at the screen's edge.
+  strip: { marginHorizontal: -ROW.inset },
+  list: { paddingHorizontal: ROW.inset + ROW.pad, paddingBottom: 4, gap: 10 },
   card: {
     flexGrow: 1,
     minHeight: 92,
@@ -89,7 +93,8 @@ const styles = StyleSheet.create({
     alignItems: "flex-start",
     gap: 8,
     padding: 12,
-    borderRadius: 12,
+    borderRadius: ROW.radius,
+    borderCurve: "continuous",
     borderWidth: StyleSheet.hairlineWidth,
   },
   title: { fontSize: 15, lineHeight: 19, fontWeight: "500" },

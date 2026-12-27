@@ -11,7 +11,14 @@ const light = {
   border: "rgba(10, 10, 10, 0.08)",
   // Around something to press, where it is all that says so.
   outline: "rgba(10, 10, 10, 0.22)",
+  // The desktop sidebar's 8 % and 5 % of the ink, already on the surface (see `RowSurface`).
+  rowPressed: "#ebeae9",
+  rowSelected: "#f3f2f0",
   danger: "#c81e1e",
+  success: "#15803d",
+  // What floats over the page: the web's elevated ground and its dialog's shadow.
+  elevated: "#fffefc",
+  floating: "0px 10px 24px -4px rgba(0, 0, 0, 0.16), 0px 3px 8px -3px rgba(0, 0, 0, 0.12)",
   // The buttons a swipe shows, white on all of them.
   swipeFavorite: "#a85a00",
   swipeMove: "#626262",
@@ -30,7 +37,12 @@ const dark: typeof light = {
   pressed: "rgba(240, 240, 240, 0.07)",
   border: "rgba(240, 240, 240, 0.08)",
   outline: "rgba(240, 240, 240, 0.26)",
+  rowPressed: "#282828",
+  rowSelected: "#222222",
   danger: "#ff7a7a",
+  success: "#4ade80",
+  elevated: "#212121",
+  floating: "0px 10px 24px -4px rgba(0, 0, 0, 0.55), 0px 3px 8px -3px rgba(0, 0, 0, 0.4)",
   swipeFavorite: "#a85a00",
   swipeMove: "#626262",
   swipeTrash: "#d42a2a",

@@ -6,12 +6,15 @@
 import { docPath, PageLink, useApp } from "@lydie/plugin-api";
 import type { OpenMode } from "@lydie/plugin-api";
 import {
-  groupable,
+  canGroupBy,
   groupLabel,
+  moveGroup,
   OPTION_COLORS,
   optionFor,
+  showGroup,
   useDatabaseView,
   visibleColumns,
+  withOrder,
 } from "@lydie/plugin-api/databases";
 import type { DatabaseProperty, GroupKey, ViewRow } from "@lydie/plugin-api/databases";
 import {
@@ -35,7 +38,6 @@ import { Card } from "../Card.tsx";
 import { useViewContext } from "../context.tsx";
 import { OBJECT_COVER_HEIGHT } from "../CoverObject.tsx";
 import { useDragState } from "../drag-state.ts";
-import { moveGroup, showGroup, withOrder } from "../group-order.ts";
 import { notifyError } from "../notify.ts";
 import { usePageScroll } from "../page-scroll.tsx";
 import { rowMenuHandlers, useRowMenu } from "../row-menu.tsx";
@@ -145,9 +147,7 @@ export function BoardView({ maxHeight }: { maxHeight?: number | undefined }) {
   const columns = visibleColumns(definition, view).filter((c) => !grouped.includes(c.property.id));
 
   if (!groupBy || !groupProperty) {
-    const candidates = definition.properties.filter(
-      (p) => groupable(p.type) && p.type !== "title" && p.type !== "formula",
-    );
+    const candidates = definition.properties.filter(canGroupBy);
     return (
       <EmptyState
         className="w-[var(--page-width)]"

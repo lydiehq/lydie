@@ -294,6 +294,26 @@ export async function runCollectionProbe(
     const savedView = async () =>
       (await ops.database.get({ id: databaseId })).views.find((v) => v.id === table.id);
     check("and the view is as it was", (await savedView())?.config.filter === null);
+    said?.change({ columns: [{ propertyId: points.id, visible: false }] });
+    const fewer = await waitFor(
+      () => currentList()?.columns,
+      (names) => names?.includes("Points") === false,
+    );
+    check("a property of the view is hidden", fewer?.includes("Points") === false, fewer);
+    said?.change({
+      filter: null,
+      sorts: [],
+      groupBy: { propertyId: status.id, direction: "desc" },
+    });
+    await shows("the person's own groups", table.id, [
+      "# Doing",
+      "Plan",
+      "# Todo",
+      "Paint",
+      "Buy",
+      "# null",
+      "Untitled",
+    ]);
     said?.change(null);
     await shows("until they are reset", table.id, ["Paint", "Plan", "Buy", "Untitled"]);
     await pause(600);
@@ -428,6 +448,15 @@ export async function runCollectionProbe(
       (titles) => titles?.length === 1,
     );
     check("and leaves the one it was in", left?.length === 1, left);
+    const lastInTodo = columns.get("Todo")?.at(-1);
+    if (lastInTodo) currentBoard()?.drop(lastInTodo, "Todo", 1, 0);
+    const dropped = await waitFor(
+      () => columns.get("Doing")?.map((row) => row.id),
+      (ids) => ids?.[0] === lastInTodo?.id,
+    );
+    check("a card dropped first in a column is first", dropped?.[0] === lastInTodo?.id, dropped);
+    const landed = await store(lastInTodo?.id ?? "");
+    check("and has the column's value", landed.Status === "Doing", landed);
 
     current()?.choose(planned.id);
     await waitFor(currentCalendar, (shown) => shown?.viewId === planned.id);

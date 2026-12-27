@@ -2,7 +2,6 @@ import type { DatabaseDefinition, DatabaseProperty, DatabaseView, ViewRow } from
 import { isSheet, isStoredType } from "@lydie/contract";
 import { gridDays, monthLabel, shiftAnchor } from "@lydie/contract/collection";
 import * as Haptics from "expo-haptics";
-import { SymbolView } from "expo-symbols";
 import type { ComponentProps, ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -16,10 +15,12 @@ import {
 } from "react-native";
 
 import { alertFailure } from "@/components/alert-failure";
+import { BackEdge } from "@/components/collection/BackEdge";
 import { CalendarDays, weekHeight } from "@/components/collection/CalendarDays";
 import { CollectionRow } from "@/components/collection/CollectionRow";
 import { usePrefetchRows } from "@/components/collection/use-prefetch-rows";
 import { Waiting } from "@/components/collection/Waiting";
+import { Icon } from "@/components/Icon";
 import { sayWithoutText } from "@/components/say-without-text";
 import { useOpenPage } from "@/components/use-open-page";
 import { createRow, placingDate } from "@/core/collection";
@@ -234,42 +235,45 @@ function Calendar({
               </Text>
             ))}
           </View>
-          <FlatList
-            // A page is as wide as the screen: turned, it starts again at the same month.
-            key={width}
-            ref={pager}
-            horizontal
-            pagingEnabled
-            data={PAGES}
-            keyExtractor={String}
-            initialScrollIndex={page + REACH}
-            getItemLayout={(_, index) => ({ index, length: width, offset: width * index })}
-            initialNumToRender={1}
-            maxToRenderPerBatch={2}
-            windowSize={3}
-            showsHorizontalScrollIndicator={false}
-            scrollEventThrottle={32}
-            onScroll={({ nativeEvent }) =>
-              setPage(Math.round(nativeEvent.contentOffset.x / width) - REACH)
-            }
-            style={{ height: gridHeight }}
-            renderItem={({ item }) => {
-              const of = shiftAnchor(base, mode, item);
-              return (
-                <View style={{ width, paddingHorizontal: SIDE }}>
-                  <CalendarDays
-                    days={shownDays(view, of)}
-                    perWeek={perWeek}
-                    month={mode === "month" ? of.slice(0, 7) : null}
-                    today={today}
-                    selected={item === page ? day : null}
-                    byDay={item === page ? byDay : NOTHING}
-                    onPick={pick}
-                  />
-                </View>
-              );
-            }}
-          />
+          <View>
+            <FlatList
+              // A page is as wide as the screen: turned, it starts again at the same month.
+              key={width}
+              ref={pager}
+              horizontal
+              pagingEnabled
+              data={PAGES}
+              keyExtractor={String}
+              initialScrollIndex={page + REACH}
+              getItemLayout={(_, index) => ({ index, length: width, offset: width * index })}
+              initialNumToRender={1}
+              maxToRenderPerBatch={2}
+              windowSize={3}
+              showsHorizontalScrollIndicator={false}
+              scrollEventThrottle={32}
+              onScroll={({ nativeEvent }) =>
+                setPage(Math.round(nativeEvent.contentOffset.x / width) - REACH)
+              }
+              style={{ height: gridHeight }}
+              renderItem={({ item }) => {
+                const of = shiftAnchor(base, mode, item);
+                return (
+                  <View style={{ width, paddingHorizontal: SIDE }}>
+                    <CalendarDays
+                      days={shownDays(view, of)}
+                      perWeek={perWeek}
+                      month={mode === "month" ? of.slice(0, 7) : null}
+                      today={today}
+                      selected={item === page ? day : null}
+                      byDay={item === page ? byDay : NOTHING}
+                      onPick={pick}
+                    />
+                  </View>
+                );
+              }}
+            />
+            <BackEdge />
+          </View>
           <View style={[styles.day, { borderTopColor: colors.border }]}>
             <Text accessibilityRole="header" style={[styles.dayName, { color: colors.text }]}>
               {dayName(day)}
@@ -303,7 +307,7 @@ function Calendar({
 }
 
 type StepProps = {
-  icon: ComponentProps<typeof SymbolView>["name"];
+  icon: ComponentProps<typeof Icon>["name"];
   label: string;
   onPress: () => void;
 };
@@ -317,7 +321,7 @@ function Step({ icon, label, onPress }: StepProps) {
       onPress={onPress}
       style={styles.step}
     >
-      <SymbolView name={icon} size={16} weight="semibold" tintColor={colors.text} />
+      <Icon name={icon} size={16} weight="semibold" color={colors.text} />
     </Pressable>
   );
 }

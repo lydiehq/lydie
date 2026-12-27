@@ -1,12 +1,22 @@
 // Which view of a collection is open on this phone, and what the person changed in it for
-// themselves: a filter and sorts over the saved ones, until they are saved for everyone.
-import { FilterNode, Sort } from "@lydie/contract";
+// themselves: the filter, sorts, grouping and columns, until they are saved for everyone.
+import { FilterNode, GroupBy, Sort, ViewColumn } from "@lydie/contract";
 import type { DatabaseView, ViewConfig } from "@lydie/contract";
 import type { Store } from "@lydie/store";
 
 import type { Core } from "./core-host";
 
-export type Personal = Partial<Pick<ViewConfig, "filter" | "sorts">>;
+// What a person can change, and how each reads back.
+const PARTS = {
+  filter: FilterNode.nullable(),
+  sorts: Sort.array(),
+  groupBy: GroupBy.nullable(),
+  columns: ViewColumn.array(),
+};
+type Part = keyof typeof PARTS;
+const NAMES = Object.keys(PARTS) as Part[];
+
+export type Personal = Partial<Pick<ViewConfig, Part>>;
 
 type Layouts = Pick<Store, "layouts">;
 
@@ -24,12 +34,12 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
 // Kept by another version of the app, so a part that does not read is left out.
 function readPersonal(stored: unknown): Personal {
   if (!isObject(stored)) return {};
-  const filter = FilterNode.nullable().safeParse(stored.filter);
-  const sorts = Sort.array().safeParse(stored.sorts);
-  return {
-    ...(filter.success ? { filter: filter.data } : {}),
-    ...(sorts.success ? { sorts: sorts.data } : {}),
-  };
+  return Object.fromEntries(
+    NAMES.flatMap((name) => {
+      const read = PARTS[name].safeParse(stored[name]);
+      return read.success ? [[name, read.data]] : [];
+    }),
+  );
 }
 
 function sameJson(a: unknown, b: unknown): boolean {
@@ -41,11 +51,12 @@ function sameJson(a: unknown, b: unknown): boolean {
 }
 
 // What still differs from the saved view.
-function differing({ config }: DatabaseView, { filter, sorts }: Personal): Personal {
-  return {
-    ...(filter === undefined || sameJson(filter, config.filter) ? {} : { filter }),
-    ...(sorts === undefined || sameJson(sorts, config.sorts) ? {} : { sorts }),
-  };
+function differing({ config }: DatabaseView, own: Personal): Personal {
+  return Object.fromEntries(
+    NAMES.filter((name) => own[name] !== undefined && !sameJson(own[name], config[name])).map(
+      (name) => [name, own[name]],
+    ),
+  );
 }
 
 const isEmpty = (personal: Personal) => Object.keys(personal).length === 0;
@@ -147,10 +158,13 @@ export function viewChoices(store: Layouts): ViewChoices {
   return choices;
 }
 
-// What is shown here becomes the view everyone has; `settle` then forgets the changes.
+// What is shown here becomes the view everyone has; `settle` then forgets the changes. Only what was
+// changed is written: someone else may have changed the rest meanwhile.
 export async function saveForEveryone(
   core: Pick<Core, "runtime">,
-  { id, config: { filter, sorts } }: DatabaseView,
+  saved: DatabaseView,
+  shown: DatabaseView,
 ): Promise<void> {
-  await core.runtime.execute("database.updateView", { id, config: { filter, sorts } });
+  const config = differing(saved, shown.config);
+  await core.runtime.execute("database.updateView", { id: saved.id, config });
 }

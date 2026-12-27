@@ -1,16 +1,18 @@
-import { SymbolView } from "expo-symbols";
-import type { ComponentProps, ReactNode } from "react";
+import type { SymbolViewProps } from "expo-symbols";
+import type { ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
 import { Animated, Pressable, StyleSheet, Text, View } from "react-native";
 import type { GestureResponderEvent } from "react-native";
 
+import { Icon } from "@/components/Icon";
+import { ROW } from "@/components/RowSurface";
 import { dragTo, restsAt, startsSwipe } from "@/core/swipe";
 import { useTheme } from "@/theme";
 
 export type SwipeAction = {
   id: string;
   title: string;
-  icon: ComponentProps<typeof SymbolView>["name"];
+  icon: SymbolViewProps["name"];
   color: string;
   onPress: () => void;
 };
@@ -97,8 +99,14 @@ export function SwipeRow({ left, right, children }: Props) {
   };
   const release = () => settle(restsAt(drag.current.x, drag.current.speed, room));
 
-  const buttons = (actions: readonly SwipeAction[]) => (
-    <View style={styles.buttons}>
+  // Only the side that opens: the other's colour would show at the row's round corners.
+  const buttons = (actions: readonly SwipeAction[], at: Animated.Value, opens: number[]) => (
+    <Animated.View
+      style={[
+        styles.buttons,
+        { opacity: at.interpolate({ inputRange: [-1, 0, 1], outputRange: opens }) },
+      ]}
+    >
       {actions.map(({ id, title, icon, color, onPress }) => (
         <Pressable
           key={id}
@@ -108,7 +116,7 @@ export function SwipeRow({ left, right, children }: Props) {
           }}
           style={[styles.button, { backgroundColor: color }]}
         >
-          <SymbolView name={icon} size={18} tintColor={colors.onAction} />
+          <Icon name={icon} size={18} color={colors.onAction} most={1.4} />
           <Text
             numberOfLines={1}
             maxFontSizeMultiplier={1.3}
@@ -118,11 +126,11 @@ export function SwipeRow({ left, right, children }: Props) {
           </Text>
         </Pressable>
       ))}
-    </View>
+    </Animated.View>
   );
   return (
     <View
-      style={styles.row}
+      style={[styles.row, moved && styles.shape]}
       onStartShouldSetResponderCapture={start}
       onMoveShouldSetResponderCapture={({ nativeEvent: { pageX, pageY, touches } }) =>
         touches.length === 1 &&
@@ -136,18 +144,14 @@ export function SwipeRow({ left, right, children }: Props) {
     >
       {moved ? (
         <View style={styles.beside}>
-          {buttons(left)}
-          {buttons(right.toReversed())}
+          {buttons(left, moved, [0, 0, 1])}
+          {buttons(right.toReversed(), moved, [1, 0, 0])}
         </View>
       ) : null}
       {/* Kept as a view of its own: made one as the drag starts, it would take the row out and in. */}
       <Animated.View
         collapsable={false}
-        style={
-          moved
-            ? { backgroundColor: colors.surface, transform: [{ translateX: moved }] }
-            : undefined
-        }
+        style={moved ? { transform: [{ translateX: moved }] } : undefined}
       >
         {children}
         {moved ? (
@@ -160,7 +164,9 @@ export function SwipeRow({ left, right, children }: Props) {
 }
 
 const styles = StyleSheet.create({
-  row: { overflow: "hidden" },
+  row: { marginBottom: ROW.space },
+  // The buttons show inside the shape the row has at rest. The row itself is rounded and opaque.
+  shape: { overflow: "hidden", borderRadius: ROW.radius, borderCurve: "continuous" },
   beside: {
     position: "absolute",
     top: 0,

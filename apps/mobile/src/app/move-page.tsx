@@ -5,8 +5,9 @@ import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from "reac
 import { FlatList, StyleSheet, Text, TextInput } from "react-native";
 
 import { alertFailure } from "@/components/alert-failure";
+import { Icon } from "@/components/Icon";
 import { PageRow } from "@/components/PageRow";
-import { PickRow } from "@/components/property/PickList";
+import { ROW, RowSurface } from "@/components/RowSurface";
 import { Hit } from "@/components/SearchResults";
 import { EmptySection, SectionHeader, ShowMore } from "@/components/SectionHeader";
 import { useAsking } from "@/core/collection-hooks";
@@ -107,11 +108,22 @@ export default function MovePageScreen() {
             style={[styles.search, { color: colors.text, backgroundColor: colors.pressed }]}
           />
           {text ? null : (
-            <PickRow
-              label="Top level"
+            <RowSurface
+              accessibilityLabel="Top level"
+              accessibilityState={{ selected: page?.parentId === null }}
               selected={page?.parentId === null}
               onPress={() => pick(null)}
-            />
+            >
+              <Text style={[styles.top, { color: colors.text }]}>Top level</Text>
+              {page?.parentId === null ? (
+                <Icon
+                  name={{ ios: "checkmark", android: "check" }}
+                  size={16}
+                  weight="semibold"
+                  color={colors.text}
+                />
+              ) : null}
+            </RowSurface>
           )}
         </>
       }
@@ -151,12 +163,13 @@ const styles = StyleSheet.create({
   search: {
     fontSize: 17,
     minHeight: 44,
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    marginHorizontal: 12,
+    borderRadius: ROW.radius,
+    borderCurve: "continuous",
+    paddingHorizontal: ROW.pad,
     marginTop: 12,
-    marginBottom: 4,
+    marginBottom: 8,
   },
-  list: { paddingTop: 4, paddingBottom: 32 },
+  top: { flex: 1, fontSize: 17, paddingVertical: 10 },
+  list: { paddingTop: 4, paddingBottom: 32, paddingHorizontal: ROW.inset },
   empty: { fontSize: 15, textAlign: "center", marginTop: 32, paddingHorizontal: 20 },
 });

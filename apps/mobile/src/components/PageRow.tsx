@@ -1,16 +1,13 @@
 import type { Document } from "@lydie/contract";
-import { SymbolView } from "expo-symbols";
 import { memo } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
+import { Icon } from "@/components/Icon";
 import { PageMark } from "@/components/PageMark";
 import { PageMenu } from "@/components/PageMenu";
+import { RowSurface } from "@/components/RowSurface";
 import type { PageKind } from "@/core/page-kind";
 import { useTheme } from "@/theme";
-
-const INDENT = 20;
-// Deeper rows stand under each other: the title needs the width more.
-const DEEPEST = 6;
 
 type Props = {
   page: Pick<Document, "id" | "title" | "properties">;
@@ -43,6 +40,7 @@ export const PageRow = memo(function PageRow({ menu, swipes, ...row }: Props) {
       {(onHold) => (
         <Row
           {...row}
+          spaced={!swipes}
           onPrepare={(id) => {
             onHold();
             onPrepare(id);
@@ -62,12 +60,14 @@ function Row({
   onPrepare,
   onOpen,
   disabled = false,
-}: Omit<Props, "menu" | "swipes">) {
+  spaced,
+}: Omit<Props, "menu" | "swipes"> & { spaced?: boolean }) {
   const { colors } = useTheme();
   const toggles = expanded !== undefined && onToggle !== undefined;
   return (
-    <Pressable
-      accessibilityRole="button"
+    <RowSurface
+      depth={depth}
+      spaced={spaced}
       accessibilityLabel={page.title}
       accessibilityState={{ disabled, ...(toggles ? { expanded } : {}) }}
       // On iOS the row hides the arrow in it from a screen reader.
@@ -80,13 +80,7 @@ function Row({
       disabled={disabled}
       onPressIn={() => onPrepare(page.id)}
       onPress={() => onOpen(page.id)}
-      style={({ pressed }) => [
-        styles.row,
-        // A held row is lifted off the list and needs its own ground.
-        { paddingLeft: 20 + Math.min(depth, DEEPEST) * INDENT, backgroundColor: colors.surface },
-        disabled && styles.disabled,
-        pressed && { backgroundColor: colors.pressed },
-      ]}
+      style={[toggles && styles.toggles, disabled && styles.disabled]}
     >
       <PageMark properties={page.properties} collection={collection} />
       <Text numberOfLines={1} style={[styles.title, { color: colors.text }]}>
@@ -100,26 +94,26 @@ function Row({
           // A hold here opens the row's menu too, and this press does not reach the row.
           onPressIn={() => onPrepare(page.id)}
           onPress={() => onToggle(page.id)}
-          style={styles.toggle}
+          style={({ pressed }) => [styles.toggle, pressed && styles.disabled]}
         >
           <View style={{ transform: [{ rotate: expanded ? "90deg" : "0deg" }] }}>
-            <SymbolView
+            <Icon
               name={{ ios: "chevron.right", android: "chevron_right" }}
               size={14}
               weight="semibold"
-              tintColor={colors.tertiary}
+              color={colors.tertiary}
             />
           </View>
         </Pressable>
       ) : null}
-    </Pressable>
+    </RowSurface>
   );
 }
 
 const styles = StyleSheet.create({
-  row: { minHeight: 44, flexDirection: "row", alignItems: "center", gap: 10 },
   disabled: { opacity: 0.4 },
-  title: { flex: 1, fontSize: 17, paddingVertical: 10, paddingRight: 12 },
-  // As tall as the row and 52 wide: the arrow is small, its target is not.
-  toggle: { width: 52, alignSelf: "stretch", alignItems: "center", justifyContent: "center" },
+  title: { flex: 1, fontSize: 17, paddingVertical: 10 },
+  // The arrow's target reaches the row's edge.
+  toggles: { paddingRight: 0 },
+  toggle: { width: 48, alignSelf: "stretch", alignItems: "center", justifyContent: "center" },
 });

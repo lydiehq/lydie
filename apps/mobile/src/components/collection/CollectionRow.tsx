@@ -8,6 +8,7 @@ import { WaitingBar } from "@/components/collection/Waiting";
 import { PageMark } from "@/components/PageMark";
 import { PageMenu } from "@/components/PageMenu";
 import { useCheck } from "@/components/property/use-check";
+import { ROW, RowSurface } from "@/components/RowSurface";
 import { collectionProbeHooks } from "@/core/collection-probe-hooks";
 import { rowValues } from "@/core/collection-row";
 import type { Names } from "@/core/collection-row";
@@ -30,10 +31,9 @@ type Props = {
 };
 
 export const CollectionRow = memo(function CollectionRow({ row, check, ...rest }: Props) {
-  const { colors } = useTheme();
   if (!row)
     return (
-      <View style={[styles.waiting, { height: rest.height, borderColor: colors.border }]}>
+      <View style={[styles.waiting, { height: rest.height }]}>
         <WaitingBar width="55%" />
         {rest.properties.length > 0 ? <WaitingBar width="35%" height={10} /> : null}
       </View>
@@ -67,34 +67,36 @@ function MenuRow({ box, ...rest }: RowProps & { box?: Box }) {
     ...rowValues(properties, row, names).map((value) => value.text),
   ].join(", ");
   return (
-    <PageMenu
-      page={row}
-      kind={menu}
-      label={label}
-      // A screen reader has the row as one element, without the box in it.
-      extra={
-        box?.toggle
-          ? {
-              title: `${box.on ? "Uncheck" : "Check"} ${box.name}`,
-              icon: box.on ? "square" : "checkmark.square",
-              onPress: box.toggle,
-            }
-          : undefined
-      }
-    >
-      {(onHold) => (
-        <Row
-          {...rest}
-          box={box}
-          label={label}
-          onHold={onHold}
-          onPrepare={(id) => {
-            onHold();
-            onPrepare(id);
-          }}
-        />
-      )}
-    </PageMenu>
+    <View style={styles.inset}>
+      <PageMenu
+        page={row}
+        kind={menu}
+        label={label}
+        // A screen reader has the row as one element, without the box in it.
+        extra={
+          box?.toggle
+            ? {
+                title: `${box.on ? "Uncheck" : "Check"} ${box.name}`,
+                icon: box.on ? "square" : "checkmark.square",
+                onPress: box.toggle,
+              }
+            : undefined
+        }
+      >
+        {(onHold) => (
+          <Row
+            {...rest}
+            box={box}
+            label={label}
+            onHold={onHold}
+            onPrepare={(id) => {
+              onHold();
+              onPrepare(id);
+            }}
+          />
+        )}
+      </PageMenu>
+    </View>
   );
 }
 
@@ -105,17 +107,11 @@ function Row(props: FaceProps) {
   const { colors } = useTheme();
   const values = rowValues(properties, row, names);
   return (
-    <Pressable
-      accessibilityRole="button"
+    <RowSurface
       accessibilityLabel={label}
       onPressIn={() => onPrepare(row.id)}
       onPress={() => onOpen(row.id)}
-      style={({ pressed }) => [
-        styles.row,
-        // A held row is lifted off the list and needs its own ground.
-        { height, backgroundColor: colors.surface, borderColor: colors.border },
-        pressed && { backgroundColor: colors.pressed },
-      ]}
+      style={{ height: height - ROW.space }}
     >
       {box ? (
         <Pressable
@@ -139,33 +135,21 @@ function Row(props: FaceProps) {
         </Text>
         {values.length > 0 ? <ValueParts parts={values} /> : null}
       </View>
-    </Pressable>
+    </RowSurface>
   );
 }
 
 const styles = StyleSheet.create({
-  row: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-    paddingHorizontal: 20,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-  },
-  // From the screen's edge to the title, as tall as the row.
+  inset: { paddingHorizontal: ROW.inset },
+  // From the row's edge to the title, as tall as the row.
   check: {
     alignSelf: "stretch",
     justifyContent: "center",
-    marginLeft: -20,
-    marginRight: -10,
-    paddingLeft: 20,
-    paddingRight: 12,
+    marginLeft: -ROW.pad,
+    marginRight: -ROW.gap,
+    paddingHorizontal: ROW.pad,
   },
   text: { flex: 1, gap: 2 },
   title: { fontSize: 16, lineHeight: 22, fontWeight: "500" },
-  waiting: {
-    justifyContent: "center",
-    gap: 10,
-    paddingHorizontal: 20,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-  },
+  waiting: { justifyContent: "center", gap: 10, paddingHorizontal: ROW.inset + ROW.pad },
 });

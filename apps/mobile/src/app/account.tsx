@@ -1,10 +1,12 @@
 import type { WindowScope, WorkspaceSummary } from "@lydie/sync";
 import { Stack, useRouter } from "expo-router";
-import { SymbolView } from "expo-symbols";
 import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Alert, ScrollView, Share, StyleSheet, Text, View } from "react-native";
 
+import { alertFailure } from "@/components/alert-failure";
 import { ChoiceRow, FormButton, Note } from "@/components/FormControls";
+import { Icon } from "@/components/Icon";
+import { ROW } from "@/components/RowSurface";
 import { LOCAL, openWorkspace, signOutHere } from "@/core/core";
 import { syncLine, UnsentChangesError } from "@/core/hosted-workspace";
 import type { HostedWorkspace, KeptText } from "@/core/hosted-workspace";
@@ -49,9 +51,7 @@ export default function AccountScreen() {
     leaving.current = true;
     // Back on Home first: the screens are made again for the other workspace.
     router.dismissTo("/");
-    openWorkspace(scope).catch((error: unknown) => {
-      Alert.alert("Could not switch", error instanceof Error ? error.message : String(error));
-    });
+    openWorkspace(scope).catch(alertFailure("Could not switch"));
   };
 
   const signOut = (discard: boolean) => {
@@ -61,7 +61,7 @@ export default function AccountScreen() {
     signOutHere({ discard })
       .catch((error: unknown) => {
         if (!(error instanceof UnsentChangesError)) {
-          Alert.alert("Could not sign out", error instanceof Error ? error.message : String(error));
+          alertFailure("Could not sign out")(error);
           return;
         }
         Alert.alert(
@@ -165,10 +165,11 @@ function Tile({ name = "", icon = false }: { name?: string; icon?: boolean }) {
   return (
     <View accessible={false} style={[styles.tile, { backgroundColor: colors.pressed }]}>
       {icon ? (
-        <SymbolView
+        <Icon
           name={{ ios: "iphone", android: "smartphone" }}
           size={18}
-          tintColor={colors.secondary}
+          color={colors.secondary}
+          most={1.4}
         />
       ) : (
         <Text allowFontScaling={false} style={[styles.initial, { color: colors.secondary }]}>
@@ -241,10 +242,16 @@ function Refused({ onDismiss }: { onDismiss: () => void }) {
 }
 
 const styles = StyleSheet.create({
-  content: { paddingVertical: 8 },
-  heading: { fontSize: 14, fontWeight: "600", paddingHorizontal: 20, paddingTop: 16 },
+  content: { paddingVertical: 8, paddingHorizontal: ROW.inset },
+  heading: {
+    fontSize: 14,
+    fontWeight: "600",
+    paddingHorizontal: ROW.pad,
+    paddingTop: 16,
+    paddingBottom: 4,
+  },
   tile: { width: 32, height: 32, borderRadius: 8, alignItems: "center", justifyContent: "center" },
   initial: { fontSize: 15, fontWeight: "600" },
-  section: { padding: 20, gap: 12 },
+  section: { paddingHorizontal: ROW.pad, paddingVertical: 20, gap: 12 },
   kept: { gap: 8 },
 });

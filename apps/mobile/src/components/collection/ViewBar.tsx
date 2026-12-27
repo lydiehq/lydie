@@ -1,9 +1,9 @@
 import type { DatabaseDefinition, DatabaseView } from "@lydie/contract";
 import { useRouter } from "expo-router";
-import { SymbolView } from "expo-symbols";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { VIEW_SYMBOLS } from "@/components/collection/symbols";
+import { Icon } from "@/components/Icon";
 import { filterEntries } from "@/core/collection-filter";
 import { viewChoices } from "@/core/collection-view";
 import { useCore } from "@/core/react";
@@ -41,32 +41,34 @@ export function ViewBar({ definition, saved, view, edited }: Props) {
             pressed && styles.dimmed,
           ]}
         >
-          <SymbolView name={VIEW_SYMBOLS[view.type]} size={16} tintColor={colors.secondary} />
+          <Icon name={VIEW_SYMBOLS[view.type]} size={16} color={colors.secondary} />
           <Text numberOfLines={1} style={[styles.name, { color: colors.text }]}>
             {view.name}
           </Text>
           {several ? (
-            <SymbolView
+            <Icon
               name={{ ios: "chevron.down", android: "keyboard_arrow_down" }}
               size={11}
               weight="semibold"
-              tintColor={colors.secondary}
+              color={colors.secondary}
             />
           ) : null}
         </Pressable>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={active > 0 ? `Filter and sort, ${active} on` : "Filter and sort"}
+          accessibilityLabel={
+            active > 0 ? `View options, ${active} filters and sorts` : "View options"
+          }
           onPress={() =>
             router.push({ pathname: "/collection-filter", params: { collection, view: view.id } })
           }
           style={({ pressed }) => [styles.tool, pressed && styles.dimmed]}
         >
-          <SymbolView
-            name={{ ios: "line.3.horizontal.decrease", android: "filter_list" }}
+          <Icon
+            name={{ ios: "slider.horizontal.3", android: "tune" }}
             size={20}
             weight="medium"
-            tintColor={active > 0 ? marks.blue : colors.secondary}
+            color={active > 0 ? marks.blue : colors.secondary}
           />
           {active > 0 ? (
             <Text maxFontSizeMultiplier={1.6} style={[styles.count, { color: marks.blue }]}>

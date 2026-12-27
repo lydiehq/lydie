@@ -1,7 +1,6 @@
 import type { DatabaseProperty, PropertyValue, ViewRow } from "@lydie/contract";
 import { isEditableType, rowValue } from "@lydie/contract/collection";
 import { useRouter } from "expo-router";
-import { SymbolView } from "expo-symbols";
 import { useEffect } from "react";
 import { Linking, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 
@@ -9,9 +8,11 @@ import { alertFailure } from "@/components/alert-failure";
 import { CheckMark } from "@/components/collection/CheckMark";
 import { TYPE_SYMBOLS } from "@/components/collection/symbols";
 import { ValueParts } from "@/components/collection/ValueParts";
+import { Icon } from "@/components/Icon";
 import { ButtonValue } from "@/components/property/ButtonValue";
 import { InlineValue } from "@/components/property/InlineValue";
 import { useCheck } from "@/components/property/use-check";
+import { ROW } from "@/components/RowSurface";
 import { collectionProbeHooks } from "@/core/collection-probe-hooks";
 import { setValue, valueParts } from "@/core/collection-row";
 import type { Names } from "@/core/collection-row";
@@ -94,7 +95,7 @@ export function PropertyRow({ property, row, names, readOnly, height }: Props) {
   return (
     <View style={[styles.row, { minHeight: height }]}>
       <View style={[styles.label, { width: NAME_WIDTH * Math.min(fontScale, 1.4) }]}>
-        <SymbolView name={TYPE_SYMBOLS[type]} size={15} tintColor={colors.tertiary} />
+        <Icon name={TYPE_SYMBOLS[type]} size={15} color={colors.tertiary} />
         <Text numberOfLines={1} style={[styles.name, { color: colors.secondary }]}>
           {name}
         </Text>
@@ -109,10 +110,10 @@ export function PropertyRow({ property, row, names, readOnly, height }: Props) {
             Linking.openURL(address).catch(alertFailure(`Could not open ${name}`));
           }}
         >
-          <SymbolView
+          <Icon
             name={{ ios: "arrow.up.right", android: "open_in_new" }}
             size={15}
-            tintColor={colors.secondary}
+            color={colors.secondary}
           />
         </Pressable>
       ) : null}
@@ -156,5 +157,15 @@ const styles = StyleSheet.create({
   label: { flexDirection: "row", alignItems: "center", gap: 7 },
   name: { flexShrink: 1, fontSize: 15, lineHeight: 20 },
   value: { fontSize: 15, lineHeight: 20 },
-  press: { flex: 1, justifyContent: "center", alignItems: "flex-start", overflow: "hidden" },
+  press: {
+    flex: 1,
+    justifyContent: "center",
+    alignItems: "flex-start",
+    overflow: "hidden",
+    // The words stay in their column; the shape stands out of it.
+    marginLeft: -8,
+    paddingHorizontal: 8,
+    borderRadius: ROW.radius,
+    borderCurve: "continuous",
+  },
 });

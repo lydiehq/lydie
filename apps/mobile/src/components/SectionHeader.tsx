@@ -1,7 +1,9 @@
-import { SymbolView } from "expo-symbols";
 import { memo } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 
+import { Icon } from "@/components/Icon";
+import { markSize } from "@/components/PageMark";
+import { ROW, RowSurface } from "@/components/RowSurface";
 import type { TreeSection } from "@/core/page-tree";
 import { useTheme } from "@/theme";
 
@@ -28,11 +30,11 @@ export const SectionHeader = memo(function SectionHeader({ section, onToggle, on
           {title}
         </Text>
         <View style={{ transform: [{ rotate: collapsed ? "0deg" : "90deg" }] }}>
-          <SymbolView
+          <Icon
             name={{ ios: "chevron.right", android: "chevron_right" }}
             size={11}
             weight="semibold"
-            tintColor={colors.tertiary}
+            color={colors.tertiary}
           />
         </View>
       </Pressable>
@@ -43,11 +45,7 @@ export const SectionHeader = memo(function SectionHeader({ section, onToggle, on
           onPress={() => onAdd(teamspaceId)}
           style={styles.add}
         >
-          <SymbolView
-            name={{ ios: "plus", android: "add" }}
-            size={16}
-            tintColor={colors.secondary}
-          />
+          <Icon name={{ ios: "plus", android: "add" }} size={16} color={colors.secondary} />
         </Pressable>
       ) : null}
     </View>
@@ -62,27 +60,20 @@ export function EmptySection() {
 // `depth`: of the rows it adds to.
 export function ShowMore({ depth, onPress }: { depth: number; onPress: () => void }) {
   const { colors } = useTheme();
+  const { fontScale } = useWindowDimensions();
   return (
-    <Pressable
-      accessibilityRole="button"
-      onPress={onPress}
-      style={({ pressed }) => [
-        styles.more,
-        { paddingLeft: 54 + Math.min(depth, 6) * 20 },
-        pressed && { backgroundColor: colors.pressed },
-      ]}
-    >
+    <RowSurface depth={depth} onPress={onPress}>
+      <View style={{ width: markSize(fontScale) }} />
       <Text style={[styles.moreText, { color: colors.secondary }]}>Show more</Text>
-    </Pressable>
+    </RowSurface>
   );
 }
 
 const styles = StyleSheet.create({
   header: { minHeight: 44, marginTop: 8, flexDirection: "row" },
-  name: { flex: 1, flexDirection: "row", alignItems: "center", gap: 6, paddingLeft: 20 },
+  name: { flex: 1, flexDirection: "row", alignItems: "center", gap: 6, paddingLeft: ROW.pad },
   title: { flexShrink: 1, fontSize: 14, fontWeight: "600" },
-  add: { width: 52, alignItems: "center", justifyContent: "center" },
-  more: { minHeight: 44, justifyContent: "center" },
-  moreText: { fontSize: 15 },
-  empty: { fontSize: 15, paddingHorizontal: 20, paddingVertical: 8 },
+  add: { width: 48, alignItems: "center", justifyContent: "center" },
+  moreText: { flex: 1, fontSize: 15 },
+  empty: { fontSize: 15, paddingHorizontal: ROW.pad, paddingVertical: 8 },
 });

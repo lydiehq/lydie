@@ -180,12 +180,14 @@ plugins/                  Expo config plugins
 
 ## Collection views
 
-- Under the title, in every view's head: the open view (a sheet with the others) and "Filter and
-  sort". Search, "New" and the templates are in the bottom bar, within reach of the thumb.
-- A filter and sorts made here are the person's own (`viewChoices`, kept by collection in the store's
+- Under the title, in every view's head: the open view (a sheet with the others) and "View options":
+  filter, sort, the properties shown and their order, and the grouping (table, list, board). Search, "New" and the templates are in the bottom bar, within reach of the thumb.
+- What is changed there is the person's own (`viewChoices`, kept by collection in the store's
   layouts) until "Save for everyone". Every component gets the view as it is shown (`shownView`), and
-  queries say its filter and sorts in full, since `viewId` names the saved one. A new page then takes
+  queries say its filter, sorts and grouping in full, since `viewId` names the saved one. A new page then takes
   what the shown view implies (`createRow` with `edited`).
+- "Save for everyone" writes only what was changed. A move (`moveRow`) and a new page follow the
+  grouping shown, not the saved one.
 - The desktop's personal changes are its own: nothing of them is here, or the other way round.
 - Filters are a list of conditions that all hold. Or-groups and expressions from the desktop are one
   entry that can only be removed; another condition goes around them, never into an "or".
@@ -200,6 +202,14 @@ plugins/                  Expo config plugins
   the real ones will have.
 - A list's row has the view's first checkbox at its front. A screen reader has the row as one element,
   so ticking is also an action of the row and in its menu.
+- What scrolls sideways has a strip over its left 20 pt (`BackEdge`), so a finger from the edge of the
+  screen goes back. A table has it only while scrolled aside: nothing under it scrolls or opens.
+- A card is dragged after a hold of 250 ms and a movement; held still, the system opens its menu. The
+  view around the board takes the touch (`use-card-drag.ts`, as `SwipeRow`), which keeps both scroll
+  views in it still. Where it lands and what that writes is `collection-drag.ts`: the group, and the
+  place between its neighbours when the view has no sorts. A screen reader has "Change <property>…".
+- A card's image (`collection-cover.ts`) has its room before it loads. A hosted page's text is not here,
+  so a view that takes images from the text has none there.
 - A board's page scrolls as one, so its cards are not recycled: 25 a column, then "Show more". A column
   is read when it is reached and stays.
 
@@ -247,7 +257,19 @@ plugins/                  Expo config plugins
   board adds its own action ("Change Status…") beside the page's "Move to…".
 - A page with text, with pages inside or that is a collection is asked about before it goes to the
   trash (`asksBeforeTrash`), by the rule every Lydie app has (`hasContent` in @lydie/contract).
-- "Moved to trash" shows with Undo for six seconds (`undo-notice.ts`, `UndoBar` over the stack).
+- "Moved to trash" shows with Undo as a toast.
+
+## Rows and toasts
+
+- A page as a row is `RowSurface`: the desktop sidebar's rounded item at 44 pt. The list pads its content by
+  `ROW.inset`; what stands above rows and lines up with them starts at `ROW.inset + ROW.pad`. Its colours
+  are opaque, since a held or swiped row leaves the list's ground.
+- Symbols are `Icon`, which grows with the text size; `SymbolView` alone does not.
+- `toasts.show` (`core/toast.ts`) says what was done or failed; `alertFailure` is one with the error. An
+  alert is for a question, or for what must not be missed (text that was not saved). One toast at a time, and
+  its action only undoes what is already done: leaving does nothing.
+- `Toasts` mounts its window overlay with each toast, which puts it over a sheet that is open. A sheet opened
+  afterwards covers it.
 
 ## Home, search and the trash
 
@@ -377,5 +399,5 @@ was not yet written to the database.
 
 Creating an account, adding images
 and files to a page, image covers in hosted workspaces, choosing a cover or an icon, making views,
-grouping them or choosing their properties, changing properties, card images on boards, moving a page to another section, a page's place among its siblings, menus on
+changing properties, a board's lanes, moving a page to another section, a page's place among its siblings, menus on
 Android.

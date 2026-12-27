@@ -139,7 +139,18 @@ test("a view's filter, sort and groups, without the templates, following changes
   await until(() => lines(list).includes("# Done"));
   expect(lines(list)).toEqual(["# Todo", "Buy", "Paint", "# Done", "Plan"]);
 
-  await moveRow({ runtime }, { rowId: plan.id, viewId: view.id, group: "Todo" });
+  const moving = (await store.queryView({ databaseId: tasks.database.id })).rows.find(
+    (row) => row.id === plan.id,
+  )!;
+  await moveRow(
+    { runtime },
+    await definition(),
+    { view, edited: false },
+    {
+      row: moving,
+      group: "Todo",
+    },
+  );
   await until(() => !lines(list).includes("# Done"));
   expect(lines(list)).toEqual(["# Todo", "Plan", "Buy", "Paint"]);
 
@@ -329,4 +340,44 @@ test("a row's second line says its values, but not the group's again", async () 
     "Ada",
     undefined,
   ]);
+});
+
+test("a card moves in the grouping the person sees, to the place it was put", async () => {
+  await add("First", "Todo", 1);
+  const second = await add("Second", "Todo", 2);
+  const mine = await add("Mine", "Doing", 2);
+  // Saved without groups; the person groups by points.
+  const saved = await addView({});
+  const view = {
+    ...saved,
+    config: { ...saved.config, groupBy: { propertyId: points.id, direction: "asc" as const } },
+  };
+  const row = async () =>
+    (await store.queryView({ databaseId: tasks.database.id })).rows.find((r) => r.id === mine.id)!;
+  await moveRow(
+    { runtime },
+    await definition(),
+    { view, edited: true },
+    {
+      row: await row(),
+      group: "1",
+      from: "2",
+      beforeId: second.id,
+    },
+  );
+  expect((await row()).properties).toEqual({ Status: "Doing", Points: 1 });
+  const { list, off } = await openList(view);
+  expect(lines(list)).toEqual(["# 1", "First", "Mine", "# 2", "Second"]);
+  await moveRow(
+    { runtime },
+    await definition(),
+    { view, edited: true },
+    {
+      row: await row(),
+      group: null,
+      from: "1",
+    },
+  );
+  expect((await row()).properties).toEqual({ Status: "Doing" });
+  off();
 });

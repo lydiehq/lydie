@@ -6,17 +6,20 @@ import type {
   FilterCondition,
   Sort,
 } from "@lydie/contract";
-import { countConditions } from "@lydie/contract/collection";
+import { countConditions, visibleColumns } from "@lydie/contract/collection";
 import { Stack } from "expo-router";
-import { SymbolView } from "expo-symbols";
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { alertFailure } from "@/components/alert-failure";
+import { ColumnsEditor } from "@/components/collection/ColumnsEditor";
 import { ConditionEditor } from "@/components/collection/ConditionEditor";
+import { GroupEditor } from "@/components/collection/GroupEditor";
 import { TYPE_SYMBOLS } from "@/components/collection/symbols";
+import { Icon } from "@/components/Icon";
 import { PickHeading, PickNote, PickRow } from "@/components/property/PickList";
+import { ROW } from "@/components/RowSurface";
 import {
   canFilter,
   conditionText,
@@ -35,10 +38,19 @@ type Step =
   | { kind: "all" }
   | { kind: "pick-sort" }
   | { kind: "pick-filter" }
+  | { kind: "columns" }
+  | { kind: "group" }
   // One property, from its name over a table's column.
   | { kind: "property"; id: string }
   // `index`: its place in the filter; the one after the last for a new one.
   | { kind: "condition"; index: number; propertyId: string };
+
+const TITLES: Partial<Record<Step["kind"], string>> = {
+  "pick-sort": "Sort by",
+  "pick-filter": "Filter by",
+  columns: "Properties",
+  group: "Group",
+};
 
 type Props = {
   definition: DatabaseDefinition;
@@ -64,7 +76,7 @@ export function FilterSheet(props: Props) {
   const change = (patch: Personal | null) => viewChoices(core.store).change(saved, patch);
   const save = () => {
     setSaving(true);
-    return saveForEveryone(core, view)
+    return saveForEveryone(core, saved, view)
       .catch(alertFailure("Could not save the view"))
       .finally(() => setSaving(false));
   };
@@ -92,6 +104,10 @@ export function FilterSheet(props: Props) {
     });
   });
 
+  const groups = view.type === "table" || view.type === "list" || view.type === "board";
+  const grouping = view.config.groupBy ? named(view.config.groupBy.propertyId) : undefined;
+  // Besides the title, which always shows.
+  const shownCount = visibleColumns(definition, view).length - 1;
   const editing = step.kind === "condition" ? named(step.propertyId) : undefined;
   let content: ReactNode;
   if (step.kind === "condition" && editing) {
@@ -104,6 +120,16 @@ export function FilterSheet(props: Props) {
         onChange={(condition: FilterCondition | null) =>
           change({ filter: withEntry(filter, step.index, condition) })
         }
+      />
+    );
+  } else if (step.kind === "columns") {
+    content = <ColumnsEditor definition={definition} view={view} onChange={change} />;
+  } else if (step.kind === "group") {
+    content = (
+      <GroupEditor
+        definition={definition}
+        view={view}
+        onChange={(groupBy) => change({ groupBy })}
       />
     );
   } else if (step.kind === "pick-sort") {
@@ -205,6 +231,23 @@ export function FilterSheet(props: Props) {
           icon={{ ios: "plus", android: "add" }}
           onPress={() => setStep({ kind: "pick-sort" })}
         />
+        {groups || view.type === "calendar" ? (
+          <>
+            <PickHeading>Show</PickHeading>
+            <PickRow
+              label={`Properties, ${shownCount === 0 ? "none" : shownCount} shown`}
+              icon={{ ios: "eye", android: "visibility" }}
+              onPress={() => setStep({ kind: "columns" })}
+            />
+          </>
+        ) : null}
+        {groups ? (
+          <PickRow
+            label={grouping ? `Grouped by ${grouping.name}` : "Group"}
+            icon={{ ios: "square.stack.3d.up", android: "stacks" }}
+            onPress={() => setStep({ kind: "group" })}
+          />
+        ) : null}
         {edited ? (
           <>
             <PickHeading>Only you see these changes</PickHeading>
@@ -234,13 +277,10 @@ export function FilterSheet(props: Props) {
       <Stack.Screen
         options={{
           title:
-            step.kind === "pick-sort"
-              ? "Sort by"
-              : step.kind === "pick-filter"
-                ? "Filter by"
-                : (editing?.name ??
-                  (step.kind === "property" ? named(step.id)?.name : undefined) ??
-                  "Filter and sort"),
+            TITLES[step.kind] ??
+            editing?.name ??
+            (step.kind === "property" ? named(step.id)?.name : undefined) ??
+            "View options",
         }}
       />
       {back ? (
@@ -292,7 +332,10 @@ function Entry({ label, onPress, onRemove }: EntryProps) {
         accessibilityRole={onPress ? "button" : "text"}
         disabled={!onPress}
         onPress={onPress}
-        style={({ pressed }) => [styles.entryName, pressed && { backgroundColor: colors.pressed }]}
+        style={({ pressed }) => [
+          styles.entryName,
+          pressed && { backgroundColor: colors.rowPressed },
+        ]}
       >
         <Text numberOfLines={2} style={[styles.entryText, { color: colors.text }]}>
           {label}
@@ -304,11 +347,11 @@ function Entry({ label, onPress, onRemove }: EntryProps) {
         onPress={onRemove}
         style={styles.remove}
       >
-        <SymbolView
+        <Icon
           name={{ ios: "xmark", android: "close" }}
           size={14}
           weight="medium"
-          tintColor={colors.secondary}
+          color={colors.secondary}
         />
       </Pressable>
     </View>
@@ -317,8 +360,15 @@ function Entry({ label, onPress, onRemove }: EntryProps) {
 
 const styles = StyleSheet.create({
   sheet: { paddingBottom: 32 },
-  entry: { flexDirection: "row", alignItems: "stretch" },
-  entryName: { flex: 1, minHeight: 48, justifyContent: "center", paddingLeft: 20 },
+  entry: { flexDirection: "row", alignItems: "stretch", paddingHorizontal: ROW.inset },
+  entryName: {
+    flex: 1,
+    minHeight: 48,
+    justifyContent: "center",
+    paddingLeft: ROW.pad,
+    borderRadius: ROW.radius,
+    borderCurve: "continuous",
+  },
   entryText: { fontSize: 17, lineHeight: 22, paddingVertical: 8 },
   remove: { width: 56, alignItems: "center", justifyContent: "center" },
 });
