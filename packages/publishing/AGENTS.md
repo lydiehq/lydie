@@ -37,7 +37,7 @@ for the fake connector's schemas).
   deletion (`keepRemote`) leaves the item unpublished with a `keptAt` marker, and only manual runs
   publish it again.
 - Time, ids and jitter come from the host (`clock`, `ids`, `random`), with the system's as
-  fallbacks. The engine's only Node API is `node:crypto` (`createHash`, for the change hash).
+  fallbacks. The engine uses no Node API.
 
 ## Public API
 

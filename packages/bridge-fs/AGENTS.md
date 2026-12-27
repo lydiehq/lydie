@@ -83,7 +83,7 @@ finishFolderFrom(source, vault, { layouts? }), FolderMismatchError
 ```
 
 The bridge's own code needs no Node: SHA-256 of files is WebCrypto (`hashOf`), the ids'
-(`deriveId`, synchronous) a small SHA-256 in `hash.ts`; extraction threads come in as
+(`deriveId`, synchronous) the runtime's `sha256Bytes`; extraction threads come in as
 `extractPool` (`StartExtractPool`); snapshots are written through a `VaultFiles` of their
 directory. `browser.test.ts` opens vaults that way on a fake of OPFS.
 

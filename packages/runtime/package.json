@@ -8,10 +8,15 @@
   "exports": {
     ".": "./src/index.ts",
     "./memory": "./src/memory/index.ts",
-    "./layout": "./src/layout/index.ts"
+    "./layout": "./src/layout/index.ts",
+    "./conformance": "./conformance/index.ts",
+    "./conformance/files": "./conformance/files.ts",
+    "./conformance/scripts": "./conformance/scripts.ts",
+    "./conformance/fuzz": "./conformance/fuzz/index.ts"
   },
   "scripts": {
-    "test": "bun test ./src",
+    "test": "bun test ./src ./conformance",
+    "conformance": "bun conformance/record.ts",
     "typecheck": "bun check"
   },
   "dependencies": {

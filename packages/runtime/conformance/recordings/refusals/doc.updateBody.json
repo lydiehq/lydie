@@ -1,0 +1,20 @@
+{"name":"doc.updateBody: refused","mode":"local","seed":"workspace","steps":[
+{"do":"execute","operation":"doc.updateBody","input":{"id":"00000000-0000-7000-8000-000000000008","edits":[{"oldStr":"nowhere in it","newStr":"x"}]},"expect":{"error":{"code":"invalid_input","message":"edits[0] (replace): oldStr was not found in the body"}}},
+{"do":"execute","operation":"doc.updateBody","input":{"id":"00000000-0000-7000-8000-000000000032","edits":[{"oldStr":"t","newStr":"x"}]},"expect":{"error":{"code":"invalid_input","message":"edits[0] (replace): oldStr matches 4 times; add context or set replaceAll"}}},
+{"do":"execute","operation":"doc.updateBody","input":{"id":"00000000-0000-7000-8000-000000000008","markdown":"x","expectedVersion":"stale"},"expect":{"error":{"code":"conflict","message":"The body changed since it was read"}}},
+{"do":"execute","operation":"doc.updateBody","input":{"id":"00000000-0000-7000-8000-000000000053","markdown":"x"},"expect":{"error":{"code":"not_found","message":"Document 00000000-0000-7000-8000-000000000053 is in the trash"}}},
+{"do":"execute","operation":"doc.updateBody","input":{"id":"00000000-0000-7000-8000-000000000018","markdown":"# Road\n\n[[Atlas]] and [[Later]] ^one\n"},"as":{"scopes":["docs:read"]},"expect":{"error":{"code":"forbidden","message":"doc.updateBody requires docs:write"}}},
+{"do":"execute","operation":"doc.updateBody","input":{"markdown":"# Road\n\n[[Atlas]] and [[Later]] ^one\n"},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"doc.updateBody","input":{"id":null,"markdown":"# Road\n\n[[Atlas]] and [[Later]] ^one\n"},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"doc.updateBody","input":{"id":7,"markdown":"# Road\n\n[[Atlas]] and [[Later]] ^one\n"},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"doc.updateBody","input":{"id":"00000000-0000-7000-8000-000000000018"},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"doc.updateBody","input":{"id":"00000000-0000-7000-8000-000000000018","markdown":null},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"doc.updateBody","input":{"id":"00000000-0000-7000-8000-000000000018","markdown":7},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"doc.updateBody","input":{"id":"00000000-0000-7000-8000-000000000018","markdown":"# Road\n\n[[Atlas]] and [[Later]] ^one\n","edits":null},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"doc.updateBody","input":{"id":"00000000-0000-7000-8000-000000000018","markdown":"# Road\n\n[[Atlas]] and [[Later]] ^one\n","edits":7},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"doc.updateBody","input":{"id":"00000000-0000-7000-8000-000000000018","markdown":"# Road\n\n[[Atlas]] and [[Later]] ^one\n","edits":""},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"doc.updateBody","input":{"id":"00000000-0000-7000-8000-000000000018","markdown":"# Road\n\n[[Atlas]] and [[Later]] ^one\n","expectedVersion":null},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"doc.updateBody","input":{"id":"00000000-0000-7000-8000-000000000018","markdown":"# Road\n\n[[Atlas]] and [[Later]] ^one\n","expectedVersion":7},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"doc.updateBody","input":{"id":"00000000-0000-7000-8000-000000000018","markdown":"# Road\n\n[[Atlas]] and [[Later]] ^one\n","expectedVersion":[]},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"doc.updateBody","input":{"id":"00000000-0000-7000-8000-ffffffffffff","markdown":"# Road\n\n[[Atlas]] and [[Later]] ^one\n"},"expect":{"error":{"code":"not_found","message":"Document 00000000-0000-7000-8000-ffffffffffff not found"}}}
+]}

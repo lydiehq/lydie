@@ -1,0 +1,14 @@
+{"name":"doc.setProperties: refused","mode":"local","seed":"workspace","steps":[
+{"do":"execute","operation":"doc.setProperties","input":{"id":"00000000-0000-7000-8000-000000000053","set":{"a":1}},"expect":{"error":{"code":"not_found","message":"Document 00000000-0000-7000-8000-000000000053 is in the trash"}}},
+{"do":"execute","operation":"doc.setProperties","input":{"id":"00000000-0000-7000-8000-000000000008","set":{"status":"done","rating":5,"on":true,"none":null},"unset":["tags"]},"as":{"scopes":["docs:read"]},"expect":{"error":{"code":"forbidden","message":"doc.setProperties requires docs:write"}}},
+{"do":"execute","operation":"doc.setProperties","input":{"set":{"status":"done","rating":5,"on":true,"none":null},"unset":["tags"]},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"doc.setProperties","input":{"id":null,"set":{"status":"done","rating":5,"on":true,"none":null},"unset":["tags"]},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"doc.setProperties","input":{"id":7,"set":{"status":"done","rating":5,"on":true,"none":null},"unset":["tags"]},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"doc.setProperties","input":{"id":"00000000-0000-7000-8000-000000000008","set":null,"unset":["tags"]},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"doc.setProperties","input":{"id":"00000000-0000-7000-8000-000000000008","set":7,"unset":["tags"]},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"doc.setProperties","input":{"id":"00000000-0000-7000-8000-000000000008","set":"","unset":["tags"]},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"doc.setProperties","input":{"id":"00000000-0000-7000-8000-000000000008","set":{"status":"done","rating":5,"on":true,"none":null},"unset":null},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"doc.setProperties","input":{"id":"00000000-0000-7000-8000-000000000008","set":{"status":"done","rating":5,"on":true,"none":null},"unset":7},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"doc.setProperties","input":{"id":"00000000-0000-7000-8000-000000000008","set":{"status":"done","rating":5,"on":true,"none":null},"unset":""},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"doc.setProperties","input":{"id":"00000000-0000-7000-8000-ffffffffffff","set":{"status":"done","rating":5,"on":true,"none":null},"unset":["tags"]},"expect":{"error":{"code":"not_found","message":"Document 00000000-0000-7000-8000-ffffffffffff not found"}}}
+]}

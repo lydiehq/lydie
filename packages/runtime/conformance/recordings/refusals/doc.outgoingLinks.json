@@ -1,0 +1,7 @@
+{"name":"doc.outgoingLinks: refused","mode":"local","seed":"workspace","steps":[
+{"do":"execute","operation":"doc.outgoingLinks","input":{"id":"00000000-0000-7000-8000-000000000008"},"as":{"scopes":["inbox:write"]},"expect":{"error":{"code":"forbidden","message":"doc.outgoingLinks requires docs:read"}}},
+{"do":"execute","operation":"doc.outgoingLinks","input":{},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"doc.outgoingLinks","input":{"id":null},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"doc.outgoingLinks","input":{"id":7},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"doc.outgoingLinks","input":{"id":"00000000-0000-7000-8000-ffffffffffff"},"expect":{"error":{"code":"not_found","message":"Document 00000000-0000-7000-8000-ffffffffffff not found"}}}
+]}

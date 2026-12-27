@@ -34,7 +34,8 @@ import type {
 } from "../ports.ts";
 import { linkKey } from "../text.ts";
 import { queryTrigrams, SIMILAR_TITLE, titleSimilarity } from "../trigrams.ts";
-import { createMemoryVersionStore, createSnapshotVersions } from "../versions.ts";
+import { createSnapshotVersions } from "../versions.ts";
+import type { VersionRecord, VersionStore } from "../versions.ts";
 
 export type MemoryState = {
   docs: Map<string, Document>;
@@ -52,6 +53,8 @@ export type MemoryState = {
   oplog: AppliedOperation[];
   history: HistoryRow[];
   activity: Activity[];
+  // Saved bodies by document id, oldest first.
+  versions: Map<string, { record: VersionRecord; markdown: string }[]>;
 };
 
 export type MemoryEvents = Events & {
@@ -68,6 +71,7 @@ export type MemoryPorts = {
   events: MemoryEvents;
   // Snapshot version history kept in memory.
   versions: Versions;
+  versionStore: VersionStore;
   state: MemoryState;
 };
 
@@ -95,6 +99,7 @@ function emptyState(): MemoryState {
     oplog: [],
     history: [],
     activity: [],
+    versions: new Map(),
   };
 }
 
@@ -209,6 +214,7 @@ export function createMemoryPorts(): MemoryPorts {
             const parent = d.parentId ? state.docs.get(d.parentId) : undefined;
             return parent?.deletedAt !== d.deletedAt;
           })
+          .sort((a, b) => binary(b.deletedAt!, a.deletedAt!) || binary(a.id, b.id))
           .map((d) => {
             let descendantCount = 0;
             const visit = (id: string) => {
@@ -230,7 +236,7 @@ export function createMemoryPorts(): MemoryPorts {
         });
       },
       async insert(doc) {
-        state.docs.set(doc.id, clone(doc));
+        add(state.docs, doc);
       },
       async updateMany(updates) {
         for (const { id, patch } of updates) await tx.docs.update(id, patch);
@@ -244,6 +250,7 @@ export function createMemoryPorts(): MemoryPorts {
           state.docs.delete(id);
           state.bodies.delete(id);
           state.blocks.delete(id);
+          state.versions.delete(id);
         }
         const gone = new Set(ids);
         for (const id of ids) state.databases.delete(id);
@@ -326,7 +333,11 @@ export function createMemoryPorts(): MemoryPorts {
       },
       async replaceFor(docId, _workspaceId, blocks) {
         if (blocks.length === 0) state.blocks.delete(docId);
-        else state.blocks.set(docId, clone([...blocks]));
+        else {
+          // A duplicated ^id keeps its first block, as in @lydie/store.
+          const first = new Map([...blocks].reverse().map((block) => [block.blockId, block]));
+          state.blocks.set(docId, clone(blocks.filter((b) => first.get(b.blockId) === b)));
+        }
       },
     },
     attachments: {
@@ -348,7 +359,7 @@ export function createMemoryPorts(): MemoryPorts {
         return [...state.attachments.values()].filter((a) => a.sha256 === sha256).length;
       },
       async insert(attachment) {
-        state.attachments.set(attachment.id, clone(attachment));
+        add(state.attachments, attachment);
       },
       async update(id, patch) {
         const row = state.attachments.get(id);
@@ -378,7 +389,7 @@ export function createMemoryPorts(): MemoryPorts {
           .map(clone);
       },
       async insert(row) {
-        state.threads.set(row.id, clone(row));
+        add(state.threads, row);
       },
       async update(id, patch) {
         const row = state.threads.get(id);
@@ -401,6 +412,8 @@ export function createMemoryPorts(): MemoryPorts {
           .map(clone);
       },
       async insert(favorite) {
+        if ([...state.favorites.values()].some((f) => f.id === favorite.id))
+          throw taken(favorite.id);
         state.favorites.set(favorite.documentId, clone(favorite));
       },
       async remove(documentId) {
@@ -529,21 +542,21 @@ export function createMemoryPorts(): MemoryPorts {
         return clone(state.views.get(id) ?? null);
       },
       async insert(database) {
-        state.databases.set(database.id, clone(database));
+        add(state.databases, database);
       },
       async update(id, patch) {
         const row = state.databases.get(id);
         if (row) state.databases.set(id, { ...row, ...clone(patch) });
       },
       async insertProperty(property) {
-        state.properties.set(property.id, clone(property));
+        add(state.properties, property);
       },
       async updateProperty(id, patch) {
         const row = state.properties.get(id);
         if (row) state.properties.set(id, { ...row, ...clone(patch) });
       },
       async insertView(view) {
-        state.views.set(view.id, clone(view));
+        add(state.views, view);
       },
       async updateView(id, patch) {
         const row = state.views.get(id);
@@ -673,6 +686,26 @@ export function createMemoryPorts(): MemoryPorts {
     },
   };
 
+  const versionStore: VersionStore = {
+    async list(documentId) {
+      return clone((state.versions.get(documentId) ?? []).map((v) => v.record));
+    },
+    async read(documentId, versionId) {
+      const version = state.versions.get(documentId)?.find((v) => v.record.id === versionId);
+      return version?.markdown ?? null;
+    },
+    async save(documentId, records, contents) {
+      const old = new Map(state.versions.get(documentId)?.map((v) => [v.record.id, v.markdown]));
+      state.versions.set(
+        documentId,
+        records.flatMap((record) => {
+          const markdown = contents[record.id] ?? old.get(record.id);
+          return markdown === undefined ? [] : [{ record: clone(record), markdown }];
+        }),
+      );
+    },
+  };
+
   const blobs = new Map<string, { data: Uint8Array; modifiedAt: number }>();
   const blob: MemoryBlob = {
     async put(key, data) {
@@ -716,11 +749,19 @@ export function createMemoryPorts(): MemoryPorts {
     search,
     blob,
     events,
-    versions: createSnapshotVersions(createMemoryVersionStore()),
+    versions: createSnapshotVersions(versionStore),
+    versionStore,
     get state() {
       return state;
     },
   };
+}
+
+const taken = (id: string) => new Error(`There is already a row with the id ${id}`);
+
+function add<T extends { id: string }>(rows: Map<string, T>, row: T): void {
+  if (rows.has(row.id)) throw taken(row.id);
+  rows.set(row.id, clone(row));
 }
 
 function clone<T>(value: T): T {
@@ -730,13 +771,17 @@ function clone<T>(value: T): T {
 // SQLite's trim(), which @lydie/store's search uses.
 const trimSpaces = (text: string) => text.replace(/^ +| +$/g, "");
 
+// Without accents, as SQLite's index has words.
+const folded = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+
 function tokens(text: string): string[] {
-  return text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+  return folded(text).match(/[\p{L}\p{N}]+/gu) ?? [];
 }
 
 function snippet(body: string, terms: string[]): string {
   const lower = body.toLowerCase();
-  const at = Math.max(0, Math.min(...terms.map((t) => lower.indexOf(t)).filter((i) => i >= 0)));
+  const found = terms.map((t) => lower.indexOf(t)).filter((i) => i >= 0);
+  const at = found.length ? Math.min(...found) : 0;
   const start = Math.max(0, at - 40);
   let excerpt = body.slice(start, start + 120);
   for (const t of terms) {

@@ -1,0 +1,16 @@
+{"name":"thread.reply: refused","mode":"local","seed":"workspace","steps":[
+{"do":"execute","operation":"thread.reply","input":{"threadId":"00000000-0000-7000-8000-000000000314","body":"x"},"expect":{"error":{"code":"not_found","message":"Thread 00000000-0000-7000-8000-000000000314 is deleted"}}},
+{"do":"execute","operation":"thread.reply","input":{"threadId":"00000000-0000-7000-8000-000000000304","body":"x"},"expect":{"error":{"code":"invalid_input","message":"00000000-0000-7000-8000-000000000304 is a reply"}}},
+{"do":"execute","operation":"thread.reply","input":{"threadId":"00000000-0000-7000-8000-000000000299","id":"00000000-0000-7000-8000-000000000304","body":"x"},"expect":{"error":{"code":"conflict","message":"Thread 00000000-0000-7000-8000-000000000304 already exists"}}},
+{"do":"execute","operation":"thread.reply","input":{"threadId":"00000000-0000-7000-8000-000000000299","body":"By us"},"as":{"scopes":["docs:read"]},"expect":{"error":{"code":"forbidden","message":"thread.reply requires docs:write"}}},
+{"do":"execute","operation":"thread.reply","input":{"body":"By us"},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"thread.reply","input":{"threadId":null,"body":"By us"},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"thread.reply","input":{"threadId":7,"body":"By us"},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"thread.reply","input":{"threadId":"00000000-0000-7000-8000-000000000299"},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"thread.reply","input":{"threadId":"00000000-0000-7000-8000-000000000299","body":null},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"thread.reply","input":{"threadId":"00000000-0000-7000-8000-000000000299","body":7},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"thread.reply","input":{"threadId":"00000000-0000-7000-8000-000000000299","body":"By us","id":null},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"thread.reply","input":{"threadId":"00000000-0000-7000-8000-000000000299","body":"By us","id":7},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"thread.reply","input":{"threadId":"00000000-0000-7000-8000-000000000299","body":"By us","id":""},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"thread.reply","input":{"threadId":"00000000-0000-7000-8000-ffffffffffff","body":"By us"},"expect":{"error":{"code":"not_found","message":"Thread 00000000-0000-7000-8000-ffffffffffff not found"}}}
+]}

@@ -1,0 +1,7 @@
+{"name":"database.delete: refused","mode":"local","seed":"workspace","steps":[
+{"do":"execute","operation":"database.delete","input":{"id":"00000000-0000-7000-8000-000000000104"},"as":{"scopes":["docs:read"]},"expect":{"error":{"code":"forbidden","message":"database.delete requires docs:write"}}},
+{"do":"execute","operation":"database.delete","input":{},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"database.delete","input":{"id":null},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"database.delete","input":{"id":7},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"database.delete","input":{"id":"00000000-0000-7000-8000-ffffffffffff"},"expect":{"error":{"code":"not_found","message":"Database 00000000-0000-7000-8000-ffffffffffff not found"}}}
+]}

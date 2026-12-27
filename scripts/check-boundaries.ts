@@ -6,7 +6,9 @@
 //   b. Each workspace package depends only on the internal (@lydie/*) packages allowed below.
 //   c. plugins/* import only @lydie/plugin-api, react, react/jsx-runtime and their own files.
 //   d. ui, app and plugins/* never import node:*, fs, SQLite drivers or @powersync/*.
+//   f. The shared core names no platform (node:*, native drivers) outside its driver files.
 import { readdirSync, readFileSync, statSync } from "node:fs";
+import { builtinModules } from "node:module";
 import { dirname, join, relative, resolve, sep } from "node:path";
 
 const ALL_BELOW_APP = [
@@ -35,12 +37,12 @@ export const ALLOWED_INTERNAL: Record<string, readonly string[]> = {
   "@lydie/runtime": ["@lydie/contract"],
   "@lydie/store": ["@lydie/contract", "@lydie/runtime"],
   "@lydie/markdown": [],
-  "@lydie/editor": ["@lydie/markdown", "@lydie/plume", "@lydie/plume-web"],
-  // Tests only: Lydie's schema and Markdown fixtures as documents.
-  "@lydie/plume": ["@lydie/markdown"],
-  // Markdown is for tests and the demo, as in plume.
-  "@lydie/plume-web": ["@lydie/plume", "@lydie/markdown"],
-  "@lydie/plume-yjs": ["@lydie/plume", "@lydie/markdown"],
+  "@lydie/editor": ["@lydie/markdown", "@lydie/plume", "@lydie/plume-lydie", "@lydie/plume-web"],
+  "@lydie/plume": [],
+  "@lydie/plume-web": ["@lydie/plume"],
+  "@lydie/plume-yjs": ["@lydie/plume"],
+  // Lydie's blocks as a Plume definition. All but plume itself is for its tests.
+  "@lydie/plume-lydie": ["@lydie/plume", "@lydie/plume-web", "@lydie/plume-yjs", "@lydie/markdown"],
   "@lydie/ui": [],
   "@lydie/platform": [],
   "@lydie/plugin-api": ["@lydie/contract", "@lydie/platform", "@lydie/ui", "@lydie/editor"],
@@ -81,9 +83,41 @@ export const ALLOWED_INTERNAL: Record<string, readonly string[]> = {
     "@lydie/platform",
     "@lydie/editor",
     "@lydie/plume",
+    "@lydie/plume-lydie",
     "@lydie/plume-yjs",
   ],
 };
+
+// Plume leaves for a repository of its own, so its packages stand without the rest of this one.
+export const PLUME_PACKAGES = ["@lydie/plume", "@lydie/plume-web", "@lydie/plume-yjs"];
+const PLUME_LIBRARIES = /^(?:prosemirror-[a-z-]+|yjs|lib0|y-protocols|zod)$/;
+// What their tests, demos and scripts may use besides.
+const PLUME_TOOLS = ["@tiptap/y-tiptap", "@happy-dom/global-registrator", "playwright"];
+
+// The shared core runs wherever JavaScript does (a browser, Hermes, a bare JavaScriptCore), so
+// only these files of it may name a platform: each is a driver, or reached only from Node.
+export const PORTABLE_CORE: Record<string, readonly string[]> = {
+  "@lydie/contract": [],
+  "@lydie/runtime": [],
+  "@lydie/markdown": [],
+  "@lydie/store": ["src/node.ts", "src/web.ts", "src/react-native.ts"],
+  "@lydie/sync": [],
+  "@lydie/sdk": [],
+  "@lydie/publishing": [],
+  "@lydie/connectors-sdk": [],
+  "@lydie/bridge-fs": [
+    "src/exports.ts",
+    "src/extract-pool.ts",
+    "src/extract-worker.ts",
+    "src/git-versions.ts",
+    "src/native-watch.ts",
+    "src/node-files.ts",
+    "src/vault.ts",
+  ],
+};
+const PLATFORM =
+  /^(?:(?:node|bun):|(?:bun|better-sqlite3|electron|react-native|expo)(?:$|[/-])|@(?:op-engineering|journeyapps|parcel|react-native|expo)\/|@powersync\/(?!common(?:$|\/)))/;
+const TEST_SUPPORT = /(?:^|[/.-])(?:test|test-utils|contract-suite)\.[cm]?[jt]sx?$/;
 
 const PLUGIN_ALLOWED = ["@lydie/plugin-api", "react", "react/jsx-runtime"];
 // Test files in plugins may also use the test tooling, and render to a string without a DOM.
@@ -104,7 +138,7 @@ export type PackageInfo = {
   dir: string;
 };
 
-export type Violation = { rule: "a" | "b" | "c" | "d"; where: string; message: string };
+export type Violation = { rule: "a" | "b" | "c" | "d" | "e" | "f"; where: string; message: string };
 
 const SOURCE_EXT = /\.(?:[cm]?[jt]sx?)$/;
 const TEST_FILE = /\.test\.[cm]?[jt]sx?$/;
@@ -178,6 +212,11 @@ export function isForbiddenInUi(specifier: string) {
   );
 }
 
+// A Node or Bun built-in, or a library that is one platform's.
+export function isPlatform(specifier: string) {
+  return PLATFORM.test(specifier) || builtinModules.includes(specifier);
+}
+
 type CheckContext = { clientRoot: string; pkg?: PackageInfo };
 
 // Checks one import specifier found in `file` (absolute path).
@@ -198,6 +237,16 @@ export function checkSpecifier(ctx: CheckContext, file: string, specifier: strin
         where,
         message: `plugin imports "${specifier}", which is outside the plugin`,
       });
+    } else if (ctx.pkg && PLUME_PACKAGES.includes(ctx.pkg.name)) {
+      const held = PLUME_PACKAGES.some((name) =>
+        isInside(join(ctx.pkg!.dir, "..", name.slice("@lydie/".length)), target),
+      );
+      if (!held)
+        out.push({
+          rule: "e",
+          where,
+          message: `Plume imports "${specifier}", outside its packages`,
+        });
     }
     return out;
   }
@@ -205,6 +254,35 @@ export function checkSpecifier(ctx: CheckContext, file: string, specifier: strin
   const pkg = ctx.pkg;
   if (!pkg) return out;
   const name = packageName(specifier);
+
+  if (PLUME_PACKAGES.includes(pkg.name) && !PLUME_PACKAGES.includes(name)) {
+    const shipped = isInside(join(pkg.dir, "src"), file) && !TEST_FILE.test(file);
+    const tool = /^(?:node|bun):/.test(specifier) || PLUME_TOOLS.includes(name);
+    if (!PLUME_LIBRARIES.test(name) && (shipped || !tool)) {
+      out.push({
+        rule: "e",
+        where,
+        message: `Plume imports "${specifier}"; its packages may import only each other and ProseMirror's and Yjs's libraries`,
+      });
+      return out;
+    }
+  }
+
+  const drivers = PORTABLE_CORE[pkg.name];
+  const inPackage = relative(pkg.dir, file).split(sep).join("/");
+  if (
+    drivers &&
+    inPackage.startsWith("src/") &&
+    !TEST_SUPPORT.test(inPackage) &&
+    !drivers.includes(inPackage) &&
+    isPlatform(specifier)
+  ) {
+    out.push({
+      rule: "f",
+      where,
+      message: `the core imports "${specifier}"; only the driver files in PORTABLE_CORE may`,
+    });
+  }
 
   if (pkg.kind === "plugin") {
     const allowed = TEST_FILE.test(file)

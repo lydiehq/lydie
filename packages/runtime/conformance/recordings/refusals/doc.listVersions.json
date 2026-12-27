@@ -1,0 +1,10 @@
+{"name":"doc.listVersions: refused","mode":"local","seed":"workspace","steps":[
+{"do":"execute","operation":"doc.listVersions","input":{"id":"00000000-0000-7000-8000-000000000023"},"as":{"scopes":["inbox:write"]},"expect":{"error":{"code":"forbidden","message":"doc.listVersions requires docs:read"}}},
+{"do":"execute","operation":"doc.listVersions","input":{},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"doc.listVersions","input":{"id":null},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"doc.listVersions","input":{"id":7},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"doc.listVersions","input":{"id":"00000000-0000-7000-8000-000000000023","limit":null},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"doc.listVersions","input":{"id":"00000000-0000-7000-8000-000000000023","limit":""},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"doc.listVersions","input":{"id":"00000000-0000-7000-8000-000000000023","limit":"no id"},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"doc.listVersions","input":{"id":"00000000-0000-7000-8000-ffffffffffff"},"expect":{"error":{"code":"not_found","message":"Document 00000000-0000-7000-8000-ffffffffffff not found"}}}
+]}

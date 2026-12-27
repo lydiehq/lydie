@@ -76,6 +76,57 @@ describe("rule a: nothing outside client/", () => {
   });
 });
 
+describe("rule e: Plume's packages stand on their own", () => {
+  const plume = pkg("@lydie/plume", "packages/plume");
+  const yjs = pkg("@lydie/plume-yjs", "packages/plume-yjs");
+
+  it("allows each other, ProseMirror and Yjs, and tools outside what ships", () => {
+    const source = `
+      import { Schema } from "prosemirror-model";
+      import * as Y from "yjs";
+      import { Session } from "@lydie/plume";
+      import { view } from "../../plume/test/view";
+    `;
+    expect(rules(yjs, "src/index.ts", source)).toEqual([]);
+    expect(rules(yjs, "src/a.test.ts", `import { test } from "bun:test";`)).toEqual([]);
+    expect(rules(plume, "demo/replay.ts", `import { chromium } from "playwright";`)).toEqual([]);
+  });
+
+  it("rejects Lydie's packages, tests included, by name or by path", () => {
+    expect(rules(plume, "src/a.test.ts", `import { parse } from "@lydie/markdown";`)).toEqual([
+      "e",
+    ]);
+    expect(rules(plume, "test/a.ts", `import x from "../../markdown/src/schema";`)).toEqual(["e"]);
+    expect(rules(plume, "demo/a.ts", `import x from "@lydie/plume-lydie";`)).toEqual(["e"]);
+  });
+
+  it("rejects tools and other libraries in what ships", () => {
+    expect(rules(plume, "src/a.ts", `import { join } from "node:path";`)).toEqual(["e"]);
+    expect(rules(plume, "src/a.ts", `import { Editor } from "@tiptap/core";`)).toEqual(["e"]);
+  });
+});
+
+describe("rule f: the shared core names no platform", () => {
+  const bridge = pkg("@lydie/bridge-fs", "packages/bridge-fs");
+
+  it("rejects Node, Bun and native drivers in the core", () => {
+    for (const name of ["node:crypto", "crypto", "bun:sqlite", "better-sqlite3", "@powersync/node"])
+      expect(rules(store, "src/ports.ts", `import x from "${name}";`)).toEqual(["f"]);
+    expect(rules(bridge, "src/serve.ts", `import { randomUUID } from "node:crypto";`)).toEqual([
+      "f",
+    ]);
+  });
+
+  it("allows them in the named driver files and in tests, and portable libraries anywhere", () => {
+    const source = `import { readFile } from "node:fs/promises";`;
+    expect(rules(store, "src/node.ts", source)).toEqual([]);
+    expect(rules(bridge, "src/node-files.ts", source)).toEqual([]);
+    expect(rules(store, "src/ports.test.ts", source)).toEqual([]);
+    expect(rules(store, "src/test-utils.ts", source)).toEqual([]);
+    expect(rules(store, "src/ports.ts", `import type { X } from "@powersync/common";`)).toEqual([]);
+  });
+});
+
 describe("rule b: internal dependency table", () => {
   it("allows dependencies listed in the table", () => {
     expect(rules(store, "src/index.ts", `import { op } from "@lydie/contract";`)).toEqual([]);
@@ -131,9 +182,9 @@ describe("rule d: UI never touches the filesystem or SQL", () => {
   });
 
   it("does not apply to non-UI packages", () => {
-    expect(rules(store, "src/a.ts", `import { PowerSyncDatabase } from "@powersync/web";`)).toEqual(
-      [],
-    );
+    expect(
+      rules(store, "src/web.ts", `import { PowerSyncDatabase } from "@powersync/web";`),
+    ).toEqual([]);
   });
 
   it("reports both c and d for a plugin touching the filesystem", () => {

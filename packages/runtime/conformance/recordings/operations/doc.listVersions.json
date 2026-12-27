@@ -1,0 +1,5 @@
+{"name":"doc.listVersions","mode":"hosted","seed":"workspace","steps":[
+{"do":"execute","operation":"doc.listVersions","input":{"id":"00000000-0000-7000-8000-000000000023"},"expect":{"output":{"versions":[{"id":"00000000-0000-7000-8000-000000000088","documentId":"00000000-0000-7000-8000-000000000023","kind":"auto","authors":["agent:claude:a1:u1"],"restoredFrom":null,"sizeBytes":28,"createdAt":"2027-01-01T08:14:00.000Z"},{"id":"00000000-0000-7000-8000-000000000029","documentId":"00000000-0000-7000-8000-000000000023","kind":"auto","authors":["u1"],"restoredFrom":null,"sizeBytes":17,"createdAt":"2027-01-01T08:04:00.000Z"}]}}},
+{"do":"execute","operation":"doc.listVersions","input":{"id":"00000000-0000-7000-8000-000000000023","limit":1},"expect":{"output":{"versions":[{"id":"00000000-0000-7000-8000-000000000088","documentId":"00000000-0000-7000-8000-000000000023","kind":"auto","authors":["agent:claude:a1:u1"],"restoredFrom":null,"sizeBytes":28,"createdAt":"2027-01-01T08:14:00.000Z"}]}}},
+{"do":"execute","operation":"doc.listVersions","input":{"id":"00000000-0000-7000-8000-000000000043"},"expect":{"output":{"versions":[]}}}
+]}

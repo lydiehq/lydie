@@ -21,6 +21,9 @@ Licence: AGPL-3.0-only.
   stay rebuildable from the rows; bump `DERIVED_VERSION` in `src/derived.ts` when changing them.
 - The SQLite ports and the memory ports in `@lydie/runtime/memory` must agree: `parity.test.ts` runs
   every operation and query on both and compares the results.
+- `conformance.test.ts` plays the runtime's recordings on SQLite, and `fuzz.test.ts` a few random
+  sequences on both. `bun test/fuzz.ts` does that for as long as you like
+  (`packages/runtime/conformance/README.md`).
 - Tests: `bun test` (`bun --filter=@lydie/store run test`); the web driver's tests get a DOM from
   `test/setup.ts` (preloaded via `bunfig.toml`). Do not use `expect(promise).rejects` with database
   promises: Bun's matcher waits without running macrotasks, and PowerSync settles them from a worker

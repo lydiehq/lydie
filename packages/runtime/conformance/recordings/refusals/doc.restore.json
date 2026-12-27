@@ -1,0 +1,7 @@
+{"name":"doc.restore: refused","mode":"local","seed":"workspace","steps":[
+{"do":"execute","operation":"doc.restore","input":{"id":"00000000-0000-7000-8000-000000000053"},"as":{"scopes":["docs:read"]},"expect":{"error":{"code":"forbidden","message":"doc.restore requires docs:write"}}},
+{"do":"execute","operation":"doc.restore","input":{},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"doc.restore","input":{"id":null},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"doc.restore","input":{"id":7},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"doc.restore","input":{"id":"00000000-0000-7000-8000-ffffffffffff"},"expect":{"error":{"code":"not_found","message":"Document 00000000-0000-7000-8000-ffffffffffff not found"}}}
+]}

@@ -1,0 +1,8 @@
+{"name":"database.deleteProperty: refused","mode":"local","seed":"workspace","steps":[
+{"do":"execute","operation":"database.deleteProperty","input":{"id":"00000000-0000-7000-8000-000000000106"},"expect":{"error":{"code":"invalid_input","message":"The title property cannot be deleted"}}},
+{"do":"execute","operation":"database.deleteProperty","input":{"id":"00000000-0000-7000-8000-000000000130"},"as":{"scopes":["docs:read"]},"expect":{"error":{"code":"forbidden","message":"database.deleteProperty requires docs:write"}}},
+{"do":"execute","operation":"database.deleteProperty","input":{},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"database.deleteProperty","input":{"id":null},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"database.deleteProperty","input":{"id":7},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"database.deleteProperty","input":{"id":"00000000-0000-7000-8000-ffffffffffff"},"expect":{"error":{"code":"not_found","message":"Database property 00000000-0000-7000-8000-ffffffffffff not found"}}}
+]}

@@ -1,0 +1,4 @@
+{"name":"favorite.list","mode":"hosted","seed":"workspace","steps":[
+{"do":"execute","operation":"favorite.list","input":{"workspaceId":"ws1"},"expect":{"output":{"favorites":[{"id":"00000000-0000-7000-8000-000000000323","workspaceId":"ws1","documentId":"00000000-0000-7000-8000-000000000008","createdAt":"2027-01-01T08:55:00.000Z"},{"id":"00000000-0000-7000-8000-000000000326","workspaceId":"ws1","documentId":"00000000-0000-7000-8000-000000000032","createdAt":"2027-01-01T08:56:00.000Z"}]}}},
+{"do":"execute","operation":"favorite.list","input":{"workspaceId":"ws2"},"expect":{"output":{"favorites":[]}}}
+]}

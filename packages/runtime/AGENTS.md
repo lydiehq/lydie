@@ -27,6 +27,10 @@ Licence: AGPL-3.0-only.
 - New port members are optional (`?`), with a fallback or an `internal` "not supported by this backend"
   error, so the core's Postgres ports keep compiling.
 - Tests: `bun test` (`bun --filter=@lydie/runtime run test`).
+- `conformance/` holds what every operation does as recordings any other store or core can replay, and
+  the fuzzer (`conformance/README.md`). After a change to a handler that is meant, run
+  `bun run conformance` and read the diff. A new operation needs an entry in `operations.ts`; a new
+  refusal needs a step that meets it.
 
 ## Public API
 

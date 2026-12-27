@@ -1,0 +1,11 @@
+{"name":"database.renameProperty: refused","mode":"local","seed":"workspace","steps":[
+{"do":"execute","operation":"database.renameProperty","input":{"id":"00000000-0000-7000-8000-000000000152","name":"x"},"expect":{"error":{"code":"not_found","message":"Database property 00000000-0000-7000-8000-000000000152 not found"}}},
+{"do":"execute","operation":"database.renameProperty","input":{"id":"00000000-0000-7000-8000-000000000117","name":"State"},"as":{"scopes":["docs:read"]},"expect":{"error":{"code":"forbidden","message":"database.renameProperty requires docs:write"}}},
+{"do":"execute","operation":"database.renameProperty","input":{"name":"State"},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"database.renameProperty","input":{"id":null,"name":"State"},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"database.renameProperty","input":{"id":7,"name":"State"},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"database.renameProperty","input":{"id":"00000000-0000-7000-8000-000000000117"},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"database.renameProperty","input":{"id":"00000000-0000-7000-8000-000000000117","name":null},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"database.renameProperty","input":{"id":"00000000-0000-7000-8000-000000000117","name":7},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"database.renameProperty","input":{"id":"00000000-0000-7000-8000-ffffffffffff","name":"State"},"expect":{"error":{"code":"not_found","message":"Database property 00000000-0000-7000-8000-ffffffffffff not found"}}}
+]}

@@ -1,0 +1,22 @@
+{"name":"database.query: refused","mode":"local","seed":"workspace","steps":[
+{"do":"execute","operation":"database.query","input":{"databaseId":"00000000-0000-7000-8000-000000000268"},"expect":{"error":{"code":"not_found","message":"Database 00000000-0000-7000-8000-000000000268 not found"}}},
+{"do":"execute","operation":"database.query","input":{"databaseId":"00000000-0000-7000-8000-000000000104","viewId":"00000000-0000-7000-8000-ffffffffffff"},"expect":{"error":{"code":"not_found","message":"View 00000000-0000-7000-8000-ffffffffffff not found"}}},
+{"do":"execute","operation":"database.query","input":{"databaseId":"00000000-0000-7000-8000-000000000104","viewId":"00000000-0000-7000-8000-000000000107","today":"2027-01-05"},"as":{"scopes":["inbox:write"]},"expect":{"error":{"code":"forbidden","message":"database.query requires docs:read"}}},
+{"do":"execute","operation":"database.query","input":{"viewId":"00000000-0000-7000-8000-000000000107","today":"2027-01-05"},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"database.query","input":{"databaseId":null,"viewId":"00000000-0000-7000-8000-000000000107","today":"2027-01-05"},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"database.query","input":{"databaseId":7,"viewId":"00000000-0000-7000-8000-000000000107","today":"2027-01-05"},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"database.query","input":{"databaseId":"00000000-0000-7000-8000-000000000104","viewId":null,"today":"2027-01-05"},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"database.query","input":{"databaseId":"00000000-0000-7000-8000-000000000104","viewId":7,"today":"2027-01-05"},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"database.query","input":{"databaseId":"00000000-0000-7000-8000-000000000104","viewId":"","today":"2027-01-05"},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"database.query","input":{"databaseId":"00000000-0000-7000-8000-000000000104","viewId":"00000000-0000-7000-8000-000000000107","today":"2027-01-05","view":null},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"database.query","input":{"databaseId":"00000000-0000-7000-8000-000000000104","viewId":"00000000-0000-7000-8000-000000000107","today":"2027-01-05","view":7},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"database.query","input":{"databaseId":"00000000-0000-7000-8000-000000000104","viewId":"00000000-0000-7000-8000-000000000107","today":"2027-01-05","view":""},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"database.query","input":{"databaseId":"00000000-0000-7000-8000-000000000104","viewId":"00000000-0000-7000-8000-000000000107","today":"2027-01-05","window":null},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"database.query","input":{"databaseId":"00000000-0000-7000-8000-000000000104","viewId":"00000000-0000-7000-8000-000000000107","today":"2027-01-05","window":7},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"database.query","input":{"databaseId":"00000000-0000-7000-8000-000000000104","viewId":"00000000-0000-7000-8000-000000000107","today":"2027-01-05","window":""},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"database.query","input":{"databaseId":"00000000-0000-7000-8000-000000000104","viewId":"00000000-0000-7000-8000-000000000107","today":null},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"database.query","input":{"databaseId":"00000000-0000-7000-8000-000000000104","viewId":"00000000-0000-7000-8000-000000000107","today":7},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"database.query","input":{"databaseId":"00000000-0000-7000-8000-000000000104","viewId":"00000000-0000-7000-8000-000000000107","today":""},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"database.query","input":{"databaseId":"00000000-0000-7000-8000-ffffffffffff","viewId":"00000000-0000-7000-8000-000000000107","today":"2027-01-05"},"expect":{"error":{"code":"not_found","message":"Database 00000000-0000-7000-8000-ffffffffffff not found"}}},
+{"do":"execute","operation":"database.query","input":{"databaseId":"00000000-0000-7000-8000-000000000104","viewId":"00000000-0000-7000-8000-ffffffffffff","today":"2027-01-05"},"expect":{"error":{"code":"not_found","message":"View 00000000-0000-7000-8000-ffffffffffff not found"}}}
+]}
