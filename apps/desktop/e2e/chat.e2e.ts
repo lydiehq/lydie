@@ -329,6 +329,9 @@ describe.skipIf(!existsSync(webBuild))("a chat with an agent", () => {
       10_000,
     );
     expect(saved).toContain("> tool use please\n\nLooking.\n\nFound it.");
+    // The page's tab opens once the page has loaded, which can be after the file is written. A
+    // click on the chat before that does nothing (it is the open tab), and the page ends in front.
+    await view.getByTestId("doc-view").waitFor();
     await chats.getByRole("link", { name: "tool use please" }).click();
 
     await view.getByRole("button", { name: "Delete chat" }).click();
