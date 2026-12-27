@@ -87,8 +87,8 @@ function NewRow() {
           variant="ghost"
           size="icon-xs"
           data-new-menu
-          aria-label="New collection, sheet…"
-          tooltip="New collection, sheet…"
+          aria-label="New collection…"
+          tooltip="New collection…"
           tooltipOptions={{ placement: "top", offset: 8 }}
           className="absolute top-1/2 right-3.5 -translate-y-1/2 text-gray-500 opacity-0 group-hover/new:opacity-100 hover:text-gray-700 focus-visible:opacity-100 aria-expanded:opacity-100 pointer-coarse:opacity-100"
         >

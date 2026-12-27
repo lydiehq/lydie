@@ -29,7 +29,6 @@ export {
   parseExpression,
   parseUniqueId,
   groupable,
-  isSheet,
   isStoredType,
   isUuid,
   LIST_TYPES,

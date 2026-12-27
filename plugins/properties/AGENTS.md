@@ -23,7 +23,7 @@ Licence: AGPL-3.0-only.
 
 **Shared properties belong to collections; a page outside one has its own frontmatter keys.** A
 collection (a `database` in the code) is a page whose sub-pages share properties and views. It is
-made as a collection ("New collection", the slash item, "New sheet", a CSV import) and stays one:
+made as a collection ("New collection", the slash item, a CSV import) and stays one:
 nothing here turns a page into a collection or back (the `database.create { documentId }` and
 `database.delete` operations remain for agents and the API, not for this UI). A page outside a
 collection keeps its own keys: properties added there are that page's frontmatter, nothing else's.

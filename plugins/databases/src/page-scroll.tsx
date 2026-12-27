@@ -12,7 +12,7 @@ export type PageScroll = {
   bar: RefObject<HTMLDivElement | null>;
 };
 
-// Null where a view scrolls inside itself: embedded, or on a sheet's page.
+// Null where a view scrolls inside itself: embedded.
 const PageScrollContext = createContext<PageScroll | null>(null);
 export const PageScrollProvider = PageScrollContext.Provider;
 export const usePageScroll = (): PageScroll | null => use(PageScrollContext);

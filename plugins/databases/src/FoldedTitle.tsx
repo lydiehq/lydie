@@ -1,5 +1,5 @@
 // A collection's name at the left of its bar of views while the title is scrolled away (the bar is
-// pinned): what the title was, in the bar's size, as a sheet's name is (`SheetTitle.tsx`). Pressing
+// pinned): what the title was, in the bar's size. Pressing
 // it scrolls back up to the title. It grows out of nothing as the bar is pinned (a grid column from
 // 0fr to 1fr) and shrinks back; the bar contains the layout that takes.
 import { DocIcon, pageIconOf, useQuerySelect } from "@lydie/plugin-api";

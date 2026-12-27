@@ -379,7 +379,6 @@ export type Database = {
 };
 
 export type DatabaseConfig = {
-  rows?: DatabaseRows;
   pageLayouts?: PageLayouts;
   automations?: Automation[];
   filter: FilterNode | null;
@@ -390,7 +389,6 @@ export type DatabaseConfig = {
 };
 
 export type DatabaseConfigInput = {
-  rows?: DatabaseRows;
   pageLayouts?: PageLayoutsInput;
   automations?: AutomationInput[];
   filter?: FilterNode | null;
@@ -428,8 +426,6 @@ export type DatabaseProperty = {
   createdBy?: ActorRef | null;
   updatedBy?: ActorRef | null;
 };
-
-export type DatabaseRows = "pages" | "records";
 
 export type DatabaseSource = { connector: string; settings: Record<string, string> };
 
@@ -1397,7 +1393,6 @@ export type ApiOperations = {
       beforeId?: Uuid;
       sortKey?: SortKey;
       viewType?: ViewType;
-      rows?: DatabaseRows;
       titlePropertyId?: Uuid;
       viewId?: Uuid;
     };

@@ -11,7 +11,6 @@ export * from "./doc-summary.ts";
 export * from "./doc-marks.ts";
 export * from "./page-icon.tsx";
 export * from "./person-avatar.tsx";
-export * from "./sheets.ts";
 export * from "./attachments.ts";
 export * from "./images.ts";
 // The `src` for an image from content (see images.ts).
