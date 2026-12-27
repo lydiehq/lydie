@@ -100,7 +100,7 @@ PluginPermission = "account" | "vault" | "device" | "plugins" | "agents"   // wh
 //   permission the member is absent. services.collab and services.about are everyone's.
 ctx: { plugin, app /* this plugin's */, fail(error) /* a lazily loaded plugin could not start:
   its registrations are removed, Settings → Plugins shows the error */, commands, views, sidebar,
-  panels, statusBar, settings, overlays, documentMenu, links, editor, documents, workspaceMenu,
+  navigation, panels, statusBar, settings, overlays, documentMenu, links, editor, documents, workspaceMenu,
   documentTree, importers, home, layers }    // each .register(def) → disposer
 //   Ids are unique per kind: a second registration of an id is refused (a no-op disposer, recorded
 //   in the plugin's errors), the first stays. Command ids start with "<plugin id>.".
@@ -133,6 +133,11 @@ SidebarSectionDef { id, order?, title?, fill?, replaces?, actions? [{ label, ico
 //   actions: small buttons beside the title, shown while the section is hovered or focused; titles
 //   use `sidebarSectionTitleClass` from @lydie/ui (sentence case, font-medium), as should a plugin's own;
 //   a component that renders nothing hides the whole section, title included (Favorites with none)
+NavigationEntryDef { id, title, icon, path /* a view path the plugin also registers: "/tasks" */,
+  order? /* among the entries */, badge? /* component: a small count at the right, or nothing */ }
+//   a row directly under Home in the sidebar, for a plugin with a page of its own: a link like
+//   Home's, current while the focused tab is on (or going to) `path`. The shell draws it; kind
+//   "navigation"
    PanelDef { id, title, order?, component({ activeTab }) }
 StatusItemDef, SettingsPageDef, OverlayDef { id, component({ close, props }), url?: { path(props), parse(path) } /* its place in
 the web app's address bar, below the base: opening adds a history entry, Back closes it */ },
@@ -364,7 +369,7 @@ setConnectedPages(owner, Map<docId, DocumentMark>), useConnectedPage(id)   // th
 PersonAvatar({ userId, image?, size?, className?, style? }), useMemberImage(userId)   // a person
 //   with their picture from the synced member rows (`image` wins when the caller has one); how
 //   plugins draw people, never a bare `Avatar` (lint rule `lydie/person-avatar`)
-DocIcon({ properties, id?, hasChildren?, className? }) (page icon, an emoji, a set's icon or a doodle, else v1's document icons:
+DocIcon({ properties, id?, hasChildren?, className? }) (page icon, an emoji, a set's icon or a doodle, else the document icons:
   a page with lines, a shorter page with another popping out with `hasChildren`, a small table for a collection with `id`), useIsDatabase(id), useDatabaseIds(),
   pageIconOf(properties), PageIcon({ icon, size?, className? }) (draws the icon text: an emoji as
   is, `mingcute:pizza:blue` as the set's icon (`SetIcon`, its drawing loaded lazily),

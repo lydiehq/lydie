@@ -202,6 +202,19 @@ export type SidebarSectionDef = {
   component: ComponentType;
 };
 
+// A row under Home in the sidebar, for a plugin with a page of its own.
+export type NavigationEntryDef = {
+  id: string;
+  title: string;
+  icon: ReactNode;
+  // The page it opens, one the plugin also registers with `ctx.views` ("/tasks").
+  path: TabPath;
+  // Among the navigation entries (default 100); ties in registration order.
+  order?: number;
+  // A small count at the right of the row; renders nothing for none.
+  badge?: ComponentType;
+};
+
 export type PanelDef = {
   id: string;
   title: string;
@@ -626,6 +639,7 @@ export type PluginContext = {
   commands: { register(def: CommandDef): Disposable };
   views: { register(def: ViewDef): Disposable };
   sidebar: { register(def: SidebarSectionDef): Disposable };
+  navigation: { register(def: NavigationEntryDef): Disposable };
   panels: { register(def: PanelDef): Disposable };
   statusBar: { register(def: StatusItemDef): Disposable };
   settings: { register(def: SettingsPageDef): Disposable };
@@ -680,6 +694,7 @@ export type Contributions = {
   command: CommandDef;
   view: ViewDef;
   sidebar: SidebarSectionDef;
+  navigation: NavigationEntryDef;
   panel: PanelDef;
   statusBar: StatusItemDef;
   settings: SettingsPageDef;

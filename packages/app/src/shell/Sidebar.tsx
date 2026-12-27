@@ -1,10 +1,14 @@
 import {
   ContributionBoundary,
+  matchesPath,
+  PageLink,
+  useActiveTab,
   useContributions,
   useDeviceSetting,
   useShortcut,
   useStatus,
 } from "@lydie/plugin-api";
+import type { Contributed } from "@lydie/plugin-api";
 import {
   AddRegular,
   Button,
@@ -58,6 +62,30 @@ function ActionRow({
         />
       )}
     </button>
+  );
+}
+
+function NavigationRow({ entry }: { entry: Contributed<"navigation"> }) {
+  const tab = useActiveTab();
+  const current = tab !== null && matchesPath(entry.path, tab.opening ?? tab.path);
+  return (
+    <PageLink
+      path={entry.path}
+      aria-current={current ? "page" : undefined}
+      className={sidebarItemStyles({ isCurrent: current, className: "mx-2 gap-1.5 px-1.5" })}
+    >
+      <span aria-hidden className="flex size-4 shrink-0 text-gray-500 [&_svg]:size-4">
+        {entry.icon}
+      </span>
+      <span className="min-w-0 grow truncate">{entry.title}</span>
+      {entry.badge && (
+        <span className="shrink-0 pr-0.5 text-xs font-normal text-gray-500 tabular-nums empty:hidden">
+          <ContributionBoundary pluginId={entry.pluginId} label="Navigation badge" fallback={null}>
+            <entry.badge />
+          </ContributionBoundary>
+        </span>
+      )}
+    </PageLink>
   );
 }
 
@@ -145,13 +173,14 @@ export function Sidebar() {
   const contributed = useContributions("sidebar");
   const replaced = new Set(contributed.flatMap((s) => s.replaces ?? []));
   const sections = contributed.filter((s) => !replaced.has(s.id));
+  const navigation = useContributions("navigation");
   const statusItems = useContributions("statusBar");
   const status = useStatus();
   // Search opens the command palette, which finds documents by title and content as well as
   // commands.
   const searchKeys = useShortcut("core.palette");
   // Search and New document are rows of their own. They follow a leading section that is
-  // itself a row (Home), as one group with it; without one they lead the column.
+  // itself a row (Home) and the navigation entries, as one group; without any they lead the column.
   const lead = sections[0] && !sections[0].title && !sections[0].fill ? sections[0] : null;
   const actions = (
     <div className="flex shrink-0 flex-col">
@@ -257,6 +286,9 @@ export function Sidebar() {
       <div className="flex min-h-0 grow flex-col gap-3 overflow-hidden py-2">
         <div className="flex shrink-0 flex-col">
           {lead && renderSection(lead)}
+          {navigation.map((entry) => (
+            <NavigationRow key={entry.id} entry={entry} />
+          ))}
           {actions}
         </div>
         {groupRows(sections.filter((section) => section !== lead)).map((group) =>
