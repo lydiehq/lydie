@@ -86,7 +86,8 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
     // An unfinished `[[query` or `/query` before the caret, as the person types; nil when it ends.
     public var onTypeahead: ((Typeahead?) -> Void)?
     public private(set) var typeahead: Typeahead?
-    // Shown on an empty page, in its first line.
+    // Shown on an empty page, in its first line, and on the empty line being typed in. The engine is told
+    // as a page opens.
     public var placeholder: String? {
         didSet { decorations.invalidate() }
     }
@@ -172,6 +173,7 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
                 if let cell = self.activeCellView() { self.reveal(cell) }
             }
         }
+        textView.onSelectAll = { [weak self] in self?.finishOpening() }
         textView.onKey = { [weak self] name in self?.hardwareKey(name) ?? false }
         textView.onPaste = { [weak self] in self?.pasteFromPasteboard() }
         textView.onCopy = { [weak self] cut in self?.copy(cut: cut) }
@@ -186,22 +188,85 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
     }
 
     public func load(doc: Any?) {
+        load(json: doc.map { String(data: try! JSONSerialization.data(withJSONObject: $0), encoding: .utf8)! })
+    }
+
+    // `json` is the document as ProseMirror JSON.
+    public func load(json: String?) {
         var start = CFAbsoluteTimeGetCurrent()
-        let snapshot = engine.open(doc: doc)
+        let snapshot = engine.open(json: json, first: opensInSteps ? Self.firstBlocks : nil, placeholder: placeholder)
         openEngineMs = (CFAbsoluteTimeGetCurrent() - start) * 1000
         start = CFAbsoluteTimeGetCurrent()
         show(snapshot)
         openViewMs = (CFAbsoluteTimeGetCurrent() - start) * 1000
     }
 
-    // `json` is the document as ProseMirror JSON.
-    public func load(json: String) {
-        var start = CFAbsoluteTimeGetCurrent()
-        let snapshot = engine.open(json: json)
-        openEngineMs = (CFAbsoluteTimeGetCurrent() - start) * 1000
-        start = CFAbsoluteTimeGetCurrent()
-        show(snapshot)
-        openViewMs = (CFAbsoluteTimeGetCurrent() - start) * 1000
+    // MARK: Opening in steps
+
+    // Whether a page shows its first screen before the rest is there.
+    public var opensInSteps = false
+    // More than a screen of one-line blocks.
+    static let firstBlocks = 60
+    // About what fits a frame on a phone, without a JIT.
+    static let nextBlocks = 120
+    // Whether every block is here.
+    public private(set) var isWhole = true
+    private var opening = 0
+
+    // The next blocks, a turn of the run loop at a time so that touches and frames come between. A key
+    // needs no wait: the engine answers it with all the rest.
+    private func openMore() {
+        guard !isWhole else { return }
+        let page = opening
+        RunLoop.main.perform(inModes: [.common]) { [weak self] in
+            guard let self, page == self.opening, !self.isWhole else { return }
+            self.apply(self.engine.more(Self.nextBlocks), setSelection: false, isOpening: true)
+            self.openMore()
+        }
+    }
+
+    public func finishOpening() {
+        if !isWhole { apply(engine.more(), setSelection: false, isOpening: true) }
+    }
+
+    // MARK: Find
+
+    public private(set) var findStatus: FindStatus?
+
+    // { query }, { step: 1 | -1 } or { close: true, select? }; the current match is scrolled to.
+    public func find(_ request: [String: Any]) {
+        apply(engine.find(request), setSelection: true)
+        guard let at = findStatus?.at, let from = offset(at.anchor), let to = offset(at.head) else { return }
+        textView.scrollRangeToVisible(NSRange(location: min(from, to), length: abs(to - from)))
+    }
+
+    // MARK: The keyboard
+
+    // Until when a page that opens gets the keyboard, which was asked for before it was there.
+    private var focusBefore: Date?
+
+    // The keyboard in the page's text, once there is a page.
+    public func focus() {
+        if blocks.isEmpty { focusBefore = Date().addingTimeInterval(5) } else { textView.becomeFirstResponder() }
+    }
+
+    public func blur() {
+        focusBefore = nil
+        textView.resignFirstResponder()
+    }
+
+    private func focusIfAsked() {
+        guard let before = focusBefore, !blocks.isEmpty else { return }
+        focusBefore = nil
+        // Whoever has the keyboard by now is being typed in.
+        guard Date() < before, textView.isEditable, let window = textView.window, Self.firstResponder(in: window) == nil else { return }
+        textView.becomeFirstResponder()
+    }
+
+    private static func firstResponder(in view: UIView) -> UIView? {
+        if view.isFirstResponder { return view }
+        for subview in view.subviews { if let found = firstResponder(in: subview) { return found } }
+        return nil
     }
 
     // MARK: Shared pages
@@ -214,6 +279,8 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
     public func openShared(_ config: [String: Any]) throws -> SharedOutput {
         var config = config
         config["focused"] = isEditing
+        if opensInSteps { config["first"] = Self.firstBlocks }
+        if let placeholder { config["placeholder"] = placeholder }
         // Also when it does not open, which leaves nothing to edit.
         defer { followEngine() }
         var start = CFAbsoluteTimeGetCurrent()
@@ -266,8 +333,12 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
         noteObjectSelection()
         pending = []
         deferred = []
+        opening += 1
+        isWhole = !snapshot.more
+        openMore()
         reportFailure()
         followEngine()
+        focusIfAsked()
         noteTypeahead()
         onChange?()
     }
@@ -281,6 +352,7 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
         keys.reserveCapacity(blocks.count)
         keysValid = 0
         textView.textStorage.setAttributedString(whole())
+        makeRoomForFirst()
         decorations.removeAll()
     }
 
@@ -481,12 +553,18 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
     }
 
     func event(_ name: String, block key: String) {
-        send(["type": "event", "key": key, "name": name], setSelection: false)
+        let before = selection
+        carried = nil
+        let update = engine.dispatch(["type": "event", "key": key, "name": name])
+        // Folding what the caret is in puts it on the fold's row, and unfolding takes it from there.
+        apply(update, setSelection: update.selection != before)
     }
 
+    // A checkbox or a fold's marker.
     public func toggle(container key: String) {
-        guard textView.isEditable else { return }
-        send(["type": "event", "key": key, "name": "toggle"], setSelection: false)
+        // A reader's engine folds in the view alone.
+        guard textView.isEditable || !engine.takesEdits else { return }
+        event("toggle", block: key)
     }
 
     // MARK: Drawing blocks
@@ -532,9 +610,8 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
             }
         }
         for decoration in block.decorations where decoration.to > decoration.from && decoration.to <= string.length {
-            string.addAttribute(
-                .backgroundColor, value: Styles.color(decoration),
-                range: NSRange(location: decoration.from, length: decoration.to - decoration.from))
+            guard let (key, color) = Styles.attribute(decoration) else { continue }
+            string.addAttribute(key, value: color, range: NSRange(location: decoration.from, length: decoration.to - decoration.from))
         }
         for atom in block.atoms where atom.at < string.length {
             let font = string.attribute(.font, at: atom.at, effectiveRange: nil) as? UIFont ?? font
@@ -602,6 +679,7 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
         applying = true
         textView.textStorage.addAttribute(.paragraphStyle, value: style, range: NSRange(location: start(index), length: length))
         applying = false
+        if index == 0 { makeRoomForFirst() }
         decorations.invalidate()
     }
 
@@ -624,6 +702,7 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
         textView.textStorage.setAttributedString(whole())
         if NSMaxRange(selected) <= textView.textStorage.length { textView.selectedRange = selected }
         applying = false
+        makeRoomForFirst()
         decorations.removeAll()
     }
 
@@ -745,7 +824,7 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
         // tables reach the document's edge). Any other answer is left alone, so a drag is never
         // fought.
         let widened = update.selection.map { selected in
-            selected != read && (isObject(selected) || touchesGrid(read))
+            selected != read && (isObject(selected) || touchesGrid(read) || touchesFold(read))
         } ?? false
         apply(update, setSelection: widened)
     }
@@ -761,9 +840,16 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
         [read.anchor, read.head].contains { index($0.block).map { blocks[$0].gridCell != nil } ?? false }
     }
 
+    // A selection that ends at a fold's row has all it hides, or none.
+    private func touchesFold(_ read: SelectionRange) -> Bool {
+        [read.anchor, read.head].contains { index($0.block).map { blocks[$0].type == "fold" } ?? false }
+    }
+
     // MARK: Applying what the engine answers
 
-    private func apply(_ update: Update, setSelection: Bool) {
+    private func apply(_ update: Update, setSelection: Bool, isOpening: Bool = false) {
+        isWhole = !update.more
+        findStatus = update.find
         lastUpdate = update
         afterRule = update.ruled != nil
         requests += update.requests
@@ -825,6 +911,7 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
             applying = false
             decorations.invalidate()
         }
+        makeRoomForFirst()
         let inCell = update.selection.flatMap { index($0.head.block) }.map { blocks[$0].gridCell != nil } ?? false
         if setSelection && !inCell && textView.markedTextRange == nil,
             let range = update.selection, let anchor = offset(range.anchor), let head = offset(range.head)
@@ -846,7 +933,7 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
         noteTypeahead()
         followEngine()
         onChange?()
-        if update.reset != nil || !update.patches.isEmpty { onDocumentChange?() }
+        if !isOpening, update.reset != nil || !update.patches.isEmpty { onDocumentChange?() }
         for request in update.requests {
             if request.type == "openLink" {
                 onOpenLink?(request.node ?? "", request.attrs)
@@ -939,8 +1026,8 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
         let marks =
             carried.flatMap { $0.block == block.key && $0.offset == offset ? $0.marks.map(\.type) : nil } ?? format.marks
         var attributes = styles.attributes(styles.shape(block, next: next(index)), marks: marks)
-        if let decoration = block.decorations.first(where: { $0.from < offset && offset < $0.to }) {
-            attributes[.backgroundColor] = Styles.color(decoration)
+        for decoration in block.decorations where decoration.from < offset && offset < decoration.to {
+            if let (key, color) = Styles.attribute(decoration) { attributes[key] = color }
         }
         textView.typingAttributes = attributes
     }
@@ -1017,7 +1104,11 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
 
     public func textViewDidBeginEditing(_ textView: UITextView) {
         activeCell = nil
-        if selectedObject != nil { decorations.invalidate() }
+        if selectedObject != nil || placeholder != nil { decorations.invalidate() }
+    }
+
+    public func textViewDidEndEditing(_ textView: UITextView) {
+        if placeholder != nil { decorations.invalidate() }
     }
 
     public func textViewDidChange(_ textView: UITextView) {
@@ -1207,7 +1298,8 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
             applying = true
             view.key = key
             view.shown = nil
-            if view.markedTextRange == nil { view.attributedText = cellText(blocks[index], cell: cell.cell) }
+            if view.markedTextRange != nil { view.unmarkText() }
+            view.attributedText = cellText(blocks[index], cell: cell.cell)
             view.shown = blocks[index]
             applying = wasApplying
             decorations.refreshGrids()
@@ -1712,6 +1804,8 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
     // Puts the keyboard in a cell, its caret at `offset` (the end when nil), as a tap does.
     @discardableResult
     public func enterCell(_ key: String, offset: Int? = nil) -> Bool {
+        // One text view edits every cell: a composition ends in the cell it was begun in.
+        if let current = activeCellView(), current.key != key, current.markedTextRange != nil { current.unmarkText() }
         guard let view = bindCell(key) else { return false }
         activeCell = key
         view.becomeFirstResponder()
@@ -1723,6 +1817,7 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
 
     // A tap on a cell's text: the caret where the tap was (`point` in the grid's coordinates).
     func enterCell(_ key: String, at point: CGPoint) {
+        if let current = activeCellView(), current.key != key, current.markedTextRange != nil { current.unmarkText() }
         guard let view = bindCell(key), let grid = view.superview?.superview else { return }
         let inView = grid.convert(point, to: view)
         let offset = view.closestPosition(to: inView).map { view.offset(from: view.beginningOfDocument, to: $0) }
@@ -1861,6 +1956,7 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
 
     // Whether the text on screen, the blocks the adapter holds and the engine agree.
     public func mismatch() -> String? {
+        finishOpening()
         let engineBlocks = engine.snapshot().blocks
         if engineBlocks.count != blocks.count {
             return "\(blocks.count) blocks held, \(engineBlocks.count) in the engine"
@@ -1915,16 +2011,34 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
     // The room above and below the text. When the room above changes, what is being read or written
     // stays where it is on screen; only at the top of the page does the text move with its head.
     public func setInsets(top: CGFloat, bottom: CGFloat) {
-        let old = textView.textContainerInset
-        guard old.top != top || old.bottom != bottom else { return }
+        let old = topInset
+        guard old != top || textView.textContainerInset.bottom != bottom else { return }
         let offset = textView.contentOffset
-        textView.textContainerInset = UIEdgeInsets(top: top, left: old.left, bottom: bottom, right: old.right)
+        topInset = top
+        textView.textContainerInset.bottom = bottom
+        makeRoomForFirst()
         decorations.invalidate()
-        guard old.top != top, textView.window != nil else { return }
+        guard old != top, textView.window != nil else { return }
         textView.layoutIfNeeded()
-        let stays = isEditing || offset.y >= old.top
-        let wanted = max(-textView.adjustedContentInset.top, offset.y + (stays ? top - old.top : 0))
+        let stays = isEditing || offset.y >= old
+        let wanted = max(-textView.adjustedContentInset.top, offset.y + (stays ? top - old : 0))
         if textView.contentOffset.y != wanted { textView.contentOffset.y = wanted }
+    }
+
+    // Where the page starts, under what lies over the text view's top.
+    public private(set) var topInset: CGFloat = 16
+
+    // TextKit leaves out the space before the first paragraph, where a table or a callout's edge and
+    // title are drawn.
+    private func makeRoomForFirst() {
+        var room: CGFloat = 0
+        if let first = blocks.first, first.gridCell != nil || first.containers.contains(where: { $0.style.fill != nil }) {
+            room = styles.shape(first, next: next(0)).before
+        }
+        if textView.textContainerInset.top != topInset + room {
+            textView.textContainerInset.top = topInset + room
+            decorations.invalidate()
+        }
     }
 
     // Lets a drag that starts on the page's head, a view beside the text view that lies over its top,

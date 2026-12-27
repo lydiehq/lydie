@@ -94,11 +94,12 @@ final class EditorViewController: UIViewController {
 
     // A new editor, on the standard engine or on one with Lydie's schema and its sample page.
     @discardableResult
-    func install(lydie: Bool, doc: [String: Any]? = nil, bundle: String? = nil) -> PlumeEditor {
+    func install(lydie: Bool, doc: [String: Any]? = nil, bundle: String? = nil, placeholder: String? = nil) -> PlumeEditor {
         editor?.textView.removeFromSuperview()
         let name = bundle ?? (lydie ? "lydie" : "plume")
         let script = try! String(contentsOf: Bundle.main.url(forResource: name, withExtension: "js")!, encoding: .utf8)
         editor = PlumeEditor(engine: Engine(script: script))
+        editor.placeholder = placeholder
         editor.onChange = { [weak self] in self?.refresh() }
         editor.onOpenLink = { [weak self] type, attrs in
             self?.opened.append((type, attrs))

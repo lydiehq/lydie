@@ -107,6 +107,8 @@ public struct ContainerStyle: Equatable {
     public var bar: Bool?
     public var fill: String?
     public var title: String?
+    // "open" or "closed": a marker is drawn, whose tap is the event "toggle".
+    public var fold: String?
     public var grid: Grid?
     public var row: Int?
     public var cell: Cell?
@@ -117,6 +119,7 @@ public struct ContainerStyle: Equatable {
         bar = object["bar"] as? Bool
         fill = object["fill"] as? String
         title = object["title"] as? String
+        fold = object["fold"] as? String
         if let grid = object["grid"] as? Object {
             self.grid = Grid(
                 columns: grid["columns"] as? Int ?? 1,
@@ -370,7 +373,26 @@ public struct Request {
     }
 }
 
+// How a find is going: `current` counts from 0, `at` is that match.
+public struct FindStatus: Equatable {
+    public let query: String
+    public let count: Int
+    public let current: Int
+    public let at: SelectionRange?
+
+    init?(_ value: Any?) {
+        guard let object = value as? Object else { return nil }
+        query = object["query"] as? String ?? ""
+        count = object["count"] as? Int ?? 0
+        current = object["current"] as? Int ?? 0
+        at = SelectionRange(object["at"])
+    }
+}
+
 public struct Update {
+    // Blocks are still to come (`Engine.more`).
+    public let more: Bool
+    public let find: FindStatus?
     public let rev: Int
     public let handled: Bool
     public let reset: [Block]?
@@ -384,6 +406,8 @@ public struct Update {
     init(_ object: Object) {
         requests = (object["requests"] as? [Object] ?? []).map(Request.init)
         ruled = object["ruled"] as? String
+        more = object["more"] as? Bool ?? false
+        find = FindStatus(object["find"])
         rev = object["rev"] as? Int ?? 0
         handled = object["handled"] as? Bool ?? false
         reset = (object["reset"] as? [Object])?.map(Block.init)
@@ -394,12 +418,15 @@ public struct Update {
 }
 
 public struct Snapshot {
+    // Only the first blocks, as asked.
+    public let more: Bool
     public let rev: Int
     public let blocks: [Block]
     public let selection: SelectionRange?
     public let format: FormatState
 
     init(_ object: Object) {
+        more = object["more"] as? Bool ?? false
         rev = object["rev"] as? Int ?? 0
         blocks = (object["blocks"] as? [Object] ?? []).map(Block.init)
         selection = SelectionRange(object["selection"])

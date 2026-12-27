@@ -165,14 +165,14 @@ public final class Engine {
         if isAsked { asked = output } else if changed || !output.yjs.isEmpty || !output.awareness.isEmpty { onShared?(output) }
     }
 
-    public func open(doc: Any?) -> Snapshot {
-        open(json: doc.map { String(data: try! JSONSerialization.data(withJSONObject: $0), encoding: .utf8)! })
-    }
-
     // `json` is the document as ProseMirror JSON, passed on as text without being decoded here.
-    public func open(json: String?) -> Snapshot {
+    // `first`: about how many blocks to answer with; `more` gives the rest.
+    public func open(json: String?, first: Int? = nil, placeholder: String? = nil) -> Snapshot {
         isShared = false
-        let config = "{\"mac\":true\(json.map { ",\"doc\":\($0)" } ?? "")}"
+        var options: [String: Any] = ["mac": true]
+        if let first { options["first"] = first }
+        if let placeholder { options["placeholder"] = placeholder }
+        let config = "\(string(options).dropLast())\(json.map { ",\"doc\":\($0)" } ?? "")}"
         let object = parse(plume.invokeMethod("open", withArguments: [config]))
         session = object["id"] as? Int ?? 0
         isOpen = object["id"] != nil
@@ -208,6 +208,22 @@ public final class Engine {
     public func remote(_ text: String) -> Update {
         guard isOpen else { return Update(["rev": rev]) }
         let update = Update(parse(plume.invokeMethod("remote", withArguments: [session, text])))
+        rev = update.rev
+        return update
+    }
+
+    // The next `count` blocks of a page opened with `first`; all of them without it.
+    public func more(_ count: Int? = nil) -> Update {
+        guard isOpen else { return Update(["rev": rev]) }
+        let update = Update(parse(plume.invokeMethod("more", withArguments: [session] + (count.map { [$0] } ?? []))))
+        rev = update.rev
+        return update
+    }
+
+    // { query }, { step: 1 | -1 } or { close: true, select? }.
+    public func find(_ request: [String: Any]) -> Update {
+        guard isOpen else { return Update(["rev": rev]) }
+        let update = Update(parse(plume.invokeMethod("find", withArguments: [session, string(request)])))
         rev = update.rev
         return update
     }

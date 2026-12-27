@@ -13,6 +13,16 @@ final class KeyboardTests: XCTestCase {
         var blocks: [String]?
         var scrolled: Int?
         var presses: Int?
+        var selected: String?
+        // The engine's selection covers what the view's does.
+        var agrees: Bool?
+        // x, top and bottom of the selection's two ends, and of the caret, on the screen.
+        var ends: [Int]?
+        var caretAt: [Int]?
+        var marks: [String]?
+        var texts: [String]?
+        var cells: Bool?
+        var gridX: Int?
     }
 
     private var app = XCUIApplication(bundleIdentifier: "co.lydie.plume.proof")
@@ -49,13 +59,15 @@ final class KeyboardTests: XCTestCase {
     private func type(_ text: String) {
         let keyboard = app.keyboards.firstMatch
         for character in text {
-            let name = character == " " ? "space" : String(character)
+            let name = character == " " ? "space" : character == "\u{8}" ? "delete" : String(character)
             let key = { keyboard.keys[name].exists ? keyboard.keys[name] : keyboard.keys[name.uppercased()] }
             if !key().exists {
                 // The other plane: "more" is 123 on letters and ABC on numbers.
                 keyboard.keys["more"].firstMatch.tap()
             }
-            key().tap()
+            let found = key()
+            for _ in 0..<20 where !app.frame.contains(found.frame) { Thread.sleep(forTimeInterval: 0.1) }
+            found.tap()
         }
     }
 
@@ -147,4 +159,272 @@ final class KeyboardTests: XCTestCase {
 
     func testThreeHyphensMakeADivider() { rule("---", makes: "horizontalRule") }
     func testAQuotationMarkMakesAQuote() { rule("\" ", makes: "blockquote") }
+
+    // MARK: Beyond the keys
+
+    private func open(_ mode: String) -> XCUIElement {
+        app.terminate()
+        app.launchArguments = ["-keyboard", mode]
+        app.launch()
+        let text = app.textViews.firstMatch
+        XCTAssertTrue(text.waitForExistence(timeout: 10))
+        _ = app.keyboards.firstMatch.waitForExistence(timeout: 5)
+        return text
+    }
+
+    private func at(_ x: Int, _ y: Int) -> XCUICoordinate {
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: x, dy: y))
+    }
+
+    private func item(_ name: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", name)).firstMatch
+    }
+
+    func testBackspaceAfterACorrection() { same("i went to teh \u{8}") }
+    func testBackspaceTakesARuleBack() {
+        start("page")
+        type("- ")
+        XCTAssertTrue(settled().blocks?.first?.contains("listItem") ?? false)
+        type("\u{8}")
+        let now = settled()
+        XCTAssertEqual(now.blocks, ["paragraph"])
+        XCTAssertEqual(now.text, "- ")
+        XCTAssertEqual(now.mismatch, "")
+    }
+
+    func testPredictionsAfterATableAreNotItsWords() {
+        start("after")
+        type("qwob")
+        let now = settled()
+        XCTAssertEqual(now.text, "Qwob")
+        let offered = app.keyboards.firstMatch.descendants(matching: .any).allElementsBoundByIndex.map(\.label)
+            + app.buttons.allElementsBoundByIndex.map(\.label)
+        print("KEYBOARD offered \(offered.filter { $0.count > 1 })")
+        XCTAssertFalse(offered.contains { $0.lowercased().hasPrefix("qwobble") }, "\(offered)")
+    }
+
+    // A hardware keyboard's keys, as the system delivers them.
+    func testShortcuts() {
+        let text = open("lines")
+        // The simulator drops the first key after a hardware keyboard appears.
+        text.typeKey(.rightArrow, modifierFlags: [])
+        text.typeKey("a", modifierFlags: .command)
+        XCTAssertTrue(settled().selected?.hasPrefix("First") ?? false, "\(settled())")
+        at(40, 136).doubleTap()
+        let word = settled()
+        XCTAssertEqual(word.selected, "First")
+        text.typeKey("b", modifierFlags: .command)
+        text.typeKey("i", modifierFlags: .command)
+        XCTAssertEqual(Set(settled().marks ?? []), ["bold", "italic"])
+        text.typeKey("z", modifierFlags: .command)
+        XCTAssertEqual(settled().marks, ["bold"])
+        text.typeKey("z", modifierFlags: [.command, .shift])
+        XCTAssertEqual(Set(settled().marks ?? []), ["bold", "italic"])
+        text.typeKey("8", modifierFlags: [.command, .shift])
+        let listed = settled()
+        XCTAssertTrue(listed.blocks?.first?.contains("bulletList") ?? false, "\(listed)")
+        XCTAssertEqual(listed.mismatch, "")
+    }
+
+    func testKeysInATable() {
+        _ = open("cell")
+        let cell = app.textViews.firstMatch
+        type("a")
+        cell.typeKey(.tab, modifierFlags: [])
+        type("b")
+        cell.typeKey(.tab, modifierFlags: [])
+        type("c")
+        XCTAssertEqual(settled().texts?.count, 5, "Tab in the last cell adds a row")
+        cell.typeKey(.tab, modifierFlags: .shift)
+        cell.typeKey(.tab, modifierFlags: .shift)
+        XCTAssertEqual(settled().text.lowercased(), "a")
+        cell.typeKey(.downArrow, modifierFlags: .shift)
+        XCTAssertEqual(settled().cells, true, "\(settled())")
+        type("x")
+        let now = settled()
+        XCTAssertEqual(now.mismatch, "")
+        XCTAssertEqual(now.texts?.map { $0.lowercased() }, ["", "b", "x", "", ""], "\(now)")
+    }
+
+    func testHandlesAcrossParagraphs() {
+        _ = open("lines")
+        at(40, 136).doubleTap()
+        let word = settled()
+        XCTAssertEqual(word.selected, "First")
+        guard let ends = word.ends, ends.count == 6 else { return XCTFail("\(word)") }
+        // The end handle's knob is under the line.
+        at(ends[3], ends[5] + 4).press(forDuration: 0.4, thenDragTo: at(ends[3] + 40, ends[5] + 75), withVelocity: .slow, thenHoldForDuration: 0.3)
+        let wide = settled()
+        print("KEYBOARD handles \(wide.selected ?? "") \(wide.ends ?? [])")
+        XCTAssertTrue(wide.selected?.hasPrefix("First words here\nSec") ?? false, "\(wide)")
+        XCTAssertEqual(wide.agrees, true)
+    }
+
+    func testTheEditMenu() {
+        let text = open("lines")
+        // The simulator drops the first key after a hardware keyboard appears.
+        text.typeKey(.rightArrow, modifierFlags: [])
+        at(40, 136).doubleTap()
+        XCTAssertEqual(settled().selected, "First")
+        text.typeKey("b", modifierFlags: .command)
+        XCTAssertEqual(settled().marks, ["bold"])
+        if !item("Copy").waitForExistence(timeout: 2) { at(40, 136).tap() }
+        XCTAssertTrue(item("Copy").waitForExistence(timeout: 3))
+        for name in ["Cut", "Copy", "Paste"] { XCTAssertTrue(item(name).exists, name) }
+        item("Copy").tap()
+        text.typeKey(.downArrow, modifierFlags: .command)
+        let end = settled()
+        XCTAssertEqual(end.text, "Last words")
+        XCTAssertEqual(end.caret, 10)
+        at(end.caretAt?[0] ?? 0, ((end.caretAt?[1] ?? 0) + (end.caretAt?[2] ?? 0)) / 2).tap()
+        XCTAssertTrue(item("Paste").waitForExistence(timeout: 3))
+        item("Paste").tap()
+        let pasted = settled()
+        XCTAssertEqual(pasted.text, "Last wordsFirst")
+        XCTAssertEqual(pasted.marks, ["bold"], "it stays bold")
+        XCTAssertEqual(pasted.mismatch, "")
+    }
+
+    func testDraggingTheCaretOverAMarker() {
+        _ = open("lines")
+        at(100, 200).tap()
+        let there = settled()
+        XCTAssertEqual(there.text, "Item words", "\(there)")
+        let y = ((there.caretAt?[1] ?? 0) + (there.caretAt?[2] ?? 0)) / 2
+        at(there.caretAt?[0] ?? 0, y).press(forDuration: 0.8, thenDragTo: at(4, y), withVelocity: .slow, thenHoldForDuration: 0.3)
+        let now = settled()
+        XCTAssertEqual(now.text, "Item words")
+        XCTAssertEqual(now.caret, 0)
+        XCTAssertEqual(now.engine, 0)
+        XCTAssertEqual(now.agrees, true)
+    }
+
+    func testTappingADividerAndUnderTheText() {
+        _ = open("lines")
+        at(100, 340).tap()
+        let end = settled()
+        XCTAssertEqual(end.text, "Last words")
+        XCTAssertEqual(end.caret, 10)
+        let last = end.caretAt?[1] ?? 0
+        at(200, last - 18).tap()
+        let ringed = settled()
+        XCTAssertEqual(ringed.length, 1, "\(ringed)")
+        type("\u{8}")
+        let now = settled()
+        XCTAssertFalse(now.blocks?.contains("horizontalRule") ?? true, "\(now)")
+        XCTAssertEqual(now.mismatch, "")
+    }
+
+    func testAWideTableFollowsTheCaret() {
+        _ = open("wide")
+        XCTAssertEqual(settled().gridX, 0)
+        let cell = app.textViews.firstMatch
+        for _ in 0..<5 { cell.typeKey(.tab, modifierFlags: []) }
+        type("typed at the end")
+        let now = settled()
+        XCTAssertGreaterThan(now.gridX ?? 0, 100)
+        XCTAssertLessThan(now.caretAt?[0] ?? .max, Int(app.frame.width))
+        XCTAssertGreaterThan(now.caretAt?[0] ?? 0, 0)
+    }
+
+    func testRotatingWhileTyping() {
+        defer { XCUIDevice.shared.orientation = .portrait }
+        for mode in ["lines", "cell"] {
+            XCUIDevice.shared.orientation = .portrait
+            start(mode == "lines" ? "page" : mode)
+            type("some words")
+            XCUIDevice.shared.orientation = .landscapeLeft
+            Thread.sleep(forTimeInterval: 1)
+            type(" more")
+            let now = settled()
+            XCTAssertEqual(now.text.lowercased(), "some words more", mode)
+            XCTAssertEqual(now.mismatch, "")
+            let bottom = Int(app.keyboards.firstMatch.frame.minY)
+            XCTAssertLessThan(now.caretAt?[2] ?? .max, bottom, "\(mode): the caret is over the keyboard")
+            XCTAssertGreaterThan(now.caretAt?[1] ?? -1, 0, mode)
+        }
+    }
+
+    // A finger drawn over the letters. One straight stroke is all a test can draw, so a word whose
+    // letters are on a line.
+    func testSwipedWord() throws {
+        var wanted: String?
+        for mode in ["plain", "page", "cell"] {
+            start(mode)
+            let keyboard = app.keyboards.firstMatch
+            let key = { (name: String) in (keyboard.keys[name].exists ? keyboard.keys[name] : keyboard.keys[name.uppercased()]).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)) }
+            key("p").press(forDuration: 0, thenDragTo: key("o"), withVelocity: .slow, thenHoldForDuration: 0)
+            key("t").press(forDuration: 0, thenDragTo: key("o"), withVelocity: .default, thenHoldForDuration: 0.05)
+            let now = settled()
+            print("KEYBOARD swiped \(mode) -> \(now.text.debugDescription) \(now.caret)")
+            guard let plain = wanted else {
+                wanted = now.text
+                try XCTSkipIf(now.text.count < 2, "this simulator does not take a stroke as a word: \(now.text)")
+                continue
+            }
+            XCTAssertEqual(now.text, plain, mode)
+            XCTAssertEqual(now.caret, now.engine, mode)
+            XCTAssertEqual(now.mismatch, "", mode)
+        }
+    }
+
+    // Romaji, its marked text and the candidate bar. uitest.sh adds the keyboard.
+    func testJapanese() throws {
+        defer { englishKeyboard() }
+        for mode in ["plain", "page", "cell"] {
+            start(mode)
+            try japaneseKeyboard()
+            for letter in "nihonn" { app.keyboards.keys[String(letter)].tap() }
+            XCTAssertEqual(settled().text, "にほん", mode)
+            let candidate = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "日本")).firstMatch
+            XCTAssertTrue(candidate.waitForExistence(timeout: 3), "\(mode): no candidate")
+            let picked = candidate.label
+            candidate.tap()
+            let now = settled()
+            print("KEYBOARD japanese \(mode) \(picked) -> \(now.text)")
+            XCTAssertEqual(now.text, "日本", mode)
+            XCTAssertEqual(now.caret, 2, mode)
+            if mode != "plain" {
+                XCTAssertEqual(now.engine, 2, mode)
+                XCTAssertEqual(now.mismatch, "", mode)
+            }
+        }
+    }
+
+    // A tap on another cell in the middle of a composition: what is marked stays, and nothing follows.
+    func testLeavingACellWhileComposing() throws {
+        defer { englishKeyboard() }
+        start("cell")
+        try japaneseKeyboard()
+        for letter in "niho" { app.keyboards.keys[String(letter)].tap() }
+        let marked = settled()
+        XCTAssertEqual(marked.text, "にほ")
+        let caret = marked.caretAt ?? [0, 0, 0]
+        at(Int(app.frame.width * 0.75), (caret[1] + caret[2]) / 2).tap()
+        let left = settled()
+        XCTAssertEqual(left.texts, ["にほ", "", ""], "\(left)")
+        for letter in "ka" { app.keyboards.keys[String(letter)].tap() }
+        let now = settled()
+        XCTAssertEqual(now.texts, ["にほ", "か", ""], "\(now)")
+        XCTAssertEqual(now.mismatch, "")
+    }
+
+    private func japaneseKeyboard() throws {
+        let next = app.buttons["Next keyboard"].firstMatch
+        try XCTSkipUnless(next.waitForExistence(timeout: 3), "one keyboard only")
+        let long = app.keyboards.keys["ー"]
+        for _ in 0..<4 where !long.exists {
+            next.tap()
+            _ = long.waitForExistence(timeout: 2)
+        }
+    }
+
+    // The keyboard last used is the one every later test would get.
+    private func englishKeyboard() {
+        let long = app.keyboards.keys["ー"]
+        for _ in 0..<4 where long.exists {
+            app.buttons["Next keyboard"].firstMatch.tap()
+            _ = long.waitForNonExistence(timeout: 2)
+        }
+    }
 }

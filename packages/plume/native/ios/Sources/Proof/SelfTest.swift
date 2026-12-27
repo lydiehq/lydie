@@ -59,6 +59,10 @@ final class SelfTest {
         lydie { [self] in
             tally()
             refusedCellSteps()
+            firstBlockSteps()
+            leftCompositionSteps()
+            foldSteps()
+            openingSteps()
             imageSteps { [self] in
                 sharedSteps()
                 tally()
@@ -106,6 +110,24 @@ final class SelfTest {
         editor.press("Hello")
         check("the page then opens without them, and typing works", focused && view.isEditable && texts() == ["Hello"], "focused \(focused) \(texts())")
         view.removeFromSuperview()
+
+        // Return in a page's title, before the page has come: the title lets go of the keyboard.
+        func opens(_ before: (PlumeEditor) -> Void) -> Bool {
+            editor = PlumeEditor(engine: Engine(script: script))
+            controller.view.addSubview(editor.textView)
+            editor.focus()
+            before(editor)
+            editor.load(doc: ["type": "doc", "content": [["type": "paragraph"]]])
+            defer { editor.textView.removeFromSuperview() }
+            return editor.textView.isFirstResponder
+        }
+        page.textView.resignFirstResponder()
+        let given = opens { _ in }
+        let taken = opens { _ in page.textView.becomeFirstResponder() }
+        page.textView.resignFirstResponder()
+        let blurred = opens { $0.blur() }
+        check("the keyboard asked for before a page is there comes with it, unless it went elsewhere", given && !taken && !blurred,
+            "given \(given) taken \(taken) blurred \(blurred)")
         editor = page
         editor.textView.becomeFirstResponder()
     }
@@ -142,6 +164,124 @@ final class SelfTest {
             settle()
         }
     }
+
+    // A page that starts with a table or a callout has it under its top edge, in view and in reach.
+    private func firstBlockSteps() {
+        let paragraph: [String: Any] = ["type": "paragraph", "content": [["type": "text", "text": "words"]]]
+        let first: [(String, String, [String: Any])] = [
+            ("table", "g", ["type": "table", "content": [["type": "tableRow", "content": (0..<2).map { _ in ["type": "tableCell", "content": [paragraph]] }]]]),
+            ("callout", "f", ["type": "callout", "attrs": ["kind": "note", "title": "Titled"], "content": [paragraph]]),
+        ]
+        for (name, prefix, block) in first {
+            editor = controller.install(lydie: true, doc: ["type": "doc", "content": [block, paragraph]])
+            let view = editor.textView
+            view.becomeFirstResponder()
+            for _ in 0..<3 { view.layoutIfNeeded() }
+            guard let drawn = editor.overlays.first(where: { $0.key.hasPrefix(prefix) })?.value else {
+                if editor.blocks.first?.gridCell != nil || name == "callout" { check("a page starts with a \(name)", false, "\(editor.overlays.keys)") }
+                continue
+            }
+            let top = drawn.frame.minY
+            check("a page that starts with a \(name) shows all of it", top >= editor.topInset && top <= editor.topInset + 12,
+                "top \(top) inset \(editor.topInset) height \(drawn.frame.height)")
+        }
+    }
+
+    // A tap on another cell in the middle of a composition: what is marked stays where it is.
+    private func leftCompositionSteps() {
+        editor = controller.install(lydie: true, doc: ["type": "doc", "content": [
+            ["type": "table", "content": [["type": "tableRow", "content": (0..<3).map { _ in ["type": "tableCell", "content": [["type": "paragraph"]]] }]]],
+            ["type": "paragraph"],
+        ]])
+        editor.textView.becomeFirstResponder()
+        editor.textView.layoutIfNeeded()
+        guard editor.enterCell(editor.blocks[0].key) else { return }
+        editor.activeCellView()?.setMarkedText("にほ", selectedRange: NSRange(location: 2, length: 0))
+        editor.enterCell(editor.blocks[1].key)
+        editor.pressInCell("b")
+        editor.activeCellView()?.setMarkedText("か", selectedRange: NSRange(location: 1, length: 0))
+        editor.enterCell(editor.blocks[2].key)
+        editor.pressInCell("c")
+        check("leaving a cell in the middle of a composition leaves its text there", texts() == ["にほ", "bか", "c", ""] && !editor.isComposing,
+            "\(texts()) composing \(editor.isComposing) \(editor.mismatch() ?? "")")
+    }
+
+    // Folds, the placeholder on the caret's line and a find, as they are drawn.
+    private func foldSteps() {
+        func callout(_ kind: String, _ title: Any, _ words: String) -> [String: Any] {
+            ["type": "callout", "attrs": ["kind": kind, "title": title, "fold": "-"], "content": [
+                ["type": "paragraph", "content": [["type": "text", "text": words]]],
+                ["type": "paragraph", "content": [["type": "text", "text": "needle under it"]]],
+            ]]
+        }
+        editor = controller.install(lydie: true, doc: ["type": "doc", "content": [
+            callout("note", "Titled", "First inside"), callout("toggle", NSNull(), "Second inside"),
+            ["type": "paragraph", "content": [["type": "text", "text": "needle outside"]]], ["type": "paragraph"],
+        ]], placeholder: "Write here")
+        let view = editor.textView
+        view.becomeFirstResponder()
+        view.layoutIfNeeded()
+        func markers() -> [UIButton] { editor.overlays.filter { $0.key.hasPrefix("z") }.compactMap { $0.value as? UIButton }.sorted { $0.frame.minY < $1.frame.minY } }
+        let closed = markers().map { $0.accessibilityValue ?? "" }
+        let hidden = !texts().contains("First inside")
+        markers().first?.sendActions(for: .primaryActionTriggered)
+        view.layoutIfNeeded()
+        let opened = texts().contains("First inside")
+        editor.command("undo")
+        view.layoutIfNeeded()
+        check("a closed fold has a marker, whose tap shows what is in it", closed == ["collapsed", "collapsed"] && hidden && opened && !texts().contains("First inside"),
+            "\(closed) \(texts()) \(editor.blocks.map(\.type))")
+
+        editor.find(["query": "needle"])
+        view.layoutIfNeeded()
+        let found = editor.findStatus?.count
+        let index = editor.blocks.firstIndex { $0.text.hasPrefix("needle") } ?? 0
+        let current = editor.attribute(.backgroundColor, block: index) as? UIColor
+        let other = editor.blocks.lastIndex { $0.text.hasPrefix("needle") }.map { editor.attribute(.backgroundColor, block: $0) as? UIColor } ?? nil
+        let shown = markers().first?.accessibilityValue
+        editor.find(["close": true])
+        view.layoutIfNeeded()
+        check("a find opens the fold a match is in, with the match it is at in a colour of its own",
+            found == 3 && shown == "expanded" && current != nil && other != nil && current != other && markers().first?.accessibilityValue == "collapsed",
+            "found \(found ?? -1) \(shown ?? "none") then \(markers().first?.accessibilityValue ?? "none")")
+
+        editor.caret(block: editor.blocks.count - 1, offset: 0)
+        view.layoutIfNeeded()
+        let label = editor.overlays["p"] as? UILabel
+        let line = editor.textView.caretRect(for: view.endOfDocument)
+        let placed = label.map { abs($0.frame.midY - line.midY) < 2 && $0.text == "Write here" } ?? false
+        editor.press("x")
+        view.layoutIfNeeded()
+        check("the empty line being typed in has the placeholder until there is text", placed && editor.overlays["p"] == nil,
+            "label \(label?.frame ?? .zero) caret \(line)")
+    }
+
+    // A long page shows its first blocks and gets the rest in turns; a key before that has all of it.
+    private func openingSteps() {
+        let doc = Sample.long(blocks: 1_000)
+        func open() -> Int {
+            editor = controller.install(lydie: true, doc: ["type": "doc", "content": [["type": "paragraph"]]])
+            editor.opensInSteps = true
+            var changed = 0
+            editor.onDocumentChange = { changed += 1 }
+            editor.load(doc: doc)
+            openedChanges = { changed }
+            return editor.blocks.count
+        }
+        let first = open()
+        editor.textView.becomeFirstResponder()
+        editor.caret(block: 1, offset: 0)
+        editor.press("Z")
+        let typed = editor.isWhole && editor.blocks[1].text.hasPrefix("Z") && editor.blocks.count > 1_000
+        check("a key on a page still opening is taken, and brings the rest", first >= 60 && first < 200 && typed, "first \(first) now \(editor.blocks.count)")
+        _ = open()
+        var turns = 0
+        while !editor.isWhole && turns < 50 { RunLoop.main.run(until: Date().addingTimeInterval(0.01)); turns += 1 }
+        editor.textView.layoutIfNeeded()
+        check("a long page comes in turns, and is no edit", editor.isWhole && openedChanges() == 0 && editor.blocks.count > 1_000, "changes \(openedChanges()) turns \(turns)")
+    }
+
+    private var openedChanges: () -> Int = { 0 }
 
     // A presentation finishes on a later turn of the run loop, and a sheet cannot be dismissed
     // before it has.
@@ -1283,7 +1423,99 @@ final class SelfTest {
         let typedInCell = cellIndex.map { editor.blocks[$0].text.hasSuffix("typed in a cell") } ?? false
         check("typing in the middle of a long document, and in a table cell there, stays in step",
             tables.isEmpty || (typedInCell && tabs.count == 4), "cells \(tables.count) typed \(typedInCell)")
+        crossings(&timings)
+        opening(&timings)
         return timings
+    }
+
+    // The same page shown whole, and in steps: until the first screen is there, and the longest turn after.
+    private func opening(_ timings: inout [String: Any]) {
+        let arguments = ProcessInfo.processInfo.arguments
+        let size = arguments.firstIndex(of: "-blocks").flatMap { Int(arguments[$0 + 1]) } ?? 5000
+        let json = String(data: try! JSONSerialization.data(withJSONObject: Sample.long(blocks: size)), encoding: .utf8)!
+        for (name, steps) in [("openWhole", false), ("openSteps", true)] {
+            editor = controller.install(lydie: true, doc: ["type": "doc", "content": [["type": "paragraph"]]])
+            editor.opensInSteps = steps
+            let start = CFAbsoluteTimeGetCurrent()
+            editor.load(json: json)
+            editor.textView.layoutIfNeeded()
+            timings["\(name)FirstMs"] = (CFAbsoluteTimeGetCurrent() - start) * 1000
+            timings["\(name)EngineMs"] = editor.openEngineMs
+            var longest = 0.0
+            while !editor.isWhole {
+                let turn = CFAbsoluteTimeGetCurrent()
+                RunLoop.main.run(mode: .default, before: Date())
+                longest = max(longest, (CFAbsoluteTimeGetCurrent() - turn) * 1000)
+            }
+            timings["\(name)LongestTurnMs"] = longest
+            timings["\(name)AllMs"] = (CFAbsoluteTimeGetCurrent() - start) * 1000
+        }
+        check("a long page opened in steps is the page", editor.blocks.count > size, "\(editor.blocks.count)")
+    }
+
+    // What leaves the view for a save (a page of this phone) and for a keystroke (a hosted page), beside
+    // the whole page.
+    private func crossings(_ timings: inout [String: Any]) {
+        func timed(_ run: () -> String?) -> (ms: Double, bytes: Int) {
+            let start = CFAbsoluteTimeGetCurrent()
+            let text = run()
+            return ((CFAbsoluteTimeGetCurrent() - start) * 1000, text?.utf8.count ?? -1)
+        }
+        func save(_ name: String, in index: Int) -> (part: Int, whole: Int) {
+            _ = editor.engine.changes()
+            var part: [Double] = []
+            var bytes = 0
+            for _ in 0..<5 {
+                editor.caretAtEnd(of: index)
+                editor.press("x")
+                let one = timed(editor.engine.changes)
+                part.append(one.ms)
+                bytes = max(bytes, one.bytes)
+            }
+            let whole = timed(editor.engine.document)
+            timings["\(name)ChangesMs"] = summary(part)
+            timings["\(name)ChangesBytes"] = bytes
+            timings["\(name)DocumentMs"] = whole.ms
+            timings["\(name)DocumentBytes"] = whole.bytes
+            return (bytes, whole.bytes)
+        }
+        let middle = editor.blocks.count / 2
+        let plain = (middle..<editor.blocks.count).first { editor.blocks[$0].type == "paragraph" && editor.blocks[$0].containers.isEmpty } ?? middle
+        let page = save("save", in: plain)
+        check("a save takes the changed block out of a long page, not the page", page.part > 0 && page.part < 1_000 && page.whole > 100_000, "\(page)")
+
+        // The most a save can be: a page that is one list is one top-level block.
+        let items: [[String: Any]] = (0..<2_000).map {
+            ["type": "listItem", "content": [["type": "paragraph", "content": [["type": "text", "text": "Item \($0) of a long list"]]]]]
+        }
+        editor = controller.install(lydie: true, doc: ["type": "doc", "content": [["type": "bulletList", "content": items]]])
+        _ = save("listSave", in: 1_000)
+
+        let script = try! String(contentsOf: Bundle.main.url(forResource: "shared", withExtension: "js")!, encoding: .utf8)
+        editor = controller.install(lydie: true, doc: ["type": "doc", "content": [["type": "paragraph"]]])
+        editor.use(Engine(script: script, name: "PlumeHosted"))
+        var said: [SharedOutput] = []
+        editor.engine.onShared = { said.append($0) }
+        do {
+            _ = try editor.openShared(["user": ["name": "Maya", "color": "#AF52DE"], "editable": true])
+            editor.paste((0..<3_000).map { "Paragraph \($0) of a hosted page that is long enough." }.joined(separator: "\n\n"))
+            let state = try editor.engine.state(vector: "AA==")
+            let vector = try editor.engine.stateVector()
+            editor.caretAtEnd(of: 1_500)
+            said = []
+            var keys: [Double] = []
+            for letter in " typed here" { keys.append(timed { editor.press(String(letter)); return nil }.ms) }
+            let sent = said.map { ($0.yjs + $0.awareness).reduce(0) { $0 + $1.utf8.count } }
+            timings["hostedBlocks"] = editor.blocks.count
+            timings["hostedKeystrokeMs"] = summary(keys)
+            timings["hostedKeystrokeBytes"] = sent.max() ?? 0
+            timings["hostedFlushBytes"] = try editor.engine.state(vector: vector).utf8.count
+            timings["hostedPageBytes"] = state.utf8.count
+            check("a key on a long hosted page sends that key, not the page",
+                sent.count == 11 && sent.allSatisfy { $0 > 0 && $0 < 1_000 } && state.utf8.count > 100_000, "\(sent) of \(state.utf8.count)")
+        } catch {
+            check("a long hosted page", false, error.localizedDescription)
+        }
     }
 
     private func summary(_ values: [Double]) -> [String: Double] {

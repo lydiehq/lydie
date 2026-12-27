@@ -90,11 +90,32 @@ final class Styles {
             return color.withAlphaComponent(alpha)
         }
         switch decoration.group {
+        case "find" where decoration.attrs["current"] == .bool(true): return UIColor.systemOrange.withAlphaComponent(alpha + 0.35)
         case "find": return UIColor.systemYellow.withAlphaComponent(alpha + 0.1)
         case "threads", "comments": return UIColor.systemOrange.withAlphaComponent(alpha - 0.1)
         case "presence": return UIColor.systemPink.withAlphaComponent(alpha)
         default: return UIColor.systemBlue.withAlphaComponent(alpha - 0.1)
         }
+    }
+
+    // A token's colour in code.
+    static func syntax(_ type: String) -> UIColor {
+        switch type.split(separator: ".").first.map(String.init) ?? type {
+        case "keyword", "tag", "operator": return .systemPink
+        case "string", "regexp", "char": return .systemRed
+        case "number", "constant", "literal", "boolean": return .systemBlue
+        case "comment", "meta", "punctuation": return .secondaryLabel
+        case "function", "title", "method": return .systemPurple
+        case "type", "class", "built_in", "builtin", "namespace": return .systemTeal
+        case "attr", "attribute", "property", "variable": return .systemIndigo
+        default: return .label
+        }
+    }
+
+    // A decoration's look over its text; nil for one that is drawn beside it.
+    static func attribute(_ decoration: Decoration) -> (NSAttributedString.Key, UIColor)? {
+        if decoration.group == "placeholder" { return nil }
+        return decoration.group == "syntax" ? (.foregroundColor, syntax(decoration.type)) : (.backgroundColor, color(decoration))
     }
 
     func geometry(_ block: Block) -> Geometry {
@@ -105,6 +126,8 @@ final class Styles {
             if container.style.fill != nil {
                 x += fillInset
                 geometry.tail += fillInset
+                // The marker stands beside the first line when there is no title to be in.
+                if container.style.fold != nil && container.style.title == nil { geometry.tail += step }
             }
             if container.style.bar == true { x += step }
             x += CGFloat(container.style.indent ?? 0) * step

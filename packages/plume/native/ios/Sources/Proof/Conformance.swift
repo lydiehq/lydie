@@ -96,7 +96,7 @@ final class Conformance {
         expected = [:]
         pageToId = [:]
         idToPage = [:]
-        editor = controller.install(lydie: bundle != "plume", doc: recording["doc"] as? [String: Any] ?? [:], bundle: bundle)
+        editor = controller.install(lydie: bundle != "plume", doc: recording["doc"] as? [String: Any] ?? [:], bundle: bundle, placeholder: (recording["open"] as? [String: Any])?["placeholder"] as? String)
         editor.onRequest = nil
         editor.onOpenLink = nil
         editor.engine.onDispatch = { [weak self] json in self?.sent.append(json) }
@@ -239,7 +239,13 @@ final class Conformance {
             let json = String(data: (try? JSONSerialization.data(withJSONObject: steps)) ?? Data("[]".utf8), encoding: .utf8)!
             editor.transact(steps: json)
         case "decorate":
-            editor.decorate(group: step["group"] as? String ?? "", step["decorations"] as? [[String: Any]] ?? [])
+            if let find = step["find"] as? [String: Any] { return editor.find(find) }
+            let decorations = (step["decorations"] as? [[String: Any]] ?? []).map { decoration in
+                var decoration = decoration
+                for end in ["anchor", "head"] where decoration[end] != nil { decoration[end] = mapped(decoration[end]) }
+                return decoration
+            }
+            editor.decorate(group: step["group"] as? String ?? "", decorations)
         default:
             break
         }
@@ -350,6 +356,7 @@ final class Conformance {
                 let have = handled ?? editor.lastUpdate?.handled ?? false
                 if want != have { return "handled: want \(want), have \(have)" }
             }
+            if let found = compareFind(expect["find"] as? [String: Any]) { return found }
             if let found = compareRequests(expect["requests"] as? [[String: Any]] ?? []) { return found }
         }
         if !(expect["composing"] is NSNull), expect["composing"] != nil {
@@ -470,6 +477,16 @@ final class Conformance {
             return "format block: want none, have \(have?.block?.type ?? "")"
         }
         return nil
+    }
+
+    private func compareFind(_ object: [String: Any]?) -> String? {
+        var wanted = object
+        if var at = object?["at"] as? [String: Any] {
+            for end in ["anchor", "head"] { at[end] = mapped(at[end]) }
+            wanted?["at"] = at
+        }
+        let want = FindStatus(wanted)
+        return want == editor.findStatus ? nil : "find: want \(String(describing: want)), have \(String(describing: editor.findStatus))"
     }
 
     private func compareRequests(_ wanted: [[String: Any]]) -> String? {

@@ -31,7 +31,10 @@ software keyboard, headlessly: `UITests/KeyboardTests.swift` is an XCUITest bund
 `swiftc` into a copy of Xcode's `XCTRunner.app` and run from a hand-written `.xctestrun`, so there is
 no Xcode project. Each test taps the same keys into a plain `UITextView`, the page and a table's cell
 (`-keyboard plain|page|cell`; `head` is the page with a head over it, for a drag that starts there) and wants the same text and caret; it prints every edit UIKit made on
-the plain one. About five minutes. It needs an English keyboard first in the simulator's list.
+the plain one. The others tap, drag and rotate: handles, the edit menu, shortcuts, tables, Japanese, a
+swiped word. About fifteen minutes. The run gives the simulator an English and a Japanese (romaji)
+keyboard, unless it has a list of its own, and takes them away after. A test that switches keyboards
+switches back: the last one used is what the next test gets.
 
 The Lydie engine is the phone app's own bundle entry (`apps/mobile/modules/plume/engine.ts`),
 built with `--define PLUME_TABLES=...`: `grid` (the default) or `object`. The long page is on that
@@ -154,8 +157,24 @@ mode and text size: `xcrun simctl ui <udid> appearance dark`, `... content_size 
   storage: `locate` and `point` answer nil then, and opening the page replaces what it left.
 - **A cell with an image or a list is not edited as text** in object mode: the engine answers
   `handled: false` to `editCell`, and the sheet says so and stays.
-- **`placeholder`** is drawn over the first line of an empty page (one empty paragraph), which has
-  no layout fragment to place it by.
+- **`placeholder`** is set before a page opens: the engine is told it then. It is drawn over the first
+  line of an empty page (one empty paragraph), which has no layout fragment to place it by, and, from
+  the engine's `placeholder` decoration, on the empty line being typed in.
+- **`focus()`** before a page is open is kept for five seconds: the page takes the keyboard as it opens,
+  unless something else has it by then. `blur()` takes it back.
+- **Long pages open in steps** with `opensInSteps`: 60 blocks at once, then 120 a turn of the run loop
+  (`Engine.more`). A key on the way brings all the rest in its answer; `finishOpening()` does so for
+  whatever reads the whole text (Select All, `mismatch`). It counts as no edit.
+- **Folds.** A container whose style has `fold` gets a marker: its whole title is the button, or the
+  first line's end when it has no title. The tap is the event `toggle`, sent for a reader too.
+  Folding what the caret is in moves the caret to the fold's row, so that answer's selection is set.
+- **Find** (`find(_:)`, `findStatus`): matches are decorations of the group `find`, the current one in a
+  colour of its own; the view scrolls to it.
+- **TextKit leaves out the space before the first paragraph.** Tables and callouts are drawn in that
+  space, so when one starts the page it is added to the top inset (`makeRoomForFirst`). Hosts read
+  `topInset`, not the text container's.
+- **One text view edits every cell**, so a composition is ended before it moves to another
+  (`enterCell`); UIKit would carry the marked text along.
 
 ## Working with the simulator headlessly
 

@@ -123,6 +123,7 @@ final class Decorations {
         for line in lines {
             let block = editor.blocks[line.index]
             for decoration in block.decorations where decoration.from == decoration.to {
+                if decoration.group == "placeholder" { continue }
                 let id = "c" + decoration.id
                 guard !used.contains(id),
                     let at = view.position(from: view.beginningOfDocument, offset: editor.start(line.index) + decoration.from)
@@ -223,18 +224,17 @@ final class Decorations {
         if editor.showsPlaceholder {
             let height = ceil(styles.body.lineHeight)
             let line = lines.first { $0.index == 0 } ?? Line(index: 0, top: inset.top, firstHeight: height, bottom: inset.top + height)
-            used.insert("p")
-            let label = views["p"] as? UILabel ?? {
-                let label = UILabel()
-                label.textColor = .placeholderText
-                label.isUserInteractionEnabled = false
-                label.isAccessibilityElement = false
-                add(label, id: "p")
-                return label
-            }()
-            label.text = editor.placeholder
-            label.font = styles.body
-            label.frame = CGRect(x: left, y: line.top, width: right - left, height: line.firstHeight)
+            place(
+                placeholder: editor.placeholder, font: styles.body,
+                frame: CGRect(x: left, y: line.top, width: right - left, height: line.firstHeight), &used)
+        } else if editor.isEditing, let index = editor.selection.flatMap({ editor.blockIndex($0.head.block) }),
+            let decoration = editor.blocks[index].decorations.first(where: { $0.group == "placeholder" }), editor.blocks[index].gridCell == nil,
+            let at = view.position(from: view.beginningOfDocument, offset: editor.start(index))
+        {
+            let caret = view.caretRect(for: at)
+            place(
+                placeholder: decoration.attrs["text"]?.string, font: styles.font(styles.shape(editor.blocks[index], next: nil).font),
+                frame: CGRect(x: caret.minX, y: caret.minY, width: right - caret.minX, height: caret.height), &used)
         }
 
         for (attachment, frame) in objects {
@@ -257,6 +257,18 @@ final class Decorations {
         for id in order {
             guard let group = groups[id] else { continue }
             used.insert(id)
+            if group.first, let fold = group.container.style.fold {
+                let isTitled = group.container.style.title != nil
+                let title = styles.titleHeight(group.container)
+                let button = "z" + group.container.key
+                used.insert(button)
+                // A titled one is folded by a tap anywhere on its title.
+                place(
+                    fold: fold, title: group.container.style.title, id: button, key: group.container.key,
+                    frame: isTitled
+                        ? CGRect(x: group.x, y: group.top - padding - title, width: group.right - group.x, height: title + padding)
+                        : CGRect(x: group.right - styles.step - padding, y: group.top - padding, width: styles.step + padding, height: styles.body.lineHeight + 2 * padding))
+            }
             if group.container.style.fill != nil {
                 let title = group.first ? styles.titleHeight(group.container) : 0
                 let frame = CGRect(
@@ -315,6 +327,40 @@ final class Decorations {
         if label.font != styles.body { label.font = styles.body }
         label.accessibilityLabel = marker.kind == "number" ? text : "bullet"
         if label.frame != frame { label.frame = frame }
+    }
+
+    private func place(placeholder text: String?, font: UIFont, frame: CGRect, _ used: inout Set<String>) {
+        used.insert("p")
+        let label = views["p"] as? UILabel ?? {
+            let label = UILabel()
+            label.textColor = .placeholderText
+            label.isUserInteractionEnabled = false
+            label.isAccessibilityElement = false
+            add(label, id: "p")
+            return label
+        }()
+        label.text = text
+        label.font = font
+        label.frame = frame
+    }
+
+    private func place(fold: String, title: String?, id: String, key: String, frame: CGRect) {
+        let button = views[id] as? UIButton ?? {
+            let button = UIButton(primaryAction: UIAction { [weak editor] _ in editor?.toggle(container: key) })
+            button.contentHorizontalAlignment = .trailing
+            button.tintColor = .secondaryLabel
+            var configuration = UIButton.Configuration.plain()
+            configuration.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 0, bottom: 0, trailing: editor.styles.fillPadding)
+            button.configuration = configuration
+            add(button, id: id)
+            return button
+        }()
+        let isOpen = fold == "open"
+        let size = UIImage.SymbolConfiguration(font: editor.styles.titleFont, scale: .small)
+        button.configuration?.image = UIImage(systemName: isOpen ? "chevron.down" : "chevron.right", withConfiguration: size)
+        button.accessibilityLabel = title ?? "Toggle"
+        button.accessibilityValue = isOpen ? "expanded" : "collapsed"
+        if button.frame != frame { button.frame = frame }
     }
 
     // Someone else's caret: a thin line in their colour with their name above it.

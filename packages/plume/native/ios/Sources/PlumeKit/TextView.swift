@@ -23,6 +23,7 @@ public final class PlumeTextView: UITextView {
     var hasDocument: (() -> Bool)?
     var onBackspaceAtStart: (() -> Void)?
     var onLayout: (() -> Void)?
+    var onSelectAll: (() -> Void)?
     var onKey: ((String) -> Bool)?
     var onPaste: (() -> Void)?
     var onCopy: ((_ cut: Bool) -> Void)?
@@ -138,6 +139,11 @@ public final class PlumeTextView: UITextView {
 
     public override func cut(_ sender: Any?) {
         if let onCopy { onCopy(true) } else { super.cut(sender) }
+    }
+
+    public override func selectAll(_ sender: Any?) {
+        onSelectAll?()
+        super.selectAll(sender)
     }
 
     public override func toggleBoldface(_ sender: Any?) { onFormat?("bold") }
