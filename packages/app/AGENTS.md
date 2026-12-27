@@ -290,7 +290,7 @@ belowBase(base, pathname)
   sidebar (`ActionRow` in `Sidebar.tsx`) with their shortcuts at the end, grouped under a leading
   section that is itself a row (Home). While any command has `newMenu`, hovering "New document"
   shows a menu button in the shortcut's place (`NewRow`; always there on touch): Document, then
-  those commands by their `newMenu` name (Collection, Sheet).
+  those commands by their `newMenu` name (Collection).
   With the sidebar
   collapsed, being offline shows at the right of the top-right tab row (`OfflineStatus` in
   `LayoutView.tsx`: the status item with `replacesSyncIndicator`, else `SyncIndicator`), since the

@@ -2,7 +2,6 @@
 // chevron beside it opens the collection's templates (saying what they are while there are none). "Edit templates…" lists them to open, rename,
 // duplicate, delete or make the default.
 import { useApp, useBackend, useQuerySelect, useTab } from "@lydie/plugin-api";
-import { isSheet } from "@lydie/plugin-api/databases";
 import {
   AddRegular,
   Button,
@@ -34,14 +33,6 @@ export function NewButton({ onNew }: { onNew: (templateId?: string | null) => vo
   const title = useCollectionTitle(definition.database.id);
   const [editing, setEditing] = useState(false);
   const group = useRef<HTMLDivElement>(null);
-  // A sheet's rows have no page to make a template of.
-  if (isSheet(definition.database.config)) {
-    return (
-      <Button size="sm" className="ml-1" onPress={() => onNew()}>
-        New
-      </Button>
-    );
-  }
   const items = newMenuItems(templates, defaultTemplateId);
   const pages = items.filter((i) => i.kind === "blank" || i.kind === "template");
   return (

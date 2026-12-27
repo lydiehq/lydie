@@ -497,9 +497,7 @@ describe("shell", () => {
     expect(screen.getAllByRole("option")[0]!.textContent).toContain("New collection");
     await act(async () => fireEvent.keyDown(box, { key: "Escape" }));
 
-    await act(async () =>
-      fireEvent.click(screen.getByRole("button", { name: "New collection, sheet…" })),
-    );
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "New collection…" })));
     expect(screen.getByRole("menuitem", { name: "Document" })).toBeTruthy();
     await act(async () => fireEvent.click(screen.getByRole("menuitem", { name: "Collection" })));
     expect(runs).toEqual(["new"]);

@@ -2,7 +2,7 @@
 // edit cells from the keyboard, filter (chips) / sort / group, personal view changes and "Save for
 // everyone", switch views, drag on the board, move on the calendar, inline embeds and "View of a
 // collection…", templates and starters, a page an agent turns into a collection, the properties
-// panel, sheets, automations and buttons, undo/redo across all of it, and reload. Elements are found
+// panel, automations and buttons, undo/redo across all of it, and reload. Elements are found
 // by role, label or test id. Run:
 // `bun run test:e2e:databases` (builds `.e2e/databases` first).
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
@@ -1594,77 +1594,6 @@ describe("options of a select", () => {
     await page.keyboard.press("Enter");
     await panel.getByText("Now", { exact: true }).waitFor();
     await page.screenshot({ path: join(shots, "options-page.png") });
-  });
-});
-
-describe("sheets", () => {
-  test("New sheet: named in its bar, no page head, rows open without a body", async () => {
-    await api(`(host) => host.app.runCommand("databases.newSheet")`);
-    // Its own page, not the collection embedded in the one open before it (Getting started).
-    let id = "";
-    await until(
-      async () => {
-        id = (await api<string>(`(host) => host.app.activeTab()?.path ?? ""`)).slice(3);
-        return (await focused().locator(`[data-database-id="${id}"]`).count()) === 1;
-      },
-      10_000,
-      "the new sheet opened",
-    );
-
-    // The sheet's name is in the bar of views, selected, so typing names it.
-    const name = focused().getByLabel("Sheet name");
-    await until(
-      async () => await name.evaluate((el) => el === document.activeElement),
-      3000,
-      "name focus",
-    );
-    await page.keyboard.type("Budget", { delay: 5 });
-    await page.keyboard.press("Enter");
-    await until(
-      async () =>
-        (await api<string>(
-          `async (host, id) => (await host.backend.query("doc.get", { id }))[0].document.title`,
-          id,
-        )) === "Budget",
-      3000,
-      "renamed",
-    );
-
-    // No page head and no description: the bar is the first thing under the page's bar.
-    await focused().locator("[data-testid=doc-view] [data-sheet]").waitFor();
-    expect(await focused().getByLabel("Title", { exact: true }).count()).toBe(0);
-    expect(await focused().getByTestId("collection-description").count()).toBe(0);
-    expect(await focused().locator("[data-doc-content]").count()).toBe(0);
-    const bar = await name.boundingBox();
-    const pageBar = await focused().getByTestId("page-bar").boundingBox();
-    expect(bar!.y - (pageBar!.y + pageBar!.height)).toBeLessThan(16);
-
-    // No collection is turned into a page from the UI, and a sheet has no description to edit.
-    await focused().getByRole("button", { name: "Page options" }).click();
-    await page.getByRole("menu").waitFor();
-    expect(await page.getByRole("menuitem", { name: "Turn back into page" }).count()).toBe(0);
-    expect(await page.getByRole("menuitem", { name: "Edit description" }).count()).toBe(0);
-    await page.keyboard.press("Escape");
-
-    await addProperty("Amount", "# Number");
-    await addRow("Flights");
-    await addRow("Hotel");
-    const config = await api<{ rows?: string }>(
-      `async (host, id) => (await host.backend.ops.database.get({ id })).database.config`,
-      id,
-    );
-    expect(config.rows).toBe("records");
-
-    // A row opened as a page: its name and its values, and no editor.
-    await cell("Flights", 0).click({ modifiers: ["ControlOrMeta"] });
-    await page.keyboard.press(`${MOD}+Enter`);
-    await focused().locator("[data-record]").waitFor();
-    const values = focused().getByTestId("properties");
-    await values.getByRole("button", { name: "Edit Amount" }).click();
-    await page.getByRole("dialog", { name: "Edit Amount" }).getByRole("textbox").fill("420");
-    await page.keyboard.press("Enter");
-    await values.getByText("420").waitFor();
-    expect(await focused().locator("[data-doc-content]").count()).toBe(0);
   });
 });
 

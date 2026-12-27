@@ -4,7 +4,6 @@ import {
   formatsNumbers,
   formatUniqueId,
   fromFileValue,
-  isSheet,
   isStoredType,
   isUuid,
   LydieError,
@@ -1135,14 +1134,7 @@ async function changePropertyType(
 export const databaseHandlers: Handlers<Operations> = {
   async "database.create"(ctx, input) {
     let doc: Document;
-    const records = input.rows === "records";
     if (input.documentId) {
-      // Its sub-pages would become rows, and they are pages.
-      if (records)
-        throw new LydieError(
-          "invalid_input",
-          'A sheet starts empty: rows "records" cannot be combined with documentId',
-        );
       doc = await requireLive(ctx.tx, input.documentId);
       if (doc.workspaceId !== input.workspaceId)
         throw new LydieError("invalid_input", "The document is in another workspace");
@@ -1195,7 +1187,6 @@ export const databaseHandlers: Handlers<Operations> = {
     await dbs(ctx.tx).insert({
       id: doc.id,
       config: {
-        ...(records ? { rows: "records" as const } : {}),
         filter: null,
         source: null,
         templateIds: [],
@@ -1928,8 +1919,7 @@ export const databaseHandlers: Handlers<Operations> = {
     if (input.templateId) {
       const template = await requireLive(ctx.tx, input.templateId);
       base = { ...template.properties };
-      // A sheet's rows have no body to copy into.
-      if (!isSheet(database.config)) markdown = (await ctx.tx.bodies.get(template.id))?.markdown;
+      markdown = (await ctx.tx.bodies.get(template.id))?.markdown;
     }
     const values: Record<string, PropertyValue> = {};
     impliedValues(database.config.filter, properties, userOf(ctx), values);
@@ -2133,13 +2123,6 @@ export const databaseHandlers: Handlers<Operations> = {
     );
     const plans = [];
     for (const [index, row] of input.rows.entries()) {
-      if (row.markdown?.trim() && isSheet(def.database.config)) {
-        throw new LydieError(
-          "invalid_input",
-          `rows[${index}]: this database is a sheet, and its rows have no body`,
-          { hint: "Leave out markdown, or put the text in a text property." },
-        );
-      }
       if (row.delete && !row.id) {
         throw new LydieError("invalid_input", `rows[${index}]: delete needs the row's id`);
       }

@@ -1,6 +1,5 @@
 import { definePlugin, docIdOf, useQuery, useWorkspace } from "@lydie/plugin-api";
 import type { AppApi, OpenOptions } from "@lydie/plugin-api";
-import { isSheet } from "@lydie/plugin-api/databases";
 import type { Editor } from "@lydie/plugin-api/editor";
 import {
   FileImportRegular,
@@ -88,17 +87,6 @@ function localToday(): string {
   const now = new Date();
   const two = (n: number) => String(n).padStart(2, "0");
   return `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`;
-}
-
-// A sheet: a collection whose rows have a name and values but no page (`rows: "records"`). Its
-// name is in its bar (`SheetTitle`), which selects it when the sheet opens with `focusTitle`.
-async function createSheet(app: AppApi) {
-  const title = await uniqueTitle(app, "Untitled sheet");
-  const created = await app.backend.ops.database.create(
-    { workspaceId: app.workspace.workspaceId, parentId: null, title, rows: "records" },
-    { scope: app.historyScope(), label: "New sheet" },
-  );
-  return created.database.id;
 }
 
 // A new collection opens with its title focused; its name is selected so typing replaces it (the
@@ -291,20 +279,6 @@ export const databasesPlugin = definePlugin({
     });
 
     ctx.commands.register({
-      id: "databases.newSheet",
-      title: "New sheet",
-      icon: <Table2Regular />,
-      group: "Collection",
-      keywords: COLLECTION_WORDS,
-      newMenu: "Sheet",
-      async run({ app }) {
-        await createSheet(app)
-          .then((id) => app.openDoc(id, { state: { focusTitle: true } }))
-          .catch(notifyError(app, "Could not create the sheet"));
-      },
-    });
-
-    ctx.commands.register({
       id: "databases.importCsv",
       title: "Import CSV as collection…",
       icon: <FileImportRegular />,
@@ -336,11 +310,7 @@ export const databasesPlugin = definePlugin({
     });
 
     const databases = watchDatabases(ctx.app);
-    // A sheet's rows are not pages and it has no text, so it is not described.
-    const isPagesCollection = (id: string | null) => {
-      const database = databases.get(id);
-      return database !== undefined && !isSheet(database.config);
-    };
+    const isPagesCollection = (id: string | null) => databases.get(id) !== undefined;
 
     // The sidebar tree lists a collection's views and opens one with this.
     ctx.commands.register({
