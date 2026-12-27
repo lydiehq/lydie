@@ -219,7 +219,7 @@ fn map_fragment(fragment: &Fragment, parent: &Node, f: &impl Fn(&Node, &Node) ->
         }
         if child.is_inline() { f(&child, parent) } else { child }
     };
-    Fragment::from_nodes(fragment.children().iter().map(map).collect())
+    Fragment::from_nodes(fragment.children().map(map).collect())
 }
 
 /// `pushMarkStep`: a mark step that goes on where the last one ends becomes one with it.

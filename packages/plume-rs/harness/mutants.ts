@@ -242,4 +242,225 @@ export const mutants: { [name: string]: Edit[] } = {
       replace: "",
     },
   ],
+  "TextSelection.map: an anchor in no text stays there": [
+    {
+      file: "state",
+      find: "new TextSelection($anchor.parent.inlineContent ? $anchor : $head, $head)",
+      replace: "new TextSelection($anchor, $head)",
+    },
+  ],
+  "NodeSelection.map: a deleted node is still selected": [
+    { file: "state", find: "if (deleted)\n            return Selection.near($pos);", replace: "" },
+  ],
+  "NodeBookmark.map: forgets that the node was deleted": [
+    {
+      file: "state",
+      find: "deleted ? new TextBookmark(pos, pos) : new NodeBookmark(pos)",
+      replace: "new NodeBookmark(pos)",
+    },
+  ],
+  "TextSelection.between: leans the other way at one position": [
+    { file: "state", find: "bias = dPos >= 0 ? 1 : -1;", replace: "bias = dPos > 0 ? 1 : -1;" },
+  ],
+  "Selection.replace: looks forward after inline content": [
+    {
+      file: "state",
+      find: "lastParent && lastParent.isTextblock) ? -1 : 1);",
+      replace: "lastParent && lastParent.isTextblock) ? 1 : 1);",
+    },
+  ],
+  "Transaction.addStep: stored marks survive a step": [
+    {
+      file: "state",
+      find: "super.addStep(step, doc);\n        this.updated = this.updated & ~UPDATED_MARKS;\n        this.storedMarks = null;",
+      replace: "super.addStep(step, doc);",
+    },
+  ],
+  "Transaction.setSelection: stored marks survive it": [
+    {
+      file: "state",
+      find: "this.updated = (this.updated | UPDATED_SEL) & ~UPDATED_MARKS;\n        this.storedMarks = null;",
+      replace: "this.updated = this.updated | UPDATED_SEL;",
+    },
+  ],
+  "EditorState: keeps stored marks without a caret": [
+    {
+      file: "state",
+      find: "return state.selection.$cursor ? tr.storedMarks : null;",
+      replace: "return tr.storedMarks;",
+    },
+  ],
+  "Transaction.insertText: takes the marks before a range": [
+    {
+      file: "state",
+      find: "marks = to == from ? $from.marks() : $from.marksAcross(this.doc.resolve(to));",
+      replace: "marks = $from.marks();",
+    },
+  ],
+  "replaceSelectionWith: ignores the stored marks": [
+    {
+      file: "state",
+      find: "node = node.mark(this.storedMarks || (selection.empty",
+      replace: "node = node.mark((selection.empty",
+    },
+  ],
+  "applyTransaction: a later plugin misses the first transaction": [
+    {
+      file: "state",
+      find: "{ state: this, n: 0 });",
+      replace: "{ state: newState, n: trs.length });",
+    },
+  ],
+  "AllSelection.replace: deletes as text does": [
+    {
+      file: "state",
+      find: "if (content == Slice.empty) {\n            tr.delete(0, tr.doc.content.size);",
+      replace: "if (false) {\n            tr.delete(0, tr.doc.content.size);",
+    },
+  ],
+  "history: a pause of just the delay starts a new event": [
+    {
+      file: "history",
+      find: "history.prevTime < (tr.time || 0) - options.newGroupDelay",
+      replace: "history.prevTime <= (tr.time || 0) - options.newGroupDelay",
+    },
+  ],
+  "history: a change right beside the last is not adjacent": [
+    {
+      file: "history",
+      find: "start <= prevRanges[i + 1] && end >= prevRanges[i]",
+      replace: "start < prevRanges[i + 1] && end >= prevRanges[i]",
+    },
+  ],
+  "history: compositions do not hold an event together": [
+    { file: "history", find: "history.prevComposition != composition &&", replace: "true &&" },
+  ],
+  "history: a new change leaves the redos": [
+    {
+      file: "history",
+      find: "Branch.empty, prevRanges, tr.time",
+      replace: "history.undone, prevRanges, tr.time",
+    },
+  ],
+  "history: closing it keeps the last time": [
+    {
+      file: "history",
+      find: "if (tr.getMeta(closeHistoryKey))\n        history = new HistoryState(history.done, history.undone, null, 0, -1);",
+      replace:
+        "if (tr.getMeta(closeHistoryKey))\n        history = new HistoryState(history.done, history.undone, null, history.prevTime, history.prevComposition);",
+    },
+  ],
+  "history: others' changes do not reach the redos": [
+    {
+      file: "history",
+      find: "history.undone.addMaps(tr.mapping.maps), mapRanges",
+      replace: "history.undone, mapRanges",
+    },
+  ],
+  "history: the last ranges do not follow others' changes": [
+    {
+      file: "history",
+      find: "history.undone.addMaps(tr.mapping.maps), mapRanges(history.prevRanges, tr.mapping)",
+      replace: "history.undone.addMaps(tr.mapping.maps), history.prevRanges",
+    },
+  ],
+  "Branch.popEvent: undone steps are no mirrors": [
+    {
+      file: "history",
+      find: "addAfter.push(new Item(map, undefined, undefined, addAfter.length + addBefore.length));",
+      replace: "addAfter.push(new Item(map));",
+    },
+  ],
+  "Branch.addTransform: merges past an event's start": [
+    {
+      file: "history",
+      find: "if (this.step && other.step && !other.selection) {",
+      replace: "if (this.step && other.step) {",
+    },
+  ],
+  "Branch.addTransform: cuts one event too early": [
+    { file: "history", find: "overflow > DEPTH_OVERFLOW", replace: "overflow >= DEPTH_OVERFLOW" },
+  ],
+  "Branch.rebased: selections are not mapped": [
+    {
+      file: "history",
+      find: "let selection = item.selection && item.selection.map(mapping.slice(iRebased + 1, pos));",
+      replace: "let selection = item.selection;",
+    },
+  ],
+  "history: appended changes start their own event": [
+    {
+      file: "history",
+      find: "(!appended && history.prevComposition",
+      replace: "(history.prevComposition",
+    },
+  ],
+  "joinBackward: stops at the first empty block": [
+    {
+      file: "commands",
+      find: "if (depth == 1 || $cursor.node(depth - 1).childCount > 1)",
+      replace: "if (true)",
+    },
+  ],
+  "deleteBarrier: does not lift to the cut's own depth": [
+    {
+      file: "commands",
+      find: "target != null && target >= $cut.depth",
+      replace: "target != null && target > $cut.depth",
+    },
+  ],
+  "splitBlock: the block above keeps its type": [
+    {
+      file: "commands",
+      find: "if (!atEnd && atStart && $from.node(splitDepth).type != deflt) {",
+      replace: "if (false) {",
+    },
+  ],
+  "liftEmptyBlock: never splits the parent": [
+    {
+      file: "commands",
+      find: "if ($cursor.depth > 1 && $cursor.after() != $cursor.end(-1)) {",
+      replace: "if (false) {",
+    },
+  ],
+  "createParagraphNear: always after": [
+    {
+      file: "commands",
+      find: "(!$from.parentOffset && $to.index() < $to.parent.childCount ? $from : $to).pos",
+      replace: "$to.pos",
+    },
+  ],
+  "toggleMark: marks the space at the end": [
+    { file: "commands", find: "to -= spaceEnd;", replace: "" },
+  ],
+  "toggleMark: white space without the mark counts": [
+    { file: "commands", find: "!(node.isText && /^", replace: "!(false && /^" },
+  ],
+  "autoJoin: joins nodes of two types": [
+    {
+      file: "commands",
+      find: "before.type == after.type && isJoinable",
+      replace: "isJoinable",
+    },
+  ],
+  "wrapInList: does not join the list above": [
+    { file: "schema-list", find: "doJoin = true;", replace: "" },
+  ],
+  "splitListItem: opens one list too few": [
+    {
+      file: "schema-list",
+      find: "$from.index(-1) ? 1 : $from.index(-2) ? 2 : 3;",
+      replace: "$from.index(-1) ? 1 : 2;",
+    },
+  ],
+  "liftListItem: leaves lists of one kind apart": [
+    { file: "schema-list", find: "tr.join($after.pos);", replace: "0;" },
+  ],
+  "sinkListItem: starts a second nested list": [
+    {
+      file: "schema-list",
+      find: "let nestedBefore = nodeBefore.lastChild && nodeBefore.lastChild.type == parent.type;",
+      replace: "let nestedBefore = false;",
+    },
+  ],
 };

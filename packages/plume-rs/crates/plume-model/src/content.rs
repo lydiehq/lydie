@@ -70,19 +70,11 @@ impl ContentMatch {
         start: usize,
         end: usize,
     ) -> Result<Option<ContentMatch>> {
-        let mut cur = self;
-        for i in start..end.max(start) {
-            match cur.match_type(fragment.child(i)?.node_type()) {
-                Some(next) => cur = next,
-                None => return Ok(None),
-            }
-        }
-        Ok(Some(cur))
+        fragment.match_from(self, start, end)
     }
 
     pub fn match_all(self, fragment: &Fragment) -> Option<ContentMatch> {
-        let mut children = fragment.children().iter();
-        children.try_fold(self, |cur, child| cur.match_type(child.node_type()))
+        fragment.match_from(self, 0, fragment.child_count()).ok().flatten()
     }
 
     pub(crate) fn inline_content(self) -> bool {
@@ -229,8 +221,8 @@ fn is_word(unit: u16) -> bool {
     matches!(unit, 48..=57 | 65..=90 | 95 | 97..=122)
 }
 
-/// `\s`
-fn is_space(unit: u16) -> bool {
+/// `\s` in a JavaScript regular expression.
+pub fn is_space(unit: u16) -> bool {
     matches!(
         unit,
         9..=13 | 32 | 0xa0 | 0x1680 | 0x2000..=0x200a | 0x2028 | 0x2029 | 0x202f | 0x205f

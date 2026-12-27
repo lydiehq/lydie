@@ -1,5 +1,6 @@
 use std::fmt;
 
+use crate::children::Builder;
 use crate::error::{Error, ErrorKind, Result};
 use crate::fragment::Fragment;
 use crate::node::Node;
@@ -212,24 +213,11 @@ fn joinable<'a>(before: &'a ResolvedPos, after: &ResolvedPos, depth: i64) -> Res
     Ok(node)
 }
 
-fn add_node(child: &Node, target: &mut Vec<Node>) -> Result<()> {
-    if let Some(last) = target.last_mut()
-        && child.is_text()
-        && child.same_markup(last)
-    {
-        let both = child.text().filter(|_| last.text().is_some());
-        *last = last.with_joined_text(both.ok_or_else(|| Error::missing("a text"))?);
-    } else {
-        target.push(child.clone());
-    }
-    Ok(())
-}
-
 fn add_range(
     start: Option<&ResolvedPos>,
     end: Option<&ResolvedPos>,
     depth: i64,
-    target: &mut Vec<Node>,
+    target: &mut Builder,
 ) -> Result<()> {
     let node = end.or(start).ok_or_else(missing_child)?.node(depth)?;
     let mut start_index = 0;
@@ -239,18 +227,16 @@ fn add_range(
         if start.depth() > depth {
             start_index += 1;
         } else if start.text_offset() != 0 {
-            add_node(&start.node_after()?.ok_or_else(missing_child)?, target)?;
+            target.add(&start.node_after()?.ok_or_else(missing_child)?)?;
             start_index += 1;
         }
     }
-    for i in start_index..end_index {
-        add_node(node.child(i)?, target)?;
-    }
+    target.add_range(node.content().nodes(), start_index, end_index)?;
     if let Some(end) = end
         && end.depth() == depth
         && end.text_offset() != 0
     {
-        add_node(&end.node_before()?.ok_or_else(missing_child)?, target)?;
+        target.add(&end.node_before()?.ok_or_else(missing_child)?)?;
     }
     Ok(())
 }
@@ -276,38 +262,38 @@ fn replace_three_way(
     let open_start = open(from.depth() > depth, from, start)?;
     let open_end = open(to.depth() > depth, end, to)?;
 
-    let mut content = Vec::new();
+    let mut content = Builder::default();
     add_range(None, Some(from), depth, &mut content)?;
     if let (Some(open_start), Some(open_end)) = (open_start, open_end)
         && start.index(depth)? == end.index(depth)?
     {
         check_join(open_start, open_end)?;
         let inner = replace_three_way(from, start, end, to, depth + 1)?;
-        add_node(&close(open_start, inner)?, &mut content)?;
+        content.add(&close(open_start, inner)?)?;
     } else {
         if let Some(open_start) = open_start {
             let inner = replace_two_way(from, start, depth + 1)?;
-            add_node(&close(open_start, inner)?, &mut content)?;
+            content.add(&close(open_start, inner)?)?;
         }
         add_range(Some(start), Some(end), depth, &mut content)?;
         if let Some(open_end) = open_end {
             let inner = replace_two_way(end, to, depth + 1)?;
-            add_node(&close(open_end, inner)?, &mut content)?;
+            content.add(&close(open_end, inner)?)?;
         }
     }
     add_range(Some(to), None, depth, &mut content)?;
-    Ok(Fragment::new(content))
+    Ok(Fragment::build(content))
 }
 
 fn replace_two_way(from: &ResolvedPos, to: &ResolvedPos, depth: i64) -> Result<Fragment> {
-    let mut content = Vec::new();
+    let mut content = Builder::default();
     add_range(None, Some(from), depth, &mut content)?;
     if from.depth() > depth {
         let node = joinable(from, to, depth + 1)?;
-        add_node(&close(node, replace_two_way(from, to, depth + 1)?)?, &mut content)?;
+        content.add(&close(node, replace_two_way(from, to, depth + 1)?)?)?;
     }
     add_range(Some(to), None, depth, &mut content)?;
-    Ok(Fragment::new(content))
+    Ok(Fragment::build(content))
 }
 
 fn prepare_slice_for_replace(

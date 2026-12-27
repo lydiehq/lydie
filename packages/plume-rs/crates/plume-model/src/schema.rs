@@ -364,7 +364,7 @@ impl NodeType {
 
     pub fn valid_content(self, content: &Fragment) -> bool {
         self.content_match().match_all(content).is_some_and(ContentMatch::valid_end)
-            && content.children().iter().all(|child| self.allows_marks(child.marks()))
+            && content.marks_from(0).all(|marks| self.allows_marks(marks))
     }
 
     pub(crate) fn check_content(self, content: &Fragment) -> Result<()> {

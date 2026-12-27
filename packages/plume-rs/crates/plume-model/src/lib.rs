@@ -2,6 +2,7 @@
 //! 2015-2017 by Marijn Haverbeke and others, MIT (`LICENSE-prosemirror`). It must do exactly what
 //! the JavaScript does, so the code follows it function by function.
 
+mod children;
 mod content;
 mod diff;
 mod error;
@@ -16,7 +17,8 @@ mod schema;
 pub mod testing;
 mod value;
 
-pub use content::{ContentMatch, MatchEdge};
+pub use children::Iter as Children;
+pub use content::{ContentMatch, MatchEdge, is_space};
 pub use error::{Error, ErrorKind, Result};
 pub use fragment::Fragment;
 pub use mark::{Mark, Marks};

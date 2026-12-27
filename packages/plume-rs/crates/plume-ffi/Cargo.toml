@@ -8,6 +8,12 @@ publish.workspace = true
 [lib]
 crate-type = ["cdylib", "rlib"]
 
+[features]
+tiny-chunks = ["plume-model/tiny-chunks"]
+
 [dependencies]
+plume-commands = { path = "../plume-commands" }
+plume-history = { path = "../plume-history" }
 plume-model = { path = "../plume-model" }
+plume-state = { path = "../plume-state" }
 plume-transform = { path = "../plume-transform" }

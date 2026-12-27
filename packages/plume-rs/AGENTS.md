@@ -15,5 +15,7 @@ ProseMirror's notice in `LICENSE-prosemirror`.
 --timeout 120000`, and a few minutes of `bun harness/fuzz.ts`.
 - When the pinned ProseMirror versions change, the tests under `tests/upstream` and the code follow in the
   same change.
-- This is no workspace package (there is no `package.json`), so the repository's own `test` and
-  `typecheck` do not run it.
+- `package.json` makes the harness a workspace package: the repository's `test` and `typecheck` run its
+  Bun part (the native half when the library is built), never `cargo test`.
+- Something new in state, history or commands goes into `session.ts` and `session.rs`, the generator and
+  the planted bugs, as operations on a document do.

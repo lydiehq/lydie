@@ -1,8 +1,8 @@
 //! The library's boundary: one call that takes a method's name and bytes and gives bytes back.
 //! What goes over it is JSON.
 
-mod bench;
 mod runner;
+mod session;
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Mutex, PoisonError};
@@ -10,13 +10,13 @@ use std::sync::{Mutex, PoisonError};
 use plume_model::{Error, Result, Schema, Value, json};
 
 pub use runner::{Runner, failure};
+pub use session::Session;
 
 static SCHEMAS: Mutex<Vec<Schema>> = Mutex::new(Vec::new());
 
 /// The methods:
 /// - `schema`: a schema's spec in, `{ id }` or `{ error }` out. A schema stays open.
 /// - `echo`: any JSON in, the same out, as `JSON.stringify(JSON.parse(input))` has it.
-/// - `bench`: `{ schema, doc, op, times }` in, `{ nanoseconds }` that `op` took out.
 /// - `run`: `{ schema, doc, ops }` in, the result of each operation out.
 pub fn call(method: &str, input: &[u8]) -> Vec<u8> {
     let result = catch_unwind(AssertUnwindSafe(|| dispatch(method, input)));
@@ -44,24 +44,32 @@ fn dispatch(method: &str, input: &[u8]) -> Result<Value> {
             Ok(Value::object([("id", (schemas.len() - 1).into())]))
         }
         "echo" => Ok(input),
-        "run" | "bench" => {
+        "run" => {
             let id = input.get("schema").as_int().and_then(|id| usize::try_from(id).ok());
             let schema = id.and_then(|id| schemas.get(id).copied());
             drop(schemas);
             let schema = schema.ok_or_else(|| Error::range("No such schema"))?;
-            if method == "run" { Ok(run(schema, &input)) } else { bench::bench(schema, &input) }
+            Ok(run(schema, &input))
         }
         _ => Err(Error::range(format!("No method {method}"))),
     }
 }
 
-/// The operations of a case, one after the other on one document.
+/// The operations of a case, one after the other on one document, or on one editor's state when
+/// the input says how that begins.
 pub fn run(schema: Schema, input: &Value) -> Value {
+    let ops = input.get("ops").as_array().unwrap_or_default();
+    let setup = input.get("state");
+    if setup.truthy() {
+        return match Session::new(schema, input.get("doc"), setup) {
+            Ok(mut session) => Value::array(ops.iter().map(|op| session.run(op)).collect()),
+            Err(error) => Value::array(vec![failure(&error)]),
+        };
+    }
     let mut runner = match Runner::new(schema, input.get("doc")) {
         Ok(runner) => runner,
         Err(error) => return Value::array(vec![failure(&error)]),
     };
-    let ops = input.get("ops").as_array().unwrap_or_default();
     Value::array(ops.iter().map(|op| runner.run(op)).collect())
 }
 

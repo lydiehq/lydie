@@ -109,17 +109,22 @@ const named: { [name: string]: [about: string, failing: Failing] } = {
 
 for (const [name, [about, failing]] of Object.entries(named)) writeCase(name, about, failing);
 
-const sample: string[] = [];
-for (let i = 0; sample.length < 120; i++) {
-  const seed = mixSeed(4000, i);
-  const { schema, input, expected } = generateCase(seed, 5);
-  if (input.length + schema.length + expected.length > 7000) continue;
-  if (!(JSON.parse(input) as Input).ops.length && !schemaErrors(expected)) continue;
-  sample.push(
-    `{"about":"Seed ${seed}.","schema":${schema},"input":${input},"expected":${expected}}\n`,
-  );
+for (const [kind, size] of [
+  ["document", 7000],
+  ["session", 12_000],
+] as const) {
+  const sample: string[] = [];
+  for (let i = 0; sample.length < 120; i++) {
+    const seed = mixSeed(4000, i);
+    const { schema, input, expected } = generateCase(seed, 5, kind);
+    if (input.length + schema.length + expected.length > size) continue;
+    if (!(JSON.parse(input) as Input).ops.length && !schemaErrors(expected)) continue;
+    sample.push(
+      `{"about":"Seed ${seed}.","schema":${schema},"input":${input},"expected":${expected}}\n`,
+    );
+  }
+  writeFileSync(join(casesDir, `random-${kind}s.jsonl`), sample.join(""));
 }
-writeFileSync(join(casesDir, "random.jsonl"), sample.join(""));
 
 function schemaErrors(expected: string): boolean {
   return expected.includes("Error");

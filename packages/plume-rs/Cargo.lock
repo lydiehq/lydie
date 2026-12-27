@@ -3,10 +3,31 @@
 version = 4
 
 [[package]]
-name = "plume-ffi"
+name = "plume-commands"
 version = "0.1.0"
 dependencies = [
  "plume-model",
+ "plume-state",
+ "plume-transform",
+]
+
+[[package]]
+name = "plume-ffi"
+version = "0.1.0"
+dependencies = [
+ "plume-commands",
+ "plume-history",
+ "plume-model",
+ "plume-state",
+ "plume-transform",
+]
+
+[[package]]
+name = "plume-history"
+version = "0.1.0"
+dependencies = [
+ "plume-model",
+ "plume-state",
  "plume-transform",
 ]
 
@@ -15,6 +36,14 @@ name = "plume-model"
 version = "0.1.0"
 dependencies = [
  "plume-model",
+]
+
+[[package]]
+name = "plume-state"
+version = "0.1.0"
+dependencies = [
+ "plume-model",
+ "plume-transform",
 ]
 
 [[package]]

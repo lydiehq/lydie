@@ -3,6 +3,8 @@ import type { Schema } from "prosemirror-model";
 import { loadModules } from "./modules";
 import { failure, readSchema, Runner } from "./runner";
 import type { Json, Modules, Op } from "./runner";
+import { Session } from "./session";
+import type { SessionSetup } from "./session";
 
 export type Opened = { id: number } | { error: string };
 
@@ -14,7 +16,8 @@ export type Engine = {
   run(schema: number, input: string): string;
 };
 
-export type Input = { doc: Json; ops: Op[] };
+// With `state` the operations are for an editor's state (`session.ts`), else for a document.
+export type Input = { doc: Json; ops: Op[]; state?: SessionSetup };
 
 // The reference every other engine is held to.
 export const prosemirror: Modules = await loadModules([]);
@@ -38,10 +41,12 @@ export function jsEngine(name: string, modules: Modules): Engine & { schemas: Sc
       return result;
     },
     run(schema, input) {
-      const { doc, ops } = JSON.parse(input) as Input;
-      let runner: Runner;
+      const { doc, ops, state } = JSON.parse(input) as Input;
+      let runner: Runner | Session;
       try {
-        runner = new Runner(modules, schemas[schema]!, doc);
+        runner = state
+          ? new Session(modules, schemas[schema]!, doc, state)
+          : new Runner(modules, schemas[schema]!, doc);
       } catch (error) {
         return JSON.stringify([failure(modules, error)]);
       }

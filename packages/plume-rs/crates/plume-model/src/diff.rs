@@ -1,3 +1,4 @@
+use crate::children::{shared_end, shared_start};
 use crate::error::{Error, Result};
 use crate::fragment::Fragment;
 
@@ -10,13 +11,13 @@ fn surrogate_high(unit: u16) -> bool {
 }
 
 pub fn find_diff_start(a: &Fragment, b: &Fragment, mut pos: i64) -> Result<Option<i64>> {
-    let mut i = 0;
+    let (same, size) = shared_start(a.nodes(), b.nodes());
+    pos += size;
+    let (mut children_a, mut children_b) = (a.children_from(same), b.children_from(same));
     loop {
-        if i == a.child_count() || i == b.child_count() {
+        let (Some(child_a), Some(child_b)) = (children_a.next(), children_b.next()) else {
             return Ok(if a.child_count() == b.child_count() { None } else { Some(pos) });
-        }
-        let (child_a, child_b) = (a.child(i)?, b.child(i)?);
-        i += 1;
+        };
         if child_a.ptr_eq(child_b) {
             pos += child_a.node_size();
             continue;
@@ -58,14 +59,19 @@ pub fn find_diff_end(
     mut pos_a: i64,
     mut pos_b: i64,
 ) -> Result<Option<(i64, i64)>> {
-    let (mut i_a, mut i_b) = (a.child_count(), b.child_count());
+    let (same, shared) = shared_end(a.nodes(), b.nodes());
+    pos_a -= shared;
+    pos_b -= shared;
+    let mut children_a = a.children().take(a.child_count() - same).rev();
+    let mut children_b = b.children().take(b.child_count() - same).rev();
     loop {
-        if i_a == 0 || i_b == 0 {
-            return Ok(if i_a == i_b { None } else { Some((pos_a, pos_b)) });
-        }
-        i_a -= 1;
-        i_b -= 1;
-        let (child_a, child_b) = (a.child(i_a)?, b.child(i_b)?);
+        let (Some(child_a), Some(child_b)) = (children_a.next(), children_b.next()) else {
+            return Ok(if a.child_count() == b.child_count() {
+                None
+            } else {
+                Some((pos_a, pos_b))
+            });
+        };
         let size = child_a.node_size();
         if child_a.ptr_eq(child_b) {
             pos_a -= size;

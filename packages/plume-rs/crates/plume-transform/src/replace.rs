@@ -251,7 +251,7 @@ impl<'a> Fitter<'a> {
         let mut add: Vec<Node> = Vec::new();
         let Frontier { node_type, mut state } = self.frontier[frontier_depth];
         if let Some(inject) = &inject {
-            add.extend_from_slice(inject.children());
+            add.extend(inject.children().cloned());
             state = state.ok_or_else(missing_match)?.match_all(inject);
         }
         // How many nodes are open at the end of the fragment: 0 when only the parent is, less when
@@ -466,8 +466,8 @@ fn content_after_fits(
         return Ok(None);
     }
     let fit = level.state()?.fill_before(node.content(), true, index)?;
-    let rest = node.children().get(index..).unwrap_or_default();
-    Ok(fit.filter(|_| rest.iter().all(|child| level.node_type.allows_marks(child.marks()))))
+    let mut rest = node.content().marks_from(index);
+    Ok(fit.filter(|_| rest.all(|marks| level.node_type.allows_marks(marks))))
 }
 
 fn defines_content(node_type: NodeType) -> bool {

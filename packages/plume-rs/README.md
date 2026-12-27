@@ -2,11 +2,12 @@
 
 A native engine for Plume that does exactly what the JavaScript one does. ProseMirror's JavaScript is the
 reference: where they differ, the Rust is wrong. So far there is `prosemirror-model` (without its DOM
-parser and serializer) and `prosemirror-transform`; state, history, commands and Plume itself are not here.
+parser and serializer), `-transform`, `-state`, `-history`, `-commands` and `-schema-list`; Plume
+itself is not here.
 
-- `crates/plume-model`, `crates/plume-transform`: the ports, function by function, of the versions
-  `packages/plume` is pinned to (1.25.13 and 1.12.8). No dependencies. Their `tests/upstream` are
-  the packages' own tests under their own names.
+- `crates/plume-model`, `-transform`, `-state`, `-history`, `-commands`: the ports, function by
+  function, of the versions in `package.json`; `plume-commands` has the list commands too. No
+  dependencies. Their upstream tests are the packages' own under their own names.
 - `crates/plume-ffi`: the C boundary, one call (`plume_call`: a method's name and bytes in, bytes
   out) and `plume_free`. The harness goes through it.
 - `harness`: random documents and operations through both engines, results compared as text.
@@ -24,13 +25,17 @@ bun test ./harness --timeout 120000 # planted bugs, kept cases, 5,000 new cases,
 bun harness/fuzz.ts --minutes 60 --workers 4   # prints its seed; what differs goes to cases/
 bun harness/gate.ts 1               # how many cases each planted bug takes to find
 bun harness/keep.ts                 # writes the cases that are kept without having failed
-bun harness/bench.ts                # times against ProseMirror
+bun harness/bench.ts                # times against ProseMirror, with a JIT and without
 ```
 
 ## How the harness works
 
 A case is a schema, a document and up to eight operations, all JSON (`harness/generate.ts`, from one seed).
-Half of the operations change the document, and the next ones work on the result. `harness/runner.ts`
+Half of the operations change the document, and the next ones work on the result. Other cases are a
+session (`harness/generate-session.ts`): an editor's state with a history, plugins and a clock of
+its own, and up to sixteen transactions, commands, undos, changes from elsewhere and rebases, run by
+`harness/session.ts` and `crates/plume-ffi/src/session.rs`. After each, the document, the selection,
+the stored marks, the undo and redo depth, and every transaction's steps and maps are compared. `harness/runner.ts`
 and `crates/plume-ffi/src/runner.rs` run the same operations and answer in the same words, and the
 two texts must be equal byte for byte. That covers steps, maps, failures, content automata with the
 order of their edges, how numbers and half surrogate pairs are written, and which nodes of the new
@@ -48,8 +53,16 @@ What is compared less strictly:
   fitter with a slice that is open at its end and has nothing left in it, and expressions of nested
   repeats that can be empty. The Rust returns an error there too.
 
+Documents of the fuzzer are too short for the chunks long child lists are kept in
+(`crates/plume-model/src/children.rs`). `cargo build --release -p plume-ffi --features tiny-chunks`
+makes them three nodes long; fuzz that build as well when that file changes.
+
 ## Where the Rust differs on purpose
 
+- A command is `command(state, run)` and returns an `Outcome`: refused, applies, or the transaction to
+  dispatch. There is no view, so `endOfTextblock` is taken as at the block's end, as in JavaScript
+  without a view, and there are no key tables.
+- The clock is part of a state's configuration, so undo groups are the same for the same times.
 - Positions are whole numbers. JavaScript goes on with a fraction in a step's JSON; here it is a
   RangeError.
 - JSON nested deeper than 1,000 levels (some 500 nodes) is refused, so nothing recurses past the

@@ -10,13 +10,13 @@ export const casesDir = join(import.meta.dir, "../cases");
 export type CaseFile = {
   about: string;
   schema: Failing["schema"];
-  input: { doc: Failing["doc"]; ops: Failing["ops"] };
+  input: Omit<Failing, "schema">;
   // What ProseMirror answers.
   expected: unknown;
 };
 
-export function writeCase(name: string, about: string, { schema, doc, ops }: Failing): string {
-  const input = { doc, ops };
+export function writeCase(name: string, about: string, failing: Failing): string {
+  const { schema, ...input } = failing;
   const reference = jsEngine("prosemirror", prosemirror);
   const expected = runCase(reference, JSON.stringify(schema), JSON.stringify(input));
   const file: CaseFile = { about, schema, input, expected: JSON.parse(expected) };

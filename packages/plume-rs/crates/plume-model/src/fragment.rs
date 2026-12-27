@@ -1,13 +1,16 @@
 use std::sync::{Arc, OnceLock};
 
+use crate::children::{self, Builder, Children, Iter};
+use crate::content::ContentMatch;
 use crate::diff;
 use crate::error::{Error, Result};
+use crate::mark::Marks;
 use crate::node::{LeafText, Node};
 use crate::schema::Schema;
 use crate::value::Value;
 
 struct FragmentData {
-    content: Vec<Node>,
+    content: Children,
     size: i64,
 }
 
@@ -23,7 +26,16 @@ impl Fragment {
     /// `new Fragment(content)`
     pub fn new(content: Vec<Node>) -> Fragment {
         let size = content.iter().map(Node::node_size).sum();
+        Fragment(Arc::new(FragmentData { content: Children::new(content), size }))
+    }
+
+    pub(crate) fn build(builder: Builder) -> Fragment {
+        let (content, size) = builder.finish();
         Fragment(Arc::new(FragmentData { content, size }))
+    }
+
+    pub(crate) fn nodes(&self) -> &Children {
+        &self.0.content
     }
 
     pub fn empty() -> Fragment {
@@ -60,8 +72,13 @@ impl Fragment {
         self.0.size
     }
 
-    pub fn children(&self) -> &[Node] {
-        &self.0.content
+    pub fn children(&self) -> Iter<'_> {
+        self.0.content.iter()
+    }
+
+    /// The children from an index on, which costs no more for a high one.
+    pub fn children_from(&self, index: usize) -> Iter<'_> {
+        self.0.content.iter_from(index)
     }
 
     pub fn child_count(&self) -> usize {
@@ -84,6 +101,21 @@ impl Fragment {
         self.0.content.last()
     }
 
+    /// Where this content leads to from a state of a content expression.
+    pub(crate) fn match_from(
+        &self,
+        state: ContentMatch,
+        start: usize,
+        end: usize,
+    ) -> Result<Option<ContentMatch>> {
+        self.0.content.match_from(state, start, end)
+    }
+
+    /// The marks that are on children from an index on.
+    pub fn marks_from(&self, index: usize) -> impl Iterator<Item = &Marks> {
+        self.0.content.marked_from(index).map(Node::marks)
+    }
+
     pub(crate) fn walk(
         &self,
         from: i64,
@@ -92,10 +124,12 @@ impl Fragment {
         node_start: i64,
         parent: Option<&Node>,
     ) -> Result<()> {
-        let mut pos = 0;
-        let mut i = 0;
+        let (mut i, mut pos, mut children) = self.0.content.before(from);
+        if pos >= to {
+            return Ok(());
+        }
         while pos < to {
-            let child = self.0.content.get(i).ok_or_else(|| Error::missing("a child node"))?;
+            let child = children.next().ok_or_else(|| Error::missing("a child node"))?;
             let end = pos + child.node_size();
             if end > from && f(child, node_start + pos, parent, i)? && child.content().size() != 0 {
                 let start = pos + 1;
@@ -165,30 +199,31 @@ impl Fragment {
         if self.size() == 0 {
             return other.clone();
         }
-        let mut content = Vec::with_capacity(self.child_count() + other.child_count());
-        content.extend_from_slice(self.children());
-        let mut rest = other.children();
-        if let (Some(last), Some(first)) = (content.last_mut(), rest.first())
+        let mut content = Builder::default();
+        let mut start = 0;
+        if let (Some(last), Some(first)) = (self.last_child(), other.first_child())
             && last.text().is_some()
             && last.same_markup(first)
             && let Some(text) = first.text()
         {
-            *last = last.with_joined_text(text);
-            rest = &rest[1..];
+            content.extend(self.nodes(), 0, self.child_count() - 1);
+            content.push(last.with_joined_text(text));
+            start = 1;
+        } else {
+            content.extend(self.nodes(), 0, self.child_count());
         }
-        content.extend_from_slice(rest);
-        Fragment(Arc::new(FragmentData { content, size: self.size() + other.size() }))
+        content.extend(other.nodes(), start, other.child_count());
+        Fragment::build(content)
     }
 
     pub fn cut(&self, from: i64, to: i64) -> Result<Fragment> {
         if from == 0 && to == self.size() {
             return Ok(self.clone());
         }
-        let mut result = Vec::new();
-        let mut pos = 0;
-        let mut i = 0;
+        let mut result = Builder::default();
+        let (mut i, mut pos, mut children) = self.0.content.before(from);
         while to > from && pos < to {
-            let child = self.0.content.get(i).ok_or_else(|| Error::missing("a child node"))?;
+            let child = children.next().ok_or_else(|| Error::missing("a child node"))?;
             let end = pos + child.node_size();
             if end > from {
                 if pos < from || end > to {
@@ -199,13 +234,26 @@ impl Fragment {
                     };
                     result.push(child.cut(start, stop)?);
                 } else {
-                    result.push(child.clone());
+                    // All children that are whole, with the chunks they are in.
+                    let (whole, whole_end) = self.whole(to)?;
+                    result.extend(self.nodes(), i, whole);
+                    children = self.children_from(whole);
+                    (i, pos) = (whole, whole_end);
+                    continue;
                 }
             }
             pos = end;
             i += 1;
         }
-        Ok(Fragment::new(result))
+        Ok(Fragment::build(result))
+    }
+
+    /// The number of children that end at or before `to`, and where they end.
+    fn whole(&self, to: i64) -> Result<(usize, i64)> {
+        if to >= self.size() {
+            return Ok((self.child_count(), self.size()));
+        }
+        self.find_index(to)
     }
 
     pub fn cut_by_index(&self, from: usize, to: usize) -> Fragment {
@@ -215,8 +263,9 @@ impl Fragment {
         if from == 0 && to == self.child_count() {
             return self.clone();
         }
-        let to = to.min(self.child_count());
-        Fragment::new(self.children().get(from..to).unwrap_or_default().to_vec())
+        let mut result = Builder::default();
+        result.extend(self.nodes(), from, to.min(self.child_count()));
+        Fragment::build(result)
     }
 
     pub fn replace_child(&self, index: usize, node: Node) -> Result<Fragment> {
@@ -225,8 +274,7 @@ impl Fragment {
             return Ok(self.clone());
         }
         let size = self.size() + node.node_size() - current.node_size();
-        let mut content = self.0.content.clone();
-        content[index] = node;
+        let content = self.0.content.with(index, node);
         Ok(Fragment(Arc::new(FragmentData { content, size })))
     }
 
@@ -249,8 +297,11 @@ impl Fragment {
         if pos > self.size() || pos < 0 {
             return Err(Error::range(format!("Position {pos} outside of fragment")));
         }
-        let mut cur = 0;
-        for (i, child) in self.children().iter().enumerate() {
+        let (mut i, mut cur, children) = self.0.content.before(pos);
+        if cur == pos {
+            return Ok((i, pos));
+        }
+        for child in children {
             let end = cur + child.node_size();
             if end == pos {
                 return Ok((i + 1, end));
@@ -259,16 +310,25 @@ impl Fragment {
                 return Ok((i, cur));
             }
             cur = end;
+            i += 1;
         }
         Err(Error::range(format!("Position {pos} outside of fragment")))
     }
 
+    /// Where the child at an index starts, which is the end for the count of children.
+    pub(crate) fn offset_of(&self, index: usize) -> Result<i64> {
+        if index > self.child_count() {
+            return Err(Error::range(format!("Index {} out of range", self.child_count())));
+        }
+        Ok(self.children().take(index).map(Node::node_size).sum())
+    }
+
     /// The children's JSON, or null when there are none.
     pub fn to_json(&self) -> Value {
-        if self.children().is_empty() {
+        if self.child_count() == 0 {
             return Value::Null;
         }
-        Value::array(self.children().iter().map(Node::to_json).collect())
+        Value::array(self.children().map(Node::to_json).collect())
     }
 
     pub fn from_json(schema: Schema, json: &Value) -> Result<Fragment> {
@@ -283,7 +343,7 @@ impl Fragment {
     }
 
     pub(crate) fn write_debug(&self, out: &mut Vec<u16>) {
-        for (i, child) in self.children().iter().enumerate() {
+        for (i, child) in self.children().enumerate() {
             if i > 0 {
                 out.extend(", ".encode_utf16());
             }
@@ -302,7 +362,11 @@ impl Fragment {
 
 impl PartialEq for Fragment {
     fn eq(&self, other: &Fragment) -> bool {
-        self.children() == other.children()
+        if self.child_count() != other.child_count() {
+            return false;
+        }
+        let (same, _) = children::shared_start(self.nodes(), other.nodes());
+        self.children_from(same).eq(other.children_from(same))
     }
 }
 

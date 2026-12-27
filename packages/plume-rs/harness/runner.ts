@@ -21,6 +21,10 @@ export type Op = { op: string; [argument: string]: any };
 export type Modules = {
   model: typeof import("prosemirror-model");
   transform: typeof import("prosemirror-transform");
+  state: typeof import("prosemirror-state");
+  history: typeof import("prosemirror-history");
+  commands: typeof import("prosemirror-commands");
+  lists: typeof import("prosemirror-schema-list");
 };
 
 export type SchemaJson = {
@@ -135,13 +139,13 @@ export class Runner {
   }
 }
 
-function mapJson(map: StepMap) {
+export function mapJson(map: StepMap) {
   const { inverted, ranges } = map as unknown as { inverted: boolean; ranges: number[] };
   return [inverted, ranges];
 }
 
 // Where the new document holds the very nodes of the old one, as [new position, old position].
-function shared(before: Node, after: Node): [number, number][] {
+export function shared(before: Node, after: Node): [number, number][] {
   const known = new Map<Node, number>();
   before.descendants((node, pos) => {
     if (!known.has(node)) known.set(node, pos);
@@ -156,12 +160,12 @@ function shared(before: Node, after: Node): [number, number][] {
   return out;
 }
 
-const marksJson = (marks: readonly Mark[]) => marks.map((mark) => mark.toJSON());
+export const marksJson = (marks: readonly Mark[]) => marks.map((mark) => mark.toJSON());
 const nodeJson = (node: Node | null | undefined) => (node ? node.toJSON() : null);
 const fragmentJson = (fragment: Fragment | null) => (fragment ? (fragment.toJSON() ?? []) : null);
 const names = (types: readonly { name: string }[]) => types.map((type) => type.name);
 
-function sliceJson(slice: Slice) {
+export function sliceJson(slice: Slice) {
   return [fragmentJson(slice.content), slice.openStart, slice.openEnd, slice.size];
 }
 

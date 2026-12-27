@@ -11,10 +11,12 @@ import type {
 import type { Step, Transform } from "prosemirror-transform";
 
 import { prosemirror } from "./engine";
+import { SessionGenerator } from "./generate-session";
 import { mixSeed, Random } from "./random";
 import { readSchema, Runner } from "./runner";
 import type { Json, Op, SchemaJson } from "./runner";
 import { namedSchemas, randomSchema } from "./schemas";
+import { Session } from "./session";
 
 const { model, transform } = prosemirror;
 
@@ -105,7 +107,8 @@ function open(name: string, make: () => object): Known {
 function pickSchema(random: Random): Known {
   const name = random.weighted([
     [22, "test"],
-    [16, "lydie"],
+    [4, "standard"],
+    [12, "lydie"],
     [8, "hosted"],
     [6, "linebreak"],
     [5, "headAndBody"],
@@ -526,9 +529,14 @@ export class Generator {
     return Array.from({ length: 12 }, (_, i) => start + i);
   }
 
+  // Before each operation: how much content it may make up.
+  refill() {
+    this.#room = 60;
+  }
+
   op(doc: Node): Op {
     const { random } = this;
-    this.#room = 60;
+    this.refill();
     const { from, to } = this.pair(doc);
     const range = { from, to };
     const pos = this.position(doc);
@@ -938,46 +946,67 @@ function plain<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
 }
 
-export function generateCase(seed: number, maxOps = 8): Case {
+// Which operations a case has: on a document, on an editor's state, or either.
+export type Kind = "document" | "session" | "any";
+
+export function generateCase(seed: number, maxOps = 8, kind: Kind = "any"): Case {
   const random = new Random(seed);
+  const session = kind === "session" || (kind === "any" && random.chance(0.6));
   const { text, schema, error } = pickSchema(random);
-  if (error) {
-    return {
-      seed,
-      schema: text,
-      input: '{"doc":null,"ops":[]}',
-      expected: JSON.stringify([{ error }]),
-    };
-  }
+  const made = (input: object, expected: unknown): Case => ({
+    seed,
+    schema: text,
+    input: JSON.stringify(input),
+    expected: JSON.stringify(expected),
+  });
+  if (error) return made({ doc: null, ops: [] }, [{ error }]);
   if (!schema) {
     // Documents of this schema cannot be made, but its automata can be compared.
     const ops = [{ op: "schema" }];
-    const name = readSchemaTop(text);
-    const doc = { type: name };
+    const doc = { type: readSchemaTop(text) };
     const runner = new Runner(prosemirror, readSchema(prosemirror, JSON.parse(text)), doc);
-    return {
-      seed,
-      schema: text,
-      input: JSON.stringify({ doc, ops }),
-      expected: JSON.stringify(ops.map((op) => runner.run(op))),
-    };
+    return made(
+      { doc, ops },
+      ops.map((op) => runner.run(op)),
+    );
   }
   const generator = new Generator(random, schema);
-  const doc = plain(random.chance(0.06) ? generator.brokenDoc() : generator.doc().toJSON()) as Json;
+  const sessions = session ? new SessionGenerator(generator) : null;
+  const lists = sessions?.onlyLists && random.chance(0.6) ? sessions.listDoc() : null;
+  const doc = plain(
+    lists?.toJSON() ?? (random.chance(0.06) ? generator.brokenDoc() : generator.doc().toJSON()),
+  ) as Json;
+  const refused = (thrown: unknown) => [{ error: (thrown as Error).name }];
+  const ops: Op[] = [];
+  const results: unknown[] = [];
+
+  if (sessions) {
+    let state;
+    let editor: Session;
+    try {
+      state = plain(sessions.setup(schema.nodeFromJSON(doc)));
+      editor = new Session(prosemirror, schema, doc, state);
+    } catch (thrown) {
+      return made(
+        { doc, ops, state: state ?? { time: 0, history: null, plugins: [] } },
+        refused(thrown),
+      );
+    }
+    const count = 1 + random.int(maxOps * 2);
+    for (let i = 0; i < count && editor.state.doc.content.size < 1200; i++) {
+      const op = plain(sessions.op(editor.state));
+      ops.push(op);
+      results.push(editor.run(op));
+    }
+    return made({ doc, ops, state }, results);
+  }
+
   let runner: Runner;
   try {
     runner = new Runner(prosemirror, schema, doc);
   } catch (thrown) {
-    const { name } = thrown as Error;
-    return {
-      seed,
-      schema: text,
-      input: JSON.stringify({ doc, ops: [] }),
-      expected: JSON.stringify([{ error: name }]),
-    };
+    return made({ doc, ops }, refused(thrown));
   }
-  const ops: Op[] = [];
-  const results: unknown[] = [];
   const count = 1 + random.int(maxOps);
   for (let i = 0; i < count; i++) {
     const op = plain(generator.op(runner.doc));
@@ -985,12 +1014,7 @@ export function generateCase(seed: number, maxOps = 8): Case {
     results.push(runner.run(op));
     if (runner.doc.content.size > 3000) break;
   }
-  return {
-    seed,
-    schema: text,
-    input: JSON.stringify({ doc, ops }),
-    expected: JSON.stringify(results),
-  };
+  return made({ doc, ops }, results);
 }
 
 function readSchemaTop(text: string): string {

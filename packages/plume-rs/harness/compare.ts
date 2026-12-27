@@ -1,6 +1,7 @@
 import { runCase } from "./engine";
 import type { Engine, Input } from "./engine";
 import type { Json, Op } from "./runner";
+import type { SessionSetup } from "./session";
 
 export type Mismatch = {
   // The first operation that differs, "schema" or "doc" when it does not get that far.
@@ -27,7 +28,7 @@ export function firstMismatch(ops: Op[], expected: string, actual: string): Mism
   return { op: "text", index: 0, expected, actual };
 }
 
-export type Failing = { schema: Json; doc: Json; ops: Op[] };
+export type Failing = { schema: Json; doc: Json; ops: Op[]; state?: SessionSetup };
 
 type Path = (string | number)[];
 type Container = { [key: string]: Json } & Json[];
@@ -58,6 +59,7 @@ function* smaller(failing: Failing): Generator<Failing> {
   };
   walk(failing.doc, ["doc"]);
   walk(failing.ops as Json, ["ops"]);
+  if (failing.state) walk(failing.state as Json, ["state"]);
 
   for (const path of paths) {
     const parent = path.slice(0, -1);
@@ -101,10 +103,10 @@ function* smaller(failing: Failing): Generator<Failing> {
 export function compareCase(
   reference: Engine,
   other: Engine,
-  { schema, doc, ops }: Failing,
+  { schema, doc, ops, state }: Failing,
 ): Mismatch | null {
   const spec = JSON.stringify(schema);
-  const input = JSON.stringify({ doc, ops } satisfies Input);
+  const input = JSON.stringify({ doc, ops, state } satisfies Input);
   return firstMismatch(ops, runCase(reference, spec, input), runCase(other, spec, input));
 }
 

@@ -1,6 +1,7 @@
 use std::fmt;
 use std::sync::Arc;
 
+use crate::children::Iter;
 use crate::content::ContentMatch;
 use crate::error::{Error, ErrorKind, Result};
 use crate::fragment::Fragment;
@@ -119,7 +120,7 @@ impl Node {
         self.content().maybe_child(index)
     }
 
-    pub fn children(&self) -> &[Node] {
+    pub fn children(&self) -> Iter<'_> {
         self.content().children()
     }
 
@@ -380,12 +381,9 @@ impl Node {
         if !two.is_some_and(ContentMatch::valid_end) {
             return Ok(false);
         }
-        for i in start..end {
-            if !self.node_type().allows_marks(replacement.child(i)?.marks()) {
-                return Ok(false);
-            }
-        }
-        Ok(true)
+        let count = end.saturating_sub(start);
+        let mut added = replacement.children_from(start).take(count);
+        Ok(added.all(|child| self.node_type().allows_marks(child.marks())))
     }
 
     pub fn can_replace_with(
@@ -431,7 +429,7 @@ impl Node {
                 names.join(",")
             )));
         }
-        self.children().iter().try_for_each(Node::check)
+        self.children().try_for_each(Node::check)
     }
 
     pub fn to_json(&self) -> Value {

@@ -1,18 +1,20 @@
-import { schema as lydieSchema } from "@lydie/markdown";
-import { hostedSchema } from "@lydie/markdown/hosted-schema";
-import type { Schema } from "prosemirror-model";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 
 import type { Random } from "./random";
 import type { SchemaJson } from "./runner";
 
-export function schemaToJson(schema: Schema): SchemaJson {
-  const nodes: SchemaJson["nodes"] = {};
-  const marks: SchemaJson["marks"] = {};
-  schema.spec.nodes.forEach((name, spec) => (nodes[name] = spec));
-  schema.spec.marks.forEach((name, spec) => (marks[name] = spec));
-  // Through text, which drops the functions (toDOM) that other engines have no use for.
-  return JSON.parse(JSON.stringify({ topNode: schema.topNodeType.name, nodes, marks }));
+const packages = join(import.meta.dir, "../..");
+
+// The schema in a Plume definition (packages/plume/SPEC.md), read as a file: Lydie's are fixtures
+// here, and gone once Plume has a repository of its own.
+function definitionSchema(file: string): SchemaJson | null {
+  const path = join(packages, file);
+  if (!existsSync(path)) return null;
+  return (JSON.parse(readFileSync(path, "utf8")) as { schema: SchemaJson }).schema;
 }
+
+const standard = definitionSchema("plume/definitions/standard.json")!;
 
 // prosemirror-test-builder's schema: prosemirror-schema-basic with the list nodes.
 const testSchema: SchemaJson = {
@@ -64,8 +66,9 @@ const { nodes, marks } = testSchema;
 // Variants the upstream tests make of it, and their own small schemas.
 export const namedSchemas: { [name: string]: SchemaJson } = {
   test: testSchema,
-  lydie: schemaToJson(lydieSchema),
-  hosted: schemaToJson(hostedSchema),
+  standard,
+  lydie: definitionSchema("plume-lydie/definitions/lydie.json") ?? standard,
+  hosted: definitionSchema("plume-lydie/definitions/hosted.json") ?? standard,
   linebreak: {
     nodes: {
       ...nodes,

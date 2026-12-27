@@ -157,11 +157,7 @@ impl ResolvedPos {
     pub fn pos_at_index(&self, index: usize, depth: i64) -> Result<i64> {
         let depth = self.resolve_depth(depth);
         let node = self.node(depth)?;
-        let mut pos = self.start(depth)?;
-        for i in 0..index {
-            pos += node.child(i)?.node_size();
-        }
-        Ok(pos)
+        Ok(self.start(depth)? + node.content().offset_of(index)?)
     }
 
     pub fn marks(&self) -> Marks {

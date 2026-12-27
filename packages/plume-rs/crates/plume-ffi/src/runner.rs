@@ -28,11 +28,11 @@ pub fn failure(error: &Error) -> Value {
     Value::object([("error", kind.name().into()), ("message", message)])
 }
 
-fn attempt(value: Result<Value>) -> Value {
+pub(crate) fn attempt(value: Result<Value>) -> Value {
     value.unwrap_or_else(|error| failure(&error))
 }
 
-fn list<T>(items: impl IntoIterator<Item = T>, json: impl FnMut(T) -> Value) -> Value {
+pub(crate) fn list<T>(items: impl IntoIterator<Item = T>, json: impl FnMut(T) -> Value) -> Value {
     Value::array(items.into_iter().map(json).collect())
 }
 
@@ -48,7 +48,7 @@ fn fragment_json(fragment: &Fragment) -> Value {
     list(fragment.children(), Node::to_json)
 }
 
-fn slice_json(slice: &Slice) -> Value {
+pub(crate) fn slice_json(slice: &Slice) -> Value {
     Value::array(vec![
         fragment_json(&slice.content),
         slice.open_start.into(),
@@ -115,11 +115,11 @@ fn pos_json(pos: &ResolvedPos) -> Result<Value> {
     ]))
 }
 
-fn map_json(map: &StepMap) -> Value {
+pub(crate) fn map_json(map: &StepMap) -> Value {
     Value::array(vec![map.is_inverted().into(), map.ranges_json()])
 }
 
-fn shared(before: &Node, after: &Node) -> Value {
+pub(crate) fn shared(before: &Node, after: &Node) -> Value {
     let mut known = HashMap::new();
     before.descendants(|node, pos, _, _| {
         known.entry(node.id()).or_insert(pos);
@@ -173,7 +173,7 @@ fn text_arg(value: &Value) -> Option<&[u16]> {
     value.as_str().map(|text| &text[..])
 }
 
-fn flag(value: &Value) -> bool {
+pub(crate) fn flag(value: &Value) -> bool {
     value.truthy()
 }
 
