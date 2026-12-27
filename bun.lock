@@ -175,6 +175,7 @@
         "@lydie/plugin-settings": "workspace:*",
         "@lydie/plugin-sharing": "workspace:*",
         "@lydie/plugin-slash-menu": "workspace:*",
+        "@lydie/plugin-tasks": "workspace:*",
         "@lydie/plugin-team": "workspace:*",
         "@lydie/plugin-templates": "workspace:*",
         "@lydie/plugin-threads": "workspace:*",
@@ -1056,6 +1057,24 @@
         "react": "catalog:",
       },
     },
+    "plugins/tasks": {
+      "name": "@lydie/plugin-tasks",
+      "version": "0.0.0",
+      "dependencies": {
+        "@lydie/plugin-api": "workspace:*",
+      },
+      "devDependencies": {
+        "@testing-library/react": "catalog:",
+        "@types/bun": "catalog:",
+        "@types/react": "catalog:",
+        "@types/react-dom": "catalog:",
+        "react": "catalog:",
+        "react-dom": "catalog:",
+      },
+      "peerDependencies": {
+        "react": "catalog:",
+      },
+    },
     "plugins/team": {
       "name": "@lydie/plugin-team",
       "version": "0.0.0",
@@ -1618,6 +1637,8 @@
     "@lydie/plugin-sharing": ["@lydie/plugin-sharing@workspace:plugins/sharing"],
 
     "@lydie/plugin-slash-menu": ["@lydie/plugin-slash-menu@workspace:plugins/slash-menu"],
+
+    "@lydie/plugin-tasks": ["@lydie/plugin-tasks@workspace:plugins/tasks"],
 
     "@lydie/plugin-team": ["@lydie/plugin-team@workspace:plugins/team"],
 
