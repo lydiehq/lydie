@@ -68,7 +68,7 @@ mac?, editable?, focused? (false) }` → `{ id, ...snapshot, ...output }`.
 - `setFocused(id, focused)`: a caret is published only while editing. `tick(id, now?)`: every 10
   seconds or so; it renews this client's presence, which others drop after 30.
 - `state(id, vector?)`, `stateVector(id)`: for resyncing. `checkYjs(config)` → `{ ok }` or
-  `{ ok: false, reason }`; `openYjs` checks by itself. `close(id)` → the last output, with the
+  `{ ok: false, reason }`; `openYjs` makes the same check itself, so an app need not ask first. `close(id)` → the last output, with the
   awareness update that says this person left.
 - `changes(id)` is null for these pages: the server makes their Markdown.
 

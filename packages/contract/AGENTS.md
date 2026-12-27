@@ -195,6 +195,9 @@ plus `syntax` (`wikilink`/`markdown`). `@lydie/store` reads old rows correctly.
 - Ids derived by hashing (`starterId`, bridge-fs `deriveId`) hash the workspace id in its ULID
   spelling (`hashSpelling`), so they are the ids they were before the change.
 
+`recordOpen` and `jumpList` (`src/recents.ts`) keep the pages opened on a device and make "Jump back
+in" of them.
+
 `hasContent` and `trashQuestion` (`src/trash-rule.ts`) say whether an app asks before a page goes to
 the trash, and in what words.
 

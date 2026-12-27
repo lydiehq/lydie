@@ -481,6 +481,28 @@ describe("collab provider", () => {
     open();
   });
 
+  test("a stored update whose beginning never arrived is not a copy of the page", async () => {
+    const s = await server();
+    const writer = client(s, "alice").open("half-doc");
+    await writer.loaded;
+    writer.ydoc.getText("body").insert(0, "the beginning");
+    const before = Y.encodeStateVector(writer.ydoc);
+    writer.ydoc.getText("body").insert(13, ", the end");
+    await writer.whenSynced();
+    const persistence = createMemoryYjsPersistence();
+    await persistence.append("half-doc", Y.encodeStateAsUpdate(writer.ydoc, before));
+
+    let open!: () => void;
+    const gated = new Promise<void>((resolve) => (open = resolve));
+    const doc = client(s, "bob", persistence, undefined, () => gated).open("half-doc");
+    await doc.loaded;
+    expect(text(doc)).toBe("");
+    expect(doc.hasBody()).toBe(false);
+    open();
+    await doc.body;
+    expect(text(doc)).toBe("the beginning, the end");
+  });
+
   test("handles share one Y.Doc; the connection closes after the last release", async () => {
     const s = await server();
     const collab = client(s, "alice");

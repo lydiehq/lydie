@@ -85,6 +85,8 @@ StoreStatus = { sync: "local-only" | "offline" | "connecting" | "syncing" | "syn
   pendingOperations, pendingUploads, conflicts, lastSyncedAt, error }   // counts 0 in local mode
 
 queries.listTree(ws, { rootId?, includeDeleted?, expanded? }) | children(ws, parentId) (+ childCount) |
+  firstChildren(ws, parentId, { limit, space? }) (one level or sidebar section, cut off: the phone's Home) |
+  documentsById(ids) | paths(ids) (each page and what is above it, for breadcrumbs) |
   getDoc(id) | recent(ws, { limit? }) (live documents by updated_at, newest first; default 20) | backlinks(id) | blockBacklinks(id, blockId) | unresolvedLinks(ws) |
   pagesWithValue(ws, key, value) (live pages whose `key` is the value or holds it, rows of a collection
   owning `key` left out; read from `doc_props`; also the runtime port `docs.withPropertyValue`) |

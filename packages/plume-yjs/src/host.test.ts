@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
+import { afterEach, describe, expect, setSystemTime, spyOn, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -21,6 +21,7 @@ import {
 } from "../test/exchange";
 import { HeadlessEditor } from "../test/tiptap";
 import { decodeBase64, encodeBase64 } from "./base64";
+import { YBinding } from "./binding";
 import { createCollabHost } from "./host";
 import type { YjsCheck, YjsConfig, YjsOutput } from "./host";
 
@@ -338,6 +339,28 @@ const UNSUPPORTED: [name: string, make: () => Y.XmlElement | Y.XmlText, reason: 
   ],
   ["text outside any block", () => new Y.XmlText("loose"), /outside any block/],
 ];
+
+test("a page that reading it changes opens read-only, as the check says", () => {
+  const app = markdown("before\n\nafter\n");
+  const { initialDoc } = YBinding.prototype;
+  const spy = spyOn(YBinding.prototype, "initialDoc").mockImplementation(function (
+    this: YBinding,
+    schema,
+  ) {
+    this.type.delete(1, 1);
+    return initialDoc.call(this, schema);
+  });
+  try {
+    const { host, opened, sent } = open(app, { user: { name: "Lars" } });
+    const state = encodeBase64(Y.encodeStateAsUpdate(app));
+    const reason = "reading the page changed it";
+    expect(opened).toMatchObject({ editable: false, reason, yjs: [] });
+    expect(JSON.parse(host.checkYjs(JSON.stringify({ state })))).toEqual({ ok: false, reason });
+    expect(sent).toEqual([]);
+  } finally {
+    spy.mockRestore();
+  }
+});
 
 describe("content the schema has no place for", () => {
   test.each(UNSUPPORTED)(

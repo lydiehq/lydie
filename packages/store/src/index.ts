@@ -49,7 +49,14 @@ export {
   unlinkedMentions,
   unresolvedLinks,
 } from "./queries.ts";
-export type { DatabaseSummary, Guard, StoreQuery, TreeOptions } from "./queries.ts";
+export type {
+  DatabaseSummary,
+  Guard,
+  PathEntry,
+  Space,
+  StoreQuery,
+  TreeOptions,
+} from "./queries.ts";
 export type { DocWithBody } from "./rows.ts";
 export { DERIVED_TABLES } from "./derived.ts";
 export {

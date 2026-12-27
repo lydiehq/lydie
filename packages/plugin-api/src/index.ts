@@ -31,6 +31,7 @@ export * from "./paths.ts";
 export * from "./entities.ts";
 export * from "./routes.ts";
 export * from "./placement.ts";
+export * from "./recents.ts";
 export * from "./trash.ts";
 export * from "./document-menu.ts";
 export * from "./actors.ts";

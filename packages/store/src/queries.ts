@@ -200,6 +200,59 @@ const childEntriesSelect = `
   FROM documents d
   WHERE d.workspace_id = ? AND d.parent_id IS ? AND (? OR d.deleted_at IS NULL)`;
 
+// The top-level pages of a hosted workspace that stand in one section of a person's sidebar.
+export type Space =
+  | { teamspaceId: string }
+  // Also pages in no space yet: made on this device, and not on the server.
+  | { privateOf: string }
+  // In a teamspace the person is not in, or another person's private page.
+  | { sharedWith: string };
+
+function spaceFilter(space: Space): { sql: string; parameters: string[] } {
+  if ("teamspaceId" in space) return { sql: "d.teamspace_id = ?", parameters: [space.teamspaceId] };
+  if ("privateOf" in space)
+    return {
+      sql: "d.teamspace_id IS NULL AND (d.private_owner_id IS NULL OR d.private_owner_id = ?)",
+      parameters: [space.privateOf],
+    };
+  return {
+    // NULL is not in an empty list, so the first test has to say it.
+    sql: `(d.teamspace_id IS NULL AND d.private_owner_id <> ?) OR (d.teamspace_id IS NOT NULL
+          AND d.teamspace_id NOT IN (
+            SELECT m.teamspace_id FROM teamspace_members m JOIN teamspaces t ON t.id = m.teamspace_id
+            WHERE m.user_id = ?))`,
+    parameters: [space.sharedWith, space.sharedWith],
+  };
+}
+
+// The first `limit` of a level: neither the rows, their child counts nor the guard read the rest.
+export function firstChildren(
+  workspaceId: string,
+  parentId: string | null,
+  options: { limit: number; space?: Space },
+): StoreQuery<ChildEntry> {
+  const space = options.space && spaceFilter(options.space);
+  const first = `SELECT d.id FROM documents d
+    WHERE d.workspace_id = ? AND d.parent_id IS ? AND d.deleted_at IS NULL${space ? ` AND (${space.sql})` : ""}
+    ORDER BY d.sort_key, d.id LIMIT ?`;
+  const parameters = [workspaceId, parentId, ...(space?.parameters ?? []), options.limit];
+  return {
+    name: "firstChildren",
+    sql: `
+  SELECT ${documentColumns("d")}, ${SPACE_COLUMNS},
+         (SELECT count(*) FROM documents c WHERE c.parent_id = d.id AND c.deleted_at IS NULL) AS child_count
+  FROM documents d WHERE d.id IN (${first})
+  ORDER BY d.sort_key, d.id`,
+    parameters,
+    map: toChildEntry,
+    key: (e) => e.id,
+    guard: parentVersions(`parent_id = coalesce(?, '') OR parent_id IN (${first})`, [
+      parentId,
+      ...parameters,
+    ]),
+  };
+}
+
 export const childEntriesSql = `${childEntriesSelect}
   ORDER BY d.sort_key, d.id`;
 
@@ -257,6 +310,70 @@ export function getDoc(
     guard: docGuard(id, withBody),
     // The body by its version (a hash of the Markdown), not by serialising the whole text.
     content: (r) => `${JSON.stringify(r.document)}\u0000${r.body?.version ?? ""}`,
+  };
+}
+
+// These documents, in no order, trashed ones included. One query however many are asked for.
+export function documentsById(ids: readonly string[]): StoreQuery<Document> {
+  const list = JSON.stringify(ids);
+  return {
+    name: "documentsById",
+    sql: `SELECT ${DOCUMENT_COLUMNS} FROM documents WHERE id IN (SELECT value FROM json_each(?))`,
+    parameters: [list],
+    map: toDocument,
+    key: (d) => d.id,
+    guard: {
+      sql: `SELECT count(*) || ':' || total(version) FROM doc_versions
+            WHERE id IN (SELECT value FROM json_each(?))`,
+      parameters: [list],
+      tables: ["documents"],
+    },
+  };
+}
+
+// One page on the way up from page `of`: itself (`up` 0), its parent (1), and so on.
+export type PathEntry = {
+  of: string;
+  up: number;
+  id: string;
+  title: string;
+  properties: Document["properties"];
+  deletedAt: string | null;
+  collection: boolean;
+  teamspaceId: string | null;
+  privateOwnerId: string | null;
+};
+
+// Where pages are, for breadcrumbs. A path ends early at a page this person cannot see.
+export function paths(ids: readonly string[]): StoreQuery<PathEntry> {
+  return {
+    name: "paths",
+    sql: `WITH RECURSIVE path(of, id, up) AS (
+            SELECT value, value, 0 FROM json_each(?)
+            UNION ALL
+            SELECT p.of, d.parent_id, p.up + 1 FROM path p JOIN documents d ON d.id = p.id
+            WHERE d.parent_id IS NOT NULL AND p.up < 100
+          )
+          SELECT p.of AS "of", p.up AS up, ${documentColumns("d")}, ${SPACE_COLUMNS},
+                 EXISTS (SELECT 1 FROM databases x WHERE x.id = d.id AND x.deleted_at IS NULL) AS collection
+          FROM path p JOIN documents d ON d.id = p.id
+          ORDER BY p.of, p.up`,
+    parameters: [JSON.stringify(ids)],
+    map: (row) => {
+      const { id, title, properties, deletedAt } = toDocument(row);
+      return {
+        of: String(row.of),
+        up: Number(row.up),
+        id,
+        title,
+        properties,
+        deletedAt,
+        collection: Boolean(row.collection),
+        teamspaceId: (row.teamspace_id as string | null) ?? null,
+        privateOwnerId: (row.private_owner_id as string | null) ?? null,
+      };
+    },
+    key: (entry) => `${entry.of}:${entry.up}`,
   };
 }
 
@@ -815,6 +932,9 @@ export function publicAccess(documentId: string): StoreQuery<PublicAccess> {
 export const queries = {
   listTree,
   children,
+  firstChildren,
+  documentsById,
+  paths,
   getDoc,
   recent,
   pagesWithValue,

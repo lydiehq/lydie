@@ -616,7 +616,9 @@ export function createCollab(options: CollabOptions): Collab {
           },
           FROM_DISK,
         );
-        entry.gotBody();
+        // An update that builds on one this device never got shows nothing: that is no copy.
+        const { clients, pendingStructs } = ydoc.store;
+        if (clients.size > 0 || pendingStructs === null) entry.gotBody();
       }
       entry.lifecycle = "open";
       refresh(entry);

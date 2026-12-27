@@ -14,6 +14,7 @@ export * from "./ids.ts";
 export * from "./layout.ts";
 export * from "./quote.ts";
 export * from "./secrets.ts";
+export * from "./recents.ts";
 export * from "./slug.ts";
 export * from "./spaces.ts";
 export * from "./templates.ts";

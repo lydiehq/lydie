@@ -51,6 +51,7 @@ export type YjsOutput = {
 };
 
 const REMOTE = Symbol("from the embedder");
+const CHANGED = "reading the page changed it";
 
 type Page = {
   doc: Y.Doc;
@@ -119,7 +120,8 @@ export function createCollabHost(own: { schema: Schema; preset: Preset }) {
     onAwareness: null as Listener | null,
 
     // Opens a page from its Yjs state: `{ id, ...snapshot }` and `YjsOutput`. A page that holds
-    // something the schema has no place for opens read-only, with the `reason`.
+    // something the schema has no place for, or that reading it changed, opens read-only, with the
+    // `reason`.
     openYjs(json: string): string {
       requireRandom();
       const config = JSON.parse(json) as YjsConfig;
@@ -127,6 +129,8 @@ export function createCollabHost(own: { schema: Schema; preset: Preset }) {
       const awareness = new ReplicaAwareness(doc.clientID);
       let reason: string | null = null;
       let held: Page | null = null;
+      const changed = () => (reason ??= CHANGED);
+      doc.on("update", changed);
       const { session, binding } = collaborate(
         { ...preset, schema, mac: config.mac, editable: config.editable },
         fragment,
@@ -143,6 +147,7 @@ export function createCollabHost(own: { schema: Schema; preset: Preset }) {
           },
         },
       );
+      doc.off("update", changed);
       if (reason) session.setEditable(false);
       held = { doc, session, binding, awareness, updates: [], reason };
       const { updates } = held;
@@ -161,9 +166,9 @@ export function createCollabHost(own: { schema: Schema; preset: Preset }) {
       const before = Y.encodeStateVector(doc).length;
       let reason: string | null = null;
       const binding = new YBinding(fragment, { onUnsupported: (found) => (reason ??= found) });
-      doc.on("update", () => (reason ??= "reading the page changed it"));
+      doc.on("update", () => (reason ??= CHANGED));
       binding.initialDoc(schema);
-      if (Y.encodeStateVector(doc).length !== before) reason ??= "reading the page changed it";
+      if (Y.encodeStateVector(doc).length !== before) reason ??= CHANGED;
       const check: YjsCheck = reason === null ? { ok: true } : { ok: false, reason };
       doc.destroy();
       return JSON.stringify(check);
