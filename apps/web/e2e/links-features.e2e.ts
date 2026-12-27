@@ -1294,6 +1294,21 @@ describe("page icons and quick capture", () => {
       .filter({ hasText: "Rocket" })
       .locator("[data-page-icon='doodle:spiral:blue'] svg[data-doodle=spiral]")
       .waitFor();
+    // From the open tab's icon. Backspace in the search is the picker's, not the tab's (which
+    // closes on it).
+    await picker.waitFor({ state: "hidden" });
+    await tabs(page)
+      .filter({ hasText: "Rocket" })
+      .getByRole("button", { name: "Change icon" })
+      .click();
+    const tabSearch = picker.getByRole("searchbox", { name: "Search icons" });
+    await tabSearch.pressSequentially("pizzaa");
+    await tabSearch.press("Backspace");
+    await picker.getByRole("option", { name: "Pizza", exact: true }).first().click();
+    await tabs(page)
+      .filter({ hasText: "Rocket" })
+      .locator("[data-page-icon^='mingcute:pizza']")
+      .waitFor();
     // From the row's menu in the tree, for a page that is not the open one: the same picker beside
     // the menu. A pick closes both.
     await treeItem(page, "Mission").click({ button: "right" });

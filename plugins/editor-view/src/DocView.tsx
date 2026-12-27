@@ -1,7 +1,6 @@
 import {
   atTop,
   ContributionBoundary,
-  DocIcon,
   docIdOf,
   docPath,
   DOCUMENT_PINNED_X,
@@ -67,6 +66,7 @@ import { FindBar } from "./FindBar.tsx";
 import { PageMenu, shownFullWidth } from "./PageMenu.tsx";
 import { rankSlash, recordSlashUse } from "./slash-ranking.ts";
 import type { SlashRecents } from "./slash-ranking.ts";
+import { TabIcon } from "./TabIcon.tsx";
 import { clearTitleDraft, setTitleDraft, useTitleDraft } from "./title-drafts.ts";
 
 const SAVE_DELAY = 400;
@@ -85,10 +85,19 @@ export function DocTabTitle({ path }: { path: string }) {
   const icon = useQuerySelect("doc.get", id ? { id } : null, (s) =>
     pageIconOf(s.data[0]?.document.properties),
   );
+  // Undefined until the document is here: only a document that exists takes an icon.
+  const parentId = useQuerySelect(
+    "doc.get",
+    id ? { id } : null,
+    (s) => s.data[0]?.document.parentId,
+  );
   // The page's own icon, else the document or database icon (as in the sidebar).
   return (
     <>
-      <DocIcon id={id} properties={icon ? { icon } : null} className="size-4" />
+      <TabIcon
+        doc={id && parentId !== undefined ? { id, title: stored, parentId } : null}
+        icon={icon}
+      />
       <span className="truncate">{title}</span>
     </>
   );
