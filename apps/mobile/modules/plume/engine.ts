@@ -5,12 +5,12 @@
 // `PLUME_TABLES` (a `bun build --define`) chooses how tables reach the view: "grid" (cells as
 // blocks, edited in place) unless it is "object" (one read-only object, cells edited in a sheet).
 import { schema } from "@lydie/markdown";
-import { createHost, lydiePreset } from "@lydie/plume";
-import { htmlClipboard } from "@lydie/plume/html";
+import { createHost } from "@lydie/plume";
+import { lydieClipboard, lydiePreset } from "@lydie/plume-lydie";
 
 declare const PLUME_TABLES: string | undefined;
 const tables = typeof PLUME_TABLES === "string" && PLUME_TABLES === "object" ? "object" : "grid";
 
-const preset = { ...lydiePreset(schema, { mac: true, tables }), ...htmlClipboard(schema) };
+const preset = { ...lydiePreset(schema, { mac: true, tables }), ...lydieClipboard(schema) };
 
 (globalThis as { Plume?: unknown }).Plume = createHost({ schema, preset });

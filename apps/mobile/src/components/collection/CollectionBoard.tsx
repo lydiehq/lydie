@@ -1,19 +1,10 @@
 import type {
-  DatabaseDefinition,
-  DatabaseProperty,
-  DatabaseView,
-  GroupKey,
-  ViewGroup,
-  ViewRow,
-} from "@lydie/contract";
-import { isSheet } from "@lydie/contract";
-import { groupLabel, optionFor } from "@lydie/contract/collection";
-import type { ViewParams } from "@lydie/contract/collection";
-import * as Haptics from "expo-haptics";
-import { useRouter } from "expo-router";
+  CollectionBoardColumn,
+  CollectionCard as CardState,
+  CollectionCover,
+} from "@lydie/contract/screens";
 import { useHeaderHeight } from "expo-router/react-navigation";
-import { useEffect, useRef, useState } from "react";
-import type { ReactNode } from "react";
+import { useEffect, useRef } from "react";
 import {
   Animated,
   FlatList,
@@ -26,75 +17,37 @@ import {
   View,
 } from "react-native";
 
-import { alertFailure } from "@/components/alert-failure";
 import { BackEdge } from "@/components/collection/BackEdge";
+import type { BodyProps } from "@/components/collection/body-props";
 import { CardFace, CollectionCard } from "@/components/collection/CollectionCard";
 import { EmptyView } from "@/components/collection/EmptyView";
 import { GroupHeader } from "@/components/collection/GroupHeader";
 import { NewPageRow } from "@/components/collection/NewPageRow";
 import { useCardDrag } from "@/components/collection/use-card-drag";
 import type { Drag } from "@/components/collection/use-card-drag";
-import { usePrefetchRows } from "@/components/collection/use-prefetch-rows";
 import { Waiting, WaitingBar, WaitingGroup } from "@/components/collection/Waiting";
-import { useOpenPage } from "@/components/use-open-page";
-import { listParams, listProperties, moveRow, takesPages } from "@/core/collection";
-import { cardCover } from "@/core/collection-cover";
-import type { CardCover } from "@/core/collection-cover";
-import { dropMove, withMoved } from "@/core/collection-drag";
-import type { BoardColumn, DropPlace, Moved } from "@/core/collection-drag";
-import { useAsking, useNames, useViewWindow } from "@/core/collection-hooks";
+import type { DropPlace } from "@/core/collection-drag";
 import { boardColumn, cardsOnScreen, columnAt } from "@/core/collection-layout";
 import type { CardPlace } from "@/core/collection-layout";
 import { collectionProbeHooks } from "@/core/collection-probe-hooks";
-import type { Names } from "@/core/collection-row";
-import type { PageKind } from "@/core/page-kind";
-import { useCore } from "@/core/react";
 import { useTheme } from "@/theme";
 
 const SIDE = 16;
 const GAP = 10;
 const CARD_GAP = 8;
 const CARD_INSET = 8;
-const SETTLE_MS = 1000;
-// Cards are drawn all at once, since the page scrolls as one: so many, then as many more.
-const PAGE = 25;
-// The most one query returns.
-const MOST = 1000;
 
-type Props = {
-  definition: DatabaseDefinition;
-  view: DatabaseView;
-  edited: boolean;
-  head: ReactNode;
-  search: string;
-  readOnly: boolean;
-  onAdd?: (group?: GroupKey) => void;
-  onScrolled: (offset: number) => void;
-};
+// By card id: where each card of a column is in it.
+type Places = Map<string, CardPlace>;
 
-export function CollectionBoard(props: Props) {
-  const { definition, view, edited, head, search, readOnly, onAdd, onScrolled } = props;
+export function CollectionBoard(props: BodyProps<"board">) {
+  const { body, viewId, menu, head, dispatch, onScrolled } = props;
   const { width, fontScale } = useWindowDimensions();
   const { colors } = useTheme();
-  const router = useRouter();
-  const names = useNames();
-  // The columns reached so far, and the one after: these are read, and stay, so the page does not
-  // get shorter under someone who swipes back.
-  const [reached, setReached] = useState(1);
-  const core = useCore();
-  const cover = cardCover(definition, view, core.hosted !== null);
-  const params = listParams(definition, view, useAsking(), search);
-  const { groups, isLoading, error } = useViewWindow({
-    ...params,
-    window: { offset: 0, limit: 0 },
-  });
-  const properties = listProperties(definition, view);
-  const grouping = definition.properties.find((p) => p.id === view.config.groupBy?.propertyId);
-  const movable = !readOnly && takesPages(grouping);
+  const { columns, cover, canMove } = body;
   const column = boardColumn(width);
   const step = column + GAP;
 
-  const onRows = usePrefetchRows(definition);
   // On iOS the screen starts under the bar, scrolled up by its height.
   const header = useHeaderHeight();
   const scroll = useRef({
@@ -104,71 +57,44 @@ export function CollectionBoard(props: Props) {
     content: 0,
     boardTop: 0,
   });
-  const cards = useRef(new Map<number, Cards>());
+  const placed = useRef(new Map<string, Places>());
   // The column in front, then the one at its side.
   const look = () => {
     const { left, top, height, boardTop } = scroll.current;
     const front = Math.max(0, Math.round(left / step));
-    onRows(
-      [front, front + 1].flatMap((index) => {
-        const column = cards.current.get(index);
-        if (!column) return [];
-        const ids = column.rows.map((row) => row.id);
-        return cardsOnScreen(ids, column.places, top - boardTop, height);
-      }),
-    );
+    const ids = [front, front + 1].flatMap((index) => {
+      const column = columns[index];
+      const places = column && placed.current.get(column.id);
+      if (!places) return [];
+      const cards = column.cards.map((card) => card.id);
+      return cardsOnScreen(cards, places, top - boardTop, height);
+    });
+    dispatch({ type: "showCards", ids });
   };
-  const onCards = (index: number, column: Cards) => {
-    cards.current.set(index, column);
+  useEffect(look);
+  const onPlaced = (id: string, places: Places) => {
+    placed.current.set(id, places);
     look();
   };
 
   const frame = useRef<View>(null);
   const board = useRef<View>(null);
   const pageScroll = useRef<ScrollView>(null);
-  const columnScroll = useRef<FlatList<ViewGroup>>(null);
-  const [moved, setMoved] = useState<ReadonlyMap<string, Moved>>(new Map());
-  const manual = view.config.sorts.length === 0;
-  const boardColumns = (): BoardColumn[] =>
-    groups.map(({ key }, index) => {
-      const column = cards.current.get(index);
-      return {
-        key,
-        cards: (column?.rows ?? []).flatMap((row) => {
-          const place = column?.places.get(row.id);
-          return place ? [{ row, ...place }] : [];
-        }),
-      };
-    });
-  const drop = (drag: Drag) => {
-    const change = dropMove(boardColumns(), drag, drag.place, manual);
-    if (!change) return;
-    const painted: Moved = {
-      row: drag.row,
-      from: drag.from,
-      to: change.group === undefined ? drag.from : change.group,
-      beforeId: change.beforeId ?? null,
-    };
-    const settle = () =>
-      setMoved((now) => {
-        // Moved again meanwhile: that has its own.
-        if (now.get(drag.row.id) !== painted) return now;
-        const next = new Map(now);
-        next.delete(drag.row.id);
-        return next;
-      });
-    setMoved((now) => new Map(now).set(drag.row.id, painted));
-    moveRow(core, definition, { view, edited }, change).then(
-      // Each column reads again after the write, in no set order.
-      () => setTimeout(settle, SETTLE_MS),
-      (error: unknown) => {
-        settle();
-        alertFailure("Could not move the page")(error);
-      },
-    );
+  const columnScroll = useRef<FlatList<CollectionBoardColumn>>(null);
+  const boardColumns = () =>
+    columns.map(({ id, cards }) => ({
+      key: id,
+      cards: cards.flatMap((card) => {
+        const place = placed.current.get(id)?.get(card.id);
+        return place ? [{ row: card, ...place }] : [];
+      }),
+    }));
+  const drop = (card: string, from: string, { index, at }: Pick<DropPlace, "index" | "at">) => {
+    const to = columns[index];
+    if (to) dispatch({ type: "dropCard", card, from, to: to.id, index: at });
   };
   const { drag, position, handlers } = useCardDrag({
-    enabled: movable,
+    enabled: canMove,
     step,
     gap: CARD_GAP,
     side: SIDE,
@@ -178,7 +104,7 @@ export function CollectionBoard(props: Props) {
     left: () => scroll.current.left,
     turn(by) {
       const front = Math.round(scroll.current.left / step) + by;
-      if (front < 0 || front >= groups.length) return;
+      if (front < 0 || front >= columns.length) return;
       columnScroll.current?.scrollToOffset({ offset: front * step, animated: true });
     },
     scroll(by) {
@@ -188,26 +114,15 @@ export function CollectionBoard(props: Props) {
       const next = Math.max(to, Platform.OS === "ios" ? -header : 0);
       if (next !== top) pageScroll.current?.scrollTo({ y: next, animated: false });
     },
-    onDrop: drop,
+    onDrop: ({ row, from, place }: Drag) => drop(row.id, from, place),
   });
 
-  const move = (row: ViewRow, from: GroupKey) => {
-    void Haptics.selectionAsync();
-    router.push({
-      pathname: "/move",
-      params: {
-        collection: definition.database.id,
-        view: view.id,
-        row: row.id,
-        from: JSON.stringify(from),
-      },
-    });
-  };
+  const move = (card: string, from: string) => dispatch({ type: "chooseColumn", card, from });
   useEffect(() => {
     collectionProbeHooks()?.board({
-      viewId: view.id,
-      move,
-      drop: (row, from, index, at) => drop({ row, from, place: { index, at, line: null } }),
+      viewId,
+      move: ({ id }, from) => move(id, JSON.stringify(from)),
+      drop: ({ id }, from, index, at) => drop(id, JSON.stringify(from), { index, at }),
     });
   });
 
@@ -234,10 +149,10 @@ export function CollectionBoard(props: Props) {
         }}
       >
         {head}
-        {groups.length === 0 && !isLoading ? (
-          <EmptyView error={error} search={search} edited={edited} />
+        {body.phase === "empty" || body.phase === "failed" ? (
+          <EmptyView message={body.message} />
         ) : null}
-        {groups.length === 0 && isLoading ? (
+        {body.phase === "loading" ? (
           <Waiting>
             <View style={styles.waiting}>
               {[3, 2].map((count) => (
@@ -246,7 +161,7 @@ export function CollectionBoard(props: Props) {
                   style={[styles.column, { width: column, backgroundColor: colors.sunken }]}
                 >
                   <WaitingGroup height={headerHeight(fontScale)} inset={12} />
-                  <WaitingCards count={count} lines={properties.length} cover={cover} />
+                  <WaitingCards count={count} lines={body.lineCount} cover={cover} />
                 </View>
               ))}
             </View>
@@ -263,9 +178,9 @@ export function CollectionBoard(props: Props) {
           <FlatList
             ref={columnScroll}
             horizontal
-            data={groups}
-            extraData={[reached, moved, drag]}
-            keyExtractor={(group) => JSON.stringify(group.key)}
+            data={columns}
+            extraData={[body, drag]}
+            keyExtractor={({ id }) => id}
             getItemLayout={(_, index) => ({ index, length: step, offset: SIDE + step * index })}
             snapToInterval={step}
             decelerationRate="fast"
@@ -278,29 +193,23 @@ export function CollectionBoard(props: Props) {
             onScroll={({ nativeEvent }) => {
               scroll.current.left = nativeEvent.contentOffset.x;
               look();
-              const next = columnAt(nativeEvent.contentOffset.x, step) + 1;
-              setReached((now) => Math.max(now, next));
+              dispatch({ type: "showColumns", last: columnAt(nativeEvent.contentOffset.x, step) });
             }}
             renderItem={({ item, index }) => (
               <View style={{ width: step }}>
                 <View style={{ width: column }}>
                   <Column
-                    group={item}
-                    index={index}
-                    read={index <= reached}
-                    params={params}
-                    property={grouping}
-                    properties={properties}
-                    names={names}
+                    column={item}
+                    lineCount={body.lineCount}
+                    groupName={body.groupName}
                     cover={cover}
-                    moved={moved}
                     drop={drag?.place.index === index ? drag.place : null}
-                    lifted={drag?.from === item.key ? drag.row.id : null}
-                    tinted={view.config.layout.colorColumns === true}
-                    onCards={onCards}
-                    onAdd={movable ? onAdd : undefined}
-                    onMove={movable ? move : undefined}
-                    menu={isSheet(definition.database.config) ? "record" : "row"}
+                    lifted={drag?.from === item.id ? drag.row.id : null}
+                    canMove={canMove}
+                    onPlaced={onPlaced}
+                    onMove={move}
+                    dispatch={dispatch}
+                    menu={menu}
                   />
                 </View>
               </View>
@@ -320,105 +229,78 @@ export function CollectionBoard(props: Props) {
             },
           ]}
         >
-          <CardFace row={drag.row} properties={properties} names={names} cover={cover} />
+          <CardFace card={drag.row} cover={cover} />
         </Animated.View>
       ) : null}
     </View>
   );
 }
 
-// A column's pages, and where their cards are in it.
-type Cards = { rows: readonly ViewRow[]; places: Map<string, CardPlace> };
-
 const headerHeight = (fontScale: number) => Math.round(44 * Math.max(1, fontScale));
 
-type ColumnProps = {
-  group: ViewGroup;
-  index: number;
-  onCards: (index: number, cards: Cards) => void;
-  read: boolean;
-  params: ViewParams;
-  property: DatabaseProperty | undefined;
-  properties: readonly DatabaseProperty[];
-  names: Names;
-  cover: CardCover | null;
-  // Cards painted where they were dropped.
-  moved: ReadonlyMap<string, Moved>;
+type ColumnProps = Pick<BodyProps<"board">, "dispatch" | "menu"> & {
+  column: CollectionBoardColumn;
+  lineCount: number;
+  groupName: string;
+  cover: CollectionCover | null;
   // Where the card under the finger would land in this column.
   drop: DropPlace | null;
   // The card of this column that is under the finger.
   lifted: string | null;
-  // On its option's colour.
-  tinted: boolean;
-  onAdd?: (group: GroupKey) => void;
-  onMove?: (row: ViewRow, from: GroupKey) => void;
-  menu: PageKind;
+  canMove: boolean;
+  onPlaced: (id: string, places: Places) => void;
+  onMove: (card: string, from: string) => void;
 };
 
 function Column(props: ColumnProps) {
-  const { group, index, read, params, property, properties, names, tinted } = props;
-  const { cover, moved, drop, lifted, onCards, onAdd, onMove, menu } = props;
+  const { column, lineCount, groupName, cover, drop, lifted, canMove, onPlaced, onMove } = props;
+  const { dispatch, menu } = props;
+  const { id, label, color, tinted, count, phase, cards, more } = column;
   const { colors, options, marks } = useTheme();
   const { fontScale } = useWindowDimensions();
-  const { prepare, open } = useOpenPage();
-  const [limit, setLimit] = useState(PAGE);
-  const { key, count } = group;
-  const { rows: found, isLoading } = useViewWindow(
-    read ? { ...params, window: { offset: 0, limit, group: key } } : null,
-  );
-  const rows = withMoved(found, key, moved.values());
   useEffect(() => {
-    if (!isLoading) collectionProbeHooks()?.column({ key, rows });
-  }, [key, rows, isLoading]);
-  const places = useRef(new Map<string, CardPlace>());
+    if (phase === "ready")
+      collectionProbeHooks()?.column({ key: JSON.parse(id) as string | null, rows: cards });
+  }, [id, cards, phase]);
+  const places = useRef<Places>(new Map());
   const header = headerHeight(fontScale);
-  const report = () => onCards(index, { rows, places: places.current });
-  useEffect(report);
-  const option = tinted && property && key !== null ? optionFor(property, key) : null;
-  const label = groupLabel(key, property);
+  const add = () => dispatch({ type: "newPage", section: id });
+  const regroup = {
+    // "Move to…" is the page's own, to another place in the tree.
+    title: `Change ${groupName}…`,
+    icon: "rectangle.split.3x1" as const,
+    onPress: (card: CardState) => onMove(card.id, id),
+  };
   return (
     <View
       style={[
         styles.column,
-        { backgroundColor: option ? options[option.color].fill : colors.sunken },
+        { backgroundColor: tinted && color ? options[color].fill : colors.sunken },
       ]}
     >
       <GroupHeader
-        group={group}
+        group={column}
         collapsed={false}
-        property={property}
         height={header}
         inset={12}
-        onAdd={onAdd}
+        onAdd={canMove ? add : undefined}
       />
       <View style={styles.cards}>
-        {rows.map((row) => (
+        {cards.map((card) => (
           <View
-            key={row.id}
-            style={row.id === lifted && styles.away}
+            key={card.id}
+            style={card.id === lifted && styles.away}
             onLayout={({ nativeEvent: { layout } }) => {
-              places.current.set(row.id, { y: header + layout.y, height: layout.height });
-              report();
+              places.current.set(card.id, { y: header + layout.y, height: layout.height });
+              onPlaced(id, places.current);
             }}
           >
             <CollectionCard
-              row={row}
-              properties={properties}
-              names={names}
+              card={card}
               cover={cover}
               menu={menu}
-              onPrepare={prepare}
-              onOpen={open}
-              regroup={
-                onMove && property
-                  ? {
-                      // "Move to…" is the page's own, to another place in the tree.
-                      title: `Change ${property.name}…`,
-                      icon: "rectangle.split.3x1",
-                      onPress: (moved) => onMove(moved, key),
-                    }
-                  : undefined
-              }
+              dispatch={dispatch}
+              regroup={canMove ? regroup : undefined}
             />
           </View>
         ))}
@@ -430,32 +312,28 @@ function Column(props: ColumnProps) {
           style={[styles.line, { top: (drop.line ?? header + 2) - 1, backgroundColor: marks.blue }]}
         />
       ) : null}
-      {rows.length === 0 && isLoading && read && count > 0 ? (
+      {phase === "loading" ? (
         <Waiting>
-          <WaitingCards count={Math.min(3, count)} lines={properties.length} cover={cover} />
+          <WaitingCards count={Math.min(3, count)} lines={lineCount} cover={cover} />
         </Waiting>
       ) : null}
-      {rows.length >= limit && limit < Math.min(MOST, count) ? (
+      {more > 0 ? (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={`Show more in ${label}`}
-          onPress={() => setLimit(Math.min(MOST, limit + PAGE))}
+          onPress={() => dispatch({ type: "showMore", column: id })}
           style={styles.more}
         >
-          <Text style={[styles.moreText, { color: colors.text }]}>
-            Show more ({count - rows.length})
-          </Text>
+          <Text style={[styles.moreText, { color: colors.text }]}>Show more ({more})</Text>
         </Pressable>
       ) : null}
-      {onAdd ? (
-        <NewPageRow label={`New page in ${label}`} inset={14} onPress={() => onAdd(key)} />
-      ) : null}
+      {canMove ? <NewPageRow label={`New page in ${label}`} inset={14} onPress={add} /> : null}
     </View>
   );
 }
 
 // About as tall as a card with that many properties: a value can be empty, or take two lines.
-type WaitingCardsProps = { count: number; lines: number; cover: CardCover | null };
+type WaitingCardsProps = { count: number; lines: number; cover: CollectionCover | null };
 
 function WaitingCards({ count, lines, cover }: WaitingCardsProps) {
   const { colors } = useTheme();

@@ -1,19 +1,18 @@
-import type { DatabaseProperty, ViewRow } from "@lydie/contract";
+import type { CollectionCard, CollectionCover } from "@lydie/contract/screens";
 import { queries } from "@lydie/store";
 import { useEffect, useState } from "react";
 import { Image, StyleSheet, View } from "react-native";
 
-import { coverSource, firstImage } from "@/core/collection-cover";
-import type { CardCover } from "@/core/collection-cover";
+import { firstImage } from "@/core/collection-cover";
 import { useCore, useLive } from "@/core/react";
 import { useTheme } from "@/theme";
 
-type Props = { row: ViewRow; cover: CardCover };
+type Props = { card: CollectionCard; cover: CollectionCover };
 
 // As tall without an image, or while it loads, as with it.
-export function CardImage({ row, cover }: Props) {
+export function CardImage({ card, cover }: Props) {
   const { colors } = useTheme();
-  const { property, height, contain } = cover;
+  const { fromText, height, whole } = cover;
   return (
     <View
       pointerEvents="none"
@@ -21,26 +20,19 @@ export function CardImage({ row, cover }: Props) {
       importantForAccessibility="no-hide-descendants"
       style={{ height, backgroundColor: colors.pressed }}
     >
-      {property ? (
-        <PropertyImage property={property} row={row} contain={contain} />
-      ) : (
-        <TextImage row={row} contain={contain} />
-      )}
+      {fromText ? (
+        <TextImage id={card.id} contain={whole} />
+      ) : card.image ? (
+        <Loaded key={card.image} documentId={card.id} src={card.image} contain={whole} />
+      ) : null}
     </View>
   );
 }
 
-type ImageProps = { row: ViewRow; contain: boolean };
-
-function PropertyImage({ property, row, contain }: ImageProps & { property: DatabaseProperty }) {
-  const source = coverSource(property, row);
-  return source ? <Loaded key={source} documentId={row.id} src={source} contain={contain} /> : null;
-}
-
-function TextImage({ row, contain }: ImageProps) {
-  const markdown = useLive(queries.getDoc(row.id)).data[0]?.body?.markdown ?? "";
+function TextImage({ id, contain }: { id: string; contain: boolean }) {
+  const markdown = useLive(queries.getDoc(id)).data[0]?.body?.markdown ?? "";
   const source = firstImage(markdown);
-  return source ? <Loaded key={source} documentId={row.id} src={source} contain={contain} /> : null;
+  return source ? <Loaded key={source} documentId={id} src={source} contain={contain} /> : null;
 }
 
 type LoadedProps = { documentId: string; src: string; contain: boolean };

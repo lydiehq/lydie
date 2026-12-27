@@ -1,13 +1,12 @@
-import type { DatabaseDefinition, GroupKey } from "@lydie/contract";
-import { effectiveDefault, newMenuItems } from "@lydie/contract/collection";
-import { queries } from "@lydie/store";
+import type { DatabaseDefinition } from "@lydie/contract";
+import { BLANK } from "@lydie/contract/screens";
+import type { CollectionEffect } from "@lydie/contract/screens";
 import * as Haptics from "expo-haptics";
-import { Stack } from "expo-router";
-import { useEffect, useRef, useState } from "react";
+import { Stack, useRouter } from "expo-router";
+import { useEffect, useRef } from "react";
 import type { ReactNode } from "react";
 import { Platform, ScrollView } from "react-native";
 
-import { alertFailure } from "@/components/alert-failure";
 import { CollectionBoard } from "@/components/collection/CollectionBoard";
 import { CollectionCalendar } from "@/components/collection/CollectionCalendar";
 import { CollectionChart } from "@/components/collection/CollectionChart";
@@ -15,13 +14,10 @@ import { CollectionList } from "@/components/collection/CollectionList";
 import { CollectionTable } from "@/components/collection/CollectionTable";
 import { ViewBar } from "@/components/collection/ViewBar";
 import { Waiting } from "@/components/collection/Waiting";
-import { sayWithoutText } from "@/components/say-without-text";
 import { useOpenPage } from "@/components/use-open-page";
-import { createRow } from "@/core/collection";
-import { useAsking, useOpenView } from "@/core/collection-hooks";
+import { useCollection } from "@/core/collection-hooks";
 import { collectionProbeHooks } from "@/core/collection-probe-hooks";
-import { viewChoices } from "@/core/collection-view";
-import { useCore, useLive } from "@/core/react";
+import { toasts } from "@/core/toast";
 
 type Props = {
   definition: DatabaseDefinition;
@@ -31,124 +27,146 @@ type Props = {
   onScrolled: (offset: number) => void;
 };
 
+// Draws the collection screen's State, says what is done on it, and does what it asks for.
 export function CollectionScreen({ definition, head, readOnly = false, onScrolled }: Props) {
-  const core = useCore();
-  const { open } = useOpenPage();
-  const { saved, view, edited, isLoading } = useOpenView(definition);
-  const { me } = useAsking();
-  const templates = useLive(queries.databaseTemplates(definition.database.id)).data;
-  const [search, setSearch] = useState("");
+  const router = useRouter();
+  const { prepare, open } = useOpenPage();
+  const { state, screen } = useCollection(definition, !readOnly);
+  const { dispatch } = screen;
+  const { id: collection } = definition.database;
+  const pager = useRef<((period: number) => void) | null>(null);
 
-  // A second tap while the first row is being made would make two.
-  const creating = useRef(false);
-  const newRow = (group?: GroupKey, templateId?: string | null) => {
-    if (creating.current) return;
-    creating.current = true;
-    void Haptics.selectionAsync();
-    const { id, created } = createRow(core, definition, {
-      ...(view ? { view, edited, me } : {}),
-      ...(group === undefined ? {} : { group }),
-      ...(templateId === undefined ? {} : { templateId }),
-    });
-    created
-      .then((made) => {
-        open(id, { isNew: true });
-        sayWithoutText(made);
-      }, alertFailure("Could not make a page"))
-      .finally(() => {
-        creating.current = false;
-      });
+  const perform = (effect: CollectionEffect) => {
+    switch (effect.type) {
+      case "openPage":
+        open(effect.page, { isNew: effect.isNew });
+        return;
+      case "preparePage":
+        prepare(effect.page);
+        return;
+      case "editValue": {
+        const { page, property } = effect;
+        router.push({ pathname: "/property", params: { page, property } });
+        return;
+      }
+      case "showViews":
+        router.push({ pathname: "/collection-views", params: { collection } });
+        return;
+      case "showOptions": {
+        const { view, property } = effect;
+        const params = { collection, view, ...(property === null ? {} : { property }) };
+        router.push({ pathname: "/collection-filter", params });
+        return;
+      }
+      case "chooseColumn": {
+        const { view, card: row, from } = effect;
+        router.push({ pathname: "/move", params: { collection, view, row, from } });
+        return;
+      }
+      case "scrollToPeriod":
+        pager.current?.(effect.period);
+        return;
+      case "haptic":
+        void Haptics.selectionAsync();
+        return;
+      case "toast": {
+        const { message, detail, style } = effect;
+        toasts.show({
+          message,
+          ...(detail === null ? {} : { detail }),
+          ...(style === "error" ? { kind: "error" } : {}),
+        });
+      }
+    }
   };
+  useEffect(() => screen.onEffect(perform));
 
+  const view = state.views.find(({ id }) => id === state.view);
   useEffect(() => {
     if (view)
       collectionProbeHooks()?.screen({
         view,
-        choose: (viewId) => viewChoices(core.store).choose(definition.database.id, viewId),
-        newRow: (group) => newRow(group),
-        search: (text) => setSearch(text),
+        choose: (viewId) => dispatch({ type: "openView", view: viewId }),
+        newRow: (group) =>
+          dispatch({
+            type: "newPage",
+            section: group === undefined ? null : JSON.stringify(group),
+          }),
+        search: (text) => dispatch({ type: "search", text }),
       });
   });
 
-  if (isLoading)
+  if (state.phase === "loading")
     return (
       <Waiting>
         <ScrollView contentInsetAdjustmentBehavior="automatic">{head}</ScrollView>
       </Waiting>
     );
-  if (!view || !saved)
-    return <ScrollView contentInsetAdjustmentBehavior="automatic">{head}</ScrollView>;
+  if (!view) return <ScrollView contentInsetAdjustmentBehavior="automatic">{head}</ScrollView>;
 
+  const { body, canAdd, templates } = state;
   const shown = {
-    definition,
-    view,
-    edited,
+    viewId: view.id,
+    canEdit: canAdd,
+    menu: state.record ? ("record" as const) : ("row" as const),
+    dispatch,
     head: (
       <>
         {head}
-        <ViewBar definition={definition} saved={saved} view={view} edited={edited} />
+        <ViewBar state={state} view={view} dispatch={dispatch} />
       </>
     ),
-    search,
     onScrolled,
   };
-  const onAdd = readOnly ? undefined : (group?: GroupKey) => newRow(group);
-  const defaultTemplate = effectiveDefault(templates, definition.database.config.defaultTemplateId);
-  const grouped = definition.properties.some((p) => p.id === view.config.groupBy?.propertyId);
-  const newButton = readOnly ? null : (
+  const newButton = canAdd ? (
     <Stack.Toolbar.Button
       icon={Platform.OS === "ios" ? "plus" : undefined}
       accessibilityLabel="New page in this collection"
-      onPress={() => newRow()}
+      onPress={() => dispatch({ type: "newPage" })}
     >
       {Platform.OS === "ios" ? undefined : "New"}
     </Stack.Toolbar.Button>
-  );
+  ) : null;
   const templateMenu =
-    readOnly || templates.length === 0 ? null : (
+    templates.length === 0 ? null : (
       <Stack.Toolbar.Menu
         title="New from a template"
         accessibilityLabel="New page from a template"
         icon={Platform.OS === "ios" ? "doc.on.doc" : undefined}
       >
-        {newMenuItems(templates, defaultTemplate).flatMap((item) => {
-          // Templates are made and changed on the desktop.
-          if (item.kind !== "blank" && item.kind !== "template") return [];
-          const id = item.kind === "blank" ? null : item.id;
-          return (
-            <Stack.Toolbar.MenuAction
-              key={id ?? "blank"}
-              icon={Platform.OS === "ios" ? (id ? "doc.text" : "doc") : undefined}
-              isOn={item.isDefault}
-              onPress={() => newRow(undefined, id)}
-            >
-              {item.kind === "blank" ? "Empty page" : item.name}
-            </Stack.Toolbar.MenuAction>
-          );
-        })}
+        {templates.map(({ id, name, isDefault }) => (
+          <Stack.Toolbar.MenuAction
+            key={id}
+            icon={Platform.OS === "ios" ? (id === BLANK ? "doc" : "doc.text") : undefined}
+            isOn={isDefault}
+            onPress={() => dispatch({ type: "newPage", template: id })}
+          >
+            {name}
+          </Stack.Toolbar.MenuAction>
+        ))}
       </Stack.Toolbar.Menu>
     );
   return (
     <>
       {/* Before the bars: the system fades what scrolls under them for the first native view. */}
-      {view.type === "board" && grouped ? (
-        <CollectionBoard key={view.id} {...shown} readOnly={readOnly} onAdd={onAdd} />
-      ) : view.type === "calendar" ? (
-        <CollectionCalendar key={view.id} {...shown} readOnly={readOnly} />
-      ) : view.type === "chart" ? (
-        <CollectionChart key={view.id} {...shown} />
-      ) : view.type === "table" ? (
-        <CollectionTable key={view.id} {...shown} readOnly={readOnly} onAdd={onAdd} />
-      ) : (
-        <CollectionList key={view.id} {...shown} readOnly={readOnly} onAdd={onAdd} />
-      )}
+      {body.kind === "board" ? (
+        <CollectionBoard key={view.id} {...shown} body={body} />
+      ) : body.kind === "calendar" ? (
+        <CollectionCalendar key={view.id} {...shown} body={body} pager={pager} />
+      ) : body.kind === "chart" ? (
+        <CollectionChart key={view.id} {...shown} body={body} />
+      ) : body.kind === "table" ? (
+        <CollectionTable key={view.id} {...shown} body={body} />
+      ) : body.kind === "list" ? (
+        <CollectionList key={view.id} {...shown} body={body} />
+      ) : null}
       <Stack.SearchBar
         placeholder="Search"
         hideWhenScrolling={false}
         obscureBackground={false}
-        onChangeText={(event) => setSearch(event.nativeEvent.text.trim())}
-        onCancelButtonPress={() => setSearch("")}
-        onClose={() => setSearch("")}
+        onChangeText={(event) => dispatch({ type: "search", text: event.nativeEvent.text })}
+        onCancelButtonPress={() => dispatch({ type: "search", text: "" })}
+        onClose={() => dispatch({ type: "search", text: "" })}
       />
       {Platform.OS === "ios" ? (
         <Stack.Toolbar placement="bottom">

@@ -1,7 +1,7 @@
 // Home as one flat list: the pages to jump back to, the favorites, and the page tree, which in a hosted
 // workspace stands in sections (each teamspace, Private, Shared with you). One live query per open
 // level and each cut off, so what Home reads and draws does not grow with the workspace.
-import { jumpList, recordOpen, spaceName, teamspacesShown } from "@lydie/contract";
+import { isSheet, jumpList, recordOpen, spaceName, teamspacesShown } from "@lydie/contract";
 import type {
   ChildEntry,
   Document,
@@ -22,6 +22,8 @@ export type TreeRow = {
   depth: number;
   // A collection's rows belong to its views, not to the tree.
   collection: boolean;
+  // One whose rows have no pages: none can be put in it.
+  sheet: boolean;
   expandable: boolean;
   expanded: boolean;
 };
@@ -46,6 +48,13 @@ export type TreeItem =
   | { kind: "page"; key: string; row: TreeRow }
   // The level goes on; `showMore(level)`.
   | { kind: "more"; key: string; level: string; depth: number };
+
+export type Destination = {
+  teamspaceId: string | null;
+  // The page it goes beside; without one, last.
+  beforeId?: string | undefined;
+  afterId?: string | undefined;
+};
 
 // Where a page is, as `queries.paths` says it of the page and of the topmost one above it.
 export type PageSpace = {
@@ -79,6 +88,9 @@ export type PageTree = {
   signedInAs: (userId: string) => void;
   // A page made here in a teamspace, which the server has not said yet.
   place: (id: string, teamspaceId: string) => void;
+  // A page the server is moving to the top of another section: shown there already. Returns what takes
+  // that back, for when it is refused.
+  send: (page: Document, to: Destination) => () => void;
   close: () => void;
 };
 
@@ -105,6 +117,9 @@ const JUMP_LIMIT = 8;
 const LIKELY = 10;
 // Fewer say nothing the tree under them does not.
 const JUMP_LEAST = 3;
+
+// Sync brings a move to another section. Longer than this, it did not.
+const ARRIVES_MS = 15_000;
 
 const JUMP = "jump";
 const FAVORITES = "favorites";
@@ -143,6 +158,7 @@ export function createPageTree(
   let closed = false;
   // Expanded by hand, their pages not read yet.
   const unfolded = new Set<string>();
+  const arriving = new Map<string, Destination & { page: Document }>();
   let jumped = "";
 
   // Only pages with a text of their own to fetch.
@@ -220,7 +236,15 @@ export function createPageTree(
         old.expandable === tree.expandable &&
         old.expanded === tree.expanded
           ? old
-          : { id: page.id, page, kind, depth, collection: kind === "collection", ...tree };
+          : {
+              id: page.id,
+              page,
+              kind,
+              depth,
+              collection: kind === "collection",
+              sheet: kind === "collection" && isSheet(collections.get(page.id)!.config),
+              ...tree,
+            };
       drawn.set(key, row);
       return row;
     };
@@ -233,15 +257,36 @@ export function createPageTree(
       return !section.collapsed;
     };
 
-    // One more than is shown says whether there are more.
-    const askLevel = (level: string, parentId: string | null, space?: Space) =>
-      ask(
+    // One more than is shown says whether there are more. Without the pages on their way elsewhere.
+    const askLevel = (level: string, parentId: string | null, space?: Space) => {
+      const pages = ask(
         level,
         queries.firstChildren(workspaceId, parentId, {
           limit: limitOf(level) + 1,
           ...(space ? { space } : {}),
         }),
       );
+      return arriving.size === 0 ? pages : pages.filter((page) => !isElsewhere(page));
+    };
+    const isElsewhere = (page: ChildEntry): boolean => {
+      const to = arriving.get(page.id);
+      if (!to) return false;
+      const there =
+        page.parentId === null &&
+        (page.teamspaceId ?? null) === to.teamspaceId &&
+        (to.teamspaceId !== null || page.privateOwnerId === me);
+      if (there) arriving.delete(page.id);
+      return !there;
+    };
+    const withArriving = (teamspaceId: string | null | undefined, pages: readonly ChildEntry[]) => {
+      const shown = [...pages];
+      for (const { page, teamspaceId: to, beforeId, afterId } of arriving.values()) {
+        if (to !== teamspaceId || shown.some((each) => each.id === page.id)) continue;
+        const at = shown.findIndex((each) => each.id === (beforeId ?? afterId));
+        shown.splice(at < 0 ? shown.length : beforeId ? at : at + 1, 0, { ...page, childCount: 0 });
+      }
+      return shown;
+    };
 
     const walk = (level: string, pages: readonly ChildEntry[], depth: number) => {
       const limit = limitOf(level);
@@ -342,7 +387,7 @@ export function createPageTree(
       for (const group of groups) {
         const level = rootLevel(group.key);
         if (!head(group)) continue;
-        const pages =
+        const found =
           group.key === SHARED
             ? shared
             : group.space
@@ -351,6 +396,7 @@ export function createPageTree(
                   ...unsent.filter((page) => placeOf(page) === group.key),
                 ]
               : unsent.filter((page) => placeOf(page) === undefined);
+        const pages = arriving.size > 0 ? withArriving(group.teamspaceId, found) : found;
         if (pages.length === 0) items.push({ kind: "empty", key: `empty:${group.key}` });
         walk(level, pages, 0);
       }
@@ -421,6 +467,20 @@ export function createPageTree(
     place(id, teamspaceId) {
       placed.set(id, teamspaceId);
       update();
+    },
+    send(page, to) {
+      const sent = { ...to, page };
+      arriving.set(page.id, sent);
+      update();
+      const back = () => {
+        clearTimeout(timer);
+        // Moved again meanwhile: that has its own.
+        if (arriving.get(page.id) !== sent) return;
+        arriving.delete(page.id);
+        update();
+      };
+      const timer = setTimeout(back, ARRIVES_MS);
+      return back;
     },
     close() {
       closed = true;

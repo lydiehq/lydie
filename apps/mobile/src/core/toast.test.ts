@@ -115,3 +115,20 @@ test("with a screen reader there is time to reach the action", () => {
   pass(1);
   expect(words()).toEqual([null, "Moved to trash"]);
 });
+
+test("a sheet that comes up over a toast has it drawn anew, with the time it had left", () => {
+  const { toasts, pass, words } = setup();
+  toasts.raise();
+  expect(toasts.getSnapshot().raised).toBe(0);
+  toasts.show({ message: "Page made" });
+  toasts.show({ message: "Link copied" });
+  const { id } = toasts.getSnapshot().shown!;
+  pass(100);
+  toasts.raise();
+  expect(words()).toEqual(["Link copied", null]);
+  expect(toasts.getSnapshot()).toMatchObject({ raised: 1, shown: { id } });
+  pass(3_899);
+  expect(words()).toEqual(["Link copied", null]);
+  pass(1);
+  expect(words()).toEqual([null, "Link copied"]);
+});

@@ -29,10 +29,20 @@ export type NewImage = {
   data: Uint8Array;
 };
 
+// Files for embeds in a page's text, which find them by name.
+export type PhotoStore = {
+  add(image: NewImage): Promise<Attachment>;
+  // One that did not get into the page after all: nothing of it stays.
+  remove(id: string): Promise<void>;
+  // Told the names of files a server would not take. Absent where there is no server.
+  onRefused?(listener: (filename: string) => void): () => void;
+};
+
 export type LocalImages = {
   resolve: (request: Pick<ImageRequest, "documentId" | "src">) => Promise<ImageAnswer>;
   // Returns the Markdown that shows the image.
   add(image: NewImage): Promise<string>;
+  photos: PhotoStore;
 };
 
 // What every Lydie app draws. Not HEIC, which only Apple's systems do: ask the photo library for a
@@ -80,37 +90,42 @@ function fileNames(src: string): string[] {
   }
 }
 
-export function createLocalImages(
+// The attachment an image's `src` or an embed's target means on this page.
+export async function findAttachment(
+  { store, runtime, workspaceId }: LocalWorkspace,
+  documentId: string,
+  src: string,
+): Promise<Attachment | null> {
+  const id = isUuid(src as unknown) ? src : attachmentIdIn(src);
+  if (id) {
+    try {
+      return await runtime.ops.attachment.get({ id });
+    } catch (error) {
+      if (isLydieError(error) && error.code === "not_found") return null;
+      throw error;
+    }
+  }
+  const all = await store.query(queries.attachments(workspaceId));
+  for (const name of fileNames(src)) {
+    const named = all.filter((attachment) => keyOf(attachment.filename) === name);
+    const found = attachmentForPage(named, documentId);
+    if (found) return found;
+  }
+  return null;
+}
+
+export function createPhotoStore(
   { store, runtime, workspaceId }: LocalWorkspace,
   files: ImageFiles,
-): LocalImages {
-  async function attachmentOf(documentId: string, src: string): Promise<Attachment | null> {
-    const id = isUuid(src as unknown) ? src : attachmentIdIn(src);
-    if (id) {
-      try {
-        return await runtime.ops.attachment.get({ id });
-      } catch (error) {
-        if (isLydieError(error) && error.code === "not_found") return null;
-        throw error;
-      }
-    }
-    const all = await store.query(queries.attachments(workspaceId));
-    for (const name of fileNames(src)) {
-      const named = all.filter((attachment) => keyOf(attachment.filename) === name);
-      const found = attachmentForPage(named, documentId);
-      if (found) return found;
-    }
-    return null;
-  }
-
-  async function add({ documentId, name, contentType, data }: NewImage): Promise<string> {
+): PhotoStore {
+  async function add({ documentId, name, contentType, data }: NewImage): Promise<Attachment> {
     const type = contentTypeOfFile(name, contentType);
     if (!Object.hasOwn(EXTENSIONS, type))
       throw new LydieError("invalid_input", "Choose a PNG, JPEG, GIF, WebP or AVIF image.");
     // Embeds find a file by name. Names in the trash count: a restore must not clash.
     const existing = await store.query(queries.attachments(workspaceId, { includeDeleted: true }));
     const taken = new Set(existing.map((attachment) => keyOf(attachment.filename)));
-    const { filename } = await addAttachment(
+    return addAttachment(
       runtime,
       files,
       {
@@ -123,13 +138,28 @@ export function createLocalImages(
       // The editor's own history takes the image out of the text, as with every edit to it.
       { history: false },
     );
-    return `![[${filename}]]`;
   }
 
   // One at a time, so two called "image.png" cannot both find the name free.
   let last: Promise<unknown> = Promise.resolve();
 
   return {
+    add(image) {
+      const added = last.then(() => add(image));
+      last = added.catch(() => {});
+      return added;
+    },
+    async remove(id) {
+      await runtime.execute("attachment.delete", { id }, { history: false });
+      await runtime.execute("attachment.purge", { id });
+    },
+  };
+}
+
+export function createLocalImages(workspace: LocalWorkspace, files: ImageFiles): LocalImages {
+  const photos = createPhotoStore(workspace, files);
+  return {
+    photos,
     async resolve({ documentId, src }) {
       const text = src.trim();
       if (/^data:image\//i.test(text)) return { kind: "url", url: text };
@@ -139,14 +169,10 @@ export function createLocalImages(
         // Not `file:`: a page must not name files of the phone.
         if (!text || /^[a-z][a-z\d+.-]*:/i.test(text)) return { kind: "missing" };
       }
-      const attachment = await attachmentOf(documentId, text);
+      const attachment = await findAttachment(workspace, documentId, text);
       if (!attachment || !(await files.has(attachment.sha256))) return { kind: "missing" };
       return { kind: "url", url: files.urlOf(attachment.sha256) };
     },
-    add(image) {
-      const added = last.then(() => add(image));
-      last = added.catch(() => {});
-      return added;
-    },
+    add: async (image) => `![[${(await photos.add(image)).filename}]]`,
   };
 }

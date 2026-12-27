@@ -1,3 +1,4 @@
+import { sha256Hex } from "./attachments.ts";
 import { ApiError, createApiClient, isApiError } from "./http.ts";
 import type { ApiClient } from "./http.ts";
 import { createObservable, jsonEqual } from "./types.ts";
@@ -31,6 +32,44 @@ const TWO_FACTOR_HEADER = "lydie-two-factor";
 
 // Identity providers the core can sign in with.
 export type AuthProvider = "google";
+
+// Apple's answer to a native sign-in. `nonce` is the raw one; Apple was given its SHA-256
+// (`createNonce`). Apple tells the name and the address only the first time.
+export type AppleIdentity = {
+  identityToken: string;
+  nonce: string;
+  firstName?: string | null;
+  lastName?: string | null;
+  email?: string | null;
+};
+
+// `sameUserAs`: signing in again to confirm something. Another account's session is ended at once
+// and the sign-in rejects with an ApiError coded DIFFERENT_ACCOUNT; the current session stays.
+export type SignInAgain = { sameUserAs?: string };
+
+export const DIFFERENT_ACCOUNT = "different_account";
+
+const randomBytes = () => crypto.getRandomValues(new Uint8Array(32));
+
+const base64Url = (bytes: Uint8Array) =>
+  btoa(String.fromCharCode(...bytes))
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/, "");
+
+// PKCE (RFC 7636, S256) for a provider sign-in: the challenge goes with `socialUrl`, the verifier
+// with `signInWithToken`, so a one-time token that another app catches is worth nothing to it.
+export async function createPkce(): Promise<{ verifier: string; challenge: string }> {
+  const verifier = base64Url(randomBytes());
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier));
+  return { verifier, challenge: base64Url(new Uint8Array(digest)) };
+}
+
+// A nonce for a native sign-in: `hashed` for the provider, `raw` for the core.
+export async function createNonce(): Promise<{ raw: string; hashed: string }> {
+  const raw = base64Url(randomBytes());
+  return { raw, hashed: await sha256Hex(new TextEncoder().encode(raw)) };
+}
 
 // What a provider sign-in left in the app's URL when it came back: a one-time token for
 // `signInWithToken`, or an error code. Null when the URL is not a return from one.
@@ -217,9 +256,16 @@ export type Session = {
   signUp(input: { email: string; password: string; name?: string }): Promise<SessionUser>;
   // Where to send a browser to sign in with a provider. It comes back to `returnTo` (the web app,
   // or the desktop app's lydie://auth/callback) with `login=<one-time token>` or `login_error`.
-  socialUrl(provider: AuthProvider, returnTo: string): string;
+  // `challenge`: from `createPkce`; the token is then exchanged with its verifier only.
+  socialUrl(provider: AuthProvider, returnTo: string, challenge?: string): string;
   // Exchanges the one-time token from a provider sign-in for the session.
-  signInWithToken(token: string): Promise<SessionUser>;
+  signInWithToken(
+    token: string,
+    options?: SignInAgain & { verifier?: string },
+  ): Promise<SessionUser>;
+  signInWithApple(identity: AppleIdentity, options?: SignInAgain): Promise<SessionUser>;
+  // How the signed-in account can sign in: "credential" (a password), "google", "apple".
+  signInMethods(): Promise<string[]>;
   // Revokes the session on the server when reachable and forgets the token either way.
   signOut(): Promise<void>;
   // Asks the server to email a reset link. Answers the same whether or not the address has an
@@ -241,7 +287,12 @@ export type Session = {
   // A refusal rejects with an ApiError coded with the reason: password_required,
   // invalid_password, code_required, invalid_code, reauthenticate (sign in again first), or
   // conflict (it owns a workspace with other members).
-  deleteAccount(input: { password?: string; code?: string }): Promise<void>;
+  // appleAuthorizationCode: from an Apple sign-in just made, for the server to revoke Apple's grant.
+  deleteAccount(input: {
+    password?: string;
+    code?: string;
+    appleAuthorizationCode?: string;
+  }): Promise<void>;
   // Called when any request with this session's token gets a 401.
   markExpired(): void;
   // Two-step verification of the signed-in account. Turning it on or off replaces the session on
@@ -361,6 +412,32 @@ export function createSession(options: SessionOptions): Session {
       return [];
     }
   };
+  // A build that is too old is refused before the server looks at the token.
+  const unheard = (error: unknown) => isApiError(error) && (error.retryable || error.outdated);
+  function keepEnded(old: string): Promise<void> {
+    revoking = revoking
+      .then(async () => {
+        const ended = [...(await readEnded()), old];
+        await options.secrets.set(endedKey, JSON.stringify(ended));
+      })
+      .catch(() => {});
+    return revoking;
+  }
+  // Ends a session that is not the current one.
+  async function endSession(old: string): Promise<void> {
+    if (options.revokeLater) {
+      await keepEnded(old);
+      return revokeEnded();
+    }
+    await api
+      .send("POST", "/auth/sign-out", {
+        auth: false,
+        body: {},
+        headers: { authorization: `Bearer ${old}` },
+        timeoutMs: CHECK_TIMEOUT_MS,
+      })
+      .catch(() => {});
+  }
   function revokeEnded(): Promise<void> {
     if (!options.revokeLater) return Promise.resolve();
     revoking = revoking
@@ -377,7 +454,7 @@ export function createSession(options: SessionOptions): Session {
               timeoutMs: CHECK_TIMEOUT_MS,
             })
             .catch((error: unknown) => {
-              if (isApiError(error) && error.retryable) left.push(old);
+              if (unheard(error)) left.push(old);
             });
         }
         if (left.length > 0) await options.secrets.set(endedKey, JSON.stringify(left));
@@ -414,18 +491,38 @@ export function createSession(options: SessionOptions): Session {
     return fresh;
   }
 
-  async function adopt(response: Response, data: unknown): Promise<SessionUser> {
+  async function adopt(
+    response: Response,
+    data: unknown,
+    again: SignInAgain = {},
+  ): Promise<SessionUser> {
     const body = data as { token?: string | null; user?: Record<string, unknown> } | null;
     const issued = response.headers.get("set-auth-token") ?? body?.token ?? null;
     if (!issued || !body?.user) {
       throw new Error("The server did not return a session (is email verification required?)");
     }
-    const signedIn = toUser(body.user);
+    return moveTo(issued, toUser(body.user), again);
+  }
+
+  async function moveTo(
+    issued: string,
+    signedIn: SessionUser,
+    { sameUserAs }: SignInAgain,
+  ): Promise<SessionUser> {
+    if (sameUserAs !== undefined && signedIn.id !== sameUserAs) {
+      await endSession(issued);
+      const message = "That is another account than the one signed in here.";
+      throw new ApiError("client", message, null, { code: DIFFERENT_ACCOUNT, message });
+    }
+    const previous = sameUserAs === undefined ? null : token();
     challenge = null;
-    await save(
-      { token: issued, user: signedIn },
-      { status: "signed-in", user: signedIn, token: issued },
-    );
+    const next = { status: "signed-in", user: signedIn, token: issued } as const;
+    const still = sameUserAs === undefined ? undefined : sameUser(sameUserAs);
+    if (!(await save({ token: issued, user: signedIn }, next, still))) {
+      await endSession(issued);
+      throw new ApiError("auth", "Signed out meanwhile", 401);
+    }
+    if (previous && previous !== issued) void endSession(previous);
     return signedIn;
   }
 
@@ -547,25 +644,52 @@ export function createSession(options: SessionOptions): Session {
       return adopt(response, data);
     },
 
-    socialUrl(provider, returnTo) {
-      return `${baseUrl}/v1/auth/social/${provider}?return_to=${encodeURIComponent(returnTo)}`;
+    socialUrl(provider, returnTo, pkce) {
+      const url = `${baseUrl}/v1/auth/social/${provider}?return_to=${encodeURIComponent(returnTo)}`;
+      return pkce
+        ? `${url}&code_challenge=${encodeURIComponent(pkce)}&code_challenge_method=S256`
+        : url;
     },
 
-    async signInWithToken(oneTime) {
+    async signInWithToken(oneTime, { verifier, ...again } = {}) {
       const { data } = await api.send("POST", "/auth/one-time-token/verify", {
         auth: false,
-        body: { token: oneTime },
+        body: { token: oneTime, ...(verifier ? { code_verifier: verifier } : {}) },
       });
       const body = data as { session?: { token?: string }; user?: Record<string, unknown> } | null;
       const issued = body?.session?.token;
       if (!issued || !body?.user) throw new Error("The server did not return a session");
-      const signedIn = toUser(body.user);
-      challenge = null;
-      await save(
-        { token: issued, user: signedIn },
-        { status: "signed-in", user: signedIn, token: issued },
-      );
-      return signedIn;
+      return moveTo(issued, toUser(body.user), again);
+    },
+
+    async signInWithApple({ identityToken, nonce, firstName, lastName, email }, again) {
+      const name = {
+        ...(firstName ? { firstName } : {}),
+        ...(lastName ? { lastName } : {}),
+      };
+      const user = {
+        ...(firstName || lastName ? { name } : {}),
+        ...(email ? { email } : {}),
+      };
+      const { response, data } = await api.send("POST", "/auth/sign-in/social", {
+        auth: false,
+        body: {
+          provider: "apple",
+          idToken: {
+            token: identityToken,
+            nonce,
+            ...(Object.keys(user).length > 0 ? { user } : {}),
+          },
+        },
+      });
+      return adopt(response, data, again);
+    },
+
+    async signInMethods() {
+      const accounts = await api.get<Array<{ providerId?: string }>>("/auth/list-accounts", {
+        timeoutMs: CHECK_TIMEOUT_MS,
+      });
+      return accounts.flatMap(({ providerId }) => providerId ?? []);
     },
 
     async signOut() {
@@ -574,13 +698,9 @@ export function createSession(options: SessionOptions): Session {
         const timeout = options.revokeLater ? { timeoutMs: CHECK_TIMEOUT_MS } : {};
         const reached = await api.post("/auth/sign-out", undefined, timeout).then(
           () => true,
-          (error: unknown) => !(isApiError(error) && error.retryable),
+          (error: unknown) => !unheard(error),
         );
-        if (!reached && options.revokeLater) {
-          await revoking;
-          const ended = [...(await readEnded()), ending];
-          await options.secrets.set(endedKey, JSON.stringify(ended)).catch(() => {});
-        }
+        if (!reached && options.revokeLater) await keepEnded(ending);
       }
       challenge = null;
       await save(null, { status: "signed-out" });

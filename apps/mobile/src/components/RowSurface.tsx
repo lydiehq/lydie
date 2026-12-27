@@ -26,6 +26,8 @@ type Props = Omit<PressableProps, "style" | "children"> & {
   depth?: number;
   // The one that is current, as the open page in the desktop's sidebar.
   selected?: boolean;
+  // What it stands on, when that is not the page's surface.
+  ground?: string;
   // Whether the space to the next row is the row's own. Not in a wrapper that has it.
   spaced?: boolean;
   // Layout only: the shape and its colours are the row's.
@@ -37,6 +39,7 @@ type Props = Omit<PressableProps, "style" | "children"> & {
 export function RowSurface({
   depth = 0,
   selected = false,
+  ground,
   spaced = true,
   style,
   children,
@@ -57,7 +60,7 @@ export function RowSurface({
             ? colors.rowPressed
             : selected
               ? colors.rowSelected
-              : colors.surface,
+              : (ground ?? colors.surface),
         },
       ]}
     >

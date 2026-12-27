@@ -3,6 +3,7 @@
 import type { EditorFormatState, EditorWebViewRef } from "./index";
 
 export type ProbeStep = {
+  // "typeLater" types by itself after the answer, a key every 20 ms (`timings.typedAt`).
   op: string;
   text?: string;
   at?: "start" | "end";

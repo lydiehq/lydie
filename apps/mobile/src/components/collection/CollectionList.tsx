@@ -1,92 +1,65 @@
-import type { DatabaseDefinition, DatabaseView, GroupKey, ViewRow } from "@lydie/contract";
-import { isSheet } from "@lydie/contract";
+import { itemsOf } from "@lydie/contract/screens";
+import type { CollectionRow as Row } from "@lydie/contract/screens";
 import { useEffect } from "react";
-import type { ReactNode } from "react";
 import { FlatList, StyleSheet, useWindowDimensions, View } from "react-native";
 
+import type { BodyProps } from "@/components/collection/body-props";
 import { CollectionRow } from "@/components/collection/CollectionRow";
 import { EmptyView } from "@/components/collection/EmptyView";
 import { GroupHeader } from "@/components/collection/GroupHeader";
 import { NewPageRow } from "@/components/collection/NewPageRow";
-import { usePrefetchRows } from "@/components/collection/use-prefetch-rows";
 import { useRowsOnScreen } from "@/components/collection/use-rows-on-screen";
 import { Waiting, WaitingGroup } from "@/components/collection/Waiting";
-import { useOpenPage } from "@/components/use-open-page";
-import { listProperties, takesPages } from "@/core/collection";
-import { useCollectionList, useNames } from "@/core/collection-hooks";
 import { listHeights } from "@/core/collection-layout";
-import { collectionProbeHooks } from "@/core/collection-probe-hooks";
-import { leadingCheck } from "@/core/collection-row";
+import { collectionProbeHooks, probeLines } from "@/core/collection-probe-hooks";
 
 const WAITING_ROWS = 8;
 
-type Props = {
-  definition: DatabaseDefinition;
-  view: DatabaseView;
-  edited: boolean;
-  head: ReactNode;
-  search: string;
-  readOnly: boolean;
-  // Makes a page, in a group if one is named; left out where nothing can be made.
-  onAdd?: (group?: GroupKey) => void;
-  onScrolled: (offset: number) => void;
-};
-
-export function CollectionList(props: Props) {
-  const { definition, view, edited, head, search, readOnly, onAdd, onScrolled } = props;
+export function CollectionList(props: BodyProps<"list">) {
+  const { body, viewId, canEdit, menu, head, dispatch, onScrolled } = props;
   const { fontScale } = useWindowDimensions();
-  const { prepare, open } = useOpenPage();
-  const names = useNames();
-
-  const { list, items, rowAt, isLoading, error } = useCollectionList(definition, view, search);
-
-  const { check, rest: properties } = leadingCheck(listProperties(definition, view));
-  const grouping = definition.properties.find((p) => p.id === view.config.groupBy?.propertyId);
-  const heights = listHeights(fontScale, properties.length > 0);
+  const { grouped, total, sections } = body;
+  const items = itemsOf({ grouped, total, sections });
+  const rows = new Map(body.rows.map((row) => [row.position, row]));
+  const heights = listHeights(fontScale, body.hasValues);
   const { offsets, headHeight, setHeadHeight, onHeight, onTop } = useRowsOnScreen(
-    list,
-    { items, rowAt },
+    dispatch,
+    items,
     heights,
-    usePrefetchRows(definition),
   );
 
   useEffect(() => {
     collectionProbeHooks()?.list({
-      viewId: view.id,
-      isLoading,
-      lines: items.map((item) =>
-        item.kind === "group" ? `# ${item.group.key}` : (rowAt(item.position)?.title ?? null),
-      ),
+      viewId,
+      isLoading: body.phase === "loading",
+      lines: probeLines(body),
     });
-  }, [view.id, items, rowAt, isLoading]);
+  }, [viewId, body]);
 
-  const rowOf = (row: ViewRow | undefined) => (
+  const rowOf = (row: Row | undefined) => (
     <CollectionRow
       row={row}
-      check={check}
-      properties={properties}
-      names={names}
+      check={body.check}
+      hasValues={body.hasValues}
       height={heights.row}
-      readOnly={readOnly}
-      onPrepare={prepare}
-      onOpen={open}
-      menu={isSheet(definition.database.config) ? "record" : "row"}
+      canEdit={canEdit}
+      dispatch={dispatch}
+      menu={menu}
     />
   );
 
   return (
     <FlatList
       data={items}
-      extraData={rowAt}
+      extraData={body}
       keyExtractor={(item) =>
-        item.kind === "group" ? `g:${JSON.stringify(item.group.key)}` : String(item.position)
+        item.kind === "group" ? `g:${item.section.id}` : String(item.position)
       }
       getItemLayout={(_, index) => ({
         index,
         length: (offsets[index + 1] ?? 0) - (offsets[index] ?? 0),
         offset: headHeight + (offsets[index] ?? 0),
       })}
-      // Two screens either side; the rows read reach further than that.
       windowSize={5}
       contentInsetAdjustmentBehavior="automatic"
       contentContainerStyle={styles.content}
@@ -106,31 +79,32 @@ export function CollectionList(props: Props) {
       renderItem={({ item }) =>
         item.kind === "group" ? (
           <GroupHeader
-            group={item.group}
-            collapsed={item.collapsed}
-            property={grouping}
+            group={item.section}
+            collapsed={item.section.collapsed}
             height={heights.group}
-            onToggle={list.toggle}
-            onAdd={takesPages(grouping) ? onAdd : undefined}
+            onToggle={(section) => dispatch({ type: "toggleSection", section })}
+            onAdd={
+              body.canAddToSection ? (section) => dispatch({ type: "newPage", section }) : undefined
+            }
           />
         ) : (
-          rowOf(rowAt(item.position))
+          rowOf(rows.get(item.position))
         )
       }
       ListEmptyComponent={
-        isLoading ? (
+        body.phase === "loading" ? (
           <Waiting>
-            {view.config.groupBy ? <WaitingGroup height={heights.group} /> : null}
+            {body.grouped ? <WaitingGroup height={heights.group} /> : null}
             {Array.from({ length: WAITING_ROWS }, (_, i) => (
               <View key={i}>{rowOf(undefined)}</View>
             ))}
           </Waiting>
         ) : (
-          <EmptyView error={error} search={search} edited={edited} />
+          <EmptyView message={body.message} />
         )
       }
       ListFooterComponent={
-        onAdd && !view.config.groupBy && !isLoading ? <NewPageRow onPress={() => onAdd()} /> : null
+        body.canAdd ? <NewPageRow onPress={() => dispatch({ type: "newPage" })} /> : null
       }
     />
   );

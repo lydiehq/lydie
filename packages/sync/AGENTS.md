@@ -51,13 +51,18 @@ createSession({ baseUrl, secrets, fetch?, version?, client?, checkTimeoutMs?, re
   // server makes. Fakes: test/fake-core.ts (`passwords`, `resetMails`); src/password.test.ts.
   // Every stored session change is ordered with the state; one that finishes after a sign-out or
   // another sign-in (setImage, two-step changes) changes nothing and rejects.
+  // createPkce() → { verifier, challenge }: with a challenge in socialUrl the core exchanges the
+  // one-time token only with its verifier (the phone; the web and desktop apps send neither).
+  // sameUserAs: signing in again to confirm; another account's session is ended (DIFFERENT_ACCOUNT).
+  // createNonce() → { raw, hashed }: for signInWithApple, Apple gets `hashed`, the core `raw`.
   // load(): the stored token and user, no network (windows open from it; a token this session saw
   // refused stays "expired"); check(): the server's
   // answer (fresh details, or expired) within checkTimeoutMs (CHECK_TIMEOUT_MS, 10 s; offline or
   // slow keeps the session); restore() = load, then check.
   // { state: Observable<SessionState>, api: ApiClient, token(), user(), load(), check(), restore(), signIn({email,password}),
-  //   signUp({email,password,name?}), socialUrl(provider, returnTo), signInWithToken(oneTimeToken),
-  //   signOut(), deleteAccount({password?,code?}) /* rejects coded with the reason */, markExpired(), workspaces(), createWorkspace({name,id?,gettingStarted?}),
+  //   signUp({email,password,name?}), socialUrl(provider, returnTo, challenge?),
+  //   signInWithToken(oneTimeToken, { verifier?, sameUserAs? }), signInWithApple(identity, { sameUserAs? }), signInMethods(),
+  //   signOut(), deleteAccount({password?,code?,appleAuthorizationCode?}) /* rejects coded with the reason */, markExpired(), workspaces(), createWorkspace({name,id?,gettingStarted?}),
   //   teamspaces(workspaceId) }
 readProviderReturn(url) → { token } | { error } | null; withoutProviderReturn(url)   // ?login= / ?login_error=
 SessionState = signed-out | signed-in { user, token } | expired { user }

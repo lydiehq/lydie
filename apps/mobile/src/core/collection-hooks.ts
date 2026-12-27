@@ -1,21 +1,14 @@
-import type {
-  DatabaseDefinition,
-  DatabaseView,
-  Document,
-  GroupKey,
-  ViewRow,
-} from "@lydie/contract";
-import { chartQuery, pageRowViewParams } from "@lydie/contract/collection";
+import type { DatabaseDefinition, DatabaseView, Document, ViewRow } from "@lydie/contract";
+import { pageRowViewParams } from "@lydie/contract/collection";
 import type { ViewParams, ViewWindowState } from "@lydie/contract/collection";
+import type { CollectionScreen, CollectionState } from "@lydie/contract/screens";
 import { localToday, queries } from "@lydie/store";
 import type { LiveState } from "@lydie/store";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { AppState } from "react-native";
 
-import { createCollectionList, createViewReader, listParams, openView } from "./collection";
-import type { Asking, CollectionList, CollectionListState } from "./collection";
-import { createChartReader } from "./collection-chart";
-import type { ChartState } from "./collection-chart";
+import { createCollectionContext, createViewReader, openCollection, openView } from "./collection";
+import type { Asking } from "./collection";
 import { pageRow } from "./collection-row";
 import type { Names } from "./collection-row";
 import { shownView, viewChoices } from "./collection-view";
@@ -127,40 +120,15 @@ export function useRow(definition: DatabaseDefinition, page: Document): ViewRow 
   return pageRow(page, rows);
 }
 
-export function useCollectionList(
+// The screen of a collection: what it shows, and what is said to it (@lydie/contract/screens).
+export function useCollection(
   definition: DatabaseDefinition,
-  view: DatabaseView,
-  search: string,
-): CollectionListState & { list: CollectionList } {
-  const { live } = useCore();
-  // Another view starts empty: its columns do not belong on the rows of the one before.
-  const [held, setHeld] = useState(() => ({ viewId: view.id, list: createCollectionList(live) }));
-  if (held.viewId !== view.id) setHeld({ viewId: view.id, list: createCollectionList(live) });
-  const { list } = held;
-  // A closed group would hide what the search found.
-  const closed = search ? [] : (view.config.groupBy?.collapsed ?? []);
-  const question = JSON.stringify([listParams(definition, view, useAsking(), search), closed]);
-  useEffect(() => {
-    list.ask(...(JSON.parse(question) as [ViewParams, GroupKey[]]));
-  }, [list, question]);
-  return { ...useSyncExternalStore(list.subscribe, list.getSnapshot), list };
-}
-
-export function useChart(
-  definition: DatabaseDefinition,
-  view: DatabaseView,
-  search: string,
-): ChartState {
-  const { live } = useCore();
-  const [reader] = useState(() => createChartReader(live));
-  const asking = useAsking();
-  useEffect(() => {
-    const params = listParams(definition, view, asking, search);
-    reader.ask({
-      query: chartQuery(definition, view, params, asking.today),
-      settings: view.config.layout.chart,
-      today: asking.today,
-    });
-  });
-  return useSyncExternalStore(reader.subscribe, reader.getSnapshot);
+  canEdit: boolean,
+): { state: CollectionState; screen: CollectionScreen } {
+  const core = useCore();
+  const now = { ...useAsking(), names: useNames(), canEdit, hosted: core.hosted !== null };
+  const [context] = useState(() => createCollectionContext(now));
+  const [screen] = useState(() => openCollection(core, definition.database.id, context));
+  useEffect(() => context.set(now));
+  return { state: useSyncExternalStore(screen.subscribe, () => screen.state), screen };
 }

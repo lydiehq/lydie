@@ -30,13 +30,11 @@ src/core/local-workspace.ts  the workspace over an opened store; free of React N
 src/core/page-tree.ts     the tree as flat rows, one live query per open level
 src/core/live-cache.ts    shared live queries that linger; a press starts the page's query
 src/core/pages.ts         what the screens do, each one contract operation
-src/core/collection*.ts   a collection's views: the open one, its rows by window, new rows, the list's
-                          layout; the model is @lydie/contract/collection
-                          (collection-row.ts: what one row's values say and what an edit makes of them;
-                          collection-calendar.ts, collection-chart.ts: the days and the figures drawn;
-                          collection-table.ts: a table's columns; collection-view.ts: the open view and
-                          what the person changed in it; collection-filter.ts: a filter as a list,
-                          over the contract's filter-model.ts and chips-model.ts)
+src/core/collection*.ts   the collection screen's driver over what is open here (collection.ts:
+                          `openCollection`), and what only a phone needs: the layout, where a dragged
+                          card would land, what a chart's drawing takes. What the screen shows and
+                          does is @lydie/contract/screens (its README.md)
+                          (collection-row.ts: what an edit makes of a value, for the property sheets)
 src/components/collection/  the collection screen: table, list, board, calendar, chart (plain views, no SVG),
                           the bar of the view (ViewBar) and the sheets behind it (routes collection-views,
                           collection-filter)
@@ -45,6 +43,8 @@ src/components/property/  a page's properties: the rows above its text, and the 
 src/editor/               the editor's native side: WebView, toolbar, protocol
 editor-web/               the editor's page (Vite, one HTML file), the only web code
 modules/plume/            the native editor as an Expo module (iOS): a thin wrapper around PlumeKit
+modules/capture/          quick actions that start the app, and photos as JPEG (iOS)
+targets/                  the share extension and the widgets, plain Swift (@bacons/apple-targets)
 plugins/                  Expo config plugins
 ```
 
@@ -95,6 +95,15 @@ plugins/                  Expo config plugins
   development build: iOS hands that scheme to the session that asked, registered or not. On Android
   the return is an ordinary link, so there only a build with the `lydie` scheme gets it. The nonce
   lives in the one call that waits; a return that arrives as a link is dropped (`+native-intent.ts`).
+- A Google sign-in has a PKCE pair: the challenge goes with the start, the verifier with the one-time token.
+  The newest attempt is named in the keychain while it lasts; an older one that comes back is dropped.
+- Apple gets the SHA-256 of a nonce and the server the nonce itself (`signInWithApple`).
+- Deleting the account (`account-data.ts`) confirms with the password, or by signing in again as the same
+  account (`sameUserAs`): the server wants a session of the last ten minutes. The wording follows the
+  web's `DeleteAccountDialog`. Until the server says yes nothing changes here; then the copy goes, unsent
+  changes included.
+- A build the server refuses as too old (426) is told so without the network for ten minutes at a time
+  (`holdWhileOutdated`): PowerSync would ask every few seconds. `UpdateNeeded` says what to do.
 - Signing out removes the account's database and token. With unsent changes it refuses until the
   person agrees to lose them.
 - Probe (dev builds): `EXPO_PUBLIC_CLOUD_PROBE=1` with a local `EXPO_PUBLIC_LYDIE_API_URL` runs
@@ -146,8 +155,12 @@ plugins/                  Expo config plugins
     reported instead and win, as `setContent` in editor-web's document-session.
   - A save that throws keeps the edits in `plume-session.ts` (by document, while the app runs);
     opening the document again shows them, still unsaved, and saves them.
-  - The placeholder is the WebView's ("Write something, or type / for blocks").
-  - Return in the title puts the caret in the text (`FocusText`, for both editors).
+  - The placeholder is the WebView's ("Write something, or type / for blocks"), on an empty page and on
+    the empty line being typed in.
+  - Return in the title puts the caret in the text (`FocusText`, for both editors), also when the page
+    has not opened yet: PlumeKit keeps the request for five seconds.
+  - `onState` is sent only when the state changed.
+  - A long page shows its first 60 blocks at once and gets the rest in turns (`opensInSteps`).
   - Engine errors reach `onError` instead of ending the app.
   - Tables are grids: cells drawn as text, one text view moved to the cell being edited, scrolling
     sideways when wide (PlumeKit's README, "Grids"); Tab, Shift-Tab and the arrows move between
@@ -180,6 +193,12 @@ plugins/                  Expo config plugins
 
 ## Collection views
 
+- `CollectionScreen` draws the State of the shared driver, dispatches Actions and does its Effects
+  (`useCollection`, `perform`). Nothing under it asks the store or decides what is shown, except an
+  image from a page's text. To change what a view shows or does, change `@lydie/contract/screens` and
+  record it again; change here how it looks and feels.
+- The sheets behind it (views, view options, moving a card) are not on a driver yet. They share
+  `viewChoices` with it.
 - Under the title, in every view's head: the open view (a sheet with the others) and "View options":
   filter, sort, the properties shown and their order, and the grouping (table, list, board). Search, "New" and the templates are in the bottom bar, within reach of the thumb.
 - What is changed there is the person's own (`viewChoices`, kept by collection in the store's
@@ -205,9 +224,10 @@ plugins/                  Expo config plugins
 - What scrolls sideways has a strip over its left 20 pt (`BackEdge`), so a finger from the edge of the
   screen goes back. A table has it only while scrolled aside: nothing under it scrolls or opens.
 - A card is dragged after a hold of 250 ms and a movement; held still, the system opens its menu. The
-  view around the board takes the touch (`use-card-drag.ts`, as `SwipeRow`), which keeps both scroll
-  views in it still. Where it lands and what that writes is `collection-drag.ts`: the group, and the
-  place between its neighbours when the view has no sorts. A screen reader has "Change <property>…".
+  view around the board takes the touch (`use-card-drag.ts`, on `use-hold-drag.ts`, which Home's tree
+  uses too), which keeps both scroll views in it still. Where it lands is `collection-drag.ts`; what that
+  writes is the driver's (`dropCard`): the group, and the place between its neighbours when the view has
+  no sorts. A screen reader has "Change <property>…".
 - A card's image (`collection-cover.ts`) has its room before it loads. A hosted page's text is not here,
   so a view that takes images from the text has none there.
 - A board's page scrolls as one, so its cards are not recycled: 25 a column, then "Show more". A column
@@ -269,7 +289,8 @@ plugins/                  Expo config plugins
   alert is for a question, or for what must not be missed (text that was not saved). One toast at a time, and
   its action only undoes what is already done: leaving does nothing.
 - `Toasts` mounts its window overlay with each toast, which puts it over a sheet that is open. A sheet opened
-  afterwards covers it.
+  afterwards would cover it, so every screen that comes up mounts it again (`toasts.raise`, from the root
+  stack's transitions), in place and with the time it had left.
 
 ## Home, search and the trash
 
@@ -293,6 +314,15 @@ plugins/                  Expo config plugins
 - Pages likely to be opened next are fetched ahead (`hosted.prefetch`, bounded there): the tree's
   `onLikely`, and the first search results once typing stops.
 - Home says something about sync only when it is not well (`homeNotice`).
+- A page of the tree is dragged as a card is: held 250 ms, then moved. `tree-drag.ts` says where it lands from
+  the finger and the rows' places: before, into or after a row, and after the last of a level as deep as the
+  finger is to the side. Not from Favorites or the cards, nor to the top of "Shared with you". A screen
+  reader has "Move up", "Move down" and "Move to…".
+- `useMove` is the one way to move a page, for the drag and the Move sheet: it asks first when other people
+  would see it (`moveQuestion`). To the top of another section only the server can move it
+  (`moveToSection`), so that takes a connection; `tree.send` shows it there until sync brings it.
+- `TABS` in `home.ts` puts Home, Search, Inbox and New in the bar at the bottom. Off, the search field is
+  there and the Inbox has a button at the top.
 - `NEW_PAGES_GO` in `home.ts` decides where the New button puts a page.
 - A page made here in a teamspace has no space in its row until the server has it. `place` and the
   upload queue (`unsentPlaces`) say where it is until then.
@@ -320,15 +350,19 @@ them one at a time through `replicaOf` (`src/editor/plume-native.ts`), which imp
 as a screen goes React may have removed the view, and a call of the view then fails with the last key
 pressed still in it. The module holds the replica until `closeYjs`.
 
-| Call             | Engine function              | Argument                                                      | Answer      |
-| ---------------- | ---------------------------- | ------------------------------------------------------------- | ----------- |
-| `openYjs`        | `openYjs(json)`              | `{ state, user: { name, color }, editable }`, add `mac: true` | `YjsAnswer` |
-| `applyYjs`       | `applyUpdates(id, json)`     | `updates: string[]`                                           | `YjsAnswer` |
-| `applyAwareness` | `applyAwareness(id, base64)` | `update: string`                                              | `YjsAnswer` |
-| `tickYjs`        | `tick(id)`                   | none                                                          | `YjsAnswer` |
-| `yjsStateVector` | `stateVector(id)`            | none                                                          | `string`    |
-| `yjsState`       | `state(id, vector)`          | `vector: string`                                              | `string`    |
-| `closeYjs`       | `close(id)`                  | none                                                          | `YjsAnswer` |
+| Call             | Engine function              | Argument                                                  | Answer      |
+| ---------------- | ---------------------------- | --------------------------------------------------------- | ----------- |
+| `openYjs`        | `openYjs(json)`              | `{ state` or `updates, user, editable }`, add `mac: true` | `YjsAnswer` |
+| `applyYjs`       | `applyUpdates(id, json)`     | `updates: string[]`                                       | `YjsAnswer` |
+| `applyAwareness` | `applyAwareness(id, base64)` | `update: string`                                          | `YjsAnswer` |
+| `tickYjs`        | `tick(id)`                   | none                                                      | `YjsAnswer` |
+| `yjsStateVector` | `stateVector(id)`            | none                                                      | `string`    |
+| `yjsState`       | `state(id, vector)`          | `vector: string`                                          | `string`    |
+| `closeYjs`       | `close(id)`                  | none                                                      | `YjsAnswer` |
+
+The first `openYjs` of a page passes `updates`, the page's updates as the phone has them stored, which
+saves encoding the loaded document; what they lack follows as a difference. A page with no stored copy,
+and every opening after the first, passes `state`.
 
 `YjsAnswer` is `{ yjs: string[], awareness: string[], editable: boolean, reason: string | null, gap: boolean }`:
 those five fields of the engine's answer. The rest is the view's own update, applied to the text view
@@ -367,6 +401,29 @@ nothing has arrived (`hasBody`). So the text is fetched ahead (`hosted-prefetch.
 - `open-marks.ts` names the steps of an opening; the cloud probe reports their times ("a long page opens,
   timed").
 
+**Search.** `useHostedSearch(text)` (`search-hosted-hook.ts`) lists titles and the text of pages with a copy
+here at once, then adds what the server finds below them; rows that show never move. The words of stored
+copies are in tables of their own (`createPageTexts`), written as a copy is stored and removed with it
+(`search-hosted-index.ts`): never in `document_bodies`, which the runtime would take for Markdown.
+
+**Comments.** `threads.ts` has the rules, `app/threads.tsx` the sheet (`?page`, `&thread`, `&new=1`), and
+`threads-view.ts` what the sheet and the editor tell each other. `HostedPageBody` provides
+`EditorComments` (`threads-editor.ts`), which the native editor takes with `useEditorComments()`:
+
+- `decorations` goes to the engine as it is: `decorate(session, "comments", JSON)`, after `openYjs` and
+  whenever the array changes. A passage is `{ id: threadId, type: "comment", quote, attrs: { current } }`:
+  yellow, stronger when `current`. The answer's `unplaced` goes to `onUnplaced`, also when empty.
+- A tap on a decoration of the group calls `onOpen(id)`; it does not place the caret.
+- "Comment" in the edit menu, also on a page that is read-only, while `onComment` is not null and the
+  selection has text: `onComment(quote(session))`.
+- 1.5 s after the person's last edit inside marked passages (not after others' changes):
+  `onEdited([{ id, ...quote(session, range) }])`, the range being the decoration's.
+
+**Inbox.** `inbox.ts` makes it from synced rows (`saidTo`, `assignedTo` in `@lydie/store`): replies, comments on
+one's pages, and being put on a row. What was read is on this phone only (`layouts`), and what was there
+at the first look is not news. `useInboxCount()` for the way in. Notifications (`inbox-push.ts`) are offered in the
+inbox, only when the server answers `GET /v1/account/push-devices`; `NotificationTaps` opens a tapped one.
+
 **Images.** `useCore().hosted!.resolveImage({ documentId, src, fresh? })` answers `{ kind: "url", url }`,
 `{ kind: "missing" }` or `{ kind: "later" }`. The URL is signed: no
 headers, one hour. The view asks as on a folder page.
@@ -385,6 +442,25 @@ the probe only makes the calls, and says `wasAway: false`.
 **What a kill loses:** what the view had not sent as `onYjs` yet, and, offline, up to half a second that
 was not yet written to the database.
 
+## Tools around the text
+
+- `components/editor-tools/` over the native editor, reached through `EditorTools` (`core/editor-tools.ts`):
+  `run` an engine command, `find`. An editor without them (the WebView's) shows none of the tools.
+- "+" and "Block actions" open panels where the keyboard is, with the keyboard still up under them
+  (`OverKeyboardView`), so the caret stays, also in a table's cell. What they offer is
+  `core/insert-menu.ts`: the web's `/` list and its Turn into kinds, held to them by a test.
+- Find: `core/page-find.ts` is the bar's state, the engine does the finding. The page's menu reaches the
+  open page through `findable`.
+- Photos are not switched on: `photoSources` is empty until the native module `LydiePhotos`, the engine
+  command `insertEmbeds` and, for hosted pages, `photos` in `hosted-workspace.ts` exist. The rest is there:
+  `core/photos.ts`. The system's picker needs no permission. Every image goes through the
+  `LydiePhotos` module, which turns it upright, scales it down and leaves its place behind; without the
+  module no photos are offered. Several go in with one `insertEmbeds`, and when the page no longer takes
+  them their attachments are removed again.
+- Hosted photos (`core/hosted-photos.ts`) are kept in a folder of the account, which is also sync's `blob`:
+  its upload queue sends them, offline ones later. They show from this phone until sent; the next start
+  removes the files that were.
+
 ## Covers and local images
 
 - `page-cover-fills.json` is generated from the web's colours and gradients (`bun run build:covers`), as
@@ -394,6 +470,22 @@ was not yet written to the database.
   runtime has the same files as its `blob`.
 - A hosted row made from a template has its properties only (`createRow` says `withoutText`): template
   text is not in this database.
+
+## Quick capture
+
+- The share extension (`targets/share`) has too little memory for the core. It writes each item whole into
+  the App Group, `capture/queue/<id>/` (`item.json` and the files), under a dotted name until it is
+  complete. `CaptureHost` empties the queue at launch, in the foreground and after a sign-in (`capture-queue.ts`).
+- An item leaves the queue only once its page is saved; what is held shows in the route `capture`. The item's
+  id is the page's and a file's id the hosted attachment's, so saving again finds what is there.
+- For the notes on this phone it goes through the runtime, also while a hosted workspace is open: the
+  local database is then opened beside it for the moment. For a hosted workspace it goes through the API
+  (`doc.create` with its Markdown), private, since the database here takes no hosted text.
+- `item.json`, `destinations.json` and `widget.json` have their other side in Swift: change both.
+- The extensions derive the App Group and the scheme from their bundle identifier (`group.` + the app's).
+- Widgets know titles and ids, never text, and no titles when the person turned them off.
+- Links from outside: `capture-new`, `capture-search`. They take no parameters, since any app can open them.
+- `expo-quick-actions` misses an action that starts the app with scenes; `modules/capture` keeps it.
 
 ## Not done yet
 

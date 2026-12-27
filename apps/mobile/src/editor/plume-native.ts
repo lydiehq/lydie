@@ -3,6 +3,7 @@ import { requireNativeModule, requireNativeView } from "expo";
 import type { Ref } from "react";
 import type { NativeSyntheticEvent, StyleProp, ViewStyle } from "react-native";
 
+import type { EditorTools, FindReport } from "@/core/editor-tools";
 import type { ImageAnswer, ImageRequest } from "@/core/hosted-images";
 import type { Replica, ReplicaAnswer, ReplicaConfig } from "@/core/hosted-replica";
 import { markOpen } from "@/core/open-marks";
@@ -12,7 +13,9 @@ import type { PlumeChanges, PlumeDocument, PlumeState } from "./plume-session";
 import type { Typeahead } from "./typeahead";
 
 export type NativeRef = {
-  command(name: string, args: Record<string, unknown> | null): Promise<void>;
+  // False when it changed nothing.
+  command(name: string, args: Record<string, unknown> | null): Promise<boolean>;
+  find: EditorTools["find"];
   complete(name: string, args: Record<string, unknown> | null): Promise<boolean>;
   answerImage(request: number, answer: ImageAnswer): Promise<void>;
   probe: ProbeView["probe"];
@@ -81,6 +84,8 @@ type NativeProps = {
       query: string;
     }>,
   ) => void;
+  onFind: (event: NativeSyntheticEvent<{ report: FindReport }>) => void;
+  onFindAsked: () => void;
   onError: (event: NativeSyntheticEvent<{ id: string; message: string }>) => void;
   onState: (event: NativeSyntheticEvent<PlumeState>) => void;
   onScrolled: (event: NativeSyntheticEvent<{ y: number; end: number }>) => void;

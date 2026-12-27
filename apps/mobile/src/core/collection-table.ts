@@ -1,9 +1,11 @@
 // The columns of a table on the phone: the title stands still at the left, the rest scrolls under it.
-import { isStoredType } from "@lydie/contract";
-import type { DatabaseDefinition, DatabaseProperty, DatabaseView } from "@lydie/contract";
-import { DEFAULT_WIDTH, prefixSums, visibleColumns } from "@lydie/contract/collection";
+import type { DatabaseProperty } from "@lydie/contract";
+import { DEFAULT_WIDTH, prefixSums } from "@lydie/contract/collection";
+import type { BodyOf, CollectionColumn } from "@lydie/contract/screens";
 
-export type TableColumn = { property: DatabaseProperty; width: number };
+export { cellPress } from "@lydie/contract/screens";
+
+export type TableColumn = CollectionColumn & { width: number };
 
 export type TableColumns = {
   titleWidth: number;
@@ -29,36 +31,25 @@ const COLUMN_SHARE = 0.7;
 const MOST_SCALE = 1.5;
 
 export function tableColumns(
-  definition: DatabaseDefinition,
-  view: DatabaseView,
+  table: Pick<BodyOf<"table">, "titleWidth" | "columns">,
   screen: number,
   fontScale: number,
 ): TableColumns {
   const scale = Math.min(Math.max(1, fontScale), MOST_SCALE);
-  const [title, ...rest] = visibleColumns(definition, view);
   const most = screen * COLUMN_SHARE;
-  const columns = rest.map(({ property, width }) => {
+  const columns = table.columns.map((column) => {
+    const { type, width } = column;
     // A width nobody set is the desktop's, which is wide for a phone.
-    const wanted = width === DEFAULT_WIDTH ? (NARROW[property.type] ?? 160) : width;
-    return { property, width: Math.round(Math.min(most, Math.max(LEAST, wanted) * scale)) };
+    const wanted = width === null || width === DEFAULT_WIDTH ? (NARROW[type] ?? 160) : width;
+    return { ...column, width: Math.round(Math.min(most, Math.max(LEAST, wanted) * scale)) };
   });
   return {
     titleWidth: Math.round(
       columns.length === 0
         ? screen
-        : Math.max(TITLE_LEAST, Math.min(title?.width ?? 0, screen * TITLE_SHARE)),
+        : Math.max(TITLE_LEAST, Math.min(table.titleWidth, screen * TITLE_SHARE)),
     ),
     columns,
     offsets: prefixSums(columns.map((column) => column.width)),
   };
-}
-
-export type CellPress = "toggle" | "edit" | "run" | "open";
-
-// What a tap on a cell does. One that cannot be edited here opens its page.
-export function cellPress({ type }: DatabaseProperty, readOnly: boolean): CellPress {
-  if (readOnly) return "open";
-  if (type === "button") return "run";
-  if (type === "checkbox") return "toggle";
-  return isStoredType(type) && type !== "files" && type !== "uniqueId" ? "edit" : "open";
 }

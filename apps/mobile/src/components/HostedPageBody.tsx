@@ -7,6 +7,9 @@ import { EditorFrame } from "@/components/EditorFrame";
 import { FormButton } from "@/components/FormControls";
 import { HostedEditor } from "@/components/HostedEditor";
 import { Skeleton } from "@/components/Skeleton";
+import { CommentsLine } from "@/components/threads/CommentsLine";
+import { EditorCommentsContext } from "@/core/threads-editor";
+import { useCommentsInEditor, usePageComments } from "@/core/threads-hooks";
 import { bodyLine, useHostedBody } from "@/core/use-hosted-body";
 import type { EditorWebViewRef } from "@/editor";
 import { useTheme } from "@/theme";
@@ -26,6 +29,8 @@ export function HostedPageBody({ documentId, head, pages, onScrolled }: Props) {
   const navigation = useNavigation();
   const editor = useRef<EditorWebViewRef>(null);
   const line = bodyLine(status);
+  const comments = usePageComments(documentId);
+  const inEditor = useCommentsInEditor(documentId, comments, status.kind === "ready");
   const shown = status.kind === "ready" || status.kind === "read-only";
   // A view that had a text and lost it is replaced by an empty one. The first is kept until its text
   // comes: another would be a second text view and engine for every page opened.
@@ -49,6 +54,7 @@ export function HostedPageBody({ documentId, head, pages, onScrolled }: Props) {
       head={
         <>
           {head}
+          <CommentsLine documentId={documentId} count={comments.threads.open.length} />
           {status.kind === "loading" ? <Skeleton /> : null}
           {line ? <Text style={[styles.line, { color: colors.secondary }]}>{line}</Text> : null}
           {body && status.kind === "error" ? (
@@ -70,14 +76,16 @@ export function HostedPageBody({ documentId, head, pages, onScrolled }: Props) {
       onScrolled={onScrolled}
     >
       {(framed) => (
-        <HostedEditor
-          key={hadText && !shown ? "none" : "text"}
-          ref={editor}
-          documentId={documentId}
-          body={shown ? body : null}
-          editable={status.kind === "ready"}
-          framed={framed}
-        />
+        <EditorCommentsContext value={inEditor}>
+          <HostedEditor
+            key={hadText && !shown ? "none" : "text"}
+            ref={editor}
+            documentId={documentId}
+            body={shown ? body : null}
+            editable={status.kind === "ready"}
+            framed={framed}
+          />
+        </EditorCommentsContext>
       )}
     </EditorFrame>
   );

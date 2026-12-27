@@ -1,6 +1,6 @@
 // The values of one row: what each says, and what an edit makes of it. The runtime checks and
 // converts what is written (`database.setValues`) and keeps the other side of a two-way relation.
-import { parseActorRef, STATUS_GROUPS, statusGroupOf } from "@lydie/contract";
+import { STATUS_GROUPS, statusGroupOf } from "@lydie/contract";
 import type {
   Color,
   DatabaseDefinition,
@@ -13,7 +13,6 @@ import {
   isEmptyValue,
   joinDate,
   layoutOfPage,
-  optionFor,
   optionsOf,
   parseDateText,
   parseDateValue,
@@ -22,97 +21,18 @@ import {
   relatedRows,
   rowValue,
   titleProperty,
-  valueText,
   withSearch,
 } from "@lydie/contract/collection";
 import type { ViewParams } from "@lydie/contract/collection";
+import { personName } from "@lydie/contract/screens";
+import * as screens from "@lydie/contract/screens";
+import type { Names } from "@lydie/contract/screens";
 
 import type { Asking } from "./collection";
 import type { Core } from "./core-host";
 
-export type Names = ReadonlyMap<string, string>;
-
-// A person by user id, or the app of an agent; null for someone this phone does not know.
-export function personName(names: Names, ref: string): string | null {
-  const known = names.get(ref);
-  if (known) return known;
-  const actor = parseActorRef(ref);
-  return actor.type === "agent" ? actor.app : null;
-}
-
-export type RowValue = {
-  key: string;
-  text: string;
-  // Set for an option, which shows as a chip.
-  color?: Color;
-  // A linked page.
-  page?: true;
-};
-
-const listOf = (value: unknown): string[] =>
-  Array.isArray(value) ? value.map(String) : isEmptyValue(value) ? [] : [String(value)];
-
-// What a value says; nothing for an empty one.
-export function valueParts(property: DatabaseProperty, row: ViewRow, names: Names): RowValue[] {
-  const value = rowValue(property, row);
-  if (isEmptyValue(value)) return [];
-  const { id } = property;
-  const say = (text: string) => (text ? [{ key: id, text }] : []);
-  switch (property.type) {
-    case "select":
-    case "status":
-    case "multiSelect":
-      return listOf(value).map((name) => ({
-        key: `${id}:${name}`,
-        text: name,
-        color: optionFor(property, name)?.color ?? "default",
-      }));
-    case "files": {
-      const count = listOf(value).length;
-      return say(count === 1 ? "1 file" : `${count} files`);
-    }
-    case "person":
-    case "createdBy":
-    case "updatedBy":
-      return say(
-        listOf(value)
-          .flatMap((ref) => personName(names, ref) ?? [])
-          .join(", "),
-      );
-    case "relation":
-      return (relatedRows(property, row) ?? []).map((page) => ({
-        key: `${id}:${page.id}`,
-        text: page.title || "Untitled",
-        page: true,
-      }));
-    default:
-      return say(valueText(property, value));
-  }
-}
-
-// What a row's second line says.
-export function rowValues(
-  properties: readonly DatabaseProperty[],
-  row: ViewRow,
-  names: Names,
-): RowValue[] {
-  return properties.flatMap((property): RowValue[] => {
-    if (property.type !== "checkbox") return valueParts(property, row, names);
-    // "Yes" alone would not say what is: the property's name does.
-    return rowValue(property, row) === true
-      ? [{ key: property.id, text: `✓ ${property.name}` }]
-      : [];
-  });
-}
-
-// A list's row has its first checkbox at the front, to be ticked there; the others are values.
-export function leadingCheck(properties: readonly DatabaseProperty[]): {
-  check: DatabaseProperty | undefined;
-  rest: readonly DatabaseProperty[];
-} {
-  const check = properties.find((property) => property.type === "checkbox");
-  return { check, rest: check ? properties.filter((p) => p !== check) : properties };
-}
+export { leadingCheck, personName, rowValues, valueParts } from "@lydie/contract/screens";
+export type { Names, RowValue } from "@lydie/contract/screens";
 
 // A page as a row of its collection. `rows`: the live view of that one row, for what is computed;
 // the page's own values are newer than it while a write is on its way.
@@ -161,26 +81,18 @@ export function allProperties(
   return [...placed.pinned, ...placed.shown, ...placed.hidden];
 }
 
-export async function setValue(
-  core: Pick<Core, "runtime">,
+export const setValue = (
+  { runtime }: Pick<Core, "runtime">,
   property: Pick<DatabaseProperty, "id" | "databaseId">,
   rowId: string,
   value: PropertyValue,
-): Promise<void> {
-  await core.runtime.execute("database.setValues", {
-    databaseId: property.databaseId,
-    rowIds: [rowId],
-    set: { [property.id]: value },
-  });
-}
+) => screens.setValue(runtime, property, rowId, value);
 
-export async function pressButton(
-  core: Pick<Core, "runtime">,
+export const pressButton = (
+  { runtime }: Pick<Core, "runtime">,
   propertyId: string,
   rowId: string,
-): Promise<void> {
-  await core.runtime.execute("database.pressButton", { propertyId, rowId });
-}
+) => screens.pressButton(runtime, propertyId, rowId);
 
 // What a text or number field starts with.
 export const fieldText = (value: unknown): string => (isEmptyValue(value) ? "" : String(value));
@@ -193,6 +105,9 @@ export function typedValue(
   if (text.trim() === "") return null;
   return type === "number" ? (parseNumberInput(text) ?? undefined) : text;
 }
+
+const listOf = (value: unknown): string[] =>
+  Array.isArray(value) ? value.map(String) : isEmptyValue(value) ? [] : [String(value)];
 
 const orNull = (list: string[]): PropertyValue => (list.length > 0 ? list : null);
 

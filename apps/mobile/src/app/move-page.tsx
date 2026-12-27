@@ -4,17 +4,16 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
 import { FlatList, StyleSheet, Text, TextInput } from "react-native";
 
-import { alertFailure } from "@/components/alert-failure";
 import { Icon } from "@/components/Icon";
 import { PageRow } from "@/components/PageRow";
 import { ROW, RowSurface } from "@/components/RowSurface";
 import { Hit } from "@/components/SearchResults";
 import { EmptySection, SectionHeader, ShowMore } from "@/components/SectionHeader";
+import { useMove } from "@/components/use-move";
 import { useAsking } from "@/core/collection-hooks";
 import { collectionProbeHooks } from "@/core/collection-probe-hooks";
 import { findPages } from "@/core/find-pages";
 import type { FoundPage } from "@/core/find-pages";
-import { movePage } from "@/core/page-actions";
 import { createPageTree } from "@/core/page-tree";
 import type { TreeItem } from "@/core/page-tree";
 import { useCore, useLive } from "@/core/react";
@@ -22,7 +21,11 @@ import { useTheme } from "@/theme";
 
 const nothing = () => {};
 
-type Listed = TreeItem | { kind: "hit"; key: string; hit: FoundPage };
+type Listed =
+  | TreeItem
+  | { kind: "hit"; key: string; hit: FoundPage }
+  // The top of a section, under its name.
+  | { kind: "top"; key: string; teamspaceId: string | null };
 
 // The tree, to pick where a page goes.
 export default function MovePageScreen() {
@@ -31,7 +34,9 @@ export default function MovePageScreen() {
   const router = useRouter();
   const { colors } = useTheme();
   const { store, workspaceId } = core;
+  const move = useMove();
   const page = useLive(queries.getDoc(id, { includeBody: false })).data[0]?.document;
+  const access = useLive(queries.myAccess(id)).data[0];
   const databases = useLive(queries.databases(workspaceId)).data;
   // A sheet's rows have no text, so a page put there would lose sight of its own.
   const sheets = new Set(databases.filter((d) => isSheet(d.config)).map((d) => d.id));
@@ -65,13 +70,20 @@ export default function MovePageScreen() {
     };
   }, [core, text]);
 
-  const pick = (parentId: string | null) => {
-    if (!page || page.parentId === parentId) {
+  const isInSection = (teamspaceId: string | null) =>
+    access !== undefined &&
+    access.teamspaceId === teamspaceId &&
+    // Not in someone else's private section. Without an owner it is not sent yet.
+    (teamspaceId !== null || !access.privateOwnerId || access.privateOwnerId === me);
+  // `teamspaceId`: with the top level, of which section.
+  const pick = (parentId: string | null, teamspaceId?: string | null) => {
+    const stays = teamspaceId === undefined || isInSection(teamspaceId);
+    if (!page || (page.parentId === parentId && stays)) {
       router.back();
       return;
     }
-    // A move that is refused leaves the sheet, to pick another place.
-    movePage(core, id, parentId).then(() => router.back(), alertFailure("Could not move the page"));
+    // A move that is refused or called off leaves the sheet, to pick another place.
+    move(id, { parentId, ...(stays ? {} : { teamspaceId }) }, () => router.back());
   };
   useEffect(() => {
     if (page) collectionProbeHooks()?.movingPage({ pageId: id, pick });
@@ -84,7 +96,39 @@ export default function MovePageScreen() {
     (place?.above.some((crumb) => crumb.id === id || sheets.has(crumb.id)) ?? false);
   const listed: Listed[] = text
     ? found.filter((each) => !refused(each)).map((hit) => ({ kind: "hit", key: hit.id, hit }))
-    : [...items];
+    : items.flatMap((item): Listed[] =>
+        item.kind === "section" && item.section.teamspaceId !== undefined && !item.section.collapsed
+          ? [
+              item,
+              {
+                kind: "top",
+                key: `top:${item.section.key}`,
+                teamspaceId: item.section.teamspaceId,
+              },
+            ]
+          : // Its top level is there to pick.
+            item.kind === "empty"
+            ? []
+            : [item],
+      );
+  const topLevel = (isHere: boolean, onPress: () => void) => (
+    <RowSurface
+      accessibilityLabel="Top level"
+      accessibilityState={{ selected: isHere }}
+      selected={isHere}
+      onPress={onPress}
+    >
+      <Text style={[styles.top, { color: colors.text }]}>Top level</Text>
+      {isHere ? (
+        <Icon
+          name={{ ios: "checkmark", android: "check" }}
+          size={16}
+          weight="semibold"
+          color={colors.text}
+        />
+      ) : null}
+    </RowSurface>
+  );
 
   // One list for the tree and what is found, so the field in it keeps the keyboard.
   return (
@@ -107,28 +151,16 @@ export default function MovePageScreen() {
             onChangeText={(typed) => setText(typed.trim())}
             style={[styles.search, { color: colors.text, backgroundColor: colors.pressed }]}
           />
-          {text ? null : (
-            <RowSurface
-              accessibilityLabel="Top level"
-              accessibilityState={{ selected: page?.parentId === null }}
-              selected={page?.parentId === null}
-              onPress={() => pick(null)}
-            >
-              <Text style={[styles.top, { color: colors.text }]}>Top level</Text>
-              {page?.parentId === null ? (
-                <Icon
-                  name={{ ios: "checkmark", android: "check" }}
-                  size={16}
-                  weight="semibold"
-                  color={colors.text}
-                />
-              ) : null}
-            </RowSurface>
-          )}
+          {/* With sections, each has its own. */}
+          {text || core.hosted ? null : topLevel(page?.parentId === null, () => pick(null))}
         </>
       }
       renderItem={({ item }) => {
         if (item.kind === "hit") return <Hit page={item.hit} onPrepare={nothing} onOpen={pick} />;
+        if (item.kind === "top")
+          return topLevel(page?.parentId === null && isInSection(item.teamspaceId), () =>
+            pick(null, item.teamspaceId),
+          );
         if (item.kind === "section")
           return <SectionHeader section={item.section} onToggle={tree.toggleSection} />;
         if (item.kind === "empty") return <EmptySection />;

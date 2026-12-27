@@ -2,16 +2,15 @@
 // document has the web editor's shape, which differs from Markdown's schema; content that does not
 // fit makes a page read-only here.
 import { hostedSchema } from "@lydie/markdown/hosted-schema";
-import { lydiePreset } from "@lydie/plume";
+import { lydieClipboard, lydiePreset } from "@lydie/plume-lydie";
 import { createCollabHost } from "@lydie/plume-yjs/host";
-import { htmlClipboard } from "@lydie/plume/html";
 
 export { hostedSchema };
 
 export function createHostedEngine() {
   const preset = {
     ...lydiePreset(hostedSchema, { mac: true, tables: "grid", fold: "editor" }),
-    ...htmlClipboard(hostedSchema),
+    ...lydieClipboard(hostedSchema),
   };
   return createCollabHost({ schema: hostedSchema, preset });
 }

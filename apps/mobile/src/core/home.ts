@@ -10,6 +10,16 @@ export function homeNotice(status: SyncStatus): string | null {
   return well && status.rejected === 0 ? null : syncLine(status);
 }
 
+// Home, Search, Inbox and New in a bar at the bottom, in place of the search field and the button there.
+// Search is then `/?tab=search`, a face of Home and not a screen of its own: pages open over both, the
+// bar goes with them, and Back returns to the one the page was opened from.
+export const TABS: boolean = false;
+
+export type HomeTab = "home" | "search";
+
+export const homeTab = (param: unknown, tabs = TABS): HomeTab =>
+  tabs && param === "search" ? "search" : "home";
+
 // Where the New button puts a page: "private", or as the web app, "workspace" (the teamspace every
 // member is in).
 export const NEW_PAGES_GO: "private" | "workspace" = "private";

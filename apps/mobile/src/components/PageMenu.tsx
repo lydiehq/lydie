@@ -19,6 +19,8 @@ const OPEN: PageAction = { id: "open", title: "Open" };
 const EXTRA = "extra";
 const TOGGLE = "toggle";
 const SHEET = "sheet";
+const UP = "up";
+const DOWN = "down";
 
 export type ExtraAction = {
   title: string;
@@ -39,6 +41,8 @@ type Props = {
   onToggle?: () => void;
   // The most used actions under a swipe. Not on a screen that a swipe leaves.
   swipes?: boolean;
+  // Moves the page one place up or down in its list.
+  onStep?: (by: -1 | 1) => void;
   // The row, which calls `onHold` as it is pressed and opens the page itself. Link hands its child
   // props of its own (a style, a press); the row leaves them alone.
   children: (onHold: () => void) => ReactElement;
@@ -53,6 +57,7 @@ export function PageMenu({
   expanded,
   onToggle,
   swipes = false,
+  onStep,
   children,
 }: Props) {
   const router = useRouter();
@@ -85,6 +90,13 @@ export function PageMenu({
       ? [{ name: TOGGLE, label: expanded ? "Hide pages inside" : "Show pages inside" }]
       : []),
     ...(extra ? [{ name: EXTRA, label: extra.title }] : []),
+    // Instead of dragging it there; "Move to…" is in the menu.
+    ...(onStep && actions.some((action) => action.id === "move")
+      ? [
+          { name: UP, label: "Move up" },
+          { name: DOWN, label: "Move down" },
+        ]
+      : []),
     ...actions.flatMap(({ id, title }) => (id === "open" ? [] : [{ name: id, label: title }])),
     // Not every service that uses these says it is on (Voice Control, Switch Control): before a row has
     // its own actions, the sheet that has them all.
@@ -93,6 +105,8 @@ export function PageMenu({
   const act = (name: string) => {
     if (name === TOGGLE) onToggle?.();
     else if (name === EXTRA) extra?.onPress();
+    else if (name === UP) onStep?.(-1);
+    else if (name === DOWN) onStep?.(1);
     else if (name === SHEET) router.push({ pathname: "/page-menu", params: { page: page.id } });
     else choose(name as PageActionId);
   };

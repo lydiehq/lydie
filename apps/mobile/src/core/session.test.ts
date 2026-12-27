@@ -1,5 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 
+import type { SecretStorage } from "@lydie/sync";
+
 import { redirectSystemPath } from "../app/+native-intent";
 import {
   asMobileApp,
@@ -7,11 +9,14 @@ import {
   createMobileSession,
   createSecrets,
   forgetEarlierInstall,
+  holdWhileOutdated,
   isLocalAddress,
-  ProviderSignInError,
+  OUTDATED_HOLD_MS,
+  signInFailure,
+  signInWithApple,
   signInWithGoogle,
 } from "./session";
-import type { NativeSecrets } from "./session";
+import type { AppleCredential, NativeSecrets } from "./session";
 
 const servers: { stop(force: boolean): unknown }[] = [];
 afterEach(() => {
@@ -20,37 +25,60 @@ afterEach(() => {
 
 const user = { id: "u1", email: "maya@example.com", name: "Maya", image: null };
 
+function memorySecrets() {
+  const values = new Map<string, string>();
+  const secrets: SecretStorage = {
+    get: async (key) => values.get(key) ?? null,
+    set: async (key, value) => void values.set(key, value),
+    delete: async (key) => void values.delete(key),
+  };
+  return { values, secrets };
+}
+
+const codeOf = (error: unknown) => (error as { code?: string }).code;
+
+const sha256 = (text: string, encoding: "hex" | "base64url") =>
+  new Bun.CryptoHasher("sha256").update(text).digest(encoding);
+
 // Google as the browser session sees it: `answer` gets the address the server was asked to return
 // to and says where the browser ended up.
 async function attempt(answer: (returnTo: URL) => string, clock = [0, 0]) {
-  const exchanged: string[] = [];
+  const exchanged: { token: string; verifier: string | undefined }[] = [];
+  let challenge: string | undefined;
   let opened = "";
+  const { secrets, values } = memorySecrets();
   const times = [...clock];
   const outcome = await signInWithGoogle(
     {
       state: { get: () => ({ status: "signed-out" }), subscribe: () => () => {} },
-      socialUrl: (provider, returnTo) =>
-        `http://localhost:4100/${provider}?return_to=${encodeURIComponent(returnTo)}`,
-      signInWithToken: async (token) => {
-        exchanged.push(token);
+      socialUrl(provider, returnTo, given) {
+        challenge = given;
+        return `http://localhost:4100/${provider}?return_to=${encodeURIComponent(returnTo)}`;
+      },
+      signInWithToken: async (token, options) => {
+        exchanged.push({ token, verifier: options?.verifier });
         return user;
       },
     },
+    secrets,
     async (url) => {
       opened = new URL(url).searchParams.get("return_to")!;
       return { type: "success", url: answer(new URL(opened)) };
     },
-    () => times.shift() ?? 0,
-  ).catch((error: unknown) => (error as ProviderSignInError).code);
-  return { outcome, exchanged, opened };
+    { now: () => times.shift() ?? 0 },
+  ).catch(codeOf);
+  return { outcome, exchanged, opened, challenge, left: values.size };
 }
 
 const withToken = (url: URL) => `${url.toString()}&login=one-time`;
 
 test("Google comes back with a token for the attempt that is waiting", async () => {
-  const { outcome, exchanged, opened } = await attempt(withToken);
+  const { outcome, exchanged, opened, challenge, left } = await attempt(withToken);
   expect(outcome).toEqual(user);
-  expect(exchanged).toEqual(["one-time"]);
+  expect(exchanged.map(({ token }) => token)).toEqual(["one-time"]);
+  expect(exchanged[0]!.verifier).toMatch(/^[\w-]{43}$/);
+  expect(challenge).toBe(sha256(exchanged[0]!.verifier!, "base64url"));
+  expect(left).toBe(0);
   expect(opened).toMatch(/^lydie:\/\/auth\/callback\?login_state=[0-9a-f]{64}$/);
 });
 
@@ -72,9 +100,137 @@ test.each([
     "unexpected_return",
   ],
 ])("a return %s never reaches the server", async (_, answer, clock, code) => {
-  const { outcome, exchanged } = await attempt(answer, clock);
+  const { outcome, exchanged, left } = await attempt(answer, clock);
   expect(outcome).toBe(code);
   expect(exchanged).toEqual([]);
+  expect(left).toBe(0);
+});
+
+test("a sign-in that was started over is ignored when it comes back, and the newer one finishes", async () => {
+  const { secrets, values } = memorySecrets();
+  const exchanged: string[] = [];
+  const start = () => {
+    let comeBack!: (token: string) => void;
+    const done = signInWithGoogle(
+      {
+        state: { get: () => ({ status: "signed-out" }), subscribe: () => () => {} },
+        socialUrl: (_, returnTo) => `http://localhost:4100/?to=${encodeURIComponent(returnTo)}`,
+        signInWithToken: async (token) => {
+          exchanged.push(token);
+          return user;
+        },
+      },
+      secrets,
+      (url) =>
+        new Promise((resolve) => {
+          const returnTo = new URL(url).searchParams.get("to")!;
+          comeBack = (token) => resolve({ type: "success", url: `${returnTo}&login=${token}` });
+        }),
+    ).catch(codeOf);
+    return { done, comeBack: (token: string) => comeBack(token) };
+  };
+  const first = start();
+  await Bun.sleep(5);
+  const second = start();
+  await Bun.sleep(5);
+  first.comeBack("first");
+  expect(await first.done).toBe("mismatch");
+  expect(exchanged).toEqual([]);
+  second.comeBack("second");
+  expect(await second.done).toEqual(user);
+  expect(exchanged).toEqual(["second"]);
+  expect(values.size).toBe(0);
+});
+
+const credential: AppleCredential = {
+  identityToken: "identity",
+  authorizationCode: "authorization",
+  email: "maya@example.com",
+  fullName: { givenName: "Maya", familyName: null },
+};
+
+test("Apple gets the nonce's hash and the server the nonce, with the name Apple gave", async () => {
+  const bodies: unknown[] = [];
+  const session = createMobileSession({
+    baseUrl: "https://api.example.com",
+    secrets: memorySecrets().secrets,
+    fetch: async (_, init) => {
+      bodies.push(JSON.parse(init?.body as string));
+      return Response.json({ redirect: false, token: "t", user });
+    },
+    version: "0.1.0",
+    system: "iPhone",
+  });
+  let hashed = "";
+  const signedIn = await signInWithApple(session, async (nonce) => {
+    hashed = nonce;
+    return credential;
+  });
+  expect(signedIn?.authorizationCode).toBe("authorization");
+  expect(session.token()).toBe("t");
+  const [body] = bodies as { idToken: { nonce: string } }[];
+  expect(body).toEqual({
+    provider: "apple",
+    idToken: {
+      token: "identity",
+      nonce: expect.any(String),
+      user: { name: { firstName: "Maya" }, email: "maya@example.com" },
+    },
+  } as never);
+  expect(hashed).toBe(sha256(body!.idToken.nonce, "hex"));
+});
+
+test("closing Apple's sheet is no failure, and what Apple or the server refuses is said plainly", async () => {
+  const refusedBy = (status: number, body: unknown) =>
+    createMobileSession({
+      baseUrl: "https://api.example.com",
+      secrets: memorySecrets().secrets,
+      fetch: async () => Response.json(body, { status }),
+      version: "0.1.0",
+      system: "iPhone",
+    });
+  const session = refusedBy(404, { code: "PROVIDER_NOT_FOUND", message: "Provider not found" });
+  const failing = (code: string) => () => Promise.reject(Object.assign(new Error(), { code }));
+  expect(await signInWithApple(session, failing("ERR_REQUEST_CANCELED"))).toBeNull();
+  const failure = (run: Promise<unknown>) => run.then(() => null, signInFailure);
+  expect(await failure(signInWithApple(session, failing("ERR_REQUEST_UNKNOWN")))).toEqual({
+    kind: "refused",
+    message: "Signing in with Apple did not work. Try again.",
+  });
+  const ask = async () => credential;
+  expect(await failure(signInWithApple(session, ask))).toMatchObject({ kind: "no-apple" });
+  const linked = (message: string) =>
+    failure(signInWithApple(refusedBy(401, { code: "OAUTH_LINK_ERROR", message }), ask));
+  expect(await linked("account not linked")).toMatchObject({
+    message: "There is already an account with this email. Sign in the way you did before.",
+  });
+  expect(await linked("Use Google for this address.")).toMatchObject({
+    message: "Use Google for this address.",
+  });
+});
+
+test("a build the server refuses as too old asks again only after a while", async () => {
+  let now = 0;
+  let asked = 0;
+  let status = 426;
+  const send = holdWhileOutdated(
+    async () => {
+      asked++;
+      return Response.json({ error: { code: "client_outdated", message: "Old" } }, { status });
+    },
+    () => now,
+  );
+  for (let i = 0; i < 5; i++) {
+    const response = await send("https://api.example.com/v1/sync/token");
+    expect(response.status).toBe(426);
+    expect(await response.json()).toEqual({ error: { code: "client_outdated", message: "Old" } });
+  }
+  expect(asked).toBe(1);
+  now = OUTDATED_HOLD_MS;
+  status = 200;
+  expect((await send("https://api.example.com/v1/sync/token")).status).toBe(200);
+  expect((await send("https://api.example.com/v1/sync/token")).status).toBe(200);
+  expect(asked).toBe(3);
 });
 
 test("a sign-in link opened from outside the app goes nowhere, and a page's link still opens", () => {

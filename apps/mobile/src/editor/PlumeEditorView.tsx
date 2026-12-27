@@ -3,6 +3,8 @@ import type { Ref } from "react";
 import { AppState, StyleSheet } from "react-native";
 import type { StyleProp, ViewStyle } from "react-native";
 
+import type { FindReport } from "@/core/editor-tools";
+
 import type { EditorWebViewRef } from "./EditorWebView";
 import { answerImage, PlumeNativeView } from "./plume-native";
 import type { NativeRef, ResolveImage } from "./plume-native";
@@ -41,6 +43,8 @@ type Props = {
   placeholder?: string;
   // An unfinished `[[query` or `/query` before the caret, as the person types; null when it ends.
   onTypeahead?: (typeahead: Typeahead | null) => void;
+  onFind?: (report: FindReport) => void;
+  onFindAsked?: () => void;
   style?: StyleProp<ViewStyle>;
 };
 
@@ -60,6 +64,8 @@ export function PlumeEditorView({
   onScrolled,
   placeholder,
   onTypeahead,
+  onFind,
+  onFindAsked,
   style,
 }: Props) {
   const native = useRef<NativeRef>(null);
@@ -121,6 +127,8 @@ export function PlumeEditorView({
       void native.current?.command(name, args);
     },
     complete: async (command, args) => (await native.current?.complete(command, args)) ?? false,
+    run: async (command, args = null) => (await native.current?.command(command, args)) ?? false,
+    find: async (request) => native.current?.find(request),
     flush: async () => {
       const reported = await native.current?.flush();
       if (reported) await received(reported);
@@ -186,6 +194,8 @@ export function PlumeEditorView({
         probeHooks()?.typeahead(state);
         onTypeahead?.(state);
       }}
+      onFind={({ nativeEvent }) => onFind?.(nativeEvent.report)}
+      onFindAsked={() => onFindAsked?.()}
       onError={({ nativeEvent }) => {
         probeHooks()?.error(nativeEvent.message);
         onError?.(nativeEvent.message);

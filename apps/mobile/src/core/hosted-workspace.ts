@@ -4,8 +4,8 @@ import { LYDIE_VERSION, LydieError } from "@lydie/contract";
 import type { Operations, SearchHit } from "@lydie/contract";
 import { coreHandlers, createRuntime } from "@lydie/runtime";
 import type { Handlers, Runtime } from "@lydie/runtime";
-import { queries } from "@lydie/store";
-import type { Store } from "@lydie/store";
+import { createPageTexts, queries } from "@lydie/store";
+import type { PageTexts, Store } from "@lydie/store";
 import {
   colourFor,
   createHostedBackendParts,
@@ -21,7 +21,11 @@ import { createImageResolver } from "./hosted-images";
 import type { ImageAnswer, ImageRequest } from "./hosted-images";
 import { createPrefetch } from "./hosted-prefetch";
 import { plainText } from "./hosted-text";
+import { createInbox } from "./inbox";
+import type { Inbox } from "./inbox";
 import { handledOperations } from "./local-workspace";
+import { createTextIndex } from "./search-hosted-index";
+import type { TextIndex } from "./search-hosted-index";
 
 export type HostedWorkspace = {
   store: Store;
@@ -33,8 +37,12 @@ export type HostedWorkspace = {
   dismissRejected(): void;
   // Someone else signed in under it: sync has stopped and it must be closed.
   needsReopen: Observable<boolean>;
-  // Pages by their text on the server: this phone has only the titles.
-  search(query: string, limit: number): Promise<SearchHit[]>;
+  // Pages by their text on the server.
+  search(query: string, limit: number, signal?: AbortSignal): Promise<SearchHit[]>;
+  // Pages by their text as this phone has it: those that were opened here or fetched ahead.
+  searchHere(query: string, limit: number): Promise<SearchHit[]>;
+  // What is for the person who is signed in.
+  inbox: Inbox;
   // This page is about to be opened: call it as a finger goes down on its row.
   prepare(documentId: string): void;
   // Whether the page's document is in memory, open or kept a little longer.
@@ -88,6 +96,10 @@ export async function openHostedWorkspace(options: {
   webSocket?: unknown;
 }): Promise<HostedWorkspace> {
   const { session, workspaceId } = options;
+  const bodies = new Set<HostedBody>();
+  const isBusy = () => [...bodies].some((body) => body.status.get().kind === "loading");
+  let texts: PageTexts | undefined;
+  let index: TextIndex | undefined;
   const parts = await createHostedBackendParts({
     scope: { kind: "hosted", workspaceId },
     baseUrl: session.baseUrl,
@@ -96,7 +108,11 @@ export async function openHostedWorkspace(options: {
     // Used only without a `session`.
     secrets: { get: async () => null, set: async () => {}, delete: async () => {} },
     openStore: options.openStore,
-    yjs: (_user, store) => store.yjs,
+    yjs(_user, store) {
+      texts = createPageTexts(store.db);
+      index = createTextIndex({ yjs: store.yjs, texts, isBusy });
+      return index.storage;
+    },
     ...(options.webSocket ? { WebSocketPolyfill: options.webSocket } : {}),
     createRuntime: ({ store, actor, versions }) =>
       createRuntime<Operations>({
@@ -109,7 +125,12 @@ export async function openHostedWorkspace(options: {
   });
   const { user, store } = parts;
   const collab = parts.collab!;
-  const bodies = new Set<HostedBody>();
+  const inbox = createInbox({
+    store,
+    workspaceId,
+    userId: user.id,
+    isReady: () => !parts.status.get().awaitingFirstSync,
+  });
   const flushBodies = async () => {
     await Promise.all([...bodies].map((body) => body.flush()));
     await collab.flush();
@@ -117,7 +138,7 @@ export async function openHostedWorkspace(options: {
   const prefetch = createPrefetch({
     collab,
     stored: () => store.yjs.stored(),
-    isBusy: () => [...bodies].some((body) => body.status.get().kind === "loading"),
+    isBusy,
   });
   // Once each time the app comes to the foreground, when the list of pages is up to date.
   let isSeeded = false;
@@ -128,6 +149,7 @@ export async function openHostedWorkspace(options: {
     likelyPages(store, workspaceId).then(prefetch.add, () => {
       isSeeded = false;
     });
+    index?.catchUp().catch((error: unknown) => console.warn("Indexing pages", error));
   };
   const offSeed = parts.status.subscribe(seed);
   return {
@@ -138,7 +160,9 @@ export async function openHostedWorkspace(options: {
     rejected: parts.sync.rejected,
     dismissRejected: () => parts.sync.dismissRejected(),
     needsReopen: parts.needsReopen,
-    search: (query, limit) => parts.search({ workspaceId, query, limit }),
+    search: (query, limit, signal) => parts.search({ workspaceId, query, limit }, signal),
+    searchHere: async (query, limit) => (await texts?.search(workspaceId, query, { limit })) ?? [],
+    inbox,
     prepare: prefetch.prepare,
     isHeld: (documentId) => documentId in collab.status.get().documents,
     prefetch: prefetch.add,
@@ -186,11 +210,13 @@ export async function openHostedWorkspace(options: {
     start: () => parts.start(),
     pause() {
       prefetch.pause();
+      index?.pause();
       return flushBodies();
     },
     resume() {
       collab.wake();
       prefetch.resume();
+      index?.resume();
       isSeeded = false;
       seed();
       void parts.sync.flush().catch(() => {});
@@ -198,8 +224,10 @@ export async function openHostedWorkspace(options: {
     async close() {
       offSeed();
       prefetch.close();
+      await inbox.close();
       // Before the pool: it lets go of the documents the views still write to.
       await Promise.all([...bodies].map((body) => body.close()));
+      await index?.close();
       await parts.close();
     },
   };

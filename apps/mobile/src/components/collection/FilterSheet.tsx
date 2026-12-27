@@ -6,7 +6,7 @@ import type {
   FilterCondition,
   Sort,
 } from "@lydie/contract";
-import { countConditions, visibleColumns } from "@lydie/contract/collection";
+import { visibleColumns } from "@lydie/contract/collection";
 import { Stack } from "expo-router";
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
@@ -22,8 +22,9 @@ import { PickHeading, PickNote, PickRow } from "@/components/property/PickList";
 import { ROW } from "@/components/RowSurface";
 import {
   canFilter,
-  conditionText,
+  entryText,
   filterEntries,
+  sortText,
   takesEntry,
   withEntry,
 } from "@/core/collection-filter";
@@ -88,10 +89,7 @@ export function FilterSheet(props: Props) {
     });
   };
   const unsort = (id: string) => change({ sorts: sorts.filter((s) => s.propertyId !== id) });
-  const said = (entry: (typeof entries)[number]) =>
-    entry.type === "condition"
-      ? conditionText(entry, properties, names)
-      : `Advanced filter, ${countConditions(entry) === 1 ? "1 rule" : `${countConditions(entry)} rules`}`;
+  const said = (entry: (typeof entries)[number]) => entryText(entry, properties, names);
 
   useEffect(() => {
     collectionProbeHooks()?.filter({
@@ -221,7 +219,7 @@ export function FilterSheet(props: Props) {
         {sorts.map(({ propertyId: id, direction }) => (
           <Entry
             key={id}
-            label={`${named(id)?.name ?? "A property that is gone"}, ${direction === "asc" ? "ascending" : "descending"}`}
+            label={sortText({ propertyId: id, direction }, properties)}
             onPress={() => sortBy(id, direction === "asc" ? "desc" : "asc")}
             onRemove={() => unsort(id)}
           />

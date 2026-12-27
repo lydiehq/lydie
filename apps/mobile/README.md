@@ -37,6 +37,13 @@ EXPO_PUBLIC_LYDIE_API_URL=http://localhost:4100 bun run dev   # a hosted core on
 (`http://localhost:3000`). The API does not tell it, so without the setting a page's menu has no
 "Copy link".
 
+`EXPO_PUBLIC_LYDIE_UPDATE_URL` (https) is where "Update Lydie" goes when the server refuses this
+version as too old; without it, the TestFlight app.
+
+Signing in is by password, Google or Apple (iOS). Apple needs a build with its entitlement and a server
+that knows it (`RELEASE.md`); on another server the button goes away after the first try. An account is
+deleted under Workspaces → "Delete account…", which needs a connection.
+
 An http address works only in a development build (or with the cloud probe on), and only on a local
 network. The simulator reaches `localhost`. A phone needs the computer's address on the network, also in the
 sync and collaboration addresses the core hands out.

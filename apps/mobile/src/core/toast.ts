@@ -21,6 +21,8 @@ export type ToastState = {
   shown: Toast | null;
   // Fading, under the one that took its place or alone.
   leaving: Toast | null;
+  // Counts what opened over it: with each it is drawn anew, on top, and without coming in again.
+  raised: number;
 };
 
 export type Clock = {
@@ -66,11 +68,13 @@ export type Toasts = {
   hold: () => void;
   release: () => void;
   setReader: (on: boolean) => void;
+  // A sheet came up over it.
+  raise: () => void;
   clear: () => void;
 };
 
 export function createToasts(clock: Clock = systemClock): Toasts {
-  let state: ToastState = { shown: null, leaving: null };
+  let state: ToastState = { shown: null, leaving: null, raised: 0 };
   let lastId = 0;
   let reader = false;
   let held = false;
@@ -118,7 +122,7 @@ export function createToasts(clock: Clock = systemClock): Toasts {
         stopExit = null;
         set({ ...state, leaving: null });
       });
-    set({ shown: next, leaving });
+    set({ ...state, shown: next, leaving });
     restart();
   }
 
@@ -158,6 +162,10 @@ export function createToasts(clock: Clock = systemClock): Toasts {
       if (reader === on) return;
       reader = on;
       restart();
+    },
+    raise() {
+      // Without the one that fades, which would start over.
+      if (state.shown) set({ ...state, leaving: null, raised: state.raised + 1 });
     },
     clear() {
       replace(null, false);

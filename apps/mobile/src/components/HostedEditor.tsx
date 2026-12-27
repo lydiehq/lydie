@@ -36,6 +36,8 @@ export function HostedEditor({ ref, documentId, body, editable, framed }: Hosted
       void native.current?.command(name, args);
     },
     complete: async (command, args) => (await native.current?.complete(command, args)) ?? false,
+    run: async (command, args = null) => (await native.current?.command(command, args)) ?? false,
+    find: async (request) => native.current?.find(request),
     flush: async () => {
       await body?.flush();
     },
@@ -80,6 +82,8 @@ export function HostedEditor({ ref, documentId, body, editable, framed }: Hosted
       editable={editable && body !== null}
       placeholder={body && editable ? PLACEHOLDER : undefined}
       onYjs={({ nativeEvent }) => attached.current?.received(nativeEvent)}
+      onFind={({ nativeEvent }) => framed.onFind(nativeEvent.report)}
+      onFindAsked={framed.onFindAsked}
       onError={({ nativeEvent }) => {
         probeHooks()?.error(nativeEvent.message);
         console.error("Editor:", nativeEvent.message);

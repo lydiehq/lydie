@@ -1,50 +1,42 @@
-import type { DatabaseProperty, ViewRow } from "@lydie/contract";
+import type { CollectionCard as CardState, CollectionCover } from "@lydie/contract/screens";
 import { memo } from "react";
 import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 
+import type { Dispatch } from "@/components/collection/body-props";
 import { CardImage } from "@/components/collection/CardImage";
 import { ValueParts } from "@/components/collection/ValueParts";
 import { PageMark } from "@/components/PageMark";
 import { PageMenu } from "@/components/PageMenu";
 import type { ExtraAction } from "@/components/PageMenu";
-import type { CardCover } from "@/core/collection-cover";
-import { rowValues } from "@/core/collection-row";
-import type { Names } from "@/core/collection-row";
 import type { PageKind } from "@/core/page-kind";
 import { useTheme } from "@/theme";
 
-type FaceProps = {
-  row: ViewRow;
-  properties: readonly DatabaseProperty[];
-  names: Names;
-  cover: CardCover | null;
-};
+type FaceProps = { card: CardState; cover: CollectionCover | null };
 
 type Props = FaceProps & {
   menu: PageKind;
   // Puts the card in another column: in its menu, or where there is none, what a long hold does.
-  regroup?: Omit<ExtraAction, "onPress"> & { onPress: (row: ViewRow) => void };
-  onPrepare: (id: string) => void;
-  onOpen: (id: string) => void;
+  regroup?: Omit<ExtraAction, "onPress"> & { onPress: (card: CardState) => void };
+  dispatch: Dispatch;
 };
 
 export const CollectionCard = memo(function CollectionCard(props: Props) {
-  const { row, properties, names, cover, menu, regroup, onPrepare, onOpen } = props;
-  const values = rowValues(properties, row, names).map((value) => value.text);
-  const label = [row.title, ...values].join(", ");
-  const extra = regroup ? { ...regroup, onPress: () => regroup.onPress(row) } : undefined;
+  const { card, cover, menu, regroup, dispatch } = props;
+  const values = card.lines.flatMap((line) => line.values.map((value) => value.text));
+  const label = [card.title, ...values].join(", ");
+  const extra = regroup ? { ...regroup, onPress: () => regroup.onPress(card) } : undefined;
   return (
-    <PageMenu page={row} kind={menu} label={label} extra={extra}>
+    <PageMenu page={card} kind={menu} label={label} extra={extra}>
       {(onHold) => (
         <Card
-          face={{ row, properties, names, cover }}
+          face={{ card, cover }}
           label={label}
           onLongPress={Platform.OS === "ios" ? undefined : extra?.onPress}
           onPrepare={() => {
             onHold();
-            onPrepare(row.id);
+            dispatch({ type: "pressPage", page: card.id });
           }}
-          onOpen={() => onOpen(row.id)}
+          onOpen={() => dispatch({ type: "openPage", page: card.id })}
         />
       )}
     </PageMenu>
@@ -76,21 +68,20 @@ function Card({ face, label, onLongPress, onPrepare, onOpen }: CardProps) {
 }
 
 // How a card looks, also while it is under a finger.
-export function CardFace({ row, properties, names, cover }: FaceProps) {
+export function CardFace({ card, cover }: FaceProps) {
   const { colors } = useTheme();
   return (
     <View style={[styles.card, { backgroundColor: colors.raised, borderColor: colors.border }]}>
-      {cover ? <CardImage row={row} cover={cover} /> : null}
+      {cover ? <CardImage card={card} cover={cover} /> : null}
       <View style={styles.words}>
         <View style={styles.head}>
-          {row.properties.icon ? <PageMark properties={row.properties} size={17} /> : null}
-          <Text style={[styles.title, { color: colors.text }]}>{row.title || "Untitled"}</Text>
+          {card.icon ? <PageMark properties={{ icon: card.icon }} size={17} /> : null}
+          <Text style={[styles.title, { color: colors.text }]}>{card.title}</Text>
         </View>
         {/* A property has its own line, as on the desktop. */}
-        {properties.map((property) => {
-          const parts = rowValues([property], row, names);
-          return parts.length > 0 ? <ValueParts key={property.id} parts={parts} wrap /> : null;
-        })}
+        {card.lines.map(({ id, values }) => (
+          <ValueParts key={id} parts={values} wrap />
+        ))}
       </View>
     </View>
   );

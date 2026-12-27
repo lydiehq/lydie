@@ -24,9 +24,17 @@ type Props = {
   // out where a row is only picked.
   menu?: PageKind | true;
   swipes?: boolean;
+  // One place up or down among its siblings, for who cannot drag it there.
+  onStep?: (id: string, by: -1 | 1) => void;
+  // It is under the finger, or in the page that is.
+  away?: boolean;
+  // A page dragged here would go into it.
+  into?: boolean;
+  spaced?: boolean;
+  ground?: string;
 };
 
-export const PageRow = memo(function PageRow({ menu, swipes, ...row }: Props) {
+export const PageRow = memo(function PageRow({ menu, swipes, onStep, ...row }: Props) {
   if (!menu) return <Row {...row} />;
   const { page, expanded, onToggle, onPrepare } = row;
   return (
@@ -36,6 +44,7 @@ export const PageRow = memo(function PageRow({ menu, swipes, ...row }: Props) {
       expanded={expanded}
       onToggle={onToggle ? () => onToggle(page.id) : undefined}
       swipes={swipes}
+      onStep={onStep ? (by) => onStep(page.id, by) : undefined}
     >
       {(onHold) => (
         <Row
@@ -60,14 +69,19 @@ function Row({
   onPrepare,
   onOpen,
   disabled = false,
+  away = false,
+  into = false,
   spaced,
-}: Omit<Props, "menu" | "swipes"> & { spaced?: boolean }) {
+  ground,
+}: Omit<Props, "menu" | "swipes" | "onStep">) {
   const { colors } = useTheme();
   const toggles = expanded !== undefined && onToggle !== undefined;
   return (
     <RowSurface
       depth={depth}
       spaced={spaced}
+      ground={ground}
+      selected={into}
       accessibilityLabel={page.title}
       accessibilityState={{ disabled, ...(toggles ? { expanded } : {}) }}
       // On iOS the row hides the arrow in it from a screen reader.
@@ -80,7 +94,7 @@ function Row({
       disabled={disabled}
       onPressIn={() => onPrepare(page.id)}
       onPress={() => onOpen(page.id)}
-      style={[toggles && styles.toggles, disabled && styles.disabled]}
+      style={[toggles && styles.toggles, (disabled || away) && styles.disabled]}
     >
       <PageMark properties={page.properties} collection={collection} />
       <Text numberOfLines={1} style={[styles.title, { color: colors.text }]}>

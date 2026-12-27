@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
 
 import { parse, save, schema } from "@lydie/markdown";
-import { lydiePreset, Session } from "@lydie/plume";
+import { Session } from "@lydie/plume";
+import { lydiePreset } from "@lydie/plume-lydie";
 
 import { createPlumeSession, saveReported, undrawnNode } from "./plume-session";
 import type { Saved } from "./plume-session";

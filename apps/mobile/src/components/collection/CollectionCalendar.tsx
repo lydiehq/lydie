@@ -1,9 +1,7 @@
-import type { DatabaseDefinition, DatabaseProperty, DatabaseView, ViewRow } from "@lydie/contract";
-import { isSheet, isStoredType } from "@lydie/contract";
-import { gridDays, monthLabel, shiftAnchor } from "@lydie/contract/collection";
-import * as Haptics from "expo-haptics";
-import type { ComponentProps, ReactNode } from "react";
-import { useEffect, useRef, useState } from "react";
+import { emptyDays } from "@lydie/contract/screens";
+import type { CollectionRow as Row } from "@lydie/contract/screens";
+import type { ComponentProps, RefObject } from "react";
+import { useEffect, useImperativeHandle, useRef } from "react";
 import {
   FlatList,
   Pressable,
@@ -14,32 +12,14 @@ import {
   View,
 } from "react-native";
 
-import { alertFailure } from "@/components/alert-failure";
 import { BackEdge } from "@/components/collection/BackEdge";
+import type { BodyProps } from "@/components/collection/body-props";
 import { CalendarDays, weekHeight } from "@/components/collection/CalendarDays";
 import { CollectionRow } from "@/components/collection/CollectionRow";
-import { usePrefetchRows } from "@/components/collection/use-prefetch-rows";
 import { Waiting } from "@/components/collection/Waiting";
 import { Icon } from "@/components/Icon";
-import { sayWithoutText } from "@/components/say-without-text";
-import { useOpenPage } from "@/components/use-open-page";
-import { createRow, placingDate } from "@/core/collection";
-import {
-  calendarMode,
-  calendarParams,
-  dayName,
-  dayProperties,
-  pagesBetween,
-  rowsByDay,
-  saysMore,
-  selectedDay,
-  shownDays,
-} from "@/core/collection-calendar";
-import { useAsking, useNames, useViewWindow } from "@/core/collection-hooks";
 import { listHeights } from "@/core/collection-layout";
 import { collectionProbeHooks } from "@/core/collection-probe-hooks";
-import { leadingCheck } from "@/core/collection-row";
-import { useCore } from "@/core/react";
 import { useTheme } from "@/theme";
 
 // Months (or weeks) either side of today's.
@@ -47,140 +27,73 @@ const REACH = 600;
 const PAGES = Array.from({ length: 2 * REACH + 1 }, (_, i) => i - REACH);
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const SIDE = 12;
-// The pages of a day that are fetched before they are opened: about what is left of the screen.
-const NEXT = 8;
-const NOTHING = new Map<string, ViewRow[]>();
 
-type Props = {
-  definition: DatabaseDefinition;
-  view: DatabaseView;
-  head: ReactNode;
-  edited: boolean;
-  search: string;
-  readOnly: boolean;
-  onScrolled: (offset: number) => void;
+type Props = BodyProps<"calendar"> & {
+  // Scrolls to a month or a week, for the screen.
+  pager: RefObject<((period: number) => void) | null>;
 };
 
 export function CollectionCalendar(props: Props) {
   const { colors } = useTheme();
-  const property = placingDate(props.definition, props.view);
-  if (property) return <Calendar {...props} property={property} />;
+  if (props.body.days.length > 0) return <Calendar {...props} />;
   return (
     <ScrollView contentInsetAdjustmentBehavior="automatic">
       {props.head}
-      <Text style={[styles.empty, { color: colors.secondary }]}>
-        A calendar needs a date property to place pages by
-      </Text>
+      <Text style={[styles.empty, { color: colors.secondary }]}>{props.body.message}</Text>
     </ScrollView>
   );
 }
 
-function Calendar({
-  definition,
-  view,
-  property,
-  edited,
-  head,
-  search,
-  readOnly,
-  onScrolled,
-}: Props & { property: DatabaseProperty }) {
-  const core = useCore();
+function Calendar(props: Props) {
+  const { body, viewId, canEdit, menu, head, dispatch, onScrolled, pager } = props;
   const { colors } = useTheme();
   const { width, fontScale } = useWindowDimensions();
-  const { prepare, open } = useOpenPage();
-  const names = useNames();
-  const asking = useAsking();
-  const { today } = asking;
-  const [base] = useState(today);
-  // Which month or week is on screen, counted from the one of `base`; the scroll decides it.
-  const [page, setPage] = useState(0);
-  const [picked, setPicked] = useState<string | null>(null);
-  const pager = useRef<FlatList<number>>(null);
+  const { mode, period, today, rows, selected, selectedLabel } = body;
+  const scroll = useRef<FlatList<number>>(null);
 
-  const mode = calendarMode(view);
-  const anchor = shiftAnchor(base, mode, page);
-  const { rows, answers, error } = useViewWindow(
-    calendarParams(definition, view, property, asking, anchor, search),
-  );
-  const isLoading = answers?.window?.range?.start !== gridDays(anchor, mode)[0];
-  const byDay = rowsByDay(property, rows, shownDays(view, anchor));
-  const day = selectedDay(view, anchor, picked, today);
-  const listed = byDay.get(day) ?? [];
-
-  const { plain, dated } = dayProperties(definition, view, property);
-  const { check, rest } = leadingCheck(plain);
-  const { rest: datedRest } = leadingCheck(dated);
-  const valued = rest.length > 0 || listed.some((row) => saysMore(property, row));
-  const height = listHeights(fontScale, valued).row;
-  const perWeek = view.config.layout.showWeekends === false ? 5 : 7;
+  const height = listHeights(fontScale, body.hasValues).row;
+  const perWeek = body.weekends ? 7 : 5;
   const gridHeight = weekHeight(fontScale) * (mode === "week" ? 1 : 6);
 
   const goTo = (next: number) => {
     if (Math.abs(next) > REACH) return;
-    pager.current?.scrollToIndex({ index: next + REACH, animated: Math.abs(next - page) === 1 });
-  };
-  const pick = (chosen: string) => {
-    setPicked(chosen);
-    const on = pagesBetween(mode, base, chosen);
-    if (on !== page) goTo(on);
-  };
-
-  // A second tap while the first page is being made would make two.
-  const creating = useRef(false);
-  const canAdd = !readOnly && isStoredType(property.type);
-  const add = () => {
-    if (creating.current) return;
-    creating.current = true;
-    void Haptics.selectionAsync();
-    const { id, created } = createRow(core, definition, {
-      view,
-      edited,
-      me: asking.me,
-      values: { [property.id]: day },
+    scroll.current?.scrollToIndex({
+      index: next + REACH,
+      animated: Math.abs(next - period) === 1,
     });
-    created
-      .then((made) => {
-        open(id, { isNew: true });
-        sayWithoutText(made);
-      }, alertFailure("Could not make a page"))
-      .finally(() => {
-        creating.current = false;
-      });
   };
+  useImperativeHandle(pager, () => goTo);
+  const pick = (day: string) => dispatch({ type: "pickDay", day });
+  const add = () => dispatch({ type: "newPageOnDay" });
 
   useEffect(() => {
     collectionProbeHooks()?.calendar({
-      viewId: view.id,
-      isLoading,
-      days: Object.fromEntries([...byDay].map(([on, found]) => [on, found.map((r) => r.title)])),
-      selected: day,
+      viewId,
+      isLoading: body.phase === "loading",
+      days: Object.fromEntries(body.days.flatMap((d) => (d.count > 0 ? [[d.id, d.count]] : []))),
+      selected,
+      listed: rows.map((row) => row.title),
       pick,
-      step: (by) => goTo(page + by),
+      step: (by) => goTo(period + by),
       add,
     });
   });
 
-  const onRows = usePrefetchRows(definition);
-  useEffect(() => onRows(listed.slice(0, NEXT).map((row) => row.id)));
-
-  const rowOf = (row: ViewRow | undefined) => (
+  const rowOf = (row: Row | undefined) => (
     <CollectionRow
       row={row}
-      check={check}
-      properties={row && saysMore(property, row) ? datedRest : rest}
-      names={names}
+      check={body.check}
+      hasValues={body.hasValues}
       height={height}
-      readOnly={readOnly}
-      onPrepare={prepare}
-      onOpen={open}
-      menu={isSheet(definition.database.config) ? "record" : "row"}
+      canEdit={canEdit}
+      dispatch={dispatch}
+      menu={menu}
     />
   );
 
   return (
     <FlatList
-      data={listed}
+      data={rows}
       keyExtractor={(row) => row.id}
       contentInsetAdjustmentBehavior="automatic"
       contentContainerStyle={styles.content}
@@ -199,12 +112,12 @@ function Calendar({
               maxFontSizeMultiplier={1.4}
               style={[styles.month, { color: colors.text }]}
             >
-              {monthLabel(day)}
+              {body.title}
             </Text>
             <Step
               icon={{ ios: "chevron.left", android: "chevron_left" }}
               label={mode === "week" ? "Previous week" : "Previous month"}
-              onPress={() => goTo(page - 1)}
+              onPress={() => goTo(period - 1)}
             />
             <Pressable
               accessibilityRole="button"
@@ -219,7 +132,7 @@ function Calendar({
             <Step
               icon={{ ios: "chevron.right", android: "chevron_right" }}
               label={mode === "week" ? "Next week" : "Next month"}
-              onPress={() => goTo(page + 1)}
+              onPress={() => goTo(period + 1)}
             />
           </View>
           <View style={styles.weekdays} importantForAccessibility="no-hide-descendants">
@@ -239,12 +152,12 @@ function Calendar({
             <FlatList
               // A page is as wide as the screen: turned, it starts again at the same month.
               key={width}
-              ref={pager}
+              ref={scroll}
               horizontal
               pagingEnabled
               data={PAGES}
               keyExtractor={String}
-              initialScrollIndex={page + REACH}
+              initialScrollIndex={period + REACH}
               getItemLayout={(_, index) => ({ index, length: width, offset: width * index })}
               initialNumToRender={1}
               maxToRenderPerBatch={2}
@@ -252,36 +165,33 @@ function Calendar({
               showsHorizontalScrollIndicator={false}
               scrollEventThrottle={32}
               onScroll={({ nativeEvent }) =>
-                setPage(Math.round(nativeEvent.contentOffset.x / width) - REACH)
+                dispatch({
+                  type: "showPeriod",
+                  period: Math.round(nativeEvent.contentOffset.x / width) - REACH,
+                })
               }
               style={{ height: gridHeight }}
-              renderItem={({ item }) => {
-                const of = shiftAnchor(base, mode, item);
-                return (
-                  <View style={{ width, paddingHorizontal: SIDE }}>
-                    <CalendarDays
-                      days={shownDays(view, of)}
-                      perWeek={perWeek}
-                      month={mode === "month" ? of.slice(0, 7) : null}
-                      today={today}
-                      selected={item === page ? day : null}
-                      byDay={item === page ? byDay : NOTHING}
-                      onPick={pick}
-                    />
-                  </View>
-                );
-              }}
+              renderItem={({ item }) => (
+                <View style={{ width, paddingHorizontal: SIDE }}>
+                  <CalendarDays
+                    days={item === period ? body.days : emptyDays(body, item)}
+                    perWeek={perWeek}
+                    selected={item === period ? selected : null}
+                    onPick={pick}
+                  />
+                </View>
+              )}
             />
             <BackEdge />
           </View>
           <View style={[styles.day, { borderTopColor: colors.border }]}>
             <Text accessibilityRole="header" style={[styles.dayName, { color: colors.text }]}>
-              {dayName(day)}
+              {selectedLabel}
             </Text>
-            {canAdd ? (
+            {body.canAdd ? (
               <Step
                 icon={{ ios: "plus", android: "add" }}
-                label={`New page on ${dayName(day)}`}
+                label={`New page on ${selectedLabel}`}
                 onPress={add}
               />
             ) : null}
@@ -290,16 +200,10 @@ function Calendar({
       }
       renderItem={({ item }) => rowOf(item)}
       ListEmptyComponent={
-        error || !isLoading ? (
-          <Text style={[styles.empty, { color: colors.secondary }]}>
-            {error
-              ? `This view could not be read. ${error.message}`
-              : search
-                ? `No pages match “${search}” on this day`
-                : "No pages on this day"}
-          </Text>
-        ) : (
+        body.phase === "loading" ? (
           <Waiting>{rowOf(undefined)}</Waiting>
+        ) : (
+          <Text style={[styles.empty, { color: colors.secondary }]}>{body.message}</Text>
         )
       }
     />

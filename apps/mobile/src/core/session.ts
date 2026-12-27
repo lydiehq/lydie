@@ -1,11 +1,16 @@
 // The account on this phone, free of React Native: what `createSession` needs from it, and signing
-// in with Google. session-native.ts gives it the keychain, the network and the system's browser.
-import { LYDIE_VERSION } from "@lydie/contract";
+// in with Google or Apple. session-native.ts gives it the keychain, the network, the system's browser
+// and Apple's sheet.
+import { CLIENT_OUTDATED, LYDIE_VERSION } from "@lydie/contract";
 import {
   acceptProviderReturn,
   beginProviderSignIn,
+  createNonce,
+  createPkce,
   createSession,
+  DIFFERENT_ACCOUNT,
   isApiError,
+  PROVIDER_STATE_PARAM,
   TWO_FACTOR_REQUIRED,
 } from "@lydie/sync";
 import type {
@@ -107,6 +112,28 @@ export function asMobileApp(send: FetchLike, system: string): FetchLike {
   };
 }
 
+// How long a refusal of this build stands before the server is asked again.
+export const OUTDATED_HOLD_MS = 10 * 60_000;
+
+// Only an update ends the server's refusal of a build that is too old, and sync retries every few
+// seconds: until some time has passed the refusal is repeated here, without the network.
+export function holdWhileOutdated(send: FetchLike, now: () => number = Date.now): FetchLike {
+  let refusal: { body: string; until: number } | null = null;
+  const answer = (body: string) =>
+    new Response(body, { status: 426, headers: { "content-type": "application/json" } });
+  return async (input, init) => {
+    if (refusal && now() < refusal.until) return answer(refusal.body);
+    const response = await send(input, init);
+    if (response.status !== 426) {
+      if (response.ok) refusal = null;
+      return response;
+    }
+    const body = await response.text();
+    if (body.includes(`"${CLIENT_OUTDATED}"`)) refusal = { body, until: now() + OUTDATED_HOLD_MS };
+    return answer(body);
+  };
+}
+
 export function createMobileSession(options: {
   baseUrl: string;
   secrets: SecretStorage;
@@ -119,7 +146,7 @@ export function createMobileSession(options: {
   return createSession({
     baseUrl: options.baseUrl,
     secrets: options.secrets,
-    fetch: asMobileApp(options.fetch, options.system),
+    fetch: holdWhileOutdated(asMobileApp(options.fetch, options.system)),
     version: LYDIE_VERSION,
     client: `mobile/${options.version}`,
     revokeLater: true,
@@ -135,7 +162,9 @@ export async function forgetEarlierInstall(options: {
 }): Promise<void> {
   const { baseUrl, secrets, marker } = options;
   if (marker.exists()) return;
-  for (const key of [`lydie.session:${baseUrl}`, "lydie.scope"]) await secrets.delete(key);
+  for (const key of [`lydie.session:${baseUrl}`, "lydie.scope", PENDING_KEY]) {
+    await secrets.delete(key);
+  }
   marker.create();
 }
 
@@ -164,35 +193,105 @@ export type OpenAuthSession = (
 
 export class ProviderSignInError extends Error {
   override readonly name = "ProviderSignInError";
-  constructor(readonly code: string) {
-    super(`Signing in with Google did not work (${code})`);
+  constructor(
+    readonly code: string,
+    readonly provider: "Google" | "Apple" = "Google",
+  ) {
+    super(`Signing in with ${provider} did not work (${code})`);
   }
 }
 
-// Null when the person closed the browser. The nonce lives in this call alone: a return counts
-// once, for the attempt that waits for it, and none outlives the app.
+const PENDING_KEY = "lydie.pending-sign-in";
+
+type SignInOptions = {
+  // Signing in again to confirm something: only as this account.
+  sameUserAs?: string;
+};
+
+// Null when the person closed the browser. The nonce and the verifier belong to this call: a return
+// counts once, for the attempt that waits for it. The keychain names the newest attempt, so one
+// that was started over never finishes.
 export async function signInWithGoogle(
   session: Pick<Session, "socialUrl" | "signInWithToken" | "state">,
+  secrets: SecretStorage,
   openAuthSession: OpenAuthSession,
-  now: () => number = Date.now,
+  { sameUserAs, now = Date.now }: SignInOptions & { now?: () => number } = {},
 ): Promise<SessionUser | null> {
   const pending = memoryStorage();
+  const { verifier, challenge } = await createPkce();
   const returnTo = beginProviderSignIn(pending, SIGN_IN_RETURN, now());
-  const result = await openAuthSession(session.socialUrl("google", returnTo), SIGN_IN_RETURN);
-  if (result.type !== "success" || !result.url) return null;
-  const url = new URL(result.url);
-  if (!isSignInReturn(url)) throw new ProviderSignInError("unexpected_return");
-  const accepted = acceptProviderReturn(url, pending, {
-    signedIn: session.state.get().status === "signed-in",
-    now: now(),
+  const attempt = JSON.stringify({
+    nonce: new URL(returnTo).searchParams.get(PROVIDER_STATE_PARAM),
+    verifier,
   });
-  if (!accepted) throw new ProviderSignInError("no_token");
-  if ("ignored" in accepted) throw new ProviderSignInError(accepted.ignored);
-  if ("error" in accepted) {
-    if (accepted.error === "access_denied") return null;
-    throw new ProviderSignInError(accepted.error);
+  await secrets.set(PENDING_KEY, attempt);
+  let isNewest = true;
+  try {
+    const result = await openAuthSession(
+      session.socialUrl("google", returnTo, challenge),
+      SIGN_IN_RETURN,
+    );
+    isNewest = (await secrets.get(PENDING_KEY)) === attempt;
+    if (result.type !== "success" || !result.url) return null;
+    const url = new URL(result.url);
+    if (!isSignInReturn(url)) throw new ProviderSignInError("unexpected_return");
+    if (!isNewest) throw new ProviderSignInError("mismatch");
+    const accepted = acceptProviderReturn(url, pending, {
+      signedIn: sameUserAs === undefined && session.state.get().status === "signed-in",
+      now: now(),
+    });
+    if (!accepted) throw new ProviderSignInError("no_token");
+    if ("ignored" in accepted) throw new ProviderSignInError(accepted.ignored);
+    if ("error" in accepted) {
+      if (accepted.error === "access_denied") return null;
+      throw new ProviderSignInError(accepted.error);
+    }
+    return await session.signInWithToken(accepted.token, {
+      verifier,
+      ...(sameUserAs === undefined ? {} : { sameUserAs }),
+    });
+  } finally {
+    if (isNewest) await secrets.delete(PENDING_KEY).catch(() => {});
   }
-  return session.signInWithToken(accepted.token);
+}
+
+// What expo-apple-authentication's `signInAsync` answers.
+export type AppleCredential = {
+  identityToken: string | null;
+  authorizationCode: string | null;
+  email: string | null;
+  fullName: { givenName: string | null; familyName: string | null } | null;
+};
+
+// Null when the person closed Apple's sheet. `askApple` gets the nonce's hash, which Apple puts in
+// the token it signs; the server gets the nonce itself.
+export async function signInWithApple(
+  session: Pick<Session, "signInWithApple">,
+  askApple: (hashedNonce: string) => Promise<AppleCredential>,
+  options: SignInOptions = {},
+): Promise<{ user: SessionUser; authorizationCode: string | null } | null> {
+  const nonce = await createNonce();
+  let credential: AppleCredential;
+  try {
+    credential = await askApple(nonce.hashed);
+  } catch (error) {
+    const { code } = error as { code?: unknown };
+    if (code === "ERR_REQUEST_CANCELED") return null;
+    throw new ProviderSignInError(typeof code === "string" ? code : "failed", "Apple");
+  }
+  const { identityToken, authorizationCode, email, fullName } = credential;
+  if (!identityToken) throw new ProviderSignInError("no_token", "Apple");
+  const user = await session.signInWithApple(
+    {
+      identityToken,
+      nonce: nonce.raw,
+      email,
+      firstName: fullName?.givenName ?? null,
+      lastName: fullName?.familyName ?? null,
+    },
+    options,
+  );
+  return { user, authorizationCode };
 }
 
 function memoryStorage(): PendingSignInStorage {
@@ -209,6 +308,8 @@ export type SignInFailure =
   | { kind: "code-required" }
   // The pending code step is gone: the password again.
   | { kind: "start-over"; message: string }
+  // This server does not know Sign in with Apple.
+  | { kind: "no-apple"; message: string }
   | { kind: "refused"; message: string };
 
 const REFUSALS: Record<string, string> = {
@@ -216,6 +317,7 @@ const REFUSALS: Record<string, string> = {
   INVALID_EMAIL: "That is not an email address.",
   INVALID_CODE: "That code is not right. Check the app and try again.",
   INVALID_BACKUP_CODE: "That backup code is not right, or was used already.",
+  [DIFFERENT_ACCOUNT]: "That is another account than the one signed in here.",
   ACCOUNT_TEMPORARILY_LOCKED: "Too many wrong codes. Wait 15 minutes and try again.",
 };
 
@@ -225,8 +327,8 @@ export function signInFailure(error: unknown): SignInFailure {
       kind: "refused",
       message:
         error.code === "unavailable"
-          ? "Signing in with Google is not available on this server."
-          : "Signing in with Google did not work. Try again.",
+          ? `Signing in with ${error.provider} is not available on this server.`
+          : `Signing in with ${error.provider} did not work. Try again.`,
     };
   }
   if (isApiError(error)) {
@@ -242,6 +344,21 @@ export function signInFailure(error: unknown): SignInFailure {
     }
     if (error.outdated) {
       return { kind: "refused", message: "This version of Lydie is too old. Update the app." };
+    }
+    if (error.code === "PROVIDER_NOT_FOUND" || error.code === "ID_TOKEN_NOT_SUPPORTED") {
+      return {
+        kind: "no-apple",
+        message: "Signing in with Apple is not available on this server. Sign in another way.",
+      };
+    }
+    // The server's reason why Apple's account does not open one here. Its commonest is a bare code.
+    if (error.code === "OAUTH_LINK_ERROR" && error.body) {
+      return {
+        kind: "refused",
+        message: /^account.not.linked$/i.test(error.body.message)
+          ? "There is already an account with this email. Sign in the way you did before."
+          : error.body.message,
+      };
     }
     const known = REFUSALS[error.code];
     if (known) return { kind: "refused", message: known };

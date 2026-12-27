@@ -2,8 +2,9 @@ import { expect, test } from "bun:test";
 
 import type { ViewRow } from "@lydie/contract";
 
-import { cardAt, dropMove, dropPlace, edgePull, touchIs, withMoved } from "./collection-drag";
+import { cardAt, dropMove, dropPlace, withMoved } from "./collection-drag";
 import type { BoardColumn } from "./collection-drag";
+import { edgePull, touchIs } from "./hold-drag";
 
 const row = (id: string) => ({ id, title: id }) as ViewRow;
 const [a, b, c, d] = [row("a"), row("b"), row("c"), row("d")];

@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, spyOn, test } from "bun:test";
 
 import { getLydieSchema } from "@lydie/editor/schema";
 import { uuid } from "@lydie/runtime";
@@ -39,6 +39,7 @@ const shape = (schema: Schema) => ({
   ),
 });
 
+const original = NativeView.prototype.open;
 const cleanups: (() => unknown)[] = [];
 const phones: Phone[] = [];
 afterEach(async () => {
@@ -59,6 +60,14 @@ function answerTyping(ydoc: Y.Doc, text: string): ReplicaAnswer {
 
 // The app's document with these paragraphs, someone on the web in it, and a native view on it.
 async function relayed(...paragraphs: string[]) {
+  return relayedFrom(undefined, ...paragraphs);
+}
+
+// `stored`: what this phone has of the page, given the document.
+async function relayedFrom(
+  stored: ((ydoc: Y.Doc) => Promise<Uint8Array[]>) | undefined,
+  ...paragraphs: string[]
+) {
   const ydoc = new Y.Doc();
   const elements = paragraphs.map((text) => {
     const element = new Y.XmlElement("paragraph");
@@ -76,6 +85,7 @@ async function relayed(...paragraphs: string[]) {
     user: { name: "Maya", color: "#0090ff" },
     replica: view,
     editable: true,
+    stored: stored?.(ydoc),
     onChange: () => {},
   });
   view.attached = { ...relay, detach: () => relay.close() };
@@ -95,6 +105,40 @@ test("the native editor's schema is the web editor's, so no page of the web's is
 test("the page's state crosses to the native view once", async () => {
   const { view } = await relayed("one");
   expect(view.calls).toEqual(["open"]);
+});
+
+test("a page opens from its stored updates, and gets what they lack", async () => {
+  let given: Parameters<NativeView["open"]>[0] | undefined;
+  const open = spyOn(NativeView.prototype, "open").mockImplementation(function (
+    this: NativeView,
+    config,
+  ) {
+    given = config;
+    return original.call(this, config);
+  });
+  cleanups.push(() => open.mockRestore());
+  const { view, relay } = await relayedFrom(
+    async (ydoc) => {
+      const copy = [Y.encodeStateAsUpdate(ydoc)];
+      const element = new Y.XmlElement("paragraph");
+      element.insert(0, [new Y.XmlText("since")]);
+      ydoc.getXmlFragment("default").push([element]);
+      return copy;
+    },
+    "one",
+    "two",
+  );
+  await until(() => view.texts.length === 3, "what came after the copy");
+  expect(view.texts).toEqual(["one", "two", "since"]);
+  expect([given?.updates?.length, given?.state]).toEqual([1, undefined]);
+  view.type("since", "!");
+  await relay.flush();
+  expect(view.calls.filter((call) => call === "open")).toHaveLength(1);
+});
+
+test("a page whose copy cannot be read opens from its document", async () => {
+  const { view } = await relayedFrom(() => Promise.reject(new Error("unreadable")), "one");
+  expect(view.texts).toEqual(["one"]);
 });
 
 test("a burst from the server behind a slow view goes in order, in few calls that never overlap", async () => {

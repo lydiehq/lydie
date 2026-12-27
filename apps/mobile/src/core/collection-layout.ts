@@ -2,8 +2,6 @@
 // the place of a row it has not drawn, and what is on screen follows from the scroll offset alone.
 import { indexAt, prefixSums } from "@lydie/contract/collection";
 
-import type { ListItem } from "./collection";
-
 export type ListHeights = { row: number; group: number };
 
 const TITLE_LINE = 22;
@@ -20,7 +18,10 @@ export function listHeights(fontScale: number, values: boolean): ListHeights {
 }
 
 // offsets[i]: where item i starts, below the head; the last one is where the list ends.
-export function listOffsets(items: readonly ListItem[], heights: ListHeights): number[] {
+export function listOffsets(
+  items: readonly { kind: "row" | "group" }[],
+  heights: ListHeights,
+): number[] {
   return prefixSums(items.map((item) => (item.kind === "row" ? heights.row : heights.group)));
 }
 

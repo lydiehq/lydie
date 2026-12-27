@@ -3,12 +3,12 @@
 // check, so other bundles do not contain it. It makes a collection with a few views, opens it,
 // follows what the screens draw and edits through them. The result goes to Documents/collection-probe.json, with how long
 // a view of 5,000 rows takes when the setting is "long".
-import type { GroupKey, ViewRow } from "@lydie/contract";
+import type { GroupKey } from "@lydie/contract";
 import { queries } from "@lydie/store";
 import { File, Paths } from "expo-file-system";
 import type { useRouter } from "expo-router";
 
-import type { CollectionProbeHooks } from "./collection-probe-hooks";
+import type { CollectionProbeHooks, ProbeCard } from "./collection-probe-hooks";
 import { rememberedView } from "./collection-view";
 import type { Core } from "./core-host";
 
@@ -45,7 +45,7 @@ export async function runCollectionProbe(
   const fields = new Map<string, Field>();
   const sheets = new Map<string, Sheet>();
   let board: Board | null = null;
-  const columns = new Map<GroupKey, readonly ViewRow[]>();
+  const columns = new Map<GroupKey, readonly ProbeCard[]>();
   let calendar: Calendar | null = null;
   let chart: Chart | null = null;
   let moving: Moving | null = null;
@@ -462,16 +462,24 @@ export async function runCollectionProbe(
     await waitFor(currentCalendar, (shown) => shown?.viewId === planned.id);
     // The month on screen follows the scroll, which has to be laid out first.
     await pause(600);
-    currentCalendar()?.pick("2027-01-05");
-    const january = await waitFor(
-      currentCalendar,
-      (shown) => shown?.selected === "2027-01-05" && !shown.isLoading,
-    );
     const expectedDays = { "2027-01-04": ["Plan"], "2027-01-05": ["Paint"], "2027-01-06": ["Buy"] };
+    const titles: Record<string, string[] | undefined> = {};
+    // The last one picked is the day the next page is made on.
+    for (const day of ["2027-01-04", "2027-01-06", "2027-01-05"]) {
+      currentCalendar()?.pick(day);
+      const shown = await waitFor(
+        currentCalendar,
+        (now) => now?.selected === day && !now.isLoading && now.listed.length > 0,
+      );
+      titles[day] = shown?.listed;
+    }
+    const january = currentCalendar();
+    const days = Object.fromEntries(Object.keys(expectedDays).map((day) => [day, titles[day]]));
     check(
       "a calendar has the month's pages on their days",
-      JSON.stringify(january?.days) === JSON.stringify(expectedDays),
-      january?.days,
+      JSON.stringify(days) === JSON.stringify(expectedDays) &&
+        JSON.stringify(Object.keys(january?.days ?? {})) === JSON.stringify(Object.keys(days)),
+      { titles, days: january?.days },
     );
     january?.add();
     const onDay = await waitFor(

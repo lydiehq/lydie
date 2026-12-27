@@ -1,44 +1,37 @@
-import type { DatabaseProperty, ViewRow } from "@lydie/contract";
+import type { CollectionCell, CollectionTableRow } from "@lydie/contract/screens";
 import { memo, useEffect } from "react";
 import { Animated, Pressable, StyleSheet, Text, View } from "react-native";
 
+import type { Dispatch } from "@/components/collection/body-props";
 import { CheckMark } from "@/components/collection/CheckMark";
 import { ValueParts } from "@/components/collection/ValueParts";
 import { WaitingBar } from "@/components/collection/Waiting";
 import { PageMark } from "@/components/PageMark";
 import { PageMenu } from "@/components/PageMenu";
-import { ButtonValue } from "@/components/property/ButtonValue";
-import { useCheck } from "@/components/property/use-check";
+import { ButtonFace } from "@/components/property/ButtonValue";
 import { collectionProbeHooks } from "@/core/collection-probe-hooks";
-import { valueParts } from "@/core/collection-row";
-import type { Names } from "@/core/collection-row";
-import { cellPress } from "@/core/collection-table";
 import type { TableColumn } from "@/core/collection-table";
 import type { PageKind } from "@/core/page-kind";
 import { useTheme } from "@/theme";
 
 type Props = {
   // None until its part of the view is read.
-  row: ViewRow | undefined;
+  row: CollectionTableRow | undefined;
   titleWidth: number;
   columns: readonly TableColumn[];
   offsets: readonly number[];
   // The columns [start, end) are drawn: those near the screen.
   start: number;
   end: number;
-  names: Names;
   height: number;
   scrollX: Animated.Value;
-  readOnly: boolean;
   menu: PageKind;
-  onPrepare: (id: string) => void;
-  onOpen: (id: string) => void;
-  onEdit: (page: string, property: string) => void;
+  dispatch: Dispatch;
 };
 
 export const TableRow = memo(function TableRow(props: Props) {
-  const { row, titleWidth, columns, offsets, start, end, names, height, scrollX } = props;
-  const { readOnly, menu, onPrepare, onOpen, onEdit } = props;
+  const { row, titleWidth, columns, offsets, start, end, height, scrollX, menu } = props;
+  const { dispatch } = props;
   const { colors } = useTheme();
   return (
     <View style={[styles.row, { height, borderColor: colors.border }]}>
@@ -62,9 +55,9 @@ export const TableRow = memo(function TableRow(props: Props) {
                 height={height}
                 onPrepare={() => {
                   onHold();
-                  onPrepare(row.id);
+                  dispatch({ type: "pressPage", page: row.id });
                 }}
-                onOpen={() => onOpen(row.id)}
+                onOpen={() => dispatch({ type: "openPage", page: row.id })}
               />
             )}
           </PageMenu>
@@ -74,25 +67,21 @@ export const TableRow = memo(function TableRow(props: Props) {
           </View>
         )}
       </Animated.View>
-      {columns.slice(start, end).map(({ property, width }, i) => (
+      {columns.slice(start, end).map((column, i) => (
         <View
           // The row at this place can become another page.
-          key={`${row?.id}:${property.id}`}
+          key={`${row?.id}:${column.id}`}
           style={[
             styles.cell,
-            { left: titleWidth + offsets[start + i]!, width, borderColor: colors.border },
+            {
+              left: titleWidth + offsets[start + i]!,
+              width: column.width,
+              borderColor: colors.border,
+            },
           ]}
         >
           {row ? (
-            <Cell
-              property={property}
-              row={row}
-              names={names}
-              readOnly={readOnly}
-              onPrepare={onPrepare}
-              onOpen={onOpen}
-              onEdit={onEdit}
-            />
+            <Cell column={column} cell={row.cells[start + i]!} row={row} dispatch={dispatch} />
           ) : (
             <View style={styles.press}>
               <WaitingBar width="60%" />
@@ -105,7 +94,7 @@ export const TableRow = memo(function TableRow(props: Props) {
 });
 
 type TitleProps = {
-  row: ViewRow;
+  row: CollectionTableRow;
   width: number;
   height: number;
   onPrepare: () => void;
@@ -128,62 +117,57 @@ function TitleCell({ row, width, height, onPrepare, onOpen }: TitleProps) {
         pressed && { backgroundColor: colors.pressed },
       ]}
     >
-      {row.properties.icon ? <PageMark properties={row.properties} size={17} /> : null}
+      {row.icon ? <PageMark properties={{ icon: row.icon }} size={17} /> : null}
       <Text numberOfLines={1} style={[styles.name, { color: colors.text }]}>
-        {row.title || "Untitled"}
+        {row.title}
       </Text>
     </Pressable>
   );
 }
 
 type CellProps = {
-  property: DatabaseProperty;
-  row: ViewRow;
-  names: Names;
-  readOnly: boolean;
-  onPrepare: (id: string) => void;
-  onOpen: (id: string) => void;
-  onEdit: (page: string, property: string) => void;
+  column: TableColumn;
+  cell: CollectionCell;
+  row: CollectionTableRow;
+  dispatch: Dispatch;
 };
 
-function Cell(props: CellProps) {
-  const { property, row, names, readOnly, onPrepare, onOpen, onEdit } = props;
+function Cell({ column, cell, row, dispatch }: CellProps) {
   const { colors } = useTheme();
-  const { id, name, type } = property;
-  const { on, set } = useCheck(property, row);
-  const press = cellPress(property, readOnly);
-  const act = () => {
-    if (press === "edit") onEdit(row.id, id);
-    else if (press === "toggle") set(!on);
-    else onOpen(row.id);
-  };
+  const { id, name, type, press } = column;
+  const { checked: on, values } = cell;
+  const act = () => dispatch({ type: "pressCell", page: row.id, property: id });
   useEffect(() => {
     collectionProbeHooks()?.cell({ pageId: row.id, name, press: act });
   });
   if (type === "button")
     return (
       <View style={styles.button}>
-        <ButtonValue property={property} rowId={row.id} readOnly={readOnly} />
+        <ButtonFace
+          label={column.button ?? name}
+          enabled={column.enabled}
+          busy={cell.busy}
+          onPress={act}
+        />
       </View>
     );
 
-  const parts = valueParts(property, row, names);
   const said =
     type === "checkbox"
       ? on
         ? "checked"
         : "not checked"
-      : parts.map((part) => part.text).join(", ") || "empty";
+      : values.map((value) => value.text).join(", ") || "empty";
   return (
     <Pressable
       accessibilityRole={press === "toggle" ? "checkbox" : "button"}
       accessibilityLabel={`${name} of ${row.title}: ${said}`}
       accessibilityState={press === "toggle" ? { checked: on } : undefined}
-      onPressIn={press === "open" ? () => onPrepare(row.id) : undefined}
+      onPressIn={press === "open" ? () => dispatch({ type: "pressPage", page: row.id }) : undefined}
       onPress={act}
       style={({ pressed }) => [styles.press, pressed && { backgroundColor: colors.pressed }]}
     >
-      {type === "checkbox" ? <CheckMark on={on} /> : <ValueParts parts={parts} size={14} strong />}
+      {type === "checkbox" ? <CheckMark on={on} /> : <ValueParts parts={values} size={14} strong />}
     </Pressable>
   );
 }

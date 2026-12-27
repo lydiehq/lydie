@@ -1,13 +1,16 @@
 // What the collection screens tell the dev-only probe (collection-probe.ts), which is the only
 // thing that sets `globalThis.__collectionProbe`. Without it these hooks do nothing.
-import type { DatabaseView, GroupKey, PropertyValue, ViewRow } from "@lydie/contract";
+import type { GroupKey, PropertyValue } from "@lydie/contract";
+import { itemsOf } from "@lydie/contract/screens";
+import type { CollectionChart } from "@lydie/contract/screens";
 
-import type { Chart } from "./collection-chart";
 import type { Personal } from "./collection-view";
+
+export type ProbeCard = { id: string; title: string };
 
 export type CollectionProbeHooks = {
   screen(screen: {
-    view: DatabaseView;
+    view: { id: string; name: string };
     choose: (viewId: string) => void;
     newRow: (group?: GroupKey) => void;
     search: (text: string) => void;
@@ -31,23 +34,24 @@ export type CollectionProbeHooks = {
   views(sheet: { names: string[]; pick: (name: string) => void }): void;
   board(board: {
     viewId: string;
-    move: (row: ViewRow, from: GroupKey) => void;
+    move: (card: ProbeCard, from: GroupKey) => void;
     // Lets a card go over the column at `index`, as its card number `at`.
-    drop: (row: ViewRow, from: GroupKey, index: number, at: number) => void;
+    drop: (card: ProbeCard, from: GroupKey, index: number, at: number) => void;
   }): void;
   // A column that is read: the one on screen and those beside it.
-  column(column: { key: GroupKey; rows: readonly ViewRow[] }): void;
-  // The days on screen that have pages, and the day listed under them.
+  column(column: { key: GroupKey; rows: readonly ProbeCard[] }): void;
+  // How many pages each day on screen has, and the day listed under them with its own.
   calendar(calendar: {
     viewId: string;
     isLoading: boolean;
-    days: Record<string, string[]>;
+    days: Record<string, number>;
     selected: string;
+    listed: string[];
     pick: (day: string) => void;
     step: (by: number) => void;
     add: () => void;
   }): void;
-  chart(chart: { viewId: string; chart: Chart | null }): void;
+  chart(chart: { viewId: string; chart: CollectionChart | null }): void;
   // The sheet a card is moved with.
   moving(sheet: { groups: GroupKey[]; pick: (group: GroupKey) => void }): void;
   // A row's menu. `hold` is the press that fills it; `run` chooses an action by its id.
@@ -83,4 +87,16 @@ export type CollectionProbeHooks = {
 
 export function collectionProbeHooks(): CollectionProbeHooks | undefined {
   return (globalThis as { __collectionProbe?: CollectionProbeHooks }).__collectionProbe;
+}
+
+// A list as the probe reads it: a section as "# key", a row by its title, null for one not here.
+export function probeLines(
+  body: Parameters<typeof itemsOf>[0] & { rows: readonly { position: number; title: string }[] },
+): (string | null)[] {
+  const titles = new Map(body.rows.map((row) => [row.position, row.title]));
+  return itemsOf(body).map((item) =>
+    item.kind === "group"
+      ? `# ${JSON.parse(item.section.id) as string | null}`
+      : (titles.get(item.position) ?? null),
+  );
 }

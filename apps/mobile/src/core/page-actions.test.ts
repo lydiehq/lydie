@@ -15,6 +15,8 @@ import {
   duplicateRow,
   isFavorite,
   movePage,
+  moveQuestion,
+  moveToSection,
   newPageInside,
   pageActions,
   pageLink,
@@ -239,4 +241,113 @@ test("a link is the page's address in the web app, or nothing without one", () =
   );
   expect(pageLink("https://notes.example", { id: "w1", slug: null }, trip)).toContain("/w/w1/d/");
   expect(pageLink(null, { id: "w1", slug: "acme" }, trip)).toBeNull();
+});
+
+test("a page goes between two others, and the notes keep that order", async () => {
+  const core = await localCore();
+  const parent = await page(core, "Parent");
+  const [a, b] = [await page(core, "A", parent), await page(core, "B", parent)];
+  const c = await page(core, "C");
+  await movePage(core, c, parent, { beforeId: b });
+  expect(await inside(core, parent)).toEqual(["A", "C", "B"]);
+  await movePage(core, a, parent, { afterId: b });
+  expect(await inside(core, parent)).toEqual(["C", "B", "A"]);
+});
+
+test("to another section: the server is asked, the tree shows it at once, a refusal takes it back", async () => {
+  const core = await hostedCore();
+  const { db } = core.store;
+  const { workspaceId } = core;
+  await db.execute(
+    "INSERT INTO teamspaces (id, workspace_id, name, is_default) VALUES ('t1', ?, 'Design', 0)",
+    [workspaceId],
+  );
+  await db.execute(
+    "INSERT INTO teamspace_members (id, workspace_id, teamspace_id, user_id) VALUES ('m1', ?, 't1', 'u1')",
+    [workspaceId],
+  );
+  const make = async (title: string, teamspaceId: string | null, level: string) => {
+    const id = await page(core, title);
+    await db.execute(
+      "UPDATE documents SET teamspace_id = ?, private_owner_id = ?, scope_id = ? WHERE id = ?",
+      [teamspaceId, teamspaceId ? null : "u1", id, id],
+    );
+    await db.execute(
+      "INSERT INTO access_scope_members (id, workspace_id, scope_id, level) VALUES (?, ?, ?, ?)",
+      [uuid(), workspaceId, id, level],
+    );
+    return id;
+  };
+  const one = await make("One", "t1", "full");
+  const two = await make("Two", "t1", "full");
+  const diary = await make("Diary", null, "full");
+  const edits = await make("Edits", null, "edit");
+  core.tree.signedInAs("u1");
+  const line = () => {
+    const { items } = core.tree.getSnapshot();
+    return items
+      .flatMap((i) =>
+        i.kind === "section"
+          ? [`# ${i.section.title}`]
+          : i.kind === "page"
+            ? [i.row.page.title]
+            : [],
+      )
+      .join(" ")
+      .replace(/.*(?=# Design)/, "");
+  };
+  const until = async (wanted: string) => {
+    const deadline = Date.now() + 5000;
+    while (line() !== wanted && Date.now() < deadline) await new Promise((r) => setTimeout(r, 5));
+    expect(line()).toBe(wanted);
+  };
+  const before = "# Design One Two # Private Diary Edits";
+  await until(before);
+
+  expect(await moveQuestion(core, "u1", diary, { teamspaceId: "t1" })).toMatchObject({
+    message: "Everyone in Design will see this page",
+  });
+  expect(await moveQuestion(core, "u1", two, { parentId: diary })).toMatchObject({
+    message: "Only you will see this page",
+  });
+  expect(await moveQuestion(core, "u1", two, { parentId: one })).toBeNull();
+
+  const calls: [string, unknown][] = [];
+  const api = {
+    post: (async (path: string, body: unknown) => {
+      calls.push([path, body]);
+    }) as never,
+  };
+  await moveToSection(core, api, diary, "t1", { beforeId: two });
+  const [[path, body]] = calls as [[string, { teamspaceId: string; sortKey: string }]];
+  expect(path).toBe(`/v1/documents/${diary}/space`);
+  const keys = await Promise.all(
+    [one, two].map(async (id) => (await core.store.getDoc(id))!.document.sortKey),
+  );
+  expect(body.teamspaceId).toBe("t1");
+  expect(keys[0]! < body.sortKey && body.sortKey < keys[1]!).toBe(true);
+  await until("# Design One Diary Two # Private Edits");
+  // Sync brings it: it stands where the server put it.
+  await db.execute(
+    "UPDATE documents SET teamspace_id = 't1', private_owner_id = NULL, sort_key = ? WHERE id = ?",
+    [body.sortKey, diary],
+  );
+  await until("# Design One Diary Two # Private Edits");
+
+  // One that is on its way stands after the page it was put after.
+  const third = await make("Third", null, "full");
+  await until("# Design One Diary Two # Private Edits Third");
+  await moveToSection(core, api, third, "t1", { afterId: one });
+  await until("# Design One Third Diary Two # Private Edits");
+  await db.execute(
+    "UPDATE documents SET teamspace_id = 't1', private_owner_id = NULL, sort_key = 'zzzz' WHERE id = ?",
+    [third],
+  );
+  await until("# Design One Diary Two Third # Private Edits");
+
+  const refuses = { post: (() => Promise.reject(new Error("Offline"))) as never };
+  expect(await refusal(moveToSection(core, refuses, one, null))).toBe("Offline");
+  await until("# Design One Diary Two Third # Private Edits");
+  expect(await refusal(moveToSection(core, api, edits, "t1"))).toContain("full access");
+  expect(calls).toHaveLength(2);
 });

@@ -122,21 +122,74 @@ points at, goes with it; `bun.lock` at the root makes EAS install with Bun (unch
 
 Before an App Store release (TestFlight's internal testing is not reviewed):
 
-- **Sign in with Apple.** App Review asks an app that offers a third-party sign-in such as Google for
-  an equivalent private one (guideline 4.8). Neither the app nor the hosted API has it: Google is
-  the only provider.
-- **Deleting an account in the app**, which App Review asks of an app that can create one (guideline
-  5.1.1). The phone cannot create accounts with a password, but a first Google sign-in makes one.
+- **Sign in with Apple** (guideline 4.8) and **deleting the account in the app** (5.1.1) are built, and
+  need the server's side and the steps below. Neither has run on a device.
+- **Where the app is updated.** `EXPO_PUBLIC_LYDIE_UPDATE_URL` in the production profile: the public
+  TestFlight link, later the App Store page (https). Without it "Update Lydie" opens the TestFlight app.
 - `EXPO_PUBLIC_LYDIE_API_URL` in a profile must be an https address: a release build takes no other and
   then has only the notes on the phone. Never set `EXPO_PUBLIC_CLOUD_PROBE` in one: with it a release
   build also takes a local http address.
 
 Before other people use hosted workspaces in the app:
 
-- **A sign-in that only this app can finish.** The one-time token in `lydie://auth/callback` needs nothing
-  but itself to become a session. The nonce protects the app from someone else's token, not the token
-  from another app that claims the scheme. The server's side of a fix is a PKCE-style challenge
-  given at the start and proven at the exchange, and an https callback (Associated Domains).
+- **A server that asks for the verifier.** The app sends a PKCE challenge with the start of a Google
+  sign-in and the verifier with the one-time token. It protects only once the server refuses a token
+  whose sign-in had a challenge without its verifier. An https callback (Associated Domains) would
+  also keep the token from an app that claims the scheme.
 - **Hosted notes out of device backups**: `excludeFromBackup` in the native module (`AGENTS.md`).
-- **A minimum version for the phone** on the server, so a build whose editor schema is too old can be
-  refused.
+- **A minimum version for the phone** on the server. The app names itself (`Lydie-Client: mobile/<version>`)
+  and, refused as too old, says so with a button to update; unsent changes and local notes stay. The
+  version is `expo.version` in `app.json`: raise it with a release, or a floor cannot tell builds apart.
+
+## (d) Sign in with Apple, once
+
+In the Apple developer portal, by an admin of the team:
+
+1. Identifiers → `co.lydie.app` → turn on "Sign in with Apple" as a primary App ID; the same for
+   `co.lydie.app.dev` if the development build should have it (group it with `co.lydie.app`). EAS
+   turns it on by itself when it manages the credentials. Profiles made before must be made again.
+2. Keys → a new key with "Sign in with Apple" for `co.lydie.app`. The server needs the `.p8` file (one
+   download only), the key's id and the team id, to exchange authorization codes and to revoke
+   Apple's grant when an account is deleted. The app needs none of them; never put them here.
+3. The server accepts identity tokens whose audience is the bundle identifier (`co.lydie.app`, and
+   `co.lydie.app.dev` only on a development server).
+4. A Services ID only for signing in with Apple on the web, which the phone does not use.
+5. Services → Sign in with Apple for Email Communication: register the domain Lydie sends from, or
+   mail to people who hid their address does not arrive.
+
+Then on a device: a first sign-in (Apple gives the name and address that once), a second, closing the
+sheet, an address that already has a Google account, deleting the account, and that Lydie is gone from
+Settings → Apple Account → Sign in with Apple. To get the name again, remove Lydie there first.
+
+## (e) The share extension and the widgets, once
+
+Two more bundles are inside the app: `co.lydie.app.share` and `co.lydie.app.widget`. They and the app share
+the App Group `group.co.lydie.app` (the development build has the same under `co.lydie.app.dev`). `ios/` is
+generated on EAS, so nothing in Xcode has to be set up. The config tells EAS about the bundles
+(`extra.eas.build.experimental.ios.appExtensions`, filled in by `@bacons/apple-targets`).
+
+1. In `apps/mobile`, run the next build yourself, in a terminal and without `--non-interactive`:
+   `eas build --platform ios --profile production`.
+2. Answer yes to signing in to the Apple account, as Account Holder or Admin of the team, with the Apple
+   Account and its password. With an App Store Connect API key EAS does not make or link App Groups.
+3. Let EAS make a provisioning profile for each of the three bundles, and reuse the distribution
+   certificate there is. It registers the two identifiers, turns on App Groups for all three, makes the
+   group and links it. The app's present profile lacks App Groups, so it needs a new one too.
+4. Later builds need none of this. A build profile with another bundle identifier (`development`), or
+   another distribution (`preview`), asks the same once.
+
+If signing fails over App Groups, do by hand at developer.apple.com → Certificates, Identifiers & Profiles:
+Identifiers → App Groups → "+" → `group.co.lydie.app`; then, for each of `co.lydie.app`,
+`co.lydie.app.share` and `co.lydie.app.widget`, Identifiers → App Groups → Configure → choose the group →
+Save. Remove the three provisioning profiles with `eas credentials` and build again.
+
+App Store Connect needs nothing new: extensions have no record of their own.
+
+Checked: both variants generate a project with the three targets, their identifiers and entitlements, and
+the extensions' Swift type-checks against the iOS 27.2 SDK. Unchecked until a build is on a phone: signing,
+that EAS gives the extensions the app's build number, and everything below.
+
+- Share a Safari page, selected text, a photo (HEIC), a screenshot from its editor, a PDF from Files and
+  several photos; to the phone and to a hosted workspace; offline; signed out.
+- "New note" and "Search" on the icon, with the app closed and open.
+- Both widgets in light, dark and tinted, the Lock Screen button, and a page opened from each.

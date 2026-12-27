@@ -55,7 +55,7 @@ const readsOnly = (level: string | null | undefined) => level === "view" || leve
 export function openHostedBody(options: {
   documentId: string;
   collab: Collab;
-  store: Pick<Store, "live">;
+  store: Pick<Store, "live"> & { yjs?: Pick<Store["yjs"], "load"> };
   user: CollabUser;
 }): HostedBody {
   const { collab, documentId } = options;
@@ -63,6 +63,9 @@ export function openHostedBody(options: {
   const doc = collab.open(documentId);
   // The replica is this person to the others; this document must not show them a second time.
   doc.awareness.setLocalState(null);
+  // Read beside the document's own reading, for the first view.
+  let stored = options.store.yjs?.load(documentId);
+  stored?.catch(() => {});
   const access = options.store.live(queries.myAccess(documentId));
 
   let relay: Relay | null = null;
@@ -174,12 +177,14 @@ export function openHostedBody(options: {
         user: options.user,
         replica,
         editable: mayEdit(),
+        stored,
         onChange() {
           const state = attached.state();
           if (relay === attached && state.kind === "failed") failure = state.message;
           update();
         },
       });
+      stored = undefined;
       relay = attached;
       update();
       return {

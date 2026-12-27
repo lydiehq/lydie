@@ -388,6 +388,25 @@ export async function runProbe(
         (won?.includes(" unsaved") ?? false),
       { loads: [unsaved.loads, kept.loads], first: won?.split("\n")[0] },
     );
+    // The engine is beside the text view: a key must not wait for this thread.
+    await native().probe([
+      { op: "caret", text: (await native().probe([])).texts[0]!, at: "end" },
+      { op: "typeLater", text: " while busy" },
+    ]);
+    const freeAt = Date.now() + 1_500;
+    while (Date.now() < freeAt);
+    const unaided = await native().probe([]);
+    check(
+      "keys are taken while JavaScript is busy",
+      (unaided.timings.typedAt ?? Infinity) < freeAt - 500 &&
+        unaided.texts[0]!.endsWith(" while busy") &&
+        unaided.mismatch === null,
+      {
+        text: unaided.texts[0],
+        ahead: freeAt - (unaided.timings.typedAt ?? 0),
+        slowest: unaided.timings.typedSlowestMs,
+      },
+    );
     check("the native view reported no errors", errors.length === 0, errors);
 
     // Ends scrolled into the page, the title gone under the bar.

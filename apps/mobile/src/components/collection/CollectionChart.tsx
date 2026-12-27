@@ -1,8 +1,8 @@
-import type { DatabaseDefinition, DatabaseView } from "@lydie/contract";
+import type { CollectionChart as Chart } from "@lydie/contract/screens";
 import { useEffect } from "react";
-import type { ReactNode } from "react";
 import { ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 
+import type { BodyProps } from "@/components/collection/body-props";
 import { PLOT_HEIGHT } from "@/components/collection/ChartAxis";
 import { ChartBars } from "@/components/collection/ChartBars";
 import { ChartColumns } from "@/components/collection/ChartColumns";
@@ -11,27 +11,17 @@ import { ChartHeatmap } from "@/components/collection/ChartHeatmap";
 import { ChartLine } from "@/components/collection/ChartLine";
 import { ChartNumber } from "@/components/collection/ChartNumber";
 import { Waiting, WaitingBar } from "@/components/collection/Waiting";
-import type { Chart } from "@/core/collection-chart";
-import { useChart } from "@/core/collection-hooks";
 import { collectionProbeHooks } from "@/core/collection-probe-hooks";
 import { useTheme } from "@/theme";
 
 const SIDE = 20;
 
-type Props = {
-  definition: DatabaseDefinition;
-  view: DatabaseView;
-  head: ReactNode;
-  search: string;
-  onScrolled: (offset: number) => void;
-};
-
-export function CollectionChart({ definition, view, head, search, onScrolled }: Props) {
+export function CollectionChart({ body, viewId, head, onScrolled }: BodyProps<"chart">) {
   const { width } = useWindowDimensions();
-  const { chart, error } = useChart(definition, view, search);
+  const { chart } = body;
   useEffect(() => {
-    collectionProbeHooks()?.chart({ viewId: view.id, chart });
-  }, [view.id, chart]);
+    collectionProbeHooks()?.chart({ viewId, chart });
+  }, [viewId, chart]);
   return (
     <ScrollView
       contentInsetAdjustmentBehavior="automatic"
@@ -45,16 +35,13 @@ export function CollectionChart({ definition, view, head, search, onScrolled }: 
     >
       {head}
       <View style={styles.chart}>
-        {error ? (
-          <Note text={`This view could not be read. ${error.message}`} />
+        {body.message ? (
+          <Note text={body.message} />
         ) : chart ? (
           <Drawing chart={chart} width={width - 2 * SIDE} />
         ) : (
           <Waiting>
-            <WaitingBar
-              width="100%"
-              height={view.config.layout.chart?.kind === "number" ? 80 : PLOT_HEIGHT}
-            />
+            <WaitingBar width="100%" height={body.isNumber ? 80 : PLOT_HEIGHT} />
           </Waiting>
         )}
       </View>
@@ -87,7 +74,7 @@ function Drawing({ chart, width }: { chart: Chart; width: number }) {
     case "heatmap":
       return (
         <ChartHeatmap
-          values={chart.values}
+          values={new Map(chart.days.map(({ id, value }) => [id, value]))}
           today={chart.today}
           weeks={chart.weeks}
           color={chart.color}

@@ -62,8 +62,11 @@ export { ApiError, createApiClient, isApiError } from "./http.ts";
 export type { ApiClient, ApiClientOptions, ApiErrorKind } from "./http.ts";
 export {
   CHECK_TIMEOUT_MS,
+  createNonce,
+  createPkce,
   createScopePreference,
   createSession,
+  DIFFERENT_ACCOUNT,
   formatScope,
   hostedDatabaseName,
   parseScope,
@@ -78,6 +81,7 @@ export {
 } from "./session.ts";
 export type {
   AcceptedProviderReturn,
+  AppleIdentity,
   AuthProvider,
   PendingSignInStorage,
   ScopeChoice,
@@ -108,6 +112,7 @@ export type {
   SecretStorage,
   UserActor,
 } from "./types.ts";
+export { createObservable } from "./types.ts";
 export { createUploader, MAX_BATCH, settle } from "./upload.ts";
 export type {
   DrainResult,

@@ -7,6 +7,7 @@ import { alertFailure } from "@/components/alert-failure";
 import { ChoiceRow, FormButton, Note } from "@/components/FormControls";
 import { Icon } from "@/components/Icon";
 import { ROW } from "@/components/RowSurface";
+import { UpdateNeeded, useOutdated } from "@/components/UpdateNeeded";
 import { LOCAL, openWorkspace, signOutHere } from "@/core/core";
 import { syncLine, UnsentChangesError } from "@/core/hosted-workspace";
 import type { HostedWorkspace, KeptText } from "@/core/hosted-workspace";
@@ -24,6 +25,7 @@ export default function AccountScreen() {
   const { hosted } = useCore();
   const account = useAccount();
   const status = useSyncStatus();
+  const outdated = useOutdated();
   const [listed, setListed] = useState<Listed>({ kind: "loading" });
   const [attempt, setAttempt] = useState(0);
   const [signingOut, setSigningOut] = useState(false);
@@ -119,7 +121,7 @@ export default function AccountScreen() {
         : null}
       <View style={styles.section}>
         {account.status === "signed-in" && listed.kind === "loading" ? <ActivityIndicator /> : null}
-        {account.status === "signed-in" && listed.kind === "failed" ? (
+        {account.status === "signed-in" && listed.kind === "failed" && !outdated ? (
           <>
             <Note>Your workspaces could not be listed. Check your connection.</Note>
             <FormButton
@@ -131,7 +133,8 @@ export default function AccountScreen() {
             />
           </>
         ) : null}
-        {hosted && status ? <Note>{syncLine(status)}</Note> : null}
+        {outdated ? <UpdateNeeded /> : null}
+        {hosted && status && !outdated ? <Note>{syncLine(status)}</Note> : null}
         {hosted && status && status.rejected > 0 ? (
           <Refused onDismiss={() => hosted.dismissRejected()} />
         ) : null}
@@ -153,6 +156,13 @@ export default function AccountScreen() {
               <FormButton title="Sign in again" primary onPress={() => router.push("/sign-in")} />
             ) : null}
             <FormButton title="Sign out" pending={signingOut} onPress={() => signOut(false)} />
+            {account.status === "signed-in" ? (
+              <FormButton
+                title="Delete account…"
+                disabled={signingOut}
+                onPress={() => router.push("/delete-account")}
+              />
+            ) : null}
           </>
         )}
       </View>

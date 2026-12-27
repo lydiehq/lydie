@@ -1,30 +1,22 @@
-import type { DatabaseDefinition, DatabaseView } from "@lydie/contract";
-import { useRouter } from "expo-router";
+import type { CollectionState } from "@lydie/contract/screens";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
+import type { Dispatch } from "@/components/collection/body-props";
 import { VIEW_SYMBOLS } from "@/components/collection/symbols";
 import { Icon } from "@/components/Icon";
-import { filterEntries } from "@/core/collection-filter";
-import { viewChoices } from "@/core/collection-view";
-import { useCore } from "@/core/react";
 import { useTheme } from "@/theme";
 
 type Props = {
-  definition: DatabaseDefinition;
-  saved: DatabaseView;
-  view: DatabaseView;
-  // It is not shown as it is saved.
-  edited: boolean;
+  state: Pick<CollectionState, "views" | "narrowing" | "edited">;
+  view: CollectionState["views"][number];
+  dispatch: Dispatch;
 };
 
 // Under a collection's title: which view is open, and what narrows and orders it.
-export function ViewBar({ definition, saved, view, edited }: Props) {
-  const { store } = useCore();
-  const router = useRouter();
+export function ViewBar({ state, view, dispatch }: Props) {
   const { colors, marks } = useTheme();
-  const { id: collection } = definition.database;
-  const several = definition.views.length > 1;
-  const active = filterEntries(view.config.filter).length + view.config.sorts.length;
+  const several = state.views.length > 1;
+  const active = state.narrowing.length;
   return (
     <View>
       <View style={styles.bar}>
@@ -34,7 +26,7 @@ export function ViewBar({ definition, saved, view, edited }: Props) {
           accessibilityHint={several ? "Shows the other views" : undefined}
           disabled={!several}
           hitSlop={{ top: 4, bottom: 4 }}
-          onPress={() => router.push({ pathname: "/collection-views", params: { collection } })}
+          onPress={() => dispatch({ type: "showViews" })}
           style={({ pressed }) => [
             styles.pill,
             { backgroundColor: colors.pressed },
@@ -59,9 +51,7 @@ export function ViewBar({ definition, saved, view, edited }: Props) {
           accessibilityLabel={
             active > 0 ? `View options, ${active} filters and sorts` : "View options"
           }
-          onPress={() =>
-            router.push({ pathname: "/collection-filter", params: { collection, view: view.id } })
-          }
+          onPress={() => dispatch({ type: "showOptions" })}
           style={({ pressed }) => [styles.tool, pressed && styles.dimmed]}
         >
           <Icon
@@ -77,13 +67,13 @@ export function ViewBar({ definition, saved, view, edited }: Props) {
           ) : null}
         </Pressable>
       </View>
-      {edited ? (
+      {state.edited ? (
         <View style={styles.edited}>
           <Text style={[styles.note, { color: colors.secondary }]}>Only you see it this way</Text>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Reset the view"
-            onPress={() => viewChoices(store).change(saved, null)}
+            onPress={() => dispatch({ type: "resetView" })}
             style={styles.reset}
           >
             <Text style={[styles.note, styles.strong, { color: colors.text }]}>Reset</Text>

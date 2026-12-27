@@ -6,6 +6,8 @@ import type { StyleProp, ViewStyle } from "react-native";
 import { WebView } from "react-native-webview";
 import type { WebViewMessageEvent, WebViewProps } from "react-native-webview";
 
+import type { EditorTools } from "@/core/editor-tools";
+
 import { decodeToNative, encodeMessage } from "./protocol";
 import type {
   EditorColorScheme,
@@ -23,7 +25,7 @@ export type EditorWebViewRef = {
   flush(): Promise<void>;
   // Replaces the `[[query` or `/query` being typed with a command's result (native editor only).
   complete?(command: string, args: Record<string, unknown> | null): Promise<boolean>;
-};
+} & Partial<EditorTools>;
 
 type Props = {
   ref?: Ref<EditorWebViewRef>;

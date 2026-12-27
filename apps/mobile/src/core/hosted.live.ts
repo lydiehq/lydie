@@ -129,7 +129,8 @@ describe.skipIf(!up)("the account", () => {
   // Google's callback leaves it.
   test("a browser sign-in's callback becomes this phone's session, once", async () => {
     const user = await newUser("google");
-    const session = newPhone().launch();
+    const phone = newPhone();
+    const session = phone.launch();
     let callback = "";
     const browser = async (url: string) => {
       const returnTo = new URL(url).searchParams.get("return_to")!;
@@ -142,13 +143,14 @@ describe.skipIf(!up)("the account", () => {
       callback = finished.headers.get("location")!;
       return { type: "success", url: callback };
     };
-    const signedIn = await signInWithGoogle(session, browser);
+    const signedIn = await signInWithGoogle(session, phone.kv, browser);
     expect(signedIn?.email).toBe(user.email);
     expect((await session.check()).status).toBe("signed-in");
 
-    const other = newPhone().launch();
+    const otherPhone = newPhone();
+    const other = otherPhone.launch();
     const replayed = await rejection(
-      signInWithGoogle(other, async () => ({ type: "success", url: callback })),
+      signInWithGoogle(other, otherPhone.kv, async () => ({ type: "success", url: callback })),
     );
     expect(replayed).toMatchObject({ code: "mismatch" });
     const token = new URL(callback).searchParams.get("login")!;
@@ -157,9 +159,10 @@ describe.skipIf(!up)("the account", () => {
   });
 
   test("a server without Google says so in the callback", async () => {
-    const session = newPhone().launch();
+    const phone = newPhone();
+    const session = phone.launch();
     const failed = await rejection(
-      signInWithGoogle(session, async (url) => {
+      signInWithGoogle(session, phone.kv, async (url) => {
         const response = await fetch(url, { redirect: "manual" });
         return { type: "success", url: response.headers.get("location") };
       }),

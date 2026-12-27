@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 
 import type { SyncStatus } from "@lydie/sync";
 
-import { homeNotice, newPageSpace } from "./home";
+import { homeNotice, homeTab, newPageSpace } from "./home";
 import type { TreeItem } from "./page-tree";
 
 test("Home speaks of sync only when something is up", () => {
@@ -34,4 +34,11 @@ test("a new page goes to the private section, or as on the web to everyone's tea
   expect(newPageSpace(items)).toBeNull();
   expect(newPageSpace(items, "workspace")).toBe("t1");
   expect(newPageSpace(items.slice(2), "workspace")).toBeNull();
+});
+
+test("the search tab has an address only while there are tabs", () => {
+  expect(homeTab("search", true)).toBe("search");
+  expect(homeTab("nope", true)).toBe("home");
+  expect(homeTab(undefined, true)).toBe("home");
+  expect(homeTab("search", false)).toBe("home");
 });

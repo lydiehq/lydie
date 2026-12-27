@@ -12,8 +12,9 @@ import type { Awareness } from "y-protocols/awareness";
 import * as Y from "yjs";
 
 export type ReplicaConfig = {
-  // The page's whole state, a base64 Yjs update.
-  state: string;
+  // The page's whole state, a base64 Yjs update; or the updates it was stored as, which may be behind.
+  state?: string;
+  updates?: string[];
   user: CollabUser;
   editable: boolean;
 };
@@ -54,6 +55,8 @@ export type RelayOptions = {
   user: CollabUser;
   replica: Replica;
   editable: boolean;
+  // The page's updates as this phone has them stored: they need no encoding of the loaded document.
+  stored?: Promise<Uint8Array[]>;
   // Something `state()` says has changed.
   onChange(): void;
 };
@@ -96,6 +99,8 @@ export function createRelay(options: RelayOptions): Relay {
   const updates: Uint8Array[] = [];
   const presence = new Set<number>();
   let reopen = true;
+  // One that cannot be read is none: the document has the page.
+  let kept = options.stored?.catch(() => []);
   let difference = false;
   let pull = false;
   let tick = false;
@@ -154,14 +159,20 @@ export function createRelay(options: RelayOptions): Relay {
       opened = false;
       took(await replica.close());
     }
-    // From here on the state has everything, and what comes later is queued after it.
+    const stored = (await kept) ?? [];
+    kept = undefined;
+    if (isOver()) return;
+    // From here on the state has everything, and what comes later is queued after it. The copy may
+    // lack what came since it was written.
     updates.length = 0;
-    difference = false;
+    difference = stored.length > 0;
     openedFor = wanted;
     // An event for the first key can come before the answer.
     writable = wanted;
-    const state = toBase64(Y.encodeStateAsUpdate(ydoc));
-    const answer = await replica.open({ state, user, editable: wanted });
+    const page = stored.length
+      ? { updates: stored.map(toBase64) }
+      : { state: toBase64(Y.encodeStateAsUpdate(ydoc)) };
+    const answer = await replica.open({ ...page, user, editable: wanted });
     if (!answer.editable) writable = false;
     opened = true;
     if (isOver()) return;

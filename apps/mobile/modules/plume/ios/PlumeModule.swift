@@ -49,14 +49,21 @@ public class PlumeModule: Module {
         }
 
         View(PlumeView.self) {
-            Events("onDocument", "onState", "onScrolled", "onOpenLink", "onRequest", "onTypeahead", "onImage", "onYjs", "onError")
+            Events("onDocument", "onState", "onScrolled", "onOpenLink", "onRequest", "onTypeahead", "onFind", "onFindAsked", "onImage", "onYjs", "onError")
 
             // { id, json }: the document as ProseMirror JSON. A new id opens it; the same id
             // with other JSON replaces what is shown (a change from elsewhere), unless there are
             // edits not yet reported: those are reported instead, and the next save wins, as in
             // the WebView.
             Prop("document") { (view: PlumeView, document: [String: String]) in
-                view.open(id: document["id"] ?? "", json: document["json"] ?? "")
+                view.given = (document["id"] ?? "", document["json"] ?? "")
+            }
+
+            // A page opens with the other props set: the engine is told the placeholder then.
+            OnViewDidUpdateProps { (view: PlumeView) in
+                guard let (id, json) = view.given else { return }
+                view.given = nil
+                view.open(id: id, json: json)
             }
 
             Prop("insets") { (view: PlumeView, insets: [String: Double]) in
@@ -93,8 +100,14 @@ public class PlumeModule: Module {
                 return true
             }.runOnQueue(.main)
 
-            AsyncFunction("command") { (view: PlumeView, name: String, args: [String: Any]?) in
+            // False when it changed nothing.
+            AsyncFunction("command") { (view: PlumeView, name: String, args: [String: Any]?) -> Bool in
                 view.command(name, args: args)
+            }.runOnQueue(.main)
+
+            // { query }, { step: 1 | -1 } or { close: true, select? }; `onFind` tells how it goes.
+            AsyncFunction("find") { (view: PlumeView, request: [String: Any]) in
+                view.editor.find(request)
             }.runOnQueue(.main)
 
             // Dev builds' end-to-end probe (src/editor/plume-probe.ts): edits the way the keyboard
@@ -151,12 +164,15 @@ final class PlumeView: ExpoView {
     let onOpenLink = EventDispatcher()
     let onRequest = EventDispatcher()
     let onTypeahead = EventDispatcher()
+    let onFind = EventDispatcher()
+    let onFindAsked = EventDispatcher()
     let onImage = EventDispatcher()
     let onYjs = EventDispatcher()
     let onError = EventDispatcher()
     // For the probe: how long the last open took, and the last report.
     private var timings: [String: Any] = [:]
 
+    var given: (id: String, json: String)?
     private var id = ""
     private var loaded = ""
     var beside: [String] = []
@@ -179,6 +195,7 @@ final class PlumeView: ExpoView {
     required init(appContext: AppContext? = nil) {
         editor = PlumeEditor(engine: Engine(script: Self.script("plume-engine")))
         super.init(appContext: appContext)
+        editor.opensInSteps = true
         let textView = editor.textView
         textView.backgroundColor = .clear
         textView.frame = bounds
@@ -204,6 +221,11 @@ final class PlumeView: ExpoView {
             guard let typeahead else { return self.onTypeahead(["id": self.id, "trigger": NSNull(), "query": ""]) }
             self.onTypeahead(["id": self.id, "trigger": typeahead.trigger, "query": typeahead.query])
         }
+        editor.onFind = { [weak self] status in
+            let report: Any = status.map { ["query": $0.query, "count": $0.count, "current": $0.current] as [String: Any] } ?? NSNull()
+            self?.onFind(["report": report])
+        }
+        editor.onFindAsked = { [weak self] in self?.onFindAsked() }
         editor.resolveImage = { [weak self] src, fresh, done in
             // Asked while the view is being mounted, an event would have no one to hear it yet.
             DispatchQueue.main.async {
@@ -408,12 +430,13 @@ final class PlumeView: ExpoView {
         editor.revealSelection()
     }
 
-    func command(_ name: String, args: [String: Any]?) {
+    func command(_ name: String, args: [String: Any]?) -> Bool {
         switch name {
-        case "focus": editor.textView.becomeFirstResponder()
-        case "blur": editor.textView.resignFirstResponder()
-        default: editor.command(name, args: args)
+        case "focus": editor.focus()
+        case "blur": editor.blur()
+        default: return editor.command(name, args: args)
         }
+        return true
     }
 
     private func changed() {
@@ -455,6 +478,7 @@ final class PlumeView: ExpoView {
     }
 
     func probe(_ steps: [[String: Any]]) -> [String: Any] {
+        editor.finishOpening()
         let blocks = { self.editor.blocks }
         func find(_ text: String) -> Int? {
             blocks().firstIndex { $0.text == text } ?? blocks().firstIndex { $0.text.hasPrefix(text) }
@@ -471,6 +495,8 @@ final class PlumeView: ExpoView {
                 if step["at"] as? String == "start" { editor.caret(block: index, offset: 0) } else { editor.caretAtEnd(of: index) }
             case "press":
                 editor.press(text)
+            case "typeLater":
+                typeLater(text)
             case "show":
                 editor.textView.layoutIfNeeded()
                 editor.textView.scrollRangeToVisible(editor.textView.selectedRange)
@@ -510,7 +536,7 @@ final class PlumeView: ExpoView {
         return [
             "keys": blocks().map(\.key), "texts": blocks().map(\.text), "loads": loads, "reports": Self.reports,
             "focused": editor.isEditing, "mismatch": editor.mismatch() ?? NSNull(),
-            "failures": failures, "insetTop": editor.textView.textContainerInset.top,
+            "failures": failures, "insetTop": editor.topInset,
             "offset": editor.textView.contentOffset.y, "images": editor.imageStates,
             "placeholder": editor.overlays["p"] != nil, "sheet": editor.presentedSheet?.text.text ?? NSNull(),
             "typeahead": editor.typeahead.map { ["trigger": $0.trigger, "query": $0.query] } ?? NSNull(),
@@ -520,15 +546,34 @@ final class PlumeView: ExpoView {
         ]
     }
 
+    // Types by itself, a key every 20 ms, for a probe that keeps JavaScript busy meanwhile.
+    private func typeLater(_ text: String) {
+        var left = Array(text)
+        var slowest = 0.0
+        timings["typedAt"] = nil
+        Timer.scheduledTimer(withTimeInterval: 0.02, repeats: true) { [weak self] timer in
+            guard let self, !left.isEmpty else { return timer.invalidate() }
+            let start = CFAbsoluteTimeGetCurrent()
+            self.editor.press(String(left.removeFirst()))
+            slowest = max(slowest, (CFAbsoluteTimeGetCurrent() - start) * 1000)
+            guard left.isEmpty else { return }
+            self.timings["typedAt"] = Date().timeIntervalSince1970 * 1000
+            self.timings["typedSlowestMs"] = slowest
+        }
+    }
+
     private func caretBottom() -> Any {
         let textView = editor.textView
         guard let window, let end = textView.selectedTextRange?.end else { return NSNull() }
         return textView.convert(textView.caretRect(for: end), to: window).maxY
     }
 
+    private var told: NSDictionary?
+
+    // Only when it changed: JavaScript has nothing to do for most keys.
     private func state() {
         guard let format = editor.format else { return }
-        onState([
+        let state: [String: Any] = [
             "id": id,
             "focused": editor.isEditing,
             "hasSelection": editor.hasSelection,
@@ -540,6 +585,9 @@ final class PlumeView: ExpoView {
             "canRedo": format.canRedo,
             "canIndent": format.can["indent"] ?? false,
             "canOutdent": format.can["outdent"] ?? false,
-        ])
+        ]
+        guard told?.isEqual(to: state) != true else { return }
+        told = state as NSDictionary
+        onState(state)
     }
 }

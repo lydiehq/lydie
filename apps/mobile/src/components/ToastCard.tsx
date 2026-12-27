@@ -23,6 +23,8 @@ const ICONS: Record<ToastKind, SymbolViewProps["name"] | null> = {
 type Props = {
   toast: Toast;
   leaving: boolean;
+  // It was here already, and is only drawn anew.
+  settled: boolean;
   still: boolean;
   onHold: () => void;
   onRelease: () => void;
@@ -34,6 +36,7 @@ type Props = {
 export function ToastCard({
   toast,
   leaving,
+  settled,
   still,
   onHold,
   onRelease,
@@ -43,7 +46,7 @@ export function ToastCard({
   const { colors } = useTheme();
   const { width } = useWindowDimensions();
   // 0 out, 1 in place.
-  const [presence] = useState(() => new Animated.Value(0));
+  const [presence] = useState(() => new Animated.Value(settled ? 1 : 0));
   const [x] = useState(() => new Animated.Value(0));
   const [y] = useState(() => new Animated.Value(0));
   const drag = useRef<{

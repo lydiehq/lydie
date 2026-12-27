@@ -20,13 +20,16 @@ const ABOVE_KEYBOARD = EDITOR_TOOLBAR_HEIGHT + 12;
 
 export function Toasts() {
   const core = useCore();
-  const { shown, leaving } = useSyncExternalStore(toasts.subscribe, toasts.getSnapshot);
+  const { shown, leaving, raised } = useSyncExternalStore(toasts.subscribe, toasts.getSnapshot);
   const reader = useScreenReader();
   useRefusals();
 
   useEffect(() => toasts.setReader(reader), [reader]);
   // It is about the workspace it happened in.
   useEffect(() => () => toasts.clear(), [core]);
+  // The one that showed when a sheet last came up.
+  const [settled, setSettled] = useState({ raised, id: 0 });
+  if (settled.raised !== raised) setSettled({ raised, id: shown?.id ?? 0 });
   useEffect(() => {
     if (!shown) return;
     const { message, detail, action } = shown;
@@ -36,22 +39,32 @@ export function Toasts() {
 
   if (!shown && !leaving) return null;
   return (
-    <Above>
+    <Above key={raised}>
       <Place>
         {[leaving, shown].map((toast) =>
-          toast ? <Shown key={toast.id} toast={toast} leaving={toast === leaving} /> : null,
+          toast ? (
+            <Shown
+              key={toast.id}
+              toast={toast}
+              leaving={toast === leaving}
+              settled={toast.id === settled.id}
+            />
+          ) : null,
         )}
       </Place>
     </Above>
   );
 }
 
-function Shown({ toast, leaving }: Pick<Parameters<typeof ToastCard>[0], "toast" | "leaving">) {
+type ShownProps = Pick<Parameters<typeof ToastCard>[0], "toast" | "leaving" | "settled">;
+
+function Shown({ toast, leaving, settled }: ShownProps) {
   const still = useReduceMotion();
   return (
     <ToastCard
       toast={toast}
       leaving={leaving}
+      settled={settled}
       still={still}
       onHold={toasts.hold}
       onRelease={toasts.release}
@@ -65,7 +78,7 @@ function Shown({ toast, leaving }: Pick<Parameters<typeof ToastCard>[0], "toast"
   );
 }
 
-// Mounted with each toast, so it lands on top of the sheet that is open then.
+// Lies on what the window has when it is mounted: with each toast, and again when a sheet comes up.
 function Above({ children }: { children: ReactNode }) {
   if (Platform.OS !== "ios")
     return (

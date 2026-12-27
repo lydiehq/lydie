@@ -1,5 +1,4 @@
-import type { DatabaseProperty, GroupKey, ViewGroup } from "@lydie/contract";
-import { groupLabel, optionFor } from "@lydie/contract/collection";
+import type { CollectionBoardColumn, CollectionSection } from "@lydie/contract/screens";
 import { memo } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
@@ -7,29 +6,26 @@ import { Icon } from "@/components/Icon";
 import { useTheme } from "@/theme";
 
 type Props = {
-  group: ViewGroup;
+  group: Pick<CollectionSection | CollectionBoardColumn, "id" | "label" | "color" | "count">;
   collapsed: boolean;
-  property: DatabaseProperty | undefined;
   height: number;
   inset?: number;
-  onToggle?: (key: GroupKey) => void;
+  onToggle?: (id: string) => void;
   // Left out where a page cannot be put in the group.
-  onAdd?: (key: GroupKey) => void;
+  onAdd?: (id: string) => void;
 };
 
 export const GroupHeader = memo(function GroupHeader({
   group,
   collapsed,
-  property,
   height,
   inset = 20,
   onToggle,
   onAdd,
 }: Props) {
   const { colors, options } = useTheme();
-  const label = groupLabel(group.key, property);
-  const option = property && group.key !== null ? optionFor(property, group.key) : null;
-  const chip = option ? options[option.color] : null;
+  const { label } = group;
+  const chip = group.color ? options[group.color] : null;
   return (
     <View style={[styles.header, { height, paddingLeft: inset }]}>
       <Pressable
@@ -37,7 +33,7 @@ export const GroupHeader = memo(function GroupHeader({
         accessibilityLabel={`${label}, ${group.count}`}
         accessibilityState={onToggle ? { expanded: !collapsed } : undefined}
         disabled={!onToggle}
-        onPress={() => onToggle?.(group.key)}
+        onPress={() => onToggle?.(group.id)}
         style={styles.name}
       >
         <Text
@@ -68,7 +64,7 @@ export const GroupHeader = memo(function GroupHeader({
           accessibilityRole="button"
           accessibilityLabel={`New page in ${label}`}
           hitSlop={8}
-          onPress={() => onAdd(group.key)}
+          onPress={() => onAdd(group.id)}
           style={styles.add}
         >
           <Icon name={{ ios: "plus", android: "add" }} size={16} color={colors.secondary} />

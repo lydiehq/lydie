@@ -119,8 +119,10 @@ export function useRunPageAction({ fromSheet = false }: RunOptions = {}) {
         return;
       case "copy-link":
         if (!now.link) return;
-        copyText(now.link);
-        toasts.show({ message: "Link copied", kind: "success" });
+        copyText(now.link).then(
+          () => toasts.show({ message: "Link copied", kind: "success" }),
+          alertFailure("Could not copy the link"),
+        );
         void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
         done();
         return;

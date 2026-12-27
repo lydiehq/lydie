@@ -1,39 +1,36 @@
 import { queries } from "@lydie/store";
 import * as Haptics from "expo-haptics";
-import { Stack, useRouter } from "expo-router";
+import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import { useEffect, useRef, useState } from "react";
-import {
-  FlatList,
-  Platform,
-  Pressable,
-  StyleSheet,
-  Text,
-  useWindowDimensions,
-  View,
-} from "react-native";
+import type { ComponentProps } from "react";
+import { Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 
 import { alertFailure } from "@/components/alert-failure";
 import { Icon } from "@/components/Icon";
-import { JumpBackIn } from "@/components/JumpBackIn";
 import { markSize } from "@/components/PageMark";
-import { PageRow } from "@/components/PageRow";
 import { ROW, RowSurface } from "@/components/RowSurface";
 import { SearchResults } from "@/components/SearchResults";
-import { EmptySection, SectionHeader, ShowMore } from "@/components/SectionHeader";
-import { closeSwipedRow } from "@/components/SwipeRow";
+import { TreeList } from "@/components/TreeList";
 import { useOpenPage } from "@/components/use-open-page";
 import { useSettled } from "@/components/use-settled";
-import { homeNotice, newPageSpace } from "@/core/home";
+import { homeNotice, homeTab, newPageSpace, TABS } from "@/core/home";
+import type { HomeTab } from "@/core/home";
+import { useInboxCount } from "@/core/inbox-hooks";
 import { newPageInSection } from "@/core/page-actions";
 import { useCore, useLive, usePageTree, useSyncStatus } from "@/core/react";
 import { cloud } from "@/core/session-native";
 import { useTheme } from "@/theme";
 
+type ToolbarIcon = ComponentProps<typeof Stack.Toolbar.Button>["icon"];
+
 export default function HomeScreen() {
   const core = useCore();
   const router = useRouter();
   const { colors } = useTheme();
+  const params = useLocalSearchParams<{ tab?: string }>();
+  const tab = homeTab(params.tab);
+  const unread = useInboxCount();
   const { fontScale } = useWindowDimensions();
   const { items, rows, isLoading, error } = usePageTree();
   const { prepare, open } = useOpenPage();
@@ -84,6 +81,33 @@ export default function HomeScreen() {
         creating.current = false;
       });
   };
+  const showTab = (next: HomeTab) => {
+    leaveSearch();
+    router.setParams({ tab: next === "home" ? undefined : next });
+  };
+  // Null on the notes on this phone, which nobody else is in.
+  const inboxButton =
+    unread === null ? null : (
+      <Stack.Toolbar.Button
+        icon={Platform.OS === "ios" ? "tray" : undefined}
+        accessibilityLabel={unread > 0 ? `Inbox, ${unread} unread` : "Inbox"}
+        onPress={() => router.push("/inbox")}
+      >
+        {Platform.OS === "ios" ? undefined : <Stack.Toolbar.Label>Inbox</Stack.Toolbar.Label>}
+        {unread > 0 ? (
+          <Stack.Toolbar.Badge>{unread > 99 ? "99+" : String(unread)}</Stack.Toolbar.Badge>
+        ) : null}
+      </Stack.Toolbar.Button>
+    );
+  const tabButton = (which: HomeTab, label: string, icon: ToolbarIcon, current: ToolbarIcon) => (
+    <Stack.Toolbar.Button
+      icon={Platform.OS === "ios" ? (tab === which ? current : icon) : undefined}
+      accessibilityLabel={tab === which ? `${label}, current` : label}
+      onPress={() => showTab(which)}
+    >
+      {Platform.OS === "ios" ? undefined : label}
+    </Stack.Toolbar.Button>
+  );
   const newButton = (
     <Stack.Toolbar.Button
       icon={Platform.OS === "ios" ? "square.and.pencil" : undefined}
@@ -98,23 +122,30 @@ export default function HomeScreen() {
     <>
       <Stack.Screen
         options={{
-          title: core.hosted ? (workspace?.name ?? "Lydie Cloud") : "Notes",
+          title:
+            tab === "search"
+              ? "Search"
+              : core.hosted
+                ? (workspace?.name ?? "Lydie Cloud")
+                : "Notes",
           headerLargeTitleEnabled: true,
         }}
       />
-      <Stack.SearchBar
-        placeholder="Search"
-        hideWhenScrolling={false}
-        obscureBackground={false}
-        onChangeText={(event) => setSearch(event.nativeEvent.text.trim())}
-        onFocus={() => setSearching(true)}
-        // Whichever way the field is left. What was typed keeps its results.
-        onBlur={() => setSearching(false)}
-        onCancelButtonPress={leaveSearch}
-        onClose={leaveSearch}
-      />
+      {TABS && tab !== "search" ? null : (
+        <Stack.SearchBar
+          placeholder="Search"
+          hideWhenScrolling={false}
+          obscureBackground={false}
+          onChangeText={(event) => setSearch(event.nativeEvent.text.trim())}
+          onFocus={() => setSearching(true)}
+          // Whichever way the field is left. What was typed keeps its results.
+          onBlur={() => setSearching(false)}
+          onCancelButtonPress={leaveSearch}
+          onClose={leaveSearch}
+        />
+      )}
       {/* Before the toolbars: the large title follows the screen's first native view. */}
-      {search || searching ? (
+      {search || searching || tab === "search" ? (
         <SearchResults
           text={search}
           onPrepare={prepare}
@@ -122,47 +153,14 @@ export default function HomeScreen() {
           onCreate={(title) => newPage(newPageSpace(items), title)}
         />
       ) : (
-        <FlatList
+        <TreeList
           // Sections of a workspace that is still on its way would all say they are empty.
-          data={rows.length === 0 && status?.awaitingFirstSync ? [] : items}
-          keyExtractor={(item) => item.key}
-          contentInsetAdjustmentBehavior="automatic"
-          contentContainerStyle={styles.list}
-          onScrollBeginDrag={closeSwipedRow}
-          onLayout={() => {
+          items={rows.length === 0 && status?.awaitingFirstSync ? [] : items}
+          onAdd={newPage}
+          onDrawn={() => {
             if (!isLoading) SplashScreen.hide();
           }}
-          onContentSizeChange={() => {
-            if (!isLoading) SplashScreen.hide();
-          }}
-          renderItem={({ item }) =>
-            item.kind === "section" ? (
-              <SectionHeader
-                section={item.section}
-                onToggle={core.tree.toggleSection}
-                onAdd={newPage}
-              />
-            ) : item.kind === "empty" ? (
-              <EmptySection />
-            ) : item.kind === "more" ? (
-              <ShowMore depth={item.depth} onPress={() => core.tree.showMore(item.level)} />
-            ) : item.kind === "jump" ? (
-              <JumpBackIn rows={item.rows} onPrepare={prepare} onOpen={open} />
-            ) : (
-              <PageRow
-                page={item.row.page}
-                depth={item.row.depth}
-                collection={item.row.collection}
-                expanded={item.row.expandable ? item.row.expanded : undefined}
-                onToggle={core.tree.toggle}
-                onPrepare={prepare}
-                onOpen={open}
-                menu={item.row.kind}
-                swipes
-              />
-            )
-          }
-          ListHeaderComponent={
+          header={
             error && items.length > 0 ? (
               <Text style={[styles.notice, styles.status, { color: colors.secondary }]}>
                 Some of your pages could not be read. {error.message}
@@ -177,7 +175,7 @@ export default function HomeScreen() {
               </Pressable>
             ) : null
           }
-          ListFooterComponent={
+          footer={
             isLoading ? null : (
               <RowSurface
                 accessibilityLabel="Trash"
@@ -195,7 +193,7 @@ export default function HomeScreen() {
               </RowSurface>
             )
           }
-          ListEmptyComponent={
+          empty={
             isLoading ? null : (
               <Text style={[styles.empty, { color: colors.secondary }]}>
                 {error
@@ -210,13 +208,32 @@ export default function HomeScreen() {
       )}
       {Platform.OS === "ios" ? (
         <Stack.Toolbar placement="bottom">
-          <Stack.Toolbar.SearchBarSlot />
+          {TABS ? (
+            <>
+              {tabButton("home", "Home", "house", "house.fill")}
+              {tabButton("search", "Search", "magnifyingglass", "text.magnifyingglass")}
+              {inboxButton}
+            </>
+          ) : (
+            <Stack.Toolbar.SearchBarSlot />
+          )}
           <Stack.Toolbar.Spacer />
           {newButton}
         </Stack.Toolbar>
       ) : (
-        <Stack.Toolbar placement="right">{newButton}</Stack.Toolbar>
+        <Stack.Toolbar placement="right">
+          {TABS
+            ? tab === "search"
+              ? tabButton("home", "Home", undefined, undefined)
+              : tabButton("search", "Search", undefined, undefined)
+            : null}
+          {inboxButton}
+          {newButton}
+        </Stack.Toolbar>
       )}
+      {Platform.OS === "ios" && !TABS && inboxButton ? (
+        <Stack.Toolbar placement="right">{inboxButton}</Stack.Toolbar>
+      ) : null}
       {cloud ? (
         <Stack.Toolbar placement="left">
           <Stack.Toolbar.Button
@@ -233,7 +250,6 @@ export default function HomeScreen() {
 }
 
 const styles = StyleSheet.create({
-  list: { paddingHorizontal: ROW.inset, paddingBottom: 24 },
   trash: { marginTop: 16 },
   trashIcon: { alignItems: "center" },
   trashText: { fontSize: 17 },

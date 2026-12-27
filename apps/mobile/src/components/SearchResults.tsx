@@ -1,12 +1,13 @@
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { FlatList, Pressable, StyleSheet, Text, View } from "react-native";
 
 import { PageMark } from "@/components/PageMark";
 import { PageMenu } from "@/components/PageMenu";
 import { ROW, RowSurface } from "@/components/RowSurface";
-import { findPages, pagesToJumpTo, placeLine } from "@/core/find-pages";
+import { placeLine } from "@/core/find-pages";
 import type { FoundPage } from "@/core/find-pages";
 import { useCore } from "@/core/react";
+import { useHostedSearch } from "@/core/search-hosted-hook";
 import { useTheme } from "@/theme";
 
 const ON_SCREEN = 5;
@@ -23,22 +24,7 @@ type Props = {
 export function SearchResults({ text, onPrepare, onOpen, onCreate }: Props) {
   const core = useCore();
   const { colors } = useTheme();
-  const [found, setFound] = useState<{ text: string; pages: FoundPage[] } | null>(null);
-
-  useEffect(() => {
-    let stale = false;
-    const show = (pages: FoundPage[]) => {
-      if (!stale) setFound({ text, pages });
-    };
-    const finding = text ? findPages(core, text, show) : pagesToJumpTo(core).then(show);
-    finding.catch((error: unknown) => {
-      console.error("Search failed", error);
-      show([]);
-    });
-    return () => {
-      stale = true;
-    };
-  }, [core, text]);
+  const found = useHostedSearch(text);
 
   // What stands above the keyboard, once the person has stopped typing.
   useEffect(() => {
@@ -79,8 +65,14 @@ export function SearchResults({ text, onPrepare, onOpen, onCreate }: Props) {
           )}
         </PageMenu>
       )}
+      // Under the rows that are there: what comes adds more below them.
+      ListFooterComponent={
+        text && core.hosted && !(found?.text === text && found.isDone) ? (
+          <Text style={[styles.searching, { color: colors.secondary }]}>Searching text…</Text>
+        ) : null
+      }
       ListEmptyComponent={
-        text && found?.text === text ? (
+        text && found?.text === text && found.isDone ? (
           <View style={styles.empty}>
             <Text style={[styles.emptyText, { color: colors.secondary }]}>
               No pages match “{text}”
@@ -187,6 +179,7 @@ const styles = StyleSheet.create({
   title: { fontSize: 17 },
   where: { fontSize: 13 },
   snippet: { fontSize: 14, lineHeight: 19 },
+  searching: { fontSize: 14, paddingHorizontal: ROW.pad, paddingVertical: 12 },
   empty: { alignItems: "center", gap: 16, marginTop: 48, paddingHorizontal: 20 },
   emptyText: { fontSize: 15, textAlign: "center" },
   create: {

@@ -18,10 +18,12 @@ import {
   signOut,
 } from "./hosted-workspace";
 import type { AccountCopies } from "./hosted-workspace";
+import { push } from "./inbox-push-native";
 import { createLocalImages } from "./local-images";
 import { createImageFiles } from "./local-images-native";
 import { openLocalWorkspace } from "./local-workspace";
 import { cloud } from "./session-native";
+import { threadsView } from "./threads-view";
 
 export type { Core } from "./core-host";
 
@@ -129,6 +131,7 @@ async function openHosted(workspaceId: string): Promise<Core> {
   });
   // The pages on the phone show without waiting for the network.
   hosted.start().catch((error: unknown) => console.warn("Sync did not start", error));
+  push?.check().catch((error: unknown) => console.warn("Notifications", error));
   return {
     ...core,
     close() {
@@ -158,7 +161,12 @@ export async function signOutHere(options: { discard?: boolean } = {}): Promise<
     kv: cloud.kv,
     copies,
     open: state.kind === "open" ? state.core.hosted : null,
-    leave: () => openWorkspace(LOCAL),
+    async leave() {
+      // While the session can still tell the server.
+      await push?.turnOff();
+      threadsView.clear();
+      await openWorkspace(LOCAL);
+    },
     ...options,
   });
   native?.clearNetworkCaches?.();

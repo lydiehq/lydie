@@ -10,8 +10,12 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "co.lydie.app",
+      "usesAppleSignIn": true,
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false
+      },
+      "entitlements": {
+        "com.apple.security.application-groups": ["group.co.lydie.app"]
       }
     },
     "android": {
@@ -28,6 +32,7 @@
       "./plugins/with-scene-lifecycle",
       "./plugins/with-plume-kit",
       "expo-router",
+      "expo-apple-authentication",
       [
         "expo-splash-screen",
         {
@@ -40,7 +45,35 @@
           }
         }
       ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Lydie adds the photos you choose to your pages.",
+          "cameraPermission": "Lydie uses the camera when you take a photo or scan a document for a page.",
+          "microphonePermission": false
+        }
+      ],
       "expo-status-bar",
+      "@bacons/apple-targets",
+      [
+        "expo-quick-actions",
+        {
+          "iosActions": [
+            {
+              "id": "new",
+              "title": "New note",
+              "icon": "symbol:square.and.pencil",
+              "params": { "href": "/capture-new" }
+            },
+            {
+              "id": "search",
+              "title": "Search",
+              "icon": "symbol:magnifyingglass",
+              "params": { "href": "/capture-search" }
+            }
+          ]
+        }
+      ],
       "expo-secure-store"
     ],
     "experiments": {

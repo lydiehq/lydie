@@ -407,3 +407,9 @@ resolved_at, resolved_by, session_id, created_at, updated_at, deleted_at, create
 synced (in `SYNCED_TABLES`), indexed by `(document_id, created_at)`. A reply has `parent_id`; the
 anchor columns are null for a thread about the page. Migration 10 is an empty step for it.
 `threads.test.ts` runs every thread operation on SQLite and on the memory ports and compares.
+
+## Page texts and the inbox
+
+`createPageTexts(db)` → `{ put, remove, indexed, search }`: the words of hosted pages stored only as Yjs
+updates, for searching offline. Its two tables are made at first use, so apps that do not call it have none.
+`saidTo` and `assignedTo` (`inbox.ts`) are the queries behind the phone's inbox.

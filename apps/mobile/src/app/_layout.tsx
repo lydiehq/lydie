@@ -6,12 +6,15 @@ import { useEffect, useSyncExternalStore } from "react";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
 
+import { CaptureHost } from "@/components/capture/CaptureHost";
+import { NotificationTaps } from "@/components/inbox/NotificationTaps";
 import { OpenFailed } from "@/components/OpenFailed";
 import { RecordVisits } from "@/components/RecordVisits";
 import { Toasts } from "@/components/Toasts";
 import { coreHost, LOCAL, openWorkspace } from "@/core/core";
 import { CoreContext } from "@/core/react";
 import { cloud } from "@/core/session-native";
+import { toasts } from "@/core/toast";
 import { useTheme } from "@/theme";
 
 // The splash screen stays until the home screen has its rows (`index.tsx`), so the first thing
@@ -24,6 +27,16 @@ const SHEET = {
   sheetAllowedDetents: [0.6, 1],
   sheetGrabberVisible: true,
   sheetExpandsWhenScrolledToEdge: true,
+};
+
+// At the start for what is in the window by then, at the end for certain.
+const RAISES_TOAST = {
+  transitionStart: ({ data }: { data: { closing: boolean } }) => {
+    if (!data.closing) toasts.raise();
+  },
+  transitionEnd: ({ data }: { data: { closing: boolean } }) => {
+    if (!data.closing) toasts.raise();
+  },
 };
 
 // The screen says the rest (`PageBar`); without a title the route's name would show first.
@@ -73,6 +86,7 @@ export default function RootLayout() {
           <ThemeProvider value={navigation}>
             <StatusBar style="auto" />
             <Stack
+              screenListeners={RAISES_TOAST}
               screenOptions={{ headerShadowVisible: false, headerBackButtonDisplayMode: "minimal" }}
             >
               <Stack.Screen name="index" />
@@ -84,6 +98,10 @@ export default function RootLayout() {
                 <Stack.Screen name="cloud/[id]" options={PAGE} />
               </Stack.Protected>
               <Stack.Screen name="trash" />
+              <Stack.Screen name="inbox" options={{ title: "Inbox" }} />
+              <Stack.Screen name="threads" options={{ ...sheet, title: "Comments" }} />
+              <Stack.Screen name="capture" options={sheet} />
+              <Stack.Screen name="capture-new" options={{ title: "", animation: "none" }} />
               <Stack.Screen name="property" options={sheet} />
               <Stack.Screen name="properties" options={{ ...sheet, title: "Properties" }} />
               <Stack.Screen name="page-menu" options={sheet} />
@@ -96,11 +114,17 @@ export default function RootLayout() {
               <Stack.Screen name="move-page" options={{ ...sheet, title: "Move to" }} />
               <Stack.Protected guard={cloud !== null}>
                 <Stack.Screen name="account" options={sheet} />
+                <Stack.Screen
+                  name="delete-account"
+                  options={{ ...sheet, title: "Delete account", sheetAllowedDetents: [1] }}
+                />
                 <Stack.Screen name="sign-in" options={{ ...sheet, sheetAllowedDetents: [1] }} />
               </Stack.Protected>
             </Stack>
             <Toasts />
             <RecordVisits />
+            <NotificationTaps />
+            <CaptureHost />
           </ThemeProvider>
         </CoreContext>
       </KeyboardProvider>

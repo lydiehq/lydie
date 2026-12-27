@@ -1,7 +1,6 @@
-import type { ViewRow } from "@lydie/contract";
+import type { CollectionDay } from "@lydie/contract/screens";
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 
-import { dayName } from "@/core/collection-calendar";
 import { useTheme } from "@/theme";
 
 // Seven columns have no room for the largest text sizes.
@@ -14,27 +13,20 @@ const numberSize = (fontScale: number) => Math.round(NUMBER * Math.min(fontScale
 export const weekHeight = (fontScale: number) => numberSize(fontScale) + 16;
 
 type Props = {
-  days: readonly string[];
+  days: readonly CollectionDay[];
   perWeek: number;
-  // Days outside it are faded; null for a week, where every day counts.
-  month: string | null;
-  today: string;
   selected: string | null;
-  byDay: ReadonlyMap<string, readonly ViewRow[]>;
   onPick: (day: string) => void;
 };
 
-export function CalendarDays({ days, perWeek, month, today, selected, byDay, onPick }: Props) {
+export function CalendarDays({ days, perWeek, selected, onPick }: Props) {
   const { colors, marks } = useTheme();
   const { fontScale } = useWindowDimensions();
   const size = numberSize(fontScale);
   return (
     <View style={styles.grid}>
-      {days.map((day) => {
-        const count = byDay.get(day)?.length ?? 0;
+      {days.map(({ id: day, label, count, today: isToday, outside }) => {
         const isSelected = day === selected;
-        const isToday = day === today;
-        const outside = month !== null && !day.startsWith(month);
         const ink = isSelected
           ? colors.surface
           : isToday
@@ -47,7 +39,7 @@ export function CalendarDays({ days, perWeek, month, today, selected, byDay, onP
             key={day}
             accessibilityRole="button"
             accessibilityLabel={[
-              dayName(day),
+              label,
               ...(isToday ? ["today"] : []),
               count === 1 ? "1 page" : `${count} pages`,
             ].join(", ")}

@@ -1,6 +1,7 @@
 import { createScopePreference } from "@lydie/sync";
 import type { SecretStorage, Session, SessionUser } from "@lydie/sync";
-// The account on this phone: the keychain, the network and the system's browser session.
+// The account on this phone: the keychain, the network, the system's browser session and Apple's sheet.
+import * as AppleAuthentication from "expo-apple-authentication";
 import Constants from "expo-constants";
 import { File, Paths } from "expo-file-system";
 import * as SecureStore from "expo-secure-store";
@@ -12,6 +13,7 @@ import {
   createMobileSession,
   createSecrets,
   forgetEarlierInstall,
+  signInWithApple,
   signInWithGoogle,
 } from "./session";
 
@@ -61,8 +63,25 @@ function createCloud(): Cloud | null {
 // Null when the build has no EXPO_PUBLIC_LYDIE_API_URL: the app is then its local workspace only.
 export const cloud: Cloud | null = createCloud();
 
-export function googleSignIn(session: Session): Promise<SessionUser | null> {
-  return signInWithGoogle(session, (url, returnTo) =>
-    WebBrowser.openAuthSessionAsync(url, returnTo),
+type Again = { sameUserAs?: string };
+
+export function googleSignIn({ session, kv }: Cloud, again?: Again): Promise<SessionUser | null> {
+  return signInWithGoogle(
+    session,
+    kv,
+    (url, returnTo) => WebBrowser.openAuthSessionAsync(url, returnTo),
+    again,
+  );
+}
+
+export const hasAppleSignIn = Platform.OS === "ios";
+
+export function appleSignIn({ session }: Cloud, again?: Again) {
+  const { FULL_NAME, EMAIL } = AppleAuthentication.AppleAuthenticationScope;
+  return signInWithApple(
+    session,
+    (nonce) =>
+      AppleAuthentication.signInAsync({ nonce, requestedScopes: again ? [] : [FULL_NAME, EMAIL] }),
+    again,
   );
 }

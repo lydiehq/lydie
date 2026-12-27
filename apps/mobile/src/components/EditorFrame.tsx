@@ -1,15 +1,26 @@
+import type { FindRequest } from "@lydie/plume";
 import * as Haptics from "expo-haptics";
-import { useEffect, useState } from "react";
+import { useLocalSearchParams } from "expo-router";
+import { useEffect, useReducer, useState } from "react";
 import type { ReactNode, RefObject } from "react";
 import { Animated, Linking, StyleSheet, View } from "react-native";
 import { KeyboardStickyView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { BlockPanel } from "@/components/editor-tools/BlockPanel";
+import { EditorBar } from "@/components/editor-tools/EditorBar";
+import { FIND_BAR_HEIGHT, FindBar } from "@/components/editor-tools/FindBar";
+import { InsertPanel } from "@/components/editor-tools/InsertPanel";
+import { UploadLine } from "@/components/editor-tools/UploadLine";
+import { useAddPhotos } from "@/components/editor-tools/use-add-photos";
 import { FocusText } from "@/components/focus-text";
 import { useOpenPage } from "@/components/use-open-page";
+import { toolsOf } from "@/core/editor-tools";
+import type { FindReport } from "@/core/editor-tools";
+import { FIND_CLOSED, findable, findReducer } from "@/core/page-find";
 import { linkedPage } from "@/core/pages";
 import { useCore } from "@/core/react";
-import { EDITOR_TOOLBAR_HEIGHT, EditorToolbar, externalUrl } from "@/editor";
+import { EDITOR_TOOLBAR_HEIGHT, externalUrl } from "@/editor";
 import type { EditorFormatState, EditorLink, EditorWebViewRef } from "@/editor";
 import { probeHooks } from "@/editor/plume-probe-hooks";
 import type { Typeahead } from "@/editor/typeahead";
@@ -32,6 +43,10 @@ export type FramedEditor = {
   onOpenLink: (link: EditorLink, from: string) => void;
   // `end`: where the text ends in what scrolls.
   onScrolled: (y: number, end?: number) => void;
+  // How the find is going, each time that changes.
+  onFind: (report: FindReport) => void;
+  // Mod-f on a hardware keyboard.
+  onFindAsked: () => void;
 };
 
 type Props = {
@@ -59,10 +74,43 @@ export function EditorFrame({ editor, head, foot, onScrolled, children }: Props)
   const [footAt] = useState(() => new Animated.Value(0));
   // Until the text says where it ends there is no place for what comes after it.
   const [ended, setEnded] = useState(false);
-  const editing = format?.focused ?? false;
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const [find, dispatchFind] = useReducer(findReducer, FIND_CLOSED);
+  const [hasTools, setHasTools] = useState(false);
+  const [panel, setPanel] = useState<"insert" | "block" | null>(null);
+  const tools = () => toolsOf(editor.current);
+  const photos = useAddPhotos(id, tools);
+  const finding = find.kind === "open";
+  const editing = (format?.focused ?? false) && !finding;
+  const bar = finding ? FIND_BAR_HEIGHT : editing ? EDITOR_TOOLBAR_HEIGHT : 0;
   useEffect(() => {
     if (format) probeHooks()?.format(format);
   }, [format]);
+
+  const openFind = () => {
+    if (!toolsOf(editor.current)) return;
+    setPanel(null);
+    dispatchFind({ type: "open" });
+  };
+  useEffect(
+    () =>
+      findable.add(id, {
+        can: () => toolsOf(editor.current) !== null,
+        open: () => dispatchFind({ type: "open" }),
+      }),
+    [id, editor],
+  );
+  const ask = (request: FindRequest) => {
+    tools()
+      ?.find(request)
+      .catch((error: unknown) => console.error("Find", error));
+  };
+
+  const run = (command: string, args: Record<string, unknown> | null) => {
+    tools()
+      ?.run(command, args)
+      .catch((error: unknown) => console.error("Editor command", error));
+  };
 
   const openLink = async (link: EditorLink, from: string) => {
     const url = externalUrl(link);
@@ -90,11 +138,15 @@ export function EditorFrame({ editor, head, foot, onScrolled, children }: Props)
         ? children({
             insets: {
               top: headHeight,
-              bottom: safe.bottom + (editing ? EDITOR_TOOLBAR_HEIGHT : 0),
+              bottom: safe.bottom + bar,
               below: foot ? footHeight : 0,
             },
             beside: BESIDE,
-            onState: setFormat,
+            onState(state) {
+              setFormat(state);
+              setHasTools(toolsOf(editor.current) !== null);
+              if (!state.focused) setPanel(null);
+            },
             onTypeahead: setTypeahead,
             onOpenLink(link, from) {
               openLink(link, from).catch((error: unknown) => console.error("Link", error));
@@ -107,6 +159,8 @@ export function EditorFrame({ editor, head, foot, onScrolled, children }: Props)
               }
               onScrolled?.(y);
             },
+            onFind: (report) => dispatchFind({ type: "told", report }),
+            onFindAsked: openFind,
           })
         : null}
       {foot ? (
@@ -141,9 +195,49 @@ export function EditorFrame({ editor, head, foot, onScrolled, children }: Props)
               onPick={(command, args) => void editor.current?.complete?.(command, args)}
             />
           ) : null}
-          <EditorToolbar state={format} onCommand={(command) => editor.current?.command(command)} />
+          <EditorBar
+            state={format}
+            onCommand={(command) => editor.current?.command(command)}
+            onInsert={hasTools ? () => setPanel("insert") : undefined}
+            onBlock={hasTools ? () => setPanel("block") : undefined}
+          />
         </KeyboardStickyView>
       ) : null}
+      {editing && panel === "insert" ? (
+        <InsertPanel
+          onPhoto={
+            photos
+              ? (source) => {
+                  setPanel(null);
+                  photos.choose(source);
+                }
+              : undefined
+          }
+          onPick={({ command, args }) => {
+            setPanel(null);
+            run(command, args);
+          }}
+          onClose={() => setPanel(null)}
+        />
+      ) : null}
+      {editing && format && panel === "block" ? (
+        <BlockPanel current={format.block} onRun={run} onClose={() => setPanel(null)} />
+      ) : null}
+      {find.kind === "open" ? (
+        <FindBar
+          state={find}
+          onType={(query) => {
+            dispatchFind({ type: "typed", query });
+            ask({ query });
+          }}
+          onStep={(step) => ask({ step })}
+          onDone={() => {
+            dispatchFind({ type: "close" });
+            ask({ close: true, select: true });
+          }}
+        />
+      ) : null}
+      {core.hosted ? <UploadLine bottom={safe.bottom + bar} /> : null}
     </View>
   );
 }

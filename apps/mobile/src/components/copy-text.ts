@@ -1,4 +1,3 @@
-import { Clipboard } from "react-native";
+import { setStringAsync } from "expo-clipboard";
 
-// React Native's own, which it warns it will drop one day: the only clipboard the app links.
-export const copyText = (text: string) => Clipboard.setString(text);
+export const copyText = (text: string): Promise<boolean> => setStringAsync(text);

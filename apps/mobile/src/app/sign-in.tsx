@@ -3,12 +3,15 @@ import { useRef, useState } from "react";
 import { ScrollView, StyleSheet } from "react-native";
 import type { TextInput } from "react-native";
 
+import { AppleButton } from "@/components/AppleButton";
 import { Field, FormButton, Note } from "@/components/FormControls";
+import { UpdateNeeded, useOutdated } from "@/components/UpdateNeeded";
 import { accountChanged } from "@/core/core";
 import { signInFailure } from "@/core/session";
-import { cloud, googleSignIn } from "@/core/session-native";
+import { appleSignIn, cloud, googleSignIn, hasAppleSignIn } from "@/core/session-native";
 import { useTheme } from "@/theme";
 
+type Way = "apple" | "google" | "form";
 type Step = { kind: "password" } | { kind: "code"; method: "app" | "backup" };
 
 export default function SignInScreen() {
@@ -19,14 +22,16 @@ export default function SignInScreen() {
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
   const [step, setStep] = useState<Step>({ kind: "password" });
-  const [pending, setPending] = useState<"google" | "form" | null>(null);
+  const [pending, setPending] = useState<Way | null>(null);
+  const [offersApple, setOffersApple] = useState(hasAppleSignIn);
+  const outdated = useOutdated();
   const [error, setError] = useState<string | null>(null);
   const passwordField = useRef<TextInput>(null);
   // State is a render late for a second tap.
   const running = useRef(false);
 
   // `attempt` answers null when the person changed their mind.
-  const run = async (kind: "google" | "form", attempt: () => Promise<unknown>) => {
+  const run = async (kind: Way, attempt: () => Promise<unknown>) => {
     if (running.current || !cloud) return;
     running.current = true;
     setPending(kind);
@@ -49,12 +54,14 @@ export default function SignInScreen() {
       setStep({ kind: "code", method: "app" });
       return;
     }
+    if (failure.kind === "no-apple") setOffersApple(false);
     if (failure.kind === "start-over") setStep({ kind: "password" });
     setError(failure.message);
   };
 
   if (!cloud) return null;
-  const { session } = cloud;
+  const here = cloud;
+  const { session } = here;
   const signIn = () => void run("form", () => session.signIn({ email: email.trim(), password }));
   const verify = () => {
     if (step.kind === "code")
@@ -72,12 +79,19 @@ export default function SignInScreen() {
       <Stack.Screen options={{ title: "Sign in to Lydie Cloud" }} />
       {step.kind === "password" ? (
         <>
+          {outdated ? <UpdateNeeded /> : null}
+          {offersApple ? (
+            <AppleButton
+              pending={pending === "apple"}
+              disabled={pending !== null}
+              onPress={() => void run("apple", () => appleSignIn(here))}
+            />
+          ) : null}
           <FormButton
             title="Continue with Google"
-            primary
             pending={pending === "google"}
-            disabled={pending === "form"}
-            onPress={() => void run("google", () => googleSignIn(session))}
+            disabled={pending !== null}
+            onPress={() => void run("google", () => googleSignIn(here))}
           />
           <Note>Or with your email and password:</Note>
           <Field
@@ -107,7 +121,7 @@ export default function SignInScreen() {
           <FormButton
             title="Sign in"
             pending={pending === "form"}
-            disabled={pending === "google" || !email.trim() || !password}
+            disabled={pending !== null || !email.trim() || !password}
             onPress={signIn}
           />
         </>

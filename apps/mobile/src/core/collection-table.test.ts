@@ -2,8 +2,9 @@ import { expect, test } from "bun:test";
 
 import { ViewConfig } from "@lydie/contract";
 import type { DatabaseDefinition, DatabaseProperty, DatabaseView } from "@lydie/contract";
+import { tableColumns as columnsOf } from "@lydie/contract/screens";
 
-import { cellPress, tableColumns } from "./collection-table";
+import { cellPress, tableColumns as fitted } from "./collection-table";
 
 const property = (id: string, type: DatabaseProperty["type"]) =>
   ({ id, name: id, key: id, type, config: {} }) as DatabaseProperty;
@@ -17,15 +18,18 @@ const definition = { properties } as DatabaseDefinition;
 const view = (config: object) =>
   ({ type: "table", config: ViewConfig.parse(config) }) as DatabaseView;
 
+const tableColumns = (view: DatabaseView, screen: number, scale: number) =>
+  fitted(columnsOf(definition, view, true), screen, scale);
+
 test("the title leaves room for a column at any width it was given on the desktop", () => {
   const columns = [
     { propertyId: "name", width: 600 },
     { propertyId: "plan", width: 900 },
     { propertyId: "note", visible: false },
   ];
-  const table = tableColumns(definition, view({ columns }), 400, 1);
+  const table = tableColumns(view({ columns }), 400, 1);
   expect(table.titleWidth).toBe(208);
-  expect(table.columns.map((c) => [c.property.id, c.width])).toEqual([
+  expect(table.columns.map((c) => [c.id, c.width])).toEqual([
     ["plan", 280],
     ["done", 88],
   ]);
@@ -34,7 +38,7 @@ test("the title leaves room for a column at any width it was given on the deskto
 
 test("a table of titles alone fills the screen", () => {
   const columns = ["note", "done", "plan"].map((propertyId) => ({ propertyId, visible: false }));
-  expect(tableColumns(definition, view({ columns }), 400, 1)).toEqual({
+  expect(tableColumns(view({ columns }), 400, 1)).toEqual({
     titleWidth: 400,
     columns: [],
     offsets: [0],

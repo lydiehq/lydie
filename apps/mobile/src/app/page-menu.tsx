@@ -4,6 +4,7 @@ import type { SymbolViewProps } from "expo-symbols";
 import { useEffect } from "react";
 import { ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 
+import { FindInPageRow } from "@/components/editor-tools/FindInPageRow";
 import { Icon } from "@/components/Icon";
 import { markSize, PageMark } from "@/components/PageMark";
 import { ROW, RowSurface } from "@/components/RowSurface";
@@ -79,6 +80,7 @@ export default function PageMenuScreen() {
       {place && (place.section || place.above.length > 0) ? (
         <View style={[styles.rule, { backgroundColor: colors.border }]} />
       ) : null}
+      <FindInPageRow id={id} />
       {actions
         ?.filter((action) => action.id !== "open")
         .map((action) => (

@@ -1,31 +1,28 @@
-import type { DatabaseProperty, ViewRow } from "@lydie/contract";
+import type { CollectionCheck, CollectionRow as RowState } from "@lydie/contract/screens";
 import { memo, useEffect } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
+import type { Dispatch } from "@/components/collection/body-props";
 import { CheckMark } from "@/components/collection/CheckMark";
 import { ValueParts } from "@/components/collection/ValueParts";
 import { WaitingBar } from "@/components/collection/Waiting";
 import { PageMark } from "@/components/PageMark";
 import { PageMenu } from "@/components/PageMenu";
-import { useCheck } from "@/components/property/use-check";
 import { ROW, RowSurface } from "@/components/RowSurface";
 import { collectionProbeHooks } from "@/core/collection-probe-hooks";
-import { rowValues } from "@/core/collection-row";
-import type { Names } from "@/core/collection-row";
 import type { PageKind } from "@/core/page-kind";
 import { useTheme } from "@/theme";
 
 type Props = {
   // None until its part of the view is read.
-  row: ViewRow | undefined;
+  row: RowState | undefined;
   // The checkbox at the front, if the view shows one.
-  check: DatabaseProperty | undefined;
-  properties: readonly DatabaseProperty[];
-  names: Names;
+  check: CollectionCheck | null;
+  // Whether rows have a second line, for one that is not read yet.
+  hasValues: boolean;
   height: number;
-  readOnly: boolean;
-  onPrepare: (id: string) => void;
-  onOpen: (id: string) => void;
+  canEdit: boolean;
+  dispatch: Dispatch;
   // A long hold opens the page's menu.
   menu: PageKind;
 };
@@ -35,7 +32,7 @@ export const CollectionRow = memo(function CollectionRow({ row, check, ...rest }
     return (
       <View style={[styles.waiting, { height: rest.height }]}>
         <WaitingBar width="55%" />
-        {rest.properties.length > 0 ? <WaitingBar width="35%" height={10} /> : null}
+        {rest.hasValues ? <WaitingBar width="35%" height={10} /> : null}
       </View>
     );
   // The list's place for this row can become another page's.
@@ -43,28 +40,29 @@ export const CollectionRow = memo(function CollectionRow({ row, check, ...rest }
   return <MenuRow row={row} {...rest} />;
 });
 
-type RowProps = Omit<Props, "row" | "check"> & { row: ViewRow };
+type RowProps = Omit<Props, "row" | "check" | "hasValues"> & { row: RowState };
 type Box = { name: string; on: boolean; toggle: (() => void) | undefined };
 
-function CheckRow({ check, ...rest }: RowProps & { check: DatabaseProperty }) {
-  const { row, readOnly } = rest;
-  const { on, set } = useCheck(check, row);
-  const toggle = () => set(!on);
+function CheckRow({ check, ...rest }: RowProps & { check: CollectionCheck }) {
+  const { row, canEdit, dispatch } = rest;
+  const toggle = () => dispatch({ type: "pressCell", page: row.id, property: check.id });
   useEffect(() => {
-    if (!readOnly)
-      collectionProbeHooks()?.cell({ pageId: row.id, name: check.name, press: toggle });
+    if (canEdit) collectionProbeHooks()?.cell({ pageId: row.id, name: check.name, press: toggle });
   });
   return (
-    <MenuRow {...rest} box={{ name: check.name, on, toggle: readOnly ? undefined : toggle }} />
+    <MenuRow
+      {...rest}
+      box={{ name: check.name, on: row.checked, toggle: canEdit ? toggle : undefined }}
+    />
   );
 }
 
 function MenuRow({ box, ...rest }: RowProps & { box?: Box }) {
-  const { row, properties, names, menu, onPrepare } = rest;
+  const { row, menu, dispatch } = rest;
   const label = [
     row.title,
     ...(box ? [`${box.name}: ${box.on ? "checked" : "not checked"}`] : []),
-    ...rowValues(properties, row, names).map((value) => value.text),
+    ...row.values.map((value) => value.text),
   ].join(", ");
   return (
     <View style={styles.inset}>
@@ -89,9 +87,9 @@ function MenuRow({ box, ...rest }: RowProps & { box?: Box }) {
             box={box}
             label={label}
             onHold={onHold}
-            onPrepare={(id) => {
+            onPrepare={() => {
               onHold();
-              onPrepare(id);
+              dispatch({ type: "pressPage", page: row.id });
             }}
           />
         )}
@@ -100,17 +98,22 @@ function MenuRow({ box, ...rest }: RowProps & { box?: Box }) {
   );
 }
 
-type FaceProps = RowProps & { box?: Box; label: string; onHold: () => void };
+type FaceProps = Pick<RowProps, "row" | "height" | "dispatch"> & {
+  box?: Box;
+  label: string;
+  onHold: () => void;
+  onPrepare: () => void;
+};
 
 function Row(props: FaceProps) {
-  const { row, box, label, properties, names, height, onHold, onPrepare, onOpen } = props;
+  const { row, box, label, height, dispatch, onHold, onPrepare } = props;
   const { colors } = useTheme();
-  const values = rowValues(properties, row, names);
+  const { values } = row;
   return (
     <RowSurface
       accessibilityLabel={label}
-      onPressIn={() => onPrepare(row.id)}
-      onPress={() => onOpen(row.id)}
+      onPressIn={onPrepare}
+      onPress={() => dispatch({ type: "openPage", page: row.id })}
       style={{ height: height - ROW.space }}
     >
       {box ? (
@@ -128,10 +131,10 @@ function Row(props: FaceProps) {
           <CheckMark on={box.on} />
         </Pressable>
       ) : null}
-      {row.properties.icon ? <PageMark properties={row.properties} /> : null}
+      {row.icon ? <PageMark properties={{ icon: row.icon }} /> : null}
       <View style={styles.text}>
         <Text numberOfLines={1} style={[styles.title, { color: colors.text }]}>
-          {row.title || "Untitled"}
+          {row.title}
         </Text>
         {values.length > 0 ? <ValueParts parts={values} /> : null}
       </View>

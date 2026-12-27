@@ -1,10 +1,12 @@
+import type { Color } from "@lydie/contract";
 import { StyleSheet, Text, useWindowDimensions, View } from "react-native";
 
-import type { RowValue } from "@/core/collection-row";
 import { useTheme } from "@/theme";
 
+type Part = { key: string; text: string; color?: Color | null; page?: boolean };
+
 type Props = {
-  parts: readonly RowValue[];
+  parts: readonly Part[];
   size?: number;
   // On as many lines as they need. Otherwise one, without the values that do not fit whole.
   wrap?: boolean;

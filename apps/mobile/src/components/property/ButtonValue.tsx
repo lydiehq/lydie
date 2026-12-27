@@ -12,22 +12,35 @@ type Props = { property: DatabaseProperty; rowId: string; readOnly: boolean };
 
 export function ButtonValue({ property, rowId, readOnly }: Props) {
   const core = useCore();
-  const { colors } = useTheme();
   const [pending, setPending] = useState(false);
   const label = buttonLabel(property);
-  const off = readOnly || pending || !property.config.button?.actions.length;
+  return (
+    <ButtonFace
+      label={label}
+      enabled={!readOnly && Boolean(property.config.button?.actions.length)}
+      busy={pending}
+      onPress={() => {
+        setPending(true);
+        pressButton(core, property.id, rowId)
+          .catch(alertFailure(`“${label}” did not run`))
+          .finally(() => setPending(false));
+      }}
+    />
+  );
+}
+
+type FaceProps = { label: string; enabled: boolean; busy: boolean; onPress: () => void };
+
+export function ButtonFace({ label, enabled, busy, onPress }: FaceProps) {
+  const { colors } = useTheme();
+  const off = !enabled || busy;
   return (
     <View style={styles.press}>
       <Pressable
         accessibilityRole="button"
-        accessibilityState={{ disabled: off, busy: pending }}
+        accessibilityState={{ disabled: off, busy }}
         disabled={off}
-        onPress={() => {
-          setPending(true);
-          pressButton(core, property.id, rowId)
-            .catch(alertFailure(`“${label}” did not run`))
-            .finally(() => setPending(false));
-        }}
+        onPress={onPress}
         style={({ pressed }) => [
           styles.button,
           { borderColor: colors.tertiary },

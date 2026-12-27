@@ -1,10 +1,8 @@
-import type { DatabaseDefinition, DatabaseView, GroupKey, ViewRow } from "@lydie/contract";
-import { isSheet } from "@lydie/contract";
 import { columnsInView } from "@lydie/contract/collection";
-import { useRouter } from "expo-router";
+import { itemsOf } from "@lydie/contract/screens";
+import type { CollectionItem, CollectionTableRow } from "@lydie/contract/screens";
 import { useHeaderHeight } from "expo-router/react-navigation";
 import { useEffect, useState } from "react";
-import type { ReactNode } from "react";
 import {
   Animated,
   FlatList,
@@ -17,21 +15,17 @@ import {
 } from "react-native";
 
 import { BackEdge } from "@/components/collection/BackEdge";
+import type { BodyProps } from "@/components/collection/body-props";
 import { EmptyView } from "@/components/collection/EmptyView";
 import { GroupHeader } from "@/components/collection/GroupHeader";
 import { NewPageRow } from "@/components/collection/NewPageRow";
 import { TYPE_SYMBOLS } from "@/components/collection/symbols";
 import { TableRow } from "@/components/collection/TableRow";
-import { usePrefetchRows } from "@/components/collection/use-prefetch-rows";
 import { useRowsOnScreen } from "@/components/collection/use-rows-on-screen";
 import { Waiting, WaitingGroup } from "@/components/collection/Waiting";
 import { Icon } from "@/components/Icon";
-import { useOpenPage } from "@/components/use-open-page";
-import { takesPages } from "@/core/collection";
-import type { ListItem } from "@/core/collection";
-import { useCollectionList, useNames } from "@/core/collection-hooks";
 import { tableHeights } from "@/core/collection-layout";
-import { collectionProbeHooks } from "@/core/collection-probe-hooks";
+import { collectionProbeHooks, probeLines } from "@/core/collection-probe-hooks";
 import { tableColumns } from "@/core/collection-table";
 import type { TableColumn } from "@/core/collection-table";
 import { useTheme } from "@/theme";
@@ -39,41 +33,23 @@ import { useTheme } from "@/theme";
 const WAITING_ROWS = 8;
 const HEADER: { kind: "columns" } = { kind: "columns" };
 
-type Props = {
-  definition: DatabaseDefinition;
-  view: DatabaseView;
-  edited: boolean;
-  head: ReactNode;
-  search: string;
-  readOnly: boolean;
-  // Makes a page, in a group if one is named; left out where nothing can be made.
-  onAdd?: (group?: GroupKey) => void;
-  onScrolled: (offset: number) => void;
-};
-
 // Rows and columns as on the desktop. The whole table scrolls sideways; the page's head and the
 // titles are moved along with it by the native side, so they stand still.
-export function CollectionTable(props: Props) {
-  const { definition, view, edited, head, search, readOnly, onAdd, onScrolled } = props;
-  const router = useRouter();
+export function CollectionTable(props: BodyProps<"table">) {
+  const { body, viewId, menu, head, dispatch, onScrolled } = props;
   const { width: screen, fontScale } = useWindowDimensions();
   // Inside a view that scrolls sideways the system does not keep the list clear of the bar.
   const header = useHeaderHeight();
-  const { prepare, open } = useOpenPage();
-  const names = useNames();
   const [scrollX] = useState(() => new Animated.Value(0));
 
-  const { list, items, rowAt, isLoading, error } = useCollectionList(definition, view, search);
+  const { grouped, total, sections } = body;
+  const items = itemsOf({ grouped, total, sections });
+  const read = new Map(body.rows.map((row) => [row.position, row]));
   const heights = tableHeights(fontScale);
-  const rows = useRowsOnScreen(
-    list,
-    { items, rowAt },
-    heights,
-    usePrefetchRows(definition),
-    heights.row,
-  );
+  const rows = useRowsOnScreen(dispatch, items, heights, heights.row);
 
-  const { titleWidth, columns, offsets } = tableColumns(definition, view, screen, fontScale);
+  const table = { titleWidth: body.titleWidth, columns: body.columns };
+  const { titleWidth, columns, offsets } = tableColumns(table, screen, fontScale);
   const width = Math.max(screen, titleWidth + offsets.at(-1)!);
   const beside = Math.max(0, screen - titleWidth);
   const [isAside, setAside] = useState(false);
@@ -81,12 +57,8 @@ export function CollectionTable(props: Props) {
   const end = Math.min(range.end, columns.length);
   const start = Math.min(range.start, end);
 
-  const grouping = definition.properties.find((p) => p.id === view.config.groupBy?.propertyId);
-  const grouped = view.config.groupBy !== null;
   const still = { width: screen, transform: [{ translateX: scrollX }] };
-  const edit = (page: string, property: string) =>
-    router.push({ pathname: "/property", params: { page, property } });
-  const rowOf = (row: ViewRow | undefined) => (
+  const rowOf = (row: CollectionTableRow | undefined) => (
     <TableRow
       row={row}
       titleWidth={titleWidth}
@@ -94,32 +66,20 @@ export function CollectionTable(props: Props) {
       offsets={offsets}
       start={start}
       end={end}
-      names={names}
       height={heights.row}
       scrollX={scrollX}
-      readOnly={readOnly}
-      menu={isSheet(definition.database.config) ? "record" : "row"}
-      onPrepare={prepare}
-      onOpen={open}
-      onEdit={edit}
+      menu={menu}
+      dispatch={dispatch}
     />
   );
-  const askColumn = (property: string) =>
-    router.push({
-      pathname: "/collection-filter",
-      params: { collection: definition.database.id, view: view.id, property },
-    });
-
   useEffect(() => {
     collectionProbeHooks()?.list({
-      viewId: view.id,
-      isLoading,
-      lines: items.map((item) =>
-        item.kind === "group" ? `# ${item.group.key}` : (rowAt(item.position)?.title ?? null),
-      ),
-      columns: columns.map(({ property }) => property.name),
+      viewId,
+      isLoading: body.phase === "loading",
+      lines: probeLines(body),
+      columns: body.columns.map(({ name }) => name),
     });
-  }, [view.id, items, rowAt, isLoading, columns]);
+  }, [viewId, body]);
 
   const topOf = (index: number) =>
     rows.headHeight + (index === 0 ? 0 : heights.row + (rows.offsets[index - 1] ?? 0));
@@ -146,15 +106,15 @@ export function CollectionTable(props: Props) {
           },
         )}
       >
-        <FlatList<ListItem | typeof HEADER>
+        <FlatList<CollectionItem | typeof HEADER>
           style={{ width }}
           data={[HEADER, ...items]}
-          extraData={[rowAt, start, end]}
+          extraData={[body, start, end]}
           keyExtractor={(item) =>
             item.kind === "columns"
               ? "columns"
               : item.kind === "group"
-                ? `g:${JSON.stringify(item.group.key)}`
+                ? `g:${item.section.id}`
                 : String(item.position)
           }
           getItemLayout={(_, index) => ({
@@ -188,44 +148,44 @@ export function CollectionTable(props: Props) {
             if (item.kind === "columns")
               return (
                 <ColumnNames
-                  view={view}
-                  title={definition.properties.find((p) => p.type === "title")?.name ?? "Name"}
+                  title={body.titleName}
                   titleWidth={titleWidth}
                   columns={columns}
                   height={heights.row}
                   scrollX={scrollX}
-                  onPress={askColumn}
+                  onPress={(property) => dispatch({ type: "showOptions", property })}
                 />
               );
             if (item.kind === "group")
               return (
                 <Animated.View style={still}>
                   <GroupHeader
-                    group={item.group}
-                    collapsed={item.collapsed}
-                    property={grouping}
+                    group={item.section}
+                    collapsed={item.section.collapsed}
                     height={heights.group}
-                    onToggle={list.toggle}
-                    onAdd={takesPages(grouping) ? onAdd : undefined}
+                    onToggle={(section) => dispatch({ type: "toggleSection", section })}
+                    onAdd={
+                      body.canAddToSection
+                        ? (section) => dispatch({ type: "newPage", section })
+                        : undefined
+                    }
                   />
                 </Animated.View>
               );
-            return rowOf(rowAt(item.position));
+            return rowOf(read.get(item.position));
           }}
           ListFooterComponent={
-            isLoading && items.length === 0 ? (
+            body.phase === "loading" ? (
               <Waiting>
-                {grouped ? <WaitingGroup height={heights.group} /> : null}
+                {body.grouped ? <WaitingGroup height={heights.group} /> : null}
                 {Array.from({ length: WAITING_ROWS }, (_, i) => (
                   <View key={i}>{rowOf(undefined)}</View>
                 ))}
               </Waiting>
             ) : (
               <Animated.View style={still}>
-                {onAdd && !grouped && !isLoading ? <NewPageRow onPress={() => onAdd()} /> : null}
-                {items.length === 0 && !isLoading ? (
-                  <EmptyView error={error} search={search} edited={edited} />
-                ) : null}
+                {body.canAdd ? <NewPageRow onPress={() => dispatch({ type: "newPage" })} /> : null}
+                {body.phase === "ready" ? null : <EmptyView message={body.message} />}
               </Animated.View>
             )
           }
@@ -238,7 +198,6 @@ export function CollectionTable(props: Props) {
 }
 
 type NamesProps = {
-  view: DatabaseView;
   title: string;
   titleWidth: number;
   columns: readonly TableColumn[];
@@ -248,7 +207,7 @@ type NamesProps = {
 };
 
 function ColumnNames(props: NamesProps) {
-  const { view, title, titleWidth, columns, height, scrollX, onPress } = props;
+  const { title, titleWidth, columns, height, scrollX, onPress } = props;
   const { colors } = useTheme();
   return (
     <View
@@ -276,31 +235,30 @@ function ColumnNames(props: NamesProps) {
           {title}
         </Text>
       </Animated.View>
-      {columns.map(({ property, width }) => {
-        const sort = view.config.sorts.find((s) => s.propertyId === property.id);
-        const order = sort ? (sort.direction === "asc" ? ", ascending" : ", descending") : "";
+      {columns.map(({ id, name, type, sorted, width }) => {
+        const order = sorted ? (sorted === "asc" ? ", ascending" : ", descending") : "";
         return (
           <Pressable
-            key={property.id}
+            key={id}
             accessibilityRole="button"
-            accessibilityLabel={`${property.name}${order}`}
+            accessibilityLabel={`${name}${order}`}
             accessibilityHint="Sorts or filters by it"
-            disabled={property.type === "button"}
-            onPress={() => onPress(property.id)}
+            disabled={type === "button"}
+            onPress={() => onPress(id)}
             style={({ pressed }) => [
               styles.column,
               { width, borderColor: colors.border },
               pressed && { backgroundColor: colors.pressed },
             ]}
           >
-            <Icon name={TYPE_SYMBOLS[property.type]} size={13} color={colors.tertiary} />
+            <Icon name={TYPE_SYMBOLS[type]} size={13} color={colors.tertiary} />
             <Text numberOfLines={1} style={[styles.name, { color: colors.secondary }]}>
-              {property.name}
+              {name}
             </Text>
-            {sort ? (
+            {sorted ? (
               <Icon
                 name={
-                  sort.direction === "asc"
+                  sorted === "asc"
                     ? { ios: "arrow.up", android: "arrow_upward" }
                     : { ios: "arrow.down", android: "arrow_downward" }
                 }
