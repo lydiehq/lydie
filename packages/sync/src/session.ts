@@ -274,6 +274,21 @@ export const CHECK_TIMEOUT_MS = 10_000;
 
 const storageKey = (baseUrl: string) => `lydie.session:${baseUrl}`;
 
+// Where `createSession` keeps the session for an API, in its secret storage.
+export const sessionStorageKey = (baseUrl: string) => storageKey(baseUrl.replace(/\/+$/, ""));
+
+// The user of a stored session, from the raw value: for what must know whose database to open
+// before there is a session to ask. Null when nobody is signed in.
+export function storedSessionUserId(raw: string | null): string | null {
+  if (!raw) return null;
+  try {
+    const id = (JSON.parse(raw) as Partial<Stored> | null)?.user?.id;
+    return typeof id === "string" && id ? id : null;
+  } catch {
+    return null;
+  }
+}
+
 export function createSession(options: SessionOptions): Session {
   const baseUrl = options.baseUrl.replace(/\/+$/, "");
   const key = storageKey(baseUrl);

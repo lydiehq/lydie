@@ -66,6 +66,8 @@ export {
   createSession,
   formatScope,
   hostedDatabaseName,
+  sessionStorageKey,
+  storedSessionUserId,
   parseScope,
   readProviderReturn,
   acceptProviderReturn,

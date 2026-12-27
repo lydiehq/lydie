@@ -15,6 +15,8 @@ import {
   PROVIDER_SIGN_IN_TTL_MS,
   PROVIDER_STATE_PARAM,
   readProviderReturn,
+  sessionStorageKey,
+  storedSessionUserId,
   withoutProviderReturn,
 } from "./session.ts";
 import type { SecretStorage } from "./types.ts";
@@ -44,6 +46,14 @@ describe("session", () => {
     const again = createSession({ baseUrl: "http://core.test", secrets, fetch: core.fetch });
     expect((await again.restore()).status).toBe("signed-in");
     expect(again.user()?.id).toBe("user-ada@x.dev");
+
+    // What a window reads before it has a session, to open that user's database early.
+    const raw = secrets.data.get(sessionStorageKey("http://core.test/")) ?? null;
+    expect(storedSessionUserId(raw)).toBe("user-ada@x.dev");
+    await again.signOut();
+    expect(
+      storedSessionUserId(secrets.data.get(sessionStorageKey("http://core.test")) ?? null),
+    ).toBeNull();
   });
 
   test("a provider sign-in: the URL to start it, and the one-time token it returns", async () => {
