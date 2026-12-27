@@ -16,6 +16,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
+import { CLIPPER_EXTENSION_IDS } from "@lydie/contract";
 import { _electron as electron, chromium } from "playwright-core";
 import type { BrowserContext, ElectronApplication, Page } from "playwright-core";
 
@@ -171,7 +172,9 @@ describe.skipIf(!runs)("saving to a folder from the browser", () => {
       description: "Lydie: saves web clips to folders on this computer",
       path: join(base, "user-data", "clipper", "lydie-clipper-host"),
       type: "stdio",
-      allowed_origins: [`chrome-extension://${extensionId}/`],
+      allowed_origins: [...CLIPPER_EXTENSION_IDS.chrome, extensionId].map(
+        (id) => `chrome-extension://${id}/`,
+      ),
     });
   });
 
