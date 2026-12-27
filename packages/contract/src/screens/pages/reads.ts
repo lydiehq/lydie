@@ -68,13 +68,18 @@ export type PageReads = {
   ): Promise<readonly PageQueries[K]["row"][]>;
 };
 
+const UNREAD: LiveRows<never> = { data: [], isLoading: true, error: undefined };
+
 // A screen's questions, each asked once and followed while the screen is.
 export function createAsker(reads: PageReads, changed: () => void) {
   const open = new Map<string, { live: OpenQuery<unknown>; off: () => void }>();
   let follows = false;
+  // What was known as the screen was left. What it had begun can still ask, and opens nothing by it.
+  let left: Map<string, LiveRows<unknown>> | null = null;
   return {
     ask<K extends PageQuery>(name: K, ask: PageQueries[K]["ask"]): LiveRows<PageQueries[K]["row"]> {
       const key = `${name}${JSON.stringify(ask)}`;
+      if (left) return (left.get(key) ?? UNREAD) as LiveRows<PageQueries[K]["row"]>;
       let found = open.get(key);
       if (!found) {
         const live = reads.live(name, ask);
@@ -84,10 +89,12 @@ export function createAsker(reads: PageReads, changed: () => void) {
     },
     follow() {
       follows = true;
+      left = null;
       for (const each of open.values()) each.off = each.live.subscribe(changed);
     },
     leave() {
       follows = false;
+      left = new Map([...open].map(([key, { live }]) => [key, live.state]));
       for (const { live, off } of open.values()) {
         off();
         void live.close();

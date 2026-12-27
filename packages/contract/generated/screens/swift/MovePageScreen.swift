@@ -2,21 +2,40 @@
 import Foundation
 
 public struct MovePageState: Codable, Equatable, Sendable {
+    /// Of the places. What is searched for has `message` and `retry`.
+    public var phase: MovePagePhase
+    /// A move is on its way: nothing else is picked meanwhile.
+    public var moving: Bool
     public var search: String
     /// While nothing is searched for.
     public var sections: [MovePageSection]
     public var found: [LydiePageHit]
-    /// In place of what is found.
+    /// In place of the places or of what is found.
     public var message: String?
     /// What the button says that searches again.
     public var retry: String?
 
-    public init(search: String, sections: [MovePageSection], found: [LydiePageHit], message: String? = nil, retry: String? = nil) {
+    public init(phase: MovePagePhase, moving: Bool, search: String, sections: [MovePageSection], found: [LydiePageHit], message: String? = nil, retry: String? = nil) {
+        self.phase = phase
+        self.moving = moving
         self.search = search
         self.sections = sections
         self.found = found
         self.message = message
         self.retry = retry
+    }
+}
+
+public enum MovePagePhase: String, Codable, Equatable, Sendable {
+    case loading
+    case ready
+    case failed
+    /// One this build does not know.
+    case unknown
+
+    public init(from decoder: Decoder) throws {
+        let value = try decoder.singleValueContainer().decode(String.self)
+        self = Self(rawValue: value) ?? .unknown
     }
 }
 

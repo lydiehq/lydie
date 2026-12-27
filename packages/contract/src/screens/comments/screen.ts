@@ -37,6 +37,7 @@ export type CommentsPorts = Pick<PagePorts, "reads" | "writer" | "hosted"> &
 export type CommentsOpen = { page: string; thread?: string };
 export type CommentsScreen = Screen<CommentsState, CommentsAction, CommentsEffect>;
 
+const NONE = { data: [], isLoading: false, error: undefined };
 const NOBODY: ThreadAccess = { comment: false, moderate: false };
 // The field of a comment of its own, beside those of the threads.
 const NEW = "";
@@ -51,6 +52,8 @@ export function commentsScreen(
     const asker = createAsker(reads, changed);
     const typed = new Map<string, string>();
     const sending = new Set<string>();
+    // Deleted here, and offered to bring back.
+    const deleted = new Set<string>();
     let showsResolved = false;
 
     const threads = () => pageThreads(hosted ? asker.ask("threads", { page: id }).data : []);
@@ -99,9 +102,27 @@ export function commentsScreen(
       };
     };
 
+    // Of those that show: a second tap on "Resolve" is not one on "Reopen".
+    const showing = () => {
+      const { open, resolved } = threads();
+      const isAsked = resolved.some((thread) => thread.id === asked);
+      return showsResolved || isAsked ? [...open, ...resolved] : open;
+    };
+    const threadOn = (key: string) => showing().find((thread) => thread.id === key);
+    // One of them was asked for: they stay.
+    const canToggle = (resolved: readonly Thread[]) =>
+      resolved.length > 0 && !resolved.some((thread) => thread.id === asked);
+    const isOpened = (thread: Thread) => thread.id === view.getSnapshot().current;
+    // Whether there is a field for it.
+    const mayWrite = (key: string) => {
+      const thread = key === NEW ? null : threadOn(key);
+      if (thread === undefined || !accessNow().comment) return false;
+      return thread === null || (isOpened(thread) && thread.resolvedAt === null);
+    };
+
     const sendComment = (key: string) => {
       const body = (typed.get(key) ?? "").trim();
-      if (!body || sending.has(key) || !accessNow().comment) return;
+      if (!body || sending.has(key) || !mayWrite(key)) return;
       sending.add(key);
       changed();
       const { draft } = view.getSnapshot();
@@ -123,25 +144,30 @@ export function commentsScreen(
       state() {
         const access = accessNow();
         const { open, resolved } = threads();
-        const isLoading = hosted && asker.ask("threads", { page: id }).isLoading;
+        const { isLoading, error, data } = hosted ? asker.ask("threads", { page: id }) : NONE;
         const { draft } = view.getSnapshot();
         const isAsked = resolved.some((thread) => thread.id === asked);
         const shown = showsResolved || isAsked;
         return {
-          phase: isLoading ? "loading" : "ready",
+          phase: isLoading ? "loading" : error && data.length === 0 ? "failed" : "ready",
           passage: draft && oneLine(draft.quote),
           compose: access.comment
             ? fieldOf(NEW, draft ? "Add a comment" : "Comment on this page", "Comment")
             : null,
           threads: open.map((thread) => threadOf(thread, access)),
-          message: !isLoading && open.length === 0 ? "No open comments" : null,
+          message:
+            isLoading || open.length > 0
+              ? null
+              : error
+                ? `The comments could not be read. ${error.message}`
+                : "No open comments",
           resolved:
             resolved.length === 0
               ? null
               : {
                   label: shown ? "Resolved" : `Show resolved (${resolved.length})`,
                   shown,
-                  canToggle: !isAsked,
+                  canToggle: canToggle(resolved),
                   threads: shown ? resolved.map((thread) => threadOf(thread, access)) : [],
                 },
         };
@@ -149,13 +175,15 @@ export function commentsScreen(
       dispatch(action) {
         switch (action.type) {
           case "openThread":
-            view.set({ current: action.thread });
+            if (threadOn(action.thread)) view.set({ current: action.thread });
             return;
           case "toggleResolved":
+            if (!canToggle(threads().resolved)) return;
             showsResolved = !showsResolved;
             changed();
             return;
           case "typeComment":
+            if (!mayWrite(action.thread ?? NEW)) return;
             typed.set(action.thread ?? NEW, action.text);
             changed();
             return;
@@ -163,26 +191,38 @@ export function commentsScreen(
             sendComment(action.thread ?? NEW);
             return;
           case "resolveThread": {
-            const { open } = threads();
-            const resolved = open.some((thread) => thread.id === action.thread);
+            const thread = threadOn(action.thread);
+            if (!thread || !isOpened(thread) || !accessNow().comment) return;
+            const resolved = thread.resolvedAt === null;
             writer
               .execute("thread.resolve", { id: action.thread, resolved })
               .catch(failed(send, "The comment could not be changed"));
             return;
           }
           case "deleteComment": {
-            const { open, resolved } = threads();
-            const isThread = [...open, ...resolved].some((each) => each.id === action.comment);
+            const thread = showing().find(
+              (each) =>
+                each.id === action.comment ||
+                each.replies.some(({ id: one }) => one === action.comment),
+            );
+            const isThread = thread?.id === action.comment;
+            const said = isThread
+              ? thread
+              : thread?.replies.find((one) => one.id === action.comment);
+            const { me } = context.getSnapshot();
+            if (!thread || !said || !isOpened(thread) || !mayDelete(said, accessNow(), me)) return;
             const message = isThread ? "Comment deleted" : "Reply deleted";
-            writer
-              .execute("thread.delete", { id: action.comment })
-              .then(
-                () => send({ type: "deleted", comment: action.comment, message, undo: "Undo" }),
-                failed(send, "The comment could not be deleted"),
-              );
+            writer.execute("thread.delete", { id: action.comment }).then(
+              () => {
+                deleted.add(action.comment);
+                send({ type: "deleted", comment: action.comment, message, undo: "Undo" });
+              },
+              failed(send, "The comment could not be deleted"),
+            );
             return;
           }
           case "undoDelete":
+            if (!deleted.delete(action.comment)) return;
             writer
               .execute("thread.restore", { id: action.comment })
               .catch(failed(send, "The comment could not be brought back"));

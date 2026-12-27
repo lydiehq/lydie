@@ -66,16 +66,29 @@ export function trashScreen(ports: TrashPorts): TrashScreen {
     const questions = createQuestions(send);
     const fail = failed(send, "That did not work");
     let items: readonly Trashed[] | null = null;
+    // Why nothing was ever read.
+    let unread: string | null = null;
     let busy = false;
     let asked = 0;
 
     const load = () => {
       const mine = ++asked;
-      listTrash(ports).then((found) => {
-        if (mine !== asked) return;
-        items = found;
-        changed();
-      }, fail);
+      listTrash(ports).then(
+        (found) => {
+          if (mine !== asked) return;
+          items = found;
+          unread = null;
+          changed();
+        },
+        (error: unknown) => {
+          if (items !== null) {
+            fail(error);
+            return;
+          }
+          unread = error instanceof Error ? error.message : String(error);
+          changed();
+        },
+      );
     };
     const act = (run: () => Promise<void>) => {
       if (busy) return;
@@ -96,8 +109,21 @@ export function trashScreen(ports: TrashPorts): TrashScreen {
       state() {
         const count = items?.length ?? 0;
         return {
-          phase: items === null ? "loading" : count > 0 ? "ready" : "empty",
-          message: items && count === 0 ? "The trash is empty" : null,
+          phase:
+            items === null
+              ? unread === null
+                ? "loading"
+                : "failed"
+              : count > 0
+                ? "ready"
+                : "empty",
+          message:
+            items === null && unread !== null
+              ? `The trash could not be read. ${unread}`
+              : items && count === 0
+                ? "The trash is empty"
+                : null,
+          retry: items === null && unread !== null ? "Try again" : null,
           detail:
             items === null || (count > 0 && !hosted)
               ? null

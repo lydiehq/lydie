@@ -4,6 +4,8 @@ import Foundation
 public struct TrashState: Codable, Equatable, Sendable {
     public var phase: TrashPhase
     public var message: String?
+    /// What the button says that reads it again: `refresh`.
+    public var retry: String?
     /// Under the message, or over the entries.
     public var detail: String?
     /// Something is being done: nothing else can be pressed.
@@ -11,9 +13,10 @@ public struct TrashState: Codable, Equatable, Sendable {
     public var canEmpty: Bool
     public var entries: [TrashEntry]
 
-    public init(phase: TrashPhase, message: String? = nil, detail: String? = nil, busy: Bool, canEmpty: Bool, entries: [TrashEntry]) {
+    public init(phase: TrashPhase, message: String? = nil, retry: String? = nil, detail: String? = nil, busy: Bool, canEmpty: Bool, entries: [TrashEntry]) {
         self.phase = phase
         self.message = message
+        self.retry = retry
         self.detail = detail
         self.busy = busy
         self.canEmpty = canEmpty
@@ -25,6 +28,7 @@ public enum TrashPhase: String, Codable, Equatable, Sendable {
     case loading
     case ready
     case empty
+    case failed
     /// One this build does not know.
     case unknown
 

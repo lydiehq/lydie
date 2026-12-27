@@ -79,7 +79,8 @@ export function openAccountScreen({
         provider: isOk,
         signIn: isOk,
         verify: isOk,
-        failure: (error) => (error as Refusal).failure!,
+        failure: (error) =>
+          (error as Refusal).failure ?? { kind: "refused", message: (error as Error).message },
       });
     case "deleteAccount":
       return deleteAccountScreen({
@@ -105,7 +106,7 @@ export function openAccountScreen({
           })),
           async drain() {
             set({ busy: true });
-            await gated("server", async () => set({ busy: false }));
+            await gated("server", async () => {}).finally(() => set({ busy: false }));
           },
           redirect: remove,
           discard: remove,

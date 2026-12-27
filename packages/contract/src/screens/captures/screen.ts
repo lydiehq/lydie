@@ -30,7 +30,8 @@ export function capturesScreen({ queue, widgetTitles }: CapturesPorts): Captures
     const questions = createQuestions(send);
     const fails = failed(send, "That did not work");
     let titles: boolean | null = null;
-    const find = (id: string) => queue.getSnapshot().held.find((item) => item.id === id);
+    const held = () => queue.getSnapshot().held;
+    const find = (id: string) => held().find((item) => item.id === id);
 
     return {
       state() {
@@ -59,14 +60,15 @@ export function capturesScreen({ queue, widgetTitles }: CapturesPorts): Captures
       dispatch(action) {
         switch (action.type) {
           case "retry":
-            queue.drain().catch(fails);
+            if (held().length > 0 && !queue.getSnapshot().busy) queue.drain().catch(fails);
             return;
           case "redirectItem":
-            if (find(action.item)?.place) queue.redirect(action.item).catch(fails);
+            if (find(action.item)?.place && !queue.getSnapshot().busy)
+              queue.redirect(action.item).catch(fails);
             return;
           case "deleteItem": {
             const item = find(action.item);
-            if (!item) return;
+            if (!item || queue.getSnapshot().busy) return;
             questions.ask(
               {
                 message: `Delete “${nameOf(item)}”?`,
@@ -79,7 +81,7 @@ export function capturesScreen({ queue, widgetTitles }: CapturesPorts): Captures
             return;
           }
           case "setWidgetTitles": {
-            if (!widgetTitles || titles === null) return;
+            if (!widgetTitles || titles === null || titles === action.on) return;
             const before = titles;
             titles = action.on;
             changed();

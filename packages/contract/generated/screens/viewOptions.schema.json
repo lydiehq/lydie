@@ -27,6 +27,14 @@
         "phase": {
           "$ref": "#/$defs/SheetPhase"
         },
+        "message": {
+          "default": null,
+          "description": "Why there is nothing: failed.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "title": {
           "type": "string"
         },
@@ -59,6 +67,7 @@
       },
       "required": [
         "phase",
+        "message",
         "title",
         "canGoBack",
         "page",
@@ -71,7 +80,8 @@
       "enum": [
         "loading",
         "ready",
-        "gone"
+        "gone",
+        "failed"
       ]
     },
     "ViewOptionsPage": {

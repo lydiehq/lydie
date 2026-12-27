@@ -34,6 +34,14 @@
             "null"
           ]
         },
+        "retry": {
+          "default": null,
+          "description": "What the button says that reads it again: `refresh`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "detail": {
           "default": null,
           "description": "Under the message, or over the entries.",
@@ -59,6 +67,7 @@
       "required": [
         "phase",
         "message",
+        "retry",
         "detail",
         "busy",
         "canEmpty",
@@ -71,7 +80,8 @@
       "enum": [
         "loading",
         "ready",
-        "empty"
+        "empty",
+        "failed"
       ]
     },
     "TrashEntry": {

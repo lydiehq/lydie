@@ -12,8 +12,10 @@ import kotlinx.serialization.modules.SerializersModule
 
 @Serializable
 data class PageMenuState(
-    /** Loading until it is known what this person may do. Gone: in the trash, or not here. */
+    /** Loading until it is known what this person may do; an action chosen meanwhile is done all the same. Gone: in the trash, or not here. */
     val phase: PageMenuPhase = PageMenuPhase.Unknown,
+    /** Why nothing is offered: failed. */
+    val message: String? = null,
     val title: String,
     /** The section the page stands in; null where there are none. */
     val section: String? = null,
@@ -28,6 +30,7 @@ enum class PageMenuPhase {
     @SerialName("loading") Loading,
     @SerialName("ready") Ready,
     @SerialName("gone") Gone,
+    @SerialName("failed") Failed,
     /** One this build does not know. */
     @SerialName("unknown") Unknown,
 }

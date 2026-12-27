@@ -3,14 +3,17 @@ import Foundation
 
 public struct ViewOptionsState: Codable, Equatable, Sendable {
     public var phase: LydieSheetPhase
+    /// Why there is nothing: failed.
+    public var message: String?
     public var title: String
     public var canGoBack: Bool
     public var page: ViewOptionsPage?
     /// The view is shown as this person changed it, which only they see.
     public var edited: ViewOptionsEdited?
 
-    public init(phase: LydieSheetPhase, title: String, canGoBack: Bool, page: ViewOptionsPage? = nil, edited: ViewOptionsEdited? = nil) {
+    public init(phase: LydieSheetPhase, message: String? = nil, title: String, canGoBack: Bool, page: ViewOptionsPage? = nil, edited: ViewOptionsEdited? = nil) {
         self.phase = phase
+        self.message = message
         self.title = title
         self.canGoBack = canGoBack
         self.page = page

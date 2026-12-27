@@ -12,15 +12,28 @@ import kotlinx.serialization.modules.SerializersModule
 
 @Serializable
 data class MovePageState(
+    /** Of the places. What is searched for has `message` and `retry`. */
+    val phase: MovePagePhase = MovePagePhase.Unknown,
+    /** A move is on its way: nothing else is picked meanwhile. */
+    val moving: Boolean,
     val search: String,
     /** While nothing is searched for. */
     val sections: kotlin.collections.List<MovePageSection>,
     val found: kotlin.collections.List<LydiePageHit>,
-    /** In place of what is found. */
+    /** In place of the places or of what is found. */
     val message: String? = null,
     /** What the button says that searches again. */
     val retry: String? = null,
 )
+
+@Serializable
+enum class MovePagePhase {
+    @SerialName("loading") Loading,
+    @SerialName("ready") Ready,
+    @SerialName("failed") Failed,
+    /** One this build does not know. */
+    @SerialName("unknown") Unknown,
+}
 
 @Serializable
 data class MovePageSection(

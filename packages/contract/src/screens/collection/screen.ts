@@ -284,10 +284,20 @@ export function collectionScreen(id: string, ports: CollectionPorts): Collection
     if (!offs) refresh();
   }
 
+  // The pages that State has.
+  const has = (page: string) => {
+    if (!held) return false;
+    const body = held.body.state();
+    if (body.kind === "board")
+      return body.columns.some(({ cards }) => cards.some((card) => card.id === page));
+    return "rows" in body && body.rows.some((row) => row.id === page);
+  };
+
   function dispatch(action: CollectionAction) {
-    if (closed) return;
+    if (closed || !shown) return;
     switch (action.type) {
       case "openView":
+        if (!shown.definition.views.some((view) => view.id === action.view)) return;
         ports.choices.choose(id, action.view);
         if (!offs) refresh();
         return;
@@ -295,12 +305,16 @@ export function collectionScreen(id: string, ports: CollectionPorts): Collection
         outbox.send({ type: "showViews" });
         return;
       case "showOptions":
-        if (shown)
-          outbox.send({
-            type: "showOptions",
-            view: shown.view.id,
-            property: action.property ?? null,
-          });
+        if (action.property) {
+          const body = held?.body.state();
+          const columns = body?.kind === "table" ? body.columns : [];
+          if (!columns.some((column) => column.id === action.property)) return;
+        }
+        outbox.send({
+          type: "showOptions",
+          view: shown.view.id,
+          property: action.property ?? null,
+        });
         return;
       case "search":
         if (action.text.trim() === search) return;
@@ -326,24 +340,33 @@ export function collectionScreen(id: string, ports: CollectionPorts): Collection
         change({ columns: action.columns.map((column) => ({ visible: true, ...column })) });
         return;
       case "resetView":
-        change(null);
+        if (shown.edited) change(null);
         return;
       case "saveView": {
         const saved = savedNow();
-        if (!shown || !saved || !shown.edited || !shown.canEdit) return;
+        if (!saved || !shown.edited || !shown.canEdit) return;
         saveForEveryone(ports.writer, saved, shown.view).catch((error: unknown) =>
           outbox.send(toast("Could not save the view", error)),
         );
         return;
       }
       case "pressPage":
-        outbox.send({ type: "preparePage", page: action.page });
+        if (has(action.page)) outbox.send({ type: "preparePage", page: action.page });
         return;
       case "openPage":
-        outbox.send({ type: "openPage", page: action.page, isNew: false });
+        if (has(action.page)) outbox.send({ type: "openPage", page: action.page, isNew: false });
         return;
       case "newPage": {
         const { section = null, template = null } = action;
+        const body = held?.body.state();
+        const places =
+          body?.kind === "board" ? body.columns : body && "sections" in body ? body.sections : [];
+        if (section !== null && !places.some((place) => place.id === section)) return;
+        const isTemplate = ports
+          .templates(id)
+          .getSnapshot()
+          .data.some((each) => each.id === template);
+        if (template !== null && template !== BLANK && !isTemplate) return;
         newPage({
           ...(section === null ? {} : { group: JSON.parse(section) as GroupKey }),
           ...(template === null ? {} : { templateId: template === BLANK ? null : template }),

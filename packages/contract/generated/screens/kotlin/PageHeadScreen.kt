@@ -14,7 +14,7 @@ import kotlinx.serialization.modules.SerializersModule
 data class PageHeadState(
     /** Loading until the head's height is known. */
     val phase: PageHeadPhase = PageHeadPhase.Unknown,
-    /** In place of the page: gone. */
+    /** In place of the page: gone and failed. */
     val message: String? = null,
     /** What stands under the head. A record, a row of a sheet, has nothing. */
     val content: PageHeadContent = PageHeadContent.Unknown,
@@ -38,6 +38,7 @@ enum class PageHeadPhase {
     @SerialName("loading") Loading,
     @SerialName("ready") Ready,
     @SerialName("gone") Gone,
+    @SerialName("failed") Failed,
     /** One this build does not know. */
     @SerialName("unknown") Unknown,
 }

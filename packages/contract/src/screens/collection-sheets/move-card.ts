@@ -1,6 +1,6 @@
 import { groupLabel, optionFor } from "../../collection/index.ts";
 import type { GroupKey } from "../../database/index.ts";
-import { sectionId } from "../collection/body.ts";
+import { failure, sectionId } from "../collection/body.ts";
 import { createViewReader } from "../collection/list.ts";
 import { listParams } from "../collection/query.ts";
 import { moveRow } from "../collection/writes.ts";
@@ -9,7 +9,7 @@ import type { PageReads } from "../pages/reads.ts";
 import { createScreen } from "../screen.ts";
 import type { Screen } from "../screen.ts";
 import type { MoveCardAction, MoveCardEffect, MoveCardState } from "./contract.ts";
-import { sheetSource } from "./open.ts";
+import { isOpenSheet, sheetSource } from "./open.ts";
 import type { SheetPorts } from "./open.ts";
 
 // `from`: the id of the column the card is in.
@@ -29,14 +29,16 @@ export function moveCardScreen(
     let moving = false;
     const ask = () => {
       const open = source.now();
-      if (typeof open === "string") return;
+      if (!isOpenSheet(open)) return;
       const { definition, view } = open;
       reader.ask({ ...listParams(definition, view, ports.context.getSnapshot()), window: NO_ROWS });
     };
 
     const pick = (group: string) => {
       const open = source.now();
-      if (moving || typeof open === "string") return;
+      const { groups } = reader.getSnapshot();
+      if (moving || !isOpenSheet(open) || !groups.some(({ key }) => sectionId(key) === group))
+        return;
       if (group === from) {
         send({ type: "close" });
         return;
@@ -44,12 +46,12 @@ export function moveCardScreen(
       moving = true;
       const move = async () => {
         const [page] = await ports.reads.once("page", { id: card });
-        if (page)
-          await moveRow(ports.writer, open.definition, open, {
-            row: page.document,
-            group: JSON.parse(group) as GroupKey,
-            from: JSON.parse(from) as GroupKey,
-          });
+        if (!page || page.document.deletedAt) throw new Error("It is no longer here.");
+        await moveRow(ports.writer, open.definition, open, {
+          row: page.document,
+          group: JSON.parse(group) as GroupKey,
+          from: JSON.parse(from) as GroupKey,
+        });
       };
       move()
         .then(() => send({ type: "close" }), failed(send, "Could not move the page"))
@@ -61,12 +63,13 @@ export function moveCardScreen(
     return {
       state() {
         const open = source.now();
-        if (typeof open === "string") return { phase: open, groups: [] };
+        if (!isOpenSheet(open)) return { ...open, groups: [] };
         const { definition, view } = open;
-        const { groups, isLoading } = reader.getSnapshot();
+        const { groups, isLoading, error } = reader.getSnapshot();
         const by = definition.properties.find((p) => p.id === view.config.groupBy?.propertyId);
         return {
-          phase: isLoading && groups.length === 0 ? "loading" : "ready",
+          phase: groups.length > 0 ? "ready" : isLoading ? "loading" : error ? "failed" : "ready",
+          message: groups.length === 0 && error ? failure(error) : null,
           groups: groups.map(({ key }) => ({
             id: sectionId(key),
             label: groupLabel(key, by),

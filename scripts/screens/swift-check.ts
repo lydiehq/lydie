@@ -34,6 +34,7 @@ try {
     );
     return { recording, states };
   });
+  if (!cases.length) throw new Error(`No recordings in ${RECORDINGS}`);
   const input = join(dir, "cases.json");
   writeFileSync(input, JSON.stringify(cases));
   const program = join(dir, "check");

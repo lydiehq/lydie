@@ -17,7 +17,7 @@ import type {
 } from "./contract.ts";
 import { coverOf } from "./cover.ts";
 import { createLines } from "./lines.ts";
-import { createPageValues } from "./page.ts";
+import { createPageValues, unread } from "./page.ts";
 import type { PageValuesPorts } from "./page.ts";
 import { allProperties, headProperties } from "./values.ts";
 
@@ -103,6 +103,26 @@ export function pageHeadScreen(id: string, ports: PageHeadPorts): PageHeadScreen
       return draft ?? now;
     };
 
+    // Its height follows from the page, whether it is a collection and which one it is in.
+    const isReady = () =>
+      values.page().document !== undefined &&
+      !asker.ask("definition", { id }).isLoading &&
+      !values.parent().isLoading;
+    const isRecord = () => {
+      const { definition } = values.parent();
+      return definition !== undefined && isSheet(definition.database.config);
+    };
+    const content = (): PageHeadState["content"] =>
+      asker.ask("definition", { id }).data[0] ? "collection" : isRecord() ? "record" : "text";
+    const shown = () => {
+      const { document } = values.page();
+      const { definition } = values.parent();
+      return document && definition
+        ? // A record is its values: there is no text for them to push down.
+          headProperties(definition, document, isRecord() ? Infinity : undefined)
+        : { shown: [], more: 0 };
+    };
+
     // A second tap while the first page is being made would make two.
     let making = false;
     const addInside = () => {
@@ -130,30 +150,23 @@ export function pageHeadScreen(id: string, ports: PageHeadPorts): PageHeadScreen
 
     return {
       state() {
-        const { document, isLoading } = values.page();
+        const { document, isLoading, error } = values.page();
+        if (error) return { ...NONE, phase: "failed", message: unread(error) };
         if (!document)
           return isLoading
             ? NONE
             : { ...NONE, phase: "gone", message: "This page is not on this device" };
-        const own = asker.ask("definition", { id });
-        const parent = values.parent();
-        if (own.isLoading || parent.isLoading) return NONE;
-        const isRecord =
-          parent.definition !== undefined && isSheet(parent.definition.database.config);
-        const content = own.data[0] ? "collection" : isRecord ? "record" : "text";
+        if (!isReady()) return NONE;
         const canEdit = values.canEdit();
         const place = placesOf(asker.ask("paths", { ids: [id] }).data, tree).get(id)?.place;
-        const { shown, more } = parent.definition
-          ? // A record is its values: there is no text for them to push down.
-            headProperties(parent.definition, document, isRecord ? Infinity : undefined)
-          : { shown: [], more: 0 };
+        const { shown: properties, more } = shown();
         const { title, icon } = faceOf(document);
         return {
           phase: "ready",
           message: null,
-          content,
+          content: content(),
           canEdit,
-          canAddInside: canEdit && content === "text",
+          canAddInside: canEdit && content() === "text",
           inside: place
             ? (place.above.at(-1)?.title ?? place.section ?? (hosted ? "Lydie Cloud" : "Notes"))
             : null,
@@ -162,14 +175,14 @@ export function pageHeadScreen(id: string, ports: PageHeadPorts): PageHeadScreen
           placeholder: UNTITLED,
           icon,
           cover: coverOf(document.properties, hosted),
-          properties: lines.lines(shown),
+          properties: lines.lines(properties),
           more: more === 0 ? null : more === 1 ? "1 more property" : `${more} more properties`,
         };
       },
       dispatch(action) {
         switch (action.type) {
           case "typeTitle":
-            if (!values.canEdit()) return;
+            if (!isReady() || !values.canEdit()) return;
             // A pasted line break would otherwise end up in the title.
             draft = cutText(action.text.replace(/\s*\n\s*/g, " "), LONGEST_TITLE);
             unsaved = true;
@@ -184,11 +197,13 @@ export function pageHeadScreen(id: string, ports: PageHeadPorts): PageHeadScreen
             saveOrDrop();
             return;
           case "showProperties":
+            if (shown().more > 0) send({ type: action.type, page: id });
+            return;
           case "openMenu":
-            send({ type: action.type, page: id });
+            if (isReady()) send({ type: action.type, page: id });
             return;
           case "newPageInside":
-            if (values.canEdit()) addInside();
+            if (isReady() && values.canEdit() && content() === "text") addInside();
             return;
           default:
             lines.act(action);
@@ -214,13 +229,13 @@ export function pagePropertiesScreen(id: string, ports: PageValuesPorts): PagePr
       const lines = createLines(id, values, { writer: ports.writer, send, changed });
       return {
         state() {
-          const { document, isLoading } = values.page();
-          const parent = values.parent();
-          if (!document || !parent.definition)
-            return { phase: isLoading || parent.isLoading ? "loading" : "gone", properties: [] };
+          const { document } = values.page();
+          const { definition } = values.parent();
+          if (!document || !definition) return { ...values.without(), properties: [] };
           return {
             phase: "ready",
-            properties: lines.lines(allProperties(parent.definition, document)),
+            message: null,
+            properties: lines.lines(allProperties(definition, document)),
           };
         },
         dispatch: (action) => lines.act(action),

@@ -101,7 +101,7 @@ export const pageMenuScripts: WrittenScript[] = [
       seed: [page(P.Trip, "Trip")],
       start: ["Trip", ...EVERY],
       steps: [
-        [choose("trash"), ["Trip", "(gone)", ...EVERY], ["trashed Moved to trash Undo"]],
+        [choose("trash"), ["Trip", "(gone)"], ["trashed Moved to trash Undo"]],
         [menu({ type: "undo" }), ["Trip", ...EVERY]],
         [asChange(page(P.Packing, "Packing", P.Trip))],
         [
@@ -123,7 +123,7 @@ export const pageMenuScripts: WrittenScript[] = [
         ],
         [
           menu({ type: "answer", ask: "2", yes: true }),
-          ["Trip", "(gone)", ...EVERY],
+          ["Trip", "(gone)"],
           ["trashed Moved to trash Undo"],
         ],
         [change("doc.purge", { id: P.Trip }), ["", "(gone)"]],
@@ -272,27 +272,42 @@ function linked(actions: string[]): string[] {
 
 // ✓: where the page is now; -Trip- cannot be picked.
 export function readMovePage(state: MovePageState): string[] {
-  const { search, sections, found, message, retry } = state;
-  if (search)
+  const { phase, moving, search, sections, found, message, retry } = state;
+  const busy = moving ? ["…"] : [];
+  if (search || sections.length === 0)
     return [
-      `? ${search}`,
+      ...busy,
+      `? ${search}${search || phase === "ready" ? "" : ` (${phase})`}`,
       ...found.map((hit) => (hit.where ? `${hit.title} (${hit.where})` : hit.title)),
       ...(message ? [`(${message})`] : []),
       ...(retry ? [`<${retry}>`] : []),
     ];
-  return sections.flatMap((section) => [
-    ...(section.title ? [`# ${section.title}${section.collapsed ? " ▸" : ""}`] : []),
-    ...(section.top ? [`${section.top.label}${section.top.selected ? " ✓" : ""}`] : []),
-    ...section.entries.map((entry) => {
-      const indent = "  ".repeat(entry.depth);
-      if (entry.kind === "more") return `${indent}(more)`;
-      const mark = entry.expanded === null ? "" : entry.expanded ? " ▾" : " ▸";
-      return `${indent}${entry.disabled ? `-${entry.title}-` : entry.title}${mark}`;
-    }),
-  ]);
+  return [
+    ...busy,
+    ...sections.flatMap((section) => [
+      ...(section.title ? [`# ${section.title}${section.collapsed ? " ▸" : ""}`] : []),
+      ...(section.top ? [`${section.top.label}${section.top.selected ? " ✓" : ""}`] : []),
+      ...section.entries.map((entry) => {
+        const indent = "  ".repeat(entry.depth);
+        if (entry.kind === "more") return `${indent}(more)`;
+        const mark = entry.expanded === null ? "" : entry.expanded ? " ▾" : " ▸";
+        return `${indent}${entry.disabled ? `-${entry.title}-` : entry.title}${mark}`;
+      }),
+    ]),
+  ];
 }
 
 const move = (action: MovePageAction): Step => ({ do: "dispatch", action });
+
+const TOPS = [
+  "# Design",
+  "Top level",
+  "# General",
+  "Top level",
+  "# Private",
+  "Top level ✓",
+  "-Diary-",
+];
 
 export const movePageScripts: WrittenScript[] = [
   writtenScript("movePage", "local", "to another page, the top level, and nowhere else", {
@@ -450,16 +465,35 @@ export const movePageScripts: WrittenScript[] = [
       ],
     ],
   }),
+  writtenScript("movePage", "slow", "one move at a time", {
+    context: hosted,
+    names,
+    open: P.Diary,
+    seed: [...workspace, page(P.Diary, "Diary"), ...lives(P.Diary, { owner: "u1" })],
+    start: TOPS,
+    steps: [
+      [
+        move({ type: "pickTop", section: T.design }),
+        undefined,
+        ["confirm Everyone in Design will see this page Move: The pages inside it move with it."],
+      ],
+      [{ do: "hold", what: "server" }],
+      [move({ type: "answer", ask: "1", yes: true }), ["…", ...TOPS]],
+      [move({ type: "pickTop", section: T.general })],
+      [{ do: "release" }, TOPS, ["toast success Moved to Design", "close"]],
+    ],
+  }),
 ];
 
 // ---
 
 export function readTrash(state: TrashState): string[] {
-  const { phase, message, detail, busy, canEmpty, entries } = state;
+  const { phase, message, retry, detail, busy, canEmpty, entries } = state;
   return [
     `Trash${canEmpty ? " [empty]" : ""}${busy ? " …" : ""}`,
     ...(phase === "loading" ? ["(loading)"] : []),
     ...(message ? [message] : []),
+    ...(retry ? [`<${retry}>`] : []),
     ...(detail ? [`(${detail})`] : []),
     ...entries.map(
       (entry) =>
@@ -579,6 +613,17 @@ export const trashScripts: WrittenScript[] = [
       "Handbook: Deleted Jan 5",
     ],
     steps: [],
+  }),
+  writtenScript("trash", "failed", "a trash that cannot be read, and can again", {
+    context: local,
+    names,
+    seed: [page(P.Trip, "Trip"), run("doc.delete", { id: P.Trip })],
+    before: [{ do: "fail", what: "pages", message: "The file is damaged" }],
+    start: ["Trash", "The trash could not be read. The file is damaged", "<Try again>"],
+    steps: [
+      [{ do: "release" }],
+      [trash({ type: "refresh" }), ["Trash [empty]", "Trip: Deleted Jan 5 [restore] [delete]"]],
+    ],
   }),
   writtenScript("trash", "loading", "nothing said until it is read", {
     context: hosted,

@@ -352,6 +352,7 @@ public enum LydieSheetPhase: String, Codable, Equatable, Sendable {
     case loading
     case ready
     case gone
+    case failed
     /// One this build does not know.
     case unknown
 

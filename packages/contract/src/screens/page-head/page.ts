@@ -12,6 +12,7 @@ import type { PagePorts } from "../pages/actions.ts";
 import { onlyReads } from "../pages/move-rule.ts";
 import { createAsker } from "../pages/reads.ts";
 import type { LiveEntry } from "../screen.ts";
+import type { PagePropertiesState } from "./contract.ts";
 import { pageRow } from "./values.ts";
 
 export type PageValuesPorts = Pick<PagePorts, "reads" | "writer" | "hosted"> & {
@@ -19,6 +20,8 @@ export type PageValuesPorts = Pick<PagePorts, "reads" | "writer" | "hosted"> & {
   // Who looks, on which day, and the people a value can name.
   context: LiveEntry<Asking & { names: Names }>;
 };
+
+export const unread = (error: Error) => `This page could not be read. ${error.message}`;
 
 type InCollection = { page: Document; definition: DatabaseDefinition; row: ViewRow };
 
@@ -43,14 +46,22 @@ export function createPageValues(id: string, ports: PageValuesPorts, changed: ()
     const document = found.data[0]?.document;
     return {
       isLoading: found.isLoading,
+      error: document ? undefined : found.error,
       document: document && !document.deletedAt ? document : undefined,
     };
   };
   const parent = () => {
     const parentId = page().document?.parentId;
-    if (!parentId) return { isLoading: false, definition: undefined };
-    const { data, isLoading } = asker.ask("definition", { id: parentId });
-    return { isLoading, definition: data[0] };
+    if (!parentId) return { isLoading: false, error: undefined, definition: undefined };
+    const { data, isLoading, error } = asker.ask("definition", { id: parentId });
+    return { isLoading, error: data[0] ? undefined : error, definition: data[0] };
+  };
+  // Why there are no values to show.
+  const without = (): Pick<PagePropertiesState, "phase" | "message"> => {
+    const [own, above] = [page(), parent()];
+    const error = own.error ?? above.error;
+    if (error) return { phase: "failed", message: unread(error) };
+    return { phase: own.isLoading || above.isLoading ? "loading" : "gone", message: null };
   };
   const asking = () => {
     const { me, today } = context.getSnapshot();
@@ -70,6 +81,7 @@ export function createPageValues(id: string, ports: PageValuesPorts, changed: ()
     page,
     parent,
     asking,
+    without,
     names: () => context.getSnapshot().names,
     // A page made a moment ago has no level until the server has it: it is the person's own.
     canEdit: () => left || !hosted || !onlyReads(asker.ask("access", { id }).data[0]?.level),

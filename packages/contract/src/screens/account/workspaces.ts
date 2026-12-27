@@ -167,7 +167,10 @@ export function workspacesScreen(ports: WorkspacesPorts): WorkspacesScreen {
         switch (action.type) {
           case "pickWorkspace": {
             const workspace = action.workspace ?? null;
-            if (leaving) return;
+            const isListed =
+              workspace === null ||
+              (listed.kind === "loaded" && listed.workspaces.some(({ id }) => id === workspace));
+            if (leaving || !isListed) return;
             // Back on Home first: the screens are made again for the other workspace.
             send({ type: "goHome" });
             if (workspace === context.getSnapshot().open) return;
@@ -181,14 +184,15 @@ export function workspacesScreen(ports: WorkspacesPorts): WorkspacesScreen {
             return;
           }
           case "retry":
+            if (listed.kind !== "failed" || context.getSnapshot().outdated) return;
             asked = null;
             list();
             return;
           case "update":
-            send({ type: "openStore" });
+            if (context.getSnapshot().outdated) send({ type: "openStore" });
             return;
           case "dismissRefused":
-            ports.dismissRefused();
+            if ((context.getSnapshot().sync?.rejected ?? 0) > 0) ports.dismissRefused();
             return;
           case "shareText": {
             const found = kept.find(({ documentId }) => documentId === action.text);
@@ -196,6 +200,7 @@ export function workspacesScreen(ports: WorkspacesPorts): WorkspacesScreen {
             return;
           }
           case "deleteText":
+            if (!kept.some(({ documentId }) => documentId === action.text)) return;
             questions.ask(
               {
                 message: "Delete this text?",
@@ -215,12 +220,19 @@ export function workspacesScreen(ports: WorkspacesPorts): WorkspacesScreen {
             );
             return;
           case "signOut":
-            signOut(false);
+            if (context.getSnapshot().account) signOut(false);
             return;
           case "answer":
             questions.answer(action.ask, action.yes);
             return;
-          default:
+          case "signIn":
+            if (context.getSnapshot().account?.status !== "signed-in") send({ type: action.type });
+            return;
+          case "deleteAccount":
+            if (context.getSnapshot().account?.status === "signed-in" && !signingOut)
+              send({ type: action.type });
+            return;
+          case "openCaptures":
             send({ type: action.type });
         }
       },

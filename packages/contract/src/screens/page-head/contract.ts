@@ -59,10 +59,10 @@ export const PageCover = named(
 export const PageHeadState = named(
   "PageHeadState",
   z.object({
-    phase: named("PageHeadPhase", z.enum(["loading", "ready", "gone"])).describe(
+    phase: named("PageHeadPhase", z.enum(["loading", "ready", "gone", "failed"])).describe(
       "Loading until the head's height is known.",
     ),
-    message: maybe(z.string()).describe("In place of the page: gone."),
+    message: maybe(z.string()).describe("In place of the page: gone and failed."),
     content: named("PageHeadContent", z.enum(["text", "collection", "record"])).describe(
       "What stands under the head. A record, a row of a sheet, has nothing.",
     ),
@@ -115,7 +115,11 @@ export const pageHeadContract = {
 
 export const PagePropertiesState = named(
   "PagePropertiesState",
-  z.object({ phase: SheetPhase, properties: z.array(PropertyLine) }),
+  z.object({
+    phase: SheetPhase,
+    message: maybe(z.string()).describe("Why there is nothing: failed."),
+    properties: z.array(PropertyLine),
+  }),
 );
 export type PagePropertiesState = z.output<typeof PagePropertiesState>;
 
@@ -192,7 +196,12 @@ export type EditPropertyEditor = z.output<typeof EditPropertyEditor>;
 
 export const EditPropertyState = named(
   "EditPropertyState",
-  z.object({ phase: SheetPhase, title: z.string(), editor: maybe(EditPropertyEditor) }),
+  z.object({
+    phase: SheetPhase,
+    message: maybe(z.string()).describe("Why there is nothing: failed."),
+    title: z.string(),
+    editor: maybe(EditPropertyEditor),
+  }),
 );
 export type EditPropertyState = z.output<typeof EditPropertyState>;
 

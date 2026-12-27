@@ -38,10 +38,14 @@ export const MovePageSection = named(
 export const MovePageState = named(
   "MovePageState",
   z.object({
+    phase: named("MovePagePhase", z.enum(["loading", "ready", "failed"])).describe(
+      "Of the places. What is searched for has `message` and `retry`.",
+    ),
+    moving: z.boolean().describe("A move is on its way: nothing else is picked meanwhile."),
     search: z.string(),
     sections: z.array(MovePageSection).describe("While nothing is searched for."),
     found: z.array(PageHit),
-    message: maybe(z.string()).describe("In place of what is found."),
+    message: maybe(z.string()).describe("In place of the places or of what is found."),
     retry: maybe(z.string()).describe("What the button says that searches again."),
   }),
 );

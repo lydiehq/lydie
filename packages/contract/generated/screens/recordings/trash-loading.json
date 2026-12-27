@@ -90,6 +90,7 @@
   "state": {
    "phase": "loading",
    "message": null,
+   "retry": null,
    "detail": null,
    "busy": false,
    "canEmpty": false,

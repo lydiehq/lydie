@@ -13,6 +13,8 @@ import kotlinx.serialization.modules.SerializersModule
 @Serializable
 data class EditPropertyState(
     val phase: LydieSheetPhase = LydieSheetPhase.Unknown,
+    /** Why there is nothing: failed. */
+    val message: String? = null,
     val title: String,
     val editor: EditPropertyEditor? = null,
 )

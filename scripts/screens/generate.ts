@@ -97,7 +97,11 @@ if (import.meta.main) {
     }
     console.log(`${types.size} files of the screens are up to date`);
   } else {
-    const files = new Map([...types, ...(await generateRecordings())]);
+    const recordings = await generateRecordings();
+    for (const [path, text] of await generateRecordings())
+      if (recordings.get(path) !== text)
+        throw new Error(`${relative(CLIENT, path)} is not the same when recorded twice`);
+    const files = new Map([...types, ...recordings]);
     rmSync(GENERATED, { recursive: true, force: true });
     for (const [path, text] of files) {
       mkdirSync(dirname(path), { recursive: true });

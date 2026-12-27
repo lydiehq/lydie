@@ -23,6 +23,7 @@
  "start": {
   "state": {
    "phase": "ready",
+   "message": null,
    "title": "Trip",
    "section": null,
    "above": [],
@@ -71,6 +72,13 @@
        "phase"
       ],
       "value": "gone"
+     },
+     {
+      "op": "set",
+      "path": [
+       "actions"
+      ],
+      "value": []
      }
     ],
     "effects": [
@@ -95,6 +103,38 @@
        "phase"
       ],
       "value": "ready"
+     },
+     {
+      "op": "set",
+      "path": [
+       "actions"
+      ],
+      "value": [
+       {
+        "id": "open",
+        "title": "Open"
+       },
+       {
+        "id": "new-inside",
+        "title": "New page inside"
+       },
+       {
+        "id": "rename",
+        "title": "Rename"
+       },
+       {
+        "id": "favorite",
+        "title": "Add to favorites"
+       },
+       {
+        "id": "move",
+        "title": "Move to…"
+       },
+       {
+        "id": "trash",
+        "title": "Move to trash"
+       }
+      ]
      }
     ],
     "effects": []
@@ -204,6 +244,13 @@
        "phase"
       ],
       "value": "gone"
+     },
+     {
+      "op": "set",
+      "path": [
+       "actions"
+      ],
+      "value": []
      }
     ],
     "effects": [
@@ -229,13 +276,6 @@
        "title"
       ],
       "value": ""
-     },
-     {
-      "op": "set",
-      "path": [
-       "actions"
-      ],
-      "value": []
      }
     ],
     "effects": []

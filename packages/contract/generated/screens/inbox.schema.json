@@ -29,7 +29,7 @@
         },
         "message": {
           "default": null,
-          "description": "In place of the items: empty.",
+          "description": "In place of the items: empty and failed.",
           "type": [
             "string",
             "null"
@@ -71,7 +71,8 @@
       "enum": [
         "loading",
         "ready",
-        "empty"
+        "empty",
+        "failed"
       ]
     },
     "InboxOffer": {

@@ -13,7 +13,7 @@ import kotlinx.serialization.modules.SerializersModule
 @Serializable
 data class InboxState(
     val phase: InboxPhase = InboxPhase.Unknown,
-    /** In place of the items: empty. */
+    /** In place of the items: empty and failed. */
     val message: String? = null,
     val canReadAll: Boolean,
     /** Notifications, over the items: `pressOffer`. */
@@ -26,6 +26,7 @@ enum class InboxPhase {
     @SerialName("loading") Loading,
     @SerialName("ready") Ready,
     @SerialName("empty") Empty,
+    @SerialName("failed") Failed,
     /** One this build does not know. */
     @SerialName("unknown") Unknown,
 }

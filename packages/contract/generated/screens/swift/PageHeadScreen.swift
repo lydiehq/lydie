@@ -4,7 +4,7 @@ import Foundation
 public struct PageHeadState: Codable, Equatable, Sendable {
     /// Loading until the head's height is known.
     public var phase: PageHeadPhase
-    /// In place of the page: gone.
+    /// In place of the page: gone and failed.
     public var message: String?
     /// What stands under the head. A record, a row of a sheet, has nothing.
     public var content: PageHeadContent
@@ -43,6 +43,7 @@ public enum PageHeadPhase: String, Codable, Equatable, Sendable {
     case loading
     case ready
     case gone
+    case failed
     /// One this build does not know.
     case unknown
 

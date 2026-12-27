@@ -3,10 +3,13 @@ import Foundation
 
 public struct PagePropertiesState: Codable, Equatable, Sendable {
     public var phase: LydieSheetPhase
+    /// Why there is nothing: failed.
+    public var message: String?
     public var properties: [LydiePropertyLine]
 
-    public init(phase: LydieSheetPhase, properties: [LydiePropertyLine]) {
+    public init(phase: LydieSheetPhase, message: String? = nil, properties: [LydiePropertyLine]) {
         self.phase = phase
+        self.message = message
         self.properties = properties
     }
 }

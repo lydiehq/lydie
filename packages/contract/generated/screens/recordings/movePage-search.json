@@ -58,6 +58,8 @@
  "version": 1,
  "start": {
   "state": {
+   "phase": "ready",
+   "moving": false,
    "search": "",
    "sections": [
     {
@@ -329,7 +331,15 @@
    "what": "pages",
    "message": "The file is damaged",
    "expect": {
-    "patches": [],
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "phase"
+      ],
+      "value": "failed"
+     }
+    ],
     "effects": []
    }
   },
@@ -376,7 +386,15 @@
   {
    "do": "release",
    "expect": {
-    "patches": [],
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "phase"
+      ],
+      "value": "ready"
+     }
+    ],
     "effects": []
    }
   },

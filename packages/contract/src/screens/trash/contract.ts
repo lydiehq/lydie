@@ -17,8 +17,9 @@ export const TrashEntry = named(
 export const TrashState = named(
   "TrashState",
   z.object({
-    phase: named("TrashPhase", z.enum(["loading", "ready", "empty"])),
+    phase: named("TrashPhase", z.enum(["loading", "ready", "empty", "failed"])),
     message: maybe(z.string()),
+    retry: maybe(z.string()).describe("What the button says that reads it again: `refresh`."),
     detail: maybe(z.string()).describe("Under the message, or over the entries."),
     busy: z.boolean().describe("Something is being done: nothing else can be pressed."),
     canEmpty: z.boolean(),

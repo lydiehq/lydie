@@ -5,7 +5,7 @@ import type {
   CollectionViewsEffect,
   CollectionViewsState,
 } from "./contract.ts";
-import { sheetSource } from "./open.ts";
+import { isOpenSheet, sheetSource } from "./open.ts";
 import type { SheetPorts } from "./open.ts";
 
 export type CollectionViewsScreen = Screen<
@@ -21,9 +21,10 @@ export function collectionViewsScreen(id: string, ports: SheetPorts): Collection
       return {
         state() {
           const open = source.now();
-          if (typeof open === "string") return { phase: open, views: [] };
+          if (!isOpenSheet(open)) return { ...open, views: [] };
           return {
             phase: "ready",
+            message: null,
             views: open.definition.views.map((view) => ({
               id: view.id,
               name: view.name,
@@ -33,6 +34,9 @@ export function collectionViewsScreen(id: string, ports: SheetPorts): Collection
           };
         },
         dispatch({ view }) {
+          const open = source.now();
+          if (!isOpenSheet(open) || !open.definition.views.some(({ id: each }) => each === view))
+            return;
           ports.choices.choose(id, view);
           send({ type: "close" });
         },

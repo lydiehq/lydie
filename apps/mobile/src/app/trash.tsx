@@ -6,6 +6,7 @@ import { AppState, FlatList, Pressable, StyleSheet, Text, View } from "react-nat
 import { askFirst, showToast, unhandled, useEffects } from "@/components/effects";
 import { Icon } from "@/components/Icon";
 import { ROW } from "@/components/RowSurface";
+import { Wide } from "@/components/SearchResults";
 import { collectionProbeHooks } from "@/core/collection-probe-hooks";
 import { useTrash } from "@/core/page-hooks";
 import { useTheme } from "@/theme";
@@ -14,7 +15,7 @@ export default function TrashScreen() {
   const { colors } = useTheme();
   const { state, screen } = useTrash();
   const { dispatch } = screen;
-  const { phase, message, detail, busy, canEmpty, entries } = state;
+  const { phase, message, retry, detail, busy, canEmpty, entries } = state;
 
   const perform = (effect: TrashEffect) => {
     switch (effect.type) {
@@ -75,10 +76,11 @@ export default function TrashScreen() {
           />
         )}
         ListEmptyComponent={
-          phase === "empty" ? (
+          message ? (
             <View style={styles.empty}>
               <Text style={[styles.emptyTitle, { color: colors.text }]}>{message}</Text>
               <Text style={[styles.emptyText, { color: colors.secondary }]}>{detail}</Text>
+              {retry ? <Wide label={retry} onPress={() => dispatch({ type: "refresh" })} /> : null}
             </View>
           ) : null
         }

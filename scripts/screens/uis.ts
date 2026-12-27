@@ -86,10 +86,10 @@ export const uis: readonly Ui[] = [
     },
   },
   {
-    name: "iOS proof (SwiftUI)",
+    name: "iOS (SwiftUI)",
     language: "swift",
-    root: "apps/ios-core-proof/Sources/Screens",
-    screens: { collection: ["apps/ios-core-proof/Sources/Screens"] },
+    root: "apps/ios/Sources/LydieApp/Screens",
+    screens: { collection: ["apps/ios/Sources/LydieApp/Screens"] },
     except: {
       collection: {
         setColumns:

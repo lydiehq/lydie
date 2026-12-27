@@ -7,8 +7,8 @@ import type { ScreenContract } from "../screen.ts";
 export const InboxState = named(
   "InboxState",
   z.object({
-    phase: named("InboxPhase", z.enum(["loading", "ready", "empty"])),
-    message: maybe(z.string()).describe("In place of the items: empty."),
+    phase: named("InboxPhase", z.enum(["loading", "ready", "empty", "failed"])),
+    message: maybe(z.string()).describe("In place of the items: empty and failed."),
     canReadAll: z.boolean(),
     offer: maybe(named("InboxOffer", z.object({ text: z.string(), button: z.string() }))).describe(
       "Notifications, over the items: `pressOffer`.",

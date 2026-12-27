@@ -46,7 +46,7 @@ export const CommentsState = named(
     passage: maybe(z.string()).describe("What a new comment is about."),
     compose: maybe(CommentsField).describe("Null: this person may not comment."),
     threads: z.array(CommentsThread),
-    message: maybe(z.string()).describe("Where there are none."),
+    message: maybe(z.string()).describe("Where there are none, or they could not be read."),
     resolved: maybe(
       named(
         "CommentsResolved",

@@ -212,7 +212,7 @@ export function boardBody(ports: BodyPorts, first: Shown): Body {
           return;
         }
         case "chooseColumn":
-          if (!canMove()) return;
+          if (!canMove() || !find(action.card, action.from)) return;
           send({ type: "haptic", style: "selection" });
           send({
             type: "chooseColumn",

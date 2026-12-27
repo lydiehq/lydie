@@ -115,6 +115,7 @@
  "start": {
   "state": {
    "phase": "ready",
+   "message": null,
    "title": "Tags",
    "editor": {
     "kind": "choices",

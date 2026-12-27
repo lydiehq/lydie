@@ -27,6 +27,14 @@
         "phase": {
           "$ref": "#/$defs/SheetPhase"
         },
+        "message": {
+          "default": null,
+          "description": "Why there is nothing: failed.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "title": {
           "type": "string"
         },
@@ -44,6 +52,7 @@
       },
       "required": [
         "phase",
+        "message",
         "title",
         "editor"
       ],
@@ -54,7 +63,8 @@
       "enum": [
         "loading",
         "ready",
-        "gone"
+        "gone",
+        "failed"
       ]
     },
     "EditPropertyEditor": {

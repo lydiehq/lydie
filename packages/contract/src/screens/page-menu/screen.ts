@@ -62,22 +62,39 @@ export function pageMenuScreen(
         kind,
         isLoading:
           page.isLoading || (collections?.isLoading ?? false) || (access?.isLoading ?? false),
-        isGone: !page.isLoading && (!document || document.deletedAt !== null),
+        error: document ? undefined : page.error,
+        isGone: !page.isLoading && !page.error && (!document || document.deletedAt !== null),
         level: access?.isLoading ? undefined : (access?.data[0]?.level ?? null),
         favorite: isFavorite(asker.ask("favorites", {}).data, id),
         link: workspace ? pageLink(webUrl, workspace, { id, title }) : null,
       };
     };
 
+    const place = () =>
+      saysPlace ? placesOf(asker.ask("paths", { ids: [id] }).data, tree).get(id)?.place : undefined;
+    const above = () => place()?.above.map(crumbOf) ?? [];
+    const offered = () => {
+      const { kind, isGone, level, favorite, link } = now();
+      return kind && !isGone
+        ? pageActions({ kind, hosted, level, favorite, link: link !== null })
+        : [];
+    };
+    // A swipe can come before it is known what this person may do; the store refuses what they may not.
+    const may = (action: PageActionId) =>
+      now().isLoading || offered().some(({ id: each }) => each === action);
+    // An undo was offered.
+    let trashed = false;
+
     const toTrash = () => {
-      trashPage(ports, id).then(
-        () => send({ type: "trashed", message: "Moved to trash", undo: "Undo" }),
-        fails("Could not move the page to the trash"),
-      );
+      trashPage(ports, id).then(() => {
+        trashed = true;
+        send({ type: "trashed", message: "Moved to trash", undo: "Undo" });
+      }, fails("Could not move the page to the trash"));
     };
 
     const choose = (action: PageActionId) => {
       const { title, favorite, link } = now();
+      if (!may(action)) return;
       switch (action) {
         case "open":
           send({ type: "openPage", page: id, isNew: false });
@@ -142,17 +159,15 @@ export function pageMenuScreen(
 
     return {
       state() {
-        const { title, kind, isLoading, isGone, level, favorite, link } = now();
-        const found = saysPlace
-          ? placesOf(asker.ask("paths", { ids: [id] }).data, tree).get(id)
-          : undefined;
+        const { title, isLoading, isGone, error, favorite } = now();
         return {
-          phase: isGone ? "gone" : isLoading ? "loading" : "ready",
+          phase: isGone ? "gone" : error ? "failed" : isLoading ? "loading" : "ready",
+          message: error ? `This page could not be read. ${error.message}` : null,
           title,
-          section: found?.place.section ?? null,
-          above: found?.place.above.map(crumbOf) ?? [],
+          section: place()?.section ?? null,
+          above: above(),
           favorite,
-          actions: kind ? pageActions({ kind, hosted, level, favorite, link: link !== null }) : [],
+          actions: offered(),
         };
       },
       dispatch(action) {
@@ -162,6 +177,7 @@ export function pageMenuScreen(
             return;
           case "rename": {
             const title = action.title.trim();
+            if (!may("rename")) return;
             if (title === now().title.trim()) return;
             renamePage(ports, id, title).catch(fails("Could not rename the page"));
             return;
@@ -170,10 +186,13 @@ export function pageMenuScreen(
             questions.answer(action.ask, action.yes);
             return;
           case "undo":
+            if (!trashed) return;
+            trashed = false;
             restorePage(ports, id).catch(fails("Could not restore the page"));
             return;
           case "goUp":
-            send({ type: "goUp", page: action.page });
+            if (above().some((crumb) => crumb.id === action.page))
+              send({ type: "goUp", page: action.page });
         }
       },
       connect() {

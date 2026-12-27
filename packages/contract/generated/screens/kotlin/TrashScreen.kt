@@ -14,6 +14,8 @@ import kotlinx.serialization.modules.SerializersModule
 data class TrashState(
     val phase: TrashPhase = TrashPhase.Unknown,
     val message: String? = null,
+    /** What the button says that reads it again: `refresh`. */
+    val retry: String? = null,
     /** Under the message, or over the entries. */
     val detail: String? = null,
     /** Something is being done: nothing else can be pressed. */
@@ -27,6 +29,7 @@ enum class TrashPhase {
     @SerialName("loading") Loading,
     @SerialName("ready") Ready,
     @SerialName("empty") Empty,
+    @SerialName("failed") Failed,
     /** One this build does not know. */
     @SerialName("unknown") Unknown,
 }

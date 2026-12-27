@@ -17,6 +17,7 @@
  "start": {
   "state": {
    "phase": "gone",
+   "message": null,
    "views": []
   },
   "effects": []

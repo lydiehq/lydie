@@ -116,6 +116,7 @@
  "start": {
   "state": {
    "phase": "ready",
+   "message": null,
    "title": "Handbook",
    "section": "General",
    "above": [],

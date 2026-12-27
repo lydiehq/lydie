@@ -21,7 +21,7 @@ export type InboxPorts = Clock & {
 };
 export type InboxScreen = Screen<InboxState, InboxAction, InboxEffect>;
 
-const NONE: InboxNews = { items: [], unread: 0, isLoading: false };
+const NONE: InboxNews = { items: [], unread: 0, isLoading: false, error: undefined };
 
 function whatHappened(item: InboxItem, who: string): string {
   const title = item.title || "Untitled";
@@ -59,18 +59,21 @@ export function inboxScreen(ports: InboxPorts): InboxScreen {
     };
     return {
       state() {
-        const { items, unread, isLoading } = now();
+        const { items, unread, isLoading, error } = now();
         const { me, names } = context.getSnapshot();
-        const phase = items.length > 0 ? "ready" : isLoading ? "loading" : "empty";
+        const phase =
+          items.length > 0 ? "ready" : isLoading ? "loading" : error ? "failed" : "empty";
         const offer = offered();
         return {
           phase,
           message:
-            phase !== "empty"
-              ? null
-              : inbox
-                ? "Replies to you, comments on your pages and what you are assigned to show here."
-                : "The notes on this device have no comments.",
+            phase === "failed"
+              ? `Your inbox could not be read. ${error?.message}`
+              : phase !== "empty"
+                ? null
+                : inbox
+                  ? "Replies to you, comments on your pages and what you are assigned to show here."
+                  : "The notes on this device have no comments.",
           canReadAll: unread > 0,
           offer: offer && OFFERS[offer],
           items: items.map((item) => ({
@@ -84,7 +87,7 @@ export function inboxScreen(ports: InboxPorts): InboxScreen {
       },
       dispatch(action) {
         if (action.type === "readAll") {
-          inbox?.markAllRead();
+          if (now().unread > 0) inbox?.markAllRead();
           return;
         }
         if (action.type === "pressOffer") {

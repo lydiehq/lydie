@@ -105,6 +105,7 @@
  "start": {
   "state": {
    "phase": "ready",
+   "message": null,
    "title": "Owner",
    "editor": {
     "kind": "choices",

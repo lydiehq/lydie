@@ -13,6 +13,8 @@ import kotlinx.serialization.modules.SerializersModule
 @Serializable
 data class ViewOptionsState(
     val phase: LydieSheetPhase = LydieSheetPhase.Unknown,
+    /** Why there is nothing: failed. */
+    val message: String? = null,
     val title: String,
     val canGoBack: Boolean,
     val page: ViewOptionsPage? = null,

@@ -10,6 +10,7 @@ export const CollectionViewsState = named(
   "CollectionViewsState",
   z.object({
     phase: SheetPhase,
+    message: maybe(z.string()).describe("Why there is nothing: failed."),
     views: z.array(
       named(
         "CollectionViewsEntry",
@@ -44,6 +45,7 @@ export const MoveCardState = named(
   "MoveCardState",
   z.object({
     phase: SheetPhase,
+    message: maybe(z.string()).describe("Why there is nothing: failed."),
     groups: z.array(
       named(
         "MoveCardGroup",
@@ -221,6 +223,7 @@ export const ViewOptionsState = named(
   "ViewOptionsState",
   z.object({
     phase: SheetPhase,
+    message: maybe(z.string()).describe("Why there is nothing: failed."),
     title: z.string(),
     canGoBack: z.boolean(),
     page: maybe(ViewOptionsPage),

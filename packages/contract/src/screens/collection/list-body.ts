@@ -204,7 +204,12 @@ export function listBody(ports: BodyPorts, kind: "list" | "table", first: Shown)
           const { definition, canEdit } = drawn.shown;
           const row = find(action.page);
           const property = definition.properties.find((p) => p.id === action.property);
-          if (!row || !property) return;
+          // The box in front of a list's rows, or a column.
+          const drawnAs =
+            kind === "list"
+              ? drawn.list.check?.id === action.property
+              : drawn.table.columns.some((column) => column.id === action.property);
+          if (!row || !property || !drawnAs) return;
           const press = cellPress(property, !canEdit);
           if (press === "toggle") ticks.press(property, row);
           else if (press === "run") run(property, row);

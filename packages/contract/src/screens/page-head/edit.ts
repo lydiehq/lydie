@@ -181,44 +181,55 @@ export function editPropertyScreen(
 
       const act = (action: EditPropertyAction, open: Open) => {
         const { property, value } = open;
+        const editor = editorOf(open);
+        const date = editor.kind === "date" ? editor : null;
+        const list = editor.kind === "choices" ? editor : null;
         const { today } = values.asking();
         const time = hasTime(property, value);
         const ranged = Boolean(parseDateValue(value)?.end);
         switch (action.type) {
           case "search":
+            if (!list) return;
             typed = action.text;
             askPages();
             changed();
             return;
           case "toggleOther":
+            if (!list?.other) return;
             everything = !everything;
             askPages();
             changed();
             return;
           case "pickChoice":
-            pick(open, action.choice);
+            if (list?.choices.some(({ id: each }) => each === action.choice))
+              pick(open, action.choice);
             return;
           case "createChoice":
-            if (optionChoices(property, value, typed).create) pick(open, typed.trim());
+            if (list?.create) pick(open, typed.trim());
             return;
           case "pickDay": {
+            if (!date) return;
             const end = ranged ? which : "start";
             if (ranged) which = end === "start" ? "end" : "start";
             write(open, withDay(value, end, action.day, time), !ranged && !time);
             return;
           }
           case "pickToday":
+            if (!date) return;
             write(open, withDay(ranged ? null : value, "start", today, time), !time);
             return;
           case "pickEnd":
+            if (!date?.end) return;
             which = action.end;
             changed();
             return;
           case "setRanged":
+            if (!date || date.ranged === null || date.ranged === action.on) return;
             which = action.on ? "end" : "start";
             write(open, withEnd(value, action.on, today), false);
             return;
           case "typeTime": {
+            if (!date?.times.some(({ end, enabled }) => end === action.end && enabled)) return;
             const next = withTime(value, action.end, action.text);
             wrongTime = next === null;
             if (next) write(open, next, false);
@@ -226,10 +237,11 @@ export function editPropertyScreen(
             return;
           }
           case "clear":
+            if (!date?.canClear) return;
             write(open, null, true);
             return;
           case "writeText": {
-            if (action.text === fieldText(value)) return;
+            if (editor.kind !== "text" || action.text === fieldText(value)) return;
             const next = typedValue(property.type, action.text);
             if (next === undefined) send(notNumber(action.text, property.name));
             else if (next !== (value ?? null)) write(open, next, false);
@@ -240,9 +252,15 @@ export function editPropertyScreen(
       return {
         state() {
           const open = now();
-          if (open) return { phase: "ready", title: open.property.name, editor: editorOf(open) };
-          const isLoading = values.page().isLoading || values.parent().isLoading;
-          return { phase: isLoading ? "loading" : "gone", title: "", editor: null };
+          if (open)
+            return {
+              phase: "ready",
+              message: null,
+              title: open.property.name,
+              editor: editorOf(open),
+            };
+          // The property itself may be what is gone.
+          return { ...values.without(), title: "", editor: null };
         },
         dispatch(action) {
           const open = now();

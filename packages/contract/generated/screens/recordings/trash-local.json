@@ -48,6 +48,7 @@
   "state": {
    "phase": "ready",
    "message": null,
+   "retry": null,
    "detail": null,
    "busy": false,
    "canEmpty": true,

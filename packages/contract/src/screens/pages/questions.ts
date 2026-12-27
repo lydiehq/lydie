@@ -60,14 +60,18 @@ export type MoveTo = Placement & {
 };
 
 // Moves a page, and asks first when other people would see it. `onMoved` is called when it is done, not
-// when it was called off or refused.
+// when it was called off or refused; `onBusy`, around the work and not while the question stands.
 export function createMover(
   ports: PagePorts,
   send: (effect: Toast) => void,
   questions: Questions,
-): (id: string, to: MoveTo, onMoved?: () => void) => void {
+): (
+  id: string,
+  to: MoveTo,
+  on?: { onMoved?: () => void; onBusy?: (busy: boolean) => void },
+) => void {
   const fail = failed(send, "Could not move the page");
-  return (id, to, onMoved = () => {}) => {
+  return (id, to, { onMoved = () => {}, onBusy = () => {} } = {}) => {
     const { parentId, teamspaceId, ...beside } = to;
     const run = async () => {
       if (parentId === null && teamspaceId !== undefined && ports.sendToSection) {
@@ -86,16 +90,21 @@ export function createMover(
       target && ports.hosted
         ? checkMove(moveReads(ports.reads), ports.me() ?? "", [id], target)
         : Promise.resolve(null);
+    onBusy(true);
     checked
       .then((found) => {
         if (!found) return run();
         if ("refusal" in found) throw new Error(found.refusal);
         // It is looked at again when the answer is yes: access may change while the question stands.
         questions.ask({ ...found.question, confirm: "Move", destructive: false }, () => {
-          run().catch(fail);
+          onBusy(true);
+          run()
+            .catch(fail)
+            .finally(() => onBusy(false));
         });
         return undefined;
       })
-      .catch(fail);
+      .catch(fail)
+      .finally(() => onBusy(false));
   };
 }

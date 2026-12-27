@@ -3,7 +3,7 @@ import Foundation
 
 public struct InboxState: Codable, Equatable, Sendable {
     public var phase: InboxPhase
-    /// In place of the items: empty.
+    /// In place of the items: empty and failed.
     public var message: String?
     public var canReadAll: Bool
     /// Notifications, over the items: `pressOffer`.
@@ -23,6 +23,7 @@ public enum InboxPhase: String, Codable, Equatable, Sendable {
     case loading
     case ready
     case empty
+    case failed
     /// One this build does not know.
     case unknown
 

@@ -125,12 +125,12 @@ export function deleteAccountScreen(ports: DeleteAccountPorts): DeleteAccountScr
         dispatch(action) {
           switch (action.type) {
             case "retry":
-              if (asked === "offline") ask();
+              if (asked === "offline" && !context.getSnapshot().outdated) ask();
               return;
             case "deleteAccount": {
               const { password = null, code = null } = action;
-              const { account } = context.getSnapshot();
-              if (pending || !account || typeof asked === "string") return;
+              const { account, outdated } = context.getSnapshot();
+              if (pending || outdated || !account || typeof asked === "string") return;
               if ((asked.by === "password" && !password) || (account.twoFactor && !code?.trim()))
                 return;
               questions.ask(
@@ -145,7 +145,7 @@ export function deleteAccountScreen(ports: DeleteAccountPorts): DeleteAccountScr
               return;
             }
             case "update":
-              send({ type: "openStore" });
+              if (context.getSnapshot().outdated) send({ type: "openStore" });
               return;
             case "answer":
               questions.answer(action.ask, action.yes);

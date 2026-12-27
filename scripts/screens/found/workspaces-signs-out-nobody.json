@@ -1,0 +1,50 @@
+{
+  "name": "signs-out-nobody",
+  "about": "signs out again when nobody is signed in",
+  "screen": "workspaces",
+  "open": "",
+  "context": {
+    "account": {
+      "status": "signed-in",
+      "id": "u1",
+      "email": "ada@example.com"
+    },
+    "open": null,
+    "sync": null,
+    "outdated": false,
+    "refused": [],
+    "kept": []
+  },
+  "server": {
+    "workspaces": [
+      {
+        "id": "w1",
+        "name": "Acme"
+      },
+      {
+        "id": "w2",
+        "name": "Home"
+      }
+    ]
+  },
+  "seed": [],
+  "steps": [
+    {
+      "do": "dispatch",
+      "action": {
+        "type": "signOut"
+      }
+    },
+    {
+      "do": "dispatch",
+      "action": {
+        "type": "signOut"
+      }
+    }
+  ],
+  "ending": "rest",
+  "broke": {
+    "rule": "refuses",
+    "detail": "signs out again when nobody is signed in"
+  }
+}

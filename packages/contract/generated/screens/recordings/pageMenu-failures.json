@@ -30,6 +30,7 @@
  "start": {
   "state": {
    "phase": "ready",
+   "message": null,
    "title": "Trip",
    "section": null,
    "above": [],

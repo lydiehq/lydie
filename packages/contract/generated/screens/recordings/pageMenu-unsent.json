@@ -92,6 +92,7 @@
  "start": {
   "state": {
    "phase": "ready",
+   "message": null,
    "title": "Diary",
    "section": "Private",
    "above": [],

@@ -12,8 +12,8 @@ export const act = <T extends string, S extends z.ZodRawShape>(type: T, shape: S
 export const HapticStyle = named("HapticStyle", z.enum(["selection", "light", "success"]));
 export const ToastStyle = named("ToastStyle", z.enum(["info", "success", "error"]));
 
-// Gone: what a sheet is about is no longer there.
-export const SheetPhase = named("SheetPhase", z.enum(["loading", "ready", "gone"]));
+// Gone: what a sheet is about is no longer there. Failed: it could not be read, so nobody knows.
+export const SheetPhase = named("SheetPhase", z.enum(["loading", "ready", "gone", "failed"]));
 export const StepBy = named("Step", z.enum(["up", "down"]));
 
 export const haptic = act("haptic", { style: HapticStyle });

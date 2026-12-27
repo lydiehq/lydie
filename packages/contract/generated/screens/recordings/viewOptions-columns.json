@@ -153,6 +153,7 @@
  "start": {
   "state": {
    "phase": "ready",
+   "message": null,
    "title": "View options",
    "canGoBack": false,
    "page": {

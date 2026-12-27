@@ -8,7 +8,7 @@ public struct CommentsState: Codable, Equatable, Sendable {
     /// Null: this person may not comment.
     public var compose: CommentsField?
     public var threads: [CommentsThread]
-    /// Where there are none.
+    /// Where there are none, or they could not be read.
     public var message: String?
     public var resolved: CommentsResolved?
 

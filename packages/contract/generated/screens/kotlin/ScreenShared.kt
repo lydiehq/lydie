@@ -221,6 +221,7 @@ enum class LydieSheetPhase {
     @SerialName("loading") Loading,
     @SerialName("ready") Ready,
     @SerialName("gone") Gone,
+    @SerialName("failed") Failed,
     /** One this build does not know. */
     @SerialName("unknown") Unknown,
 }

@@ -3,10 +3,13 @@ import Foundation
 
 public struct CollectionViewsState: Codable, Equatable, Sendable {
     public var phase: LydieSheetPhase
+    /// Why there is nothing: failed.
+    public var message: String?
     public var views: [CollectionViewsEntry]
 
-    public init(phase: LydieSheetPhase, views: [CollectionViewsEntry]) {
+    public init(phase: LydieSheetPhase, message: String? = nil, views: [CollectionViewsEntry]) {
         self.phase = phase
+        self.message = message
         self.views = views
     }
 }

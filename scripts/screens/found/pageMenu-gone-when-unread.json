@@ -1,0 +1,43 @@
+{
+  "name": "gone-when-unread",
+  "about": "a page that cannot be read is called gone, which closes it",
+  "screen": "pageMenu",
+  "open": "00000000-0000-7000-8000-000000000101",
+  "context": {
+    "me": null,
+    "hosted": false,
+    "webUrl": null
+  },
+  "seed": [
+    {
+      "operation": "doc.create",
+      "input": {
+        "workspaceId": "00000000-0000-7000-8000-000000000001",
+        "id": "00000000-0000-7000-8000-000000000100",
+        "title": "Trip",
+        "parentId": null
+      }
+    },
+    {
+      "operation": "doc.create",
+      "input": {
+        "workspaceId": "00000000-0000-7000-8000-000000000001",
+        "id": "00000000-0000-7000-8000-000000000101",
+        "title": "Packing",
+        "parentId": "00000000-0000-7000-8000-000000000100"
+      }
+    }
+  ],
+  "steps": [
+    {
+      "do": "fail",
+      "what": "pages",
+      "message": "Broken"
+    }
+  ],
+  "ending": "rest",
+  "broke": {
+    "rule": "says failures",
+    "detail": "a page that cannot be read is called gone, which closes it"
+  }
+}

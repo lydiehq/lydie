@@ -56,7 +56,7 @@ import type {
   ViewOptionsPage,
   ViewOptionsState,
 } from "./contract.ts";
-import { sheetSource } from "./open.ts";
+import { isOpenSheet, sheetSource } from "./open.ts";
 import type { OpenSheet, SheetPorts } from "./open.ts";
 
 // `property`: from the head of its column, to begin with that one.
@@ -118,7 +118,7 @@ export function viewOptionsScreen(
 
       const now = (): OpenSheet | null => {
         const open = source.now();
-        return typeof open === "string" ? null : open;
+        return isOpenSheet(open) ? open : null;
       };
       const ask = () => {
         const open = now();
@@ -204,9 +204,12 @@ export function viewOptionsScreen(
         const shown = entries.filter((entry) => entry.shown).map((entry) => entry.key);
         return { groupBy, property, entries, shown };
       };
+      const groupAt = (open: OpenSheet, id: string) =>
+        grouping(open).entries.find(({ key }) => sectionId(key) === id)?.key;
       const setGroups = (make: (shown: GroupKey[], groupBy: GroupBy) => GroupKey[] | null) => {
         const open = now();
         if (!open) return;
+        if (place.kind !== "grouping") return;
         const { groupBy, shown } = grouping(open);
         const order = groupBy && make(shown, groupBy);
         if (groupBy && order) change({ groupBy: withOrder(groupBy, order) });
@@ -395,27 +398,38 @@ export function viewOptionsScreen(
         const { definition, view } = open;
         const { filter, sorts, groupBy } = view.config;
         const named = (id: string | undefined) => definition.properties.find((p) => p.id === id);
+        const { kind } = place;
+        const drawn = kind === "condition" ? pageOf(open) : null;
+        const condition = drawn?.kind === "condition" ? drawn : null;
+        const columnAt = (id: string) => {
+          const columns = kind === "columns" ? allColumns(definition, view) : [];
+          return { columns, at: columns.findIndex(({ property }) => property.id === id) };
+        };
         switch (action.type) {
           case "goBack":
             if (place.kind !== first.kind) go(first);
             return;
           case "addFilter":
-            go({ kind: "pickFilter" });
+            if (kind === "all" && takesEntry(filter, definition.properties[0]?.id ?? ""))
+              go({ kind: "pickFilter" });
             return;
           case "addSort":
-            go({ kind: "pickSort" });
+            if (kind === "all") go({ kind: "pickSort" });
             return;
           case "openColumns":
-            go({ kind: "columns" });
+            if (kind === "all" && (isListed(view) || view.type === "calendar"))
+              go({ kind: "columns" });
             return;
           case "openGrouping":
-            go({ kind: "grouping" });
+            if (kind === "all" && isListed(view)) go({ kind: "grouping" });
             return;
           case "pickProperty": {
+            const page = pageOf(open);
             const property = named(action.property);
-            if (!property) return;
-            if (place.kind === "pickFilter") openCondition(open, property, -1);
-            else if (place.kind === "pickSort") {
+            if (!property || page.kind !== "properties") return;
+            if (!page.properties.some(({ id }) => id === property.id)) return;
+            if (kind === "pickFilter") openCondition(open, property, -1);
+            else {
               sortBy(open, property.id, "asc");
               go(first);
             }
@@ -424,15 +438,17 @@ export function viewOptionsScreen(
           case "openFilter": {
             const entry = filterEntries(filter)[action.index];
             const property = entry?.type === "condition" ? named(entry.propertyId) : undefined;
-            if (property) openCondition(open, property, action.index);
+            if (kind === "all" && property) openCondition(open, property, action.index);
             return;
           }
           case "removeFilter":
-            change({ filter: withEntry(filter, action.index, null) });
+            if (kind === "all" && filterEntries(filter)[action.index])
+              change({ filter: withEntry(filter, action.index, null) });
             return;
           case "filterProperty": {
             const property = named(head);
-            if (property)
+            const page = pageOf(open);
+            if (property && page.kind === "property" && page.filter)
               openCondition(
                 open,
                 property,
@@ -444,24 +460,29 @@ export function viewOptionsScreen(
           }
           case "turnSort": {
             const sort = sorts.find((each) => each.propertyId === action.property);
-            if (sort) sortBy(open, action.property, sort.direction === "asc" ? "desc" : "asc");
+            if (kind === "all" && sort)
+              sortBy(open, action.property, sort.direction === "asc" ? "desc" : "asc");
             return;
           }
           case "removeSort":
-            unsort(open, action.property);
+            if (kind === "all") unsort(open, action.property);
             return;
           case "sortProperty": {
-            if (head === undefined) return;
+            const property = kind === "property" ? named(head) : undefined;
+            if (head === undefined || !property || !sortable(property.type)) return;
             const sort = sorts.find((each) => each.propertyId === head);
             if (sort?.direction === action.direction) unsort(open, head);
             else sortBy(open, head, action.direction);
             return;
           }
           case "pickOperator":
+            if (!condition?.operators.some(({ id }) => id === action.operator)) return;
             setCondition({ op: action.operator as FilterOp });
             return;
           case "pickValue": {
-            if (place.kind !== "condition") return;
+            const { value: field } = condition ?? {};
+            if (place.kind !== "condition" || field?.kind !== "choices") return;
+            if (!field.choices.some(({ id }) => id === action.value)) return;
             const value = JSON.parse(action.value) as FilterScalar;
             const kind = filterKind(named(place.propertyId)?.type ?? "text");
             const many = kind === "options" || kind === "people";
@@ -469,63 +490,71 @@ export function viewOptionsScreen(
             return;
           }
           case "pickDay":
+            if (condition?.value.kind !== "choices" || !condition.value.day) return;
             setCondition({ values: [action.day] });
             return;
           case "typeValue": {
-            if (place.kind !== "condition") return;
+            if (place.kind !== "condition" || condition?.value.kind !== "text") return;
             const isNumber = filterKind(named(place.propertyId)?.type ?? "text") === "number";
             const value = isNumber ? parseNumberInput(action.text) : action.text.trim();
             setCondition({ values: value === null || value === "" ? [] : [value] });
             return;
           }
           case "removeCondition":
-            if (place.kind !== "condition") return;
-            if (place.written) change({ filter: withEntry(filter, place.index, null) });
+            if (place.kind !== "condition" || !place.written) return;
+            change({ filter: withEntry(filter, place.index, null) });
             go(first);
             return;
-          case "showColumn":
-            change({
-              columns: withColumn(allColumns(definition, view), action.property, {
-                visible: action.shown,
-              }),
-            });
+          case "showColumn": {
+            const { columns, at } = columnAt(action.property);
+            const type = columns[at]?.property.type;
+            if (type === undefined || type === "title") return;
+            change({ columns: withColumn(columns, action.property, { visible: action.shown }) });
             return;
+          }
           case "stepColumn": {
-            const columns = allColumns(definition, view);
-            const at = columns.findIndex(({ property }) => property.id === action.property);
+            const { columns, at } = columnAt(action.property);
             const over = columns[at - 1]?.property;
-            if (at === -1 || (action.by === "up" && (!over || over.type === "title"))) return;
+            if (at === -1 || columns[at]!.property.type === "title") return;
+            const isEnd =
+              action.by === "up" ? !over || over.type === "title" : at === columns.length - 1;
+            if (isEnd) return;
             const before = action.by === "up" ? over : columns[at + 2]?.property;
             change({ columns: movedColumns(columns, action.property, before?.id ?? null) });
             return;
           }
           case "groupBy": {
             const propertyId = action.property ?? null;
-            if (propertyId === (groupBy?.propertyId ?? null)) return;
+            const by = propertyId === null ? undefined : named(propertyId);
+            if (kind !== "grouping" || propertyId === (groupBy?.propertyId ?? null)) return;
+            if (propertyId === null ? view.type === "board" : !by || !canGroupBy(by)) return;
             change({ groupBy: propertyId === null ? null : { propertyId, direction: "asc" } });
             return;
           }
           // Other groups: an order of the old ones would hide them all.
           case "pickBucket":
-            if (groupBy)
+            if (kind === "grouping" && groupBy && isDateGrouping(named(groupBy.propertyId)))
               change({ groupBy: { ...withOrder(groupBy, null), dateBucket: action.bucket } });
             return;
           case "pickDirection":
-            if (groupBy)
+            if (kind === "grouping" && groupBy)
               change({ groupBy: { ...withOrder(groupBy, null), direction: action.direction } });
             return;
           case "toggleEmpty":
-            if (groupBy) change({ groupBy: { ...groupBy, hideEmpty: !groupBy.hideEmpty } });
+            if (kind === "grouping" && groupBy)
+              change({ groupBy: { ...groupBy, hideEmpty: !groupBy.hideEmpty } });
             return;
           case "showGroup": {
-            const key = JSON.parse(action.group) as GroupKey;
+            const key = groupAt(open, action.group);
+            if (key === undefined) return;
             setGroups((shown) =>
               !action.shown && shown.length === 1 ? null : showGroup(shown, key, action.shown),
             );
             return;
           }
           case "stepGroup": {
-            const key = JSON.parse(action.group) as GroupKey;
+            const key = groupAt(open, action.group);
+            if (key === undefined) return;
             const isUp = action.by === "up";
             setGroups((shown) => {
               const beside = shown[shown.indexOf(key) + (isUp ? -1 : 1)];
@@ -547,15 +576,15 @@ export function viewOptionsScreen(
               });
             return;
           case "resetView":
-            change(null);
+            if (open.edited) change(null);
         }
       };
 
       return {
         state() {
           const open = source.now();
-          if (typeof open === "string")
-            return { phase: open, title: TITLES.all, canGoBack: false, page: null, edited: null };
+          if (!isOpenSheet(open))
+            return { ...open, title: TITLES.all, canGoBack: false, page: null, edited: null };
           const id =
             place.kind === "condition" ? place.propertyId : place.kind === "property" ? head : null;
           const named = open.definition.properties.find((p) => p.id === id)?.name;
@@ -565,6 +594,7 @@ export function viewOptionsScreen(
               : TITLES[place.kind];
           return {
             phase: "ready",
+            message: null,
             title,
             canGoBack: place.kind !== first.kind,
             page: pageOf(open),

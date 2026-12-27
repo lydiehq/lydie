@@ -13,6 +13,8 @@ import kotlinx.serialization.modules.SerializersModule
 @Serializable
 data class MoveCardState(
     val phase: LydieSheetPhase = LydieSheetPhase.Unknown,
+    /** Why there is nothing: failed. */
+    val message: String? = null,
     val groups: kotlin.collections.List<MoveCardGroup>,
 )
 

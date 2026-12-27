@@ -79,12 +79,14 @@ export function signInScreen(ports: SignInPorts): SignInScreen {
       dispatch(action) {
         switch (action.type) {
           case "useProvider":
+            if (step !== "password" || !providers.includes(action.provider)) return;
             run(action.provider, () => ports.provider(action.provider));
             return;
           case "signIn": {
             const { password } = action;
             const email = action.email.trim();
-            if (email && password) run("form", () => ports.signIn({ email, password }));
+            if (step === "password" && email && password)
+              run("form", () => ports.signIn({ email, password }));
             return;
           }
           case "verify": {
@@ -102,7 +104,7 @@ export function signInScreen(ports: SignInPorts): SignInScreen {
             changed();
             return;
           case "update":
-            send({ type: "openStore" });
+            if (outdated.getSnapshot() && step === "password") send({ type: "openStore" });
         }
       },
       connect: () => outdated.subscribe(changed),

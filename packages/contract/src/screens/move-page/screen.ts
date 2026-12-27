@@ -34,6 +34,8 @@ export function movePageScreen(id: string, ports: MovePagePorts): MovePageScreen
     if (hosted && me !== null) tree.signedInAs(me);
 
     let text = "";
+    // A second tap while a move is on its way would make two.
+    let moving = false;
     let found: Found | null = null;
     let searching = new AbortController();
 
@@ -54,13 +56,27 @@ export function movePageScreen(id: string, ports: MovePagePorts): MovePageScreen
     };
     // `teamspaceId`: with the top level, of which section.
     const pick = (parentId: string | null, teamspaceId?: string | null) => {
-      const now = page();
+      if (moving) return;
+      const read = asker.ask("page", { id });
+      const now = read.data[0]?.document;
       const stays = teamspaceId === undefined || isInSection(teamspaceId);
+      // Not known yet where it is.
+      if (read.isLoading) return;
       if (!now || (now.parentId === parentId && stays)) {
         send({ type: "close" });
         return;
       }
-      move(id, { parentId, ...(stays ? {} : { teamspaceId }) }, () => send({ type: "close" }));
+      move(
+        id,
+        { parentId, ...(stays ? {} : { teamspaceId }) },
+        {
+          onMoved: () => send({ type: "close" }),
+          onBusy(busy) {
+            moving = busy;
+            changed();
+          },
+        },
+      );
     };
 
     // Not into the page itself, what is in it, or a sheet and its rows.
@@ -99,7 +115,15 @@ export function movePageScreen(id: string, ports: MovePagePorts): MovePageScreen
       const isTop = page()?.parentId === null;
       const sections: MovePageSection[] = hosted
         ? []
-        : [{ id: ALONE, title: null, collapsed: false, top: top(isTop), entries: [] }];
+        : [
+            {
+              id: ALONE,
+              title: null,
+              collapsed: false,
+              top: top(isTop),
+              entries: [],
+            },
+          ];
       for (const item of items) {
         if (item.kind === "section") {
           const { key, title, collapsed, teamspaceId } = item.section;
@@ -133,16 +157,35 @@ export function movePageScreen(id: string, ports: MovePagePorts): MovePageScreen
       return sections;
     };
 
+    const sections = () => (text ? [] : sectionsOf(tree.getSnapshot().items));
+    const entry = (page: string) =>
+      sections()
+        .flatMap(({ entries }) => entries)
+        .find(
+          (each): each is Extract<typeof each, { kind: "page" }> =>
+            each.kind === "page" && each.id === page,
+        );
+    const hits = () => (text ? (found?.pages.filter((each) => !isRefused(each)) ?? []) : []);
+
     return {
       state() {
-        const { items } = tree.getSnapshot();
-        const hits = text ? (found?.pages.filter((each) => !isRefused(each)) ?? []) : [];
+        const { isLoading, error } = tree.getSnapshot();
+        const phase = isLoading ? "loading" : error && sections().length === 0 ? "failed" : "ready";
+        const shown = hits();
         const now = text && found?.text === text ? found : null;
         return {
+          phase,
+          moving,
           search: text,
-          sections: text ? [] : sectionsOf(items),
-          found: hits.map(hitOf),
-          message: now?.failed ?? (now && hits.length === 0 ? `No pages match “${text}”` : null),
+          sections: sections(),
+          found: shown.map(hitOf),
+          message:
+            now?.failed ??
+            (now && shown.length === 0
+              ? `No pages match “${text}”`
+              : phase === "failed" && !text
+                ? `Your pages could not be read. ${error?.message}`
+                : null),
           retry: now?.failed ? RETRY : null,
         };
       },
@@ -157,25 +200,33 @@ export function movePageScreen(id: string, ports: MovePagePorts): MovePageScreen
             if (found?.failed) search();
             return;
           case "toggleSection":
-            tree.toggleSection(action.section);
+            if (sections().some(({ id: key, title }) => key === action.section && title !== null))
+              tree.toggleSection(action.section);
             return;
           case "togglePage":
-            tree.toggle(action.page);
+            if (entry(action.page)?.expanded != null) tree.toggle(action.page);
             return;
           case "showMore": {
+            if (text) return;
             const more = tree.getSnapshot().items.find((item) => item.key === action.entry);
             if (more?.kind === "more") tree.showMore(more.level);
             return;
           }
-          case "pickPage":
-            pick(action.page);
+          case "pickPage": {
+            const offered = text
+              ? hits().some((page) => page.id === action.page)
+              : entry(action.page)?.disabled === false;
+            if (offered) pick(action.page);
             return;
+          }
           case "pickTop": {
+            if (!sections().some(({ id: key, top }) => key === action.section && top !== null))
+              return;
             const section = tree
               .getSnapshot()
               .items.find((item) => item.kind === "section" && item.section.key === action.section);
             if (section?.kind === "section") pick(null, section.section.teamspaceId);
-            else if (!hosted) pick(null);
+            else pick(null);
             return;
           }
           case "answer":

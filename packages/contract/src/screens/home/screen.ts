@@ -112,6 +112,13 @@ export function homeScreen(ports: HomePorts): HomeScreen {
       changed();
     };
 
+    // Sections of a workspace that is still on its way, or cannot be read, would all say they are empty.
+    const isBare = () => {
+      const { rows, error } = tree.getSnapshot();
+      const isSyncing = context.getSnapshot().sync?.awaitingFirstSync ?? false;
+      return rows.length === 0 && (isSyncing || error !== undefined);
+    };
+
     // A second tap while the first page is being made would make two.
     let making = false;
     const newPage = (section: string | null) => {
@@ -123,7 +130,7 @@ export function homeScreen(ports: HomePorts): HomeScreen {
           : found?.kind === "section"
             ? found.section.teamspaceId
             : undefined;
-      if (making || teamspaceId === undefined) return;
+      if (making || teamspaceId === undefined || (section !== null && isBare())) return;
       making = true;
       send({ type: "haptic", style: "selection" });
       newPageInSection(ports, teamspaceId)
@@ -136,13 +143,25 @@ export function homeScreen(ports: HomePorts): HomeScreen {
         });
     };
 
+    const shows = (id: string) =>
+      tree
+        .getSnapshot()
+        .items.some((item) =>
+          item.kind === "jump"
+            ? item.rows.some((row) => row.id === id)
+            : item.kind === "page" && item.row.id === id,
+        );
+
     // Someone who may only read a page does not say where it goes.
+    const fails = failed(send, "Could not move the page");
     const mayMove = async (id: string) =>
       !hosted || !onlyReads((await reads.once("access", { id }))[0]?.level);
 
     const drop = ({ page, section, parent, before, after }: Dropped) => {
-      const from = rowIn(tree.getSnapshot().items, page);
-      if (!from) return;
+      const { items } = tree.getSnapshot();
+      const from = rowIn(items, page);
+      const into = parent ? rowIn(items, parent) : null;
+      if (!from || (parent && (!into || into.row.sheet))) return;
       const parentId = parent ?? null;
       const target = tree
         .getSnapshot()
@@ -159,19 +178,16 @@ export function homeScreen(ports: HomePorts): HomeScreen {
           ...(teamspaceId === undefined ? {} : { teamspaceId }),
         },
         // To see it where it went.
-        () => openInTree(tree, parentId),
+        { onMoved: () => openInTree(tree, parentId) },
       );
     };
 
     return {
       state() {
-        const { items, rows, isLoading, error } = tree.getSnapshot();
+        const { items, isLoading, error } = tree.getSnapshot();
         const { canSwitch, unread, sync } = context.getSnapshot();
         const isSyncing = sync?.awaitingFirstSync ?? false;
-        // Sections of a workspace that is still on its way would all say they are empty.
-        // So would those of one that cannot be read.
-        const none = rows.length === 0 && (isSyncing || error !== undefined);
-        const sections = none ? [] : sectionsOf(items, entry);
+        const sections = isBare() ? [] : sectionsOf(items, entry);
         const bare = sections.length === 0;
         const phase = isLoading
           ? "loading"
@@ -213,9 +229,15 @@ export function homeScreen(ports: HomePorts): HomeScreen {
       },
       dispatch(action) {
         switch (action.type) {
-          case "toggleSection":
-            tree.toggleSection(action.section);
+          case "toggleSection": {
+            const { items } = tree.getSnapshot();
+            if (
+              !isBare() &&
+              items.some((item) => item.kind === "section" && item.section.key === action.section)
+            )
+              tree.toggleSection(action.section);
             return;
+          }
           case "togglePage":
             if (rowIn(tree.getSnapshot().items, action.page)?.row.expandable)
               tree.toggle(action.page);
@@ -226,20 +248,22 @@ export function homeScreen(ports: HomePorts): HomeScreen {
             return;
           }
           case "pressPage":
-            send({ type: "preparePage", page: action.page });
+            if (shows(action.page)) send({ type: "preparePage", page: action.page });
             return;
           case "openPage":
-            send({ type: "openPage", page: action.page, isNew: false });
+            if (shows(action.page)) send({ type: "openPage", page: action.page, isNew: false });
             return;
           case "newPage":
             newPage(action.section ?? null);
             return;
           case "dropPage":
-            void mayMove(action.page).then((may) => may && drop(action));
+            if (isBare()) return;
+            mayMove(action.page).then((may) => may && drop(action), fails);
             return;
           case "stepPage": {
+            if (isBare()) return;
             const to = stepMove(tree.getSnapshot().items, action.page, action.by === "up" ? -1 : 1);
-            if (to) void mayMove(action.page).then((may) => may && move(action.page, to));
+            if (to) mayMove(action.page).then((may) => may && move(action.page, to), fails);
             return;
           }
           case "answer":
@@ -250,8 +274,12 @@ export function homeScreen(ports: HomePorts): HomeScreen {
             if (notice) send({ type: "openWorkspaces" });
             return;
           case "openInbox":
-          case "openTrash":
+            if (context.getSnapshot().unread !== null) send({ type: action.type });
+            return;
           case "openWorkspaces":
+            if (context.getSnapshot().canSwitch) send({ type: action.type });
+            return;
+          case "openTrash":
             send({ type: action.type });
         }
       },

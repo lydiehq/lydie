@@ -3,10 +3,13 @@ import Foundation
 
 public struct MoveCardState: Codable, Equatable, Sendable {
     public var phase: LydieSheetPhase
+    /// Why there is nothing: failed.
+    public var message: String?
     public var groups: [MoveCardGroup]
 
-    public init(phase: LydieSheetPhase, groups: [MoveCardGroup]) {
+    public init(phase: LydieSheetPhase, message: String? = nil, groups: [MoveCardGroup]) {
         self.phase = phase
+        self.message = message
         self.groups = groups
     }
 }

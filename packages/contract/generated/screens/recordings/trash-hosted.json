@@ -216,6 +216,7 @@
   "state": {
    "phase": "ready",
    "message": null,
+   "retry": null,
    "detail": "Pages in the trash are deleted forever after 30 days.",
    "busy": false,
    "canEmpty": false,

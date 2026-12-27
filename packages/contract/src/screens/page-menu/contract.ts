@@ -17,9 +17,10 @@ export type PageAction = z.output<typeof PageAction>;
 export const PageMenuState = named(
   "PageMenuState",
   z.object({
-    phase: named("PageMenuPhase", z.enum(["loading", "ready", "gone"])).describe(
-      "Loading until it is known what this person may do. Gone: in the trash, or not here.",
+    phase: named("PageMenuPhase", z.enum(["loading", "ready", "gone", "failed"])).describe(
+      "Loading until it is known what this person may do; an action chosen meanwhile is done all the same. Gone: in the trash, or not here.",
     ),
+    message: maybe(z.string()).describe("Why nothing is offered: failed."),
     title: z.string(),
     section: maybe(z.string()).describe(
       "The section the page stands in; null where there are none.",

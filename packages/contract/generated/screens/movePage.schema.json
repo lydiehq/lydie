@@ -24,6 +24,14 @@
     "MovePageState": {
       "type": "object",
       "properties": {
+        "phase": {
+          "description": "Of the places. What is searched for has `message` and `retry`.",
+          "$ref": "#/$defs/MovePagePhase"
+        },
+        "moving": {
+          "type": "boolean",
+          "description": "A move is on its way: nothing else is picked meanwhile."
+        },
         "search": {
           "type": "string"
         },
@@ -42,7 +50,7 @@
         },
         "message": {
           "default": null,
-          "description": "In place of what is found.",
+          "description": "In place of the places or of what is found.",
           "type": [
             "string",
             "null"
@@ -58,6 +66,8 @@
         }
       },
       "required": [
+        "phase",
+        "moving",
         "search",
         "sections",
         "found",
@@ -65,6 +75,14 @@
         "retry"
       ],
       "additionalProperties": false
+    },
+    "MovePagePhase": {
+      "type": "string",
+      "enum": [
+        "loading",
+        "ready",
+        "failed"
+      ]
     },
     "MovePageSection": {
       "type": "object",

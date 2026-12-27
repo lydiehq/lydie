@@ -115,7 +115,7 @@ function inFull(script: Script | WrittenScript): Script {
 // No list says the same thing's id over and over: what a repeated entry refers to has a short key
 // (README.md, "What crosses the boundary").
 const MOST = 4;
-function saidOften(state: unknown): string[] {
+export function saidOften(state: unknown): string[] {
   const counts = new Map<string, number>();
   for (const [id] of JSON.stringify(state).matchAll(/[0-9a-f]{8}-[0-9a-f-]{27}/g))
     counts.set(id, (counts.get(id) ?? 0) + 1);

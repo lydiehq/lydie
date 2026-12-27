@@ -92,7 +92,25 @@ async function answered(live: OpenQuery<unknown>): Promise<string> {
   return live.state.error?.message ?? JSON.stringify(live.state.data);
 }
 
-export async function openHarness(script: Omit<Script, "steps">): Promise<Harness> {
+// What random play (fuzz/) looks at besides the State.
+export type Watch = {
+  // Questions to the store, and what was asked to be written or of the server, so far.
+  asked: number;
+  attempts: number;
+  // Of those, the ones that were refused, each as it was said.
+  refusals: string[];
+  // Timers and subscriptions the screen has, and those of the tree under it, until `leaveTree`.
+  held(): number;
+  leaveTree(): void;
+  context(): Record<string, unknown>;
+  rows(sql: string): Promise<Record<string, unknown>[]>;
+  // The screen again, over the same store.
+  again(): Promise<Harness["screen"]>;
+};
+
+export async function openHarness(
+  script: Omit<Script, "steps">,
+): Promise<Harness & { watch: Watch }> {
   const dir = mkdtempSync(join(tmpdir(), "lydie-screens-"));
   const store = await openNodeStore({ path: join(dir, "workspace.sqlite") });
   const uuid = counted("9000");
@@ -138,7 +156,10 @@ export async function openHarness(script: Omit<Script, "steps">): Promise<Harnes
     if (operation === "sync") await execute(operation, input);
 
   const watched = new Map<string, Watched>();
-  const listeners = new Set<() => void>();
+  // By subscription and not by listener: one can follow several queries.
+  const listeners = new Set<{ tell: () => void }>();
+  const seen = { asked: 0, attempts: 0, refusals: [] as string[] };
+  let reading = 0;
   const gates = new Map<Gate, { error: Error | null; known: Map<string, LiveRows<unknown>> }>();
   const closing: (() => void)[] = [];
   let release = () => {};
@@ -148,7 +169,10 @@ export async function openHarness(script: Omit<Script, "steps">): Promise<Harnes
 
   function entry<T>(key: string, gate: Gate, again: () => OpenQuery<T>): LiveEntry<LiveRows<T>> {
     let found = watched.get(key);
-    if (!found) watched.set(key, (found = { live: again(), again, gate }));
+    if (!found) {
+      seen.asked++;
+      watched.set(key, (found = { live: again(), again, gate }));
+    }
     const { live } = found;
     return {
       getSnapshot() {
@@ -166,10 +190,11 @@ export async function openHarness(script: Omit<Script, "steps">): Promise<Harnes
           if (!gates.has(gate)) listener();
         };
         const off = live.subscribe(tell);
-        listeners.add(listener);
+        const own = { tell: listener };
+        listeners.add(own);
         return () => {
           off();
-          listeners.delete(listener);
+          listeners.delete(own);
         };
       },
     };
@@ -177,6 +202,17 @@ export async function openHarness(script: Omit<Script, "steps">): Promise<Harnes
 
   // Does something of the screen's when its gate lets it.
   async function gated<T>(gate: Gate, run: () => Promise<T>): Promise<T> {
+    if (gate === "writes" || gate === "server") {
+      seen.attempts++;
+      return passed(gate, run).catch((error: unknown) => {
+        seen.refusals.push(error instanceof Error ? error.message : String(error));
+        throw error;
+      });
+    }
+    seen.asked++;
+    return passed(gate, run);
+  }
+  async function passed<T>(gate: Gate, run: () => Promise<T>): Promise<T> {
     const shut = gates.get(gate);
     if (shut?.error) throw shut.error;
     if (shut) {
@@ -200,6 +236,8 @@ export async function openHarness(script: Omit<Script, "steps">): Promise<Harnes
 
   let context = script.context;
   const contextListeners = new Set<() => void>();
+  // The harness's own.
+  const followingView = new Set<() => void>();
   // The same object while the context is.
   function contextAs<T>(make: (from: Record<string, unknown>) => T): LiveEntry<T> {
     let of = context;
@@ -224,27 +262,32 @@ export async function openHarness(script: Omit<Script, "steps">): Promise<Harnes
   };
   const newId = counted("a000");
 
-  const reading = pageReads(store, WORKSPACE);
+  const stored = pageReads(store, WORKSPACE);
   const reads: PageReads = {
     live(name, ask) {
-      const read = entry(`${name} ${JSON.stringify(ask)}`, "pages", () => reading.live(name, ask));
+      const read = entry(`${name} ${JSON.stringify(ask)}`, "pages", () => stored.live(name, ask));
+      let isOpen = true;
+      reading++;
       return {
         get state() {
           return read.getSnapshot();
         },
         subscribe: read.subscribe,
-        close() {},
+        close() {
+          if (isOpen) reading--;
+          isOpen = false;
+        },
       };
     },
-    once: (name, ask) => gated("pages", () => reading.once(name, ask)),
+    once: (name, ask) => gated("pages", () => stored.once(name, ask)),
   };
 
   const setContext = (next: Record<string, unknown>) => {
     context = { ...context, ...next };
-    for (const listener of [...contextListeners]) listener();
+    for (const listener of [...contextListeners, ...followingView]) listener();
   };
 
-  const screen =
+  const open = async (): Promise<Harness["screen"]> =>
     openAccountScreen({
       script,
       gated,
@@ -252,6 +295,7 @@ export async function openHarness(script: Omit<Script, "steps">): Promise<Harnes
       set: setContext,
       context: contextAs,
     }) ?? (await openScreen());
+  const screen = await open();
   async function openScreen(): Promise<Harness["screen"]> {
     const { open, screen: name } = script;
     if (name === "collection")
@@ -381,7 +425,7 @@ export async function openHarness(script: Omit<Script, "steps">): Promise<Harnes
         const tell = () => {
           for (const listener of [...listeners]) listener();
         };
-        contextListeners.add(() => {
+        followingView.add(() => {
           // The editor finds none of the passages any more.
           if (given().unplaced)
             void store.query(queries.threads(id)).then((rows) => {
@@ -435,23 +479,44 @@ export async function openHarness(script: Omit<Script, "steps">): Promise<Harnes
   }
 
   // Whether every open query has what it would answer now.
+  let behind = "";
   async function current(): Promise<boolean> {
-    for (const { live, again } of [...watched.values()]) {
+    for (const [key, { live, again }] of [...watched]) {
       const fresh = again();
       const [now, asked] = [await answered(live), await answered(fresh)];
       await fresh.close();
-      if (now !== asked) return false;
+      if (now !== asked) {
+        behind = key;
+        return false;
+      }
     }
     return true;
   }
 
-  const harness: Harness = {
+  const harness: Harness & { watch: Watch } = {
     screen,
+    watch: {
+      get asked() {
+        return seen.asked;
+      },
+      get attempts() {
+        return seen.attempts;
+      },
+      refusals: seen.refusals,
+      held: () => listeners.size + contextListeners.size + timers.size + reading,
+      leaveTree() {
+        for (const leave of closing.splice(0)) leave();
+      },
+      context: () => context,
+      rows: (sql) => store.db.getAll(sql, []),
+      again: open,
+    },
     async quiet() {
       const deadline = Date.now() + PATIENCE_MS;
       let still = 0;
       while (still < 2) {
-        if (Date.now() > deadline) throw new Error(`${script.name} did not come to rest`);
+        if (Date.now() > deadline)
+          throw new Error(`${script.name} did not come to rest: ${behind}`);
         const queriesBefore = watched.size;
         await pause();
         const rests = running === 0 && (await current());
@@ -490,13 +555,13 @@ export async function openHarness(script: Omit<Script, "steps">): Promise<Harnes
               release = resolve;
             });
           if (step.what !== "writes" && step.what !== "server")
-            for (const listener of [...listeners]) listener();
+            for (const { tell } of [...listeners]) tell();
           return;
         }
         case "release": {
           gates.clear();
           release();
-          for (const listener of [...listeners]) listener();
+          for (const { tell } of [...listeners]) tell();
           while (waiting > 0) await pause();
         }
       }

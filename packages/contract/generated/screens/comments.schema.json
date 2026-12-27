@@ -55,7 +55,7 @@
         },
         "message": {
           "default": null,
-          "description": "Where there are none.",
+          "description": "Where there are none, or they could not be read.",
           "type": [
             "string",
             "null"
@@ -88,7 +88,8 @@
       "enum": [
         "loading",
         "ready",
-        "gone"
+        "gone",
+        "failed"
       ]
     },
     "CommentsField": {

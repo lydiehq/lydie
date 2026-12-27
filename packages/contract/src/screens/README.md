@@ -131,6 +131,10 @@ unhandled(effect)`, which takes `never`; in Swift it has no `default`.
 
 ## Recordings
 
+A recording is a specification. Before recording again, see which differ and why; a changed expectation is
+reviewed apart from the code that needs it, and says why the old one was wrong. Never record everything again to make
+code pass. (The repository's AGENTS.md, "Checks".)
+
 A file in `generated/screens/recordings/` is a store as it starts, what happens step by step, and what
 the screen then shows and asks for. The scripts are `scripts/screens/*-scripts.ts`; the store and the
 operations they run on are the real ones. The tests record every script again and compare. A change that
@@ -162,6 +166,18 @@ Besides `dispatch` a step is `change` (someone else writes), `context` (another 
 `wait` (so much time passes), and `hold`, `fail` and `release` of the definition, the pages, the
 screen's writes or the server. Expectations are for when nothing is on its way that is not held. `patches` lead from
 the State before a step to the one after it.
+
+### Random play
+
+`bun run screens:fuzz [screen…] --runs 60 --seed 7` starts from the recordings' worlds and does what State
+offers, what it does not, changes from elsewhere, and slow and failing work, in any order. After each step it
+holds the driver to rules that are true of every screen (`scripts/screens/fuzz/play.ts`): patches lead to
+State, only what is offered does something, a failure is told, nothing is left behind on closing. What
+each State offers is `fuzz/offers.ts`, written from the contract and not from the driver.
+
+A failure is made as short as it goes. Put it in `scripts/screens/found/`, where `fuzz.test.ts` replays it;
+`known` in a file says why it is still so. `bun scripts/screens/fuzz/mutants.ts` plants bugs in the drivers to
+see that the rules find them.
 
 ### Replaying them elsewhere
 

@@ -18,7 +18,7 @@ data class CommentsState(
     /** Null: this person may not comment. */
     val compose: CommentsField? = null,
     val threads: kotlin.collections.List<CommentsThread>,
-    /** Where there are none. */
+    /** Where there are none, or they could not be read. */
     val message: String? = null,
     val resolved: CommentsResolved? = null,
 )

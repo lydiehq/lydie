@@ -64,6 +64,8 @@
  "version": 1,
  "start": {
   "state": {
+   "phase": "ready",
+   "moving": false,
    "search": "",
    "sections": [
     {

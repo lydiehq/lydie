@@ -30,7 +30,7 @@
         },
         "message": {
           "default": null,
-          "description": "In place of the page: gone.",
+          "description": "In place of the page: gone and failed.",
           "type": [
             "string",
             "null"
@@ -119,7 +119,8 @@
       "enum": [
         "loading",
         "ready",
-        "gone"
+        "gone",
+        "failed"
       ]
     },
     "PageHeadContent": {

@@ -13,6 +13,8 @@ import kotlinx.serialization.modules.SerializersModule
 @Serializable
 data class PagePropertiesState(
     val phase: LydieSheetPhase = LydieSheetPhase.Unknown,
+    /** Why there is nothing: failed. */
+    val message: String? = null,
     val properties: kotlin.collections.List<LydiePropertyLine>,
 )
 

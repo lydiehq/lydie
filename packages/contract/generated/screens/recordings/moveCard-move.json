@@ -153,6 +153,7 @@
  "start": {
   "state": {
    "phase": "ready",
+   "message": null,
    "groups": [
     {
      "id": "\"Todo\"",

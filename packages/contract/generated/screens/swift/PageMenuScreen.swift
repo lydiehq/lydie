@@ -2,8 +2,10 @@
 import Foundation
 
 public struct PageMenuState: Codable, Equatable, Sendable {
-    /// Loading until it is known what this person may do. Gone: in the trash, or not here.
+    /// Loading until it is known what this person may do; an action chosen meanwhile is done all the same. Gone: in the trash, or not here.
     public var phase: PageMenuPhase
+    /// Why nothing is offered: failed.
+    public var message: String?
     public var title: String
     /// The section the page stands in; null where there are none.
     public var section: String?
@@ -12,8 +14,9 @@ public struct PageMenuState: Codable, Equatable, Sendable {
     public var favorite: Bool
     public var actions: [PageMenuItem]
 
-    public init(phase: PageMenuPhase, title: String, section: String? = nil, above: [LydieCrumb], favorite: Bool, actions: [PageMenuItem]) {
+    public init(phase: PageMenuPhase, message: String? = nil, title: String, section: String? = nil, above: [LydieCrumb], favorite: Bool, actions: [PageMenuItem]) {
         self.phase = phase
+        self.message = message
         self.title = title
         self.section = section
         self.above = above
@@ -26,6 +29,7 @@ public enum PageMenuPhase: String, Codable, Equatable, Sendable {
     case loading
     case ready
     case gone
+    case failed
     /// One this build does not know.
     case unknown
 

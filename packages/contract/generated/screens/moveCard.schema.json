@@ -27,6 +27,14 @@
         "phase": {
           "$ref": "#/$defs/SheetPhase"
         },
+        "message": {
+          "default": null,
+          "description": "Why there is nothing: failed.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "groups": {
           "type": "array",
           "items": {
@@ -36,6 +44,7 @@
       },
       "required": [
         "phase",
+        "message",
         "groups"
       ],
       "additionalProperties": false
@@ -45,7 +54,8 @@
       "enum": [
         "loading",
         "ready",
-        "gone"
+        "gone",
+        "failed"
       ]
     },
     "MoveCardGroup": {

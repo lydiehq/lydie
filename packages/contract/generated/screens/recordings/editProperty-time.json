@@ -106,6 +106,7 @@
  "start": {
   "state": {
    "phase": "ready",
+   "message": null,
    "title": "Start",
    "editor": {
     "kind": "date",

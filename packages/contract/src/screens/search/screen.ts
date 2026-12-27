@@ -54,8 +54,16 @@ export function searchScreen(ports: SearchPorts, first = ""): SearchScreen {
       });
     };
 
+    const isFound = (id: string) => found?.pages.some((page) => page.id === id) ?? false;
+    // Only where this device was searched: else the page may be there.
+    const canCreate = () =>
+      text !== "" &&
+      found?.text === text &&
+      found.isDone &&
+      found.searched &&
+      found.pages.length === 0;
     const createPage = () => {
-      if (making || !text) return;
+      if (making || !canCreate()) return;
       making = true;
       send({ type: "haptic", style: "selection" });
       newPageInSection(ports, newPageSpace(tree.getSnapshot().items), text)
@@ -89,7 +97,7 @@ export function searchScreen(ports: SearchPorts, first = ""): SearchScreen {
                   ? "Searching text…"
                   : null,
           retry: failed ? RETRY : null,
-          create: text && isNone && found?.searched ? `New page “${text}”` : null,
+          create: canCreate() ? `New page “${text}”` : null,
         };
       },
       dispatch(action) {
@@ -107,10 +115,10 @@ export function searchScreen(ports: SearchPorts, first = ""): SearchScreen {
             changed();
             return;
           case "pressPage":
-            send({ type: "preparePage", page: action.page });
+            if (isFound(action.page)) send({ type: "preparePage", page: action.page });
             return;
           case "openPage":
-            send({ type: "openPage", page: action.page, isNew: false });
+            if (isFound(action.page)) send({ type: "openPage", page: action.page, isNew: false });
             return;
           case "createPage":
             createPage();

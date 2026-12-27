@@ -46,6 +46,7 @@ export type InboxNews = {
   items: readonly InboxItem[];
   unread: number;
   isLoading: boolean;
+  error: Error | undefined;
 };
 
 type Observable<T> = { get(): T; subscribe(listener: (value: T) => void): () => void };
@@ -70,7 +71,7 @@ function readSeen(stored: unknown): Seen | null {
   return Array.isArray(read) && assigned ? { read, assigned } : null;
 }
 
-const NOTHING: InboxNews = { items: [], unread: 0, isLoading: true };
+const NOTHING: InboxNews = { items: [], unread: 0, isLoading: true, error: undefined };
 
 export function createInbox(options: {
   // Newest first, and no more than a list has use for.
@@ -124,6 +125,12 @@ export function createInbox(options: {
 
     function update() {
       if (!isRead || isStopped || said.state.isLoading || assigned.state.isLoading) return;
+      // Nothing came, which is not to be kept as if nobody had said anything.
+      const error = said.state.error ?? assigned.state.error;
+      if (error) {
+        set({ ...state, isLoading: false, error });
+        return;
+      }
       const { data: messages } = said.state;
       const { data: rows } = assigned.state;
       if (!seen) {
@@ -166,7 +173,12 @@ export function createInbox(options: {
             : [];
         }),
       ].sort((a, b) => Date.parse(b.at) - Date.parse(a.at) || (a.id < b.id ? -1 : 1));
-      set({ items, unread: items.filter((item) => !item.isRead).length, isLoading: false });
+      set({
+        items,
+        unread: items.filter((item) => !item.isRead).length,
+        isLoading: false,
+        error: undefined,
+      });
     }
 
     again = update;

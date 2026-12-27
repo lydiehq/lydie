@@ -31,6 +31,7 @@
  "start": {
   "state": {
    "phase": "ready",
+   "message": null,
    "title": "Tent",
    "section": null,
    "above": [

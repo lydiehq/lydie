@@ -154,12 +154,21 @@ export function createPageTree(
   // Expanded by hand, their pages not read yet.
   const unfolded = new Set<string>();
   const arriving = new Map<string, Destination & { page: Document }>();
+  const timers = new Set<ReturnType<typeof setTimeout>>();
   let jumped = "";
 
   // Only pages with a text of their own to fetch.
   const likely = (rows: readonly TreeRow[]) => {
     const ids = rows.filter((r) => r.kind === "page" || r.kind === "row").map((r) => r.id);
     if (ids.length > 0) options.onLikely?.(ids);
+  };
+
+  // Closing is not enough: a query that others read too stays open, and would go on telling this tree.
+  const following = new Map<OpenQuery<unknown>, () => void>();
+  const letGo = (query: OpenQuery<unknown>) => {
+    following.get(query)?.();
+    following.delete(query);
+    void query.close();
   };
 
   const limitOf = (level: string) => limits.get(level) ?? LEVEL_FIRST;
@@ -201,18 +210,18 @@ export function createPageTree(
       let slot = slots.get(key);
       if (slot?.asked !== question) {
         const loaded = slot && !slot.live.state.isLoading ? slot.live : slot?.before;
-        if (slot && slot.live !== loaded) void slot.live.close();
-        if (slot?.before && slot.before !== loaded) void slot.before.close();
+        if (slot && slot.live !== loaded) letGo(slot.live);
+        if (slot?.before && slot.before !== loaded) letGo(slot.before);
         slot = { asked: question, live: reads.live(name, of), before: loaded ?? null };
         slots.set(key, slot);
-        slot.live.subscribe(update);
+        following.set(slot.live, slot.live.subscribe(update));
       }
       error ??= slot.live.state.error;
       if (slot.live.state.isLoading && !slot.live.state.error) {
         if (slot.before) return slot.before.state.data as readonly T[];
         waiting = true;
       } else if (slot.before) {
-        void slot.before.close();
+        letGo(slot.before);
         slot.before = null;
       }
       return slot.live.state.data as readonly T[];
@@ -410,8 +419,8 @@ export function createPageTree(
     for (const [key, slot] of slots) {
       if (asked.has(key)) continue;
       slots.delete(key);
-      void slot.live.close();
-      void slot.before?.close();
+      letGo(slot.live);
+      if (slot.before) letGo(slot.before);
     }
     previous = drawn;
     state = { rows, items, isLoading: false, error };
@@ -477,20 +486,23 @@ export function createPageTree(
       update();
       const back = () => {
         clearTimeout(timer);
+        timers.delete(timer);
         // Moved again meanwhile: that has its own.
         if (arriving.get(page.id) !== sent) return;
         arriving.delete(page.id);
         update();
       };
       const timer = setTimeout(back, ARRIVES_MS);
+      timers.add(timer);
       return back;
     },
     close() {
       closed = true;
       listeners.clear();
+      for (const timer of timers) clearTimeout(timer);
       for (const { live, before } of slots.values()) {
-        void live.close();
-        void before?.close();
+        letGo(live);
+        if (before) letGo(before);
       }
       slots.clear();
     },
