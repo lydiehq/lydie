@@ -1004,28 +1004,6 @@ describe("shell", () => {
     }
   });
 
-  test("the first collapse on a device points at the edge that peeks; the peek puts it away", async () => {
-    const { host } = await setup();
-    render(<LydieApp host={host} />);
-    const hint = () => screen.queryByTestId("peek-hint")?.dataset.shown !== undefined;
-    const setOpen = (sidebarOpen: boolean) =>
-      act(async () => host.shell.set((s) => ({ ...s, sidebarOpen })));
-    expect(hint()).toBe(false);
-    await setOpen(false);
-    await waitFor(hint);
-    const ledge = () => document.querySelector<HTMLElement>("div[data-sidebar-peek-trigger]");
-    await waitFor(() => ledge() !== null);
-    expect(hint()).toBe(true);
-    fireEvent.pointerMove(screen.getByTestId("tab-bar"));
-    fireEvent.pointerMove(ledge()!);
-    await waitFor(() => !hint());
-    await setOpen(true);
-    await setOpen(false);
-    // Proves the hint does not come back once seen; nothing to wait for.
-    await settle();
-    expect(hint()).toBe(false);
-  });
-
   test("on a phone the sidebar starts closed and opens over the page until a page opens", async () => {
     const real = window.matchMedia;
     // A 390 px touch screen.

@@ -12,7 +12,6 @@ import { Layers } from "./Layers.tsx";
 import { WindowLayout } from "./LayoutView.tsx";
 import { Confirms, Overlays } from "./Overlays.tsx";
 import { PanelToggle } from "./PanelToggle.tsx";
-import { PeekHint } from "./PeekHint.tsx";
 import { RightPanel } from "./RightPanel.tsx";
 import { useSidebarPeek } from "./sidebar-peek.ts";
 import { Sidebar } from "./Sidebar.tsx";
@@ -322,7 +321,6 @@ export function LydieApp({ host, banner, framed = false }: Props) {
                   style={{ top: topRow }}
                 />
               )}
-              {!narrow && !noHover && <PeekHint open={shell.sidebarOpen} peeking={peeking} />}
               <ElasticHandle panel={sidebar} controls="app-sidebar" label="Resize sidebar" />
               <main
                 ref={mainRef}
