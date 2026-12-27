@@ -11,14 +11,19 @@ import {
 } from "@lydie/plugin-api";
 import {
   ADDABLE_TYPES,
+  addCondition,
   allColumns,
+  countConditions,
+  defaultCondition,
   formatsNumbers,
+  fromRoot,
   groupable,
   isStoredType,
   numberConfig,
   OptionList,
   parseExpression,
   ROLLUP_FUNCTIONS,
+  toRoot,
   TYPE_LABELS,
   TypeIcon,
   useDatabase,
@@ -45,13 +50,6 @@ import {
 import { useRef, useState } from "react";
 
 import { useViewContext } from "./context.tsx";
-import {
-  addCondition,
-  countConditions,
-  defaultCondition,
-  fromRoot,
-  toRoot,
-} from "./filter-model.ts";
 import { FilterEditor } from "./FilterBuilder.tsx";
 import {
   insertItem,

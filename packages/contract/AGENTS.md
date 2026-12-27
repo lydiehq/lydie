@@ -165,6 +165,8 @@ main entry point, which servers load.
 //   and week grids, day arithmetic
 // chart-model.ts: chartQuery and chartSource (what a chart asks its view for, and whether that
 //   answered it), series, heatmap, measureText, axes
+// filter-model.ts: a filter as nested groups edited by path, operator and relative date labels;
+//   chips-model.ts: the same as a row of conditions, whose operators follow the number of values
 // search.ts: withSearch; templates-model.ts: effectiveDefault and the "New" menu's items
 ```
 

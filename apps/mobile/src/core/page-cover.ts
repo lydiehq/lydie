@@ -30,6 +30,10 @@ export function pageCover(properties: Record<string, unknown>, hosted: boolean):
   return { kind: "image", src, position };
 }
 
+// How far a page is scrolled when its title has gone under the bar, which then shows it.
+export const titleGoneAt = (properties: Record<string, unknown>, hosted: boolean): number =>
+  48 + (pageCover(properties, hosted) ? COVER_HEIGHT : 0);
+
 type Size = { width: number; height: number };
 
 // Where an image goes to fill `box`, cut off at the edges, as CSS's `object-fit: cover`.

@@ -1,10 +1,10 @@
 import { SymbolView } from "expo-symbols";
 import type { ComponentProps, ReactNode } from "react";
-import { useEffect, useRef } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
-import Swipeable from "react-native-gesture-handler/ReanimatedSwipeable";
-import type { SwipeableMethods } from "react-native-gesture-handler/ReanimatedSwipeable";
+import { useEffect, useRef, useState } from "react";
+import { Animated, Pressable, StyleSheet, Text, View } from "react-native";
+import type { GestureResponderEvent } from "react-native";
 
+import { dragTo, restsAt, startsSwipe } from "@/core/swipe";
 import { useTheme } from "@/theme";
 
 export type SwipeAction = {
@@ -19,73 +19,154 @@ type Props = {
   // From the edge inwards.
   left: readonly SwipeAction[];
   right: readonly SwipeAction[];
-  // The buttons are drawn. Their room is there before.
-  ready: boolean;
   children: ReactNode;
 };
 
 const BUTTON = 76;
 
 // The row that is open; another one closes it.
-let open: SwipeableMethods | null = null;
+let closeOpen: (() => void) | null = null;
 
-export function SwipeRow({ left, right, ready, children }: Props) {
+// Every row of Home is one, so until a finger moves sideways it is two plain views: no recognizer, no
+// buttons, no animation. That is why it asks for the touch itself and is not the gesture library's.
+export function SwipeRow({ left, right, children }: Props) {
   const { colors } = useTheme();
-  const row = useRef<SwipeableMethods>(null);
-  useEffect(() => {
-    const methods = row.current;
-    return () => {
-      if (open === methods) open = null;
+  const [moved, setMoved] = useState<Animated.Value | null>(null);
+  const drag = useRef({ x: 0, from: 0, startX: 0, startY: 0, lastX: 0, lastAt: 0, speed: 0 });
+  // Also here: a quick flick is over before the row has drawn with it.
+  const value = useRef<Animated.Value | null>(null);
+  const close = useRef<(() => void) | null>(null);
+  const room = { left: left.length * BUTTON, right: right.length * BUTTON };
+
+  useEffect(
+    () => () => {
+      if (closeOpen === close.current) closeOpen = null;
+    },
+    [],
+  );
+
+  const settle = (to: number) => {
+    if (!value.current) return;
+    drag.current.x = to;
+    Animated.spring(value.current, {
+      toValue: to,
+      velocity: drag.current.speed * 1000,
+      overshootClamping: true,
+      useNativeDriver: true,
+    }).start(({ finished }) => {
+      if (!finished || to !== 0) return;
+      value.current = null;
+      setMoved(null);
+    });
+  };
+
+  const start = ({ nativeEvent: { pageX, pageY } }: GestureResponderEvent) => {
+    Object.assign(drag.current, { startX: pageX, startY: pageY });
+    // Only the start is noted: the press is the row's.
+    return false;
+  };
+  const grant = ({ nativeEvent: { pageX, timestamp } }: GestureResponderEvent) => {
+    const held = value.current ?? new Animated.Value(0);
+    value.current = held;
+    // From here, so the row does not jump by what it took to tell a swipe.
+    Object.assign(drag.current, {
+      from: drag.current.x,
+      startX: pageX,
+      lastX: pageX,
+      lastAt: timestamp,
+      speed: 0,
+    });
+    if (closeOpen !== close.current) closeOpen?.();
+    close.current = () => {
+      drag.current.speed = 0;
+      settle(0);
     };
-  }, []);
+    closeOpen = close.current;
+    setMoved(held);
+  };
+  const move = ({ nativeEvent: { pageX, timestamp } }: GestureResponderEvent) => {
+    const now = drag.current;
+    if (timestamp > now.lastAt) now.speed = (pageX - now.lastX) / (timestamp - now.lastAt);
+    now.lastX = pageX;
+    now.lastAt = timestamp;
+    now.x = dragTo(now.from, pageX - now.startX, room);
+    value.current?.setValue(now.x);
+  };
+  const release = () => settle(restsAt(drag.current.x, drag.current.speed, room));
+
   const buttons = (actions: readonly SwipeAction[]) => (
-    <View style={[styles.buttons, { width: actions.length * BUTTON }]}>
-      {ready
-        ? actions.map(({ id, title, icon, color, onPress }) => (
-            <Pressable
-              key={id}
-              onPress={() => {
-                row.current?.close();
-                onPress();
-              }}
-              style={[styles.button, { backgroundColor: color }]}
-            >
-              <SymbolView name={icon} size={18} tintColor={colors.onAction} />
-              <Text
-                numberOfLines={1}
-                maxFontSizeMultiplier={1.3}
-                style={[styles.label, { color: colors.onAction }]}
-              >
-                {title}
-              </Text>
-            </Pressable>
-          ))
-        : null}
+    <View style={styles.buttons}>
+      {actions.map(({ id, title, icon, color, onPress }) => (
+        <Pressable
+          key={id}
+          onPress={() => {
+            close.current?.();
+            onPress();
+          }}
+          style={[styles.button, { backgroundColor: color }]}
+        >
+          <SymbolView name={icon} size={18} tintColor={colors.onAction} />
+          <Text
+            numberOfLines={1}
+            maxFontSizeMultiplier={1.3}
+            style={[styles.label, { color: colors.onAction }]}
+          >
+            {title}
+          </Text>
+        </Pressable>
+      ))}
     </View>
   );
   return (
-    <Swipeable
-      ref={row}
-      friction={1.2}
-      overshootFriction={8}
-      // Further than a scroll that is not quite straight.
-      dragOffsetFromLeft={18}
-      dragOffsetFromRight={-18}
-      // A pressed row lets through what is under it.
-      childrenContainerStyle={{ backgroundColor: colors.surface }}
-      onSwipeableOpenStartDrag={() => {
-        if (open !== row.current) open?.close();
-        open = row.current;
-      }}
-      renderLeftActions={() => buttons(left)}
-      renderRightActions={() => buttons(right.toReversed())}
+    <View
+      style={styles.row}
+      onStartShouldSetResponderCapture={start}
+      onMoveShouldSetResponderCapture={({ nativeEvent: { pageX, pageY, touches } }) =>
+        touches.length === 1 &&
+        startsSwipe(pageX - drag.current.startX, pageY - drag.current.startY)
+      }
+      onResponderGrant={grant}
+      onResponderMove={move}
+      onResponderRelease={release}
+      onResponderTerminate={release}
+      onResponderTerminationRequest={() => false}
     >
-      {children}
-    </Swipeable>
+      {moved ? (
+        <View style={styles.beside}>
+          {buttons(left)}
+          {buttons(right.toReversed())}
+        </View>
+      ) : null}
+      {/* Kept as a view of its own: made one as the drag starts, it would take the row out and in. */}
+      <Animated.View
+        collapsable={false}
+        style={
+          moved
+            ? { backgroundColor: colors.surface, transform: [{ translateX: moved }] }
+            : undefined
+        }
+      >
+        {children}
+        {moved ? (
+          // Pressed while it stands open, the row closes and does not open its page.
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => close.current?.()} />
+        ) : null}
+      </Animated.View>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  row: { overflow: "hidden" },
+  beside: {
+    position: "absolute",
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    flexDirection: "row",
+    justifyContent: "space-between",
+  },
   buttons: { flexDirection: "row" },
   button: { width: BUTTON, alignItems: "center", justifyContent: "center", gap: 2 },
   label: { fontSize: 12, fontWeight: "600" },

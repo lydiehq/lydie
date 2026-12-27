@@ -3,12 +3,14 @@ import { useEffect } from "react";
 import type { ReactNode } from "react";
 import { ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 
+import { PLOT_HEIGHT } from "@/components/collection/ChartAxis";
 import { ChartBars } from "@/components/collection/ChartBars";
 import { ChartColumns } from "@/components/collection/ChartColumns";
 import { ChartDonut } from "@/components/collection/ChartDonut";
 import { ChartHeatmap } from "@/components/collection/ChartHeatmap";
 import { ChartLine } from "@/components/collection/ChartLine";
 import { ChartNumber } from "@/components/collection/ChartNumber";
+import { Waiting, WaitingBar } from "@/components/collection/Waiting";
 import type { Chart } from "@/core/collection-chart";
 import { useChart } from "@/core/collection-hooks";
 import { collectionProbeHooks } from "@/core/collection-probe-hooks";
@@ -47,7 +49,14 @@ export function CollectionChart({ definition, view, head, search, onScrolled }: 
           <Note text={`This view could not be read. ${error.message}`} />
         ) : chart ? (
           <Drawing chart={chart} width={width - 2 * SIDE} />
-        ) : null}
+        ) : (
+          <Waiting>
+            <WaitingBar
+              width="100%"
+              height={view.config.layout.chart?.kind === "number" ? 80 : PLOT_HEIGHT}
+            />
+          </Waiting>
+        )}
       </View>
     </ScrollView>
   );

@@ -232,7 +232,7 @@ Obsidian and read by the file bridge) set nothing off.
   of passing `viewId`, and `ctx.moveRow` sets the effective group's value with `database.setValues`
   in one transaction. Use `ctx.moveRow` rather than `database.moveRow` directly.
 
-## Filters as chips (`ViewChips.tsx`, `chips-model.ts`, `filter-ui.tsx`)
+## Filters as chips (`ViewChips.tsx`, `filter-ui.tsx`; `chips-model.ts` in the contract)
 
 - Under the toolbar, only while the view has filters or personal changes: each filter as
   "Property · operator · value" (each part a picker, × removes), then a "+" that opens the Filter
@@ -346,7 +346,7 @@ Obsidian and read by the file bridge) set nothing off.
   shrinks back into, New with its templates; keep the
   toolbar to these, new settings go inside Display; row height and board column colours have no
   UI), `ViewChips.tsx`, `FilterBuilder.tsx` (advanced; its `FilterEditor` takes any properties, filter and onChange, so relation settings reuse it) over
-  `filter-model.ts` (pure, tested), `PropertyMenu.tsx` (column settings; `TypePicker`: every type in a grouped
+  `filter-model.ts` (in the contract, pure, tested), `PropertyMenu.tsx` (column settings; `TypePicker`: every type in a grouped
   two-column list, used to add a property in one click and to change a type; type config: relation target
   with "Also show on {Collection}" on by default and "Offer" (`relation.filter`, LYD-485: which
   pages the picker offers, edited with `FilterEditor` over the other collection's properties;

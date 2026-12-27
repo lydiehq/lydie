@@ -209,9 +209,11 @@ test("Home reads and draws as little of 5,000 pages as of 100", async () => {
   await seed(2_500, parent, null);
 
   let read = 0;
+  let asked = 0;
   const counting = {
-    live: ((query, options) =>
-      store.live(
+    live: ((query, options) => {
+      asked++;
+      return store.live(
         {
           ...query,
           map: (row) => {
@@ -220,7 +222,8 @@ test("Home reads and draws as little of 5,000 pages as of 100", async () => {
           },
         },
         options,
-      )) as Store["live"],
+      );
+    }) as Store["live"],
   };
   tree = createPageTree(counting, workspace.workspaceId, { expanded: [parent], opened: [] });
   tree.signedInAs("me");
@@ -231,6 +234,9 @@ test("Home reads and draws as little of 5,000 pages as of 100", async () => {
   // Twice: before it is known who is signed in the pages are asked for as one list.
   expect(read).toBeLessThan(4 * LEVEL_FIRST + 60);
 
+  // What is asked before the first paint, whatever the workspace holds.
+  expect(asked).toBeLessThanOrEqual(11);
+
   // More of a level, without the rows there leaving in between.
   const most = items.find((item) => item.kind === "more" && item.depth === 1);
   if (most?.kind !== "more") throw new Error("The opened page says nothing of the rest");
@@ -240,3 +246,27 @@ test("Home reads and draws as little of 5,000 pages as of 100", async () => {
   await until(() => tree!.getSnapshot().rows.length > 3 * LEVEL_FIRST);
   expect(Math.min(...seen)).toBeGreaterThanOrEqual(2 * LEVEL_FIRST);
 }, 60_000);
+
+test("says once which pages may be opened next: the cards, and the first of a page expanded", async () => {
+  const ids: Record<string, string> = {};
+  for (const title of ["One", "Two"]) ids[title] = await add(title);
+  for (let i = 0; i < 12; i++) ids[`In ${i}`] = await add(`In ${i}`, ids.One);
+  const likely: string[][] = [];
+  const titleOf = (id: string) => Object.keys(ids).find((title) => ids[title] === id)!;
+  const opened = ["One", "Two", "In 11"].map((title) => ({ id: ids[title]!, at: 1 }));
+  tree = createPageTree(store, workspace.workspaceId, {
+    opened,
+    onLikely: (found) => likely.push(found.map(titleOf)),
+  });
+  await until(() => !tree!.getSnapshot().isLoading);
+  await until(() => likely.length === 1);
+  expect(likely[0]!.slice(0, 3)).toEqual(["One", "Two", "In 11"]);
+  tree.visited(ids.Two!);
+  tree.toggle(ids.One!);
+  await until(() => likely.length === 2);
+  expect(likely[1]).toEqual(Array.from({ length: 10 }, (_, i) => `In ${i}`));
+  tree.toggle(ids.One!);
+  await workspace.runtime.ops.doc.rename({ id: ids.Two!, title: "Two again" });
+  await until(() => lines().includes("Two again"));
+  expect(likely).toHaveLength(2);
+});

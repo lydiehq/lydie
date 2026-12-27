@@ -153,7 +153,7 @@ export function PageMenu({
       onAccessibilityTap={() => choose("open")}
     >
       {swipes ? (
-        <SwipeRow left={left} right={right} ready={held}>
+        <SwipeRow left={left} right={right}>
           {linked}
         </SwipeRow>
       ) : (

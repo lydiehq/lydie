@@ -172,6 +172,12 @@ export async function runCollectionProbe(
       type: "board",
       config: { groupBy: { propertyId: status.id } },
     });
+    const checklist = await ops.database.createView({
+      databaseId,
+      name: "Checklist",
+      type: "list",
+      config: {},
+    });
     const planned = await ops.database.createView({
       databaseId,
       name: "Calendar",
@@ -296,7 +302,7 @@ export async function runCollectionProbe(
 
     router.push({ pathname: "/collection-views", params: { collection: databaseId } });
     const offeredViews = await waitFor(currentViews, (found) => found !== null);
-    check("the views are listed", offeredViews?.names.length === 5, offeredViews?.names);
+    check("the views are listed", offeredViews?.names.length === 6, offeredViews?.names);
     await pause(600);
     offeredViews?.pick("By status");
     await waitFor(
@@ -305,6 +311,19 @@ export async function runCollectionProbe(
     );
     check("and one opens", current()?.view.id === grouped.id, current()?.view.name);
     await pause(600);
+
+    cells.clear();
+    current()?.choose(checklist.id);
+    const box = await waitFor(
+      () => cells.get(`${titled("Plan")} Paid`),
+      (found) => found !== undefined,
+    );
+    box?.press();
+    const ticked = await waitFor(
+      () => store(titled("Plan")),
+      (values) => values.Paid === true,
+    );
+    check("a list's row is ticked in its place", ticked.Paid === true, ticked);
     current()?.choose(table.id);
     await pause(600);
 

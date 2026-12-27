@@ -1,4 +1,4 @@
-import type { DatabaseDefinition, DatabaseView, GroupKey } from "@lydie/contract";
+import type { DatabaseDefinition, DatabaseView, GroupKey, ViewRow } from "@lydie/contract";
 import { isSheet } from "@lydie/contract";
 import { columnsInView } from "@lydie/contract/collection";
 import { useRouter } from "expo-router";
@@ -22,7 +22,9 @@ import { GroupHeader } from "@/components/collection/GroupHeader";
 import { NewPageRow } from "@/components/collection/NewPageRow";
 import { TYPE_SYMBOLS } from "@/components/collection/symbols";
 import { TableRow } from "@/components/collection/TableRow";
+import { usePrefetchRows } from "@/components/collection/use-prefetch-rows";
 import { useRowsOnScreen } from "@/components/collection/use-rows-on-screen";
+import { Waiting, WaitingGroup } from "@/components/collection/Waiting";
 import { useOpenPage } from "@/components/use-open-page";
 import { takesPages } from "@/core/collection";
 import type { ListItem } from "@/core/collection";
@@ -33,6 +35,7 @@ import { tableColumns } from "@/core/collection-table";
 import type { TableColumn } from "@/core/collection-table";
 import { useTheme } from "@/theme";
 
+const WAITING_ROWS = 8;
 const HEADER: { kind: "columns" } = { kind: "columns" };
 
 type Props = {
@@ -61,7 +64,13 @@ export function CollectionTable(props: Props) {
 
   const { list, items, rowAt, isLoading, error } = useCollectionList(definition, view, search);
   const heights = tableHeights(fontScale);
-  const rows = useRowsOnScreen(list, items, heights, heights.row);
+  const rows = useRowsOnScreen(
+    list,
+    { items, rowAt },
+    heights,
+    usePrefetchRows(definition),
+    heights.row,
+  );
 
   const { titleWidth, columns, offsets } = tableColumns(definition, view, screen, fontScale);
   const width = Math.max(screen, titleWidth + offsets.at(-1)!);
@@ -75,6 +84,24 @@ export function CollectionTable(props: Props) {
   const still = { width: screen, transform: [{ translateX: scrollX }] };
   const edit = (page: string, property: string) =>
     router.push({ pathname: "/property", params: { page, property } });
+  const rowOf = (row: ViewRow | undefined) => (
+    <TableRow
+      row={row}
+      titleWidth={titleWidth}
+      columns={columns}
+      offsets={offsets}
+      start={start}
+      end={end}
+      names={names}
+      height={heights.row}
+      scrollX={scrollX}
+      readOnly={readOnly}
+      menu={isSheet(definition.database.config) ? "record" : "row"}
+      onPrepare={prepare}
+      onOpen={open}
+      onEdit={edit}
+    />
+  );
   const askColumn = (property: string) =>
     router.push({
       pathname: "/collection-filter",
@@ -180,32 +207,24 @@ export function CollectionTable(props: Props) {
                   />
                 </Animated.View>
               );
-            return (
-              <TableRow
-                row={rowAt(item.position)}
-                titleWidth={titleWidth}
-                columns={columns}
-                offsets={offsets}
-                start={start}
-                end={end}
-                names={names}
-                height={heights.row}
-                scrollX={scrollX}
-                readOnly={readOnly}
-                menu={isSheet(definition.database.config) ? "record" : "row"}
-                onPrepare={prepare}
-                onOpen={open}
-                onEdit={edit}
-              />
-            );
+            return rowOf(rowAt(item.position));
           }}
           ListFooterComponent={
-            <Animated.View style={still}>
-              {onAdd && !grouped && !isLoading ? <NewPageRow onPress={() => onAdd()} /> : null}
-              {items.length === 0 && !isLoading ? (
-                <EmptyView error={error} search={search} edited={edited} />
-              ) : null}
-            </Animated.View>
+            isLoading && items.length === 0 ? (
+              <Waiting>
+                {grouped ? <WaitingGroup height={heights.group} /> : null}
+                {Array.from({ length: WAITING_ROWS }, (_, i) => (
+                  <View key={i}>{rowOf(undefined)}</View>
+                ))}
+              </Waiting>
+            ) : (
+              <Animated.View style={still}>
+                {onAdd && !grouped && !isLoading ? <NewPageRow onPress={() => onAdd()} /> : null}
+                {items.length === 0 && !isLoading ? (
+                  <EmptyView error={error} search={search} edited={edited} />
+                ) : null}
+              </Animated.View>
+            )
           }
         />
       </Animated.ScrollView>

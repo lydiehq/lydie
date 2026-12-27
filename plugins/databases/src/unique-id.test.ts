@@ -1,9 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import type { DatabaseProperty, FilterNode } from "@lydie/plugin-api/databases";
-import { impliedValues } from "@lydie/plugin-api/databases";
-
-import { valueLabel } from "./chips-model.ts";
+import { impliedValues, valueLabel } from "@lydie/plugin-api/databases";
 
 const T = "2026-11-13T00:00:00.000Z";
 const ID = "01JI0000000000000000000000";

@@ -74,6 +74,7 @@ export async function assembleCore(
     onCollapsedChange: (keys) => void store.layouts.save(sections, keys).catch(() => {}),
     placed,
     opened: openedPages(opened),
+    onLikely: (ids) => hosted?.prefetch(ids),
     onOpenedChange: (pages) => void store.layouts.save(openedLayout, pages).catch(() => {}),
   });
   const live = createLiveCache(store);

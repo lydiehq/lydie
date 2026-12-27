@@ -48,6 +48,22 @@ const COLUMN_MOST = 340;
 // The width of a board's column: the next one shows at the edge, so it is clear there is one.
 export const boardColumn = (screen: number) => Math.min(COLUMN_MOST, Math.round(screen * 0.8));
 
+export type CardPlace = { y: number; height: number };
+
+// The cards between `top` and `top + height` of their column, in order. Cards differ in height, so
+// their places are what was measured; one that was not is left out.
+export function cardsOnScreen(
+  ids: readonly string[],
+  places: ReadonlyMap<string, CardPlace>,
+  top: number,
+  height: number,
+): string[] {
+  return ids.filter((id) => {
+    const place = places.get(id);
+    return place && place.y < top + height && place.y + place.height > top;
+  });
+}
+
 // The last column that is on screen by more than an edge, when each takes `step`.
 export const columnAt = (scrolled: number, step: number) =>
   Math.max(0, Math.ceil(scrolled / step - 0.1));

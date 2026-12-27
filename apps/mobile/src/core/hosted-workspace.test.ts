@@ -8,7 +8,13 @@ import { assembleCore, createCoreHost } from "./core-host";
 import type { Core } from "./core-host";
 import { createPhone } from "./hosted-test-utils";
 import type { Phone } from "./hosted-test-utils";
-import { leaveForeground, removeOrphans, signOut, UnsentChangesError } from "./hosted-workspace";
+import {
+  leaveForeground,
+  likelyPages,
+  removeOrphans,
+  signOut,
+  UnsentChangesError,
+} from "./hosted-workspace";
 import { openLocalWorkspace } from "./local-workspace";
 import { createPage, saveBody } from "./pages";
 
@@ -59,6 +65,36 @@ test("no way of writing a body in a hosted workspace queues anything for the ser
     ),
   ).toBe(refused);
   expect((await hosted.store.oplog.list()).map((entry) => entry.id)).toEqual([creation!.id]);
+  await core.close();
+});
+
+test("choosing the pages to fetch reads a few of a large workspace's, the first of its top level among them", async () => {
+  const { core, hosted } = await signedInOffline();
+  const { store } = hosted;
+  // As sync writes them; the first of the level are the ones edited longest ago.
+  await store.db.execute(
+    `WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < 2999)
+     INSERT INTO documents (id, workspace_id, parent_id, title, sort_key, properties, created_at, updated_at)
+     SELECT printf('page-%04d', i), ?, NULL, 'Page ' || i, printf('a%04d', i), '{}',
+            '2026-01-01T00:00:00.000Z', strftime('%Y-%m-%dT%H:%M:%fZ', '2026-01-01', '+' || i || ' minutes')
+     FROM n`,
+    [workspaceId],
+  );
+  const read: number[] = [];
+  const ids = await likelyPages(
+    {
+      async query(query) {
+        const rows = await store.query(query);
+        read.push(rows.length);
+        return rows;
+      },
+    },
+    workspaceId,
+  );
+  expect(read.toSorted((a, b) => a - b)).toEqual([0, 25, 25]);
+  expect(ids).toHaveLength(50);
+  expect(ids).toContain("page-0000");
+  expect(ids).toContain("page-2999");
   await core.close();
 });
 

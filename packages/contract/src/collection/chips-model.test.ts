@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import type { DatabaseProperty, FilterCondition, FilterNode } from "@lydie/plugin-api/databases";
-
+import type { DatabaseProperty, FilterCondition, FilterNode } from "../database/index.ts";
 import {
   addChip,
   chipOperatorOf,

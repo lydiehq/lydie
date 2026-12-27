@@ -93,12 +93,16 @@ export type PageTreeOptions = {
   // Left out, the tree neither shows nor keeps what was opened.
   opened?: readonly Opened[];
   onOpenedChange?: (opened: readonly Opened[]) => void;
+  // Pages that may be opened next: those to jump back to, and the first of a page just expanded.
+  onLikely?: (ids: string[]) => void;
 };
 
 // Of a level or section, at first and with each "Show more".
 export const LEVEL_FIRST = 30;
 const LEVEL_MORE = 100;
 const JUMP_LIMIT = 8;
+// Of a page just expanded, about what comes on screen.
+const LIKELY = 10;
 // Fewer say nothing the tree under them does not.
 const JUMP_LEAST = 3;
 
@@ -137,6 +141,15 @@ export function createPageTree(
   let previous = new Map<string, TreeRow>();
   let state: TreeState = { rows: [], items: [], isLoading: true, error: undefined };
   let closed = false;
+  // Expanded by hand, their pages not read yet.
+  const unfolded = new Set<string>();
+  let jumped = "";
+
+  // Only pages with a text of their own to fetch.
+  const likely = (rows: readonly TreeRow[]) => {
+    const ids = rows.filter((r) => r.kind === "page" || r.kind === "row").map((r) => r.id);
+    if (ids.length > 0) options.onLikely?.(ids);
+  };
 
   const limitOf = (level: string) => limits.get(level) ?? LEVEL_FIRST;
 
@@ -240,7 +253,17 @@ export function createPageTree(
         });
         rows.push(row);
         items.push({ kind: "page", key: row.id, row });
-        if (row.expanded) walk(page.id, askLevel(page.id, page.id), depth + 1);
+        if (!row.expanded) continue;
+        const inside = askLevel(page.id, page.id);
+        const first = rows.length;
+        walk(page.id, inside, depth + 1);
+        if (inside.length > 0 && unfolded.delete(page.id))
+          likely(
+            rows
+              .slice(first)
+              .filter((r) => r.depth === depth + 1)
+              .slice(0, LIKELY),
+          );
       }
       if (pages.length > limit) items.push({ kind: "more", key: `more:${level}`, level, depth });
     };
@@ -260,12 +283,15 @@ export function createPageTree(
       const ids = jumpList(here, [...pages.values()], JUMP_LIMIT);
       if (ids.length >= JUMP_LEAST) {
         headed = true;
-        if (head({ key: JUMP, title: "Jump back in" }))
-          items.push({
-            kind: "jump",
-            key: JUMP,
-            rows: ids.map((id) => rowOf(`jump:${id}`, pages.get(id)!, 0)),
-          });
+        if (head({ key: JUMP, title: "Jump back in" })) {
+          const cards = ids.map((id) => rowOf(`jump:${id}`, pages.get(id)!, 0));
+          items.push({ kind: "jump", key: JUMP, rows: cards });
+          const now = ids.toSorted().join();
+          if (!waiting && now !== jumped) {
+            jumped = now;
+            likely(cards);
+          }
+        }
       }
     }
 
@@ -352,7 +378,11 @@ export function createPageTree(
       return () => listeners.delete(listener);
     },
     toggle(id) {
-      if (!expanded.delete(id)) expanded.add(id);
+      if (expanded.delete(id)) unfolded.delete(id);
+      else {
+        expanded.add(id);
+        unfolded.add(id);
+      }
       options.onExpandedChange?.([...expanded]);
       update();
     },

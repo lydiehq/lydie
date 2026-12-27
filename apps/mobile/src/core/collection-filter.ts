@@ -8,9 +8,16 @@ import type {
   FilterOp,
   FilterScalar,
   PropertyType,
-  RelativeDate,
 } from "@lydie/contract";
-import { formatDate, valueText } from "@lydie/contract/collection";
+import {
+  chipOpLabel,
+  formatDate,
+  isMultiValueType,
+  needsValue,
+  relativeLabel,
+  valueLabel,
+  withValues,
+} from "@lydie/contract/collection";
 
 import { personName } from "./collection-row";
 import type { Names } from "./collection-row";
@@ -52,7 +59,6 @@ export function filterKind(type: PropertyType): FilterKind {
 export const canFilter = ({ type }: DatabaseProperty) => operatorsFor(type).length > 0;
 
 const NO_VALUE: readonly FilterOp[] = ["isEmpty", "isNotEmpty"];
-export const needsValue = (op: FilterOp) => !NO_VALUE.includes(op);
 
 const OFFERED: Record<FilterKind, readonly FilterOp[]> = {
   options: ["eq", "neq", "contains", "notContains", ...NO_VALUE],
@@ -69,48 +75,15 @@ export function offeredOps(type: PropertyType): FilterOp[] {
   return OFFERED[filterKind(type)].filter((op) => known.includes(op));
 }
 
-const LABELS: Record<FilterOp, string> = {
-  eq: "is",
-  neq: "is not",
-  contains: "contains",
-  notContains: "does not contain",
-  startsWith: "starts with",
-  endsWith: "ends with",
-  lt: "<",
-  lte: "≤",
-  gt: ">",
-  gte: "≥",
-  between: "is between",
-  in: "is",
-  notIn: "is not",
-  isEmpty: "is empty",
-  isNotEmpty: "is not empty",
-};
-const DATE_LABELS: Partial<Record<FilterOp, string>> = {
-  eq: "is on",
-  neq: "is not on",
-  lt: "is before",
-  lte: "is on or before",
-  gt: "is after",
-  gte: "is on or after",
-};
-
-export function opLabel(op: FilterOp, type: PropertyType): string {
-  return (filterKind(type) === "date" ? DATE_LABELS[op] : undefined) ?? LABELS[op];
-}
-
-// "is any of" is "is" with several values.
-export function singleOp(op: FilterOp, type: PropertyType): FilterOp {
-  if (op !== "in" && op !== "notIn") return op;
-  const list = operatorsFor(type).includes("contains");
-  return op === "in" ? (list ? "contains" : "eq") : list ? "notContains" : "neq";
-}
-
 export function conditionValues({ value }: FilterCondition): FilterScalar[] {
   const values =
     value === undefined || value === null ? [] : Array.isArray(value) ? value : [value];
   return values.filter((each) => each !== "");
 }
+
+// The operator with one value: "is any of" is picked as "is".
+export const singleOp = (condition: FilterCondition, type: PropertyType): FilterOp =>
+  withValues(condition, type, conditionValues(condition).slice(0, 1)).op;
 
 // Null while it has no value to compare with: such a condition would hide every page.
 export function conditionOf(
@@ -118,15 +91,13 @@ export function conditionOf(
   op: FilterOp,
   values: readonly FilterScalar[],
 ): FilterCondition | null {
-  if (!needsValue(op)) return { type: "condition", propertyId, op };
+  const condition: FilterCondition = { type: "condition", propertyId, op };
+  if (!needsValue(op)) return condition;
   const [first] = values;
   if (first === undefined) return null;
-  const kind = filterKind(type);
-  if (values.length > 1 && (kind === "options" || kind === "people")) {
-    const negative = op === "neq" || op === "notContains";
-    return { type: "condition", propertyId, op: negative ? "notIn" : "in", value: [...values] };
-  }
-  return { type: "condition", propertyId, op, value: first };
+  return isMultiValueType(type)
+    ? withValues(condition, type, values)
+    : { ...condition, value: first };
 }
 
 const sameValue = (a: FilterScalar, b: FilterScalar) => JSON.stringify(a) === JSON.stringify(b);
@@ -137,37 +108,16 @@ export const hasValue = (values: readonly FilterScalar[], value: FilterScalar) =
 export const toggledValue = (values: readonly FilterScalar[], value: FilterScalar) =>
   hasValue(values, value) ? values.filter((each) => !sameValue(each, value)) : [...values, value];
 
-const relative = (amount: number, unit: "day" | "week" | "month"): RelativeDate =>
-  amount === 0 ? { relative: "today" } : { relative: "today", amount, unit };
-
-export const RELATIVE_DAYS: readonly { label: string; value: RelativeDate }[] = [
-  { label: "Today", value: relative(0, "day") },
-  { label: "Tomorrow", value: relative(1, "day") },
-  { label: "Yesterday", value: relative(-1, "day") },
-  { label: "One week from now", value: relative(1, "week") },
-  { label: "One week ago", value: relative(-1, "week") },
-  { label: "One month from now", value: relative(1, "month") },
-  { label: "One month ago", value: relative(-1, "month") },
-];
-
-function dayText({ relative: from, amount = 0, unit = "day" }: RelativeDate): string {
-  if (amount === 0) return from === "now" ? "now" : "today";
-  const known = RELATIVE_DAYS.find(({ value }) => value.amount === amount && value.unit === unit);
-  if (known && from === "today") return known.label.toLowerCase();
-  const count = Math.abs(amount);
-  return `${count} ${unit}${count === 1 ? "" : "s"} ${amount < 0 ? "ago" : "from now"}`;
-}
-
-function valueLabel(property: DatabaseProperty, value: FilterScalar, names: Names): string {
+function valueText(property: DatabaseProperty, value: FilterScalar, names: Names): string {
   if (typeof value === "boolean") return value ? "checked" : "not checked";
-  if (typeof value === "object") return "me" in value ? "Me" : dayText(value);
+  if (typeof value === "object") return "me" in value ? "Me" : relativeLabel(value).toLowerCase();
   const kind = filterKind(property.type);
   if (kind === "people") return personName(names, String(value)) ?? "someone";
   if (kind === "date") return formatDate(String(value));
-  return kind === "number" ? valueText(property, value) : String(value);
+  return kind === "number" ? valueLabel(value, property) : String(value);
 }
 
-// "Status is Todo, Doing"
+// "Status is any of Todo, Doing"
 export function conditionText(
   condition: FilterCondition,
   properties: readonly DatabaseProperty[],
@@ -176,13 +126,13 @@ export function conditionText(
   const property = properties.find((p) => p.id === condition.propertyId);
   if (!property) return "A property that is gone";
   const { type, name } = property;
-  const said = `${name} ${opLabel(singleOp(condition.op, type), type)}`;
+  const said = `${name} ${chipOpLabel(condition, type)}`;
   if (!needsValue(condition.op)) return said;
   const values = conditionValues(condition);
   if (type === "relation")
     return `${said} ${values.length === 1 ? "1 page" : `${values.length} pages`}`;
   const between = condition.op === "between" ? " and " : ", ";
-  return `${said} ${values.map((value) => valueLabel(property, value, names)).join(between) || "…"}`;
+  return `${said} ${values.map((value) => valueText(property, value, names)).join(between) || "…"}`;
 }
 
 function toList(filter: FilterNode | null): FilterGroup {
@@ -214,9 +164,4 @@ export function withEntry(
 export function takesEntry(filter: FilterNode | null, propertyId: string): boolean {
   const entry: FilterNode = { type: "condition", propertyId, op: "isEmpty" };
   return FilterNode.safeParse(withEntry(filter, filterEntries(filter).length, entry)).success;
-}
-
-export function ruleCount(node: FilterNode): number {
-  if (node.type !== "group") return 1;
-  return node.children.reduce((count, child) => count + ruleCount(child), 0);
 }

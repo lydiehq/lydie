@@ -8,6 +8,9 @@ import type { FoundPage } from "@/core/find-pages";
 import { useCore } from "@/core/react";
 import { useTheme } from "@/theme";
 
+const ON_SCREEN = 5;
+const SETTLED_MS = 500;
+
 type Props = {
   // Empty before anything is typed: the pages to jump back to.
   text: string;
@@ -35,6 +38,14 @@ export function SearchResults({ text, onPrepare, onOpen, onCreate }: Props) {
       stale = true;
     };
   }, [core, text]);
+
+  // What stands above the keyboard, once the person has stopped typing.
+  useEffect(() => {
+    if (!core.hosted || !found) return;
+    const ids = found.pages.filter((page) => !page.collection).slice(0, ON_SCREEN);
+    const timer = setTimeout(() => core.hosted?.prefetch(ids.map(({ id }) => id)), SETTLED_MS);
+    return () => clearTimeout(timer);
+  }, [core.hosted, found]);
 
   return (
     <FlatList

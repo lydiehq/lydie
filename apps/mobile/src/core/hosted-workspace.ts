@@ -207,16 +207,19 @@ export async function openHostedWorkspace(options: {
 
 // Favorites, what was edited last and the top of the workspace.
 const LIKELY = 25;
-async function likelyPages(store: Store, workspaceId: string): Promise<string[]> {
+export async function likelyPages(
+  store: Pick<Store, "query">,
+  workspaceId: string,
+): Promise<string[]> {
   const [favorites, recent, top] = await Promise.all([
     store.query(queries.favorites(workspaceId)),
     store.query(queries.recent(workspaceId, { limit: LIKELY })),
-    store.query(queries.children(workspaceId, null)),
+    store.query(queries.firstChildren(workspaceId, null, { limit: LIKELY })),
   ]);
   return [
     ...favorites.slice(0, LIKELY).map(({ documentId }) => documentId),
     ...recent.map(({ id }) => id),
-    ...top.slice(0, LIKELY).map(({ id }) => id),
+    ...top.map(({ id }) => id),
   ];
 }
 

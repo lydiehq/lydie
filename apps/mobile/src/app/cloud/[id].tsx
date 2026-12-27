@@ -1,17 +1,19 @@
 import { isSheet } from "@lydie/contract";
 import { queries } from "@lydie/store";
-import { Stack, useLocalSearchParams } from "expo-router";
-import { useEffect } from "react";
+import { useLocalSearchParams } from "expo-router";
+import { useEffect, useState } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { CollectionScreen } from "@/components/collection/CollectionScreen";
 import { HostedPageBody } from "@/components/HostedPageBody";
+import { PageBar } from "@/components/PageBar";
 import { PageHead } from "@/components/PageHead";
 import { PageRow } from "@/components/PageRow";
 import { Skeleton } from "@/components/Skeleton";
 import { useOpenPage } from "@/components/use-open-page";
 import { useDefinition } from "@/core/collection-hooks";
 import { markOpen } from "@/core/open-marks";
+import { titleGoneAt } from "@/core/page-cover";
 import { useCore, useLive } from "@/core/react";
 import { useTheme } from "@/theme";
 
@@ -32,6 +34,9 @@ export default function HostedPageScreen() {
   const pages = useLive(isPlain ? queries.children(workspaceId, id) : null);
   const access = useLive(queries.myAccess(id)).data[0]?.level;
   const page = data[0] && !data[0].document.deletedAt ? data[0].document : null;
+  const [titleGone, setTitleGone] = useState(false);
+  const goneAt = titleGoneAt(page?.properties ?? {}, true);
+  const onScrolled = (offset: number) => setTitleGone(offset > goneAt);
   // A page made a moment ago has no access row until the server has it.
   const readOnly = access === "view" || access === "comment";
 
@@ -51,7 +56,7 @@ export default function HostedPageScreen() {
         style={{ backgroundColor: colors.surface }}
         contentInsetAdjustmentBehavior="automatic"
       >
-        <Stack.Screen options={{ title: "" }} />
+        <PageBar id={id} title={page?.title} />
         <Skeleton title />
       </ScrollView>
     );
@@ -71,12 +76,12 @@ export default function HostedPageScreen() {
   if (page && definition) {
     return (
       <>
-        <Stack.Screen options={{ title: "" }} />
+        <PageBar id={id} title={page.title} titleGone={titleGone} />
         <CollectionScreen
           definition={definition}
           head={head}
           readOnly={readOnly}
-          onScrolled={() => {}}
+          onScrolled={onScrolled}
         />
       </>
     );
@@ -92,8 +97,14 @@ export default function HostedPageScreen() {
   if (page && !record) {
     return (
       <View style={[styles.screen, { backgroundColor: colors.surface }]}>
-        <Stack.Screen options={{ title: "" }} />
-        <HostedPageBody key={page.id} documentId={page.id} head={head} pages={children} />
+        <PageBar id={id} title={page.title} titleGone={titleGone} canAdd={!readOnly} />
+        <HostedPageBody
+          key={page.id}
+          documentId={page.id}
+          head={head}
+          pages={children}
+          onScrolled={onScrolled}
+        />
       </View>
     );
   }
@@ -105,8 +116,12 @@ export default function HostedPageScreen() {
       contentInsetAdjustmentBehavior="automatic"
       automaticallyAdjustKeyboardInsets
       keyboardShouldPersistTaps="handled"
+      scrollEventThrottle={16}
+      onScroll={({ nativeEvent: { contentOffset, contentInset } }) =>
+        onScrolled(contentOffset.y + contentInset.top)
+      }
     >
-      <Stack.Screen options={{ title: "" }} />
+      <PageBar id={id} title={page?.title} titleGone={titleGone} />
       {page ? (
         <>
           {head}

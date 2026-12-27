@@ -105,6 +105,15 @@ export function rowValues(
   });
 }
 
+// A list's row has its first checkbox at the front, to be ticked there; the others are values.
+export function leadingCheck(properties: readonly DatabaseProperty[]): {
+  check: DatabaseProperty | undefined;
+  rest: readonly DatabaseProperty[];
+} {
+  const check = properties.find((property) => property.type === "checkbox");
+  return { check, rest: check ? properties.filter((p) => p !== check) : properties };
+}
+
 // A page as a row of its collection. `rows`: the live view of that one row, for what is computed;
 // the page's own values are newer than it while a write is on its way.
 export function pageRow(page: Document, rows: readonly ViewRow[]): ViewRow {

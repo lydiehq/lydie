@@ -3,10 +3,25 @@
 // Each edit changes the view's filter through `updateView` (personal until saved). The simple
 // case, conditions joined by "and", is edited as chips (`ViewChips.tsx`).
 import {
+  addCondition,
+  addGroup,
+  canAddGroup,
+  defaultCondition,
+  defaultValue,
   formatUniqueId,
+  fromRoot,
+  isRelativeDate,
+  needsValue,
   operatorsFor,
+  opLabel,
   optionsOf,
   parseUniqueId,
+  RELATIVE_DATES,
+  relativeLabel,
+  removeAt,
+  setCombinator,
+  toRoot,
+  updateCondition,
 } from "@lydie/plugin-api/databases";
 import type {
   DatabaseProperty,
@@ -14,6 +29,7 @@ import type {
   FilterGroup,
   FilterNode,
   FilterValue,
+  Path,
 } from "@lydie/plugin-api/databases";
 import {
   Button,
@@ -28,24 +44,6 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 
 import { useViewContext } from "./context.tsx";
-import {
-  addCondition,
-  addGroup,
-  canAddGroup,
-  defaultCondition,
-  defaultValue,
-  fromRoot,
-  isRelativeDate,
-  needsValue,
-  opLabel,
-  RELATIVE_DATES,
-  relativeLabel,
-  removeAt,
-  setCombinator,
-  toRoot,
-  updateCondition,
-} from "./filter-model.ts";
-import type { Path } from "./filter-model.ts";
 import { RelationValueButton } from "./RelationFilterValue.tsx";
 
 // Select keys cannot be empty; this one stands for "no option chosen".

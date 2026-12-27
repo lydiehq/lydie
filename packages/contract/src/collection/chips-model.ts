@@ -2,16 +2,16 @@
 // decides which pages show is hidden in a closed menu. Operators follow the
 // number of values: one value reads "is", several "is any of" (`eq` ⇄ `in`). Nested and/or
 // groups are the advanced builder's; the chips then show one "Advanced filter" chip. Pure.
-import { formatUniqueId, operatorsFor } from "@lydie/plugin-api/databases";
+import { formatUniqueId, operatorsFor } from "../database/index.ts";
 import type {
   DatabaseProperty,
   FilterCondition,
   FilterNode,
   FilterOp,
+  FilterScalar,
   FilterValue,
   PropertyType,
-} from "@lydie/plugin-api/databases";
-
+} from "../database/index.ts";
 import {
   countConditions,
   fromRoot,
@@ -89,8 +89,6 @@ function chipOf(
   };
 }
 
-// ---- Edits from chips (each returns the view's new filter)
-
 // A new condition joins the root as "and" (a lone condition under "or" becomes "and" first).
 export function addChip(filter: FilterNode | null, condition: FilterCondition): FilterNode {
   const root = toRoot(filter);
@@ -115,8 +113,6 @@ export function replaceChip(
 export function removeChip(filter: FilterNode | null, index: number): FilterNode | null {
   return fromRoot(removeAt(toRoot(filter), [index]));
 }
-
-// ---- Operators that follow the number of values
 
 const POSITIVE = new Set<FilterOp>(["eq", "contains", "in"]);
 const NEGATIVE = new Set<FilterOp>(["neq", "notContains", "notIn"]);
@@ -144,7 +140,7 @@ export function valuesOf(condition: FilterCondition): string[] {
 export function withValues(
   condition: FilterCondition,
   type: PropertyType,
-  values: readonly string[],
+  values: readonly FilterScalar[],
 ): FilterCondition {
   const negative = NEGATIVE.has(condition.op);
   if (!POSITIVE.has(condition.op) && !negative) return condition;
@@ -209,7 +205,7 @@ export function withChipOperator(
 
 export function chipOpLabel(condition: FilterCondition, type: PropertyType): string {
   if (isMultiValueType(type) && (condition.op === "in" || condition.op === "notIn")) {
-    const n = valuesOf(condition).length;
+    const n = Array.isArray(condition.value) ? condition.value.length : 1;
     const list = listOps(type);
     if (n <= 1) {
       if (condition.op === "in") return list ? "contains" : "is";

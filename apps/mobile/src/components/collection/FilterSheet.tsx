@@ -6,6 +6,7 @@ import type {
   FilterCondition,
   Sort,
 } from "@lydie/contract";
+import { countConditions } from "@lydie/contract/collection";
 import { Stack } from "expo-router";
 import { SymbolView } from "expo-symbols";
 import { useEffect, useState } from "react";
@@ -20,7 +21,6 @@ import {
   canFilter,
   conditionText,
   filterEntries,
-  ruleCount,
   takesEntry,
   withEntry,
 } from "@/core/collection-filter";
@@ -79,7 +79,7 @@ export function FilterSheet(props: Props) {
   const said = (entry: (typeof entries)[number]) =>
     entry.type === "condition"
       ? conditionText(entry, properties, names)
-      : `Advanced filter, ${ruleCount(entry) === 1 ? "1 rule" : `${ruleCount(entry)} rules`}`;
+      : `Advanced filter, ${countConditions(entry) === 1 ? "1 rule" : `${countConditions(entry)} rules`}`;
 
   useEffect(() => {
     collectionProbeHooks()?.filter({

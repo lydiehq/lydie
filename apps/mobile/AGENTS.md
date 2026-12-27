@@ -35,7 +35,8 @@ src/core/collection*.ts   a collection's views: the open one, its rows by window
                           (collection-row.ts: what one row's values say and what an edit makes of them;
                           collection-calendar.ts, collection-chart.ts: the days and the figures drawn;
                           collection-table.ts: a table's columns; collection-view.ts: the open view and
-                          what the person changed in it; collection-filter.ts: a filter as a list)
+                          what the person changed in it; collection-filter.ts: a filter as a list,
+                          over the contract's filter-model.ts and chips-model.ts)
 src/components/collection/  the collection screen: table, list, board, calendar, chart (plain views, no SVG),
                           the bar of the view (ViewBar) and the sheets behind it (routes collection-views,
                           collection-filter)
@@ -189,6 +190,12 @@ plugins/                  Expo config plugins
   in there: it is padded by the header's height. Only the columns near the screen are drawn.
 - A tap on a cell edits it (`cellPress`): a checkbox at once, the rest in the sheet `property`; what
   cannot be edited opens the page.
+- The pages on screen have their text fetched once the scroll has rested for 250 ms
+  (`createRowPrefetch`): a workspace fetches only so many. A sheet's rows have none.
+- A view that takes over 150 ms to read shows its own empty rows or cards (`Waiting`), in the sizes
+  the real ones will have.
+- A list's row has the view's first checkbox at its front. A screen reader has the row as one element,
+  so ticking is also an action of the row and in its menu.
 - A board's page scrolls as one, so its cards are not recycled: 25 a column, then "Show more". A column
   is read when it is reached and stays.
 
@@ -250,10 +257,15 @@ plugins/                  Expo config plugins
 - What was opened on this phone is kept per workspace (`mobile-opened` layout), recorded by
   `RecordVisits` from the path, so links count too. The rules are the web's (`jumpList`).
 - `find-pages.ts` says where pages are (`queries.paths`) for search, the Move sheet and a page's bar.
-  `PageHeaderTitle` is set in `_layout.tsx`, and takes the title the screen sets: it opens
+  `PageHeaderTitle` opens
   `page-menu`, the way up and the page's actions.
 - Swipes (`SwipeRow`) are on Home's rows only: other screens are left by a swipe from the left. They
-  repeat what is in the menu, which is what VoiceOver offers.
+  repeat what is in the menu, which is what VoiceOver offers. A row mounts nothing for them until a
+  finger moves sideways; keep it so, every row on Home's first paint pays for it.
+- `PageBar` is the bar of an open page. The screen's `title` is always set, for the back button's menu;
+  what the bar shows is `PageHeaderTitle`. It has no New button on a collection, which has one below.
+- Pages likely to be opened next are fetched ahead (`hosted.prefetch`, bounded there): the tree's
+  `onLikely`, and the first search results once typing stops.
 - Home says something about sync only when it is not well (`homeNotice`).
 - `NEW_PAGES_GO` in `home.ts` decides where the New button puts a page.
 - A page made here in a teamspace has no space in its row until the server has it. `place` and the

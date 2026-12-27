@@ -16,10 +16,11 @@ type Props = {
   // The page's title and properties, above its text, and the pages in it, below.
   head: ReactNode;
   pages: ReactNode;
+  onScrolled: (offset: number) => void;
 };
 
 // A hosted page with its text. Give it the page's id as its `key`.
-export function HostedPageBody({ documentId, head, pages }: Props) {
+export function HostedPageBody({ documentId, head, pages, onScrolled }: Props) {
   const { body, status } = useHostedBody(documentId);
   const { colors } = useTheme();
   const navigation = useNavigation();
@@ -66,6 +67,7 @@ export function HostedPageBody({ documentId, head, pages }: Props) {
         </>
       }
       foot={pages}
+      onScrolled={onScrolled}
     >
       {(framed) => (
         <HostedEditor

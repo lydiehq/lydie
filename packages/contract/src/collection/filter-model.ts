@@ -1,7 +1,7 @@
-// The filter builder's model: a view filter as a root "and"/"or" group whose children are
+// A filter as the builder edits it: a view filter as a root "and"/"or" group whose children are
 // conditions and (up to two levels of) nested groups, edited by path. Pure functions; the UI turns
 // each change into one `database.updateView`.
-import { operatorsFor } from "@lydie/plugin-api/databases";
+import { operatorsFor } from "../database/index.ts";
 import type {
   DatabaseProperty,
   FilterCondition,
@@ -11,7 +11,7 @@ import type {
   FilterValue,
   PropertyType,
   RelativeDate,
-} from "@lydie/plugin-api/databases";
+} from "../database/index.ts";
 
 export type Path = readonly number[];
 

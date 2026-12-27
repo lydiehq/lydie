@@ -4,6 +4,7 @@ import { Animated, Pressable, StyleSheet, Text, View } from "react-native";
 
 import { CheckMark } from "@/components/collection/CheckMark";
 import { ValueParts } from "@/components/collection/ValueParts";
+import { WaitingBar } from "@/components/collection/Waiting";
 import { PageMark } from "@/components/PageMark";
 import { PageMenu } from "@/components/PageMenu";
 import { ButtonValue } from "@/components/property/ButtonValue";
@@ -68,31 +69,37 @@ export const TableRow = memo(function TableRow(props: Props) {
             )}
           </PageMenu>
         ) : (
-          <View style={[styles.waiting, { backgroundColor: colors.pressed }]} />
+          <View style={styles.waiting}>
+            <WaitingBar width="70%" />
+          </View>
         )}
       </Animated.View>
-      {row
-        ? columns.slice(start, end).map(({ property, width }, i) => (
-            <View
-              // The row at this place can become another page.
-              key={`${row.id}:${property.id}`}
-              style={[
-                styles.cell,
-                { left: titleWidth + offsets[start + i]!, width, borderColor: colors.border },
-              ]}
-            >
-              <Cell
-                property={property}
-                row={row}
-                names={names}
-                readOnly={readOnly}
-                onPrepare={onPrepare}
-                onOpen={onOpen}
-                onEdit={onEdit}
-              />
+      {columns.slice(start, end).map(({ property, width }, i) => (
+        <View
+          // The row at this place can become another page.
+          key={`${row?.id}:${property.id}`}
+          style={[
+            styles.cell,
+            { left: titleWidth + offsets[start + i]!, width, borderColor: colors.border },
+          ]}
+        >
+          {row ? (
+            <Cell
+              property={property}
+              row={row}
+              names={names}
+              readOnly={readOnly}
+              onPrepare={onPrepare}
+              onOpen={onOpen}
+              onEdit={onEdit}
+            />
+          ) : (
+            <View style={styles.press}>
+              <WaitingBar width="60%" />
             </View>
-          ))
-        : null}
+          )}
+        </View>
+      ))}
     </View>
   );
 });
@@ -200,7 +207,7 @@ const styles = StyleSheet.create({
     paddingRight: 10,
   },
   name: { flex: 1, fontSize: 15, lineHeight: 20, fontWeight: "500" },
-  waiting: { height: 12, borderRadius: 4, marginLeft: 20, marginRight: 48 },
+  waiting: { paddingLeft: 20, paddingRight: 10 },
   cell: {
     position: "absolute",
     top: 0,

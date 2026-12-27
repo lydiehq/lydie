@@ -14,6 +14,7 @@ import { CollectionChart } from "@/components/collection/CollectionChart";
 import { CollectionList } from "@/components/collection/CollectionList";
 import { CollectionTable } from "@/components/collection/CollectionTable";
 import { ViewBar } from "@/components/collection/ViewBar";
+import { Waiting } from "@/components/collection/Waiting";
 import { sayWithoutText } from "@/components/say-without-text";
 import { useOpenPage } from "@/components/use-open-page";
 import { createRow } from "@/core/collection";
@@ -69,7 +70,12 @@ export function CollectionScreen({ definition, head, readOnly = false, onScrolle
       });
   });
 
-  if (isLoading) return null;
+  if (isLoading)
+    return (
+      <Waiting>
+        <ScrollView contentInsetAdjustmentBehavior="automatic">{head}</ScrollView>
+      </Waiting>
+    );
   if (!view || !saved)
     return <ScrollView contentInsetAdjustmentBehavior="automatic">{head}</ScrollView>;
 
@@ -154,7 +160,7 @@ export function CollectionScreen({ definition, head, readOnly = false, onScrolle
       ) : view.type === "table" ? (
         <CollectionTable key={view.id} {...shown} readOnly={readOnly} onAdd={onAdd} />
       ) : (
-        <CollectionList key={view.id} {...shown} onAdd={onAdd} />
+        <CollectionList key={view.id} {...shown} readOnly={readOnly} onAdd={onAdd} />
       )}
     </>
   );

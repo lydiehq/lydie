@@ -6,7 +6,6 @@ import {
   conditionOf,
   conditionText,
   filterEntries,
-  ruleCount,
   takesEntry,
   withEntry,
 } from "./collection-filter";
@@ -59,7 +58,7 @@ test("a condition reads as a sentence", () => {
       [status, tags, title, due, owner, id],
       names,
     );
-  expect(say(status, "in", ["Todo", "Doing"])).toBe("Status is Todo, Doing");
+  expect(say(status, "in", ["Todo", "Doing"])).toBe("Status is any of Todo, Doing");
   expect(say(tags, "notIn", ["x"])).toBe("Tags does not contain x");
   expect(say(due, "lte", { relative: "today", amount: 1, unit: "week" })).toBe(
     "Due is on or before one week from now",
@@ -70,7 +69,10 @@ test("a condition reads as a sentence", () => {
   expect(say(due, "between", ["2027-01-05", "2027-01-08"])).toBe(
     "Due is between Jan 5, 2027 and Jan 8, 2027",
   );
-  expect(say(owner, "in", [{ me: true }, "u1", "left"])).toBe("Owner contains Me, Ada, someone");
+  expect(say(owner, "in", [{ me: true }, "u1", "left"])).toBe(
+    "Owner contains any of Me, Ada, someone",
+  );
+  expect(say(owner, "in", [{ me: true }, "u1"])).toBe("Owner contains any of Me, Ada");
   expect(say(id, "eq", 12)).toBe("ID is LYD-12");
   expect(say(title, "isNotEmpty")).toBe("Name is not empty");
 });
@@ -84,7 +86,6 @@ test("entries are changed in place, and what the desktop nested keeps its meanin
   // Added to "a or b", c must narrow it and not widen it.
   const either = group("or", a, b);
   expect(filterEntries(either)).toEqual([either]);
-  expect(ruleCount(either)).toBe(2);
   expect(withEntry(either, 1, c)).toEqual(group("and", either, c));
   expect(withEntry(group("not", a), 1, c)).toEqual(group("and", group("not", a), c));
 });

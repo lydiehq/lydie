@@ -1,5 +1,11 @@
 import type { DatabaseProperty, FilterCondition, FilterOp, FilterScalar } from "@lydie/contract";
-import { optionsOf, parseNumberInput } from "@lydie/contract/collection";
+import {
+  needsValue,
+  opLabel,
+  optionsOf,
+  parseNumberInput,
+  RELATIVE_DATES,
+} from "@lydie/contract/collection";
 import { useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 
@@ -11,10 +17,7 @@ import {
   conditionValues,
   filterKind,
   hasValue,
-  needsValue,
   offeredOps,
-  opLabel,
-  RELATIVE_DAYS,
   singleOp,
   toggledValue,
 } from "@/core/collection-filter";
@@ -39,7 +42,7 @@ export function ConditionEditor({ property, condition, onChange }: Props) {
   const kind = filterKind(type);
   // What was picked, also while it is no condition yet.
   const [draft, setDraft] = useState(() => ({
-    op: condition ? singleOp(condition.op, type) : (offeredOps(type)[0] ?? "isNotEmpty"),
+    op: condition ? singleOp(condition, type) : (offeredOps(type)[0] ?? "isNotEmpty"),
     values: condition ? conditionValues(condition) : [],
   }));
   const { op, values } = draft;
@@ -118,7 +121,7 @@ export function ConditionEditor({ property, condition, onChange }: Props) {
         ))
       ) : kind === "date" ? (
         <>
-          {RELATIVE_DAYS.map(({ label, value }) => (
+          {RELATIVE_DATES.map(({ label, value }) => (
             <PickRow
               key={label}
               label={label}

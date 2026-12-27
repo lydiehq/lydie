@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 
 import type { ListItem } from "./collection";
-import { columnAt, itemsOnScreen, listOffsets } from "./collection-layout";
+import { cardsOnScreen, columnAt, itemsOnScreen, listOffsets } from "./collection-layout";
 
 const group: ListItem = {
   kind: "group",
@@ -25,4 +25,17 @@ test("what is on screen follows from the scroll offset", () => {
 
 test("the columns of a board that are read reach the one a swipe ends on", () => {
   expect([0, 20, 160, 322, 600].map((x) => columnAt(x, 322))).toEqual([0, 0, 1, 1, 2]);
+});
+
+test("the cards on screen are those measured there, also when half of one is", () => {
+  const places = new Map([
+    ["a", { y: 44, height: 60 }],
+    ["b", { y: 112, height: 100 }],
+    ["c", { y: 220, height: 60 }],
+    ["gone", { y: 44, height: 60 }],
+  ]);
+  expect(cardsOnScreen(["a", "b", "c", "new"], places, 110, 105)).toEqual(["b"]);
+  expect(cardsOnScreen(["a", "b", "c", "new"], places, 100, 130)).toEqual(["a", "b", "c"]);
+  // The board is still below the screen.
+  expect(cardsOnScreen(["a", "b"], places, -900, 844)).toEqual([]);
 });

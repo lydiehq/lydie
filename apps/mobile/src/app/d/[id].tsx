@@ -1,20 +1,18 @@
 import { isSheet } from "@lydie/contract";
 import { queries } from "@lydie/store";
-import { Stack, useLocalSearchParams } from "expo-router";
+import { useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { CollectionScreen } from "@/components/collection/CollectionScreen";
+import { PageBar } from "@/components/PageBar";
 import { PageEditor } from "@/components/PageEditor";
 import { PageHead } from "@/components/PageHead";
 import { Skeleton } from "@/components/Skeleton";
 import { useDefinition } from "@/core/collection-hooks";
-import { COVER_HEIGHT, pageCover } from "@/core/page-cover";
+import { titleGoneAt } from "@/core/page-cover";
 import { useCore, useLive } from "@/core/react";
 import { useTheme } from "@/theme";
-
-// Where the title has scrolled under the bar, which then shows it.
-const TITLE_GONE = 48;
 
 export default function PageScreen() {
   const { id, new: isNew } = useLocalSearchParams<{ id: string; new?: string }>();
@@ -25,13 +23,14 @@ export default function PageScreen() {
   const found = data[0];
   const page = found && !found.document.deletedAt ? found.document : null;
   const { hosted } = useCore();
-  const above = page && pageCover(page.properties, hosted !== null) ? COVER_HEIGHT : 0;
-  const onScrolled = (offset: number) => setTitleGone(offset > TITLE_GONE + above);
+  const goneAt = titleGoneAt(page?.properties ?? {}, hosted !== null);
+  const onScrolled = (offset: number) => setTitleGone(offset > goneAt);
 
   // The page waits for its collection too: the head has its height from the start.
   const parent = useDefinition(page?.parentId ?? null);
 
   let content = null;
+  let canAdd = false;
   if (page && !collection.isLoading && !parent.isLoading) {
     const definition = collection.data[0];
     const inCollection = parent.data[0];
@@ -64,6 +63,7 @@ export default function PageScreen() {
         </ScrollView>
       );
     } else {
+      canAdd = true;
       content = (
         <PageEditor
           page={page}
@@ -89,7 +89,7 @@ export default function PageScreen() {
 
   return (
     <View style={[styles.screen, { backgroundColor: colors.surface }]}>
-      <Stack.Screen options={{ title: titleGone && page ? page.title : "" }} />
+      <PageBar id={id} title={page?.title} titleGone={titleGone} canAdd={canAdd} />
       {content}
     </View>
   );

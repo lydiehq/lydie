@@ -18,6 +18,8 @@ import {
 import { alertFailure } from "@/components/alert-failure";
 import { CalendarDays, weekHeight } from "@/components/collection/CalendarDays";
 import { CollectionRow } from "@/components/collection/CollectionRow";
+import { usePrefetchRows } from "@/components/collection/use-prefetch-rows";
+import { Waiting } from "@/components/collection/Waiting";
 import { sayWithoutText } from "@/components/say-without-text";
 import { useOpenPage } from "@/components/use-open-page";
 import { createRow, placingDate } from "@/core/collection";
@@ -35,6 +37,7 @@ import {
 import { useAsking, useNames, useViewWindow } from "@/core/collection-hooks";
 import { listHeights } from "@/core/collection-layout";
 import { collectionProbeHooks } from "@/core/collection-probe-hooks";
+import { leadingCheck } from "@/core/collection-row";
 import { useCore } from "@/core/react";
 import { useTheme } from "@/theme";
 
@@ -43,6 +46,8 @@ const REACH = 600;
 const PAGES = Array.from({ length: 2 * REACH + 1 }, (_, i) => i - REACH);
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const SIDE = 12;
+// The pages of a day that are fetched before they are opened: about what is left of the screen.
+const NEXT = 8;
 const NOTHING = new Map<string, ViewRow[]>();
 
 type Props = {
@@ -103,7 +108,9 @@ function Calendar({
   const listed = byDay.get(day) ?? [];
 
   const { plain, dated } = dayProperties(definition, view, property);
-  const valued = plain.length > 0 || listed.some((row) => saysMore(property, row));
+  const { check, rest } = leadingCheck(plain);
+  const { rest: datedRest } = leadingCheck(dated);
+  const valued = rest.length > 0 || listed.some((row) => saysMore(property, row));
   const height = listHeights(fontScale, valued).row;
   const perWeek = view.config.layout.showWeekends === false ? 5 : 7;
   const gridHeight = weekHeight(fontScale) * (mode === "week" ? 1 : 6);
@@ -152,6 +159,23 @@ function Calendar({
       add,
     });
   });
+
+  const onRows = usePrefetchRows(definition);
+  useEffect(() => onRows(listed.slice(0, NEXT).map((row) => row.id)));
+
+  const rowOf = (row: ViewRow | undefined) => (
+    <CollectionRow
+      row={row}
+      check={check}
+      properties={row && saysMore(property, row) ? datedRest : rest}
+      names={names}
+      height={height}
+      readOnly={readOnly}
+      onPrepare={prepare}
+      onOpen={open}
+      menu={isSheet(definition.database.config) ? "record" : "row"}
+    />
+  );
 
   return (
     <FlatList
@@ -254,17 +278,7 @@ function Calendar({
           </View>
         </View>
       }
-      renderItem={({ item }) => (
-        <CollectionRow
-          row={item}
-          properties={saysMore(property, item) ? dated : plain}
-          names={names}
-          height={height}
-          onPrepare={prepare}
-          onOpen={open}
-          menu={isSheet(definition.database.config) ? "record" : "row"}
-        />
-      )}
+      renderItem={({ item }) => rowOf(item)}
       ListEmptyComponent={
         error || !isLoading ? (
           <Text style={[styles.empty, { color: colors.secondary }]}>
@@ -274,7 +288,9 @@ function Calendar({
                 ? `No pages match “${search}” on this day`
                 : "No pages on this day"}
           </Text>
-        ) : null
+        ) : (
+          <Waiting>{rowOf(undefined)}</Waiting>
+        )
       }
     />
   );
