@@ -1,6 +1,7 @@
 import { Fragment, Mark, Slice } from "prosemirror-model";
 import type { Node as PMNode, NodeType, Schema } from "prosemirror-model";
 
+import { isTable } from "../grid";
 import { asOneLine } from "../lines";
 import { namesOf } from "../names";
 import type { MarkRole, Names, NodeRole } from "../names";
@@ -501,9 +502,16 @@ class Reader {
 
   private list(element: HTMLElement, context: Context): PMNode[] {
     const items: { checked: boolean | null; blocks: PMNode[] }[] = [];
+    // What is in a list and in no item: one item for all that follow one another.
+    let stray = false;
+    const add = (blocks: PMNode[]) => {
+      if (stray) items.at(-1)!.blocks.push(...blocks);
+      else items.push({ checked: null, blocks });
+      stray = true;
+    };
     for (const child of element.children) {
       if (typeof child === "string") {
-        if (child.trim()) items.push({ checked: null, blocks: this.blocks([child], context) });
+        if (child.trim()) add(this.blocks([child], context));
         continue;
       }
       // Google Docs nests a list beside the item it belongs to.
@@ -512,9 +520,10 @@ class Reader {
         continue;
       }
       if (child.tag !== "li") {
-        items.push({ checked: null, blocks: this.blocks([child], context, element) });
+        add(this.blocks([child], context, element));
         continue;
       }
+      stray = false;
       const checked = checkboxOf(child);
       const children = checked === null ? child.children : withoutCheckbox(child.children);
       items.push({ checked, blocks: this.blocks(children, context, child) });
@@ -602,9 +611,33 @@ class Reader {
 // What other apps put on the pasteboard as HTML, as content of `schema`, by the roles of its nodes
 // and marks and the elements a definition gives the others, open at both ends as ProseMirror opens a parsed slice.
 export function readHTML(html: string, schema: Schema, names = namesOf(schema)): Slice {
-  const tree = withLists(parseHTMLTree(html));
+  const tree = withItemsInLists(withLists(parseHTMLTree(html)));
   const context = { schema, names, marks: Mark.none, pre: false, spaces: false };
   const blocks = new Reader(schema, names).blocks(tree.children, context, null, true);
   if (!blocks.length) return Slice.empty;
-  return Slice.maxOpen(Fragment.from(blocks));
+  const content = Fragment.from(blocks);
+  const { openStart, openEnd } = Slice.maxOpen(content);
+  return new Slice(
+    content,
+    Math.min(openStart, untilTable(content, "firstChild")),
+    Math.min(openEnd, untilTable(content, "lastChild")),
+  );
+}
+
+// How deep a side may be open: a table (or whatever is `isolating`) is pasted whole, or what is
+// after the caret would go into its last cell.
+function untilTable(content: Fragment, side: "firstChild" | "lastChild"): number {
+  let depth = 0;
+  for (let node = content[side]; node && !node.type.spec.isolating && !isTable(node); depth++)
+    node = node[side];
+  return depth;
+}
+
+// Items without their list, as a browser may copy some of a list's.
+function withItemsInLists(tree: HTMLElement): HTMLElement {
+  const isItem = (node: HTMLNode) => typeof node !== "string" && node.tag === "li";
+  const items = tree.children.filter(isItem);
+  const rest = tree.children.filter((node) => !isItem(node));
+  if (items.length < 2 || rest.some((node) => typeof node !== "string" || node.trim())) return tree;
+  return { ...tree, children: [{ tag: "ul", attrs: {}, children: items }] };
 }

@@ -1,5 +1,8 @@
 import { expect, test } from "bun:test";
 
+import { Fragment } from "prosemirror-model";
+import type { Node as PMNode } from "prosemirror-model";
+
 import { expectInStep, find, open } from "../test/open";
 
 function matched(view: ReturnType<typeof open>["view"]) {
@@ -55,4 +58,52 @@ test("a decoration across two blocks is cut in two and joins when the blocks do"
   expect(view.blocks).toHaveLength(1);
   expect(matched(view)).toEqual(["netw"]);
   expectInStep(session, view);
+});
+
+// A binding gives back the very nodes that did not change; a page from JSON has none of them.
+test("marked words stay on their text whether a replaced page shares its nodes or not", () => {
+  const before = "one two\n\n- a b\n  - c d\n- e f\n\nx 😀 y\n";
+  const words = "two a b c d e f x 😀 y".split(" ");
+  const pages: [string, string][] = [
+    [before.replace("one", "ONE"), "two a b c d e f x 😀 y"],
+    [before.replace("c d", "c DD"), "two a b c DD e f x 😀 y"],
+    [before.replace("x 😀 y", "x 😁 y"), "two a b c d e f x 😁 y"],
+    [before.replace("one two\n\n", ""), "a b c d e f x 😀 y"],
+    [`${before}\nlast\n`, "two a b c d e f x 😀 y"],
+    [before.replace("- e f\n", ""), "two a b c d x 😀 y"],
+  ];
+  for (const [after, kept] of pages) {
+    for (const sharing of [true, false]) {
+      const { session, view } = open(before);
+      const { doc, tr, schema } = session.state;
+      session.setDecorations(
+        "words",
+        words.flatMap((word) => {
+          const [first] = find(session, word).filter(({ from }) => from > 4);
+          return [{ ...first!, id: word }];
+        }),
+      );
+      const next = open(after).session.state.doc;
+      const shared = (old: PMNode, node: PMNode): PMNode => {
+        if (old.eq(node)) return sharing ? old : schema.nodeFromJSON(node.toJSON());
+        const children: PMNode[] = [];
+        const more = node.childCount - old.childCount;
+        node.forEach((child, _offset, index) => {
+          const same = [old.maybeChild(index), old.maybeChild(index - more)].find((each) =>
+            each?.eq(child),
+          );
+          const like = same ?? old.maybeChild(index);
+          children.push(like && !child.isText ? shared(like, child) : child);
+        });
+        return node.isText ? node : node.copy(Fragment.from(children));
+      };
+      session.transact(tr.replaceWith(0, doc.content.size, shared(doc, next).content));
+      expectInStep(session, view);
+      expect({ after, sharing, words: matched(view).join(" ") }).toEqual({
+        after,
+        sharing,
+        words: kept,
+      });
+    }
+  }
 });

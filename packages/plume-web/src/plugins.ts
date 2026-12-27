@@ -1,4 +1,5 @@
 import {
+  CellSelection,
   firesOnReturn,
   normalizeKey,
   pasteText,
@@ -64,6 +65,18 @@ function plainSlice(text: string, $context: ResolvedPos): Slice {
   return new Slice(Fragment.from(blocks), 1, 1);
 }
 
+// What a key an input method took reports as its `keyCode`.
+const INPUT_METHOD = 229;
+
+// An input method writes into the page itself, in the cell the caret would be in and beside what is
+// there: selected cells are emptied first, as typing over them does. In Chromium that has to be before
+// the composition starts, or its first letter stays.
+function emptyCells(view: EditorView) {
+  const { selection, tr } = view.state;
+  if (selection.ranges.length > 1 || selection instanceof CellSelection)
+    view.dispatch(tr.deleteSelection());
+}
+
 export function waitingForComposition(view: EditorView): boolean {
   return waiting.has(view);
 }
@@ -115,6 +128,7 @@ export function plumePlugins(preset: Preset, options: PlumeOptions = {}): Plugin
       },
       props: {
         handleKeyDown(view, event) {
+          if (event.keyCode === INPUT_METHOD) emptyCells(view);
           const { ruled } = plumeKey.getState(view.state)!;
           if (ruled && keyNames(event, mac)[0] === "Backspace") {
             view.dispatch(undoInputRule(view.state, ruled));
@@ -176,6 +190,11 @@ export function plumePlugins(preset: Preset, options: PlumeOptions = {}): Plugin
             }
           : undefined,
         handleDOMEvents: {
+          // Without such a key before it (WebKit's comes after).
+          compositionstart(view) {
+            emptyCells(view);
+            return false;
+          },
           compositionend(view) {
             waiting.add(view);
             // prosemirror-view reads the last composed text after this event: a later

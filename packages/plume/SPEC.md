@@ -238,7 +238,9 @@ the engine in an editor of their own.
 - **`deleteEmptyBlock`**: deletes the anchor's block when it is empty, else declines.
 - **`splitBlock`**: `prosemirror-commands`'. The marks for text typed next are then the stored marks, or
   without any those at the caret when it was not at the block's start; without the mark that has the role
-  `link`, and without marks that are not `inclusive`.
+  `link`, and without marks that are not `inclusive`. When deleting the selection leaves none in a line (all of a
+  container was selected, with a divider after it), an empty default block takes its place, with the caret, where
+  the parent takes one.
 - **`lineBreak`**: declines in a block with `code`. The role `lineBreak`'s node replaces the selection.
 - **`toggleMark`** (`mark`): `prosemirror-commands`' with `removeWhenPresent: false` and `includeWhitespace: true`:
   the mark is removed only where all of the selection has it. At a caret it changes the stored marks.
@@ -312,6 +314,9 @@ the engine in an editor of their own.
 
 ### Code, quotes and lines below
 
+When the blocks end up with different parents (items of two depths lifted), the selection is the sibling blocks
+that cover them all.
+
 - **`codeBlockExit`**: at a caret at the end of a `codeBlock` whose text ends in two line ends: these go, then
   `exitCode`.
 - **`codeBlockBackspace`**: at a caret in a `codeBlock` that is empty, or at the document's first position of text:
@@ -330,7 +335,8 @@ the engine in an editor of their own.
   block with `code`, an atom, a table, a `columnList`, or closed. A table's row counts as the last (without
   `atEnd`), and so does a closed container's first child. The paragraph is no step to undo and goes when the
   caret leaves it empty (`unusedLineBelow`).
-- **`lineAt`** (reads `pos`): such a paragraph at that position. Declines without one.
+- **`lineAt`** (reads `pos`): such a paragraph at that position. Declines without one, or where the parent does not
+  take a paragraph there.
 
 ### Folds and toggles
 
@@ -510,12 +516,27 @@ its block the caret is.
 - **`unusedLineBelow`**: the paragraph `lineBelow` or `lineAt` made goes when the selection leaves it and it is
   empty, unless it is its container's only child. Without it such paragraphs stay.
 
-`paste` is tried in order before the default, which puts content in as `replaceSelection` does and plain text as a
-paragraph for each line, with the caret's marks:
+`paste` is tried in order before the default, which puts content in as `replaceSelection` does (one whole node, open
+at neither end, as `replaceSelectionWith` without the caret's marks) and plain text as a paragraph for each line, with
+the caret's marks. Before either, content on the clipboard is **put right**, bottom up, so that the document stays valid:
+
+- What is no list of nodes, an empty text, and a mark the schema does not know or the parent does not allow, go.
+- A node of an unknown type, of the top type, or without an attribute it must have, leaves its content.
+- A node's content that fits stays as it is. At an open end it may stop anywhere, at an open start begin anywhere.
+- Otherwise its children go in one after the other: where the type is expected next, after what `fillBefore` puts
+  before it, or in the wrappers `findWrapping` gives, which the next child joins if it can. At the first that has no
+  place the node is finished, and that child and the rest go after it, text among them in a default block.
+- What is still missing at the end is filled in, unless that end is open. An open depth deeper than the content is
+  as deep as the content.
+
+With nothing left, the clipboard's text is pasted. The result is the document the web editor has after pasting the
+same (`packages/editor/src/paste-parity.test.ts`). HTML opens as `Slice.maxOpen`, but no deeper than to a table.
 
 - **`cells`**: in a table. Pasted cells go in from the caret's cell on, the table growing for them; into selected cells
   they are repeated or cut to fill them, and other content goes into each. Several lines go into a cell that holds
-  one paragraph with line breaks between them.
+  one paragraph with line breaks between them. First, a row that is short gets empty cells at its end (of the kind of
+  its first cell), as many as it has places without a cell. Rows without any cell paste nothing. A cell that reaches
+  over places already taken by another leaves them to that one.
 - **`headingIntoLine`**: a single heading pasted into a paragraph that is the first child of an item, a quote or a
   toggle goes in as its text.
 - **`linkOverSelection`**: with text selected, a pasted address (a scheme and `://`, `www.`, or a bare domain, nothing
@@ -534,6 +555,25 @@ when there are more than 120, down to 100), and a change belongs to the step bef
 milliseconds and touches what that step changed. A composition is one step however long it takes, and a rule is
 one of its own. A change of the selection alone ends no step; the selection before a step comes back with it. With
 collaboration, undo is the Yjs binding's.
+
+**A composition** (`edit` with `composing: true`) is over at `compositionEnd`, and also as soon as the selection is
+anything but a caret or range inside its text: blocks or cells selected, the caret elsewhere. Its text stays, no rule
+runs, and `composing` in the update is null; the view ends the native one. Over selected blocks, cells or a range of
+blocks the first text of a composition takes their place, and `composing` says where it is, so that the next one
+replaces it.
+
+**`applied: true`** says that the view already changed its own text from `from` to `to`, so the engine answers only
+with what it would have differently. It can be true of text inside one block alone. While whole blocks, cells or the
+page are selected there is no caret and nothing a view could have changed rightly: the edit still replaces the
+selection, exactly as with `applied: false`, and the blocks from `from` to `to` are sent again whole.
+
+**A position the host gives** to a command (`pos`, or `range`) that is no whole number from 0 to the document's size makes
+the command decline, with `handled: false`. It is not moved to the nearest one: the document has changed since, and that
+would be another block.
+
+**What the tracked commands can do** (`format.can`) is true of the state it comes with. An engine may keep the last
+answer while the selection is in the same kind of place, with attributes compared by value, but not for a range
+once the document has changed.
 
 **The host's changes** (`transact`) are steps like any other, on purpose: without collaboration the
 person's undo takes them back too. A host that does not want that gives them with `undoable: false`

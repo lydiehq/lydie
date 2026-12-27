@@ -86,6 +86,8 @@ export function lineAt(names: Names, pos: number | null): Command {
   return (state, dispatch) => {
     const paragraph = names.type(state.schema, "paragraph");
     if (pos === null || !paragraph) return false;
+    const $pos = state.doc.resolve(pos);
+    if (!$pos.parent.canReplaceWith($pos.index(), $pos.index(), paragraph)) return false;
     if (dispatch) {
       const tr = state.tr.insert(pos, paragraph.create());
       const pending: Pending = { pos };

@@ -42,6 +42,8 @@ export type AuthoredStep =
   | { command: string; args?: unknown }
   | { select: At; to?: At; blocks?: true }
   | { paste: string }
+  // ProseMirror content on the clipboard, and its text when that is not empty.
+  | { fragment: unknown; text?: string }
   | { html: string; text: string }
   // A tap on the block at `at`, or on its container `container` deep (0 outermost).
   | { event: string; at: number; container?: number; offset?: number; payload?: unknown }
@@ -426,6 +428,10 @@ function intentOf(step: AuthoredStep, view: ReferenceView): Record<string, unkno
       : { type: "select", anchor, head };
   }
   if ("paste" in step) return { type: "paste", text: step.paste };
+  if ("fragment" in step) {
+    const { fragment, text } = step;
+    return { type: "paste", fragment, ...(text ? { text } : {}) };
+  }
   if ("html" in step) return { type: "paste", text: step.text, html: step.html };
   if ("event" in step) {
     const block = view.blocks.at(step.at)!;

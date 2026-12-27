@@ -12,7 +12,6 @@ import {
   selectAll,
   selectNodeBackward,
   selectNodeForward,
-  splitBlock,
   wrapIn,
 } from "prosemirror-commands";
 import { redo, undo } from "prosemirror-history";
@@ -21,7 +20,7 @@ import { liftListItem, sinkListItem, splitListItem } from "prosemirror-schema-li
 import type { Command, EditorState, Plugin, Transaction } from "prosemirror-state";
 
 import { blockKeys, extendBlocks, selectBlock } from "../block-selection";
-import { deleteCurrentNode, keepingMarks } from "../commands/basics";
+import { deleteCurrentNode, keepingMarks, splitBlockOrLine } from "../commands/basics";
 import { caretOutOfFolds, trailingParagraph } from "../commands/behaviours";
 import { insertAtLine, switchList, toggleQuote, toggleTextblock } from "../commands/blocks";
 import { lineAt, lineBelow, unusedLineBelow } from "../commands/caret-below";
@@ -192,6 +191,17 @@ const positionOf = (args: unknown): number | null => {
   const { pos } = argsOf(args);
   return typeof pos === "number" ? pos : null;
 };
+// A position from the host may be of a document that has changed since: outside of this one the
+// command declines. The nearest place inside would be another block's.
+const inDocument =
+  (positions: readonly number[], command: Command): Command =>
+  (state, dispatch, view) =>
+    positions.every((pos) => Number.isInteger(pos) && pos >= 0 && pos <= state.doc.content.size) &&
+    command(state, dispatch, view);
+const atPosition = (args: unknown, make: (pos: number | null) => Command): Command => {
+  const pos = positionOf(args);
+  return inDocument(pos === null ? [] : [pos], make(pos));
+};
 const isRange = (value: unknown): value is { from: number; to: number } =>
   typeof argsOf(value).from === "number" && typeof argsOf(value).to === "number";
 
@@ -221,8 +231,7 @@ export const STEPS = {
   extendBlocksTo: step(
     {},
     (_, __, args) => {
-      const pos = positionOf(args);
-      return pos === null ? () => false : extendBlocks(pos);
+      return atPosition(args, (pos) => (pos === null ? () => false : extendBlocks(pos)));
     },
     ["pos"],
   ),
@@ -240,7 +249,7 @@ export const STEPS = {
   exitCode: plain(exitCode),
   createParagraphNear: plain(createParagraphNear),
   liftEmptyBlock: plain(liftEmptyBlock),
-  splitBlock: byNames((names) => keepingMarks(splitBlock, names.roles.link)),
+  splitBlock: byNames((names) => keepingMarks(splitBlockOrLine, names.roles.link)),
   lineBreak: byNames(lineBreak),
 
   toggleMark: step({ mark: "mark" }, (_, { mark }) => switchMark(mark)),
@@ -335,7 +344,7 @@ export const STEPS = {
   quoteBackspace: byNames(quoteBackspace),
   clearFirstBlock: byNames(clearFirstBlock),
   lineBelow: step({ "atEnd?": "boolean" }, ({ names }, { atEnd }) => lineBelow(names, !atEnd)),
-  lineAt: step({}, ({ names }, _, args) => lineAt(names, positionOf(args)), ["pos"]),
+  lineAt: step({}, ({ names }, _, args) => atPosition(args, (pos) => lineAt(names, pos)), ["pos"]),
 
   toggleEnter: edit(toggleEnter),
   toggleBackspace: edit(toggleBackspace),
@@ -348,7 +357,8 @@ export const STEPS = {
   ),
   setFold: step(
     {},
-    ({ names }, _, args) => setFold(names, positionOf(args), argsOf(args).open === true),
+    ({ names }, _, args) =>
+      atPosition(args, (pos) => setFold(names, pos, argsOf(args).open === true)),
     ["pos", "open"],
   ),
   toggleFold: byNames(toggleFoldAround),
@@ -360,7 +370,8 @@ export const STEPS = {
     ({ names }, { type }, args) => {
       const { range } = argsOf(args);
       if (!TURN_INTO_TYPES.includes(type as TurnIntoType)) return () => false;
-      return turnIntoCommand(names, type as TurnIntoType, isRange(range) ? range : null);
+      const command = turnIntoCommand(names, type as TurnIntoType, isRange(range) ? range : null);
+      return isRange(range) ? inDocument([range.from, range.to], command) : command;
     },
     ["range"],
   ),

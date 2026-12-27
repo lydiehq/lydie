@@ -14,6 +14,7 @@ import { NodeSelection, Selection, TextSelection } from "prosemirror-state";
 import type { Command, EditorState, Transaction } from "prosemirror-state";
 import { joinPoint, liftTarget, Mapping } from "prosemirror-transform";
 
+import { blocksBetween } from "../block-selection";
 import { cellAllows, isTable } from "../grid";
 import { stateAfter } from "../hypothetical";
 import type { Names, NodeRole } from "../names";
@@ -421,10 +422,19 @@ export function tabOnBlocks(names: Names, blocks: SelectedBlocks, outdent: boole
       const depth = $from.sharedDepth(to);
       const start = depth > 0 ? $from.before(Math.max(1, itemDepthOf($from, item) ?? depth)) : from;
       const end = depth > 0 ? $to.after(Math.max(1, itemDepthOf($to, item) ?? depth)) : to;
-      dispatch(tr.setSelection(blocks.select(tr.doc, start, end)));
+      // Items of two depths come out as blocks of different parents: what holds them all.
+      const held = areSiblings(tr.doc, start, end)
+        ? { from: start, to: end }
+        : (blocksBetween(tr.doc, from, to) ?? { from: 0, to: tr.doc.content.size });
+      dispatch(tr.setSelection(blocks.select(tr.doc, held.from, held.to)));
     }
     return true;
   };
+}
+
+function areSiblings(doc: PMNode, from: number, to: number): boolean {
+  const $from = doc.resolve(from);
+  return from < to && $from.nodeAfter?.isBlock === true && $from.sameParent(doc.resolve(to));
 }
 
 function itemDepthOf($pos: ResolvedPos, item: NodeType): number | null {

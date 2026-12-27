@@ -62,6 +62,9 @@ export function replayInBrowser(options: {
   // `texts`: what the input method shows, one after the other; the last is what it commits.
   async function compose(texts: string[]) {
     if (cdp) {
+      // As a keyboard has it: the key an input method takes comes before its composition.
+      const key = { key: "Process", windowsVirtualKeyCode: 229 };
+      await cdp.send("Input.dispatchKeyEvent", { type: "rawKeyDown", ...key });
       for (const text of texts) {
         await cdp.send("Input.imeSetComposition", {
           text,
@@ -124,6 +127,10 @@ export function replayInBrowser(options: {
             await run(step);
             // An arrow the editor leaves moves the caret in a browser; a Session's view does that.
             if ("key" in step && step.key.includes("Arrow")) {
+              // Its own move is told a frame later: before it, it would undo this one.
+              await page.evaluate(
+                () => new Promise((done) => requestAnimationFrame(() => setTimeout(done))),
+              );
               if (!(await page.evaluate(() => replay.handled())))
                 await page.evaluate((json) => replay.select(json), outcome.selection);
             }

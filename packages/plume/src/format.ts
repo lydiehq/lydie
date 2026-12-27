@@ -47,7 +47,8 @@ function contextOf(state: EditorState, preset: Tracked): unknown[] {
   const { selection } = state;
   const [canUndo, canRedo] = undoState(state, preset);
   const context: unknown[] = [selection.constructor, state.storedMarks, canUndo, canRedo];
-  if (!selection.empty) context.push(selection.anchor, selection.head);
+  // What is inside a range counts too, and only the document itself says that it is the same.
+  if (!selection.empty) context.push(selection.anchor, selection.head, state.doc);
   around(selection.$from, context);
   if (!selection.empty) around(selection.$to, context);
   return context;
@@ -83,9 +84,10 @@ function sameContext(a: unknown[], b: unknown[]) {
 }
 
 function isAttrs(value: unknown) {
-  return (
-    typeof value === "object" && value !== null && Object.getPrototypeOf(value) === Object.prototype
-  );
+  if (typeof value !== "object" || value === null) return false;
+  // ProseMirror's have no prototype.
+  const prototype: unknown = Object.getPrototypeOf(value);
+  return prototype === null || prototype === Object.prototype;
 }
 
 // TipTap's isMarkActive, so the toolbar shows a mark as on only where toggling it would take it

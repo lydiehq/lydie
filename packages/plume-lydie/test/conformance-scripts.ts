@@ -755,6 +755,38 @@ const MORE: Base[] = [
     ],
   },
   {
+    name: "Return over all of a callout with a divider after it leaves a line in its place",
+    doc: "> [!note]\n> - ab\n>\n> xy\n\n---\n",
+    steps: [{ select: [1, 2], to: [0, 0] }, { key: "Enter" }, { type: "new" }, { key: "Mod-z" }],
+  },
+  {
+    name: "a position that is nowhere in the document, or where no line can be, is refused",
+    doc: "> [!note]- T\n> one\n\ntwo\n",
+    steps: [
+      { command: "setFold", args: { pos: 99, open: true } },
+      { command: "setFold", args: { pos: -1, open: true } },
+      { command: "setFold", args: { pos: 0.5, open: true } },
+      { command: "lineAt", args: { pos: 99 } },
+      { command: "lineAt", args: { pos: 2 } },
+      { select: [-1, 0], to: [-1, 0], blocks: true },
+      { command: "extendBlocks", args: { pos: 99 } },
+      { command: "turnInto", args: { type: "heading1", range: { from: 0, to: 99 } } },
+      { command: "setFold", args: { pos: 0, open: true } },
+    ],
+  },
+  {
+    name: "HTML pasted: a table whole, items without their list, lines loose in a list",
+    doc: "one\n",
+    steps: [
+      { select: [0, 1] },
+      { html: "<table><tr><td>x</td><td>y</td></tr></table>", text: "x y" },
+      { key: "Mod-z" },
+      { html: "<li>x</li><li>y</li>", text: "x y" },
+      { key: "Mod-z" },
+      { html: "<ul><p>x</p><p>y</p><li>z</li></ul>", text: "x y z" },
+    ],
+  },
+  {
     name: "a directive, columns and a table by command",
     doc: "one\n\ntwo\n\n\n",
     steps: [
@@ -1084,7 +1116,43 @@ function foldable(doc: PMNode): number {
   return at;
 }
 
+const UNEVEN = [
+  table([cell(p("a")), cell(p("b")), cell(p("c"))], [cell(p("d"))], [cell(p("e")), cell(p("f"))]),
+  p("after"),
+];
+const cellsOf = (...rows: string[][]) => ({
+  content: [table(...rows.map((row) => row.map((value) => cell(p(value)))))],
+  openStart: 1,
+  openEnd: 1,
+});
+
 const GRID_KEYS: Base[] = [
+  {
+    name: "cells pasted into a table with short rows, which get their missing cells",
+    doc: UNEVEN,
+    steps: [
+      { select: [4, 0] },
+      { fragment: cellsOf(["1", "2"], ["3", "4"]) },
+      { key: "Mod-z" },
+      { select: [3, 0] },
+      { fragment: cellsOf(["1"], ["2", "3", "4"]) },
+      { key: "Mod-z" },
+      { select: [0, 0], to: [3, 0] },
+      { fragment: cellsOf(["1", "2"]) },
+      { select: [0, 0] },
+      { fragment: cellsOf([]) },
+    ],
+  },
+  {
+    name: "Tab past the last cell of a table whose last row is short",
+    doc: UNEVEN,
+    steps: [{ select: [5, 0] }, { key: "Tab" }, { type: "g" }],
+  },
+  {
+    name: "an input method over selected cells",
+    doc: TABLE,
+    steps: [{ select: [0, 0], to: [1, 0] }, { compose: ["k", "か", "課"] }, { type: "x" }],
+  },
   {
     name: "embeds inserted from a cell go after the table, and after a selected embed",
     doc: `${TABLE}\n![[old.png]]\n`,

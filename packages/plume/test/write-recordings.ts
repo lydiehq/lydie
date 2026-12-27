@@ -11,11 +11,11 @@ export async function writeRecordings(
   scripts: readonly AuthoredScript[],
   dir: string,
 ) {
-  // `--differing`: only the names of those that would change, as JSON.
+  // `--differing`: only the names of those that would change or are new, as JSON.
   if (process.argv.includes("--differing")) {
     const differing = scripts.filter((script) => {
-      const held = readFileSync(join(dir, fileName(script)), "utf8");
       try {
+        const held = readFileSync(join(dir, fileName(script)), "utf8");
         return !Bun.deepEquals(JSON.parse(held), JSON.parse(JSON.stringify(record(suite, script))));
       } catch {
         return true;

@@ -449,3 +449,35 @@ test("a code block's tokens colour it, are kept while it is, and follow what is 
   expect(calls).toBe(before + 1);
   expectInStep(session, view);
 });
+
+test("the toolbar is asked again when what a range holds changed, though the range did not", () => {
+  const { session, view } = open("> one\n");
+  view.send({ type: "key", key: "Escape" });
+  expect(view.selection?.blocks).toBe(true);
+  expect(view.last?.format.can.bold).toBe(true);
+  // Someone else turns the quote's line into code, which takes no marks.
+  const { state } = session;
+  const code = state.schema.nodes.codeBlock!.create(null, state.schema.text("one"));
+  const tr = state.tr.replaceWith(1, 6, code).setMeta("addToHistory", false);
+  const { format } = session.transact(tr);
+  expect(format.can.bold).toBe(false);
+  expect(session.can("bold")).toBe(false);
+});
+
+test("text a view says it put into selected blocks replaces them, and the view is put right", () => {
+  for (const applied of [true, false]) {
+    const { session, view } = open("one\n\ntwo\n\nthree\n");
+    const [one, two] = view.blocks;
+    const at = { block: one!.key, offset: 1 };
+    view.send({
+      type: "select",
+      anchor: { block: one!.key, offset: 0 },
+      head: { block: two!.key, offset: 0 },
+      blocks: true,
+    });
+    if (applied) view.type("x", at, at);
+    else view.send({ type: "edit", from: at, to: at, text: "x", applied });
+    expect(view.blocks.map(({ text }) => text)).toEqual(["x", "three"]);
+    expectInStep(session, view);
+  }
+});

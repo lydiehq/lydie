@@ -36,6 +36,8 @@ export class DomView {
   // The composed text is selected for the browser to go on over it: no selection of the person's.
   private resuming = false;
   private applying = false;
+  // The engine ended the composition: what the browser still says of it is not passed on.
+  private dropped = false;
   // Blocks whose patch waited for a composition to end.
   private deferred = new Set<string>();
   // Where the browser just deleted text itself, and the marks text typed there gets.
@@ -119,7 +121,8 @@ export class DomView {
     const ms = performance.now() - start;
     // Where the engine changed nothing the view shows, the browser's selection is the truth.
     const own = intent.type === "select" || (intent.type === "edit" && intent.applied);
-    this.apply(update, own && !update.patches.length && !update.reset);
+    const typed = intent.type === "edit" && intent.composing === true;
+    this.apply(update, own && !update.patches.length && !update.reset, typed);
     this.onExchange({ intent, update, ms });
     return update;
   }
@@ -128,7 +131,7 @@ export class DomView {
     return Boolean(this.selection?.blocks || this.selection?.cells);
   }
 
-  private apply(update: Update, keepSelection = false) {
+  private apply(update: Update, keepSelection = false, typed = false) {
     this.rev = update.rev;
     this.selection = update.selection;
     // Someone else moved the composed text into another block: the browser's composition ends with
@@ -138,6 +141,17 @@ export class DomView {
         ? update.composing
         : null;
     if (moved && this.composingIn) this.composing = false;
+    if (this.composingIn && !typed && !update.composing) {
+      this.dropped = this.composing;
+      this.composing = false;
+      this.composingIn = null;
+      this.resuming = false;
+      // The browser goes on composing wherever the selection is put, until it loses the focus.
+      if (this.dropped) {
+        this.root.blur();
+        this.root.focus();
+      }
+    }
     if (update.reset) {
       this.blocks = [...update.reset];
       this.elements.clear();
@@ -547,12 +561,21 @@ export class DomView {
   }
 
   private compositionStart = () => {
+    // The browser composes in one line of text: over whole blocks, cells or several lines, the engine
+    // makes that line first.
+    const range = this.selection;
+    if (range && (this.wholeSelected || range.anchor.block !== range.head.block)) {
+      this.send({ type: "edit", from: range.anchor, to: range.head, text: "", applied: false });
+      this.showSelection();
+    }
+    this.dropped = false;
     this.composing = true;
     this.composingIn = null;
     this.resuming = false;
   };
 
   private compositionEnd = () => {
+    if (this.dropped) return;
     this.composing = false;
     // The browser fires the last input of a composition before this event.
     queueMicrotask(() => {

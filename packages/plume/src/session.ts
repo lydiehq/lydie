@@ -29,7 +29,7 @@ import type { AppliedRule, InputRule } from "./input-rules";
 import { normalizeKey } from "./keys";
 import { plainText } from "./lines";
 import { TextModel } from "./model";
-import { pasteText } from "./paste";
+import { pasteSlice, pasteText, readFragment } from "./paste";
 import { diff, editNatively, marksAt } from "./patch";
 import { findQuote, quoteOf, readDocument } from "./quote";
 import type { Quote } from "./quote";
@@ -472,6 +472,16 @@ export class Session {
     if (!known) model.reveal(selection.head, "caret");
   }
 
+  // A composition is where the caret is: when the selection goes elsewhere, or to whole blocks, it is
+  // over, with the text it had. No rule runs, as none was asked for with a `compositionEnd`.
+  private endLeftComposition() {
+    if (!this.composing) return;
+    const { from, to } = this.composing;
+    const { selection } = this.state;
+    const inside = selection.from >= from && selection.to <= to;
+    if (!inside || !(selection instanceof TextSelection)) this.composing = null;
+  }
+
   // Where each group's decorations are now, in positions of the current document.
   get decorations(): Map<string, DecorationSpec[]> {
     return this.model.decorationSpecs();
@@ -659,22 +669,20 @@ export class Session {
   }
 
   private edit(intent: EditIntent, carried: Carried | null): boolean {
-    if (this.state.selection instanceof BlockSelection) {
-      const tr = typeOverBlocks(this.state, intent.text);
-      if (tr) this.apply(tr);
-      return tr !== null;
-    }
-    // The whole page: what comes in its place starts anew, as after Backspace on it.
-    if (this.state.selection instanceof AllSelection && !intent.applied) {
-      const { tr } = this.state;
-      this.apply(intent.text ? tr.insertText(intent.text) : tr.deleteSelection());
-      return true;
-    }
-    if (this.state.selection instanceof CellSelection) {
-      const tr = this.state.tr;
-      if (intent.text) tr.replaceSelectionWith(this.config.schema.text(intent.text));
-      else tr.deleteSelection();
+    const { selection: selected } = this.state;
+    // Whole blocks or cells, and all of the page: no view can change those itself, so what one
+    // says it did (`applied`) is put back, and the text goes in their place as if it had asked.
+    const whole =
+      selected instanceof BlockSelection ||
+      selected instanceof CellSelection ||
+      selected instanceof AllSelection;
+    if (whole) {
+      if (intent.applied) this.resend(intent);
+      const tr = this.overWhole(selected, intent.text);
+      if (!tr) return false;
+      if (intent.composing) tr.setMeta("composition", ++this.composition);
       this.apply(tr);
+      this.composeBefore(intent);
       return true;
     }
     this.model.update(this.state.doc);
@@ -718,13 +726,8 @@ export class Session {
           };
         }
       } else {
-        // The view changed more than one block's text: its blocks are sent again whole.
-        let within = false;
-        for (const shown of this.shown) {
-          if (shown.key === from.block) within = true;
-          if (within) this.stale.add(shown.key);
-          if (shown.key === to.block) break;
-        }
+        // The view changed more than one block's text.
+        this.resend({ from, to });
       }
     }
 
@@ -775,7 +778,9 @@ export class Session {
       tr.setMeta("composition", this.composition);
     }
     this.apply(tr);
-    this.composing = intent.composing && inside ? { from: end - text.length, to: end } : null;
+    this.composing = null;
+    if (inside && intent.composing) this.composing = { from: end - text.length, to: end };
+    else this.composeBefore(intent);
 
     if (intent.selection) {
       const selection = this.toSelection(intent.selection.anchor, intent.selection.head);
@@ -786,6 +791,38 @@ export class Session {
     const ruled = text && !intent.composing ? this.inputRules() : false;
     this.plain = inside && !ruled && !intent.selection && !this.stale.size;
     return true;
+  }
+
+  // What is typed in place of whole blocks, cells or the page.
+  private overWhole(selection: Selection, text: string): Transaction | null {
+    if (selection instanceof BlockSelection) return typeOverBlocks(this.state, text);
+    const { tr } = this.state;
+    if (!text) return tr.deleteSelection();
+    // The whole page: what comes in its place starts anew, as after Backspace on it.
+    if (selection instanceof AllSelection) return tr.insertText(text);
+    return tr.replaceSelectionWith(this.config.schema.text(text));
+  }
+
+  // An input method's text that the engine put in, before the caret: the next one replaces it.
+  private composeBefore({ composing, text }: EditIntent) {
+    if (!composing || !text) return;
+    const { $head, empty } = this.state.selection;
+    const start = $head.parentOffset - text.length;
+    if (!empty || !$head.parent.isTextblock || start < 0) return;
+    if ($head.parent.textBetween(start, $head.parentOffset, undefined, "\uFFFC") !== text) return;
+    this.composing = { from: $head.pos - text.length, to: $head.pos };
+  }
+
+  // The view's blocks from one point to the other are sent again whole.
+  private resend({ from, to }: { from: Point; to: Point }) {
+    const ends = new Set([from.block, to.block]);
+    let within = false;
+    for (const { key } of this.shown) {
+      const end = ends.has(key);
+      if (end || within) this.stale.add(key);
+      if (end && (within || ends.size === 1)) break;
+      if (end) within = true;
+    }
   }
 
   private blockShown(key: string): Block | null {
@@ -868,16 +905,14 @@ export class Session {
         ? html && this.config.parseHTML
           ? this.config.parseHTML(html)
           : null
-        : isSliceJSON(fragment)
-          ? Slice.fromJSON(schema, fragment)
-          : new Slice(Fragment.fromJSON(schema, fragment), 0, 0);
+        : readFragment(schema, fragment);
     const own = this.config.paste?.(state, { text: text ?? null, fragment: slice });
     if (own) {
       this.apply(own);
       return true;
     }
     if (slice) {
-      this.apply(state.tr.replaceSelection(slice));
+      this.apply(pasteSlice(state, slice));
       return true;
     }
     const tr = text ? pasteText(state, text) : null;
@@ -888,6 +923,7 @@ export class Session {
 
   private flush(ack: number | null, handled: boolean): Update {
     this.model.update(this.state.doc);
+    this.endLeftComposition();
     this.openForCaret();
     this.follow();
     const next = this.model.blocks;
@@ -1042,10 +1078,6 @@ function mappingOf(tr: Transaction): Mappable {
 
 function isNode(value: unknown): value is PMNode {
   return typeof value === "object" && value !== null && "nodeSize" in value && "type" in value;
-}
-
-function isSliceJSON(value: unknown) {
-  return typeof value === "object" && value !== null && !Array.isArray(value) && "content" in value;
 }
 
 const WORD = /[\p{L}\p{N}_]/u;

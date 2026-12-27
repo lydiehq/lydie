@@ -1,8 +1,9 @@
 // The conformance scripts: what a person does in an editor, step by step. `conformance.ts`
 // records them; every adapter replays the recording.
 
+import { Fragment, Slice } from "prosemirror-model";
 import type { Node as PMNode } from "prosemirror-model";
-import { Transform } from "prosemirror-transform";
+import { ReplaceStep, Transform } from "prosemirror-transform";
 import type { Step } from "prosemirror-transform";
 
 import type { AuthoredScript } from "./conformance";
@@ -874,6 +875,192 @@ BASE.push(
       { type: "- a" },
       { key: "Backspace" },
       { key: "Backspace" },
+    ],
+  },
+);
+
+const text = (value: string) => ({ type: "text", text: value });
+const block = (type: string, ...content: object[]) => ({ type, content });
+const line = (value = "") => block("paragraph", ...(value ? [text(value)] : []));
+const list = (...items: object[][]) =>
+  block("bulletList", ...items.map((item) => block("listItem", ...item)));
+
+// The whole page replaced in one step, as a binding may do it: only a comparison of the two pages
+// says what changed, and marked text stays marked where nothing did.
+const page =
+  (...blocks: object[]) =>
+  (doc: PMNode): Step[] => {
+    const content = Fragment.fromJSON(doc.type.schema, blocks);
+    return [new ReplaceStep(0, doc.content.size, new Slice(content, 0, 0))];
+  };
+// Every word of the page marked, each on its own.
+const words = (doc: PMNode) => {
+  const found: { id: string; type: string; from: number; to: number }[] = [];
+  doc.descendants((node, pos) => {
+    for (const match of (node.text ?? "").matchAll(/\S+/g)) {
+      const from = pos + match.index;
+      found.push({ id: `w${found.length}`, type: "word", from, to: from + match[0].length });
+    }
+  });
+  return found;
+};
+const marked = { decorate: "words", decorations: words };
+
+BASE.push(
+  {
+    name: "the page replaced with one word changed deep inside: the words around it stay marked",
+    doc: [
+      line("one two"),
+      list([line("a b c"), list([line("d e")])], [line("f g")]),
+      line("end x"),
+    ],
+    steps: [
+      marked,
+      {
+        remote: page(
+          line("one two"),
+          list([line("a b c"), list([line("d EE")])], [line("f g")]),
+          line("end x"),
+        ),
+      },
+      {
+        remote: page(
+          line("one two"),
+          list([line("a B c"), list([line("d EE")])], [line("f g")]),
+          line("end x"),
+        ),
+      },
+      { remote: page(line("one two"), line("end x")) },
+    ],
+  },
+  {
+    name: "the page replaced with its first or last block changed, gone or new",
+    doc: [line("one two"), line("mid dle"), line("end x")],
+    steps: [
+      marked,
+      { remote: page(line("ONE two"), line("mid dle"), line("end x")) },
+      { remote: page(line("ONE two"), line("mid dle"), line("end X")) },
+      { remote: page(line("new"), line("ONE two"), line("mid dle"), line("end X")) },
+      { remote: page(line("new"), line("ONE two"), line("mid dle"), line("end X"), line("last")) },
+      { remote: page(line("ONE two"), line("mid dle"), line("end X")) },
+      { remote: page(line("mid dle")) },
+    ],
+  },
+  {
+    name: "the page replaced with an empty line filled, a filled one emptied, and a line of another kind",
+    doc: [line("one two"), line(), line("mid dle"), line("end x")],
+    steps: [
+      marked,
+      { remote: page(line("one two"), line("new"), line("mid dle"), line("end x")) },
+      { remote: page(line("one two"), line("new"), line(), line("end x")) },
+      {
+        remote: page(
+          line("one two"),
+          { ...block("heading", text("new")), attrs: { level: 2 } },
+          line(),
+          line("end x"),
+        ),
+      },
+    ],
+  },
+  {
+    name: "the page replaced with one emoji for another that shares half of its code",
+    doc: [line("a 😀 b"), line("c 😀 d")],
+    steps: [
+      marked,
+      // The first half is the same (D83D), then the second (DE00).
+      { remote: page(line("a 😁 b"), line("c 😀 d")) },
+      { remote: page(line("a 😁 b"), line("c \u{1fa00} d")) },
+      { remote: page(line("a 😁 b"), line("c \u{1fa00}")) },
+      { remote: page(line("😁 b"), line("c \u{1fa00}")) },
+      { remote: page(line("a 😁 b"), line("c \u{1fa00}")) },
+    ],
+  },
+  {
+    name: "the page replaced with a letter more or less among the same letters",
+    doc: [line("x aa y"), line("aa aa")],
+    steps: [
+      marked,
+      { remote: page(line("x aaa y"), line("aa aa")) },
+      { remote: page(line("x aaa y"), line("aa")) },
+      { remote: page(line("x a y"), line("aa")) },
+      { remote: page(line("x a y"), line("aa"), line("aa")) },
+    ],
+  },
+  {
+    name: "a composition ends where it is when blocks are selected or the caret goes elsewhere",
+    doc: "one\n\ntwo\n",
+    steps: [
+      { select: [0, 3] },
+      { composing: ["k", "か"] },
+      { select: [0, 0], to: [1, 0], blocks: true },
+      { type: "x" },
+      { composing: ["n", "に"] },
+      { select: [0, 0] },
+      { compose: ["h", "ほ"] },
+      { composing: ["m"] },
+      { key: "Escape" },
+      { key: "Enter" },
+      { type: "!" },
+    ],
+  },
+  {
+    name: "an input method over selected blocks",
+    doc: "one\n\ntwo\n\nthree\n",
+    steps: [
+      { select: [0, 0], to: [1, 0], blocks: true },
+      { compose: ["k", "か", "課"] },
+      { type: "x" },
+    ],
+  },
+  {
+    name: "Shift-Tab on blocks of two depths leaves whole blocks selected",
+    doc: "- a\n  - b\n- c\n",
+    steps: [
+      { select: [0, 0], to: [1, 0], blocks: true },
+      { key: "Shift-Tab" },
+      { key: "Backspace" },
+      { type: "x" },
+    ],
+  },
+  {
+    name: "Return over all of a quote with a divider after it leaves a line in its place",
+    doc: "> - ab\n>\n> xy\n\n---\n",
+    steps: [{ select: [0, 0], to: [1, 2] }, { key: "Enter" }, { type: "new" }, { key: "Mod-z" }],
+  },
+  {
+    name: "Return from a list item into a later line of the same quote",
+    doc: "> - ab\n>\n> xy\n\nafter\n",
+    steps: [
+      { select: [0, 1], to: [1, 1] },
+      { key: "Enter" },
+      { type: "n" },
+      { select: [0, 0], to: [1, -1] },
+      { key: "Enter" },
+      { type: "m" },
+    ],
+  },
+  {
+    name: "pasted content that the schema does not allow is put right",
+    doc: "one\n\n\n",
+    steps: [
+      { select: [0, 1] },
+      { fragment: [block("paragraph", line("in a line"))] },
+      { select: [-1, 0] },
+      { fragment: [block("bulletList", line("x"), line("y"))] },
+      { fragment: [block("bulletList", block("bulletList"))] },
+      { fragment: [block("blockquote", block("listItem", line("q")), text("t"))] },
+      { fragment: [block("nobody", line("left"))] },
+      { fragment: [{ type: "nobody" }], text: "the text" },
+      { fragment: { content: [line("open")], openStart: 9, openEnd: 9 } },
+      {
+        fragment: [
+          block("codeBlock", {
+            ...text("code"),
+            marks: [{ type: "bold" }, { type: "nobody" }],
+          }),
+        ],
+      },
     ],
   },
 );

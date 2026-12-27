@@ -1,0 +1,290 @@
+{
+  "name": "the page replaced with an empty line filled, a filled one emptied, and a line of another kind",
+  "schema": "standard",
+  "preset": {},
+  "doc": {
+    "type": "doc",
+    "content": [
+      { "type": "paragraph", "content": [{ "type": "text", "text": "one two" }] },
+      { "type": "paragraph" },
+      { "type": "paragraph", "content": [{ "type": "text", "text": "mid dle" }] },
+      { "type": "paragraph", "content": [{ "type": "text", "text": "end x" }] }
+    ]
+  },
+  "start": {
+    "blocks": [
+      {
+        "key": "k1",
+        "type": "paragraph",
+        "attrs": {},
+        "containers": [],
+        "lead": 0,
+        "kind": "text",
+        "text": "one two",
+        "runs": [],
+        "atoms": [],
+        "code": false
+      },
+      {
+        "key": "k2",
+        "type": "paragraph",
+        "attrs": {},
+        "containers": [],
+        "lead": 0,
+        "kind": "text",
+        "text": "",
+        "runs": [],
+        "atoms": [],
+        "code": false
+      },
+      {
+        "key": "k3",
+        "type": "paragraph",
+        "attrs": {},
+        "containers": [],
+        "lead": 0,
+        "kind": "text",
+        "text": "mid dle",
+        "runs": [],
+        "atoms": [],
+        "code": false
+      },
+      {
+        "key": "k4",
+        "type": "paragraph",
+        "attrs": {},
+        "containers": [],
+        "lead": 0,
+        "kind": "text",
+        "text": "end x",
+        "runs": [],
+        "atoms": [],
+        "code": false
+      }
+    ],
+    "selection": {
+      "anchor": { "block": "k1", "offset": 0 },
+      "head": { "block": "k1", "offset": 0 }
+    },
+    "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+    "composing": null
+  },
+  "steps": [
+    {
+      "do": "decorate",
+      "group": "words",
+      "decorations": [
+        { "id": "w0", "type": "word", "from": 1, "to": 4 },
+        { "id": "w1", "type": "word", "from": 5, "to": 8 },
+        { "id": "w2", "type": "word", "from": 12, "to": 15 },
+        { "id": "w3", "type": "word", "from": 16, "to": 19 },
+        { "id": "w4", "type": "word", "from": 21, "to": 24 },
+        { "id": "w5", "type": "word", "from": 25, "to": 26 }
+      ],
+      "expect": {
+        "blocks": [
+          {
+            "key": "k1",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [],
+            "lead": 0,
+            "kind": "text",
+            "text": "one two",
+            "runs": [],
+            "atoms": [],
+            "code": false,
+            "decorations": [
+              { "id": "w0", "group": "words", "type": "word", "attrs": {}, "from": 0, "to": 3 },
+              { "id": "w1", "group": "words", "type": "word", "attrs": {}, "from": 4, "to": 7 }
+            ]
+          },
+          "k2",
+          {
+            "key": "k3",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [],
+            "lead": 0,
+            "kind": "text",
+            "text": "mid dle",
+            "runs": [],
+            "atoms": [],
+            "code": false,
+            "decorations": [
+              { "id": "w2", "group": "words", "type": "word", "attrs": {}, "from": 0, "to": 3 },
+              { "id": "w3", "group": "words", "type": "word", "attrs": {}, "from": 4, "to": 7 }
+            ]
+          },
+          {
+            "key": "k4",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [],
+            "lead": 0,
+            "kind": "text",
+            "text": "end x",
+            "runs": [],
+            "atoms": [],
+            "code": false,
+            "decorations": [
+              { "id": "w4", "group": "words", "type": "word", "attrs": {}, "from": 0, "to": 3 },
+              { "id": "w5", "group": "words", "type": "word", "attrs": {}, "from": 4, "to": 5 }
+            ]
+          }
+        ],
+        "selection": {
+          "anchor": { "block": "k1", "offset": 0 },
+          "head": { "block": "k1", "offset": 0 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    },
+    {
+      "do": "remote",
+      "steps": [
+        {
+          "stepType": "replace",
+          "from": 0,
+          "to": 27,
+          "slice": {
+            "content": [
+              { "type": "paragraph", "content": [{ "type": "text", "text": "one two" }] },
+              { "type": "paragraph", "content": [{ "type": "text", "text": "new" }] },
+              { "type": "paragraph", "content": [{ "type": "text", "text": "mid dle" }] },
+              { "type": "paragraph", "content": [{ "type": "text", "text": "end x" }] }
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "blocks": [
+          "k1",
+          {
+            "key": "k2",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [],
+            "lead": 0,
+            "kind": "text",
+            "text": "new",
+            "runs": [],
+            "atoms": [],
+            "code": false
+          },
+          "k3",
+          "k4"
+        ],
+        "selection": {
+          "anchor": { "block": "k4", "offset": 5 },
+          "head": { "block": "k4", "offset": 5 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    },
+    {
+      "do": "remote",
+      "steps": [
+        {
+          "stepType": "replace",
+          "from": 0,
+          "to": 30,
+          "slice": {
+            "content": [
+              { "type": "paragraph", "content": [{ "type": "text", "text": "one two" }] },
+              { "type": "paragraph", "content": [{ "type": "text", "text": "new" }] },
+              { "type": "paragraph" },
+              { "type": "paragraph", "content": [{ "type": "text", "text": "end x" }] }
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "blocks": [
+          "k1",
+          "k2",
+          {
+            "key": "k3",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [],
+            "lead": 0,
+            "kind": "text",
+            "text": "",
+            "runs": [],
+            "atoms": [],
+            "code": false
+          },
+          "k4"
+        ],
+        "selection": {
+          "anchor": { "block": "k4", "offset": 5 },
+          "head": { "block": "k4", "offset": 5 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    },
+    {
+      "do": "remote",
+      "steps": [
+        {
+          "stepType": "replace",
+          "from": 0,
+          "to": 23,
+          "slice": {
+            "content": [
+              { "type": "paragraph", "content": [{ "type": "text", "text": "one two" }] },
+              {
+                "type": "heading",
+                "attrs": { "level": 2 },
+                "content": [{ "type": "text", "text": "new" }]
+              },
+              { "type": "paragraph" },
+              { "type": "paragraph", "content": [{ "type": "text", "text": "end x" }] }
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "blocks": [
+          "k1",
+          {
+            "key": "k2",
+            "type": "heading",
+            "attrs": { "level": 2 },
+            "containers": [],
+            "lead": 0,
+            "kind": "text",
+            "text": "new",
+            "runs": [],
+            "atoms": [],
+            "code": false
+          },
+          "k3",
+          "k4"
+        ],
+        "selection": {
+          "anchor": { "block": "k4", "offset": 5 },
+          "head": { "block": "k4", "offset": 5 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    }
+  ]
+}

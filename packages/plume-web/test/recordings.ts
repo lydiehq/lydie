@@ -70,7 +70,9 @@ export function stepsOf(script: Recorded): Step[] | null {
             ? null
             : { select: at(intent.anchor as Json), to: at(intent.head as Json) };
         case "paste":
-          return intent.html === undefined ? { paste: intent.text as string } : null;
+          return intent.html === undefined && intent.fragment === undefined
+            ? { paste: intent.text as string }
+            : null;
         case "event": {
           // The taps plainViews draws a button for.
           if (intent.name !== "unfold" && intent.name !== "toggle") return null;

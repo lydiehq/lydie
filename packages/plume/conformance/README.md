@@ -69,7 +69,8 @@ it, apply what the engine answers to the native view, then compare.
   `composing: true`. The last is what it commits, then `compositionEnd`. An empty last text is a
   composition given up. With `"open": true` it is not committed: the composition goes on through the
   steps that follow, a `remote` among them, and the next `compose` replaces the same marked text,
-  wherever that is by then (`composing` in the update before).
+  wherever that is by then (`composing` in the update before). When a step selected something else, the
+  composition is over (`composing` is null) and the next one begins at the selection.
 - `{ "do": "wait", "ms": 700 }`: the person does nothing for that long, so that undo starts a new step
   (it groups within 500 ms). A harness sleeps, or moves its clock.
 - `{ "do": "replace", "from": p, "to": p, "text": "I'", "selection": { "anchor": p, "head": p } }`:

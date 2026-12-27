@@ -51,7 +51,7 @@ export function gridOf(table: PMNode): Grid {
       while (slots[row]![column] !== undefined) column++;
       const bottom = Math.min(height, row + span(cell, "rowspan"));
       for (let r = row; r < bottom; r++)
-        for (let c = column; c < column + span(cell, "colspan"); c++) slots[r]![c] = at;
+        for (let c = column; c < column + span(cell, "colspan"); c++) slots[r]![c] ??= at;
       column += span(cell, "colspan");
       at += cell.nodeSize;
     }
@@ -379,7 +379,8 @@ function rowAtEnd(state: EditorState, $cell: ResolvedPos): Transaction | null {
   const plain = cellType(state, header ? null : last);
   const cells: PMNode[] = [];
   for (let column = 0; column < grid.width; column++) {
-    const above = table.nodeAt(grid.map[(grid.height - 1) * grid.width + column]!);
+    const at = grid.map[(grid.height - 1) * grid.width + column]!;
+    const above = at < 0 ? null : table.nodeAt(at);
     const type = header || !above ? plain : above.type;
     const cell = type?.createAndFill();
     if (cell) cells.push(cell);
@@ -551,7 +552,8 @@ export function pastedCells(slice: Slice): Cells | null {
     openEnd--;
     content = content.child(0).content;
   }
-  const first = content.child(0);
+  const first = content.firstChild;
+  if (!first) return null;
   const { row } = typesOf(first.type.schema);
   if (!row) return null;
   const rows: Fragment[] = [];
@@ -577,6 +579,7 @@ export function pastedCells(slice: Slice): Cells | null {
     return width;
   });
   const width = Math.max(...widths);
+  if (!width) return null;
   const { cell } = typesOf(first.type.schema);
   const empty = cell?.createAndFill();
   rows.forEach((cells, index) => {
@@ -623,6 +626,25 @@ function positionAt(table: PMNode, row: number, column: number): number {
   return at === rowEndIndex ? rowEnd - 1 : grid.map[at]!;
 }
 
+// prosemirror-tables' fixTables, which the web runs on every table: short rows get empty cells, so
+// that every place in the grid has one.
+function squareTable(tr: Transaction, tablePos: number) {
+  const table = tr.doc.nodeAt(tablePos)!;
+  const { width, map } = gridOf(table);
+  const { cell, header } = typesOf(table.type.schema);
+  if (!cell) return;
+  const inserts: [number, PMNode[]][] = [];
+  let rowEnd = tablePos + 1;
+  table.forEach((row, _offset, index) => {
+    rowEnd += row.nodeSize;
+    const missing = map.slice(index * width, (index + 1) * width).filter((at) => at < 0).length;
+    if (!missing) return;
+    const type = row.firstChild && isHeaderCell(row.firstChild) ? (header ?? cell) : cell;
+    inserts.push([rowEnd - 1, Array.from({ length: missing }, () => type.createAndFill()!)]);
+  });
+  for (const [at, cells] of inserts.reverse()) tr.insert(at, cells);
+}
+
 // prosemirror-tables' growTable: empty columns and rows until the table is `width` by `height`.
 function growTable(tr: Transaction, tablePos: number, width: number, height: number) {
   const table = tr.doc.nodeAt(tablePos)!;
@@ -665,6 +687,7 @@ function insertCells(
   const right = left + cells.width;
   const bottom = top + cells.height;
   const tr = state.tr;
+  squareTable(tr, tablePos);
   growTable(tr, tablePos, right, bottom);
   const table = tr.doc.nodeAt(tablePos)!;
   const start = tablePos + 1;
@@ -685,6 +708,17 @@ function insertCells(
   return tr;
 }
 
+function rowsWithoutCells({ content }: Slice): boolean {
+  const first = content.firstChild;
+  if (!first || !(isTable(first) || isRow(first))) return false;
+  let none = true;
+  content.descendants((node) => {
+    if (isCell(node)) none = false;
+    return none;
+  });
+  return none;
+}
+
 // The grid's paste: null where it leaves the paste to the preset.
 export function pasteIntoTable(
   state: EditorState,
@@ -701,6 +735,8 @@ export function pasteIntoTable(
   }
   if (!slice) return null;
   let cells = pastedCells(slice);
+  // Rows without a cell hold nothing to paste, and would close this table around them.
+  if (!cells && rowsWithoutCells(slice)) return state.tr;
   const tablePos = $cell.before(-1);
   const table = $cell.node(-1);
   const grid = gridOf(table);

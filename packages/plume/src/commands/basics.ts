@@ -1,3 +1,4 @@
+import { splitBlock } from "prosemirror-commands";
 import type { Attrs, MarkType, NodeType } from "prosemirror-model";
 import { NodeSelection, Selection, TextSelection } from "prosemirror-state";
 import type { Command, EditorState, Transaction } from "prosemirror-state";
@@ -15,6 +16,27 @@ export function keepingMarks(command: Command, link: string | undefined): Comman
     return command(state, (tr) => dispatch(tr.ensureMarks(kept)), view);
   };
 }
+
+// prosemirror-commands' splitBlock, but for a selection whose deletion leaves no line to split: all of
+// a container, say, with a divider after it. A line then takes its place.
+export const splitBlockOrLine: Command = (state, dispatch, view) => {
+  const { selection, schema } = state;
+  if (!selection.empty && !(selection instanceof NodeSelection)) {
+    const tr = state.tr.deleteSelection();
+    const line = schema.topNodeType.contentMatch.defaultType;
+    const $at = tr.doc.resolve(tr.mapping.map(selection.from));
+    if (
+      line?.isTextblock &&
+      !tr.selection.$from.parent.inlineContent &&
+      $at.parent.canReplaceWith($at.index(), $at.index(), line)
+    ) {
+      tr.insert($at.pos, line.create());
+      dispatch?.(tr.setSelection(TextSelection.create(tr.doc, $at.pos + 1)).scrollIntoView());
+      return true;
+    }
+  }
+  return splitBlock(state, dispatch, view);
+};
 
 // TipTap's deleteCurrentNode, in its Delete: an empty block goes as a whole.
 export const deleteCurrentNode: Command = (state, dispatch) => {

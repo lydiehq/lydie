@@ -124,7 +124,7 @@ with `applied: true`; the engine answers with no patch when the view shows what 
 text takes the formatting of the character before it, except text typed where the view just
 deleted text (an `edit` with empty `text`, the caret not moved since), which takes the deleted
 text's marks. Across blocks, or with blocks or cells selected, the view sends `edit` with
-`applied: false` and waits for the patches. When an input rule fires, the
+`applied: false` and waits for the patches. (`applied: true` there is put back.) When an input rule fires, the
 Update's `ruled` names it: the next Backspace (`delete` backward) takes the rule back and leaves
 what was typed.
 
