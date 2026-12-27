@@ -1,20 +1,31 @@
 // The web clipper's way to folders (LYD-538): registers the relay with the browsers, listens for
-// it, and serves the protocol from the folders' vaults. On in packaged builds; unpackaged runs
-// (development, tests) only with LYDIE_CLIPPER_HOSTS, the NativeMessagingHosts folders to write.
+// it, and serves the protocol from the folders' vaults, while a Lydie admin is signed in
+// (clipper-gate.ts). Unpackaged runs (development, tests) only with LYDIE_CLIPPER_HOSTS, the
+// NativeMessagingHosts folders to write.
 import { statSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 
 import { CLIPPER_EXTENSION_IDS } from "@lydie/contract";
+import type { Observable, SessionState } from "@lydie/sync";
 import { app } from "electron";
 
 import type { AppLock } from "./app-lock.ts";
 import { createClipperApp } from "./clipper-app.ts";
+import { clipperAccess, followAdmin } from "./clipper-gate.ts";
 import type { AllowedExtensions } from "./clipper-hosts.ts";
 import { isChromeExtensionId } from "./clipper-hosts.ts";
 import { startClipperServer } from "./clipper-server.ts";
 import type { ClipperServer } from "./clipper-server.ts";
-import { launchCommand, regExeRegistry, relayFileName, setUpClipper } from "./clipper-setup.ts";
+import {
+  launchCommand,
+  regExeRegistry,
+  relayFileName,
+  setUpClipper,
+  unregisterClipper,
+} from "./clipper-setup.ts";
+import type { ClipperSetup } from "./clipper-setup.ts";
+import { flatpakAppId } from "./flatpak.ts";
 import type { StateStore } from "./state-store.ts";
 import type { VaultManager } from "./vaults.ts";
 import type { WindowManager } from "./windows.ts";
@@ -29,6 +40,7 @@ const PASSED_ON = [
   "LYDIE_WEB_DIST",
   "LYDIE_BACKGROUND",
   "LYDIE_API_URL",
+  "LYDIE_CLIPPER",
   "LYDIE_CLIPPER_HOSTS",
   "LYDIE_CLIPPER_EXTENSION_IDS",
   "LYDIE_CLIPPER_IDLE_MS",
@@ -40,6 +52,9 @@ export type ClipperOptions = {
   vaults: VaultManager;
   store: StateStore;
   appLock: AppLock;
+  // The signed-in account, and when the stored one has been read (`HostedManager`).
+  session: Observable<SessionState>;
+  sessionReady: Promise<unknown>;
   // Opens (or brings forward) the folder's window.
   show: (folder: string) => Promise<void>;
   // Started with `--clipper`: no window was asked for.
@@ -81,7 +96,13 @@ async function start(options: ClipperOptions): Promise<Clipper | null> {
   const testHostDirs = app.isPackaged
     ? undefined
     : env.LYDIE_CLIPPER_HOSTS?.split(delimiter).filter(Boolean);
-  if (!app.isPackaged && !testHostDirs?.length) return null;
+  const access = clipperAccess({
+    packaged: app.isPackaged,
+    flatpak: flatpakAppId() !== null,
+    testHosts: !!testHostDirs?.length,
+    env,
+  });
+  if (access === "off") return null;
 
   const platform = process.platform;
   const relaySource = app.isPackaged
@@ -93,11 +114,16 @@ async function start(options: ClipperOptions): Promise<Clipper | null> {
         relayFileName(platform),
       );
   const allowed = allowedExtensions(env);
-  const setup = setUpClipper({
+  const place = {
     platform,
     dataDir: app.getPath("userData"),
     home: homedir(),
     env,
+    ...(testHostDirs ? { testHostDirs } : {}),
+    ...(platform === "win32" ? { registry: regExeRegistry } : {}),
+  };
+  const setupOptions = {
+    ...place,
     tmpdir: tmpdir(),
     relaySource,
     launch: launchCommand({
@@ -111,10 +137,7 @@ async function start(options: ClipperOptions): Promise<Clipper | null> {
       ? []
       : PASSED_ON.filter((key) => env[key]).map((key) => `${key}=${env[key]}`),
     allowed,
-    ...(testHostDirs ? { testHostDirs } : {}),
-    ...(platform === "win32" ? { registry: regExeRegistry } : {}),
-  });
-  if (!setup.relay) console.warn("[lydie] this build has no clipper relay; folders stay hidden");
+  };
 
   const clipperApp = createClipperApp({
     version: app.getVersion(),
@@ -166,11 +189,38 @@ async function start(options: ClipperOptions): Promise<Clipper | null> {
     if (process.platform === "darwin" && !env.LYDIE_BACKGROUND) app.setActivationPolicy("regular");
   });
 
-  const refresh = () => setup.writeCached(clipperApp.cached());
-  try {
+  let setup: ClipperSetup | null = null;
+  let registerTimer: NodeJS.Timeout | null = null;
+  let registering: Promise<void> = Promise.resolve();
+  const refresh = () => {
+    if (server) setup?.writeCached(clipperApp.cached());
+  };
+  const stop = async () => {
+    if (registerTimer) clearTimeout(registerTimer);
+    await registering;
+    await server?.close();
+    server = null;
+    await clipperApp.close();
+  };
+  const register = async (current: ClipperSetup) => {
+    try {
+      for (const { browser, error } of await current.register()) {
+        if (error) console.warn(`[lydie] clipper: ${browser}: ${error}`);
+      }
+    } catch (error) {
+      console.warn("[lydie] could not register the clipper's host", error);
+    }
+  };
+
+  const turnOn = async () => {
+    const current = setUpClipper(setupOptions);
+    setup = current;
+    if (!current.relay) {
+      console.warn("[lydie] this build has no clipper relay; folders stay hidden");
+    }
     server = await startClipperServer({
-      path: setup.socket,
-      secret: setup.secret,
+      path: current.socket,
+      secret: current.secret,
       allowed: () => allowed,
       app: {
         ...clipperApp,
@@ -182,31 +232,33 @@ async function start(options: ClipperOptions): Promise<Clipper | null> {
       onConnections: idleCheck,
       onError: (error) => console.warn("[lydie] clipper connection:", error),
     });
-  } catch (error) {
-    console.error("[lydie] the clipper's socket could not be opened", error);
-    return null;
-  }
-  refresh();
+    refresh();
+    // After the first window: writing into the browsers' folders is not on the way to it.
+    registerTimer = setTimeout(() => (registering = register(current)), 1500);
+    registerTimer.unref();
+  };
+  const turnOff = async () => {
+    await stop();
+    for (const { browser, error } of await unregisterClipper(place)) {
+      if (error) console.warn(`[lydie] clipper: ${browser}: ${error}`);
+    }
+  };
+  const gate = followAdmin({
+    access,
+    session: options.session,
+    ready: options.sessionReady,
+    on: () => turnOn().finally(idleCheck),
+    off: () => turnOff().finally(idleCheck),
+    onError: (error) => console.error("[lydie] the web clipper's folders are off:", error),
+  });
   options.appLock.onChange(refresh);
-  idleCheck();
-  // After the first window: writing into the browsers' folders is not on the way to it.
-  setTimeout(() => {
-    setup.register().then(
-      (results) => {
-        for (const result of results) {
-          if (result.error) console.warn(`[lydie] clipper: ${result.browser}: ${result.error}`);
-        }
-      },
-      (error: unknown) => console.warn("[lydie] could not register the clipper's host", error),
-    );
-  }, 1500).unref();
 
   return {
     refresh,
     close: async () => {
       if (idleTimer) clearTimeout(idleTimer);
-      await server?.close();
-      await clipperApp.close();
+      await gate.close();
+      await stop();
     },
   };
 }

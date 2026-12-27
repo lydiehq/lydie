@@ -211,14 +211,26 @@ static void read_conf(const char *dir) {
 
 // ---- Connecting to the app
 
+#ifndef _WIN32
+// The app's rule too (`isPrivateFolder` in clipper-setup.ts): in a shared temp folder, someone else
+// could have made the socket's folder first and be listening there for the secret and the clips.
+static int is_private_folder(const char *path) {
+  struct stat info;
+  if (lstat(path, &info) != 0) return 0;
+  return S_ISDIR(info.st_mode) && info.st_uid == geteuid() && (info.st_mode & 077) == 0;
+}
+#endif
+
 static conn_t connect_app(void) {
   if (!conf_socket[0]) return NO_CONN;
 #ifdef _WIN32
   wchar_t name[MAX_LINE];
   if (!MultiByteToWideChar(CP_UTF8, 0, conf_socket, -1, name, MAX_LINE)) return NO_CONN;
+  // Whoever serves the pipe may learn who we are, not act as us.
+  DWORD flags = FILE_FLAG_OVERLAPPED | SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION;
   for (int tries = 0; tries < 20; tries++) {
-    HANDLE pipe = CreateFileW(name, GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_EXISTING,
-                              FILE_FLAG_OVERLAPPED, NULL);
+    HANDLE pipe =
+        CreateFileW(name, GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_EXISTING, flags, NULL);
     if (pipe != INVALID_HANDLE_VALUE) return pipe;
     if (GetLastError() != ERROR_PIPE_BUSY) return NO_CONN;
     WaitNamedPipeW(name, 100);
@@ -229,13 +241,14 @@ static conn_t connect_app(void) {
   memset(&address, 0, sizeof address);
   address.sun_family = AF_UNIX;
   const char *target = conf_socket;
+  char folder[MAX_LINE];
+  snprintf(folder, sizeof folder, "%s", conf_socket);
+  char *slash = strrchr(folder, '/');
+  if (!slash) return NO_CONN;
+  *slash = 0;
+  if (!is_private_folder(folder)) return NO_CONN;
   // A path longer than sun_path is reached from its folder.
   if (strlen(conf_socket) >= sizeof address.sun_path) {
-    char folder[MAX_LINE];
-    snprintf(folder, sizeof folder, "%s", conf_socket);
-    char *slash = strrchr(folder, '/');
-    if (!slash) return NO_CONN;
-    *slash = 0;
     if (chdir(folder) != 0) return NO_CONN;
     target = slash + 1;
     if (strlen(target) >= sizeof address.sun_path) return NO_CONN;
@@ -368,12 +381,23 @@ static int launch_app(void) {
   CloseHandle(process.hProcess);
   return 0;
 #else
+  // Closed by a successful exec, so it carries a byte only when the app could not be started.
+  int failed[2];
+  if (pipe(failed) != 0) return -1;
+  fcntl(failed[0], F_SETFD, FD_CLOEXEC);
+  fcntl(failed[1], F_SETFD, FD_CLOEXEC);
   // Twice forked and in a session of its own, so the browser closing this relay leaves it running.
   pid_t child = fork();
-  if (child < 0) return -1;
+  if (child < 0) {
+    close(failed[0]);
+    close(failed[1]);
+    return -1;
+  }
   if (child == 0) {
     setsid();
-    if (fork() != 0) _exit(0);
+    pid_t app = fork();
+    if (app < 0) _exit(write(failed[1], "x", 1) == 1 ? 0 : 1);
+    if (app > 0) _exit(0);
     int null = open("/dev/null", O_RDWR);
     if (null >= 0) {
       dup2(null, 0);
@@ -382,11 +406,18 @@ static int launch_app(void) {
     }
     for (int i = 0; i < conf_env_count; i++) putenv(conf_env[i]);
     execv(conf_launch[0], conf_launch);
-    _exit(127);
+    _exit(write(failed[1], "x", 1) == 1 ? 127 : 126);
   }
+  close(failed[1]);
   int status = 0;
   waitpid(child, &status, 0);
-  return 0;
+  char byte;
+  ssize_t n;
+  do {
+    n = read(failed[0], &byte, 1);
+  } while (n < 0 && errno == EINTR);
+  close(failed[0]);
+  return n == 0 ? 0 : -1;
 #endif
 }
 
@@ -497,7 +528,9 @@ int main(int argc, char **argv) {
   if (conn == NO_CONN) {
     say_not_running();
     if (wait_for_launch() != 0) return 0;
-    if (launch_app() != 0) {
+    // Opened by the person meanwhile: on macOS, starting a running app again opens a window.
+    conn = connect_app();
+    if (conn == NO_CONN && launch_app() != 0) {
       relay_state("no-app");
       return 0;
     }

@@ -572,6 +572,8 @@ async function start() {
     vaults,
     store,
     appLock,
+    session: hosted.session.state,
+    sessionReady: hosted.ready,
     show: async (folder) => {
       const context = await openLaunchRequest({ folder, diagnostics: false });
       if (!context) return;

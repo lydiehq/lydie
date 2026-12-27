@@ -5,8 +5,8 @@
 // - native/clipper-host.c, the web clipper's relay, into
 //   native/build/clipper-host/<platform>-<arch>/: universal on macOS (copied to both arches); on
 //   Linux and Windows for every arch a C compiler is found for (`cc`, `<triple>-gcc`, `clang`).
-//   A missing compiler only warns: the app then shows no folders to the clipper, and the release
-//   check (`check-release.ts`) fails on a package without the relay.
+//   A missing compiler fails the build for the arches in LYDIE_RELAY_ARCHS ("x64,arm64"; in CI
+//   this machine's when unset) and only warns for others: that app shows no folders to the clipper.
 import { spawnSync } from "node:child_process";
 import { copyFileSync, mkdirSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -16,7 +16,7 @@ const optional = process.argv.includes("--optional");
 const desktopDir = resolve(import.meta.dirname, "..");
 
 buildClipperHost();
-if (process.platform !== "darwin") process.exit(0);
+if (process.platform !== "darwin") process.exit();
 
 const headers = (createRequire(import.meta.url)("node-api-headers") as { include_dir: string })
   .include_dir;
@@ -71,8 +71,15 @@ function buildClipperHost() {
   };
   const compile = (command: string, args: string[]) =>
     spawnSync(command, args, { stdio: "inherit" }).status === 0;
-  const warn = (arch: string) =>
-    console.warn(`[desktop] no C compiler for ${process.platform}-${arch}: no clipper relay`);
+  const required = (
+    process.env.LYDIE_RELAY_ARCHS ?? (process.env.CI && !optional ? process.arch : "")
+  ).split(",");
+  const missing = (arch: string, compilers: string[]) => {
+    const message = `could not build the clipper relay for ${process.platform}-${arch} with ${compilers.join(" or ")}`;
+    if (!required.includes(arch)) return console.warn(`[desktop] ${message}`);
+    console.error(process.env.GITHUB_ACTIONS ? `::error::${message}` : `[desktop] ${message}`);
+    process.exitCode = 1;
+  };
 
   if (process.platform === "darwin") {
     const universal = outFor("arm64");
@@ -92,7 +99,7 @@ function buildClipperHost() {
     for (const arch of ["x64", "arm64"]) {
       const compilers = arch === hostArch ? ["cc", "gcc", "clang"] : [`${triples[arch]}-gcc`];
       const flags = ["-std=c11", "-O2", "-Wall", "-D_DEFAULT_SOURCE", source, "-o", outFor(arch)];
-      if (!compilers.some((cc) => compile(cc, flags))) warn(arch);
+      if (!compilers.some((cc) => compile(cc, flags))) missing(arch, compilers);
     }
     return;
   }
@@ -104,7 +111,7 @@ function buildClipperHost() {
       const built =
         compile("clang", [target, ...flags]) ||
         (arch === hostArch && compile("gcc", ["-O2", source, "-o", outFor(arch)]));
-      if (!built) warn(arch);
+      if (!built) missing(arch, [`clang ${target}`, ...(arch === hostArch ? ["gcc"] : [])]);
     }
   }
 }

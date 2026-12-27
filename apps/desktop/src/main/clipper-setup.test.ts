@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
@@ -10,17 +12,19 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import { CLIPPER_NATIVE_HOST } from "@lydie/contract";
 
 import {
   formatConf,
   launchCommand,
+  nodeHostFiles,
   relayFileName,
   secretOf,
   setUpClipper,
   socketPath,
+  unregisterClipper,
 } from "./clipper-setup.ts";
 
 const dirs: string[] = [];
@@ -42,7 +46,7 @@ describe("where the app listens", () => {
     );
   });
 
-  test("a long profile path falls back to the user's runtime or temp folder", () => {
+  test("a long profile path falls back to a folder in the runtime or temp folder", () => {
     const dir = `/home/maya/${"very-long-folder-name/".repeat(5)}Lydie/clipper`;
     const linux = socketPath({
       platform: "linux",
@@ -50,9 +54,9 @@ describe("where the app listens", () => {
       env: { XDG_RUNTIME_DIR: "/run/user/1000" },
       tmpdir: "/tmp",
     });
-    expect(linux).toMatch(/^\/run\/user\/1000\/lydie-clipper-[0-9a-f]{12}\.sock$/);
+    expect(linux).toMatch(/^\/run\/user\/1000\/lydie-clipper-[0-9a-f]{12}\/app\.sock$/);
     const mac = socketPath({ platform: "darwin", dir, env: {}, tmpdir: "/var/folders/ab/T" });
-    expect(mac).toMatch(/^\/var\/folders\/ab\/T\/lydie-clipper-[0-9a-f]{12}\.sock$/);
+    expect(mac).toMatch(/^\/var\/folders\/ab\/T\/lydie-clipper-[0-9a-f]{12}\/app\.sock$/);
   });
 
   test("Windows: a pipe named after the profile", () => {
@@ -211,6 +215,41 @@ describe("setting up", () => {
     expect(second.secret).toBe(first.secret);
     expect(await second.register()).toEqual([{ browser: `test:${hosts}`, written: false }]);
   });
+
+  test("unregistering removes this profile's manifest, not another one's", async () => {
+    const { hosts, options } = fixture();
+    const manifest = join(hosts, `${CLIPPER_NATIVE_HOST}.json`);
+    await setUpClipper(options).register();
+    await unregisterClipper({ ...options, dataDir: join(options.dataDir, "other") });
+    expect(existsSync(manifest)).toBe(true);
+    expect(await unregisterClipper(options)).toEqual([{ browser: `test:${hosts}` }]);
+    expect(existsSync(manifest)).toBe(false);
+  });
+
+  test("a file that cannot be replaced leaves no temporary one behind", () => {
+    const dir = tempDir();
+    mkdirSync(join(dir, "taken", "inside"), { recursive: true });
+    expect(() => nodeHostFiles.write(join(dir, "taken"), "text")).toThrow();
+    expect(readdirSync(dir)).toEqual(["taken"]);
+  });
+
+  test.skipIf(process.platform === "win32")(
+    "a socket outside the profile gets a folder only this user can open, or is refused",
+    () => {
+      const { base, options } = fixture();
+      const long = {
+        ...options,
+        dataDir: join(base, "long".repeat(30)),
+        tmpdir: join(base, "tmp"),
+      };
+      mkdirSync(long.tmpdir);
+      const folder = dirname(setUpClipper(long).socket);
+      expect(dirname(folder)).toBe(long.tmpdir);
+      expect(statSync(folder).mode & 0o777).toBe(0o700);
+      chmodSync(folder, 0o755);
+      expect(() => setUpClipper(long)).toThrow(`Other users can open ${folder}`);
+    },
+  );
 
   test("a build without a relay registers nothing", async () => {
     const { hosts, options } = fixture();

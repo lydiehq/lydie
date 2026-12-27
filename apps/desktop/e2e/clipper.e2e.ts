@@ -132,6 +132,7 @@ describe.skipIf(!runs)("saving to a folder from the browser", () => {
 
     env = launchEnv({
       LYDIE_USER_DATA: join(base, "user-data"),
+      LYDIE_CLIPPER: "1",
       LYDIE_CLIPPER_HOSTS: join(profile, "NativeMessagingHosts"),
       LYDIE_CLIPPER_EXTENSION_IDS: id,
       LYDIE_CLIPPER_IDLE_MS: "1500",

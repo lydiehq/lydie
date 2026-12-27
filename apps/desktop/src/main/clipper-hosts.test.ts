@@ -7,6 +7,7 @@ import {
   hostManifest,
   registerHosts,
   testLocations,
+  unregisterHosts,
 } from "./clipper-hosts.ts";
 import type { HostFiles, HostRegistry } from "./clipper-hosts.ts";
 
@@ -25,6 +26,7 @@ function memoryFiles(existing: string[] = []) {
       writes.push(path);
       files.set(path, text);
     },
+    remove: (path) => void files.delete(path),
   };
   return { api, files, writes };
 }
@@ -167,7 +169,7 @@ describe("registering", () => {
     ]);
   });
 
-  test("Windows: a manifest file per family, and the key set only when it differs", async () => {
+  test("Windows: a manifest file per family, the key set only when it differs, both removed", async () => {
     const local = "C:\\Users\\sam\\AppData\\Local";
     const locations = hostLocations({
       platform: "win32",
@@ -181,11 +183,16 @@ describe("registering", () => {
     ]);
     const keys = new Map<string, string>();
     const sets: string[] = [];
+    let locked = false;
     const registry: HostRegistry = {
       get: async (key) => keys.get(key) ?? null,
       set: async (key, value) => {
         sets.push(key);
         keys.set(key, value);
+      },
+      remove: async (key) => {
+        if (locked) throw new Error("access denied");
+        keys.delete(key);
       },
     };
     const options = {
@@ -205,6 +212,17 @@ describe("registering", () => {
     expect(JSON.parse(files.get(manifestPath)!).path).toBe(options.hostPath);
     await registerHosts(options);
     expect(sets).toHaveLength(1);
+
+    // A key that cannot be removed keeps its manifest, so the next start tries again.
+    locked = true;
+    expect(await unregisterHosts(options)).toEqual([
+      { browser: "Google Chrome Canary", error: "access denied" },
+    ]);
+    expect(files.has(manifestPath)).toBe(true);
+    locked = false;
+    await unregisterHosts(options);
+    expect(keys.size).toBe(0);
+    expect(files.size).toBe(0);
   });
 
   test("test runs write into the folders they name", async () => {

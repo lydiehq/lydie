@@ -221,7 +221,7 @@ bun run test:e2e          # trackpad addon + electron-vite build, then bun test 
                           #   a new window (--new-window), or nothing
                           # keep-running.e2e.ts: staying in the tray (Windows and Linux)
                           # clipper.e2e.ts: a test extension in Playwright's Chromium reaches the
-                          #   app through the real relay (LYDIE_CLIPPER_HOSTS): folders listed, a
+                          #   app through the real relay (LYDIE_CLIPPER_HOSTS, LYDIE_CLIPPER): folders listed, a
                           #   clip in the folder's Inbox; with the app closed, the cached folders,
                           #   the relay starting the app, the clip, and that app quitting idle
                           #   (macOS and Linux; needs `bunx playwright install chromium`)
@@ -269,8 +269,8 @@ directory; dev uses "Lydie Dev"), `LYDIE_AGENTS` (unpackaged only: the agents ch
 the app scheme, unpackaged only; e2e), `LYDIE_MEASURE*`,
 `LYDIE_DISABLE_UPDATER`, `LYDIE_MEASURE_UPDATE`, `LYDIE_CLIPPER_EXTENSION_IDS` (more Chrome
 extension ids the relay serves, comma-separated: an unpacked clipper), and unpackaged only
-`LYDIE_CLIPPER_HOSTS` (NativeMessagingHosts folders to register in instead of the browsers'; turns
-the clipper's socket on) and `LYDIE_CLIPPER_IDLE_MS`; at package time `LYDIE_UPDATE_REPO` (owner/repo of the GitHub
+`LYDIE_CLIPPER_HOSTS` (NativeMessagingHosts folders to register in instead of the browsers'),
+`LYDIE_CLIPPER` (`1`: the clipper without a Lydie admin signed in) and `LYDIE_CLIPPER_IDLE_MS`; at package time `LYDIE_UPDATE_REPO` (owner/repo of the GitHub
 releases feed, default `GITHUB_REPOSITORY`, then lydiehq/lydie; `none` for no feed),
 `LYDIE_UPDATE_URL` (a generic feed instead), and the signing variables in `electron-builder.config.ts`.
 
@@ -350,31 +350,37 @@ releases feed, default `GITHUB_REPOSITORY`, then lydiehq/lydie; `none` for no fe
 ## Web clipper: saving to folders (LYD-538)
 
 The clipper extension (`apps/clipper`) saves to folders through the app over native messaging; the
-protocol is `@lydie/contract`'s clipper-native.ts. On in packaged builds; unpackaged runs only
-with `LYDIE_CLIPPER_HOSTS`, so development and CI never touch a browser profile.
+protocol is `@lydie/contract`'s clipper-native.ts. Alpha, for Lydie admins only (`clipper-gate.ts`):
+the socket and the browsers' manifests are there while the signed-in account has the server's
+`admin` flag, and are removed when it does not or signs out. Quitting leaves the manifests. Never on
+in a Flatpak or a packaged run with `LYDIE_USER_DATA`; unpackaged runs only with
+`LYDIE_CLIPPER_HOSTS`, so development and CI never touch a browser profile, and there
+`LYDIE_CLIPPER=1` turns it on without an account (tests).
 
 - **The relay** (`native/clipper-host.c`) is what browsers start. The app's fuses turn off
   `runAsNode`, and Electron itself would take a second or more and a Dock icon per popup, so it
   is a C program of a few hundred lines that passes bytes between the browser's stdio and the
   app's socket without parsing them; protocol changes never touch it. `scripts/build-native.ts`
-  builds it (macOS universal with Xcode's clang; Linux and Windows with whatever C compiler is
-  there, per arch); it is packaged as `resources/clipper-host/`, and `check-release.ts` fails a
-  package without it.
-- **Where it lives** (`clipper-setup.ts`): on every start the app copies it to
+  builds it (macOS universal with Xcode's clang; Linux with `cc`, and `aarch64-linux-gnu-gcc` for
+  arm64 on x64; Windows with clang) and fails when an arch in `LYDIE_RELAY_ARCHS` cannot be built;
+  it is packaged as `resources/clipper-host/`, and `check-release.ts` fails a package without it.
+- **Where it lives** (`clipper-setup.ts`): when it is turned on, the app copies it to
   `userData/clipper/` (when it differs) and writes `host.conf` next to it: the socket, a secret,
   how to start the app, the cached folder list. The browsers' manifests point at that copy, so
   moving or updating the app, running it translocated or as an AppImage never leaves them
   dangling.
-- **Registration** (`clipper-hosts.ts`, after the first window, best effort): a manifest
+- **Registration** (`clipper-hosts.ts`, after the first window, best effort; `unregisterHosts` takes
+  back only what names this profile's relay): a manifest
   `co.lydie.clipper.json` in the `NativeMessagingHosts` folder of each browser whose profile folder
   exists (Chrome and its channels, Chrome for Testing, Chromium, Edge, Brave, Arc, Vivaldi; Firefox
   with `allowed_extensions`), on Windows an HKCU key per vendor set with `reg.exe`, pointing at a
   manifest in `userData/clipper/`. Written only when different. `allowed_origins` lists
   `CLIPPER_EXTENSION_IDS` (contract) plus `LYDIE_CLIPPER_EXTENSION_IDS`; no Chrome id means no
   Chromium manifest.
-- **The socket** (`clipper-server.ts`): `userData/clipper/app.sock` (0600, folder 0700), or in
-  `XDG_RUNTIME_DIR`/the temp folder when that path is too long for a socket address; on Windows a
-  named pipe named after the profile. A connection's first message must carry the secret and an
+- **The socket** (`clipper-server.ts`): `userData/clipper/app.sock` (0600, folder 0700), or in a
+  0700 folder of its own in `XDG_RUNTIME_DIR`/the temp folder when that path is too long for a
+  socket address; app and relay both refuse a folder that is another user's or open to others. On
+  Windows a named pipe named after the profile. A connection's first message must carry the secret and an
   allowed extension (Chrome's origin argument, Firefox's add-on id), else it is dropped; messages
   are capped at 24 MB (an image of up to 15 MB, in base64) and parsed with the contract's schemas.
   Only `hello`, `destinations`, `upload`, `capture` and `show`: nothing reads notes.
@@ -582,8 +588,8 @@ then one draft release).
   linking to the release) and Settings → About's Updates row, both over `app.updater`.
 - Cross-arch packaging: Bun installs only the host's `@parcel/watcher-<os>-<arch>`, so packaging
   the other arch needs `bun install --os=<darwin|win32|linux> --cpu='*'`; `after-pack.ts` keeps
-  each app's own. Every native module is a prebuild, so each OS packages both arches on one
-  runner; the arm64 builds are smoke-tested on arm64 runners.
+  each app's own. Every native module is a prebuild and the clipper's relay is cross-compiled, so
+  each OS packages both arches on one runner; the arm64 builds are smoke-tested on arm64 runners.
 
 ## Not done yet
 

@@ -186,12 +186,14 @@ export type HostFiles = {
   read(path: string): string | null;
   // Creates the parent folders.
   write(path: string, text: string): void;
+  remove(path: string): void;
 };
 
 export type HostRegistry = {
   // The key's default value, or null when there is none.
   get(key: string): Promise<string | null>;
   set(key: string, value: string): Promise<void>;
+  remove(key: string): Promise<void>;
 };
 
 export type Registration = { browser: string; written: boolean; error?: string };
@@ -249,6 +251,60 @@ export async function registerHosts(options: RegisterOptions): Promise<Registrat
     }
   }
   return results;
+}
+
+export type Removal = { browser: string; error?: string };
+
+// Takes back what `registerHosts` wrote. A manifest naming another relay (a development build's,
+// another profile's) is left alone.
+export async function unregisterHosts(
+  options: Omit<RegisterOptions, "allowed">,
+): Promise<Removal[]> {
+  const { files, name, registry, manifestsDir } = options;
+  const results: Removal[] = [];
+  const attempt = async (browser: string, remove: () => void | Promise<void>) => {
+    try {
+      await remove();
+      results.push({ browser });
+      return true;
+    } catch (error) {
+      results.push({ browser, error: error instanceof Error ? error.message : String(error) });
+      return false;
+    }
+  };
+  for (const location of options.locations) {
+    if (location.kind !== "file") continue;
+    if (manifestPath(files.read(location.manifest)) !== options.hostPath) continue;
+    await attempt(location.browser, () => files.remove(location.manifest));
+  }
+  if (!registry || !manifestsDir) return results;
+  for (const family of ["chromium", "firefox"] as const) {
+    const manifest = win32.join(manifestsDir, `${name}.${family}.json`);
+    // Without it no key was written, which spares everyone else a reg.exe per browser.
+    if (!files.exists(manifest)) continue;
+    const browsers = new Map<string, string>();
+    for (const location of options.locations) {
+      if (location.kind === "registry" && location.family === family)
+        browsers.set(location.key, location.browser);
+    }
+    let removed = true;
+    for (const [key, browser] of browsers) {
+      if ((await registry.get(key)) === null) continue;
+      removed = (await attempt(browser, () => registry.remove(key))) && removed;
+    }
+    // Last, and only without a key left: it is what the next start goes by.
+    if (removed) await attempt(family, () => files.remove(manifest));
+  }
+  return results;
+}
+
+function manifestPath(text: string | null): string | null {
+  try {
+    const manifest = JSON.parse(text ?? "null") as { path?: unknown } | null;
+    return typeof manifest?.path === "string" ? manifest.path : null;
+  } catch {
+    return null;
+  }
 }
 
 // Test runs name the NativeMessagingHosts folders to write to instead of the browsers' own (a

@@ -3,6 +3,7 @@ import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import {
+  chmodSync,
   copyFileSync,
   existsSync,
   mkdirSync,
@@ -389,6 +390,50 @@ describe.skipIf(!existsSync(relayBuilt))("the relay", () => {
     host.sendRaw(RELAY_LAUNCH);
     expect(await host.next()).toEqual({ type: "relay", state: "no-app" });
     expect(await host.exited).toBe(0);
+  });
+
+  test("says at once that the app could not be started when it is gone", async () => {
+    const dir = tempDir();
+    const { relay } = install({ socket: socketIn(dir), launch: [join(dir, "gone", "lydie")] });
+    const host = run(relay);
+    expect(await host.next()).toMatchObject({ state: "not-running" });
+    host.sendRaw(RELAY_LAUNCH);
+    expect(await host.next()).toEqual({ type: "relay", state: "no-app" });
+    expect(await host.exited).toBe(0);
+  });
+
+  test("does not start an app that was opened meanwhile", async () => {
+    if (process.platform === "win32") return;
+    const dir = tempDir();
+    const socket = socketIn(dir);
+    const marker = join(dir, "started");
+    const { relay, secret } = install({
+      socket,
+      launch: ["/bin/sh", "-c", `echo started > '${marker}'`],
+    });
+    const host = run(relay);
+    expect(await host.next()).toMatchObject({ state: "not-running" });
+    await serveWith(secret, fakeApp(), socket);
+    host.sendRaw(RELAY_LAUNCH);
+    expect(await host.next()).toEqual({ type: "relay", state: "starting" });
+    host.send({ id: 1, type: "hello", protocol: 1 });
+    expect(await host.next()).toMatchObject({ id: 1, ok: true });
+    host.close();
+    await host.exited;
+    expect(existsSync(marker)).toBe(false);
+  });
+
+  test("does not talk to a socket in a folder other users can open", async () => {
+    if (process.platform === "win32") return;
+    const dir = tempDir();
+    const socket = socketIn(dir);
+    const { relay, secret } = install({ socket });
+    await serveWith(secret, fakeApp(), socket);
+    chmodSync(dir, 0o755);
+    const host = run(relay);
+    expect(await host.next()).toMatchObject({ type: "relay", state: "not-running" });
+    host.close();
+    await host.exited;
   });
 
   test("starts the app when asked and relays once it listens", async () => {

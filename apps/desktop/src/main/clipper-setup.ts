@@ -5,8 +5,17 @@
 // `host.conf` says where the app listens and how to start it.
 import { execFile } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { dirname, join, posix } from "node:path";
+import {
+  chmodSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { dirname, join, posix, win32 } from "node:path";
 
 import { CLIPPER_NATIVE_HOST } from "@lydie/contract";
 import type { NativeDestinations } from "@lydie/contract";
@@ -17,8 +26,9 @@ import type {
   HostLocation,
   HostRegistry,
   Registration,
+  Removal,
 } from "./clipper-hosts.ts";
-import { hostLocations, registerHosts, testLocations } from "./clipper-hosts.ts";
+import { hostLocations, registerHosts, testLocations, unregisterHosts } from "./clipper-hosts.ts";
 
 export const RELAY_NAME = "lydie-clipper-host";
 export const relayFileName = (platform: NodeJS.Platform) =>
@@ -27,9 +37,9 @@ export const relayFileName = (platform: NodeJS.Platform) =>
 // Room in a socket address (sun_path is 104 bytes on macOS, 108 on Linux, with the final NUL).
 const SOCKET_PATH_MAX = 100;
 
-// Where the app listens: in the clipper folder when the path fits a socket address, else a folder
-// only this user can enter (XDG_RUNTIME_DIR, or macOS's per-user temp folder); on Windows a pipe
-// named after the profile, so a development build never answers for the installed app.
+// Where the app listens: in the clipper folder when the path fits a socket address, else in a folder
+// of its own in XDG_RUNTIME_DIR or the temp folder; on Windows a pipe named after the profile, so a
+// development build never answers for the installed app.
 export function socketPath(options: {
   platform: NodeJS.Platform;
   dir: string;
@@ -42,7 +52,14 @@ export function socketPath(options: {
   if (Buffer.byteLength(inside) <= SOCKET_PATH_MAX) return inside;
   const runtime = options.env.XDG_RUNTIME_DIR;
   const base = runtime?.startsWith("/") ? runtime : options.tmpdir;
-  return posix.join(base, `lydie-clipper-${tag}.sock`);
+  return posix.join(base, `lydie-clipper-${tag}`, "app.sock");
+}
+
+// The relay's rule too (`is_private_folder` in clipper-host.c): Linux's temp folder is everyone's, so
+// another user can make the socket's folder first.
+export function isPrivateFolder(path: string): boolean {
+  const info = lstatSync(path, { throwIfNoEntry: false });
+  return !!info?.isDirectory() && info.uid === process.getuid?.() && (info.mode & 0o077) === 0;
 }
 
 // How the relay starts the app when it is not running: in the background, without a window
@@ -110,20 +127,29 @@ export const nodeHostFiles: HostFiles = {
     }
   },
   write: (path, text) => writeAtomic(path, text),
+  remove: (path) => rmSync(path, { force: true }),
 };
 
 function writeAtomic(path: string, data: string | Buffer, mode = 0o644) {
   mkdirSync(dirname(path), { recursive: true });
   const temp = `${path}.${process.pid}.tmp`;
-  writeFileSync(temp, data, { mode });
-  renameSync(temp, path);
+  try {
+    writeFileSync(temp, data, { mode });
+    renameSync(temp, path);
+  } catch (error) {
+    rmSync(temp, { force: true });
+    throw error;
+  }
 }
+
+// By its full path: Windows looks for a bare name in the current folder first.
+const regExe = win32.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "reg.exe");
 
 // HKCU keys through reg.exe: no native module, and only when a value differs.
 export const regExeRegistry: HostRegistry = {
   get: (key) =>
     new Promise((resolve) => {
-      execFile("reg.exe", ["query", key, "/ve"], { windowsHide: true }, (error, stdout) => {
+      execFile(regExe, ["query", key, "/ve"], { windowsHide: true }, (error, stdout) => {
         if (error) return resolve(null);
         const match = stdout.match(/REG_SZ\s+(.*)$/m);
         resolve(match?.[1]?.trim() ?? null);
@@ -132,10 +158,16 @@ export const regExeRegistry: HostRegistry = {
   set: (key, value) =>
     new Promise((resolve, reject) => {
       execFile(
-        "reg.exe",
+        regExe,
         ["add", key, "/ve", "/t", "REG_SZ", "/d", value, "/f"],
         { windowsHide: true },
         (error) => (error ? reject(error) : resolve()),
+      );
+    }),
+  remove: (key) =>
+    new Promise((resolve, reject) => {
+      execFile(regExe, ["delete", key, "/f"], { windowsHide: true }, (error) =>
+        error ? reject(error) : resolve(),
       );
     }),
 };
@@ -168,11 +200,40 @@ export type ClipperSetup = {
   writeCached(destinations: NativeDestinations): void;
 };
 
+const clipperDir = (dataDir: string) => join(dataDir, "clipper");
+
+type LocationOptions = Pick<ClipperSetupOptions, "platform" | "home" | "env" | "testHostDirs">;
+
+const locationsFor = (options: LocationOptions): HostLocation[] =>
+  options.testHostDirs
+    ? testLocations(options.testHostDirs, CLIPPER_NATIVE_HOST)
+    : hostLocations({
+        platform: options.platform,
+        home: options.home,
+        env: options.env,
+        name: CLIPPER_NATIVE_HOST,
+      });
+
+// Takes this profile's relay out of the browsers again. The relay and `host.conf` stay.
+export function unregisterClipper(
+  options: LocationOptions & Pick<ClipperSetupOptions, "dataDir" | "registry" | "files">,
+): Promise<Removal[]> {
+  const dir = clipperDir(options.dataDir);
+  return unregisterHosts({
+    locations: locationsFor(options),
+    name: CLIPPER_NATIVE_HOST,
+    hostPath: join(dir, relayFileName(options.platform)),
+    files: options.files ?? nodeHostFiles,
+    ...(options.registry ? { registry: options.registry } : {}),
+    manifestsDir: dir,
+  });
+}
+
 // Copies the relay (when it changed) and writes `host.conf`. Registering with the browsers is
 // `register()`, run after the first window is up.
 export function setUpClipper(options: ClipperSetupOptions): ClipperSetup {
   const files = options.files ?? nodeHostFiles;
-  const dir = join(options.dataDir, "clipper");
+  const dir = clipperDir(options.dataDir);
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const confPath = join(dir, "host.conf");
   const existing = files.read(confPath);
@@ -183,6 +244,12 @@ export function setUpClipper(options: ClipperSetupOptions): ClipperSetup {
     env: options.env,
     tmpdir: options.tmpdir,
   });
+  if (options.platform !== "win32") {
+    const folder = posix.dirname(socket);
+    if (folder === dir) chmodSync(dir, 0o700);
+    else mkdirSync(folder, { recursive: true, mode: 0o700 });
+    if (!isPrivateFolder(folder)) throw new Error(`Other users can open ${folder}`);
+  }
   const cachedPath = join(dir, "destinations.json");
 
   let relay: string | null = null;
@@ -209,15 +276,6 @@ export function setUpClipper(options: ClipperSetupOptions): ClipperSetup {
   });
   if (existing !== conf) writeAtomic(confPath, conf, 0o600);
 
-  const locations: HostLocation[] = options.testHostDirs
-    ? testLocations(options.testHostDirs, CLIPPER_NATIVE_HOST)
-    : hostLocations({
-        platform: options.platform,
-        home: options.home,
-        env: options.env,
-        name: CLIPPER_NATIVE_HOST,
-      });
-
   let lastCached: string | null = files.read(cachedPath);
   return {
     dir,
@@ -227,7 +285,7 @@ export function setUpClipper(options: ClipperSetupOptions): ClipperSetup {
     register: async () => {
       if (!relay) return [];
       return registerHosts({
-        locations,
+        locations: locationsFor(options),
         name: CLIPPER_NATIVE_HOST,
         hostPath: relay,
         allowed: options.allowed,
