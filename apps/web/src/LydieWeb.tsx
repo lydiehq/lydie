@@ -165,9 +165,10 @@ export function LydieWeb() {
       </div>
     );
   }
-  // Transparent rather than hidden: the app lays out, focuses and measures as it will show.
+  // Transparent rather than hidden: the app lays out, focuses, measures and takes input as it
+  // will when shown.
   return (
-    <div style={boot_.shown ? undefined : { opacity: 0, pointerEvents: "none" }}>
+    <div style={boot_.shown ? undefined : { opacity: 0 }}>
       <LydieApp host={boot_.host} banner={<HostedBanner />} />
     </div>
   );
