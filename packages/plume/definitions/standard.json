@@ -609,10 +609,29 @@
       "key": "Shift-Enter",
       "do": [
         {
+          "do": "enterBlocks"
+        },
+        {
           "do": "exitCode"
         },
         {
           "do": "lineBreak"
+        }
+      ]
+    },
+    {
+      "key": "Mod-Backspace",
+      "do": [
+        {
+          "do": "deleteBlocks"
+        }
+      ]
+    },
+    {
+      "key": "Mod-Delete",
+      "do": [
+        {
+          "do": "deleteBlocks"
         }
       ]
     },

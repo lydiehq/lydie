@@ -26,6 +26,7 @@ replaySuite(join(import.meta.dir, "../../plume/conformance"), runIn(STANDARD), [
   "autocorrections keep the marks of the word they replace",
   "autocorrections: a word before the caret, in an item, a heading and a quote",
   "changes from elsewhere during a composition: another block, before it, after it",
+  "pasted content cut open where it holds nothing is closed, and one lifted out is whole",
   "pasted content that the schema does not allow is put right",
   "punctuation a keyboard rewrites: an ellipsis, a full stop for two spaces, quotes",
   "text beside a composition removed by someone else",

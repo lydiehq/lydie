@@ -38,7 +38,7 @@ import type { AppliedRule, InputRule } from "./input-rules";
 import { normalizeKey } from "./keys";
 import { plainText } from "./lines";
 import { TextModel } from "./model";
-import { pasteSlice, pasteText, readFragment } from "./paste";
+import { leavesValid, pasteSlice, pasteText, readFragment } from "./paste";
 import { diff, editNatively, marksAt } from "./patch";
 import { findQuote, quoteOf, readDocument } from "./quote";
 import type { Quote } from "./quote";
@@ -112,6 +112,16 @@ export type DecorationInput = { id: string; type: string; attrs?: Attrs } & (
 
 type EditIntent = Extract<Intent, { type: "edit" }>;
 type Carried = { block: string; offset: number; marks: readonly MarkValue[] };
+
+// A paste whose result would not fit the schema, or that ProseMirror cannot place at all, is none.
+function fitting(paste: () => Transaction | null): Transaction | null {
+  try {
+    const tr = paste();
+    return tr && leavesValid(tr) ? tr : null;
+  } catch {
+    return null;
+  }
+}
 
 // One document being edited. The session lives where the view lives, so `dispatch` answers
 // before the next keystroke: an adapter is never ahead of the engine by more than the edit it
@@ -940,16 +950,11 @@ export class Session {
           : null
         : readFragment(schema, fragment);
     const own = Boolean(slice) && (!html || html.includes("data-pm-slice"));
-    const tried = this.config.paste?.(state, { text: text ?? null, fragment: slice, own });
-    if (tried) {
-      this.apply(tried);
-      return true;
-    }
-    if (slice) {
-      this.apply(pasteSlice(state, slice));
-      return true;
-    }
-    const tr = text ? pasteText(state, text) : null;
+    const pasted = (fragment: Slice | null) =>
+      this.config.paste?.(state, { text: text ?? null, fragment, own }) ??
+      (fragment ? pasteSlice(state, fragment) : text ? pasteText(state, text) : null);
+    let tr = slice ? fitting(() => pasted(slice)) : null;
+    tr ??= pasted(null);
     if (!tr) return false;
     this.apply(tr);
     return true;

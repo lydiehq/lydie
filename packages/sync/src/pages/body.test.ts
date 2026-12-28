@@ -148,3 +148,34 @@ test("without a connection such a page says so, and still takes no view", async 
   expect(() => body.attach(eagerReplica().replica)).toThrow("cannot be opened now (offline)");
   expect(await store.yjs.dirty()).toEqual([]);
 });
+
+test("a view that could not be edited for a while is edited, and its words kept, once it can", async () => {
+  const { server, collab, connect, body } = await pageOfTheServer(tokenFor);
+  connect();
+  await waitFor(() => body.status.get().kind === "ready", { what: "the text" });
+  const { replica, opened } = eagerReplica();
+  const relay = body.attach(replica);
+  await waitFor(() => opened.length > 0, { what: "the view" });
+  const base64 = (bytes: Uint8Array) => Buffer.from(bytes).toString("base64");
+  const none = { yjs: [], awareness: [], gap: false };
+  const theirs = new Y.Doc();
+  theirs.getXmlFragment("other").insert(0, [paragraph("Withheld")]);
+
+  relay.received({ ...none, editable: false, reason: null, gap: true });
+  expect(body.status.get().kind).toBe("ready");
+  relay.received({ ...none, editable: false, reason: "no place for it" });
+  expect(body.status.get()).toMatchObject({ kind: "read-only", detail: "no place for it" });
+  relay.received({
+    ...none,
+    editable: true,
+    reason: null,
+    yjs: [base64(Y.encodeStateAsUpdate(theirs))],
+  });
+  expect(body.status.get().kind).toBe("ready");
+  await body.close();
+  await collab.close();
+  await server.stop();
+  const kept = new Y.Doc();
+  for (const stored of server.stored.values()) Y.applyUpdate(kept, stored);
+  expect(kept.getXmlFragment("other").toString()).toContain("Withheld");
+});

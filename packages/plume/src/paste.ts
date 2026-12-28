@@ -49,15 +49,30 @@ export function readFragment(schema: Schema, json: unknown): Slice | null {
   const from = isObject(json) && "content" in json ? json : { content: json };
   const depth = (value: unknown) =>
     Number.isInteger(value) && Number(value) > 0 ? Number(value) : 0;
-  const [openStart, openEnd] = [depth(from.openStart), depth(from.openEnd)];
-  const nodes = nodesOf(schema, from.content, openStart, openEnd);
-  const content = Fragment.from(nodes);
-  if (!content.childCount) return null;
-  return new Slice(
-    content,
-    Math.min(openStart, openable(content, "firstChild")),
-    Math.min(openEnd, openable(content, "lastChild")),
-  );
+  let [openStart, openEnd] = [depth(from.openStart), depth(from.openEnd)];
+  let content = Fragment.empty;
+  // Again until it stays: a node that left its parent is no longer as deep as it was cut open for.
+  for (let read = from.content, rounds = 0; rounds < 5; rounds++) {
+    const next = Fragment.from(nodesOf(schema, read, openStart, openEnd));
+    openStart = Math.min(openStart, openable(next, "firstChild"));
+    openEnd = Math.min(openEnd, openable(next, "lastChild"));
+    if (rounds > 0 && next.eq(content)) break;
+    content = next;
+    read = content.toJSON();
+  }
+  return content.childCount ? new Slice(content, openStart, openEnd) : null;
+}
+
+// Whether what a change put into the document fits the schema.
+export function leavesValid({ before, doc }: Transaction): boolean {
+  if (!doc.type.validContent(doc.content)) return false;
+  const old = new Set(before.content.content);
+  try {
+    for (const child of doc.content.content) if (!old.has(child)) child.check();
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function openable(content: Fragment, side: "firstChild" | "lastChild"): number {
@@ -82,7 +97,9 @@ function nodeOf(schema: Schema, json: JSONNode, openStart: number, openEnd: numb
   const children = nodesOf(schema, json.content, openStart - 1, openEnd - 1);
   const type = typeof json.type === "string" ? schema.nodes[json.type] : undefined;
   if (!type || type === schema.topNodeType) return children;
-  const made = contentOf(type, children, openStart > 0, openEnd > 0);
+  // A container cut open where it holds nothing would stay empty.
+  const cut = type.isTextblock || children.length > 0;
+  const made = contentOf(type, children, cut && openStart > 0, cut && openEnd > 0);
   if (!made) return children;
   try {
     const attrs = isObject(json.attrs) ? json.attrs : null;

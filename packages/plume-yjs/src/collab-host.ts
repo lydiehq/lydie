@@ -6,8 +6,8 @@ import * as Y from "yjs";
 
 import { ReplicaAwareness } from "./awareness";
 import { decodeBase64, encodeBase64 } from "./base64";
-import { collaborate, YBinding } from "./binding";
-import type { CaretUser } from "./binding";
+import { collaborate, updatesMissing, YBinding } from "./binding";
+import type { CaretUser, Fit } from "./binding";
 // The engine for a host in another language, with pages bound to Yjs: a replica of the page's
 // Y.Doc lives here, and only updates cross, as base64. The embedder needs no Yjs of its own on
 // this side, and must give this script randomness (globals.ts).
@@ -50,15 +50,17 @@ export type YjsOutput = {
   awareness: string[];
   editable: boolean;
   // Why a page is read-only although it was opened to be edited: it holds content this version's
-  // schema has no place for.
+  // schema has no place for. It can be edited again, and this is null, as soon as it fits.
   reason: string | null;
   // An update arrived that builds on one this side never got; its content waits. Send
-  // `applyUpdate` the difference to `stateVector`, or the whole state.
+  // `applyUpdate` the difference to `stateVector`, or the whole state. A page that does not fit
+  // meanwhile is read-only without a `reason`: the missing one may put it right.
   gap: boolean;
 };
 
 const REMOTE = Symbol("from the embedder");
 const CHANGED = "reading the page changed it";
+const MISSING = "updates the page builds on are missing";
 
 type Page = {
   doc: Y.Doc;
@@ -66,6 +68,8 @@ type Page = {
   binding: YBinding;
   awareness: ReplicaAwareness;
   updates: string[];
+  // What this side changed that left the page unfit (an undo): sent once it fits.
+  withheld: string[];
   reason: string | null;
 };
 
@@ -86,13 +90,12 @@ export function createCollabHost(own: { schema: Schema; preset: Preset }) {
     const yjs = held.updates.splice(0);
     const local = held.awareness.takeLocal();
     const awareness = local ? [encodeBase64(local)] : [];
-    const { pendingStructs, pendingDs } = held.doc.store;
     const output: YjsOutput = {
       yjs,
       awareness,
       editable: held.session.editable,
       reason: held.reason,
-      gap: pendingStructs !== null || pendingDs !== null,
+      gap: updatesMissing(held.doc),
     };
     const json = JSON.stringify({ ...body, ...output });
     // Once the answer is made: a listener may call the host again.
@@ -127,17 +130,24 @@ export function createCollabHost(own: { schema: Schema; preset: Preset }) {
     onAwareness: null as Listener | null,
 
     // Opens a page from its Yjs state: `{ id, ...snapshot }` and `YjsOutput`. A page that holds
-    // something the schema has no place for, or that reading it changed, opens read-only, with the
-    // `reason`.
+    // something the schema has no place for opens read-only until it fits, one that reading it
+    // changed for good, with the `reason`.
     openYjs(json: string): string {
       requireRandom();
       const config = JSON.parse(json) as YjsConfig;
       const { doc, fragment } = replica(config);
       const awareness = new ReplicaAwareness(doc.clientID);
-      let reason: string | null = null;
+      let changed = false;
+      let fit: Fit = { fits: true };
       let held: Page | null = null;
-      const changed = () => (reason ??= CHANGED);
-      doc.on("update", changed);
+      const fitted = (page: Page) => {
+        page.reason = changed ? CHANGED : fit.fits ? null : fit.reason;
+        const editable = config.editable !== false && !changed && fit.fits;
+        page.session.setEditable(editable);
+        if (editable) page.updates.push(...page.withheld.splice(0));
+      };
+      const change = () => (changed = true);
+      doc.on("update", change);
       const { session, binding } = collaborate(
         {
           ...preset,
@@ -152,20 +162,18 @@ export function createCollabHost(own: { schema: Schema; preset: Preset }) {
           user: config.user,
           focused: config.focused === true,
           carets: true,
-          onUnsupported(found) {
-            reason ??= found;
-            if (!held) return;
-            held.reason = reason;
-            held.session.setEditable(false);
+          onFit(next) {
+            fit = next;
+            if (held) fitted(held);
           },
         },
       );
-      doc.off("update", changed);
-      if (reason) session.setEditable(false);
-      held = { doc, session, binding, awareness, updates: [], reason };
-      const { updates } = held;
+      doc.off("update", change);
+      held = { doc, session, binding, awareness, updates: [], withheld: [], reason: null };
+      fitted(held);
+      const { updates, withheld } = held;
       doc.on("update", (update: Uint8Array, origin: unknown) => {
-        if (origin !== REMOTE && session.editable) updates.push(encodeBase64(update));
+        if (origin !== REMOTE) (session.editable ? updates : withheld).push(encodeBase64(update));
       });
       const id = add(session);
       pages.set(id, held);
@@ -177,12 +185,13 @@ export function createCollabHost(own: { schema: Schema; preset: Preset }) {
       requireRandom();
       const { doc, fragment } = replica(JSON.parse(json) as YjsState);
       const before = Y.encodeStateVector(doc).length;
-      let reason: string | null = null;
-      const binding = new YBinding(fragment, { onUnsupported: (found) => (reason ??= found) });
-      doc.on("update", () => (reason ??= CHANGED));
+      let changed = false;
+      let fit: Fit = { fits: true };
+      const binding = new YBinding(fragment, { onFit: (next) => (fit = next) });
+      doc.on("update", () => (changed = true));
       binding.initialDoc(schema);
-      if (Y.encodeStateVector(doc).length !== before) reason ??= CHANGED;
-      const check: YjsCheck = reason === null ? { ok: true } : { ok: false, reason };
+      if (Y.encodeStateVector(doc).length !== before) changed = true;
+      const check = checked(changed, fit);
       doc.destroy();
       return JSON.stringify(check);
     },
@@ -286,6 +295,11 @@ export function createCollabHost(own: { schema: Schema; preset: Preset }) {
     },
   };
   return host;
+}
+
+function checked(changed: boolean, fit: Fit): YjsCheck {
+  if (changed) return { ok: false, reason: CHANGED };
+  return fit.fits ? { ok: true } : { ok: false, reason: fit.reason ?? MISSING };
 }
 
 function replica({ state, updates, version, fragment = "default" }: YjsState) {

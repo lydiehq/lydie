@@ -1,7 +1,7 @@
 import { childStart, INPUT_RULE, Session } from "@lydie/plume";
 import type { CommandFactory, DecorationSpec, SessionConfig, UndoState } from "@lydie/plume";
 import { Fragment, Node as PMNode, Slice } from "prosemirror-model";
-import type { Schema } from "prosemirror-model";
+import type { ContentMatch, Schema } from "prosemirror-model";
 import { Plugin, PluginKey } from "prosemirror-state";
 import type { Command, EditorState, Transaction } from "prosemirror-state";
 import * as Y from "yjs";
@@ -47,11 +47,22 @@ export type BindingOptions = {
   // Whether the person is editing from the start (`setFocused`). Default true.
   focused?: boolean;
   // With this, shared content the schema has no place for is left out of the session and
-  // reported here, in words, where y-prosemirror deletes it for everyone. The session must be
-  // read-only from then on (`setEditable(false)`, in this very call): writing a block back would
-  // still drop what its node does not hold.
-  onUnsupported?: (reason: string) => void;
+  // reported here, where y-prosemirror deletes it for everyone. The session must be read-only
+  // (`setEditable(false)`, in this very call) until it is told that the page fits: writing a block
+  // back would drop what its node does not hold.
+  onFit?: (fit: Fit) => void;
 };
+
+// Whether the schema has a place for all the page holds. `reason` says in words what it has none for,
+// and is null while updates the page builds on are missing (`updatesMissing`): what does not fit may
+// only be waiting for them.
+export type Fit = { fits: true } | { fits: false; reason: string | null };
+
+// Yjs applies what it can of an update and keeps the rest until it has what that builds on: items
+// whose neighbours, parent or predecessors by the same client it lacks (`pendingStructs`), and
+// deletions of items it lacks (`pendingDs`).
+export const updatesMissing = ({ store }: Y.Doc) =>
+  store.pendingStructs !== null || store.pendingDs !== null;
 
 // y-prosemirror's mapping from Yjs types to nodes, which also finds the type a node came from.
 class TwoWayMapping extends Map<YType, PMNode | PMNode[]> {
@@ -116,9 +127,12 @@ export class YBinding {
   // y-tiptap's conversion reads these two from its metadata, which is this object.
   readonly reportInvalidContent: ((error: Error) => void) | undefined;
   deferTextMerge: (() => void) | undefined;
-  private readonly onUnsupported: ((reason: string) => void) | undefined;
+  private readonly onFit: ((fit: Fit) => void) | undefined;
+  private fits = true;
   // Top-level elements found to hold nothing unsupported since they last changed.
   private supported = new WeakSet<object>();
+  // What the schema lacks for a top-level element, or null, as of its last change (`misfit`).
+  private verdicts = new WeakMap<object, string | null>();
 
   constructor(fragment: Y.XmlFragment, options: BindingOptions = {}) {
     if (!fragment.doc) throw new Error("The Yjs fragment must belong to a document");
@@ -128,10 +142,8 @@ export class YBinding {
     this.user = options.user;
     this.exhaustive = options.exhaustive === true;
     this.focused = options.focused !== false;
-    this.onUnsupported = options.onUnsupported;
-    this.reportInvalidContent = options.onUnsupported
-      ? (error) => this.unsupported(error.message)
-      : undefined;
+    this.onFit = options.onFit;
+    this.reportInvalidContent = options.onFit ? () => this.unfit() : undefined;
     const protectedNodes = options.protectedNodes ?? new Set(["paragraph"]);
     this.undoManager = new Y.UndoManager(fragment, {
       trackedOrigins: new Set([this]),
@@ -189,6 +201,7 @@ export class YBinding {
     const content = this.content(schema);
     const { topNodeType } = schema;
     this.initial = topNodeType.createAndFill(null, content) ?? topNodeType.create(null, content);
+    this.judge(schema);
     return this.initial;
   }
 
@@ -202,6 +215,7 @@ export class YBinding {
       if (this.user) this.awareness.setLocalStateField("user", this.user);
     }
     if (session.state.doc !== this.initial) this.rerender(session);
+    this.settle();
     // Presence once per intent, and after changes from elsewhere, as y-prosemirror's cursor
     // plugin does once per view update.
     const publish = () => this.publish(session.state);
@@ -305,13 +319,7 @@ export class YBinding {
 
   private content(schema: Schema) {
     const types = this.type.toArray();
-    // First: it says what is wrong better than the conversion's error does.
-    if (this.onUnsupported) {
-      for (const type of types) {
-        if (type instanceof Y.XmlElement) this.check(type, schema);
-        else this.unsupported("the page has text outside any block");
-      }
-    }
+    if (this.onFit) for (const type of types) this.check(type, schema);
     const nodes = types
       .map((type) =>
         type instanceof Y.XmlElement ? createNodeFromYElement(type, schema, this) : null,
@@ -319,28 +327,74 @@ export class YBinding {
       .filter((node) => node !== null);
     const content = Fragment.from(nodes);
     const { topNodeType } = schema;
-    if (!this.onUnsupported || !nodes.length || topNodeType.validContent(content)) return content;
-    this.unsupported("the page's blocks do not fit the schema");
+    if (!this.onFit || !nodes.length || topNodeType.validContent(content)) return content;
+    this.unfit();
     return Fragment.from(nodes.filter((node) => topNodeType.contentMatch.matchType(node.type)));
   }
 
-  private check(element: Y.XmlElement, schema: Schema) {
-    if (this.supported.has(element)) return;
-    const reason = unsupportedIn(element, schema);
-    if (reason) this.unsupported(reason);
-    else this.supported.add(element);
+  private check(type: unknown, schema: Schema) {
+    if (!(type instanceof Y.XmlElement)) return this.unfit();
+    if (this.supported.has(type)) return;
+    if (unsupportedIn(type, schema) === null) this.supported.add(type);
+    else this.unfit();
   }
 
-  private unsupported(reason: string) {
+  // Before anything can be written: what is wrong is said once the change is over (`judge`).
+  private unfit() {
     // Merging this client's texts is a write too.
     this.deferTextMerge = () => {};
-    this.onUnsupported?.(reason);
+    this.fits = false;
+    this.onFit?.({ fits: false, reason: null });
+  }
+
+  // Asks again, of a page that did not fit, and says so. Reads the fragment, and changes nothing.
+  private judge(schema: Schema) {
+    if (this.fits) return;
+    const reason = this.misfit(schema);
+    this.fits = reason === null;
+    this.onFit?.(
+      this.fits
+        ? { fits: true }
+        : { fits: false, reason: updatesMissing(this.doc) ? null : reason },
+    );
+  }
+
+  private misfit(schema: Schema): string | null {
+    const types = this.type.toArray();
+    for (const type of types) {
+      if (!(type instanceof Y.XmlElement)) return "the page has text outside any block";
+      const known = this.verdicts.get(type);
+      const reason = known === undefined ? misfitIn(type, schema) : known;
+      this.verdicts.set(type, reason);
+      if (reason !== null) return reason;
+    }
+    let match: ContentMatch | null = schema.topNodeType.contentMatch;
+    for (const type of types)
+      match = match?.matchType(schema.nodes[(type as Y.XmlElement).nodeName]!) ?? null;
+    return !types.length || match?.validEnd ? null : "the page's blocks do not fit the schema";
+  }
+
+  // After a change, for a page that did not fit. Once it does the session shows all of it.
+  private settle() {
+    const session = this.session;
+    if (this.fits || !session) return;
+    this.judge(session.state.schema);
+    if (!this.fits) return;
+    const tr = replaceChangedChildren(session.state.tr, this.content(session.state.schema));
+    this.deferTextMerge = undefined;
+    this.show(session, tr);
   }
 
   private rerender(session: Session) {
     this.mapping.clear();
     projectedMappings.delete(this.mapping);
-    const tr = replaceChangedChildren(session.state.tr, this.content(session.state.schema));
+    this.show(
+      session,
+      replaceChangedChildren(session.state.tr, this.content(session.state.schema)),
+    );
+  }
+
+  private show(session: Session, tr: Transaction) {
     if (!tr.docChanged) return;
     this.muted = true;
     try {
@@ -359,8 +413,10 @@ export class YBinding {
     }
   };
 
+  // Also when nothing here changed: the update that was missing may have come.
   private afterAllTransactions = () => {
     this.beforeSelection = null;
+    this.settle();
   };
 
   private applied(tr: Transaction, oldState: EditorState, newState: EditorState) {
@@ -516,9 +572,10 @@ export class YBinding {
     transaction.changedParentTypes.forEach((_, type) => {
       deleteMapping(this.mapping, type);
       this.supported.delete(type);
+      this.verdicts.delete(type);
     });
 
-    if (this.onUnsupported) {
+    if (this.onFit) {
       for (const element of elements ?? []) this.check(element, state.schema);
     }
     let tr = state.tr.setMeta("addToHistory", false);
@@ -597,6 +654,19 @@ export class YBinding {
       },
     });
   }
+}
+
+// `unsupportedIn`, or what the conversion says of the rest.
+function misfitIn(element: Y.XmlElement, schema: Schema): string | null {
+  let reason = unsupportedIn(element, schema);
+  if (reason !== null) return reason;
+  createNodeFromYElement(element, schema, {
+    mapping: new Map(),
+    isOMark: new Map(),
+    reportInvalidContent: (error) => (reason ??= error.message),
+    deferTextMerge: () => {},
+  });
+  return reason;
 }
 
 function sameSelection(a: CursorJSON, b: CursorJSON) {

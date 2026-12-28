@@ -11,7 +11,15 @@ import { YBinding } from "../src/binding";
 import { createCollabHost } from "../src/host";
 import type { YjsCheck, YjsConfig, YjsOutput } from "../src/host";
 import { decodeUtf8 } from "../src/utf8";
-import { editFragment, editView, Embedder, FROM_ENGINE, randomizer, structure } from "./exchange";
+import {
+  byClient,
+  editFragment,
+  editView,
+  Embedder,
+  FROM_ENGINE,
+  randomizer,
+  structure,
+} from "./exchange";
 import type { Setup } from "./setup";
 import { HeadlessEditor } from "./tiptap";
 
@@ -608,6 +616,172 @@ export function hostSuite({ schema, grid, parse, docs, edited }: Setup) {
       expect(engine.view.type("x").handled).toBe(false);
       expect(engine.sent).toEqual([]);
       expect(JSON.parse(engine.host.copy(engine.id))).toMatchObject({ text: "" });
+    });
+  });
+
+  describe("a page that does not fit the schema for a while", () => {
+    const copy = (app: Y.Doc) => {
+      const made = new Y.Doc();
+      Y.applyUpdate(made, Y.encodeStateAsUpdate(app));
+      return made;
+    };
+    const receive = (engine: Embedder, updates: readonly string[]) => {
+      const answer = engine.host.applyUpdates(engine.id, JSON.stringify(updates));
+      engine.receive(answer);
+    };
+    const quoteIn = (app: Y.Doc) =>
+      app
+        .getXmlFragment("default")
+        .toArray()
+        .find((child) => (child as Y.XmlElement).nodeName === "blockquote") as Y.XmlElement;
+    test("two people type in a quote's empty line, one turns it into a list, and the list comes first", () => {
+      const app = markdown("> q\n\nend\n");
+      const line = quoteIn(app).get(0) as Y.XmlElement;
+      line.delete(0, line.length);
+      const reader = open(copy(app));
+      const both = [open(copy(app)), open(copy(app))].map((engine) => {
+        caretIn(engine, "", 0);
+        engine.view.type("a");
+        return engine;
+      });
+      const [typist, turner] = byClient(both);
+      receive(turner!, typist!.sent);
+      turner!.view.send({ type: "key", key: "Mod-Shift-8" });
+      const mine = reader.sent.length;
+
+      receive(reader, turner!.sent);
+      // Nobody can say yet whether the page fits: no verdict, and nothing can be written over.
+      expect(reader.last).toMatchObject({ gap: true, editable: false, reason: null });
+      caretIn(reader, "end", 3);
+      expect(reader.view.type("x").handled).toBe(false);
+      expect(reader.sent).toHaveLength(mine);
+
+      receive(reader, typist!.sent);
+      expect(reader.last).toMatchObject({ gap: false, editable: true, reason: null });
+      expect(texts(reader)).toEqual(texts(turner!));
+      expect(texts(reader)[0]).toBe("aa");
+      caretIn(reader, "end", 3);
+      reader.view.type("!");
+      expect(reader.sent.length).toBeGreaterThan(mine);
+      for (const each of [typist!, turner!]) receive(each, [...turner!.sent, ...reader.sent]);
+      const pages = [typist!, turner!, reader].map((each) => {
+        const held = new Y.Doc();
+        Y.applyUpdate(held, decodeBase64(each.host.state(each.id)));
+        return content(held);
+      });
+      expect(pages[0]).toEqual(pages[2]);
+      expect(pages[1]).toEqual(pages[2]);
+      expect(JSON.stringify(pages[2])).toContain("end!");
+    });
+
+    test.each(UNSUPPORTED)(
+      "%s stops editing until it is gone, and no longer",
+      (_name, make, reason) => {
+        const app = markdown("before\n\nafter\n");
+        const engine = open(app);
+        caretIn(engine, "before", 6);
+        engine.view.type("!");
+        const fragment = app.getXmlFragment("default");
+        fragment.insert(1, [make()]);
+        expect(engine.last).toMatchObject({ editable: false, gap: false });
+        expect(engine.last.reason).toMatch(reason);
+        // Whatever else changes, it stays so while the content is there, and is not taken away.
+        const sent = engine.sent.length;
+        ((fragment.get(0) as Y.XmlElement).get(0) as Y.XmlText).insert(0, "still ");
+        fragment.push([element("paragraph", {}, new Y.XmlText("more"))]);
+        const held = content(app);
+        engine.view.type("x");
+        engine.view.send({ type: "command", name: "undo" });
+        expect(engine.last.editable).toBe(false);
+        expect(engine.last.reason).toMatch(reason);
+        expect(engine.sent).toHaveLength(sent);
+        expect(content(app)).toEqual(held);
+
+        fragment.delete(1, 1);
+        expect(engine.last).toMatchObject({ editable: true, reason: null });
+        expect(texts(engine).filter(Boolean)).toEqual(["still before!", "after", "more"]);
+        caretIn(engine, "after", 5);
+        engine.view.type("?");
+        expect(engine.sent.length).toBeGreaterThan(sent);
+        expect(JSON.stringify(content(app))).toContain("after?");
+        expect(engine.differences()).toBeNull();
+      },
+    );
+
+    test("one opened that way can be edited once it fits, and one opened to be read cannot", () => {
+      for (const editable of [true, false]) {
+        const app = markdown("> quote\n\nend\n");
+        quoteIn(app).delete(0, 1);
+        const engine = open(app, { editable });
+        expect(engine.opened.editable).toBe(false);
+        expect(engine.opened.reason).toMatch(/blockquote/);
+        quoteIn(app).insert(0, [element("paragraph", {}, new Y.XmlText("again"))]);
+        expect(engine.last).toMatchObject({ editable, reason: null });
+        expect(texts(engine).filter(Boolean)).toEqual(["again", "end"]);
+        expect(engine.differences()).toBeNull();
+      }
+    });
+
+    test("one opened with updates missing is not judged until they are here, and then it is", () => {
+      const app = markdown("> quote\n\nend\n");
+      const other = copy(app);
+      const updates: string[] = [];
+      other.on("update", (update: Uint8Array) => updates.push(encodeBase64(update)));
+      const line = quoteIn(other).get(0) as Y.XmlElement;
+      (line.get(0) as Y.XmlText).insert(5, "s");
+      quoteIn(other).delete(0, 1);
+      const config = {
+        state: encodeBase64(Y.encodeStateAsUpdate(app)),
+        updates: [updates[1]!],
+      };
+      const engine = open(app, config);
+      expect(engine.opened).toMatchObject({ gap: true, editable: false, reason: null });
+      const check = JSON.parse(engine.host.checkYjs(JSON.stringify(config))) as YjsCheck;
+      expect(check.ok).toBe(false);
+      receive(engine, [updates[0]!]);
+      expect(engine.last).toMatchObject({ gap: false, editable: false });
+      expect(engine.last.reason).toMatch(/blockquote/);
+      expect(engine.sent).toEqual([]);
+    });
+
+    test("a missing update leaves a page that fits as it is", () => {
+      const app = markdown("one\n\ntwo\n");
+      const engine = open(app);
+      const other = copy(app);
+      const updates: string[] = [];
+      other.on("update", (update: Uint8Array) => updates.push(encodeBase64(update)));
+      const text = (other.getXmlFragment("default").get(0) as Y.XmlElement).get(0) as Y.XmlText;
+      text.insert(3, "a");
+      text.insert(4, "b");
+      receive(engine, [updates[1]!]);
+      expect(engine.last).toMatchObject({ gap: true, editable: true, reason: null });
+      caretIn(engine, "two", 3);
+      expect(engine.view.type("!").handled).toBe(true);
+    });
+
+    test("an undo that leaves the page unfit goes out only once it fits again", () => {
+      const app = markdown("> quote\n\nend\n");
+      const engine = open(app);
+      caretIn(engine, "end", 3);
+      engine.view.type("!");
+      caretIn(engine, "quote", 5);
+      engine.view.send({ type: "split" });
+      const quote = quoteIn(app);
+      expect(quote).toHaveLength(2);
+      // The line that was there goes, and undo takes the new one.
+      quote.delete(0, 1);
+      const sent = engine.sent.length;
+      engine.view.send({ type: "command", name: "undo" });
+      expect(engine.last.editable).toBe(false);
+      expect(engine.last.reason).toMatch(/blockquote/);
+      expect(engine.sent).toHaveLength(sent);
+      expect(quote).toHaveLength(1);
+
+      quote.push([element("paragraph", {}, new Y.XmlText("again"))]);
+      expect(engine.last).toMatchObject({ editable: true, reason: null });
+      expect(engine.sent.length).toBeGreaterThan(sent);
+      expect(quote).toHaveLength(1);
+      expect(engine.differences()).toBeNull();
     });
   });
 

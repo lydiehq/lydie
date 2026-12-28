@@ -100,7 +100,6 @@ class Loader {
             select: (doc, from, to) => own.select(doc, from, to),
           }
         : blockSelection,
-      selectOne: own?.selectOne,
     };
   }
 

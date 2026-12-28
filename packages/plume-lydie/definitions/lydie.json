@@ -1511,10 +1511,35 @@
           "do": "enterCells"
         },
         {
+          "do": "enterBlocks"
+        },
+        {
           "do": "exitCode"
         },
         {
           "do": "lineBreak"
+        }
+      ]
+    },
+    {
+      "key": "Mod-Backspace",
+      "do": [
+        {
+          "do": "deleteCells"
+        },
+        {
+          "do": "deleteBlocks"
+        }
+      ]
+    },
+    {
+      "key": "Mod-Delete",
+      "do": [
+        {
+          "do": "deleteCells"
+        },
+        {
+          "do": "deleteBlocks"
         }
       ]
     },
@@ -2139,22 +2164,6 @@
         },
         {
           "do": "take"
-        }
-      ]
-    },
-    {
-      "key": "Mod-Backspace",
-      "do": [
-        {
-          "do": "deleteCells"
-        }
-      ]
-    },
-    {
-      "key": "Mod-Delete",
-      "do": [
-        {
-          "do": "deleteCells"
         }
       ]
     },

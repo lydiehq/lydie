@@ -21,26 +21,16 @@ import {
 } from "./wiki-link-suggestion";
 import type { CreateSubPage } from "./wiki-link-suggestion";
 
-// Whole blocks selected the web's own way, a table with all its cells selected, so the preset's
-// Mod-d, Mod-Shift-Arrow and Tab act on it and keep it.
+// A table with all its cells selected counts as the block for the preset's Mod-d, Mod-Shift-Arrow and
+// Tab, which leave it selected as one.
 const editorBlocks: SelectedBlocks = {
   range({ selection }) {
     if (!wholeTable(selection)) return null;
     const $cell = selection.$anchorCell;
     return { from: $cell.before($cell.depth - 1), to: $cell.after($cell.depth - 1) };
   },
-  select(doc, from, to) {
-    const table = doc.nodeAt(from);
-    if (table?.type.spec.tableRole === "table" && from + table.nodeSize === to) {
-      return CellSelection.create(doc, from + 2, to - 2 - lastCell(table).nodeSize);
-    }
-    return BlockSelection.create(doc, from, to);
-  },
-  // Escape selects the block as a node, whose own keys and ring the web has.
-  selectOne: (doc, pos) => NodeSelection.create(doc, pos),
+  select: (doc, from, to) => BlockSelection.create(doc, from, to),
 };
-
-const lastCell = (table: ProseMirrorNode) => table.lastChild!.lastChild!;
 
 // Lydie's editing behaviour as every surface has it (@lydie/plume-lydie), written in this
 // schema's form ("open"/"closed" folds), run inside this editor's view by @lydie/plume-web.
@@ -343,7 +333,16 @@ export const PlumeTableTab = Extension.create({
   },
 });
 
-const ON_BLOCKS = new Set(["ArrowUp", "ArrowDown", "Enter", "Backspace", "Delete"]);
+const ON_BLOCKS = [
+  "ArrowUp",
+  "ArrowDown",
+  "Enter",
+  "Shift-Enter",
+  "Backspace",
+  "Delete",
+  "Mod-Backspace",
+  "Mod-Delete",
+];
 const EXTENDS_BLOCKS = new Set(["Shift-ArrowUp", "Shift-ArrowDown"]);
 
 // Selected blocks' keys, above the menus' and every list, table and Notion binding of the same
@@ -354,6 +353,7 @@ export const PlumeSelectedBlockKeys = Extension.create({
 
   addProseMirrorPlugins() {
     const mac = isMacOS();
+    const onBlocks = new Set(ON_BLOCKS.map((key) => normalizeKey(key, mac)));
     return [
       new Plugin({
         key: new PluginKey("plumeSelectedBlockKeys"),
@@ -363,7 +363,7 @@ export const PlumeSelectedBlockKeys = Extension.create({
             const { selection } = view.state;
             const blocks = selection instanceof BlockSelection;
             const takes =
-              (blocks && ON_BLOCKS.has(name)) ||
+              (blocks && onBlocks.has(name)) ||
               (blockNode(selection) && (name === "Enter" || EXTENDS_BLOCKS.has(name))) ||
               (blocks && EXTENDS_BLOCKS.has(name));
             return takes && plumeHandles(view, event);

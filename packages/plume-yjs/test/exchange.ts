@@ -97,6 +97,13 @@ export class Embedder {
   }
 }
 
+// By client id, as Yjs orders what two people put in one place at once. Each must have sent something.
+export function byClient(engines: Embedder[]): Embedder[] {
+  const client = ({ sent }: Embedder) =>
+    Math.max(...Y.parseUpdateMeta(decodeBase64(sent.at(-1)!)).to.keys());
+  return [...engines].sort((a, b) => client(a) - client(b));
+}
+
 // The Yjs layout as data: element names, attributes and children, and text as formatted runs.
 export function structure(type: unknown): unknown {
   if (type instanceof Y.XmlText) {

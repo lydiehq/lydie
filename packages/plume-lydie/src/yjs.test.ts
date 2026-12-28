@@ -9,6 +9,7 @@ import { createCollabHost } from "@lydie/plume-yjs/host";
 import type { YjsOutput } from "@lydie/plume-yjs/host";
 import {
   bindingSuite,
+  byClient,
   decodeBase64,
   Embedder,
   hostSuite,
@@ -80,6 +81,35 @@ test("a page as the web editor writes it is edited with the hosted schema, and o
   expect(engine.differences()).toBeNull();
   expect(texts(engine).filter(Boolean)).toEqual(["Is before", "\uFFFC", "A", "c", "second!"]);
   expect(JSON.stringify(content(app))).toContain("https://a.co/i.png");
+});
+
+test("two people type in an empty cell, one turns its line into a list, and the list comes first", () => {
+  const using = lydiePreset(hostedSchema, { mac: true, tables: "grid", fold: "editor" });
+  const app = markdown("|  | b |\n| --- | --- |\n| c | d |\n\nend\n");
+  const copy = () => {
+    const made = new Y.Doc();
+    Y.applyUpdate(made, Y.encodeStateAsUpdate(app));
+    return new Embedder(createCollabHost({ schema: hostedSchema, preset: using }), made);
+  };
+  const receive = (engine: Embedder, updates: string[]) =>
+    engine.receive(engine.host.applyUpdates(engine.id, JSON.stringify(updates)));
+  const reader = copy();
+  const both = [copy(), copy()].map((engine) => {
+    caretIn(engine, "", 0);
+    engine.view.type("a");
+    return engine;
+  });
+  const [typist, turner] = byClient(both) as [Embedder, Embedder];
+  receive(turner, typist.sent);
+  turner.view.send({ type: "key", key: "Mod-Shift-8" });
+
+  receive(reader, turner.sent);
+  expect(reader.last).toMatchObject({ gap: true, editable: false, reason: null });
+  receive(reader, typist.sent);
+  expect(reader.last).toMatchObject({ gap: false, editable: true, reason: null });
+  expect(texts(reader)).toEqual(texts(turner));
+  expect(texts(reader)[0]).toBe("aa");
+  expect(reader.sent).toEqual([]);
 });
 
 test("a fold a find opened, then gone into, opens for everyone, and undo leaves it", () => {

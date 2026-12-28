@@ -32,6 +32,8 @@ replaySuite(join(import.meta.dir, "../conformance"), runsOf, [
   "changes from elsewhere in the table a composition is in, and with cells selected",
   "every cell selected and something pasted: lines stay lines, cells fill the table",
   "one block selected by its handle or by Escape: letters do nothing, Delete removes it",
+  "pasted cells and columns cut open where they hold nothing leave a page that fits",
+  "pasted content cut open where it holds nothing is closed, and one lifted out is whole",
   "pasted content that the schema does not allow is put right",
   "punctuation a keyboard rewrites: an ellipsis, a full stop for two spaces, quotes",
   "text beside a composition removed by someone else",

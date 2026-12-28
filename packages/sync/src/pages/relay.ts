@@ -32,7 +32,7 @@ export type ReplicaAnswer = {
 // The page inside the native view. Each call goes to the engine function of the same name, on the
 // thread the text view is on; calls are made one at a time.
 export type Replica = {
-  // `openYjs`, whose answer is not editable, with the reason, when the page could not be edited there
+  // `openYjs`, whose answer is not editable, with the reason, while the page could not be edited there
   // without losing any of it. A replica that was closed can be opened again.
   open(config: ReplicaConfig): Promise<ReplicaAnswer>;
   applyUpdates(updates: string[]): Promise<ReplicaAnswer>;
@@ -45,6 +45,9 @@ export type Replica = {
 };
 
 const FROM_REPLICA = Symbol("lydie.replica");
+// The engine's `reason` for a page it altered merely by reading it, in its words
+// (packages/plume-yjs/src/collab-host.ts). Any other reason ends when the page fits again.
+const CHANGED_BY_READING = "reading the page changed it";
 // The others forget a client that is silent for 30 seconds.
 const TICK_MS = 10_000;
 // A native view on its way out may never answer; nothing waits longer for it than this.
@@ -91,9 +94,11 @@ export function createRelay(options: RelayOptions): Relay {
   let opened = false;
   // What `wanted` was when the replica was opened.
   let openedFor = false;
-  // Whether this replica was opened to be edited. Nothing is taken from one that was not, whatever
-  // it sends.
+  // Whether this replica was opened to be edited, and can be now. Nothing is taken from one that was
+  // not, whatever it sends.
   let writable = false;
+  // Such a replica is never written from, whatever it answers later.
+  let changedByReading = false;
 
   // What the next turns do. All of it goes through one loop, so calls never overlap and what
   // piles up behind a slow one goes as one batch.
@@ -134,6 +139,10 @@ export function createRelay(options: RelayOptions): Relay {
   };
 
   function took(answer: ReplicaAnswer) {
+    if (answer.reason === CHANGED_BY_READING) changedByReading = true;
+    if (changedByReading) writable = false;
+    // Also when a page that did not fit the schema fits again: this answer may bring what was kept back.
+    else if (answer.editable && openedFor) writable = true;
     if (writable) {
       for (const update of answer.yjs) take(fromBase64(update));
       // One before it was lost.
@@ -144,8 +153,9 @@ export function createRelay(options: RelayOptions): Relay {
     }
     if (answer.gap && filledAt !== version) difference = true;
     if (!answer.editable) writable = false;
-    if (answer.reason !== null && state.kind === "open" && state.unsupported === null) {
-      set({ kind: "open", unsupported: answer.reason });
+    const unsupported = changedByReading ? CHANGED_BY_READING : answer.reason;
+    if (state.kind === "open" && state.unsupported !== unsupported) {
+      set({ kind: "open", unsupported });
     }
   }
 
@@ -170,6 +180,7 @@ export function createRelay(options: RelayOptions): Relay {
     updates.length = 0;
     difference = stored.length > 0;
     openedFor = wanted;
+    changedByReading = false;
     // An event for the first key can come before the answer.
     writable = wanted;
     const page = stored.length

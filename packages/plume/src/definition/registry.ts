@@ -154,7 +154,6 @@ export type Context = {
   names: Names;
   // Selected blocks, a host's own first.
   blocks: SelectedBlocks;
-  selectOne?: SelectedBlocks["selectOne"];
 };
 
 export type StepEntry = {
@@ -221,15 +220,7 @@ export const STEPS = {
 
   selectAll: plain(selectAll),
   selectBlockText: plain(selectBlockText),
-  selectBlock: step({}, ({ selectOne, blocks }) => {
-    if (!selectOne) return selectBlock;
-    return (state, dispatch) => {
-      const { selection } = state;
-      if (blocks.range(state) || selection.$from.depth === 0) return false;
-      dispatch?.(state.tr.setSelection(selectOne(state.doc, selection.$from.before(1))));
-      return true;
-    };
-  }),
+  selectBlock: plain(selectBlock),
   extendBlocks: step({ direction: UP_DOWN }, (_, { direction }) => onBlocks.extend(direction)),
   extendBlocksTo: step(
     {},

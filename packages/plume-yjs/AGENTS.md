@@ -25,11 +25,20 @@ in tests only. Nothing of Lydie's, tests included.
   comparing.
 - The binding writes Yjs from its plugin's state `apply`: code that looks ahead at a state
   builds it without plugins (Plume's `stateAfter`), or that state would be written.
-- Nothing the schema has no place for is ever deleted or written over by a host's session.
-  y-prosemirror deletes such content, and the deletion reaches everyone. With
-  `onUnsupported` the binding leaves it out of the session and says so, at open and whenever it
-  arrives; the session is read-only from that moment (`src/unsupported.ts` finds what conversion
-  passes over in silence: attributes). `collaborate` without it behaves as the web does.
+- **A page that does not fit is locked, not repaired.** Nothing the schema has no place for is ever deleted or written over by a
+  host's session; y-prosemirror deletes such content, and the deletion reaches everyone. With `onFit` the
+  binding leaves it out of the session and says so, at open and whenever it arrives, and the session is read-only
+  until it is told that the page fits (`src/unsupported.ts` finds what conversion passes over in silence:
+  attributes). `collaborate` without `onFit` behaves as the web does.
+- **A page is not judged while updates are missing.** Missing means that Yjs holds back part of an update: items whose neighbours, parent or
+  predecessors by the same client this replica lacks (`doc.store.pendingStructs`), or deletions of items it
+  lacks (`pendingDs`). `updatesMissing` reads both, and Yjs clears them when the rest has come. Turning a line into
+  something else is a deletion and an insertion, and the insertion may wait while the deletion does not, so a cell is
+  empty for a moment. The page is locked meanwhile, without a `reason`, since writing it back would still lose what is
+  left out. One that fits in spite of a gap can be edited.
+- **The lock lifts as soon as the page fits.** After each Yjs transaction a locked page is asked again, of the fragment and not of the session
+  (`misfit`, one verdict for each top-level element until it changes). What this side changed while locked (an undo can
+  leave a page unfit) is withheld and goes out when the lock lifts, never before. A page that reading it changed stays locked.
 - **An empty or half-loaded copy never writes over shared content.** An empty page is written unless the fragment
   has no children: then nothing has arrived, and the empty line on screen is the schema's own. With children, the
   page showed them, so an empty one is the person's doing and is written as the deletion it is. Yjs keeps the
@@ -65,7 +74,7 @@ awareness updates cross to the document's owner, which holds the connection.
 - `openYjs(config)`: `{ state?, updates?, version? (1 | 2), fragment? ("default"), user? ({ name, color }),
 mac?, editable?, focused? (false), first?, placeholder? }` → `{ id, ...snapshot, ...output }`.
 - Every answer about such a page carries `yjs: string[]` and `awareness: string[]` (this side's
-  updates since the last answer, V1), `editable`, `reason` (what the schema has no place for, or
+  updates since the last answer, V1), `editable`, `reason` (what the schema has no place for, while it has none, or
   null) and `gap` (an update builds on one that never arrived). `onUpdate(id, base64)` and
   `onAwareness(id, base64)` can be set to get the same updates by callback instead.
 - `updates` are V1 updates as they were stored, applied after `state` as one change. An app that
@@ -107,16 +116,6 @@ The second drives the host through JSON as an embedder does (`test/exchange.ts`)
 - `bun run bench`: opening 5,000 paragraphs and a keystroke there, beside the plain host.
 - Random edits leave undo out: Yjs's `UndoManager` (`redoItem`) can bring text back between
   neighbours in the wrong order, and replicas then place it differently. The web has it too.
-
-## Known, not decided
-
-- **A page that did not fit the schema for a moment stays read-only until it is opened again.** Changing a block's kind is
-  a deletion and an insertion in Yjs. When the insertion builds on someone's update that has not come yet, only the
-  deletion takes effect, and a cell, column or item is empty until the rest is here (`gap` is true meanwhile). Among
-  26,892 made-up rooms of real actions, each person's updates in order, 124 ended read-only, and 117 of those pages were
-  fine once everything had arrived. Mostly: one person turns a line into something else while another types in it.
-  Not to judge a page during a `gap`, and to lift the read-only state when it fits again, would lose nothing.
-  Deleting what does not fit, as y-prosemirror does, would lose text that is only late.
 
 ## Left out on purpose
 

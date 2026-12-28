@@ -378,9 +378,6 @@ function tabOnSelectedNode(names: Names, outdent: boolean): Command {
 export type SelectedBlocks = {
   range(state: EditorState): { from: number; to: number } | null;
   select(doc: PMNode, from: number, to: number): Selection;
-  // What Escape makes of the top-level block at `pos`, when the host's Escape is not a block
-  // selection (the web selects the node).
-  selectOne?(doc: PMNode, pos: number): Selection;
 };
 
 // Tab and Shift-Tab on selected blocks: list items nest or lift, and the blocks stay selected;

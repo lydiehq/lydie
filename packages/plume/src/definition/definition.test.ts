@@ -115,7 +115,7 @@ describe("a definition that cannot be used", () => {
     [
       "a key bound twice",
       (d) => d.keys.push({ key: "Mod-b", only: "apple", do: [{ do: "take" }] }),
-      ["keys[32].key: Mod-b is bound already"],
+      ["keys[34].key: Mod-b is bound already"],
     ],
     [
       "a command tracked that is not there",

@@ -94,7 +94,13 @@ const READ_AFTER = 50;
 function compositionOverBlocks() {
   let state: "none" | "starting" | "on" = "none";
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let pressed = false;
   return {
+    // The selection a key makes is the person's, also right after a composition.
+    key() {
+      pressed = true;
+      queueMicrotask(() => (pressed = false));
+    },
     start(view: EditorView) {
       clearTimeout(timer);
       state = selectsBlocks(view.state.selection) ? "starting" : "none";
@@ -112,7 +118,8 @@ function compositionOverBlocks() {
     },
     refuses(tr: Transaction, { selection }: EditorState): boolean {
       if (state === "none" || !selectsBlocks(selection)) return false;
-      const read = tr.getMeta("composition") !== undefined || (!tr.docChanged && tr.selectionSet);
+      const read =
+        tr.getMeta("composition") !== undefined || (!pressed && !tr.docChanged && tr.selectionSet);
       return state === "starting" || read;
     },
   };
@@ -252,6 +259,7 @@ export function plumePlugins(preset: Preset, options: PlumeOptions = {}): Plugin
         handleDOMEvents: {
           keydown(view, event) {
             if (event.keyCode === INPUT_METHOD) emptyCells(view);
+            else if (!view.composing) overBlocks.key();
             return false;
           },
           // What an input method commits, a dictation or a correction, over selected blocks: a

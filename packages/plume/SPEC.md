@@ -544,9 +544,13 @@ the caret's marks. Before either, content on the clipboard is **put right**, bot
   before it, or in the wrappers `findWrapping` gives, which the next child joins if it can. At the first that has no
   place the node is finished, and that child and the rest go after it, text among them in a default block.
 - What is still missing at the end is filled in, unless that end is open. An open depth deeper than the content is
-  as deep as the content.
+  as deep as the content. A node without children that is no textblock is not open: it is filled in.
+- All of this again, with the depths that are left, until nothing changes: a node that left its parent is no longer as
+  deep as it was cut open for.
 
-With nothing left, the clipboard's text is pasted. The result is the document the web editor has after pasting the
+If the document would still not fit the schema after the paste, or the content cannot be placed, it is refused.
+
+With nothing left, or refused, the clipboard's text is pasted. The result is the document the web editor has after pasting the
 same (`packages/editor/src/paste-parity.test.ts`). In HTML, a space that would begin a line goes, and so does one that
 ends a block; one at the end of what was copied, after the last block, stays. Nothing after the comment `EndFragment` counts. HTML opens as `Slice.maxOpen`, but no deeper than to a table.
 
@@ -647,7 +651,29 @@ protocol). Besides ProseMirror's `text`, `node` and `all`:
 
 For engines that follow this one: what changed, newest first, with the recordings (in `conformance/` here and in
 `packages/plume-lydie`) that show it. New ones are marked `+`. The Rust engine has everything up to the
-entry "the phone and the web agree" (34220d92); whoever ports a later one says so here.
+entry "the keys on selected cells" (84946a3a); whoever ports a later one says so here.
+
+**2026-12-28, a block selected by Escape, pages that fit again, and what a paste may leave**
+
+To port:
+
+- The standard keymap: `Shift-Enter` begins with `enterBlocks`, and `Mod-Backspace` and `Mod-Delete` are `deleteBlocks`: +
+  "Shift-Return after Escape: the caret at the block's end, and nothing is replaced", + "Mod-Backspace and Mod-Delete after
+  Escape delete the block, and undo brings it back". The generated definitions have it.
+- Recorded, and no change to the engine (the web does the same now): + "Up and Down after Escape: the block beside is selected, and none past the
+  first and last", + "a table selected by Escape: letters and an input method do nothing, the keys are a block's".
+- Content on the clipboard is put right as "put right" above says it: a node cut open where it holds nothing is filled in,
+  the whole is read again until it stays, and a paste that would leave a page that does not fit is refused: + "pasted
+  content cut open where it holds nothing is closed, and one lifted out is whole", + "pasted cells and columns cut open where
+  they hold nothing leave a page that fits".
+- `packages/plume-yjs`: a page is not judged while updates are missing, and one that did not fit can be edited again once
+  it does (its `AGENTS.md`, "A page that does not fit is locked, not repaired"). While updates are missing (Yjs's
+  `pendingStructs` or `pendingDs`) a page that does not fit answers `editable: false`, `reason: null`, `gap: true`. After every
+  Yjs transaction on a locked page it is asked again, of the shared fragment alone: when it fits, the session gets all of
+  it, `editable` is what the page was opened with, `reason` is null, and `yjs` has what this side changed meanwhile, which is
+  sent only now (an undo can leave a page unfit). `checkYjs` says "updates the page builds on are missing" for a page that does not fit yet. "reading the page changed it" stays for
+  good. Tests: "a page that does not fit the schema for a while" in `test/host-suite.ts`, and "two people type in an
+  empty cell, one turns its line into a list, and the list comes first" in `packages/plume-lydie/src/yjs.test.ts`.
 
 **2026-12-28, the keys on selected cells**
 

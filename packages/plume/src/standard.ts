@@ -134,7 +134,9 @@ export function standardBehaviour(tables: Tables = "object"): Behaviour {
         "splitBlock",
       ],
       // TipTap's hard break leaves a code block first.
-      "Shift-Enter": ["exitCode", "lineBreak"],
+      "Shift-Enter": ["enterBlocks", "exitCode", "lineBreak"],
+      "Mod-Backspace": "deleteBlocks",
+      "Mod-Delete": "deleteBlocks",
       Backspace: ["deleteBlocks", "deleteSelection", "joinBackward", "selectNodeBackward"],
       Delete: [
         "deleteBlocks",

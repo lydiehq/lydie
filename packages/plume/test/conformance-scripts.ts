@@ -1034,6 +1034,50 @@ BASE.push(
     ]),
   },
   {
+    name: "Shift-Return after Escape: the caret at the block's end, and nothing is replaced",
+    doc: "one\n\n- two\n- three\n\n```\nfour\n```\n\nend\n",
+    steps: [0, 1, 3].flatMap((block): AuthoredScript["steps"] => [
+      { select: [block, 0] },
+      { key: "Escape" },
+      { key: "Shift-Enter" },
+      { type: "!" },
+    ]),
+  },
+  {
+    name: "Up and Down after Escape: the block beside is selected, and none past the first and last",
+    doc: "one\n\n- two\n- three\n\nfour\n",
+    steps: [
+      { select: [1, 1] },
+      { key: "Escape" },
+      { key: "ArrowDown" },
+      { key: "ArrowDown" },
+      { type: "x" },
+      { key: "ArrowUp" },
+      { key: "ArrowUp" },
+      { key: "ArrowUp" },
+      { key: "Enter" },
+      { type: "!" },
+    ],
+  },
+  {
+    name: "Mod-Backspace and Mod-Delete after Escape delete the block, and undo brings it back",
+    doc: "one\n\n- two\n- three\n\nfour\n",
+    steps: [
+      { select: [1, 1] },
+      { key: "Escape" },
+      { key: "Mod-Backspace" },
+      { key: "Mod-z" },
+      { select: [0, 1] },
+      { key: "Escape" },
+      { key: "Mod-Delete" },
+      { key: "Mod-z" },
+      { select: [0, 0] },
+      { key: "Escape" },
+      { key: "Shift-ArrowDown" },
+      { key: "Mod-Backspace" },
+    ],
+  },
+  {
     name: "Shift-Tab on blocks of two depths leaves whole blocks selected",
     doc: "- a\n  - b\n- c\n",
     steps: [
@@ -1058,6 +1102,27 @@ BASE.push(
       { select: [0, 0], to: [1, -1] },
       { key: "Enter" },
       { type: "m" },
+    ],
+  },
+  {
+    name: "pasted content cut open where it holds nothing is closed, and one lifted out is whole",
+    doc: "one\n\n- two\n\nend\n",
+    steps: [
+      { select: [0, 1] },
+      { fragment: { content: [block("blockquote")], openStart: 1, openEnd: 0 } },
+      { key: "Mod-z" },
+      { select: [1, 1] },
+      { fragment: { content: [block("bulletList", block("listItem"))], openStart: 1, openEnd: 1 } },
+      { key: "Mod-z" },
+      { select: [-1, 1] },
+      {
+        fragment: {
+          content: [block("paragraph", block("bulletList"))],
+          openStart: 2,
+          openEnd: 0,
+        },
+      },
+      { type: "x" },
     ],
   },
   {
