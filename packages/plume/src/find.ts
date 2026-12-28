@@ -2,6 +2,7 @@ import type { Node as PMNode } from "prosemirror-model";
 
 import type { DecorationSpec } from "./decorations";
 import type { Definitions } from "./define";
+import { isInsideCharacter } from "./grapheme";
 import { ReadText } from "./text";
 
 export type FindRequest =
@@ -135,6 +136,8 @@ export class Finder {
     const hay = fold(read.text);
     const { length } = this.needle;
     for (let at = hay.indexOf(this.needle); at >= 0; at = hay.indexOf(this.needle, at + length)) {
+      // Part of a character is none: replacing it would leave the rest.
+      if (isInsideCharacter(read.text, at) || isInsideCharacter(read.text, at + length)) continue;
       const from = read.starts[at]!;
       found.push({ id: `m${this.next++}`, from, to: read.ends[at + length - 1]! });
     }

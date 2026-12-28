@@ -1,6 +1,6 @@
 import { closeHistory, history } from "prosemirror-history";
 import { Mark, Slice } from "prosemirror-model";
-import type { Node as PMNode, Schema } from "prosemirror-model";
+import type { Node as PMNode, ResolvedPos, Schema } from "prosemirror-model";
 import {
   AllSelection,
   EditorState,
@@ -10,7 +10,7 @@ import {
   TextSelection,
 } from "prosemirror-state";
 import type { Command, Transaction } from "prosemirror-state";
-import { canSplit, ReplaceStep, StepMap } from "prosemirror-transform";
+import { canSplit, Mapping, ReplaceStep, StepMap } from "prosemirror-transform";
 import type { Mappable } from "prosemirror-transform";
 
 import { BlockSelection, selectsBlocks } from "./block-selection";
@@ -36,6 +36,7 @@ import {
 } from "./input-rules";
 import type { AppliedRule, InputRule } from "./input-rules";
 import { normalizeKey } from "./keys";
+import { betweenCharacters, selectingCharacters } from "./line-change";
 import { plainText } from "./lines";
 import { TextModel } from "./model";
 import { leavesValid, pasteSlice, pasteText, readFragment } from "./paste";
@@ -309,11 +310,25 @@ export class Session {
     const { outside } = this;
     this.outside = tr;
     try {
-      this.apply(tr);
+      this.apply(this.composing ? this.keepingCaretInComposition(tr) : selectingCharacters(tr));
     } finally {
       this.outside = outside;
     }
     return this.dispatching ? this.unsent() : this.broadcast();
+  }
+
+  // What someone else puts in right after the composed text would take the caret with it, and a caret
+  // outside the text ends the composition.
+  private keepingCaretInComposition(tr: Transaction): Transaction {
+    const { composing } = this;
+    const { selection } = this.state;
+    if (!composing || !selection.empty || !tr.docChanged || tr.selectionSet) return tr;
+    if (selection.head < composing.from || selection.head > composing.to) return tr;
+    const from = tr.mapping.map(composing.from, 1);
+    const to = tr.mapping.map(composing.to, -1);
+    if (to <= from) return tr;
+    const head = Math.max(from, tr.mapping.map(selection.head, -1));
+    return tr.setSelection(TextSelection.create(tr.doc, head));
   }
 
   // Replaces one named group ("find", "threads", "presence"). The decorations then follow
@@ -568,19 +583,17 @@ export class Session {
   // The transactions applied: `tr` and what plugins appended to it.
   private apply = (tr: Transaction): readonly Transaction[] => {
     this.ruled = null;
+    let caret = this.state.selection.head;
     const { state, transactions } = this.state.applyTransaction(tr);
     if (!transactions.length) this.refused = true;
     for (const applied of transactions) {
       const asked = requestsOf(applied);
       if (asked.length) this.requests.push(...asked);
       if (!applied.docChanged) continue;
-      const mapping = mappingOf(applied);
-      if (this.composing) {
-        const from = mapping.map(this.composing.from, 1);
-        const to = mapping.map(this.composing.to, -1);
-        this.composing = to > from ? { from, to } : null;
-      }
+      const mapping = mappingOf(applied, applied === this.outside);
+      if (this.composing) this.composing = composedAfter(this.composing, caret, applied, mapping);
       this.model.mapDecorations(mapping);
+      caret = applied.selection.head;
     }
     this.state = state;
     return transactions;
@@ -1022,8 +1035,10 @@ export class Session {
     if (cells) return cells;
     const widened = overTables(doc, a, h);
     if (widened) return widened;
-    const $a = doc.resolve(a);
-    const $h = doc.resolve(h);
+    const [$a, $h] = [a, h].map((pos) => doc.resolve(betweenCharacters(doc.resolve(pos)))) as [
+      ResolvedPos,
+      ResolvedPos,
+    ];
     if ($a.parent.inlineContent && $h.parent.inlineContent) return new TextSelection($a, $h);
     return TextSelection.between($a, $h);
   }
@@ -1097,16 +1112,28 @@ export class Session {
   }
 }
 
-// A binding that replaces the whole document (Yjs does) would map every position into the
-// replaced range. Mapping through what actually differs keeps decorations on their text.
-function mappingOf(tr: Transaction): Mappable {
-  const step = tr.steps.length === 1 ? tr.steps[0] : null;
-  if (!(step instanceof ReplaceStep) || step.from > 0 || step.to < tr.before.content.size) {
-    return tr.mapping;
-  }
-  const start = tr.before.content.findDiffStart(tr.doc.content);
+// A binding replaces a whole block, or the whole document, for a letter in it, which would map every
+// position into the replaced range. Mapping through what actually differs keeps the composition and the
+// decorations on their text.
+function mappingOf(tr: Transaction, outside: boolean): Mappable {
+  const mapping = new Mapping();
+  tr.steps.forEach((step, index) => {
+    const before = tr.docs[index]!;
+    const replaces = step instanceof ReplaceStep && step.to > step.from && step.slice.size > 0;
+    const whole = replaces && step.from === 0 && step.to === before.content.size;
+    mapping.appendMap(
+      replaces && (whole || outside)
+        ? differing(before, tr.docs[index + 1] ?? tr.doc)
+        : step.getMap(),
+    );
+  });
+  return mapping;
+}
+
+function differing(before: PMNode, after: PMNode): StepMap {
+  const start = before.content.findDiffStart(after.content);
   if (start === null) return StepMap.empty;
-  let { a, b } = tr.before.content.findDiffEnd(tr.doc.content)!;
+  let { a, b } = before.content.findDiffEnd(after.content)!;
   const overlap = start - Math.min(a, b);
   if (overlap > 0) {
     a += overlap;
@@ -1115,11 +1142,56 @@ function mappingOf(tr: Transaction): Mappable {
   return new StepMap([start, a - start, b - start]);
 }
 
+type Composed = { from: number; to: number };
+
+// Where the composed text is after a change. A binding knows where the caret went, also when the line changed
+// on both sides of it: the text is still around it then.
+function composedAfter(
+  { from, to }: Composed,
+  caret: number,
+  tr: Transaction,
+  mapping: Mappable,
+): Composed | null {
+  const { before, doc, selection, selectionSet } = tr;
+  if (selectionSet && selection.empty && caret >= from && caret <= to) {
+    const start = selection.head - (caret - from);
+    const end = start + (to - from);
+    const inPage = start >= 0 && end <= doc.content.size;
+    const text = (page: PMNode, a: number, b: number) => page.textBetween(a, b, "\n", "\uFFFC");
+    if (inPage && text(doc, start, end) === text(before, from, to)) return { from: start, to: end };
+  }
+  const [start, end] = [mapping.map(from, 1), mapping.map(to, -1)];
+  return end > start ? { from: start, to: end } : null;
+}
+
 function isNode(value: unknown): value is PMNode {
   return typeof value === "object" && value !== null && "nodeSize" in value && "type" in value;
 }
 
 const WORD = /[\p{L}\p{N}_]/u;
+
+// One emoji as keyboards delete it, whole: with its skin tone or variation, a keycap, a flag of two letters or
+// of tags, and people joined into one. Its length, or 0 where a character is all there is to delete.
+const ONE = "\\p{Emoji}(?:\\p{Emoji_Modifier}|\\uFE0F\\u20E3?|[\\u{E0020}-\\u{E007E}]+\\u{E007F})?";
+const EMOJI = `${ONE}(?:\\u200D${ONE})*`;
+const EMOJI_BEFORE = new RegExp(`(?:${EMOJI})$`, "u");
+const EMOJI_AFTER = new RegExp(`^(?:${EMOJI})`, "u");
+const LETTERS_BEFORE = /\p{Regional_Indicator}+$/u;
+const FLAG_AFTER = /^\p{Regional_Indicator}{2}/u;
+// More than any emoji has.
+const FAR = 64;
+
+function emojiAt(text: string, at: number, direction: "backward" | "forward"): number {
+  if (direction === "forward") {
+    const after = text.slice(at, at + FAR);
+    return (FLAG_AFTER.exec(after) ?? EMOJI_AFTER.exec(after))?.[0].length ?? 0;
+  }
+  const before = text.slice(Math.max(0, at - FAR), at);
+  // Two letters are a flag, counted from the first of them.
+  const letters = LETTERS_BEFORE.exec(before)?.[0].length;
+  if (letters) return letters % 4 === 0 ? 4 : 2;
+  return EMOJI_BEFORE.exec(before)?.[0].length ?? 0;
+}
 
 function boundary(text: string, at: number, direction: "backward" | "forward", unit: string) {
   if (unit === "line") return direction === "backward" ? 0 : text.length;
@@ -1129,6 +1201,8 @@ function boundary(text: string, at: number, direction: "backward" | "forward", u
   if (unit === "character") {
     const code = text.charCodeAt(direction === "backward" ? at - 1 : at);
     if (Number.isNaN(code)) return at;
+    const emoji = emojiAt(text, at, direction);
+    if (emoji) return at + step * emoji;
     const paired =
       direction === "backward"
         ? code >= 0xdc00 && code <= 0xdfff

@@ -41,6 +41,7 @@ export function replaySuite(dir: string, runsOf: RunsOf, left: readonly string[]
           await web.run(step);
           const expected: Outcome = session.outcome();
           expect({ step: index, ...web.outcome() }).toEqual({ step: index, ...expected });
+          expect(web.twins(), `one node twice, step ${index}`).toEqual([]);
         }
         web.destroy();
         session.destroy();

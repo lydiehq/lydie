@@ -123,6 +123,7 @@ export function createCollabHost(own: { schema: Schema; preset: Preset }) {
     const update = held.session.batch(() => {
       held.doc.transact(() => {
         for (const bytes of decoded) Y.applyUpdate(held.doc, bytes, REMOTE);
+        takeWaiting(held.doc);
       }, REMOTE);
     });
     return answer(id, held, update);
@@ -320,6 +321,13 @@ export function createCollabHost(own: { schema: Schema; preset: Preset }) {
   return host;
 }
 
+// Yjs 13.6.33 may keep updates back that it has all for, until the next one comes (yjs#851): two of them each
+// wait for the other. Once more takes them.
+function takeWaiting(doc: Y.Doc) {
+  const { pendingStructs } = doc.store;
+  if (pendingStructs) Y.applyUpdateV2(doc, pendingStructs.update, REMOTE);
+}
+
 function codeOf(changed: boolean, fit: Fit): LockCode | null {
   if (changed) return "changed-by-reading";
   if (fit.fits) return null;
@@ -344,6 +352,7 @@ function replica({ state, updates, version, fragment = "default" }: YjsState) {
       else Y.applyUpdate(doc, bytes, REMOTE);
     }
     for (const update of updates ?? []) Y.applyUpdate(doc, decodeBase64(update), REMOTE);
+    takeWaiting(doc);
   }, REMOTE);
   return { doc, fragment: doc.getXmlFragment(fragment) };
 }

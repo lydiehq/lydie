@@ -51,6 +51,7 @@ export function createEditor(element: HTMLElement, config: EditorConfig): Editor
   });
   const plain = plainViews(schema, preset);
   const view = new EditorView(element, {
+    domParser: plain.domParser,
     ...config.props,
     state,
     nodeViews: { ...plain.nodeViews, ...config.nodeViews },

@@ -36,6 +36,10 @@ The session for a file is opened with the schema's preset, the file's `preset` o
 true`, and `htmlClipboard` from `@lydie/plume/html` for HTML pastes. On a host: a bundle
 whose `createHost({ schema, preset })` gets that preset, `open` with `{ doc, mac: true }`.
 
+A file with `assumed` says there what of its input is a guess: nobody has seen a keyboard or a browser send it so. What the
+engine makes of it is held like any other. `native/ios/README.md`, "Try by hand", has them for a person with a phone; once one is
+seen, `assumed` goes, or the steps change to what the phone does.
+
 ### Keys
 
 Block and container keys are written as ordinals, `k1`, `k2`, …, given in the order a view first

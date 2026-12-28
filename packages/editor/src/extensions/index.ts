@@ -35,6 +35,7 @@ import {
   toPlume,
 } from "./plume";
 import { RawBlock, RawInline } from "./raw";
+import { SeparateCopies } from "./separate-copies";
 import type { Fit } from "./shared-content";
 import { SlashCommands } from "./slash-commands";
 import type { SlashCommandItem, SuggestionRender } from "./slash-commands";
@@ -202,6 +203,7 @@ export function createLydieExtensions(options: LydieExtensionsOptions = {}): Any
   });
 
   const behaviour: AnyExtension[] = [
+    SeparateCopies,
     PlumeTableTab,
     KeyboardShortcuts.configure({ onOpenLink: options.onOpenLink ?? null }),
     NotionShortcuts.configure({ createSubPage: options.createSubPage ?? null }),

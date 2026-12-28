@@ -48,6 +48,7 @@ export const absolutePositionToRelativePosition = (
             n._item === null ? null : n._item.id,
             n._item === null ? Y.findRootTypeKey(n) : null,
             null,
+            -1,
           );
         }
         pos -= pNodeSize;

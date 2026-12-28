@@ -205,3 +205,129 @@ describe("a block and its duplicate", () => {
     }
   });
 });
+
+describe("two people who begin to type in the same empty line", () => {
+  it("each go on in their own words, and nothing is lost or there twice", () => {
+    for (const [first, second] of [
+      [1, 2],
+      [2, 1],
+    ] as const)
+      for (const [mine, theirs, next] of [
+        ["hello ", "world ", "!"],
+        ["👧", "か", "h"],
+      ] as const)
+        for (const atOnce of [false, true]) {
+          const start = sharedPage("", "end");
+          const docs = [first, second].map((client) => {
+            const doc = new Y.Doc();
+            Y.applyUpdate(doc, Y.encodeStateAsUpdate(start));
+            doc.clientID = client;
+            return doc;
+          }) as [Y.Doc, Y.Doc];
+          const waiting: [Uint8Array[], Uint8Array[]] = [[], []];
+          docs.forEach((doc, index) =>
+            doc.on("update", (update: Uint8Array, origin: unknown) => {
+              if (origin !== "other") waiting[1 - index]!.push(update);
+            }),
+          );
+          const [me, them] = docs.map(open) as [Editor, Editor];
+          const deliver = () => {
+            const now = waiting.map((updates) => updates.splice(0));
+            now.forEach((updates, index) => {
+              for (const update of updates) Y.applyUpdate(docs[index]!, update, "other");
+            });
+          };
+          const type = (editor: Editor, text: string) =>
+            editor.view.dispatch(editor.state.tr.insertText(text));
+          me.commands.setTextSelection(1);
+          them.commands.setTextSelection(1);
+          type(me, mine);
+          type(them, theirs);
+          deliver();
+          type(me, next);
+          if (!atOnce) deliver();
+          type(them, "z");
+          deliver();
+          deliver();
+          const wanted = [`${mine}${next}${theirs}z`, `${theirs}z${mine}${next}`];
+          const shown = me.state.doc.firstChild!.textContent;
+          expect(wanted).toContain(shown);
+          expect(them.state.doc.firstChild!.textContent).toBe(shown);
+          expect(lines(docs[0])[0]).toBe(shown);
+        }
+  });
+
+  it("deep in a callout: the words stay on screen when something else in it changes", () => {
+    const server = new Y.Doc();
+    const callout = new Y.XmlElement("callout");
+    fragment(server).insert(0, [callout]);
+    const [empty, other] = [new Y.XmlElement("paragraph"), new Y.XmlElement("paragraph")];
+    other.insert(0, [new Y.XmlText("other")]);
+    callout.insert(0, [empty, other]);
+    const mine = new Y.Doc();
+    connect(mine, server);
+    const editor = open(mine);
+    editor.commands.setTextSelection(2);
+    editor.view.dispatch(editor.state.tr.insertText("mine"));
+    empty.insert(0, [new Y.XmlText("theirs ")]);
+    editor.view.dispatch(editor.state.tr.insertText("!"));
+    (other.get(0) as Y.XmlText).insert(0, "an");
+    const shown = editor.state.doc.firstChild!.content.content.map((node) => node.textContent);
+    expect(shown).toEqual(["theirs mine!", "another"]);
+    expect(empty.toArray().join("")).toBe("theirs mine!");
+  });
+
+  it("the one whose caret is there and has not typed stays before the other's words", () => {
+    const server = sharedPage("", "end");
+    const mine = new Y.Doc();
+    connect(mine, server);
+    const editor = open(mine);
+    editor.commands.setTextSelection(1);
+    (fragment(server).get(0) as Y.XmlElement).insert(0, [new Y.XmlText("theirs")]);
+    editor.view.dispatch(editor.state.tr.insertText("mine "));
+    expect(lines(server)[0]).toBe("mine theirs");
+  });
+});
+
+it("shows all the letters that arrived, in whatever order they came", () => {
+  const server = sharedPage("-", "end");
+  const people = [1, 2].map((client) => {
+    const doc = new Y.Doc();
+    Y.applyUpdate(doc, Y.encodeStateAsUpdate(server));
+    doc.clientID = client;
+    return doc;
+  });
+  const made: Uint8Array[] = [];
+  for (const doc of people)
+    doc.on("update", (update: Uint8Array, origin: unknown) => {
+      if (origin !== "other") made.push(update);
+    });
+  const type = (person: number, at: number, letter: string) => {
+    const line = fragment(people[person]!).get(0) as Y.XmlElement;
+    (line.get(0) as Y.XmlText).insert(at, letter);
+  };
+  const hear = (person: number) =>
+    Y.applyUpdate(people[person]!, Y.encodeStateAsUpdate(people[1 - person]!), "other");
+  type(0, 0, "a");
+  type(1, 0, "b");
+  hear(1);
+  type(1, 0, "c");
+  hear(0);
+  type(1, 2, "d");
+  type(0, 0, "e");
+  type(0, 4, "f");
+  // In this order Yjs 13.6.33 keeps the last ones back though it has them all (yjs#851).
+  const updates = [5, 2, 1, 0, 3, 4].map((index) => made[index]!);
+  const [bare, mine] = [new Y.Doc(), new Y.Doc()];
+  for (const doc of [bare, mine]) Y.applyUpdate(doc, Y.encodeStateAsUpdate(server));
+  const editor = open(mine);
+  for (const update of updates) {
+    Y.applyUpdate(bare, update);
+    Y.applyUpdate(mine, update, "server");
+  }
+  expect(bare.store.pendingStructs).not.toBeNull();
+  expect(mine.store.pendingStructs).toBeNull();
+  Y.applyUpdate(server, Y.mergeUpdates(updates));
+  expect(lines(server)[0]).toHaveLength(7);
+  expect(editor.state.doc.firstChild!.textContent).toBe(lines(server)[0]!);
+});

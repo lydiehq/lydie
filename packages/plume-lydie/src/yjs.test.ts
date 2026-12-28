@@ -104,7 +104,7 @@ test("two people type in an empty cell, one turns its line into a list, and the 
   turner.view.send({ type: "key", key: "Mod-Shift-8" });
 
   receive(reader, turner.sent);
-  expect(reader.last).toMatchObject({ gap: true, editable: false, reason: null });
+  expect(reader.last).toMatchObject({ gap: true, editable: true, reason: null });
   receive(reader, typist.sent);
   expect(reader.last).toMatchObject({ gap: false, editable: true, reason: null });
   expect(texts(reader)).toEqual(texts(turner));
@@ -178,4 +178,35 @@ describe("a block and its duplicate, which are one node object in the editor", (
     expect(shared(app)).toEqual(wanted);
     expect(texts(engine).filter(Boolean)).toEqual(wanted);
   });
+});
+
+// The rooms where someone asks for a callout or a directive with nothing for its attributes.
+test.each([
+  ["setCallout", null],
+  ["setCallout", { kind: null, title: null, fold: null }],
+  ["setDirective", null],
+  ["setDirective", { name: null, attrs: null }],
+])("%s with %j is the same for everyone", (name, args) => {
+  const app = markdown("one\n\ntwo\n");
+  const engine = open(app);
+  caretIn(engine, "one", 1);
+  engine.view.send({ type: "command", name, args });
+  const documentOf = ({ host, id }: Embedder) => JSON.parse(host.document(id)) as unknown;
+  expect(documentOf(open(app))).toEqual(documentOf(engine));
+  expect(JSON.stringify(documentOf(engine))).not.toContain('"kind":null');
+  expect(engine.differences()).toBeNull();
+});
+
+test("in a line with a formula too, a caret is on the edge of a character and a match on the formula", () => {
+  const app = markdown("a $x👧y$ e👧 b\n");
+  const engine = open(app);
+  expect(texts(engine)[0]).toBe("a \uFFFC e👧 b");
+  const line = app.getXmlFragment("default").get(0) as Y.XmlElement;
+  const after = line.toArray().at(-1) as Y.XmlText;
+  caretIn(engine, texts(engine)[0]!, 5);
+  after.insert(2, "\u0301");
+  expect(texts(engine)[0]).toBe("a \uFFFC e\u0301👧 b");
+  expect(engine.view.selection!.head.offset).toBe(6);
+  engine.receive(engine.host.find(engine.id, JSON.stringify({ query: "y" })));
+  expect(engine.view.blocks[0]!.decorations).toMatchObject([{ from: 2, to: 3 }]);
 });

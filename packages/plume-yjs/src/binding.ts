@@ -1,4 +1,11 @@
-import { childStart, emptyLineOf, INPUT_RULE, Session } from "@lydie/plume";
+import {
+  childStart,
+  emptyLineOf,
+  INPUT_RULE,
+  lineChange,
+  selectingCharacters,
+  Session,
+} from "@lydie/plume";
 import type { CommandFactory, DecorationSpec, SessionConfig, UndoState } from "@lydie/plume";
 import { Fragment, Node as PMNode, Slice } from "prosemirror-model";
 import type { ContentMatch, NodeType, Schema } from "prosemirror-model";
@@ -12,6 +19,7 @@ import { deleteMapping } from "./y-tiptap/lib/utils/binding/deleteMapping";
 import { projectedMappings } from "./y-tiptap/lib/utils/binding/projectedMappings";
 import { replaceChangedChildren } from "./y-tiptap/lib/utils/binding/replaceChangedChildren";
 import { createNodeFromYElement } from "./y-tiptap/lib/utils/conversion/createNodeFromYElement";
+import { marksToAttributes } from "./y-tiptap/lib/utils/conversion/marksToAttributes";
 import { preservePrependedTextblock } from "./y-tiptap/lib/utils/reconciliation/preservePrependedTextblock";
 import { updateYFragment } from "./y-tiptap/lib/utils/reconciliation/updateYFragment";
 import type { RelativeSelection } from "./y-tiptap/types/RelativeSelection";
@@ -126,7 +134,10 @@ export class YBinding {
   private readonly exhaustive: boolean;
   // y-tiptap's conversion reads these three from its metadata, which is this object.
   readonly reportInvalidContent: ((error: Error) => void) | undefined;
-  deferTextMerge: (() => void) | undefined;
+  // Two people who begin to type in one empty line leave two texts in it. y-tiptap has the one who wrote the
+  // second join them: their caret, and what the others write in it at that moment, are in a text that is gone
+  // then, or in the line twice. They stay apart here (`writeLine`).
+  readonly deferTextMerge = () => {};
   readonly fillEmpty: ((type: NodeType) => readonly PMNode[]) | undefined;
   private readonly onFit: ((fit: Fit) => void) | undefined;
   private fits = true;
@@ -352,8 +363,6 @@ export class YBinding {
 
   // Before anything can be written: what is wrong is said once the change is over (`judge`).
   private unfit() {
-    // Merging this client's texts is a write too.
-    this.deferTextMerge = () => {};
     this.fits = false;
     this.onFit?.({ fits: false, reason: null });
   }
@@ -393,7 +402,6 @@ export class YBinding {
     this.judge(session.state.schema);
     if (!this.fits) return;
     const tr = replaceChangedChildren(session.state.tr, this.content(session.state.schema));
-    this.deferTextMerge = undefined;
     this.show(session, tr);
   }
 
@@ -464,12 +472,13 @@ export class YBinding {
       const only = this.exhaustive ? null : this.onlyChanged(tr.before, state.doc);
       this.doc.transact((ytr) => {
         ytr.meta.set("addToHistory", addToHistory);
-        if (preservePrependedTextblock(this.type, state.doc, [tr], this)) return;
+        const line = this.writeLine(tr.before, state.doc);
+        if (!line && preservePrependedTextblock(this.type, state.doc, [tr], this)) return;
         if (only) {
           // What updateYFragment ends in when one child changed in place, without its passes
           // over every child.
           this.mapping.set(this.type, state.doc);
-          updateYFragment(this.doc, only.type, only.node, this);
+          if (line !== only.type) updateYFragment(this.doc, only.type, only.node, this);
         } else {
           updateYFragment(this.doc, this.type, state.doc, this);
         }
@@ -477,6 +486,51 @@ export class YBinding {
     } finally {
       this.muted = false;
     }
+  }
+
+  // Text changed in a line that has two texts side by side, each letter in the text it is in: updateYFragment
+  // makes one of them, which takes away what someone else is writing in the other. Text on the seam belongs to
+  // the one before it. The line's element, or null when there is nothing of the kind.
+  private writeLine(before: PMNode, after: PMNode): Y.XmlElement | null {
+    const change = lineChange(before, after);
+    const type = change && this.mapping.types.get(change.before);
+    if (!(type instanceof Y.XmlElement) || this.mapping.get(type) !== change!.before) return null;
+    const children = type.toArray();
+    const isSeam = (child: unknown, index: number) =>
+      child instanceof Y.XmlText && children[index + 1] instanceof Y.XmlText;
+    if (!children.some(isSeam)) return null;
+    const { from, to, text } = change!;
+    const runs: { type: Y.XmlText; from: number; to: number }[] = [];
+    let end = 0;
+    for (const child of children) {
+      const start = end;
+      if (child instanceof Y.XmlText)
+        runs.push({ type: child, from: start, to: (end += child.length) });
+      else {
+        const node = this.mapping.get(child as Y.XmlElement);
+        end += node instanceof PMNode ? node.nodeSize : 1;
+      }
+    }
+    const into = runs.find((run) => run.from <= from && from <= run.to);
+    if (end !== change!.before.content.size || !into) return null;
+    for (const run of runs) {
+      const [start, stop] = [Math.max(from, run.from), Math.min(to, run.to)];
+      if (stop > start) run.type.delete(start - run.from, stop - start);
+    }
+    let at = from - into.from;
+    for (const node of text) {
+      into.type.insert(at, node.text!, marksToAttributes(node.marks, this));
+      at += node.nodeSize;
+    }
+    for (const run of runs) this.mapping.delete(run.type);
+    // What the line is in too: a container that has its old node would show the old line again.
+    let holder: unknown = type;
+    for (const node of [...change!.path].reverse()) {
+      if (!(holder instanceof Y.XmlElement)) break;
+      this.mapping.set(holder, node);
+      holder = holder.parent;
+    }
+    return type;
   }
 
   // The one top-level child a change replaced with a node of its own type, and its Yjs element.
@@ -598,6 +652,7 @@ export class YBinding {
       );
     }
     restoreSelection(tr, selection, this, oldDoc);
+    selectingCharacters(tr);
     tr.setMeta(bindingKey, { remote: true });
     this.muted = true;
     try {

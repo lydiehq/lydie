@@ -1,5 +1,5 @@
 import { Fragment, Slice } from "prosemirror-model";
-import type { MarkType, ResolvedPos } from "prosemirror-model";
+import type { MarkType, Node as PMNode, ResolvedPos } from "prosemirror-model";
 import type { EditorState, Transaction } from "prosemirror-state";
 
 import { addressesIn } from "../addresses";
@@ -73,29 +73,42 @@ const WRITTEN: [role: MarkRole, pattern: RegExp][] = [
   ["bold", /(?:^|\s)(__(?!\s+__)([^_]+)__(?!\s+__))/g],
 ];
 
-// The parts of `tr`'s document that it put in, by the block they are in: [start, text].
+// The parts of `tr`'s document that it put in, by the block they are in: [start, text], a letter for each
+// position. Each part by itself: between two of them is what was there.
 function pastedLines(tr: Transaction): [start: number, text: string][] {
-  let from = tr.doc.content.size;
-  let to = 0;
+  const ranges: { from: number; to: number }[] = [];
   tr.mapping.maps.forEach((map, index) => {
     const after = tr.mapping.slice(index + 1);
     map.forEach((_from, _to, start, end) => {
-      from = Math.min(from, after.map(start, -1));
-      to = Math.max(to, after.map(end, 1));
+      const [from, to] = [after.map(start, -1), after.map(end, 1)];
+      if (from < to) ranges.push({ from, to });
     });
   });
+  ranges.sort((a, b) => a.from - b.from);
   const lines: [number, string][] = [];
-  if (from >= to) return lines;
-  tr.doc.nodesBetween(from, to, (node, pos) => {
-    if (!node.isTextblock) return !node.isInline;
-    if (node.type.spec.code) return false;
-    const start = Math.max(from, pos + 1);
-    const end = Math.min(to, pos + 1 + node.content.size);
-    if (start < end)
-      lines.push([start, node.textBetween(start - pos - 1, end - pos - 1, undefined, "\uFFFC")]);
-    return false;
-  });
+  let done = 0;
+  for (const range of ranges) {
+    const from = Math.max(range.from, done);
+    const { to } = range;
+    if (from >= to) continue;
+    done = to;
+    tr.doc.nodesBetween(from, to, (node, pos) => {
+      if (!node.isTextblock) return !node.isInline;
+      if (node.type.spec.code) return false;
+      const start = Math.max(from, pos + 1);
+      const end = Math.min(to, pos + 1 + node.content.size);
+      if (start < end) lines.push([start, lineText(node).slice(start - pos - 1, end - pos - 1)]);
+      return false;
+    });
+  }
   return lines;
+}
+
+// An object in the line stands for as many places as it takes, whatever text it holds (a formula's).
+function lineText(line: PMNode): string {
+  let text = "";
+  line.forEach((node) => (text += node.isText ? node.text! : "\uFFFC".repeat(node.nodeSize)));
+  return text;
 }
 
 // `headingIntoLine` or the default paste, and then, in what came from another app: addresses become links, and marks written

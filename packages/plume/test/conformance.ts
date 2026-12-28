@@ -19,6 +19,7 @@ import type {
   Update,
 } from "../src/index";
 import { parse } from "./markdown";
+import { twinsIn } from "./twins";
 import { ReferenceView } from "./view";
 
 // A block by its index in the view (negative from the end) and an offset in it (negative from
@@ -87,6 +88,8 @@ export type AuthoredScript = {
   steps: AuthoredStep[];
   // Why plume-web, running the preset inside prosemirror-view, does not agree yet.
   differs?: string;
+  // What of the input itself is a guess: nobody has seen a keyboard or a browser send it so.
+  assumed?: string;
 };
 
 export type ConformanceStep =
@@ -119,6 +122,7 @@ export type ConformanceScript = {
   preset: PresetChoice;
   open?: OpenOptions;
   differs?: string;
+  assumed?: string;
   doc: unknown;
   start: Omit<Expected, "handled" | "requests" | "ruled">;
   steps: (ConformanceStep & { expect: Expected })[];
@@ -284,6 +288,7 @@ function recordNow(suite: Suite, script: AuthoredScript): ConformanceScript {
     preset,
     ...open,
     ...(script.differs ? { differs: script.differs } : {}),
+    ...(script.assumed ? { assumed: script.assumed } : {}),
     doc: doc.toJSON(),
     start: {
       blocks: blocksNow(),
@@ -385,6 +390,11 @@ function recordNow(suite: Suite, script: AuthoredScript): ConformanceScript {
       for (let time = 0; time < times; time++) send(intent);
     }
     stop();
+    const twins = twinsIn(session.state.doc);
+    if (twins.length)
+      throw new Error(
+        `"${script.name}", ${JSON.stringify(authored)}: one node twice: ${twins.join()}`,
+      );
     ids.learn(view.blocks);
     const last = updates[updates.length - 1] ?? view.last!;
     out.steps.push({

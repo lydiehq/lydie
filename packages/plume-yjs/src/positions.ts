@@ -38,7 +38,8 @@ export function toRelative(binding: Positions, doc: PMNode, pos: number): Y.Rela
   const first = top._first === null ? null : (top._first.content as Y.ContentType).type;
   if (first instanceof Y.XmlText) return Y.createRelativePositionFromTypeIndex(first, 0, -1);
   if (first) return createRelativePosition(top, first._item!);
-  return new Y.RelativePosition(top._item!.id, null, null);
+  // Before what someone else writes in the empty line, as a caret in a text is.
+  return new Y.RelativePosition(top._item!.id, null, null, -1);
 }
 
 // y-tiptap's relativePositionToAbsolutePosition. Its last step adds up the top-level children

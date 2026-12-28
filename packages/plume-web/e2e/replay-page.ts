@@ -39,19 +39,13 @@ const page = {
     const { state } = web!.view;
     web!.view.dispatch(state.tr.setSelection(Selection.fromJSON(state.doc, json as never)));
   },
-  // Two places as an input method counts them: in the page's text, as the browser copies it.
-  textOffsets(places: At[]): number[] {
+  // A word replaced as a desktop browser does it, by its own edit over the word.
+  replaceWord([from, to]: [At, At], text: string) {
     const { view, posAt } = web!;
-    const selection = getSelection()!;
-    const held = [selection.anchorNode, selection.anchorOffset, selection.focusNode] as const;
-    const { focusOffset } = selection;
-    const offsets = places.map((place) => {
-      const { node, offset } = view.domAtPos(posAt(place));
-      selection.setBaseAndExtent(view.dom, 0, node, offset);
-      return selection.toString().length;
-    });
-    selection.setBaseAndExtent(held[0]!, held[1], held[2]!, focusOffset);
-    return offsets;
+    const start = view.domAtPos(posAt(from), 1);
+    const end = view.domAtPos(posAt(to), -1);
+    getSelection()!.setBaseAndExtent(start.node, start.offset, end.node, end.offset);
+    document.execCommand("insertText", false, text);
   },
   // An input method where no driver has one: its events around the browser's own edits.
   compose(texts: string[]) {

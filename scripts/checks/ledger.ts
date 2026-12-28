@@ -114,10 +114,22 @@ export const SKIPS: readonly Skip[] = [
     why: "one for Windows' names, one for the others'",
   },
   {
+    file: "packages/editor/e2e/shared.e2e.ts",
+    count: 1,
+    kind: "platform",
+    why: "only Chromium has an input method a driver can use; the engines workflow runs it there",
+  },
+  {
     file: "packages/editor/src/extensions/notion-shortcuts.test.ts",
     count: 1,
     kind: "platform",
     why: "the shortcuts away from macOS; Linux runs it",
+  },
+  {
+    file: "packages/host/test/speed/machine.test.ts",
+    count: 1,
+    kind: "platform",
+    why: "Windows' thread clock is too coarse for it",
   },
   {
     file: "packages/bridge-fs/src/extract-pool.test.ts",

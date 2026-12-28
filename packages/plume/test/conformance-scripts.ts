@@ -7,6 +7,7 @@ import { ReplaceStep, Transform } from "prosemirror-transform";
 import type { Step } from "prosemirror-transform";
 
 import type { AuthoredScript } from "./conformance";
+import { INPUT } from "./input-scripts";
 
 export type Base = Omit<AuthoredScript, "schema">;
 
@@ -1168,5 +1169,7 @@ BASE.push(
     ],
   },
 );
+
+BASE.push(...INPUT);
 
 export const SCRIPTS = BASE.map((script): AuthoredScript => ({ ...script, schema: "standard" }));

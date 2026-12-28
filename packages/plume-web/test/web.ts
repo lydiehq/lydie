@@ -1,6 +1,7 @@
 // Drives a preset in prosemirror-view, in happy-dom and in a browser's page (e2e/page.ts).
 import { BlockSelection, CellSelection, formatState, TextModel } from "@lydie/plume";
 import type { FormatState, Point, Preset } from "@lydie/plume";
+import { twinsIn } from "@lydie/plume/testing/twins";
 import type { Node as PMNode, Schema } from "prosemirror-model";
 import { NodeSelection, Selection, TextSelection } from "prosemirror-state";
 import type { EditorState } from "prosemirror-state";
@@ -218,7 +219,12 @@ export function webDriver(schema: Schema, doc: PMNode, preset: Preset): WebDrive
 }
 
 // `posAt`: a place in the page as a position.
-export type WebDriver = Driver & { view: EditorView; posAt: (at: At) => number };
+export type WebDriver = Driver & {
+  view: EditorView;
+  posAt: (at: At) => number;
+  // `twinsIn` the document.
+  twins(): string[];
+};
 
 export function driverOf(mounted: Mounted): WebDriver {
   const { view, preset } = mounted;
@@ -237,6 +243,8 @@ export function driverOf(mounted: Mounted): WebDriver {
       view.dispatch(deflt());
     }
   };
+
+  let composition = 0;
 
   const press = (key: string) => {
     const event = new KeyboardEvent("keydown", {
@@ -265,6 +273,8 @@ export function driverOf(mounted: Mounted): WebDriver {
         // The harness's clock goes on between steps.
       } else if ("composed" in step) {
         view.dom.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+        // As prosemirror-view numbers them: undo takes one, not the one before too.
+        composition++;
         const { from, to } = view.state.selection;
         let end = to;
         for (const text of step.composed) {
@@ -273,7 +283,7 @@ export function driverOf(mounted: Mounted): WebDriver {
           const tr = text ? state.tr.insertText(text, from, end) : state.tr.delete(from, end);
           if (!text)
             tr.ensureMarks(state.doc.resolve(from).marksAcross(state.doc.resolve(end)) ?? []);
-          view.dispatch(tr.setMeta("composition", 1));
+          view.dispatch(tr.setMeta("composition", composition));
           end = from + text.length;
         }
         view.dom.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
@@ -297,6 +307,7 @@ export function driverOf(mounted: Mounted): WebDriver {
       else if ("html" in step) view.pasteHTML(step.html);
       else view.pasteText(step.paste);
     },
+    twins: () => twinsIn(view.state.doc),
     outcome: () => ({
       doc: view.state.doc.toJSON(),
       selection: view.state.selection.toJSON(),

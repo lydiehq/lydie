@@ -6,6 +6,8 @@ import type { AuthoredScript, Base } from "@lydie/plume/testing";
 import type { Node as PMNode } from "prosemirror-model";
 import { Transform } from "prosemirror-transform";
 
+import { LYDIE_CELL_INPUT, LYDIE_INPUT } from "./input-scripts";
+
 const TABLE = "| A | B |\n| --- | --- |\n| c | d |\n\nafter\n";
 
 // With tables drawn as grids. Blocks: A 0, B 1, c 2, d 3, after 4.
@@ -1648,13 +1650,13 @@ export const SCRIPTS: AuthoredScript[] = [
     tables: "grid",
   })),
   ...BASE.map((script): AuthoredScript => ({ ...script, schema: "lydie" })),
-  ...[...LYDIE, ...EMBEDS, ...VIEW_ONLY, ...FOLDS, ...MORE, ...ELSEWHERE].map(
+  ...[...LYDIE, ...EMBEDS, ...VIEW_ONLY, ...FOLDS, ...MORE, ...ELSEWHERE, ...LYDIE_INPUT].map(
     (script): AuthoredScript => ({
       ...script,
       schema: "lydie",
     }),
   ),
-  ...[...TABLES, ...GRID, ...GRID_KEYS].map((script): AuthoredScript => ({
+  ...[...TABLES, ...GRID, ...GRID_KEYS, ...LYDIE_CELL_INPUT].map((script): AuthoredScript => ({
     ...script,
     schema: "lydie",
     tables: "grid",

@@ -20,7 +20,7 @@ const browser = process.env.BROWSER === "webkit" ? "webkit" : "chromium";
 const differences = [
   ...ledger.accepted,
   ...ledger.toFix,
-  ...viewLedger.accepted,
+  ...viewLedger.accepted.filter(({ schema }) => schema !== "standard"),
 ] as unknown as Difference[];
 
 const conformance = (name: string) => join(import.meta.dir, `../../${name}/conformance`);

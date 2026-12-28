@@ -602,12 +602,11 @@ export function pastedCells(slice: Slice): Cells | null {
   const width = Math.max(...widths);
   if (!width) return null;
   const { cell } = typesOf(first.type.schema);
-  const empty = cell?.createAndFill();
   rows.forEach((cells, index) => {
-    if (widths[index]! < width && empty) {
-      rows[index] = cells.append(
-        Fragment.from(Array.from({ length: width - widths[index]! }, () => empty)),
-      );
+    const missing = width - widths[index]!;
+    if (missing > 0 && cell) {
+      const empty = Array.from({ length: missing }, () => cell.createAndFill()!);
+      rows[index] = cells.append(Fragment.from(empty));
     }
   });
   return { width, height: rows.length, rows };
@@ -689,11 +688,12 @@ function growTable(tr: Transaction, tablePos: number, width: number, height: num
   if (height > grid.height) {
     const grown = tr.doc.nodeAt(tablePos)!;
     const last = (grid.height - 1) * grid.width;
-    const cells = Array.from({ length: Math.max(grid.width, width) }, (_, index) => {
-      const above = index < grid.width ? grown.nodeAt(grid.map[last + index]!) : null;
-      return above && isHeaderCell(above) ? emptyHeader() : emptyCell();
-    });
-    const rows = Array.from({ length: height - grid.height }, () => row.create(null, cells));
+    const cells = () =>
+      Array.from({ length: Math.max(grid.width, width) }, (_, index) => {
+        const above = index < grid.width ? grown.nodeAt(grid.map[last + index]!) : null;
+        return above && isHeaderCell(above) ? emptyHeader() : emptyCell();
+      });
+    const rows = Array.from({ length: height - grid.height }, () => row.create(null, cells()));
     tr.insert(tablePos + grown.nodeSize - 1, rows);
   }
 }

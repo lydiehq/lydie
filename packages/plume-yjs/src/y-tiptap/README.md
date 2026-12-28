@@ -12,7 +12,8 @@ Changes from upstream:
 - `getRelativeSelection` and `restoreRelativeSelection` take a `PositionBinding`
   (`types/PositionBinding.ts`) instead of the view-bound `ProsemirrorBinding`.
 - `BindingMetadata.fillEmpty`, which `createNodeFromYElement` shows an element without children with, and
-  `absolutePositionToRelativePosition` takes any position in such an element for the element's own.
+  `absolutePositionToRelativePosition` takes any position in such an element for the element's own, at its start (`assoc` -1; upstream's is its end).
+- `mergeNextYText` is never reached: `deferTextMerge` is always set (`binding.ts`).
 - Files that do not type-check under `noUncheckedIndexedAccess` start with `// @ts-nocheck`.
 - Formatted with `bun fmt`.
 

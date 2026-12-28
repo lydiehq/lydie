@@ -187,6 +187,44 @@ mode and text size: `xcrun simctl ui <udid> appearance dark`, `... content_size 
   `xcrun simctl launch --console-pty --terminate-running-process <udid> co.lydie.plume.proof > out.txt &`,
   then kill it after a few seconds. `log show` on the simulator is slow, and macOS has no `timeout`.
 
+## Try by hand
+
+About half an hour with a real phone. These are the recordings whose input is a guess (`assumed` in their file), and what
+nothing here can do. The most likely to be wrong come first. Add the keyboards first: Settings, General, Keyboard, Keyboards: Japanese
+(Romaji and Kana), Chinese Simplified (Pinyin), Korean. For 1 to 5 open one page of a hosted workspace on the phone and in a browser on a
+computer. Write down what you typed, what you saw, the iOS version, and whether Notes does the same.
+
+1. [ ] **Japanese while someone else types in the same line.** Phone: put the caret in the middle of a line, type `kanji` and do not pick
+       anything: かんじ is underlined. Computer: type a word at the start of that line, then one right after the underlined text. Phone: pick 漢字.
+       → 漢字 once, both words there. Wrong: かんじ漢字, the underline gone early, or a word missing.
+2. [ ] **Two people begin in the same new line.** Make an empty line. Tap into it on the phone and click into it on the computer, then both type a
+       sentence at the same time, with an emoji and once in Japanese. → Both sentences whole, one after the other. Wrong: letters of one in the
+       other, a word twice.
+3. [ ] **The line goes while you compose.** As 1, but the computer deletes the whole line, then try again with a table's row. → The kana go,
+       what you pick next lands at the caret, once. The keyboard still works after.
+4. [ ] **Autocorrection while someone else types.** Phone: type `teh` and wait. Computer: type a word at the start of the line. Phone: press
+       space. → "the" in the right place, no letter lost on either side. Do it a few times fast.
+5. [ ] **The page cannot be edited for a moment.** Turn on flight mode on the phone while something is underlined, pick a word, turn it off.
+       → The word is there on both.
+6. [ ] **Korean.** Type 한 and then ㅏ: 하나. → The ㄴ moves to the next syllable, nothing doubles. Then in bold, in a list and in a table's cell.
+7. [ ] **Taking a correction back.** Type `teh` and a space, then Backspace, and tap `teh` in the bubble. → `teh`, once, the caret behind it.
+       Go on typing.
+8. [ ] **Dictation.** Say "meet at five, bring tea" in a paragraph, then in a cell, and watch the words change as you speak. → No word twice.
+       Undo once. How much goes?
+9. [ ] **Pinyin in parts.** Type `nihaoshijie`, pick only 你好, then 世界. → 你好世界. Then a tap in another line before picking the second.
+10. [ ] **Text replacement.** Settings, General, Keyboard, Text Replacement: `omw` → On my way!, and `@@` → your address. Type each and a space.
+        → The words; the address becomes a link.
+11. [ ] **Keys while text is underlined**, with a hardware keyboard: Return, Tab, Escape, Command-B and Command-Z, each while かん is
+        underlined. → Return and Escape are the input method's. Say what the others do, and what they do in Notes.
+12. [ ] **A tap away.** While かん is underlined tap another line, a link, another cell, and select a word. → かん stays as text, the
+        caret where you tapped.
+13. [ ] **Emoji.** Insert 👩‍👩‍👧‍👦, 👋🏽, 🇩🇰 and 1️⃣ from the picker, in bold text and over a selected word, then Backspace each. → One press takes one.
+14. [ ] **Correction at the end of a line**: `teh` and Return. → "the", and a new line.
+15. [ ] **Accents** on a hardware keyboard: Option-E, then E, then Option-E and X. → é, then ´x.
+
+What iOS is known to send for autocorrection, two spaces, quotes and dashes is under "What an adapter author must know": the keyboard
+tests saw it. Swipe typing and voice are in `HAND-TEST.md`.
+
 ## Grids
 
 `UITextView` lays its text out in one column, so a grid cannot be part of it. A table's cell blocks

@@ -7,6 +7,8 @@ import { tierOf } from "./define";
 import type { Definitions } from "./define";
 import { changeBetween } from "./fast-index";
 import type { Change } from "./fast-index";
+import { characterEnd, characterStart } from "./grapheme";
+import { lineUnits } from "./line-change";
 import { LINE_BREAK, OBJECT } from "./types";
 import type {
   Attrs,
@@ -207,15 +209,23 @@ export class TextModel {
   private cut = (from: number, to: number) => {
     const start = this.toPoint(from, 1);
     if (!start) return [];
-    if (from === to) return [{ key: start.block, from: start.offset, to: start.offset }];
+    // Never inside a character: someone else may have made one of two at its edge.
+    const textOf = (key: string) => {
+      const { node, kind } = this.byKey.get(key)!;
+      return kind === "text" ? lineUnits(node) : "";
+    };
+    if (from === to) {
+      const at = characterEnd(textOf(start.block), start.offset);
+      return [{ key: start.block, from: at, to: at }];
+    }
     const end = this.toPoint(to, -1);
     if (!end) return [];
     const pieces: { key: string; from: number; to: number }[] = [];
     let keyed: Keyed | null = this.byKey.get(start.block)!;
-    let offset = start.offset;
+    let offset = characterStart(textOf(start.block), start.offset);
     while (keyed) {
       const last = keyed.key === end.block;
-      const stop = last ? end.offset : lengthOf(keyed);
+      const stop = last ? characterEnd(textOf(end.block), end.offset) : lengthOf(keyed);
       if (stop > offset) pieces.push({ key: keyed.key, from: offset, to: stop });
       if (last) break;
       keyed = nextLeaf(keyed);

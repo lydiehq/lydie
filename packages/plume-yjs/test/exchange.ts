@@ -104,6 +104,43 @@ export function byClient(engines: Embedder[]): Embedder[] {
   return [...engines].sort((a, b) => client(a) - client(b));
 }
 
+// Six letters two people type in the page's first line, in an order in which Yjs 13.6.33 keeps the last ones back
+// though it has them all (yjs#851). Only a third one, who gets them so, is stuck.
+export function stuckUpdates(page: Y.Doc): Uint8Array[] {
+  const people = [1, 2].map((client) => {
+    const doc = new Y.Doc();
+    Y.applyUpdate(doc, Y.encodeStateAsUpdate(page), "other");
+    doc.clientID = client;
+    return doc;
+  });
+  const made: Uint8Array[] = [];
+  const waiting: Uint8Array[][] = [[], []];
+  people.forEach((doc, index) =>
+    doc.on("update", (update: Uint8Array, origin: unknown) => {
+      if (origin === "other") return;
+      made.push(update);
+      waiting[1 - index]!.push(update);
+    }),
+  );
+  const type = (person: number, at: number, letter: string) => {
+    const line = people[person]!.getXmlFragment("default").get(0) as Y.XmlElement;
+    (line.get(0) as Y.XmlText).insert(at, letter);
+  };
+  const hear = (person: number) => {
+    for (const update of waiting[person]!.splice(0))
+      Y.applyUpdate(people[person]!, update, "other");
+  };
+  type(0, 0, "a");
+  type(1, 0, "b");
+  hear(1);
+  type(1, 0, "c");
+  hear(0);
+  type(1, 2, "d");
+  type(0, 0, "e");
+  type(0, 4, "f");
+  return [5, 2, 1, 0, 3, 4].map((index) => made[index]!);
+}
+
 // The Yjs layout as data: element names, attributes and children, and text as formatted runs.
 export function structure(type: unknown): unknown {
   if (type instanceof Y.XmlText) {

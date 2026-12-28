@@ -31,6 +31,7 @@ export class DomView {
   private elements = new Map<string, HTMLElement>();
   private rev = 0;
   private composing = false;
+  private composed: Update["composing"] = null;
   // The block the browser is composing in.
   private composingIn: string | null = null;
   // The composed text is selected for the browser to go on over it: no selection of the person's.
@@ -41,6 +42,7 @@ export class DomView {
   // Blocks whose patch waited for a composition to end.
   private deferred = new Set<string>();
   // Where the browser just deleted text itself, and the marks text typed there gets.
+  private replaced: { from: Point; to: Point } | null = null;
   private carried: { at: Point; marks: readonly MarkValue[] } | null = null;
   // A press of the mouse: the browser's next selection is the person's, even over whole blocks.
   private pointing = false;
@@ -133,6 +135,7 @@ export class DomView {
 
   private apply(update: Update, keepSelection = false, typed = false) {
     this.rev = update.rev;
+    this.composed = update.composing;
     this.selection = update.selection;
     // Someone else moved the composed text into another block: the browser's composition ends with
     // the text it was in, and the next one goes on over the same text there.
@@ -174,7 +177,7 @@ export class DomView {
       this.blocks[this.index(block.key)] = block;
       // A composition must not have its text node replaced under it: what someone else changed
       // beside it goes into the text that is there, and the rest waits for its end.
-      if (this.composing && !patch.whole && this.patchText(block.key, patch.text))
+      if (this.composing && !patch.whole && this.patchText(block.key, patch.text, update.composing))
         this.deferred.add(block.key);
       else this.render(block);
     }
@@ -190,13 +193,23 @@ export class DomView {
   }
 
   // The change made in the block's own text nodes, where one of them holds all of it.
-  private patchText(key: string, change?: { from: number; to: number; insert: string }): boolean {
+  private patchText(
+    key: string,
+    change?: { from: number; to: number; insert: string },
+    composing?: Update["composing"],
+  ): boolean {
     if (!change) return true;
     const { from, to, insert } = change;
     const place = nodeAt(this.textOf(key)!, from);
     const { node, offset } = place;
     if (!(node instanceof Text) || offset + to - from > node.data.length) return false;
-    node.replaceData(offset, to - from, insert);
+    // Text put in right where the browser composes would be in its composition: the letter before
+    // goes in again with it.
+    const isBefore = composing?.block === key && composing.from === from + insert.length;
+    if (from === to && isBefore && offset > 0) {
+      node.insertData(offset - 1, node.data[offset - 1]! + insert);
+      node.deleteData(offset + insert.length, 1);
+    } else node.replaceData(offset, to - from, insert);
     return true;
   }
 
@@ -445,6 +458,14 @@ export class DomView {
       : { from: range.head, to: range.anchor };
   }
 
+  // The word a keyboard says it replaces, all of it, also the letters that stay as they are.
+  private targetOf(event: InputEvent) {
+    const word = event.getTargetRanges()[0];
+    const from = word && this.pointAt(word.startContainer, word.startOffset);
+    const to = word && this.pointAt(word.endContainer, word.endOffset);
+    return from && to ? { from, to } : null;
+  }
+
   private beforeInput = (event: InputEvent) => {
     const type = event.inputType;
     if (event.isComposing || type === "insertCompositionText") return;
@@ -461,6 +482,7 @@ export class DomView {
     };
 
     if (type === "insertText" || type === "insertReplacementText") {
+      if (type === "insertReplacementText") this.replaced = this.targetOf(event);
       if (inside) return;
       const text = event.data ?? event.dataTransfer?.getData("text/plain") ?? "";
       return refuse({ type: "edit", from: range.anchor, to: range.head, text, applied: false });
@@ -524,6 +546,19 @@ export class DomView {
         end--;
       }
     }
+    const { replaced } = this;
+    this.replaced = null;
+    if (
+      replaced?.from.block === held.key &&
+      replaced.to.block === held.key &&
+      text.startsWith(held.text.slice(0, replaced.from.offset)) &&
+      text.endsWith(held.text.slice(replaced.to.offset))
+    )
+      [from, to] = [replaced.from.offset, replaced.to.offset];
+    // The engine is told all an input method shows, not only the letters that changed.
+    const { composed } = this;
+    if (this.composing && composed?.block === held.key)
+      [from, to] = [Math.min(from, composed.from), Math.max(to, composed.to)];
     const inserted = text.slice(from, text.length - (held.text.length - to));
     const at = { block: held.key, offset: from };
     // Typed where the browser just deleted: the deleted text's marks (editNatively's rule).

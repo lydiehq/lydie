@@ -258,6 +258,33 @@ describe("a container two edits emptied", () => {
     },
   );
 
+  it("two people who each delete one of a quote's two lines: nobody's page locks", () => {
+    const { theirs, editor, told } = shared(
+      element("blockquote", {}, line("one"), line("two")),
+      line("after"),
+    );
+    const apart = new Y.Doc();
+    Y.applyUpdate(apart, Y.encodeStateAsUpdate(theirs));
+    const other = new Editor({
+      element: globalThis.document.createElement("div"),
+      extensions: createLydieExtensions({
+        collaboration: { document: apart, onFit: (fit) => told.push(fit) },
+      }),
+    });
+    cleanups.push(() => other.destroy());
+    editor.view.dispatch(editor.state.tr.delete(1, 6));
+    other.view.dispatch(other.state.tr.delete(6, 11));
+    Y.applyUpdate(theirs, Y.encodeStateAsUpdate(apart));
+    Y.applyUpdate(apart, Y.encodeStateAsUpdate(theirs));
+    expect((fragment(theirs).get(0) as Y.XmlElement).length).toBe(0);
+    for (const each of [editor, other]) {
+      expect(each.isEditable).toBe(true);
+      expect(each.state.doc.firstChild!.toString()).toBe("blockquote(paragraph)");
+    }
+    expect(told).toEqual([]);
+    expect((fragment(theirs).get(0) as Y.XmlElement).length).toBe(0);
+  });
+
   it("a page nothing is left of is an empty one, not one that does not fit", () => {
     const { theirs, editor, told } = shared(line("one"), line("two"));
     fragment(theirs).delete(0, 2);

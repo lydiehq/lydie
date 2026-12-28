@@ -329,10 +329,16 @@ query)` (replaces the default `/` filter). Renderers get `SuggestionMenuProps`
   lacks, around its binding's `createDocumentContent`: attributes the schema does not have (it drops them with the next change to the
   block), text outside any block (it throws), a page nothing is left of, and the empty line a container that two
   edits emptied is shown with (`emptyLineOf`), which is written once someone types in it. Look at that file when y-tiptap is updated;
-  `shared-content.test.ts` has a case for each. It also keeps y-tiptap from merging two texts of which the second holds an embedded
-  element, which never ends.
-- A command that repeats content inserts Plume's `copyOf` it: with one node object in two places y-tiptap takes one for the other, and what
-  someone else types there at the same time is lost.
+  `shared-content.test.ts` has a case for each.
+- **It has to be in place before y-tiptap sees such a page**: its plugin stands before `ySyncPlugin`, whose view converts the page as it is made. The
+  conversion calls `mergeNextYText`, which joins two texts side by side in a line; with an element embedded in the second it fails halfway, after the
+  first has changed, which starts it again, for ever (the tab hangs).
+- **Two texts in one line stay two.** Two people who begin to type in the same empty line leave one each. y-tiptap joins them, and everyone's
+  letters end up in the wrong place, or there twice. The guard turns the joining off and writes each letter into the text it is in (`writeLine`, as the
+  phone's). A caret in an empty line stays before what someone else writes in it, as one in a text does.
+- No node may be in the page twice as one object: y-tiptap takes one for the other, and what someone else types there at the same time is lost.
+  A command that repeats content inserts Plume's `copyOf` it, and so does what is dragged or pasted (`extensions/separate-copies.ts`, for a drag
+  with Alt). `separate-copies.test.ts` has every way there is; add one there with a new command that puts in something the page or a constant holds.
 - An empty or half-loaded copy never writes over shared content: y-tiptap writes no empty page until
   a view update has shown it content. The content an editor opened with does not count there, so
   `Collaboration` (`collaboration.ts`) writes a first change that empties the page itself, unless

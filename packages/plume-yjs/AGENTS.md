@@ -45,6 +45,11 @@ in tests only. Nothing of Lydie's, tests included.
   else they cannot place, for everyone as soon as they show it; the phone then follows.
 - **What the writer holds is what a reader builds.** Yjs stores no null, so a null in an attribute with another default
   becomes that default (Plume's `nullsAsDefaults`). A property test over the schema holds every value to it.
+- **Two texts side by side in a line stay two** (`writeLine`). Two people who begin to type in one empty line leave one each. y-prosemirror has the
+  second one's writer join them and joins them itself with the next letter: their caret is in a text that is gone, and what is typed meanwhile is
+  lost or there twice. A letter goes into the text it is in, on the seam into the one before. The containers' nodes in the mapping are set with it.
+- **Where a caret goes when someone else writes at it: it stays, and their text comes after it.** Before it, it moves along; so it is too in an empty
+  line (`RelativePosition` with `assoc` -1 on the element). Never inside a character: then to its end (Plume's `selectingCharacters`).
 - A top-level node that is on the page twice as one object is found by its place (`isTwin`). Commands that repeat content put in new nodes
   (Plume's `copyOf`): y-tiptap has no such check, and loses what someone else types in one of the two meanwhile.
 - **An empty or half-loaded copy never writes over shared content.** An empty page is written unless the fragment

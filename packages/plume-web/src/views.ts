@@ -1,5 +1,6 @@
 import { caretOutOf } from "@lydie/plume";
 import type { BlockDefinition, Preset } from "@lydie/plume";
+import { DOMParser } from "prosemirror-model";
 import type { Mark, Node as PMNode, Schema } from "prosemirror-model";
 import type {
   Decoration,
@@ -200,6 +201,7 @@ export function plainViews(
 ): {
   nodeViews: Record<string, NodeViewConstructor>;
   markViews: Record<string, MarkViewConstructor>;
+  domParser: DOMParser;
 } {
   if (typeof document !== "undefined" && !document.querySelector("style[data-plume-folds]")) {
     const style = document.createElement("style");
@@ -214,14 +216,22 @@ export function plainViews(
       nodeView(node, view, getPos, preset, decorations);
   }
   const markViews: Record<string, MarkViewConstructor> = {};
+  const rules = [...DOMParser.fromSchema(schema).rules];
   for (const [name, type] of Object.entries(schema.marks)) {
     if (type.spec.toDOM) continue;
     markViews[name] = (mark: Mark) => {
       const dom = document.createElement(MARK_TAGS[name] ?? "span");
       dom.dataset.mark = name;
       if (name === "link") dom.setAttribute("href", String(mark.attrs.href ?? ""));
+      dom.dataset.attrs = JSON.stringify(mark.attrs);
       return { dom };
     };
+    // prosemirror-view reads what the browser changed through the schema's rules, which has none.
+    rules.push({
+      tag: `[data-mark="${name}"]`,
+      mark: name,
+      getAttrs: (dom) => JSON.parse(dom.dataset.attrs ?? "null"),
+    });
   }
-  return { nodeViews, markViews };
+  return { nodeViews, markViews, domParser: new DOMParser(schema, rules) };
 }

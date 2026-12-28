@@ -19,6 +19,7 @@ import {
   FROM_ENGINE,
   randomizer,
   structure,
+  stuckUpdates,
 } from "./exchange";
 import type { Setup } from "./setup";
 import { HeadlessEditor } from "./tiptap";
@@ -633,6 +634,393 @@ export function hostSuite({ schema, grid, parse, docs, edited }: Setup) {
     });
   });
 
+  describe("two people in the same line", () => {
+    // Two engines on one page whose first line is empty, the first by client id first.
+    const pairIn = (text: string, mine: string, theirs: string) => {
+      const app = markdown(text);
+      const line = app.getXmlFragment("default").get(0) as Y.XmlElement;
+      line.delete(0, line.length);
+      const both = [mine, theirs].map((typed) => {
+        const doc = new Y.Doc();
+        Y.applyUpdate(doc, Y.encodeStateAsUpdate(app));
+        const engine = open(doc, { focused: true });
+        const at = { block: engine.view.blocks[0]!.key, offset: 0 };
+        engine.view.send({ type: "select", anchor: at, head: at });
+        engine.view.type(typed);
+        return engine;
+      });
+      return both as [Embedder, Embedder];
+    };
+    const taken = new Map<Embedder, number>();
+    // What `from` sent since the last time.
+    const pass = (from: Embedder, to: Embedder) => {
+      const updates = from.sent.slice(taken.get(from) ?? 0);
+      taken.set(from, from.sent.length);
+      if (updates.length) to.receive(to.host.applyUpdates(to.id, JSON.stringify(updates)));
+    };
+    const settle = (a: Embedder, b: Embedder) => {
+      for (let round = 0; round < 3; round++) {
+        pass(a, b);
+        pass(b, a);
+      }
+    };
+
+    test("who both begin to type in it: each goes on in their own words, and nothing is there twice", () => {
+      for (const [mine, theirs, next] of [
+        ["hello ", "world ", "!"],
+        ["👧", "か", "h"],
+        ["a", "👩‍👩‍👧‍👦", "🇩🇰"],
+      ] as const)
+        for (const atOnce of [false, true]) {
+          // Either may come first by client id.
+          for (let time = 0; time < 6; time++) {
+            const [a, b] = pairIn("x\n\nend\n", mine, theirs);
+            if (atOnce) {
+              const [own, other] = [[...a.sent], [...b.sent]];
+              taken.set(a, own.length).set(b, other.length);
+              a.receive(a.host.applyUpdates(a.id, JSON.stringify(other)));
+              b.receive(b.host.applyUpdates(b.id, JSON.stringify(own)));
+            } else settle(a, b);
+            a.view.type(next);
+            if (!atOnce) settle(a, b);
+            b.view.type("z");
+            b.view.type("y");
+            settle(a, b);
+            const wanted = [`${mine}${next}${theirs}zy`, `${theirs}zy${mine}${next}`];
+            expect(wanted).toContain(texts(a)[0]!);
+            expect(texts(b)[0]).toBe(texts(a)[0]!);
+            // And back again, each their own.
+            a.view.send({ type: "delete", direction: "backward", unit: "character" });
+            b.view.send({ type: "delete", direction: "backward", unit: "character" });
+            settle(a, b);
+            expect([`${mine}${theirs}z`, `${theirs}z${mine}`]).toContain(texts(a)[0]!);
+            expect(texts(b)[0]).toBe(texts(a)[0]!);
+            expect(a.last.editable && b.last.editable).toBe(true);
+          }
+        }
+    });
+
+    test("and edit across both their words: bold, a word replaced over the seam, a split", () => {
+      const [a, b] = pairIn("x\n\nend\n", "one", "two");
+      settle(a, b);
+      const { key } = a.view.blocks[0]!;
+      const select = (from: number, to: number) =>
+        a.view.send({
+          type: "select",
+          anchor: { block: key, offset: from },
+          head: { block: key, offset: to },
+        });
+      select(1, 5);
+      a.view.send({ type: "command", name: "bold" });
+      settle(a, b);
+      expect(b.view.blocks[0]!.runs).toEqual(a.view.blocks[0]!.runs);
+      a.view.type("X", { block: key, offset: 2 }, { block: key, offset: 4 });
+      b.view.type("+");
+      settle(a, b);
+      expect(texts(a)[0]).toHaveLength(6);
+      expect(texts(b)).toEqual(texts(a));
+      select(3, 3);
+      a.view.send({ type: "split" });
+      settle(a, b);
+      expect(texts(b)).toEqual(texts(a));
+      expect(texts(a).slice(0, 2).join("")).toHaveLength(6);
+    });
+
+    test("deep in a list: the words stay on screen when something else in the list changes", () => {
+      const app = markdown("- a\n  - x\n- c\n");
+      const lineAt = (...path: number[]) =>
+        path.reduce<Y.XmlElement>(
+          (at, index) => at.get(index) as Y.XmlElement,
+          app.getXmlFragment("default") as unknown as Y.XmlElement,
+        );
+      const line = lineAt(0, 0, 1, 0, 0);
+      line.delete(0, line.length);
+      const engine = open(app, { focused: true });
+      const at = { block: engine.view.blocks[1]!.key, offset: 0 };
+      engine.view.send({ type: "select", anchor: at, head: at });
+      engine.view.type("mine");
+      line.insert(0, [new Y.XmlText("theirs ")]);
+      expect(texts(engine)[1]).toBe("theirs mine");
+      engine.view.type("!");
+      expect(texts(engine)[1]).toBe("theirs mine!");
+      (lineAt(0, 1, 0).get(0) as Y.XmlText).insert(0, "b");
+      (lineAt(0, 0, 0).get(0) as Y.XmlText).insert(0, "b");
+      expect(texts(engine).slice(0, 3)).toEqual(["ba", "theirs mine!", "bc"]);
+      engine.view.send({ type: "delete", direction: "backward", unit: "line" });
+      lineAt(0, 1).insert(1, [element("paragraph", {}, new Y.XmlText("new"))]);
+      expect(texts(engine).slice(0, 4)).toEqual(["ba", "", "bc", "new"]);
+      expect(line.toArray().join("")).toBe("");
+      expect(engine.differences()).toBeNull();
+    });
+
+    test("one with the caret in an empty line stays before what the other writes there", () => {
+      const app = markdown("x\n\nend\n");
+      const line = app.getXmlFragment("default").get(0) as Y.XmlElement;
+      line.delete(0, line.length);
+      const engine = open(app, { focused: true });
+      const at = { block: engine.view.blocks[0]!.key, offset: 0 };
+      engine.view.send({ type: "select", anchor: at, head: at });
+      line.insert(0, [new Y.XmlText("theirs")]);
+      expect(engine.view.selection!.head.offset).toBe(0);
+      engine.view.type("mine ");
+      expect(texts(engine)[0]).toBe("mine theirs");
+      expect(engine.differences()).toBeNull();
+    });
+
+    // Before a caret: it moves along. At it: it stays, and their text comes after it.
+    test.each([
+      ["ab", 2, 0, "X", 3, "Xab!"],
+      ["abcd", 4, 0, "X", 5, "Xabcd!"],
+      ["ab", 2, 0, "XYZ", 5, "XYZab!"],
+      ["ab", 2, 1, "X", 3, "aXb!"],
+      ["ab", 2, 2, "X", 2, "ab!X"],
+      ["ab", 0, 0, "X", 0, "!Xab"],
+      ["ab", 1, 1, "XYZ", 1, "a!XYZb"],
+      ["ab", 1, 2, "X", 1, "a!bX"],
+    ])(
+      "in %j with the caret at %d, someone else's text put in at %d: %j",
+      (text, caret, at, theirs, moved, then) => {
+        const app = markdown(`${text}\n`);
+        const engine = open(app, { focused: true });
+        caretIn(engine, text, caret);
+        const line = (app.getXmlFragment("default").get(0) as Y.XmlElement).get(0) as Y.XmlText;
+        line.insert(at, theirs);
+        expect(engine.view.selection!.head.offset).toBe(moved);
+        engine.view.type("!");
+        expect(texts(engine)[0]).toBe(then);
+      },
+    );
+
+    // The same where both began in an empty line, so that whose comes first is up to Yjs.
+    test.each([
+      ["ab", "X"],
+      ["abcd", "X"],
+      ["ab", "XYZ"],
+    ])(
+      "having typed %j in an empty line when %j arrives, the next letter follows one's own",
+      (mine, theirs) => {
+        const seen = new Set<boolean>();
+        for (let time = 0; time < 60 && seen.size < 2; time++) {
+          const [a, b] = pairIn("x\n\nend\n", mine, theirs);
+          pass(b, a);
+          const isFirst = texts(a)[0]!.startsWith(mine);
+          seen.add(isFirst);
+          const { offset } = a.view.selection!.head;
+          expect(offset).toBe(mine.length + (isFirst ? 0 : theirs.length));
+          a.view.type("!");
+          expect(texts(a)[0]).toBe(isFirst ? `${mine}!${theirs}` : `${theirs}${mine}!`);
+        }
+        expect(seen.size).toBe(2);
+      },
+    );
+
+    test("letters that all arrived are all shown, in whatever order they came", () => {
+      const app = markdown("-x\n\nend\n");
+      const updates = stuckUpdates(app);
+      const bare = new Y.Doc();
+      Y.applyUpdate(bare, Y.encodeStateAsUpdate(app));
+      for (const update of updates) Y.applyUpdate(bare, update);
+      // When this fails Yjs has mended it, and `takeWaiting` can go.
+      expect(bare.store.pendingStructs).not.toBeNull();
+      const whole = new Y.Doc();
+      Y.applyUpdate(whole, Y.mergeUpdates([Y.encodeStateAsUpdate(app), ...updates]));
+      const line = whole.getXmlFragment("default").get(0) as Y.XmlElement;
+      const wanted = (line.get(0) as Y.XmlText).toString();
+
+      const engine = open(app);
+      for (const update of updates)
+        engine.receive(engine.host.applyUpdate(engine.id, encodeBase64(update)));
+      expect(engine.last.gap).toBe(false);
+      expect(texts(engine)[0]).toBe(wanted);
+      const later = open(app, { updates: updates.map(encodeBase64) });
+      expect(later.opened.gap).toBe(false);
+      expect(texts(later)[0]).toBe(wanted);
+    });
+
+    test("a caret stays before what someone else writes at it, and after what they write before it", () => {
+      const app = markdown("ab\n");
+      const engine = open(app, { focused: true });
+      const line = (app.getXmlFragment("default").get(0) as Y.XmlElement).get(0) as Y.XmlText;
+      caretIn(engine, "ab", 1);
+      line.insert(1, "XY");
+      expect(engine.view.selection!.head.offset).toBe(1);
+      line.insert(0, "Z");
+      expect(engine.view.selection!.head.offset).toBe(2);
+      engine.view.type("!");
+      expect(texts(engine)[0]).toBe("Za!XYb");
+    });
+  });
+
+  describe("no place is inside a character", () => {
+    const CLUSTERS = [
+      "a",
+      "👧",
+      "👋🏽",
+      "🇩🇰",
+      "👩‍👩‍👧‍👦",
+      "❤️",
+      "1️⃣",
+      "e\u0301",
+      "한",
+      "\u1112\u1161\u11ab",
+      "नि",
+      "か\u3099",
+      "🏴\u{E0067}\u{E0062}\u{E007F}",
+    ];
+    // What someone else may leave beside a character that makes the two one.
+    const PARTS = [
+      "\u0301",
+      "🏽",
+      "\u200D👧",
+      "\uFE0F",
+      "🇩",
+      "🇰",
+      "\u1161",
+      "\u11ab",
+      "\u3099",
+      "b",
+    ];
+    const segments = new Intl.Segmenter("en", { granularity: "grapheme" });
+    const edges = (text: string) => {
+      const found = new Set([text.length]);
+      for (const { index } of segments.segment(text)) found.add(index);
+      return found;
+    };
+
+    test("carets, both ends of a selection, and what is drawn over the text, whatever someone else writes", () => {
+      const random = randomizer(77);
+      const pick = <T>(list: readonly T[]) => list[random(list.length)]!;
+      for (let round = 0; round < 400; round++) {
+        const word = () => Array.from({ length: 1 + random(4) }, () => pick(CLUSTERS)).join("");
+        const app = markdown("x\n\nend\n");
+        const line = (app.getXmlFragment("default").get(0) as Y.XmlElement).get(0) as Y.XmlText;
+        line.insert(0, word());
+        line.delete(line.length - 1, 1);
+        const engine = open(app, { focused: true, user: { name: "Lars" } });
+        const block = engine.view.blocks[0]!.key;
+        const place = () => ({ block, offset: pick([...edges(texts(engine)[0]!)]) });
+        engine.view.send({ type: "select", anchor: place(), head: random(2) ? place() : place() });
+        const quote = { from: place(), to: place() };
+        if (quote.from.offset < quote.to.offset)
+          engine.host.decorate(
+            engine.id,
+            "threads",
+            JSON.stringify([{ id: "t", type: "comment", anchor: quote.from, head: quote.to }]),
+          );
+        for (let step = 0; step < 4; step++) {
+          const text = line.toString();
+          const at = pick([...edges(text)]);
+          if (random(3)) line.insert(at, pick(PARTS));
+          else {
+            const end = pick([...edges(text)]);
+            line.delete(Math.min(at, end), Math.abs(end - at));
+          }
+          const shown = engine.view.blocks[0]!;
+          const allowed = edges(shown.text);
+          const { anchor, head } = engine.view.selection!;
+          const where = JSON.stringify([shown.text, anchor.offset, head.offset]);
+          if (anchor.block === block) expect(allowed.has(anchor.offset), where).toBe(true);
+          if (head.block === block) expect(allowed.has(head.offset), where).toBe(true);
+          for (const { from, to } of shown.decorations ?? [])
+            expect(allowed.has(from) && allowed.has(to), `${where} ${from}-${to}`).toBe(true);
+        }
+      }
+    }, 60_000);
+  });
+
+  describe("an input method on a shared page", () => {
+    const line = (app: Y.Doc, index: number) =>
+      (app.getXmlFragment("default").get(index) as Y.XmlElement).get(0) as Y.XmlText;
+    // "かん" composed in "two| here", and what the input method makes of it after `change`.
+    const during = (change: (app: Y.Doc) => void) => {
+      const app = markdown("one\n\ntwo here\n");
+      const engine = open(app, { focused: true });
+      caretIn(engine, "two here", 3);
+      const { block } = engine.view.selection!.head;
+      const at = { block, offset: 3 };
+      engine.view.type("かん", at, at, true);
+      app.transact(() => change(app));
+      return { app, engine, block };
+    };
+    const showing = (engine: Embedder) => (engine.last as unknown as Update).composing;
+    const ELSEWHERE: [name: string, change: (app: Y.Doc) => void, wanted: string][] = [
+      ["in another block", (app) => line(app, 0).insert(0, "X"), "two感 here"],
+      ["at the line's start", (app) => line(app, 1).insert(0, "X"), "Xtwo感 here"],
+      ["at the line's end", (app) => line(app, 1).insert(10, "X"), "two感 hereX"],
+      ["right before it", (app) => line(app, 1).insert(3, "X"), "twoX感 here"],
+      ["right after it", (app) => line(app, 1).insert(5, "X"), "two感X here"],
+      ["by a word made bold", (app) => line(app, 1).format(0, 2, { bold: {} }), "two感 here"],
+      [
+        "by words deleted around it",
+        (app) => (line(app, 1).delete(6, 4), line(app, 1).delete(0, 2)),
+        "o感 ",
+      ],
+      [
+        "in the line and in the one above at once",
+        (app) => (line(app, 0).insert(0, "X"), line(app, 1).insert(0, "X")),
+        "Xtwo感 here",
+      ],
+    ];
+
+    test.each(ELSEWHERE)("goes on when someone else writes %s", (_name, change, wanted) => {
+      const { engine, block } = during(change);
+      const range = showing(engine);
+      expect(range).not.toBeNull();
+      const shown = engine.view.block(block).text;
+      expect(shown.slice(range!.from, range!.to)).toBe("かん");
+      const [from, to] = [range!.from, range!.to].map((offset) => ({ block, offset }));
+      engine.view.type("感", from!, to!, true);
+      engine.view.send({ type: "compositionEnd" });
+      expect(engine.view.block(block).text).toBe(wanted);
+      expect(engine.differences()).toBeNull();
+    });
+
+    test("is over when its line goes, and nothing of it comes back", () => {
+      const { app, engine } = during((doc) => doc.getXmlFragment("default").delete(1, 1));
+      expect(showing(engine)).toBeNull();
+      expect(texts(engine)[0]).toBe("one");
+      expect(JSON.stringify(content(app))).not.toContain("かん");
+      expect(engine.differences()).toBeNull();
+    });
+
+    test("is over when the page can only be read, keeps what it showed, and starts anew after", () => {
+      const { app, engine, block } = during((doc) =>
+        doc.getXmlFragment("default").push([element("kanban", {})]),
+      );
+      expect(engine.last).toMatchObject({ editable: false });
+      const page = content(app);
+      const range = showing(engine) ?? { from: 3, to: 5 };
+      const [from, to] = [range.from, range.to].map((offset) => ({ block, offset }));
+      expect(engine.view.type("感", from!, to!, true).handled).toBe(false);
+      engine.view.send({ type: "compositionEnd" });
+      expect(content(app)).toEqual(page);
+      expect(engine.view.block(block).text).toBe("twoかん here");
+
+      const fragment = app.getXmlFragment("default");
+      fragment.delete(fragment.length - 1, 1);
+      expect(engine.last).toMatchObject({ editable: true });
+      const at = { block, offset: 5 };
+      engine.view.send({ type: "select", anchor: at, head: at });
+      engine.view.type("字", at, at, true);
+      engine.view.send({ type: "compositionEnd" });
+      expect(engine.view.block(block).text).toBe("twoかん字 here");
+      expect(engine.differences()).toBeNull();
+    });
+
+    test("a word is corrected where it is after someone else wrote before it", () => {
+      const app = markdown("a teh b\n");
+      const engine = open(app, { focused: true });
+      caretIn(engine, "a teh b", 5);
+      const { block } = engine.view.selection!.head;
+      line(app, 0).insert(0, "new ");
+      const caret = { block, offset: 9 };
+      engine.view.type("the", { block, offset: 6 }, caret, false, { anchor: caret, head: caret });
+      engine.view.type(" ");
+      expect(engine.view.block(block).text).toBe("new a the  b");
+      expect(engine.differences()).toBeNull();
+    });
+  });
+
   describe("attributes", () => {
     // A document around one node of the type, as deep as the schema has it.
     const around = (node: PMNode): PMNode | null => {
@@ -741,11 +1129,8 @@ export function hostSuite({ schema, grid, parse, docs, edited }: Setup) {
       const mine = reader.sent.length;
 
       receive(reader, turner!.sent);
-      // Nobody can say yet whether the page fits: no verdict, and nothing can be written over.
-      expect(reader.last).toMatchObject({ gap: true, editable: false, reason: null });
-      caretIn(reader, "end", 3);
-      expect(reader.view.type("x").handled).toBe(false);
-      expect(reader.sent).toHaveLength(mine);
+      // The line is in the turner's own words by then: the page fits, and nobody has to wait.
+      expect(reader.last).toMatchObject({ gap: true, editable: true, reason: null });
 
       receive(reader, typist!.sent);
       expect(reader.last).toMatchObject({ gap: false, editable: true, reason: null });

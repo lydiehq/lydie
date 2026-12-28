@@ -597,6 +597,21 @@ runs, and `composing` in the update is null; the view ends the native one. Over 
 blocks the first text of a composition takes their place, and `composing` says where it is, so that the next one
 replaces it.
 
+Someone else's change does not end it. A step from outside (`transact`, an update from Yjs) that puts one content in place of another
+maps through what differs between the two (`differing`), since a binding replaces a whole block for one letter in it. If the change
+sets the selection, a caret that was in the composed text says where that text is, as long as the text around it is the same. If it
+does not, a caret in the composed text stays in it, also when something was put in right behind it. It is over when its text is gone.
+What someone else puts in the middle of it becomes part of it, and goes with the next text the input method sends.
+
+**Where a caret goes when someone else writes.** In a shared page: text put in before it moves it along, text put in right at it comes after it, also in
+an empty line. The same for each end of a selection. The host's own `transact` maps as ProseMirror does, and moves a caret behind what is put in at it, but for one
+in a composition.
+
+**No place is inside a character** (`src/grapheme.ts`: Unicode's grapheme clusters, UAX 29, for surrogate pairs, combining marks, emoji and Hangul; an
+object is no part of a character, and CR LF and Indic conjuncts are not looked at). A caret or an end of a selection that a view gives, or that someone
+else's change leaves, inside one goes to its end. A decoration is drawn from the start of the character it begins in to the end of the one it ends in. A find has no match that
+begins or ends inside one. A composition's range is what the input method shows, to the unit, and is not moved.
+
 **`applied: true`** says that the view already changed its own text from `from` to `to`, so the engine answers only
 with what it would have differently. It can be true of text inside one block alone. While whole cells or the
 page are selected there is no caret and nothing a view could have changed rightly: the edit still replaces the
@@ -667,6 +682,34 @@ was opened to be read. New codes may come: treat one you do not know as `does-no
 For engines that follow this one: what changed, newest first, with the recordings (in `conformance/` here and in
 `packages/plume-lydie`) that show it. New ones are marked `+`. The Rust engine has everything up to the
 entry "a block selected by Escape, pages that fit again, and what a paste may leave" (9c24e1b0); whoever ports a later one says so here.
+
+**2026-12-30, input methods, corrections and other people's changes**
+
+Recordings: 34 in both packages, `INPUT` in `test/input-scripts.ts`, and 9 for Lydie alone in
+`packages/plume-lydie/test/input-scripts.ts`. A recording may have `assumed`: what of its input nobody has seen a keyboard send yet.
+The engine's answer to that input is held all the same. To port:
+
+- **A composition goes on through someone else's changes** ("A composition", above). In a shared page any change in the same line ended
+  it, and the text it was turned into came beside it: "twoかん感". Tests: "an input method on a shared page" in
+  `packages/plume-yjs/test/host-suite.ts`; + "someone else writes inside, right before and right after what an input method shows", +
+  "someone else splits the line an input method composes in, before and after its text".
+- **`delete` with the unit `character` takes an emoji whole**, in both directions: `\p{Emoji}` with a skin tone, a variation selector and a
+  keycap, or tags, and more of them joined by U+200D; two regional indicators, counted in pairs from the first (`emojiAt` in
+  `src/session.ts`, which looks at 64 units). Everything else as before, one code point: + "emoji from the picker come whole and go whole".
+- **No node is in the document twice as one object, after any step of any recording** (`twinsIn` in `test/twins.ts`; the recorder checks
+  it). Beside `duplicateBlock` and repeated cells (the entry below): the empty cells that fill a short pasted row, and those of several rows a
+  table grows by, are made one by one. For an engine whose nodes are shared.
+- **Two people who begin to type in one empty line** (`packages/plume-yjs`): the two texts they leave are not joined, and a letter is written into the one
+  it is in (`writeLine`; `lineChange` in `src/line-change.ts` finds the change). `mergeNextYText` is not called at all. The mapping of the line and of all it is in is set to the
+  new nodes. Tests: "two people in the same line".
+- **Updates Yjs keeps back though it has all they need** (yjs#851, 13.6.33) are applied once more after each batch (`takeWaiting` in
+  `packages/plume-yjs/src/collab-host.ts`): only where updates come out of order. An engine whose Yjs has no such fault needs nothing. Test: "letters that all
+  arrived are all shown, in whatever order they came".
+- **Where a caret goes, and no place inside a character** (above). Tests: "no place is inside a character", `src/grapheme.test.ts`.
+- `markWritten` looks at each part a paste put in by itself, not at all from the first to the last, and counts an object in the line as the places it takes: signs
+  after a formula were taken from the wrong letters, half an emoji with them: + "a heading with an emoji in a formula copied and pasted
+  back: Markdown's signs after it become marks, the formula stays".
+- Recorded, and no change to the engine: all the others.
 
 **2026-12-29, copies that stay the same**
 

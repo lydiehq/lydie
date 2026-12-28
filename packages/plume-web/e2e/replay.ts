@@ -125,21 +125,13 @@ export function replayInBrowser(options: {
     if (cdp) await page.waitForTimeout(60);
   }
 
-  // A word replaced by the keyboard, wherever the caret is: the input method is given its place.
+  // A word replaced by the keyboard, wherever the caret is.
   async function replaceWord({
     replace: places,
     text,
     caret,
   }: Extract<Step, { replace: unknown }>) {
-    const [from, to] = await page.evaluate((given) => replay.textOffsets(given), places);
-    await cdp!.send("Input.imeSetComposition", {
-      text,
-      selectionStart: text.length,
-      selectionEnd: text.length,
-      replacementStart: from!,
-      replacementEnd: to!,
-    });
-    await cdp!.send("Input.insertText", { text });
+    await page.evaluate(([word, by]) => replay.replaceWord(word, by), [places, text] as const);
     await page.waitForFunction(() => replay.settled());
     const [block, offset] = places[0]!;
     if (caret[0] !== block || caret[1] !== offset + text.length)

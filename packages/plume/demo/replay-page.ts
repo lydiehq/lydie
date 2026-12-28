@@ -15,6 +15,11 @@ type Place = { node: Node; offset: number };
 // The browser's own replacement: the text goes in with the first letter it replaces, whatever
 // elements the rest is in.
 function replaceText(start: Place, end: Place, text: string) {
+  if (start.node === end.node && start.offset === end.offset) {
+    if (start.node instanceof Text) start.node.insertData(start.offset, text);
+    else start.node.insertBefore(new Text(text), start.node.childNodes[start.offset] ?? null);
+    return;
+  }
   const range = new Range();
   range.setStart(start.node, start.offset);
   range.setEnd(end.node, end.offset);
@@ -136,14 +141,22 @@ export function installReplay(suite: Suite) {
         view!.reveal();
       } else if (step.do === "replace") {
         const { from, to, text, selection } = toKeys(step) as typeof step;
-        replaceText(view!.domAt(from)!, view!.domAt(to)!, text);
+        const [start, end] = [view!.domAt(from)!, view!.domAt(to)!];
+        const word = new StaticRange({
+          startContainer: start.node,
+          startOffset: start.offset,
+          endContainer: end.node,
+          endOffset: end.offset,
+        });
+        const about = { inputType: "insertReplacementText", data: text, bubbles: true };
+        editor.dispatchEvent(new InputEvent("beforeinput", { ...about, targetRanges: [word] }));
+        replaceText(start, end, text);
         const caret = view!.domAt(selection.head)!;
         document.getSelection()!.collapse(caret.node, caret.offset);
-        const event = { inputType: "insertReplacementText", bubbles: true };
-        editor.dispatchEvent(new InputEvent("input", event));
+        editor.dispatchEvent(new InputEvent("input", about));
         const now = document.getSelection()!;
         const left = view!.pointAt(now.focusNode, now.focusOffset);
-        if (left?.offset !== selection.head.offset) throw new Error("the caret moved");
+        if (left?.offset !== view!.selection?.head.offset) throw new Error("the caret moved");
       } else if (step.do === "remote") {
         const tr = session!.state.tr;
         for (const json of step.steps) tr.step(Step.fromJSON(session!.state.schema, json));
