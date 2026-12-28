@@ -84,7 +84,9 @@ export function commentsScreen(
       const said = (each: Pick<Thread, "id" | "createdBy" | "createdAt" | "body">) => ({
         id: each.id,
         by: authorName(each.createdBy, names, me),
+        author: each.createdBy,
         when: ago(each.createdAt, ports),
+        at: each.createdAt,
         text: each.body,
         canDelete: open && mayDelete(each, access, me),
       });

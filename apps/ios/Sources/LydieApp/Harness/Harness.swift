@@ -17,6 +17,7 @@ import SwiftUI
 //   -measure             launch, a collection of 2,000 rows (Measure.swift)
 //   -page <folder>       the app on the notes in this folder, on a page of them (UITests/PageTextTests.swift)
 //   -page <folder> <title>   on a page of this name in a hosted workspace of the local server's demo account
+//   -scrolling           a collection of 2,000 rows that scrolls fast without end, for `sample`
 //   -seeded [-view <name>]   the app over 7,000 pages, on the collection
 @MainActor
 enum Harness {
@@ -64,6 +65,7 @@ enum Harness {
         if arguments.contains("-selftest") { return AnyView(Text("Measuring").onAppear { SelfTest.start() }) }
         if arguments.contains("-measure") { return AnyView(Seeded(measures: true, view: nil)) }
         if let at = arguments.firstIndex(of: "-page") { return AnyView(OnePage(folder: URL(fileURLWithPath: arguments[at + 1]), hosted: arguments.count > at + 2 ? arguments[at + 2] : nil)) }
+        if arguments.contains("-scrolling") { return AnyView(Seeded(measures: false, view: "scrolling")) }
         if arguments.contains("-seeded") { return AnyView(Seeded(measures: false, view: arguments.firstIndex(of: "-view").map { arguments[$0 + 1] })) }
         return nil
     }
@@ -152,7 +154,7 @@ private struct Seeded: View {
                     seeded = try await app.core.call("seedOpen", ["notes": 5_000, "dbRows": 2_000], as: SeededPages.self)
                     try JSONEncoder().encode(seeded).write(to: note)
                 }
-                if measures { await Measure.run(app, seeded) } else if view != nil { Measure.show(app, seeded, view: view) }
+                if measures { await Measure.run(app, seeded) } else if view == "scrolling" { await Measure.scrollOn(app, seeded) } else if view != nil { Measure.show(app, seeded, view: view) }
             } catch { NSLog("seeded: %@", "\(error)") }
         }
     }

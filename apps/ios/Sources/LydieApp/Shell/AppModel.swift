@@ -76,6 +76,7 @@ final class AppModel: ScreenSource {
         if next.opened != workspace?.opened {
             shell.path = []
             shell.sheets = []
+            shell.clearToasts()
         }
         workspace = next
         goThere()

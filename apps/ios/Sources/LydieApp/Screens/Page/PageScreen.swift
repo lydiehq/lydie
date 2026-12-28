@@ -1,4 +1,5 @@
 import LydieContracts
+import LydieLogic
 import SwiftUI
 
 enum PageHead: Contract {
@@ -43,7 +44,7 @@ private struct OpenPage: View {
     @State private var isTitleGone = false
 
     // How far the page is scrolled when its title is under the bar.
-    private var titleGoneAt: CGFloat { 48 + (state.cover == nil ? 0 : PageCover.height) }
+    private var titleGoneAt: CGFloat { LydieLogic.titleGoneAt(hasCover: state.cover != nil) }
 
     var body: some View {
         content

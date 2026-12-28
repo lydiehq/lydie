@@ -1,4 +1,5 @@
 import LydieContracts
+import LydieLogic
 import SwiftUI
 
 enum Home: Contract {
@@ -82,11 +83,11 @@ private struct HomeList: View {
                         id: section.id, title: title, isCollapsed: section.collapsed, onToggle: { dispatch(.toggleSection(.init(section: section.id))) },
                         onAdd: section.canAdd ? { dispatch(.newPage(.init(section: section.id))) } : nil
                     )
-                    .listed()
+                    .treeSpot("section:\(section.id)", drag).listed()
                 }
                 if let message = section.message {
-                    Text(message).font(.subheadline).foregroundStyle(Ink.secondary).padding(.horizontal, Row.pad).padding(.vertical, 8).listed()
-                        .accessibilityIdentifier("empty:\(section.id)")
+                    Text(message).font(.subheadline).foregroundStyle(Ink.secondary).padding(.horizontal, Row.pad).padding(.vertical, 8)
+                        .accessibilityIdentifier("empty:\(section.id)").treeSpot("empty:\(section.id)", drag).listed()
                 }
                 if section.kind == .jump { JumpBackIn(pages: section.pages, dispatch: dispatch).listed() } else {
                     ForEach(section.entries) { entry in
@@ -96,7 +97,7 @@ private struct HomeList: View {
                             Button { dispatch(.showMore(.init(entry: more.id))) } label: {
                                 Text("Show more").font(.body).foregroundStyle(Ink.secondary).padding(.leading, 24 + Row.gap)
                             }
-                            .buttonStyle(RowStyle(depth: more.depth)).listed().accessibilityIdentifier("more:\(more.id)")
+                            .buttonStyle(RowStyle(depth: more.depth)).accessibilityIdentifier("more:\(more.id)").treeSpot(more.id, drag).listed()
                         case .unknown: EmptyView()
                         }
                     }
@@ -118,6 +119,7 @@ private struct HomeList: View {
             }
         }
         .plainList()
+        .onChange(of: state.sections, initial: true) { drag.items = treeItems(state.sections.map(\.listed)) }
         .overlay { TreeDropLayer(drag: drag, dispatch: dispatch) }
         .animation(.snappy(duration: 0.25), value: state.sections)
         .onAppear { if state.phase != .loading { Measure.homeDrawn() } }
@@ -126,6 +128,17 @@ private struct HomeList: View {
 }
 
 extension HomeSection {
+    fileprivate var listed: ListedSection {
+        ListedSection(
+            id: id, kind: kind == .jump ? .jump : kind == .favorites ? .favorites : .pages, hasTitle: title != nil, hasMessage: message != nil, canArrange: canArrange,
+            entries: entries.compactMap { entry in
+                switch entry {
+                case .page(let page): .page(id: page.id, depth: page.depth)
+                case .more(let more): .more(id: more.id, depth: more.depth)
+                case .unknown: nil
+                }
+            })
+    }
     var pages: [HomeEntry.Page] { entries.compactMap { if case .page(let page) = $0 { page } else { nil } } }
 }
 

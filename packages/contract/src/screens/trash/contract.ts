@@ -40,7 +40,16 @@ export const TrashAction = named(
 );
 export type TrashAction = z.input<typeof TrashAction>;
 
-export const TrashEffect = named("TrashEffect", z.discriminatedUnion("type", [confirm, toast]));
+export const TrashEffect = named(
+  "TrashEffect",
+  z.discriminatedUnion("type", [
+    act("openPage", { page: z.string() }).describe(
+      "It was restored. A platform that stays in the trash passes over it.",
+    ),
+    confirm,
+    toast,
+  ]),
+);
 export type TrashEffect = z.output<typeof TrashEffect>;
 
 export const trashContract = {

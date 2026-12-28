@@ -22,6 +22,8 @@ export type DeleteAccountPorts = {
     code: string | null;
   }): Promise<boolean>;
   failure(error: unknown): string;
+  // What the words call where they are read.
+  device?: "phone" | "device";
 };
 export type DeleteAccountScreen = Screen<
   DeleteAccountState,
@@ -29,14 +31,14 @@ export type DeleteAccountScreen = Screen<
   DeleteAccountEffect
 >;
 
-const notes = (email: string) => [
+const notes = (email: string, device: string) => [
   `${email} is deleted, with the cloud workspaces only you are in, your sign-ins, API tokens, connected apps and backups. This cannot be undone.`,
   "You leave the workspaces you share with others, and your private pages there are deleted. Pages you wrote for others stay. If you own a workspace with other members, transfer it or delete it first.",
-  "On this phone, everything from Lydie Cloud goes, also changes that were not sent. The notes on this phone are not part of the account and stay until you delete them yourself.",
+  `On this ${device}, everything from Lydie Cloud goes, also changes that were not sent. The notes on this ${device} are not part of the account and stay until you delete them yourself.`,
 ];
 
 export function deleteAccountScreen(ports: DeleteAccountPorts): DeleteAccountScreen {
-  const { context } = ports;
+  const { context, device = "phone" } = ports;
   return createScreen<DeleteAccountState, DeleteAccountAction, DeleteAccountEffect>(
     ({ send, changed }) => {
       const questions = createQuestions(send);
@@ -72,8 +74,7 @@ export function deleteAccountScreen(ports: DeleteAccountPorts): DeleteAccountScr
                 send({
                   type: "deleted",
                   message: "Your account was deleted",
-                  detail:
-                    "Everything from Lydie Cloud is gone from this phone. The notes on this phone are still here.",
+                  detail: `Everything from Lydie Cloud is gone from this ${device}. The notes on this ${device} are still here.`,
                 });
             },
             (reason: unknown) => {
@@ -101,7 +102,7 @@ export function deleteAccountScreen(ports: DeleteAccountPorts): DeleteAccountScr
           const provider = by === "apple" || by === "google" ? by : null;
           const phase = outdated ? "outdated" : typeof asked === "string" ? asked : "ready";
           return {
-            notes: account ? notes(account.email) : [],
+            notes: account ? notes(account.email, device) : [],
             phase,
             message:
               phase === "offline"

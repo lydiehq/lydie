@@ -37,7 +37,11 @@ data class CommentsField(
 data class CommentsThread(
     val id: String,
     val by: String,
+    /** Who that is, as stored (a user's id, or `agent:…`), for a picture. */
+    val author: String? = null,
     val `when`: String,
+    /** The same moment, as a timestamp. */
+    val at: String? = null,
     val text: String,
     val canDelete: Boolean,
     /** With every reply and what can be done; closed, the first message. */
@@ -59,7 +63,11 @@ data class CommentsThread(
 data class CommentsReply(
     val id: String,
     val by: String,
+    /** Who that is, as stored (a user's id, or `agent:…`), for a picture. */
+    val author: String? = null,
     val `when`: String,
+    /** The same moment, as a timestamp. */
+    val at: String? = null,
     val text: String,
     val canDelete: Boolean,
 )

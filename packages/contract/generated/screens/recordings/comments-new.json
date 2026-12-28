@@ -218,7 +218,9 @@
        {
         "id": "00000000-0000-7000-9000-000000000007",
         "by": "You",
+        "author": "u1",
         "when": "now",
+        "at": "2027-01-05T12:00:00.000Z",
         "text": "Sure?",
         "canDelete": true,
         "open": true,

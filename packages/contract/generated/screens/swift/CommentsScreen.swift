@@ -42,7 +42,11 @@ public struct CommentsField: Codable, Equatable, Sendable {
 public struct CommentsThread: Codable, Equatable, Sendable, Identifiable {
     public var id: String
     public var by: String
+    /// Who that is, as stored (a user's id, or `agent:…`), for a picture.
+    public var author: String?
     public var when: String
+    /// The same moment, as a timestamp.
+    public var at: String?
     public var text: String
     public var canDelete: Bool
     /// With every reply and what can be done; closed, the first message.
@@ -59,10 +63,12 @@ public struct CommentsThread: Codable, Equatable, Sendable, Identifiable {
     /// What the button says: `resolveThread`.
     public var resolve: String?
 
-    public init(id: String, by: String, when: String, text: String, canDelete: Bool, open: Bool, passage: String? = nil, passageGone: Bool, replies: [CommentsReply], replyCount: String? = nil, reply: CommentsField? = nil, resolve: String? = nil) {
+    public init(id: String, by: String, author: String? = nil, when: String, at: String? = nil, text: String, canDelete: Bool, open: Bool, passage: String? = nil, passageGone: Bool, replies: [CommentsReply], replyCount: String? = nil, reply: CommentsField? = nil, resolve: String? = nil) {
         self.id = id
         self.by = by
+        self.author = author
         self.when = when
+        self.at = at
         self.text = text
         self.canDelete = canDelete
         self.open = open
@@ -78,14 +84,20 @@ public struct CommentsThread: Codable, Equatable, Sendable, Identifiable {
 public struct CommentsReply: Codable, Equatable, Sendable, Identifiable {
     public var id: String
     public var by: String
+    /// Who that is, as stored (a user's id, or `agent:…`), for a picture.
+    public var author: String?
     public var when: String
+    /// The same moment, as a timestamp.
+    public var at: String?
     public var text: String
     public var canDelete: Bool
 
-    public init(id: String, by: String, when: String, text: String, canDelete: Bool) {
+    public init(id: String, by: String, author: String? = nil, when: String, at: String? = nil, text: String, canDelete: Bool) {
         self.id = id
         self.by = by
+        self.author = author
         self.when = when
+        self.at = at
         self.text = text
         self.canDelete = canDelete
     }

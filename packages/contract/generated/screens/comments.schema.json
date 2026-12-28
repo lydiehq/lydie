@@ -130,8 +130,24 @@
         "by": {
           "type": "string"
         },
+        "author": {
+          "default": null,
+          "description": "Who that is, as stored (a user's id, or `agent:…`), for a picture.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "when": {
           "type": "string"
+        },
+        "at": {
+          "default": null,
+          "description": "The same moment, as a timestamp.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "text": {
           "type": "string"
@@ -193,7 +209,9 @@
       "required": [
         "id",
         "by",
+        "author",
         "when",
+        "at",
         "text",
         "canDelete",
         "open",
@@ -215,8 +233,24 @@
         "by": {
           "type": "string"
         },
+        "author": {
+          "default": null,
+          "description": "Who that is, as stored (a user's id, or `agent:…`), for a picture.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "when": {
           "type": "string"
+        },
+        "at": {
+          "default": null,
+          "description": "The same moment, as a timestamp.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "text": {
           "type": "string"
@@ -228,7 +262,9 @@
       "required": [
         "id",
         "by",
+        "author",
         "when",
+        "at",
         "text",
         "canDelete"
       ],

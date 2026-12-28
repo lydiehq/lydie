@@ -36,7 +36,7 @@ let package = Package(
         .target(name: "LydieLogic"),
         .testTarget(name: "LydieLogicTests", dependencies: ["LydieLogic"]),
         .target(
-            name: "LydieApp", dependencies: ["LydieCore", "LydieContracts", .product(name: "PlumeKit", package: "native")], swiftSettings: [.swiftLanguageMode(.v5)]),
+            name: "LydieApp", dependencies: ["LydieCore", "LydieContracts", "LydieLogic", .product(name: "PlumeKit", package: "native")], swiftSettings: [.swiftLanguageMode(.v5)]),
         // For build.sh. Not called Lydie: the Xcode project's scheme is.
         .executableTarget(name: "LydieMain", dependencies: ["LydieApp"], path: "Sources/Lydie", swiftSettings: [.swiftLanguageMode(.v5)]),
     ]

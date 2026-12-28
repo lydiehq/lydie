@@ -143,7 +143,14 @@ enum HostTests {
             await wait { titles().contains("Shared before the start") }
             check("what was shared becomes a page at the start", titles().contains("Shared before the start"), "\(titles())")
             await wait { shell.toast != nil }
-            check("and is told of", shell.toast?.message == "Saved “Shared before the start”", shell.toast?.message ?? "no toast")
+            check("and is told of", shell.toast?.said.message == "Saved “Shared before the start”", shell.toast?.said.message ?? "no toast")
+            shell.say(.info, "Held")
+            shell.holdToast(true)
+            shell.present(.captures)
+            check("a toast stays as a sheet opens over it", shell.toast?.said.message == "Held", shell.toast?.said.message ?? "no toast")
+            await wait(7) { shell.toast == nil }
+            check("and its time goes on, though a finger was on it", shell.toast == nil, "it still shows")
+            shell.dismissSheet()
             check("a shared thing left half written is deleted", !FileManager.default.fileExists(atPath: old.path()), "it is still there")
             try share("00000000-0000-4000-8000-000000000002", "Shared meanwhile")
             app.enterForeground()

@@ -17,13 +17,13 @@ done. –: the app does not use the screen's driver.
 | pageProperties | all | all | – |
 | editProperty | all | all | – |
 | movePage | all | all | – |
-| trash | all | all | all |
-| search | all | 8 of 9 | – |
+| trash | 7 of 8 | 7 of 8 | all |
+| search | all | 8 of 9 | 8 of 9 |
 | inbox | all | 7 of 8 | – |
-| comments | all | all | – |
+| comments | all | all | all |
 | workspaces | all | all | – |
-| signIn | all | all | – |
-| deleteAccount | all | all | – |
+| signIn | all | all | 6 of 8 |
+| deleteAccount | all | all | 5 of 8 |
 | captures | all | all | – |
 
 ## collection (version 1)
@@ -230,6 +230,7 @@ done. –: the app does not use the screen's driver.
 | Action | `delete` | ✓ | ✓ | ✓ |
 | Action | `empty` | ✓ | ✓ | ✓ |
 | Action | `answer` | ✓ | ✓ | ✓ |
+| Effect | `openPage` | passes over | passes over | ✓ |
 | Effect | `confirm` | ✓ | ✓ | ✓ |
 | Effect | `toast` | ✓ | ✓ | ✓ |
 
@@ -237,15 +238,15 @@ done. –: the app does not use the screen's driver.
 
 |  |  | Phone (React Native) | iOS (SwiftUI) | Web |
 | --- | --- | --- | --- | --- |
-| Action | `search` | ✓ | ✓ |  |
-| Action | `pressPage` | ✓ | ✓ |  |
-| Action | `openPage` | ✓ | ✓ |  |
-| Action | `retry` | ✓ | ✓ |  |
-| Action | `createPage` | ✓ | ✓ |  |
-| Effect | `openPage` | ✓ | ✓ |  |
-| Effect | `preparePage` | ✓ | passes over |  |
-| Effect | `toast` | ✓ | ✓ |  |
-| Effect | `haptic` | ✓ | ✓ |  |
+| Action | `search` | ✓ | ✓ | ✓ |
+| Action | `pressPage` | ✓ | ✓ | ✓ |
+| Action | `openPage` | ✓ | ✓ | ✓ |
+| Action | `retry` | ✓ | ✓ | ✓ |
+| Action | `createPage` | ✓ | ✓ | ✓ |
+| Effect | `openPage` | ✓ | ✓ | ✓ |
+| Effect | `preparePage` | ✓ | passes over | ✓ |
+| Effect | `toast` | ✓ | ✓ | ✓ |
+| Effect | `haptic` | ✓ | ✓ | passes over |
 
 ## inbox (version 1)
 
@@ -264,15 +265,15 @@ done. –: the app does not use the screen's driver.
 
 |  |  | Phone (React Native) | iOS (SwiftUI) | Web |
 | --- | --- | --- | --- | --- |
-| Action | `openThread` | ✓ | ✓ |  |
-| Action | `toggleResolved` | ✓ | ✓ |  |
-| Action | `typeComment` | ✓ | ✓ |  |
-| Action | `sendComment` | ✓ | ✓ |  |
-| Action | `resolveThread` | ✓ | ✓ |  |
-| Action | `deleteComment` | ✓ | ✓ |  |
-| Action | `undoDelete` | ✓ | ✓ |  |
-| Effect | `deleted` | ✓ | ✓ |  |
-| Effect | `toast` | ✓ | ✓ |  |
+| Action | `openThread` | ✓ | ✓ | ✓ |
+| Action | `toggleResolved` | ✓ | ✓ | ✓ |
+| Action | `typeComment` | ✓ | ✓ | ✓ |
+| Action | `sendComment` | ✓ | ✓ | ✓ |
+| Action | `resolveThread` | ✓ | ✓ | ✓ |
+| Action | `deleteComment` | ✓ | ✓ | ✓ |
+| Action | `undoDelete` | ✓ | ✓ | ✓ |
+| Effect | `deleted` | ✓ | ✓ | ✓ |
+| Effect | `toast` | ✓ | ✓ | ✓ |
 
 ## workspaces (version 1)
 
@@ -302,27 +303,27 @@ done. –: the app does not use the screen's driver.
 
 |  |  | Phone (React Native) | iOS (SwiftUI) | Web |
 | --- | --- | --- | --- | --- |
-| Action | `useProvider` | ✓ | ✓ |  |
-| Action | `signIn` | ✓ | ✓ |  |
-| Action | `verify` | ✓ | ✓ |  |
-| Action | `useOther` | ✓ | ✓ |  |
-| Action | `update` | ✓ | ✓ |  |
-| Effect | `signedIn` | ✓ | ✓ |  |
-| Effect | `clearCode` | ✓ | ✓ |  |
-| Effect | `openStore` | ✓ | ✓ |  |
+| Action | `useProvider` | ✓ | ✓ | ✓ |
+| Action | `signIn` | ✓ | ✓ | ✓ |
+| Action | `verify` | ✓ | ✓ | ✓ |
+| Action | `useOther` | ✓ | ✓ | ✓ |
+| Action | `update` | ✓ | ✓ | no (3) |
+| Effect | `signedIn` | ✓ | ✓ | ✓ |
+| Effect | `clearCode` | ✓ | ✓ | ✓ |
+| Effect | `openStore` | ✓ | ✓ | passes over |
 
 ## deleteAccount (version 1)
 
 |  |  | Phone (React Native) | iOS (SwiftUI) | Web |
 | --- | --- | --- | --- | --- |
-| Action | `retry` | ✓ | ✓ |  |
-| Action | `deleteAccount` | ✓ | ✓ |  |
-| Action | `update` | ✓ | ✓ |  |
-| Action | `answer` | ✓ | ✓ |  |
-| Effect | `goHome` | ✓ | ✓ |  |
-| Effect | `deleted` | ✓ | ✓ |  |
-| Effect | `openStore` | ✓ | ✓ |  |
-| Effect | `confirm` | ✓ | ✓ |  |
+| Action | `retry` | ✓ | ✓ | ✓ |
+| Action | `deleteAccount` | ✓ | ✓ | ✓ |
+| Action | `update` | ✓ | ✓ | no (3) |
+| Action | `answer` | ✓ | ✓ | ✓ |
+| Effect | `goHome` | ✓ | ✓ | passes over |
+| Effect | `deleted` | ✓ | ✓ | ✓ |
+| Effect | `openStore` | ✓ | ✓ | passes over |
+| Effect | `confirm` | ✓ | ✓ | ✓ |
 
 ## captures (version 1)
 
@@ -340,3 +341,4 @@ done. –: the app does not use the screen's driver.
 
 1. It has buttons that move one step, and is not worked on any more.
 2. The system's menu opens where the title is pressed, without the core.
+3. The web app is the server's own version, and says by itself when a newer one is there.

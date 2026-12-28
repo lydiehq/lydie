@@ -83,6 +83,12 @@ sealed interface TrashAction {
 @JsonClassDiscriminator("type")
 sealed interface TrashEffect {
     @Serializable
+    @SerialName("openPage")
+    data class OpenPage(
+        val page: String,
+    ) : TrashEffect
+
+    @Serializable
     @SerialName("confirm")
     data class Confirm(
         val ask: String,

@@ -1,4 +1,5 @@
 import LydieContracts
+import LydieLogic
 import SwiftUI
 
 // The stack of pages, and over it the sheets, the questions and the toast of the shell.
@@ -82,20 +83,24 @@ private struct Questions: ViewModifier {
 private struct ToastView: View {
     let shell: Shell
 
+    // Which way a finger takes it, once it goes anywhere.
+    @State private var way: Way?
+    @State private var by = 0.0
+
     var body: some View {
         ZStack {
             if let toast = shell.toast {
                 HStack(spacing: 12) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(toast.message).font(.subheadline.weight(.medium)).foregroundStyle(toast.style == .error ? Ink.danger : Ink.text)
-                        if let detail = toast.detail { Text(detail).font(.footnote).foregroundStyle(Ink.secondary) }
+                        Text(toast.said.message).font(.subheadline.weight(.medium)).foregroundStyle(toast.said.kind == .error ? Ink.danger : Ink.text)
+                        if let detail = toast.said.detail { Text(detail).font(.footnote).foregroundStyle(Ink.secondary) }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityElement(children: .combine).accessibilityIdentifier("toast")
-                    if let button = toast.button {
+                    if let button = toast.said.button {
                         Button(button) {
-                            toast.action?()
-                            shell.hideToast()
+                            toast.said.action?()
+                            shell.hideToast(toast.id)
                         }
                         .font(.subheadline.weight(.semibold)).foregroundStyle(Ink.text)
                     }
@@ -103,12 +108,38 @@ private struct ToastView: View {
                 .padding(14)
                 .background(Ink.elevated, in: .rect(cornerRadius: 14, style: .continuous))
                 .shadow(color: .black.opacity(0.18), radius: 12, y: 6)
+                // The same again: it nods.
+                .phaseAnimator([1, 1.04, 1], trigger: toast.repeats) { $0.scaleEffect($1) } animation: { _ in .snappy(duration: 0.15) }
                 .padding(16)
-                .gesture(DragGesture(minimumDistance: 8).onEnded { if $0.translation.height > 10 { shell.hideToast() } })
+                .offset(x: way == .x ? toastAt(.x, by: by) : 0, y: way == .y ? toastAt(.y, by: by) : 0)
+                .gesture(throwing(toast.id))
                 .transition(.move(edge: .bottom).combined(with: .opacity))
                 .id(toast.id)
             }
         }
-        .animation(.snappy, value: shell.toast)
+        .animation(.snappy, value: shell.toast?.id)
+        .onChange(of: shell.toast?.id) { (way, by) = (nil, 0) }
+    }
+
+    private func throwing(_ id: Int) -> some Gesture {
+        DragGesture(minimumDistance: 0)
+            .onChanged { drag in
+                if way == nil, by == 0 { shell.holdToast(true) }
+                way = way ?? wayOf(dx: drag.translation.width, dy: drag.translation.height)
+                by = way == .x ? drag.translation.width : drag.translation.height
+            }
+            .onEnded { drag in
+                // In points per millisecond.
+                let speed = (way == .x ? drag.velocity.width : drag.velocity.height) / 1000
+                if let way, let side = throwsAway(way, by: by, speed: speed) {
+                    withAnimation(.easeOut(duration: 0.2)) { by = Double(side) * 500 } completion: {
+                        shell.hideToast(id, thrown: true)
+                        (self.way, by) = (nil, 0)
+                    }
+                } else {
+                    shell.holdToast(false)
+                    withAnimation(.snappy) { by = 0 } completion: { way = nil }
+                }
+            }
     }
 }

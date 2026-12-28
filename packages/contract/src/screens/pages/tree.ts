@@ -133,6 +133,29 @@ type Group = {
 // A live query whose question changes: the last answer stands until the next one is there.
 type Slot = { asked: string; live: OpenQuery<unknown>; before: OpenQuery<unknown> | null };
 
+const joinedTeamspaces = (
+  teamspaces: readonly TeamspaceRow[],
+  memberships: readonly TeamspaceMemberRow[],
+) => {
+  const joined = new Set(memberships.map((m) => m.teamspaceId));
+  return teamspaces.filter((t) => joined.has(t.id));
+};
+
+// The section a page stands in for `me`. `sent`: the teamspace it was put in here, where the server has not
+// said so yet.
+export function sectionName(
+  { teamspaceId, privateOwnerId }: Omit<PagePlace, "topId">,
+  me: string,
+  teamspaces: readonly TeamspaceRow[],
+  memberships: readonly TeamspaceMemberRow[],
+  sent: string | null = null,
+): string {
+  const space = teamspaceId ?? (privateOwnerId ? null : sent);
+  if (!space) return !privateOwnerId || privateOwnerId === me ? "Private" : "Shared with you";
+  const found = joinedTeamspaces(teamspaces, memberships).find((t) => t.id === space);
+  return found ? spaceName(found, teamspacesShown(teamspaces)) : "Shared with you";
+}
+
 export function createPageTree(
   reads: Pick<PageReads, "live">,
   options: PageTreeOptions = {},
@@ -174,17 +197,14 @@ export function createPageTree(
     teamspaces: readonly TeamspaceRow[],
     memberships: readonly TeamspaceMemberRow[],
   ): Group[] {
-    const joined = new Set(memberships.map((m) => m.teamspaceId));
     const shown = teamspacesShown(teamspaces);
-    return teamspaces
-      .filter((t) => joined.has(t.id))
-      .map((t) => ({
-        key: t.id,
-        title: spaceName(t, shown),
-        teamspaceId: t.id,
-        isDefault: t.isDefault,
-        space: { teamspaceId: t.id },
-      }));
+    return joinedTeamspaces(teamspaces, memberships).map((t) => ({
+      key: t.id,
+      title: spaceName(t, shown),
+      teamspaceId: t.id,
+      isDefault: t.isDefault,
+      space: { teamspaceId: t.id },
+    }));
   }
 
   function update() {
@@ -459,11 +479,10 @@ export function createPageTree(
     opened: () => opened,
     sectionOf({ topId, teamspaceId, privateOwnerId }) {
       if (me === null) return null;
-      const space = teamspaceId ?? (privateOwnerId ? null : (placed.get(topId) ?? null));
-      if (!space) return !privateOwnerId || privateOwnerId === me ? "Private" : "Shared with you";
       const data = <T>(key: string) => (slots.get(key)?.live.state.data ?? []) as readonly T[];
-      const groups = teamspaceGroups(data("teamspaces"), data("memberships"));
-      return groups.find((group) => group.key === space)?.title ?? "Shared with you";
+      const place = { teamspaceId, privateOwnerId };
+      const sent = placed.get(topId) ?? null;
+      return sectionName(place, me, data("teamspaces"), data("memberships"), sent);
     },
     signedInAs(userId) {
       if (closed || me === userId) return;

@@ -1,25 +1,60 @@
 import LydieContracts
+import LydieLogic
 import SwiftUI
 
-// The page that is being dragged, and where it would land.
+// The page that is being dragged, and where it would land (LydieLogic, `treeDrop`).
 @MainActor @Observable
 final class TreeDrag {
-    enum Zone { case before, into, after }
     var page: String?
     // Goes up with each drag: the system lets go of the one before when it likes.
     @ObservationIgnored var count = 0
-    var target: (page: String, zone: Zone)?
+    var target: TreeDrop?
     // How often a page was let go of over the list.
     var dropped: [String: Int] = [:]
-    // The rows on screen, in the window's points.
-    @ObservationIgnored var rows: [String: (page: HomeEntry.Page, section: HomeSection, frame: CGRect)] = [:]
+    // Everything Home draws, and where what is on screen stands, down the window.
+    @ObservationIgnored var items: [TreeItem] = []
+    @ObservationIgnored var spots: [String: Spot] = [:]
+    // Where the finger took the page.
+    @ObservationIgnored var startX: CGFloat?
 
-    func zone(at point: CGPoint) -> (page: HomeEntry.Page, section: HomeSection, zone: Zone)? {
-        guard let row = rows.values.first(where: { $0.frame.minY <= point.y && point.y < $0.frame.maxY + 2 }) else { return nil }
-        let (y, height) = (point.y - row.frame.minY, row.frame.height)
-        let edge = height * 0.28
-        return (row.page, row.section, y < edge ? .before : y > height - edge ? .after : .into)
+    func move(to point: CGPoint) {
+        guard let page else { return }
+        let from = startX ?? point.x
+        startX = from
+        let deeper = Int(((point.x - from) / Row.indent).rounded())
+        let next = treeDrop(items, spots, id: page, y: point.y, deeper: deeper)
+        if next != target { target = next }
     }
+    func end() { (page, target, startX) = (nil, nil, nil) }
+}
+
+extension View {
+    // An item of the tree's list, by its key there: it says where it is, and shows the line of a page that would
+    // land at its edge.
+    func treeSpot(_ key: String, _ drag: TreeDrag) -> some View { modifier(TreeSpot(key: key, drag: drag)) }
+}
+
+private struct TreeSpot: ViewModifier {
+    let key: String
+    let drag: TreeDrag
+
+    private var line: (edge: TreeDrop.Edge, depth: Int)? {
+        if case .line(let at, let edge, let depth)? = drag.target?.mark, at == key { (edge, depth) } else { nil }
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .overlay(alignment: line?.edge == .top ? .top : .bottom) {
+                if let line { Capsule().fill(Ink.text).frame(height: 3).padding(.leading, RowStyle.start(line.depth)).padding(.trailing, Row.pad) }
+            }
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { say($0) }
+            .onDisappear { drag.spots[key] = nil }
+            // The list moves its rows without their hearing of it: they say again where they are as a drag begins.
+            .background {
+                GeometryReader { geometry in Color.clear.onChange(of: drag.page) { if drag.page != nil { say(geometry.frame(in: .global)) } } }
+            }
+    }
+    private func say(_ frame: CGRect) { drag.spots[key] = Spot(y: frame.minY, height: frame.height) }
 }
 
 struct TreeRow: View {
@@ -30,7 +65,7 @@ struct TreeRow: View {
 
     // A favorite stands in its section too, but its place is in the tree.
     private var isInTree: Bool { section.kind == .pages }
-    private var zone: TreeDrag.Zone? { drag.target?.page == page.id && isInTree ? drag.target?.zone : nil }
+    private var isTarget: Bool { isInTree && drag.target?.mark == .into(id: page.id) }
 
     var body: some View {
         HStack(spacing: 0) {
@@ -41,9 +76,9 @@ struct TreeRow: View {
                     Spacer(minLength: page.expanded == nil ? 0 : 40)
                 }
             }
-            .buttonStyle(RowStyle(depth: page.depth, isSelected: zone == .into, onPress: {
+            .buttonStyle(RowStyle(depth: page.depth, isSelected: isTarget, onPress: {
                 // Of a drag that never began: a new press is another.
-                drag.page = nil
+                drag.end()
                 dispatch(.pressPage(.init(page: page.id)))
             }))
             .accessibilityLabel(page.title).accessibilityIdentifier("\(isInTree ? "page" : "favorite"):\(page.id)")
@@ -52,20 +87,7 @@ struct TreeRow: View {
             .overlay(alignment: .trailing) { if let expanded = page.expanded { toggle(expanded) } }
         }
         .opacity(drag.page == page.id && drag.target != nil ? 0.4 : 1)
-        .overlay(alignment: zone == .before ? .top : .bottom) {
-            if zone == .before || zone == .after { Capsule().fill(Ink.text).frame(height: 3).padding(.leading, RowStyle.start(page.depth)).padding(.trailing, Row.pad) }
-        }
-        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { if isInTree { drag.rows[page.id] = (page, section, $0) } }
-        .onChange(of: section) { if isInTree, let row = drag.rows[page.id] { drag.rows[page.id] = (page, section, row.frame) } }
-        .onDisappear { if isInTree { drag.rows[page.id] = nil } }
-        // The list moves its rows without their hearing of it: they say again where they are as a drag begins.
-        .background {
-            if isInTree {
-                GeometryReader { geometry in
-                    Color.clear.onChange(of: drag.page) { if drag.page != nil { drag.rows[page.id] = (page, section, geometry.frame(in: .global)) } }
-                }
-            }
-        }
+        .treeSpot(isInTree ? page.id : "favorite:\(page.id)", drag)
         .pageMenu(page.id)
         .modifier(Draggable(isOn: isInTree, page: page.id, drag: drag))
     }
@@ -78,20 +100,6 @@ struct TreeRow: View {
         .buttonStyle(.plain)
         .accessibilityLabel(expanded ? "Close \(page.title)" : "Show pages in \(page.title)").accessibilityValue(expanded ? "expanded" : "collapsed")
         .accessibilityIdentifier("toggle:\(page.id)")
-    }
-}
-
-extension HomeSection {
-    // Where a page let go there would stand: its parent and the pages beside it.
-    func place(_ zone: TreeDrag.Zone, of target: HomeEntry.Page, without dragged: String) -> (parent: String?, before: String?, after: String?) {
-        if zone == .into { return (target.id, nil, nil) }
-        let pages = pages
-        guard let at = pages.firstIndex(where: { $0.id == target.id }) else { return (nil, nil, nil) }
-        let parent = pages[..<at].last { $0.depth == target.depth - 1 }?.id
-        // Its siblings: as deep as it, with nothing less deep between.
-        let up = pages[..<at].reversed().prefix { $0.depth >= target.depth }.first { $0.depth == target.depth && $0.id != dragged }?.id
-        let down = pages[(at + 1)...].prefix { $0.depth >= target.depth }.first { $0.depth == target.depth && $0.id != dragged }?.id
-        return zone == .before ? (parent, target.id, up) : (parent, down, target.id)
     }
 }
 
@@ -109,26 +117,12 @@ private struct Draggable: ViewModifier {
                 drag.page = page
                 drag.target = nil
                 drag.count += 1
-                return Dragged(page, ended: { [weak drag, count = drag.count] in
-                    guard let drag, drag.count == count else { return }
-                    (drag.page, drag.target) = (nil, nil)
-                })
+                return Dragged(page, ended: { [weak drag, count = drag.count] in if drag?.count == count { drag?.end() } })
             }
             // SwiftUI starts no second drag of a row that was dropped, unless it is a new one.
             .id(drag.dropped[page] ?? 0)
         } else { content }
     }
-}
-
-// Nobody is told of a drag that is given up, but the system lets go of what was dragged.
-private final class Dragged: NSItemProvider, @unchecked Sendable {
-    private var ended: (@MainActor () -> Void)?
-
-    convenience init(_ page: String, ended: @escaping @MainActor () -> Void) {
-        self.init(object: page as NSString)
-        self.ended = ended
-    }
-    deinit { if let ended { DispatchQueue.main.async { MainActor.assumeIsolated { ended() } } } }
 }
 
 // Takes a page that is let go over the list. UIKit's, and always there: a system list keeps drops from its rows
@@ -159,27 +153,23 @@ struct TreeDropLayer: UIViewRepresentable {
         // Touches go through it to the list; a drag does not. Without a touch it is the drag that asks.
         override func point(inside point: CGPoint, with event: UIEvent?) -> Bool { drag.page != nil && event?.type != .touches && super.point(inside: point, with: event) }
 
-        private func place(_ session: UIDropSession) -> (page: HomeEntry.Page, section: HomeSection, zone: TreeDrag.Zone)? {
-            drag.zone(at: session.location(in: self.window ?? self))
-        }
         func dropInteraction(_: UIDropInteraction, canHandle _: UIDropSession) -> Bool {
             isAccessibilityElement = drag.page != nil
             return drag.page != nil
         }
         func dropInteraction(_: UIDropInteraction, sessionDidUpdate session: UIDropSession) -> UIDropProposal {
-            let next = place(session).flatMap { $0.page.id == drag.page ? nil : $0 }
-            if drag.target?.page != next?.page.id || drag.target?.zone != next?.zone { drag.target = next.map { ($0.page.id, $0.zone) } }
-            return UIDropProposal(operation: next == nil ? .cancel : .move)
+            drag.move(to: session.location(in: window ?? self))
+            return UIDropProposal(operation: drag.target == nil ? .cancel : .move)
         }
         func dropInteraction(_: UIDropInteraction, sessionDidExit _: UIDropSession) { drag.target = nil }
         func dropInteraction(_: UIDropInteraction, performDrop session: UIDropSession) {
-            guard let dragged = drag.page, let to = place(session), to.page.id != dragged else { return }
-            let (parent, before, after) = to.section.place(to.zone, of: to.page, without: dragged)
-            dispatch(.dropPage(.init(page: dragged, section: to.section.id, parent: parent, before: before, after: after)))
+            drag.move(to: session.location(in: window ?? self))
+            guard let page = drag.page, let to = drag.target else { return }
+            dispatch(.dropPage(.init(page: page, section: to.section, parent: to.parent, before: to.before, after: to.after)))
         }
         func dropInteraction(_: UIDropInteraction, sessionDidEnd _: UIDropSession) {
             if let page = drag.page { drag.dropped[page, default: 0] += 1 }
-            (drag.page, drag.target) = (nil, nil)
+            drag.end()
             isAccessibilityElement = false
         }
     }

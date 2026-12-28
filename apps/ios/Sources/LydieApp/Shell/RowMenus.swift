@@ -81,7 +81,7 @@ private struct PageMenuModifier: ViewModifier {
                     Button(action.title, systemImage: action.id.symbol) { choose(action.id) }.tint(action.id == .trash ? Ink.swipeTrash : Ink.swipeMove)
                 }
             }
-            .swipeActions(edge: .leading) {
+            .swipeActions(edge: .leading, allowsFullSwipe: false) {
                 ForEach(actions.filter { $0.id == .favorite }, id: \.id) { action in
                     Button(action.title, systemImage: action.id.symbol) { choose(action.id) }.tint(Ink.swipeFavorite)
                 }

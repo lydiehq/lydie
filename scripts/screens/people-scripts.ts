@@ -386,6 +386,59 @@ export const commentsScripts: WrittenScript[] = [
       ],
     ],
   }),
+  writtenScript("comments", "yours", "what is the person's own, and a whole comment brought back", {
+    context: hosted,
+    names,
+    open: of(S.first),
+    seed: [
+      ...own("comment"),
+      says(S.first, { on: P.Plan, at: "2027-01-05T10:00:00Z", by: "u1", body: "Which day?" }),
+      says(S.answer, {
+        on: P.Plan,
+        at: "2027-01-05T11:00:00Z",
+        by: "agent:claude-code:s1:u1",
+        body: "Friday",
+        to: S.first,
+      }),
+      says(S.second, {
+        on: P.Plan,
+        at: "2027-01-05T11:30:00Z",
+        by: "agent:claude-code:s1:u2",
+        body: "Or Monday",
+        to: S.first,
+      }),
+    ],
+    // Someone who may only comment deletes what is theirs, and what was said for them.
+    start: [
+      FIELD,
+      "You (2 h): Which day?",
+      "  Claude Code, for you (1 h): Friday [delete]",
+      "  Claude Code, for Ben (30 min): Or Monday",
+      "  [Reply]",
+      "  Resolve, Delete",
+    ],
+    steps: [
+      [comments({ type: "deleteComment", comment: S.second })],
+      [
+        comments({ type: "deleteComment", comment: S.first }),
+        [FIELD, "(No open comments)"],
+        ["deleted first Comment deleted Undo"],
+      ],
+      [
+        comments({ type: "undoDelete", comment: S.first }),
+        [
+          FIELD,
+          "You (2 h): Which day?",
+          "  Claude Code, for you (1 h): Friday [delete]",
+          "  Claude Code, for Ben (30 min): Or Monday",
+          "  [Reply]",
+          "  Resolve, Delete",
+        ],
+      ],
+      // Offered once.
+      [comments({ type: "undoDelete", comment: S.first })],
+    ],
+  }),
   writtenScript("comments", "new", "a comment about a passage, one tap for one comment", {
     context: {
       ...hosted,

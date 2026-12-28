@@ -7,7 +7,11 @@ import type { ScreenContract } from "../screen.ts";
 const message = {
   id: z.string(),
   by: z.string(),
+  author: maybe(z.string()).describe(
+    "Who that is, as stored (a user's id, or `agent:…`), for a picture.",
+  ),
   when: z.string(),
+  at: maybe(z.string()).describe("The same moment, as a timestamp."),
   text: z.string(),
   canDelete: z.boolean(),
 };

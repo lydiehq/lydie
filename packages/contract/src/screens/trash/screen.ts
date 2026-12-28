@@ -12,8 +12,6 @@ export type TrashPorts = Pick<PagePorts, "writer" | "reads" | "workspaceId" | "h
   // The trash as the store follows it. Without it, it is read when the screen opens, after what is done here
   // and on `refresh`.
   live?: LiveEntry<LiveRows<TrashItem>>;
-  // An entry was restored: for a shell that goes to the page.
-  onRestored?(item: TrashItem): void;
 };
 
 export type TrashScreen = Screen<TrashState, TrashAction, TrashEffect>;
@@ -69,7 +67,7 @@ export async function emptyTrash({
 const keyOf = ({ kind, id }: Entry) => `${kind}:${id}`;
 
 export function trashScreen(ports: TrashPorts): TrashScreen {
-  const { hosted, dayText, live, reads, onRestored } = ports;
+  const { hosted, dayText, live, reads } = ports;
   return createScreen<TrashState, TrashAction, TrashEffect>(({ send, changed }) => {
     const questions = createQuestions(send);
     const fail = failed(send, "That did not work");
@@ -173,7 +171,7 @@ export function trashScreen(ports: TrashPorts): TrashScreen {
             if (item?.canRestore)
               act(async () => {
                 await restoreItem(ports, item);
-                onRestored?.(item);
+                if (item.kind === "document") send({ type: "openPage", page: item.id });
               });
             return;
           }

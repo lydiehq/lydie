@@ -1,5 +1,6 @@
 import Charts
 import LydieContracts
+import LydieLogic
 import SwiftUI
 
 struct CollectionChartView<Head: View>: View {
@@ -31,12 +32,14 @@ private struct Drawing: View {
             Chart(Array(columns.marks.enumerated()), id: \.offset) { _, mark in
                 BarMark(x: .value("Label", mark.label), y: .value("Value", mark.value)).foregroundStyle(mark.color.mark).cornerRadius(4).said(mark)
             }
-            .frame(height: 240)
+            .frame(height: 240).spoken(columns.marks)
         case .line(let line):
-            Chart(Array(line.marks.enumerated()), id: \.offset) { _, mark in
+            // More points than half the width cannot be told apart.
+            Chart(thinned(line.marks.map(\.value), most: 180), id: \.self) { index in
+                let mark = line.marks[index]
                 LineMark(x: .value("Label", mark.label), y: .value("Value", mark.value)).foregroundStyle(line.color.mark).said(mark)
             }
-            .chartYScale(domain: .automatic(includesZero: line.fromZero)).frame(height: 240)
+            .chartYScale(domain: .automatic(includesZero: line.fromZero)).frame(height: 240).spoken(line.marks)
         case .donut(let donut):
             Chart(Array(donut.marks.enumerated()), id: \.offset) { _, mark in
                 SectorMark(angle: .value("Value", mark.value), innerRadius: .ratio(0.62), angularInset: 1).foregroundStyle(mark.color.mark).said(mark)
@@ -46,6 +49,15 @@ private struct Drawing: View {
         case .heatmap(let heat): Heatmap(heat: heat)
         case .unknown: Message(text: "This chart needs a newer version of Lydie")
         }
+    }
+}
+
+extension View {
+    // Many marks are told as one, by their ends and extremes.
+    @ViewBuilder fileprivate func spoken(_ marks: [CollectionMark]) -> some View {
+        if marks.count > 12 {
+            accessibilityElement(children: .ignore).accessibilityLabel(spokenMarks(marks.map { ChartMark(label: $0.label, text: $0.text, value: $0.value) }))
+        } else { self }
     }
 }
 

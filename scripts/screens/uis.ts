@@ -20,6 +20,11 @@ const collection = (...parts: string[]) =>
 const properties = (...names: string[]) =>
   names.map((name) => `${PHONE}/components/property/${name}`);
 
+const SHARED = "packages/plugin-api/src/screens/effects.ts";
+const ACCOUNT = "plugins/account/src";
+const NEWEST =
+  "The web app is the server's own version, and says by itself when a newer one is there.";
+
 export const uis: readonly Ui[] = [
   {
     name: "Phone (React Native)",
@@ -124,6 +129,16 @@ export const uis: readonly Ui[] = [
     name: "Web",
     language: "ts",
     root: "plugins",
-    screens: { trash: ["plugins/trash/src", "packages/plugin-api/src/screens/effects.ts"] },
+    screens: {
+      trash: ["plugins/trash/src", SHARED],
+      search: ["plugins/search/src"],
+      signIn: [`${ACCOUNT}/screens.ts`, `${ACCOUNT}/SignInDialog.tsx`],
+      deleteAccount: [`${ACCOUNT}/screens.ts`, `${ACCOUNT}/DeleteAccountDialog.tsx`, SHARED],
+      comments: ["plugins/threads/src"],
+    },
+    except: {
+      signIn: { update: NEWEST },
+      deleteAccount: { update: NEWEST },
+    },
   },
 ];

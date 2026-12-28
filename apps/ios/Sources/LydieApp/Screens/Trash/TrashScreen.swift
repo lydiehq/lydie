@@ -21,7 +21,8 @@ struct TrashScreen: View {
                     dispatch(.answer(.init(ask: ask.ask, yes: $0)))
                 }
             case .toast(let toast): shell.say(toast.style, toast.message, detail: toast.detail)
-            case .unknown: break
+            // The app stays in the trash, where more can be brought back.
+            case .openPage, .unknown: break
             }
         }
         .navigationTitle("Trash")
@@ -100,7 +101,7 @@ private struct TrashRow: View {
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             if entry.canDelete { Button("Delete", systemImage: "trash", action: delete).tint(Ink.swipeTrash).disabled(isBusy) }
         }
-        .swipeActions(edge: .leading) {
+        .swipeActions(edge: .leading, allowsFullSwipe: false) {
             if entry.canRestore { Button("Restore", systemImage: "arrow.uturn.backward", action: restore).tint(Ink.swipeMove).disabled(isBusy) }
         }
     }

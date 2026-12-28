@@ -54,12 +54,15 @@ private struct HomeReading: Reading {
         let pages = state.sections.filter { $0.kind == .pages }.flatMap { section in
             section.entries.compactMap { entry -> (section: String, page: HomeEntry.Page)? in if case .page(let page) = entry { (section.id, page) } else { nil } }
         }
-        guard pages.contains(where: { $0.page.id == drop.page }) else { return false }
+        guard let at = pages.firstIndex(where: { $0.page.id == drop.page }) else { return false }
+        // The screen offers no place inside the page itself.
+        let own = pages[(at + 1)...].prefix { $0.page.depth > pages[at].page.depth && $0.section == pages[at].section }
+        if own.contains(where: { $0.page.id == drop.parent }) { return false }
         let target: String
         let edge: CGFloat
         if let before = drop.before, let to = pages.first(where: { $0.page.id == before && $0.section == drop.section }) {
-            let up = pages.filter { $0.section == drop.section }.prefix { $0.page.id != before }.last { $0.page.depth == to.page.depth && $0.page.id != drop.page }?.page.id
-            guard up == drop.after else { return false }
+            // The screen names one neighbour, which says it all.
+            guard drop.after == nil, to.page.id == before else { return false }
             (target, edge) = (before, 0.1)
         } else if drop.before == nil, drop.after == nil, let parent = drop.parent { (target, edge) = (parent, 0.5) } else { return false }
         let (row, to) = (hand.find("page:\(drop.page)"), hand.find("page:\(target)"))

@@ -10,7 +10,7 @@ import {
   Mutex,
   Semaphore,
 } from "@powersync/shared-internals";
-import { WebSocketSupport } from "@powersync/shared-internals/websockets";
+import type { WebSocketSupport } from "@powersync/shared-internals/websockets";
 
 import { ask, host } from "./host.ts";
 import type { SqlAnswer, SqlValue } from "./host.ts";
@@ -176,8 +176,9 @@ class HostRemote extends AbstractRemote {
   async fetch({ resource, request }: { resource: string; request: RequestInit }) {
     return fetch(resource, request);
   }
-  async loadWebSocketSupport(platform: ConstructorParameters<typeof WebSocketSupport>[0]) {
-    return new WebSocketSupport(platform);
+  // Sync is over HTTP, PowerSync's default: its other way is a tenth of the script.
+  loadWebSocketSupport(): Promise<WebSocketSupport> {
+    return Promise.reject(new Error("This app syncs over HTTP"));
   }
 }
 

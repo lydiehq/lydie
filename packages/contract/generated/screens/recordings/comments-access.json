@@ -111,7 +111,9 @@
     {
      "id": "00000000-0000-7000-8000-00000000010a",
      "by": "Ben",
+     "author": "u2",
      "when": "2 h",
+     "at": "2027-01-05T10:00:00Z",
      "text": "Which day?",
      "canDelete": false,
      "open": true,
@@ -121,7 +123,9 @@
       {
        "id": "00000000-0000-7000-8000-00000000010c",
        "by": "You",
+       "author": "u1",
        "when": "1 h",
+       "at": "2027-01-05T11:00:00Z",
        "text": "Friday",
        "canDelete": true
       }

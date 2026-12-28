@@ -3,12 +3,17 @@ import { newPageInSection, newPageSpace } from "../pages/actions.ts";
 import { findPages, hitOf, pagesToJumpTo, RETRY, searchFailed } from "../pages/find.ts";
 import type { FindPorts, Found } from "../pages/find.ts";
 import { failed } from "../pages/questions.ts";
+import type { PageTree, TreeState } from "../pages/tree.ts";
 import { createScreen } from "../screen.ts";
 import type { Screen } from "../screen.ts";
 import type { SearchAction, SearchEffect, SearchState } from "./contract.ts";
 
-export type SearchPorts = Omit<PagePorts, "sendToSection" | "keptView"> &
+export type SearchPorts = Omit<PagePorts, "sendToSection" | "keptView" | "tree" | "me"> &
   FindPorts & {
+    // Of the tree of pages, what search needs: a platform without a whole one gives these.
+    tree: Pick<PageTree, "sectionOf" | "opened" | "place" | "subscribe"> & {
+      getSnapshot(): Pick<TreeState, "isLoading" | "items">;
+    };
     // Has the text of these pages fetched, before one is opened.
     prefetch(ids: readonly string[]): void;
   };

@@ -63,6 +63,11 @@ const onlyHost = asked.length === 0 && flags.length > 0;
 const names = onlyHost ? [] : asked.length > 0 ? asked : contracts;
 let missing = 0;
 for (const name of names) {
+  const one = tests.find(({ recording }) => recording === name);
+  if (one) {
+    wanted.push(one);
+    continue;
+  }
   const own = tests.filter(({ recording }) => recording && contractOf(recording) === name);
   const file = tests.filter((test) => test.file === `${capital(name)}Tests.swift`);
   if (own.length === 0 && file.length === 0 && !contracts.includes(name))

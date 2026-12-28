@@ -1,4 +1,5 @@
 import LydieContracts
+import LydieLogic
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -23,6 +24,13 @@ private final class BoardPlaces {
     }
 }
 
+private struct LiftedCard: Equatable { let card: String, from: String }
+
+// SwiftUI asks for what is dragged again with each frame and lets go of each answer at once: a drag is over when it
+// has let go of all of them.
+@MainActor
+private final class Lifts { var held = 0 }
+
 struct CollectionBoard<Head: View>: View {
     let board: CollectionBody.Board
     let dispatch: Dispatch<CollectionAction>
@@ -30,7 +38,8 @@ struct CollectionBoard<Head: View>: View {
     @State private var places = BoardPlaces()
     @State private var screen = CGSize(width: 390, height: 700)
     @State private var front = 0
-    @State private var lifted: (card: String, from: String)?
+    @State private var lifted: LiftedCard?
+    @State private var lifts = Lifts()
 
     private var width: CGFloat { min(340, (screen.width * 0.8).rounded()) }
 
@@ -42,7 +51,7 @@ struct CollectionBoard<Head: View>: View {
             ScrollView(.horizontal) {
                 HStack(alignment: .top, spacing: 10) {
                     ForEach(board.columns) { column in
-                        BoardColumn(board: board, column: column, lifted: $lifted, dispatch: dispatch) { places.cards[column.id, default: [:]][$0] = $1 }
+                        BoardColumn(board: board, column: column, lifted: $lifted, lifts: lifts, dispatch: dispatch) { places.cards[column.id, default: [:]][$0] = $1 }
                             .frame(width: width)
                             .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("board")) } action: {
                                 places.columns[column.id] = $0
@@ -52,6 +61,10 @@ struct CollectionBoard<Head: View>: View {
                 }
                 .scrollTargetLayout()
                 .padding(.horizontal, 16)
+                // Beside the last column and under a short one: the column that is nearest takes it.
+                .frame(minWidth: screen.width, minHeight: screen.height * 0.6, alignment: .topLeading)
+                .contentShape(.rect)
+                .onDrop(of: [.text], delegate: BesideDrop(isOn: board.canMove, lifted: lifted, drop: drop))
             }
             .scrollTargetBehavior(.viewAligned)
             .scrollIndicators(.hidden)
@@ -64,6 +77,16 @@ struct CollectionBoard<Head: View>: View {
         }
         .coordinateSpace(.named("board"))
         .onGeometryChange(for: CGSize.self) { $0.size } action: { screen = $0 }
+    }
+
+    private func drop(_ card: String, _ from: String, _ point: CGPoint) {
+        lifted = nil
+        let columns = board.columns.map { column in
+            LydieLogic.BoardColumn(
+                id: column.id, cards: column.cards.compactMap { card in places.cards[column.id]?[card.id].map { BoardCard(id: card.id, y: $0.minY, height: $0.height) } })
+        }
+        guard let place = dropPlace(columns, step: width + 10, gap: 8, x: point.x - 16, y: point.y, card: card) else { return }
+        dispatch(.dropCard(.init(card: card, from: from, to: columns[place.column].id, index: place.at)))
     }
 
     private func look() {
@@ -87,7 +110,8 @@ struct CollectionBoard<Head: View>: View {
 private struct BoardColumn: View {
     let board: CollectionBody.Board
     let column: CollectionBoardColumn
-    @Binding var lifted: (card: String, from: String)?
+    @Binding var lifted: LiftedCard?
+    let lifts: Lifts
     let dispatch: Dispatch<CollectionAction>
     let onPlaced: (String, CGRect) -> Void
     @State private var frames: [String: CGRect] = [:]
@@ -114,6 +138,7 @@ private struct BoardColumn: View {
         .overlay(alignment: .top) { if let dropAt { DropLine().offset(y: line(dropAt)) } }
         .coordinateSpace(.named(column.id))
         .onDrop(of: [.text], delegate: ColumnDrop(isOn: board.canMove, lifted: lifted, place: place, at: $dropAt) { card, from, index in
+            lifted = nil
             dispatch(.dropCard(.init(card: card, from: from, to: column.id, index: index)))
         })
     }
@@ -132,8 +157,13 @@ private struct BoardColumn: View {
                 Button("Change \(board.groupName)…", systemImage: "rectangle.split.3x1") { dispatch(.chooseColumn(.init(card: card.id, from: column.id))) }
             }
             .onDrag {
-                lifted = (card.id, column.id)
-                return NSItemProvider(object: card.id as NSString)
+                let lift = LiftedCard(card: card.id, from: column.id)
+                if lifted != lift { lifted = lift }
+                lifts.held += 1
+                return Dragged(card.id, ended: {
+                    lifts.held -= 1
+                    if lifts.held == 0, lifted != nil { lifted = nil }
+                })
             }
         } else { view }
     }
@@ -151,7 +181,7 @@ private struct DropLine: View {
 
 private struct ColumnDrop: DropDelegate {
     let isOn: Bool
-    let lifted: (card: String, from: String)?
+    let lifted: LiftedCard?
     let place: (CGFloat) -> Int
     @Binding var at: Int?
     let drop: (_ card: String, _ from: String, _ index: Int) -> Void
@@ -167,6 +197,20 @@ private struct ColumnDrop: DropDelegate {
         at = nil
         guard let lifted else { return false }
         drop(lifted.card, lifted.from, place(info.location.y))
+        return true
+    }
+}
+
+private struct BesideDrop: DropDelegate {
+    let isOn: Bool
+    let lifted: LiftedCard?
+    let drop: (_ card: String, _ from: String, _ point: CGPoint) -> Void
+
+    func validateDrop(info: DropInfo) -> Bool { isOn && lifted != nil }
+    func dropUpdated(info: DropInfo) -> DropProposal? { DropProposal(operation: .move) }
+    func performDrop(info: DropInfo) -> Bool {
+        guard let lifted else { return false }
+        drop(lifted.card, lifted.from, info.location)
         return true
     }
 }

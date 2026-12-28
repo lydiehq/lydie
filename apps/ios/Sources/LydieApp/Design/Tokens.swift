@@ -104,24 +104,24 @@ enum PageIcons {
 }
 
 enum CoverFills {
-    static let colors: [String: Color] = [
-        "gray": Color(light: 0x737373ff, dark: 0x737373ff),
-        "brown": Color(light: 0x966543ff, dark: 0x966543ff),
-        "red": Color(light: 0xfb2c36ff, dark: 0xfb2c36ff),
-        "orange": Color(light: 0xff6900ff, dark: 0xff6900ff),
-        "yellow": Color(light: 0xfdc700ff, dark: 0xfdc700ff),
-        "green": Color(light: 0x00c950ff, dark: 0x00c950ff),
-        "teal": Color(light: 0x00bba7ff, dark: 0x00bba7ff),
-        "blue": Color(light: 0x2b7fffff, dark: 0x2b7fffff),
-        "indigo": Color(light: 0x615fffff, dark: 0x615fffff),
-        "purple": Color(light: 0xad46ffff, dark: 0xad46ffff),
-        "pink": Color(light: 0xf6339aff, dark: 0xf6339aff),
-        "black": Color(light: 0x222222ff, dark: 0x222222ff),
-        "sand": Color(light: 0xeadcc5ff, dark: 0xeadcc5ff),
-        "blush": Color(light: 0xfac9ccff, dark: 0xfac9ccff),
-        "mint": Color(light: 0xbcebd1ff, dark: 0xbcebd1ff),
-        "sky": Color(light: 0xb5def7ff, dark: 0xb5def7ff),
-        "lavender": Color(light: 0xd7c9f3ff, dark: 0xd7c9f3ff),
+    static let colors: [String: UInt32] = [
+        "gray": 0x737373ff,
+        "brown": 0x966543ff,
+        "red": 0xfb2c36ff,
+        "orange": 0xff6900ff,
+        "yellow": 0xfdc700ff,
+        "green": 0x00c950ff,
+        "teal": 0x00bba7ff,
+        "blue": 0x2b7fffff,
+        "indigo": 0x615fffff,
+        "purple": 0xad46ffff,
+        "pink": 0xf6339aff,
+        "black": 0x222222ff,
+        "sand": 0xeadcc5ff,
+        "blush": 0xfac9ccff,
+        "mint": 0xbcebd1ff,
+        "sky": 0xb5def7ff,
+        "lavender": 0xd7c9f3ff,
     ]
     static let gradients: [String: (color: Color, layers: [CoverGradient])] = [
         "dawn": (Color(light: 0xffc6a5ff, dark: 0xffc6a5ff), [.linear(degrees: 100, [(0xf0dcb1ff, 0), (0xf5d5acff, 0.1), (0xfacea7ff, 0.2), (0xfec7a2ff, 0.3), (0xffc09cff, 0.4), (0xffb997ff, 0.5), (0xffb69eff, 0.6), (0xffb3a4ff, 0.7), (0xffb0aaff, 0.8), (0xffacb0ff, 0.9), (0xfda9b5ff, 1)])]),

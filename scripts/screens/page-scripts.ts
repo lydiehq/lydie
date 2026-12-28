@@ -504,6 +504,7 @@ export const trashScripts: WrittenScript[] = [
       [
         trash({ type: "restore", entry: `document:${P.Trip}` }),
         ["Trash [empty]", "Ideas: Deleted Jan 5 [restore] [delete]"],
+        ["openPage Trip"],
       ],
       [
         trash({ type: "delete", entry: `document:${P.Ideas}` }),

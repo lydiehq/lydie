@@ -1,4 +1,5 @@
 import LydieContracts
+import LydieLogic
 import SwiftUI
 
 // The cover, the icon, the title and the first properties of a page.
@@ -88,7 +89,7 @@ private struct PageTitleField: View {
 
 // As tall while an image loads, or cannot be found, as with it: the text below does not move.
 struct PageCover: View {
-    static let height: CGFloat = 160
+    static let height = CGFloat(coverHeight)
     let page: String
     let cover: PageHeadCover
     @Environment(Shell.self) private var shell
@@ -98,15 +99,21 @@ struct PageCover: View {
         ZStack {
             switch cover {
             case .fill(let fill):
-                if fill.fill.hasPrefix("gradient:"), let gradient = CoverFills.gradients[String(fill.fill.dropFirst(9))] {
-                    gradient.color
-                    GradientLayers(layers: gradient.layers)
-                } else { CoverFills.colors[fill.fill] ?? Color(hex: fill.fill) }
+                switch coverFill(fill.fill, colors: CoverFills.colors, gradients: Set(CoverFills.gradients.keys)) {
+                case .color(let color): Color(light: color, dark: color)
+                case .gradient(let name):
+                    if let gradient = CoverFills.gradients[name] {
+                        gradient.color
+                        GradientLayers(layers: gradient.layers)
+                    }
+                // Of a newer version.
+                case nil: Ink.pressed
+                }
             case .image(let image):
                 Ink.pressed
                 switch address {
                 case .url(let url):
-                    AsyncImage(url: url) { loaded in CoverFit(position: image.position / 100) { loaded.resizable() } } placeholder: { Color.clear }
+                    AsyncImage(url: url) { loaded in CoverFit(position: image.position) { loaded.resizable() } } placeholder: { Color.clear }
                 case .missing: Text("Cover not found: \(image.image)").font(.footnote).foregroundStyle(Ink.secondary).lineLimit(1).padding(.horizontal, 20)
                 case .later, nil: Color.clear
                 }
@@ -138,9 +145,8 @@ private struct CoverFit: Layout {
         // A resizable image says its own size when none is proposed.
         let own = image.sizeThatFits(.unspecified)
         guard own.width > 0, own.height > 0 else { return }
-        let scale = max(box.width / own.width, box.height / own.height)
-        let size = CGSize(width: own.width * scale, height: own.height * scale)
-        image.place(at: CGPoint(x: box.minX + (box.width - size.width) / 2, y: box.minY + (box.height - size.height) * position), proposal: .init(size))
+        let place = placeCover(imageWidth: own.width, imageHeight: own.height, boxWidth: box.width, boxHeight: box.height, position: position)
+        image.place(at: CGPoint(x: box.minX + place.left, y: box.minY + place.top), proposal: .init(width: place.width, height: place.height))
     }
 }
 
@@ -182,13 +188,5 @@ private struct GradientLayers: View {
     }
     private func gradient(_ stops: [(UInt32, Double)]) -> Gradient {
         Gradient(stops: stops.map { .init(color: Color(light: $0.0, dark: $0.0), location: $0.1) })
-    }
-}
-
-extension Color {
-    // "#rrggbb".
-    fileprivate init(hex: String) {
-        let value = UInt32(hex.dropFirst(), radix: 16) ?? 0x8888_88
-        self.init(light: value << 8 | 0xff, dark: value << 8 | 0xff)
     }
 }

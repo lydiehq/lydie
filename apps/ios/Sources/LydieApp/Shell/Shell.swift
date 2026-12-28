@@ -1,4 +1,6 @@
 import LydieContracts
+import LydieCore
+import LydieLogic
 import SwiftUI
 import UIKit
 
@@ -6,15 +8,6 @@ import UIKit
 // switch over its Effects is all that calls these.
 @MainActor @Observable
 final class Shell {
-    struct Toast: Equatable, Identifiable {
-        let id = UUID()
-        var style = LydieToastStyle.info
-        var message: String
-        var detail: String?
-        var button: String?
-        var action: (() -> Void)?
-        static func == (a: Toast, b: Toast) -> Bool { a.id == b.id }
-    }
     struct Question: Identifiable {
         let id = UUID()
         let message: String
@@ -34,14 +27,33 @@ final class Shell {
     // What the app was opened for, until Home does it.
     var errand: Arrival?
     // One over the other.
-    var sheets: [SheetRoute] = []
+    var sheets: [SheetRoute] = [] {
+        didSet {
+            guard sheets.count != oldValue.count else { return }
+            // The toast moves to what is on top now. A finger on the one below is not heard of again.
+            changeToasts {
+                if sheets.count > oldValue.count { $0.raise($1) }
+                $0.release($1)
+            }
+        }
+    }
     var question: Question?
     var nameQuestion: NameQuestion?
-    private(set) var toast: Toast?
+    // What was just done, or could not be (LydieLogic, `ToastQueue`).
+    private var toasts = ToastQueue<() -> Void>()
+    @ObservationIgnored private var toastTimer: Task<Void, Never>?
+    @ObservationIgnored private var readerObserver: (any NSObjectProtocol)?
     // The menu of each row on screen (Shell/RowMenus.swift).
     @ObservationIgnored let menus = RowMenus()
 
-    init(source: ScreenSource) { self.source = source }
+    init(source: ScreenSource) {
+        self.source = source
+        toasts.setReader(UIAccessibility.isVoiceOverRunning, CACurrentMediaTimeMs())
+        readerObserver = NotificationCenter.default.addObserver(forName: UIAccessibility.voiceOverStatusDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.changeToasts { $0.setReader(UIAccessibility.isVoiceOverRunning, $1) } }
+        }
+    }
+    deinit { if let readerObserver { NotificationCenter.default.removeObserver(readerObserver) } }
 
     func open(page: String, isNew: Bool = false) {
         sheets = []
@@ -90,15 +102,31 @@ final class Shell {
     }
 
     func say(_ style: LydieToastStyle, _ message: String, detail: String? = nil, button: String? = nil, action: (() -> Void)? = nil) {
-        let next = Toast(style: style, message: message, detail: detail, button: button, action: action)
-        toast = next
+        let kind: ToastKind = switch style {
+        case .error: .error
+        case .success: .success
+        default: .info
+        }
+        changeToasts { $0.show(ToastInput(message: message, detail: detail, kind: kind, button: button, action: action), $1) }
         UIAccessibility.post(notification: .announcement, argument: [message, detail].compactMap { $0 }.joined(separator: ". "))
-        Task {
-            try? await Task.sleep(for: .seconds(button == nil ? 4 : 6))
-            if toast == next { toast = nil }
+    }
+    var toast: Toast<() -> Void>? { toasts.shown }
+    // `thrown`: a finger has taken it off the screen already.
+    func hideToast(_ id: Int, thrown: Bool = false) { changeToasts { $0.dismiss(id, atOnce: thrown, $1) } }
+    // While a finger is on it, its time stands still.
+    func holdToast(_ isHeld: Bool) { changeToasts { if isHeld { $0.hold($1) } else { $0.release($1) } } }
+    // Another workspace opened: it was about the one before.
+    func clearToasts() { changeToasts { $0.clear($1) } }
+
+    private func changeToasts(_ change: (inout ToastQueue<() -> Void>, _ now: Double) -> Void) {
+        change(&toasts, CACurrentMediaTimeMs())
+        toastTimer?.cancel()
+        guard let next = toasts.nextAt else { return }
+        toastTimer = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(max(0, next - CACurrentMediaTimeMs())))
+            if !Task.isCancelled { self?.changeToasts { $0.pass($1) } }
         }
     }
-    func hideToast() { toast = nil }
 
     func feel(_ style: LydieHapticStyle) {
         switch style {

@@ -197,6 +197,72 @@ recording's messages, and then:
    takes as said.
 3. Applies the patches, compares again, and checks that each Effect reached the platform once.
 
+**The web app** is replayed so in headless Chromium (`bun run test:e2e:screens` in apps/web), over the harness's own
+store and gates: its driver and its ports are part of what is looked at. The same suite plays recordings that
+are altered in one place and expects each to be caught.
+
+### What was decided for every platform
+
+Held by these recordings. To change one is a decision and not a fix:
+
+- What is the person's own is said as "You", and an agent's as "…, for you": `comments-yours`, `comments-threads`.
+- A comment or a reply is deleted at once, with Undo: the same two.
+- A move that changes who sees a page asks first, and one that would be refused is refused before that:
+  `home-other-people`, `movePage-sections`, `movePage-slow`.
+- New pages go first where they are made: `home-local`, `home-sections`. No State shows it of a page made inside
+  another; `pages/actions.test.ts` does.
+- A restored page is asked to be opened (`trash-local`, the Effect `openPage`). The web goes there, a phone stays.
+
+## A desktop screen
+
+A design; nothing is built. A desktop does more with the same thing: it selects many, by ranges too, has a keyboard
+focus, edits in place and shows more rows. What is under the pointer stays in the UI, as where a finger is does.
+
+**A second contract that extends the first**, not optional parts of one contract. The driver of the second
+wraps that of the first: it adds State and Actions of its own, hands every other Action on, and changes nothing of
+what the first says. So:
+
+- Every recording of the first is played on the second too, and what the first has in State must come out the same.
+  That holds the two together, and no recording is written twice.
+- The phones' generated types, switches and recordings do not change when a desktop learns something. With
+  optional parts, each new one would be a case every phone passes over, and "null on a phone" would be a rule
+  that nothing checks.
+- What decides (whether a move asks first, where a page may go) stays below both, in `pages/`. Only what a set of
+  pages adds to it is new there: `checkMove` takes a list already.
+
+Selection and focus are State, not the UI's: which pages an Action is about, and what is selected when a page
+goes, are decisions, and an agent or a test asks them of the driver. Wider windows need no contract: `showItems` says what
+is on screen, and a port says how many rows beyond it are kept.
+
+`home` as an example:
+
+```ts
+export const HomeDeskState = HomeState.extend({
+  focus: maybe(z.string()), // the page the keys act on
+  selected: z.array(z.string()), // in the order they are drawn
+  editing: maybe(z.object({ page: z.string(), title: z.string() })), // renamed in place
+  actions: z.array(PageAction), // what can be done with all that are selected
+});
+export const HomeDeskAction = z.discriminatedUnion("type", [
+  ...HomeAction.options,
+  act("moveFocus", { by: StepBy, extend: z.boolean() }), // with Shift the range grows
+  act("select", { page: z.string(), how: z.enum(["only", "toggle", "range"]) }),
+  act("clearSelection", {}),
+  act("dropPages", { section: z.string(), parent: maybe(z.string()), before: maybe(z.string()) }),
+  act("chooseForSelected", { action: z.string() }),
+  act("startRename", { page: z.string() }),
+  act("rename", { title: maybe(z.string()) }), // null: called off
+]);
+export const HomeDeskEffect = z.discriminatedUnion("type", [
+  ...HomeEffect.options,
+  act("reveal", { page: z.string() }), // the focus went off screen
+]);
+export const homeDeskScreen = (ports: HomePorts) => extendScreen(homeScreen(ports), desk);
+```
+
+To settle when it is built: a page that leaves the tree leaves the selection too, and `dropPage` of a selected
+page stays about that one page, since that is what the first contract says it is.
+
 ## A new screen
 
 Write down what the present one shows and does as schemas, with its sheets, and then as scripts: each

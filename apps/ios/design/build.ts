@@ -104,9 +104,9 @@ ${Object.entries(iconInk)
 }
 
 enum CoverFills {
-    static let colors: [String: Color] = [
+    static let colors: [String: UInt32] = [
 ${Object.entries(covers.colors)
-  .map(([name, hex]) => `        ${text(name)}: ${color([hex, hex])},`)
+  .map(([name, hex]) => `        ${text(name)}: ${number(hex)},`)
   .join("\n")}
     ]
     static let gradients: [String: (color: Color, layers: [CoverGradient])] = [

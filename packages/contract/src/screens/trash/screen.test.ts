@@ -21,7 +21,6 @@ function setup({ hosted = false, level = "full_access" } = {}) {
   let rows: LiveRows<TrashItem> = { data: [], isLoading: true, error: undefined };
   const listeners = new Set<() => void>();
   const executed: string[] = [];
-  const restored: string[] = [];
   let failure: Error | null = null;
   const ports = {
     workspaceId: "w1",
@@ -42,7 +41,6 @@ function setup({ hosted = false, level = "full_access" } = {}) {
         return () => listeners.delete(listener);
       },
     },
-    onRestored: ({ id }: TrashItem) => void restored.push(id),
   } as unknown as TrashPorts;
   const tell = (next: Partial<LiveRows<TrashItem>>) => {
     rows = { ...rows, isLoading: false, ...next };
@@ -52,7 +50,6 @@ function setup({ hosted = false, level = "full_access" } = {}) {
     ports,
     tell,
     executed,
-    restored,
     listeners,
     fail: (error: Error) => (failure = error),
   };
@@ -96,8 +93,8 @@ test("what is followed in a hosted workspace is held to each page's access", asy
   expect(screen.state.entries[0]).toMatchObject({ canRestore: true, canDelete: false });
 });
 
-test("only an entry that did come back is said to be restored", async () => {
-  const { ports, tell, restored, fail } = setup();
+test("only a page that did come back is gone to", async () => {
+  const { ports, tell, fail } = setup();
   tell({ data: [item("a"), item("b")] });
   const screen = trashScreen(ports);
   const effects: TrashEffect[] = [];
@@ -105,10 +102,9 @@ test("only an entry that did come back is said to be restored", async () => {
   screen.subscribe(() => {});
   screen.dispatch({ type: "restore", entry: "document:a" });
   await settled();
-  expect(restored).toEqual(["a"]);
+  expect(effects.splice(0)).toEqual([{ type: "openPage", page: "a" }]);
   fail(new Error("The disk is full"));
   screen.dispatch({ type: "restore", entry: "document:b" });
   await settled();
-  expect(restored).toEqual(["a"]);
   expect(effects).toMatchObject([{ type: "toast", detail: "The disk is full" }]);
 });

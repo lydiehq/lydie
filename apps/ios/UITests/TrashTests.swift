@@ -54,7 +54,7 @@ private struct TrashReading: Reading {
             if let detail = ask.detail { hand.wants(hand.app.alerts.staticTexts[detail], "what the question says") }
             hand.wants(hand.app.alerts.buttons[ask.confirm], ask.confirm)
         case .toast(let toast): hand.showsToast(toast.message, toast.detail)
-        case .unknown: break
+        case .openPage, .unknown: break
         }
     }
 

@@ -45,7 +45,9 @@ const languages = {
     actions: (text: string) => all(text, /\btype: "(\w+)"/g),
     effects: (text: string) =>
       [...text.matchAll(/switch \(effect\.type\)/g)].flatMap((found) =>
-        all(block(text, found.index), /case "(\w+)":/g).map((name) => [name, "does"] as const),
+        [...block(text, found.index).matchAll(/case "(\w+)":(\s*return;)?/g)].map(
+          ([, name, passes]) => [name!, passes ? "passes over" : "does"] as const,
+        ),
       ),
     // The switch ends in a call that takes `never`: the compiler knows of a case that is missing.
     isExhaustive: (text: string) => /default:\s*(return )?unhandled\(effect(\.type)?\)/.test(text),

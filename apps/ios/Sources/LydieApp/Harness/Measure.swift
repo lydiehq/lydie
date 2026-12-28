@@ -38,6 +38,13 @@ enum Measure {
         held = opened
     }
 
+    // Fast, down and up again without end, for `sample` from outside.
+    static func scrollOn(_ app: AppModel, _ seeded: SeededPages) async {
+        show(app, seeded, view: "table")
+        try? await Task.sleep(for: .seconds(3))
+        while !Task.isCancelled { _ = await scroll(speed: 6_000, seconds: 12) }
+    }
+
     static func run(_ app: AppModel, _ seeded: SeededPages) async {
         var result: [String: Any] = [:]
         do {
@@ -61,7 +68,9 @@ enum Measure {
             result["toFirstRowsDrawnMs"] = CACurrentMediaTimeMs() - start
             result["messages"] = spread(demo.times)
             try await Task.sleep(for: .seconds(1))
-            for (name, speed) in [("slow", 1_500.0), ("fast", 6_000.0)] { result["scroll \(name)"] = await scroll(speed: speed, seconds: 8) }
+            for (name, speed) in [("slow", 1_500.0), ("fast", 6_000.0)] {
+                result["scroll \(name)"] = await scroll(speed: speed, seconds: 8)
+            }
             result["footprintAfterMb"] = footprint()
             for view in ["board", "calendar"] {
                 guard let id = seeded.views[view] else { continue }

@@ -125,10 +125,19 @@ public enum TrashAction: Codable, Equatable, Sendable {
 }
 
 public enum TrashEffect: Codable, Equatable, Sendable {
+    case openPage(OpenPage)
     case confirm(Confirm)
     case toast(Toast)
     /// One this build does not know.
     case unknown(String)
+
+    public struct OpenPage: Codable, Equatable, Sendable {
+        public var page: String
+
+        public init(page: String) {
+            self.page = page
+        }
+    }
 
     public struct Confirm: Codable, Equatable, Sendable {
         public var ask: String
@@ -164,6 +173,7 @@ public enum TrashEffect: Codable, Equatable, Sendable {
     public init(from decoder: Decoder) throws {
         let value = try decoder.container(keyedBy: Tag.self).decode(String.self, forKey: .type)
         switch value {
+        case "openPage": self = .openPage(try OpenPage(from: decoder))
         case "confirm": self = .confirm(try Confirm(from: decoder))
         case "toast": self = .toast(try Toast(from: decoder))
         default: self = .unknown(value)
@@ -173,6 +183,9 @@ public enum TrashEffect: Codable, Equatable, Sendable {
     public func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: Tag.self)
         switch self {
+        case .openPage(let held):
+            try container.encode("openPage", forKey: .type)
+            try held.encode(to: encoder)
         case .confirm(let held):
             try container.encode("confirm", forKey: .type)
             try held.encode(to: encoder)

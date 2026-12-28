@@ -102,7 +102,9 @@
      {
       "id": "00000000-0000-7000-8000-00000000010d",
       "by": "Ben",
+      "author": "u2",
       "when": "Dec 1",
+      "at": "2026-12-01T08:00:00Z",
       "text": "Done?",
       "canDelete": true,
       "open": true,
@@ -136,7 +138,9 @@
        {
         "id": "00000000-0000-7000-8000-00000000010d",
         "by": "Ben",
+        "author": "u2",
         "when": "Dec 1",
+        "at": "2026-12-01T08:00:00Z",
         "text": "Done?",
         "canDelete": true,
         "open": true,
