@@ -26,6 +26,9 @@ export type CommentsView = {
   current: string | null;
   // Threads whose passage is not in the page any more.
   unplaced: readonly string[];
+  // What was typed and not sent, by its thread; "" is for a new one. A view that keeps it gives it back to the
+  // next sheet of the page.
+  typed?: Readonly<Record<string, string>>;
 };
 
 export type CommentsPorts = Pick<PagePorts, "reads" | "writer" | "hosted"> &
@@ -50,11 +53,14 @@ export function commentsScreen(
   const { reads, writer, hosted, context, view } = ports;
   return createScreen<CommentsState, CommentsAction, CommentsEffect>(({ send, changed }) => {
     const asker = createAsker(reads, changed);
-    const typed = new Map<string, string>();
+    const typed = new Map(Object.entries(view.getSnapshot().typed ?? {}));
     const sending = new Set<string>();
+    // Nothing was typed there since.
+    const sent = new Set<string>();
     // Deleted here, and offered to bring back.
     const deleted = new Set<string>();
     let showsResolved = false;
+    let isOpen = false;
 
     const threads = () => pageThreads(hosted ? asker.ask("threads", { page: id }).data : []);
     const accessNow = (): ThreadAccess => {
@@ -135,7 +141,17 @@ export function commentsScreen(
             )
           : writer.execute("thread.reply", { threadId: key, body });
       Promise.resolve(saved)
-        .then(() => void typed.delete(key), failed(send, "The comment could not be saved"))
+        .then(
+          () => {
+            typed.delete(key);
+            sent.add(key);
+          },
+          (error: unknown) => {
+            failed(send, "The comment could not be saved")(error);
+            // The sheet has closed meanwhile, and left out what was on its way.
+            if (!isOpen) view.set({ typed: { ...view.getSnapshot().typed, [key]: body } });
+          },
+        )
         .finally(() => {
           sending.delete(key);
           changed();
@@ -187,6 +203,7 @@ export function commentsScreen(
           case "typeComment":
             if (!mayWrite(action.thread ?? NEW)) return;
             typed.set(action.thread ?? NEW, action.text);
+            sent.delete(action.thread ?? NEW);
             changed();
             return;
           case "sendComment":
@@ -231,13 +248,25 @@ export function commentsScreen(
         }
       },
       connect() {
+        isOpen = true;
         asker.follow();
         const offs = [context.subscribe(changed), view.subscribe(changed)];
         view.set({ current: asked ?? null });
         return () => {
           for (const off of offs) off();
           asker.leave();
-          view.set({ current: null, draft: null });
+          isOpen = false;
+          // Only what was written in here: the page can have another sheet.
+          const { draft, typed: kept } = view.getSnapshot();
+          const left = Object.entries({ ...kept, ...Object.fromEntries(typed) }).filter(
+            ([key, text]) => text.trim() !== "" && !sending.has(key) && !sent.has(key),
+          );
+          // The passage goes with what was typed about it.
+          view.set({
+            current: null,
+            draft: left.some(([key]) => key === NEW) ? draft : null,
+            typed: Object.fromEntries(left),
+          });
         };
       },
     };

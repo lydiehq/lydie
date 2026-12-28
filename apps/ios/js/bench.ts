@@ -244,6 +244,10 @@ addCalls({
       markdown: body?.markdown ?? "",
     };
   },
+  async writeElsewhere({ page, markdown }: { page: string; markdown: string }) {
+    await openedCore().runtime.execute("doc.updateBody", { id: page, markdown });
+    return null;
+  },
   async readBody({ page }: { page: string }) {
     const { body } = await openedCore().runtime.execute("doc.get", {
       id: page,

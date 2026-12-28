@@ -51,6 +51,8 @@ final class PageText {
     enum Panel { case insert, block }
 
     private(set) var state = TextState()
+    // Why it takes no more typing: it could not be saved.
+    private(set) var trouble: String?
     private(set) var format = TextFormat()
     private(set) var isEditing = false
     private(set) var suggestions: Suggestions?
@@ -136,9 +138,12 @@ final class PageText {
         }
     }
 
+    // Never where nothing would take what is typed: after the core has let go of it, or the engine of us.
+    private var mayEdit: Bool { state.editable && trouble == nil && Self.open[number] === self }
+
     private func take(_ next: TextState) {
         state = next
-        editor.isEditable = next.editable
+        editor.isEditable = mayEdit
         editor.onPasteImages = next.takesPhotos ? { [weak self] in self?.pasteImages?($0) } : nil
         editor.onComment = !next.canComment ? nil : { [weak self] quote in
             guard let self, let data = try? JSONSerialization.data(withJSONObject: quote.any), let draft = try? JSONDecoder().decode(JSONValue.self, from: data) else { return }
@@ -159,7 +164,7 @@ final class PageText {
         editor.opensInSteps = true
         editor.imageScope = page
         editor.placeholder = Self.placeholder
-        editor.isEditable = state.editable
+        editor.isEditable = mayEdit
         editor.textView.backgroundColor = .clear
         editor.onChange = { [weak self] in self?.follow() }
         editor.onDocumentChange = { [weak self] in self?.changed() }
@@ -280,7 +285,10 @@ final class PageText {
         if !isDirty { dirtySince = now }
         isDirty = true
         timer?.invalidate()
-        timer = Timer.scheduledTimer(withTimeInterval: min(0.4, max(0, dirtySince + 1 - now)), repeats: false) { [weak self] _ in MainActor.assumeIsolated { self?.report() } }
+        let next = Timer(timeInterval: min(0.4, max(0, dirtySince + 1 - now)), repeats: false) { [weak self] _ in MainActor.assumeIsolated { self?.report() } }
+        // Also while a finger scrolls, when the default mode stands still.
+        RunLoop.main.add(next, forMode: .common)
+        timer = next
     }
     private func report() {
         guard let changes = changes() else { return }
@@ -315,13 +323,39 @@ final class PageText {
         guard !isHosted else { return nil }
         editor.flush()
         guard isDirty else { return nil }
-        guard let changes = editor.engine.changes() else {
-            failed?("The editor could not say what changed: \(editor.engine.failure ?? "unknown")")
+        #if DEBUG || HARNESS
+        let said = Self.breaks == nil ? editor.engine.changes() : nil
+        #else
+        let said = editor.engine.changes()
+        #endif
+        if let said {
+            isDirty = false
+            return said
+        }
+        guard document() != nil else {
+            if trouble == nil {
+                trouble = "What you wrote last could not be saved. Copy it, then go back and open the page again."
+                editor.isEditable = false
+                failed?("The editor stopped working: \(editor.engine.failure ?? "unknown")")
+            }
             return nil
         }
+        // The core asks for all of it where the changes do not fit, as these never do (plume-session.ts).
         isDirty = false
-        return changes
+        return #"{"replacements":[],"count":-1}"#
     }
+
+    private func document() -> String? {
+        #if DEBUG || HARNESS
+        if Self.breaks == .everything { return nil }
+        #endif
+        return editor.engine.document()
+    }
+    #if DEBUG || HARNESS
+    // An engine that fails, for the tests.
+    enum Broken { case changes, everything }
+    static var breaks: Broken?
+    #endif
 
     static func provide(to core: Core) {
         for name in ["load", "flush", "document", "close", "yjs", "embed", "comments"] {
@@ -339,12 +373,12 @@ final class PageText {
         case "load":
             // What is being typed wins.
             let changes = changes()
-            guard changes == nil, editor.textView.markedTextRange == nil else { return ["loaded": false, "changes": changes ?? NSNull()] as [String: Any] }
+            guard changes == nil, !isDirty, editor.textView.markedTextRange == nil else { return ["loaded": false, "changes": changes ?? NSNull()] as [String: Any] }
             editor.load(json: input["json"] as? String)
             hasBeenUsed = true
             return ["loaded": true, "changes": NSNull()] as [String: Any]
         case "flush": return changes() ?? NSNull()
-        case "document": return editor.engine.document() ?? NSNull()
+        case "document": return document() ?? NSNull()
         // Photos that are stored now. False: the page no longer takes them.
         case "embed": return editor.isEditable && editor.command("insertEmbeds", args: ["targets": input["targets"] ?? []])
         case "comments":
@@ -357,6 +391,8 @@ final class PageText {
             observers.forEach(NotificationCenter.default.removeObserver)
             observers = []
             Self.open[number] = nil
+            // Its screen can still be there, when the workspace could not be left.
+            editor.isEditable = false
             return NSNull()
         default: return try shared(input["call"] as? String ?? "", input["replica"] as? Int ?? 0, input)
         }

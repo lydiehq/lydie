@@ -32,14 +32,35 @@ private func window() -> UIWindow {
 }
 
 @MainActor
-private final class WebSignIn: NSObject, ASWebAuthenticationPresentationContextProviding {
+final class WebSignIn: NSObject, ASWebAuthenticationPresentationContextProviding {
+    private var done: CheckedContinuation<URL?, Never>?
+    // The server takes a sign-in's return for ten minutes (PROVIDER_SIGN_IN_TTL_MS): after that waiting is for nothing.
+    private let lasts: Duration
+    private let start: (ASWebAuthenticationSession) -> Bool
+
+    init(lasts: Duration = .seconds(600), start: @escaping (ASWebAuthenticationSession) -> Bool = { $0.start() }) { (self.lasts, self.start) = (lasts, start) }
+
     // Nil: closed by the person, or it could not be shown. The core says which attempt it was.
     func run(_ url: URL, scheme: String) async -> URL? {
-        await withCheckedContinuation { done in
-            let session = ASWebAuthenticationSession(url: url, callback: .customScheme(scheme)) { url, _ in done.resume(returning: url) }
-            session.presentationContextProvider = self
-            session.start()
+        let session = ASWebAuthenticationSession(url: url, callback: .customScheme(scheme)) { url, _ in
+            DispatchQueue.main.async { MainActor.assumeIsolated { self.end(url) } }
         }
+        session.presentationContextProvider = self
+        let limit = Task {
+            guard (try? await Task.sleep(for: lasts)) != nil else { return }
+            session.cancel()
+            end(nil)
+        }
+        defer { limit.cancel() }
+        return await withCheckedContinuation { continuation in
+            done = continuation
+            // It does not call back when it could not begin.
+            if !start(session) { end(nil) }
+        }
+    }
+    private func end(_ url: URL?) {
+        done?.resume(returning: url)
+        done = nil
     }
     func presentationAnchor(for _: ASWebAuthenticationSession) -> ASPresentationAnchor { window() }
 }

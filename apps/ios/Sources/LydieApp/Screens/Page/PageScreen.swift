@@ -113,7 +113,7 @@ private struct TextNotes: View {
     var body: some View {
         let state = text.state
         VStack(alignment: .leading, spacing: 12) {
-            if let line = state.line { Text(line).font(.subheadline).foregroundStyle(Ink.secondary).accessibilityIdentifier("line") }
+            if let line = text.trouble ?? state.line { Text(line).font(.subheadline).foregroundStyle(Ink.secondary).accessibilityIdentifier("line") }
             if state.comments > 0 {
                 Button(state.comments == 1 ? "1 comment" : "\(state.comments) comments") { text.openComments?(nil) }
                     .font(.subheadline).foregroundStyle(Ink.secondary).buttonStyle(.plain).accessibilityIdentifier("comments")

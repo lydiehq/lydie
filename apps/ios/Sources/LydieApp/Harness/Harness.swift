@@ -11,9 +11,10 @@ import SwiftUI
 //   -migration           an install over the React Native app (HostTests.swift)
 //   -wiring              shared things, visits, the widgets (HostTests.swift)
 //   -leaving <address>   nothing of an account stays (SafetyTests.swift, as the next two)
+//   -saving <address>    no page takes typing it cannot save
 //   -comments <address>  a page's text and its sheet of comments
 //   -kill write <folder>, -kill read <folder> <ms>   what is typed outlives the app's end; verify.ts ends it
-//   -kill now <folder> <ms>, -kill lost <folder>   the same where the app ends itself in the middle of a word
+//   -kill now <folder> <ms> [scroll], -kill lost <folder>   the same where the app ends itself in the middle of a word
 //   -photos              a page of 40 photos of 12 megapixels
 //   -speed               the core's own measures on this device (Measure.swift)
 //   -measure             launch, a collection of 2,000 rows (Measure.swift)
@@ -48,6 +49,10 @@ enum Harness {
             let server = arguments[at + 1]
             return AnyView(TestedApp { await SafetyTests.leaving(server, show: $0) })
         }
+        if let at = arguments.firstIndex(of: "-saving") {
+            let server = arguments[at + 1]
+            return AnyView(TestedApp { await SafetyTests.saving(server, show: $0) })
+        }
         if let at = arguments.firstIndex(of: "-comments") {
             let server = arguments[at + 1]
             return AnyView(TestedApp { await SafetyTests.comments(server, show: $0) })
@@ -62,7 +67,7 @@ enum Harness {
                 switch what {
                 case "write": await SafetyTests.type(in: folder, app)
                 case "read": await SafetyTests.readTyped(in: folder, after: ms, app)
-                case "now": await SafetyTests.typeUntilKilled(in: folder, after: Double(ms), app)
+                case "now": await SafetyTests.typeUntilKilled(in: folder, after: Double(ms), scrolls: arguments.last == "scroll" ? 1_400 : 0, app)
                 default: await SafetyTests.readLost(in: folder, app)
                 }
             })

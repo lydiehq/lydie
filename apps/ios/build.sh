@@ -58,7 +58,7 @@ expand Info.plist >"$APP/Info.plist"
 xcrun actool Assets.xcassets --compile "$APP" --platform iphonesimulator --target-device iphone --target-device ipad \
   --minimum-deployment-target 18.0 --app-icon AppIcon --output-partial-info-plist $BUILD/icon.plist >$BUILD/actool.log
 plutil -insert MinimumOSVersion -string 18.0 "$APP/Info.plist"
-plutil -insert UIDeviceFamily -json '[1,2]' "$APP/Info.plist"
+plutil -insert UIDeviceFamily -json '[1]' "$APP/Info.plist"
 /usr/libexec/PlistBuddy -c "Merge $BUILD/icon.plist" "$APP/Info.plist"
 cp -R "$BUILD/swift/out/Products/$PRODUCTS-iphonesimulator/powersync-sqlite-core.framework" "$APP/Frameworks/"
 codesign --force --sign - "$APP/Frameworks/powersync-sqlite-core.framework" >/dev/null 2>&1

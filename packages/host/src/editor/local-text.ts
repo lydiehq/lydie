@@ -21,6 +21,8 @@ export type LocalTextState = {
   shown: boolean;
   // The first kind of block the view cannot draw: the page is only to be read.
   undrawn: string | null;
+  // Why what was typed last is only in memory. It is written as soon as that goes.
+  unsaved: string | null;
 };
 
 export type LocalText = {
@@ -36,17 +38,28 @@ type Shared = Pick<Core, "store" | "runtime" | "live" | "hosted">;
 // Bodies whose write failed, by page, while the app runs: they are written again at the next occasion, and
 // shown when the page is opened again.
 const unwritten = new Map<string, string>();
+const RETRY_MS = 3_000;
+const MOST_RETRY_MS = 30_000;
 
 export function openLocalText(
   core: Shared,
   pageId: string,
   view: LocalView,
-  options: { onChange(): void; onError(message: string): void },
+  options: {
+    onChange(): void;
+    // Once for each time that nothing could be saved, not for each try.
+    onError(message: string): void;
+    // Until the first try again.
+    retryMs?: number;
+  },
 ): LocalText {
   const session = createPlumeSession();
   const entry = core.live.get(queries.getDoc(pageId));
-  let state: LocalTextState = { shown: false, undrawn: null };
+  let state: LocalTextState = { shown: false, undrawn: null, unsaved: null };
   let isOver = false;
+  let retry: ReturnType<typeof setTimeout> | undefined;
+  let wait = options.retryMs ?? RETRY_MS;
+  let triesAfter = 20;
   // Everything that reads the view or writes the body, one after the other.
   let queue = Promise.resolve();
   const then = (work: () => Promise<void>) =>
@@ -56,9 +69,34 @@ export function openLocalText(
 
   async function write() {
     const markdown = unwritten.get(pageId);
-    if (markdown === undefined) return;
-    await saveBody(core as Core, pageId, markdown);
+    if (markdown === undefined) return told(null);
+    try {
+      await saveBody(core as Core, pageId, markdown);
+    } catch (error) {
+      const isKnown = state.unsaved !== null;
+      told(error instanceof Error ? error.message : String(error));
+      retryLater();
+      if (!isKnown) throw error;
+      return;
+    }
     if (unwritten.get(pageId) === markdown) unwritten.delete(pageId);
+    told(null);
+  }
+  function told(unsaved: string | null) {
+    if (!unsaved) {
+      clearTimeout(retry);
+      wait = options.retryMs ?? RETRY_MS;
+    }
+    if (state.unsaved === unsaved) return;
+    state = { ...state, unsaved };
+    options.onChange();
+  }
+  function retryLater() {
+    clearTimeout(retry);
+    // A page that is gone is not tried for ever: its workspace may be too.
+    if (isOver && --triesAfter < 0) return;
+    retry = setTimeout(() => void then(write), wait);
+    wait = Math.min(wait * 2, MOST_RETRY_MS);
   }
   async function saved(result: { saved: Saved } | { error: string }) {
     if ("error" in result) throw new Error(result.error);
@@ -88,7 +126,7 @@ export function openLocalText(
       return;
     }
     session.opened(pageId, markdown);
-    state = { shown: true, undrawn };
+    state = { ...state, shown: true, undrawn };
     options.onChange();
     const kept = session.kept(pageId);
     if (kept) await saved(saveDocument(session, kept));

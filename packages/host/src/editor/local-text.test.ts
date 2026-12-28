@@ -69,7 +69,8 @@ function view() {
       return { loaded: true, changes: null };
     },
     flush: async () => changes(),
-    document: async () => null,
+    whole: () => JSON.stringify(engine!.state.doc.toJSON()),
+    document: async (): Promise<string | null> => null,
     async close() {
       this.isClosed = true;
     },
@@ -82,6 +83,7 @@ function open(at: Awaited<ReturnType<typeof phone>>) {
   const text = openLocalText(at.core as never, at.id, shown, {
     onChange() {},
     onError: (message) => errors.push(message),
+    retryMs: 5,
   });
   return { shown, text, errors };
 }
@@ -115,6 +117,41 @@ test("a body that could not be written is written later, and shown when the page
   await until(() => again.text.state().shown);
   expect(again.shown.text()).toBe("Hello there");
   await again.text.leaves("removed");
+  expect(await at.stored()).toBe("Hello there\n");
+});
+
+test("what could not be written is said once, and written by itself as soon as it can be", async () => {
+  const at = await phone("Hello\n");
+  const { runtime } = at.core;
+  const { shown, text, errors } = open(at);
+  await until(() => text.state().shown);
+  const full = async () => Promise.reject(new Error("The disk is full"));
+  at.core.runtime = { ...runtime, execute: full } as never;
+  shown.type(" there");
+  text.changed((await shown.flush())!);
+  await until(() => text.state().unsaved === "The disk is full");
+  shown.type(", you");
+  text.changed((await shown.flush())!);
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  expect(errors).toEqual(["The disk is full"]);
+  expect(await at.stored()).toBe("Hello\n");
+
+  at.core.runtime = runtime;
+  await until(() => text.state().unsaved === null);
+  expect(await at.stored()).toBe("Hello there, you\n");
+  await text.leaves("removed");
+});
+
+test("a view that cannot say what changed is asked for all of its document", async () => {
+  const at = await phone("Hello\n");
+  const { shown, text, errors } = open(at);
+  await until(() => text.state().shown);
+  shown.type(" there");
+  shown.document = async () => shown.whole();
+  // As the iPhone app says it (PageText.swift).
+  text.changed('{"replacements":[],"count":-1}');
+  await until(async () => (await at.stored()) !== "Hello\n" || errors.length > 0);
+  expect(errors).toEqual([]);
   expect(await at.stored()).toBe("Hello there\n");
 });
 

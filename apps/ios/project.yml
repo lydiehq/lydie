@@ -12,7 +12,8 @@ settings:
     # Goes up with each upload; the React Native app's last was 6.
     CURRENT_PROJECT_VERSION: "7"
     SWIFT_VERSION: "5.0"
-    TARGETED_DEVICE_FAMILY: "1,2"
+    # The iPhone: nobody has looked at it on an iPad yet ("1,2").
+    TARGETED_DEVICE_FAMILY: "1"
     GENERATE_INFOPLIST_FILE: "NO"
     # The scripts below read the repository.
     ENABLE_USER_SCRIPT_SANDBOXING: "NO"

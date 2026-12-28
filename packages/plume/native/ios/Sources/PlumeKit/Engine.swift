@@ -21,6 +21,7 @@ public final class Engine {
     // Whether the engine takes edits. A shared page can stop doing so with any answer.
     public private(set) var takesEdits = false
     public var onShared: ((SharedOutput) -> Void)?
+    private var code: String?
     private var reason: String?
     // The answer to a call of the app's, while it is made.
     private var asked: SharedOutput?
@@ -88,6 +89,7 @@ public final class Engine {
         config["mac"] = true
         isOpen = false
         takesEdits = config["editable"] as? Bool ?? true
+        code = nil
         reason = nil
         let object: [String: Any], output: SharedOutput
         do { (object, output) = try ask("openYjs", [string(config)]) } catch {
@@ -161,8 +163,9 @@ public final class Engine {
 
     private func heard(_ object: [String: Any]) {
         guard let output = SharedOutput(object) else { return }
-        let changed = output.editable != takesEdits || output.reason != reason
+        let changed = output.editable != takesEdits || output.code != code || output.reason != reason
         takesEdits = output.editable
+        code = output.code
         reason = output.reason
         if isAsked { asked = output } else if changed || !output.yjs.isEmpty || !output.awareness.isEmpty { onShared?(output) }
     }
@@ -320,7 +323,8 @@ public struct SharedOutput {
     // This person's presence when it changed, as a base64 awareness update.
     public let awareness: [String]
     public let editable: Bool
-    // What the schema has no place for, which makes the page read-only.
+    // Why a page that was opened to be edited is read-only: for a program (SPEC.md) and in words.
+    public let code: String?
     public let reason: String?
     // An update came that builds on one this side never got.
     public let gap: Bool
@@ -330,11 +334,12 @@ public struct SharedOutput {
         self.yjs = yjs
         awareness = object["awareness"] as? [String] ?? []
         editable = object["editable"] as? Bool ?? false
+        code = object["code"] as? String
         reason = object["reason"] as? String
         gap = object["gap"] as? Bool ?? false
     }
 
     public var json: [String: Any] {
-        ["yjs": yjs, "awareness": awareness, "editable": editable, "reason": reason ?? NSNull(), "gap": gap]
+        ["yjs": yjs, "awareness": awareness, "editable": editable, "code": code ?? NSNull(), "reason": reason ?? NSNull(), "gap": gap]
     }
 }

@@ -82,6 +82,14 @@ the write. It is saved at once as the app becomes inactive (before the backgroun
 Center), when the text loses the keyboard, and when the page slides away, is covered or closes. The React Native app
 waited for the pause of 0.4 s without a limit.
 
+A body that could not be written (a full disk) is kept in memory, said over the text, and tried again after 3 s and
+then ever later, up to 30 s, until it is written; typing goes on, since a page that stops taking it saves no more
+(`packages/host/src/editor/local-text.ts`). An app that is ended before that loses it. What is typed in a comment is
+kept by its page until it is sent, the account leaves or the app ends.
+
+A link or a widget (`Arrival`) closes every sheet. A comment is kept; a property, a date and a time are written as
+their field goes; choices are written as they are picked. What is typed in a sign-in, a search or a view's filter goes.
+
 ## Checks
 
 What no recording shows: `./verify.sh --host`. Each is a launch argument (`Harness/HostTests.swift`,
@@ -96,11 +104,16 @@ What no recording shows: `./verify.sh --host`. Each is a launch argument (`Harne
 - `-comments`: a page's text and its sheet of comments tell each other what they must: a comment is marked where its
   quote is, a tap opens its thread, the sheet says which passage is gone, "Comment" begins one about what is selected,
   and the Undo of a deleted one works after the sheet has closed.
+- `-saving`: no page takes typing it cannot save. An editor that cannot say what changed is saved whole; one that can
+  say nothing keeps its text on screen, takes no more and says why; a workspace opens though the keychain takes
+  nothing, and the page of the one before takes no more; a property that is being typed is written when a link closes
+  its sheet; a web sign-in whose sheet cannot open, or never answers, ends.
 - `-kill`, driven by `verify.ts`, for the rule under "The page's text". Fifteen times a title, a property and words in
   the text are typed in turn, the app is left (Settings opens) and ended 0, 50, 100, 250 or 500 ms later: every value
-  typed before it was left must be there. At 0 ms the last one may be missing, never an older one. Then thirty times
+  typed before it was left must be there. Ended within 100 ms the app may not have heard yet that it was left, and is
+  held to the rule for that: nothing from more than 1250 ms before is missing. Then thirty times
   letters are typed without a pause and the app ends itself (SIGKILL) right after one in the middle of a word, each
-  time at another place in the second between two saves: what is stored is the text up to some letter, and no letter
+  time at another place in the second between two saves, and ten times more after a finger has scrolled for 1.4 s: what is stored is the text up to some letter, and no letter
   is missing that was typed more than 1250 ms before.
 - `-photos`: a page of 40 JPEGs of 4032 x 3024, scrolled to its end and back. `phys_footprint` is never over 200 MB,
   and under 120 MB five seconds after the page closed. A simulator ends no app for its memory, so the number is the

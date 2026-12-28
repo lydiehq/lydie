@@ -144,6 +144,8 @@ enum SafetyTests {
             sheet?.perform = { [weak sheet] effect in
                 if case .deleted(let deleted) = effect, let sheet { let held = sheet.holding; undo = { held(.undoDelete(.init(comment: deleted.comment))) } }
             }
+            sheet?.dispatch(.typeComment(.init(text: "Half a comment")))
+            _ = await wait { sheet?.state?.compose?.text == "Half a comment" }
             _ = await wait { sheet?.state?.threads.first { $0.id == made.here }?.canDelete == true }
             sheet?.dispatch(.deleteComment(.init(comment: made.here)))
             let isDeleted = await wait { marks().isEmpty && undo != nil }
@@ -164,10 +166,107 @@ enum SafetyTests {
             let new = Opened<Comments>(app, open: .object(["page": .string(page)]))
             let isDraft = await wait { new.state?.passage == "image" }
             check("about what was selected", isDraft, new.state?.passage ?? "no passage")
+            check("with what was typed there before the sheet closed", new.state?.compose?.text == "Half a comment", new.state?.compose?.text ?? "no field")
             await app.core.stop()
         } catch { check("the test ran to its end", false, "\(error)") }
         try? FileManager.default.removeItem(at: root)
         HostTests.finish(checks)
+    }
+
+    // MARK: -saving <address of packages/host/test/account-server.ts>
+
+    // A keychain that takes nothing more.
+    private final class FullSecrets: SecretStore, @unchecked Sendable {
+        private let held = MemorySecrets()
+        private let lock = NSLock()
+        private var isFull = false
+        func fill() { lock.withLock { isFull = true } }
+        func get(_ key: String) throws -> String? { held.get(key) }
+        func set(_ key: String, _ value: String) throws {
+            if lock.withLock({ isFull }) { throw CoreError(message: "The keychain takes nothing") }
+            held.set(key, value)
+        }
+        func delete(_ key: String) throws { held.delete(key) }
+    }
+
+    // That no page takes typing it cannot save, and nothing half done goes with what closes over it.
+    static func saving(_ server: String, show: (AppModel) -> Void) async {
+        var checks: Checks = []
+        func check(_ name: String, _ ok: Bool, _ detail: @autoclosure () -> String) { checks.append((name, ok ? nil : detail())) }
+        let root = URL.temporaryDirectory.appending(path: "saving-\(UUID().uuidString)")
+        defer { PageText.breaks = nil }
+        do {
+            let secrets = FullSecrets()
+            let app = AppModel(core: Core(script: Scripts.bench, folders: try Folders.inside(root), secrets: secrets), setup: .init(apiUrl: server, isDevelopment: true))
+            show(app)
+            _ = await wait { app.workspace?.kind == .open }
+            struct Made: Decodable { let page: String, property: String }
+            struct Stored: Decodable { let title: String, property: String?, markdown: String }
+            let made = try await app.core.call("pageToType", JSONValue.null, as: Made.self)
+            func stored() async throws -> Stored { try await app.core.call("readTyped", ["page": made.page, "property": made.property], as: Stored.self) }
+            func type(_ words: String) {
+                guard let view = text() else { return }
+                view.selectedRange = NSRange(location: view.textStorage.length, length: 0)
+                view.insertText(words)
+            }
+            app.shell.path = [.page(id: made.page, isNew: false)]
+            _ = await wait { text()?.text.contains("First line") == true }
+            guard let shown = PageText.shown(made.page) else { throw CoreError(message: "the page has no text") }
+
+            _ = await wait { shown.editor.isEditable }
+            PageText.breaks = .changes
+            type(" one")
+            try await Task.sleep(for: .seconds(1.5))
+            var now = try await stored().markdown
+            check("an editor that cannot say what changed is saved whole", now.contains("First line one"), now)
+            PageText.breaks = .everything
+            type(" two")
+            _ = try await app.core.call("writeElsewhere", ["page": made.page, "markdown": "From elsewhere\n"], as: JSONValue.self)
+            try await Task.sleep(for: .seconds(1.5))
+            check("one that can say nothing keeps what was typed on screen", text()?.text.contains("one two") == true, text()?.text ?? "no text")
+            check("takes no more, and says why", !shown.editor.isEditable && shown.trouble != nil, "\(shown.editor.isEditable) \(shown.trouble ?? "nothing said")")
+            PageText.breaks = nil
+
+            // What is typed in a sheet, and then a widget opens the app for a new page.
+            app.shell.path = []
+            app.shell.present(.editProperty(page: made.page, property: made.property))
+            let field = await waitFor { firstResponder() as? (UIView & UITextInput) }
+            field?.insertText("half done")
+            try await Task.sleep(for: .milliseconds(200))
+            app.arrive(.newPage)
+            try await Task.sleep(for: .seconds(1.5))
+            let property = try await stored().property
+            check("a property that is being typed is written when a link closes its sheet", field != nil && property == "half done", property ?? "nothing, field \(field != nil)")
+
+            app.shell.path = [.page(id: made.page, isNew: false)]
+            _ = await wait { text() != nil && PageText.shown(made.page)?.state.shown == true }
+            guard let left = PageText.shown(made.page) else { throw CoreError(message: "the page did not open again") }
+            try await signIn(app, as: "ann@example.com")
+            secrets.fill()
+            let before = app.workspace?.opened
+            _ = try? await app.core.call("firstHosted", ["title": "There"], as: Account.self)
+            let isThere = await wait { app.workspace?.hosted == true && app.workspace?.opened != before }
+            check("another workspace opens though the choice could not be kept", isThere, "\(String(describing: app.workspace))")
+            check("and the page of the one before takes no more typing", !left.editor.isEditable, "it does")
+
+            let start = CACurrentMediaTimeMs()
+            let refused = await WebSignIn(start: { _ in false }).run(URL(string: server)!, scheme: "lydie")
+            check("a sign-in whose sheet cannot open ends at once", refused == nil && CACurrentMediaTimeMs() - start < 1_000, "after \(CACurrentMediaTimeMs() - start) ms")
+            let silent = await WebSignIn(lasts: .milliseconds(300), start: { _ in true }).run(URL(string: server)!, scheme: "lydie")
+            check("and one that never answers, when the server takes it no more", silent == nil && CACurrentMediaTimeMs() - start < 10_000, "after \(CACurrentMediaTimeMs() - start) ms")
+            await app.core.stop()
+        } catch { check("the test ran to its end", false, "\(error)") }
+        try? FileManager.default.removeItem(at: root)
+        HostTests.finish(checks)
+    }
+
+    private static func waitFor<T>(_ find: () -> T?) async -> T? {
+        _ = await wait { find() != nil }
+        return find()
+    }
+    private static func firstResponder() -> UIView? {
+        func find(_ view: UIView) -> UIView? { view.isFirstResponder ? view : view.subviews.lazy.compactMap(find).first }
+        return UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows).lazy.compactMap(find).first
     }
 
     // MARK: -kill write <folder>, then -kill read <folder> <ms it had after the app was left>
@@ -216,14 +315,14 @@ enum SafetyTests {
             let typing = try JSONDecoder().decode(Typing.self, from: Data(contentsOf: folder.appending(path: "typed.json")))
             let stored = try await app.core.call("readTyped", ["page": typing.page, "property": typing.property], as: Stored.self)
             check("something was typed", typing.typed.count >= 3, "\(typing.typed.count)")
-            // Ended at once, the very last one may be missing.
             let last = typing.typed.last?.value
             func isThere(_ kind: String, _ has: (String) -> Bool) -> Bool {
-                let values = typing.typed.filter { $0.kind == kind }.map(\.value)
-                let wanted = kind == "text" ? values : values.suffix(1)
-                if wanted.allSatisfy(has) { return true }
-                guard ms == 0, values.last == last else { return false }
-                return kind == "text" ? values.dropLast().allSatisfy(has) : values.dropLast().last.map(has) ?? true
+                // Ended this soon the app may not have heard that it was left: then it is held to the rule for that.
+                let values = typing.typed.filter { $0.kind == kind && (ms >= 250 || $0.at < typing.typed.last!.at - mostLostMs) }.map(\.value)
+                if kind == "text" { return values.allSatisfy(has) }
+                // The last of them, or a later one.
+                let later = typing.typed.filter { $0.kind == kind }.map(\.value)
+                return values.last.map { least in later.suffix(from: later.lastIndex(of: least)!).contains(where: has) } ?? true
             }
             check("the title", isThere("title") { stored.title == $0 }, "typed to \(last ?? ""), stored \(stored.title)")
             check("the property", isThere("property") { stored.property == $0 }, "typed to \(last ?? ""), stored \(stored.property ?? "none")")
@@ -235,7 +334,8 @@ enum SafetyTests {
     // MARK: -kill now <folder> <ms of typing>, then -kill lost <folder>
 
     // The worst moment: somebody types without a pause, and the app is gone right after a letter in a word.
-    static func typeUntilKilled(in folder: URL, after ms: Double, _ app: AppModel) async {
+    // `scrolls`: and a finger scrolls for so long before.
+    static func typeUntilKilled(in folder: URL, after ms: Double, scrolls: Double, _ app: AppModel) async {
         struct Made: Decodable { let page: String, property: String }
         do {
             _ = await wait { app.workspace?.kind == .open }
@@ -256,7 +356,13 @@ enum SafetyTests {
                 view.insertText(letter)
                 let now = CACurrentMediaTimeMs()
                 try log.write(contentsOf: Data("\(now)\t\(letter)\n".utf8))
-                if now - start >= ms, number % 7 == 4 { kill(getpid(), SIGKILL) }
+                if now - start >= ms, number % 7 == 4 {
+                    // As a finger that scrolls does it: the main thread goes on in the mode for that.
+                    let until = Date(timeIntervalSinceNow: scrolls / 1000)
+                    while scrolls > 0, until > .now { RunLoop.main.run(mode: .tracking, before: until) }
+                    if scrolls > 0 { try log.write(contentsOf: Data("\(CACurrentMediaTimeMs())\t\n".utf8)) }
+                    kill(getpid(), SIGKILL)
+                }
                 try await Task.sleep(for: .milliseconds(45))
             }
         } catch { NSLog("kill: %@", "\(error)") }
@@ -272,13 +378,14 @@ enum SafetyTests {
             let isOpen = await wait(20) { app.workspace?.kind == .open }
             checks.append(("the database opens", isOpen ? nil : "\(String(describing: app.workspace))"))
             let page = try String(contentsOf: folder.appending(path: "page.txt"), encoding: .utf8)
-            let letters = try String(contentsOf: folder.appending(path: "letters.txt"), encoding: .utf8).split(separator: "\n").map { $0.split(separator: "\t") }
+            let lines = try String(contentsOf: folder.appending(path: "letters.txt"), encoding: .utf8).split(separator: "\n").map { $0.split(separator: "\t") }
+            let letters = lines.filter { $0.count == 2 }
             let typed = letters.map { String($0[1]) }.joined()
             let stored = try await app.core.call("readBody", ["page": page], as: Stored.self).markdown.replacing("First line", with: "").trimmingCharacters(in: .newlines)
             let isPiece = typed.hasPrefix(stored)
             checks.append(("what is stored is what was typed, up to a letter", isPiece ? nil : "typed \(typed), stored \(stored)"))
             // From the first letter that is missing to the end of the app.
-            let lost = stored.count < letters.count ? Double(letters.last![0])! - Double(letters[stored.count][0])! : 0
+            let lost = stored.count < letters.count ? Double(lines.last![0])! - Double(letters[stored.count][0])! : 0
             checks.append(("ms of typing lost: \(Int(lost))", lost <= mostLostMs && isPiece ? nil : "\(letters.count - stored.count) of \(letters.count) letters"))
         } catch { checks.append(("the test ran to its end", "\(error)")) }
         HostTests.finish(checks)

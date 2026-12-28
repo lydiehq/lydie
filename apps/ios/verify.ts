@@ -26,6 +26,7 @@ const HOST_CHECKS = [
   "photos",
   "leaving",
   "comments",
+  "saving",
   "kill",
 ];
 for (const flag of flags)
@@ -181,7 +182,7 @@ async function kill(udid: string) {
         .quiet();
       const until = Date.now() + 40_000;
       // Not always after the same kind of value.
-      while (count() < 6 + round && Date.now() < until) await Bun.sleep(20);
+      while (count() < 18 + round && Date.now() < until) await Bun.sleep(20);
       await $`xcrun simctl launch ${udid} com.apple.Preferences`.quiet();
       await Bun.sleep(ms);
       await $`xcrun simctl terminate ${udid} ${ID}`.nothrow().quiet();
@@ -191,10 +192,12 @@ async function kill(udid: string) {
   console.log("      killed 15 times after it was left");
 
   const lost: number[] = [];
-  for (let round = 0; round < 30; round++) {
+  // The last ten with a finger that scrolls from the last letter on.
+  for (let round = 0; round < 40; round++) {
+    const how = [String(700 + (round % 30) * 97), ...(round < 30 ? [] : ["scroll"])];
     const folder = `kill-now-${round}`;
     // At another place in the second between two saves each time.
-    await $`xcrun simctl launch --terminate-running-process ${udid} ${ID} -kill now ${folder} ${700 + round * 97}`
+    await $`xcrun simctl launch --terminate-running-process ${udid} ${ID} -kill now ${folder} ${how}`
       .env({ ...process.env, SIMCTL_CHILD_JSC_useJIT: "false" })
       .quiet();
     const isOver = async () =>
@@ -239,7 +242,7 @@ try {
       const server = await serveHostSuite();
       await check(udid, ["-globals", server.address]);
       await server.stop();
-    } else if (name === "leaving" || name === "comments") {
+    } else if (["leaving", "comments", "saving"].includes(name)) {
       const accounts = await serveAccounts();
       await check(udid, [`-${name}`, accounts.address]);
       await accounts.stop();

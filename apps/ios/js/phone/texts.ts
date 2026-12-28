@@ -88,15 +88,16 @@ function openLocal(text: number, core: Core, page: string): Open {
     native<T>(`text.${what}`, { text, ...input });
   const tell = teller(text);
   const follow = () => {
-    const { shown, undrawn } = local.state();
+    const { shown, undrawn, unsaved } = local.state();
     tell({
       ...NOTHING,
       shown,
       isLoading: !shown,
       editable: shown && undrawn === null,
-      line:
-        undrawn &&
-        `This page has a block this app cannot show yet (${undrawn}), so you can only read it here.`,
+      line: unsaved
+        ? `What you wrote last is not saved yet: ${unsaved} It is tried again while Lydie is open.`
+        : undrawn &&
+          `This page has a block this app cannot show yet (${undrawn}), so you can only read it here.`,
       takesPhotos: PHOTOS_ON && photosOf(core) !== null,
     });
   };

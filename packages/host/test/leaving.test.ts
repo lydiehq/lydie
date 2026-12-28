@@ -63,6 +63,7 @@ test("signing out turns notifications off while the session lasts, and drafts of
   const passages = createPassages();
   const draft = { quote: "secret", prefix: "", suffix: "" };
   passages.of("page").set({ draft: draft as never });
+  const openSheet = passages.of("page");
   let state: CoreState = { kind: "open", core };
   const signOut = (options?: { discard: boolean }) =>
     signOutHere(
@@ -99,6 +100,9 @@ test("signing out turns notifications off while the session lasts, and drafts of
   await signOut({ discard: true });
   expect(steps).toEqual(["push off, signed-in", "local", "network"]);
   expect(passages.of("page").getSnapshot().draft).toBeNull();
+  // A sheet closes after that, and leaves what was typed in it.
+  openSheet.set({ typed: { "": "secret" } });
+  expect(passages.of("page").getSnapshot().typed).toBeUndefined();
   expect(session.state.get().status).toBe("signed-out");
 });
 

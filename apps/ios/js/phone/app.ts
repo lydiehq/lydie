@@ -225,9 +225,12 @@ export function createApp(setup: Setup) {
 
   // Opens a workspace, now and at the next launch.
   async function openWorkspace(scope: WindowScope): Promise<void> {
+    // Only the next start needs it: a keychain that takes nothing must not leave the pages without a workspace.
+    await cloud?.scopes
+      .set(scope)
+      .catch((error: unknown) => console.warn("Keeping the choice of workspace", error));
     // While the workspace can still store them.
     await leaveTexts("removed");
-    await cloud?.scopes.set(scope);
     await coreHost.open(scope);
   }
 
