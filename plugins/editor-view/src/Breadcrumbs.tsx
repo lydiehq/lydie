@@ -1,11 +1,10 @@
-// Where the page sits, above it as in v1: parents › title. Each parent is its own live
-// `doc.get`, so a rename or a move shows at once.
-import { docPath, PageLink, useDocPrefetch, useQuerySelect } from "@lydie/plugin-api";
+// Where the page sits, above it as in v1: parents › title.
+import { docPath, PageLink, useDocPrefetch, useQuery } from "@lydie/plugin-api";
 import type { DocumentRef } from "@lydie/plugin-api";
 import { buttonStyles, RightRegular } from "@lydie/plugin-api/ui";
 
-// Guards against a parent cycle and keeps a deep page's bar to one line's worth of lookups.
-const MAX_DEPTH = 8;
+// The nearest pages above that the bar has room for.
+const MAX_ANCESTORS = 9;
 
 // Links to the pages above, with the look of the bar's ghost buttons (Share, •••), muted, so a
 // crumb hovers the same way.
@@ -19,31 +18,29 @@ function Separator() {
   return <RightRegular aria-hidden className="size-3 shrink-0 text-gray-300" />;
 }
 
-function Ancestors({ id, depth }: { id: string; depth: number }) {
-  const doc = useQuerySelect("doc.get", { id }, (s) => s.data[0]?.document ?? null);
+function Ancestor({ id, title }: { id: string; title: string }) {
   const prefetch = useDocPrefetch(id);
-  if (!doc) return null;
   return (
-    <>
-      {doc.parentId && depth < MAX_DEPTH && <Ancestors id={doc.parentId} depth={depth + 1} />}
-      <li className="flex min-w-0 items-center gap-0.5">
-        <PageLink path={docPath(id)} title={doc.title} className={crumb} {...prefetch}>
-          <span className="truncate">{doc.title || "Untitled"}</span>
-        </PageLink>
-        <Separator />
-      </li>
-    </>
+    <li className="flex min-w-0 items-center gap-0.5">
+      <PageLink path={docPath(id)} title={title} className={crumb} {...prefetch}>
+        <span className="truncate">{title || "Untitled"}</span>
+      </PageLink>
+      <Separator />
+    </li>
   );
 }
 
 export function Breadcrumbs({ doc }: { doc: DocumentRef }) {
+  const ancestors = useQuery("doc.ancestors", { id: doc.id }).data.slice(-MAX_ANCESTORS);
   return (
     <nav
       aria-label="Breadcrumbs"
       className="flex min-w-0 flex-1 items-center text-xs text-gray-400"
     >
       <ol className="flex min-w-0 items-center gap-0.5">
-        {doc.parentId && <Ancestors id={doc.parentId} depth={0} />}
+        {ancestors.map(({ id, title }) => (
+          <Ancestor key={id} id={id} title={title} />
+        ))}
         <li className="flex min-w-0 items-center">
           <span
             aria-current="page"

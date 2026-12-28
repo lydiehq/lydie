@@ -85,7 +85,8 @@ StoreStatus = { sync: "local-only" | "offline" | "connecting" | "syncing" | "syn
   pendingOperations, pendingUploads, conflicts, lastSyncedAt, error }   // counts 0 in local mode
 
 queries.listTree(ws, { rootId?, includeDeleted?, expanded? }) | children(ws, parentId) (+ childCount) |
-  getDoc(id) | recent(ws, { limit? }) (live documents by updated_at, newest first; default 20) | backlinks(id) | blockBacklinks(id, blockId) | unresolvedLinks(ws) |
+  getDoc(id) | ancestors(id) ({ id, title } from the top down to the parent, at most 64, trashed ones
+  included; stops below a page this device lacks) | recent(ws, { limit? }) (live documents by updated_at, newest first; default 20) | backlinks(id) | blockBacklinks(id, blockId) | unresolvedLinks(ws) |
   pagesWithValue(ws, key, value) (live pages whose `key` is the value or holds it, rows of a collection
   owning `key` left out; read from `doc_props`; also the runtime port `docs.withPropertyValue`) |
   unlinkedMentions(ws, targetId, phrases) | search(ws, text) | attachments(ws, { documentId?, includeDeleted? }) |
@@ -378,7 +379,8 @@ property links, each in document order, with `target` resolved to a live documen
 - Guarded: `getDoc` (the document, and its body when included), `children` (the parent and each
   child, for childCount), `listTree` with `expanded` (the root and the expanded documents),
   `outgoingLinks` (the targets), `backlinks`/`blockBacklinks` (the sources), `myAccess`,
-  `databases` (the database documents). Typing in one note re-runs its `getDoc` and the queries
+  `databases` (the database documents), `ancestors` (the ids and titles themselves, not counters:
+  a move changes which documents are read). Typing in one note re-runs its `getDoc` and the queries
   that read every body (unlinked mentions, search), not every open tab and tree level
   (`live-guards.test.ts`; benchmark "updateBody + … live queries settle").
 - A query with a guard must not depend on documents outside it: say why in the guard's comment.

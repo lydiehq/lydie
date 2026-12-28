@@ -21,6 +21,7 @@ const CASES: Record<
     queries.children("ws", "d", { teamspaceId: null, privateOwnerId: "u" }),
   ],
   getDoc: [queries.getDoc("d"), queries.getDoc("d", { includeBody: false })],
+  ancestors: [queries.ancestors("d")],
   recent: [queries.recent("ws")],
   pagesWithValue: [queries.pagesWithValue("ws", "tags", "x")],
   backlinks: [queries.backlinks("d")],

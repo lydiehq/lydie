@@ -106,6 +106,9 @@ export type LiveQueries = {
   };
   // Zero or one row.
   "doc.get": { params: { id: string; includeBody?: boolean }; row: DocWithBody };
+  // The pages above a document, from the top down to its parent (trashed ones included), as far up
+  // as this device has them.
+  "doc.ancestors": { params: { id: string }; row: Pick<Document, "id" | "title"> };
   // Live documents, most recently changed first (default 20). Hosted: live edits by others reach
   // `updatedAt` only when the row itself changes.
   "doc.recent": { params: { workspaceId: string; limit?: number }; row: Document };

@@ -1283,9 +1283,9 @@ describe("shell", () => {
     const body = backend.live("doc.get", { id: child.id, includeBody: true }).getSnapshot();
     expect(body.isLoading).toBe(false);
     expect(body.data[0]?.body?.markdown).toBe("Hello");
-    expect(backend.live("doc.get", { id: parent.id }).getSnapshot().data[0]?.document.title).toBe(
-      "Parent",
-    );
+    expect(backend.live("doc.ancestors", { id: child.id }).getSnapshot().data).toEqual([
+      { id: parent.id, title: "Parent" },
+    ]);
     // All of it is here: nothing to wait for.
     expect(prefetchDoc(backend, child.id)).toBeUndefined();
   });

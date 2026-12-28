@@ -80,8 +80,8 @@ Loads the body with `useQuery("doc.get", { includeBody })`, converts with `app.e
 - **Breadcrumbs** (`Breadcrumbs.tsx`, as in v1): a bar above the page, parents › title, at the
   left, in the room the actions at the right leave. Each crumb has the
   ghost `xs` button look (`buttonStyles`), muted, so it hovers like Share and •••.
-  Each parent is a live `doc.get` (at most 8 up) and opens on click (`app.modeFor(event)`; middle
-  click too). On a page that opens on a cover (an element with
+  The parents are one live `doc.ancestors` (the nearest 9 show); each opens on click
+  (`app.modeFor(event)`; middle click too). On a page that opens on a cover (an element with
   `data-page-cover` at the very top of the scroll container, which page-decor draws; not in the
   trash, not under a banner) the bar lies over the cover instead of taking a row (`useCoverBar`).
   Scrolling is followed without a render: geometry is read when the view's DOM changes, then

@@ -13,8 +13,6 @@ import { useApp, useBackend } from "./react.tsx";
 
 // How long the pointer rests on a row before its page is fetched: crossing the tree fetches nothing.
 const REST_MS = 60;
-// As far up as the breadcrumbs go.
-const MAX_ANCESTORS = 8;
 const MAX_EMBEDS = 8;
 
 type Waiting = void | Promise<void>;
@@ -31,30 +29,30 @@ function all(parts: Waiting[]): Waiting {
   if (waiting.length > 0) return Promise.all(waiting).then(() => {});
 }
 
-// The collection a page is a row of, then the view the properties panel reads the page's computed
-// values from (relation titles, rollups, formulas).
+// The collection a page is a row of, then what the properties panel reads for such a page: the
+// collection's own page, and the view with the page's computed values (relation titles, rollups,
+// formulas).
 function collection(backend: Backend, id: string, doc: { title: string }): Waiting {
   const definition = warm(backend, "database.get", { id });
   const next = (): Waiting => {
     const found = definition.getSnapshot().data[0];
-    const params = found ? pageRowViewParams(found, doc) : null;
-    if (params) return settled(warm(backend, "database.view", params));
+    if (!found) return;
+    const params = pageRowViewParams(found, doc);
+    return all([
+      settled(warm(backend, "doc.get", { id })),
+      params ? settled(warm(backend, "database.view", params)) : undefined,
+    ]);
   };
   const waiting = settled(definition);
   return waiting ? waiting.then(next) : next();
 }
 
-// The page's own row, then the pages above it (the breadcrumbs), one level per result.
-function above(backend: Backend, id: string, depth: number): Waiting {
+// The page's own row, then the collection it is in.
+function ownRow(backend: Backend, id: string): Waiting {
   const row = warm(backend, "doc.get", { id });
   const next = (): Waiting => {
     const doc = row.getSnapshot().data[0]?.document;
-    const parentId = doc?.parentId;
-    if (!parentId) return;
-    return all([
-      depth === 0 ? collection(backend, parentId, doc) : undefined,
-      depth < MAX_ANCESTORS ? above(backend, parentId, depth + 1) : undefined,
-    ]);
+    if (doc?.parentId) return collection(backend, doc.parentId, doc);
   };
   const waiting = settled(row);
   return waiting ? waiting.then(next) : next();
@@ -105,7 +103,8 @@ export function prefetchDoc(backend: Backend, id: string, collab?: CollabApi | n
     settled(warm(backend, "database.get", { id })),
     embedded(backend, id),
     backend.info.mode === "synced" ? settled(warm(backend, "doc.access", { id })) : undefined,
-    above(backend, id, 0),
+    ownRow(backend, id),
+    settled(warm(backend, "doc.ancestors", { id })),
   ]);
 }
 
