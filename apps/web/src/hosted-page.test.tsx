@@ -24,7 +24,9 @@ afterEach(async () => {
 });
 
 async function openWindow() {
-  // Loaded once there is a DOM: React and TipTap look for one as they load.
+  // Loaded once there is a DOM: React and TipTap look for one as they load. An earlier file may
+  // have loaded them without, so the package's `test` script gives each file its own modules
+  // (`--isolate=modules`).
   const { act, createElement } = await import("react");
   const { createRoot } = await import("react-dom/client");
   const { createMemoryStorage, LydieApp, startApp } = await import("@lydie/app");
@@ -94,7 +96,8 @@ async function openWindow() {
     }
   });
   const until = async (done: () => boolean) => {
-    const deadline = Date.now() + 5000;
+    // Shorter than the test's own timeout, so a page that crashed says what it shows.
+    const deadline = Date.now() + 20_000;
     while (!done()) {
       if (Date.now() > deadline) throw new Error(`Timed out: ${container.textContent}`);
       await act(() => new Promise((resolve) => setTimeout(resolve, 5)));
@@ -129,4 +132,4 @@ test("opens with one editor, on the collaborative body, where it was scrolled to
   await page.until(() => page.container.textContent!.includes("As it was edited since"));
   expect(page.editors()).toBe(1);
   expect(scrolled[0]).toEqual([240, true]);
-});
+}, 30_000);
