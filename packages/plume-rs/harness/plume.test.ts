@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
+import dottedI from "../../plume/src/html/cases/dropped-element-after-dotted-i.json";
 import {
   definitionCase,
   matchesOf,
@@ -10,6 +11,7 @@ import {
   textsFor,
 } from "./definitions";
 import { intentCase } from "./generate-intents";
+import { compareHTML, htmlCase, jsHTML, nativeHTML } from "./html";
 import { jsPlume, nativePlume, runPair } from "./intents";
 import { nativeEngine, requireLibrary } from "./native";
 import { loadPlume } from "./plume";
@@ -39,6 +41,37 @@ describe("the native engine", async () => {
       const { difference } = runPair(reference, own, intentCase(seed));
       if (difference) expect({ seed, difference }).toEqual({ seed, difference: null } as never);
     }
+  });
+
+  test("reads and writes HTML as Plume does", () => {
+    const [own, other] = [jsHTML(plume), nativeHTML(native)];
+    for (let i = 0; i < 1000; i++)
+      expect(compareHTML(own, other, htmlCase(mixSeed(2026, i)))).toBeNull();
+  });
+
+  test("keeps what is after a dropped element behind letters longer in lower case", () => {
+    const { cases } = dottedI;
+    const read = nativeHTML(native)(
+      "lydie",
+      cases.map(({ html }) => html),
+    );
+    const lines = read.map((each) => {
+      const [{ content }] = each as [{ content: { content: { text: string }[] }[] }];
+      return content.map((line) => line.content[0]!.text);
+    });
+    expect(lines).toEqual(cases.map(({ paragraphs }) => paragraphs));
+  });
+
+  test("reads HTML nested deeply, and refuses what no page is", () => {
+    const nested = (tag: string, count: number) =>
+      `<${tag}>`.repeat(count) + "x" + `</${tag}>`.repeat(count);
+    const read = (html: string) => nativeHTML(native)("lydie", [html])[0];
+    expect(read(nested("div", 1500))).toEqual(jsHTML(plume)("lydie", [nested("div", 1500)])[0]!);
+    expect(read(nested("blockquote", 300))).toEqual(
+      jsHTML(plume)("lydie", [nested("blockquote", 300)])[0]!,
+    );
+    expect(read(nested("div", 5000))).toEqual({ error: "RangeError" });
+    expect(read(nested("blockquote", 1000))).toEqual({ error: "RangeError" });
   });
 
   test("finds the same problems in definitions", () => {

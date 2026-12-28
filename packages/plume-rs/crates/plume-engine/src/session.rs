@@ -5,38 +5,42 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock};
 
 use plume_history::{HistoryOptions, close_history, history};
-use plume_model::{Error, Fragment, LeafText, Marks, Node, Result, Slice, Str, Value};
+use plume_model::{Error, LeafText, Marks, Node, Result, Str, Value};
 use plume_state::{
     Clock, EditorState, Plugin, PluginKey, PluginSpec, Selection, StateConfig, Transaction,
 };
 use plume_transform::{Mappable, Step, StepMap, can_split};
 use regress::Regex;
 
-use crate::block_selection::{as_blocks, select_around, select_blocks, type_over_blocks};
+use crate::block_selection::{as_blocks, select_around, select_blocks, selects_blocks};
 use crate::changes::top_level_changes;
 use crate::commands::behaviours::plugin;
 use crate::commands::{
-    self, Dispatch, change, heading_into_line, link_over_selection, paste_text, request,
-    requests_of, state_after,
+    self, Dispatch, caret_out_of, change, heading_into_line, link_over_selection, paste_and_mark,
+    paste_text, request, requests_of, state_after,
 };
 use crate::decorations::DecorationSpec;
 use crate::definition::values::text_of;
 use crate::definition::{BlockDef, BlockKind, Chain, Preset};
 use crate::find::Finder;
 use crate::format::{Availability, format_state};
+use crate::fragment::{paste_slice, read_fragment};
 use crate::grid::{Clip, as_cells, cells_across, edit_cell, over_tables, paste_into_table};
+use crate::html::{read_html, write_html};
 use crate::keys::normalize_key;
 use crate::lines::plain_text;
 use crate::model::{FoldedBy, TextModel, replace};
 use crate::names::{Cx, MarkRole};
 use crate::patch::{diff, edit_natively, marks_at};
 use crate::quote::{find_quote, quote_of, read_document};
-use crate::rules::{AppliedRule, Ruled, fires_on_return, run_input_rules, undo_input_rule};
+use crate::rules::{
+    AppliedRule, Ruled, fires_on_return, link_before_break, run_input_rules, undo_input_rule,
+};
 use crate::types::{
     Block, FindStatus, FormatState, Key, Kind, Patch, Point, SelectionRange, Snapshot, Update,
     Whole, key_from,
 };
-use crate::util::{OBJECT, is_match, missing, nullish, regex};
+use crate::util::{OBJECT, index_of, is_match, missing, nullish, regex, units};
 
 #[derive(Clone)]
 pub struct SessionConfig {
@@ -546,7 +550,9 @@ impl Session {
         let Some(selection) = self.selected_or(range)? else { return Ok(None) };
         let slice = selection.content()?;
         let text: Str = plain_text(&self.preset.names, &slice.content, &[OBJECT])?.into();
-        Ok(Some(Value::object([("text", text.into()), ("fragment", slice.to_json())])))
+        let html: Str = write_html(&slice.content, &self.preset.names)?.into();
+        let copied = [("text", text.into()), ("fragment", slice.to_json()), ("html", html.into())];
+        Ok(Some(Value::object(copied)))
     }
 
     /// The transactions applied: `tr` and what plugins appended to it.
@@ -666,6 +672,9 @@ impl Session {
             return self.model.toggle_fold(key);
         }
         if name.is("toggle") && self.model.close_for_caret(key)? {
+            let mut tr = self.state.tr();
+            caret_out_of(&self.preset.names, &mut tr, pos)?;
+            self.apply(tr)?;
             return Ok(true);
         }
         let (state, preset) = (self.state.clone(), self.preset.clone());
@@ -737,10 +746,26 @@ impl Session {
         if normalize_key(name, false)? == "Enter" && self.rule_on_return()? {
             return Ok(true);
         }
-        match self.keymap.get(&normalize_key(name, self.mac)?).cloned() {
-            Some(chain) => self.run(&chain, &Value::Undefined),
-            None => Ok(false),
+        let Some(chain) = self.keymap.get(&normalize_key(name, self.mac)?).cloned() else {
+            return Ok(false);
+        };
+        let (cx, before) = (self.cx(), self.state.clone());
+        let mut made: Option<Arc<Transaction>> = None;
+        let mut apply = |tr| {
+            made = self.apply(tr)?.into_iter().next();
+            Ok(())
+        };
+        let ran = commands::run(&cx, &chain, &Value::Undefined, &before, Some(&mut apply))?;
+        if let Some(made) = made
+            && matches!(normalize_key(name, false)?.as_str(), "Enter" | "Shift-Enter")
+            && self.can_edit()
+        {
+            let preset = self.preset.clone();
+            if let Some(tr) = link_before_break(&preset, &before, &made, &self.state)? {
+                self.apply(tr)?;
+            }
         }
+        Ok(ran)
     }
 
     fn edit(&mut self, intent: &Value, carried: Option<Carried>) -> Result<bool> {
@@ -749,22 +774,24 @@ impl Session {
         let composing = intent.get("composing").truthy();
         let selection = self.state.selection().clone();
         let schema = self.state.schema();
-        if as_blocks(&selection).is_some() {
-            let Some(tr) = type_over_blocks(&self.state, &text)? else { return Ok(false) };
-            self.apply(tr)?;
-            return Ok(true);
-        }
-        // The whole page: what comes in its place starts anew, as after Backspace on it.
-        if (selection.is_all() && !applied) || as_cells(&selection).is_some() {
-            let mut tr = self.state.tr();
-            if text.is_empty() {
-                tr.delete_selection()?;
-            } else if selection.is_all() {
-                tr.insert_text(text)?;
-            } else {
-                tr.replace_selection_with(&schema.text(text, None)?, true)?;
+        // Whole blocks or cells, and all of the page: no view can change those itself, so what one says
+        // it did (`applied`) is put back. The text goes in place of cells and the page as if it had asked.
+        let blocks = selects_blocks(&selection);
+        if blocks || selection.is_all() || as_cells(&selection).is_some() {
+            if applied {
+                let key = |name: &str| key_from(intent.get(name).get("block")).unwrap_or(Key::MAX);
+                self.resend(key("from"), key("to"));
+            }
+            if blocks {
+                return Ok(false);
+            }
+            let mut tr = self.over_whole(&selection, &text)?;
+            if composing {
+                self.composition += 1;
+                tr.set_meta("composition", self.composition);
             }
             self.apply(tr)?;
+            self.compose_before(composing, &text)?;
             return Ok(true);
         }
         self.update_model()?;
@@ -854,6 +881,9 @@ impl Session {
         }
         self.apply(tr)?;
         self.composing = (composing && inside).then(|| (end - text.len() as i64, end));
+        if self.composing.is_none() {
+            self.compose_before(composing, &text)?;
+        }
 
         let native = intent.get("selection");
         if native.truthy() {
@@ -870,6 +900,65 @@ impl Session {
         Ok(true)
     }
 
+    /// What is typed in place of whole cells or the page.
+    fn over_whole(&self, selection: &Selection, text: &Str) -> Result<Transaction> {
+        let mut tr = self.state.tr();
+        if text.is_empty() {
+            tr.delete_selection()?;
+        } else if selection.is_all() {
+            // What comes in its place starts anew, as after Backspace on it.
+            tr.insert_text(text.clone())?;
+        } else {
+            let text = self.state.schema().text(text.clone(), None)?;
+            tr.replace_selection_with(&text, true)?;
+        }
+        Ok(tr)
+    }
+
+    /// An input method's text that the engine put in, before the caret: the next one replaces it.
+    fn compose_before(&mut self, composing: bool, text: &Str) -> Result<()> {
+        if !composing || text.is_empty() {
+            return Ok(());
+        }
+        let selection = self.state.selection();
+        let head = selection.head_pos();
+        let (parent, offset) = (head.parent(), head.parent_offset());
+        let start = offset - text.len() as i64;
+        if !selection.is_empty() || !parent.is_textblock() || start < 0 {
+            return Ok(());
+        }
+        let before = parent.text_between(start, offset, None, LeafText::Text(&[OBJECT]))?;
+        if before == text[..] {
+            self.composing = Some((head.pos() - text.len() as i64, head.pos()));
+        }
+        Ok(())
+    }
+
+    /// A composition is where the caret is: when the selection goes elsewhere, or to whole blocks, it is
+    /// over, with the text it had.
+    fn end_left_composition(&mut self) {
+        let selection = self.state.selection();
+        let (start, end) = (selection.from(), selection.to());
+        let is_text = selection.is_text();
+        self.composing =
+            self.composing.filter(|(from, to)| is_text && start >= *from && end <= *to);
+    }
+
+    /// The view's blocks from one to the other are sent again whole.
+    fn resend(&mut self, from: Key, to: Key) {
+        let mut within = false;
+        for shown in &self.shown {
+            let end = shown.key == from || shown.key == to;
+            if end || within {
+                self.stale.insert(shown.key);
+            }
+            if end && (within || from == to) {
+                break;
+            }
+            within |= end;
+        }
+    }
+
     /// What the view holds after an edit it made itself.
     fn applied_by_view(
         &mut self,
@@ -882,17 +971,8 @@ impl Session {
         let block = if in_one_text { self.block_shown(from.block) } else { None };
         let block = block.filter(|block| to.offset <= block.text.len() as i64);
         let Some(block) = block else {
-            // The view changed more than one block's text: its blocks are sent again whole.
-            let mut within = false;
-            for shown in &self.shown {
-                within |= shown.key == from.block;
-                if within {
-                    self.stale.insert(shown.key);
-                }
-                if shown.key == to.block {
-                    break;
-                }
-            }
+            // The view changed more than one block's text.
+            self.resend(from.block, to.block);
             return;
         };
         let typed_at = carried.filter(|carried| {
@@ -920,14 +1000,18 @@ impl Session {
             return Ok(false);
         }
         let preset = self.preset.clone();
-        let Some(Ruled { mut tr, name }) = run_input_rules(&preset, &self.state)? else {
+        let Some(Ruled { mut tr, rule }) = run_input_rules(&preset, &self.state, true)? else {
             return Ok(false);
         };
+        if rule.is_part_of_typing() {
+            self.apply(tr)?;
+            return Ok(true);
+        }
         // Its own undo step: undo right after it leaves the text typed.
         close_history(&mut tr);
         let selection = self.state.selection().clone();
         let made = self.apply(tr)?;
-        self.ruled = Some(AppliedRule { name: name.clone(), made, selection });
+        self.ruled = Some(AppliedRule { name: rule.name.clone(), made, selection });
         Ok(true)
     }
 
@@ -993,14 +1077,19 @@ impl Session {
         let schema = cx.schema;
         let text = intent.get("text").as_str();
         let slice = match intent.get("fragment") {
-            Value::Undefined | Value::Null => None,
-            fragment if !fragment.get("content").is_undefined() => {
-                Some(Slice::from_json(schema, fragment)?)
-            }
-            fragment => Some(Slice::new(Fragment::from_json(schema, fragment)?, 0, 0)),
+            Value::Undefined | Value::Null => match intent.get("html").as_str() {
+                Some(html) if !html.is_empty() => {
+                    Some(read_html(html, &cx)?).filter(|slice| slice.size() != 0)
+                }
+                _ => None,
+            },
+            fragment => read_fragment(schema, fragment)?,
         };
         let state = self.state.clone();
-        let clip = Clip { text, fragment: slice.as_ref() };
+        let html = intent.get("html").as_str().filter(|html| !html.is_empty());
+        let marker = units("data-pm-slice");
+        let own = slice.is_some() && html.is_none_or(|html| index_of(html, &marker, 0).is_some());
+        let clip = Clip { text, fragment: slice.as_ref(), own };
         for name in &self.preset.paste {
             let own = match (*name, &slice, cx.mark(MarkRole::Link)) {
                 ("cells", ..) => paste_into_table(&cx, &state, &clip)?,
@@ -1008,6 +1097,7 @@ impl Session {
                 ("linkOverSelection", _, Some(link)) => {
                     link_over_selection(link, &state, text, slice.as_ref())?
                 }
+                ("markWritten", ..) => paste_and_mark(&cx, &state, &clip)?,
                 _ => None,
             };
             if let Some(tr) = own {
@@ -1016,12 +1106,7 @@ impl Session {
             }
         }
         let tr = match &slice {
-            Some(slice) => {
-                let mut tr = state.tr();
-                // Not `replace_selection`: a slice from JSON is never the empty one that deletes.
-                state.selection().replace(&mut tr, Some(slice))?;
-                Some(tr)
-            }
+            Some(slice) => Some(paste_slice(&state, slice)?),
             None => paste_text(&state, text.map_or(&[][..], |text| text))?,
         };
         let Some(tr) = tr else { return Ok(false) };
@@ -1031,6 +1116,7 @@ impl Session {
 
     fn flush(&mut self, ack: Value, handled: bool) -> Result<Update> {
         self.update_model()?;
+        self.end_left_composition();
         self.open_for_caret()?;
         self.follow()?;
         if self.lost {
@@ -1261,7 +1347,10 @@ fn run_event(
     let fold_to = |open: bool, dispatch: Dispatch| {
         let fold = names.fold_of(node).ok_or_else(|| missing("a fold"))?;
         let value = names.fold_value(node.node_type(), open, Some(node))?;
-        change(state, dispatch, |tr| tr.set_node_attribute(pos, fold.attribute.clone(), value))
+        change(state, dispatch, |tr| {
+            tr.set_node_attribute(pos, fold.attribute.clone(), value)?;
+            if open { Ok(()) } else { caret_out_of(names, tr, pos) }
+        })
     };
     match *builtin {
         "toggleAttribute" => {

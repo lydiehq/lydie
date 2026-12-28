@@ -3,9 +3,9 @@
 A native engine for Plume that does exactly what the JavaScript one does. ProseMirror's JavaScript and
 `packages/plume/src` are the reference: where they differ, the Rust is wrong. There is
 `prosemirror-model` (without its DOM parser and serializer), `-transform`, `-state`, `-history`,
-`-commands`, `-schema-list`, and Plume itself: definitions, sessions, rules, commands, folds, find,
-decorations and grids. Not here: HTML on the clipboard (a `paste` with only `html` pastes its
-`text`), the binding to Yjs, and Markdown.
+`-commands`, `-schema-list`, Plume itself (definitions, sessions, rules, commands, folds, find,
+decorations, grids and HTML on the clipboard), and Yjs's documents and updates. Not here: the binding
+between the two ("What the binding needs", below), and Markdown.
 
 - `crates/plume-model`, `-transform`, `-state`, `-history`, `-commands`: the ports, function by
   function, of the versions in `package.json`; `plume-commands` has the list commands too. No
@@ -13,12 +13,15 @@ decorations and grids. Not here: HTML on the clipboard (a `paste` with only `htm
 - `crates/plume-engine`: Plume, file by file after `packages/plume/src`. `Host` is the object the
   JavaScript bundle puts on `globalThis.Plume`: the same methods with the same arguments. Its one
   dependency is `regress`, a backtracking engine for JavaScript's patterns over UTF-16.
+- `crates/plume-yjs`: Yjs 13.6.33 (not Yrs): documents, types, transactions, search markers, garbage
+  collection and format V1, function by function, giving the very bytes. On `plume-model`'s strings and
+  values only. An update that waits for another is kept as V1, where Yjs keeps V2: only tests write that.
 - `crates/plume-ffi`: the C boundary, one call (`plume_call`: a method's name and bytes in, bytes
   out) and `plume_free`. The harness goes through it, and a host does: `dispatch` with
   `[1, {"type":"split"}]` answers with the Update's JSON.
 - `harness`: random documents and operations through both engines, results compared as text.
 - `cases`: what is replayed for ever, by `cargo test` (without JavaScript) and by `bun test`;
-  `plume-cases` the same for Plume, by `bun test`.
+  `plume-cases` the same for Plume and `yjs-cases` for Yjs, by `bun test`.
 
 ## Commands
 
@@ -36,6 +39,10 @@ bun harness/fuzz.ts --minutes 60 --workers 4   # prints its seed; what differs g
 bun harness/gate.ts 1               # how many cases each planted bug takes to find
 bun harness/fuzz-plume.ts --minutes 60 --workers 2   # the same for Plume; what differs goes to plume-cases/
 bun harness/gate-plume.ts 1         # the bugs planted in Plume
+bun harness/fuzz-html.ts --minutes 10     # made-up HTML through both readers and writers
+bun harness/fuzz-yjs.ts --minutes 10      # sessions of Yjs replicas; `--mixed`: every other one is Yjs's
+bun harness/gate-yjs.ts 1           # the bugs planted in Yjs
+bun harness/bench-plume.ts --memory # what a page of 10,000 paragraphs takes, the whole process
 bun harness/bench-plume.ts          # Plume's host against the JavaScript one without a JIT, and memory
 cargo test -p plume-engine -- --nocapture   # every recording: pass, skip (why) or FAIL
 bun harness/keep.ts                 # writes the cases that are kept without having failed
@@ -68,7 +75,16 @@ path, and compares what each pattern of the definitions matches in made-up texts
 are in `harness/mutants-plume.ts`.
 
 `crates/plume-engine/tests/recordings.rs` replays the recordings in `packages/plume/conformance` and
-`packages/plume-lydie/conformance`. Those that paste HTML are skipped.
+`packages/plume-lydie/conformance`.
+
+With `PLUME_SOURCE=<another checkout>/packages/plume/src` the harness and the recordings take Plume and its
+definitions from there, for when the one on disk is being worked on.
+
+Yjs is compared by sessions (`harness/yjs-cases.ts`): up to four replicas edit fragments, elements, text,
+arrays and maps, and give each other updates late, twice, out of order, merged and cut. After every step
+the updates, the whole state (which has the delete set) and the state vector must be the same bytes, and at
+the end the replicas have the same document. Each step can be the library's or Yjs's, so a mixed session is
+held to the one Yjs has alone. The planted bugs are in `harness/mutants-yjs.ts`.
 
 What is compared less strictly:
 
@@ -81,6 +97,15 @@ What is compared less strictly:
 
 - An error's class, not its message, except for a failed step and a `ReplaceError`, whose messages
   a program gets as values.
+- In `mergeUpdates`, which of an item and what was collected of it comes first is up to JavaScript's sort,
+  whose engines differ from four updates on. The reference is given one sort (`harness/yjs.ts`).
+- Yjs's replicas do not always end with the same bytes, and the Rust ends as they do: half a surrogate pair
+  split off by one is U+FFFD there and whole elsewhere, and what was deleted with its parent is collected or
+  not by the order it came in. The harness then asks for the same content, or for pairs nothing.
+- Where one client id was used by two replicas, Yjs's lists can lead out of the document, to objects it has
+  let go of; it goes on with those, or throws in the middle of its clean-up. The Rust uses their memory again
+  and may end otherwise: two of some 33,000 such sessions. The fuzzer counts these apart (`crossed`), but
+  not a panic, and prints the seeds. Give every replica an id of its own.
 - Where ProseMirror never returns, the reference is given an error (`harness/modules.ts`): the
   fitter with a slice that is open at its end and has nothing left in it, and expressions of nested
   repeats that can be empty. The Rust returns an error there too.
@@ -97,6 +122,11 @@ makes them three nodes long; fuzz that build as well when that file changes.
 - The clock is part of a state's configuration, so undo groups are the same for the same times.
 - Positions are whole numbers. JavaScript goes on with a fraction in a step's JSON; here it is a
   RangeError.
+- HTML nested over 2,000 levels, or that makes a page over 400 nodes deep, is a RangeError. Over 48 levels
+  it is read on a thread with a stack of its own.
+- A host may give a value where JavaScript takes a string of JSON (`open`'s `doc`, `applySteps`): it is read
+  straight from the bytes, which takes less memory.
+- An update whose clocks pass 2^53, or with a value nested over 1,000 levels, is refused.
 - JSON nested deeper than 1,000 levels (some 500 nodes) is refused, so nothing recurses past the
   512 KB stack of a phone's thread. A schema that needs endless content fails after 200 levels.
 - `validate` in an attribute's spec is a string of type names; functions do not cross. A `leafText` in
@@ -112,3 +142,18 @@ makes them three nodes long; fuzz that build as well when that file changes.
   definition. Tokens of code are not made here: a host sets the group `syntax` itself.
 - A schema lives as long as the process: its types, marks and automata point at each other. A host opens
   a few.
+
+## What the binding needs
+
+`packages/plume-yjs` also uses, and `plume-yjs` does not have yet:
+
+- Events: `observeDeep` with each event's target, a transaction's `changed`, `changedParentTypes`, `deleteSet`,
+  `origin` and `meta`, and `beforeAllTransactions` and `afterAllTransactions`.
+- The document as a Yjs type and back (`y-tiptap`): the mapping from types to nodes, `simpleDiff` for text,
+  `equalityDeep` for attributes, and formats named by a mark's hash where marks of a type overlap. The hash is
+  SHA-256 of lib0's `writeAny`, folded to six bytes and written in base64: some seventy lines, so no crate.
+- `UndoManager`: scopes, tracked origins, capture times, `keep`, redone items (`Item::redone` and `keep` are
+  here) and `iterateDeletedStructs`.
+- Relative positions for carets, to JSON and back, following redone items.
+- Awareness: its states, clocks and encoding, and the time after which a peer is gone.
+- A client id for each document from the host's randomness (`Doc::default` takes the standard library's).

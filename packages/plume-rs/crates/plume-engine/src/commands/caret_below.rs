@@ -91,6 +91,11 @@ pub fn line_at(
     let (Some(pos), Some(paragraph)) = (pos, names.node(NodeRole::Paragraph)) else {
         return Ok(false);
     };
+    let place = state.doc().resolve(pos)?;
+    let index = place.parent_index();
+    if !place.parent().can_replace_with(index, index, paragraph, None)? {
+        return Ok(false);
+    }
     super::change(state, dispatch, |tr| {
         tr.insert(pos, paragraph.create(&Value::Null, None, None)?)?;
         caret_at(tr, pos + 1)?;

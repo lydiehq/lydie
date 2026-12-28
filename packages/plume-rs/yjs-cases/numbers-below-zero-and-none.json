@@ -1,0 +1,47 @@
+{
+  "about": "-0, NaN and the infinities in a list.",
+  "case": {
+    "clients": [1],
+    "gc": [true],
+    "steps": [
+      {
+        "replica": 0,
+        "edits": [
+          {
+            "root": "page",
+            "path": [],
+            "op": "items",
+            "index": 0,
+            "items": [
+              {
+                "$number": "-0"
+              },
+              {
+                "$number": "NaN"
+              },
+              {
+                "$number": "-Infinity"
+              },
+              2147483648,
+              0.5,
+              0.1
+            ]
+          }
+        ],
+        "together": false
+      },
+      {
+        "replica": 0,
+        "edits": [
+          {
+            "root": "page",
+            "path": [],
+            "op": "read",
+            "index": 0
+          }
+        ],
+        "together": false
+      }
+    ]
+  }
+}

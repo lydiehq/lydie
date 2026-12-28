@@ -20,9 +20,10 @@ use plume_state::{Command, EditorState, Selection, Transaction};
 
 pub use basics::caret_after_block;
 pub use clear::state_after;
+pub use folds::caret_out_of;
 pub use insert::value_of;
 pub use pages::{request, requests_of};
-pub use paste::{heading_into_line, link_over_selection, paste_text};
+pub use paste::{heading_into_line, link_over_selection, paste_and_mark, paste_text};
 pub use run::run;
 
 pub type Dispatch<'a> = Option<&'a mut (dyn FnMut(Transaction) -> Result<()> + 'a)>;

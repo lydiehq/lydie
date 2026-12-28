@@ -6,7 +6,7 @@ use plume_state::EditorState;
 
 use super::blocks::{insert_at_line, switch_list, toggle_quote};
 use super::insert::{Given, value_of};
-use super::turn_into::{Into_, range_of, turn_into};
+use super::turn_into::{Into_, turn_into};
 use super::{Dispatch, again, basics, caret_below, folds, insert, keys, pages, pm};
 use crate::block_selection as blocks;
 use crate::definition::values::{read_attributes, read_given};
@@ -39,13 +39,26 @@ fn attributes(cx: &Cx, params: &Params, args: &Value) -> Result<Option<Given>> {
     Ok(read.map(|attrs| (!attrs.is_empty()).then_some(attrs)))
 }
 
-fn position(args: &Value) -> Result<Option<i64>> {
-    match args.get("pos") {
-        pos @ Value::Number(_) => {
-            pos.as_int().map(Some).ok_or_else(|| Error::range("Not a position"))
+/// The positions the host gives under these names, where it gives numbers. None when one is nowhere in
+/// the document, which may have changed since: the command then declines.
+fn positions<const N: usize>(
+    args: &Value,
+    names: [&str; N],
+    state: &EditorState,
+) -> Option<Option<[i64; N]>> {
+    let size = state.doc().content().size();
+    let mut found = [0; N];
+    for (own, name) in found.iter_mut().zip(names) {
+        if !matches!(args.get(name), Value::Number(_)) {
+            return Some(None);
         }
-        _ => Ok(None),
+        *own = args.get(name).as_int().unwrap_or(-1);
     }
+    found.iter().all(|pos| (0..=size).contains(pos)).then_some(Some(found))
+}
+
+fn position(args: &Value, state: &EditorState) -> Option<Option<i64>> {
+    positions(args, ["pos"], state).map(|found| found.map(|[pos]| pos))
 }
 
 fn run_step(
@@ -87,9 +100,9 @@ fn run_step(
         "selectBlockText" => keys::select_block_text(state, dispatch),
         "selectBlock" => blocks::select_block(cx, state, dispatch),
         "extendBlocks" => blocks::extend(cx, down, state, dispatch),
-        "extendBlocksTo" => match position(args)? {
-            Some(pos) => blocks::extend_blocks(cx, pos, state, dispatch),
-            None => Ok(false),
+        "extendBlocksTo" => match position(args, state) {
+            Some(Some(pos)) => blocks::extend_blocks(cx, pos, state, dispatch),
+            _ => Ok(false),
         },
         "moveBlockSelection" => blocks::move_selection(cx, down, state, dispatch),
         "enterBlocks" => blocks::enter(state, dispatch),
@@ -104,9 +117,7 @@ fn run_step(
         "exitCode" => pm(state, dispatch, &pm_commands::exit_code),
         "createParagraphNear" => pm(state, dispatch, &pm_commands::create_paragraph_near),
         "liftEmptyBlock" => pm(state, dispatch, &pm_commands::lift_empty_block),
-        "splitBlock" => basics::keeping_marks(state, dispatch, link, |state, dispatch| {
-            pm(state, dispatch, &pm_commands::split_block)
-        }),
+        "splitBlock" => basics::keeping_marks(state, dispatch, link, basics::split_block_or_line),
         "lineBreak" => insert::line_break(cx, state, dispatch),
         "toggleMark" => insert::switch_mark(params.mark("mark")?, state, dispatch),
         "setLink" => insert::set_link(params.mark("mark")?, &value, state, dispatch),
@@ -176,7 +187,10 @@ fn run_step(
         "quoteBackspace" => keys::quote_backspace(cx, state, dispatch),
         "clearFirstBlock" => keys::clear_first_block(cx, state, dispatch),
         "lineBelow" => caret_below::line_below(cx, !params.flag("atEnd"), state, dispatch),
-        "lineAt" => caret_below::line_at(cx, position(args)?, state, dispatch),
+        "lineAt" => match position(args, state) {
+            Some(pos) => caret_below::line_at(cx, pos, state, dispatch),
+            None => Ok(false),
+        },
         "toggleEnter" => made(dispatch, folds::toggle_enter(cx, state)),
         "toggleBackspace" => made(dispatch, folds::toggle_backspace(cx, state)),
         "backspaceAfterFold" => made(dispatch, folds::backspace_after_fold(cx, state)),
@@ -186,14 +200,18 @@ fn run_step(
         "arrowPastFolds" => keys::arrow_past_folds(cx, dir, !vertical, state, dispatch),
         "setFold" => {
             let open = matches!(args.get("open"), Value::Bool(true));
-            made(dispatch, folds::set_fold(cx, position(args)?, open, state))
+            let Some(pos) = position(args, state) else { return Ok(false) };
+            made(dispatch, folds::set_fold(cx, pos, open, state))
         }
         "toggleFold" => keys::toggle_fold_around(cx, state, dispatch),
         "toggleAllFolds" => keys::toggle_all_folds(cx, state, dispatch),
         "toggleToggle" => keys::toggle_toggle(cx, state, dispatch),
         "turnInto" => {
             let Some(kind) = Into_::named(&value) else { return Ok(false) };
-            made(dispatch, turn_into(cx, kind, range_of(args.get("range"))?, state))
+            let Some(range) = positions(args.get("range"), ["from", "to"], state) else {
+                return Ok(false);
+            };
+            made(dispatch, turn_into(cx, kind, range.map(|[from, to]| (from, to)), state))
         }
         "turnIntoText" => keys::turn_into_text(cx, state, dispatch),
         "duplicateBlock" => keys::duplicate_block(cx, state, dispatch),

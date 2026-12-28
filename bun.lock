@@ -569,7 +569,9 @@
       },
       "devDependencies": {
         "@types/bun": "catalog:",
+        "lib0": "0.2.120",
         "typescript": "catalog:",
+        "yjs": "13.6.33",
       },
     },
     "packages/plume-web": {

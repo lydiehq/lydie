@@ -44,7 +44,7 @@ fn the_kept_cases_answer_as_prosemirror_does() {
 fn a_call_that_cannot_be_answered_says_so() {
     let said = |method, input: &[u8]| String::from_utf8(call(method, input)).unwrap();
     assert_eq!(
-        said("nothing", b"{}"),
+        said("nothing", b"[]"),
         r#"{"error":"RangeError","message":"A session's number, please"}"#
     );
     assert_eq!(said("dispatch", b"[7,{}]"), r#"{"error":"Error","message":"plume: no session 7"}"#);

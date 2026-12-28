@@ -39,6 +39,7 @@ dependencies = [
  "plume-model",
  "plume-state",
  "plume-transform",
+ "plume-yjs",
  "regress",
 ]
 
@@ -68,6 +69,13 @@ dependencies = [
 
 [[package]]
 name = "plume-transform"
+version = "0.1.0"
+dependencies = [
+ "plume-model",
+]
+
+[[package]]
+name = "plume-yjs"
 version = "0.1.0"
 dependencies = [
  "plume-model",

@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use plume_model::{Fragment, MarkType, Node, NodeType, Object, Result, Schema, Str, Value};
 
+use crate::html::own::HtmlSpec;
 use crate::util::{attr, missing, nullish, strict_eq, with_attr};
 
 macro_rules! roles {
@@ -84,6 +85,10 @@ pub struct Names {
     folds: Vec<(NodeType, Fold)>,
     pub toggle: Option<ToggleSpec>,
     parts: Vec<(NodeType, TablePart)>,
+    /// In the definition's order: the last role a node is given is what it is.
+    roles: Vec<(NodeType, NodeRole)>,
+    /// By the names of blocks, which the schema may lack.
+    pub html: Vec<(Option<NodeType>, HtmlSpec)>,
 }
 
 pub type Cx = Arc<Names>;
@@ -138,6 +143,18 @@ impl Names {
                 .unwrap_or_default(),
         });
 
+        let blocks = definition.get("blocks").as_object().into_iter().flat_map(|b| b.iter());
+        let html = blocks.filter(|(_, block)| block.get("html").truthy());
+        let html = html.map(|(name, block)| {
+            (schema.node_type_units(name).ok(), HtmlSpec::read(block.get("html")))
+        });
+
+        let given = roles.as_object().into_iter().flat_map(|roles| roles.iter());
+        let roles_of = given.filter_map(|(role, name)| {
+            let (role, _) = NODE_ROLES.iter().find(|(_, own)| role.is(own))?;
+            Some((node(name)?, *role))
+        });
+
         let mut parts = Vec::new();
         for node_type in schema.nodes() {
             let role = node_type.spec().get("tableRole");
@@ -163,6 +180,8 @@ impl Names {
             folds,
             toggle,
             parts,
+            roles: roles_of.collect(),
+            html: html.collect(),
         }
     }
 
@@ -177,6 +196,10 @@ impl Names {
 
     pub fn mark(&self, role: MarkRole) -> Option<MarkType> {
         self.marks[role as usize]
+    }
+
+    pub fn role_of(&self, node_type: NodeType) -> Option<NodeRole> {
+        self.roles.iter().rfind(|(own, _)| *own == node_type).map(|(_, role)| *role)
     }
 
     pub fn is(&self, node: &Node, role: NodeRole) -> bool {

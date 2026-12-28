@@ -62,6 +62,10 @@ fn trailing_paragraph(cx: &Cx) -> Option<Plugin> {
         let mut tr = state.tr();
         let size = state.doc().content().size();
         tr.insert(size, node_type.create(&Value::Null, None, None)?)?;
+        // A page that came without one gets it at the first tap: nothing the person did, to undo.
+        if !trs.iter().any(|tr| tr.doc_changed()) {
+            tr.set_meta("addToHistory", false);
+        }
         Ok(Some(tr))
     };
     Some(Plugin::new(PluginSpec {

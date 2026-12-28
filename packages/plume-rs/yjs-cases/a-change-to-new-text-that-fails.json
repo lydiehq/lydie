@@ -1,0 +1,57 @@
+{
+  "about": "What was written to a text before it was in the document is put in when it is, and an error there is swallowed with what was still to come.",
+  "case": {
+    "clients": [1],
+    "gc": [true],
+    "steps": [
+      {
+        "replica": 0,
+        "edits": [
+          {
+            "root": "page",
+            "path": [],
+            "op": "items",
+            "index": 0,
+            "items": [
+              {
+                "$type": "text",
+                "edits": [
+                  {
+                    "op": "delta",
+                    "delta": [
+                      {
+                        "retain": 0
+                      },
+                      {
+                        "delete": 3
+                      }
+                    ]
+                  },
+                  {
+                    "op": "text",
+                    "index": 0,
+                    "value": "a"
+                  }
+                ]
+              },
+              true
+            ]
+          }
+        ],
+        "together": false
+      },
+      {
+        "replica": 0,
+        "edits": [
+          {
+            "root": "page",
+            "path": [],
+            "op": "read",
+            "index": 0
+          }
+        ],
+        "together": false
+      }
+    ]
+  }
+}

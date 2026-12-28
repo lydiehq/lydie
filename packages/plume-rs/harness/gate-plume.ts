@@ -1,8 +1,9 @@
 // `bun harness/gate-plume.ts [seed]`: how many cases each bug planted in Plume takes to find.
 import { definitionCase, problemsOf } from "./definitions";
 import { intentCase } from "./generate-intents";
+import { compareHTML, htmlCase, jsHTML } from "./html";
 import { jsPlume, runPair } from "./intents";
-import { loading, working } from "./mutants-plume";
+import { clipboard, loading, working } from "./mutants-plume";
 import { loadPlume } from "./plume";
 import { mixSeed } from "./random";
 
@@ -12,7 +13,9 @@ export async function findPlumeMutants(
   seed: number,
   most: number,
   tell: (found: Found) => void = () => {},
+  only?: readonly string[],
 ): Promise<Found[]> {
+  const wanted = ([name]: readonly [string, ...unknown[]]) => !only || only.includes(name);
   const found: Found[] = [];
   const plume = await loadPlume();
   const first = async (name: string, step: string, differs: (seed: number) => boolean) => {
@@ -21,16 +24,21 @@ export async function findPlumeMutants(
     found.push({ name, step, cases });
     tell({ name, step, cases });
   };
-  for (const [name, edit] of loading) {
+  for (const [name, edit] of loading.filter(wanted)) {
     const mutant = await loadPlume([edit]);
     await first(name, "loader", (current) => {
       const text = definitionCase(current);
       return JSON.stringify(problemsOf(plume, text)) !== JSON.stringify(problemsOf(mutant, text));
     });
   }
+  for (const [name, edit] of clipboard.filter(wanted)) {
+    const mutant = jsHTML(await loadPlume([edit]));
+    const own = jsHTML(plume);
+    await first(name, "html", (current) => compareHTML(own, mutant, htmlCase(current)) !== null);
+  }
   const reference = jsPlume("plume", plume);
   for (const [step, mutants] of Object.entries(working))
-    for (const [name, edit] of mutants) {
+    for (const [name, edit] of mutants.filter(wanted)) {
       const mutant = jsPlume(name, await loadPlume([edit]));
       await first(name, step, (current) => {
         const { difference } = runPair(reference, mutant, intentCase(current));

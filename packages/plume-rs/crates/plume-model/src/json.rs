@@ -5,6 +5,10 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use crate::error::{Error, ErrorKind, Result};
+use crate::fragment::Fragment;
+use crate::mark::Marks;
+use crate::node::Node;
+use crate::schema::Schema;
 use crate::value::{Object, Str, Value, number_to_string};
 
 /// Deeper nesting is refused, for the recursion here and in everything that walks a document.
@@ -12,8 +16,12 @@ const MAX_DEPTH: usize = 1000;
 
 pub fn parse(json: &[u8]) -> Result<Value> {
     let text = std::str::from_utf8(json).map_err(|_| syntax("not UTF-8", 0))?;
+    whole(text, |parser| parser.value(0))
+}
+
+fn whole<'a, T>(text: &'a str, read: impl FnOnce(&mut Parser<'a>) -> Result<T>) -> Result<T> {
     let mut parser = Parser { bytes: text.as_bytes(), text, at: 0, names: HashMap::new() };
-    let value = parser.value(0)?;
+    let value = read(&mut parser)?;
     parser.space();
     if parser.at < parser.bytes.len() {
         return Err(syntax("more after the value", parser.at));
@@ -21,8 +29,69 @@ pub fn parse(json: &[u8]) -> Result<Value> {
     Ok(value)
 }
 
+/// The text of each item of an array, checked but not read.
+pub fn items(json: &str) -> Result<Vec<&str>> {
+    whole(json, |parser| {
+        let mut found = Vec::new();
+        parser.space();
+        if parser.peek() != Some(b'[') {
+            return Err(syntax("no array", parser.at));
+        }
+        parser.items(|parser| {
+            found.push(parser.skipped()?);
+            Ok(())
+        })?;
+        Ok(found)
+    })
+}
+
+/// The members of an object with the text of each value, checked but not read; none for a value
+/// that is no object.
+pub fn members(json: &str) -> Result<Vec<(Str, &str)>> {
+    whole(json, |parser| {
+        let mut found = Vec::new();
+        parser.space();
+        if parser.peek() != Some(b'{') {
+            parser.skip(0)?;
+            return Ok(found);
+        }
+        parser.members(|parser, name| {
+            found.push((name, parser.skipped()?));
+            Ok(())
+        })?;
+        Ok(found)
+    })
+}
+
+/// The value in a text that is a JSON string, itself JSON or not. Half a surrogate pair, which UTF-8
+/// has no place for, becomes U+FFFD.
+pub fn unquoted(json: &str) -> Result<String> {
+    whole(json, |parser| {
+        parser.space();
+        if parser.peek() != Some(b'"') {
+            return Err(syntax("no string", parser.at));
+        }
+        parser.unquoted()
+    })
+}
+
+/// `Node.fromJSON` of a text, without the tree of values in between: a long page's takes several
+/// times the page.
+pub fn parse_node(schema: Schema, json: &str) -> Result<Node> {
+    match whole(json, |parser| parser.node(schema, 0)) {
+        Ok(node) => Ok(node),
+        // Anything out of the ordinary is for `Node::from_json` to take or refuse.
+        Err(_) => Node::from_json(schema, &parse(json.as_bytes())?),
+    }
+}
+
 fn syntax(what: &str, at: usize) -> Error {
     Error::new(ErrorKind::Syntax, format!("JSON: {what} at byte {at}"))
+}
+
+enum Run<'a> {
+    Plain(&'a str),
+    Escaped(u16),
 }
 
 struct Parser<'a> {
@@ -78,8 +147,17 @@ impl<'a> Parser<'a> {
     }
 
     fn object(&mut self, depth: usize) -> Result<Value> {
-        self.at += 1;
         let mut entries = Vec::new();
+        self.members(|parser, name| {
+            entries.push((name, parser.value(depth + 1)?));
+            Ok(())
+        })?;
+        Ok(Value::Object(Arc::new(Object::from_entries(entries))))
+    }
+
+    /// `each` reads the value of the member it is given the name of.
+    fn members(&mut self, mut each: impl FnMut(&mut Self, Str) -> Result<()>) -> Result<()> {
+        self.at += 1;
         self.space();
         if !self.eat(b'}') {
             loop {
@@ -92,7 +170,7 @@ impl<'a> Parser<'a> {
                 if !self.eat(b':') {
                     return Err(syntax("no colon", self.at));
                 }
-                entries.push((key, self.value(depth + 1)?));
+                each(self, key)?;
                 self.space();
                 if self.eat(b'}') {
                     break;
@@ -102,16 +180,24 @@ impl<'a> Parser<'a> {
                 }
             }
         }
-        Ok(Value::Object(Arc::new(Object::from_entries(entries))))
+        Ok(())
     }
 
     fn array(&mut self, depth: usize) -> Result<Value> {
-        self.at += 1;
         let mut items = Vec::new();
+        self.items(|parser| {
+            items.push(parser.value(depth + 1)?);
+            Ok(())
+        })?;
+        Ok(Value::array(items))
+    }
+
+    fn items(&mut self, mut each: impl FnMut(&mut Self) -> Result<()>) -> Result<()> {
+        self.at += 1;
         self.space();
         if !self.eat(b']') {
             loop {
-                items.push(self.value(depth + 1)?);
+                each(self)?;
                 self.space();
                 if self.eat(b']') {
                     break;
@@ -121,7 +207,106 @@ impl<'a> Parser<'a> {
                 }
             }
         }
-        Ok(Value::array(items))
+        Ok(())
+    }
+
+    fn node(&mut self, schema: Schema, depth: usize) -> Result<Node> {
+        if depth > MAX_DEPTH {
+            return Err(Error::range("JSON nested too deeply"));
+        }
+        self.space();
+        if self.peek() != Some(b'{') {
+            return Err(syntax("no node", self.at));
+        }
+        let [mut kind, mut attrs, mut marks, mut text] = [const { Value::Undefined }; 4];
+        let mut content = Vec::new();
+        self.members(|parser, name| {
+            let known = [("type", &mut kind), ("attrs", &mut attrs), ("marks", &mut marks)];
+            let known = known.into_iter().chain([("text", &mut text)]);
+            for (own, value) in known {
+                if name.is(own) {
+                    *value = parser.value(depth + 1)?;
+                    return Ok(());
+                }
+            }
+            if !name.is("content") {
+                return parser.skip(depth + 1);
+            }
+            parser.space();
+            if parser.peek() != Some(b'[') || !content.is_empty() {
+                return Err(syntax("no usual content", parser.at));
+            }
+            parser.items(|parser| {
+                content.push(parser.node(schema, depth + 2)?);
+                Ok(())
+            })
+        })?;
+        let marks = match &marks {
+            Value::Undefined => None,
+            Value::Array(marks) => Some(Marks::from_json(schema, marks)?),
+            _ => return Err(syntax("no usual marks", self.at)),
+        };
+        let name = kind.as_str().ok_or_else(|| syntax("no usual type", self.at))?;
+        if name.is("text") {
+            let text = text.as_str().ok_or_else(|| syntax("no text", self.at))?;
+            return schema.text(text.clone(), marks.as_deref());
+        }
+        content.shrink_to_fit();
+        let content = Fragment::from_nodes(content);
+        schema.node_type_units(name)?.create(&attrs, Some(content), marks.as_deref())
+    }
+
+    fn skipped(&mut self) -> Result<&'a str> {
+        self.space();
+        let start = self.at;
+        self.skip(1)?;
+        Ok(&self.text[start..self.at])
+    }
+
+    fn skip(&mut self, depth: usize) -> Result<()> {
+        if depth > MAX_DEPTH {
+            return Err(Error::range("JSON nested too deeply"));
+        }
+        self.space();
+        match self.peek() {
+            Some(b'"') => self.runs(|_| ()),
+            Some(b'{') => self.members(|parser, _| parser.skip(depth + 1)),
+            Some(b'[') => self.items(|parser| parser.skip(depth + 1)),
+            _ => self.value(depth).map(|_| ()),
+        }
+    }
+
+    fn unquoted(&mut self) -> Result<String> {
+        let mut out = String::with_capacity(self.text.len() - self.at);
+        let mut half: Option<u16> = None;
+        self.runs(|run| match run {
+            Run::Plain("") => {}
+            Run::Plain(run) => {
+                if half.take().is_some() {
+                    out.push(char::REPLACEMENT_CHARACTER);
+                }
+                out.push_str(run);
+            }
+            Run::Escaped(unit) => {
+                let units: Vec<u16> = half.take().into_iter().chain([unit]).collect();
+                for unit in char::decode_utf16(units) {
+                    if half.take().is_some() {
+                        out.push(char::REPLACEMENT_CHARACTER);
+                    }
+                    match unit {
+                        Ok(char) => out.push(char),
+                        Err(error) if (0xd800..0xdc00).contains(&error.unpaired_surrogate()) => {
+                            half = Some(error.unpaired_surrogate());
+                        }
+                        Err(_) => out.push(char::REPLACEMENT_CHARACTER),
+                    }
+                }
+            }
+        })?;
+        if half.is_some() {
+            out.push(char::REPLACEMENT_CHARACTER);
+        }
+        Ok(out)
     }
 
     fn digits(&mut self) -> Result<()> {
@@ -167,23 +352,37 @@ impl<'a> Parser<'a> {
     }
 
     fn string(&mut self) -> Result<Str> {
-        self.at += 1;
+        let mut first = None;
         let mut out: Vec<u16> = Vec::new();
+        self.runs(|run| match run {
+            Run::Plain(run) if first.is_none() => first = Some(run),
+            Run::Plain(run) => out.extend(run.encode_utf16()),
+            Run::Escaped(unit) => {
+                if out.is_empty() {
+                    out.extend(first.unwrap_or_default().encode_utf16());
+                }
+                out.push(unit);
+            }
+        })?;
+        // The usual string has nothing escaped.
+        Ok(if out.is_empty() { first.unwrap_or_default().into() } else { out.into() })
+    }
+
+    /// A string as what is written plainly and what is escaped, in turn.
+    fn runs(&mut self, mut each: impl FnMut(Run<'a>)) -> Result<()> {
+        self.at += 1;
+        let text = self.text;
         let mut plain = self.at;
         loop {
             let byte = self.peek().ok_or_else(|| syntax("string not closed", self.at))?;
             match byte {
                 b'"' | b'\\' => {
-                    let run = &self.text[plain..self.at];
+                    each(Run::Plain(&text[plain..self.at]));
                     self.at += 1;
-                    if byte == b'"' && out.is_empty() {
-                        return Ok(run.into());
-                    }
-                    out.extend(run.encode_utf16());
                     if byte == b'"' {
-                        return Ok(out.into());
+                        return Ok(());
                     }
-                    out.push(self.escape()?);
+                    each(Run::Escaped(self.escape()?));
                     plain = self.at;
                 }
                 0..=0x1f => return Err(syntax("control character", self.at)),

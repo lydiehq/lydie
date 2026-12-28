@@ -13,7 +13,7 @@ use super::insert::href_of;
 use super::pages::request;
 use super::turn_into::{Into_, turn_into};
 use super::{Dispatch, NO_ATTRS, caret_at, caught, change, depth_of, pm};
-use crate::block_selection::{Range, block_range, select_range, slice_of};
+use crate::block_selection::{Range, block_range, blocks_between, select_range, slice_of};
 use crate::grid::cell_allows;
 use crate::names::{Cx, Names, NodeRole};
 use crate::util::{attr, missing, with_attr};
@@ -516,10 +516,21 @@ pub fn tab_on_blocks(
         start = first.before(item_depth(&first, item)?.unwrap_or(depth).max(1))?;
         end = last.after(item_depth(&last, item)?.unwrap_or(depth).max(1))?;
     }
+    // Items of two depths come out as blocks of different parents: what holds them all.
+    if !are_siblings(&tr.doc, start, end)? {
+        let held = blocks_between(cx, &tr.doc, from, to)?;
+        (start, end) = held.unwrap_or((0, tr.doc.content().size()));
+    }
     let blocks = select_range(cx, &tr.doc, start, end, false)?;
     tr.set_selection(blocks)?;
     dispatch(tr)?;
     Ok(true)
+}
+
+fn are_siblings(doc: &Node, from: i64, to: i64) -> Result<bool> {
+    let start = doc.resolve(from)?;
+    let is_block = start.node_after()?.is_some_and(|node| node.is_block());
+    Ok(from < to && is_block && start.same_parent(&doc.resolve(to)?))
 }
 
 /// Tab at the start of a list item nests it, elsewhere types a tab.
@@ -617,9 +628,10 @@ pub fn duplicate_block(cx: &Cx, state: &EditorState, dispatch: Dispatch) -> Resu
 pub fn move_block(cx: &Cx, down: bool, state: &EditorState, dispatch: Dispatch) -> Result<bool> {
     let Some((from, to)) = block_range_of(cx, state)? else { return Ok(false) };
     let place = state.doc().resolve(from)?;
-    let end_index = state.doc().resolve(to)?.index(place.depth())?;
+    // None where the range ends in what holds the block it begins with: nothing is below it then.
+    let end_index = state.doc().resolve(to)?.index(place.depth()).ok();
     let moved = state.doc().slice(from, to)?.content;
-    let index = if down { Some(end_index) } else { place.parent_index().checked_sub(1) };
+    let index = if down { end_index } else { place.parent_index().checked_sub(1) };
     // At the edge nothing moves, but the key is still taken.
     let Some(neighbour) = index.and_then(|index| place.parent().maybe_child(index)) else {
         return Ok(true);

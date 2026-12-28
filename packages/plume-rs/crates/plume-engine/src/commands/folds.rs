@@ -380,6 +380,50 @@ pub fn outdent_from_toggle(names: &Names, state: &EditorState) -> Made {
     Ok(Some(tr))
 }
 
+/// The outermost closed container that hides a position, by its depth.
+fn hidden_at(names: &Names, pos: &ResolvedPos) -> Result<Option<i64>> {
+    for depth in 1..pos.depth() {
+        let node = pos.node(depth)?;
+        if names.is_closed(node) && (!names.is_toggle(node) || pos.index(depth)? > 0) {
+            return Ok(Some(depth));
+        }
+    }
+    Ok(None)
+}
+
+/// The caret in what a container closed by its marker hides has nowhere to be drawn: it goes to the
+/// nearest text in view after the container, or before it when there is none. A toggle has a line to
+/// go to.
+pub fn caret_out_of(names: &Names, tr: &mut Transaction, pos: i64) -> Result<()> {
+    let Some(node) = tr.doc.node_at(pos)?.filter(|node| !names.is_toggle(node)) else {
+        return Ok(());
+    };
+    let end = pos + node.node_size();
+    let selection = tr.selection()?;
+    let (from, to) = (selection.from(), selection.to());
+    if to <= pos || from >= end || (from <= pos && to >= end) {
+        return Ok(());
+    }
+    let in_view = |start: i64, dir: i64| -> Result<Option<Selection>> {
+        let mut found = Selection::find_from(&tr.doc.resolve(start)?, dir, true)?;
+        while let Some(own) = &found {
+            let head = own.head_pos();
+            let Some(depth) = hidden_at(names, head)? else { break };
+            let edge = if dir > 0 { head.after(depth)? } else { head.before(depth)? };
+            found = Selection::find_from(&tr.doc.resolve(edge)?, dir, true)?;
+        }
+        Ok(found)
+    };
+    let outside = match in_view(end, 1)? {
+        None => in_view(pos, -1)?,
+        found => found,
+    };
+    match outside {
+        Some(outside) => tr.set_selection(outside),
+        None => Ok(()),
+    }
+}
+
 /// Opens or closes the container that folds at `pos`.
 pub fn set_fold(names: &Names, pos: Option<i64>, open: bool, state: &EditorState) -> Made {
     let Some(pos) = pos else { return Ok(None) };

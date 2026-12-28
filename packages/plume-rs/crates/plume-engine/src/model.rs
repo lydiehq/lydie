@@ -11,7 +11,9 @@ use crate::decorations::{DecorationSpec, Decorations, Piece};
 use crate::definition::values::{image_text, is_image_target, referenced, text_of};
 use crate::definition::{BlockDef, BlockKind, Fill, GridPart, Marker, Preset, Style, View};
 use crate::grid::{cell_style, cell_text, grid_style};
-use crate::types::{Block, Container, Containers, InlineAtom, Key, Kind, MarkRun, Point};
+use crate::types::{
+    Block, BlockText, Container, Containers, InlineAtom, Key, Kind, MarkRun, Point,
+};
 use crate::util::{
     LINE_BREAK, OBJECT, attr, join, missing, no_attrs, nullish, same_attrs, same_json, to_number,
     units,
@@ -50,7 +52,7 @@ struct Keyed {
     children: Vec<Key>,
     fold: Option<Key>,
     /// Each of these holds what it was computed from, and is reused while that is unchanged.
-    container: Option<Placed>,
+    container: Option<Box<Placed>>,
     flat: Option<Flat>,
 }
 
@@ -833,7 +835,7 @@ impl TextModel {
             }
         };
         let placed = Placed { node, outer: outer.clone(), index, chain: chain.clone() };
-        self.at_mut(key).container = Some(placed);
+        self.at_mut(key).container = Some(Box::new(placed));
         Ok(chain)
     }
 
@@ -868,7 +870,7 @@ impl TextModel {
                 self.collect(child, &chain, lead, i, &node, &mut blocks)?;
             }
         } else {
-            blocks.push(Arc::new(self.block(key, &chain, lead)?));
+            blocks = vec![Arc::new(self.block(key, &chain, lead)?)];
         }
         out.extend(blocks.iter().cloned());
         self.at_mut(key).flat = Some(Flat { node, chain, lead, blocks });
@@ -905,7 +907,7 @@ impl TextModel {
             attrs,
             containers: containers.clone(),
             lead,
-            text: ONE.clone(),
+            text: ONE.clone().into(),
             runs: Vec::new(),
             atoms: Vec::new(),
             code: false,
@@ -925,7 +927,7 @@ impl TextModel {
         let mut atoms = Vec::new();
         let only = (node.child_count() == 1).then(|| node.first_child()).flatten();
         let (text, length) = match only.and_then(Node::text) {
-            Some(text) => (text.clone(), text.len()),
+            Some(text) => (BlockText::from(text.clone()), text.len()),
             None => {
                 let mut text: Vec<u16> = Vec::new();
                 for child in node.children() {
@@ -965,6 +967,7 @@ impl TextModel {
         if !marks.is_empty() && length as i64 > from {
             runs.push(MarkRun { from, to: length as i64, marks });
         }
+        runs.shrink_to_fit();
         Ok(Block {
             key,
             kind: Kind::Text,

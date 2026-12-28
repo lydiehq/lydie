@@ -7,9 +7,17 @@ export type Measure = { open: string; before: Call[]; each: Call[] };
 
 const shell = globalThis as unknown as {
   BENCH?: Measure[];
+  // A file with what a host sends `open`, for its memory alone.
+  OPEN?: string;
+  readFile: (path: string) => string;
   preciseTime: () => number;
   print: (line: string) => void;
 };
+
+if (shell.OPEN) {
+  const [config] = JSON.parse(shell.readFile(shell.OPEN)) as [string];
+  shell.print(String((createHost().open as (config: string) => string)(config).length));
+}
 
 if (shell.BENCH) {
   const host = createHost() as unknown as Record<string, (...args: unknown[]) => string>;

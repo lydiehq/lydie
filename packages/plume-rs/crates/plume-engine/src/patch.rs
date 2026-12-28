@@ -1,11 +1,11 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use plume_model::{Marks, Result, Str};
+use plume_model::{Marks, Result};
 
 use crate::decorations::map_pieces;
 use crate::model::Unchanged;
-use crate::types::{Block, Decoration, InlineAtom, Key, MarkRun, Patch, TextChange};
+use crate::types::{Block, BlockText, Decoration, InlineAtom, Key, MarkRun, Patch, TextChange};
 use crate::util::{other, same_attrs, same_json};
 
 /// What the view shows after it applied an edit itself: inserted text takes `marks` when given, else
@@ -60,8 +60,9 @@ pub fn edit_natively(
         }
     }
     let moved = block.decorations.as_ref().map(|held| map_pieces(held, from, to, length));
-    let slice = |from, to| block.text.slice(from, to);
-    let whole = block.text.len() as i64;
+    let held = block.text.units();
+    let slice = |from, to| held.slice(from, to);
+    let whole = held.len() as i64;
     Block {
         text: [&slice(0, from)[..], text, &slice(to, whole)[..]].concat().into(),
         runs,
@@ -241,10 +242,11 @@ fn same_decorations(a: Option<&Arc<Vec<Decoration>>>, b: Option<&Arc<Vec<Decorat
     }
 }
 
-fn text_change(old: &Str, text: &Str) -> Option<TextChange> {
+fn text_change(old: &BlockText, text: &BlockText) -> Option<TextChange> {
     if old == text {
         return None;
     }
+    let (old, text) = (old.units(), text.units());
     let mut start = old.iter().zip(text.iter()).take_while(|(a, b)| a == b).count();
     let (mut old_end, mut end) = (old.len(), text.len());
     while old_end > start && end > start && old[old_end - 1] == text[end - 1] {

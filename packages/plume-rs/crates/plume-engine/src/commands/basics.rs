@@ -1,5 +1,6 @@
 use plume_model::{Attrs, MarkType, Marks, Node, NodeType, Object, Result, Value};
 use plume_state::{EditorState, Selection, Transaction};
+use plume_transform::Mappable;
 
 use super::{Dispatch, caret_at};
 use crate::util::{attr, missing, strict_eq};
@@ -31,6 +32,32 @@ pub fn keeping_marks(
             dispatch(tr)
         }),
     )
+}
+
+/// prosemirror-commands' splitBlock, but for a selection whose deletion leaves no line to split: all of
+/// a container, say, with a divider after it. A line then takes its place.
+pub fn split_block_or_line(state: &EditorState, dispatch: Dispatch) -> Result<bool> {
+    let selection = state.selection();
+    if !selection.is_empty() && selection.selected_node().is_none() {
+        let mut tr = state.tr();
+        tr.delete_selection()?;
+        let line = state.schema().top_node_type().content_match().default_type();
+        let at = tr.doc.resolve(tr.mapping.map(selection.from(), 1))?;
+        let index = at.parent_index();
+        if let Some(line) = line.filter(|line| line.is_textblock())
+            && !tr.selection()?.from_pos().parent().inline_content()
+            && at.parent().can_replace_with(index, index, line, None)?
+        {
+            tr.insert(at.pos(), line.create(&Value::Null, None, None)?)?;
+            caret_at(&mut tr, at.pos() + 1)?;
+            tr.scroll_into_view();
+            if let Some(dispatch) = dispatch {
+                dispatch(tr)?;
+            }
+            return Ok(true);
+        }
+    }
+    super::pm(state, dispatch, &plume_commands::split_block)
 }
 
 /// TipTap's deleteCurrentNode, in its Delete: an empty block goes as a whole.

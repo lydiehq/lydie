@@ -16,6 +16,10 @@ use plume_model::{Marks, Object, Str, Value};
 use plume_transform::Step;
 
 fn packages() -> PathBuf {
+    // Another checkout's, as in harness/plume.ts.
+    if let Ok(source) = std::env::var("PLUME_SOURCE") {
+        return Path::new(&source).join("../..");
+    }
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..")
 }
 
@@ -224,18 +228,20 @@ impl View {
                 }
                 Patch::Update { block, text, whole } => {
                     let index = self.index(block.key);
-                    let held = &self.blocks[index].text;
+                    let held = self.blocks[index].text.units();
                     let text = match text {
                         Some(TextChange { from, to, insert }) => [
                             &held.slice(0, *from)[..],
                             insert,
                             &held.slice(*to, held.len() as i64)[..],
                         ]
-                        .concat()
-                        .into(),
-                        None => held.clone(),
+                        .concat(),
+                        None => held.to_vec(),
                     };
-                    assert!(*whole || text == block.text, "a patch does not fit the view's text");
+                    assert!(
+                        *whole || text[..] == block.text.units()[..],
+                        "a patch does not fit the view's text"
+                    );
                     self.blocks[index] = block.clone();
                 }
             }
@@ -313,18 +319,14 @@ fn characters(text: &Value) -> Vec<Str> {
     text.chars().map(|char| char.to_string().as_str().into()).collect()
 }
 
-/// The first difference, or what the recording needs that is not here yet.
+/// How many steps went as recorded, or the first difference.
 enum Outcome {
     Passed(usize),
-    Skipped(&'static str),
     Failed(String),
 }
 
 fn replay(recording: &Value) -> Outcome {
     let steps = recording.get("steps").as_array().unwrap();
-    if steps.iter().any(|step| !step.get("intent").get("html").is_undefined()) {
-        return Outcome::Skipped("clipboard HTML is for a later round");
-    }
     let schema = recording.get("schema").to_js_string().to_string_lossy();
     let preset = Arc::new(definition(&schema, recording.get("preset")));
     let now = Arc::new(AtomicI64::new(1_000_000));
@@ -412,7 +414,9 @@ fn replay(recording: &Value) -> Outcome {
                         }
                     }
                 }
-                if !step.get("open").truthy() {
+                // A text the engine refused leaves no composition to end.
+                let refused = view.last.as_ref().is_some_and(|last| !last.handled);
+                if !step.get("open").truthy() && !refused {
                     view.send(Value::object([("type", "compositionEnd".into())]));
                 }
             }
@@ -497,7 +501,7 @@ fn every_recording_replays_with_the_same_results() {
         files.extend(all.filter(|path| path.extension().is_some_and(|kind| kind == "json")));
     }
     files.sort();
-    let (mut passed, mut skipped, mut failed, mut steps) = (0, 0, 0, 0);
+    let (mut passed, mut failed, mut steps) = (0, 0, 0);
     for file in &files {
         let name = file.file_stem().unwrap().to_string_lossy();
         let recording = Value::parse(&fs::read_to_string(file).unwrap()).unwrap();
@@ -512,17 +516,13 @@ fn every_recording_replays_with_the_same_results() {
                 steps += count;
                 println!("pass  {name}");
             }
-            Outcome::Skipped(why) => {
-                skipped += 1;
-                println!("skip  {name}: {why}");
-            }
             Outcome::Failed(why) => {
                 failed += 1;
                 println!("FAIL  {name}\n  {why}");
             }
         }
     }
-    println!("{passed} passed ({steps} steps), {skipped} skipped, {failed} failed");
+    println!("{passed} passed ({steps} steps), 0 skipped, {failed} failed");
     assert!(passed > 0);
     assert_eq!(failed, 0);
 }

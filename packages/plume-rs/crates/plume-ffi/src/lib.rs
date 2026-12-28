@@ -4,6 +4,7 @@
 mod plume;
 mod runner;
 mod session;
+mod yjs;
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicI64, Ordering};
@@ -26,7 +27,10 @@ static HOST: LazyLock<Mutex<Host>> = LazyLock::new(Mutex::default);
 /// - `echo`: any JSON in, the same out, as `JSON.stringify(JSON.parse(input))` has it.
 /// - `check`: `{ text }` of a definition in, its problems as `[path, message]` out.
 /// - `matches`: `{ pattern, texts }` in, for each text the ranges of the first match's groups out.
+/// - `html`: `{ definition, html }`, a definition's text and a list, in; for each the slice it is read
+///   as and the HTML that slice is written as out, or null.
 /// - `clock`: milliseconds in; sessions opened from then on have this time until the next call.
+/// - `yjs`: one call on a Yjs document, as harness/yjs.ts makes them.
 /// - `run`: `{ schema, doc, ops }` in, the result of each operation out.
 pub fn call(method: &str, input: &[u8]) -> Vec<u8> {
     let result = catch_unwind(AssertUnwindSafe(|| dispatch(method, input)));
@@ -45,7 +49,17 @@ pub fn call(method: &str, input: &[u8]) -> Vec<u8> {
     out
 }
 
+/// What `dispatch` answers itself; the rest is the engine's.
+const OWN: [&str; 8] = ["html", "yjs", "schema", "echo", "check", "matches", "clock", "run"];
+
 fn dispatch(method: &str, input: &[u8]) -> Result<Vec<u8>> {
+    if !OWN.contains(&method) {
+        let mut host = HOST.lock().unwrap_or_else(PoisonError::into_inner);
+        return Ok(host.call(method, input).unwrap_or_else(|error| {
+            let (kind, message) = (error.kind().name().into(), error.message().into());
+            Value::object([("error", kind), ("message", message)]).to_json().into_bytes()
+        }));
+    }
     let input = json::parse(input)?;
     let mut schemas = SCHEMAS.lock().unwrap_or_else(PoisonError::into_inner);
     let answer = match method {
@@ -56,6 +70,8 @@ fn dispatch(method: &str, input: &[u8]) -> Result<Vec<u8>> {
         "echo" => input,
         "check" => plume::check(&input),
         "matches" => plume::matches(&input)?,
+        "html" => plume::html(&input)?,
+        "yjs" => yjs::call(&input)?,
         "clock" => {
             static NOW: AtomicI64 = AtomicI64::new(0);
             NOW.store(input.as_int().unwrap_or(0), Ordering::Relaxed);
@@ -63,20 +79,11 @@ fn dispatch(method: &str, input: &[u8]) -> Result<Vec<u8>> {
             HOST.lock().unwrap_or_else(PoisonError::into_inner).clock = Some(clock);
             Value::Null
         }
-        "run" => {
+        _ => {
             let id = input.get("schema").as_int().and_then(|id| usize::try_from(id).ok());
             let schema = id.and_then(|id| schemas.get(id).copied());
             drop(schemas);
             run(schema.ok_or_else(|| Error::range("No such schema"))?, &input)
-        }
-        _ => {
-            drop(schemas);
-            let mut host = HOST.lock().unwrap_or_else(PoisonError::into_inner);
-            let answer = host.call(method, input.as_array().unwrap_or_default());
-            return Ok(answer.unwrap_or_else(|error| {
-                let (kind, message) = (error.kind().name().into(), error.message().into());
-                Value::object([("error", kind), ("message", message)]).to_json().into_bytes()
-            }));
         }
     };
     let mut out = Vec::new();

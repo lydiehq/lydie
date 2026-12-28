@@ -1,4 +1,4 @@
-// `bun harness/bench-plume.ts [--rounds 3]`: Plume's host in Rust and in JavaScript as a phone runs it,
+// `bun harness/bench-plume.ts [--rounds 3] [--memory]`: Plume's host in Rust and in JavaScript as a phone runs it,
 // without a JIT: the time of single calls, JSON in and out included, and the memory a long page
 // takes.
 import { mkdtempSync, rmSync } from "node:fs";
@@ -11,7 +11,9 @@ import type { Call, Measure } from "./bench-plume-js";
 import type { Json } from "./runner";
 
 const JSC = "/System/Library/Frameworks/JavaScriptCore.framework/Versions/A/Helpers/jsc";
-const { values } = parseArgs({ options: { rounds: { type: "string", default: "3" } } });
+const { values } = parseArgs({
+  options: { rounds: { type: "string", default: "3" }, memory: { type: "boolean" } },
+});
 
 const words = "The quick brown fox jumps over the lazy dog and runs into the deep forest. ";
 const text = (value: string, ...marks: Json[]): Json => ({ type: "text", text: value, marks });
@@ -86,7 +88,7 @@ try {
     minify: true,
   });
   if (!built.success) throw new AggregateError(built.logs, "bundling the benchmark failed");
-  run(["cargo", "build", "-q", "--release", "-p", "plume-ffi", "--example", "bench_plume"]);
+  run(["cargo", "build", "-q", "--release", "-p", "plume-ffi", "--examples"]);
   const target = process.env.CARGO_TARGET_DIR ?? join(root, "target");
   const write = async (name: string, input: Measure[]) => {
     const json = join(dir, `${name}.json`);
@@ -99,7 +101,7 @@ try {
     };
   };
 
-  const commands = await write("times", Object.values(measures));
+  const commands = await write("times", values.memory ? [] : Object.values(measures));
   // The best round's median: on a busy machine the others measure the neighbours.
   const times = Object.values(commands).map((command) => {
     const rounds = Array.from({ length: Number(values.rounds) }, () =>
@@ -109,23 +111,35 @@ try {
   });
   const cell = (value: number) => value.toFixed(value < 10 ? 2 : 0).padStart(9);
   console.log(`${"milliseconds".padEnd(48)}     Rust   no JIT      JIT   Rust to no JIT`);
-  Object.keys(measures).forEach((name, i) => {
+  Object.keys(values.memory ? {} : measures).forEach((name, i) => {
     const [rust, plain, jit] = times.map((all) => all[i]!) as [number, number, number];
     console.log(
       `${name.padEnd(48)}${cell(rust)}${cell(plain)}${cell(jit)}${(plain / rust).toFixed(1).padStart(14)}x`,
     );
   });
 
-  // The peak of a program that opens the page, over one that opens an empty page.
-  const memory = async (name: string, count: number) => {
-    const all = await write(name, [{ open: configOf(count), before: [], each: [] }]);
-    return Object.values(all).map((command) => {
-      const { errors } = run(["/usr/bin/time", "-l", ...command]);
-      return Number(/(\d+)\s+peak memory footprint/.exec(errors)![1]) / 1e6;
+  // The peak footprint of a program that reads what a host sends from a file and opens the page:
+  // the input and the answer count too.
+  const memory = async (count: number) => {
+    const file = join(dir, `open-${count}.json`);
+    await Bun.write(file, JSON.stringify([configOf(count)]));
+    await Bun.write(`${file}.js`, `globalThis.OPEN = ${JSON.stringify(file)};`);
+    const js = [`${file}.js`, built.outputs[0]!.path];
+    const all = [
+      [join(target, "release/examples/memory"), file],
+      [JSC, "--useJIT=false", ...js],
+      [JSC, ...js],
+    ];
+    return all.map((command) => {
+      const peaks = Array.from({ length: 3 }, () => {
+        const { errors } = run(["/usr/bin/time", "-l", ...command]);
+        return Number(/(\d+)\s+peak memory footprint/.exec(errors)![1]) / 1e6;
+      });
+      return Math.min(...peaks);
     });
   };
-  const empty = await memory("empty", 1);
-  const long = await memory("long", 10_000);
+  const empty = await memory(1);
+  const long = await memory(10_000);
   ["Rust", "no JIT", "JIT"].forEach((name, i) =>
     console.log(
       `${name}: peak ${long[i]!.toFixed(0)} MB with 10,000 paragraphs, ${empty[i]!.toFixed(0)} MB with one`,

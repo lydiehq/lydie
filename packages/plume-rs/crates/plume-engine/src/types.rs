@@ -76,6 +76,69 @@ pub struct Decoration {
 
 pub type Decorated = Option<Arc<Vec<Decoration>>>;
 
+/// A block's text, in bytes where every unit is less than 256: the page's own nodes hold it too.
+#[derive(Clone, Debug)]
+pub enum BlockText {
+    Bytes(Arc<[u8]>),
+    Units(Str),
+}
+
+impl BlockText {
+    pub fn len(&self) -> usize {
+        match self {
+            BlockText::Bytes(bytes) => bytes.len(),
+            BlockText::Units(units) => units.len(),
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    pub fn units(&self) -> Str {
+        match self {
+            BlockText::Bytes(bytes) => bytes.iter().map(|byte| u16::from(*byte)).collect(),
+            BlockText::Units(units) => units.clone(),
+        }
+    }
+}
+
+impl From<Vec<u16>> for BlockText {
+    fn from(units: Vec<u16>) -> BlockText {
+        if units.iter().all(|unit| *unit < 256) {
+            BlockText::Bytes(units.iter().map(|unit| *unit as u8).collect())
+        } else {
+            BlockText::Units(units.into())
+        }
+    }
+}
+
+/// Shared with the node it is the text of.
+impl From<Str> for BlockText {
+    fn from(units: Str) -> BlockText {
+        BlockText::Units(units)
+    }
+}
+
+impl PartialEq for BlockText {
+    fn eq(&self, other: &BlockText) -> bool {
+        match (self, other) {
+            (BlockText::Bytes(a), BlockText::Bytes(b)) => a == b,
+            (BlockText::Units(a), BlockText::Units(b)) => a == b,
+            (BlockText::Bytes(a), BlockText::Units(b))
+            | (BlockText::Units(b), BlockText::Bytes(a)) => {
+                a.len() == b.len() && a.iter().zip(b.iter()).all(|(a, b)| u16::from(*a) == *b)
+            }
+        }
+    }
+}
+
+impl Write for BlockText {
+    fn write(&self, to: &mut Writer) {
+        self.units().write(to);
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Block {
     pub key: Key,
@@ -86,7 +149,7 @@ pub struct Block {
     /// The block is the first one inside `containers[lead..]`: those draw their marker on it.
     pub lead: usize,
     /// Inline objects are U+FFFC, hard breaks U+2028. An atom block's text is one U+FFFC.
-    pub text: Str,
+    pub text: BlockText,
     pub runs: Vec<MarkRun>,
     pub atoms: Vec<InlineAtom>,
     pub code: bool,

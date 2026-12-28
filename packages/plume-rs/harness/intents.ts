@@ -32,7 +32,7 @@ export type PlumeOp =
       offset?: number;
       payload?: Json;
     }
-  | { do: "copyPaste"; anchor: At; head: At; into?: At }
+  | { do: "copyPaste"; anchor: At; head: At; into?: At; html?: true }
   | { do: "wait"; ms: number }
   | { do: "remote"; seed: number; undoable: boolean }
   | { do: "remoteText"; text: string }
@@ -88,7 +88,9 @@ export function jsPlume(name: string, plume: Plume): PlumeReference {
       let parts = opened.get(key);
       if (!parts) {
         const text = definitionTexts[definition]!;
-        parts = plume.engine.createHostParts(plume.definition.loadDocument(text, { mac }));
+        const { schema, preset } = plume.definition.loadDocument(text, { mac });
+        const clipboard = plume.html.htmlClipboard(schema);
+        parts = plume.engine.createHostParts({ schema, preset: { ...preset, ...clipboard } });
         opened.set(key, parts);
       }
       const { host } = parts;
@@ -126,6 +128,7 @@ export function jsPlume(name: string, plume: Plume): PlumeReference {
 
 export function nativePlume(native: Native): PlumeEngine {
   const loaded = new Map<string, number>();
+  let opens = 0;
   return {
     name: "native",
     clock: (now) => void native.call("clock", String(now)),
@@ -137,7 +140,10 @@ export function nativePlume(native: Native): PlumeEngine {
         if (made === undefined) throw new Error(answer);
         loaded.set(definition, (id = made));
       }
-      return native.call("open", JSON.stringify([{ ...config, definition: id }]));
+      const own = { ...config, definition: id };
+      // A host may send JSON or JSON's text.
+      const asText = ++opens % 2 === 0;
+      return native.call("open", JSON.stringify([asText ? JSON.stringify(own) : own]));
     },
     call: (method, id, ...args) => native.call(method, JSON.stringify([id, ...args])),
     close: (id) => void native.call("close", JSON.stringify([id])),
@@ -382,9 +388,12 @@ class Work {
         const copied = JSON.parse(this.call("copy", this.range(op.anchor, op.head) as never)) as {
           text: string;
           fragment: Json;
+          html: string;
         } | null;
         if (op.into) this.send({ type: "select", ...this.range(op.into, op.into) });
-        if (copied) this.send({ type: "paste", text: copied.text, fragment: copied.fragment });
+        if (!copied) return;
+        const { text, fragment, html } = copied;
+        this.send({ type: "paste", text, ...(op.html ? { html } : { fragment }) });
         return;
       }
       case "wait":
@@ -509,7 +518,7 @@ export function* smaller(test: PlumeCase): Generator<PlumeCase> {
         for (const next of new Set([0, value >> 1, value - 1]))
           yield edit((holder: unknown[]) => (holder[key] = next));
     } else if (
-      ["marks", "attrs", "caret", "extend", "blocks", "first", "placeholder"].includes(key)
+      ["marks", "attrs", "caret", "extend", "html", "blocks", "first", "placeholder"].includes(key)
     )
       yield edit((holder: Record<string, unknown>) => delete holder[key]);
     else if (key === "text" && typeof value === "string" && value.length > 1) {

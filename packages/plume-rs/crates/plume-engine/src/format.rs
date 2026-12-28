@@ -1,7 +1,5 @@
 //! What a toolbar shows.
 
-use std::sync::Arc;
-
 use plume_model::{Attrs, MarkType, Marks, Node, NodeType, ResolvedPos, Result, Value};
 use plume_state::EditorState;
 
@@ -10,6 +8,7 @@ use crate::commands::run;
 use crate::definition::Preset;
 use crate::grid::as_cells;
 use crate::types::FormatState;
+use crate::util::same_attrs;
 
 type Can = Vec<(plume_model::Str, bool)>;
 
@@ -26,6 +25,7 @@ enum Part {
     Marks(Option<Marks>),
     Type(Option<NodeType>),
     Attrs(Option<Attrs>),
+    Doc(Node),
 }
 
 impl Part {
@@ -36,9 +36,9 @@ impl Part {
             (Part::Marks(Some(a)), Part::Marks(Some(b))) => a.ptr_eq(b),
             (Part::Marks(a), Part::Marks(b)) => a.is_none() && b.is_none(),
             (Part::Type(a), Part::Type(b)) => a == b,
-            // By value in JavaScript only for plain objects, which a node's attributes never are.
-            (Part::Attrs(Some(a)), Part::Attrs(Some(b))) => Arc::ptr_eq(a, b),
+            (Part::Attrs(Some(a)), Part::Attrs(Some(b))) => same_attrs(a, b),
             (Part::Attrs(a), Part::Attrs(b)) => a.is_none() && b.is_none(),
+            (Part::Doc(a), Part::Doc(b)) => a.ptr_eq(b),
             _ => false,
         }
     }
@@ -100,7 +100,9 @@ fn context_of(state: &EditorState) -> Result<Vec<Part>> {
         Part::Number(redo.into()),
     ];
     if !selection.is_empty() {
-        context.extend([Part::Number(selection.anchor()), Part::Number(selection.head())]);
+        // What is inside a range counts too, and only the document itself says that it is the same.
+        let (anchor, head) = (Part::Number(selection.anchor()), Part::Number(selection.head()));
+        context.extend([anchor, head, Part::Doc(state.doc().clone())]);
     }
     around(selection.from_pos(), &mut context)?;
     if !selection.is_empty() {

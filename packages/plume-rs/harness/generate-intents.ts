@@ -3,6 +3,7 @@ import type { MarkType, Node, NodeType, Schema } from "prosemirror-model";
 import { attributeValue } from "./attributes";
 import { prosemirror } from "./engine";
 import { Generator } from "./generate";
+import { randomHTML } from "./generate-html";
 import type { At, PlumeCase, PlumeOp } from "./intents";
 import { definitionTexts } from "./plume";
 import { Random } from "./random";
@@ -127,6 +128,7 @@ const commandNames = Object.fromEntries(
 class Content extends Generator {
   override text(): string {
     const { random } = this;
+    if (random.chance(0.05)) return written(random);
     const count = 1 + random.int(3);
     return Array.from({ length: count }, () => random.pick(words)).join("");
   }
@@ -135,7 +137,11 @@ class Content extends Generator {
     const { random } = this;
     const attrs = super.attrs(type, valid);
     if (!attrs) return attrs;
-    for (const name in attrs) attrs[name] = attributeValue(random, name);
+    // Broken ones lack some or have others, but each is of the kind the definitions expect (README, "What
+    // is compared less strictly").
+    const own = type.spec.attrs ?? {};
+    for (const name in attrs)
+      if (valid || Object.hasOwn(own, name)) attrs[name] = attributeValue(random, name);
     return attrs;
   }
 }
@@ -144,7 +150,23 @@ class Content extends Generator {
 function documentOf(content: Content): Node {
   const { random, schema } = content;
   const doc = content.doc();
-  const { table, callout } = schema.nodes;
+  const { table, callout, blockquote, horizontalRule } = schema.nodes;
+  // With a divider after it, nothing is left to type in once all of it is gone.
+  const held = random.chance(0.06) && random.pick([callout, blockquote]);
+  if (held && horizontalRule) {
+    const line = () => schema.nodes.paragraph!.create(null, schema.text(random.pick(["a", "bc"])));
+    const { bulletList, listItem } = schema.nodes;
+    // Only lines of two depths go with what holds them.
+    const list = bulletList!.create(null, listItem!.create(null, line()));
+    const lines = random.pick([
+      [list, line()],
+      [list, line()],
+      [line(), list],
+      [line(), line()],
+    ]);
+    const parts = [held.create(null, lines), horizontalRule.create()];
+    return doc.copy(doc.content.addToStart(parts[1]!).addToStart(parts[0]!));
+  }
   const first = random.chance(0.25) ? table : random.chance(0.25) ? callout : undefined;
   if (!first) return doc;
   return doc.copy(doc.content.addToStart(content.node(first, 2 + random.int(2))));
@@ -241,6 +263,84 @@ const reference = (random: Random): Json =>
     { type: "paragraph" },
     { type: "nothing" },
   ]);
+
+// Content of another version or another app: nodes, marks and depths this schema does not have, or not
+// there.
+function foreign(random: Random, fragment: Json): Json {
+  const names = ["paragraph", "listItem", "taskItem", "bulletList", "tableRow", "tableCell"];
+  const others = ["text", "doc", "heading", "column", "embed", "hardBreak", "later", "image"];
+  const change = (value: Json): Json => {
+    if (Array.isArray(value)) {
+      const items = value.map(change);
+      if (random.chance(0.06)) items.splice(random.int(items.length + 1), 0, odd());
+      if (random.chance(0.04)) items.splice(random.int(items.length + 1), 1);
+      return items;
+    }
+    if (typeof value !== "object" || value === null) return value;
+    const own: { [name: string]: Json } = {};
+    for (const name in value) own[name] = change(value[name]!);
+    if (typeof own.type === "string" && random.chance(0.1))
+      own.type = random.pick([...names, ...others]);
+    if ("content" in own && random.chance(0.03)) delete own.content;
+    if (random.chance(0.03)) own.marks = [{ type: random.pick(["bold", "link", "nothing"]) }];
+    if (random.chance(0.02)) own.attrs = random.pick<Json>([null, 3, { extra: 1 }, []]);
+    return own;
+  };
+  const odd = (): Json =>
+    random.pick<Json>([
+      null,
+      3,
+      { type: "text", text: "loose" },
+      { type: "text", text: "" },
+      { type: "text", text: "b", marks: [{ type: "bold" }] },
+      { type: random.pick(names) },
+      { type: random.pick(names), content: [{ type: "text", text: "in" }] },
+      { type: random.pick(others), content: [{ type: "paragraph" }] },
+      { content: [{ type: "text", text: "no type" }] },
+    ]);
+  const made = change(fragment ?? []);
+  if (Array.isArray(made) || typeof made !== "object" || made === null || !random.chance(0.4))
+    return made;
+  return { ...made, openStart: random.int(5) - 1, openEnd: random.pick([0, 1, 9, 1.5]) };
+}
+
+// Addresses, what only looks like one, and marks as Markdown writes them, in a line.
+function written(random: Random): string {
+  const parts = [
+    "https://a.b/c_(d)",
+    "HTTP://A.com.",
+    "ftp://x",
+    "mailto:a@b.co",
+    "mailto:.",
+    "www.a.com/x?y#z",
+    "a.co-b",
+    "a.b-c.dev:80/x)",
+    "(b.app)",
+    "a.notld/x.com",
+    "me+x@mail.co.uk,",
+    "me@nowhere",
+    "über.de",
+    "localhost:3000/a",
+    "e.g.",
+    "1.2",
+    "file.md",
+    "**bold**",
+    "__b__",
+    "*it*",
+    "_it_",
+    "~~s~~",
+    "`c**d**`",
+    "==h _i_==",
+    "** a**",
+    "word",
+    "漢字",
+    "😀",
+  ];
+  const count = 1 + random.int(4);
+  return Array.from({ length: count }, () => random.pick(parts)).join(
+    random.pick([" ", " ", "", "\n"]),
+  );
+}
 
 function operation(random: Random, definition: string, content: Content): PlumeOp {
   const intent = (type: string, more: { [name: string]: Json } = {}): PlumeOp => ({
@@ -358,11 +458,12 @@ function operation(random: Random, definition: string, content: Content): PlumeO
           anchor,
           head: near(),
           ...(random.chance(0.6) ? { into: near() } : {}),
+          ...(random.chance(0.4) ? { html: true as const } : {}),
         };
       },
     ],
     [
-      6,
+      9,
       () => {
         const plain = random.pick([
           content.text(),
@@ -370,10 +471,17 @@ function operation(random: Random, definition: string, content: Content): PlumeO
           "a\n\nb\n\n\nc",
           "a\tb\nc\td",
           "https://a.b/c",
+          written(random),
+          written(random),
           "- x\n- y",
           "a\r\nb",
           "",
         ]);
+        if (random.chance(0.3))
+          return intent("paste", {
+            ...(random.chance(0.7) ? { text: plain } : {}),
+            html: randomHTML(random),
+          });
         if (random.chance(0.6)) return intent("paste", { text: plain });
         const doc = documentOf(content);
         const [from, to] = [random.int(doc.content.size + 1), random.int(doc.content.size + 1)];
@@ -381,7 +489,7 @@ function operation(random: Random, definition: string, content: Content): PlumeO
         const fragment = (random.chance(0.8) ? slice : slice.content).toJSON() as Json;
         return intent("paste", {
           ...(random.chance(0.5) ? { text: plain } : {}),
-          fragment: fragment ?? { content: [] },
+          fragment: random.chance(0.5) ? foreign(random, fragment) : (fragment ?? { content: [] }),
         });
       },
     ],
@@ -427,6 +535,91 @@ function operation(random: Random, definition: string, content: Content): PlumeO
   ])();
 }
 
+// What takes several steps in a row to get to, which a random walk seldom does.
+function scene(random: Random, content: Content): PlumeOp[] {
+  const key = (name: string): PlumeOp => ({ do: "intent", intent: { type: "key", key: name } });
+  const select = (blocks: boolean): PlumeOp => {
+    const anchor = at(random);
+    const head: At = [Math.max(0, anchor[0]) + random.int(4), random.pick([0, -1, 1])];
+    return { do: "select", anchor, head, ...(blocks ? { blocks } : {}) };
+  };
+  const type = (text: string): PlumeOp => ({ do: "type", text });
+  const split: PlumeOp = { do: "intent", intent: { type: "split" } };
+  return random.pick<() => PlumeOp[]>([
+    // The whole page, or all of what the caret is in.
+    () => [
+      ...(random.chance(0.4)
+        ? [{ do: "command", name: "selectAll" } as const]
+        : Array.from({ length: 1 + random.int(4) }, () => key("Mod-a"))),
+      random.pick<PlumeOp>([type("x"), type(content.text()), split, key("Enter")]),
+    ],
+    () => [
+      select(random.chance(0.5)),
+      ...Array.from({ length: 1 + random.int(2) }, (): PlumeOp => ({
+        do: "command",
+        name: "moveBlock",
+        args: { direction: random.pick(["up", "down"]) },
+      })),
+      { do: "read", what: "changes" },
+    ],
+    // Items of several depths as blocks, nested and lifted.
+    () => [
+      split,
+      type("- "),
+      ...Array.from({ length: 2 + random.int(3) }, () => [
+        type(random.pick(["a", "b"])),
+        split,
+        ...random.some([key("Tab"), key("Shift-Tab")], 0.4),
+      ]).flat(),
+      type("c"),
+      { do: "select", anchor: [-1, 0], head: [random.int(40), 0], blocks: true },
+      ...random.some([key("Shift-ArrowUp"), key("Shift-ArrowUp"), key("Shift-Tab")], 0.5),
+      key(random.pick(["Tab", "Shift-Tab"])),
+      type("x"),
+    ],
+    // An address typed, and what ends its word.
+    () => {
+      const ends = [type(" "), type(" "), type("\u3000"), split, key("Enter"), key("Shift-Enter")];
+      const more = [type("x"), key("Backspace"), key("Mod-z"), type(" ")];
+      return [
+        ...(random.chance(0.5) ? [split] : []),
+        type(random.pick(["", "(", "[", "see ", "**b** "]) + written(random)),
+        random.pick(ends),
+        ...random.some(more, 0.4),
+      ];
+    },
+    // A fold closed around the caret.
+    () => [
+      split,
+      type(random.pick(["> [!note]+ ", "[!tip]- ", ">>> ", "+++ "])),
+      type("x"),
+      ...(random.chance(0.5) ? [split, type("y")] : []),
+      { do: "event", name: "toggle", block: -1, container: random.pick([-1, 0, 1, 2]) },
+      type("z"),
+    ],
+    // A space again at the end of an address that is a link.
+    () => {
+      const back: PlumeOp = {
+        do: "intent",
+        intent: { type: "delete", direction: "backward", unit: "character" },
+      };
+      return [split, type("https://a.bc x"), back, back, type(" ")];
+    },
+    // A heading into a line of something else.
+    () => {
+      const heading: Json = {
+        type: "heading",
+        attrs: { level: 2 },
+        content: [{ type: "text", text: "Head" }],
+      };
+      const open = random.int(2);
+      const fragment: Json = { content: [heading], openStart: open, openEnd: open };
+      const into = random.chance(0.5) ? [split, type(random.pick(["- ", "> ", "[] "]))] : [];
+      return [...into, select(false), { do: "intent", intent: { type: "paste", fragment } }];
+    },
+  ])();
+}
+
 export function intentCase(seed: number, most = 16): PlumeCase {
   const random = new Random(seed);
   const definition = random.weighted([
@@ -434,14 +627,27 @@ export function intentCase(seed: number, most = 16): PlumeCase {
     [3, "lydie"],
     [5, "hosted"],
     [2, "hosted objects"],
+    [1, "lydie linked"],
   ]);
   const content = new Content(random, schemaOf(definition));
-  const doc = documentOf(content).toJSON() as Json;
+  const doc = random.chance(0.03) ? content.brokenDoc() : (documentOf(content).toJSON() as Json);
   const ops: PlumeOp[] = [];
+  const after = (doc as { content?: { type?: string }[] }).content?.[1]?.type;
+  // All of the first container, and then a line in its place.
+  if (after === "horizontalRule" && random.chance(0.4))
+    ops.push(
+      { do: "select", anchor: [0, 0], head: [random.int(3), -1] },
+      random.pick<PlumeOp>([
+        { do: "intent", intent: { type: "split" } },
+        { do: "intent", intent: { type: "key", key: "Enter" } },
+        { do: "type", text: "x" },
+      ]),
+    );
   for (let left = 1 + random.int(most); left > 0; left--) {
     // The same again, as a key held down.
     const last = ops[ops.length - 1];
-    ops.push(last && random.chance(0.08) ? last : operation(random, definition, content));
+    if (random.chance(0.05)) ops.push(...scene(random, content));
+    else ops.push(last && random.chance(0.08) ? last : operation(random, definition, content));
     // The marker of a fold just made, which is open for the caret alone.
     if (last?.do === "type" && last.text.includes("]- ") && random.chance(0.3))
       ops.push({ do: "event", name: "toggle", block: -1, container: -1 });

@@ -1,0 +1,26 @@
+{
+  "about": "A long s is not an s without regard to case, so this over a selection is no address.",
+  "case": {
+    "definition": "lydie",
+    "doc": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "horizontalRule"
+        }
+      ]
+    },
+    "open": {
+      "mac": true
+    },
+    "ops": [
+      {
+        "do": "intent",
+        "intent": {
+          "type": "paste",
+          "html": "ſ://x"
+        }
+      }
+    ]
+  }
+}

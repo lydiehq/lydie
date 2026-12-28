@@ -41,6 +41,137 @@ export const loading: Mutant[] = [
   ),
 ];
 
+// Those in the reader and writer of the clipboard's HTML, which `html.ts` finds.
+export const clipboard: Mutant[] = [
+  edit(
+    "html: each thing loose in a list is an item",
+    "html/read.ts",
+    "if (stray) items.at(-1)!.blocks.push(...blocks);\n      else",
+    "",
+  ),
+  edit(
+    "html: a table is open to its last cell",
+    "html/read.ts",
+    "node && !node.type.spec.isolating && !isTable(node)",
+    "node",
+  ),
+  edit(
+    "html: items without a list are lines",
+    "html/read.ts",
+    "withItemsInLists(withLists(parseHTMLTree(html)))",
+    "withLists(parseHTMLTree(html))",
+  ),
+  edit(
+    "html: a dropped element's end is looked for in a lower-case copy",
+    "html/parse.ts",
+    "const end = ending.exec(html)?.index ?? -1;",
+    "const end = html.toLowerCase().indexOf(`</${name}`, at);",
+  ),
+  edit(
+    "html: a quote anywhere in a tag is an attribute's",
+    "html/parse.ts",
+    "/=\\s*$/.test(html.slice(Math.max(from, at - 8), at))",
+    "true",
+  ),
+  edit(
+    "html: a paragraph does not close another",
+    "html/parse.ts",
+    'if (CLOSES_P.has(tag) && isOpen("p")) close("p", ["td", "th", "li", "blockquote", "div"]);',
+    "",
+  ),
+  edit(
+    "html: an item closes the one around its list",
+    "html/parse.ts",
+    'if (tag === "li") close("li", ["ul", "ol"]);',
+    'if (tag === "li") close("li");',
+  ),
+  edit(
+    "html: Windows-1252's numbers are control characters",
+    "html/parse.ts",
+    "if (code >= 0x80 && code < 0xa0) return WINDOWS[code - 0x80]!;",
+    "",
+  ),
+  edit(
+    "html: Word's levels only go deeper",
+    "html/lists.ts",
+    "while (open.length && open[open.length - 1]!.level > level) open.pop();",
+    "",
+  ),
+  edit(
+    "html: a letter in brackets is no number",
+    "html/lists.ts",
+    "/^\\(?(\\d+|[a-z]{1,5})[.)]/i",
+    "/^(\\d+|[a-z]{1,5})[.)]/i",
+  ),
+  edit(
+    "html: an open fold is read as closed",
+    "html/own.ts",
+    "if (text === open) return names.foldValue(node, true);",
+    "if (text === open) return names.foldValue(node, false);",
+  ),
+  edit(
+    "html: any number is a width",
+    "html/own.ts",
+    "return Number(text) > 0 ? Number(text) : null;",
+    "return Number(text);",
+  ),
+  edit(
+    "html: a space at the end of a block stays",
+    "html/read.ts",
+    '!open && last?.isText && last.text!.endsWith(" ")',
+    "false",
+  ),
+  edit(
+    "html: an empty line is a paragraph",
+    "html/read.ts",
+    "const content = this.empty ? [] : this.finish(open);",
+    "const content = this.finish(open);",
+  ),
+  edit(
+    "html: a light weight does not take bold off",
+    "html/read.ts",
+    'else if (light && element.tag === "span") remove("bold");',
+    "",
+  ),
+  edit(
+    "html: marks go on into a block's children",
+    "html/read.ts",
+    "{ ...inner, marks: context.marks }",
+    "inner",
+  ),
+  edit(
+    "html: a list beside its item is an item",
+    "html/read.ts",
+    "if (LISTS.has(child.tag) && items.length) {",
+    "if (false) {",
+  ),
+  edit(
+    "html: a script is a link",
+    "html/read.ts",
+    'if (href && safeHref(href)) add("link", { href });',
+    'if (href) add("link", { href });',
+  ),
+  edit(
+    "html: an emoji is a picture",
+    "html/read.ts",
+    'classes(element).includes("emoji")) return null;',
+    "false) return null;",
+  ),
+  edit(
+    "html: a cell's lines are lost but one",
+    "html/read.ts",
+    "const line = asOneLine(content, type.schema);",
+    "const line = content.firstChild?.content ?? Fragment.empty;",
+  ),
+  edit("html: a quote is not escaped", "html/write.ts", '.replace(/"/g, "&quot;")', ""),
+  edit(
+    "html: marks open anew for every piece",
+    "html/write.ts",
+    "active[keep]!.eq(node.marks[keep]!)",
+    "false",
+  ),
+];
+
 export const working: { [step: string]: Mutant[] } = {
   text: [
     edit(
@@ -112,10 +243,10 @@ export const working: { [step: string]: Mutant[] } = {
       "return this.key(intent.key);",
     ),
     edit(
-      "session: typing over the whole page types at its start",
+      "session: typing over the whole page is typing in a line",
       "session.ts",
-      "if (this.state.selection instanceof AllSelection && !intent.applied) {",
-      "if (false) {",
+      "if (selected instanceof CellSelection || selected instanceof AllSelection) {",
+      "if (selected instanceof CellSelection) {",
     ),
     edit(
       "changes: nodes deleted between two that stay are not told",
@@ -124,9 +255,9 @@ export const working: { [step: string]: Mutant[] } = {
       "if (pending.length) {",
     ),
     edit(
-      "format: the end of the selection is not looked at",
+      "format: what is inside the selection is not looked at",
       "format.ts",
-      "if (!selection.empty) around(selection.$to, context);",
+      "if (!selection.empty) context.push(selection.anchor, selection.head, state.doc);",
       "",
     ),
     edit(
@@ -134,6 +265,155 @@ export const working: { [step: string]: Mutant[] } = {
       "commands/pages.ts",
       'if (pending(state).some((page) => page.kind === "line" && page.start === start)) return true;',
       "",
+    ),
+  ],
+  // The faults this port found in Plume, put back.
+  mended: [
+    edit(
+      "fragment: a node nobody knows goes with its content",
+      "paste.ts",
+      "if (!type || type === schema.topNodeType) return children;",
+      "if (!type || type === schema.topNodeType) return [];",
+    ),
+    edit(
+      "fragment: what has no place is lost",
+      "paste.ts",
+      "[type.create(attrs, made.content, marks), ...made.after]",
+      "[type.create(attrs, made.content, marks)]",
+    ),
+    edit(
+      "fragment: marks stay where they may not be",
+      "paste.ts",
+      "child.mark(type.allowedMarks(child.marks))",
+      "child",
+    ),
+    edit(
+      "fragment: an open start is as closed as another",
+      "paste.ts",
+      "openStart ? placesIn(type) : [type.contentMatch]",
+      "[type.contentMatch]",
+    ),
+    edit(
+      "fragment: every wrapper is one of its own",
+      "paste.ts",
+      "if (within && last?.type === within) {",
+      "if (false) {",
+    ),
+    edit(
+      "edit: what a view did to whole blocks is not put back",
+      "session.ts",
+      "if (selectsBlocks(selected)) {\n      if (intent.applied) this.resend(intent);",
+      "if (selectsBlocks(selected)) {",
+    ),
+    edit(
+      "composition: goes on where the caret left it",
+      "session.ts",
+      "if (!inside || !(selection instanceof TextSelection)) this.composing = null;",
+      "",
+    ),
+    edit(
+      "composition: none begins over whole blocks",
+      "session.ts",
+      "      this.apply(tr);\n      this.composeBefore(intent);",
+      "      this.apply(tr);",
+    ),
+    edit(
+      "split: nothing left to split throws",
+      "commands/basics.ts",
+      "if (!selection.empty && !(selection instanceof NodeSelection)) {",
+      "if (false) {",
+    ),
+    edit(
+      "positions: any whole number is one",
+      "definition/registry.ts",
+      "Number.isInteger(pos) && pos >= 0 && pos <= state.doc.content.size",
+      "Number.isInteger(pos)",
+    ),
+    edit(
+      "autolink: a step of its own",
+      "input-rules.ts",
+      "if (tr && rule.partOfTyping) return partOfTyping(tr);",
+      "",
+    ),
+    edit("autolink: not on Return", "session.ts", "made && breaks && this.canEdit", "false"),
+    edit(
+      "autolink: the space is in the link",
+      "input-rules.ts",
+      "tr.removeMark(end - 1, end, link).removeStoredMark(link);",
+      "void 0;",
+    ),
+    edit(
+      "autolink: a word with more beside the address is one",
+      "addresses.ts",
+      'return ["", "()", "[]"].includes(around) ? address : null;',
+      "return address;",
+    ),
+    edit(
+      "addresses: a port is part of a name",
+      "addresses.ts",
+      "if (href && !ports &&",
+      "if (false &&",
+    ),
+    edit(
+      "addresses: any ending is one",
+      "addresses.ts",
+      "if (dot > 0 && ENDINGS.has(part.slice(dot + 1).toLowerCase())) return part;",
+      "if (dot > 0) return part;",
+    ),
+    edit(
+      "addresses: a bracket at the end is always off",
+      "addresses.ts",
+      "if (open && count(held, open) >= count(held, text[end - 1]!)) break;",
+      "",
+    ),
+    edit(
+      "paste: marks from the first on",
+      "commands/paste.ts",
+      "pastedLines(tr).reverse()",
+      "pastedLines(tr)",
+    ),
+    edit(
+      "paste: what was copied here is marked too",
+      "commands/paste.ts",
+      "if (!tr || clip.own) return tr;",
+      "if (!tr) return tr;",
+    ),
+    edit(
+      "blocks: typing over them",
+      "session.ts",
+      "if (selectsBlocks(selected)) {",
+      "if (false) {",
+    ),
+    edit(
+      "folds: the caret stays in what a callout hides",
+      "definition/registry.ts",
+      "dispatch?.(open ? tr : caretOutOf(tr, pos));",
+      "dispatch?.(tr);",
+    ),
+    edit(
+      "trailing line: the first is a step to undo",
+      "commands/behaviours.ts",
+      'tr.setMeta("addToHistory", false)',
+      "tr",
+    ),
+    edit(
+      "blocks: items of two depths are siblings",
+      "commands/keys.ts",
+      "return from < to && $from.nodeAfter?.isBlock === true && $from.sameParent(doc.resolve(to));",
+      "return true;",
+    ),
+    edit("grid: short rows stay short", "grid.ts", "  squareTable(tr, tablePos);\n", ""),
+    edit(
+      "grid: the last cell of a place has it",
+      "grid.ts",
+      "slots[r]![c] ??= at;",
+      "slots[r]![c] = at;",
+    ),
+    edit(
+      "format: a changed range is the same",
+      "format.ts",
+      "context.push(selection.anchor, selection.head, state.doc);",
+      "context.push(selection.anchor, selection.head);",
     ),
   ],
   rules: [
@@ -229,8 +509,8 @@ export const working: { [step: string]: Mutant[] } = {
     edit(
       "folds: one opened for the caret is closed in the document",
       "session.ts",
-      'if (intent.name === "toggle" && this.model.closeForCaret(intent.key)) return true;',
-      "",
+      'if (intent.name === "toggle" && this.model.closeForCaret(intent.key)) {',
+      "if (false) {",
     ),
     edit(
       "folds: one made around the caret hides it",

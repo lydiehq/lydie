@@ -53,6 +53,12 @@ impl From<&str> for Str {
     }
 }
 
+impl FromIterator<u16> for Str {
+    fn from_iter<T: IntoIterator<Item = u16>>(units: T) -> Str {
+        Str(units.into_iter().collect())
+    }
+}
+
 impl From<&[u16]> for Str {
     fn from(units: &[u16]) -> Str {
         Str(units.into())
@@ -110,9 +116,13 @@ impl Object {
         Object::default()
     }
 
+    pub fn with_capacity(count: usize) -> Object {
+        Object { entries: Vec::with_capacity(count), indexes: 0 }
+    }
+
     pub fn from_entries(entries: Vec<(Str, Value)>) -> Object {
         if entries.len() <= 16 {
-            let mut object = Object { entries: Vec::with_capacity(entries.len()), indexes: 0 };
+            let mut object = Object::with_capacity(entries.len());
             for (key, value) in entries {
                 object.set(key, value);
             }

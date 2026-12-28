@@ -210,6 +210,45 @@ pub fn regex(pattern: &str, flags: &str) -> Regex {
     Regex::with_flags(pattern, Flags::from(flags)).expect("a pattern of the engine's own")
 }
 
+/// A pattern with JavaScript's flag `i`, spelled out: `regress` also takes ſ for an s and the Kelvin
+/// sign for a k then, which JavaScript does with the flag `u` alone. For patterns of ASCII.
+pub fn regex_any_case(pattern: &str) -> Regex {
+    let mut out = String::new();
+    let mut in_class = false;
+    let mut chars = pattern.chars().peekable();
+    while let Some(char) = chars.next() {
+        match char {
+            '\\' => {
+                out.push(char);
+                out.extend(chars.next());
+            }
+            '[' | ']' => {
+                in_class = char == '[';
+                out.push(char);
+            }
+            _ if !char.is_ascii_alphabetic() => out.push(char),
+            _ if !in_class => {
+                out.extend(['[', char.to_ascii_lowercase(), char.to_ascii_uppercase(), ']']);
+            }
+            _ => {
+                let mut rest = chars.clone();
+                let to = (rest.next() == Some('-')).then(|| rest.next()).flatten();
+                let to = to.filter(char::is_ascii_alphabetic);
+                for case in [char::to_ascii_lowercase, char::to_ascii_uppercase] {
+                    out.push(case(&char));
+                    if let Some(to) = to {
+                        out.extend(['-', case(&to)]);
+                    }
+                }
+                if to.is_some() {
+                    chars = rest;
+                }
+            }
+        }
+    }
+    regex(&out, "")
+}
+
 /// A pattern without the flag `u` reads code units; `regress` calls that UCS-2.
 pub fn is_match(regex: &Regex, text: &[u16]) -> bool {
     regex.find_from_ucs2(text, 0).next().is_some()

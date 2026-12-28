@@ -156,6 +156,7 @@ pub static RULES: &[Entry] = entries! {
     rule { node: Kind::Node };
     convert { node: Kind::Node, from: Kind::Node, attributes "?": Kind::Attributes };
     link { mark: Kind::Mark, not "?": Kind::Mark };
+    autolink { mark: Kind::Mark, not "?": Kind::Mark };
 };
 
 pub static EVENTS: &[Entry] = entries! {
@@ -169,7 +170,7 @@ pub const VIEWS: &[&str] = &["table", "fileEmbed"];
 pub const TEXTS: &[&str] = &["referenceLabel", "referenceSource", "imageAlt", "fileEmbedLabel"];
 pub const ALWAYS: &[&str] =
     &["trailingParagraph", "caretOutOfFolds", "pendingPages", "unusedLineBelow"];
-pub const PASTE: &[&str] = &["cells", "headingIntoLine", "linkOverSelection"];
+pub const PASTE: &[&str] = &["cells", "headingIntoLine", "linkOverSelection", "markWritten"];
 
 pub fn find(table: &'static [Entry], name: &plume_model::Value) -> Option<&'static Entry> {
     let name = name.as_str()?;

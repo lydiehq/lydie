@@ -150,7 +150,7 @@ fn liftable(names: &Names, pos: &ResolvedPos, depth: i64) -> Result<bool> {
 }
 
 /// The sibling blocks that cover the document from `a` to `b`.
-fn blocks_between(names: &Names, doc: &Node, a: i64, b: i64) -> Result<Option<Range>> {
+pub fn blocks_between(names: &Names, doc: &Node, a: i64, b: i64) -> Result<Option<Range>> {
     let (from, to) = (doc.resolve(a.min(b))?, doc.resolve(a.max(b))?);
     let Some(range) = from.block_range(&to) else { return Ok(None) };
     let mut depth = range.depth;
@@ -332,26 +332,10 @@ pub fn remove(state: &EditorState, dispatch: Dispatch) -> Result<bool> {
     scrolled(state, dispatch, |tr| tr.delete_range(selection.from(), selection.to()))
 }
 
-/// Typing with blocks selected replaces them with a line of the text.
-pub fn type_over_blocks(state: &EditorState, text: &[u16]) -> Result<Option<Transaction>> {
-    let selection = state.selection();
-    let schema = state.schema();
-    let block = schema.top_node_type().content_match().default_type();
-    let Some(block) = block.filter(|block| block.is_textblock()) else { return Ok(None) };
-    if as_blocks(selection).is_none() {
-        return Ok(None);
-    }
-    let text = if text.is_empty() { None } else { Some(Fragment::from(schema.text(text, None)?)) };
-    let mut tr = state.tr();
-    let line = block.create(&Value::Null, text, None)?;
-    tr.replace_with(selection.from(), selection.to(), line)?;
-    let caret = Selection::find_from(&tr.doc.resolve(selection.from())?, 1, true)?;
-    if let Some(caret) = caret {
-        let end = caret.from_pos().end(caret.from_pos().depth())?;
-        let caret = Selection::text_at(&tr.doc, end, end)?;
-        tr.set_selection(caret)?;
-    }
-    Ok(Some(tr))
+/// Whether whole blocks are selected, however a view has them. Typing then does nothing: a stray key must
+/// not wipe them.
+pub fn selects_blocks(selection: &Selection) -> bool {
+    ends_of(selection).is_some()
 }
 
 /// The range of the selected blocks, if blocks are selected.

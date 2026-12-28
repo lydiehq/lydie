@@ -1,7 +1,7 @@
 # AGENTS.md - plume-rs
 
 The native engine for Plume, checked against ProseMirror and `packages/plume/src`. Read `README.md` first. Licence: MIT, with
-ProseMirror's notice in `LICENSE-prosemirror`.
+the notices of ProseMirror and Yjs in `LICENSE-prosemirror` and `LICENSE-yjs`.
 
 - ProseMirror's JavaScript is the reference, quirks included. A difference is fixed in the Rust,
   never by comparing less; if a comparison has to be loosened, the README says what and why.
@@ -16,8 +16,10 @@ ProseMirror's notice in `LICENSE-prosemirror`.
   replays the recordings, `bun harness/fuzz-plume.ts` finds the rest. A new intent, command or host
   method goes into `generate-intents.ts` with a planted bug.
 - After a change: `cargo test`, `cargo clippy --all-targets`, `cargo build --release`, `bun run test:native`,
-  `bun run test:gate` (slow), and a few minutes of `bun harness/fuzz.ts` and `fuzz-plume.ts`.
-- When the pinned ProseMirror versions change, the tests under `tests/upstream` and the code follow in the
+  `bun run test:gate` (slow), and a few minutes of `bun harness/fuzz.ts`, `fuzz-plume.ts`, `fuzz-html.ts` and `fuzz-yjs.ts`.
+- Yjs is the reference for `plume-yjs`, down to the byte: search markers and the order of clean-up change what is
+  written. Do not read Yrs for it. Something new goes into `yjs.ts`, `yjs.rs` and `yjs-cases.ts`, with a planted bug.
+- When the pinned ProseMirror or Yjs versions change, the tests under `tests/upstream` and the code follow in the
   same change.
 - `package.json` makes the harness a workspace package: the repository's `test` and `typecheck` run
   only what needs no library. CI runs `test:cargo` (which counts against `harness/floors.json`) and `test:native` too,

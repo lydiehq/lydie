@@ -1,12 +1,16 @@
 use std::sync::LazyLock;
 
-use plume_model::{Fragment, MarkType, Node, ResolvedPos, Result, Slice, Str, Value};
+use plume_model::{Fragment, LeafText, MarkType, Node, ResolvedPos, Result, Slice, Str, Value};
 use plume_state::{EditorState, Transaction};
+use plume_transform::Mappable;
 use regress::Regex;
 
 use super::NO_ATTRS;
-use crate::names::{Names, NodeRole};
-use crate::util::{is_match, join, lines, regex, units};
+use crate::addresses::{Address, addresses_in};
+use crate::fragment::paste_slice;
+use crate::grid::Clip;
+use crate::names::{MarkRole, Names, NodeRole};
+use crate::util::{OBJECT, is_match, join, lines, regex, regex_any_case, units};
 
 fn in_line(names: &Names, pos: &ResolvedPos) -> Result<bool> {
     if !names.is(pos.parent(), NodeRole::Paragraph) || pos.depth() < 2 {
@@ -42,20 +46,15 @@ pub fn heading_into_line(
     Ok(Some(tr))
 }
 
-/// TipTap's Link on paste: a URL pasted over a selection links the selection and leaves its text.
+/// TipTap's Link on paste: an address pasted over a selection links the selection and leaves its text.
 pub fn link_over_selection(
     link: MarkType,
     state: &EditorState,
     text: Option<&Str>,
     fragment: Option<&Slice>,
 ) -> Result<Option<Transaction>> {
-    static URL: LazyLock<Regex> = LazyLock::new(|| {
-        regex(
-            r"^(?:[a-z][a-z\d+.-]*:\/\/\S+|www\.\S+\.\S+|[a-z\d-]+(?:\.[a-z\d-]+)*\.[a-z]{2,}(?:[/?#]\S*)?)$",
-            "i",
-        )
-    });
-    static SCHEME: LazyLock<Regex> = LazyLock::new(|| regex(r"^[a-z][a-z\d+.-]*:", "i"));
+    static LOCAL: LazyLock<Regex> =
+        LazyLock::new(|| regex_any_case(r"^localhost(?::\d+)?(?:[/?#]\S*)?$"));
     let selection = state.selection();
     if selection.is_empty() {
         return Ok(None);
@@ -70,18 +69,124 @@ pub fn link_over_selection(
         }
         None => text.map(|text| text.to_vec()).unwrap_or_default(),
     };
-    if !is_match(&URL, &pasted) {
-        return Ok(None);
-    }
-    let href: Str = if is_match(&SCHEME, &pasted) {
-        pasted.into()
-    } else {
-        [units("https://"), pasted].concat().into()
+    let first = addresses_in(&pasted, true).into_iter().next();
+    let href = match first.filter(|address| address.range == (0..pasted.len())) {
+        Some(address) => address.href,
+        None if is_match(&LOCAL, &pasted) => [units("https://"), pasted].concat(),
+        None => return Ok(None),
     };
-    let link = link.create(&Value::object([("href", href.into())]))?;
+    let link = link.create(&Value::object([("href", Str::from(href).into())]))?;
     let mut tr = state.tr();
     for range in selection.ranges() {
         tr.add_mark(range.from.pos(), range.to.pos(), &link)?;
+    }
+    Ok(Some(tr))
+}
+
+/// TipTap's paste rules: what marks look like in Markdown, at the start of what was pasted into a block or
+/// after a space. Group 1 goes, group 2 stays, marked. In TipTap's order, which matters for one in another.
+static WRITTEN: LazyLock<[(MarkRole, Regex); 7]> = LazyLock::new(|| {
+    [
+        (MarkRole::Highlight, r"(?:^|\s)(==(?!\s+==)([^=]+)==(?!\s+==))"),
+        (MarkRole::Code, r"(?<!`)(`([^`]+)`)(?!`)"),
+        (MarkRole::Strike, r"(?:^|\s)(~~(?!\s+~~)([^~]+)~~(?!\s+~~))"),
+        (MarkRole::Italic, r"(?:^|\s)(\*(?!\s+\*)([^*]+)\*(?!\s+\*))"),
+        (MarkRole::Italic, r"(?:^|\s)(_(?!\s+_)([^_]+)_(?!\s+_))"),
+        (MarkRole::Bold, r"(?:^|\s)(\*\*(?!\s+\*\*)([^*]+)\*\*(?!\s+\*\*))"),
+        (MarkRole::Bold, r"(?:^|\s)(__(?!\s+__)([^_]+)__(?!\s+__))"),
+    ]
+    .map(|(role, pattern)| (role, regex(pattern, "")))
+});
+
+/// The parts of `tr`'s document that it put in, by the block they are in.
+fn pasted_lines(tr: &Transaction) -> Result<Vec<(i64, Vec<u16>)>> {
+    let mut from = tr.doc.content().size();
+    let mut to = 0;
+    for (index, map) in tr.mapping.maps().iter().enumerate() {
+        let after = tr.mapping.slice_from(index + 1);
+        map.for_each(|_, _, start, end| {
+            from = from.min(after.map(start, -1));
+            to = to.max(after.map(end, 1));
+        });
+    }
+    let mut lines = Vec::new();
+    if from >= to {
+        return Ok(lines);
+    }
+    tr.doc.try_nodes_between(from, to, |node, pos, _, _| {
+        if !node.is_textblock() {
+            return Ok(!node.is_inline());
+        }
+        if node.node_type().spec().get("code").truthy() {
+            return Ok(false);
+        }
+        let start = from.max(pos + 1);
+        let end = to.min(pos + 1 + node.content().size());
+        if start < end {
+            let (start_in, end_in) = (start - pos - 1, end - pos - 1);
+            lines.push((
+                start,
+                node.text_between(start_in, end_in, None, LeafText::Text(&[OBJECT]))?,
+            ));
+        }
+        Ok(false)
+    })?;
+    Ok(lines)
+}
+
+/// `heading_into_line` or the default paste, and then, in what came from another app: addresses become
+/// links, and marks written as in Markdown marks. One step to undo, as on the web.
+pub fn paste_and_mark(
+    names: &Names,
+    state: &EditorState,
+    clip: &Clip,
+) -> Result<Option<Transaction>> {
+    let tr = match (clip.fragment, clip.text) {
+        (Some(slice), _) => match heading_into_line(names, state, slice)? {
+            Some(tr) => Some(tr),
+            None => Some(paste_slice(state, slice)?),
+        },
+        (None, Some(text)) => paste_text(state, text)?,
+        (None, None) => None,
+    };
+    let Some(mut tr) = tr else { return Ok(None) };
+    if clip.own {
+        return Ok(Some(tr));
+    }
+    let allows = |tr: &Transaction, start: i64, mark: MarkType| -> Result<bool> {
+        Ok(tr.doc.resolve(start)?.parent().node_type().allows_mark_type(mark))
+    };
+    if let Some(link) = names.mark(MarkRole::Link) {
+        for (start, text) in pasted_lines(&tr)? {
+            for Address { range, href } in addresses_in(&text, false) {
+                if allows(&tr, start, link)? {
+                    let mark = link.create(&Value::object([("href", Str::from(href).into())]))?;
+                    let (from, to) = (range.start as i64, range.end as i64);
+                    tr.add_mark(start + from, start + to, &mark)?;
+                }
+            }
+        }
+    }
+    for (role, pattern) in WRITTEN.iter() {
+        let Some(mark) = names.mark(*role) else { continue };
+        // From the last on, so that the places before stay.
+        for (start, text) in pasted_lines(&tr)?.into_iter().rev() {
+            if !allows(&tr, start, mark)? {
+                continue;
+            }
+            let found: Vec<_> = pattern.find_from_ucs2(&text, 0).collect();
+            for found in found.into_iter().rev() {
+                let (Some(written), Some(inside)) = (found.group(1), found.group(2)) else {
+                    continue;
+                };
+                let at = start + written.start as i64;
+                let end = start + written.end as i64;
+                let edge = (written.len() - inside.len()) as i64 / 2;
+                tr.delete(end - edge, end)?;
+                tr.delete(at, at + edge)?;
+                tr.add_mark(at, at + inside.len() as i64, &mark.create(&NO_ATTRS)?)?;
+            }
+        }
     }
     Ok(Some(tr))
 }

@@ -3,9 +3,10 @@
 use std::sync::Arc;
 
 use plume_model::{Error, MarkType, Node, NodeType, Object, Result, Str, Value};
-use plume_state::{EditorState, Selection, Transaction};
-use plume_transform::{BlockAttrs, Mappable, StepMap, can_join, find_wrapping};
+use plume_state::{EditorState, Meta, Selection, Transaction};
+use plume_transform::{BlockAttrs, Mappable, MarkSelector, StepMap, can_join, find_wrapping};
 
+use crate::addresses::address_of;
 use crate::commands::{caret_after_block, state_after};
 use crate::definition::values::{Groups, parse_reference, read_attributes, read_matched};
 use crate::definition::{Preset, Rule};
@@ -34,11 +35,43 @@ fn text_before(block: &Node, end: i64) -> Result<Vec<u16>> {
 
 pub struct Ruled<'a> {
     pub tr: Transaction,
-    pub name: &'a Str,
+    pub rule: &'a Rule,
 }
 
-/// What the first rule that matches and applies makes of the text before the caret.
-pub fn run_input_rules<'a>(preset: &'a Preset, state: &EditorState) -> Result<Option<Ruled<'a>>> {
+impl Rule {
+    /// What it does is part of the typing: no undo step of its own, and Backspace does not take it back.
+    pub fn is_part_of_typing(&self) -> bool {
+        self.kind == "autolink"
+    }
+}
+
+/// The history puts what is appended to a transaction in the step before it.
+fn part_of_typing(state: &EditorState, mut tr: Transaction) -> Transaction {
+    tr.put_meta("appendedTransaction", Meta::Transaction(Arc::new(state.tr())));
+    tr
+}
+
+/// What a pattern found, and where.
+struct Found {
+    groups: Groups,
+    /// Where in the text looked at it begins.
+    index: usize,
+    len: i64,
+}
+
+fn find(rule: &Rule, text: &[u16]) -> Option<Found> {
+    let found = rule.pattern.find_from_ucs2(text, 0).next()?;
+    let groups = found.groups().map(|group| group.map(|at| Str::from(&text[at]))).collect();
+    Some(Found { groups, index: found.start(), len: found.range().len() as i64 })
+}
+
+/// What the first rule that matches and applies makes of the text before the caret. `typing` is whether
+/// those that are part of the typing count.
+pub fn run_input_rules<'a>(
+    preset: &'a Preset,
+    state: &EditorState,
+    typing: bool,
+) -> Result<Option<Ruled<'a>>> {
     let selection = state.selection();
     let caret = selection.from_pos();
     let block = caret.parent();
@@ -58,14 +91,44 @@ pub fn run_input_rules<'a>(preset: &'a Preset, state: &EditorState) -> Result<Op
         return Ok(None);
     }
     let before = text_before(block, caret.parent_offset())?;
-    for rule in &preset.rules {
-        let Some(found) = rule.pattern.find_from_ucs2(&before, 0).next() else { continue };
-        let groups: Groups =
-            found.groups().map(|group| group.map(|at| Str::from(&before[at]))).collect();
-        let start = caret.pos() - found.range().len() as i64;
-        let made = handle(&preset.names, rule, state, &groups, start, caret.pos())?;
-        if let Some(tr) = made {
-            return Ok(Some(Ruled { tr, name: &rule.name }));
+    for rule in preset.rules.iter().filter(|rule| typing || !rule.is_part_of_typing()) {
+        let Some(found) = find(rule, &before) else { continue };
+        let start = caret.pos() - found.len;
+        if let Some(tr) = handle(&preset.names, rule, state, &found, start, caret.pos())? {
+            let tr = if rule.is_part_of_typing() { part_of_typing(state, tr) } else { tr };
+            return Ok(Some(Ruled { tr, rule }));
+        }
+    }
+    Ok(None)
+}
+
+/// Return and a line break end a word as a space does: `made` is what the key did in `before`, `state`
+/// what came of it.
+pub fn link_before_break(
+    preset: &Preset,
+    before: &EditorState,
+    made: &Transaction,
+    state: &EditorState,
+) -> Result<Option<Transaction>> {
+    if !made.doc_changed() {
+        return Ok(None);
+    }
+    let end = made.mapping.map(before.selection().from(), -1);
+    let place = state.doc().resolve(end)?;
+    let block = place.parent();
+    if !block.is_textblock()
+        || block.node_type().spec().get("code").truthy()
+        || state.selection().from() <= end
+    {
+        return Ok(None);
+    }
+    let mut text = text_before(block, place.parent_offset())?;
+    text.push(u16::from(b'\n'));
+    for rule in preset.rules.iter().filter(|rule| rule.is_part_of_typing()) {
+        let Some(found) = find(rule, &text) else { continue };
+        let start = end + 1 - found.len;
+        if let Some(tr) = handle(&preset.names, rule, state, &found, start, end)? {
+            return Ok(Some(part_of_typing(state, tr)));
         }
     }
     Ok(None)
@@ -85,7 +148,8 @@ pub fn fires_on_return(preset: &Preset, state: &EditorState) -> Result<bool> {
     }
     let mut typed = state.tr();
     typed.insert_text("\n")?;
-    let Some(Ruled { tr, .. }) = run_input_rules(preset, &state_after(state, &typed)?)? else {
+    let Some(Ruled { tr, .. }) = run_input_rules(preset, &state_after(state, &typed)?, false)?
+    else {
         return Ok(false);
     };
     // Only a rule that takes the newline in (a block rule) counts; a link before it does not.
@@ -118,10 +182,11 @@ fn handle(
     names: &Names,
     rule: &Rule,
     state: &EditorState,
-    groups: &Groups,
+    found: &Found,
     start: i64,
     end: i64,
 ) -> Made {
+    let groups = &found.groups;
     let params = &rule.params;
     let attrs = || -> Result<Option<Object>> {
         let Some((each, node)) = params.attributes() else { return Ok(None) };
@@ -178,6 +243,10 @@ fn handle(
         "link" => {
             let not = params.maybe_mark("not");
             link(state, params.mark("mark")?, not, group(0), group(1), start, end)
+        }
+        "autolink" => {
+            let not = params.maybe_mark("not");
+            autolink(state, params.mark("mark")?, not, found, start, end)
         }
         kind => Err(Error::missing(kind)),
     }
@@ -321,6 +390,51 @@ fn convert(
     let Some(wrapping) = find_wrapping(&range, node_type, &attrs)? else { return Ok(None) };
     tr.wrap(&range, &wrapping)?;
     Ok(Some(tr))
+}
+
+/// The pattern's first group is the word before the space typed, which becomes a link when it is an
+/// address and no `not` mark is on it. The space is in no link that ends there, where links are inclusive.
+fn autolink(
+    state: &EditorState,
+    link: MarkType,
+    not: Option<MarkType>,
+    found: &Found,
+    start: i64,
+    end: i64,
+) -> Made {
+    let doc = state.doc();
+    let first = doc.resolve(start)?;
+    if !first.parent().node_type().allows_mark_type(link) {
+        return Ok(None);
+    }
+    let mut tr = state.tr();
+    let last = doc.resolve(end)?;
+    if end - start == found.len
+        && let Some(before) = last.node_before()?
+        && let Some(typed) = before.marks().iter().find(|mark| mark.mark_type() == link)
+        && !last.node_after()?.is_some_and(|after| after.marks().contains(typed))
+    {
+        tr.remove_mark(end - 1, end, MarkSelector::Type(link))?;
+        tr.remove_stored_mark_type(link)?;
+    }
+    let (Some(Some(whole)), Some(Some(word))) = (found.groups.first(), found.groups.get(1)) else {
+        return Err(crate::util::missing("the word"));
+    };
+    let from = start + index_of(whole, word, 0).map_or(-1, |at| at as i64);
+    // One longer than the text looked at.
+    let cut = found.index == 0 && start > first.start(first.depth())?;
+    if let Some(address) = address_of(word).filter(|_| !cut) {
+        let (a, b) = (from + address.range.start as i64, from + address.range.end as i64);
+        let refused = match not {
+            Some(not) => doc.range_has_mark_type(a, b, not)?,
+            None => false,
+        };
+        if !refused && !doc.range_has_mark_type(a, b, link)? {
+            let href = Str::from(address.href);
+            tr.add_mark(a, b, &link.create(&Value::object([("href", href.into())]))?)?;
+        }
+    }
+    Ok(tr.doc_changed().then_some(tr))
 }
 
 /// The pattern's first group is the address, which becomes a link where no `not` mark is.

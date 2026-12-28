@@ -8,8 +8,8 @@ use regress::Regex;
 
 use crate::names::Names;
 use crate::util::{
-    attr, attr_named, index_of, is_match, join, lower, nullish, regex, to_number, trim, units,
-    upper,
+    attr, attr_named, index_of, is_match, join, lower, nullish, regex, regex_any_case, to_number,
+    trim, units, upper,
 };
 
 fn typed(given: &Value, value: &Value, names: &Names, node: Option<NodeType>) -> Result<Value> {
@@ -213,7 +213,7 @@ pub fn referenced(node: &Node) -> Reference {
 
 pub fn is_image_target(target: &[u16]) -> bool {
     static IMAGE: LazyLock<Regex> =
-        LazyLock::new(|| regex(r"\.(png|jpe?g|gif|svg|webp|avif|bmp)$", "i"));
+        LazyLock::new(|| regex_any_case(r"\.(png|jpe?g|gif|svg|webp|avif|bmp)$"));
     let end = target.iter().position(|unit| *unit == u16::from(b'#')).unwrap_or(target.len());
     is_match(&IMAGE, trim(&target[..end]))
 }
@@ -224,7 +224,7 @@ pub fn image_text(value: Option<&Str>, keep: usize) -> Vec<u16> {
     static OPTIONS: LazyLock<[Regex; 2]> = LazyLock::new(|| {
         [
             regex(r"^\s*(?=0*[1-9])\d{1,5}(?:x\d{1,5})?\s*$", ""),
-            regex(r"^\s*(?:left|center|right)\s*$", "i"),
+            regex_any_case(r"^\s*(?:left|center|right)\s*$"),
         ]
     });
     let pipe = u16::from(b'|');
@@ -246,6 +246,26 @@ pub enum TextValue {
     Join(Vec<TextValue>),
     Attr { name: Str, capitalised: bool, or: Option<Box<TextValue>> },
     Builtin { name: Str, attr: Str, or: Option<Box<TextValue>> },
+}
+
+impl TextValue {
+    /// Of a definition that is known to be right.
+    pub fn read(value: &Value) -> TextValue {
+        let or = value.get("or");
+        let or = (!or.is_undefined()).then(|| Box::new(TextValue::read(or)));
+        let attr = value.get("attr").as_str().cloned().unwrap_or_else(|| "".into());
+        if let Some(text) = value.as_str() {
+            TextValue::Text(text.clone())
+        } else if !value.get("content").is_undefined() {
+            TextValue::Content
+        } else if let Some(parts) = value.get("join").as_array() {
+            TextValue::Join(parts.iter().map(TextValue::read).collect())
+        } else if let Some(name) = value.get("builtin").as_str() {
+            TextValue::Builtin { name: name.clone(), attr, or }
+        } else {
+            TextValue::Attr { name: attr, capitalised: value.get("as").truthy(), or }
+        }
+    }
 }
 
 pub fn text_of(value: &TextValue, node: &Node) -> Result<Str> {

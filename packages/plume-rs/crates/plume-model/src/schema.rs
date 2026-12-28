@@ -68,7 +68,7 @@ fn default_attrs(attrs: &Attributes) -> Option<Attrs> {
 }
 
 fn compute_attrs(type_name: &Str, attrs: &Attributes, value: &Value) -> Result<Attrs> {
-    let mut built = Object::new();
+    let mut built = Object::with_capacity(attrs.len());
     for (name, attr) in attrs {
         // `value && value[name]`: null itself is then the attribute's value, not its default.
         let mut given = if value.truthy() {

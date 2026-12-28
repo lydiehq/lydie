@@ -14,6 +14,7 @@ export type Plume = {
   engine: typeof import("../../plume/src/index");
   definition: typeof import("../../plume/src/definition/schema");
   build: typeof import("../../plume/src/definition/build");
+  html: typeof import("../../plume/src/html/index");
   model: typeof import("prosemirror-model");
   transform: typeof import("prosemirror-transform");
 };
@@ -23,6 +24,21 @@ const root = (specifier: string) => {
   while (!dir.endsWith(`node_modules/${specifier}`)) dir = dirname(dir);
   return dir;
 };
+
+let taken: string | undefined;
+
+// The source as it is when the first copy is made. Someone may be at work on it, and a planted bug in a
+// newer version would differ from the reference by more than the bug.
+function ownSource(): string {
+  if (taken) return taken;
+  const source = join(copyModules([]), "source");
+  // Another checkout's, to hold the native engine to a version that is not on disk here.
+  cpSync(PLUME_SOURCE ?? join(packages, "plume/src"), source, {
+    recursive: true,
+    filter: (path) => !path.endsWith(".test.ts"),
+  });
+  return (taken = source);
+}
 
 export async function loadPlume(
   edits: readonly PlumeEdit[] = [],
@@ -45,10 +61,7 @@ export async function loadPlume(
   }
   symlinkSync(root("zod"), join(modules, "zod"));
   const source = join(dir, "src");
-  cpSync(join(packages, "plume/src"), source, {
-    recursive: true,
-    filter: (path) => !path.endsWith(".test.ts"),
-  });
+  cpSync(ownSource(), source, { recursive: true });
   for (const { file, find, replace, count = 1 } of edits) {
     const path = join(source, file);
     const parts = readFileSync(path, "utf8").split(find);
@@ -61,12 +74,15 @@ export async function loadPlume(
     engine: (await load("src/index.ts")) as Plume["engine"],
     definition: (await load("src/definition/schema.ts")) as Plume["definition"],
     build: (await load("src/definition/build.ts")) as Plume["build"],
+    html: (await load("src/html/index.ts")) as Plume["html"],
     model: (await load("model.mjs")) as Plume["model"],
     transform: (await load("transform.mjs")) as Plume["transform"],
   };
 }
 
-const read = (path: string) => readFileSync(join(packages, path), "utf8");
+const { PLUME_SOURCE } = process.env;
+const read = (path: string) =>
+  readFileSync(join(PLUME_SOURCE ? join(PLUME_SOURCE, "../..") : packages, path), "utf8");
 
 type Chained = { do: string };
 type Shape = {
@@ -98,10 +114,21 @@ function withoutGrid(text: string): string {
   return JSON.stringify(definition);
 }
 
+// The rule for links without `autolink`, which no definition here has any more.
+function linkedByRule(text: string): string {
+  const definition = JSON.parse(text) as { rules: { kind: string; match: string }[] };
+  const rule = definition.rules.find(({ kind }) => kind === "autolink")!;
+  rule.kind = "link";
+  rule.match = "(?:^|\\s)((?:https?:\\/\\/|www\\.)[^\\s]+?)[.,;:!?)\\]'\"]*\\s$";
+  return JSON.stringify(definition);
+}
+
+const lydie = read("plume-lydie/definitions/lydie.json");
 const hosted = read("plume-lydie/definitions/hosted.json");
 export const definitionTexts: { [name: string]: string } = {
   standard: read("plume/definitions/standard.json"),
-  lydie: read("plume-lydie/definitions/lydie.json"),
+  lydie,
+  "lydie linked": linkedByRule(lydie),
   hosted,
   "hosted objects": withoutGrid(hosted),
 };

@@ -27,6 +27,8 @@
   },
   "devDependencies": {
     "@types/bun": "catalog:",
-    "typescript": "catalog:"
+    "lib0": "0.2.120",
+    "typescript": "catalog:",
+    "yjs": "13.6.33"
   }
 }

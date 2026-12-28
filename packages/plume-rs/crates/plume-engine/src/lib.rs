@@ -4,6 +4,7 @@
 // Names are JavaScript's: `to_pos` and `to_point` find what they need on the way.
 #![allow(clippy::wrong_self_convention)]
 
+mod addresses;
 mod block_selection;
 mod changes;
 mod commands;
@@ -11,8 +12,10 @@ mod decorations;
 pub mod definition;
 mod find;
 mod format;
+mod fragment;
 mod grid;
 mod host;
+pub mod html;
 mod keys;
 mod lines;
 mod model;

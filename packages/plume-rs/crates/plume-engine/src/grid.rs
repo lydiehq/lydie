@@ -57,7 +57,10 @@ fn grid_of(table: &Node) -> Grid {
                 if slot.len() < column + across {
                     slot.resize(column + across, None);
                 }
-                slot[column..column + across].fill(Some(at));
+                // A place another cell has taken is that one's.
+                slot[column..column + across].iter_mut().for_each(|own| {
+                    own.get_or_insert(at);
+                });
             }
             column += across;
             at += cell.node_size();
@@ -495,7 +498,8 @@ fn row_at_end(
     let plain = cell_type(names, if header { None } else { Some(last) });
     let mut cells = Vec::new();
     for column in 0..grid.width {
-        let above = table.node_at(grid.map[(grid.height - 1) * grid.width + column])?;
+        let at = grid.map[(grid.height - 1) * grid.width + column];
+        let above = if at < 0 { None } else { table.node_at(at)? };
         let own = above.filter(|_| !header).map(|above| above.node_type()).or(plain);
         if let Some(cell) = own.map(empty_of).transpose()?.flatten() {
             cells.push(cell);
@@ -718,7 +722,7 @@ fn pasted_cells(names: &Names, slice: &Slice) -> Result<Option<Pasted>> {
         open_end -= 1;
         content = content.child(0)?.content().clone();
     }
-    let first = content.child(0)?;
+    let Some(first) = content.first_child() else { return Ok(None) };
     let types = types_of(names);
     let Some(row) = types.row else { return Ok(None) };
     let mut rows = Vec::new();
@@ -746,6 +750,9 @@ fn pasted_cells(names: &Names, slice: &Slice) -> Result<Option<Pasted>> {
     let width_of = |cells: &Fragment| cells.children().map(|cell| span(cell, "colspan")).sum();
     let widths: Vec<usize> = rows.iter().map(width_of).collect();
     let width = widths.iter().copied().max().unwrap_or(0);
+    if width == 0 {
+        return Ok(None);
+    }
     let empty = types.cell.map(empty_of).transpose()?.flatten();
     if let Some(empty) = empty {
         for (cells, own) in rows.iter_mut().zip(&widths) {
@@ -797,6 +804,29 @@ fn position_at(table: &Node, row: usize, column: usize) -> Result<i64> {
         return Ok(row_end - 1);
     }
     grid.map.get(at).copied().ok_or_else(|| missing("a slot of the grid"))
+}
+
+/// prosemirror-tables' fixTables, which the web runs on every table: short rows get empty cells, so
+/// that every place in the grid has one.
+fn square_table(names: &Names, tr: &mut Transaction, table_pos: i64) -> Result<()> {
+    let table = tr.doc.node_at(table_pos)?.ok_or_else(|| missing("a table"))?;
+    let grid = grid_of(&table);
+    let types = types_of(names);
+    let Some(cell) = types.cell else { return Ok(()) };
+    let mut inserts = Vec::new();
+    let mut row_end = table_pos + 1;
+    for (row, places) in table.children().zip(grid.map.chunks(grid.width.max(1))) {
+        row_end += row.node_size();
+        let short = places.iter().filter(|at| **at < 0);
+        let header = row.first_child().is_some_and(|first| names.is_header_cell(first));
+        let own = types.header.filter(|_| header).unwrap_or(cell);
+        let cells = short.map(|_| empty_of(own)?.ok_or_else(|| missing("an empty cell")));
+        let cells = cells.collect::<Result<Vec<Node>>>()?;
+        if !cells.is_empty() {
+            inserts.push((row_end - 1, cells));
+        }
+    }
+    inserts.into_iter().rev().try_for_each(|(at, cells)| tr.insert(at, cells))
 }
 
 /// prosemirror-tables' growTable: empty columns and rows until the table is `width` by `height`.
@@ -859,6 +889,7 @@ fn insert_cells(
 ) -> Result<Transaction> {
     let (right, bottom) = (left + cells.width, top + cells.height);
     let mut tr = state.tr();
+    square_table(cx, &mut tr, table_pos)?;
     grow_table(cx, &mut tr, table_pos, right, bottom)?;
     let table_at = |doc: &Node| doc.node_at(table_pos)?.ok_or_else(|| missing("a table"));
     let table = table_at(&tr.doc)?;
@@ -882,9 +913,20 @@ fn slot(at: i64) -> Result<usize> {
     usize::try_from(at).map_err(|_| missing("a slot of the grid"))
 }
 
+fn rows_without_cells(names: &Names, slice: &Slice) -> bool {
+    fn has_cell(names: &Names, node: &Node) -> bool {
+        names.is_cell(node) || node.children().any(|child| has_cell(names, child))
+    }
+    let first = slice.content.first_child();
+    first.is_some_and(|first| names.is_table(first) || names.is_row(first))
+        && !slice.content.children().any(|node| has_cell(names, node))
+}
+
 pub struct Clip<'a> {
     pub text: Option<&'a Str>,
     pub fragment: Option<&'a Slice>,
+    /// It was copied in a ProseMirror editor.
+    pub own: bool,
 }
 
 /// The grid's paste: none where it leaves the paste to the preset.
@@ -904,6 +946,10 @@ pub fn paste_into_table(cx: &Cx, state: &EditorState, clip: &Clip) -> Result<Opt
         _ => return Ok(None),
     };
     let mut cells = pasted_cells(cx, &line)?;
+    // Rows without a cell hold nothing to paste, and would close this table around them.
+    if cells.is_none() && rows_without_cells(cx, &line) {
+        return Ok(Some(state.tr()));
+    }
     let table_pos = cell.before(-1)?;
     let grid = grid_of(cell.node(-1)?);
     if let Some(selected) = as_cells(selection) {

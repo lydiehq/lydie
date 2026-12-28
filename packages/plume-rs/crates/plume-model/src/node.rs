@@ -1,5 +1,5 @@
 use std::fmt;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use crate::children::Iter;
 use crate::content::ContentMatch;
@@ -15,9 +15,15 @@ use crate::value::{Str, Value, compare_attrs};
 struct NodeData {
     node_type: NodeType,
     attrs: Attrs,
-    content: Fragment,
+    body: Body,
     marks: Marks,
-    text: Option<Str>,
+}
+
+/// A text node has no children, and only it has text.
+#[derive(Clone)]
+enum Body {
+    Text(Str),
+    Children(Fragment),
 }
 
 /// A node of a document. Nodes never change and are shared between documents, so the same node
@@ -46,7 +52,7 @@ impl LeafText<'_> {
 
 impl Node {
     pub(crate) fn new(node_type: NodeType, attrs: Attrs, content: Fragment, marks: Marks) -> Node {
-        Node(Arc::new(NodeData { node_type, attrs, content, marks, text: None }))
+        Node(Arc::new(NodeData { node_type, attrs, body: Body::Children(content), marks }))
     }
 
     pub(crate) fn new_text(
@@ -58,8 +64,7 @@ impl Node {
         if text.is_empty() {
             return Err(Error::range("Empty text nodes are not allowed"));
         }
-        let content = Fragment::empty();
-        Ok(Node(Arc::new(NodeData { node_type, attrs, content, marks, text: Some(text) })))
+        Ok(Node(Arc::new(NodeData { node_type, attrs, body: Body::Text(text), marks })))
     }
 
     pub fn ptr_eq(&self, other: &Node) -> bool {
@@ -89,7 +94,11 @@ impl Node {
     }
 
     pub fn content(&self) -> &Fragment {
-        &self.0.content
+        static EMPTY: OnceLock<Fragment> = OnceLock::new();
+        match &self.0.body {
+            Body::Children(content) => content,
+            Body::Text(_) => EMPTY.get_or_init(Fragment::empty),
+        }
     }
 
     pub fn marks(&self) -> &Marks {
@@ -97,11 +106,11 @@ impl Node {
     }
 
     pub fn text(&self) -> Option<&Str> {
-        self.0.text.as_ref()
+        if let Body::Text(text) = &self.0.body { Some(text) } else { None }
     }
 
     pub fn node_size(&self) -> i64 {
-        match &self.0.text {
+        match self.text() {
             Some(text) => text.len() as i64,
             None if self.is_leaf() => 1,
             None => 2 + self.content().size(),
@@ -212,9 +221,8 @@ impl Node {
         Node(Arc::new(NodeData {
             node_type: self.node_type(),
             attrs: self.attrs().clone(),
-            content: self.content().clone(),
+            body: self.0.body.clone(),
             marks,
-            text: self.0.text.clone(),
         }))
     }
 
@@ -231,9 +239,8 @@ impl Node {
         Node(Arc::new(NodeData {
             node_type: self.node_type(),
             attrs: self.attrs().clone(),
-            content: Fragment::empty(),
+            body: Body::Text(text.into()),
             marks: self.marks().clone(),
-            text: Some(text.into()),
         }))
     }
 

@@ -1,9 +1,12 @@
 //! What the harness asks of the engine besides its host API.
 
-use plume_engine::definition::{LoadOptions, read_definition};
-use plume_model::{Error, ErrorKind, Result, Value};
+use std::sync::{Arc, Mutex, PoisonError};
 
-use crate::runner::list;
+use plume_engine::definition::{LoadOptions, Preset, read_definition};
+use plume_engine::html::{read_html, write_html};
+use plume_model::{Error, ErrorKind, Result, Str, Value};
+
+use crate::runner::{attempt, list};
 
 /// The problems of the definition in `text`, each with its path.
 pub fn check(input: &Value) -> Value {
@@ -30,4 +33,29 @@ pub fn matches(input: &Value) -> Result<Value> {
             })
             .into()
     }))
+}
+
+/// Each of `html` as the definition's schema reads it, and that written again.
+pub fn html(input: &Value) -> Result<Value> {
+    type Known = Mutex<Vec<(Str, Arc<Preset>)>>;
+    static KNOWN: Known = Mutex::new(Vec::new());
+    let text = input.get("definition").to_js_string();
+    let mut known = KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
+    let preset = match known.iter().find(|(own, _)| *own == text) {
+        Some((_, preset)) => preset.clone(),
+        None => {
+            let preset = read_definition(&text.to_string_lossy(), &LoadOptions::default());
+            let preset = preset.map_err(|_| Error::range("Not a definition"))?;
+            known.push((text, Arc::new(preset)));
+            known[known.len() - 1].1.clone()
+        }
+    };
+    drop(known);
+    let read = |html: &Value| -> Result<Value> {
+        let slice = read_html(&html.to_js_string(), &preset.names)?;
+        let written: Str = write_html(&slice.content, &preset.names)?.into();
+        Ok(Value::array(vec![slice.to_json(), written.into()]))
+    };
+    let all = input.get("html").as_array().unwrap_or_default().iter();
+    Ok(Value::array(all.map(|html| attempt(read(html))).collect()))
 }

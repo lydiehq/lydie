@@ -9,7 +9,7 @@ use super::{NO_ATTRS, caret_at};
 use crate::block_selection::Range;
 use crate::grid::cell_allows;
 use crate::names::{Names, NodeRole};
-use crate::util::{attr_named, missing, nullish, to_number, with_attr};
+use crate::util::{attr_named, nullish, to_number, with_attr};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Into_ {
@@ -359,13 +359,4 @@ fn join_lists(names: &Names, tr: &mut Transaction, start: i64, end: i64) -> Resu
         }
     }
     Ok(())
-}
-
-pub fn range_of(range: &Value) -> Result<Option<Range>> {
-    let (from, to) = (range.get("from"), range.get("to"));
-    if !matches!((from, to), (Value::Number(_), Value::Number(_))) {
-        return Ok(None);
-    }
-    let whole = |value: &Value| value.as_int().ok_or_else(|| missing("a position"));
-    Ok(Some((whole(from)?, whole(to)?)))
 }
