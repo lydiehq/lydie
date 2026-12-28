@@ -1,0 +1,147 @@
+# The one description of the app: names, versions, plists, entitlements. `xcodegen` writes from it
+# Lydie.xcodeproj, the Info.plists and the entitlements, none of which is committed. build.sh reads the same
+# files for a simulator, ship.sh builds the project for App Store Connect.
+name: Lydie
+options:
+  deploymentTarget: { iOS: "18.0" }
+  createIntermediateGroups: true
+settings:
+  base:
+    DEVELOPMENT_TEAM: 73GQN42S3K
+    MARKETING_VERSION: "0.2.0"
+    # Goes up with each upload; the React Native app's last was 6.
+    CURRENT_PROJECT_VERSION: "7"
+    SWIFT_VERSION: "5.0"
+    TARGETED_DEVICE_FAMILY: "1,2"
+    GENERATE_INFOPLIST_FILE: "NO"
+    # The scripts below read the repository.
+    ENABLE_USER_SCRIPT_SANDBOXING: "NO"
+  configs:
+    Debug:
+      LYDIE_NAME: Lydie Dev
+      LYDIE_SCHEME: lydie-dev
+      LYDIE_ID: co.lydie.app.dev
+      LYDIE_APS: development
+      LYDIE_API_URL: http://localhost:4100
+      LYDIE_WEB_URL: http://localhost:3000
+    Release:
+      LYDIE_NAME: Lydie
+      LYDIE_SCHEME: lydie
+      LYDIE_ID: co.lydie.app
+      LYDIE_APS: production
+      LYDIE_API_URL: https://api.lydie.co
+      LYDIE_WEB_URL: https://app.lydie.co
+packages:
+  LydiePackage: { path: . }
+targets:
+  Lydie:
+    type: application
+    platform: iOS
+    sources:
+      - Sources/Lydie
+      - { path: Resources, buildPhase: resources }
+      - Assets.xcassets
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(LYDIE_ID)
+        LD_RUNPATH_SEARCH_PATHS: $(inherited) @executable_path/Frameworks
+      configs:
+        Debug: { ASSETCATALOG_COMPILER_APPICON_NAME: AppIconDev }
+        Release: { ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon }
+    info:
+      path: Info.plist
+      properties:
+        CFBundleDisplayName: $(LYDIE_NAME)
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleURLTypes: [{ CFBundleURLSchemes: [$(LYDIE_SCHEME)] }]
+        LydieAPI: $(LYDIE_API_URL)
+        LydieWeb: $(LYDIE_WEB_URL)
+        UILaunchScreen: { UIColorName: LaunchBackground, UIImageName: LaunchImage }
+        UISupportedInterfaceOrientations:
+          [
+            UIInterfaceOrientationPortrait,
+            UIInterfaceOrientationLandscapeLeft,
+            UIInterfaceOrientationLandscapeRight,
+          ]
+        UISupportedInterfaceOrientations~ipad:
+          [
+            UIInterfaceOrientationPortrait,
+            UIInterfaceOrientationPortraitUpsideDown,
+            UIInterfaceOrientationLandscapeLeft,
+            UIInterfaceOrientationLandscapeRight,
+          ]
+        UIApplicationShortcutItems:
+          - {
+              UIApplicationShortcutItemType: new,
+              UIApplicationShortcutItemTitle: New note,
+              UIApplicationShortcutItemIconSymbolName: square.and.pencil,
+            }
+          - {
+              UIApplicationShortcutItemType: search,
+              UIApplicationShortcutItemTitle: Search,
+              UIApplicationShortcutItemIconSymbolName: magnifyingglass,
+            }
+        CADisableMinimumFrameDurationOnPhone: true
+        ITSAppUsesNonExemptEncryption: false
+        NSPhotoLibraryUsageDescription: Lydie adds the photos you choose to your pages.
+        NSCameraUsageDescription: Lydie uses the camera when you take a photo or scan a document for a page.
+        NSAppTransportSecurity: { NSAllowsLocalNetworking: true }
+    entitlements:
+      # No keychain-access-groups: with one, items would go to another group than the React Native app's, and
+      # an update over it would find nobody signed in.
+      path: Lydie.entitlements
+      properties:
+        aps-environment: $(LYDIE_APS)
+        com.apple.developer.applesignin: [Default]
+        com.apple.security.application-groups: [group.$(LYDIE_ID)]
+    dependencies:
+      - { package: LydiePackage, product: LydieApp }
+      - target: LydieShare
+      - target: LydieWidget
+    preBuildScripts:
+      - name: SQLite
+        basedOnDependencyAnalysis: false
+        script: export PATH="$HOME/.bun/bin:/opt/homebrew/bin:$PATH"; cd "$SRCROOT" && bun prepare.ts
+    postCompileScripts:
+      - name: The core and the editor
+        basedOnDependencyAnalysis: false
+        script: export PATH="$HOME/.bun/bin:/opt/homebrew/bin:$PATH"; cd "$SRCROOT" && bun bundle.ts "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH" --shipped
+  LydieShare:
+    type: app-extension
+    platform: iOS
+    sources: [{ path: Extensions/Share, excludes: ["*.plist", "*.entitlements"] }]
+    settings: { base: { PRODUCT_BUNDLE_IDENTIFIER: $(LYDIE_ID).share } }
+    info:
+      path: Extensions/Share/Info.plist
+      properties:
+        CFBundleDisplayName: $(LYDIE_NAME)
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController
+          NSExtensionAttributes:
+            NSExtensionActivationRule:
+              NSExtensionActivationSupportsFileWithMaxCount: 10
+              NSExtensionActivationSupportsImageWithMaxCount: 10
+              NSExtensionActivationSupportsText: true
+              NSExtensionActivationSupportsWebURLWithMaxCount: 1
+    entitlements:
+      path: Extensions/Share/Share.entitlements
+      properties: { com.apple.security.application-groups: [group.$(LYDIE_ID)] }
+  LydieWidget:
+    type: app-extension
+    platform: iOS
+    sources: [{ path: Extensions/Widget, excludes: ["*.plist", "*.entitlements"] }]
+    settings: { base: { PRODUCT_BUNDLE_IDENTIFIER: $(LYDIE_ID).widget } }
+    info:
+      path: Extensions/Widget/Info.plist
+      properties:
+        CFBundleDisplayName: $(LYDIE_NAME)
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension: { NSExtensionPointIdentifier: com.apple.widgetkit-extension }
+    entitlements:
+      path: Extensions/Widget/Widget.entitlements
+      properties: { com.apple.security.application-groups: [group.$(LYDIE_ID)] }

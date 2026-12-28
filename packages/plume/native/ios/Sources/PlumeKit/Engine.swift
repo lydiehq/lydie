@@ -229,9 +229,10 @@ public final class Engine {
     }
 
     // ProseMirror steps made elsewhere (an array of their JSON), applied as a collaborator's change.
-    public func transact(steps: String) -> Update {
+    // `undoable`: whether this person's undo takes it back.
+    public func transact(steps: String, undoable: Bool = true) -> Update {
         guard isOpen else { return Update(["rev": rev]) }
-        let update = Update(parse(plume.invokeMethod("transact", withArguments: [session, steps])))
+        let update = Update(parse(plume.invokeMethod("transact", withArguments: [session, steps] + (undoable ? [] : [#"{"undoable":false}"#]))))
         rev = update.rev
         return update
     }

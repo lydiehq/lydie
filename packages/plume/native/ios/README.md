@@ -37,7 +37,7 @@ swiped word. About fifteen minutes. The run gives the simulator an English and a
 keyboard, unless it has a list of its own, and takes them away after. A test that switches keyboards
 switches back: the last one used is what the next test gets.
 
-The Lydie engine is the phone app's own bundle entry (`apps/mobile/modules/plume/engine.ts`),
+The Lydie engine is the apps' own bundle entry (`packages/host/src/engine/plume.ts`),
 built with `--define PLUME_TABLES=...`: `grid` (the default) or `object`. The long page is on that
 engine too, with a grid table every 200 blocks. `shared.js` is the app's engine for hosted pages, on
 which the self-test has two replicas edit one page.

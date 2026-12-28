@@ -1,0 +1,69 @@
+#!/bin/sh
+# Builds the app for a simulator without an Xcode project, installs it on one that is booted
+# (`xcrun simctl boot <udid>`, no window) and starts it with the arguments given.
+#   SIMULATOR=<udid> ./build.sh               the app on the notes of this simulator
+#   ... ./build.sh -none                      installs it, for replay.sh
+#   ... ./build.sh -selftest | -measure       checks and measures; prints JSON
+#   ... ./build.sh -conformance "$PWD/../../packages/runtime/conformance"   the core's recordings
+#   ... ./build.sh -migration                 an install over the React Native app
+#   ... ./build.sh -wiring                    what no screen shows: shared things, visits, widgets
+#   ... ./build.sh -seeded [-view board]      the app over 7,000 pages
+# DEBUG=1: a debug build, with the watchdog. API=http://localhost:4100: with accounts, on a local server
+# (only a debug build takes one without TLS). JIT=1: a simulator may compile JavaScript, a phone may not.
+set -e
+cd "$(dirname "$0")"
+SIM=${SIMULATOR:-booted}
+APP=build/Lydie.app
+ID=co.lydie.app
+if [ -n "$DEBUG" ]; then CONF=debug PRODUCTS=Debug; else CONF=release PRODUCTS=Release; fi
+bun prepare.ts
+xcodegen --quiet
+# The names as a release has them: the tests and the notes of a simulator are that app's.
+expand() {
+  sed -e "s|\$(PRODUCT_BUNDLE_IDENTIFIER)|$ID|; s|\$(EXECUTABLE_NAME)|Lydie|; s|\$(PRODUCT_NAME)|Lydie|; s|\$(LYDIE_NAME)|Lydie|; s|\$(LYDIE_SCHEME)|lydie|" \
+    -e "s|\$(PRODUCT_BUNDLE_PACKAGE_TYPE)|APPL|; s|\$(DEVELOPMENT_LANGUAGE)|en|; s|\$(LYDIE_ID)|$ID|; s|\$(LYDIE_APS)|development|" \
+    -e "s|\$(MARKETING_VERSION)|$(setting MARKETING_VERSION)|; s|\$(CURRENT_PROJECT_VERSION)|$(setting CURRENT_PROJECT_VERSION)|" \
+    -e "s|\$(LYDIE_API_URL)|$API|; s|\$(LYDIE_WEB_URL)|$API|" "$1"
+}
+setting() { sed -n "s/^ *$1: \"\(.*\)\"$/\1/p" project.yml; }
+# A simulator reads what the app may do from the binary, not from its signature.
+mkdir -p build
+RIGHTS=$PWD/build/simulator.entitlements
+expand Lydie.entitlements >"$RIGHTS"
+plutil -insert application-identifier -string "73GQN42S3K.$ID" "$RIGHTS"
+xcrun derq query -f xml -i "$RIGHTS" -o "$RIGHTS.der" --raw
+nice swift build --scratch-path build/swift --triple arm64-apple-ios18.0-simulator \
+  --sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)" -c $CONF \
+  -Xlinker -rpath -Xlinker @executable_path/Frameworks \
+  -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __entitlements -Xlinker "$RIGHTS" \
+  -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __ents_der -Xlinker "$RIGHTS.der" >build/swift.log 2>&1 || {
+  perl -pe 's/\e\[[0-9;]*m//g; s/\e\]8;;[^\\]*\\//g' build/swift.log | grep -E '^/.*error:|^error:' | sort -u | cut -c1-300 | head -40
+  exit 1
+}
+rm -rf "$APP" && mkdir -p "$APP/Frameworks"
+cp build/swift/out/Products/$PRODUCTS-iphonesimulator/LydieMain "$APP/Lydie"
+bun bundle.ts "$APP"
+cp Resources/* "$APP/"
+expand Info.plist >"$APP/Info.plist"
+xcrun actool Assets.xcassets --compile "$APP" --platform iphonesimulator --target-device iphone --target-device ipad \
+  --minimum-deployment-target 18.0 --app-icon AppIcon --output-partial-info-plist build/icon.plist >build/actool.log
+plutil -insert MinimumOSVersion -string 18.0 "$APP/Info.plist"
+plutil -insert UIDeviceFamily -json '[1,2]' "$APP/Info.plist"
+/usr/libexec/PlistBuddy -c "Merge build/icon.plist" "$APP/Info.plist"
+cp -R "build/swift/out/Products/$PRODUCTS-iphonesimulator/powersync-sqlite-core.framework" "$APP/Frameworks/"
+codesign --force --sign - "$APP/Frameworks/powersync-sqlite-core.framework" >/dev/null 2>&1
+codesign --force --sign - "$APP" >/dev/null 2>&1
+
+xcrun simctl install "$SIM" "$APP"
+[ "$1" != "-none" ] || exit 0
+xcrun simctl terminate "$SIM" $ID >/dev/null 2>&1 || true
+DATA=$(xcrun simctl get_app_container "$SIM" $ID data)
+rm -f "$DATA/Documents/selftest.json"
+[ -n "$JIT" ] || export SIMCTL_CHILD_JSC_useJIT=false
+xcrun simctl launch "$SIM" $ID "$@" >/dev/null
+case " $* " in
+  *" -selftest "* | *" -measure "* | *" -conformance "* | *" -migration "* | *" -wiring "*)
+    for _ in $(seq 1 600); do [ -f "$DATA/Documents/selftest.json" ] && break; sleep 0.5; done
+    cat "$DATA/Documents/selftest.json"
+    ;;
+esac

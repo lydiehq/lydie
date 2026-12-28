@@ -1,0 +1,193 @@
+// PowerSync's database over the host's SQLite: what its React Native package is over op-sqlite. The
+// schema, the watching, the upload queue and the sync client are PowerSync's own, unchanged.
+import type { DBLockOptions, QueryResult, RawQueryResult, Schema } from "@powersync/common";
+import { DBAdapter, LockContext, queryResultFromMapped } from "@powersync/common";
+import {
+  AbstractRemote,
+  AbstractStreamingSyncImplementation,
+  BasePowerSyncDatabase,
+  LockType,
+  Mutex,
+  Semaphore,
+} from "@powersync/shared-internals";
+import { WebSocketSupport } from "@powersync/shared-internals/websockets";
+
+import { ask, host } from "./host.ts";
+import type { SqlAnswer, SqlValue } from "./host.ts";
+
+// Not exported by name.
+type InternalConnector = Parameters<BasePowerSyncDatabase["generateSyncStreamImplementation"]>[0];
+
+const READERS = 3;
+// As the React Native package sets them.
+const EVERY = [
+  "PRAGMA busy_timeout = 30000",
+  "PRAGMA cache_size = -51200",
+  "PRAGMA temp_store = 2",
+];
+const WRITER = [
+  "PRAGMA journal_mode = WAL",
+  "PRAGMA journal_size_limit = 6291456",
+  "PRAGMA synchronous = NORMAL",
+  "SELECT powersync_update_hooks('install')",
+];
+
+class Connection extends LockContext {
+  constructor(readonly id: number) {
+    super();
+  }
+  static async open(path: string, readOnly: boolean) {
+    return new Connection(await ask<number>((call) => host.sqlOpen(call, path, readOnly)));
+  }
+  private run(sql: string, parameters: unknown[] = []) {
+    return ask<SqlAnswer>((call) => host.sqlRun(call, this.id, sql, parameters as SqlValue[]));
+  }
+  override async execute<T>(sql: string, parameters?: unknown[]): Promise<QueryResult<T>> {
+    const { rows, changes, lastId } = await this.run(sql, parameters);
+    return queryResultFromMapped(
+      { rowsAffected: changes, insertId: lastId },
+      rows as T[],
+    ) as QueryResult<T>;
+  }
+  async executeRaw(sql: string, parameters?: unknown[]): Promise<RawQueryResult> {
+    const { rows, changes, lastId } = await this.run(sql, parameters);
+    const columnNames = Object.keys(rows[0] ?? {});
+    return {
+      rowsAffected: changes,
+      insertId: lastId,
+      columnNames,
+      rawRows: rows.map((row) => columnNames.map((name) => row[name])),
+    } as RawQueryResult;
+  }
+  override async executeBatch(sql: string, sets: unknown[][] = []): Promise<QueryResult<never>> {
+    const { changes } = await ask<SqlAnswer>((call) =>
+      host.sqlBatch(call, this.id, sql, sets as SqlValue[][]),
+    );
+    return queryResultFromMapped({ rowsAffected: changes }, []) as QueryResult<never>;
+  }
+  close = () => ask<void>((call) => host.sqlClose(call, this.id));
+}
+
+// The schema version a database file records, read without PowerSync: it would first apply this version's
+// schema, which drops local tables it does not know. 0 for a new file or one from before versions.
+export async function readSchemaVersion(path: string): Promise<number> {
+  let connection: Connection;
+  try {
+    connection = await Connection.open(path, true);
+  } catch {
+    return 0;
+  }
+  try {
+    const { rows } = await ask<SqlAnswer>((call) =>
+      host.sqlRun(
+        call,
+        connection.id,
+        "SELECT value FROM lydie_meta WHERE key = 'schema_version'",
+        [],
+      ),
+    );
+    return Number(rows[0]?.value ?? 0);
+  } catch {
+    return 0;
+  } finally {
+    await connection.close();
+  }
+}
+
+class HostAdapter extends DBAdapter {
+  private readonly pools: Promise<{
+    writer: Semaphore<Connection>;
+    readers: Semaphore<Connection>;
+  }>;
+  constructor(readonly name: string) {
+    super();
+    this.pools = this.open();
+    this.pools.catch(() => {});
+  }
+  private async open() {
+    const writer = await Connection.open(this.name, false);
+    for (const sql of [...EVERY, ...WRITER]) await writer.execute(sql);
+    const readers = await Promise.all(
+      Array.from({ length: READERS }, async () => {
+        const reader = await Connection.open(this.name, true);
+        for (const sql of EVERY) await reader.execute(sql);
+        return reader;
+      }),
+    );
+    return { writer: new Semaphore([writer]), readers: new Semaphore(readers) };
+  }
+  async readLock<T>(run: (db: LockContext) => Promise<T>, _options?: DBLockOptions): Promise<T> {
+    const { item, release } = await (await this.pools).readers.requestOne();
+    try {
+      return await run(item);
+    } finally {
+      release();
+    }
+  }
+  async writeLock<T>(run: (db: LockContext) => Promise<T>, _options?: DBLockOptions): Promise<T> {
+    const { item, release } = await (await this.pools).writer.requestOne();
+    try {
+      return await run(item);
+    } finally {
+      const { tables } = await item.get<{ tables: string }>(
+        "SELECT powersync_update_hooks('get') AS tables",
+      );
+      const changed = JSON.parse(tables) as string[];
+      if (changed.length > 0) this.iterateListeners((l) => l.tablesUpdated?.({ tables: changed }));
+      release();
+    }
+  }
+  async refreshSchema() {
+    const { items, release } = await (await this.pools).readers.requestAll();
+    try {
+      for (const reader of items) await reader.execute("PRAGMA table_info('sqlite_master')");
+    } finally {
+      release();
+    }
+  }
+  async close() {
+    const { writer, readers } = await this.pools;
+    const { items } = await readers.requestAll();
+    const { item } = await writer.requestOne();
+    for (const connection of [...items, item]) await connection.close();
+  }
+}
+
+class HostRemote extends AbstractRemote {
+  async fetch({ resource, request }: { resource: string; request: RequestInit }) {
+    return fetch(resource, request);
+  }
+  async loadWebSocketSupport(platform: ConstructorParameters<typeof WebSocketSupport>[0]) {
+    return new WebSocketSupport(platform);
+  }
+}
+
+class HostSync extends AbstractStreamingSyncImplementation {
+  private readonly locks = new Map(
+    [LockType.CRUD, LockType.SYNC].map((type) => [type, new Mutex()] as const),
+  );
+  obtainLock<T>(options: { type: LockType; callback: () => Promise<T>; signal?: AbortSignal }) {
+    return this.locks
+      .get(options.type)!
+      .runExclusive(() => options.callback(), options.signal) as Promise<T>;
+  }
+}
+
+export class HostDatabase extends BasePowerSyncDatabase {
+  constructor(path: string, schema: Schema) {
+    super({ schema, database: { opened: new HostAdapter(path) } } as never);
+  }
+  override get sdkName() {
+    return "lydie/ios";
+  }
+  protected async _initialize() {}
+  protected openDBAdapter() {
+    return (this.options as unknown as { database: { opened: DBAdapter } }).database.opened;
+  }
+  protected generateSyncStreamImplementation(connector: InternalConnector, options: never) {
+    return new HostSync({
+      ...this.commonSyncOptions(connector, options),
+      remote: new HostRemote(connector as never, this.logger),
+    } as never);
+  }
+}

@@ -180,6 +180,12 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
             }
         }
         textView.onSelectAll = { [weak self] in self?.finishOpening() }
+        // An input method asks no delegate. On selected blocks its letters do nothing, as others.
+        textView.onCompose = { [weak self] text in
+            guard let self, !applying, let selection, selection.blocks else { return true }
+            send(["type": "edit", "from": selection.anchor.json, "to": selection.head.json, "text": text, "applied": false])
+            return false
+        }
         textView.onKey = { [weak self] name in self?.hardwareKey(name) ?? false }
         textView.takesImages = { [weak self] in self?.onPasteImages != nil }
         textView.onPaste = { [weak self] in self?.pasteFromPasteboard() }
@@ -378,7 +384,8 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
 
     // False when the engine did nothing with it.
     @discardableResult
-    public func command(_ name: String, args: [String: Any]? = nil) -> Bool {
+    // `args`: an object, or the one argument by itself.
+    public func command(_ name: String, args: Any? = nil) -> Bool {
         syncSelection()
         var intent: [String: Any] = ["type": "command", "name": name]
         if let args { intent["args"] = args }
@@ -405,8 +412,8 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
     }
 
     // A collaborator's change as ProseMirror steps.
-    public func transact(steps: String) {
-        apply(engine.transact(steps: steps), setSelection: true)
+    public func transact(steps: String, undoable: Bool = true) {
+        apply(engine.transact(steps: steps, undoable: undoable), setSelection: true)
     }
 
     @discardableResult
@@ -526,7 +533,7 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
     static let fragmentType = "co.lydie.plume.fragment"
     // The pasteboard's change count after this view last copied: while it is the same, the
     // pasteboard holds that copy, whose fragment keeps everything.
-    private var copiedChange: Int?
+    var copiedChange: Int?
 
     // The pasteboard, best first: what this view copied (its fragment), HTML (from Notes, Safari,
     // other apps), plain text. Images are the app's to store.
@@ -592,7 +599,7 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
         carried = nil
         let update = engine.dispatch(["type": "event", "key": key, "name": name])
         // Folding what the caret is in puts it on the fold's row, and unfolding takes it from there.
-        apply(update, setSelection: update.selection != before)
+        apply(update, setSelection: update.selection != before || !update.patches.isEmpty)
     }
 
     // A checkbox or a fold's marker.
@@ -861,7 +868,8 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
         let widened = update.selection.map { selected in
             selected != read && (isObject(selected) || touchesGrid(read) || touchesFold(read))
         } ?? false
-        apply(update, setSelection: widened)
+        // A block that came or went before it moved its offset in the text.
+        apply(update, setSelection: widened || update.patches.contains { $0.type == "splice" })
     }
 
     private func isObject(_ selected: SelectionRange) -> Bool {
@@ -946,8 +954,10 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
             applying = false
             decorations.invalidate()
         }
+        if composing, update.composing == nil { endMarking() } else if composing, update.reset != nil || !update.patches.isEmpty { markAgain(update) }
         makeRoomForFirst()
-        let inCell = update.selection.flatMap { index($0.head.block) }.map { blocks[$0].gridCell != nil } ?? false
+        // Selected blocks are the page's, also where the last of them is in a cell.
+        let inCell = update.selection?.blocks != true && update.selection.flatMap { index($0.head.block) }.map { blocks[$0].gridCell != nil } ?? false
         if setSelection && !inCell && textView.markedTextRange == nil,
             let range = update.selection, let anchor = offset(range.anchor), let head = offset(range.head)
         {
@@ -1100,7 +1110,8 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
                 return false
             }
         }
-        if text == "\n" && !(inside && block.code) {
+        // In code too: the engine knows when Return leaves the block.
+        if text == "\n" {
             syncSelection(range)
             send(["type": "split"])
             return false
@@ -1165,6 +1176,7 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
     }
 
     public func flush() {
+        if isMarking { return }
         flushScheduled = false
         let changes = pending
         pending = []
@@ -1172,7 +1184,7 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
         guard !blocks.isEmpty else { return }
         let marked = textView.markedTextRange != nil
         for (number, reported) in changes.enumerated() {
-            guard let change = narrowed(reported), let (index, inside) = locate(change.location) else { continue }
+            guard let change = narrowed(reported).map(wholeMarked), let (index, inside) = locate(change.location) else { continue }
             let block = blocks[index]
             let fits =
                 block.kind == "text" && inside + change.oldLength <= lengths[index]
@@ -1292,6 +1304,52 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
         }
         return result
     }
+
+    // An input method replaces all it has marked, whatever of it changed: the engine takes what an edit
+    // of a composition covers for the marked text.
+    private func wholeMarked(_ change: (location: Int, oldLength: Int, text: String)) -> (location: Int, oldLength: Int, text: String) {
+        guard let marked = textView.markedTextRange else { return change }
+        let from = textView.offset(from: textView.beginningOfDocument, to: marked.start)
+        let to = textView.offset(from: textView.beginningOfDocument, to: marked.end)
+        let added = (change.text as NSString).length
+        guard from <= change.location, change.location + added <= to else { return change }
+        let text = (textView.textStorage.string as NSString).substring(with: NSRange(location: from, length: to - from))
+        return (from, to - from - added + change.oldLength, text)
+    }
+
+    // UIKit forgets which text is marked when other text of the storage changes, and the input method would
+    // put its next text beside it. Marked again where the engine has it.
+    private func markAgain(_ update: Update) {
+        guard let range = update.composing, let index = index(range.block), blocks[index].gridCell == nil else { return }
+        let text = NSRange(location: start(index) + range.from, length: range.to - range.from)
+        guard text.length > 0, NSMaxRange(text) <= textView.textStorage.length else { return }
+        let marked = (textView.textStorage.string as NSString).substring(with: text)
+        let wasApplying = applying
+        applying = true
+        isMarking = true
+        defer { isMarking = false }
+        if textView.markedTextRange != nil { textView.unmarkText() }
+        textView.selectedRange = text
+        textView.setMarkedText(marked, selectedRange: NSRange(location: text.length, length: 0))
+        applying = wasApplying
+    }
+    // The engine has ended the composition, by a selection elsewhere say: what was composed stays as it is, and
+    // the input method lets go of it. The engine is not told: it knows, and its input rules must not run.
+    private func endMarking() {
+        let views = [textView, cellEditorView].compactMap { $0 }.filter { ($0.markedTextRange.map { !$0.isEmpty }) ?? false }
+        guard !views.isEmpty else { return }
+        let wasApplying = applying
+        applying = true
+        isMarking = true
+        views.forEach { $0.unmarkText() }
+        isMarking = false
+        composing = false
+        for key in deferred { if let index = index(key) { restyle(index) } }
+        deferred = []
+        applying = wasApplying
+    }
+    // What UIKit reports meanwhile is no end of the composition.
+    private var isMarking = false
 
     private func compositionEnded() {
         guard composing else { return }

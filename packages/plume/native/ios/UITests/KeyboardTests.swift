@@ -374,7 +374,7 @@ final class KeyboardTests: XCTestCase {
         for mode in ["plain", "page", "cell"] {
             start(mode)
             try japaneseKeyboard()
-            for letter in "nihonn" { app.keyboards.keys[String(letter)].tap() }
+            for letter in "nihonn" { romaji(letter) }
             XCTAssertEqual(settled().text, "にほん", mode)
             let candidate = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "日本")).firstMatch
             XCTAssertTrue(candidate.waitForExistence(timeout: 3), "\(mode): no candidate")
@@ -396,14 +396,14 @@ final class KeyboardTests: XCTestCase {
         defer { englishKeyboard() }
         start("cell")
         try japaneseKeyboard()
-        for letter in "niho" { app.keyboards.keys[String(letter)].tap() }
+        for letter in "niho" { romaji(letter) }
         let marked = settled()
         XCTAssertEqual(marked.text, "にほ")
         let caret = marked.caretAt ?? [0, 0, 0]
         at(Int(app.frame.width * 0.75), (caret[1] + caret[2]) / 2).tap()
         let left = settled()
         XCTAssertEqual(left.texts, ["にほ", "", ""], "\(left)")
-        for letter in "ka" { app.keyboards.keys[String(letter)].tap() }
+        for letter in "ka" { romaji(letter) }
         let now = settled()
         XCTAssertEqual(now.texts, ["にほ", "か", ""], "\(now)")
         XCTAssertEqual(now.mismatch, "")
@@ -417,6 +417,11 @@ final class KeyboardTests: XCTestCase {
             next.tap()
             _ = long.waitForExistence(timeout: 2)
         }
+    }
+
+    // Some simulators draw the keys of this keyboard in capitals.
+    private func romaji(_ letter: Character) {
+        app.keyboards.keys.matching(NSPredicate(format: "label ==[c] %@", String(letter))).firstMatch.tap()
     }
 
     // The keyboard last used is the one every later test would get.

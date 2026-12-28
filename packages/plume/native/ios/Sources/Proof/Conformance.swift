@@ -222,22 +222,27 @@ final class Conformance {
             }
         case "compose":
             let view: UITextView = editor.activeCellView() ?? editor.textView
-            var marked = ""
-            for scalar in (step["text"] as? String ?? "").unicodeScalars {
-                marked += String(scalar)
+            var shown = step["texts"] as? [String] ?? []
+            if let text = step["text"] as? String {
+                for scalar in text.unicodeScalars { shown.append((shown.last ?? "") + String(scalar)) }
+            }
+            for marked in shown {
                 view.setMarkedText(marked, selectedRange: NSRange(location: (marked as NSString).length, length: 0))
                 editor.flush()
             }
+            if step["open"] as? Bool == true { return }
             view.unmarkText()
             editor.flush()
+        case "wait":
+            RunLoop.main.run(until: Date().addingTimeInterval((step["ms"] as? Double ?? 0) / 1000))
         case "intent":
-            intent(step["intent"] as? [String: Any] ?? [:])
+            for _ in 0..<(step["times"] as? Int ?? 1) { intent(step["intent"] as? [String: Any] ?? [:]) }
         case "replace":
             replace(step)
         case "remote":
             let steps = step["steps"] ?? []
             let json = String(data: (try? JSONSerialization.data(withJSONObject: steps)) ?? Data("[]".utf8), encoding: .utf8)!
-            editor.transact(steps: json)
+            editor.transact(steps: json, undoable: step["undoable"] as? Bool ?? true)
         case "decorate":
             if let find = step["find"] as? [String: Any] { return editor.find(find) }
             let decorations = (step["decorations"] as? [[String: Any]] ?? []).map { decoration in
@@ -299,7 +304,10 @@ final class Conformance {
             var item: [String: Any] = [:]
             if let text = intent["text"] as? String { item["public.utf8-plain-text"] = text }
             if let html = intent["html"] as? String { item["public.html"] = html }
+            if let fragment = intent["fragment"] { item[PlumeEditor.fragmentType] = try? JSONSerialization.data(withJSONObject: fragment) }
             pasteboard.setItems([item])
+            // Only a copy of the editor's own has one, and only while it is the last.
+            editor.copiedChange = intent["fragment"] == nil ? nil : pasteboard.changeCount
             editor.pasteFromPasteboard(pasteboard)
         case "select":
             guard let anchor = point(intent["anchor"]), let head = point(intent["head"]) else { return send(intent) }
@@ -317,8 +325,11 @@ final class Conformance {
             let forward = (editor.textOffset(anchor) ?? 0) <= (editor.textOffset(head) ?? 0)
             if !forward || !editor.selectNatively(anchor, head) { send(intent) }
         case "command":
-            var args = intent["args"] as? [String: Any]
-            if let id = args?["id"] as? String { args?["id"] = pageToId[id] ?? id }
+            var args = intent["args"]
+            if var named = args as? [String: Any], let id = named["id"] as? String {
+                named["id"] = pageToId[id] ?? id
+                args = named
+            }
             editor.command(intent["name"] as? String ?? "", args: args)
         case "event":
             let target = key(intent["key"] as? String ?? "")

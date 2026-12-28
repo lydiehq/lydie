@@ -25,6 +25,8 @@ public final class PlumeTextView: UITextView {
     var onLayout: (() -> Void)?
     var onSelectAll: (() -> Void)?
     var onKey: ((String) -> Bool)?
+    // Whether an input method may write here now.
+    var onCompose: ((_ text: String) -> Bool)?
     var onPaste: (() -> Void)?
     var takesImages: (() -> Bool)?
     var onCopy: ((_ cut: Bool) -> Void)?
@@ -62,6 +64,11 @@ public final class PlumeTextView: UITextView {
         if previous?.preferredContentSizeCategory != traitCollection.preferredContentSizeCategory {
             onContentSize?()
         }
+    }
+
+    public override func setMarkedText(_ markedText: String?, selectedRange: NSRange) {
+        if let markedText, !markedText.isEmpty, onCompose?(markedText) == false { return }
+        super.setMarkedText(markedText, selectedRange: selectedRange)
     }
 
     // MARK: Hardware keys

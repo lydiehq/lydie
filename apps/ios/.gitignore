@@ -1,0 +1,8 @@
+build/
+# From project.yml, by xcodegen.
+Lydie.xcodeproj/
+Info.plist
+*.entitlements
+# From sqlite.org, by prepare.ts.
+Sources/CSQLite/vendor/
+Sources/CSQLite/include/sqlite3.h

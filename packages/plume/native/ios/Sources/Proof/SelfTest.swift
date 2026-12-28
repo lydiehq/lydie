@@ -630,10 +630,9 @@ final class SelfTest {
         let grown = editor.selection.map { $0.blocks && $0.head.block != editor.blocks[quoteLine + 1].key } ?? false
         editor.press("x")
         view.layoutIfNeeded()
-        check("Escape selects the block (tinted, no caret), Shift-ArrowDown grows it, and typing replaces it",
-            selected && tinted && grown && editor.selection?.blocks == false && editor.overlays["s"] == nil
-                && !editor.caretHidden && view.tintColor != .clear && editor.blocks[quoteLine].text == "x"
-                && !editor.blocks.contains { $0.text.hasPrefix("A quote over") },
+        check("Escape selects the block (tinted, no caret), Shift-ArrowDown grows it, and a letter does nothing",
+            selected && tinted && grown && editor.selection?.blocks == true && editor.caretHidden
+                && editor.blocks[quoteLine].text == "A quote over two paragraphs",
             "selected \(selected) tinted \(tinted) grown \(grown) then \(editor.blocks[quoteLine].text)")
 
         let last = editor.blocks.lastIndex { $0.text == "The end." }!
