@@ -519,6 +519,10 @@ describe("collab provider", () => {
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect(doc.state.get()).toMatchObject({ readOnly: true, unsent: true });
     expect(await s.text("doc-lowered")).toBe("sent");
+    s.setAccess("bob", "doc-lowered", "edit");
+    s.recheck();
+    await waitFor(() => !doc.state.get().unsent, { what: "the rest" });
+    expect(await s.text("doc-lowered")).toBe("sent, too late");
   });
 
   test("revoked access (4403) makes the document unavailable and forgets the local copy", async () => {
@@ -656,7 +660,9 @@ describe("collab provider", () => {
     doc.state.subscribe((state) => seen.push(state.status));
     closeAll();
     await waitFor(() => seen.includes("connecting") && status(doc) === "synced");
+    expect(s.sockets()).toBe(1);
 
+    // Signing in again does not trust the old socket: it may have died without a word.
     ended = true;
     signedIn.set(false);
     closeAll();
@@ -666,7 +672,7 @@ describe("collab provider", () => {
     signedIn.set(true);
     await doc.whenSynced(5000);
     expect(await s.text("doc-session")).toBe("kept");
-    expect(s.sockets()).toBe(1);
+    expect(s.sockets()).toBe(2);
   });
 
   test("warm fetches a document ahead of its opening and holds it; a stored copy is here at once", async () => {

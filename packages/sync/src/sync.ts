@@ -105,6 +105,7 @@ export const OUTDATED_MESSAGE =
   "This version of Lydie is too old to sync. Update Lydie to send your changes; they are kept on this device until then.";
 
 const REACH_TIMEOUT_MS = 10_000;
+const LOG_THROTTLE_MS = 100;
 
 export const STALLED_MESSAGE =
   "Sync is not starting. Another Lydie tab in this browser may have stopped responding.";
@@ -295,10 +296,14 @@ export function createHostedSync(options: HostedSyncOptions): HostedSync {
   const setRejected = (next: readonly RejectedChange[]) => {
     rejected.set(next);
     update({ rejected: next.length });
-    saving = saving.then(() => store.meta.set(REJECTED_KEY, JSON.stringify(next))).catch(() => {});
+    const saved = saving.then(() => store.meta.set(REJECTED_KEY, JSON.stringify(next)));
+    saving = saved.catch(() => {});
+    return saved;
   };
   const dismiss = (ids: readonly string[] | undefined) =>
-    setRejected(ids ? rejected.get().filter((r) => !ids.includes(r.operationId)) : []);
+    void setRejected(ids ? rejected.get().filter((r) => !ids.includes(r.operationId)) : []).catch(
+      () => {},
+    );
   // The saved list goes before anything rejected since this engine started.
   let isRestored = false;
   const restored = store.meta
@@ -308,7 +313,7 @@ export function createHostedSync(options: HostedSyncOptions): HostedSync {
       const current = rejected.get();
       const seen = new Set(current.map((r) => r.operationId));
       const earlier = parseRejected(saved).filter((r) => !seen.has(r.operationId));
-      if (earlier.length > 0) setRejected([...earlier, ...current].slice(-rejectedLimit));
+      if (earlier.length > 0) return setRejected([...earlier, ...current].slice(-rejectedLimit));
     })
     .catch(() => {});
 
@@ -316,7 +321,10 @@ export function createHostedSync(options: HostedSyncOptions): HostedSync {
     api,
     oplog: store.oplog,
     onRejected(changes) {
-      setRejected([...rejected.get(), ...changes].slice(-rejectedLimit));
+      // Not saved: this fails, the changes stay in the queue, and the server says the same once more.
+      const ids = new Set(changes.map((change) => change.operationId));
+      const others = rejected.get().filter((change) => !ids.has(change.operationId));
+      return setRejected([...others, ...changes].slice(-rejectedLimit));
     },
     onWarnings(list) {
       warnings.set([...warnings.get(), ...list].slice(-rejectedLimit));
@@ -343,7 +351,7 @@ export function createHostedSync(options: HostedSyncOptions): HostedSync {
             rejectedAt: now,
           };
           const others = rejected.get().filter((r) => r.operationId !== id);
-          setRejected([...others, refused].slice(-rejectedLimit));
+          void setRejected([...others, refused].slice(-rejectedLimit)).catch(() => {});
         },
         onUploaded(id) {
           if (rejected.get().some((r) => r.operationId === id)) dismiss([id]);
@@ -442,7 +450,20 @@ export function createHostedSync(options: HostedSyncOptions): HostedSync {
       } while (run.again && isCurrent(run));
     })().finally(() => {
       run.pumping = null;
+      // It came after the last look, and nothing else would send it.
+      if (run.again && !run.retryTimer) pump(run);
     });
+  }
+
+  // The status only says how many are waiting: one sent and one made between two counts look like
+  // nothing new. PowerSync wakes only for changes that wrote a synced row.
+  const hasNewFile = async () =>
+    attachments !== null && (await store.uploads.list({ state: "local" })).length > 0;
+  async function pumpNew(run: Run) {
+    if (run.retryTimer || !isCurrent(run)) return;
+    // Files that failed wait for their retry.
+    const isNew = !(await store.oplog.isEmpty()) || (await hasNewFile());
+    if (isNew) pump(run);
   }
 
   // Asks the core whether it can be reached, for as long as PowerSync reports an error: that
@@ -540,6 +561,11 @@ export function createHostedSync(options: HostedSyncOptions): HostedSync {
         if (isWaiting && pending !== run.lastPending) pump(run);
         run.lastPending = pending;
       }),
+      store.db.onChange(
+        // Closing: what is in the log goes with the next start.
+        { onChange: () => pumpNew(run).catch(() => {}) },
+        { tables: ["operation_log", "attachment_uploads"], throttleMs: LOG_THROTTLE_MS },
+      ),
       store.db.registerListener({
         statusChanged: () => {
           const next = storeStatus();

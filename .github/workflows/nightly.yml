@@ -111,8 +111,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Both stores must agree; what is undone and done again must be as it was.
-        check: [stores, undo]
+        # Both stores must agree; what is undone and done again must be as it was, and take nothing of
+        # another person's; and a server that stores rows as Postgres does must take each undo.
+        check: [stores, undo, two, uploaded]
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -152,6 +153,47 @@ jobs:
         with:
           name: core-recordings-${{ matrix.check }}
           path: packages/runtime/conformance/recordings/found/*-[0-9]*.json
+          if-no-files-found: ignore
+          retention-days: 30
+
+  sync-simulation:
+    name: Simulate sync
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: bun-${{ runner.os }}-
+
+      - run: bun install --frozen-lockfile
+
+      # Several devices and a server under one simulated clock (packages/sync/simulation/README.md).
+      - name: Play new plans
+        working-directory: packages/sync
+        run: |
+          set -o pipefail
+          SEED=$(( SEED % 1000000000 ))
+          echo "Seed $SEED"
+          bun run simulate --from "$SEED" --minutes "$MINUTES" --workers 4 --out simulation/new 2>&1 | tee simulation.log
+
+      - name: Keep what went wrong
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sync-plans
+          path: |
+            packages/sync/simulation/new/*.json
+            packages/sync/simulation.log
           if-no-files-found: ignore
           retention-days: 30
 

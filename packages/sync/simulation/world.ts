@@ -15,6 +15,8 @@ export type Process = {
   alive: boolean;
   // How far its clock is off, in milliseconds.
   skew: number;
+  // The app said it was closed: whatever it still does is a leak.
+  isClosed?: boolean;
   // The network of its device.
   fetch?: (address: string, init?: RequestInit) => Promise<Response>;
 };
@@ -44,6 +46,8 @@ export class World {
   events = 0;
   // Errors nobody waited for.
   readonly unhandled: { owner: string; error: unknown }[] = [];
+  // What an app did after it had closed.
+  readonly late: { owner: Process; what: "write" | "request" | "socket"; detail: string }[] = [];
   traceOrigins = false;
   private queue: Event[] = [];
   private order = 0;
@@ -68,6 +72,11 @@ export class World {
     let stream = this.streams.get(name);
     if (!stream) this.streams.set(name, (stream = streamOf(this.seed, name)));
     return stream;
+  }
+
+  // Called for everything an app does to the world around it.
+  did(what: "write" | "request" | "socket", detail: string, owner = this.owner): void {
+    if (owner?.isClosed) this.late.push({ owner, what, detail });
   }
 
   get owner(): Process | null {

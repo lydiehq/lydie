@@ -1,4 +1,10 @@
-import { LydieError } from "@lydie/contract";
+import {
+  DatabaseConfig,
+  LydieError,
+  PropertyConfig,
+  ViewConfig,
+  viewTypeOf,
+} from "@lydie/contract";
 import type { InverseStep } from "@lydie/contract";
 
 import { touchesOf, touchesOverlap } from "./history.ts";
@@ -36,8 +42,39 @@ function plain(value: unknown): unknown {
   );
 }
 
-const parts = (rows: readonly object[], keys: readonly string[]) =>
-  rows.map((row) => pick(row as Input, keys));
+type Settings = { safeParse(value: unknown): { success: boolean; data?: unknown } };
+
+// Settings as every store and version reads them. SQLite's are completed when they are read, Postgres
+// gives them as they were stored: without what was added since, and with what is gone. Only what is not
+// the default counts, so that one more setting changes no fingerprint.
+function settings(schema: Settings, stored: unknown): Input {
+  const standard = schema.safeParse({}).data as Input;
+  const parsed = schema.safeParse(stored ?? {});
+  const read = (parsed.success ? parsed.data : standard) as Input;
+  const text = (value: unknown) => JSON.stringify(plain(value));
+  return Object.fromEntries(
+    Object.entries(read).filter(([key, value]) => text(value) !== text(standard[key])),
+  );
+}
+type Kind = "database" | "property" | "view";
+const SCHEMAS: Record<Kind, Settings> = {
+  database: DatabaseConfig,
+  property: PropertyConfig,
+  view: ViewConfig,
+};
+function read<T extends object>(kind: Kind, row: T | null | undefined): Input | null {
+  if (!row) return null;
+  const { config, type } = row as Input;
+  return {
+    ...(row as Input),
+    ...(kind === "view" ? { type: viewTypeOf(type) } : {}),
+    config: settings(SCHEMAS[kind], config),
+  };
+}
+
+// By id: how text sorts is the store's.
+const parts = (kind: Kind, rows: readonly { id: string }[] = [], keys: readonly string[]) =>
+  [...rows].sort((a, b) => (a.id < b.id ? -1 : 1)).map((row) => pick(read(kind, row), keys));
 
 const SETTINGS = ["type", "key", "config"];
 const DEFINITION = ["id", "name", "sortKey", ...SETTINGS];
@@ -49,8 +86,10 @@ async function present(tx: DbRead, op: string, input: Input, written?: Written):
     const noted = written?.docs.get(id);
     return from(noted && keys.every((key) => key in noted) ? noted : await tx.docs.get(id), keys);
   };
-  const property = async (keys: readonly string[]) => from(await tx.databases?.property(id), keys);
-  const view = async (keys: readonly string[]) => from(await tx.databases?.view(id), keys);
+  const property = async (keys: readonly string[]) =>
+    from(read("property", await tx.databases?.property(id)), keys);
+  const view = async (keys: readonly string[]) =>
+    from(read("view", await tx.databases?.view(id)), keys);
   switch (op) {
     case "doc.rename":
       return doc(["title"]);
@@ -68,18 +107,18 @@ async function present(tx: DbRead, op: string, input: Input, written?: Written):
     case "database.setValues":
       return rowValues(tx, input, written);
     case "database.update": {
-      const database = await tx.databases?.get(id);
+      const database = read("database", await tx.databases?.get(id));
       return from(
-        database?.config,
+        database?.config as Row,
         Object.keys(input).filter((key) => key !== "id" && key !== "exact"),
       );
     }
     case "database.setDefinition": {
       const store = tx.databases;
       return {
-        config: (await store?.get(id))?.config,
-        properties: parts((await store?.properties(id)) ?? [], DEFINITION),
-        views: parts((await store?.views(id)) ?? [], DEFINITION),
+        config: read("database", await store?.get(id))?.config,
+        properties: parts("property", await store?.properties(id), DEFINITION),
+        views: parts("view", await store?.views(id), DEFINITION),
       };
     }
     case "database.renameProperty":
@@ -314,6 +353,12 @@ async function partsOf(tx: DbRead, op: string, id: string): Promise<(Part | null
   }
 }
 
+// Sync writes a time as the server does: with a space, or more digits than the app's.
+function moment(time: string): string {
+  const at = new Date(time.replace(" ", "T"));
+  return Number.isNaN(at.getTime()) ? time : at.toISOString();
+}
+
 // What others were the last to write of what `op` would take away or bring back.
 async function ofOthers(
   tx: DbRead,
@@ -328,7 +373,7 @@ async function ofOthers(
       Boolean(part.deletedAt) === TAKEN[op] &&
       part.updatedBy &&
       !own.includes(part.updatedBy)
-        ? [`${part.id} ${part.updatedBy} ${part.updatedAt}`]
+        ? [`${part.id} ${part.updatedBy} ${moment(part.updatedAt)}`]
         : [],
     )
     .sort();

@@ -26,6 +26,9 @@ built by the app and injected (`createRuntime` option).
   `test/collab-server.ts`). Live: `bun run test:live` against a running hosted core (self-contained,
   skips with a message when the stack is down). Do not use `expect(promise).rejects` on store
   promises (see store/AGENTS.md).
+- `simulation/` plays whole workspaces under one simulated clock, with disks that fill up, apps that are killed
+  and messages out of order, and checks named facts (`simulation/README.md`). `bun run test` plays every plan
+  that ever went wrong; `bun run simulate` looks for new ones. A sync bug starts as a plan there.
 
 ## Public API
 

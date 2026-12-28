@@ -611,8 +611,15 @@
       },
       "devDependencies": {
         "@hocuspocus/server": "4.10.0",
+        "@lydie/runtime": "workspace:*",
+        "@powersync/node": "1.4.1",
+        "@powersync/shared-internals": "1.6.1",
+        "@tiptap/y-tiptap": "3.3.2",
         "@types/bun": "catalog:",
         "@types/node": "catalog:",
+        "better-sqlite3": "13.2.0",
+        "prosemirror-model": "1.25.13",
+        "prosemirror-state": "1.4.4",
       },
     },
     "packages/ui": {

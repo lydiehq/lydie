@@ -35,7 +35,11 @@ export type HttpFault =
   | { kind: "sent twice" }
   | { kind: "status"; status: number };
 
-type Live = { cut(reason: "silent" | "closed"): void };
+// One message that takes longer than the rest, so that whatever goes another way overtakes it. What
+// follows it in the same socket or download waits behind it.
+export type Held = "request" | "answer" | "stream" | "socket up" | "socket down";
+
+type Live = { owner: Process | null; cut(reason: "silent" | "closed"): void };
 
 export class Link {
   online = true;
@@ -43,6 +47,7 @@ export class Link {
   latency: [number, number] = [5, 60];
   // For the requests to come, one each. `on`: only for one whose path has this in it.
   readonly faults: { fault: HttpFault; on: string | null }[] = [];
+  readonly holds: { on: Held; ms: number }[] = [];
   requests = 0;
   bytesUp = 0;
   readonly byPath = new Map<string, number>();
@@ -57,6 +62,14 @@ export class Link {
   private wait(): number {
     const [from, to] = this.latency;
     return this.world.random(`net ${this.device}`).between(from, to) / 2;
+  }
+  private waitOn(on: Held): number {
+    const at = this.holds.findIndex((hold) => hold.on === on);
+    return this.wait() + (at < 0 ? 0 : this.holds.splice(at, 1)[0]!.ms);
+  }
+  // Connections a process has open.
+  openBy(process: Process): number {
+    return [...this.live].filter(({ owner }) => owner === process).length;
   }
 
   setOnline(online: boolean): void {
@@ -82,6 +95,7 @@ export class Link {
       body: raw ?? null,
     };
     this.requests++;
+    world.did("request", url.pathname);
     this.bytesUp += raw?.length ?? 0;
     const path = url.pathname.replace(/[0-9a-f-]{36}/g, ":id").replace(/[0-9a-f]{64}/, ":hash");
     this.byPath.set(path, (this.byPath.get(path) ?? 0) + 1);
@@ -90,7 +104,10 @@ export class Link {
 
     return new Promise<Response>((resolve, reject) => {
       let isOver = false;
-      const connection: Live = { cut: () => fail(new TypeError("fetch failed: connection reset")) };
+      const connection: Live = {
+        owner,
+        cut: () => fail(new TypeError("fetch failed: connection reset")),
+      };
       const settle = (run: () => void) => {
         if (isOver) return;
         isOver = true;
@@ -115,17 +132,17 @@ export class Link {
         return;
       }
       // The server's own process does the work: the device may be gone when it is done.
-      world.schedule(this.wait(), () => void arrive(), "io", null);
+      world.schedule(this.waitOn("request"), () => void arrive(), "io", null);
       const arrive = async () => {
         if (isOver && !owner?.alive) return;
         if (fault?.kind === "sent twice") await service.http(request).catch(() => {});
         const answer = await service.http(request);
         if ("open" in answer) {
           say("opens");
-          const stream = new Lines(world, owner, () => this.wait());
+          const stream = new Lines(world, owner, () => this.waitOn("stream"));
           later(() =>
             settle(() => {
-              const open: Live = { cut: (reason) => stream.cut(reason) };
+              const open: Live = { owner, cut: (reason) => stream.cut(reason) };
               this.live.add(open);
               stream.onOver = () => this.live.delete(open);
               signal?.addEventListener("abort", () => stream.abort(signal.reason));
@@ -136,11 +153,11 @@ export class Link {
           return;
         }
         say(String(answer.status));
-        later(() =>
+        const answered = () =>
           fault?.kind === "answer lost"
             ? fail(new TypeError("fetch failed: connection reset"))
-            : settle(() => resolve(answerOf(answer))),
-        );
+            : settle(() => resolve(answerOf(answer)));
+        world.schedule(this.waitOn("answer"), answered, "io", owner);
       };
     });
   };
@@ -160,10 +177,13 @@ export class Link {
       private readonly listeners = new Map<string, Set<(event: object) => void>>();
       private readonly owner: Process | null = world.owner;
       private handler: SocketHandler | null = null;
-      private readonly up = new Lane(world, null, () => link.wait());
-      private readonly down = new Lane(world, world.owner, () => link.wait());
+      private readonly up = new Lane(world, null, () => link.waitOn("socket up"));
+      private readonly down = new Lane(world, world.owner, () => link.waitOn("socket down"));
       private isSilent = false;
-      private readonly connection: Live = { cut: (reason) => this.cut(reason) };
+      private readonly connection: Live = {
+        owner: world.owner,
+        cut: (reason) => this.cut(reason),
+      };
       private readonly peer: SocketPeer = {
         readyState: 1,
         send: (data) => {
@@ -183,6 +203,7 @@ export class Link {
       };
 
       constructor(readonly url: string) {
+        world.did("socket", url);
         const failed = () => {
           this.tell("error", { message: "connection failed" });
           this.ended(1006, "");

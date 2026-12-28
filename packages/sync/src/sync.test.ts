@@ -664,3 +664,64 @@ test("a file added while the only queued change goes out is sent", async () => {
   status.set({ ...storeStatus, pendingUploads: 1 });
   await waitFor(async () => (await store.uploads.get("file-1"))?.state === "uploaded");
 });
+
+// simulation/found/a-change-waits-when-one-was-just-sent.json
+test("a change made as another is sent goes out, though as many wait as before", async () => {
+  const { store } = await openTestStore();
+  const status = createObservable({ ...storeStatus, pendingOperations: 1 });
+  const { core, sync } = await engine({ ...store, status } as unknown as Store);
+  await sync.start();
+  for (const count of [1, 2, 3]) {
+    await createDoc(store, { workspaceId: "ws-1", title: `Page ${count}` });
+    await waitFor(() => core.applied.length === count, { what: `change ${count}` });
+    await waitFor(() => store.oplog.isEmpty());
+  }
+});
+
+test("a file added as another is sent goes out, though as many wait as before", async () => {
+  const { store } = await openTestStore();
+  const core = createFakeCore();
+  const doc = await createDoc(store, { workspaceId: "ws-1", title: "Doc" });
+  const now = new Date().toISOString();
+  await store.ports.db.write((tx) =>
+    tx.attachments!.insert({
+      id: "file-1",
+      workspaceId: "ws-1",
+      documentId: doc.id,
+      filename: "note.txt",
+      contentType: "text/plain",
+      size: 1,
+      sha256: "abc",
+      createdAt: now,
+      updatedAt: now,
+      deletedAt: null,
+      createdBy: "user-1",
+      updatedBy: "user-1",
+    }),
+  );
+  await store.uploads.set("file-1", "uploaded");
+  // The counts as the store says them, a moment after the fact.
+  const status = createObservable({ ...storeStatus, pendingOperations: 1 });
+  const sync = createHostedSync({
+    store: { ...store, status } as unknown as Store,
+    api: createApiClient({
+      baseUrl: "http://core.test",
+      token: () => "token-1",
+      fetch: core.fetch,
+    }),
+    session: createObservable<SessionState>({
+      status: "signed-in",
+      user: { id: "user-1", email: "", name: "", image: null },
+      token: "token-1",
+    }),
+    blob: { get: async () => new Uint8Array(1), put: async () => {}, delete: async () => {} },
+    put: async () => {},
+    powersync: false,
+  });
+  stops.push(() => sync.stop());
+  await sync.start();
+  await sync.flush();
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  await store.uploads.set("file-1", "local");
+  await waitFor(async () => (await store.uploads.get("file-1"))?.state === "uploaded");
+});

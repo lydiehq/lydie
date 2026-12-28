@@ -2,7 +2,8 @@
 import * as Y from "yjs";
 
 import { Device, LEAK_MS } from "./device.ts";
-import type { Violation } from "./device.ts";
+import { QUIET_MS, SURVIVES_MS } from "./facts.ts";
+import type { Kind, Violation } from "./facts.ts";
 import type { Plan, Step } from "./plan.ts";
 import { USERS } from "./plan.ts";
 import { SimulatedServer } from "./server.ts";
@@ -34,7 +35,7 @@ export async function play(plan: Plan, options: RunOptions = {}): Promise<Report
   return inWorld(world, async () => {
     const server = new SimulatedServer(world, USERS);
     const devices = plan.devices.map(
-      ({ user, skew }, n) => new Device(world, server, `d${n + 1}`, user, skew),
+      ({ user, skew, phone }, n) => new Device(world, server, `d${n + 1}`, user, skew, phone),
     );
     for (const device of devices) {
       void device.launch().then(() => {
@@ -88,6 +89,9 @@ function apply(server: SimulatedServer, device: Device, { act }: Step): void {
     case "http fault":
       for (let i = 0; i < act.times; i++) device.link.faults.push({ fault: act.fault, on: act.on });
       return;
+    case "hold":
+      device.link.holds.push({ on: act.on, ms: act.ms });
+      return;
     case "disk full":
       for (const file of device.files.values()) file.failing += act.times;
       return;
@@ -120,7 +124,7 @@ async function checkHealed(
   devices: readonly Device[],
 ): Promise<Violation[]> {
   const violations: Violation[] = [];
-  const say = (kind: string, detail: string) => violations.push({ kind, detail });
+  const say: Say = (kind, detail) => violations.push({ kind, detail });
 
   world.note("— healed —");
   const heal = async () => {
@@ -128,6 +132,7 @@ async function checkHealed(
     for (const device of devices) {
       const { link } = device;
       link.faults.length = 0;
+      link.holds.length = 0;
       link.latency = [5, 60];
       link.setOnline(true);
       for (const file of device.files.values()) {
@@ -137,6 +142,19 @@ async function checkHealed(
     }
   };
   await heal();
+  // Whenever the app says that the session ended, the person signs in again.
+  const signInAgain = () => {
+    for (const device of devices) {
+      const { app } = device;
+      if (app?.parts && app.session.state.get().status === "expired")
+        void world.as(app.process, () => device.signIn(device.user)).catch(() => {});
+    }
+  };
+  const within = (ms: number, done: () => boolean) =>
+    world.until(() => {
+      signInAgain();
+      return done();
+    }, ms);
   const bringBack = async () => {
     for (const device of devices) {
       await world.until(() => !device.app?.isLeaving, 60_000);
@@ -161,6 +179,20 @@ async function checkHealed(
     }
   };
   await bringBack();
+
+  // PowerSync's own queue too: rows of others are not shown while it holds one.
+  const waits = (device: Device) => {
+    const count = (table: string) =>
+      Number(device.file(device.user).read(`SELECT count(*) AS n FROM ${table}`)[0]?.n ?? 0);
+    const files = device.app?.parts?.status.get().pendingUploads ?? 0;
+    const waiting = { changes: count("operation_log"), rows: count("ps_crud"), files };
+    return Object.values(waiting).some((n) => n > 0) ? JSON.stringify(waiting) : null;
+  };
+  if (!(await within(QUIET_MS, () => devices.every((device) => !waits(device)))))
+    for (const device of devices) {
+      const waiting = waits(device);
+      if (waiting) say("a change waits", `${device.name}: ${waiting}`);
+    }
 
   const isSynced = (device: Device) => {
     const parts = device.app?.parts;
@@ -190,9 +222,9 @@ async function checkHealed(
     );
   };
   const comeTogether = async () => {
-    if (await world.until(() => devices.every(isSynced), HEALED_MS)) return true;
+    if (await within(HEALED_MS, () => devices.every(isSynced))) return true;
     for (const device of devices) if (!isSynced(device)) sayStuck(device);
-    return violations.every(({ kind }) => kind === STAYING_ERROR);
+    return violations.every(({ kind }) => kind === STAYING_ERROR || kind === "a change waits");
   };
   // Without the app being started again: the person need not know that trick.
   if (!(await comeTogether())) return violations;
@@ -211,14 +243,14 @@ async function checkHealed(
       const level = server.level(device.user, id);
       return doc && !doc.deletedAt && (level === "edit" || level === "full");
     });
-  await world.until(() => devices.every((d) => sendable(d).length === 0), 120_000);
+  await within(QUIET_MS, () => devices.every((d) => sendable(d).length === 0));
   const waited = devices.flatMap((d) => sendable(d).map((id) => `${d.name} ${id}`));
   for (const device of devices) {
     await quitted(world, device);
   }
   await bringBack();
   if (!(await comeTogether())) return violations;
-  await world.until(() => devices.every((d) => sendable(d).length === 0), 120_000);
+  await within(QUIET_MS, () => devices.every((d) => sendable(d).length === 0));
   for (const device of devices)
     for (const id of sendable(device)) say("text is never sent", `${device.name} ${id}`);
   if (waited.length > 0) say("text waits for a restart", waited.join(", "));
@@ -245,7 +277,7 @@ async function quitted(world: World, device: Device) {
     device.violations.push({ kind: "the app does not close", detail: device.name });
 }
 
-type Say = (kind: string, detail: string) => void;
+type Say = (kind: Kind, detail: string) => void;
 
 const TABLES = [
   "documents",
@@ -328,9 +360,8 @@ const textIn = (updates: readonly Uint8Array[]) => {
   for (const update of updates) Y.applyUpdate(doc, update);
   return doc.getXmlFragment("default").toString();
 };
-// Half a second of typing may not be on the disk yet when the app is killed (AGENTS.md, `flushMs`), and
-// a disk that is slow takes its time.
-const UNWRITTEN_MS = 1_500;
+// A write the disk refused is tried again within ten seconds (src/collab/collab.ts, `writeFailed`).
+const REFUSED_MS = 10_000 + SURVIVES_MS;
 
 // The text of every page is the same everywhere, and has everything that was typed.
 async function checkTexts(
@@ -371,7 +402,10 @@ async function checkTexts(
     for (const typed of device.typed) {
       if (typed.gone !== null || textOf(typed.page).includes(typed.text)) continue;
       const killed = device.kills.get(typed.run);
-      if (killed !== undefined && killed - typed.at < UNWRITTEN_MS) continue;
+      if (killed) {
+        if (typed.at === null || killed.at - typed.at < SURVIVES_MS) continue;
+        if (killed.refusedAt >= typed.at && killed.at - killed.refusedAt < REFUSED_MS) continue;
+      }
       const kept = device
         .file(typed.user)
         .read(

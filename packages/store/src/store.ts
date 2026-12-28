@@ -277,15 +277,33 @@ async function maintain(
   if (mode === "local") await db.execute("DELETE FROM operation_log");
 }
 
+// `close` first waits for the opening, and so gives up on a database whose opening failed: its connection
+// stayed open, and a timer went on writing to it every two minutes.
+async function closeUnopened(db: CommonPowerSyncDatabase): Promise<void> {
+  const parts = db as unknown as { triggersImpl?: { dispose(): void } };
+  parts.triggersImpl?.dispose();
+  try {
+    await db.close();
+  } catch {
+    await Promise.resolve(db.database.close()).catch(() => {});
+  }
+}
+
 // Wraps an opened PowerSync database (from `@lydie/store/node` or `@lydie/store/web`) whose schema
 // came from `createSchema`. Runs the migrations, which also keep the derived tables current.
+// The database is closed when that fails.
 // Never calls `connect()`.
 export async function createStore(
   db: CommonPowerSyncDatabase,
   options: CreateStoreOptions = {},
 ): Promise<Store> {
-  await db.init();
-  await migrate(db);
+  try {
+    await db.init();
+    await migrate(db);
+  } catch (error) {
+    await closeUnopened(db);
+    throw error;
+  }
   const mode: StoreMode = db.schema.tables.find((t) => t.name === "documents")?.localOnly
     ? "local"
     : "synced";

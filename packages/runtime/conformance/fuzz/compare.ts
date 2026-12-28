@@ -15,7 +15,7 @@ export type Side = { open: OpenHost; core?: Core };
 
 // `step`: the last action that ran.
 export type Failure = {
-  kind: "stores" | "broken" | "undo" | "redo" | "taken";
+  kind: "stores" | "broken" | "undo" | "redo" | "taken" | "uploaded";
   step: number;
   operation: string;
   what: string;

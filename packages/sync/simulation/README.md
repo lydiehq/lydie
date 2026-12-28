@@ -5,36 +5,59 @@ request and disk write decided by a seed. A run plays a plan (who does what, whe
 lets everything heal, and checks what must be true whatever happened. The same plan gives the same run,
 down to the digest it prints.
 
-Parked, and not part of `bun test`, `typecheck` or CI. Nothing in `src` was changed for it.
+## The facts
+
+Once everyone is back, signed in, online and quiet (`facts.ts`, with the kinds of failure of each):
+
+- **together**: every copy holds the same pages, titles and text, and only what its person may see.
+- **kept**: nothing a person typed or did and saw accepted is lost, whatever was killed, full or offline in
+  between. Text the core has had for 1.5 seconds survives a kill, unless the disk refused it.
+- **sent**: nothing is left unsent, without a restart or another edit. Three minutes is the most it may take.
+- **once**: what a person did happens once, and a refusal is told once.
+- **undo**: an undo never replaces what someone else wrote later.
+- **closed**: no timer, socket, request or write outlives close, and the app does close.
+- **heard**: no error goes unheard.
 
 ## Run it
 
 From `packages/sync`:
 
 ```bash
-bun simulation/cli.ts --seed 7 --log                     # one seed, with everything that happened
-bun simulation/cli.ts --plan simulation/found/<name>.json   # a saved plan; exits 1 when it goes wrong
-bun simulation/cli.ts --from 1 --seeds 1000 --out <dir>  # many seeds; the first plan of each kind of
-                                                         # failure is made small and saved in <dir>
+bun run simulate --seed 7 --log          # one seed, with everything that happened
+bun run simulate --plan simulation/found/<name>.json   # a saved plan; exits 1 when it goes wrong
+bun run simulate --minutes 5 --workers 3 --out <dir>   # many seeds; the first plan of each kind of
+                                         # failure is made small and saved in <dir>
+bun run simulate:gate                    # plants each bug of mutants.ts and says what finds it
 ```
 
-`--no-shrink`, `--steps n` and `--devices n` do what they say. A seed takes a second or two.
+A worker plays six to ten seeds a second. `nightly.yml` plays new ones for an hour.
+
+## `found/`
+
+Each plan that ever went wrong, played by `found.test.ts` in `bun run test` at eight seeds: how long each
+thing takes comes from the seed, and one alone may stop telling after a change elsewhere. A plan stays
+fixed. One that is still wrong is in `known.ts` with its reason, and must leave it once it is fixed.
+
+A new failure: save its plan here first and see the test fail. If the simulation itself was wrong, correct
+that and save nothing.
 
 ## What is built
 
 - `world.ts`: virtual time, the queue of what happens next, seeded randomness. It replaces the globals of
   its own process, before anything else is loaded, because PowerSync, Hocuspocus and Yjs take no scheduler.
-  Work belongs to the app that started it, so an app can be killed.
+  Work belongs to the app that started it, so an app can be killed, and what it does after closing is seen.
 - `disk.ts`: PowerSync's own client on SQLite in memory. Slow answers, a full disk, a kill that loses what
   was not committed.
-- `network.ts`: requests, the download stream and sockets. Lost, answered in vain, sent twice, refused, cut.
+- `network.ts`: requests, the download stream and sockets. Lost, answered in vain, sent twice, refused, cut
+  with or without a word. Order: requests overtake one another, and `hold` keeps one message back while
+  everything on the other ways passes it. Within one socket or download nothing overtakes, as TCP promises.
 - `server.ts`: the simulated service. `device.ts`: the app, put together with `createHostedBackendParts`.
-  `typist.ts`: typing as editor transactions.
+- `page.ts`: a page as the web has it, or as a phone: a view with a document of its own behind the relay of
+  `src/pages`, which is what `openText` of `@lydie/host` runs on. `typist.ts`: typing as editor transactions.
 - `plan.ts` makes plans, `run.ts` plays and checks them, `shrink.ts` makes them small.
 
-Checked at the end: no device is stuck; rows and page text are the same everywhere; every logged change
-was answered, and a refusal told once; nothing is made twice; typed text is there or kept as unsent; undo
-leaves other people's renames alone; the app closes and leaves no timers; no unhandled errors.
+A phone's own workspace has no sync and is not here: `packages/host/test/typing-kill.test.ts` kills a real
+process while someone types in one.
 
 ## What is assumed about the server
 
@@ -48,36 +71,8 @@ leaves other people's renames alone; the app closes and leaves no timers; no unh
   and keeps all text through a restart.
 - A download stream ends after 2 to 15 minutes. Session tokens last until they are revoked.
 
-## Found so far
+## Not covered
 
-Fixed, each with a test in `src` that names its plan. Played again, none fails:
-
-- `text-lost-when-the-last-write-fails`, `text-lost-when-the-disk-is-full-at-quit`: a page that closed as
-  its last write failed was dropped with the text. It now stays until the write succeeds.
-- `text-of-a-closed-page-waits-for-a-restart`: `pushPending` ran only at start.
-- `error-stays-after-a-lost-checkpoint-request`: PowerSync keeps `uploadError` after it recovered. The engine
-  now takes a sync that completes later as the end of it. (`syncStateOf` in the store still goes by it.)
-- `offline-after-a-server-restart`: this simulation's own doing. All devices must be "synced" at one moment;
-  the error above kept one from it until, 15 minutes on, another was between two download streams.
-- `a-file-is-never-sent`: the engine went by operations plus files, so an operation sent as a file was added
-  looked like no change.
-- `sent-text-stays-marked-unsent`: the write that clears the mark failed once.
-
-Not fixed:
-
-- `undo-takes-back-a-later-rename`: the undo stack holds a plain `doc.rename` to the old title and runs it
-  whatever the title is by then. The journal's `undoSession` does check. The smallest fix is in
-  `@lydie/runtime`: the step keeps the title it left, and an undo that finds another one is a conflict.
-
-## What remains
-
-- Declare what it uses: `better-sqlite3` (and its types, the one type error here), `@lydie/runtime`,
-  `@powersync/shared-internals` and ProseMirror are found only because other packages install them.
-- Prove the checks: the three known bugs with their fixes taken out (a failed local write, a page reopened
-  at once, a refused file that blocks the others), and a planted bug for each check.
-- Play `found/` in a test, and a number of seeds every night.
-- Measure round trips and bytes for large uploads (3,000 pages took 99 s).
-- Not covered: the phone's relay between its web view and the core, several tabs, a download that arrives in
-  parts, blobs coming down, and Markdown bodies.
-- The same plans against the real service need its clock, timers and ids replaced in the same way, a
-  database in the process, and its download in place of `rowsFor`.
+Several tabs, a download that arrives in parts, blobs coming down, Markdown bodies, events of a native view
+that are lost, and two versions of the app at once. That PowerSync's queue is only emptied once the log is
+(`connector.ts`) is not told by any plan: the moment between is too short.

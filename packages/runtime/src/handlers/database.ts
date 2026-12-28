@@ -2013,7 +2013,9 @@ export const databaseHandlers: Handlers<Operations> = {
     }
     if (type === v.type && JSON.stringify(config) === JSON.stringify(v.config)) return v;
     await dbs(ctx.tx).updateView(v.id, { type, config, ...stamp(ctx) });
-    if (type !== v.type) ctx.pin({ config });
+    // What was filled in depends on the properties there. An undo leaves nothing to fill in: it names what
+    // it writes, and no more.
+    if (config !== merged) ctx.pin({ config });
     ctx.inverse("database.updateView", {
       id: v.id,
       // A change of type fills in these two where they are not given.

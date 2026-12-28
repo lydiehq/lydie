@@ -1,7 +1,7 @@
-import type { HttpFault } from "./network.ts";
 // What happens in one run: who does what, when, and what goes wrong. Made from a seed, saved as JSON,
 // and played the same way for ever. Choices that depend on what is there are numbers from 0 to 1, so a
 // step still means something when the ones before it are taken out.
+import type { Held, HttpFault } from "./network.ts";
 import { Random } from "./random.ts";
 import type { Level } from "./server.ts";
 
@@ -44,6 +44,7 @@ export type Act =
   | { do: "online" }
   | { do: "cut"; silent: boolean }
   | { do: "http fault"; fault: HttpFault; on: string | null; times: number }
+  | { do: "hold"; on: Held; ms: number }
   | { do: "disk full"; times: number }
   | { do: "slow disk"; ms: number }
   | { do: "slow network"; ms: number }
@@ -56,7 +57,8 @@ export type Step = { after: number; device: number; act: Act };
 export type Plan = {
   // For everything the steps do not say: how long each thing takes, and every id.
   seed: number;
-  devices: { user: (typeof USERS)[number]; skew: number }[];
+  // `phone`: its text is typed in a native view and reaches the core through the relay.
+  devices: { user: (typeof USERS)[number]; skew: number; phone?: true }[];
   steps: Step[];
 };
 
@@ -69,6 +71,7 @@ export function makePlan(seed: number, shape: Shape = {}): Plan {
     // Sometimes one person has two devices.
     user: USERS[random.chance(0.25) ? 0 : n % USERS.length]!,
     skew: random.chance(0.15) ? Math.round(random.between(-300_000, 300_000)) : 0,
+    ...(random.chance(0.3) ? { phone: true as const } : {}),
   }));
   // Each plan goes in for some things more than for others, or every one would be the same mixture.
   const taste = <T>(items: readonly (readonly [number, T])[]) =>
@@ -131,6 +134,14 @@ export function makePlan(seed: number, shape: Shape = {}): Plan {
         ]),
         on: random.pick([null, "upload", "upload", "token", "stream", "checkpoint", "blobs"]),
         times: 1 + random.int(random.chance(0.2) ? 12 : 3),
+      }),
+    ],
+    [
+      3,
+      () => ({
+        do: "hold",
+        on: random.pick<Held>(["request", "answer", "stream", "socket up", "socket down"]),
+        ms: random.pick([30, 200, 1500, 6000]),
       }),
     ],
     [2, () => ({ do: "disk full", times: 1 + random.int(3) })],

@@ -14,11 +14,30 @@ import {
   LockType,
   Mutex,
 } from "@powersync/shared-internals";
-import Database from "better-sqlite3";
+import Sqlite from "better-sqlite3";
 
 import type { Process, World } from "./world.ts";
 
 type Row = Record<string, unknown>;
+
+// What is used of better-sqlite3 here, which ships no types.
+type Statement = {
+  reader: boolean;
+  all(...values: unknown[]): unknown[];
+  get(...values: unknown[]): unknown;
+  run(...values: unknown[]): { changes: number; lastInsertRowid: number | bigint };
+};
+type Database = {
+  inTransaction: boolean;
+  prepare(sql: string): Statement;
+  exec(sql: string): void;
+  pragma(sql: string): void;
+  loadExtension(path: string, entryPoint: string): void;
+  function(name: string, options: object, run: (...args: unknown[]) => unknown): void;
+  serialize(): Buffer;
+  close(): void;
+};
+const Database = Sqlite as unknown as new (file: string | Buffer) => Database;
 
 const EXTENSIONS: Record<string, string> = {
   "darwin arm64": "libpowersync_aarch64.macos.dylib",
@@ -49,9 +68,11 @@ export class DiskFull extends Error {
 // One database file. It outlives the processes that open it.
 export class DiskFile {
   private bytes: Buffer | null = null;
-  private open: Database.Database | null = null;
+  private open: Database | null = null;
   // Transactions that will fail from now on, at their first write.
   failing = 0;
+  // When it last refused a write.
+  refusedAt = -Infinity;
   // Milliseconds added to every answer.
   slow = 0;
   statements = 0;
@@ -71,7 +92,7 @@ export class DiskFile {
     this.crash();
     const db = this.bytes ? new Database(this.bytes) : new Database(":memory:");
     extension ??= extensionPath();
-    db.loadExtension(extension, "sqlite3_powersync_init" as never);
+    db.loadExtension(extension, "sqlite3_powersync_init");
     const { world } = this;
     // PowerSync's core reads the time and makes its client's id with these.
     db.function("unixepoch", { varargs: true, deterministic: false }, (...args: unknown[]) => {
@@ -115,7 +136,7 @@ export class DiskFile {
 }
 
 class Connection extends LockContext {
-  private readonly prepared = new Map<string, Database.Statement>();
+  private readonly prepared = new Map<string, Statement>();
   private readonly owner: Process | null;
   // Set for the transaction that is to fail.
   isFailing = false;
@@ -124,15 +145,16 @@ class Connection extends LockContext {
   constructor(
     private readonly world: World,
     private readonly file: DiskFile,
-    private readonly db: Database.Database,
+    private readonly db: Database,
   ) {
     super();
     this.owner = world.owner;
   }
 
-  private answer<T>(run: () => T): Promise<T> {
+  private answer<T>(sql: string, run: () => T): Promise<T> {
     const { world, file, owner } = this;
     file.statements++;
+    world.did("write", sql, owner);
     return new Promise<T>((resolve, reject) => {
       const random = world.random(`disk ${owner?.name ?? ""}`);
       const ms = file.slow + (random.chance(0.02) ? random.between(5, 60) : random.between(0, 0.4));
@@ -148,7 +170,10 @@ class Connection extends LockContext {
   }
 
   private run(sql: string, parameters: unknown[] = []) {
-    if (this.isFailing && WRITES.test(sql)) throw new DiskFull();
+    if (this.isFailing && WRITES.test(sql)) {
+      this.file.refusedAt = this.world.now;
+      throw new DiskFull();
+    }
     let statement = this.prepared.get(sql);
     if (!statement) this.prepared.set(sql, (statement = this.db.prepare(sql)));
     const values = parameters.map((value) =>
@@ -171,7 +196,7 @@ class Connection extends LockContext {
   }
 
   override execute<T>(sql: string, parameters?: unknown[]): Promise<QueryResult<T>> {
-    return this.answer(() => {
+    return this.answer(sql, () => {
       const { rows, changes, lastId } = this.run(sql, parameters);
       return queryResultFromMapped(
         { rowsAffected: changes, insertId: lastId },

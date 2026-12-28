@@ -1,0 +1,99 @@
+import type { FACTS } from "./facts.ts";
+
+// Bugs made on purpose: each must break the fact it is for (gate.ts). `file` from packages/.
+export type Mutant = { fact: keyof typeof FACTS; file: string; find: string; replace: string };
+
+export const mutants: Record<string, Mutant> = {
+  "a queue counted, not looked at": {
+    fact: "sent",
+    file: "sync/src/sync.ts",
+    find: "if (isNew) pump(run);",
+    replace: "",
+  },
+  "text refused in the trash is not sent again": {
+    fact: "sent",
+    file: "sync/src/collab/collab.ts",
+    find: "if (wasReadOnly && !message.readOnly && entry.dirty) provider.forceSync();",
+    replace: "",
+  },
+  "a connection that dies as it opens is trusted": {
+    fact: "sent",
+    file: "sync/src/collab/collab.ts",
+    find: 'if (s === "connected") created.lastMessageReceived = Date.now();',
+    replace: "",
+  },
+  "text of a closed page waits": {
+    fact: "sent",
+    file: "sync/src/hosted.ts",
+    find: "        pushPendingWhenSynced(collab, synced),\n",
+    replace: "",
+  },
+  "others' rows wait behind what was sent": {
+    fact: "sent",
+    file: "sync/src/connector.ts",
+    find: "await batch.complete();",
+    replace: "",
+  },
+  "the server's text is not taken": {
+    fact: "together",
+    file: "sync/src/collab/collab.ts",
+    find: "document: entry.ydoc,",
+    replace: "document: new Y.Doc(),",
+  },
+  "typing is written late": {
+    fact: "kept",
+    file: "sync/src/collab/collab.ts",
+    find: "const flushMs = options.flushMs ?? 500;",
+    replace: "const flushMs = 8000;",
+  },
+  "a page that closes lets go of what the disk refused": {
+    fact: "kept",
+    file: "sync/src/collab/collab.ts",
+    find: "const isOnlyHere = () => entry.behind && entry.dirty && !entry.dropped;",
+    replace: "const isOnlyHere = () => false;",
+  },
+  "changes leave the queue before the server has them": {
+    fact: "kept",
+    file: "sync/src/upload.ts",
+    find: "const results = await sendWithRetry(batch, signal);",
+    replace:
+      "await options.oplog.remove(batch.map(({ id }) => id)); const results = await sendWithRetry(batch, signal);",
+  },
+  "a refusal is not told": {
+    fact: "once",
+    file: "sync/src/upload.ts",
+    find: "if (outcome.rejected.length > 0) await options.onRejected?.(outcome.rejected);",
+    replace: "",
+  },
+  "an undo puts a value over a newer one": {
+    fact: "undo",
+    file: "runtime/src/undo-guard.ts",
+    find: "if (now !== null && now !== value) throw newer(step.op);",
+    replace: "",
+  },
+  "a database that could not open keeps its timer": {
+    fact: "closed",
+    file: "store/src/store.ts",
+    find: "parts.triggersImpl?.dispose();",
+    replace: "",
+  },
+  "the socket stays open": {
+    fact: "closed",
+    file: "sync/src/collab/collab.ts",
+    find: "        socket?.destroy();\n",
+    replace: "",
+  },
+  "the database stays open": {
+    fact: "closed",
+    file: "sync/src/hosted.ts",
+    find: "closing = stopParts().finally(() => store.close());",
+    replace: "closing = stopParts();",
+  },
+  "a failed push is nobody's": {
+    fact: "heard",
+    file: "sync/src/hosted.ts",
+    find: "void collab?.pushPending().catch(() => {});",
+    replace:
+      "void collab?.pushPending(1).then(({ pending }) => { if (pending.length) throw new Error(pending[0]); });",
+  },
+};

@@ -1,8 +1,8 @@
-import { LYDIE_VERSION, operations } from "@lydie/contract";
-import type { Operations } from "@lydie/contract";
 // A device with the app on it: its disk, its key chain, its network, and the app itself, put together
 // from this package as the apps put it together. What a person does here goes through the runtime and
 // the editor; the notes kept beside it are what the checks at the end go by.
+import { LYDIE_VERSION, operations } from "@lydie/contract";
+import type { Operations } from "@lydie/contract";
 import { coreHandlers, createRuntime } from "@lydie/runtime";
 import type { Handlers, Runtime } from "@lydie/runtime";
 import { createStore } from "@lydie/store";
@@ -12,18 +12,19 @@ import {
   forgetSignedOutUsers,
   hasUnsyncedChanges,
 } from "../src/account-data.ts";
-import type { CollabDocument } from "../src/collab/collab.ts";
-import { createHostedBackendParts } from "../src/hosted.ts";
+import { colourFor, createHostedBackendParts } from "../src/hosted.ts";
 import type { HostedParts } from "../src/hosted.ts";
 import { createSession, hostedDatabaseName } from "../src/session.ts";
 import type { Session } from "../src/session.ts";
 import type { SecretStorage } from "../src/types.ts";
 import { DiskFile, SimulatedDatabase } from "./disk.ts";
+import type { Violation } from "./facts.ts";
 import { Link } from "./network.ts";
+import { openOnPhone, openOnWeb } from "./page.ts";
+import type { OpenPage } from "./page.ts";
 import type { Act } from "./plan.ts";
 import { PASSWORD, WORKSPACE } from "./server.ts";
 import type { SimulatedServer } from "./server.ts";
-import { Typist } from "./typist.ts";
 import type { Process, World } from "./world.ts";
 
 export const BASE = "http://core.test";
@@ -32,9 +33,12 @@ type App = {
   process: Process;
   session: Session;
   parts: HostedParts<Runtime<Operations>> | null;
-  pages: Map<string, { doc: CollabDocument; typist: Typist | null }>;
+  pages: Map<string, Promise<OpenPage>>;
   isLeaving: boolean;
   isOpening: boolean;
+  isSigningIn: boolean;
+  // Things a person did that are not done yet.
+  busy: number;
 };
 
 // Something typed, by its own words: they are nowhere else.
@@ -42,12 +46,12 @@ export type Typed = {
   text: string;
   page: string;
   user: string;
-  at: number;
+  // When the core had it; null while it is on its way there.
+  at: number | null;
   // The run of the app it was typed in.
   run: string;
   gone: string | null;
 };
-export type Violation = { kind: string; detail: string };
 
 const registry = Object.fromEntries(
   Object.entries(operations).filter(([id]) => id in coreHandlers),
@@ -68,8 +72,8 @@ export class Device {
   readonly blobs = new Map<string, Uint8Array>();
   app: App | null = null;
   readonly typed: Typed[] = [];
-  // When this device's app was last ended without warning.
-  readonly kills = new Map<string, number>();
+  // When each run of the app was ended without warning, and when the disk had last refused a write.
+  readonly kills = new Map<string, { at: number; refusedAt: number }>();
   readonly violations: Violation[] = [];
   private launches = 0;
   private count = 0;
@@ -77,7 +81,6 @@ export class Device {
   private undoable: Step[] = [];
   // What a person does is done one thing after another.
   private doing: Promise<unknown> = Promise.resolve();
-  busy = 0;
 
   constructor(
     readonly world: World,
@@ -85,6 +88,7 @@ export class Device {
     readonly name: string,
     public user: string,
     private readonly skew: number,
+    private readonly isPhone = false,
   ) {
     this.link = new Link(world, name, server);
   }
@@ -100,6 +104,9 @@ export class Device {
     let file = this.files.get(name);
     if (!file) this.files.set(name, (file = new DiskFile(this.world, `${this.name} ${name}`)));
     return file;
+  }
+  get busy() {
+    return this.app?.busy ?? 0;
   }
   get store() {
     return this.app?.parts?.store ?? null;
@@ -131,6 +138,8 @@ export class Device {
         pages: new Map(),
         isLeaving: false,
         isOpening: false,
+        isSigningIn: false,
+        busy: 0,
       };
       this.app = app;
       await session.load();
@@ -190,12 +199,12 @@ export class Device {
     const { app } = this;
     if (!app) return;
     this.app = null;
-    this.kills.set(app.process.name, this.world.now);
+    const refusedAt = Math.max(...[...this.files.values()].map((file) => file.refusedAt));
+    this.kills.set(app.process.name, { at: this.world.now, refusedAt });
     this.world.kill(app.process);
     this.link.cut();
     for (const file of this.files.values()) file.crash();
     this.doing = Promise.resolve();
-    this.busy = 0;
   }
 
   // The app is closed as it should be, and then may have nothing left to do.
@@ -206,13 +215,13 @@ export class Device {
     if (!app.parts || app.isOpening) return this.kill();
     app.isLeaving = true;
     await this.world.as(app.process, async () => {
-      for (const id of [...app.pages.keys()]) this.closePage(id);
+      await this.closePages(app);
       await app.parts?.close();
       await this.world.wait(1);
     });
+    app.process.isClosed = true;
     if (this.app !== app) return;
     this.app = null;
-    this.busy = 0;
     this.doing = Promise.resolve();
     // One that fires once more and finds nothing to do is no leak: PowerSync leaves some of those.
     this.world.schedule(
@@ -224,6 +233,18 @@ export class Device {
             kind: "a timer outlives the app",
             detail: `${app.process.name}: ${kept.length}\n${kept[0]!.origin ?? ""}`,
           });
+        const sockets = this.link.openBy(app.process);
+        if (sockets > 0)
+          this.violations.push({
+            kind: "a socket outlives the app",
+            detail: `${app.process.name}: ${sockets}`,
+          });
+        for (const { owner, what, detail } of this.world.late)
+          if (owner === app.process)
+            this.violations.push({
+              kind: `a ${what} outlives the app`,
+              detail: `${app.process.name}: ${detail.slice(0, 200)}`,
+            });
         this.world.kill(app.process);
       },
       "io",
@@ -265,7 +286,7 @@ export class Device {
       if (await hasUnsyncedChanges(app.parts.store, app.parts.store.yjs)) return;
     }
     app.isLeaving = true;
-    for (const id of [...app.pages.keys()]) this.closePage(id);
+    await this.closePages(app);
     await app.parts.close();
     app.parts = null;
     app.isLeaving = false;
@@ -280,9 +301,14 @@ export class Device {
     if (!app || app.isLeaving) return;
     const state = app.session.state.get();
     // A session that ended is taken up again by the same person.
-    if (state.status === "signed-in") return;
+    if (state.status === "signed-in" || app.isSigningIn) return;
     const id = state.status === "expired" ? state.user.id : user;
-    await app.session.signIn({ email: `${id}@x`, password: PASSWORD });
+    app.isSigningIn = true;
+    try {
+      await app.session.signIn({ email: `${id}@x`, password: PASSWORD });
+    } finally {
+      app.isSigningIn = false;
+    }
     this.user = id;
     if (!app.parts) await this.openWorkspace(app);
   }
@@ -294,7 +320,7 @@ export class Device {
   act(act: Act): void {
     const { app } = this;
     if (!app) return;
-    this.busy++;
+    app.busy++;
     this.doing = this.doing.then(async () => {
       const said = await this.world
         .as(app.process, () => this.perform(app, act))
@@ -303,8 +329,15 @@ export class Device {
           (error: unknown) => ` failed: ${(error as Error).message.split("\n")[0]}`,
         );
       this.world.note(`${app.process.name} ${act.do}${said}`);
-      this.busy--;
+      app.busy--;
     });
+  }
+
+  // Typed text begins and ends with a letter nothing else has: the editor finds out what was erased by
+  // comparing texts, and of two that begin alike it may keep the beginning of the other one.
+  private words(): string {
+    const letter = String.fromCodePoint(0x4e00 + Number(this.name.slice(1)) * 1000 + ++this.count);
+    return `${letter}${this.name}.${this.count}${letter}`;
   }
 
   private rows(sql: string): { id: string }[] {
@@ -359,7 +392,13 @@ export class Device {
       case "trash":
       case "purge": {
         const id = this.pick(act.page, act.do === "purge");
-        if (id) await run(act.do === "trash" ? "doc.delete" : "doc.purge", { id });
+        if (!id) return;
+        if (act.do === "trash") return void (await run("doc.delete", { id }));
+        // Not on the undo stack.
+        await runtime.execute("doc.purge", { id });
+        // Whoever deletes a page for good means its text too.
+        const left = new Set(this.rows("SELECT id FROM documents").map((row) => row.id));
+        for (const typed of this.typed) if (!left.has(typed.page)) typed.gone ??= "purged";
         return;
       }
       case "restore": {
@@ -381,7 +420,7 @@ export class Device {
       }
       case "set property": {
         const id = this.pick(act.page);
-        if (id) await run("doc.setProperties", { id, properties: { said: this.word("value") } });
+        if (id) await run("doc.setProperties", { id, set: { said: this.word("value") } });
         return;
       }
       case "make collection": {
@@ -424,8 +463,7 @@ export class Device {
         return;
       }
       case "redo":
-        await runtime.history.redo();
-        this.undoable.push({ undo: null });
+        if (await runtime.history.redo()) this.undoable.push({ undo: null });
         return;
       case "open": {
         const id = this.pick(act.page);
@@ -440,23 +478,18 @@ export class Device {
       case "erase": {
         const mine = this.typed.filter(({ gone, page }) => gone === null && app.pages.has(page));
         const typed = mine[Math.floor(act.which * mine.length)];
-        const page = typed && app.pages.get(typed.page);
-        if (
-          typed &&
-          page?.typist &&
-          !page.doc.state.get().readOnly &&
-          page.typist.remove(typed.text)
-        )
-          typed.gone = "erased";
+        const page = typed && (await app.pages.get(typed.page));
+        if (typed && page?.isEditable() && page.remove(typed.text)) typed.gone = "erased";
         return;
       }
       case "close": {
         const open = [...app.pages.keys()];
         const id = open[Math.floor(act.page * open.length)];
-        if (id) this.closePage(id);
+        if (id) void this.closePage(app, id);
         return;
       }
       case "background":
+        for (const page of app.pages.values()) await (await page).flush();
         await collab!.flush();
         return;
       case "foreground":
@@ -466,50 +499,57 @@ export class Device {
     }
   }
 
-  private async openPage(app: App, id: string) {
+  private openPage(app: App, id: string): Promise<OpenPage> {
     let page = app.pages.get(id);
     if (!page) {
-      page = { doc: app.parts!.collab!.open(id), typist: null };
+      const { store, user } = app.parts!;
+      const collab = app.parts!.collab!;
+      page = this.isPhone
+        ? openOnPhone(this.world, {
+            documentId: id,
+            collab,
+            store,
+            user: { name: user.name, color: colourFor(user.id) },
+          })
+        : openOnWeb(collab, id);
       app.pages.set(id, page);
     }
-    await page.doc.loaded.catch(() => {});
     return page;
   }
 
   private async type(app: App, id: string, at: number, onNewLine: boolean) {
-    const page = await this.openPage(app, id);
+    const opened = this.openPage(app, id);
+    const page = await opened;
     // As the apps: nobody writes on a page whose text may only not have come yet.
-    if (!page.doc.hasBody()) {
+    if (!page.hasBody()) {
       const [access] = this.file(this.user).read(
         "SELECT a.level FROM documents d JOIN access_scope_members a ON a.scope_id = d.scope_id WHERE d.id = ?",
         id,
       );
-      if (access) {
-        await Promise.race([page.doc.body, this.world.wait(2000)]);
-        if (!page.doc.hasBody()) return;
+      if (access || this.isPhone) {
+        await Promise.race([page.body, this.world.wait(2000)]);
+        if (!page.hasBody()) return;
       }
     }
-    if (app.pages.get(id) !== page) return;
-    const { readOnly, status } = page.doc.state.get();
-    if (readOnly || status === "unavailable" || status === "loading") return;
-    page.typist ??= new Typist(page.doc.ydoc);
-    const text = `‹${this.name}.${++this.count}›`;
-    page.typist.type(text, at, onNewLine);
-    this.typed.push({
-      text,
+    if (app.pages.get(id) !== opened || !page.isEditable()) return;
+    const typed: Typed = {
+      text: this.words(),
       page: id,
       user: this.user,
-      at: this.world.now,
+      at: null,
       run: app.process.name,
       gone: null,
-    });
+    };
+    this.typed.push(typed);
+    page.type(typed.text, at, onNewLine, () => (typed.at = this.world.now));
   }
 
-  closePage(id: string) {
-    const page = this.app?.pages.get(id);
-    if (!page) return;
-    this.app!.pages.delete(id);
-    page.typist?.destroy();
-    page.doc.release();
+  private async closePage(app: App, id: string): Promise<void> {
+    const page = app.pages.get(id);
+    app.pages.delete(id);
+    await (await page)?.close();
+  }
+  private async closePages(app: App): Promise<void> {
+    await Promise.all([...app.pages.keys()].map((id) => this.closePage(app, id)));
   }
 }

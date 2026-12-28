@@ -346,6 +346,9 @@ export function createCollab(options: CollabOptions): Collab {
         ...(options.WebSocketPolyfill ? { WebSocketPolyfill: options.WebSocketPolyfill } : {}),
         onStatus: ({ status: s }) => {
           if (connection === "auth-expired" || closed) return;
+          // The provider only watches a connection that has said something: one that dies as it opens
+          // would be taken for connected for good.
+          if (s === "connected") created.lastMessageReceived = Date.now();
           setConnection(
             s === "connected"
               ? "connected"
@@ -549,7 +552,10 @@ export function createCollab(options: CollabOptions): Collab {
       }
       if (message.type !== "lydie.access") return;
       if (message.level === "none") return makeUnavailable(entry, "forbidden");
+      const wasReadOnly = entry.state.get().readOnly;
       refresh(entry, { level: message.level ?? null, readOnly: Boolean(message.readOnly) });
+      // The server dropped what came while the page was read-only, and does not ask for it again.
+      if (wasReadOnly && !message.readOnly && entry.dirty) provider.forceSync();
     });
     provider.on("close", ({ event }: { event: { code?: number; reason?: string } }) => {
       if (event.code === ACCESS_REVOKED_CODE || UNAVAILABLE_REASONS.has(event.reason ?? "")) {
@@ -822,15 +828,15 @@ export function createCollab(options: CollabOptions): Collab {
   function resume({ keepToken = false } = {}) {
     if (closed || connection !== "auth-expired") return;
     if (!keepToken) token = null;
-    setConnection(socket ? (socket.status === "connected" ? "connected" : "connecting") : "idle");
+    setConnection(socket ? "connecting" : "idle");
+    // A new connection: this one may have died without a word while nothing was allowed over it.
+    socket?.replace();
     for (const entry of entries.values()) {
       if (entry.lifecycle !== "open") continue;
       entry.tokenRetries = 0;
       if (entry.retryTimer) clearTimeout(entry.retryTimer);
       entry.retryTimer = null;
-      if (entry.provider) {
-        void entry.provider.sendToken();
-      } else if (entry.waitingForSession) {
+      if (!entry.provider && entry.waitingForSession) {
         entry.waitingForSession = false;
         ensureSocket().then(
           (ws) => attach(entry, ws),

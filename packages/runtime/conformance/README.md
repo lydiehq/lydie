@@ -126,7 +126,7 @@ transactions and savepoints, and the web's globals. The handlers are the same co
 ## The fuzzer
 
 `packages/store/test/fuzz.ts` makes random operations that fit the workspace as it stands
-(`fuzz/generate.ts`) and checks three things:
+(`fuzz/generate.ts`) and checks four things:
 
 - **Stores**: the in-memory ports and SQLite must agree on every output, refusal, event and row.
 - **Undo**: each change is undone and done again at once. What people see (`visible` in `fuzz/compare.ts`)
@@ -134,6 +134,9 @@ transactions and savepoints, and the web's globals. The handlers are the same co
 
 - **Two people**: one changes things and undoes, the other changes things in between. An undo never replaces a
   value the other one wrote after it (`fuzz/interleave.ts`), and is not refused where there was no other.
+- **Uploaded**: an undo goes to the server with a fingerprint of what it found. A server that keeps rows as Postgres does (keys in
+  another order, settings without their defaults and with one that is gone) must take every undo of someone
+  who works alone (`fuzz/uploaded.ts`; each kind of value: `packages/store/src/undo-fingerprints.test.ts`).
 
 An error that is no refusal (`internal` or `thrown`) is a failure too, though both stores agree on it.
 

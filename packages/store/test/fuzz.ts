@@ -1,6 +1,7 @@
-// `bun test/fuzz.ts [--minutes 5] [--seed s] [--workers 2] [--length 25] [--check stores|undo|two|all]`:
+// `bun test/fuzz.ts [--minutes 5] [--seed s] [--workers 2] [--length 25] [--check stores|undo|two|uploaded|all]`:
 // random operations on the memory store and SQLite, which must agree on every answer and row, and
-// on the memory store with each change undone and done again. A failure is shrunk and printed;
+// on the memory store with each change undone and done again; and SQLite's changes on a server that
+// stores rows as Postgres does. A failure is shrunk and printed;
 // `--save` writes it to packages/runtime/conformance/recordings/found/.
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -15,6 +16,7 @@ import {
   runBoth,
   runInterleaved,
   runUndone,
+  runUploaded,
   shrink,
   signature,
 } from "@lydie/runtime/conformance/fuzz";
@@ -53,6 +55,7 @@ async function work(worker: number): Promise<Stats> {
     stores: { people: 1, check: (s, source) => runBoth(memory, { open }, s, source, isKnown) },
     undo: { people: 1, check: (s, source) => runUndone(memory, s, source, isKnown) },
     two: { people: 2, check: (s, source) => runInterleaved(memory, s, source, isKnown) },
+    uploaded: { people: 1, check: (s, source) => runUploaded({ open }, s, source, isKnown) },
   };
   const checks = values.check === "all" ? Object.values(all) : [all[values.check]!];
   if (!checks[0]) throw new Error(`--check is all or one of ${Object.keys(all).join(", ")}`);
