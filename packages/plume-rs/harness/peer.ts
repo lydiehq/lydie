@@ -10,7 +10,7 @@ import type { Plume } from "./plume";
 import type { Random } from "./random";
 import type { Json } from "./runner";
 import type { SharedModules } from "./shared-modules";
-import { commentSteps, randomSteps } from "./steps";
+import { commentSteps, randomSteps, wholePlace } from "./steps";
 
 export type PeerEdit = "steps" | "type" | "undo" | "redo" | "raw" | "wild" | "old";
 
@@ -45,9 +45,26 @@ export class WebEditor {
     const previous = this.state;
     this.state = this.state.apply(tr);
     for (const view of this.views) view.update?.(this as never, previous);
+    this.writeEmptied(previous);
   };
 
-  edit(edit: PeerEdit, random: Random) {
+  // As the app's editor does (`packages/editor/src/extensions/collaboration.ts`), which y-tiptap leaves out.
+  private writeEmptied(previous: EditorState) {
+    const { ySyncPluginKey } = this.plume.shared!.web;
+    const { doc } = this.state;
+    const sync = ySyncPluginKey.getState(this.state as never);
+    if (!sync || sync.isChangeOrigin || sync.type.length === 0 || doc.eq(previous.doc)) return;
+    if (!doc.type.createAndFill()?.eq(doc)) return;
+    sync.binding.mux(() => {
+      sync.doc.transact((tr: Yjs.Transaction) => {
+        tr.meta.set("addToHistory", sync.addToHistory);
+        sync.binding._prosemirrorChanged(doc);
+      }, ySyncPluginKey);
+    });
+  }
+
+  // `whole`: typing is never in the middle of a character.
+  edit(edit: PeerEdit, random: Random, whole = false) {
     const { state, plume } = this;
     const { web, Y } = plume.shared!;
     if (edit === "undo" || edit === "redo") return void web[edit](state);
@@ -60,14 +77,16 @@ export class WebEditor {
     if (edit === "type") {
       const at: number[] = [];
       state.doc.descendants((node, pos) => {
-        if (node.isTextblock) at.push(pos + 1 + random.int(node.content.size + 1));
+        if (!node.isTextblock) return;
+        const place = pos + 1 + random.int(node.content.size + 1);
+        at.push(whole ? wholePlace(state.doc, place) : place);
       });
       if (!at.length) return;
       tr.insertText(random.pick(["w", "web ", "é", "漢"]), random.pick(at));
     } else {
       const steps = [
-        ...randomSteps(random, state.doc, plume.transform),
-        ...(random.chance(0.2) ? commentSteps(random, state.doc) : []),
+        ...randomSteps(random, state.doc, plume.transform, whole),
+        ...(random.chance(0.2) ? commentSteps(random, state.doc, whole) : []),
       ];
       for (const step of steps)
         try {
@@ -254,9 +273,13 @@ export class Peer {
     this.web = new WebEditor(plume, schema, doc);
   }
 
+  // Whether the engine's page can only be read now.
+  locked = false;
+
   took(answer: string) {
     if (!answer.startsWith("{")) return;
-    const { yjs } = JSON.parse(answer) as { yjs?: string[] };
+    const { yjs, editable } = JSON.parse(answer) as { yjs?: string[]; editable?: boolean };
+    if (editable !== undefined) this.locked = !editable;
     if (yjs) this.toWeb.push(...yjs);
   }
 

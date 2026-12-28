@@ -1208,7 +1208,7 @@ mod compatibility {
         assert_eq!(own.doc.len(own.doc.child_types(own.root)[0]), 1);
         assert!(updates > 0);
         // The host does not let such a page be edited.
-        assert_eq!(own.reason.as_deref(), Some(super::super::CHANGED));
+        assert_eq!(own.reason(), Some(super::super::CHANGED));
     }
 }
 

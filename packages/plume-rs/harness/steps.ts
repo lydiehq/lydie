@@ -6,14 +6,28 @@ import type { Plume } from "./plume";
 import type { Random } from "./random";
 import type { Json } from "./runner";
 
-export function randomSteps(random: Random, doc: Node, transform: Plume["transform"]): Json[] {
+// The place itself, or the one before the character it is in the middle of.
+export function wholePlace(doc: Node, pos: number): number {
+  const { nodeBefore, nodeAfter } = doc.resolve(pos);
+  const cut = /[\ud800-\udbff]$/.test(nodeBefore?.text ?? "");
+  return cut && /^[\udc00-\udfff]/.test(nodeAfter?.text ?? "") ? pos - 1 : pos;
+}
+
+// `whole`: no character is cut in two.
+export function randomSteps(
+  random: Random,
+  doc: Node,
+  transform: Plume["transform"],
+  whole = false,
+): Json[] {
   const tr = new transform.Transform(doc as never);
   const count = 1 + random.int(3);
   for (let i = 0; i < count; i++) {
     const { size } = tr.doc.content;
-    const at = () => random.int(size + 1);
+    const placed = (pos: number) => (whole ? wholePlace(tr.doc as never, pos) : pos);
+    const at = () => placed(random.int(size + 1));
     const from = at();
-    const to = random.chance(0.6) ? Math.min(size, from + random.int(6)) : at();
+    const to = random.chance(0.6) ? placed(Math.min(size, from + random.int(6))) : at();
     const [a, b] = from < to ? [from, to] : [to, from];
     try {
       random.pick([
@@ -49,11 +63,12 @@ export function randomSteps(random: Random, doc: Node, transform: Plume["transfo
 }
 
 // Marks that may lie over each other put on, and one taken off again.
-export function commentSteps(random: Random, doc: Node): Json[] {
+export function commentSteps(random: Random, doc: Node, whole = false): Json[] {
   if (!doc.type.schema.marks.comment) return [];
   const { size } = doc.content;
   return Array.from({ length: 1 + random.int(2) }, (): Json => {
-    const from = random.int(size + 1);
+    const placed = (pos: number) => (whole ? wholePlace(doc, pos) : pos);
+    const from = placed(random.int(size + 1));
     const mark = {
       type: "comment",
       attrs: { id: attributeValue(random, "id"), data: attributeValue(random, "data") },
@@ -62,7 +77,7 @@ export function commentSteps(random: Random, doc: Node): Json[] {
       stepType: random.chance(0.8) ? "addMark" : "removeMark",
       mark,
       from,
-      to: from + random.int(Math.min(size + 1 - from, random.pick([4, 40]))),
+      to: placed(from + random.int(Math.min(size + 1 - from, random.pick([4, 40])))),
     };
   });
 }

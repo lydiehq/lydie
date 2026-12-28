@@ -3,8 +3,11 @@ import { expect, test } from "bun:test";
 
 import { findMutants } from "./gate";
 import { findPlumeMutants } from "./gate-plume";
-import { findSharedMutants } from "./gate-shared";
+import { findSharedMutants, sharedPlume } from "./gate-shared";
 import { findYjsMutants } from "./gate-yjs";
+import { sharedMutants } from "./mutants-shared";
+import { mixSeed } from "./random";
+import { judgeRoom, roomOf } from "./rooms";
 
 test("the harness finds every planted bug", async () => {
   const found = await findMutants(1, 30_000);
@@ -48,3 +51,15 @@ test("the harness finds every bug planted in the Yjs binding", async () => {
   expect(again.length).toBe(missed.length);
   expect(again.filter(({ cases }) => cases === null).map(({ name }) => name)).toEqual([]);
 }, 1_800_000);
+
+// With the bug in both engines there is no difference between them to find.
+test("a room says by itself that its people have not one page", async () => {
+  console.warn = () => {};
+  const name = "page: what is appended to a change from it is not written";
+  const [, edits] = sharedMutants.find(([own]) => own === name)!;
+  const plume = await sharedPlume(name, edits);
+  let found = 0;
+  for (let i = 0; i < 3000 && found < 3; i++)
+    if (judgeRoom({ plume, native: plume }, roomOf(mixSeed(1, i))).fault) found++;
+  expect(found).toBe(3);
+}, 300_000);

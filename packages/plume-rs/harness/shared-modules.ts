@@ -68,11 +68,11 @@ const always: SourceEdit[] = [
 ];
 
 const unguarded: SourceEdit[] = [
-  { file: "collab-host.ts", find: "onUnsupported(found) {", replace: "unused(found) {" },
+  { file: "collab-host.ts", find: "onFit(next) {", replace: "unused(next: Fit) {" },
   {
     file: "collab-host.ts",
-    find: "if (reason) session.setEditable(false);",
-    replace: "reason = null;",
+    find: "const change = () => (changed = true);",
+    replace: "const change = () => {};",
   },
 ];
 

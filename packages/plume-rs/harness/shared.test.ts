@@ -8,7 +8,9 @@ import type { PlumeEngine } from "./intents";
 import { nativeEngine, requireLibrary } from "./native";
 import { encode } from "./peer";
 import { mixSeed, Random } from "./random";
-import { compareRoom, roomOf } from "./rooms";
+import { knownFor, wrongCases } from "./room-cases";
+import { DISAGREE, judgeRoom, roomOf } from "./rooms";
+import type { Room } from "./rooms";
 
 console.warn = () => {};
 
@@ -69,17 +71,26 @@ describe("a page in Yjs, in the native engine", async () => {
     expect(calls).toBeGreaterThan(30_000);
   });
 
+  const engines = { plume: reference, native: own };
+  const judge = (room: Room) => judgeRoom(engines, room);
+
   test("ends rooms of the web editor and both engines with one page", () => {
-    const engines = { plume: reference, native: own };
-    const ends = { bytes: 0, content: 0, threw: 0, apart: 0 };
+    let together = 0;
     for (let i = 0; i < 250; i++) {
       const seed = mixSeed(2029, i);
-      const { own: ran, fault } = compareRoom(engines, roomOf(seed));
-      ends[ran.end]++;
-      expect({ seed, fault }).toEqual({ seed, fault: null });
+      const room = roomOf(seed);
+      const verdict = judge(room);
+      const { own: ran, fault } = verdict;
+      if (ran.end === "bytes" || ran.end === "content") together++;
+      if (!fault || (fault !== DISAGREE && knownFor(room, verdict, judge))) continue;
+      throw new Error(`Seed ${seed}: ${fault}`);
     }
-    // The others end as they do with the JavaScript engine alone: README, "Rooms".
-    expect(ends.bytes + ends.content).toBeGreaterThan(210);
+    // The others are read-only, or an engine threw: README, "Rooms".
+    expect(together).toBeGreaterThan(210);
+  });
+
+  test("ends the rooms that were kept as they should end", () => {
+    expect(wrongCases(judge)).toEqual([]);
   });
 
   test("does not open under a client id the page has, or without one", () => {

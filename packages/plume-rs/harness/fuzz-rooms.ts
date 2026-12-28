@@ -1,18 +1,25 @@
-// `bun harness/fuzz-rooms.ts [--minutes 2] [--seed s]`: made-up rooms of the web editor, the JavaScript
-// engine and the native one, which all have to end with the same page.
+// `bun harness/fuzz-rooms.ts [--minutes 2] [--seed s] [--real] [--ordered]`: made-up rooms of the web editor,
+// the JavaScript engine and the native one, which all have to end with one page (`judgeRoom`). One that does
+// not is made smaller and written to room-cases/. `--real`: only what people do; `--ordered`: what each sends
+// arrives in order.
 import { parseArgs } from "node:util";
 
 import { jsPlume, nativePlume } from "./intents";
 import { nativeEngine, requireLibrary } from "./native";
 import { loadPlume } from "./plume";
 import { mixSeed } from "./random";
-import { compareRoom, roomOf, shrinkRoom } from "./rooms";
+import { KNOWN, knownFor, writeRoomCase, wrongCases } from "./room-cases";
+import { DISAGREE, judgeRoom, orderedRoom, realRoom, roomOf, shrinkRoom } from "./rooms";
+import type { Room } from "./rooms";
 
 const { values } = parseArgs({
   options: {
     minutes: { type: "string", default: "2" },
     seed: { type: "string", default: String(Date.now() % 1e9) },
+    // Of each fault.
     keep: { type: "string", default: "3" },
+    real: { type: "boolean", default: false },
+    ordered: { type: "boolean", default: false },
   },
 });
 console.warn = () => {};
@@ -20,6 +27,9 @@ const engines = {
   plume: jsPlume("plume", await loadPlume([], [], {})),
   native: nativePlume(nativeEngine(requireLibrary())),
 };
+const judge = (room: Room) => judgeRoom(engines, room);
+const wrong = wrongCases(judge);
+
 const end = performance.now() + Number(values.minutes) * 60_000;
 const count = {
   rooms: 0,
@@ -27,31 +37,60 @@ const count = {
   updates: 0,
   bytes: 0,
   content: 0,
+  "read-only": 0,
   threw: 0,
-  apart: 0,
-  faults: 0,
 };
-const about = new Map<string, number>();
+const faults = new Map<string, number>();
+const known = new Map<string, number>();
+const errors = new Map<string, { times: number; seed: number }>();
+const more = (map: Map<string, number>, name: string) => map.set(name, (map.get(name) ?? 0) + 1);
 for (let i = 0; performance.now() < end; i++) {
   const seed = mixSeed(Number(values.seed), i);
-  const room = roomOf(seed);
-  const { own, fault } = compareRoom(engines, room);
+  let room = roomOf(seed);
+  if (values.real) room = realRoom(room);
+  if (values.ordered) room = orderedRoom(room);
+  const verdict = judge(room);
+  const { own, theirs, fault } = verdict;
   count.rooms++;
   count.turns += room.turns.length;
   count.updates += own.sent;
-  count[own.end]++;
-  if (own.about) {
-    const kind = own.about.replace(/\d+|<.*/g, "#").slice(0, 110);
-    if (!about.has(kind)) console.error(`seed ${seed}: ${own.about.slice(0, 200)}`);
-    about.set(kind, (about.get(kind) ?? 0) + 1);
+  if (own.end !== "apart") count[own.end] += 1;
+  if (own.end === "threw") {
+    const kind = own.about!.replace(/\d+|<.*/g, "#").slice(0, 110);
+    const { times, seed: first } = errors.get(kind) ?? { times: 0, seed };
+    errors.set(kind, { times: times + 1, seed: first });
   }
-  if (!fault || ++count.faults > Number(values.keep)) continue;
-  const small = shrinkRoom(engines, room);
-  const { fault: found } = compareRoom(engines, small);
-  console.error(`seed ${seed}: ${JSON.stringify(small)}`);
-  for (const side of ["own", "theirs"] as const)
-    console.error(`  ${side} ${JSON.stringify(found![side]).slice(0, 1500)}`);
+  if (!fault) continue;
+  const filed = fault === DISAGREE ? undefined : knownFor(room, verdict, judge);
+  if (filed) {
+    more(known, filed.why);
+    continue;
+  }
+  more(faults, fault);
+  if (faults.get(fault)! > Number(values.keep)) continue;
+  const small = shrinkRoom(engines, room, fault);
+  const name = `${fault.replace(/\W+/g, "-")}-${seed}`;
+  const path = writeRoomCase(name, {
+    about: `Found by the fuzzer, seed ${seed}.`,
+    fault,
+    room: small,
+  });
+  console.error(`${path}\n  ${JSON.stringify(small)}`);
+  if (fault === DISAGREE) console.error(`  ${JSON.stringify({ own, theirs }).slice(0, 3000)}`);
+  else for (const text of judgeRoom(engines, small).own.documents) console.error(`  ${text}`);
 }
-console.log([...about].map(([kind, times]) => `  ${times} × ${kind}`).join("\n"));
-console.log(`seed ${values.seed}: ${JSON.stringify(count)}`);
-process.exit(count.faults || !count.rooms ? 1 : 0);
+
+const rate = (times: number) => `${times} (${((100 * times) / count.rooms).toFixed(3)}%)`;
+const how = [values.real ? "real" : "any", values.ordered ? "in order" : "shuffled"].join(", ");
+console.log(
+  `seed ${values.seed}, ${how}: ${count.rooms} rooms, ${count.turns} turns, ${count.updates} updates`,
+);
+console.log(`  one page: ${rate(count.bytes + count.content)}, to the byte ${count.bytes}`);
+console.log(`  read-only, as the page does not fit: ${rate(count["read-only"])}`);
+console.log(`  not judged, as an engine threw: ${rate(count.threw)}`);
+for (const [kind, { times, seed }] of errors)
+  console.log(`    ${times} × ${kind}, first in ${seed}`);
+for (const { why } of KNOWN) console.log(`  KNOWN ${why}: ${rate(known.get(why) ?? 0)}`);
+for (const [fault, times] of faults) console.log(`  APART ${fault}: ${rate(times)}`);
+for (const text of wrong) console.log(`  WRONG ${text}`);
+process.exit(faults.size || wrong.length || !count.rooms ? 1 : 0);

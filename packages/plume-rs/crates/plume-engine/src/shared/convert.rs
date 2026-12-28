@@ -5,7 +5,7 @@ use std::sync::Arc;
 use plume_model::{Error, Fragment, Mark, Node, Object, Result, Str, Value};
 use plume_yjs::{Any, DeltaOp, Encoder, Insert, New, Out, TypeId, TypeKind};
 
-use super::{Binding, CHANGED, Mapped, SYNC, base64, sha256};
+use super::{Binding, Mapped, SYNC, base64, sha256};
 use crate::util::other;
 
 /// The key a mark goes by in a text: its name, and with a hash of the whole mark where several of the
@@ -86,20 +86,21 @@ impl Binding {
     pub fn document(&mut self) -> Result<Node> {
         let content = self.content()?;
         let top = self.schema.top_node_type();
-        match top.create_and_fill(&Value::Null, Some(content.clone()), None)? {
-            Some(doc) => Ok(doc),
-            None => top.create(&Value::Null, Some(content), None),
-        }
+        let doc = match top.create_and_fill(&Value::Null, Some(content.clone()), None)? {
+            Some(doc) => doc,
+            None => top.create(&Value::Null, Some(content), None)?,
+        };
+        self.judge();
+        Ok(doc)
     }
 
     pub fn content(&mut self) -> Result<Fragment> {
         let types = self.children(self.root);
-        // First: it says what is wrong better than the conversion's error does.
         if self.guard {
             for own in &types {
                 match own.filter(|own| self.is_element(*own)) {
                     Some(id) => self.check(id),
-                    None => self.unsupported("the page has text outside any block"),
+                    None => self.unfit(),
                 }
             }
         }
@@ -114,18 +115,18 @@ impl Binding {
         if !self.guard || content.child_count() == 0 || top.valid_content(&content) {
             return Ok(content);
         }
-        self.unsupported("the page's blocks do not fit the schema");
+        self.unfit();
         let fits = |node: &&Node| top.content_match().match_type(node.node_type()).is_some();
         Ok(Fragment::from_nodes(content.children().filter(fits).cloned().collect()))
     }
 
-    /// Reports what a top-level element holds that the schema has no place for.
+    /// Whether a top-level element holds something the schema has no place for.
     pub fn check(&mut self, id: TypeId) {
         if self.supported.contains(&id) {
             return;
         }
         match self.unsupported_in(id) {
-            Some(reason) => self.unsupported(&reason),
+            Some(_) => self.unfit(),
             None => drop(self.supported.insert(id)),
         }
     }
@@ -154,15 +155,13 @@ impl Binding {
             } else if self.is_xml_text(child) {
                 if !self.keeps_texts && self.doc.text_to_merge(child).is_some() {
                     self.doc.merge_next_text(child)?;
-                    if self.opening && self.guard {
-                        self.reason.get_or_insert_with(|| CHANGED.into());
-                    }
+                    self.changed |= self.opening && self.guard;
                 }
                 match self.texts_from(child) {
                     Ok(texts) => children.extend(texts),
-                    Err(error) => {
+                    Err(_) => {
                         skipped = true;
-                        self.refuse(child, &error)?;
+                        self.refuse(child)?;
                     }
                 }
             }
@@ -170,9 +169,9 @@ impl Binding {
         let made = self.make_node(id, children);
         let mut node = match made {
             Ok(node) => node,
-            Err(error) => {
+            Err(_) => {
                 self.mapping.delete(id);
-                self.refuse(id, &error)?;
+                self.refuse(id)?;
                 return Ok(None);
             }
         };
@@ -197,12 +196,35 @@ impl Binding {
         node_type.create_checked(&attributes, Some(Fragment::from_nodes(children)), None)
     }
 
-    fn refuse(&mut self, id: TypeId, error: &Error) -> Result<()> {
+    fn refuse(&mut self, id: TypeId) -> Result<()> {
         if !self.guard {
             return self.doc.delete_type(id, SYNC);
         }
-        self.unsupported(error.message());
+        self.unfit();
         Ok(())
+    }
+
+    /// `unsupported_in`, or what the conversion says of the rest.
+    pub(super) fn misfit_in(&self, id: TypeId) -> Option<String> {
+        self.unsupported_in(id).or_else(|| {
+            let mut reason = None;
+            self.try_node(id, &mut reason);
+            reason
+        })
+    }
+
+    /// `node_from` without a trace: the first error goes to `reason`.
+    fn try_node(&self, id: TypeId, reason: &mut Option<String>) -> Option<Node> {
+        let mut children = Vec::new();
+        for child in self.children(id).into_iter().flatten() {
+            if self.is_element(child) {
+                children.extend(self.try_node(child, reason));
+            } else if self.is_xml_text(child) {
+                let texts = self.texts_from(child);
+                children.extend(told(texts, reason).into_iter().flatten());
+            }
+        }
+        told(self.make_node(id, children), reason)
     }
 
     /// The node an element now stands for, made from it.
@@ -257,6 +279,10 @@ impl Binding {
         }
         self.doc.list_insert(id, index as u64, made)
     }
+}
+
+fn told<T>(made: Result<T>, reason: &mut Option<String>) -> Option<T> {
+    made.map_err(|error| reason.get_or_insert_with(|| error.message().into())).ok()
 }
 
 pub(super) fn inserts(texts: &[Node]) -> Vec<DeltaOp> {

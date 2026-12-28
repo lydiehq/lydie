@@ -32,6 +32,7 @@ const SYNC: Origin = Origin(4);
 
 /// What a page is read-only for when reading it wrote to it.
 pub const CHANGED: &str = "reading the page changed it";
+pub const MISSING: &str = "updates the page builds on are missing";
 
 /// What a Yjs type stands for: a node, or text nodes side by side.
 #[derive(Clone, Debug)]
@@ -106,16 +107,22 @@ pub struct Binding {
     field: Str,
     schema: Schema,
     pub mapping: Mapping,
-    /// Content the schema has no place for is reported in `reason`, where y-prosemirror deletes it for
-    /// everyone.
+    /// Content the schema has no place for is left out and locks the page, where y-prosemirror deletes it
+    /// for everyone.
     guard: bool,
-    /// Why the page can only be read.
-    pub reason: Option<String>,
+    /// Whether the schema has a place for all the page holds.
+    pub fits: bool,
+    /// What it has none for; none while updates the page builds on are missing.
+    misfit: Option<String>,
+    /// Reading the page wrote to it: it is locked for good.
+    changed: bool,
     /// The page is being opened: a write is one that reading it made.
     pub opening: bool,
     keeps_texts: bool,
     /// Top-level elements that held nothing unsupported since they last changed.
     supported: HashSet<TypeId>,
+    /// What the schema lacks for a top-level element, as of its last change.
+    verdicts: HashMap<TypeId, Option<String>>,
     pub undo: UndoManager<RelativeSelection>,
     pub awareness: Awareness,
     pub has_content: bool,
@@ -141,10 +148,13 @@ impl Binding {
             schema,
             mapping: Mapping::default(),
             guard,
-            reason: None,
+            fits: true,
+            misfit: None,
+            changed: false,
             opening: true,
             keeps_texts: false,
             supported: HashSet::new(),
+            verdicts: HashMap::new(),
             undo,
             has_content: false,
         })
@@ -168,10 +178,58 @@ impl Binding {
         &self.field
     }
 
-    fn unsupported(&mut self, reason: &str) {
+    /// Before anything can be written: what is wrong is said once the change is over (`judge`).
+    fn unfit(&mut self) {
         // Joining this replica's texts is a write too.
         self.keeps_texts = true;
-        self.reason.get_or_insert_with(|| reason.into());
+        self.fits = false;
+        self.misfit = None;
+    }
+
+    /// Asks again, of a page that did not fit. Reads the fragment, and changes nothing.
+    pub fn judge(&mut self) {
+        if self.fits {
+            return;
+        }
+        let reason = self.find_misfit();
+        self.fits = reason.is_none();
+        self.misfit = reason.filter(|_| !self.doc.has_gap());
+    }
+
+    fn find_misfit(&mut self) -> Option<String> {
+        let mut at = Some(self.schema.top_node_type().content_match());
+        let types = self.children(self.root);
+        for own in &types {
+            let Some(id) = own.filter(|own| self.is_element(*own)) else {
+                return Some("the page has text outside any block".into());
+            };
+            if !self.verdicts.contains_key(&id) {
+                let verdict = self.misfit_in(id);
+                self.verdicts.insert(id, verdict);
+            }
+            if let Some(Some(reason)) = self.verdicts.get(&id) {
+                return Some(reason.clone());
+            }
+            let TypeKind::XmlElement(name) = self.doc.kind(id) else { continue };
+            let node_type = self.schema.node_type_units(name).ok();
+            at = at.zip(node_type).and_then(|(at, node_type)| at.match_type(node_type));
+        }
+        let fits = types.is_empty() || at.is_some_and(|at| at.valid_end());
+        (!fits).then(|| "the page's blocks do not fit the schema".into())
+    }
+
+    /// Once the session shows all of a page that fits again.
+    pub fn joins_texts(&mut self) {
+        self.keeps_texts = false;
+    }
+
+    pub fn is_open(&self) -> bool {
+        self.fits && !self.changed
+    }
+
+    /// Why the page can only be read.
+    pub fn reason(&self) -> Option<&str> {
+        if self.changed { Some(CHANGED) } else { self.misfit.as_deref() }
     }
 
     fn is_element(&self, id: TypeId) -> bool {
@@ -223,6 +281,7 @@ impl Binding {
         for id in self.doc.changed_parents(tx) {
             self.mapping.delete(id);
             self.supported.remove(&id);
+            self.verdicts.remove(&id);
         }
         Ok(())
     }

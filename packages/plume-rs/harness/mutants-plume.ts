@@ -618,5 +618,18 @@ export const working: { [step: string]: Mutant[] } = {
       "if (!$head) return selection instanceof CellSelection;",
       "if (!$head) return false;",
     ),
+    edit(
+      "paste: a container cut open where it is empty stays so",
+      "paste.ts",
+      "const cut = type.isTextblock || children.length > 0;",
+      "const cut = true;",
+    ),
+    edit("paste: read once", "paste.ts", "rounds < 5", "rounds < 1"),
+    edit(
+      "paste: what does not fit is put in",
+      "session.ts",
+      "return tr && leavesValid(tr) ? tr : null;",
+      "return tr;",
+    ),
   ],
 };

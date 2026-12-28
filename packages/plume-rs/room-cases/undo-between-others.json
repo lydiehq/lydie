@@ -1,0 +1,60 @@
+{
+  "about": "An undo brings text back beside what someone else wrote there.",
+  "fault": "the pages differ",
+  "room": {
+    "definition": "hosted commented",
+    "doc": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "footnoteDefinition",
+          "content": [
+            {
+              "type": "heading"
+            }
+          ]
+        }
+      ]
+    },
+    "kinds": ["native", "web"],
+    "turns": [
+      {
+        "who": 0,
+        "op": {
+          "do": "type",
+          "text": "["
+        }
+      },
+      {
+        "who": 0,
+        "op": {
+          "do": "prepend",
+          "seed": 130554432
+        }
+      },
+      {
+        "from": 0,
+        "to": 1
+      },
+      {
+        "who": 1,
+        "edit": "steps",
+        "seed": 1554886846
+      },
+      {
+        "from": 1,
+        "to": 0
+      },
+      {
+        "who": 0,
+        "op": {
+          "do": "intent",
+          "intent": {
+            "type": "key",
+            "key": "Mod-z"
+          }
+        }
+      }
+    ]
+  }
+}

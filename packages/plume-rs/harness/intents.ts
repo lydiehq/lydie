@@ -253,6 +253,12 @@ export type Ran = {
 };
 
 const clamp = (value: number, most: number) => Math.max(0, Math.min(most, value));
+// The place itself, or the one before the character it is in the middle of.
+export const wholeAt = (text: string, offset: number) =>
+  /^[\ud800-\udbff][\udc00-\udfff]$/.test(text.slice(Math.max(0, offset - 1), offset + 1))
+    ? offset - 1
+    : offset;
+
 const round = (value: number, size: number) => ((value % size) + size) % size;
 
 export function runPair(reference: PlumeReference, other: PlumeEngine, test: PlumeCase): Ran {
@@ -373,6 +379,8 @@ export class Work {
     private reference: PlumeReference,
     private id: number,
     private peer?: Peer,
+    // A finger or a mouse puts no caret in the middle of a character.
+    private whole = false,
   ) {}
 
   // -1 is the caret's block.
@@ -385,8 +393,10 @@ export class Work {
   private point([block, offset]: At) {
     const { blocks } = this.view;
     const own = blocks[this.index(block)]!;
-    return { block: own.key, offset: round(offset, own.text.length + 1) };
+    return { block: own.key, offset: this.placed(own.text, round(offset, own.text.length + 1)) };
   }
+
+  private placed = (text: string, offset: number) => (this.whole ? wholeAt(text, offset) : offset);
 
   private range = (anchor: At, head: At) => ({
     anchor: this.point(anchor),
@@ -412,6 +422,9 @@ export class Work {
   op(op: PlumeOp) {
     const { view } = this;
     if (!view.blocks.length) return;
+    // An app's own change to a locked page is an error, which ends the case: now and then is enough.
+    const writes = "seed" in op && ["remote", "prepend", "comment"].includes(op.do);
+    if (writes && this.peer?.locked && op.seed % 16) return;
     switch (op.do) {
       case "type":
         for (const char of op.text) this.type(char);
@@ -422,7 +435,8 @@ export class Work {
         // With whole blocks or cells selected a view changes no text itself.
         if (kind !== "text" || !view.selection || view.selection.blocks || view.selection.cells)
           return;
-        const to = { ...from, offset: Math.min(text.length, from.offset + op.to) };
+        const end = this.placed(text, Math.min(text.length, from.offset + op.to));
+        const to = { ...from, offset: end };
         const length = text.length - (to.offset - from.offset) + op.text.length;
         const caret =
           op.caret === undefined && op.extend === undefined
@@ -505,7 +519,8 @@ export class Work {
         return;
       case "remote": {
         const { transform } = this.peer?.plume ?? this.reference.plume;
-        const steps = randomSteps(new Random(op.seed), this.reference.doc(this.id), transform);
+        const doc = this.reference.doc(this.id);
+        const steps = randomSteps(new Random(op.seed), doc, transform, this.whole);
         view.apply(this.update("transact", steps, { undoable: op.undoable }));
         return;
       }
@@ -568,7 +583,7 @@ export class Work {
       case "prepend":
       case "comment": {
         const make = op.do === "comment" ? commentSteps : prependSteps;
-        const steps = make(new Random(op.seed), this.reference.doc(this.id));
+        const steps = make(new Random(op.seed), this.reference.doc(this.id), this.whole);
         if (steps.length) view.apply(this.update("transact", steps));
       }
     }

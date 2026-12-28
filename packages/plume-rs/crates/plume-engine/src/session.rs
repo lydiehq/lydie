@@ -26,7 +26,7 @@ use crate::definition::values::text_of;
 use crate::definition::{BlockDef, BlockKind, Chain, Preset};
 use crate::find::Finder;
 use crate::format::{Availability, format_state};
-use crate::fragment::{paste_slice, read_fragment};
+use crate::fragment::{leaves_valid, paste_slice, read_fragment};
 use crate::grid::{Clip, as_cells, cells_across, edit_cell, over_tables, paste_into_table};
 use crate::html::{read_html, write_html};
 use crate::keys::normalize_key;
@@ -1128,25 +1128,32 @@ impl Session {
         let html = intent.get("html").as_str().filter(|html| !html.is_empty());
         let marker = units("data-pm-slice");
         let own = slice.is_some() && html.is_none_or(|html| index_of(html, &marker, 0).is_some());
-        let clip = Clip { text, fragment: slice.as_ref(), own };
-        for name in &self.preset.paste {
-            let own = match (*name, &slice, cx.mark(MarkRole::Link)) {
-                ("cells", ..) => paste_into_table(&cx, &state, &clip)?,
-                ("headingIntoLine", Some(slice), _) => heading_into_line(&cx, &state, slice)?,
-                ("linkOverSelection", _, Some(link)) => {
-                    link_over_selection(link, &state, text, slice.as_ref())?
+        let pasted = |slice: Option<&plume_model::Slice>| {
+            let clip = Clip { text, fragment: slice, own };
+            for name in &self.preset.paste {
+                let made = match (*name, slice, cx.mark(MarkRole::Link)) {
+                    ("cells", ..) => paste_into_table(&cx, &state, &clip)?,
+                    ("headingIntoLine", Some(slice), _) => heading_into_line(&cx, &state, slice)?,
+                    ("linkOverSelection", _, Some(link)) => {
+                        link_over_selection(link, &state, text, slice)?
+                    }
+                    ("markWritten", ..) => paste_and_mark(&cx, &state, &clip)?,
+                    _ => None,
+                };
+                if made.is_some() {
+                    return Ok(made);
                 }
-                ("markWritten", ..) => paste_and_mark(&cx, &state, &clip)?,
-                _ => None,
-            };
-            if let Some(tr) = own {
-                self.apply(tr)?;
-                return Ok(true);
             }
-        }
-        let tr = match &slice {
-            Some(slice) => Some(paste_slice(&state, slice)?),
-            None => paste_text(&state, text.map_or(&[][..], |text| text))?,
+            match slice {
+                Some(slice) => paste_slice(&state, slice).map(Some),
+                None => paste_text(&state, text.map_or(&[][..], |text| text)),
+            }
+        };
+        // One whose result would not fit the schema, or that cannot be placed at all, is none.
+        let fitting = slice.as_ref().and_then(|slice| pasted(Some(slice)).ok().flatten());
+        let tr = match fitting.filter(leaves_valid) {
+            Some(tr) => Some(tr),
+            None => pasted(None)?,
         };
         let Some(tr) = tr else { return Ok(false) };
         self.apply(tr)?;

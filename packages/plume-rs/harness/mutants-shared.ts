@@ -334,22 +334,6 @@ export const sharedMutants: Mutant[] = [
   ),
 
   host(
-    "host: what came in goes out again",
-    "origin !== REMOTE && session.editable",
-    "session.editable",
-  ),
-  host(
-    "host: a reader's page is written to",
-    "origin !== REMOTE && session.editable",
-    "origin !== REMOTE",
-  ),
-  host("host: the page can still be edited", "            held.session.setEditable(false);\n", ""),
-  host(
-    "host: a gap is not told",
-    "gap: pendingStructs !== null || pendingDs !== null,",
-    "gap: false,",
-  ),
-  host(
     "host: several updates are several changes",
     "for (const bytes of decoded) Y.applyUpdate(held.doc, bytes, REMOTE);\n      }, REMOTE);",
     "}, REMOTE);\n      for (const bytes of decoded) Y.applyUpdate(held.doc, bytes, REMOTE);",
@@ -375,5 +359,56 @@ export const sharedMutants: Mutant[] = [
     "presence: forgotten a moment too late",
     "now - heard >= OUTDATED",
     "now - heard > OUTDATED",
+  ),
+
+  host("host: what came in goes out again", "if (origin !== REMOTE) (session", "(session"),
+  host(
+    "lock: what is changed meanwhile goes out at once",
+    "(session.editable ? updates : withheld)",
+    "updates",
+  ),
+  host(
+    "lock: what is changed meanwhile is lost",
+    "if (editable) page.updates.push(...page.withheld.splice(0));",
+    "",
+  ),
+  host("lock: none", "!changed && fit.fits;", "!changed;"),
+  host("lock: none for a page that reading it changed", "!changed && fit.fits;", "fit.fits;"),
+  host(
+    "lock: a reader may write once it fits",
+    "config.editable !== false && !changed",
+    "!changed",
+  ),
+  host("lock: a gap is not told", "gap: updatesMissing(held.doc),", "gap: false,"),
+  host("lock: missing updates are no reason", "fit.reason ?? MISSING", 'fit.reason ?? "unknown"'),
+  binding(
+    "lock: judged while updates are missing",
+    "reason: updatesMissing(this.doc) ? null : reason",
+    "reason",
+  ),
+  binding(
+    "lock: deletions that wait are not missing",
+    "store.pendingStructs !== null || store.pendingDs !== null",
+    "store.pendingStructs !== null",
+  ),
+  binding(
+    "lock: for good",
+    "    this.beforeSelection = null;\n    this.settle();",
+    "    this.beforeSelection = null;",
+  ),
+  binding(
+    "lock: a verdict stays when its block changes",
+    "      this.verdicts.delete(type);\n",
+    "",
+  ),
+  binding(
+    "lock: texts are never joined again",
+    "    this.deferTextMerge = undefined;\n    this.show",
+    "    this.show",
+  ),
+  binding(
+    "lock: the order of the blocks is not judged",
+    "!types.length || match?.validEnd",
+    "true || match?.validEnd",
   ),
 ];

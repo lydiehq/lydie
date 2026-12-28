@@ -13,7 +13,7 @@ use super::{OUTSIDE, Session, SessionConfig};
 use crate::decorations::DecorationSpec;
 use crate::keys::normalize_key;
 use crate::rules::INPUT_RULE;
-use crate::shared::{BINDING, Binding, REMOTE, RelativeSelection, UNDO, base64};
+use crate::shared::{BINDING, Binding, MISSING, REMOTE, RelativeSelection, UNDO, base64};
 use crate::types::Update;
 use crate::util::{missing, nullish};
 
@@ -51,6 +51,10 @@ pub(super) struct Shared {
     keys: [(String, bool); 3],
     /// This side's changes since the last answer.
     updates: Vec<String>,
+    /// Those that left the page unfit (an undo): sent once it fits.
+    withheld: Vec<String>,
+    /// Whether it was opened to be edited.
+    editable: bool,
 }
 
 /// What every answer about a shared page has beside the engine's own fields.
@@ -71,6 +75,7 @@ impl Session {
         let doc = Some(binding.document()?);
         let key = |name: &str| normalize_key(&Str::from(name), config.mac);
         let keys = [(key("Mod-z")?, false), (key("Mod-Shift-z")?, true), (key("Mod-y")?, true)];
+        let editable = config.editable;
         let mut session = Session::new(SessionConfig { doc, history: false, ..config })?;
         binding.doc.observe();
         binding.doc.record_updates();
@@ -89,9 +94,11 @@ impl Session {
             carets: "[]".into(),
             keys,
             updates: Vec::new(),
+            withheld: Vec::new(),
+            editable,
         }));
         session.publish()?;
-        session.close_unsupported();
+        session.lock_or_open();
         Ok(session)
     }
 
@@ -103,10 +110,13 @@ impl Session {
         self.shared.as_deref_mut().ok_or_else(|| missing("a Yjs page"))
     }
 
-    /// Writing a block back that holds something unsupported would drop that.
-    fn close_unsupported(&mut self) {
-        if self.shared.as_ref().is_some_and(|own| own.binding.reason.is_some()) {
-            self.editable.store(false, std::sync::atomic::Ordering::Relaxed);
+    /// Editable while the page fits: writing a block back that holds something unsupported would drop that.
+    fn lock_or_open(&mut self) {
+        let Some(own) = self.shared.as_deref_mut() else { return };
+        let editable = own.editable && own.binding.is_open();
+        self.editable.store(editable, std::sync::atomic::Ordering::Relaxed);
+        if editable {
+            own.updates.append(&mut own.withheld);
         }
     }
 
@@ -118,7 +128,7 @@ impl Session {
             yjs: std::mem::take(&mut own.updates),
             awareness: awareness.iter().map(|update| base64::encode(update)).collect(),
             editable,
-            reason: own.binding.reason.clone(),
+            reason: own.binding.reason().map(str::to_owned),
             gap: own.binding.doc.has_gap(),
         })
     }
@@ -146,7 +156,7 @@ impl Session {
             let muted = self.own()?.muted;
             let told = if muted { Ok(()) } else { self.page_changed(tx) };
             // Also when it failed on the way.
-            self.close_unsupported();
+            self.lock_or_open();
             let now = self.state.now() as f64;
             let editable = self.can_edit();
             let own = self.own()?;
@@ -160,14 +170,49 @@ impl Session {
             });
             let finished = own.binding.doc.finish_transaction(tx);
             for (update, _) in own.binding.doc.take_updates() {
-                if origin != REMOTE && editable {
-                    own.updates.push(base64::encode(&update));
+                if origin != REMOTE {
+                    let to = if editable { &mut own.updates } else { &mut own.withheld };
+                    to.push(base64::encode(&update));
                 }
             }
             result = result.and(told).and(step).and(finished);
         }
         self.own()?.before = None;
-        result
+        result.and(self.settle_fit())
+    }
+
+    /// After a change, for a page that did not fit, and also when nothing here changed: the update that was
+    /// missing may have come. Once it fits the session shows all of it.
+    fn settle_fit(&mut self) -> Result<()> {
+        let own = self.own()?;
+        if own.binding.fits {
+            return Ok(());
+        }
+        own.binding.judge();
+        let fits = own.binding.fits;
+        self.lock_or_open();
+        if !fits {
+            return Ok(());
+        }
+        let mut tr = self.state.tr();
+        let content = self.own()?.binding.content()?;
+        self.lock_or_open();
+        replace_changed_children(&mut tr, &content)?;
+        let own = self.own()?;
+        own.binding.joins_texts();
+        if !tr.doc_changed() {
+            return Ok(());
+        }
+        tr.set_meta(FROM_PAGE, true);
+        tr.set_meta("addToHistory", false);
+        own.muted = true;
+        // Not part of what an undo gives.
+        let undoing = own.undoing.take();
+        let shown = self.show_change(tr);
+        let own = self.own()?;
+        own.undoing = undoing;
+        own.muted = false;
+        shown
     }
 
     /// y-prosemirror's `_typeChanged`.
@@ -214,7 +259,7 @@ impl Session {
         }
         tr.set_meta(FROM_PAGE, true);
         own.muted = true;
-        self.close_unsupported();
+        self.lock_or_open();
         let shown = self.show_change(tr);
         self.own()?.muted = false;
         shown?;
@@ -588,5 +633,8 @@ pub fn unsupported_in(
 ) -> Result<Option<String>> {
     let mut binding = Binding::new(doc, fragment, schema, true, 0)?;
     binding.document()?;
-    Ok(binding.reason)
+    if binding.is_open() {
+        return Ok(None);
+    }
+    Ok(Some(binding.reason().unwrap_or(MISSING).to_owned()))
 }

@@ -1,6 +1,8 @@
 //! ProseMirror content from a clipboard, which another app or another version may have written, put right
 //! for the schema the way a browser's clipboard is read.
 
+use std::collections::HashSet;
+
 use plume_model::{
     ContentMatch, Fragment, Mark, Marks, Node, NodeType, Result, Schema, Slice, Value,
 };
@@ -29,14 +31,30 @@ pub fn read_fragment(schema: Schema, json: &Value) -> Result<Option<Slice>> {
         let depth = if has_content { json.get(name).as_int() } else { None };
         depth.filter(|depth| *depth > 0).unwrap_or(0)
     };
-    let (open_start, open_end) = (depth("openStart"), depth("openEnd"));
-    let content: Fragment = nodes_of(schema, content, open_start, open_end)?.into();
-    if content.child_count() == 0 {
-        return Ok(None);
+    let (mut start, mut end) = (depth("openStart"), depth("openEnd"));
+    let mut made: Option<Fragment> = None;
+    // Again until it stays: a node that left its parent is no longer as deep as it was cut open for.
+    for _ in 0..5 {
+        let again = made.as_ref().map(Fragment::to_json);
+        let next = nodes_of(schema, again.as_ref().unwrap_or(content), start, end)?;
+        let next = Fragment::from_nodes(next);
+        start = start.min(openable(next.first_child(), Node::first_child));
+        end = end.min(openable(next.last_child(), Node::last_child));
+        if made.as_ref() == Some(&next) {
+            break;
+        }
+        made = Some(next);
     }
-    let start = open_start.min(openable(content.first_child(), Node::first_child));
-    let end = open_end.min(openable(content.last_child(), Node::last_child));
-    Ok(Some(Slice::new(content, start, end)))
+    let made = made.filter(|made| made.child_count() > 0);
+    Ok(made.map(|made| Slice::new(made, start, end)))
+}
+
+/// Whether what a change put into the document fits the schema.
+pub fn leaves_valid(tr: &Transaction) -> bool {
+    let doc = &tr.doc;
+    let old: HashSet<usize> = tr.before().children().map(Node::id).collect();
+    doc.node_type().valid_content(doc.content())
+        && doc.children().all(|child| old.contains(&child.id()) || child.check().is_ok())
 }
 
 fn openable<'a>(mut node: Option<&'a Node>, next: fn(&'a Node) -> Option<&'a Node>) -> i64 {
@@ -72,7 +90,9 @@ fn node_of(schema: Schema, json: &Value, open_start: i64, open_end: i64) -> Resu
     let Some(node_type) = node_type.filter(|own| *own != schema.top_node_type()) else {
         return Ok(children);
     };
-    let made = content_of(node_type, &children, open_start > 0, open_end > 0)?;
+    // A container cut open where it holds nothing would stay empty.
+    let cut = node_type.is_textblock() || !children.is_empty();
+    let made = content_of(node_type, &children, cut && open_start > 0, cut && open_end > 0)?;
     let Some((content, after)) = made else { return Ok(children) };
     let attrs = json.get("attrs");
     let attrs = if attrs.as_object().is_some() { attrs } else { &Value::Null };

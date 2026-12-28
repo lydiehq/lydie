@@ -1,6 +1,7 @@
 // Two to four people on one page, each with an engine of their own: the web editor's real binding, the
 // JavaScript engine and the native one. What they send comes late, twice and out of order, and when all
-// of it has arrived everyone has the same page.
+// of it has arrived everyone has the same page. That is asked of every room by itself, whatever the engines
+// are: two that are wrong in the same way are no less wrong.
 import type { Node } from "prosemirror-model";
 
 import { ReferenceView } from "../../plume/test/view";
@@ -20,14 +21,24 @@ type Turn =
   // What `from` sent and `to` has not: some of it, by `seed`, or all.
   | { from: number; to: number; seed?: number };
 
-export type Room = { definition: string; doc: Json; kinds: Kind[]; turns: Turn[] };
+export type Room = {
+  definition: string;
+  doc: Json;
+  kinds: Kind[];
+  turns: Turn[];
+};
 
 export type RoomEnd = {
-  // Bytes: every encoded state is the same. Content: the states are, read into a new document.
-  end: "bytes" | "content" | "threw" | "apart";
+  // Bytes: every encoded state is the same. Content: the states are, read into a new document. Read-only:
+  // they are, and the page does not fit the definition. Threw: an engine refused something with an error
+  // (`about`), so there is no end to judge. Apart: what must not be, by the name in `about`.
+  end: "bytes" | "content" | "read-only" | "threw" | "apart";
   about?: string;
+  reason?: string;
   sent: number;
   documents: string[];
+  // What a reader who comes now sees.
+  page?: string;
 };
 
 type Replica = {
@@ -38,6 +49,8 @@ type Replica = {
   act(turn: Turn): void;
   state(): string;
   doc(): Node;
+  // Whether the page can only be read now, and why.
+  locked(): boolean;
   reason(): string | null;
   close(): void;
 };
@@ -46,7 +59,7 @@ class Threw extends Error {}
 
 function webReplica(
   plume: Plume,
-  definition: string,
+  room: Room,
   reference: PlumeReference,
   state: string,
   client: number,
@@ -59,17 +72,18 @@ function webReplica(
   doc.on("update", (update: Uint8Array, origin: unknown) => {
     if (origin !== "room") sent.push(encode(update));
   });
-  const editor = new WebEditor(plume, reference.schema(definition, false), doc);
+  const editor = new WebEditor(plume, reference.schema(room.definition, false), doc);
   return {
     sent,
     waiting: [],
     apply: (updates) =>
       doc.transact(() => updates.forEach((update) => Y.applyUpdate(doc, decode(update))), "room"),
     act(turn) {
-      if ("edit" in turn) editor.edit(turn.edit, new Random(turn.seed));
+      if ("edit" in turn) editor.edit(turn.edit, new Random(turn.seed), true);
     },
     state: () => encode(Y.encodeStateAsUpdate(doc)),
     doc: () => editor.state.doc,
+    locked: () => false,
     reason: () => null,
     close() {
       editor.destroy();
@@ -90,14 +104,14 @@ function hostReplica(
   if (isError(text)) throw new Threw(`open: ${text}`);
   const { id, ...opened } = JSON.parse(text) as { id: number };
   const sent: string[] = [];
-  let reason: string | null = null;
+  let page: { editable: boolean; reason: string | null } = { editable: true, reason: null };
   const call = (method: string, ...args: Json[]) => {
     const answer = engine.call(method, id, ...args);
     if (isError(answer)) throw new Threw(`${method}: ${answer}`);
     if (answer.startsWith("{")) {
-      const made = JSON.parse(answer) as { yjs?: string[]; reason?: string | null };
+      const made = JSON.parse(answer) as { yjs?: string[] } & Partial<typeof page>;
       sent.push(...(made.yjs ?? []));
-      reason ??= made.reason ?? null;
+      if (made.editable !== undefined) page = made as typeof page;
     }
     return answer;
   };
@@ -108,19 +122,20 @@ function hostReplica(
     { dispatch: (intent: Json) => update("dispatch", intent), subscribe: () => () => {} } as never,
     opened as never,
   );
-  const work = new Work(view, call, update, tick, { ...reference, doc }, id);
+  const work = new Work(view, call, update, tick, { ...reference, doc }, id, undefined, true);
   sent.push(...(opened as { yjs: string[] }).yjs);
-  ({ reason } = opened as unknown as { reason: string | null });
+  page = opened as unknown as typeof page;
   return {
     sent,
     waiting: [],
     apply: (updates) => view.apply(update("applyUpdates", updates)),
     act(turn) {
-      if ("op" in turn && !reason) work.op(turn.op);
+      if ("op" in turn && page.editable) work.op(turn.op);
     },
     state: () => engine.call("state", id),
     doc,
-    reason: () => reason,
+    locked: () => !page.editable,
+    reason: () => page.reason,
     close: () => void engine.close(id),
   };
 }
@@ -176,7 +191,9 @@ export function roomOf(seed: number): Room {
       turns.push({ from, to, ...(random.chance(0.4) ? { seed: seeded() } : {}) });
     }
   }
-  return { definition, doc, kinds, turns };
+  // What HTML's rules make U+FFFD of looks like half a character afterwards.
+  const text = JSON.stringify(turns).replace(/&#(?:xD83D|1114112|0);/g, "");
+  return { definition, doc, kinds, turns: JSON.parse(text) as Turn[] };
 }
 
 function hand(replica: Replica, from: number, seed?: number) {
@@ -194,21 +211,25 @@ function hand(replica: Replica, from: number, seed?: number) {
   if (now.length) replica.apply(now);
 }
 
-// A document as far as Yjs can keep it: a mark is only on text there, and half a character does not
-// survive an update.
+type Engines = { plume: PlumeReference; native: PlumeEngine };
+
+const HALF = "\ufffd";
+export const CUT = "a character is cut in two";
+export const LOCKED = "read-only, and the page fits";
+export const DISAGREE = "with the JavaScript engine it ends otherwise";
+
+// A document as far as Yjs can keep it: a mark is only on text there. Half a character is U+FFFD, which
+// is what an update makes of it.
 function kept(doc: Node): string {
   const text = JSON.stringify(doc.toJSON(), (_key, value: { type?: string; marks?: unknown }) => {
     if (!value?.marks || value.type === "text") return value;
     const { marks: _, ...rest } = value;
     return rest;
   });
-  return text.replace(/\\ud[89a-f][\da-f]{2}/g, "\ufffd");
+  return text.replace(/\\ud[89a-f][\da-f]{2}/g, HALF);
 }
 
-export function runRoom(
-  engines: { plume: PlumeReference; native: PlumeEngine },
-  room: Room,
-): RoomEnd {
+export function runRoom(engines: Engines, room: Room): RoomEnd {
   const { plume: reference } = engines;
   const { plume } = reference;
   const { Y, web } = plume.shared!;
@@ -255,7 +276,7 @@ export function runRoom(
       const client = [50, 7, 3_000_000_000, 1200][index]!;
       const made =
         kind === "web"
-          ? webReplica(plume, room.definition, reference, state, client)
+          ? webReplica(plume, room, reference, state, client)
           : hostReplica(engines[kind], room, reference, state, client, tick);
       made.waiting = room.kinds.map(() => []);
       replicas.push(made);
@@ -279,40 +300,36 @@ export function runRoom(
           spread();
         }
     }
-    const reason = replicas.map((own) => own.reason()).find(Boolean);
-    if (reason) return ended("apart", `read-only: ${reason}`);
     const { documents } = ended("bytes");
     const states = replicas.map((own) => own.state());
-    // What a reader who comes now sees.
-    const read = () => {
-      const doc = new Y.Doc();
-      Y.applyUpdate(doc, decode(states[0]!));
-      const schema = reference.schema(room.definition, true);
-      return kept(
-        web.yXmlFragmentToProseMirrorRootNode(
-          doc.getXmlFragment("default"),
-          schema as never,
-        ) as never,
-      );
-    };
+    const reader = new Y.Doc();
+    Y.applyUpdate(reader, decode(states[0]!));
+    const read = web.yXmlFragmentToProseMirrorRootNode(
+      reader.getXmlFragment("default"),
+      reference.schema(room.definition, true) as never,
+    ) as never as Node;
+    // An empty page has its empty line, as every editor shows it.
+    const page = kept(read.childCount ? read : (read.type.createAndFill() ?? read));
     const canonical = (text: string) => {
       const doc = new Y.Doc();
       Y.applyUpdate(doc, decode(text));
       return encode(Y.encodeStateAsUpdate(doc));
     };
+    if ([page, ...documents].some((text) => text.includes(HALF))) return ended("apart", CUT);
     const same = new Set(states).size === 1;
-    const cut = documents.some((text) => text.includes("\ufffd"));
-    if (!same && new Set(states.map(canonical)).size > 1)
-      return ended("apart", cut ? "a character cut in two" : "the pages differ");
-    if (!documents.every((text) => text === documents[0]))
-      return ended(
-        "apart",
-        cut
-          ? "a character cut in two"
-          : documents.every((text, i) => text === read() || room.kinds[i] === "web")
-            ? "a web editor shows what the page has not"
-            : "the documents differ",
-      );
+    if (!same && new Set(states.map(canonical)).size > 1) return ended("apart", "the pages differ");
+    const reason = replicas.map((own) => own.reason()).find(Boolean);
+    if (replicas.some((own) => own.locked())) {
+      const fits = reference.check(room.definition, { state: states[0]!, client: 77 });
+      const end = fits === '{"ok":true}' ? ended("apart", LOCKED) : ended("read-only");
+      return { ...end, ...(reason ? { reason } : {}) };
+    }
+    if (documents.some((text) => text !== page)) {
+      const hosts = documents.filter((_, i) => room.kinds[i] !== "web");
+      const isWeb = hosts.every((text) => text === page);
+      const about = isWeb ? "a web editor shows what the page has not" : "the documents differ";
+      return { ...ended("apart", about), page };
+    }
     return ended(same ? "bytes" : "content");
   } catch (error) {
     return { end: "threw", about: String(error), sent, documents: [] };
@@ -321,33 +338,120 @@ export function runRoom(
   }
 }
 
-// How a room with the native engine ends beside the same room with the JavaScript one in its place.
-export function compareRoom(engines: { plume: PlumeReference; native: PlumeEngine }, room: Room) {
+export type Verdict = { own: RoomEnd; theirs?: RoomEnd; fault: string | null };
+
+// The room's own end, and for one that does not end with one page also whether the JavaScript engine in the
+// native one's place ends it so too.
+export function judgeRoom(engines: Engines, room: Room): Verdict {
   const own = runRoom(engines, room);
   if (own.end === "bytes" || own.end === "content") return { own, fault: null };
   const theirs = runRoom({ ...engines, native: engines.plume }, room);
   const same =
     own.end === theirs.end && JSON.stringify(own.documents) === JSON.stringify(theirs.documents);
-  return { own, fault: same ? null : { own, theirs } };
+  if (!same) return { own, theirs, fault: DISAGREE };
+  return { own, theirs, fault: own.end === "apart" ? own.about! : null };
 }
 
-export function shrinkRoom(
-  engines: Parameters<typeof runRoom>[0],
-  room: Room,
-  budget = 1500,
-): Room {
+// What people and their editors do, without steps nobody makes and content nobody has.
+export function realRoom(room: Room): Room {
+  const isReal = (turn: Turn) => {
+    if (!("who" in turn)) return true;
+    if ("edit" in turn) return turn.edit !== "steps";
+    if (turn.op.do === "intent") return !("fragment" in turn.op.intent);
+    return !["remote", "remoteText", "comment", "prepend"].includes(turn.op.do);
+  };
+  const turns = room.turns.filter(isReal).map((turn): Turn => {
+    if (!("op" in turn) || turn.op.do !== "replace") return turn;
+    const { caret: _, extend: __, ...op } = turn.op;
+    return { ...turn, op };
+  });
+  return { ...room, turns };
+}
+
+export const orderedRoom = (room: Room): Room => ({
+  ...room,
+  turns: room.turns.map((turn) => ("from" in turn ? { from: turn.from, to: turn.to } : turn)),
+});
+
+type Tree = { type: string; content?: Tree[]; text?: string; marks?: Json; attrs?: Json };
+
+function* lessText(text: string): Generator<string> {
+  const chars = [...text];
+  if (chars.length < 2) return;
+  for (const part of [chars.slice(0, 1), chars.slice(-1), chars.slice(1), chars.slice(0, -1)])
+    yield part.join("");
+}
+
+// The documents that have one thing less.
+function* lessOf(node: Tree): Generator<Tree> {
+  const { content, text, marks, attrs } = node;
+  if (marks) yield { ...node, marks: undefined };
+  if (attrs) yield { ...node, attrs: undefined };
+  if (text) for (const less of lessText(text)) yield { ...node, text: less };
+  if (!content) return;
+  yield { ...node, content: undefined };
+  for (const [i, child] of content.entries()) {
+    const instead = (...own: Tree[]) => ({
+      ...node,
+      content: [...content.slice(0, i), ...own, ...content.slice(i + 1)],
+    });
+    yield instead();
+    if (child.content) yield instead(...child.content);
+    for (const less of lessOf(child)) yield instead(less);
+  }
+}
+
+function* lessRoom(room: Room, valid: (doc: Json) => boolean): Generator<Room> {
+  const { turns, kinds } = room;
+  for (let size = Math.max(1, turns.length >> 1); size >= 1; size >>= 1)
+    for (let i = 0; i + size <= turns.length; i += size)
+      yield { ...room, turns: [...turns.slice(0, i), ...turns.slice(i + size)] };
+  if (kinds.length > 2)
+    for (const gone of kinds.keys()) {
+      const now = (who: number) => (who > gone ? who - 1 : who);
+      const left = turns.flatMap((turn): Turn[] => {
+        if ("who" in turn) return turn.who === gone ? [] : [{ ...turn, who: now(turn.who) }];
+        if (turn.from === gone || turn.to === gone) return [];
+        return [{ ...turn, from: now(turn.from), to: now(turn.to) }];
+      });
+      yield { ...room, kinds: kinds.filter((_, i) => i !== gone), turns: left };
+    }
+  for (const doc of lessOf(room.doc as Tree)) {
+    const own = JSON.parse(JSON.stringify(doc)) as Json;
+    if (valid(own)) yield { ...room, doc: own };
+  }
+  for (const [i, turn] of turns.entries()) {
+    const instead = (own: Turn) => ({ ...room, turns: turns.map((t, j) => (j === i ? own : t)) });
+    if ("from" in turn && turn.seed !== undefined) yield instead({ from: turn.from, to: turn.to });
+    if ("op" in turn && turn.op.do === "type")
+      for (const text of lessText(turn.op.text))
+        yield instead({ ...turn, op: { do: "type", text } });
+  }
+}
+
+// The smallest room found that ends with the same fault.
+export function shrinkRoom(engines: Engines, room: Room, fault: string, ms = 12_000): Room {
+  const { model } = engines.plume.plume;
+  const end = performance.now() + ms;
+  const schema = engines.plume.schema(room.definition, true);
+  const valid = (doc: Json) => {
+    try {
+      model.Node.fromJSON(schema as never, doc).check();
+      return true;
+    } catch {
+      return false;
+    }
+  };
   let best = room;
-  for (let improved = true; improved && budget > 0;) {
-    improved = false;
-    search: for (let size = best.turns.length >> 1; size >= 1; size >>= 1)
-      for (let i = 0; i + size <= best.turns.length; i += size) {
-        if (budget-- <= 0) break search;
-        const next = { ...best, turns: [...best.turns.slice(0, i), ...best.turns.slice(i + size)] };
-        if (!compareRoom(engines, next).fault) continue;
-        best = next;
-        improved = true;
-        break search;
-      }
+  for (let found = true; found;) {
+    found = false;
+    for (const next of lessRoom(best, valid)) {
+      if (performance.now() > end) return best;
+      if (judgeRoom(engines, next).fault !== fault) continue;
+      best = next;
+      found = true;
+      break;
+    }
   }
   return best;
 }
