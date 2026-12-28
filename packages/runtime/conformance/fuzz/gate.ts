@@ -15,6 +15,7 @@ import { replay } from "../replay.ts";
 import { workspaceSeed } from "../seeds.ts";
 import { randomCase, runBoth, runUndone, signature } from "./compare.ts";
 import type { Case, Failure, Run, Side } from "./compare.ts";
+import { runInterleaved } from "./interleave.ts";
 import { mutants } from "./mutants.ts";
 import type { Edit } from "./mutants.ts";
 import { mixSeed } from "./random.ts";
@@ -69,6 +70,8 @@ export type Found = {
   // Random cases until a difference (null: none in all of them).
   fuzzer: number | null;
   undo: number | null;
+  // The same for two people, one of whom undoes.
+  two: number | null;
 };
 
 // `name`: a bug of mutants.ts, or null for the copy as it is.
@@ -116,6 +119,9 @@ export async function findMutant(name: string | null, seed: number, cases: numbe
         undo: await until(Math.min(cases, 200), (setting, at) =>
           randomCase((s, a) => runUndone(side, s, a, isKnown), setting, at, 25),
         ),
+        two: await until(Math.min(cases, 400), (setting, at) =>
+          randomCase((s, a) => runInterleaved(side, s, a, isKnown), setting, at, 25, 2),
+        ),
       };
     };
     const edit = name === null ? null : mutants[name]!;
@@ -143,20 +149,21 @@ if (import.meta.main) {
       });
       const text = await new Response(child.stdout).text();
       if (await child.exited) throw new Error(`"${name}" could not be planted`);
-      const { recordings, first, fuzzer, undo } = JSON.parse(text) as Found;
-      if (!name && (recordings || fuzzer || undo)) throw new Error(`The copy differs: ${text}`);
+      const { recordings, first, fuzzer, undo, two } = JSON.parse(text) as Found;
+      if (!name && (recordings || fuzzer || undo || two))
+        throw new Error(`The copy differs: ${text}`);
       if (name) found.push(JSON.parse(text) as Found);
       console.log(
         `${name || "nothing planted"}: ${recordings} recordings${first ? ` (${first})` : ""}, ` +
-          `fuzzer ${fuzzer ?? "none"}, undo ${undo ?? "none"}`,
+          `fuzzer ${fuzzer ?? "none"}, undo ${undo ?? "none"}, two people ${two ?? "none"}`,
       );
     }
   };
   await Promise.all(Array.from({ length: Math.min(6, navigator.hardwareConcurrency) }, work));
-  const by = (key: "recordings" | "fuzzer" | "undo") => found.filter((f) => f[key]).length;
+  const by = (key: "recordings" | "fuzzer" | "undo" | "two") => found.filter((f) => f[key]).length;
   console.log(
     `${found.length} planted: ${by("recordings")} found by the recordings, ` +
-      `${by("fuzzer")} by the fuzzer, ${by("undo")} by undoing alone`,
+      `${by("fuzzer")} by the fuzzer, ${by("undo")} by undoing alone, ${by("two")} by two people`,
   );
   process.exit(found.length && found.every((f) => f.recordings) ? 0 : 1);
 }

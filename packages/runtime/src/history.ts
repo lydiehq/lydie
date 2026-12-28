@@ -1,4 +1,4 @@
-import { LydieError } from "@lydie/contract";
+import { isLydieError, LydieError } from "@lydie/contract";
 import type { InverseStep } from "@lydie/contract";
 
 // Undo/redo stacks, one pair per scope (a window or tab id), in memory. Undo and redo run ordinary
@@ -92,7 +92,9 @@ export function createHistory(options: {
         reverse = await options.run(step, scope);
       } catch (error) {
         changed(scope);
-        throw new LydieError("conflict", `Cannot ${direction} "${step.label}": the data changed`, {
+        const details = isLydieError(error) ? (error.details as { changedSince?: true }) : null;
+        const why = details?.changedSince ? (error as Error).message : "the data changed";
+        throw new LydieError("conflict", `Cannot ${direction} "${step.label}": ${why}`, {
           hint: "The step was removed from the history.",
           details: { cause: error instanceof Error ? error.message : String(error) },
         });

@@ -126,17 +126,20 @@ transactions and savepoints, and the web's globals. The handlers are the same co
 ## The fuzzer
 
 `packages/store/test/fuzz.ts` makes random operations that fit the workspace as it stands
-(`fuzz/generate.ts`) and checks two things:
+(`fuzz/generate.ts`) and checks three things:
 
 - **Stores**: the in-memory ports and SQLite must agree on every output, refusal, event and row.
 - **Undo**: each change is undone and done again at once. What people see (`visible` in `fuzz/compare.ts`)
   must be as before it, and then as after it.
 
+- **Two people**: one changes things and undoes, the other changes things in between. An undo never replaces a
+  value the other one wrote after it (`fuzz/interleave.ts`), and is not refused where there was no other.
+
 An error that is no refusal (`internal` or `thrown`) is a failure too, though both stores agree on it.
 
 ```sh
 bun test/fuzz.ts --minutes 10 --workers 4          # in packages/store
-bun test/fuzz.ts --seed 7 --check stores --save    # one check; writes what it finds to found/
+bun test/fuzz.ts --seed 7 --check two --save    # one check; writes what it finds to found/
 bun conformance/fuzz/gate.ts                       # here: plants the bugs of fuzz/mutants.ts
 ```
 

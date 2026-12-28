@@ -45,6 +45,8 @@ function unmet(must: Must, expect: Expect, states: Required<State>[]): string | 
     const found = firstDifference(visible(states[must.like + 1]!), visible(now));
     if (found) return `not like step ${must.like}: ${found}`;
   }
+  if (must.because && !expect.error?.message?.endsWith(`: ${must.because}`))
+    return `refused with ${JSON.stringify(expect.error?.message)}`;
   const rows = Object.fromEntries(
     Object.keys(must.rows ?? {}).map((table) => [
       table,

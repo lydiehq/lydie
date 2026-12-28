@@ -59,6 +59,16 @@ import type {
 import { forgetRelationKeys } from "./property-links.ts";
 import { extract as defaultExtract } from "./text.ts";
 import type { Extract, ExtractedLink } from "./text.ts";
+import {
+  checkFound,
+  checkRest,
+  checkTaken,
+  checkValues,
+  foundBy,
+  UNDO_KEY,
+  withLeft,
+} from "./undo-guard.ts";
+import type { Written } from "./undo-guard.ts";
 import { uuid } from "./uuid.ts";
 
 type BaseContext = {
@@ -276,6 +286,7 @@ type Frame = {
   afterCommit: (() => void | Promise<void>)[];
   replay: boolean;
   automations: AutomationState;
+  written: Written;
 };
 
 // Automations set off during a transaction (database/automations.ts). Each top-level operation
@@ -428,6 +439,8 @@ export function createRuntime<R extends Registry = Operations>(
     }
     if (!step) checkScopes(op, frame.scopes);
     const input = parseInput(op, rawInput);
+    if (frame.replay) await checkFound(frame.tx, id, rawInput, input);
+    const found = applyOptions.undo && !op.composite ? await foundBy(frame.tx, id, input) : null;
     const operationId = ids.uuid();
     const steps: InverseStep[] = [];
     let pinned: Record<string, unknown> = {};
@@ -533,6 +546,7 @@ export function createRuntime<R extends Registry = Operations>(
     if (by && !replayed) mark = { ...mark, by };
     if (mark) pinned = { ...pinned, [AUTOMATION_KEY]: mark };
     if (op.composite) return result;
+    if (found !== null) pinned = { ...pinned, [UNDO_KEY]: { found } };
 
     const recorded = { ...(input as Record<string, unknown>), ...pinned };
     parseInput(op, recorded);
@@ -549,7 +563,10 @@ export function createRuntime<R extends Registry = Operations>(
         version: LYDIE_VERSION,
       });
     }
-    const inverse = op.undo === "inverse" ? steps.reverse() : null;
+    const inverse =
+      op.undo === "inverse"
+        ? await withLeft(frame.tx, op.id, steps.reverse(), actorRef(frame.actor), frame.written)
+        : null;
     const entry: HistoryRow = {
       id: operationId,
       operation: op.id,
@@ -699,6 +716,7 @@ export function createRuntime<R extends Registry = Operations>(
       afterCommit: [],
       replay: options?.replay ?? false,
       automations: { queue: [], current: null, draining: false, done: new Set() },
+      written: { docs: new Map(), bodies: new Map() },
     };
     frame.tx = frameTx(tx, frame);
     return frame;
@@ -763,7 +781,10 @@ export function createRuntime<R extends Registry = Operations>(
         prepared.push(await prepareBefore(op, s.input, config.scopes ?? "*"));
       }
       const { frame } = await inTransaction({ scope }, async (f) => {
+        await checkTaken(f.tx, step.inverse, actorRef(f.actor));
+        const seen = await checkValues(f.tx, step.inverse);
         for (const [i, s] of step.inverse.entries()) {
+          await checkRest(f.tx, step.inverse, i, seen);
           await apply(f, s.op, s.input, { rewrite: s.rewrite, undo: true, prepared: prepared[i] });
         }
         await f.tx.history?.markUndone(step.entryIds, f.now);
@@ -819,6 +840,11 @@ export function createRuntime<R extends Registry = Operations>(
       fn(
         buildProxy(registry, async (id, input) => {
           const { op, handler } = lookup(id);
+          // Its first step is with the version history, which may be in the database this holds.
+          if (prepareOf(id))
+            throw new LydieError("invalid_input", `${id} cannot run inside a transaction`, {
+              hint: "Run it on its own, before or after.",
+            });
           if (op.kind === "mutation") return apply(f, id, input);
           checkScopes(op, f.scopes);
           const parsed = parseInput(op, input);
@@ -865,6 +891,7 @@ export function createRuntime<R extends Registry = Operations>(
 function frameTx(tx: DbTx, frame: Frame): DbTx {
   const wrapped: DbTx = { ...tx };
   const forget = () => forgetRelationKeys(wrapped);
+  const { written } = frame;
   if (tx.savepoint) {
     wrapped.savepoint = async <T>(fn: () => Promise<T>): Promise<T> => {
       const queued = frame.drafts.length;
@@ -872,13 +899,33 @@ function frameTx(tx: DbTx, frame: Frame): DbTx {
         return await tx.savepoint!(fn);
       } catch (error) {
         frame.drafts.length = queued;
+        written.docs.clear();
+        written.bodies.clear();
         forget();
         throw error;
       }
     };
   }
-  const docs = tx.docs;
-  wrapped.docs = { ...docs, purge: (ids) => (forget(), docs.purge(ids)) };
+  const { docs, bodies } = tx;
+  const note = (id: string, patch: object) =>
+    void written.docs.set(id, { ...written.docs.get(id), ...patch });
+  wrapped.docs = {
+    ...docs,
+    purge: (ids) => (forget(), docs.purge(ids)),
+    insert: (doc) => (note(doc.id, doc), docs.insert(doc)),
+    update: (id, patch) => (note(id, patch), docs.update(id, patch)),
+    updateMany(updates) {
+      for (const { id, patch } of updates) note(id, patch);
+      return docs.updateMany(updates);
+    },
+  };
+  wrapped.bodies = {
+    ...bodies,
+    put(id, workspaceId, body, updatedAt, options) {
+      written.bodies.set(id, body.version);
+      return bodies.put(id, workspaceId, body, updatedAt, options);
+    },
+  };
   const store = tx.databases;
   if (store) {
     wrapped.databases = {

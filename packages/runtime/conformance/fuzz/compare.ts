@@ -15,21 +15,24 @@ export type Side = { open: OpenHost; core?: Core };
 
 // `step`: the last action that ran.
 export type Failure = {
-  kind: "stores" | "broken" | "undo" | "redo";
+  kind: "stores" | "broken" | "undo" | "redo" | "taken";
   step: number;
   operation: string;
   what: string;
 };
 export type Case = { mode: Mode; seed: Seed | null; actions: Action[] };
 
-async function start(side: Side, { mode, seed }: Pick<Case, "mode" | "seed">): Promise<Player> {
+export async function start(
+  side: Side,
+  { mode, seed }: Pick<Case, "mode" | "seed">,
+): Promise<Player> {
   const host: Host = await side.open(mode);
   if (seed) await load(host, seed.state);
   return createPlayer(host, side.core);
 }
 
 // Where actions come from: a generator that looks at the workspace, or a list.
-type Source = (world: Required<State>, step: number) => Action | undefined;
+export type Source = (world: Required<State>, step: number) => Action | undefined;
 
 const listed =
   (actions: readonly Action[]): Source =>
@@ -72,7 +75,7 @@ export async function runBoth(
   }
 }
 
-const nameOf = (action: Action) => (action.do === "execute" ? action.operation : action.do);
+export const nameOf = (action: Action) => (action.do === "execute" ? action.operation : action.do);
 
 const isChange = (action: Action) => action.do === "execute" || action.do === "transaction";
 
@@ -245,9 +248,14 @@ export function randomCase(
   setting: Pick<Case, "mode" | "seed">,
   seed: number,
   length: number,
+  // One person's changes, or two people's by turns.
+  people: 1 | 2 = 1,
 ): Promise<Run> {
-  const generator = new ActionSource(new Random(seed));
-  return check(setting, (world, step) => (step < length ? generator.next(world) : undefined));
+  const actions = new ActionSource(new Random(seed));
+  return check(setting, (world, step) => {
+    if (step >= length) return undefined;
+    return people === 1 ? actions.next(world) : actions.nextOfTwo(world);
+  });
 }
 
 export const playCase = (check: Check, { actions, ...setting }: Case): Promise<Run> =>

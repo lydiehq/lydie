@@ -100,7 +100,7 @@ export const mutants: Record<string, Edit> = {
   },
   "database.updateOption: undo forgets the filters it renamed": {
     file: "handlers/database.ts",
-    find: 'ctx.inverse("database.updateView", { id: v.id, config: v.config });\n    views = true;',
+    find: 'ctx.inverse("database.updateView", { id: v.id, config: differing(v.config, config) });\n    views = true;',
     replace: "views = true;",
   },
   "database.deleteRows: takes any page": {
@@ -150,5 +150,15 @@ export const mutants: Record<string, Edit> = {
     file: "handlers/doc.ts",
     find: "input.links ? await releaseLinks(ctx, doc.id, from, input.links.release) : []",
     replace: "[]",
+  },
+  "undo: puts a value over a newer one": {
+    file: "undo-guard.ts",
+    find: "if (now !== null && now !== value) throw newer(step.op);",
+    replace: "",
+  },
+  "undo: takes away what someone else wrote in": {
+    file: "undo-guard.ts",
+    find: "if (others.length > 0 && !same) throw newer(step.op);",
+    replace: "",
   },
 };

@@ -3,6 +3,7 @@ import type { CommonPowerSyncDatabase, LockContext } from "@powersync/common";
 import { ensureDerivedIn, internalNames, readMeta } from "./derived.ts";
 import type { StoreMeta } from "./derived.ts";
 import { repairRelationLinks } from "./repair-links.ts";
+import { renumberDuplicates } from "./repair-unique-ids.ts";
 import type { StoreMode } from "./schema.ts";
 
 // Versioned migrations for the local database. PowerSync owns the views over its JSON tables and
@@ -195,9 +196,11 @@ export const MIGRATIONS: readonly Migration[] = [
   },
   {
     version: 14,
-    name: "links: those of relations say what the rows say",
+    name: "links of relations say what the rows say, and every row has a unique id of its own",
     async up(tx, { mode }) {
-      if (mode === "local") await repairRelationLinks(tx);
+      if (mode !== "local") return;
+      await repairRelationLinks(tx);
+      await renumberDuplicates(tx);
     },
   },
 ];

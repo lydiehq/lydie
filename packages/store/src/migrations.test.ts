@@ -149,6 +149,47 @@ describe("migrations", () => {
     expect(await store.db.getAll("SELECT id FROM links ORDER BY id")).toEqual(ids);
   });
 
+  it("give rows with one unique id their own (version 14), but not where files say them", async () => {
+    for (const folder of [false, true]) {
+      const path = tempPath();
+      const store = await open(path);
+      const { ops } = createRuntime({ ...store.ports, actor: { type: "user", id: "u1" } });
+      const { database } = await ops.database.create({ workspaceId: "ws1", title: "Tasks" });
+      const add = (name: string, key: string) =>
+        ops.database.addProperty({ databaseId: database.id, name, type: "uniqueId", key });
+      const odd = await add("Number", 'the "no"');
+      const plain = await add("Other", "other");
+      const rows = [];
+      for (const title of ["A", "B", "C"])
+        rows.push(await ops.database.createRow({ databaseId: database.id, title }));
+      // As the versions before it numbered them; the other key's duplicates are not its doing.
+      await ops.database.setValues({
+        databaseId: database.id,
+        rowIds: rows.map((row) => row.id),
+        set: { [odd.id]: 1, [plain.id]: 1 },
+      });
+      if (folder)
+        await store.db.execute(
+          "INSERT INTO file_index (id, workspace_id, path) VALUES (?, 'ws1', 'Tasks/A.md')",
+          [rows[0]!.id],
+        );
+      for (const _ of [1, 2]) {
+        await store.db.execute("UPDATE lydie_meta SET value = '13' WHERE key = 'schema_version'");
+        await migrate(store.db);
+        const values = await Promise.all(
+          rows.map(async (row) => (await ops.doc.get({ id: row.id })).document.properties),
+        );
+        const numbers = folder ? [1, 1, 1] : [1, 2, 3];
+        expect(values).toEqual(numbers.map((n) => ({ 'the "no"': n, other: 1 })));
+      }
+      // Stored as whole numbers, so that the next row counts on from them.
+      if (!folder) {
+        const next = await ops.database.createRow({ databaseId: database.id, title: "D" });
+        expect(next.properties['the "no"']).toBe(4);
+      }
+    }
+  });
+
   it("are a no-op on an up-to-date database", async () => {
     const path = tempPath();
     const store = await open(path);

@@ -4,6 +4,7 @@ import type { Operations } from "@lydie/contract";
 import { touchesOverlap } from "../history.ts";
 import type { HistoryRead } from "../ports.ts";
 import type { Handlers } from "../runtime.ts";
+import { checkRest, checkTaken } from "../undo-guard.ts";
 import { unsupported } from "./doc.ts";
 
 type Skipped = {
@@ -52,6 +53,15 @@ export const historyHandlers: Handlers<Operations> = {
       skipped.push({ id: entry.id, operation: entry.operation, reason, message });
       blocked.push(...entry.touches);
     };
+    const taken = new Map<string, string>();
+    for (const { id, inverse } of own) {
+      try {
+        await checkTaken(ctx.tx, inverse ?? [], ctx.actorRef);
+      } catch (error) {
+        if (!isLydieError(error) || error.code !== "conflict") throw error;
+        taken.set(id, error.message);
+      }
+    }
     for (const entry of [...own].reverse()) {
       if (!entry.inverse) {
         skip(entry, "not_undoable", `${entry.operation} cannot be undone`);
@@ -83,8 +93,14 @@ export const historyHandlers: Handlers<Operations> = {
         );
         continue;
       }
+      const why = taken.get(entry.id);
+      if (why) {
+        skip(entry, "conflict", why);
+        continue;
+      }
       try {
         await savepoint(async () => {
+          await checkRest(ctx.tx, entry.inverse!, 0, new Set());
           for (const step of entry.inverse!) {
             await ctx.exec(step.op, step.input, {
               ...(step.rewrite ? { rewrite: step.rewrite } : {}),
@@ -94,7 +110,8 @@ export const historyHandlers: Handlers<Operations> = {
         });
       } catch (error) {
         if (!isLydieError(error) || error.code === "internal") throw error;
-        skip(entry, "failed", error.message);
+        const { changedSince } = (error.details ?? {}) as { changedSince?: true };
+        skip(entry, changedSince ? "conflict" : "failed", error.message);
         continue;
       }
       await history.markUndone([entry.id], ctx.now);

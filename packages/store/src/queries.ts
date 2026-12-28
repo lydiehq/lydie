@@ -97,9 +97,18 @@ const linkedVersions = (end: "source_id" | "target_id", id: string): Guard => ({
   tables: ["documents"],
 });
 
-const parentVersions = (where: string, parameters: Guard["parameters"]): Guard => ({
-  sql: `SELECT count(*) || ':' || total(version) FROM doc_parent_versions WHERE ${where}`,
-  parameters,
+// Changes with any child of `parentId`, or of the pages `below` picks. The parent's own counter is
+// apart from their sum: when a page moves from it to one below, one term leaves the sum as another
+// grows, and the two can cancel out.
+const parentVersions = (
+  parentId: string | null,
+  below: string,
+  parameters: Guard["parameters"],
+): Guard => ({
+  sql: `SELECT coalesce((SELECT version FROM doc_parent_versions WHERE parent_id = coalesce(?, '')), 0)
+          || ':' || count(*) || ':' || total(version)
+        FROM doc_parent_versions WHERE parent_id IN (${below})`,
+  parameters: [parentId, ...parameters],
   tables: ["documents"],
 });
 
@@ -185,10 +194,9 @@ export function listTree(workspaceId: string, options: TreeOptions = {}): StoreQ
     // With `expanded`, every row is a child of the root or of an expanded document.
     ...(options.expanded
       ? {
-          guard: parentVersions(
-            "parent_id = coalesce(?, '') OR parent_id IN (SELECT value FROM json_each(?))",
-            [options.rootId ?? null, JSON.stringify(options.expanded)],
-          ),
+          guard: parentVersions(options.rootId ?? null, "SELECT value FROM json_each(?)", [
+            JSON.stringify(options.expanded),
+          ]),
         }
       : {}),
   };
@@ -246,10 +254,7 @@ export function firstChildren(
     parameters,
     map: toChildEntry,
     key: (e) => e.id,
-    guard: parentVersions(`parent_id = coalesce(?, '') OR parent_id IN (${first})`, [
-      parentId,
-      ...parameters,
-    ]),
+    guard: parentVersions(parentId, first, parameters),
   };
 }
 
@@ -286,10 +291,7 @@ export function children(
     map: toChildEntry,
     key: (e) => e.id,
     // The children, and theirs (childCount).
-    guard: parentVersions(
-      "parent_id = coalesce(?, '') OR parent_id IN (SELECT id FROM documents WHERE parent_id IS ?)",
-      [parentId, parentId],
-    ),
+    guard: parentVersions(parentId, "SELECT id FROM documents WHERE parent_id IS ?", [parentId]),
   };
 }
 
@@ -886,6 +888,20 @@ export function myAccess(documentId: string): StoreQuery<DocumentAccess> {
   };
 }
 
+// myAccess for several documents at once, in no order; none for one that is not here.
+export function accessOf(ids: readonly string[]): StoreQuery<DocumentAccess> {
+  return {
+    name: "accessOf",
+    sql: `SELECT d.id AS id, d.teamspace_id AS teamspace_id, d.private_owner_id AS private_owner_id,
+                 d.restricted AS restricted, d.scope_id AS scope_id, a.level AS level
+          FROM json_each(?) j CROSS JOIN documents d ON d.id = j.value
+          LEFT JOIN access_scope_members a ON a.scope_id = d.scope_id`,
+    parameters: [JSON.stringify(ids)],
+    map: toDocumentAccess,
+    key: (a) => a.documentId,
+  };
+}
+
 // A public link counts until it is revoked (the row leaves) or expires. Timestamps arrive as
 // Postgres text ("2026-11-16 10:00:00Z"), which julianday reads as well as ISO.
 const LIVE_LINK = "(s.expires_at IS NULL OR julianday(s.expires_at) > julianday('now'))";
@@ -958,6 +974,7 @@ export const queries = {
   teamspaceMemberships,
   grants,
   myAccess,
+  accessOf,
   publicPages,
   publicAccess,
   databaseTemplates,

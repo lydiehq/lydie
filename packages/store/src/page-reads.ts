@@ -1,4 +1,5 @@
 // What the screens over the page tree read (`PageReads` in @lydie/contract/screens), from the store.
+import type { DocumentAccess } from "@lydie/contract";
 import type { OpenQuery, PageQueries, PageQuery, PageReads } from "@lydie/contract/screens";
 
 import type { LiveCache } from "./live-cache.ts";
@@ -39,9 +40,27 @@ const isDefinition = (name: PageQuery, _ask: unknown): _ask is { id: string } =>
 // A definition is read in parts: only the screens that ask for one need more than `live`.
 type Reading = Pick<Store, "live"> & Partial<Pick<Store, "liveView" | "query">>;
 
+// Asked for each page of a list in one go (the trash's), and answered by one query for all of them.
+function accessReader(store: Pick<Store, "query">) {
+  let asked: string[] = [];
+  let answer: Promise<Map<string, DocumentAccess>> | null = null;
+  return async (id: string): Promise<DocumentAccess[]> => {
+    asked.push(id);
+    answer ??= Promise.resolve().then(async () => {
+      const ids = [...new Set(asked)];
+      asked = [];
+      answer = null;
+      return new Map((await store.query(queries.accessOf(ids))).map((a) => [a.documentId, a]));
+    });
+    const found = (await answer).get(id);
+    return found ? [found] : [];
+  };
+}
+
 export function pageReads(store: Reading, workspaceId: string): PageReads {
   const question = asker(workspaceId);
   const whole = store as Store;
+  const accessTo = accessReader(whole);
   return {
     live: <K extends PageQuery>(name: K, ask: Ask<K>) =>
       isDefinition(name, ask)
@@ -50,7 +69,9 @@ export function pageReads(store: Reading, workspaceId: string): PageReads {
     once: <K extends PageQuery>(name: K, ask: Ask<K>) =>
       isDefinition(name, ask)
         ? (queryDefinition(whole, ask.id) as Promise<Row<K>[]>)
-        : whole.query(question(name, ask)),
+        : name === "access"
+          ? (accessTo((ask as { id?: string }).id!) as Promise<unknown> as Promise<Row<K>[]>)
+          : whole.query(question(name, ask)),
   };
 }
 

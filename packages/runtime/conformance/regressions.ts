@@ -2,13 +2,16 @@
 // for and is checked when the recording is made, so that a recording never just says what the core
 // happens to do.
 import { mintedId } from "./recording.ts";
-import type { Action, Row, Table } from "./recording.ts";
+import type { Action, As, Row, Table } from "./recording.ts";
+import { OTHER_USER } from "./seeds.ts";
 import type { SeedIds } from "./seeds.ts";
 import type { Script } from "./stories.ts";
 
 export type Must = {
   error?: { code: string; message?: string };
   output?: unknown;
+  // The end of the refusal's words.
+  because?: string;
   // Rows after the step by table and id, as far as given; null: there is no such row.
   rows?: Partial<Record<Table, Record<string, Row | null>>>;
   // People see the workspace as it was after that step (-1: as it started).
@@ -17,15 +20,27 @@ export type Must = {
 export type Checked = Action & { must?: Must };
 export type Regression = Omit<Script, "steps"> & { about: string; steps: Checked[] };
 
-const run = (operation: string, input: unknown, must?: Must): Checked => ({
+const run = (operation: string, input: unknown, must?: Must, as?: As): Checked => ({
   do: "execute",
   operation,
   input,
+  ...(as ? { as } : {}),
   ...(must ? { must } : {}),
 });
 
 const undo = (must?: Must): Checked => ({ do: "undo", ...(must ? { must } : {}) });
 const redo = (must?: Must): Checked => ({ do: "redo", ...(must ? { must } : {}) });
+
+// Someone else at the same workspace, with an undo of their own.
+const theirs = (operation: string, input: unknown): Checked =>
+  run(operation, input, {}, { actor: OTHER_USER, history: false });
+const refused = (what: string, rows: NonNullable<Must["rows"]>): Must => ({
+  error: { code: "conflict" },
+  rows,
+  because: `${what} was changed again since`,
+});
+const page = (n: number, title: string) =>
+  run("doc.create", { workspaceId: "ws1", id: NEW(n), title });
 
 // The nth id the core mints in a recording.
 const MINTED = (n: number) => mintedId(n);
@@ -397,6 +412,9 @@ export function regressions(s: SeedIds): Regression[] {
         run("database.update", { id: s.db, templateIds: [] }),
         undo({ like: 1 }),
         redo({ like: 2 }),
+        undo({ like: 1 }),
+        run("database.update", { id: s.db, automations: null }),
+        undo({ like: 1 }),
       ],
     },
     {
@@ -808,6 +826,132 @@ export function regressions(s: SeedIds): Regression[] {
           },
           { output: { total: 1 } },
         ),
+      ],
+    },
+    {
+      name: "undo: someone else has changed the same since",
+      about:
+        "An undo puts back a value only over the one its own change left. Where someone else wrote " +
+        "another since, it is refused, says so, and their value stays.",
+      steps: [
+        run("doc.rename", { id: s.roadmap, title: "Mine" }),
+        theirs("doc.rename", { id: s.roadmap, title: "Theirs" }),
+        undo(refused("the title", { documents: { [s.roadmap]: { title: "Theirs" } } })),
+        run("doc.move", { id: s.roadmap, parentId: null }),
+        theirs("doc.move", { id: s.roadmap, parentId: s.journal }),
+        undo(refused("its place", { documents: { [s.roadmap]: { parentId: s.journal } } })),
+        run("doc.setProperties", { id: s.roadmap, set: { icon: "🗺️", cover: "a.png" } }),
+        theirs("doc.setProperties", { id: s.roadmap, set: { cover: "b.png" } }),
+        undo(
+          refused("a property", { documents: { [s.roadmap]: { properties: { cover: "b.png" } } } }),
+        ),
+        run("doc.updateBody", { id: s.roadmap, markdown: "Mine" }),
+        theirs("doc.updateBody", { id: s.roadmap, markdown: "Mine and theirs" }),
+        undo(refused("the text", { bodies: { [s.roadmap]: { markdown: "Mine and theirs" } } })),
+        run("database.setValues", {
+          databaseId: s.db,
+          rowIds: [s.write, s.plain],
+          set: { [s.estimate]: 5 },
+        }),
+        theirs("database.setValues", {
+          databaseId: s.db,
+          rowIds: [s.plain],
+          set: { [s.estimate]: 6 },
+        }),
+        undo(refused("a value", { documents: { [s.plain]: { properties: { Estimate: 6 } } } })),
+      ],
+    },
+    {
+      name: "undo: someone else has changed something else since",
+      about:
+        "An undo takes back what its own change did and leaves the rest: other properties of the page, " +
+        "other settings of the view and of the collection.",
+      steps: [
+        run("doc.setProperties", { id: s.roadmap, set: { icon: "🗺️" } }),
+        theirs("doc.setProperties", { id: s.roadmap, set: { cover: "b.png" } }),
+        undo({
+          rows: { documents: { [s.roadmap]: { properties: { icon: null, cover: "b.png" } } } },
+        }),
+        run("database.updateView", {
+          id: s.table,
+          config: { sorts: [{ propertyId: s.estimate, direction: "asc" }] },
+        }),
+        theirs("database.updateView", { id: s.table, config: { limit: 5 } }),
+        undo({
+          rows: { views: { [s.table]: { config: { limit: 5, sorts: [{ direction: "desc" }] } } } },
+        }),
+        run("database.update", { id: s.db, templateIds: [] }),
+        theirs("database.update", {
+          id: s.db,
+          filter: { type: "condition", propertyId: s.estimate, op: "isNotEmpty" },
+        }),
+        undo({
+          rows: {
+            databases: {
+              [s.db]: { config: { templateIds: [s.template], filter: { op: "isNotEmpty" } } },
+            },
+          },
+        }),
+      ],
+    },
+    {
+      name: "undo: making and trashing, where someone else has written since",
+      about:
+        "Undo does not take away a page someone else has written in since, nor bring back one that " +
+        "someone else trashed. What others wrote before does not stand in its way.",
+      steps: [
+        page(1, "Mine"),
+        theirs("thread.create", { documentId: NEW(1), id: NEW(2), body: "A question" }),
+        undo(refused("it", { documents: { [NEW(1)]: { deletedAt: null } } })),
+        page(3, "Mine too"),
+        theirs("doc.create", { workspaceId: "ws1", id: NEW(4), parentId: NEW(3), title: "Below" }),
+        undo(refused("it", { documents: { [NEW(4)]: { deletedAt: null } } })),
+        run("doc.delete", { id: s.roadmap }),
+        theirs("doc.restore", { id: s.roadmap }),
+        theirs("doc.delete", { id: s.roadmap }),
+        undo({ error: { code: "conflict" } }),
+        run("doc.delete", { id: s.atlas }),
+        undo({ like: 9 }),
+        redo({ like: 10 }),
+        undo({ like: 9 }),
+      ],
+    },
+    {
+      name: "undo: two of my renames with someone else's between them",
+      about: "The later one goes back to their title, and the earlier one is refused.",
+      steps: [
+        run("doc.rename", { id: s.roadmap, title: "Mine" }),
+        theirs("doc.rename", { id: s.roadmap, title: "Theirs" }),
+        run("doc.rename", { id: s.roadmap, title: "Mine again" }),
+        undo({ rows: { documents: { [s.roadmap]: { title: "Theirs" } } } }),
+        undo(refused("the title", { documents: { [s.roadmap]: { title: "Theirs" } } })),
+      ],
+    },
+    {
+      name: "versions: not inside a transaction",
+      about:
+        "The version history may be in the database a transaction holds, so what reads it is refused " +
+        "there at once, with nothing changed.",
+      steps: [
+        run("doc.updateBody", { id: s.notes, markdown: "Now" }),
+        {
+          do: "transaction",
+          label: "Together",
+          operations: [
+            { operation: "doc.updateBody", input: { id: s.notes, markdown: "Later" } },
+            {
+              operation: "doc.restoreVersion",
+              input: { id: s.notes, versionId: "00000000-0000-7000-9000-000000000005" },
+            },
+          ],
+          must: {
+            error: {
+              code: "invalid_input",
+              message: "doc.restoreVersion cannot run inside a transaction",
+            },
+            like: 0,
+          },
+        },
       ],
     },
   ];

@@ -1,4 +1,4 @@
-// `bun test/fuzz.ts [--minutes 5] [--seed s] [--workers 2] [--length 25] [--check stores|undo|both]`:
+// `bun test/fuzz.ts [--minutes 5] [--seed s] [--workers 2] [--length 25] [--check stores|undo|two|all]`:
 // random operations on the memory store and SQLite, which must agree on every answer and row, and
 // on the memory store with each change undone and done again. A failure is shrunk and printed;
 // `--save` writes it to packages/runtime/conformance/recordings/found/.
@@ -13,6 +13,7 @@ import {
   mixSeed,
   randomCase,
   runBoth,
+  runInterleaved,
   runUndone,
   shrink,
   signature,
@@ -31,7 +32,7 @@ const { values } = parseArgs({
     seed: { type: "string", default: String(Date.now() % 1e9) },
     workers: { type: "string", default: "2" },
     length: { type: "string", default: "25" },
-    check: { type: "string", default: "both" },
+    check: { type: "string", default: "all" },
     save: { type: "boolean", default: false },
     worker: { type: "string" },
   },
@@ -48,11 +49,13 @@ async function work(worker: number): Promise<Stats> {
     openNodeStore({ path: join(dir, `${mode}.sqlite`), mode, maintenanceDelayMs: 2 ** 31 - 1 }),
   );
   const memory = { open: openMemoryHost };
-  const checks: Check[] = [];
-  if (values.check !== "undo")
-    checks.push((setting, source) => runBoth(memory, { open }, setting, source, isKnown));
-  if (values.check !== "stores")
-    checks.push((setting, source) => runUndone(memory, setting, source, isKnown));
+  const all: Record<string, { check: Check; people: 1 | 2 }> = {
+    stores: { people: 1, check: (s, source) => runBoth(memory, { open }, s, source, isKnown) },
+    undo: { people: 1, check: (s, source) => runUndone(memory, s, source, isKnown) },
+    two: { people: 2, check: (s, source) => runInterleaved(memory, s, source, isKnown) },
+  };
+  const checks = values.check === "all" ? Object.values(all) : [all[values.check]!];
+  if (!checks[0]) throw new Error(`--check is all or one of ${Object.keys(all).join(", ")}`);
 
   const stats: Stats = { cases: 0, actions: 0, failures: {} };
   const seeds = [readSeed("workspace"), null];
@@ -62,8 +65,9 @@ async function work(worker: number): Promise<Stats> {
     const at = mixSeed(mixSeed(Number(values.seed), worker), number);
     console.log(at);
     const setting = { mode: at & 1 ? "hosted" : "local", seed: seeds[(at >> 1) & 1]! } as const;
-    const check = checks[number % checks.length]!;
-    const { actions, failure } = await randomCase(check, setting, at, Number(values.length));
+    const { check, people } = checks[number % checks.length]!;
+    const length = Number(values.length);
+    const { actions, failure } = await randomCase(check, setting, at, length, people);
     stats.actions += actions.length;
     if (!failure) continue;
     const kind = signature(failure);

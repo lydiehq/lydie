@@ -222,6 +222,25 @@ rollup reaches change. Why a
 derived JSONB table: reading `json_extract` through PowerSync's views was 2–3× slower (prototype:
 3.8 ms vs 9.8 ms for the same grouped window of 5k rows).
 
+## Reads for screens
+
+```ts
+// src/page-reads.ts: `PageReads` of @lydie/contract/screens, answered by this store
+pageReads(store: { live, liveView?, query? }, workspaceId): PageReads
+  // live(name, ask) → a live query; once(name, ask) → its rows now. `once("access")` for many pages in one
+  // go (each item of the trash) is one query (`queries.accessOf(ids)`). "definition" needs liveView and query.
+cachedPageReads(store, live: Pick<LiveCache, "get" | "definition">, workspaceId): PageReads
+  // the same through a cache: what another screen reads, or read a moment ago, is there at once
+// src/live-cache.ts: live queries by what they ask, shared by their readers
+createLiveCache(store: { live, liveView }, lingerMs? /* 10 s */): LiveCache
+  // { get(query), definition(id), view(params), close() } → LiveEntry { getSnapshot, subscribe }.
+  // A query starts when first asked for, without a reader too (a pressed row starts its page's), and
+  // closes `lingerMs` after its last reader leaves; a view's window after a second at most.
+```
+
+A level's guard (`parentVersions` in `queries.ts`) keeps the parent's own counter apart from the sum of
+those below it: added up, a page moved into its sibling can leave the sum as it was.
+
 ## Migrations
 
 How PowerSync treats schema changes (docs read 2026-11-12: client schema, local-only usage, raw tables):
@@ -248,8 +267,10 @@ versions); the derived objects are created only when missing or from another ver
 The first release (2.0.0-alpha.1) wrote version 10. Migrations 3, 5, 7 and 8 only reshaped data
 from before it and are empty steps now; a database without `schema_version` reads as version 0.
 
-Version 14 changes data: it makes the links of relations in a local workspace what the rows say
-(`repair-links.ts`). A cloud workspace's links are the server's to repair.
+Version 14 changes data, in a local workspace only: it makes the links of relations what the rows say
+(`repair-links.ts`), and gives rows that share a unique id their own (`repair-unique-ids.ts`), unless a
+folder holds the pages: there `repairUniqueIds` of @lydie/runtime does it, so that the files follow. A cloud
+workspace is the server's to repair.
 
 Rules for migration authors (`src/migrations.ts`):
 

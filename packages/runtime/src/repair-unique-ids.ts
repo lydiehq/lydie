@@ -1,20 +1,37 @@
-import type { Document, PropertyValue } from "@lydie/contract";
+import type { Document } from "@lydie/contract";
 
 import type { Runtime } from "./runtime.ts";
 
 const wholeNumber = (v: unknown): v is number =>
   typeof v === "number" && Number.isSafeInteger(v) && v > 0;
 
+export const isMisreadKey = (key: string) => /["\\]/.test(key);
+
+// The rows, oldest first, that have a number an older one has, with the next free ones.
+export function renumbered(
+  rows: readonly { id: string; n: unknown }[],
+): { id: string; n: number }[] {
+  const used = new Set<number>();
+  let next = rows.reduce((most, { n }) => (wholeNumber(n) ? Math.max(most, n) : most), 0) + 1;
+  return rows.flatMap(({ id, n }) => {
+    if (!wholeNumber(n)) return [];
+    if (used.has(n)) return [{ id, n: next++ }];
+    used.add(n);
+    return [];
+  });
+}
+
 // The SQLite store read no number under a key with a double quote or a backslash and gave every new
 // row 1. The oldest row keeps a number that several have; the others get the next free ones.
-// Ordinary `database.setValues`, so a folder and a cloud workspace follow. Does nothing the second
+// Ordinary `database.setValues`, so a folder and a cloud workspace follow. (A local workspace
+// without a folder is repaired by the store's migration 14.) Does nothing the second
 // time. Returns how many rows got a number.
 export async function repairUniqueIds(runtime: Runtime, workspaceId: string): Promise<number> {
   const { databases } = await runtime.ops.database.list({ workspaceId });
   let repaired = 0;
   for (const { id: databaseId } of databases) {
     const { properties } = await runtime.ops.database.get({ id: databaseId });
-    const misread = properties.filter((p) => p.type === "uniqueId" && /["\\]/.test(p.key));
+    const misread = properties.filter((p) => p.type === "uniqueId" && isMisreadKey(p.key));
     if (misread.length === 0) continue;
     repaired += await runtime.transaction(
       "Number rows",
@@ -25,18 +42,11 @@ export async function repairUniqueIds(runtime: Runtime, workspaceId: string): Pr
           includeDeleted: true,
         });
         const rows = [...entries].sort((a, b) => (madeAt(a) < madeAt(b) ? -1 : 1));
-        const updates: { rowId: string; set: Record<string, PropertyValue> }[] = [];
-        for (const p of misread) {
-          const numbers = rows.map((row) => row.properties[p.key]);
-          let next = Math.max(0, ...numbers.filter(wholeNumber)) + 1;
-          const used = new Set<number>();
-          for (const [i, row] of rows.entries()) {
-            const n = numbers[i];
-            if (!wholeNumber(n)) continue;
-            if (used.has(n)) updates.push({ rowId: row.id, set: { [p.id]: next++ } });
-            else used.add(n);
-          }
-        }
+        const updates = misread.flatMap((p) =>
+          renumbered(rows.map((row) => ({ id: row.id, n: row.properties[p.key] }))).map(
+            ({ id, n }) => ({ rowId: id, set: { [p.id]: n } }),
+          ),
+        );
         if (updates.length > 0) await ops.database.setValues({ databaseId, updates, exact: true });
         return updates.length;
       },

@@ -7,7 +7,7 @@ import type { AnyOperation, OperationId, PropertyType } from "@lydie/contract";
 import { z } from "zod";
 
 import { mintedId } from "../recording.ts";
-import type { Action, As, Row, State } from "../recording.ts";
+import type { Action, As, Call, Row, State } from "../recording.ts";
 import { AGENT, OTHER_USER, OTHER_WS, WS } from "../seeds.ts";
 import type { Random } from "./random.ts";
 
@@ -161,7 +161,7 @@ export class ActionSource {
         () => ({
           do: "transaction",
           label: "Together",
-          operations: [this.step(), this.step()].map(({ operation, input }) => ({
+          operations: [this.change(), this.change()].map(({ operation, input }) => ({
             operation,
             input,
           })),
@@ -170,17 +170,48 @@ export class ActionSource {
     ])();
   }
 
-  change() {
-    return this.call(this.random.weighted(CHANGES));
+  // Two people: one whose changes are undone, and one who changes things in between, often the same.
+  nextOfTwo(world: Required<State>): Action {
+    this.world = world;
+    const { random } = this;
+    const other: As = { actor: OTHER_USER, history: false };
+    const change = random.weighted(CHANGES);
+    const undoable = (operations[change] as AnyOperation).undo === "inverse";
+    const mine = (as?: As) => {
+      const call = this.call(change);
+      if (undoable) this.lastOfOne = call;
+      return { ...call, ...(undoable ? (as ? { as } : {}) : { as: other }) };
+    };
+    return random.weighted<() => Action>([
+      [36, () => mine()],
+      [8, () => mine({ coalesce: "typing" })],
+      [12, () => ({ ...this.call(change), as: other })],
+      [16, () => ({ ...this.again(), as: other })],
+      [22, () => ({ do: "undo" })],
+      [8, () => ({ do: "redo" })],
+    ])();
   }
 
-  // Not doc.restoreVersion: it writes a version while the transaction holds SQLite's one writer, and
-  // waits two minutes for itself.
-  private step() {
-    for (;;) {
-      const change = this.change();
-      if (change.operation !== "doc.restoreVersion") return change;
-    }
+  private lastOfOne: Call | null = null;
+
+  // The first one's last change made anew: the same operation on the same thing, with other values.
+  private again() {
+    const last = this.lastOfOne;
+    if (!last) return this.change();
+    const call = this.call(last.operation as OperationId);
+    const input = call.input as Json;
+    for (const [field, value] of Object.entries(last.input as Json))
+      if (
+        /^(id|.+Ids?)$/.test(field) &&
+        !/^(new|parent|after|before)/.test(field) &&
+        field in input
+      )
+        input[field] = value;
+    return call;
+  }
+
+  change() {
+    return this.call(this.random.weighted(CHANGES));
   }
 
   private query() {

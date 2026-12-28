@@ -39,7 +39,7 @@ export { propertyLinks, relationKeysOf } from "./property-links.ts";
 export type { PropertyLink } from "./property-links.ts";
 export { placeKey } from "./position.ts";
 export type { Placement } from "./position.ts";
-export { repairUniqueIds } from "./repair-unique-ids.ts";
+export { isMisreadKey, renumbered, repairUniqueIds } from "./repair-unique-ids.ts";
 export { addAttachment, sha256Hex } from "./attachments.ts";
 export { sha256, sha256Bytes } from "./sha256.ts";
 export { BLOB_GRACE_MS, collectBlobs, scheduleBlobCollection } from "./blob-gc.ts";

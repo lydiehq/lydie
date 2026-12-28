@@ -64,6 +64,5 @@
   "broke": {
     "rule": "restless",
     "detail": "a page put into another still shows where it was"
-  },
-  "known": "packages/store, parentVersions"
+  }
 }

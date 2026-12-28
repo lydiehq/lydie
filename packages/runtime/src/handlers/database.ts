@@ -1173,6 +1173,23 @@ async function changePropertyType(
   return { property, converted };
 }
 
+const settingsOf = (config: DatabaseConfig) => ({
+  filter: config.filter,
+  templateIds: config.templateIds,
+  defaultTemplateId: config.defaultTemplateId ?? null,
+  source: config.source ?? null,
+  pageLayouts: config.pageLayouts ?? null,
+  automations: config.automations ?? null,
+});
+
+// The fields of `before` that `after` has otherwise.
+const differing = <T extends object>(before: T, after: T): Partial<T> =>
+  Object.fromEntries(
+    Object.entries(before).filter(
+      ([key, value]) => JSON.stringify(value) !== JSON.stringify(after[key as keyof T]),
+    ),
+  ) as Partial<T>;
+
 export const databaseHandlers: Handlers<Operations> = {
   async "database.create"(ctx, input) {
     if (input.titlePropertyId) await requireFreeProperty(ctx, input.titlePropertyId);
@@ -1309,14 +1326,10 @@ export const databaseHandlers: Handlers<Operations> = {
     if (!defaultTemplateId) delete config.defaultTemplateId;
     if (JSON.stringify(config) === JSON.stringify(database.config)) return database;
     await dbs(ctx.tx).update(database.id, { config, ...stamp(ctx) });
+    // Only what changed, so that undo leaves the settings someone else changes meanwhile.
     ctx.inverse("database.update", {
       id: database.id,
-      filter: database.config.filter,
-      templateIds: database.config.templateIds,
-      defaultTemplateId: database.config.defaultTemplateId ?? null,
-      source: database.config.source ?? null,
-      pageLayouts: database.config.pageLayouts ?? null,
-      automations: database.config.automations ?? null,
+      ...differing(settingsOf(database.config), settingsOf(config)),
       exact: true,
     });
     changed(ctx, database.workspaceId, database.id, "database");
@@ -2001,7 +2014,20 @@ export const databaseHandlers: Handlers<Operations> = {
     if (type === v.type && JSON.stringify(config) === JSON.stringify(v.config)) return v;
     await dbs(ctx.tx).updateView(v.id, { type, config, ...stamp(ctx) });
     if (type !== v.type) ctx.pin({ config });
-    ctx.inverse("database.updateView", { id: v.id, type: v.type, config: v.config });
+    ctx.inverse("database.updateView", {
+      id: v.id,
+      // A change of type fills in these two where they are not given.
+      ...(type !== v.type
+        ? {
+            type: v.type,
+            config: {
+              ...differing(v.config, config),
+              groupBy: v.config.groupBy,
+              layout: v.config.layout,
+            },
+          }
+        : { config: differing(v.config, config) }),
+    });
     changed(ctx, v.workspaceId, v.databaseId, "views");
     return { ...v, type, config, ...stamp(ctx) };
   },
@@ -2513,7 +2539,7 @@ async function renameFilterValues(
     const config = renameOptionInView(v.config, p.id, from, to);
     if (config === v.config) continue;
     await store.updateView(v.id, { config, ...stamp(ctx) });
-    ctx.inverse("database.updateView", { id: v.id, config: v.config });
+    ctx.inverse("database.updateView", { id: v.id, config: differing(v.config, config) });
     views = true;
   }
   if (views) changed(ctx, p.workspaceId, p.databaseId, "views");
