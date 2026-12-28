@@ -349,6 +349,10 @@ prefetchDoc(backend, id, collab?) → void | Promise<void>   // (src/prefetch.ts
 //   (`app.services?.collab`, always pass it) a hosted page's collaborative body too
 //   (`CollabApi.prefetch`, and the editor's collaboration chunk): waited for only when the page's
 //   access row is here, so a page just made is not held.
+lazyComponent(load, fallback?) → Component & { preload() }   // (src/lazy-component.tsx) a component
+  // in a chunk of its own, without Suspense (whose fallback stays up some 300 ms once shown):
+  // `fallback(props)` until the chunk is in, reported through `app.loading` so a starting window
+  // waits for it; a failed load throws where it renders and the next mount tries again
 useDocPrefetch(id | null) → { onMouseEnter, onMouseLeave, onMouseDown }   // spread on whatever
 //   opens a document on click: fetches after a 60 ms rest and on the press (tree rows, breadcrumbs)
 docPickerItem({ id, title, properties? }, extra?) → PickerItem   // a document as a PickerDialog row

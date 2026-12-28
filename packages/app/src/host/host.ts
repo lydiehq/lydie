@@ -332,6 +332,14 @@ export function createHost(options: HostOptions): Host {
     hold.after.then(load, mine.drop);
   };
 
+  // What mounted components still load besides live queries (`AppApi.loading`).
+  const loads = new Set<Promise<unknown>>();
+  const loading = (pending: Promise<unknown>) => {
+    loads.add(pending);
+    const done = () => loads.delete(pending);
+    pending.then(done, done);
+  };
+
   const firstScreen = (limitMs = 600): Promise<void> => {
     const read = async () => {
       if (held) {
@@ -349,7 +357,7 @@ export function createHost(options: HostOptions): Host {
       // A result is painted a frame after it arrives, and what it paints reads more.
       for (let quiet = 0; quiet < 2;) {
         await nextFrame();
-        quiet = (backend.pendingReads?.() ?? 0) === 0 ? quiet + 1 : 0;
+        quiet = (backend.pendingReads?.() ?? 0) + loads.size === 0 ? quiet + 1 : 0;
       }
     };
     return Promise.race([read(), new Promise<void>((resolve) => setTimeout(resolve, limitMs))]);
@@ -800,6 +808,7 @@ export function createHost(options: HostOptions): Host {
       },
     },
     notify,
+    loading,
     setColorScheme: (scheme) => platform.setColorScheme?.(scheme),
     confirm,
     download: (options) => download(platform, options),
