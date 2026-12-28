@@ -6,10 +6,8 @@ name: Nightly
 on:
   schedule:
     - cron: "17 1 * * *"
-  # A change to this file runs every job for a moment, so that it is not first tried at night. It also makes
-  # the workflow known on a branch: GitHub dispatches none it has not seen.
-  pull_request:
-    paths: [.github/workflows/nightly.yml]
+  # Not on pull requests: a branch that touches this file would run every job at each push. Try a change
+  # with `gh workflow run nightly.yml --ref <branch> -f minutes=2`.
   workflow_dispatch:
     inputs:
       minutes:
