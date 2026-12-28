@@ -78,6 +78,19 @@
         "zod": "catalog:",
       },
     },
+    "apps/ios": {
+      "name": "@lydie/ios",
+      "version": "0.0.0",
+      "dependencies": {
+        "@lydie/contract": "workspace:*",
+        "@lydie/host": "workspace:*",
+        "@lydie/runtime": "workspace:*",
+        "@lydie/store": "workspace:*",
+        "@lydie/sync": "workspace:*",
+        "@powersync/common": "2.5.1",
+        "@powersync/shared-internals": "1.6.1",
+      },
+    },
     "apps/mobile": {
       "name": "@lydie/mobile",
       "version": "0.0.0",
@@ -85,6 +98,7 @@
         "@bacons/apple-targets": "~5.0.0",
         "@expo/metro-runtime": "~57.0.18",
         "@lydie/contract": "workspace:*",
+        "@lydie/host": "workspace:*",
         "@lydie/markdown": "workspace:*",
         "@lydie/plume": "workspace:*",
         "@lydie/plume-lydie": "workspace:*",
@@ -391,6 +405,31 @@
       "peerDependencies": {
         "react": "^19.3.1",
         "react-dom": "^19.3.1",
+      },
+    },
+    "packages/host": {
+      "name": "@lydie/host",
+      "version": "0.0.0",
+      "dependencies": {
+        "@lydie/contract": "workspace:*",
+        "@lydie/markdown": "workspace:*",
+        "@lydie/plume": "workspace:*",
+        "@lydie/plume-lydie": "workspace:*",
+        "@lydie/plume-yjs": "workspace:*",
+        "@lydie/runtime": "workspace:*",
+        "@lydie/store": "workspace:*",
+        "@lydie/sync": "workspace:*",
+        "zod": "catalog:",
+      },
+      "devDependencies": {
+        "@lydie/editor": "workspace:*",
+        "@tiptap/y-tiptap": "3.3.2",
+        "@types/bun": "catalog:",
+        "@types/node": "catalog:",
+        "prosemirror-model": "1.25.13",
+        "prosemirror-state": "1.4.4",
+        "y-protocols": "1.0.7",
+        "yjs": "catalog:",
       },
     },
     "packages/markdown": {
@@ -1656,6 +1695,10 @@
     "@lydie/desktop": ["@lydie/desktop@workspace:apps/desktop"],
 
     "@lydie/editor": ["@lydie/editor@workspace:packages/editor"],
+
+    "@lydie/host": ["@lydie/host@workspace:packages/host"],
+
+    "@lydie/ios": ["@lydie/ios@workspace:apps/ios"],
 
     "@lydie/markdown": ["@lydie/markdown@workspace:packages/markdown"],
 

@@ -1,0 +1,19 @@
+{
+  "name": "@lydie/ios",
+  "version": "0.0.0",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "scripts": {
+    "typecheck": "bun check"
+  },
+  "dependencies": {
+    "@lydie/contract": "workspace:*",
+    "@lydie/host": "workspace:*",
+    "@lydie/runtime": "workspace:*",
+    "@lydie/store": "workspace:*",
+    "@lydie/sync": "workspace:*",
+    "@powersync/common": "2.5.1",
+    "@powersync/shared-internals": "1.6.1"
+  }
+}

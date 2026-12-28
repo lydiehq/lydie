@@ -1,12 +1,12 @@
 import { afterEach, expect, test } from "bun:test";
 
-import { uuid } from "@lydie/runtime";
-import { createCollab, createMemoryYjsPersistence } from "@lydie/sync";
 import * as Y from "yjs";
 
-import { createPrefetch } from "./hosted-prefetch";
-import type { Prefetch, PrefetchLimits } from "./hosted-prefetch";
-import { until } from "./hosted-test-utils";
+import { waitFor } from "../../test/wait.ts";
+import { createCollab } from "../collab/collab.ts";
+import { createMemoryYjsPersistence } from "../collab/persistence.ts";
+import { createPrefetch } from "./prefetch.ts";
+import type { Prefetch, PrefetchLimits } from "./prefetch.ts";
 
 const cleanups: (() => unknown)[] = [];
 afterEach(async () => {
@@ -61,7 +61,7 @@ function pool(limits: Partial<PrefetchLimits> = {}, stored: string[] = []) {
   };
 }
 
-const ids = (count: number) => Array.from({ length: count }, () => uuid());
+const ids = (count: number) => Array.from({ length: count }, () => crypto.randomUUID() as string);
 
 test("a few pages at a time, the ones asked for last first, and none that is here", async () => {
   const [here, a, b, c, urgent] = ids(5) as [string, string, string, string, string];
@@ -110,11 +110,14 @@ test("a page that did not come is not waited for, and can be asked for again", a
   const [a, b] = ids(2) as [string, string];
   const { collab, prefetch, asked, settle } = pool({ concurrency: 1, waitMs: 30 });
   prefetch.add([a, b]);
-  await until(() => asked.length === 2, "the second page", 1_000);
+  await waitFor(() => asked.length === 2, { timeoutMs: 1_000, what: "the second page" });
   // Closing waits for the disk, so the entry is still there; what matters is that it was asked for.
   expect(collab.status.get().documents[a]).toBeDefined();
-  await until(() => collab.status.get().documents[b] !== undefined, "the second", 1_000);
+  await waitFor(() => collab.status.get().documents[b] !== undefined, {
+    timeoutMs: 1_000,
+    what: "the second",
+  });
   await settle();
   prefetch.add([a]);
-  await until(() => asked.length === 3, "the first again", 1_000);
+  await waitFor(() => asked.length === 3, { timeoutMs: 1_000, what: "the first again" });
 });

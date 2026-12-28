@@ -8,10 +8,10 @@ import { queries } from "@lydie/store";
 import type { Store } from "@lydie/store";
 import { openNodeStore } from "@lydie/store/node";
 
-import { openLocalWorkspace } from "./local-workspace";
-import type { LocalWorkspace } from "./local-workspace";
-import { createPageTree, LEVEL_FIRST } from "./page-tree";
-import type { PageTree } from "./page-tree";
+import { openLocalWorkspace } from "./local-workspace.ts";
+import type { LocalWorkspace } from "./local-workspace.ts";
+import { createPageTree, LEVEL_FIRST } from "./page-tree.ts";
+import type { PageTree } from "./page-tree.ts";
 
 let dir: string;
 let store: Store;

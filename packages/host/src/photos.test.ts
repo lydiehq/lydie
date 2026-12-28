@@ -8,10 +8,10 @@ import { createDirectoryBlob, openNodeStore } from "@lydie/store/node";
 import { createAttachmentSync } from "@lydie/sync";
 import type { ApiClient } from "@lydie/sync";
 
-import { createHostedPhotos, uploadLine } from "./hosted-photos";
-import type { AccountFiles } from "./hosted-photos";
-import { openLocalWorkspace } from "./local-workspace";
-import { addPhotos, photoName } from "./photos";
+import { createHostedPhotos, uploadLine } from "./hosted-photos.ts";
+import type { AccountFiles } from "./hosted-photos.ts";
+import { openLocalWorkspace } from "./local-workspace.ts";
+import { addPhotos, photoName } from "./photos.ts";
 
 const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => {

@@ -8,9 +8,9 @@ import type { Store } from "@lydie/store";
 import { openNodeStore } from "@lydie/store/node";
 import { createObservable } from "@lydie/sync";
 
-import { createInbox } from "./inbox";
-import type { Inbox, InboxItem } from "./inbox";
-import { openLocalWorkspace } from "./local-workspace";
+import { createInbox } from "./inbox.ts";
+import type { Inbox, InboxItem } from "./inbox.ts";
+import { openLocalWorkspace } from "./local-workspace.ts";
 
 const cleanups: (() => unknown)[] = [];
 afterEach(async () => {

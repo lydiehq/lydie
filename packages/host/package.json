@@ -1,0 +1,36 @@
+{
+  "name": "@lydie/host",
+  "version": "0.0.0",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "bun test --timeout 30000 ./src ./test",
+    "typecheck": "bun check"
+  },
+  "dependencies": {
+    "@lydie/contract": "workspace:*",
+    "@lydie/markdown": "workspace:*",
+    "@lydie/plume": "workspace:*",
+    "@lydie/plume-lydie": "workspace:*",
+    "@lydie/plume-yjs": "workspace:*",
+    "@lydie/runtime": "workspace:*",
+    "@lydie/store": "workspace:*",
+    "@lydie/sync": "workspace:*",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@lydie/editor": "workspace:*",
+    "@tiptap/y-tiptap": "3.3.2",
+    "@types/bun": "catalog:",
+    "@types/node": "catalog:",
+    "prosemirror-model": "1.25.13",
+    "prosemirror-state": "1.4.4",
+    "y-protocols": "1.0.7",
+    "yjs": "catalog:"
+  }
+}

@@ -1,8 +1,8 @@
 import { afterEach, expect, jest, test } from "bun:test";
 
-import type { LiveQuery, Store, StoreQuery } from "@lydie/store";
-
 import { createLiveCache } from "./live-cache.ts";
+import type { StoreQuery } from "./queries.ts";
+import type { LiveQuery, Store } from "./store.ts";
 
 function fakeStore() {
   const opened: { closed: boolean }[] = [];

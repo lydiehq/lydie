@@ -140,6 +140,17 @@ describe("rule b: internal dependency table", () => {
     expect(violations.map((v) => v.rule)).toEqual(["b"]);
   });
 
+  it("keeps the editor in the host's tests", () => {
+    const host = pkg("@lydie/host", "packages/host");
+    const source = `import { getLydieSchema } from "@lydie/editor/schema";`;
+    expect(rules(host, "src/session.ts", source)).toEqual(["b"]);
+    expect(rules(host, "src/session.test.ts", source)).toEqual([]);
+    expect(rules(host, "test/phone.ts", source)).toEqual([]);
+    expect(rules(host, "src/session.ts", `import { File } from "expo-file-system";`)).toEqual([
+      "f",
+    ]);
+  });
+
   it("rejects packages missing from the table", () => {
     const unknown = pkg("@lydie/mystery", "packages/mystery");
     expect(rules(unknown, "src/index.ts", `import "@lydie/contract";`)).toEqual(["b"]);

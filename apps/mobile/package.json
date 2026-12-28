@@ -26,6 +26,7 @@
     "@bacons/apple-targets": "~5.0.0",
     "@expo/metro-runtime": "~57.0.18",
     "@lydie/contract": "workspace:*",
+    "@lydie/host": "workspace:*",
     "@lydie/markdown": "workspace:*",
     "@lydie/plume": "workspace:*",
     "@lydie/plume-lydie": "workspace:*",
