@@ -11,3 +11,9 @@ paths = [
 [[allowlists]]
 description = "The web clipper's public key, which fixes its extension id"
 paths = ['''^apps/clipper/public/manifest\.json$''']
+
+# By its shape and not by path: a path here leaves the whole file unread.
+[[allowlists]]
+description = "The length and hash of a body's text, in the core's recordings"
+regexTarget = "match"
+regexes = ['''contentKey":"[0-9a-z]{1,5}-[0-9a-z]{1,11}"''']
