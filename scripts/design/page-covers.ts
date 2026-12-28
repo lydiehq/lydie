@@ -80,7 +80,7 @@ export async function buildPageCovers() {
   const theme = await Bun.file(
     Bun.resolveSync(
       "tailwindcss/theme.css",
-      Bun.fileURLToPath(new URL("../../../packages/ui", import.meta.url)),
+      Bun.fileURLToPath(new URL("../../packages/ui", import.meta.url)),
     ),
   ).text();
   const classColor = (name: string) => {

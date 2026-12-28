@@ -107,10 +107,10 @@ jobs:
         # Without a known base (a run by hand, a new branch), the checked-out files instead.
         run: |
           if [ -n "$BASE" ] && git cat-file -e "$BASE^{commit}" 2>/dev/null; then
-            "$RUNNER_TEMP/gitleaks" git --no-banner --redact --config .gitleaks.toml \
+            "$RUNNER_TEMP/gitleaks" git --no-banner --redact --verbose --config .gitleaks.toml \
               --log-opts="$BASE..$GITHUB_SHA" .
           else
-            "$RUNNER_TEMP/gitleaks" dir --no-banner --redact --config .gitleaks.toml .
+            "$RUNNER_TEMP/gitleaks" dir --no-banner --redact --verbose --config .gitleaks.toml .
           fi
 
   windows-tests:
@@ -253,6 +253,11 @@ jobs:
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends xvfb libnss3 libgbm1 libasound2t64 libgtk-3-0t64 libxss1
+
+      # The browser that clipper.e2e.ts saves from; without it that suite is skipped.
+      - name: Install Chromium
+        if: runner.os != 'Windows'
+        run: bunx playwright install ${{ runner.os == 'Linux' && '--with-deps' || '' }} chromium
 
       # Builds the web bundle, the native trackpad addon (macOS) and the Electron app, then runs
       # the suite. Its folders and screenshots go to the runner's temp folder, uploaded on failure.

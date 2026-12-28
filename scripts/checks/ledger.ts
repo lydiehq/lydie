@@ -24,6 +24,30 @@ export const SKIPS: readonly Skip[] = [
     why: "a long name in Japanese is too long for Linux: a product decision",
   },
   {
+    file: "packages/connectors/src/webhook.test.ts",
+    count: 1,
+    kind: "known",
+    why: "a page taken down a second time is told under the first's id, which receivers drop",
+  },
+  {
+    file: "apps/desktop/e2e/clipper.e2e.ts",
+    count: 1,
+    kind: "platform",
+    why: "Windows registers the relay in its registry; macOS and Linux run it, with Chromium",
+  },
+  {
+    file: "apps/desktop/src/main/clipper-server.test.ts",
+    count: 1,
+    kind: "script",
+    why: "test:e2e, which builds the clipper's relay",
+  },
+  {
+    file: "apps/desktop/src/main/clipper-setup.test.ts",
+    count: 1,
+    kind: "platform",
+    why: "who may open a socket's folder, which Windows says in another way",
+  },
+  {
     file: "apps/desktop/e2e/keep-running.e2e.ts",
     count: 1,
     kind: "platform",
