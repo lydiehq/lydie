@@ -197,6 +197,22 @@ addCalls({
     const { id: user } = cloud!.session.user()!;
     return { user, workspace: workspace!.id, name: workspace!.name, page: id };
   },
+  // Two comments, one on what is in the page and one on what is not.
+  async commentOn(input: { page: string; here: string; gone: string }) {
+    const { runtime } = openedCore();
+    const [here, gone] = await Promise.all(
+      [input.here, input.gone].map((quote) =>
+        runtime.execute("thread.create", {
+          documentId: input.page,
+          kind: "comment",
+          body: `About ${quote}`,
+          quote,
+          exact: true,
+        }),
+      ),
+    );
+    return { here: here!.id, gone: gone!.id };
+  },
   // A page with a text, in a collection with a property to write in.
   async pageToType() {
     const { runtime, workspaceId } = openedCore();

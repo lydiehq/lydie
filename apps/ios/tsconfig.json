@@ -2,5 +2,5 @@
   "extends": "../../tsconfig.base.json",
   "compilerOptions": { "lib": ["ES2023", "DOM", "DOM.Iterable"], "types": [] },
   "include": ["js"],
-  "exclude": ["js/**/*.test.ts"]
+  "exclude": ["js/**/*.test.ts", "js/speed.ts"]
 }

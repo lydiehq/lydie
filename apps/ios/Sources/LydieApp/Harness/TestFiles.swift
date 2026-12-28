@@ -9,6 +9,7 @@ enum Scripts {
     static let replay = url("replay")
     static let conformance = url("conformance")
     static let hostSuite = url("host-suite")
+    static let speed = url("speed")
     #endif
     private static func url(_ name: String) -> URL { Bundle.main.url(forResource: name, withExtension: "js")! }
 }

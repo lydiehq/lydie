@@ -5,6 +5,36 @@ import UIKit
 // They are placed from TextKit 2's layout fragments after the text view's own layout pass, and
 // kept by container key, so a pass that finds nothing moved changes nothing.
 
+// A link in the text for VoiceOver, which has no other way to one: the text view is one element, and its actions
+// are about where the caret is.
+final class LinkElement: UIAccessibilityElement {
+    private weak var text: UIView?
+    private let place: CGRect
+    private let point: CGPoint
+    private let open: () -> Void
+
+    // `place` and `point` are in `text`, which scrolls.
+    init(in text: UIView, label: String, place: CGRect, point: CGPoint, open: @escaping () -> Void) {
+        (self.text, self.place, self.point, self.open) = (text, place, point, open)
+        super.init(accessibilityContainer: text)
+        accessibilityLabel = label
+        accessibilityTraits = .link
+    }
+    private func onScreen(_ rect: CGRect) -> CGRect { text.map { UIAccessibility.convertToScreenCoordinates(rect, in: $0) } ?? .zero }
+    override var accessibilityFrame: CGRect {
+        get { onScreen(place) }
+        set {}
+    }
+    override var accessibilityActivationPoint: CGPoint {
+        get { onScreen(CGRect(origin: point, size: .zero)).origin }
+        set {}
+    }
+    override func accessibilityActivate() -> Bool {
+        open()
+        return true
+    }
+}
+
 final class Decorations {
     private unowned let editor: PlumeEditor
     private var views: [String: UIView] = [:]
@@ -500,7 +530,7 @@ final class Decorations {
                 grid.labels.values.filter { !$0.isHidden }.map { ($0, $0.convert($0.bounds.origin, to: grid)) }
                     .sorted { ($0.1.y, $0.1.x) < ($1.1.y, $1.1.x) }.map { $0.0.object?.view ?? $0.0 }
             case is UIButton, is ImageObjectView: [view]
-            default: view.accessibilityTraits.contains(.link) ? [view] : []
+            default: []
             }
         }
     }

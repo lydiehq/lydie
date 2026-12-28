@@ -83,6 +83,9 @@ final class Opened<C: Contract> {
 
     deinit { connection.close() }
 
+    // Keeps the screen open for as long as it is held, as by a toast that offers to undo and outlasts its sheet.
+    var holding: Dispatch<C.Action> { Dispatch { [self] in dispatch($0) } }
+
     private func take(_ news: ScreenReader<C.State, C.Effect>.News) {
         switch news {
         case .state(let next): if state != next { state = next }
@@ -130,8 +133,7 @@ struct ScreenView<C: Contract, Content: View>: View {
         .onAppear {
             let opened = self.opened ?? Opened<C>(shell.source, open: open)
             self.opened = opened
-            let (perform, dispatch) = (perform, opened.dispatch!)
-            opened.perform = { perform($0, dispatch) }
+            opened.perform = { [weak opened, perform] in if let opened { perform($0, opened.holding) } }
         }
     }
 }

@@ -143,13 +143,16 @@ final class Hand {
         _ = element.waitForExistence(timeout: 1)
         for _ in 0..<12 {
             if isIn(element) { return true }
-            let middle = CGPoint(x: app.frame.midX, y: app.frame.midY)
-            var by = CGVector(dx: 0, dy: -260)
+            // Of what the keyboard leaves: a drag that begins on it scrolls nothing.
+            let keyboard = app.keyboards.firstMatch
+            let middle = CGPoint(x: app.frame.midX, y: keyboard.exists ? (keyboard.frame.minY + 90) / 2 : app.frame.midY)
+            let most = keyboard.exists ? 140.0 : 260.0
+            var by = CGVector(dx: 0, dy: -most)
             if element.exists, !element.frame.isEmpty {
                 let frame = element.frame
                 let x = middle.x + (left(of: element) - 12) / 2 - frame.midX
                 by = frame.midX < left(of: element) || frame.midX > app.frame.maxX - 12
-                    ? CGVector(dx: max(-280, min(280, x)), dy: 0) : CGVector(dx: 0, dy: max(-260, min(260, middle.y - frame.midY)))
+                    ? CGVector(dx: max(-280, min(280, x)), dy: 0) : CGVector(dx: 0, dy: max(-most, min(most, middle.y - frame.midY)))
             }
             let origin = app.coordinate(withNormalizedOffset: .zero)
             let from = CGPoint(x: middle.x - by.dx / 2, y: middle.y - by.dy / 2)

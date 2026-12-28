@@ -41,8 +41,13 @@ private struct WorkspacesReading: Reading {
             let sheet = hand.app.otherElements["ActivityListView"]
             hand.wants(sheet, "the share sheet for \(share.text.count) characters")
             let close = hand.app.buttons["header.closeButton"]
-            if close.exists { close.tap() } else { hand.putAwaySheet() }
-            if !sheet.waitForNonExistence(timeout: 3) { hand.note("the share sheet stayed") }
+            // The system's sheet takes no tap while it still comes.
+            for _ in 0..<3 where close.waitForExistence(timeout: 5) {
+                Thread.sleep(forTimeInterval: 1)
+                if close.exists { close.tap() }
+                if close.waitForNonExistence(timeout: 4) { break }
+            }
+            if close.exists { hand.note("the share sheet stayed") }
         case .confirm(let ask): hand.showsQuestion(ask.message, ask.detail, ask.confirm)
         case .toast(let toast): hand.showsToast(toast.message, toast.detail)
         // Home is under a sheet, which a recording does not have, and it opens no other app.

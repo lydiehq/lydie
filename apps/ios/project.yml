@@ -24,6 +24,7 @@ settings:
       LYDIE_APS: development
       LYDIE_API_URL: http://localhost:4100
       LYDIE_WEB_URL: http://localhost:3000
+      LYDIE_UPDATE_URL: ""
     Release:
       LYDIE_NAME: Lydie
       LYDIE_SCHEME: lydie
@@ -31,6 +32,7 @@ settings:
       LYDIE_APS: production
       LYDIE_API_URL: https://api.lydie.co
       LYDIE_WEB_URL: https://app.lydie.co
+      LYDIE_UPDATE_URL: ""
 packages:
   LydiePackage: { path: . }
 targets:
@@ -82,6 +84,9 @@ targets:
               UIApplicationShortcutItemTitle: Search,
               UIApplicationShortcutItemIconSymbolName: magnifyingglass,
             }
+        # Where this app is updated (LYDIE_UPDATE_URL, above); empty, the TestFlight app opens. The public TestFlight
+        # link goes there once there is one, and https://apps.apple.com/app/id6852058097 when the app is in the store.
+        LydieUpdate: $(LYDIE_UPDATE_URL)
         CADisableMinimumFrameDurationOnPhone: true
         ITSAppUsesNonExemptEncryption: false
         NSPhotoLibraryUsageDescription: Lydie adds the photos you choose to your pages.

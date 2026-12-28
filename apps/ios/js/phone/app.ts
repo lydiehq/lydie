@@ -86,7 +86,13 @@ function report({ saved, newlyHeld }: CaptureReport) {
   if (!held) {
     const message =
       saved.length > 1 ? `Saved ${saved.length} shared items` : `Saved “${titleOf(saved[0]!)}”`;
-    return tell({ type: "toast", style: "success", message, detail: null, show: null });
+    return tell({
+      type: "toast",
+      style: "success",
+      message,
+      detail: null,
+      show: null,
+    });
   }
   const name = held.item ? `“${titleOf(held.item)}”` : "A shared item";
   tell({
@@ -297,6 +303,8 @@ export function createApp(setup: Setup) {
       signInWithApple(cloud!.session, (nonce) => askApple(nonce, !again), again),
 
     async start() {
+      // Of a sign-in that the end of the app cut short: nothing waits for its return any more.
+      await cloud?.kv.delete("lydie.pending-sign-in").catch(() => {});
       await coreHost.open(
         cloud ? () => startingScope({ ...cloud, copies, settleInstall, local: LOCAL }) : LOCAL,
       );
@@ -327,6 +335,9 @@ export function createApp(setup: Setup) {
     foreground() {
       const state = coreHost.getSnapshot();
       if (state.kind === "open") state.core.hosted?.resume();
+      // It may have been changed in the system's settings meanwhile.
+      if (state.kind === "open" && state.core.hosted)
+        push?.check().catch((error: unknown) => console.warn("Notifications", error));
       captures.foreground();
     },
   };

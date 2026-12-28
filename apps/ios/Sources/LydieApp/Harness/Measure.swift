@@ -89,6 +89,27 @@ enum Measure {
         try! data.write(to: TestFiles.documents.appending(path: "selftest.json"), options: .atomic)
     }
 
+    // The core's own measures (packages/host/AGENTS.md, "Speed") on this device: `speed.sqlite` and `speed.json` are
+    // put in Documents before.
+    static func speed() async {
+        let core = Core(script: Scripts.speed, secrets: MemorySecrets())
+        core.provide("file.copy") { json in
+            struct Copy: Decodable { let path: String, to: String }
+            let copy = try JSONDecoder().decode(Copy.self, from: Data(json.utf8))
+            try? FileManager.default.removeItem(atPath: copy.to)
+            try FileManager.default.copyItem(atPath: copy.path, toPath: copy.to)
+            return "null"
+        }
+        var said = Data()
+        do {
+            struct Ask: Encodable { let path: String, seeded: JSONValue, only: String, samples: Int }
+            let seeded = try JSONDecoder().decode(JSONValue.self, from: Data(contentsOf: TestFiles.documents.appending(path: "speed.json")))
+            let ask = Ask(path: TestFiles.documents.appending(path: "speed.sqlite").path(percentEncoded: false), seeded: seeded, only: "", samples: 3)
+            said = Data(try await core.call("speed", String(decoding: JSONEncoder().encode(ask), as: UTF8.self)).utf8)
+        } catch { said = (try? JSONEncoder().encode(["error": "\(error)"])) ?? Data() }
+        try? said.write(to: TestFiles.documents.appending(path: "selftest.json"), options: .atomic)
+    }
+
     private static func isReady(_ state: CollectionState?) -> Bool {
         switch state?.body {
         case .board(let board): board.phase == .ready && board.columns.first?.phase == .ready

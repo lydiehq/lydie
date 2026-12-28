@@ -84,6 +84,11 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
     // The engine threw. The view stays as it was; the next intent finds out whether the engine
     // is still in step (if not, it answers with the whole document).
     public var onError: ((String) -> Void)?
+    // "Comment" in the edit menu, with the selected passage as `Engine.quote` gives it. Without it the menu has no
+    // such item.
+    public var onComment: ((JSON) -> Void)?
+    // A tap on a decoration of the group "comments", with its id. Without it the tap places the caret.
+    public var onOpenComment: ((String) -> Void)?
     // An unfinished `[[query` or `/query` before the caret, as the person types; nil when it ends.
     public var onTypeahead: ((Typeahead?) -> Void)?
     // How a find is going, each time that changes; nil once there is none.
@@ -618,10 +623,14 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
         send(["type": "delete", "direction": "backward", "unit": "character"])
     }
 
-    // `decorations` are DecorationSpec objects: id, type, from, to (ProseMirror positions), attrs.
-    public func decorate(group: String, _ decorations: [[String: Any]]) {
+    // `decorations` are DecorationInput objects: id, type and attrs, with `from` and `to` (ProseMirror positions) or
+    // a `quote`. Answers with the ids of the quotes that are not in the page.
+    @discardableResult
+    public func decorate(group: String, _ decorations: [[String: Any]]) -> [String] {
         let json = String(data: (try? JSONSerialization.data(withJSONObject: decorations)) ?? Data("[]".utf8), encoding: .utf8)!
-        apply(engine.decorate(group: group, json: json), setSelection: false)
+        let update = engine.decorate(group: group, json: json)
+        apply(update, setSelection: false)
+        return update.unplaced
     }
 
     func event(_ name: String, block key: String) {
@@ -1805,6 +1814,43 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
         command(name, args: args)
     }
 
+    // MARK: Comments
+
+    func comment(at point: CGPoint) -> String? {
+        guard let position = textView.closestPosition(to: point),
+            // Beside the text, a tap only puts the caret at the line's end.
+            textView.caretRect(for: position).insetBy(dx: -24, dy: -4).contains(point),
+            let (index, inside) = locate(textView.offset(from: textView.beginningOfDocument, to: position))
+        else { return nil }
+        // Where one lies in another, the shorter.
+        return blocks[index].decorations.filter { $0.group == "comments" && $0.from <= inside && inside <= $0.to }.min { $0.to - $0.from < $1.to - $1.from }?.id
+    }
+
+    // How the commented passages in these blocks read now, by their ids.
+    public func commented(in keys: Set<String>) -> [String: JSON] {
+        let ids = Set(blocks.filter { keys.contains($0.key) }.flatMap { $0.decorations.filter { $0.group == "comments" }.map(\.id) })
+        var ends: [String: (from: Point, to: Point)] = [:]
+        for block in blocks {
+            for part in block.decorations where part.group == "comments" && ids.contains(part.id) {
+                let to = Point(block: block.key, offset: part.to)
+                ends[part.id] = (ends[part.id]?.from ?? Point(block: block.key, offset: part.from), to)
+            }
+        }
+        return ends.compactMapValues { engine.quote(SelectionRange(anchor: $0.from, head: $0.to)) }
+    }
+
+    public func textView(_: UITextView, editMenuForTextIn range: NSRange, suggestedActions: [UIMenuElement]) -> UIMenu? { editMenu(range, suggestedActions) }
+
+    func editMenu(_ range: NSRange, _ suggested: [UIMenuElement]) -> UIMenu? {
+        guard let onComment, range.length > 0 else { return nil }
+        let comment = UIAction(title: "Comment", image: UIImage(systemName: "text.bubble")) { [weak self] _ in
+            guard let self else { return }
+            flush()
+            if let quote = engine.quote() { onComment(quote) }
+        }
+        return UIMenu(children: [comment] + suggested)
+    }
+
     // MARK: Links
 
     public func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
@@ -1820,6 +1866,11 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
         guard gesture.state == .ended, !selectedAtTouch else { return }
         let point = gesture.location(in: textView)
         if openLink(at: point) { return }
+        if let onOpenComment, let id = comment(at: point) {
+            // UIKit has put the caret there, and the keyboard would come over what opens.
+            DispatchQueue.main.async { [weak self] in self?.blur() }
+            return onOpenComment(id)
+        }
         if openCell(at: point) { return }
         // After UIKit has put the caret where the tap was.
         DispatchQueue.main.async { [weak self] in self?.selectObject(at: point) }
@@ -1945,7 +1996,40 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
     // MARK: Accessibility
 
     // The checkboxes, cells and images near the screen, for the view around the text view to list after it.
-    public var accessibleObjects: [Any] { decorations.accessible }
+    public var accessibleObjects: [Any] { links + decorations.accessible }
+
+    // Those on screen, from the top: to pages and to addresses.
+    private var links: [LinkElement] {
+        let seen = textView.bounds.inset(by: textView.adjustedContentInset)
+        guard let first = textView.closestPosition(to: CGPoint(x: seen.minX, y: seen.minY)), let last = textView.closestPosition(to: CGPoint(x: seen.maxX, y: seen.maxY)) else { return [] }
+        let from = textView.offset(from: textView.beginningOfDocument, to: first)
+        let to = min(textView.offset(from: textView.beginningOfDocument, to: last), textView.textStorage.length)
+        guard from < to else { return [] }
+        var found: [LinkElement] = []
+        func add(_ target: LinkTarget, _ label: String, _ range: NSRange) {
+            guard let start = textView.position(from: textView.beginningOfDocument, offset: range.location), let end = textView.position(from: start, offset: range.length),
+                let span = textView.textRange(from: start, to: end)
+            else { return }
+            let rects = textView.selectionRects(for: span).map(\.rect).filter { $0.width > 0 && $0.height > 0 }
+            guard let line = rects.first else { return }
+            found.append(LinkElement(in: textView, label: label, place: rects.reduce(line) { $0.union($1) }, point: CGPoint(x: line.midX, y: line.midY)) { [weak self] in
+                self?.onOpenLink?(target.type, target.attrs)
+            })
+        }
+        let storage = textView.textStorage
+        // With all of the lines at the edges.
+        let range = (storage.string as NSString).paragraphRange(for: NSRange(location: from, length: to - from))
+        var targets: [(LinkTarget, String, NSRange)] = []
+        storage.enumerateAttribute(.attachment, in: range) { value, at, _ in
+            if let attachment = value as? PlumeAttachment, let link = attachment.link { targets.append((link, attachment.accessibilityLabel ?? "Link", at)) }
+        }
+        storage.enumerateAttribute(.plumeLink, in: range) { value, at, _ in
+            if let link = value as? LinkTarget { targets.append((link, (storage.string as NSString).substring(with: at), at)) }
+        }
+        // A cell's text is its grid's to tell of.
+        for (link, label, at) in targets.sorted(by: { $0.2.location < $1.2.location }) where locate(at.location).map({ blocks[$0.index].gridCell == nil }) ?? false { add(link, label, at) }
+        return found
+    }
 
     // Actions on what the caret is in, for VoiceOver: tick a task, open a link.
     private func accessibilityActions() -> [UIAccessibilityCustomAction] {

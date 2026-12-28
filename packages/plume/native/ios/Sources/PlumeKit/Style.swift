@@ -92,6 +92,7 @@ final class Styles {
         switch decoration.group {
         case "find" where decoration.attrs["current"] == .bool(true): return UIColor.systemOrange.withAlphaComponent(alpha + 0.35)
         case "find": return UIColor.systemYellow.withAlphaComponent(alpha + 0.1)
+        case "comments" where decoration.attrs["current"] == .bool(true): return UIColor.systemOrange.withAlphaComponent(alpha + 0.2)
         case "threads", "comments": return UIColor.systemOrange.withAlphaComponent(alpha - 0.1)
         case "presence": return UIColor.systemPink.withAlphaComponent(alpha)
         default: return UIColor.systemBlue.withAlphaComponent(alpha - 0.1)

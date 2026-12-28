@@ -248,6 +248,17 @@ public final class Engine {
         return update
     }
 
+    // The passage in a range, by default the selection, as a comment keeps it: `quote`, `prefix` and `suffix`. Nil
+    // where there is no text.
+    public func quote(_ range: SelectionRange? = nil) -> JSON? {
+        guard isOpen else { return nil }
+        let arguments: [Any] = [session] + (range.map { [string(["anchor": $0.anchor.json, "head": $0.head.json])] } ?? [])
+        guard let text = plume.invokeMethod("quote", withArguments: arguments)?.toString(),
+            let object = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any]
+        else { return nil }
+        return JSON(object)
+    }
+
     // The top-level nodes that changed since the last call (since opening, the first time), as the
     // host's JSON: `{ replacements, count }` or "null". Each call starts the next from here, so only
     // the save may ask. Nil when the bundle's host has no `changes` or it threw.

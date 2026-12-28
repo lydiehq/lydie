@@ -18,7 +18,16 @@ const ERASE_OVER_MB = 4_000;
 
 const flags = process.argv.slice(2).filter((arg) => arg.startsWith("--"));
 const asked = process.argv.slice(2).filter((arg) => !arg.startsWith("--"));
-const HOST_CHECKS = ["globals", "selftest", "migration", "wiring", "photos", "leaving", "kill"];
+const HOST_CHECKS = [
+  "globals",
+  "selftest",
+  "migration",
+  "wiring",
+  "photos",
+  "leaving",
+  "comments",
+  "kill",
+];
 for (const flag of flags)
   if (!["core", "host", ...HOST_CHECKS].includes(flag.slice(2)))
     throw new Error(`There is no ${flag}`);
@@ -230,9 +239,9 @@ try {
       const server = await serveHostSuite();
       await check(udid, ["-globals", server.address]);
       await server.stop();
-    } else if (name === "leaving") {
+    } else if (name === "leaving" || name === "comments") {
       const accounts = await serveAccounts();
-      await check(udid, ["-leaving", accounts.address]);
+      await check(udid, [`-${name}`, accounts.address]);
       await accounts.stop();
     } else if (name === "kill") await kill(udid);
     else await check(udid, [`-${name}`]);

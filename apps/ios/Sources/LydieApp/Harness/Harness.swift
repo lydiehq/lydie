@@ -11,9 +11,11 @@ import SwiftUI
 //   -migration           an install over the React Native app (HostTests.swift)
 //   -wiring              shared things, visits, the widgets (HostTests.swift)
 //   -leaving <address>   nothing of an account stays (SafetyTests.swift, as the next two)
+//   -comments <address>  a page's text and its sheet of comments
 //   -kill write <folder>, -kill read <folder> <ms>   what is typed outlives the app's end; verify.ts ends it
 //   -kill now <folder> <ms>, -kill lost <folder>   the same where the app ends itself in the middle of a word
 //   -photos              a page of 40 photos of 12 megapixels
+//   -speed               the core's own measures on this device (Measure.swift)
 //   -measure             launch, a collection of 2,000 rows (Measure.swift)
 //   -page <folder>       the app on the notes in this folder, on a page of them (UITests/PageTextTests.swift)
 //   -page <folder> <title>   on a page of this name in a hosted workspace of the local server's demo account
@@ -46,6 +48,10 @@ enum Harness {
             let server = arguments[at + 1]
             return AnyView(TestedApp { await SafetyTests.leaving(server, show: $0) })
         }
+        if let at = arguments.firstIndex(of: "-comments") {
+            let server = arguments[at + 1]
+            return AnyView(TestedApp { await SafetyTests.comments(server, show: $0) })
+        }
         if let at = arguments.firstIndex(of: "-kill") {
             let (what, folder) = (arguments[at + 1], TestFiles.documents.appending(path: arguments[at + 2]))
             let ms = arguments.count > at + 3 ? Int(arguments[at + 3]) ?? 0 : 0
@@ -63,6 +69,7 @@ enum Harness {
         }
         if arguments.contains("-photos") { return AnyView(TestedApp { await SafetyTests.photos(show: $0) }) }
         if arguments.contains("-selftest") { return AnyView(Text("Measuring").onAppear { SelfTest.start() }) }
+        if arguments.contains("-speed") { return AnyView(Text("Measuring").task { await Measure.speed() }) }
         if arguments.contains("-measure") { return AnyView(Seeded(measures: true, view: nil)) }
         if let at = arguments.firstIndex(of: "-page") { return AnyView(OnePage(folder: URL(fileURLWithPath: arguments[at + 1]), hosted: arguments.count > at + 2 ? arguments[at + 2] : nil)) }
         if arguments.contains("-scrolling") { return AnyView(Seeded(measures: false, view: "scrolling")) }

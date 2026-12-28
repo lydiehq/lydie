@@ -524,6 +524,15 @@ final class SelfTest {
                 && opened[1].0 == "link" && opened[1].1["href"]?.string == "https://lydie.co",
             "\(opened.map { "\($0.0) \($0.1)" })")
 
+        reveal(1)
+        let told = editor.accessibleObjects.compactMap { $0 as? LinkElement }
+        let before = controller.opened.count
+        let page = told.first { $0.accessibilityLabel?.contains("Roadmap") == true }, web = told.first { $0.accessibilityLabel == "a link" }
+        let isActivated = page?.accessibilityActivate() == true && web?.accessibilityActivate() == true
+        check("VoiceOver finds the links on screen, and opens them without the caret in them",
+            isActivated && controller.opened.dropFirst(before).map(\.0) == ["wikiLink", "link"] && told.allSatisfy { $0.accessibilityTraits.contains(.link) && !$0.accessibilityFrame.isEmpty },
+            "\(told.map { "\($0.accessibilityLabel ?? "") \($0.accessibilityFrame)" })")
+
         let heading = editor.attribute(.accessibilityTextHeadingLevel, block: 0) as? Int
         let task = index("taskItem")
         let bullet = overlay("m" + editor.blocks[item].containers[1].key, at: item)
@@ -575,6 +584,7 @@ final class SelfTest {
             "\(editor.blocks[0].text) \(editor.blocks[0].decorations.map { "\($0.from)-\($0.to)" })")
         editor.backspace()
         editor.decorate(group: "threads", [])
+        commentSteps()
 
         // Typing ahead: `[[` picks a page, `/` a block kind.
         let ahead = editor.blocks.firstIndex { $0.text == "Before the fold." }!
@@ -1041,6 +1051,37 @@ final class SelfTest {
         editor.setInsets(top: old.top, bottom: old.bottom)
         editor.caret(block: 0, offset: 0)
         view.becomeFirstResponder()
+    }
+
+    // Comments: marked by their quotes, opened by a tap, and begun from the edit menu.
+    private func commentSteps() {
+        guard let index = editor.blocks.firstIndex(where: { $0.kind == "text" && $0.gridCell == nil && $0.text.count > 8 }) else { return check("a line to comment on", false) }
+        let quote = String(editor.blocks[index].text.prefix(5))
+        let missing = editor.decorate(group: "comments", [
+            ["id": "here", "type": "comment", "quote": ["quote": quote], "attrs": ["current": true]],
+            ["id": "gone", "type": "comment", "quote": ["quote": "no such passage"], "attrs": ["current": false]],
+        ])
+        let marked = editor.blocks.flatMap(\.decorations).filter { $0.group == "comments" }.map(\.id)
+        check("a comment is marked where its quote is, and told of where it is not", Set(marked) == ["here"] && missing == ["gone"], "\(marked) \(missing)")
+        let place = editor.blocks.firstIndex { $0.decorations.contains { $0.id == "here" } } ?? index
+        let mark = editor.blocks[place].decorations.first { $0.id == "here" }
+        reveal(place)
+        func point(_ offset: Int) -> CGPoint {
+            let view = editor.textView
+            let caret = view.caretRect(for: view.position(from: view.beginningOfDocument, offset: editor.start(place) + offset)!)
+            return CGPoint(x: caret.midX, y: caret.midY)
+        }
+        let inside = editor.comment(at: point((mark?.from ?? 0) + 2)), beside = editor.comment(at: point(editor.blocks[place].text.utf16.count))
+        check("a tap on its passage is on the comment, and one after it is not", inside == "here" && beside == nil, "\(inside ?? "none") \(beside ?? "none")")
+        let range = NSRange(location: editor.start(place) + (mark?.from ?? 0), length: (mark?.to ?? 0) - (mark?.from ?? 0))
+        let without = editor.editMenu(range, [])
+        editor.onComment = { _ in }
+        let titles = editor.editMenu(range, [])?.children.map(\.title) ?? []
+        editor.onComment = nil
+        check("the edit menu offers a comment only where one can be made", without == nil && titles == ["Comment"], "\(titles)")
+        let told = editor.commented(in: [editor.blocks[place].key])["here"]
+        check("a commented passage is read as it is now", told?["quote"]?.string == quote, "\(String(describing: told))")
+        editor.decorate(group: "comments", [])
     }
 
     // The host answers where an image is later, or not yet; an address that ended is asked for again.

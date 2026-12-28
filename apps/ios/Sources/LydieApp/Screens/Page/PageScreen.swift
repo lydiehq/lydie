@@ -94,6 +94,7 @@ private struct OpenPage: View {
             text.failed = { [weak shell] in shell?.say(.error, "Could not save", detail: $0) }
             text.addPhoto = { [weak shell, weak text] in if let shell, let text { Photos.add($0, to: text, shell) } }
             text.pasteImages = { [weak shell, weak text] in if let shell, let text { Photos.paste($0, to: text, shell) } }
+            text.openComments = { [weak shell] thread in shell?.present(.comments(page: id, thread: thread)) }
             text.openLink = { [weak shell, weak text] type, attrs in
                 guard let shell, let text else { return }
                 Task { await shell.follow(text, type, attrs) }
@@ -113,6 +114,10 @@ private struct TextNotes: View {
         let state = text.state
         VStack(alignment: .leading, spacing: 12) {
             if let line = state.line { Text(line).font(.subheadline).foregroundStyle(Ink.secondary).accessibilityIdentifier("line") }
+            if state.comments > 0 {
+                Button(state.comments == 1 ? "1 comment" : "\(state.comments) comments") { text.openComments?(nil) }
+                    .font(.subheadline).foregroundStyle(Ink.secondary).buttonStyle(.plain).accessibilityIdentifier("comments")
+            }
             if state.canRetry { Button("Try again") { text.retry() }.buttonStyle(.bordered) }
             if state.unsent {
                 if let shared { ShareLink("Copy or share the text", item: shared.words).buttonStyle(.bordered) } else {

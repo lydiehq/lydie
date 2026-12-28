@@ -93,6 +93,9 @@ What no recording shows: `./verify.sh --host`. Each is a launch argument (`Harne
   no `lydie-hosted-*` file of hers in Library, no `account-attachments/<Ann>`, no response for the image's address
   in `Caches/plume-images`, no title of hers in `widget.json`, no workspace of hers in `destinations.json`, and no
   session but Ben's in the secrets.
+- `-comments`: a page's text and its sheet of comments tell each other what they must: a comment is marked where its
+  quote is, a tap opens its thread, the sheet says which passage is gone, "Comment" begins one about what is selected,
+  and the Undo of a deleted one works after the sheet has closed.
 - `-kill`, driven by `verify.ts`, for the rule under "The page's text". Fifteen times a title, a property and words in
   the text are typed in turn, the app is left (Settings opens) and ended 0, 50, 100, 250 or 500 ms later: every value
   typed before it was left must be there. At 0 ms the last one may be missing, never an older one. Then thirty times
@@ -112,6 +115,20 @@ What no recording shows: `./verify.sh --host`. Each is a launch argument (`Harne
 By hand, on a phone: Japanese and Chinese input and autocorrection while someone else types on the page, and
 VoiceOver's order through a page with images and tables, and whether an image flickers when it scrolls back. `Resources/PrivacyInfo.xcprivacy` names one reason, file
 timestamps (C617.1), for `Files.swift` and SQLite's `stat`; compare its data types with the App Store answers.
+
+## Known
+
+- Taking up a page in Home while the app is slow to begin the drag: the page that was pressed is the one that moves,
+  but the picture under the finger can be of the row the finger has reached. SwiftUI makes it from the row it asked
+  last. A picture of our own (`onDrag(_:preview:)`) made the first drag after a start fail.
+- A collection's table drops about one frame in five when it is flung through 2,000 rows (6,000 points a second, a
+  release build in the simulator); slow scrolling drops 1 in 50. The time goes into SwiftUI making rows. To keep and
+  reuse them, `CollectionTable` would have to be a `UICollectionView`.
+- Links inside a table's cells are not elements of their own for VoiceOver: "Open link" is an action once the caret is
+  in one.
+- The app's modules are in Swift 5's language mode, so the compiler does not check for data races. Swift 6 mode would
+  take the callbacks of `Core` and `Network`, which cross threads behind a lock, made `Sendable`, and PlumeKit's
+  delegate methods, which UIKit calls on the main thread without saying so, isolated to it.
 
 ## Threads
 

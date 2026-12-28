@@ -26,7 +26,7 @@ expand() {
   sed -e "s|\$(PRODUCT_BUNDLE_IDENTIFIER)|$ID|; s|\$(EXECUTABLE_NAME)|Lydie|; s|\$(PRODUCT_NAME)|Lydie|; s|\$(LYDIE_NAME)|Lydie|; s|\$(LYDIE_SCHEME)|lydie|" \
     -e "s|\$(PRODUCT_BUNDLE_PACKAGE_TYPE)|APPL|; s|\$(DEVELOPMENT_LANGUAGE)|en|; s|\$(LYDIE_ID)|$ID|; s|\$(LYDIE_APS)|development|" \
     -e "s|\$(MARKETING_VERSION)|$(setting MARKETING_VERSION)|; s|\$(CURRENT_PROJECT_VERSION)|$(setting CURRENT_PROJECT_VERSION)|" \
-    -e "s|\$(LYDIE_API_URL)|$API|; s|\$(LYDIE_WEB_URL)|$API|" "$1"
+    -e "s|\$(LYDIE_API_URL)|$API|; s|\$(LYDIE_WEB_URL)|$API|; s|\$(LYDIE_UPDATE_URL)||" "$1"
 }
 setting() { sed -n "s/^ *$1: \"\(.*\)\"$/\1/p" project.yml; }
 # A simulator reads what the app may do from the binary, not from its signature.
@@ -73,7 +73,7 @@ rm -f "$DATA/Documents/selftest.json"
 [ -n "$JIT" ] || export SIMCTL_CHILD_JSC_useJIT=false
 xcrun simctl launch "$SIM" $ID "$@" >/dev/null
 case " $* " in
-  *" -selftest "* | *" -measure "* | *" -conformance "* | *" -migration "* | *" -wiring "*)
+  *" -selftest "* | *" -measure "* | *" -speed "* | *" -conformance "* | *" -migration "* | *" -wiring "*)
     for _ in $(seq 1 600); do [ -f "$DATA/Documents/selftest.json" ] && break; sleep 0.5; done
     cat "$DATA/Documents/selftest.json"
     ;;

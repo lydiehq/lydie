@@ -107,6 +107,69 @@ enum SafetyTests {
         URLCache(memoryCapacity: 0, diskCapacity: 100 << 20, directory: .cachesDirectory.appending(path: "plume-images")).cachedResponse(for: URLRequest(url: address)) != nil
     }
 
+    // MARK: -comments <address of packages/host/test/account-server.ts>
+
+    // The page's text and its sheet of comments, which are two screens.
+    static func comments(_ server: String, show: (AppModel) -> Void) async {
+        var checks: Checks = []
+        func check(_ name: String, _ ok: Bool, _ detail: @autoclosure () -> String) { checks.append((name, ok ? nil : detail())) }
+        let root = URL.temporaryDirectory.appending(path: "comments-\(UUID().uuidString)")
+        do {
+            let app = AppModel(core: Core(script: Scripts.bench, folders: try Folders.inside(root), secrets: MemorySecrets()), setup: .init(apiUrl: server, isDevelopment: true))
+            show(app)
+            _ = await wait { app.workspace?.kind == .open }
+            try await signIn(app, as: "ann@example.com")
+            let page = try await app.core.call("firstHosted", ["title": "Discussed"], as: Account.self).page
+            _ = await wait { app.workspace?.kind == .open && app.workspace?.hosted == true }
+            app.shell.path = [.page(id: page, isNew: false)]
+            _ = await wait { text()?.text.contains("Under the image") == true }
+            guard let shown = PageText.shown(page) else { throw CoreError(message: "the page has no text") }
+            func marks() -> [String] { shown.editor.blocks.flatMap(\.decorations).filter { $0.group == "comments" }.map(\.id) }
+
+            struct Made: Decodable { let here: String, gone: String }
+            let made = try await app.core.call("commentOn", ["page": page, "here": "Under the", "gone": "no such passage"], as: Made.self)
+            let isMarked = await wait { marks() == [made.here] }
+            check("a comment is marked in the text", isMarked, "\(marks())")
+            check("how many there are is said over it", shown.state.comments == 2, "\(shown.state.comments)")
+            check("this person may comment", shown.editor.onComment != nil, "there is no such item in the menu")
+
+            shown.editor.onOpenComment?(made.here)
+            check("a tap opens its thread", app.shell.sheets == [.comments(page: page, thread: made.here)], "\(app.shell.sheets)")
+            var sheet: Opened<Comments>? = Opened<Comments>(app, open: .object(["page": .string(page), "thread": .string(made.here)]))
+            let isTold = await wait { sheet?.state?.threads.first { $0.id == made.gone }?.passageGone == true }
+            check("the sheet says that a passage is gone", isTold, "\(String(describing: sheet?.state?.threads))")
+            check("and not of the other", sheet?.state?.threads.first { $0.id == made.here }?.passageGone == false, "it does")
+
+            var undo: (() -> Void)?
+            sheet?.perform = { [weak sheet] effect in
+                if case .deleted(let deleted) = effect, let sheet { let held = sheet.holding; undo = { held(.undoDelete(.init(comment: deleted.comment))) } }
+            }
+            _ = await wait { sheet?.state?.threads.first { $0.id == made.here }?.canDelete == true }
+            sheet?.dispatch(.deleteComment(.init(comment: made.here)))
+            let isDeleted = await wait { marks().isEmpty && undo != nil }
+            check("a deleted one is no longer marked", isDeleted, "\(marks())")
+            app.shell.sheets = []
+            sheet = nil
+            try await Task.sleep(for: .milliseconds(500))
+            undo?()
+            undo = nil
+            let isBack = await wait { marks() == [made.here] }
+            check("its Undo works after the sheet has closed", isBack, "\(marks())")
+
+            try await Task.sleep(for: .milliseconds(500))
+            shown.editor.textView.selectedRange = NSRange(location: (shown.editor.textView.text as NSString).range(of: "image").location, length: 5)
+            try await Task.sleep(for: .milliseconds(200))
+            if let quote = shown.editor.engine.quote() { shown.editor.onComment?(quote) }
+            check("a new one opens the sheet", app.shell.sheets == [.comments(page: page, thread: nil)], "\(app.shell.sheets)")
+            let new = Opened<Comments>(app, open: .object(["page": .string(page)]))
+            let isDraft = await wait { new.state?.passage == "image" }
+            check("about what was selected", isDraft, new.state?.passage ?? "no passage")
+            await app.core.stop()
+        } catch { check("the test ran to its end", false, "\(error)") }
+        try? FileManager.default.removeItem(at: root)
+        HostTests.finish(checks)
+    }
+
     // MARK: -kill write <folder>, then -kill read <folder> <ms it had after the app was left>
 
     private struct Typed: Codable { let kind: String, value: String, at: Double }

@@ -1,12 +1,17 @@
 // The text of each page that is open. Its view is Swift's (Screens/Page/PageText.swift): this asks it by the
 // text's number (`native("text.…")`), and it answers until it is told to close, also when its screen is gone.
+import type { ThreadAnchor } from "@lydie/contract";
 import { indexCollections, UNTITLED } from "@lydie/contract/screens";
 import { addPhotos, bodyLine, openText, photoName, PHOTOS_ON, photosOf } from "@lydie/host";
-import type { Core, Leaving, PhotoSource } from "@lydie/host";
+import type { Core, Leaving, Passages, PhotoSource } from "@lydie/host";
 import {
   BLOCK_ACTIONS,
+  commentDecorations,
   filterSlashItems,
+  followPassages,
   insertSections,
+  pageThreads,
+  threadAccess,
   TURN_INTO,
   whereLinkGoes,
   wikiLinkTo,
@@ -33,6 +38,9 @@ export type TextState = {
   // The pages in the page, under its text.
   pages: { id: string; title: string; icon: string | null; collection: boolean }[];
   takesPhotos: boolean;
+  // How many are open.
+  comments: number;
+  canComment: boolean;
 };
 
 type Open = {
@@ -44,6 +52,10 @@ type Open = {
   failed?(replica: number, message: string): void;
   retry?(): void;
   words?(): string;
+  // "Comment" was chosen for this passage; the sheet opens next.
+  draft?(quote: ThreadAnchor): void;
+  unplaced?(threads: string[]): void;
+  edited?(passages: Record<string, ThreadAnchor>): void;
 };
 
 const texts = new Map<number, Open>();
@@ -58,6 +70,8 @@ const NOTHING: TextState = {
   unsent: false,
   pages: [],
   takesPhotos: false,
+  comments: 0,
+  canComment: false,
 };
 
 function teller(text: number) {
@@ -104,11 +118,16 @@ function openLocal(text: number, core: Core, page: string): Open {
   return { page, core, leaves: local.leaves, changed: local.changed };
 }
 
-function openHosted(text: number, core: Core, page: string): Open {
+function openHosted(text: number, core: Core, page: string, passages: Passages): Open {
   const { body, leaves } = openText(core.hosted!, page);
   const tell = teller(text);
   const children = core.live.get(queries.children(core.workspaceId, page));
   const databases = core.live.get(queries.databases(core.workspaceId));
+  const threads = core.live.get(queries.threads(page));
+  const access = core.live.get(queries.myAccess(page));
+  const document = core.live.get(queries.getDoc(page, { includeBody: false }));
+  const sheet = passages.of(page);
+  let marked = "[]";
   let attached: { view: AttachedView; replica: number } | null = null;
   let isAttaching = false;
 
@@ -140,6 +159,14 @@ function openHosted(text: number, core: Core, page: string): Open {
       attached = null;
       view.detach().catch((error: unknown) => console.warn("Closing the editor", error));
     }
+    const comments = pageThreads(threads.getSnapshot().data);
+    const decorations = commentDecorations(comments, sheet.getSnapshot().current);
+    if (JSON.stringify(decorations) !== marked) {
+      marked = JSON.stringify(decorations);
+      native("text.comments", { text, decorations }).catch(warn);
+    }
+    const found = document.getSnapshot().data[0]?.document;
+    const level = access.getSnapshot();
     const collections = indexCollections(databases.getSnapshot().data);
     tell({
       shown,
@@ -155,9 +182,19 @@ function openHosted(text: number, core: Core, page: string): Open {
         collection: collections.has(id),
       })),
       takesPhotos: PHOTOS_ON && photosOf(core) !== null,
+      comments: comments.open.length,
+      canComment:
+        !!found &&
+        !found.deletedAt &&
+        !level.isLoading &&
+        threadAccess(level.data[0]?.level).comment,
     });
   }
   const offs = [
+    threads.subscribe(follow),
+    access.subscribe(follow),
+    document.subscribe(follow),
+    sheet.subscribe(follow),
     body.status.subscribe(follow),
     children.subscribe(follow),
     databases.subscribe(follow),
@@ -181,14 +218,23 @@ function openHosted(text: number, core: Core, page: string): Open {
     },
     retry: () => body.retry(),
     words: () => body.text(),
+    draft: (draft) => sheet.set({ draft }),
+    unplaced: (unplaced) => sheet.set({ unplaced }),
+    edited(changed) {
+      const all = Object.entries(changed).map(([id, anchor]) => ({ id, ...anchor }));
+      followPassages(core, pageThreads(threads.getSnapshot().data), all).catch(warn);
+    },
   };
 }
 
 const warn = (error: unknown) => console.warn("Storing a page's text", error);
 
-export function openPageText(text: number, core: Core, page: string) {
+export function openPageText(text: number, core: Core, page: string, passages: Passages) {
   try {
-    texts.set(text, core.hosted ? openHosted(text, core, page) : openLocal(text, core, page));
+    texts.set(
+      text,
+      core.hosted ? openHosted(text, core, page, passages) : openLocal(text, core, page),
+    );
   } catch (error) {
     teller(text)({ ...NOTHING, isLoading: false, line: "This page's text could not be opened." });
     // Its view is held until it is told to close.
@@ -253,6 +299,15 @@ export const textCalls = {
   },
   async textFailed({ text, replica, message }: { text: number; replica: number; message: string }) {
     texts.get(text)?.failed?.(replica, message);
+  },
+  async textDraft({ text, quote }: { text: number; quote: ThreadAnchor }) {
+    texts.get(text)?.draft?.(quote);
+  },
+  async textUnplaced(input: { text: number; threads: string[] }) {
+    texts.get(input.text)?.unplaced?.(input.threads);
+  },
+  async textPassages(input: { text: number; passages: Record<string, ThreadAnchor> }) {
+    texts.get(input.text)?.edited?.(input.passages);
   },
   async retryText({ text }: { text: number }) {
     texts.get(text)?.retry?.();

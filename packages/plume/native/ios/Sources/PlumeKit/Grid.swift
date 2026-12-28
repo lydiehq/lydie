@@ -437,6 +437,7 @@ final class CellEditorDelegate: NSObject, UITextViewDelegate {
         return editor.cellShouldChange(view, range, text)
     }
 
+    func textView(_: UITextView, editMenuForTextIn range: NSRange, suggestedActions: [UIMenuElement]) -> UIMenu? { editor.editMenu(range, suggestedActions) }
     func textViewDidChange(_ textView: UITextView) {
         guard let view = textView as? CellTextView, !view.key.isEmpty else { return }
         editor.cellDidChange(view)

@@ -14,6 +14,9 @@ struct TextState: Decodable, Equatable {
     var unsent = false
     var pages: [Inside] = []
     var takesPhotos = false
+    // Open ones, said over the text.
+    var comments = 0
+    var canComment = false
 }
 
 // Where the caret is, for the bar over the keyboard.
@@ -71,9 +74,17 @@ final class PageText {
     @ObservationIgnored var failed: ((String) -> Void)?
     @ObservationIgnored var addPhoto: ((Photos.Source) -> Void)?
     @ObservationIgnored var pasteImages: (([URL]) -> Void)?
+    // The sheet of comments, with this thread, or for a new one about what is selected.
+    @ObservationIgnored var openComments: ((_ thread: String?) -> Void)?
     @ObservationIgnored let core: Core
     @ObservationIgnored let number: Int
     @ObservationIgnored private var typeahead: Typeahead?
+    // The commented passages as the core knows them, and those that are not in the text.
+    @ObservationIgnored private var comments: [[String: Any]] = []
+    @ObservationIgnored private var unplaced: [String]?
+    // The blocks this person has written in since the passages there were last told of.
+    @ObservationIgnored private var written: Set<String> = []
+    @ObservationIgnored private var writtenTimer: Timer?
     @ObservationIgnored private var isDirty = false
     @ObservationIgnored private var dirtySince = 0.0
     @ObservationIgnored private var timer: Timer?
@@ -85,6 +96,9 @@ final class PageText {
 
     private static var open: [Int: PageText] = [:]
     private static var last = 0
+    #if DEBUG || HARNESS
+    static func shown(_ page: String) -> PageText? { open.values.first { $0.page == page } }
+    #endif
 
     // A page's text for as long as this is held.
     @MainActor final class Open {
@@ -126,6 +140,11 @@ final class PageText {
         state = next
         editor.isEditable = next.editable
         editor.onPasteImages = next.takesPhotos ? { [weak self] in self?.pasteImages?($0) } : nil
+        editor.onComment = !next.canComment ? nil : { [weak self] quote in
+            guard let self, let data = try? JSONSerialization.data(withJSONObject: quote.any), let draft = try? JSONDecoder().decode(JSONValue.self, from: data) else { return }
+            send("textDraft", ["quote": draft])
+            openComments?(nil)
+        }
         editor.placeholder = next.isLoading || next.editable ? Self.placeholder : nil
         editor.accessory = next.editable ? surface.bar : nil
         if !next.shown, !next.isLoading, hasBeenUsed { empty() }
@@ -144,6 +163,7 @@ final class PageText {
         editor.textView.backgroundColor = .clear
         editor.onChange = { [weak self] in self?.follow() }
         editor.onDocumentChange = { [weak self] in self?.changed() }
+        editor.onOpenComment = { [weak self] in self?.openComments?($0) }
         editor.onScroll = { [weak self] _ in self?.scrolled() }
         editor.onOpenLink = { [weak self] type, attrs in
             guard let self, let json = try? JSONSerialization.data(withJSONObject: attrs.mapValues(\.any)), let value = try? JSONDecoder().decode(JSONValue.self, from: json)
@@ -254,7 +274,8 @@ final class PageText {
     // A page on this phone tells what was typed a moment after; of a hosted one the core heard each letter.
     // Somebody who types on without a pause is not waited for longer than a second.
     private func changed() {
-        guard editor.isEditable, !isHosted else { return }
+        guard editor.isEditable else { return }
+        if isHosted { return follow(edit: editor.selection?.head.block) }
         let now = CACurrentMediaTime()
         if !isDirty { dirtySince = now }
         isDirty = true
@@ -264,6 +285,27 @@ final class PageText {
     private func report() {
         guard let changes = changes() else { return }
         send("textChanged", ["changes": .string(changes)])
+    }
+    // The text of a commented passage was edited: its comment is kept on it.
+    private func follow(edit block: String?) {
+        guard !comments.isEmpty, let block else { return }
+        written.insert(block)
+        writtenTimer?.invalidate()
+        writtenTimer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: false) { [weak self] _ in MainActor.assumeIsolated { self?.tellPassages() } }
+    }
+    private func tellPassages() {
+        let passages = editor.commented(in: written).mapValues(\.any)
+        written = []
+        guard !passages.isEmpty, let json = try? JSONSerialization.data(withJSONObject: passages), let told = try? JSONDecoder().decode(JSONValue.self, from: json) else { return }
+        send("textPassages", ["passages": told])
+    }
+    // Marks the commented passages, once there is a text to find them in.
+    private func placeComments() {
+        guard replicas.values.contains(where: { $0 === editor }) else { return }
+        let missing = editor.decorate(group: "comments", comments)
+        guard missing != unplaced else { return }
+        unplaced = missing
+        send("textUnplaced", ["threads": .array(missing.map(JSONValue.string))])
     }
     // The app may be on its way to the background, where it has little time.
     static func reportAll() { open.values.forEach { $0.report() } }
@@ -282,7 +324,7 @@ final class PageText {
     }
 
     static func provide(to core: Core) {
-        for name in ["load", "flush", "document", "close", "yjs", "embed"] {
+        for name in ["load", "flush", "document", "close", "yjs", "embed", "comments"] {
             core.provide("text.\(name)") { json in try await answer(name, json) }
         }
     }
@@ -305,6 +347,10 @@ final class PageText {
         case "document": return editor.engine.document() ?? NSNull()
         // Photos that are stored now. False: the page no longer takes them.
         case "embed": return editor.isEditable && editor.command("insertEmbeds", args: ["targets": input["targets"] ?? []])
+        case "comments":
+            comments = input["decorations"] as? [[String: Any]] ?? []
+            placeComments()
+            return NSNull()
         case "close":
             core.listen("text \(number)", nil)
             core.listen("text \(number) error", nil)
@@ -326,11 +372,18 @@ final class PageText {
                 self?.send("textReceived", ["replica": .number(Double(replica)), "answer": answer])
             }
             defer { Engines.prepare(isHosted: true) }
-            return try editor.openShared(input["config"] as? [String: Any] ?? [:]).json
+            let opened = try editor.openShared(input["config"] as? [String: Any] ?? [:]).json
+            unplaced = nil
+            placeComments()
+            return opened
         }
         guard let editor = replicas[replica] else { throw CoreError(message: "no replica \(replica) is open") }
         switch call {
-        case "applyUpdates": return try editor.shared(call, String(decoding: JSONSerialization.data(withJSONObject: input["updates"] ?? []), as: UTF8.self)).json
+        case "applyUpdates":
+            let answer = try editor.shared(call, String(decoding: JSONSerialization.data(withJSONObject: input["updates"] ?? []), as: UTF8.self)).json
+            // The text of one may just have come.
+            if unplaced?.isEmpty == false { placeComments() }
+            return answer
         case "applyAwareness": return try editor.shared(call, input["update"] as? String).json
         case "tick": return try editor.shared(call).json
         case "stateVector": return try editor.engine.stateVector()

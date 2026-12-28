@@ -29,15 +29,35 @@ const WRITER = [
   "SELECT powersync_update_hooks('install')",
 ];
 
+// For the measures (packages/host/test/speed): each statement, with the milliseconds until its answer.
+export type Heard = (statement: {
+  sql: string;
+  parameters: readonly unknown[];
+  writes: boolean;
+  rows: number;
+  ms: number;
+}) => void;
+
 class Connection extends LockContext {
-  constructor(readonly id: number) {
+  constructor(
+    readonly id: number,
+    private readonly writes: boolean,
+    private readonly heard?: Heard,
+  ) {
     super();
   }
-  static async open(path: string, readOnly: boolean) {
-    return new Connection(await ask<number>((call) => host.sqlOpen(call, path, readOnly)));
+  static async open(path: string, readOnly: boolean, heard?: Heard) {
+    const id = await ask<number>((call) => host.sqlOpen(call, path, readOnly));
+    return new Connection(id, !readOnly, heard);
   }
-  private run(sql: string, parameters: unknown[] = []) {
-    return ask<SqlAnswer>((call) => host.sqlRun(call, this.id, sql, parameters as SqlValue[]));
+  private async run(sql: string, parameters: unknown[] = []) {
+    const { heard, writes } = this;
+    const start = heard ? performance.now() : 0;
+    const answer = await ask<SqlAnswer>((call) =>
+      host.sqlRun(call, this.id, sql, parameters as SqlValue[]),
+    );
+    heard?.({ sql, parameters, writes, rows: answer.rows.length, ms: performance.now() - start });
+    return answer;
   }
   override async execute<T>(sql: string, parameters?: unknown[]): Promise<QueryResult<T>> {
     const { rows, changes, lastId } = await this.run(sql, parameters);
@@ -105,17 +125,20 @@ export class HostAdapter extends DBAdapter {
     writer: Semaphore<Connection>;
     readers: Semaphore<Connection>;
   }>;
-  constructor(readonly name: string) {
+  constructor(
+    readonly name: string,
+    private readonly heard?: Heard,
+  ) {
     super();
     this.pools = this.open();
     this.pools.catch(() => {});
   }
   private async open() {
-    const writer = await Connection.open(this.name, false);
+    const writer = await Connection.open(this.name, false, this.heard);
     for (const sql of [...EVERY, ...WRITER]) await writer.execute(sql);
     const readers = await Promise.all(
       Array.from({ length: READERS }, async () => {
-        const reader = await Connection.open(this.name, true);
+        const reader = await Connection.open(this.name, true, this.heard);
         for (const sql of EVERY) await reader.execute(sql);
         return reader;
       }),
@@ -194,8 +217,8 @@ class HostSync extends AbstractStreamingSyncImplementation {
 }
 
 export class HostDatabase extends BasePowerSyncDatabase {
-  constructor(path: string, schema: Schema) {
-    super({ schema, database: { opened: new HostAdapter(path) } } as never);
+  constructor(path: string, schema: Schema, heard?: Heard) {
+    super({ schema, database: { opened: new HostAdapter(path, heard) } } as never);
   }
   override get sdkName() {
     return "lydie/ios";

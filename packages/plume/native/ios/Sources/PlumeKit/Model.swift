@@ -404,10 +404,13 @@ public struct Update {
     public let ruled: String?
     // Where the marked text of a composition is now.
     public let composing: (block: String, from: Int, to: Int)?
+    // Decorations by a quote whose text is not in the page, by their ids.
+    public let unplaced: [String]
 
     init(_ object: Object) {
         requests = (object["requests"] as? [Object] ?? []).map(Request.init)
         ruled = object["ruled"] as? String
+        unplaced = object["unplaced"] as? [String] ?? []
         composing = (object["composing"] as? Object).flatMap { range in
             guard let block = range["block"] as? String, let from = range["from"] as? Int, let to = range["to"] as? Int else { return nil }
             return (block, from, to)
