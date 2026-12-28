@@ -41,3 +41,18 @@ in tests only. `scripts/check-boundaries.ts` is authoritative and runs in CI.
 
 `bun --filter=@lydie/host run test`, on the store's Node driver. `test:live` needs a hosted server.
 `test/capture-kill.test.ts` kills a real process between saving a shared item and removing it.
+
+## Speed
+
+`bun run speed` (`test/speed`) does what a person does, through the drivers, the store and sync, over SQLite in
+the same process and without compiled JavaScript, as on the phone. `--size small|daily|large` (200, 5,000 and
+50,000 pages; the last through `scripts/heavy.sh`), `--check` fails over a budget (`budgets.ts`; nightly.yml runs
+it), `--plans` lists what SQLite reads from end to end or sorts, `--show 'set a value'` what a measure spends its
+time on, `--jit` measures as in a browser. The workspaces are made once and kept in `~/Library/Caches/lydie-speed`.
+
+- Times are this thread's processor time, told by the pace of an M3 (`measure.ts`). `PHONE` in `budgets.ts` is an
+  estimate until the same measures have run on a device. SQL counts as the core's here; on the phone it has threads
+  of its own.
+- A budget is what a person needs. Code that misses one goes in `KNOWN` with its reason, and leaves it when it is
+  fixed: the check fails on an entry that is within its budget.
+- A new screen or query gets a line in `walk.ts`.

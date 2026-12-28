@@ -65,7 +65,8 @@ export type AssignedToMe = {
 };
 
 // The rows of collections that name the person in a person property. Not when or by whom they were
-// put there: nothing stored says that.
+// put there: nothing stored says that. CROSS JOIN: from the properties to their rows, where SQLite
+// would go through every page.
 export function assignedTo(workspaceId: string, userId: string): StoreQuery<AssignedToMe> {
   return {
     name: "assignedTo",
@@ -73,7 +74,7 @@ export function assignedTo(workspaceId: string, userId: string): StoreQuery<Assi
                  d.updated_at, d.updated_by
           FROM database_properties p
           JOIN databases b ON b.id = p.database_id AND b.deleted_at IS NULL
-          JOIN doc_props d ON d.parent_id = p.database_id
+          CROSS JOIN doc_props d ON d.parent_id = p.database_id
           WHERE p.workspace_id = ? AND p.type = 'person' AND p.deleted_at IS NULL
             AND d.deleted_at IS NULL
             AND EXISTS (SELECT 1 FROM json_each(

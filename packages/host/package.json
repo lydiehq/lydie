@@ -22,6 +22,7 @@
   "scripts": {
     "test": "bun test --timeout 30000 ./src ./test",
     "test:live": "bun test --timeout 120000 ./test/hosted.live.ts ./test/hosted-body.live.ts",
+    "speed": "bun test/speed/run.ts",
     "build:plume": "bun build src/engine/plume.ts src/engine/plume-hosted.ts --format=iife --target=browser --minify --outdir=dist",
     "typecheck": "bun check --no-script && bun check --no-script -p tsconfig.portable.json"
   },

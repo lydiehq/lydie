@@ -152,7 +152,7 @@ function docsRead(tx: LockContext): DocsRead {
            UNION ALL
            SELECT d.id FROM documents d JOIN sub ON d.parent_id = sub.id
          )
-         SELECT ${documentColumns("d")} FROM sub JOIN documents d ON d.id = sub.id`,
+         SELECT ${documentColumns("d")} FROM sub CROSS JOIN documents d ON d.id = sub.id`,
         [id],
       );
       return rows.map(toDocument);
@@ -261,11 +261,12 @@ function docsRead(tx: LockContext): DocsRead {
       return (await tx.getAll<Row>(q.sql, [...q.parameters])).map(toDocument);
     },
     async trashed(workspaceId, options) {
-      // The roots first (limited), then what was deleted together with each, in one statement.
+      // The roots first (limited; doc_props has an index of the trash), then what was deleted together
+      // with each, in one statement. CROSS JOIN: from these few, not through every document.
       const rows = await tx.getAll<Row>(
         `WITH RECURSIVE roots AS (
-           SELECT d.id, d.deleted_at FROM documents d
-           LEFT JOIN documents p ON p.id = d.parent_id
+           SELECT d.id, d.deleted_at FROM doc_props d
+           LEFT JOIN doc_props p ON p.id = d.parent_id
            WHERE d.workspace_id = ? AND d.deleted_at IS NOT NULL
              AND (p.id IS NULL OR p.deleted_at IS NOT d.deleted_at)
            ORDER BY d.deleted_at DESC, d.id
@@ -273,14 +274,14 @@ function docsRead(tx: LockContext): DocsRead {
          ),
          sub(root, id, at) AS (
            SELECT r.id, c.id, r.deleted_at FROM roots r
-           JOIN documents c ON c.parent_id = r.id AND c.deleted_at = r.deleted_at
+           CROSS JOIN documents c ON c.parent_id = r.id AND c.deleted_at = r.deleted_at
            UNION ALL
            SELECT sub.root, d.id, sub.at FROM sub
-           JOIN documents d ON d.parent_id = sub.id AND d.deleted_at = sub.at
+           CROSS JOIN documents d ON d.parent_id = sub.id AND d.deleted_at = sub.at
          ),
          counts AS (SELECT root, count(*) AS n FROM sub GROUP BY root)
          SELECT ${documentColumns("d")}, coalesce(c.n, 0) AS descendant_count
-         FROM roots r JOIN documents d ON d.id = r.id LEFT JOIN counts c ON c.root = r.id
+         FROM roots r CROSS JOIN documents d ON d.id = r.id LEFT JOIN counts c ON c.root = r.id
          ORDER BY d.deleted_at DESC, d.id`,
         [workspaceId, options?.limit ?? -1],
       );

@@ -139,9 +139,21 @@ export function createSchema(mode: StoreMode = "local") {
       },
       {
         ...shared,
-        // No index on deleted_at: SQLite would prefer it for every "deleted_at IS NULL" filter
-        // over the tree index. The trash view scans the workspace instead.
-        indexes: { tree: ["workspace_id", "parent_id", "sort_key"], parent: ["parent_id"] },
+        // No index that starts with deleted_at: SQLite would prefer it for every "deleted_at IS NULL"
+        // filter over the tree index. What follows the sort key is what a level is filtered by, and
+        // what follows the parent is for counting children: read from the index, not from each
+        // row's JSON.
+        indexes: {
+          tree: [
+            "workspace_id",
+            "parent_id",
+            "sort_key",
+            "deleted_at",
+            "teamspace_id",
+            "private_owner_id",
+          ],
+          parent: ["parent_id", "deleted_at"],
+        },
       },
     ),
     links: new Table(

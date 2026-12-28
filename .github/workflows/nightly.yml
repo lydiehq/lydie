@@ -150,6 +150,49 @@ jobs:
           if-no-files-found: ignore
           retention-days: 30
 
+  speed:
+    name: Speed of the core (${{ matrix.size }})
+    strategy:
+      fail-fast: false
+      matrix:
+        size: [daily, large]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: bun-${{ runner.os }}-
+
+      - run: bun install --frozen-lockfile
+
+      # Without compiled JavaScript, as on the phone. Times are told by the pace of the machine it runs on.
+      - name: Measure against the budgets
+        working-directory: packages/host
+        run: |
+          set -o pipefail
+          bun run speed --size ${{ matrix.size }} --check --plans --json speed.json 2>&1 | tee speed.log
+
+      - name: Keep the table
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: speed-${{ matrix.size }}
+          path: |
+            packages/host/speed.json
+            packages/host/speed.log
+          if-no-files-found: ignore
+          retention-days: 30
+
   mutants-rust:
     name: Mutants (Rust, ${{ matrix.shard }} of 8)
     strategy:
