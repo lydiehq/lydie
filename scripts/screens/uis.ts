@@ -13,6 +13,7 @@ export type Ui = {
 };
 
 const PHONE = "apps/mobile/src";
+const IOS = "apps/ios/Sources/LydieApp";
 const collection = (...parts: string[]) =>
   parts.map((part) => `${PHONE}/components/collection/Collection${part}.tsx`);
 
@@ -88,12 +89,21 @@ export const uis: readonly Ui[] = [
   {
     name: "iOS (SwiftUI)",
     language: "swift",
-    root: "apps/ios/Sources/LydieApp/Screens",
-    screens: { collection: ["apps/ios/Sources/LydieApp/Screens"] },
+    root: IOS,
+    screens: {
+      collection: [`${IOS}/Screens/Collection`],
+      home: [`${IOS}/Screens/Home`],
+      pageMenu: [`${IOS}/Shell/RowMenus.swift`],
+      search: [`${IOS}/Screens/Search`],
+    },
     except: {
       collection: {
-        setColumns:
-          "It takes every column and State does not say which are hidden: hiding one would show those again.",
+        openView: "The sheet of views does it (collectionViews), which is not built yet.",
+        setFilter: "The sheet of view options does it (viewOptions), which is not built yet.",
+        setSorts: "The sheet of view options does it (viewOptions), which is not built yet.",
+        setGrouping: "The sheet of view options does it (viewOptions), which is not built yet.",
+        setColumns: "The sheet of view options does it (viewOptions), which is not built yet.",
+        moveCard: "The sheet for moving a card does it (moveCard), which is not built yet.",
       },
     },
   },

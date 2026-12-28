@@ -59,6 +59,7 @@ bun run dev:web        # web app on http://localhost:3000
 bun run dev:desktop    # Electron app
 bun run bench          # seeds 10k notes, a 5k-row database and a 2k-block document; runs the store
                        # budgets and prints one line per measurement (median, p95, budget, ok/OVER)
+bun run design         # the native apps' page icons and cover colours, from the web's artwork
 bun run bench:markdown # @lydie/markdown parse/save timings (seed document, help vault if downloaded)
 bun run seed --out <file.sqlite>   # the same seeded database, for manual testing
 bun run seed:demo --out <folder>   # a realistic workspace (someone's notes, journal, projects,

@@ -7,18 +7,18 @@ done. –: the app does not use the screen's driver.
 
 | Screen | Phone (React Native) | iOS (SwiftUI) | Web |
 | --- | --- | --- | --- |
-| collection | all | 32 of 34 | – |
+| collection | all | 27 of 34 | – |
 | collectionViews | all | – | – |
 | viewOptions | all | – | – |
 | moveCard | all | – | – |
-| home | all | – | – |
-| pageMenu | all | – | – |
+| home | all | 20 of 21 | – |
+| pageMenu | all | 13 of 15 | – |
 | pageHead | all | – | – |
 | pageProperties | all | – | – |
 | editProperty | all | – | – |
 | movePage | all | – | – |
 | trash | all | – | – |
-| search | all | – | – |
+| search | all | 8 of 9 | – |
 | inbox | all | – | – |
 | comments | all | – | – |
 | workspaces | all | – | – |
@@ -30,14 +30,14 @@ done. –: the app does not use the screen's driver.
 
 |  |  | Phone (React Native) | iOS (SwiftUI) | Web |
 | --- | --- | --- | --- | --- |
-| Action | `openView` | ✓ | ✓ |  |
+| Action | `openView` | ✓ | no (1) |  |
 | Action | `showViews` | ✓ | ✓ |  |
 | Action | `showOptions` | ✓ | ✓ |  |
 | Action | `search` | ✓ | ✓ |  |
-| Action | `setFilter` | in viewOptions | ✓ |  |
-| Action | `setSorts` | in viewOptions | ✓ |  |
-| Action | `setGrouping` | in viewOptions | ✓ |  |
-| Action | `setColumns` | in viewOptions | no (1) |  |
+| Action | `setFilter` | in viewOptions | no (2) |  |
+| Action | `setSorts` | in viewOptions | no (2) |  |
+| Action | `setGrouping` | in viewOptions | no (2) |  |
+| Action | `setColumns` | in viewOptions | no (2) |  |
 | Action | `resetView` | ✓ | ✓ |  |
 | Action | `saveView` | in viewOptions | ✓ |  |
 | Action | `showItems` | ✓ | ✓ |  |
@@ -50,7 +50,7 @@ done. –: the app does not use the screen's driver.
 | Action | `pressCell` | ✓ | ✓ |  |
 | Action | `newPage` | ✓ | ✓ |  |
 | Action | `dropCard` | ✓ | ✓ |  |
-| Action | `moveCard` | in moveCard | ✓ |  |
+| Action | `moveCard` | in moveCard | no (3) |  |
 | Action | `chooseColumn` | ✓ | ✓ |  |
 | Action | `showPeriod` | ✓ | ✓ |  |
 | Action | `pickDay` | ✓ | ✓ |  |
@@ -117,47 +117,47 @@ done. –: the app does not use the screen's driver.
 
 |  |  | Phone (React Native) | iOS (SwiftUI) | Web |
 | --- | --- | --- | --- | --- |
-| Action | `toggleSection` | ✓ |  |  |
-| Action | `togglePage` | ✓ |  |  |
-| Action | `showMore` | ✓ |  |  |
-| Action | `pressPage` | ✓ |  |  |
-| Action | `openPage` | ✓ |  |  |
-| Action | `newPage` | ✓ |  |  |
-| Action | `dropPage` | ✓ |  |  |
-| Action | `stepPage` | ✓ |  |  |
-| Action | `answer` | ✓ |  |  |
-| Action | `openNotice` | ✓ |  |  |
-| Action | `openInbox` | ✓ |  |  |
-| Action | `openTrash` | ✓ |  |  |
-| Action | `openWorkspaces` | ✓ |  |  |
-| Effect | `openPage` | ✓ |  |  |
-| Effect | `preparePage` | ✓ |  |  |
-| Effect | `openInbox` | ✓ |  |  |
-| Effect | `openTrash` | ✓ |  |  |
-| Effect | `openWorkspaces` | ✓ |  |  |
-| Effect | `confirm` | ✓ |  |  |
-| Effect | `toast` | ✓ |  |  |
-| Effect | `haptic` | ✓ |  |  |
+| Action | `toggleSection` | ✓ | ✓ |  |
+| Action | `togglePage` | ✓ | ✓ |  |
+| Action | `showMore` | ✓ | ✓ |  |
+| Action | `pressPage` | ✓ | ✓ |  |
+| Action | `openPage` | ✓ | ✓ |  |
+| Action | `newPage` | ✓ | ✓ |  |
+| Action | `dropPage` | ✓ | ✓ |  |
+| Action | `stepPage` | ✓ | ✓ |  |
+| Action | `answer` | ✓ | ✓ |  |
+| Action | `openNotice` | ✓ | ✓ |  |
+| Action | `openInbox` | ✓ | ✓ |  |
+| Action | `openTrash` | ✓ | ✓ |  |
+| Action | `openWorkspaces` | ✓ | ✓ |  |
+| Effect | `openPage` | ✓ | ✓ |  |
+| Effect | `preparePage` | ✓ | passes over |  |
+| Effect | `openInbox` | ✓ | ✓ |  |
+| Effect | `openTrash` | ✓ | ✓ |  |
+| Effect | `openWorkspaces` | ✓ | ✓ |  |
+| Effect | `confirm` | ✓ | ✓ |  |
+| Effect | `toast` | ✓ | ✓ |  |
+| Effect | `haptic` | ✓ | ✓ |  |
 
 ## pageMenu (version 1)
 
 |  |  | Phone (React Native) | iOS (SwiftUI) | Web |
 | --- | --- | --- | --- | --- |
-| Action | `choose` | ✓ |  |  |
-| Action | `rename` | ✓ |  |  |
-| Action | `answer` | ✓ |  |  |
-| Action | `undo` | ✓ |  |  |
-| Action | `goUp` | ✓ |  |  |
-| Effect | `openPage` | ✓ |  |  |
-| Effect | `goUp` | ✓ |  |  |
-| Effect | `movePage` | ✓ |  |  |
-| Effect | `askName` | ✓ |  |  |
-| Effect | `copy` | ✓ |  |  |
-| Effect | `done` | ✓ |  |  |
-| Effect | `trashed` | ✓ |  |  |
-| Effect | `confirm` | ✓ |  |  |
-| Effect | `toast` | ✓ |  |  |
-| Effect | `haptic` | ✓ |  |  |
+| Action | `choose` | ✓ | ✓ |  |
+| Action | `rename` | ✓ | ✓ |  |
+| Action | `answer` | ✓ | ✓ |  |
+| Action | `undo` | ✓ | ✓ |  |
+| Action | `goUp` | ✓ | **missing** |  |
+| Effect | `openPage` | ✓ | ✓ |  |
+| Effect | `goUp` | ✓ | ✓ |  |
+| Effect | `movePage` | ✓ | ✓ |  |
+| Effect | `askName` | ✓ | ✓ |  |
+| Effect | `copy` | ✓ | ✓ |  |
+| Effect | `done` | ✓ | passes over |  |
+| Effect | `trashed` | ✓ | ✓ |  |
+| Effect | `confirm` | ✓ | ✓ |  |
+| Effect | `toast` | ✓ | ✓ |  |
+| Effect | `haptic` | ✓ | ✓ |  |
 
 ## pageHead (version 1)
 
@@ -240,15 +240,15 @@ done. –: the app does not use the screen's driver.
 
 |  |  | Phone (React Native) | iOS (SwiftUI) | Web |
 | --- | --- | --- | --- | --- |
-| Action | `search` | ✓ |  |  |
-| Action | `pressPage` | ✓ |  |  |
-| Action | `openPage` | ✓ |  |  |
-| Action | `retry` | ✓ |  |  |
-| Action | `createPage` | ✓ |  |  |
-| Effect | `openPage` | ✓ |  |  |
-| Effect | `preparePage` | ✓ |  |  |
-| Effect | `toast` | ✓ |  |  |
-| Effect | `haptic` | ✓ |  |  |
+| Action | `search` | ✓ | ✓ |  |
+| Action | `pressPage` | ✓ | ✓ |  |
+| Action | `openPage` | ✓ | ✓ |  |
+| Action | `retry` | ✓ | ✓ |  |
+| Action | `createPage` | ✓ | ✓ |  |
+| Effect | `openPage` | ✓ | ✓ |  |
+| Effect | `preparePage` | ✓ | passes over |  |
+| Effect | `toast` | ✓ | ✓ |  |
+| Effect | `haptic` | ✓ | ✓ |  |
 
 ## inbox (version 1)
 
@@ -341,4 +341,6 @@ done. –: the app does not use the screen's driver.
 
 ## Why not
 
-1. It takes every column and State does not say which are hidden: hiding one would show those again.
+1. The sheet of views does it (collectionViews), which is not built yet.
+2. The sheet of view options does it (viewOptions), which is not built yet.
+3. The sheet for moving a card does it (moveCard), which is not built yet.

@@ -39,8 +39,9 @@ type Does = "does" | "passes over";
 
 const languages = {
   ts: {
-    // A UI has a screen when it opens its driver.
-    has: (text: string, screen: string) => new RegExp(`\\b${screen}Screen\\(`).test(text),
+    // A UI has a screen when it opens its driver, itself or through @lydie/host.
+    has: (text: string, screen: string) =>
+      new RegExp(`\\b(${screen}Screen|open${capital(screen)})\\(`).test(text),
     actions: (text: string) => all(text, /\btype: "(\w+)"/g),
     effects: (text: string) =>
       [...text.matchAll(/switch \(effect\.type\)/g)].flatMap((found) =>

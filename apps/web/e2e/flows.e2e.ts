@@ -794,6 +794,33 @@ describe("typing", () => {
     ]);
   });
 
+  test("a callout made closed is open while the caret is in it, and folding one never swallows the keys", async () => {
+    await createDoc(page, "Folding");
+    await until(
+      async () => await activeEditor(page).evaluate((el) => el.contains(document.activeElement)),
+      3000,
+      "editor focus",
+    );
+    const text = activeEditor(page).locator("[data-callout-content]");
+    await keys("> [!note]- inside");
+    await text.getByText("inside").waitFor();
+    // Its document says closed all the while; leaving it shows that.
+    expect(await outline()).toEqual(["callout(kind=note,fold=closed)", "  paragraph inside"]);
+    await keys("{Enter}{Enter}after");
+    await text.waitFor({ state: "hidden" });
+
+    await page.getByRole("button", { name: "Expand callout" }).click();
+    await text.getByText("inside").click();
+    await page.getByRole("button", { name: "Collapse callout" }).click();
+    await text.waitFor({ state: "hidden" });
+    await page.keyboard.type("kept ");
+    expect(await outline()).toEqual([
+      "callout(kind=note,fold=closed)",
+      "  paragraph inside",
+      "paragraph kept after",
+    ]);
+  });
+
   test.skipIf(browserType().name() !== "chromium")(
     "an input method's text goes in as it was committed, in a line and in a list item",
     async () => {
