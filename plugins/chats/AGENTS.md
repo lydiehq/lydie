@@ -19,7 +19,7 @@ can run. Keep what the entry imports small.
 ## May depend on
 
 `@lydie/plugin-api` only (plus `react`, `react/jsx-runtime` and files inside this plugin).
-`client/scripts/check-boundaries.ts` is authoritative and runs in CI.
+`scripts/check-boundaries.ts` is authoritative and runs in CI.
 
 ## Rules
 

@@ -14,7 +14,7 @@ Licence: AGPL-3.0-only.
 ## May depend on
 
 `@lydie/contract`, `@lydie/runtime`, `@lydie/markdown`, `@lydie/connectors-sdk`.
-`client/scripts/check-boundaries.ts` is authoritative and runs in CI. External: `zod` (tests only,
+`scripts/check-boundaries.ts` is authoritative and runs in CI. External: `zod` (tests only,
 for the fake connector's schemas).
 
 ## Rules

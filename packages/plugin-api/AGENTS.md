@@ -7,7 +7,7 @@ Licence: MIT.
 
 ## May depend on
 
-`@lydie/contract`, `@lydie/platform`, `@lydie/ui`, `@lydie/editor`. `client/scripts/check-boundaries.ts`
+`@lydie/contract`, `@lydie/platform`, `@lydie/ui`, `@lydie/editor`. `scripts/check-boundaries.ts`
 is authoritative and runs in CI.
 
 ## Rules
@@ -424,7 +424,7 @@ useImageUrl(src | null) → URL | null, loadImageUrl(backend.attachments, src, o
   // every image whose address comes from content (pages, properties, profiles, lookups): an
   // attachment (id, `attachment:<id>`, API URL) its file, data:/blob:/relative as is, a remote one
   // through the image proxy in a cloud workspace (null until signed), as is in a local one.
-  // client/scripts/image-sources.test.ts fails on code that draws an image without them
+  // scripts/image-sources.test.ts fails on code that draws an image without them
 pageCoverOf(properties) → { cover, position } | null, useCoverUrl(cover, docId) → URL | null (an
   http(s) URL through useImageUrl, else the attachment with that file name; null for a colour or
   gradient)

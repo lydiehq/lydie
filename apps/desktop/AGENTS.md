@@ -7,8 +7,8 @@ Stack: Electron 45, electron-vite 6, electron-builder 26, electron-updater 6, @p
 
 ## May depend on
 
-`@lydie/app`, `@lydie/platform`, `@lydie/store`, `@lydie/bridge-fs`, `@lydie/mcp-local` (the embedded
-MCP server), `@lydie/agents` (chats with agents). `client/scripts/check-boundaries.ts` is authoritative and runs in CI.
+`@lydie/app`, `@lydie/platform`, `@lydie/contract`, `@lydie/runtime`, `@lydie/store`, `@lydie/sync`, `@lydie/bridge-fs`, `@lydie/mcp-local` (the embedded
+MCP server), `@lydie/agents` (chats with agents). `scripts/check-boundaries.ts` is authoritative and runs in CI.
 
 ## Layout
 

@@ -8,7 +8,7 @@ Licence: MIT.
 
 ## May depend on
 
-Nothing internal. `client/scripts/check-boundaries.ts` is authoritative and runs in CI. External:
+Nothing internal. `scripts/check-boundaries.ts` is authoritative and runs in CI. External:
 micromark/mdast-util-* (parsing), `prosemirror-model`, `yaml`.
 
 ## Rules
@@ -92,7 +92,7 @@ unknown attributes (e.g. UniqueID) are ignored, unknown node types throw.
 ```bash
 bun --filter=@lydie/markdown run test          # unit + spec/OFM corpus + reconcile fuzz (~1.5 s)
 bun --filter=@lydie/markdown run fetch-corpus  # download the Obsidian help vault into .cache/
-bun --filter=@lydie/markdown run test:corpus   # help vault (skips with a message if absent, ~1 min)
+bun --filter=@lydie/markdown run test:corpus   # help vault (fails if it was not downloaded, ~1 min)
 bun scripts/fidelity-report.ts [--only=gfm] [--verbose] [--no-edits] [--vault-filter=en/]
 bun scripts/sweep.ts --max 20000               # is every shape of test/shapes.ts parsed in proportional time
 bun --filter=@lydie/markdown run bench         # parse/save/reconcile timings
@@ -175,4 +175,4 @@ bun --filter=@lydie/markdown run bench         # parse/save/reconcile timings
   line), so the second step needs the first step's blocks mapped through the edits and a rule for
   a block both changed.
 - Seed document (2,000 blocks, 205 KB): parse 77 → 46 ms, first (cold) parse 102 → 67 ms. Help vault:
-  parse all 13.0 → 9.0 s. `bun run bench` (package) or `bun run bench:markdown` (client root).
+  parse all 13.0 → 9.0 s. `bun run bench` (package) or `bun run bench:markdown` (repository root).

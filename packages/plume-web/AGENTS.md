@@ -41,6 +41,10 @@ Nothing of Lydie's, tests included.
 - `createEditor(element, { schema, doc?, preset, plugins?, history?, mac?, onRequest?, nodeViews?,
 props? })`: an `EditorView` with those plugins (and prosemirror-history unless `history:
 false`); `{ view, destroy, command, format }`.
+- `onTextClick(handler)` around every `handleClick` or `handleClickOn` that opens something or acts: a drag or a
+  Shift-click selects, and is no click (prosemirror-view 1.43 and later calls the handlers for a drag in a
+  read-only page too). `onButtonPress(button, act)` for a button in a node view: not when the press wandered off;
+  the selection stays, and does not matter.
 - `plainViews(schema, preset)`: plain DOM for nodes and marks without `toDOM` (Plume's schemas
   are headless), for tests, the demo and a first try. A folded container hides what its
   definition folds and shows a fold row whose button sends `unfold`; a foldable one has a

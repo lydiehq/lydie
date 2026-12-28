@@ -33,7 +33,7 @@ Licence: AGPL-3.0; the packages marked MIT below are MIT.
 | `plugins/*`                      | Built-in features.                                                                                         | `@lydie/plugin-api` only                                                   |
 | `apps/web`, `apps/desktop`       | Thin shells implementing `@lydie/platform`.                                                                | every package above except cli (mcp-local: desktop only), plus `plugins/*` |
 | `apps/clipper`                   | Web clipper browser extension: saves a page to an inbox (`inbox.capture`), cloud or folder.                | contract, markdown, editor, ui                                             |
-| `apps/ios`                       | The iPhone and iPad app: SwiftUI over the shared core in JavaScriptCore, and PlumeKit for the text.        | contract, runtime, store, markdown, sync, host, plume*                     |
+| `apps/ios`                       | The iPhone app: SwiftUI over the shared core in JavaScriptCore, and PlumeKit for the text.                 | contract, runtime, store, markdown, sync, host, plume*                     |
 
 The "May depend on" column is enforced by `scripts/check-boundaries.ts` (`bun run check:boundaries`),
 which is authoritative: change the table there first, then here.
@@ -50,7 +50,8 @@ which is authoritative: change the table there first, then here.
 
 ```bash
 bun install
-bun run check          # lint, format:check, typecheck, test, check:boundaries, check:private
+bun run check          # lint:types, format:check, typecheck, test, check:boundaries, check:private,
+                       # check:generated
 bun run format         # bun fmt; config is [fmt] in bunfig.toml (format:check to verify)
 bun run typecheck      # bun check in every package (use `bun check --no-script` at this root)
 bun run test           # bun test ./scripts, then every package's `test` script
@@ -59,7 +60,12 @@ bun run dev:web        # web app on http://localhost:3000
 bun run dev:desktop    # Electron app
 bun run bench          # seeds 10k notes, a 5k-row database and a 2k-block document; runs the store
                        # budgets and prints one line per measurement (median, p95, budget, ok/OVER)
-bun run design         # the native apps' page icons and cover colours, from the web's artwork
+bun run design         # the native apps' colours, sizes, page icons and covers, from the web's theme and
+                       # artwork (design:check: whether they are up to date)
+bun run screens        # the screens' Swift, Kotlin, JSON Schema, recordings and parity table, from the
+                       # contracts (packages/contract/src/screens/README.md); screens:fuzz plays them at random
+bun --filter=@lydie/host run speed   # what a person does, timed over the core against what a phone needs
+bun scripts/checks/commit-complete.ts <path>...   # before a commit by path: what it would leave behind
 bun run bench:markdown # @lydie/markdown parse/save timings (seed document, help vault if downloaded)
 bun run seed --out <file.sqlite>   # the same seeded database, for manual testing
 bun run seed:demo --out <folder>   # a realistic workspace (someone's notes, journal, projects,
@@ -77,7 +83,7 @@ bun e2e/dashboards-shots.ts        # in apps/web, with `bun run dev` running: se
 version used locally (`BUN_VERSION`; bump it with Bun). No secrets.
 
 - `checks`: `bun install --frozen-lockfile`, then format:check, typecheck, test,
-  check:boundaries, check:private (no tracked file names the hosted core or a real home folder;
+  check:boundaries, design:check, check:private (no tracked file names the hosted core or a real home folder;
   `scripts/check-private.ts`) and check:generated (`generate --check` in `@lydie/sdk`, and the
   screens' types),
   then lint and the lint rule tests (see "Lint").
@@ -88,7 +94,7 @@ version used locally (`BUN_VERSION`; bump it with Bun). No secrets.
   are allowed by path in `.gitleaks.toml`.
 - Speed: the Linux jobs turn `fsync()` into a no-op (`eatmydata`; the runner is thrown away), the
   Windows jobs keep Defender's real-time scanning out of the workspace.
-- `web-e2e`: `apps/web` `test:e2e`, `test:e2e:links` and `test:e2e:try` in Chromium. `apps/clipper` `test:e2e` (the
+- `web-e2e`: `apps/web` `test:e2e`, `test:e2e:links`, `test:e2e:screens` and `test:e2e:try` in Chromium. `apps/clipper` `test:e2e` (the
   extension loaded in Chromium). The databases suites (performance
   budgets) and `test:e2e:settings` (needs a hosted core) are not run.
 - `windows-tests`: the same tests as `checks` on Windows (`.gitattributes` gives every checkout
@@ -102,8 +108,10 @@ version used locally (`BUN_VERSION`; bump it with Bun). No secrets.
 `.github/workflows/engines.yml` runs beside it, for the iOS app and the engines: `rust` (the port with its
 library built and required), `planted-bugs` (the slow gate), `recordings-browser` (Chromium and WebKit; also the web app's own editor, `packages/editor/e2e`),
 `conformance` (the core on both stores, the screens, `scripts/`), `comments`, `corpus`, and `swift` (macOS, pull
-requests only, not a required check). `nightly.yml` fuzzes for an hour with a new seed, mutates the Rust ports
-and tries the libraries' newer releases. A failure's log has its seed and its artifact the smallest case.
+requests only, not a required check). `nightly.yml` runs at night or when asked
+(`gh workflow run nightly.yml --ref <branch> -f minutes=2`), never for a pull request: it fuzzes the engines and the
+core for an hour with a new seed, simulates sync, holds the core to its speed budgets, mutates the Rust ports and
+tries the libraries' newer releases. A failure's log has its seed and its artifact the smallest case.
 
 ## Tests
 
@@ -119,8 +127,8 @@ and tries the libraries' newer releases. A failure's log has its seed and its ar
   `filter({ hasText })`) or a small poll helper (`apps/desktop/e2e/poll.ts`).
   - Desktop: `playwright-core`'s `_electron.launch()` against the built app (`out/`); `test:e2e`
     builds first.
-  - Web (convention, not set up yet): `playwright`'s `chromium.launch()`; the suite starts
-    `vite preview` on a free port in `beforeAll` and stops it in `afterAll`. Browsers come from
+  - Web: `playwright`'s `chromium.launch()`; the suite starts `vite preview` on a free port in
+    `beforeAll` and stops it in `afterAll` (`apps/web/AGENTS.md`, "Tests"). Browsers come from
     `bunx playwright install chromium`.
 
 ### When a test earns its place

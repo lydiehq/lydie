@@ -8,7 +8,7 @@ Licence: AGPL-3.0-only.
 
 ## May depend on
 
-contract, runtime, store, markdown, editor, ui, platform, plugin-api. `client/scripts/check-boundaries.ts`
+contract, runtime, store, markdown, editor, ui, platform, plugin-api. `scripts/check-boundaries.ts`
 is authoritative and runs in CI.
 
 ## Rules
@@ -16,7 +16,8 @@ is authoritative and runs in CI.
 - UI package: never writes SQL, never touches the filesystem, never imports `node:*`, `fs`, SQLite
   drivers or `@powersync/*`. Data goes through a `Backend`.
 - `src/backend/**` (`@lydie/app/backend`) has no React, DOM or Node imports: the Electron main
-  process imports it to serve the renderer.
+  process imports it to serve the renderer. `page.ts` alone is for a page: it makes object URLs.
+  `tsconfig.portable.json` holds the rest to it.
 - Shell components never test for a platform: title-bar metrics come from `@lydie/platform`
   (`useTitleBarInset`), behaviour from `capabilities`.
 - Features live in `plugins/*`. The host's own contributions (`src/shell/core-plugin.tsx`: the

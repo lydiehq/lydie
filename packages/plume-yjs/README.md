@@ -21,7 +21,7 @@ Undo takes back only this person's changes, and other people's carets come as de
 `@lydie/plume-yjs/host` is the same for an engine in a native app's JavaScript runtime: strings in and out,
 pages by number, updates as base64, while the app keeps the connection. It runs in a bare JavaScriptCore;
 the embedder provides `crypto.getRandomValues` and nothing else. A page with content the schema has no place
-for opens read-only and is never written to.
+for is read-only until it fits, and what does not fit is never deleted.
 
 `bun run test` runs the binding against y-tiptap's own plugins on a second document; an app runs the same
 suites on its definition with `@lydie/plume-yjs/testing`. `bun run smoke:jsc` runs the bundled host in macOS's

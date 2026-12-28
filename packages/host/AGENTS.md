@@ -40,7 +40,8 @@ in tests only. `scripts/check-boundaries.ts` is authoritative and runs in CI.
 ## Tests
 
 `bun --filter=@lydie/host run test`, on the store's Node driver. `test:live` needs a hosted server.
-`test/capture-kill.test.ts` kills a real process between saving a shared item and removing it.
+`test/capture-kill.test.ts` kills a real process between saving a shared item and removing it, and
+`test/typing-kill.test.ts` one in which someone types.
 `test/screens/` has the screens' shared functions (`@lydie/contract/screens`) over a real store and a signed-in
 phone: what the recordings, which run in memory, do not reach.
 
@@ -61,26 +62,16 @@ time on, `--jit` measures as in a browser. The workspaces are made once and kept
 
 ### On a phone
 
-`PHONE` is to be the median of phone ÷ M3 over the measures. `walk.ts`, `measure.ts`, `budgets.ts` and `seeded.ts`
-name no platform, so the app's bench script can run them. For whoever has `apps/ios`:
+`PHONE` is to be the median of phone ÷ M3 over the measures, and is an estimate until someone has done this. The iOS
+app has what it takes: `apps/ios/js/speed.ts` runs `walk.ts` over the app's own database, and the launch argument
+`-speed` starts it (`Harness/Measure.swift`).
 
-1. `js/database.ts`: let `HostAdapter` take `heard?: (statement: Statement) => void`, called when `sqlRun` answers,
-   with the SQL, the parameters, the number of rows, whether the connection writes, and the milliseconds from call
-   to answer. `openStore` passes it on, with the retention of `KEEP_ALL` (`workspace.ts`), or the maintenance
-   deletes a history that is made to be of January.
-2. `js/bench.ts`: a call `speed({ path, seeded, only, samples })` that runs `walk` with `createResults()`, an empty
-   `seen`, and a `Device`: `open(heard)` copies the file at `path` to a new name (`native("file.copy", …)`, a new
-   native call; without it use `samples: 1`) and opens that `"synced"`; `clock.start` is `performance.now()` (SQL has
-   threads of its own there, so what a person waits is the wall clock), `turn` a `setTimeout` of 0, `pace` 1, `tidy`
-   nothing, `letterMs` 150. Leave `syncFrom` out. Answer `results.summary()`.
-3. `Harness.swift`: `-measure speed` beside `-measure`, on `Core(script: Scripts.bench, …)` without a workspace open.
-   Call `speed`, write the answer to `Documents/speed.json` and print one line a measure: name, `ms`, `settledMs`,
-   `sqlMs`, `statements`, `reruns`.
-4. The workspace is not made on the phone. `bun run speed --size daily` leaves `daily-*.sqlite` and `daily-*.json`
-   (`seeded`) in the cache folder. Put both in `Documents`: `xcrun devicectl device copy to --domain-type
+1. `bun run speed --size daily` leaves `daily-*.sqlite` and `daily-*.json` in the cache folder. Put them in the app's
+   `Documents` as `speed.sqlite` and `speed.json`: `xcrun devicectl device copy to --domain-type
 appDataContainer --domain-identifier <bundle id>`, or `cp` into `simctl get_app_container <udid> <bundle id> data`.
-5. A Release build with `HARNESS`, on a device that is cool and not in Low Power Mode, three times. A simulator proves
-   the wiring only: it runs at the Mac's speed.
-6. Compare with `bun run speed --size daily --json`, by `ms` for screens, views and search and by `settledMs` for
+2. Start a Release build with `HARNESS` with `-speed`, on a device that is cool and not in Low Power Mode, three times.
+   The answer is `Documents/selftest.json`. It has no measure of sync. A simulator proves the wiring only: it runs at
+   the Mac's speed.
+3. Compare with `bun run speed --size daily --json`, by `ms` for screens, views and search and by `settledMs` for
    operations. Set `PHONE` to the median and write the device beside it. A measure far from the median (over twice)
    has a cost only the phone has, such as rows crossing from Swift: say it here.

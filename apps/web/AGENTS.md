@@ -6,7 +6,7 @@ AGPL-3.0-only.
 
 ## May depend on
 
-Internal packages per `client/scripts/check-boundaries.ts` (authoritative, runs in CI): it is a
+Internal packages per `scripts/check-boundaries.ts` (authoritative, runs in CI): it is a
 composition root.
 
 ## Composition (`src/compose.ts`, the only place that decides)
@@ -309,7 +309,7 @@ through `CollabApi.prefetch`. Test: `warm-bodies.test.ts`.
   once mounted. The marketing site no longer frames it (it mounts the try-out instead).
   `frame-ancestors 'self' https://lydie.co http://localhost:4300` is part of the app's CSP.
 - `?seed=large` (dev, and builds with `VITE_LYDIE_SEED=1`): opens the workspace `bench` and, while
-  its folder is empty, seeds a database in memory with `client/scripts/seed` (10k notes, a folder
+  its folder is empty, seeds a database in memory with `scripts/seed` (10k notes, a folder
   with 5k children, a 2k-block document) and writes it into the folder (`writeFolderFrom`) before
   it is indexed.
 - `/playground` (dev only): the design-system and editor playground.

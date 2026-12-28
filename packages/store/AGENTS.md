@@ -1,14 +1,14 @@
 # AGENTS.md - @lydie/store
 
-The one local SQLite database, through the PowerSync client SDK (sync off for now: nothing calls
-`connect()`). Owns the schema and its migrations, the domain queries and their live forms, sync
+The one local SQLite database, through the PowerSync client SDK (`@lydie/sync` connects it, for a hosted
+workspace only). Owns the schema and its migrations, the domain queries and their live forms, sync
 status, and the runtime's `Db`/`Search` ports. One implementation for every mode.
 
 Licence: AGPL-3.0-only.
 
 ## May depend on
 
-`@lydie/contract`, `@lydie/runtime`. `client/scripts/check-boundaries.ts` is authoritative and runs in CI.
+`@lydie/contract`, `@lydie/runtime`. `scripts/check-boundaries.ts` is authoritative and runs in CI.
 
 ## Rules
 
@@ -29,7 +29,7 @@ Licence: AGPL-3.0-only.
   thread, so it hangs. Use `rejection(promise)` from `test-utils.ts`.
 - `test/native.ts`: the store over SQLite in this process, as the iPhone app sets it up. The speed checks of
   `@lydie/host` (`bun run speed`) run on it.
-- Benchmarks: `bun --filter=@lydie/store run bench` (`client/scripts/bench/store.bench.ts`, budgets
+- Benchmarks: `bun --filter=@lydie/store run bench` (`scripts/bench/store.bench.ts`, budgets
   enforced; not in the default run). Keep them green when changing queries.
 
 ## Public API

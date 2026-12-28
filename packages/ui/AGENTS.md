@@ -5,17 +5,17 @@ from `v1/packages/web/src/styles/tailwind.css`). Licence: MIT.
 
 ## May depend on
 
-nothing internal. `client/scripts/check-boundaries.ts` is authoritative and runs in CI.
+nothing internal. `scripts/check-boundaries.ts` is authoritative and runs in CI.
 
 ## Rules
 
 - Components take props only: no app state, routing, data access, SQL, filesystem or `node:*`.
 - No TipTap import. Editor chrome here is presentational; `@lydie/editor` supplies the behaviour and
-  the host (later `@lydie/app`) wires the two together.
+  the host (`@lydie/app`) wires the two together.
 - One positioning approach: react-aria's own overlays. No tippy.js or floating-ui here.
 - A button that shows only an icon has a tooltip: `<Button size="icon-…" aria-label>` shows its
   label by itself, a plain `<button>` goes inside `<WithTooltip label>`. The lint rule
-  `lydie/icon-button-tooltip` (`client/scripts/lint-plugin.ts`) enforces it.
+  `lydie/icon-button-tooltip` (`scripts/lint-plugin.ts`) enforces it.
 - Variants use `tailwind-variants` (`tv`); `compose()` in `components/utils.ts` replaces the cva beta's.
 - Icons: MingCute (Apache-2.0, licence in `src/icons/MINGCUTE-LICENSE`), its default line style
   ("core-regular"). Add one to `src/icons/mingcute.tsx` by copying its `elements` from
@@ -294,7 +294,7 @@ pen, shape?)` make a picture as an SVG `data:` URL (to save as someone's or a wo
 - **Icons**: v1's document icons, drawn in CSS (spans, so they sit inline): DocumentThumbnailIcon
   (a page with lines; `showFoldDecoration`: a page with sub-pages, a shorter page with another
   popping out up and to the right) and CollectionItemIcon (a collection: a small table, header row
-  over cells). Both are drawn on `bg-paper` (white; #262626 in dark mode, lighter than the sidebar) with `shadow-surface` for the edge and 25-30% gray-950 ink. `DocIcon` in plugin-api picks between them.
+  over cells). Both are drawn on `bg-paper` (white; #232323 in dark mode, lighter than the sidebar) with `shadow-surface` for the edge and 25-30% gray-950 ink. `DocIcon` in plugin-api picks between them.
   CollapseArrow: v1's filled caret (the tree's and the properties panel's expand/collapse).
   Plus ~100 vendored MingCute icons (`src/icons/mingcute.tsx`,
   `AddRegular`, `FileRegular`, `Search2Regular`, `Heading1Regular`, …; types `Icon`, `IconProps`).
