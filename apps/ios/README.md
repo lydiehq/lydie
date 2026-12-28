@@ -41,16 +41,22 @@ Once:
 2. In App Store Connect, Users and Access, Integrations, make a **team** key with the role Admin (cloud signing
    needs it). Keep the `.p8` file outside the repository.
 
-Each time: raise `CURRENT_PROJECT_VERSION` in `project.yml` (7 is the first of this app), then
+Each time: raise `CURRENT_PROJECT_VERSION` in `project.yml` (App Store Connect takes a number once) and commit it. Build
+that commit in a clean export, so that nothing uncommitted is shipped:
 
 ```sh
-export ASC_KEY_ID=… ASC_ISSUER_ID=… ASC_KEY_PATH=~/…/AuthKey_….p8
-./ship.sh archive     # unsigned, then signed ad hoc with each part's entitlements
-./ship.sh export      # signed by Apple's cloud
+mkdir <folder> && git archive <commit> | tar -x -C <folder>
+cd <folder> && bun install --frozen-lockfile && cd apps/ios
+../../scripts/heavy.sh ./ship.sh archive            # unsigned, then signed ad hoc with each part's entitlements
+bun check-shipped.ts build/ship/Lydie.xcarchive     # is it fit to ship? Stop when it says FAIL
+./ship.sh export                                    # signed by Apple's cloud
 ./ship.sh upload
 ```
 
-The app in App Store Connect has the Apple ID `6852058097`, the team is `73GQN42S3K`.
+`export` and `upload` need `ASC_KEY_ID`, `ASC_ISSUER_ID` and `ASC_KEY_PATH` in the environment: the team key. Load them
+from a file outside the repository. `ship.sh` does not run `check-shipped.ts` itself. It fails on a missing or an extra
+entitlement (a keychain group would sign everyone out), the test harness, a source map, a wrong server address, and
+parts of different versions.
 
 ## Sign in with Apple, once
 
@@ -75,7 +81,6 @@ with Apple. To get the name again, remove Lydie there first.
 - `LYDIE_UPDATE_URL` in `project.yml`: the public TestFlight link, later the App Store page.
 - `MARKETING_VERSION` goes up with a release: the app names itself to the server by it (`mobile/<version>`), which can
   then refuse a build that is too old.
-- The server must refuse a Google sign-in's token whose start had a PKCE challenge without its verifier.
 - By hand on a phone, both hosted and not, offline and signed out: share a Safari page, selected text, a HEIC photo, a
   screenshot from its editor, a PDF from Files and several photos; "New note" and "Search" on the icon with the app
   closed and open; both widgets in light, dark and tinted, the Lock Screen button, and a page opened from each.
