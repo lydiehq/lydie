@@ -368,6 +368,18 @@ export const goToCell =
     return true;
   };
 
+// Return with cells selected: the caret at the end of the last one's text, which is never cleared. Also for
+// prosemirror-tables' selection, which the web has.
+export const enterCells: Command = (state, dispatch) => {
+  const { selection } = state;
+  if (!("$anchorCell" in selection)) return false;
+  const last = selection.ranges.reduce((a, b) => (b.$to.pos > a.$to.pos ? b : a));
+  const caret = Selection.findFrom(last.$to, -1, true);
+  if (caret && caret.from >= last.$from.pos)
+    dispatch?.(state.tr.setSelection(caret).scrollIntoView());
+  return true;
+};
+
 // prosemirror-tables' addRow at the end: each column takes the type of the cell above, except
 // below a header row.
 function rowAtEnd(state: EditorState, $cell: ResolvedPos): Transaction | null {
@@ -730,8 +742,9 @@ export function pasteIntoTable(
   let slice = clip.fragment;
   const paragraph = namesOf(schema).type(schema, "paragraph");
   if (!slice && clip.text && paragraph) {
-    const line = clip.text.replace(/\r\n?|\n/g, " ");
-    slice = new Slice(Fragment.from(paragraph.create(null, schema.text(line))), 1, 1);
+    const lines = clip.text.split(/(?:\r\n?|\n)+/);
+    const made = lines.map((line) => paragraph.create(null, line ? schema.text(line) : null));
+    slice = new Slice(Fragment.from(made), 1, 1);
   }
   if (!slice) return null;
   let cells = pastedCells(slice);
@@ -742,7 +755,15 @@ export function pasteIntoTable(
   const grid = gridOf(table);
   if (selection instanceof CellSelection) {
     const { cell } = typesOf(schema);
-    if (!cells && cell) {
+    if (!cells && cell && paragraph) {
+      // Markdown's cells hold one paragraph.
+      if (
+        !cell.contentMatch.matchType(paragraph)?.matchType(paragraph) &&
+        slice.content.childCount > 1
+      ) {
+        const line = asOneLine(slice.content, schema);
+        slice = new Slice(Fragment.from(paragraph.create(null, line)), 1, 1);
+      }
       try {
         cells = { width: 1, height: 1, rows: [Fragment.from(fitSlice(cell, slice))] };
       } catch {

@@ -522,6 +522,11 @@ const HOSTED: Base[] = [
 
 const HOSTED_GRID: Base[] = [
   {
+    name: "lines pasted over selected cells are paragraphs where a cell holds several",
+    doc: [table([cell(p("a")), cell(p("b"))], [cell(p("c")), cell(p("d"))]), p("after")],
+    steps: [{ select: [0, 0], to: [3, 1] }, { paste: "x\ny" }, { key: "Mod-z" }],
+  },
+  {
     name: "a cell of two paragraphs: Return splits, Backspace joins, the arrows leave from its edges",
     doc: [
       table([cell(p("one"), p("two")), cell(p("b"))], [cell(p("c")), cell(p("d"))]),
@@ -1327,6 +1332,47 @@ const GRID_KEYS: Base[] = [
       { select: [-2, 0], to: [-2, 1] },
       { command: "insertEmbeds", args: { targets: ["3.jpg"] } },
     ],
+  },
+  {
+    name: "cells selected and Return: their text stays, the caret at the end of the last of them",
+    doc: TABLE,
+    steps: [
+      { select: [0, 0], to: [3, 1] },
+      { key: "Enter" },
+      { type: "!" },
+      { select: [3, 2], to: [0, 0] },
+      { key: "Enter" },
+      { select: [0, 0], to: [1, 1] },
+      { key: "Enter" },
+      { type: "?" },
+    ],
+  },
+  {
+    name: "every cell selected and a letter typed: it takes the place of their text, and undo gives it back",
+    doc: TABLE,
+    steps: [{ select: [0, 0], to: [3, 1] }, { type: "x" }, { type: "y" }, { key: "Mod-z" }],
+  },
+  {
+    name: "every cell selected and Backspace: the table goes, and undo gives it back",
+    doc: TABLE,
+    steps: [{ select: [0, 0], to: [3, 1] }, { key: "Backspace" }, { key: "Mod-z" }],
+  },
+  {
+    name: "every cell selected and something pasted: lines stay lines, cells fill the table",
+    doc: TABLE,
+    steps: [
+      { select: [0, 0], to: [3, 1] },
+      { paste: "x\ny" },
+      { select: [0, 0], to: [3, -1] },
+      { paste: "one" },
+      { select: [0, 0], to: [3, -1] },
+      { html: "<table><tr><td>1</td><td>2</td></tr></table>", text: "1 2" },
+    ],
+  },
+  {
+    name: "every cell selected and an input method: what it commits takes the place of their text",
+    doc: TABLE,
+    steps: [{ select: [0, 0], to: [3, 1] }, { compose: ["k", "か", "課"] }, { type: "x" }],
   },
   {
     name: "arrows with cells selected, and the shortcuts that clear them",

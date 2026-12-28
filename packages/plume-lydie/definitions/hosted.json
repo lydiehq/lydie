@@ -1596,6 +1596,9 @@
       "key": "Enter",
       "do": [
         {
+          "do": "enterCells"
+        },
+        {
           "do": "lineBreakInCell"
         },
         {

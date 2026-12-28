@@ -1,8 +1,8 @@
 {
   "about": "How Lydie's web editor differs from the engine the phone has, as e2e/recordings.e2e.ts finds it by replaying the recordings: a step that differs and is in neither list fails, and so does one here that no longer differs. `accepted` stays so, for the reason given. `toFix` is a disagreement: the reason names both sides and what is proposed. What prosemirror-view does in any editor is in packages/plume-web/e2e/ledger.json. `browser`: only there.",
   "replayed": {
-    "chromium": 180,
-    "webkit": 166
+    "chromium": 186,
+    "webkit": 172
   },
   "notDriven": [
     {

@@ -2260,6 +2260,17 @@
           "properties": {
             "do": {
               "type": "string",
+              "const": "enterCells"
+            }
+          },
+          "required": ["do"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "do": {
+              "type": "string",
               "const": "deleteCells"
             }
           },

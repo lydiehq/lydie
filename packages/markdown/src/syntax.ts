@@ -3,6 +3,7 @@
 // Obsidian-style inline math).
 import type { Literal, Parent, PhrasingContent, Root } from "mdast";
 import { directiveFromMarkdown } from "mdast-util-directive";
+import type { ContainerDirective } from "mdast-util-directive";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import type { CompileContext, Extension as FromMarkdownExtension } from "mdast-util-from-markdown";
 import { gfmFromMarkdown } from "mdast-util-gfm";
@@ -665,12 +666,36 @@ function parserFor(kinds: AutolinkKinds): Parser {
           )
         : (gfmMdast as FromMarkdownExtension[])),
       mathFromMarkdown(),
-      directiveFromMarkdown(),
+      directives(),
       lydieFromMarkdown(),
     ],
   };
   parsers.set(key, parser);
   return parser;
+}
+
+// mdast-util-directive sets attributes one by one on a plain object, where one named "__proto__" sets
+// nothing: it would be gone from the file once its block is written again.
+function directives(): FromMarkdownExtension {
+  const theirs = directiveFromMarkdown();
+  const exit = theirs.exit!.directiveContainerAttributes!;
+  return {
+    ...theirs,
+    exit: {
+      ...theirs.exit,
+      directiveContainerAttributes(token) {
+        const read = (this.data as { directiveAttributes?: [string, string][] })
+          .directiveAttributes;
+        exit.call(this, token);
+        if (!read?.some(([name]) => name === "__proto__")) return;
+        const node = this.stack.at(-1) as ContainerDirective;
+        const own = node.attributes!;
+        node.attributes = Object.fromEntries(
+          read.map(([name, value]) => [name, name === "__proto__" ? value : own[name]]),
+        );
+      },
+    },
+  };
 }
 
 // Parses Markdown (without frontmatter) into mdast with source positions.

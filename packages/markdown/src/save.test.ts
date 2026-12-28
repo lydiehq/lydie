@@ -143,6 +143,20 @@ describe("save", () => {
     );
   });
 
+  test("a directive written again keeps attributes named as what every object has", () => {
+    const source =
+      ':::note{a="1" __proto__="x &amp; y" constructor="2" .c .d toString="3"}\none\n:::\n';
+    const { doc } = parse(source);
+    expect(save({ original: source, doc }).source).toBe(source);
+    const written = 'a="1" __proto__="x &amp; y" constructor="2" class="c d" toString="3"';
+    // As a page kept elsewhere comes back: through JSON.
+    const kept = schema.nodeFromJSON(JSON.parse(JSON.stringify(doc.toJSON())) as object);
+    expect(serialize(kept)).toBe(`:::note{${written}}\none\n:::\n`);
+    const { type, attrs, content } = kept.child(0);
+    const tip = kept.copy(Fragment.from(type.create({ ...attrs, name: "tip" }, content)));
+    expect(save({ original: source, doc: tip }).source).toBe(`:::tip{${written}}\none\n:::\n`);
+  });
+
   test("a fold that is no word of the editor's, but one every object has, stays", () => {
     const content = [
       {

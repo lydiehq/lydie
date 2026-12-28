@@ -18,7 +18,7 @@ export type { Behaviour, Loaded, LoadOptions } from "./definition/load";
 export { PlumeDefinitionError } from "./definition/errors";
 export type { Issue } from "./definition/errors";
 export type { Definition } from "./definition/format";
-export { CellSelection } from "./grid";
+export { CellSelection, enterCells } from "./grid";
 export { caretOutOf } from "./commands/folds";
 export type { PresetOptions } from "./preset";
 export { REQUEST, request } from "./requests";

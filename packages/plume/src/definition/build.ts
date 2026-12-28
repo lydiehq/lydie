@@ -51,6 +51,7 @@ export function withGrid<D extends Omit<Definition, "schema">>(definition: D): D
   before("Tab", step("nextCell"));
   before("Shift-Tab", step("previousCell"));
   before("Enter", step("lineBreakInCell"));
+  before("Enter", step("enterCells"));
   for (const key of ["Backspace", "Delete", "Mod-Backspace", "Mod-Delete"])
     before(key, step("deleteCells"));
   for (const arrow of ARROWS) {

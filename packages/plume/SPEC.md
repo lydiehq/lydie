@@ -433,6 +433,8 @@ Selected cells are a rectangle from an anchor cell to a head cell. A cell's row 
   first cell; before the first, `previousCell` declines. Both decline outside a table.
 - **`lineBreakInCell`**: in one block of a cell, without `code`, that cannot be split there: the role `lineBreak`'s node
   replaces the selection.
+- **`enterCells`**: needs selected cells. The caret goes to the end of the text of the last of them (in the document),
+  and nothing else changes. It applies without a change when that one has no text.
 - **`deleteCells`**: needs selected cells. All of the table's: the table goes. Else each is left with its smallest
   content.
 - **`arrowInTable`** (`direction`): with cells selected, the selection nearest the head cell's start, looking that way.
@@ -547,8 +549,8 @@ same (`packages/editor/src/paste-parity.test.ts`). In HTML, a space that would b
 ends a block; one at the end of what was copied, after the last block, stays. Nothing after the comment `EndFragment` counts. HTML opens as `Slice.maxOpen`, but no deeper than to a table.
 
 - **`cells`**: in a table. Pasted cells go in from the caret's cell on, the table growing for them; into selected cells
-  they are repeated or cut to fill them, and other content goes into each. Several lines go into a cell that holds
-  one paragraph with line breaks between them. First, a row that is short gets empty cells at its end (of the kind of
+  they are repeated or cut to fill them, and other content goes into each, plain text as a paragraph for each line.
+  Several lines go into a cell that holds one paragraph with line breaks between them, selected cells too. First, a row that is short gets empty cells at its end (of the kind of
   its first cell), as many as it has places without a cell. Rows without any cell paste nothing. A cell that reaches
   over places already taken by another leaves them to that one.
 - **`headingIntoLine`**: a single heading pasted into a paragraph that is the first child of an item, a quote or a
@@ -642,8 +644,22 @@ protocol). Besides ProseMirror's `text`, `node` and `all`:
 ## Changes
 
 For engines that follow this one: what changed, newest first, with the recordings (in `conformance/` here and in
-`packages/plume-lydie`) that show it. New ones are marked `+`. The Rust engine has everything up to the entry "the phone
-and the web agree" (34220d92).
+`packages/plume-lydie`) that show it. New ones are marked `+`. The Rust engine has everything up to the
+entry "the phone and the web agree" (34220d92); whoever ports a later one says so here.
+
+**2026-12-28, selected cells**
+
+To port: the built-in `enterCells`, first in the chain of Return where tables are grids (`withGrid`), and the lines of
+plain text in `cells`. The other three below held already.
+
+- Return with cells selected no longer clears them: + "cells selected and Return: their text stays, the caret at the end
+  of the last of them".
+- Several lines of plain text pasted over selected cells stay lines, where they were joined with a space: + "every cell
+  selected and something pasted: lines stay lines, cells fill the table", + "lines pasted over selected cells are
+  paragraphs where a cell holds several".
+- Recorded, and no change to the engine: + "every cell selected and a letter typed: it takes the place of their text, and
+  undo gives it back", + "every cell selected and Backspace: the table goes, and undo gives it back", + "every cell
+  selected and an input method: what it commits takes the place of their text".
 
 **2026-12-28, Return on a selected block, and names every object has**
 

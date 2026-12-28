@@ -91,6 +91,7 @@ import type { EventContext } from "../define";
 import {
   arrowInTable,
   deleteCells,
+  enterCells,
   goToCell,
   lineBreakInCell,
   pasteIntoTable,
@@ -401,6 +402,7 @@ export const STEPS = {
   nextCell: plain(tabInTable),
   previousCell: plain(goToCell(-1)),
   lineBreakInCell: byNames(lineBreakInCell),
+  enterCells: plain(enterCells),
   deleteCells: plain(deleteCells),
   arrowInTable: step({ direction: ARROWS }, (_, { direction }) =>
     arrowInTable(axisOf(direction), signOf(direction)),

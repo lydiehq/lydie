@@ -30,6 +30,7 @@ replaySuite(join(import.meta.dir, "../conformance"), runsOf, [
   "cells pasted into a table with short rows, which get their missing cells",
   "changes from elsewhere during a composition: another block, before it, after it",
   "changes from elsewhere in the table a composition is in, and with cells selected",
+  "every cell selected and something pasted: lines stay lines, cells fill the table",
   "one block selected by its handle or by Escape: letters do nothing, Delete removes it",
   "pasted content that the schema does not allow is put right",
   "punctuation a keyboard rewrites: an ellipsis, a full stop for two spaces, quotes",

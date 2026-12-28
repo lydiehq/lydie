@@ -116,7 +116,8 @@ the host to act on.
 An adapter draws `Block`s (`src/types.ts`) in a native text view and sends `Intent`s. Everything
 it receives is plain JSON; offsets are UTF-16 code units inside one block. The conformance
 recordings (`conformance/README.md`) are the test an adapter passes; `native/ios/README.md` is
-what the iOS adapter learned on the way.
+what the iOS adapter learned on the way. `native/ANDROID.md` has the whole contract as that adapter
+keeps it, in order, with what Android has for each part.
 
 **Typing stays native.** Inside one text block the view changes its own text and sends an `edit`
 with `applied: true`; the engine answers with no patch when the view shows what it would.
