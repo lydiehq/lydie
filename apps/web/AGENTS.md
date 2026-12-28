@@ -291,7 +291,8 @@ through `CollabApi.prefetch`. Test: `warm-bodies.test.ts`.
   them). Details: `packages/app/AGENTS.md`, "URLs".
 - The URL says which workspace a window opens (`src/scope.ts`, used by `compose.ts`):
   `w/<slug or id>/…` is that hosted workspace (resolved from `lydie:hosted-workspace-slugs`, a
-  cache of `session.workspaces()`, else by asking), the app's base is the workspace opened last (the
+  cache of `session.workspaces()` that every `account.workspaces()` call refreshes, which
+  `HostedBanner` makes in every hosted window, else by asking), the app's base is the workspace opened last (the
   `lydie.scope` preference), any other URL is this browser's own. A page any workspace shows
   (`opensLastWorkspace` in `src/routes.ts`: `template/<slug>`, a template's "Open in Lydie" link)
   opens the workspace opened last, as the base does; in a hosted window `compose-browser.ts` moves

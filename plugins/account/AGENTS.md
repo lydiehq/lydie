@@ -43,16 +43,21 @@ meant to open a cloud one; in a hosted one the sync state with a details popover
 retry time, Retry now, Sign in, refused changes with dismiss), the Account settings page,
 the palette's "Switch workspace" group (`switch-workspace.tsx`: a command per workspace of the
 menu's list other than this window's, titled with its name, so typing a name finds it as
-"Switch workspace › Name"; a name two of them share says where the local one is; registered again
-when the account's state changes and on window focus, not bindable),
+"Switch workspace › Name"; a name two of them share says where the local one is; not bindable),
 and `HostedBanner` (signed out / no longer a member: the workspace is missing from the
-account's list, checked on open, focus, every minute and when a change is refused; sync stuck
+account's list; sync stuck
 behind another tab, `SyncDetails.stuck`, with "Reload Lydie tabs" where `sync.reloadTabs`
 exists, which the status popover also offers in place of Retry now; an app too old for the
 server, `SyncDetails.outdated`, with "Reload Lydie" on the web and "update Lydie" on desktop,
 whose update offer is the changelog plugin's), which the web app renders
 under the content. Offline has no banner: nothing is at risk, and the status item
 says so (the shell shows it in the tab row while the sidebar is collapsed).
+
+What follows the account's workspace list while the window is open (the palette's commands, the
+cloud workspace remembered for the local notice, `HostedBanner`) uses `watchWorkspaces`
+(`watch-workspaces.ts`), never `api.workspaces()` of its own: one request at startup, one per
+focus, and in a hosted window one a minute and one when a change is refused. The banner watches
+with this plugin turned off too. Menus and dialogs ask when they open.
 
 The Account page opens with the avatar (`AvatarCard.tsx`, `AvatarEditor` from the UI package):
 the picture at 96 px, "Choose a doodle" (the ten scribbles and six pens, `scribbleImage`), "Draw

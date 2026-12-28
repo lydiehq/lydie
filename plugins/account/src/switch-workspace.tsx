@@ -83,16 +83,13 @@ const command = (app: AppApi, target: SwitchTarget): CommandDef => ({
     ),
 });
 
-// One palette command per workspace to switch to. `refresh` reads the list again: the cloud
-// workspaces are fetched, and the last ones known stay until the answer comes.
+// One palette command per workspace to switch to; `show` takes the account's cloud ones.
 export function switchWorkspaceCommands(
   ctx: Pick<PluginContext, "app" | "commands">,
   api: AccountApi,
 ) {
-  let hosted: readonly HostedWorkspaceSummary[] = [];
   let registered: { signature: string; dispose: () => void } | null = null;
-  let request = 0;
-  const register = () => {
+  const show = (hosted: readonly HostedWorkspaceSummary[]) => {
     const targets = switchTargets(api, hosted);
     const signature = JSON.stringify(targets.map((t) => [t.key, t.name, t.image]));
     if (registered?.signature === signature) return;
@@ -100,18 +97,5 @@ export function switchWorkspaceCommands(
     const disposers = targets.map((t) => ctx.commands.register(command(ctx.app, t)));
     registered = { signature, dispose: () => disposers.forEach((dispose) => dispose()) };
   };
-  const refresh = async () => {
-    const mine = ++request;
-    if (api.state.get().status !== "signed-in") {
-      hosted = [];
-      register();
-      return;
-    }
-    register();
-    const list = await api.workspaces().catch(() => null);
-    if (mine !== request || !list) return;
-    hosted = list;
-    register();
-  };
-  return { refresh };
+  return { show };
 }

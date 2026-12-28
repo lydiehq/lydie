@@ -6,7 +6,6 @@ import {
   useWorkspaceName,
 } from "@lydie/plugin-api";
 import { useAccount } from "@lydie/plugin-api/hosted";
-import type { HostedWorkspaceSummary } from "@lydie/plugin-api/hosted";
 import {
   AddRegular,
   Button,
@@ -37,45 +36,22 @@ import { toCloud } from "./sign-up.ts";
 import type { SignInProps } from "./SignInDialog.tsx";
 import { switchWorkspaceCommands } from "./switch-workspace.tsx";
 import { AccountStatusItem } from "./SyncStatus.tsx";
+import { watchWorkspaces } from "./watch-workspaces.ts";
+import type { WorkspaceList } from "./watch-workspaces.ts";
 import { AccountSection, WorkspaceSection } from "./WorkspaceSection.tsx";
 
 export type { SignInProps } from "./SignInDialog.tsx";
 
 // The account's other workspaces when this hosted one is no longer among them (the person was
-// removed from it), else null. Checked on open, on focus, every minute and when the server refuses
-// a change; unknown (null) while offline.
-function useLostAccess(): HostedWorkspaceSummary[] | null {
-  const { api, state } = useAccount();
-  const details = useObservable(api?.sync?.details);
-  const refused = details?.rejected.length ?? 0;
-  const [others, setOthers] = useState<HostedWorkspaceSummary[] | null>(null);
-  const [tick, setTick] = useState(0);
-  useEffect(() => {
-    const again = () => setTick((n) => n + 1);
-    window.addEventListener("focus", again);
-    const timer = setInterval(again, 60_000);
-    return () => {
-      window.removeEventListener("focus", again);
-      clearInterval(timer);
-    };
-  }, []);
+// removed from it), else null, also while that is unknown (offline).
+function useLostAccess(): WorkspaceList {
+  const { api } = useAccount();
+  const [list, setList] = useState<WorkspaceList>(null);
   const workspaceId = api?.scope.kind === "hosted" ? api.scope.workspaceId : null;
-  const signedIn = state.status === "signed-in";
   useEffect(() => {
-    if (!api || !workspaceId || !signedIn) return;
-    let live = true;
-    api
-      .workspaces()
-      .then((list) => {
-        if (!live) return;
-        setOthers(list.some((w) => w.id === workspaceId) ? null : list);
-      })
-      .catch(() => {});
-    return () => {
-      live = false;
-    };
-  }, [api, workspaceId, signedIn, refused, tick]);
-  return others;
+    if (api && workspaceId) return watchWorkspaces(api, setList);
+  }, [api, workspaceId]);
+  return list?.some((w) => w.id === workspaceId) ? null : list;
 }
 
 // In the sidebar of this browser's own workspace, on a device that has opened a cloud workspace:
@@ -251,23 +227,6 @@ export const accountPlugin = definePlugin({
     ctx.workspaceMenu.register({ id: "workspaces", order: 10, component: WorkspaceSection });
     // After the settings plugin's row (order 90), so signing out is the menu's last row.
     ctx.workspaceMenu.register({ id: "account", order: 95, component: AccountSection });
-    // For a local window on this device later: which cloud workspace there is to go back to.
-    const hostedId = api.scope.kind === "hosted" ? api.scope.workspaceId : null;
-    if (hostedId && api.state.get().status === "signed-in") {
-      void api
-        .workspaces()
-        .then((list) => {
-          const here = list.find((w) => w.id === hostedId && w.role !== "guest");
-          if (here) {
-            rememberCloud(app, {
-              workspaceId: here.id,
-              name: here.name,
-              at: new Date().toISOString(),
-            });
-          }
-        })
-        .catch(() => {});
-    }
     // Last in the sidebar, above the footer; takes no room without a notice.
     ctx.sidebar.register({ id: "account.notice", order: 2000, component: LocalNotice });
     ctx.statusBar.register({
@@ -347,12 +306,20 @@ export const accountPlugin = definePlugin({
       when: () => api.state.get().status === "signed-in",
       run: () => app.overlays.open("account.createWorkspace"),
     });
-    // The list changes with the account, and from other windows and devices.
     const switching = switchWorkspaceCommands(ctx, api);
-    void switching.refresh();
-    const unsubscribe = api.state.subscribe(() => void switching.refresh());
-    const onFocus = () => void switching.refresh();
-    window.addEventListener("focus", onFocus);
+    // For a local window on this device later: which cloud workspace there is to go back to.
+    let toRemember = api.scope.kind === "hosted" ? api.scope.workspaceId : null;
+    const unwatch = watchWorkspaces(api, (list) => {
+      switching.show(list ?? []);
+      const here = list?.find((w) => w.id === toRemember && w.role !== "guest");
+      if (!here) return;
+      toRemember = null;
+      rememberCloud(app, {
+        workspaceId: here.id,
+        name: here.name,
+        at: new Date().toISOString(),
+      });
+    });
     // Back from signing in with Google (web): finish what the sign-in was for, or say why not.
     const returned = api.takeProviderReturn();
     if (returned) {
@@ -388,10 +355,7 @@ export const accountPlugin = definePlugin({
         } satisfies SignInProps),
       );
     }
-    return () => {
-      unsubscribe();
-      window.removeEventListener("focus", onFocus);
-    };
+    return unwatch;
   },
 });
 
