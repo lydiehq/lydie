@@ -2,6 +2,7 @@
 import {
   createWindowCache,
   dataWindow,
+  FIRST_WINDOW,
   PENDING_SHAPE,
   shapeOf,
   tableItems,
@@ -14,7 +15,8 @@ import type {
   ViewWindowState,
 } from "../../collection/index.ts";
 import type { GroupKey, ViewGroup, ViewRow } from "../../database/index.ts";
-import type { LiveEntry } from "../screen.ts";
+import { timeout } from "../screen.ts";
+import type { LiveEntry, Wait } from "../screen.ts";
 
 // Where views are read from: the same params give the same live query.
 export type LiveViews = { view(params: ViewParams): LiveEntry<ViewItemsState> };
@@ -93,7 +95,12 @@ export type CollectionList = {
 };
 
 // A view as the items of one list, reading a window of its rows around what is on screen.
-export function createCollectionList(live: LiveViews): CollectionList {
+// Windows whose groups disagree can send it back and forth: so many moves, and then not before a frame has
+// passed, in which the one that was left hears of the change too.
+const MOVES = 2;
+const FRAME_MS = 16;
+
+export function createCollectionList(live: LiveViews, wait: Wait = timeout): CollectionList {
   const listeners = new Set<() => void>();
   const reader = createViewReader(live);
   let params: ViewParams | null = null;
@@ -101,6 +108,9 @@ export function createCollectionList(live: LiveViews): CollectionList {
   let shape: ViewShape = PENDING_SHAPE;
   let items: ListItem[] = [];
   let range = { start: 0, end: 0 };
+  let asked = FIRST_WINDOW;
+  let moves = 0;
+  let cancel: (() => void) | null = null;
   let off: (() => void) | null = null;
   let window: ViewWindowState | null = null;
   let state: CollectionListState = {
@@ -118,10 +128,26 @@ export function createCollectionList(live: LiveViews): CollectionList {
     );
   };
 
-  // Without the total: a window cut to it would be another query as soon as the total is known.
   const ask = () => {
-    if (params)
-      reader.ask({ ...params, window: dataWindow(items, range.start, range.end, undefined) });
+    if (!params) return;
+    asked = dataWindow(asked, items, range.start, range.end);
+    reader.ask({ ...params, window: asked });
+  };
+
+  // Asking tells `update` before it returns, so this is entered again from within.
+  const follow = () => {
+    if (moves === MOVES) {
+      if (listeners.size === 0) return;
+      cancel ??= wait(FRAME_MS, () => {
+        cancel = null;
+        ask();
+        update();
+      });
+      return;
+    }
+    moves++;
+    ask();
+    moves--;
   };
 
   const refresh = (): boolean => {
@@ -130,7 +156,7 @@ export function createCollectionList(live: LiveViews): CollectionList {
     if (next !== shape) {
       shape = next;
       layOut();
-      ask();
+      follow();
       result = reader.getSnapshot();
     }
     if (result === window && items === state.items) return false;
@@ -164,6 +190,8 @@ export function createCollectionList(live: LiveViews): CollectionList {
         if (listeners.size > 0) return;
         off?.();
         off = null;
+        cancel?.();
+        cancel = null;
       };
     },
     ask(next, closed = []) {

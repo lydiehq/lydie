@@ -40,7 +40,7 @@ type Drawn = {
 
 export function listBody(ports: BodyPorts, kind: "list" | "table", first: Shown): Body {
   const { writer, send, changed, onScreen, keys } = ports;
-  const list = createCollectionList(ports.views);
+  const list = createCollectionList(ports.views, ports.wait);
   const ticks = createTicks(ports);
   const running = new Set<string>();
   let screen = { start: 0, end: 0 };

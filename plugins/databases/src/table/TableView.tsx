@@ -12,6 +12,7 @@ import {
   allColumns,
   dataWindow,
   EditorPopover,
+  FIRST_WINDOW,
   isEditableType,
   isEmptyValue,
   movedColumns,
@@ -82,6 +83,7 @@ import { useViewContext } from "../context.tsx";
 import type { CreateRowOp } from "../context.tsx";
 import { FILTER_MENU, useFilterUi } from "../filter-ui.tsx";
 import { scrollParent, shownOf } from "../flow-scroll.ts";
+import { useNextWindow } from "../next-window.ts";
 import { notifyError } from "../notify.ts";
 import { scrolledBehind, scrollerOf, usePageScroll } from "../page-scroll.tsx";
 import { usePeek } from "../peek.ts";
@@ -232,18 +234,14 @@ export function TableView({ flow = false }: { flow?: boolean }) {
   });
 
   // The data window follows the rendered rows (page-aligned, so it changes rarely).
-  const win = useStoreSelector(
+  const [asked, setAsked] = useState(FIRST_WINDOW);
+  const wanted = useStoreSelector(
     store,
-    (s) =>
-      dataWindow(
-        items,
-        s.viewport.rowStart,
-        s.viewport.rowEnd,
-        shape.pending ? undefined : shape.total,
-      ),
+    (s) => dataWindow(asked, items, s.viewport.rowStart, s.viewport.rowEnd),
     (a, b) => a.offset === b.offset && a.limit === b.limit,
   );
-  const result = useDatabaseView({ ...params, window: win });
+  useNextWindow(asked, wanted, setAsked);
+  const result = useDatabaseView({ ...params, window: asked });
   const nextShape = shapeOf(shape, result);
   if (nextShape !== shape) setShape(nextShape);
 

@@ -37,6 +37,7 @@ export {
   copyName,
   countConditions,
   dataWindow,
+  FIRST_WINDOW,
   dayValues,
   DEFAULT_WIDTH,
   defaultCondition,
@@ -140,6 +141,7 @@ export type {
   PropertyLike,
   TableItem,
   TemplateRef,
+  DataWindow,
   ViewShape,
   ViewWindowState,
 } from "@lydie/contract/collection";

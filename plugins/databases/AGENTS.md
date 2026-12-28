@@ -35,7 +35,8 @@ Licence: AGPL-3.0-only.
   (`PropertyEditor`, `PropertyValueView`); do not fork them here.
 - Lists that can grow are virtualised (`virtual.ts`, re-exported from `@lydie/plugin-api/grid`):
   windows of the view are fetched as the user scrolls (`windowFor`, pages of 100, at most 1,000
-  rows per window).
+  rows per window). Which window is `dataWindow` in the contract, shared with
+  the phone's driver; `useNextWindow` moves to it once per frame, since the total or groups it goes by may be old.
 - Select elements in tests by role, label or test id.
 
 ## Contributions

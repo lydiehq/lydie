@@ -99,6 +99,23 @@ const script = (name: string, about: string, rest: Rest): Script => ({
   ...rest,
 });
 
+const numberedRows = (count: number) =>
+  run(
+    "database.createRow",
+    {
+      databaseId: TASKS,
+      id: "00000000-0000-7000-8001-00000000{nnnn}",
+      title: "Row {nnnn}",
+      values: {},
+    },
+    count,
+  );
+const numbered = (first: number, last: number) =>
+  Array.from(
+    { length: last - first + 1 },
+    (_, i) => `00000000-0000-7000-8001-${String(first + i).padStart(12, "0")}`,
+  );
+
 export const collectionScripts: Script[] = [
   script("list", "a list with a checkbox in front, a page added and renamed elsewhere, a search", {
     seed: [...tasks, view(V.list, "Checklist", "list", {})],
@@ -137,19 +154,7 @@ export const collectionScripts: Script[] = [
     ],
   }),
   script("list-long", "300 pages, of which the State has only those near the screen", {
-    seed: [
-      create("list"),
-      run(
-        "database.createRow",
-        {
-          databaseId: TASKS,
-          id: "00000000-0000-7000-8001-00000000{nnnn}",
-          title: "Row {nnnn}",
-          values: {},
-        },
-        300,
-      ),
-    ],
+    seed: [create("list"), numberedRows(300)],
     steps: [
       does({ type: "showItems", start: 0, end: 12 }),
       does({ type: "showItems", start: 8, end: 20 }),
@@ -157,6 +162,35 @@ export const collectionScripts: Script[] = [
       does({ type: "showItems", start: 280, end: 292 }),
       change("doc.delete", { id: "00000000-0000-7000-8001-000000000285" }),
       does({ type: "showItems", start: 0, end: 12 }),
+    ],
+  }),
+  script(
+    "list-shrinks",
+    "far down a list while someone else deletes the pages it shows, and restores them",
+    {
+      seed: [create("list"), numberedRows(300)],
+      steps: [
+        does({ type: "showItems", start: 0, end: 12 }),
+        does({ type: "showItems", start: 280, end: 292 }),
+        change("database.deleteRows", { databaseId: TASKS, rowIds: numbered(201, 300) }),
+        change("database.deleteRows", { databaseId: TASKS, rowIds: numbered(4, 200) }),
+        does({ type: "showItems", start: 0, end: 3 }),
+        change("database.restoreRows", { databaseId: TASKS, rowIds: numbered(4, 300) }),
+        does({ type: "showItems", start: 280, end: 292 }),
+      ],
+    },
+  ),
+  script("table-fills", "a table that is open while an import adds its pages in batches", {
+    seed: [create("table")],
+    steps: [
+      does({ type: "showItems", start: 0, end: 12 }),
+      ...[1, 101, 201].map((first) =>
+        change("database.writeRows", {
+          databaseId: TASKS,
+          rows: Array.from({ length: 100 }, (_, i) => ({ title: `Row ${first + i}` })),
+        }),
+      ),
+      does({ type: "showItems", start: 280, end: 292 }),
     ],
   }),
   script("table", "cells that are edited, ticked, run and opened, and columns that are hidden", {
