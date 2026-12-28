@@ -169,3 +169,45 @@ test("a change from elsewhere is shown, but not over what is being typed", async
   expect(shown.text()).toBe("From elsewhere!");
   await text.leaves("removed");
 });
+
+test("a page that takes long to write is not written once for each time something was typed meanwhile", async () => {
+  const at = await phone("Hello\n");
+  const { runtime } = at.core;
+  const { shown, text } = open(at);
+  await until(() => text.state().shown);
+  let written = 0;
+  let finish = () => {};
+  const slow = new Promise<void>((resolve) => (finish = resolve));
+  at.core.runtime = {
+    ...runtime,
+    execute: async (...call: Parameters<typeof runtime.execute>) => {
+      written++;
+      await slow;
+      return runtime.execute(...call);
+    },
+  } as never;
+  for (const word of [" there", ",", " how", " are", " you"]) {
+    shown.type(word);
+    text.changed((await shown.flush())!);
+    await until(() => written > 0);
+  }
+  finish();
+  await text.leaves("covered");
+  expect(await at.stored()).toBe("Hello there, how are you\n");
+  expect(written).toBe(2);
+  await text.leaves("removed");
+});
+
+test("what waited for a later change is written also when that one cannot be saved", async () => {
+  const at = await phone("Hello\n");
+  const { shown, text, errors } = open(at);
+  await until(() => text.state().shown);
+  shown.type(" there");
+  const typed = (await shown.flush())!;
+  text.changed(typed);
+  // It does not fit, and the view has no document to give.
+  text.changed(JSON.stringify({ replacements: [], count: -1 }));
+  await until(async () => (await at.stored()) === "Hello there\n");
+  expect(errors).toHaveLength(1);
+  await text.leaves("removed");
+});

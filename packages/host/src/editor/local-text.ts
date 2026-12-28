@@ -62,6 +62,8 @@ export function openLocalText(
   let triesAfter = 20;
   // Everything that reads the view or writes the body, one after the other.
   let queue = Promise.resolve();
+  // Changes the view told of that are not in the Markdown yet.
+  let waiting = 0;
   const then = (work: () => Promise<void>) =>
     (queue = queue.then(work).catch((error: unknown) => {
       options.onError(error instanceof Error ? error.message : String(error));
@@ -99,9 +101,15 @@ export function openLocalText(
     wait = Math.min(wait * 2, MOST_RETRY_MS);
   }
   async function saved(result: { saved: Saved } | { error: string }) {
-    if ("error" in result) throw new Error(result.error);
+    if ("error" in result) {
+      // What came before it may have waited for this one.
+      if (waiting === 0) await write();
+      throw new Error(result.error);
+    }
     if (result.saved) unwritten.set(pageId, result.saved.markdown);
-    await write();
+    // The next has this in it too: a long page that is written slower than someone types would fall ever
+    // further behind, and all that waits is lost with the app.
+    if (waiting === 0) await write();
   }
   const save = async (changes: string) =>
     saved(
@@ -138,7 +146,13 @@ export function openLocalText(
 
   return {
     state: () => state,
-    changed: (changes) => void then(() => save(changes)),
+    changed(changes) {
+      waiting++;
+      void then(async () => {
+        waiting--;
+        await save(changes);
+      });
+    },
     leaves(how) {
       if (isOver) return queue;
       if (how === "removed") {

@@ -45,10 +45,9 @@ export const BUDGETS: readonly Budget[] = [
 const EVERY_MATCH = "every page with the word is ranked before the first fifty are taken";
 const MANY_LINKS = "seven thousand pages link to this one, and all of them are read";
 const WHOLE_TEXT =
-  "each save goes over every character five times: hashing it, and finding the edit";
+  "each save goes over every block, and hashes the text from the edit to its end";
 // They do not depend on the workspace.
 const TYPING = {
-  "type: a save, page of 500 paragraphs": WHOLE_TEXT,
   "type: a save, page of 5000 paragraphs": WHOLE_TEXT,
 };
 export const KNOWN: Readonly<Partial<Record<Size, Readonly<Record<string, string>>>>> = {

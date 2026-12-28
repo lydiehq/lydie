@@ -19,6 +19,7 @@ import {
 } from "../property-links.ts";
 import { catchLinks, releaseLinks, relinkRelations, wakeLinks } from "../relation-links.ts";
 import type { Handlers, MutationContext, Prepares } from "../runtime.ts";
+import { sharedEnds } from "../shared-ends.ts";
 import { applyEdits, bodyVersion, linkKey } from "../text.ts";
 import type { Extracted, ExtractedLink } from "../text.ts";
 import { syncRowRelations } from "./database.ts";
@@ -389,16 +390,7 @@ export function inverseEdit(
   previous: string,
   next: string,
 ): { oldStr: string; newStr: string } | null {
-  const max = Math.min(previous.length, next.length);
-  let prefix = 0;
-  while (prefix < max && previous[prefix] === next[prefix]) prefix++;
-  let suffix = 0;
-  while (
-    suffix < max - prefix &&
-    previous[previous.length - 1 - suffix] === next[next.length - 1 - suffix]
-  ) {
-    suffix++;
-  }
+  const { start: prefix, end: suffix } = sharedEnds(previous, next);
   let from = prefix;
   let to = next.length - suffix;
   for (let grow = 16; ; grow *= 2) {
