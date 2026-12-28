@@ -8,7 +8,8 @@ export {
   createIndexedDbYjsPersistence,
   forgetUnreadableWhenSynced,
   planHandoff,
+  pushPendingWhenSynced,
   runHandoff,
   SignInRequiredError,
 } from "@lydie/sync";
-export { markdownToYjs } from "./to-yjs.ts";
+export { markdownToYjsInPieces } from "./to-yjs.ts";

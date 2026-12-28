@@ -452,9 +452,9 @@ export function createHandoff(options: {
     run: (handle, runOptions = {}) =>
       plans.run(handle, async (plan) => {
         try {
-          const { markdownToYjs, runHandoff } = await import("./hosted-lazy.ts");
+          const { markdownToYjsInPieces, runHandoff } = await import("./hosted-lazy.ts");
           const result = await runHandoff(plan, {
-            bodies: { toYjs: markdownToYjs },
+            bodies: { toYjs: markdownToYjsInPieces },
             storage: localKv,
             ...(runOptions.onProgress ? { onProgress: runOptions.onProgress } : {}),
             ...(runOptions.signal ? { signal: runOptions.signal } : {}),
