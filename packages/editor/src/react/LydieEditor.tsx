@@ -21,6 +21,7 @@ import type { Doc as YDoc } from "yjs";
 import { contentLineStart } from "../content-layout";
 import { collaborationChunk, createLydieExtensions } from "../extensions";
 import { BlockSelection } from "../extensions/block-selection";
+import type { Fit } from "../extensions/shared-content";
 import { filterSlashItems } from "../extensions/slash-commands";
 import type { SlashCommandItem } from "../extensions/slash-commands";
 import { isToggle } from "../extensions/turn-into";
@@ -74,6 +75,8 @@ export type LydieEditorProps = {
     user?: { name: string; color: string };
     renderCaret?: (user: Record<string, unknown>) => HTMLElement;
     renderSelection?: (user: Record<string, unknown>) => Record<string, string>;
+    // The page holds something this editor cannot show, and is read-only until it fits again.
+    onFit?: (fit: Fit) => void;
   };
   placeholder?: string;
   fullWidth?: boolean;
@@ -262,6 +265,8 @@ function buildExtensions(
           user: options.collab.user,
           renderCaret: options.collab.renderCaret,
           renderSelection: options.collab.renderSelection,
+          // The editor may be made while React renders.
+          onFit: (fit) => queueMicrotask(() => latest.get().collab?.onFit?.(fit)),
         }
       : undefined,
     slashItems: () => latest.get().slashItems ?? [],

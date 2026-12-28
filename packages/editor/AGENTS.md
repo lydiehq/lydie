@@ -57,7 +57,7 @@ Headless:
 
 - `createLydieExtensions(options)`: the full extension set. Options: `placeholder` (empty
   paragraphs; an empty heading shows "Heading N" instead),
-  `collaboration: { document: Y.Doc, field?, awareness?, user?, renderCaret?, renderSelection? }`
+  `collaboration: { document: Y.Doc, field?, awareness?, user?, renderCaret?, renderSelection?, onFit? }`
   (disables local undo; `awareness` adds collaboration carets), `slashItems` (array or getter),
   `slashRender`, `searchDocuments`, `wikiLinkRender`, `onOpenWikiLink`, `onOpenLink`,
   `createSubPage(title) => Promise<WikiLinkSuggestion | null>` (the host creates a child of the open
@@ -319,6 +319,11 @@ query)` (replaces the default `/` filter). Renderers get `SuggestionMenuProps`
 
 ## Loading and open cost
 
+- Nothing is ever deleted from a shared page to make it fit. y-tiptap deletes what it cannot place, for everyone,
+  unless it has `onInvalidContent`: `Collaboration` always gives it one. Then the rest of the page shows, nothing is
+  written, and the editor is read-only until the page fits; `onFit` is told. `extensions/shared-content.ts` adds what
+  y-tiptap lacks (unknown attributes, text outside any block, a page nothing is left of, the empty line of a container
+  two edits emptied): look at it when y-tiptap is updated. `shared-content.test.ts` has a case for each.
 - `collaboration` needs `loadCollaboration()` first (the Yjs binding is its own chunk);
   `<LydieEditor>` with a Y.Doc waits for it (an `aria-busy` placeholder), so local windows never
   load Yjs. TipTap's drag handle imports y-tiptap too: it is lazy (preloaded at idle).
