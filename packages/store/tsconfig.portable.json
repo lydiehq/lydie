@@ -1,0 +1,11 @@
+{
+  "extends": "../runtime/host/tsconfig.json",
+  "include": ["src", "../runtime/host"],
+  "exclude": [
+    "src/**/*.test.ts",
+    "src/node.ts",
+    "src/web.ts",
+    "src/react-native.ts",
+    "src/test-utils.ts"
+  ]
+}

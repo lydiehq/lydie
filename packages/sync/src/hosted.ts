@@ -15,7 +15,14 @@ import type { Session, SessionState, SessionUser, WindowScope } from "./session.
 import { createHostedSync, toBackendStatus } from "./sync.ts";
 import type { BackendStatusShape, HostedSync, SyncStatus } from "./sync.ts";
 import { createObservable } from "./types.ts";
-import type { BlobPort, FetchLike, Observable, SecretStorage, UserActor } from "./types.ts";
+import type {
+  AppLifecycle,
+  BlobPort,
+  FetchLike,
+  Observable,
+  SecretStorage,
+  UserActor,
+} from "./types.ts";
 import { createHostedVersions } from "./versions.ts";
 import type { HostedVersions } from "./versions.ts";
 
@@ -58,6 +65,8 @@ export type HostedPartsOptions<R> = {
   session?: Session;
   fetch?: FetchLike;
   put?: PutTransport;
+  // See `CollabOptions.lifecycle`.
+  lifecycle?: AppLifecycle;
   WebSocketPolyfill?: unknown;
 };
 
@@ -234,6 +243,7 @@ export async function createHostedBackendParts<R>(
           subscribe: (listener) => session.state.subscribe((next) => listener(isSignedIn(next))),
         },
         user: collabUser,
+        ...(options.lifecycle ? { lifecycle: options.lifecycle } : {}),
         ...(options.WebSocketPolyfill ? { WebSocketPolyfill: options.WebSocketPolyfill } : {}),
       })
     : null;

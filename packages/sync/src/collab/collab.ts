@@ -8,7 +8,7 @@ import { requireSecure } from "../connector.ts";
 import { isApiError, messageOf } from "../http.ts";
 import type { ApiClient } from "../http.ts";
 import { createObservable, jsonEqual } from "../types.ts";
-import type { Observable } from "../types.ts";
+import type { AppLifecycle, Observable } from "../types.ts";
 import type { YjsPersistence } from "./persistence.ts";
 
 // Close code (and close reasons) the collab server uses when access is revoked or the document is
@@ -115,6 +115,8 @@ export type CollabOptions = {
   // retries until it is true again (signed in again), and then every document reconnects. Without
   // it, a document keeps retrying with backoff.
   signedIn?: Observable<boolean>;
+  // A web page: `pageLifecycle` (browser.ts), or the last half second of typing is lost with the tab.
+  lifecycle?: AppLifecycle;
 };
 
 export type Collab = {
@@ -139,8 +141,8 @@ export type Collab = {
   forgetUnreadable(readable: (docId: string) => Promise<boolean>): Promise<string[]>;
   // Forgets the copy kept for a document's unsent changes (`keptUnsent`).
   discard(docId: string): Promise<void>;
-  // Writes what still waits in memory to the device now. A page does this by itself when it is
-  // hidden; an app that gets no such event calls it when it goes to the background.
+  // Writes what still waits in memory to the device now. `lifecycle` does this by itself; an app without
+  // one calls it when it goes to the background.
   flush(): Promise<void>;
   // Connects again at once, after the app was suspended: the socket may have died without saying
   // so, and a retry may be sitting out its delay.
@@ -452,11 +454,7 @@ export function createCollab(options: CollabOptions): Collab {
   const flushAll = () => {
     for (const entry of entries.values()) flush(entry);
   };
-  const onVisibility = () => {
-    if (globalThis.document?.visibilityState === "hidden") flushAll();
-  };
-  globalThis.addEventListener?.("pagehide", flushAll);
-  globalThis.document?.addEventListener("visibilitychange", onVisibility);
+  const offHidden = options.lifecycle?.onHidden(flushAll);
 
   function makeUnavailable(entry: Entry, reason: string) {
     if (entry.lifecycle !== "open") return;
@@ -950,8 +948,7 @@ export function createCollab(options: CollabOptions): Collab {
         leaving.abort();
         unsentListeners.clear();
         offSignedIn?.();
-        globalThis.removeEventListener?.("pagehide", flushAll);
-        globalThis.document?.removeEventListener("visibilitychange", onVisibility);
+        offHidden?.();
         if (idleTimer) clearTimeout(idleTimer);
         idleTimer = null;
         socketWait?.wake();

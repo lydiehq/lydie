@@ -7,12 +7,13 @@
   "sideEffects": false,
   "exports": {
     ".": "./src/index.ts",
+    "./browser": "./src/browser.ts",
     "./pages": "./src/pages/index.ts"
   },
   "scripts": {
     "test": "bun test --timeout 30000 ./src",
     "test:live": "bun test --timeout 120000 ./test/*.live.ts",
-    "typecheck": "bun check"
+    "typecheck": "bun check --no-script && bun check --no-script -p tsconfig.portable.json"
   },
   "dependencies": {
     "@hocuspocus/provider": "4.10.0",

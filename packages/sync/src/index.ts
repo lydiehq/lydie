@@ -23,12 +23,7 @@ export type {
   CollabToken,
   CollabUser,
 } from "./collab/collab.ts";
-export {
-  createIndexedDbYjsPersistence,
-  createMemoryYjsPersistence,
-  deleteIndexedDbYjsPersistence,
-  indexedDbYjsDirty,
-} from "./collab/persistence.ts";
+export { createMemoryYjsPersistence } from "./collab/persistence.ts";
 export type { YjsPersistence } from "./collab/persistence.ts";
 export { createConnector } from "./connector.ts";
 export type { ConnectorOptions, LydieConnector, SyncToken } from "./connector.ts";
@@ -107,6 +102,7 @@ export type {
   SyncStatus,
 } from "./sync.ts";
 export type {
+  AppLifecycle,
   AppliedOperation,
   BlobPort,
   FetchLike,

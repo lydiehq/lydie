@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 
-import { createIndexedDbYjsPersistence } from "./persistence.ts";
+import { createIndexedDbYjsPersistence } from "./indexed-db.ts";
 
 // As much of IndexedDB as storing a page's updates takes. Bun has none.
 function fakeIndexedDb() {

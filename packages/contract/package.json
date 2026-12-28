@@ -14,7 +14,7 @@
   },
   "scripts": {
     "test": "bun test ./src",
-    "typecheck": "bun check"
+    "typecheck": "bun check --no-script && bun check --no-script -p tsconfig.portable.json"
   },
   "dependencies": {
     "yaml": "2.9.1",

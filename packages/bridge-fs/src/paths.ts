@@ -43,11 +43,8 @@ export function relativeKey(from: string, to: string): string {
 // A plain vault-relative path: forward slashes, no empty, `.` or `..` segments, not absolute, no
 // backslashes, NUL or a drive letter, and on Windows no name it would read as another file.
 // Paths from data that travels with the vault (`.lydie/attachments.json`, settings) must be plain
-// before they are used.
-export function isPlainRelativePath(
-  path: unknown,
-  platform: string | undefined = globalThis.process?.platform,
-): path is string {
+// before they are used. `platform`: `VaultFiles.platform` of the folder it is in.
+export function isPlainRelativePath(path: unknown, platform?: string): path is string {
   if (typeof path !== "string" || path === "" || path.length > 4096) return false;
   if (/[\\\0]/.test(path) || /^[a-z]:/i.test(path) || path.startsWith("/")) return false;
   return path

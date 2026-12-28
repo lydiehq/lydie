@@ -43,7 +43,7 @@ import type { DocWithBody, FileIndexEntry, Store } from "@lydie/store";
 import { generateKeyBetween, generateNKeysBetween } from "fractional-indexing";
 
 import { dominantEol, extractBody, fitBody, mergeFrontmatter, readContent } from "./content.ts";
-import type { FileContent } from "./content.ts";
+import type { FileContent, StartExtractPool } from "./content.ts";
 import {
   BASE_EXT,
   baseDefinitionOf,
@@ -53,7 +53,6 @@ import {
   obsidianTypes,
   sameDefinition,
 } from "./databases.ts";
-import type { StartExtractPool } from "./extract-pool.ts";
 import { exists, isDirectory, readFileState } from "./files.ts";
 import type { FileRead, VaultFiles } from "./files.ts";
 import { hashOf } from "./hash.ts";
@@ -3393,7 +3392,7 @@ export class Bridge {
     path: string,
     options?: { followLast?: boolean },
   ): Promise<string | null> {
-    if (!isPlainRelativePath(path)) return null;
+    if (!isPlainRelativePath(path, this.files.platform)) return null;
     return (await this.files.contains(path, options)) ? path : null;
   }
 

@@ -25,10 +25,8 @@ import { createApiCaller } from "@lydie/sdk";
 import {
   accountService,
   createSignedOutUsers,
-  deleteIndexedDbYjsPersistence,
   forgetSignedOutUsers,
   hostedDatabaseName,
-  indexedDbYjsDirty,
 } from "@lydie/sync";
 import type {
   AccountServiceContract,
@@ -38,6 +36,7 @@ import type {
   WindowScopeInfo,
   Wire,
 } from "@lydie/sync";
+import { deleteIndexedDbYjsPersistence, indexedDbYjsDirty } from "@lydie/sync/browser";
 
 import { handoffPlans } from "./handoff-plans.ts";
 import { localKv } from "./hosted.ts";
@@ -343,6 +342,7 @@ export async function desktopCollab(
     createCollab,
     createIndexedDbYjsPersistence,
     forgetUnreadableWhenSynced,
+    pageLifecycle,
     pushPendingWhenSynced,
   } = await import("./hosted-lazy.ts");
   const collab = createCollab({
@@ -350,6 +350,7 @@ export async function desktopCollab(
     persistence: createIndexedDbYjsPersistence(hostedDatabaseName(user.id)),
     user: { name: user.name, color: colourFor(user.id) },
     gate: (docId, signal) => whenServerHas(backend, docId, signal),
+    lifecycle: pageLifecycle,
   });
   const synced = {
     get: () => backend.status.get().sync === "synced",

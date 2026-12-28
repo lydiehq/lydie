@@ -7,8 +7,8 @@ import type { BlobPort, ErrorBody, FetchLike, Observable } from "./types.ts";
 
 export type UploadTarget = { method: "PUT"; url: string; headers: Record<string, string> };
 
-// Sends bytes to a signed URL, reporting progress. The default uses XMLHttpRequest where it exists
-// (browsers report upload progress only there) and fetch elsewhere.
+// Sends bytes to a signed URL, reporting progress; rejects with a `StorageError` when it was answered with
+// anything but success. The default uses fetch, which says nothing until all is sent (`xhrPut`, browser.ts).
 export type PutTransport = (
   target: UploadTarget,
   data: Uint8Array,
@@ -50,7 +50,7 @@ export type AttachmentSyncOptions = {
 };
 
 // Storage answered, and not with success.
-class StorageError extends Error {
+export class StorageError extends Error {
   constructor(
     readonly status: number,
     text = "",
@@ -242,10 +242,6 @@ export async function sha256Hex(data: Uint8Array): Promise<string> {
 
 function defaultPut(fetchImpl?: FetchLike): PutTransport {
   return async (target, data, onProgress, signal) => {
-    if (typeof XMLHttpRequest !== "undefined" && !fetchImpl) {
-      await xhrPut(target, data, onProgress, signal);
-      return;
-    }
     const response = await (fetchImpl ?? fetch)(target.url, {
       method: target.method,
       headers: target.headers,
@@ -257,24 +253,4 @@ function defaultPut(fetchImpl?: FetchLike): PutTransport {
     }
     onProgress(data.byteLength, data.byteLength);
   };
-}
-
-function xhrPut(
-  target: UploadTarget,
-  data: Uint8Array,
-  onProgress: (loaded: number, total: number) => void,
-  signal?: AbortSignal,
-) {
-  return new Promise<void>((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    xhr.open(target.method, target.url);
-    for (const [name, value] of Object.entries(target.headers)) xhr.setRequestHeader(name, value);
-    xhr.upload.onprogress = (event) => onProgress(event.loaded, event.total || data.byteLength);
-    xhr.onload = () =>
-      xhr.status >= 200 && xhr.status < 300 ? resolve() : reject(new StorageError(xhr.status));
-    xhr.onerror = () => reject(new Error("Upload failed: network error"));
-    xhr.onabort = () => reject(new Error("Upload aborted"));
-    signal?.addEventListener("abort", () => xhr.abort(), { once: true });
-    xhr.send(data as Uint8Array<ArrayBuffer>);
-  });
 }

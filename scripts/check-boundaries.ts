@@ -122,13 +122,15 @@ const PLUME_LIBRARIES = /^(?:prosemirror-[a-z-]+|yjs|lib0|y-protocols|zod)$/;
 const PLUME_TOOLS = ["@tiptap/y-tiptap", "@happy-dom/global-registrator", "playwright"];
 
 // The shared core runs wherever JavaScript does (a browser, Hermes, a bare JavaScriptCore), so
-// only these files of it may name a platform: each is a driver, or reached only from Node.
+// only these files of it may name a platform: each is a driver, or reached only from Node or a page.
+// The rest is type-checked without any platform's types (packages/runtime/host), by a
+// tsconfig.portable.json in each package that leaves out the same files.
 export const PORTABLE_CORE: Record<string, readonly string[]> = {
   "@lydie/contract": [],
   "@lydie/runtime": [],
   "@lydie/markdown": [],
   "@lydie/store": ["src/node.ts", "src/web.ts", "src/react-native.ts"],
-  "@lydie/sync": [],
+  "@lydie/sync": ["src/browser.ts", "src/collab/indexed-db.ts"],
   "@lydie/host": [],
   "@lydie/sdk": [],
   "@lydie/publishing": [],
@@ -138,6 +140,7 @@ export const PORTABLE_CORE: Record<string, readonly string[]> = {
     "src/extract-pool.ts",
     "src/extract-worker.ts",
     "src/git-versions.ts",
+    "src/index.ts",
     "src/native-watch.ts",
     "src/node-files.ts",
     "src/vault.ts",
@@ -145,7 +148,8 @@ export const PORTABLE_CORE: Record<string, readonly string[]> = {
 };
 const PLATFORM =
   /^(?:(?:node|bun):|(?:bun|better-sqlite3|electron|react-native|expo)(?:$|[/-])|@(?:op-engineering|journeyapps|parcel|react-native|expo)\/|@powersync\/(?!common(?:$|\/)))/;
-const TEST_SUPPORT = /(?:^|[/.-])(?:test|test-utils|contract-suite)\.[cm]?[jt]sx?$/;
+export const TEST_SUPPORT =
+  /(?:^|[/.-])(?:test|test-utils|contract-suite|fake-handles|fixture)\.[cm]?[jt]sx?$/;
 
 const PLUGIN_ALLOWED = ["@lydie/plugin-api", "react", "react/jsx-runtime"];
 // Test files in plugins may also use the test tooling, and render to a string without a DOM.

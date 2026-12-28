@@ -144,8 +144,8 @@ createCollab({ api | token, persistence, url?, user?, reconnect?, compactEvery?,
   // token is retried with backoff and the next one that comes ends "auth-expired". The pool's
   // connection is "idle" with nothing open (after the idle disconnect); close() is idempotent
   // updates are stored merged (Y.mergeUpdates), one append per document at most every flushMs,
-  // and at once when the document is released, before whenSynced resolves, on close, and on
-  // pagehide or when the page is hidden; compactEvery counts those appends
+  // and at once when the document is released, before whenSynced resolves, on close, and when
+  // `lifecycle` says the page is hidden or goes; compactEvery counts those appends
   // after a write that failed the next one stores the whole state, since later updates cannot be read
   // without it; a document opened again as it closes is read once its last write is done
   // gate: a document is edited and persisted locally at once and connects only after its gate
@@ -154,7 +154,7 @@ createCollab({ api | token, persistence, url?, user?, reconnect?, compactEvery?,
   // document closed and opened again at once never reaches the closing connection
   // { open(docId): CollabDocument, warm(docId, holdMs?), status, setUser(user), pushPending(timeoutMs?),
   //   forgetUnreadable(readable), discard(docId), flush(), wake(), close() }
-  // flush: stores what waits in memory now, for an app that gets no `pagehide` (the phone, going
+  // flush: stores what waits in memory now, for an app without a `lifecycle` (the phone, going
   // to the background). wake: reconnects at once after the app was suspended, also over a socket
   // that still looks connected.
 forgetUnreadableWhenSynced(collab, synced, readable)   // each time sync catches up, drops the stored
@@ -179,8 +179,10 @@ CollabDocState { status: loading|offline|connecting|syncing|synced|unavailable|a
   // a local copy that cannot be read is "offline", readOnly, with the error as reason, and never
   // connects (`loaded` rejects); opening it again after the last release tries again
 YjsPersistence { load, append, replace, clear, setDirty, dirty }
-createMemoryYjsPersistence(), createIndexedDbYjsPersistence(name), indexedDbYjsDirty(name),
-deleteIndexedDbYjsPersistence(name)
+createMemoryYjsPersistence()
+// `@lydie/sync/browser`, for a page: createIndexedDbYjsPersistence(name), indexedDbYjsDirty(name),
+//   deleteIndexedDbYjsPersistence(name), xhrPut (`put`, with progress), pageLifecycle (`lifecycle`).
+//   A page that gives no `lifecycle` loses the last half second of typing with its tab.
 
 // Page text on a device whose editor is a native view (`@lydie/sync/pages`, src/pages/)
 openHostedBody({ documentId, collab, store, user }): HostedBody   // status, attach(replica), flush, close.

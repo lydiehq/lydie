@@ -8,8 +8,8 @@ import { Fragment, Slice } from "prosemirror-model";
 import { Transform } from "prosemirror-transform";
 
 import type { OpenDocument } from "./bridge.ts";
+import type { Vault } from "./open-vault.ts";
 import type { DocumentEvent, DocumentPatch, McpStatus, VaultServiceContract } from "./service.ts";
-import type { Vault } from "./vault.ts";
 
 type Contract = VaultServiceContract;
 

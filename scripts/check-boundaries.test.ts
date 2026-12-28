@@ -1,6 +1,14 @@
 import { describe, expect, it } from "bun:test";
+import { join } from "node:path";
 
-import { checkManifest, checkSpecifier, extractImports, packageName } from "./check-boundaries.ts";
+import {
+  checkManifest,
+  checkSpecifier,
+  extractImports,
+  packageName,
+  PORTABLE_CORE,
+  TEST_SUPPORT,
+} from "./check-boundaries.ts";
 import type { PackageInfo } from "./check-boundaries.ts";
 
 const clientRoot = "/repo/client";
@@ -125,6 +133,21 @@ describe("rule f: the shared core names no platform", () => {
     expect(rules(store, "src/test-utils.ts", source)).toEqual([]);
     expect(rules(store, "src/ports.ts", `import type { X } from "@powersync/common";`)).toEqual([]);
   });
+});
+
+describe("the portable check of the core", () => {
+  const root = join(import.meta.dir, "..");
+  for (const [name, drivers] of Object.entries(PORTABLE_CORE))
+    it(`${name} leaves out its drivers and nothing else`, async () => {
+      const dir = join(root, "packages", name.slice("@lydie/".length));
+      const config = await Bun.file(join(dir, "tsconfig.portable.json")).json();
+      const left = (config.exclude as string[]).filter((path) => path !== "src/**/*.test.ts");
+      expect(left.filter((path) => !TEST_SUPPORT.test(path)).sort()).toEqual([...drivers].sort());
+      expect(config.include).toContain("src");
+      expect(config.include).toContain("../runtime/host");
+      const { scripts } = await Bun.file(join(dir, "package.json")).json();
+      expect(scripts.typecheck).toContain("-p tsconfig.portable.json");
+    });
 });
 
 describe("rule b: internal dependency table", () => {

@@ -32,6 +32,44 @@ Licence: AGPL-3.0-only.
   `bun run conformance` and read the diff. A new operation needs an entry in `operations.ts`; a new
   refusal needs a step that meets it.
 
+## A new host
+
+What the core needs of the place it runs in, all of it. The iOS app is the example: `apps/ios/js` over
+`Sources/LydieCore`. In this order, each with what says that it is right:
+
+1. **The globals** (`host/globals.d.ts`): timers, `console`, `crypto`, `fetch`, `WebSocket`, text and base64
+   coders, `URL`, `AbortController` and the like, each with the members the core uses. A bare engine has none
+   of them, and may lack `Intl` (Hermes and QuickJS lack parts of it), which the core uses for the order of
+   names and for numbers and days in English. The libraries ask for a little more: PowerSync and Yjs
+   say `console.log`, `info` and `debug` too, and `lib0` keeps the `crypto` it finds as it loads, so the globals
+   are there before the core is.
+   _Right when_ `conformance/host` passes. `runHostSuite(globalThis, server)` answers what failed; `server` is
+   the address that `bun conformance/host/server.ts` prints, and without it the network's cases are left out.
+   Bun is the reference (`bun test conformance/host`), and that address is a page for a browser.
+2. **The database**: SQLite with FTS5 and PowerSync's extension, as a `DBAdapter` of `@powersync/common`
+   (`execute`, `executeBatch`, `executeRaw`, a write lock and read locks, `tablesUpdated` after a commit).
+   `createStore` makes `Db`, `Search` and the version store of it, so a host writes no port of those.
+   _Right when_ the 240 recordings of `conformance/recordings` replay (`replay`, `apps/ios/js/conformance.ts`).
+3. **Files and secrets**: `Blob` (`put`, `get`, `delete`, `has`, `list`, by SHA-256), `NativeSecrets` for the
+   session, and the folders for databases and photos.
+4. **What `@lydie/host` asks for**, each a type there: `NativePush`, `SharedFolder`, a web sign-in and Apple's,
+   the sync client's `AbstractRemote` over `fetch`. `packages/host/AGENTS.md` has what to call when the app
+   starts, leaves, comes back and signs out.
+5. **The screens**: `serveScreen` posts State, patches and Effects as JSON and takes Actions.
+   _Right when_ the recordings in `packages/contract/generated/screens/recordings` replay on the real views.
+6. **The editor**: Plume's engine in a context of its own. A page in the cloud needs `Replica`
+   (`packages/sync/src/pages/relay.ts`), one on the device `openLocalText` (`@lydie/host/editor/local-text`).
+   _Right when_ the recordings in `packages/plume-lydie/conformance` replay on the native view.
+
+`Clock`, `Ids`, `Events`, `Versions` and `Exports` have defaults or come from the store and the server; a host
+gives them only to change them. A host that is a page passes `pageLifecycle` and `xhrPut`
+(`@lydie/sync/browser`); one that hears of the background itself calls `Collab.flush` and `Collab.wake`.
+
+What the core assumes is held by the type checker: `tsconfig.portable.json` in each package of it checks the
+source with ES2022, `host/globals.d.ts` and no platform's types, as part of `typecheck`. A new global, or a new
+member of one, is added to that file with a case in `conformance/host`, and to every host. The files that may
+name a platform are listed in `PORTABLE_CORE` (`scripts/check-boundaries.ts`).
+
 ## Public API
 
 ```ts
@@ -487,6 +525,22 @@ server that does not know the field leaves it out.
   that comes back lead, when a title no longer says so. `links` (`doc.rename`): which links the title
   lets go and catches. `backUnder` (`doc.delete`): the parent in the trash a restored page came from.
 - `convert: false` on `changePropertyType` keeps every value, so nothing is numbered.
+
+## Undo over someone else's change (`undo-guard.ts`)
+
+An undo puts a value back only over the one its own change left. The first step of each journal inverse has
+`left`: who made the change and a fingerprint of what each step will overwrite. `history.undo`/`redo` and
+`history.undoSession` compare before they run it: where another value is there the step is refused
+(`conflict`, "… was changed again since") and dropped. Making and trashing overwrite no value, so what counts is
+whether someone else was the last to write there since. A step without `left` (an older journal) runs as before.
+
+- An undone operation is logged with `undo: { found }` beside its own fields: a fingerprint of what it
+  overwrote on the device. With `replay` (the hosted core) another value is a `conflict`. An older core ignores
+  it, and an older app does not send it. Not for text, which documents merge.
+- An inverse names only what changed (`database.update`, `updateView`), so that undo leaves the other settings.
+- A new operation used as an inverse needs a case in `present` (it writes a value) or `TAKEN` (it takes away or
+  brings back). The two-person fuzzer (`conformance/fuzz/interleave.ts`) finds one that is missing.
+- What reads the version history cannot run in `runtime.transaction`: it is refused there at once.
 
 ## Links of relations (`relation-links.ts`)
 

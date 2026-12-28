@@ -16,9 +16,8 @@ import type { Store } from "@lydie/store";
 import { Bridge } from "./bridge.ts";
 import type { IndexReport, VaultStatus } from "./bridge.ts";
 import { extractBody } from "./content.ts";
-import type { StartExtractPool } from "./extract-pool.ts";
+import type { StartExtractPool } from "./content.ts";
 import type { VaultFiles } from "./files.ts";
-import type { GitVersions, GitVersionsOptions } from "./git-versions.ts";
 import { loadWorkspaceConfig, saveWorkspaceConfig } from "./meta.ts";
 import {
   applyPatch,
@@ -44,6 +43,28 @@ export type DeviceState = { version: 1; gitHistory?: { workspaceId: string; at: 
 export type DeviceStateStore = {
   read(): Promise<DeviceState>;
   write(state: DeviceState): Promise<void>;
+};
+
+export type GitVersionsOptions = {
+  folder: string;
+  // A document's vault-relative Markdown file ("Notes/Idea.md"), or null when it has none.
+  pathOf(id: string): string | null;
+  // Resolves when the files of finished operations are written (the bridge is idle).
+  settled?(): Promise<void>;
+  // A checkpoint follows this long after the last change. Default 60 s.
+  idleMs?: number;
+  // While changes keep coming, a checkpoint is taken at least this often. Default 10 minutes.
+  maxWaitMs?: number;
+  onError?: (error: unknown) => void;
+};
+
+export type GitVersions = Required<Versions> & {
+  // Something in the folder changed (any operation, an edit by another program).
+  touch(actors?: readonly string[]): void;
+  // Takes a checkpoint now if anything changed. Resolves to the commit, or null.
+  flush(): Promise<string | null>;
+  // Takes a last checkpoint and stops.
+  close(): Promise<void>;
 };
 
 // git over the folder on this disk (`git-versions.ts`).
