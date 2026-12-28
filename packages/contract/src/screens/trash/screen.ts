@@ -3,12 +3,17 @@ import type { PagePorts } from "../pages/actions.ts";
 import { onlyReads } from "../pages/move-rule.ts";
 import { createQuestions, failed } from "../pages/questions.ts";
 import { createScreen } from "../screen.ts";
-import type { Screen } from "../screen.ts";
+import type { LiveEntry, LiveRows, Screen } from "../screen.ts";
 import type { TrashAction, TrashEffect, TrashState } from "./contract.ts";
 
 export type TrashPorts = Pick<PagePorts, "writer" | "reads" | "workspaceId" | "hosted"> & {
   // A day as this device writes one: "Jan 5".
   dayText(timestamp: string): string;
+  // The trash as the store follows it. Without it, it is read when the screen opens, after what is done here
+  // and on `refresh`.
+  live?: LiveEntry<LiveRows<TrashItem>>;
+  // An entry was restored: for a shell that goes to the page.
+  onRestored?(item: TrashItem): void;
 };
 
 export type TrashScreen = Screen<TrashState, TrashAction, TrashEffect>;
@@ -18,14 +23,17 @@ const RETENTION = "Pages in the trash are deleted forever after 30\u00a0days.";
 
 export type Trashed = TrashItem & { canRestore: boolean; canDelete: boolean };
 
-export async function listTrash({
-  writer,
-  reads,
-  workspaceId,
-  hosted,
-}: Omit<TrashPorts, "dayText">): Promise<Trashed[]> {
+const allowed = (items: readonly TrashItem[]): Trashed[] =>
+  items.map((item) => ({ ...item, canRestore: true, canDelete: true }));
+
+type Lists = Pick<TrashPorts, "writer" | "reads" | "workspaceId" | "hosted">;
+
+export async function listTrash({ writer, reads, workspaceId, hosted }: Lists): Promise<Trashed[]> {
   const { items } = await writer.execute("trash.list", { workspaceId });
-  if (!hosted) return items.map((item) => ({ ...item, canRestore: true, canDelete: true }));
+  return hosted ? withAccess(reads, items) : allowed(items);
+}
+
+function withAccess(reads: Lists["reads"], items: readonly TrashItem[]): Promise<Trashed[]> {
   return Promise.all(
     items.map(async (item) => {
       const attachment = item.kind === "attachment";
@@ -61,7 +69,7 @@ export async function emptyTrash({
 const keyOf = ({ kind, id }: Entry) => `${kind}:${id}`;
 
 export function trashScreen(ports: TrashPorts): TrashScreen {
-  const { hosted, dayText } = ports;
+  const { hosted, dayText, live, reads, onRestored } = ports;
   return createScreen<TrashState, TrashAction, TrashEffect>(({ send, changed }) => {
     const questions = createQuestions(send);
     const fail = failed(send, "That did not work");
@@ -71,25 +79,37 @@ export function trashScreen(ports: TrashPorts): TrashScreen {
     let busy = false;
     let asked = 0;
 
-    const load = () => {
-      const mine = ++asked;
-      listTrash(ports).then(
-        (found) => {
-          if (mine !== asked) return;
-          items = found;
-          unread = null;
-          changed();
-        },
-        (error: unknown) => {
-          if (items !== null) {
-            fail(error);
-            return;
-          }
-          unread = error instanceof Error ? error.message : String(error);
-          changed();
-        },
-      );
+    const show = (found: readonly Trashed[]) => {
+      items = found;
+      unread = null;
+      changed();
     };
+    const refused = (error: unknown) => {
+      if (items !== null) {
+        fail(error);
+        return;
+      }
+      unread = error instanceof Error ? error.message : String(error);
+      changed();
+    };
+    const load = (list: () => Promise<Trashed[]> = () => listTrash(ports)) => {
+      const mine = ++asked;
+      list().then((found) => {
+        if (mine === asked) show(found);
+      }, refused);
+    };
+    const follow = () => {
+      const { data, isLoading, error } = live!.getSnapshot();
+      if (error) refused(error);
+      else if (isLoading) return;
+      else if (hosted) load(() => withAccess(reads, data));
+      else {
+        asked++;
+        show(allowed(data));
+      }
+    };
+    // What the store has already is there in the first State.
+    if (live && !hosted) follow();
     const act = (run: () => Promise<void>) => {
       if (busy) return;
       busy = true;
@@ -99,7 +119,7 @@ export function trashScreen(ports: TrashPorts): TrashScreen {
         .finally(() => {
           busy = false;
           changed();
-          load();
+          if (!live) load();
         });
     };
     const entry = (key: string) => items?.find((item) => keyOf(item) === key);
@@ -150,7 +170,11 @@ export function trashScreen(ports: TrashPorts): TrashScreen {
             return;
           case "restore": {
             const item = entry(action.entry);
-            if (item?.canRestore) act(() => restoreItem(ports, item));
+            if (item?.canRestore)
+              act(async () => {
+                await restoreItem(ports, item);
+                onRestored?.(item);
+              });
             return;
           }
           case "delete": {
@@ -186,6 +210,11 @@ export function trashScreen(ports: TrashPorts): TrashScreen {
         }
       },
       connect() {
+        if (live) {
+          const off = live.subscribe(follow);
+          follow();
+          return off;
+        }
         load();
         return () => {};
       },

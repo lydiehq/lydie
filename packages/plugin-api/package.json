@@ -15,6 +15,7 @@
     "./grid": "./src/grid/index.ts",
     "./hosted": "./src/hosted-entry.ts",
     "./import": "./src/import/index.ts",
+    "./screens": "./src/screens/index.ts",
     "./sources": "./src/sources/index.ts",
     "./templates": "./src/templates.ts"
   },

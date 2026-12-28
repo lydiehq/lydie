@@ -195,6 +195,10 @@ jobs:
         if: ${{ !cancelled() && steps.flows.conclusion != 'skipped' }}
         working-directory: apps/web
         run: bun run test:e2e:links
+      - name: Screen recordings through the web app
+        if: ${{ !cancelled() && steps.flows.conclusion != 'skipped' }}
+        working-directory: apps/web
+        run: bun run test:e2e:screens
       - name: Web clipper extension
         if: ${{ !cancelled() && steps.flows.conclusion != 'skipped' }}
         working-directory: apps/clipper

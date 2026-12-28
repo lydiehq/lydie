@@ -17,7 +17,7 @@ done. –: the app does not use the screen's driver.
 | pageProperties | all | all | – |
 | editProperty | all | all | – |
 | movePage | all | all | – |
-| trash | all | all | – |
+| trash | all | all | all |
 | search | all | 8 of 9 | – |
 | inbox | all | 7 of 8 | – |
 | comments | all | all | – |
@@ -225,13 +225,13 @@ done. –: the app does not use the screen's driver.
 
 |  |  | Phone (React Native) | iOS (SwiftUI) | Web |
 | --- | --- | --- | --- | --- |
-| Action | `refresh` | ✓ | ✓ |  |
-| Action | `restore` | ✓ | ✓ |  |
-| Action | `delete` | ✓ | ✓ |  |
-| Action | `empty` | ✓ | ✓ |  |
-| Action | `answer` | ✓ | ✓ |  |
-| Effect | `confirm` | ✓ | ✓ |  |
-| Effect | `toast` | ✓ | ✓ |  |
+| Action | `refresh` | ✓ | ✓ | ✓ |
+| Action | `restore` | ✓ | ✓ | ✓ |
+| Action | `delete` | ✓ | ✓ | ✓ |
+| Action | `empty` | ✓ | ✓ | ✓ |
+| Action | `answer` | ✓ | ✓ | ✓ |
+| Effect | `confirm` | ✓ | ✓ | ✓ |
+| Effect | `toast` | ✓ | ✓ | ✓ |
 
 ## search (version 1)
 

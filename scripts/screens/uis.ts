@@ -120,5 +120,10 @@ export const uis: readonly Ui[] = [
       },
     },
   },
-  { name: "Web", language: "ts", root: "plugins", screens: {} },
+  {
+    name: "Web",
+    language: "ts",
+    root: "plugins",
+    screens: { trash: ["plugins/trash/src", "packages/plugin-api/src/screens/effects.ts"] },
+  },
 ];

@@ -1,15 +1,6 @@
-import {
-  definePlugin,
-  PageLink,
-  useActiveTab,
-  useApp,
-  useAsyncAction,
-  useOps,
-  useQuery,
-  useShortcut,
-  useWorkspace,
-} from "@lydie/plugin-api";
-import type { AppApi, TrashItem } from "@lydie/plugin-api";
+import { definePlugin, PageLink, useActiveTab, useShortcut } from "@lydie/plugin-api";
+import { askFirst, showToast, trashScreen, unhandled, useScreen } from "@lydie/plugin-api/screens";
+import type { ScreenDef, TrashAction, TrashEffect, TrashState } from "@lydie/plugin-api/screens";
 import {
   Button,
   Delete2Regular,
@@ -21,92 +12,72 @@ import {
   WithTooltip,
 } from "@lydie/plugin-api/ui";
 
-// One action at a time per row (and for Empty trash); a failure says why.
-function useTrashAction(app: AppApi) {
-  return useAsyncAction((task: () => Promise<unknown>) =>
-    task().catch((error: unknown) =>
-      app.notify({
-        kind: "error",
-        title: "That did not work",
-        description: error instanceof Error ? error.message : String(error),
-      }),
-    ),
-  );
-}
+const trash: ScreenDef<null, TrashState, TrashAction, TrashEffect> = {
+  open: (_, { app, backend, ...ports }) =>
+    trashScreen({
+      ...ports,
+      dayText: (timestamp) => new Date(timestamp).toLocaleString(),
+      live: backend.live("trash.list", { workspaceId: ports.workspaceId }),
+      onRestored: (item) => {
+        if (item.kind === "document") app.openDoc(item.id, { mode: "tab" });
+      },
+    }),
+  perform(effect, { app, dispatch }) {
+    switch (effect.type) {
+      case "confirm":
+        return askFirst(app, effect, dispatch);
+      case "toast":
+        return showToast(app, effect);
+      default:
+        return unhandled(effect);
+    }
+  },
+};
 
-function Item({ item }: { item: TrashItem }) {
-  const app = useApp();
-  const ops = useOps();
-  const action = useTrashAction(app);
-  const restore = async () => {
-    if (item.kind === "document") {
-      await ops.doc.restore({ id: item.id });
-      app.openDoc(item.id, { mode: "tab" });
-    } else await ops.attachment.restore({ id: item.id });
-  };
-  const purge = async () => {
-    const ok = await app.confirm({
-      message: `Delete “${item.title || "Untitled"}” forever?`,
-      detail: "This cannot be undone.",
-      confirmLabel: "Delete forever",
-      destructive: true,
-    });
-    if (!ok) return;
-    if (item.kind === "document") await ops.doc.purge({ id: item.id });
-    else await ops.attachment.purge({ id: item.id });
-  };
+type ItemProps = {
+  entry: TrashState["entries"][number];
+  busy: boolean;
+  dispatch: (action: TrashAction) => void;
+};
+
+function Item({ entry, busy, dispatch }: ItemProps) {
   return (
     <li
       className="flex items-center gap-3 rounded-lg px-3 py-2 hover:bg-gray-950/3"
       data-testid="trash-item"
     >
       <div className="min-w-0 grow">
-        <div className="truncate text-sm text-gray-900">{item.title || "Untitled"}</div>
-        <div className="text-xs text-gray-500">
-          Deleted {new Date(item.deletedAt).toLocaleString()}
-          {item.descendantCount > 0 && ` · with ${item.descendantCount} inside`}
-        </div>
+        <div className="truncate text-sm text-gray-900">{entry.title}</div>
+        <div className="text-xs text-gray-500">{entry.detail}</div>
       </div>
-      <Button
-        size="xs"
-        variant="secondary"
-        isDisabled={action.pending}
-        onPress={() => void action.run(restore)}
-      >
-        Restore
-      </Button>
-      <Button
-        size="xs"
-        variant="ghost"
-        aria-label={`Delete ${item.title || "Untitled"} forever`}
-        isDisabled={action.pending}
-        onPress={() => void action.run(purge)}
-      >
-        Delete forever
-      </Button>
+      {entry.canRestore && (
+        <Button
+          size="xs"
+          variant="secondary"
+          isDisabled={busy}
+          onPress={() => dispatch({ type: "restore", entry: entry.id })}
+        >
+          Restore
+        </Button>
+      )}
+      {entry.canDelete && (
+        <Button
+          size="xs"
+          variant="ghost"
+          aria-label={`Delete ${entry.title} forever`}
+          isDisabled={busy}
+          onPress={() => dispatch({ type: "delete", entry: entry.id })}
+        >
+          Delete forever
+        </Button>
+      )}
     </li>
   );
 }
 
-// The hosted service empties its trash on its own; a folder's trash keeps its own rules.
-const RETENTION_NOTICE = "Pages in the trash are deleted forever after 30 days.";
-
 function TrashView() {
-  const app = useApp();
-  const ops = useOps();
-  const workspace = useWorkspace();
-  const hosted = workspace.mode === "synced";
-  const { data, isLoading, error } = useQuery("trash.list", { workspaceId: workspace.workspaceId });
-  const action = useTrashAction(app);
-  const empty = async () => {
-    const ok = await app.confirm({
-      message: "Empty the trash?",
-      detail: `${data.length} item${data.length === 1 ? "" : "s"} will be deleted forever.`,
-      confirmLabel: "Empty trash",
-      destructive: true,
-    });
-    if (ok) await ops.trash.empty({ workspaceId: workspace.workspaceId });
-  };
+  const [state, dispatch] = useScreen(trash, null);
+  const { phase, message, detail, retry, busy, canEmpty, entries } = state;
   return (
     <div
       className="mx-auto flex min-h-0 w-full max-w-[720px] grow flex-col gap-3 px-6 pt-10"
@@ -114,37 +85,42 @@ function TrashView() {
     >
       <div className="flex items-center gap-2">
         <h1 className="grow text-lg font-medium text-gray-900">Trash</h1>
-        {data.length > 0 && (
+        {canEmpty && (
           <Button
             size="sm"
             variant="secondary"
-            isDisabled={action.pending}
-            onPress={() => void action.run(empty)}
+            isDisabled={busy}
+            onPress={() => dispatch({ type: "empty" })}
           >
             Empty trash
           </Button>
         )}
       </div>
-      {hosted && data.length > 0 && <p className="text-sm text-gray-500">{RETENTION_NOTICE}</p>}
+      {phase === "ready" && detail && <p className="text-sm text-gray-500">{detail}</p>}
       <div className="min-h-0 grow overflow-y-auto pb-8">
-        {error ? (
-          <ErrorState error={error} />
-        ) : isLoading && data.length === 0 ? (
-          <LoadingState />
-        ) : data.length === 0 ? (
-          <EmptyState
-            title="The trash is empty"
-            illustration={<TrashIllustration />}
-            description={
-              hosted
-                ? RETENTION_NOTICE
-                : "Deleted documents stay here until you delete them forever."
+        {phase === "failed" ? (
+          <ErrorState
+            error={message}
+            action={
+              retry && (
+                <Button size="sm" variant="secondary" onPress={() => dispatch({ type: "refresh" })}>
+                  {retry}
+                </Button>
+              )
             }
+          />
+        ) : phase === "loading" ? (
+          <LoadingState />
+        ) : phase === "empty" ? (
+          <EmptyState
+            title={message ?? ""}
+            illustration={<TrashIllustration />}
+            description={detail}
           />
         ) : (
           <ul aria-label="Deleted items">
-            {data.map((item) => (
-              <Item key={`${item.kind}:${item.id}`} item={item} />
+            {entries.map((entry) => (
+              <Item key={entry.id} entry={entry} busy={busy} dispatch={dispatch} />
             ))}
           </ul>
         )}

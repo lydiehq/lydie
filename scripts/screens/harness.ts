@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { operations } from "@lydie/contract";
-import type { Operations, SearchHit } from "@lydie/contract";
+import type { LydieEvent, Operations, SearchHit } from "@lydie/contract";
 import type { ViewParams } from "@lydie/contract/collection";
 import {
   collectionScreen,
@@ -49,6 +49,7 @@ import type {
   Writer,
 } from "@lydie/contract/screens";
 import { coreHandlers, createRuntime } from "@lydie/runtime";
+import type { Events, Runtime } from "@lydie/runtime";
 import {
   assignedTo,
   liveDefinition,
@@ -57,12 +58,13 @@ import {
   queryDefinition,
   saidTo,
 } from "@lydie/store";
+import type { Store } from "@lydie/store";
 import { openNodeStore } from "@lydie/store/node";
 
 import { openAccountScreen } from "./account-harness.ts";
 import { WORKSPACE } from "./written.ts";
 
-const NOW = new Date("2027-01-05T12:00:00.000Z");
+export const NOW = new Date("2027-01-05T12:00:00.000Z");
 const PATIENCE_MS = 15_000;
 
 const handled = Object.fromEntries(
@@ -114,15 +116,41 @@ export type Watch = {
   again(): Promise<Harness["screen"]>;
 };
 
+// What the world of a recording is made of, for a UI that brings the driver's ports itself (apps/web/e2e/screens).
+export type World = {
+  store: Store;
+  runtime: Runtime<Operations>;
+  events: {
+    port: Events;
+    subscribe(listener: (events: readonly LydieEvent[]) => void): () => void;
+  };
+  gated<T>(gate: Gate, run: () => Promise<T>): Promise<T>;
+  // Null: open. Its error: what is asked fails with it; without one it waits.
+  gate(gate: Gate): { error: Error | null } | null;
+};
+
 export async function openHarness(
   script: Omit<Script, "steps">,
-): Promise<Harness & { watch: Watch }> {
+): Promise<Harness & { watch: Watch; world: World }> {
   const dir = mkdtempSync(join(tmpdir(), "lydie-screens-"));
   const store = await openNodeStore({ path: join(dir, "workspace.sqlite") });
   const uuid = counted("9000");
   const about = script.context as { me: string | null; hosted: boolean; webUrl?: string };
+  const told = new Set<(events: readonly LydieEvent[]) => void>();
+  const events: World["events"] = {
+    port: {
+      async publish(all) {
+        for (const listener of [...told]) listener(all);
+      },
+    },
+    subscribe(listener) {
+      told.add(listener);
+      return () => told.delete(listener);
+    },
+  };
   const runtime = createRuntime<Operations>({
     ...store.ports,
+    events: events.port,
     registry: handled,
     actor: { type: "user", id: about.hosted ? (about.me ?? "local") : "local" },
     ids: { uuid },
@@ -502,8 +530,9 @@ export async function openHarness(
     return true;
   }
 
-  const harness: Harness & { watch: Watch } = {
+  const harness: Harness & { watch: Watch; world: World } = {
     screen,
+    world: { store, runtime, events, gated, gate: (gate) => gates.get(gate) ?? null },
     watch: {
       get asked() {
         return seen.asked;
