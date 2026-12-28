@@ -267,6 +267,12 @@ export const sharedMutants: Mutant[] = [
   binding("undo: a reader can", "!stack.length || !this.session?.editable", "!stack.length"),
   binding("page: the placeholder is written", "!this.initialContentChanged &&", "false &&"),
   binding(
+    "page: one emptied by its first change is not written",
+    "!this.initialContentChanged && this.type.length === 0",
+    "!this.initialContentChanged",
+  ),
+  own("place: past the page's end is a place", "positions.ts", "at !== null && at > size", "false"),
+  binding(
     "page: what is appended to a change from it is not written",
     "if (tr.docChanged && !tr.getMeta(bindingKey)) {",
     'if (tr.docChanged && !tr.getMeta(bindingKey) && !tr.getMeta("appendedTransaction")) {',

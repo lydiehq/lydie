@@ -1,8 +1,7 @@
 //! The tests of `@tiptap/y-tiptap` (packages/y-tiptap at 484adbeeb1, which is 3.3.2; MIT) that are about what
 //! the binding does, under their own names. Not here: snapshots, the plugins' life in a view, and what a DOM
-//! draws. Three say what Plume's binding does where it differs: only the block that changed is read again, a
-//! page is opened as its blocks are and not fitted to the schema, and a caret in what the schema has no place
-//! for is an error. Where a test's writer types into an editor, that is a transaction of a session here.
+//! draws. Three say what Plume's binding does where it differs: only the block that changed is read again, and
+//! a page is opened as its blocks are and not fitted to the schema. Where a test's writer types into an editor, that is a transaction of a session here.
 
 use std::sync::{Arc, LazyLock};
 
@@ -1168,7 +1167,9 @@ mod compatibility {
         let (mut page, root) = own.page();
         secret(&mut page, root).unwrap();
         let update = page.encode_state(None).unwrap();
-        assert!(own.session.apply_updates(&[update]).is_err());
+        own.session.apply_updates(&[update]).unwrap();
+        assert_eq!(shown(&own.doc()), "doc(paragraph)");
+        assert_eq!(own.selection().head(), 1);
         assert!(!own.session.can_edit());
     }
 

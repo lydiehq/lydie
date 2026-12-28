@@ -136,6 +136,7 @@ pub static STEPS: &[Entry] = entries! {
     nextCell;
     previousCell;
     lineBreakInCell;
+    enterCells;
     deleteCells;
     arrowInTable { direction: ARROWS };
     selectCells { direction: ARROWS };

@@ -115,7 +115,8 @@ function withoutGrid(text: string): string {
       } as never;
     else if (part) delete blocks[name];
   }
-  const own = /^(nextCell|previousCell|lineBreakInCell|deleteCells|arrowInTable|selectCells)$/;
+  const own =
+    /^(nextCell|previousCell|lineBreakInCell|enterCells|deleteCells|arrowInTable|selectCells)$/;
   for (const key of definition.keys) key.do = key.do.filter((step) => !own.test(step.do));
   definition.keys = definition.keys.filter((key) => key.do.length);
   definition.paste = definition.paste.filter((name) => name !== "cells");

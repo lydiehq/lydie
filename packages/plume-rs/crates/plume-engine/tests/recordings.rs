@@ -250,8 +250,15 @@ impl View {
     }
 }
 
-const GRID_STEPS: [&str; 6] =
-    ["nextCell", "previousCell", "lineBreakInCell", "deleteCells", "arrowInTable", "selectCells"];
+const GRID_STEPS: [&str; 7] = [
+    "nextCell",
+    "previousCell",
+    "lineBreakInCell",
+    "enterCells",
+    "deleteCells",
+    "arrowInTable",
+    "selectCells",
+];
 
 /// A definition whose tables are grids with each of them one object instead, as `lydieDefinition`
 /// makes it without `tables: "grid"`; the files in `definitions/` have only the grids.

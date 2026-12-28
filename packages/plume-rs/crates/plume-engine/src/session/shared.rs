@@ -241,8 +241,7 @@ impl Session {
         self.available.get(&self.state, &self.preset, undo)?;
         self.requests.clear();
         self.unplaced.clear();
-        // The matches are not brought in step yet: one past the end is an error, as in JavaScript.
-        self.find_status().map(|_| ())
+        Ok(())
     }
 
     /// Writes what a transaction did to the page.
@@ -265,8 +264,9 @@ impl Session {
             true => Some(own.binding.relative_selection(before.0, before.1)?),
             false => None,
         };
-        // The schema's placeholder is not written before what is shared arrives.
-        if !own.binding.has_content {
+        // The schema's placeholder is not written before what is shared arrives. Once there is something, the
+        // page showed it, and an empty one is what the person made of it.
+        if !own.binding.has_content && own.binding.doc.is_empty(own.binding.root) {
             let empty = tr.doc.node_type().create_and_fill(&Value::Null, None, None)?;
             if let Some(empty) = empty
                 && tr.doc.content().find_diff_start(empty.content())?.is_none()

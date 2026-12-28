@@ -2,7 +2,9 @@
 // documents through Plume's JavaScript engine and the native one. With `--shared` the documents are pages
 // in Yjs, with someone in the web editor on the other end. A case that differs is shrunk
 // and written to plume-cases/.
-import { writeFileSync } from "node:fs";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { parseArgs } from "node:util";
 
 import { intentCase } from "./generate-intents";
@@ -107,16 +109,24 @@ async function rounds(worker: number, total: Stats & { crashed: boolean }) {
     const args = Object.entries(flags).flatMap(([name, value]) =>
       typeof value === "boolean" ? (value ? [`--${name}`] : []) : [`--${name}`, String(value)],
     );
+    const trace = process.env.PLUME_TRACE ?? join(tmpdir(), `plume-case-${process.pid}-${worker}`);
+    writeFileSync(trace, "none");
+    // The time is looked at between cases, so one that does not end is ended from here.
     const child = Bun.spawn([process.execPath, import.meta.path, ...args], {
       stdout: "pipe",
       stderr: "inherit",
+      env: { ...process.env, PLUME_TRACE: trace },
+      timeout: Math.ceil((minutes + 0.5) * 60_000),
+      killSignal: "SIGKILL",
     });
     const text = await new Response(child.stdout).text();
     if ((await child.exited) !== 0) {
-      console.error(`Worker ${flags.worker} of seed ${values.seed} died`);
+      const last = readFileSync(trace, "utf8");
+      console.error(`Worker ${flags.worker} of seed ${values.seed} died or hung in case ${last}`);
       total.crashed = true;
       return;
     }
+    rmSync(trace, { force: true });
     const stats = JSON.parse(text) as Stats;
     for (const key of Object.keys(stats) as (keyof Stats)[]) total[key] += stats[key];
     if (Number.isFinite(Number(values.cases))) return;
@@ -125,6 +135,8 @@ async function rounds(worker: number, total: Stats & { crashed: boolean }) {
 
 if (values.worker !== undefined) {
   console.log(JSON.stringify(await work(Number(values.worker))));
+  // What a case left waiting is not waited for.
+  process.exit(0);
 } else {
   const total = { ...none(), crashed: false };
   await Promise.all(Array.from({ length: Number(values.workers) }, (_, i) => rounds(i, total)));

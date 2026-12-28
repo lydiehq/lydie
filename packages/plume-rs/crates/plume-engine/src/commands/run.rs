@@ -237,6 +237,7 @@ fn run_step(
         "nextCell" => grid::tab_in_table(cx, state, dispatch),
         "previousCell" => grid::go_to_cell(cx, -1, state, dispatch),
         "lineBreakInCell" => grid::line_break_in_cell(cx, state, dispatch),
+        "enterCells" => grid::enter_cells(state, dispatch),
         "deleteCells" => grid::delete_cells(state, dispatch),
         "arrowInTable" => grid::arrow_in_table(cx, axis, dir, state, dispatch),
         "selectCells" => grid::shift_arrow_in_table(cx, axis, dir, state, dispatch),

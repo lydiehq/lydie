@@ -896,6 +896,8 @@ pub fn with_grid(definition: &Value) -> Value {
     before("Tab", step("nextCell", None));
     before("Shift-Tab", step("previousCell", None));
     before("Enter", step("lineBreakInCell", None));
+    before("Enter", step("enterCells", None));
+    before("Shift-Enter", step("enterCells", None));
     for key in ["Backspace", "Delete", "Mod-Backspace", "Mod-Delete"] {
         before(key, step("deleteCells", None));
     }

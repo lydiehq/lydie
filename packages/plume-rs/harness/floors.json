@@ -1,7 +1,7 @@
 {
   "about": "The fewest tests `bun run test:cargo` may run. Raise one with what is added; lowering one says which test went and why.",
   "tests": {
-    "plume-model": 211,
+    "plume-model": 215,
     "plume-transform": 259,
     "plume-state": 34,
     "plume-history": 28,
@@ -10,5 +10,5 @@
     "plume-engine": 72,
     "plume-yjs": 161
   },
-  "recordings": { "passed": 275, "skipped": 0 }
+  "recordings": { "passed": 288, "skipped": 0 }
 }

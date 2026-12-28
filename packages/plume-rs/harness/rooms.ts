@@ -147,14 +147,9 @@ export function roomOf(seed: number): Room {
   const undoes = random.chance(0.4);
   const allowed = (op: PlumeOp) =>
     op.do !== "respond" &&
-    // A match past the end of a page that others made shorter is an error, in both engines.
-    op.do !== "find" &&
     !(op.do === "intent" && op.stale) &&
     (undoes || !/z"|"undo"|"redo"/i.test(JSON.stringify(op)));
-  // The first change that leaves a page as an empty one is not written, by either engine.
-  const turns: Turn[] = kinds.flatMap((kind, who) =>
-    kind === "web" ? [] : [{ who, op: { do: "type", text: "x" } }],
-  );
+  const turns: Turn[] = [];
   const act = (who: number) => {
     if (kinds[who] === "web") {
       const edit = random.weighted<PeerEdit>([

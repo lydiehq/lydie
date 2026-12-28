@@ -1,16 +1,22 @@
 // `bun run mutants [--shard 0/8] [--jobs 2]`: cargo-mutants on the ports (.cargo/mutants.toml). Exits 1 when
 // more than CEILING in a hundred survive the tests. Its lists are in mutants.out/.
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, symlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 // Lower it when tests are added.
 const CEILING = 25;
 
 const root = join(import.meta.dir, "..");
+// cargo-mutants builds in a copy of this folder, and plume-engine takes files from the one beside it.
+const temporary = mkdtempSync(join(tmpdir(), "plume-mutants-"));
+symlinkSync(join(root, "../plume"), join(temporary, "plume"));
 const { exitCode } = Bun.spawnSync(["cargo", "mutants", "--no-shuffle", ...process.argv.slice(2)], {
   cwd: root,
+  env: { ...process.env, TMPDIR: temporary },
   stdio: ["inherit", "inherit", "inherit"],
 });
+rmSync(temporary, { recursive: true, force: true });
 // 2: some survived; 3: some hung, which is noticed too. The others are its own failures.
 if (![0, 2, 3].includes(exitCode ?? 1)) process.exit(1);
 

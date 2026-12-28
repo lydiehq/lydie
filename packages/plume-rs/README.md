@@ -183,12 +183,3 @@ things are asked otherwise, and one is not there:
   Yjs itself takes another at random when it sees its own in an update, without a word.
 - `definition`, as `open` has it: the number `load` gave.
 - There is no `onUpdate` and no `onAwareness`: the answers carry the same.
-
-Faults of the JavaScript binding are here too, so that both engines answer alike:
-
-- A page's first change is not written when it leaves the page as an empty one: all of a page's one line
-  deleted right after opening it is back the next time (`has_content`).
-- With a find open, a change from elsewhere, or an undo, that leaves a match past the page's end is an error
-  (`plume-cases/shorter-with-a-match-past-the-end.json`).
-- When content the definition has no place for takes away the text the caret is in, the call that brought it is
-  an error. The page is read-only by then, as it should be.

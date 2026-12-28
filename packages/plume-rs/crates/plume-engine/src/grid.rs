@@ -526,8 +526,32 @@ fn table_role(node_type: NodeType) -> Option<&'static Str> {
     node_type.spec().get("tableRole").as_str()
 }
 
-/// TipTap's Tab in a table: the next cell, or a new row from the last one.
+/// Return with cells selected: the caret at the end of the last one's text, which is never cleared.
+pub fn enter_cells(state: &EditorState, dispatch: Dispatch) -> Result<bool> {
+    let selection = state.selection();
+    if as_cells(selection).is_none() {
+        return Ok(false);
+    }
+    let ranges = selection.ranges();
+    let last = ranges.iter().reduce(|a, b| if b.to.pos() > a.to.pos() { b } else { a });
+    let last = last.ok_or_else(|| missing("a cell"))?;
+    let caret = Selection::find_from(&last.to, -1, true)?;
+    match caret.filter(|caret| caret.from() >= last.from.pos()) {
+        Some(caret) => selecting(state, dispatch, caret),
+        None => Ok(true),
+    }
+}
+
+/// TipTap's Tab in a table: the next cell, or a new row from the last one. With every cell selected, the
+/// first.
 pub fn tab_in_table(cx: &Cx, state: &EditorState, mut dispatch: Dispatch) -> Result<bool> {
+    let selection = state.selection();
+    if let Some(cells) = as_cells(selection)
+        && cells.is_whole_table(selection)?
+    {
+        let first = state.doc().resolve(cells.anchor.start(-1)?)?;
+        return selecting(state, dispatch, Selection::near(&first, 1)?);
+    }
     if go_to_cell(cx, 1, state, crate::commands::again(&mut dispatch))? {
         return Ok(true);
     }
@@ -660,7 +684,8 @@ pub fn shift_arrow_in_table(
     state: &EditorState,
     dispatch: Dispatch,
 ) -> Result<bool> {
-    let (anchor, head) = match as_cells(state.selection()) {
+    let selected = as_cells(state.selection());
+    let (anchor, head) = match selected {
         Some(cells) => (cells.anchor.clone(), cells.head.clone()),
         None => {
             let Some(cell) = at_cell_edge(cx, state, axis, dir)? else { return Ok(false) };
@@ -669,7 +694,8 @@ pub fn shift_arrow_in_table(
             (cell.clone(), cell)
         }
     };
-    let Some(head) = next_cell(&head, axis, dir)? else { return Ok(false) };
+    // With nowhere to grow the key is taken all the same: a view left to itself would move its caret out.
+    let Some(head) = next_cell(&head, axis, dir)? else { return Ok(selected.is_some()) };
     if dispatch.is_none() {
         return Ok(true);
     }
@@ -935,13 +961,18 @@ pub fn paste_into_table(cx: &Cx, state: &EditorState, clip: &Clip) -> Result<Opt
     let Some(cell) = selection_cell(cx, state)? else { return Ok(None) };
     let paragraph = cx.node(NodeRole::Paragraph);
     let text = clip.text.filter(|text| !text.is_empty());
-    let line = match (clip.fragment, text, paragraph) {
+    let mut line = match (clip.fragment, text, paragraph) {
         (Some(slice), ..) => slice.clone(),
         (None, Some(text), Some(paragraph)) => {
-            let line = crate::util::join(lines(text, false), &[32]);
-            let line = cx.schema.text(line, None)?;
-            let line = paragraph.create(&Value::Null, Some(line.into()), None)?;
-            Slice::new(line.into(), 1, 1)
+            let mut made = Vec::new();
+            for line in lines(text, true) {
+                let words = match line {
+                    [] => None,
+                    line => Some(cx.schema.text(line, None)?.into()),
+                };
+                made.push(paragraph.create(&Value::Null, words, None)?);
+            }
+            Slice::new(Fragment::from_nodes(made), 1, 1)
         }
         _ => return Ok(None),
     };
@@ -954,8 +985,15 @@ pub fn paste_into_table(cx: &Cx, state: &EditorState, clip: &Clip) -> Result<Opt
     let grid = grid_of(cell.node(-1)?);
     if let Some(selected) = as_cells(selection) {
         if cells.is_none()
-            && let Some(cell) = types_of(cx).cell
+            && let (Some(cell), Some(paragraph)) = (types_of(cx).cell, paragraph)
         {
+            // Markdown's cells hold one paragraph.
+            let first = cell.content_match().match_type(paragraph);
+            let holds_two = first.is_some_and(|next| next.match_type(paragraph).is_some());
+            if !holds_two && line.content.child_count() > 1 {
+                let joined = as_one_line(cx, &line.content)?;
+                line = Slice::new(paragraph.create(&Value::Null, Some(joined), None)?.into(), 1, 1);
+            }
             let Ok(cell) = fit_slice(cell, &line) else { return Ok(None) };
             cells = Some(Pasted { width: 1, height: 1, rows: vec![cell.into()] });
         }

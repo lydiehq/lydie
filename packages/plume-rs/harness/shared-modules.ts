@@ -29,7 +29,10 @@ export type SharedModules = {
 };
 
 const here = Bun.fileURLToPath(import.meta.url);
-const yjsPackage = join(dirname(here), "../../plume-yjs");
+const installed = join(dirname(here), "../../plume-yjs");
+// Beside the Plume the harness is told to take.
+const { PLUME_SOURCE } = process.env;
+const yjsPackage = PLUME_SOURCE ? join(PLUME_SOURCE, "../../plume-yjs") : installed;
 const packageOf = (specifier: string, from: string) => {
   let dir = dirname(Bun.resolveSync(specifier, from));
   const name = specifier.startsWith("@") ? specifier : specifier.split("/")[0]!;
@@ -87,11 +90,20 @@ export async function copyShared(dir: string, edits: SharedEdits): Promise<Share
   asPackage("@lydie/plume", join(dir, "src/index.ts"));
   for (const name of ["lib0", "prosemirror-view"])
     symlinkSync(
-      packageOf(name === "lib0" ? "lib0/encoding" : name, yjsPackage),
+      packageOf(name === "lib0" ? "lib0/encoding" : name, installed),
       join(modules, name),
     );
   const web = join(dir, "web.mjs");
-  cpSync(join(packageOf("@tiptap/y-tiptap", yjsPackage), "dist/index.js"), web);
+  // Without its timers: they never came in the middle of a case, and those of every case so far were kept,
+  // with their pages, until the run was over.
+  const text = readFileSync(
+    join(packageOf("@tiptap/y-tiptap", installed), "dist/index.js"),
+    "utf8",
+  );
+  writeFileSync(
+    web,
+    `${text.replace(/\b(?:eventloop\.)?timeout\(0, /g, "later(")}\nfunction later() {}\n`,
+  );
 
   const source = join(dir, "plume-yjs");
   cpSync(join(yjsPackage, "src"), source, {

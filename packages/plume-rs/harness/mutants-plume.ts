@@ -594,5 +594,29 @@ export const working: { [step: string]: Mutant[] } = {
       'if (axis === "horiz" || !selection.empty) return false;',
       'if (axis === "horiz") return false;',
     ),
+    edit(
+      "grid: Return with cells selected is a new line",
+      "grid.ts",
+      'if (!("$anchorCell" in selection)) return false;',
+      "return false;",
+    ),
+    edit(
+      "grid: lines pasted over cells are one",
+      "grid.ts",
+      "clip.text.split(/(?:\\r\\n?|\\n)+/)",
+      "[clip.text]",
+    ),
+    edit(
+      "grid: Tab with every cell selected makes a row",
+      "grid.ts",
+      "selection instanceof CellSelection && selection.isWholeTable()) {\n    const first",
+      "false) {\n    const first",
+    ),
+    edit(
+      "grid: Shift with an arrow is left to the view at the table's edge",
+      "grid.ts",
+      "if (!$head) return selection instanceof CellSelection;",
+      "if (!$head) return false;",
+    ),
   ],
 };

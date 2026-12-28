@@ -110,7 +110,19 @@ impl Binding {
             let mapping = &binding.mapping;
             binding.doc.to_editor(place, binding.root, &|id| mapping.size(id))
         };
-        let anchor = place(self, &selection.anchor)?;
+        // Text the schema has no place for is in the page and not in the document: a position in it may be past
+        // the document's end.
+        let size = doc.content().size();
+        if selection.kind != Kind::Text {
+            for end in [&selection.anchor, &selection.head] {
+                // Then the selection stays where the change itself left it.
+                if self.to_absolute(&doc, end)?.is_some_and(|at| at > size) {
+                    return Ok(());
+                }
+            }
+        }
+        let within = |at: Option<i64>| at.filter(|at| selection.kind != Kind::Text || *at <= size);
+        let anchor = within(place(self, &selection.anchor)?);
         if selection.kind == Kind::Node {
             let Some(pos) = anchor else { return Ok(()) };
             let place = doc.resolve(pos)?;
@@ -121,7 +133,7 @@ impl Binding {
             };
             return tr.set_selection(selection);
         }
-        let head = place(self, &selection.head)?;
+        let head = within(place(self, &selection.head)?);
         let recover = |at: i64, found: Option<i64>| match old {
             Some(old) => recovered(&doc, old, at, found),
             None => Ok(found),
