@@ -2,58 +2,54 @@
 // documents changed; the guards of the others are read together, in one statement.
 import { afterEach, expect, spyOn, test } from "bun:test";
 
+import { createRuntime } from "@lydie/runtime";
+
 import { queries } from "./queries.ts";
 import type { Store } from "./store.ts";
-import { closeTestStores, nextLive, openTestStore, waitFor } from "./test-utils.ts";
+import { closeTestStores, nextLive, openTestStore } from "./test-utils.ts";
 
 afterEach(closeTestStores);
 
 const WS = "ws";
 
-// Counts the statements live queries run, and waits for the guard reads.
+// Records the statements live queries run, with their parameters, and the guard reads.
 function track(store: Store) {
   const ran: string[] = [];
   let guardReads = 0;
-  const waiting = new Set<() => void>();
+  let running = 0;
   const getAll = store.db.getAll.bind(store.db);
   const get = store.db.get.bind(store.db);
   spyOn(store.db, "getAll").mockImplementation((async (sql: string, params?: unknown[]) => {
-    ran.push(sql);
-    return getAll(sql, params);
+    ran.push(JSON.stringify([sql, params]));
+    running++;
+    return getAll(sql, params).finally(() => running--);
   }) as typeof store.db.getAll);
   spyOn(store.db, "get").mockImplementation((async (sql: string, params?: unknown[]) => {
-    const row = await get(sql, params);
-    if (sql.startsWith("SELECT (")) {
-      guardReads++;
-      for (const done of waiting) done();
-    }
-    return row;
+    if (sql.includes(" AS g0")) guardReads++;
+    running++;
+    return get(sql, params).finally(() => running--);
   }) as typeof store.db.get);
   return {
-    ran,
-    get guardReads() {
-      return guardReads;
-    },
-    reset() {
-      ran.length = 0;
+    // What ran since the last call, once every read has finished (a guard read starts its re-run
+    // before the next task).
+    async take() {
+      do await new Promise((resolve) => setTimeout(resolve, 0));
+      while (running > 0);
+      const taken = { ran: ran.splice(0), guardReads };
       guardReads = 0;
-    },
-    // The next guard read, plus time for a re-run it causes to start: proves the others do not.
-    async settled() {
-      await new Promise<void>((resolve) => {
-        const done = () => {
-          waiting.delete(done);
-          resolve();
-        };
-        waiting.add(done);
-      });
-      await new Promise((resolve) => setTimeout(resolve, 30));
+      return taken;
     },
   };
 }
 
 test("a body save re-runs only the live queries of the documents it changed", async () => {
-  const { store, runtime } = await openTestStore();
+  const { store } = await openTestStore();
+  let now = Date.parse("2026-01-01T10:00:00Z");
+  const runtime = createRuntime({
+    ...store.ports,
+    actor: { type: "user", id: "u1" },
+    clock: { now: () => new Date(now) },
+  });
   const folder = await runtime.ops.doc.create({ workspaceId: WS, title: "Folder" });
   const target = await runtime.ops.doc.create({ workspaceId: WS, title: "Target" });
   const note = await runtime.ops.doc.create({
@@ -64,58 +60,51 @@ test("a body save re-runs only the live queries of the documents it changed", as
   });
   const other = await runtime.ops.doc.create({ workspaceId: WS, title: "Other", markdown: "a" });
 
-  const open = [
-    queries.getDoc(note.id, { includeBody: true }),
-    queries.getDoc(target.id, { includeBody: false }),
-    queries.children(WS, folder.id),
-    queries.listTree(WS, { expanded: [folder.id] }),
-    queries.outgoingLinks(note.id),
-    queries.backlinks(target.id),
-    queries.myAccess(note.id),
-  ];
-  const lives = open.map((q) => store.live(q as never));
+  const open = {
+    other: queries.getDoc(other.id),
+    note: queries.getDoc(note.id),
+    target: queries.getDoc(target.id, { includeBody: false }),
+    children: queries.children(WS, folder.id),
+    tree: queries.listTree(WS, { expanded: [folder.id] }),
+    outgoingLinks: queries.outgoingLinks(note.id),
+    backlinks: queries.backlinks(target.id),
+    access: queries.myAccess(note.id),
+  };
+  const otherLive = store.live(open.other);
+  const noteLive = store.live(open.note);
+  const { other: _other, note: _note, ...rest } = open;
+  const lives = [otherLive, noteLive, ...Object.values(rest).map((q) => store.live(q as never))];
   for (const live of lives) await nextLive(live, () => true);
   const reads = track(store);
+  // Saves a body and returns the open queries that ran for it. Every query a commit touches starts
+  // in the same task, so once the saved document shows its new body the others have started too.
+  const save = async (id: string, live: typeof otherLive, markdown: string) => {
+    await runtime.ops.doc.updateBody({ id, markdown });
+    await nextLive(live, (rows) => rows[0]?.body?.markdown === markdown);
+    const { ran, guardReads } = await reads.take();
+    const names = Object.entries(open).flatMap(([name, q]) =>
+      ran.filter((x) => x === JSON.stringify([q.sql, q.parameters])).map(() => name),
+    );
+    return { names, guardReads };
+  };
 
-  // The first guarded change after a full run runs each query once more (no mark yet).
-  await runtime.ops.doc.updateBody({ id: other.id, markdown: "b" });
-  await reads.settled();
-  await waitFor(
-    () => reads.ran,
-    (ran) => open.every((q) => ran.includes(q.sql)),
-  );
-  reads.reset();
+  // The first guarded change after a full run runs each query once more (no mark yet). A save a
+  // minute after the last one also marks the document edited, which changes `documents`.
+  now += 60_000;
+  expect((await save(other.id, otherLive, "b")).names).toEqual(Object.keys(open));
 
-  await runtime.ops.doc.updateBody({ id: other.id, markdown: "c" });
-  await reads.settled();
-  expect(reads.guardReads).toBe(1);
-  expect(reads.ran.filter((sql) => open.some((q) => q.sql === sql))).toEqual([]);
+  // Within the minute only the body changes.
+  now += 1000;
+  expect(await save(other.id, otherLive, "c")).toEqual({ names: ["other"], guardReads: 1 });
 
-  // A rename changes `documents`: only the tree, whose top level shows it, runs again.
-  await runtime.ops.doc.rename({ id: other.id, title: "Other 2" });
-  await reads.settled();
-  await waitFor(
-    () => reads.ran,
-    (ran) => ran.includes(open[3]!.sql),
-  );
-  reads.reset();
-  await runtime.ops.doc.rename({ id: other.id, title: "Other 3" });
-  await reads.settled();
-  await waitFor(
-    () => reads.ran,
-    (ran) => ran.includes(open[3]!.sql),
-  );
-  expect(reads.guardReads).toBe(1);
-  expect(reads.ran.filter((sql) => open.some((q) => q.sql === sql))).toEqual([open[3]!.sql]);
+  // The next edited mark reaches every query that reads `documents`; only the tree lists Other.
+  now += 60_000;
+  expect(await save(other.id, otherLive, "d")).toEqual({ names: ["other", "tree"], guardReads: 1 });
 
-  // The note's own save reaches its body.
-  const [body] = lives;
-  await runtime.ops.doc.updateBody({ id: note.id, markdown: "See [[Target]] again" });
-  const rows = await nextLive(
-    body!,
-    (rows) => (rows[0] as { body: { markdown: string } }).body.markdown === "See [[Target]] again",
-  );
-  expect(rows).toHaveLength(1);
+  // The note's own save reaches its open query, and not Other's.
+  const { names } = await save(note.id, noteLive, "See [[Target]] again");
+  expect(names).toContain("note");
+  expect(names).not.toContain("other");
   for (const live of lives) await live.close();
 });
 
