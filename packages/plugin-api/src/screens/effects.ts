@@ -1,19 +1,19 @@
 // What several screens ask of the window, done one way.
 import type { HomeEffect, TrashEffect } from "@lydie/contract/screens";
 
-import type { AppApi } from "../plugin.ts";
+import type { AppCore } from "../plugin-core.ts";
 
 type Of<T extends string> = Extract<HomeEffect | TrashEffect, { type: T }>;
 
 export function showToast(
-  app: Pick<AppApi, "notify">,
+  app: Pick<AppCore, "notify">,
   { style, message, detail }: Of<"toast">,
 ): void {
   app.notify({ kind: style, title: message, ...(detail === null ? {} : { description: detail }) });
 }
 
 export function askFirst(
-  app: Pick<AppApi, "confirm">,
+  app: Pick<AppCore, "confirm">,
   { ask, message, detail, confirm, destructive }: Of<"confirm">,
   dispatch: (answer: { type: "answer"; ask: string; yes: boolean }) => void,
 ): void {

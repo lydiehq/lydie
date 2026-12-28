@@ -5,6 +5,8 @@ export type * from "./agents.ts";
 export type * from "./hosted.ts";
 export type * from "./hosted-operations.ts";
 export * from "./plugin-core.ts";
+export type * from "./screens/def.ts";
+export type { ScreenPorts } from "./screens/ports.ts";
 export * from "./workspace.ts";
 export * from "./live-settled.ts";
 export * from "./keys.ts";

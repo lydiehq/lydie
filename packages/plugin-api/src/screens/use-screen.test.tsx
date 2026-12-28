@@ -17,13 +17,16 @@ type Action =
   | { type: "add" }
   | { type: "ask" }
   | { type: "answer"; ask: string; yes: boolean }
-  | { type: "write" };
+  | { type: "write" }
+  | { type: "go" };
 
 function setup({ strict = false } = {}) {
   const log: string[] = [];
   const toasts: ToastOptions[] = [];
   const questions: { options: ConfirmOptions; answer: (yes: boolean) => void }[] = [];
   const executed: unknown[][] = [];
+  const queried: unknown[][] = [];
+  const passed: string[] = [];
   const app = {
     historyScope: () => "active-tab",
     notify: (options: ToastOptions) => void toasts.push(options),
@@ -33,7 +36,15 @@ function setup({ strict = false } = {}) {
   const backend = {
     info: { mode: "synced", workspaceId: "w1", persistent: true },
     execute: async (...args: unknown[]) => void executed.push(args),
-    query: async (...args: unknown[]) => [args],
+    query: async (...args: unknown[]) => {
+      queried.push(args);
+      return args[0] === "doc.accessOf"
+        ? [
+            { documentId: "d2", level: "view" },
+            { documentId: "d1", level: "full" },
+          ]
+        : [args];
+    },
   } as unknown as Backend;
   const seen: ScreenTools[] = [];
   const def: ScreenDef<string, State, Action, TrashEffect> = {
@@ -58,6 +69,7 @@ function setup({ strict = false } = {}) {
               log.push(`answered ${action.yes}`);
               send({ type: "toast", style: "error", message: "It failed", detail: "Why" });
             }
+            if (action.type === "go") send({ type: "openPage", page: "d1" });
             if (action.type === "write") void tools.writer.execute("doc.purge", { id: "d1" });
             changed();
           },
@@ -69,8 +81,10 @@ function setup({ strict = false } = {}) {
         };
       });
     },
-    perform(effect, { app, dispatch }) {
+    perform(effect, { app, dispatch, pass }) {
       switch (effect.type) {
+        case "openPage":
+          return pass(effect);
         case "confirm":
           return askFirst(app, effect, dispatch);
         case "toast":
@@ -87,13 +101,15 @@ function setup({ strict = false } = {}) {
       </BackendProvider>
     </HostProvider>
   );
+  const onPassed = (effect: TrashEffect) =>
+    void passed.push(effect.type === "openPage" ? `${effect.type} ${effect.page}` : effect.type);
   const render = (open: string) =>
-    renderHook((of: string) => useScreen(def, of), {
+    renderHook((of: string) => useScreen(def, of, onPassed), {
       wrapper,
       initialProps: open,
       reactStrictMode: strict,
     });
-  return { render, log, toasts, questions, executed, seen };
+  return { render, log, toasts, questions, executed, queried, passed, seen };
 }
 
 test("State follows what is dispatched, and what did not change is the same object", () => {
@@ -151,9 +167,27 @@ test("what a screen writes goes on its tab's undo stack, and what it reads is as
   expect(executed).toEqual([["doc.purge", { id: "d1" }, { scope: "t1" }]]);
   const { reads, hosted } = seen[0]!;
   expect(hosted).toBe(true);
-  expect(await reads.once("access", { id: "d1" })).toEqual([["doc.access", { id: "d1" }]] as never);
   expect(await reads.once("memberships", { of: "u1" })).toEqual([
     ["teamspace.memberships", { workspaceId: "w1", userId: "u1" }],
   ] as never);
-  await expect(reads.once("paths", { ids: [] })).rejects.toThrow('does not answer "paths"');
+});
+
+test("who may do what with each page of a list is one question", async () => {
+  const { render, seen, queried } = setup();
+  render("a");
+  const { reads } = seen[0]!;
+  const found = await Promise.all(["d1", "d2", "gone"].map((id) => reads.once("access", { id })));
+  expect(queried).toEqual([["doc.accessOf", { ids: ["d1", "d2", "gone"] }]]);
+  expect(found.map((rows) => rows[0]?.level)).toEqual(["full", "view", undefined]);
+});
+
+test("what is only the component's is passed on to it, until it is gone", () => {
+  const { render, passed } = setup();
+  const { result, unmount } = render("a");
+  const [, dispatch] = result.current;
+  act(() => dispatch({ type: "go" }));
+  expect(passed).toEqual(["openPage d1"]);
+  unmount();
+  dispatch({ type: "go" });
+  expect(passed).toHaveLength(1);
 });

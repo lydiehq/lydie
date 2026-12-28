@@ -35,6 +35,11 @@ too, so a plugin goes on importing from there.
   `editor` and `commands()`; and of each contribution its `…Base` (`src/plugin-core.ts`): id, title, order, keybinding, path,
   what it matches, when it shows and what it runs. `App` is the app its callbacks get, so another renderer gives its own.
   Also keybindings, dates, search, paths, routes, moving, the trash and who did something.
+- **Said for another renderer** (`core`, types only): `ViewBase.screen`, a `ViewScreen { contract, openWith?(path), def }`. `contract`
+  names the shared screen the view is (`@lydie/contract/screens` has its State, Action and Effect), and `def` is the `ScreenDef`
+  the view's own component uses: `open` gives the driver over `ScreenTools`, `perform` does its Effects on the app. A
+  renderer without React draws the State, dispatches Actions and never needs `component`; it gives the plugin's own app
+  (`appFor`), since `def` is not scoped by the host. The trash and search have one (plugins/trash).
 - **Drawn** (`src/plugin.ts` adds it to the `…Base`): `icon` everywhere is a `ReactNode`. `component` is one of React's in views,
   sidebar sections, panels, the status bar, settings pages, overlays, the workspace menu, link renderers, document slots, the
   document tree, the home page and layers, and so are a view's `tabTitle` and a menu item's `submenu`. An importer's
@@ -573,18 +578,21 @@ The screens every platform shares (`packages/contract/src/screens/README.md`) in
 the stable plugin surface. It re-exports `@lydie/contract/screens`.
 
 ```ts
-useScreen(def: ScreenDef<Open, State, Action, Effect>, open: Open) → [state, dispatch]   // a driver while the
-  // component is mounted; unchanged parts of `state` are the same objects. `open`: a string or null, another opens another
-ScreenDef { open(open, tools: ScreenTools) → Screen, perform(effect, { app, dispatch }) }   // one object per screen, at module
-  // level. `perform` outlives the component (a question or a write can), so it reaches the app and no component state
-ScreenTools { workspaceId, hosted, writer, reads, app, backend }   // the drivers' ports over `Backend`; `writer` records on the
-  // tab's undo stack. `reads` answers what `Backend` has a query for (`src/screens/ports.ts`), and throws for the rest
+useScreen(def: ScreenDef<Open, State, Action, Effect>, open: Open, onPassed?(effect)) → [state, dispatch]   // a driver while
+  // the component is mounted; unchanged parts of `state` are the same objects. `open`: a string or null, another opens another
+ScreenDef { open(open, tools: ScreenTools) → Screen, perform(effect, { app, dispatch, open, isClosed(), pass(effect) }) }
+  // one object per screen, at module level (one per editor for the comments beside it). `perform` outlives the component (a
+  // question or a write can), so it reaches the app; what is only the component's (a field to clear) it hands on with `pass`
+ScreenTools { workspaceId, hosted, writer, reads, newId, wait, app, backend }   // the drivers' ports over `Backend`
+  // (`src/screens/ports.ts`); `writer` records on the tab's undo stack, and who may do what with a list of pages is one query
+pagePlaces(backend, me, opened)   // which section a page stands in, for screens that say where a page is
 showToast(app, effect), askFirst(app, effect, dispatch), unhandled(effect)   // what `perform` does with the shared Effects; its
   // switch ends in `unhandled`, which the ledger asks for (`scripts/screens/uis.ts`)
 ```
 
 The recordings are replayed on the web app by `bun run test:e2e:screens` in apps/web: a screen needs a `Reading` in
-`apps/web/e2e/screens/`. Example: plugins/trash.
+`apps/web/e2e/screens/`. Examples: plugins/trash, plugins/search,
+plugins/account/src/screens.ts, plugins/threads/src/screen.ts.
 
 ## Grid
 

@@ -13,17 +13,16 @@ import {
 } from "@lydie/plugin-api/ui";
 
 const trash: ScreenDef<null, TrashState, TrashAction, TrashEffect> = {
-  open: (_, { app, backend, ...ports }) =>
+  open: (_, { backend, ...ports }) =>
     trashScreen({
       ...ports,
       dayText: (timestamp) => new Date(timestamp).toLocaleString(),
       live: backend.live("trash.list", { workspaceId: ports.workspaceId }),
-      onRestored: (item) => {
-        if (item.kind === "document") app.openDoc(item.id, { mode: "tab" });
-      },
     }),
   perform(effect, { app, dispatch }) {
     switch (effect.type) {
+      case "openPage":
+        return app.openDoc(effect.page, { mode: "tab" });
       case "confirm":
         return askFirst(app, effect, dispatch);
       case "toast":
@@ -162,6 +161,7 @@ export const trashPlugin = definePlugin({
       component: TrashView,
       title: "Trash",
       icon: <Delete2Regular />,
+      screen: { contract: "trash", def: trash },
     });
     ctx.sidebar.register({ id: "trash", order: 900, component: TrashLink });
     ctx.commands.register({

@@ -1,39 +1,45 @@
 import type { Screen } from "@lydie/contract/screens";
-import { useState, useSyncExternalStore } from "react";
+import { useEffect, useEffectEvent, useState, useSyncExternalStore } from "react";
 
-import type { Backend } from "../backend.ts";
 import type { AppApi } from "../plugin.ts";
 import { useApp, useBackend, useTab } from "../react.tsx";
+import type { ScreenDef } from "./def.ts";
 import { screenPorts } from "./ports.ts";
-import type { ScreenPorts } from "./ports.ts";
 
-export type ScreenTools = ScreenPorts & { app: AppApi; backend: Backend };
-
-export type ScreenDef<Open, State, Action, Effect> = {
-  open(open: Open, tools: ScreenTools): Screen<State, Action, Effect>;
-  // Outlives the component, as a write or a question can: what it reaches is the app's.
-  perform(effect: Effect, tools: { app: AppApi; dispatch: (action: Action) => void }): void;
-};
-
-type Session<State, Action> = {
+type Session<State, Action, Effect> = {
   getState(): State;
   subscribe(listener: () => void): () => void;
   dispatch(action: Action): void;
+  // What `perform` passes on.
+  listen(listener: (effect: Effect) => void): () => void;
+};
+
+type Opened<Action, Effect> = {
+  dispatch(action: Action): void;
+  isClosed(): boolean;
+  pass(effect: Effect): void;
 };
 
 // A driver for as long as someone subscribes. A State can be asked for before that, and React may leave and
 // come back (StrictMode), which opens another.
 function createSession<State, Action, Effect>(
   open: () => Screen<State, Action, Effect>,
-  perform: (effect: Effect, dispatch: (action: Action) => void) => void,
-): Session<State, Action> {
+  perform: (effect: Effect, opened: Opened<Action, Effect>) => void,
+): Session<State, Action, Effect> {
   let screen: Screen<State, Action, Effect> | null = null;
   let listeners = 0;
+  let here: ((effect: Effect) => void) | null = null;
   const current = () => {
     if (!screen) {
       const opened = open();
-      // An answer goes to the driver that asked, also when it is closed by then.
-      opened.onEffect((effect) => perform(effect, opened.dispatch));
+      opened.onEffect((effect) =>
+        perform(effect, {
+          // An answer goes to the driver that asked, also when it is closed by then.
+          dispatch: opened.dispatch,
+          isClosed: () => screen !== opened,
+          pass: (passed) => here?.(passed),
+        }),
+      );
       screen = opened;
     }
     return screen;
@@ -51,14 +57,22 @@ function createSession<State, Action, Effect>(
       };
     },
     dispatch: (action) => screen?.dispatch(action),
+    listen(listener) {
+      here = listener;
+      return () => {
+        if (here === listener) here = null;
+      };
+    },
   };
 }
 
 // A screen of `@lydie/contract/screens` in a component: its State, and `dispatch` for what a person does.
 // `open` is what the screen is opened with, a string or null: another one opens another driver.
+// `onPassed`: what `def.perform` passes on to the component.
 export function useScreen<Open extends string | null, State, Action, Effect>(
-  def: ScreenDef<Open, State, Action, Effect>,
+  def: ScreenDef<Open, State, Action, Effect, AppApi>,
   open: Open,
+  onPassed?: (effect: Effect) => void,
 ): [State, (action: Action) => void] {
   const backend = useBackend();
   const app = useApp();
@@ -70,7 +84,7 @@ export function useScreen<Open extends string | null, State, Action, Effect>(
         const scope = () => tabId ?? app.historyScope();
         return def.open(open, { ...screenPorts(backend, scope), app, backend });
       },
-      (effect: Effect, dispatch) => def.perform(effect, { app, dispatch }),
+      (effect: Effect, opened) => def.perform(effect, { app, open, ...opened }),
     ),
   });
   const [kept, setKept] = useState(start);
@@ -87,6 +101,8 @@ export function useScreen<Open extends string | null, State, Action, Effect>(
     session = next.session;
     setKept(next);
   }
+  const passed = useEffectEvent((effect: Effect) => onPassed?.(effect));
+  useEffect(() => session.listen((effect) => passed(effect)), [session]);
   const state = useSyncExternalStore(session.subscribe, session.getState, session.getState);
   return [state, session.dispatch];
 }

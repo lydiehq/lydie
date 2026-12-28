@@ -152,7 +152,7 @@ describe("notes and comments, hosted", () => {
     await comment.click();
     const draft = page.getByRole("region", { name: "New comment" });
     await draft.getByRole("textbox", { name: "Comment" }).fill("Which peer exactly?");
-    await draft.getByRole("button", { name: "Add comment" }).click();
+    await draft.getByRole("button", { name: "Comment", exact: true }).click();
     await editor.locator("[data-thread][data-thread-kind=comment]").waitFor({ timeout: 20_000 });
     await page.screenshot({ path: "/tmp/lydie-threads-hosted-guest.png" });
 

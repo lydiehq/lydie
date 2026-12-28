@@ -39,6 +39,7 @@ import type {
   WorkspaceRow,
 } from "@lydie/contract";
 import type { ViewItem, ViewParams } from "@lydie/contract/collection";
+import type { PageSpace, PathEntry } from "@lydie/contract/screens";
 
 export type OperationOptions = {
   // Undo stack to record on (the active tab's scope, see `historyScope`). Default "default".
@@ -107,6 +108,15 @@ export type LiveQueries = {
   };
   // Zero or one row.
   "doc.get": { params: { id: string; includeBody?: boolean }; row: DocWithBody };
+  // The first pages of a level, of one section of a hosted workspace where `space` says it.
+  "doc.firstChildren": {
+    params: { workspaceId: string; parentId: string | null; limit: number; space?: PageSpace };
+    row: ChildEntry;
+  };
+  // Those that are here, trashed ones too, in no order.
+  "doc.byId": { params: { ids: readonly string[] }; row: Document };
+  // Each page and those above it, from the page up.
+  "doc.paths": { params: { ids: readonly string[] }; row: PathEntry & { up: number } };
   // Live documents, most recently changed first (default 20). Hosted: live edits by others reach
   // `updatedAt` only when the row itself changes.
   "doc.recent": { params: { workspaceId: string; limit?: number }; row: Document };
@@ -160,6 +170,8 @@ export type LiveQueries = {
     row: TeamspaceMemberRow;
   };
   "doc.access": { params: { id: string }; row: DocumentAccess };
+  // The same for many pages at once, in no order; none for a page that is not here.
+  "doc.accessOf": { params: { ids: readonly string[] }; row: DocumentAccess };
   "doc.grants": { params: { id: string }; row: DocumentGrantRow };
   // Hosted only (empty in local mode): pages on the web through a public link. Pages with live
   // links of their own, and zero or one row for why a page is public (its own link or one on a

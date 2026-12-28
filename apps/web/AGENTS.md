@@ -390,8 +390,9 @@ images); folder and browser workspaces keep the header's `https:`, since there i
   the same suite in another engine (`bunx playwright install webkit firefox` once). Each test uses
   a fresh on-disk profile (WebKit only offers OPFS to persistent profiles).
 - `bun run test:e2e:screens`: the recordings of the shared screens (`packages/contract/src/screens`) on the real shell, for each
-  screen with a `Reading` in `e2e/screens/` (now the trash). The page is a window over a remote backend; the store, its seed and
+  screen with a `Reading` in `e2e/screens/` (the trash, search, signing in, deleting the account, comments). The page is a window over a remote backend; the store, its seed and
   what is held or fails are the recording's (`scripts/screens/harness.ts`), in the test.
+  Recordings altered in one place are played too, and each has to be caught.
 - `bun run test:perf`: `e2e/perf.e2e.ts` against the seeded workspace in a reused profile on a
   fixed port (`LYDIE_PERF_PORT`, default 5197); writes `/tmp/lydie-web-perf.json`.
 - `bun e2e/playground.ts [url]`: the old playground smoke check against a running dev server.

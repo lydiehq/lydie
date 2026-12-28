@@ -3,10 +3,8 @@
 import { findScore } from "@lydie/plugin-api";
 import type { FindCandidate, Opened } from "@lydie/plugin-api";
 
-export { jumpList, recordOpen } from "@lydie/plugin-api";
+export { jumpList, recentKey, recordOpen } from "@lydie/plugin-api";
 export type { Opened } from "@lydie/plugin-api";
-
-export const recentKey = (workspaceId: string) => `recent:${workspaceId}`;
 
 export function forget(list: readonly Opened[], id: string): Opened[] {
   return list.filter((o) => o.id !== id);

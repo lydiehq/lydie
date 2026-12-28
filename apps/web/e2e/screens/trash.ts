@@ -4,10 +4,10 @@ import { NOW } from "../../../../scripts/screens/harness.ts";
 import type { Reading } from "./replay.ts";
 
 export const trash: Reading<TrashState, TrashAction, TrashEffect> = {
-  path: "/trash",
-  reads: ["trash.list", "doc.access"],
+  arrive: (hand) => hand.open("/trash"),
+  reads: ["trash.list", "doc.accessOf"],
 
-  async perform(action, { state, after, effects }, hand) {
+  async perform(action, { state }, hand) {
     const { page } = hand;
     const view = page.getByTestId("trash-view");
     const titleOf = (entry: string) => state.entries.find(({ id }) => id === entry)!.title;
@@ -20,14 +20,6 @@ export const trash: Reading<TrashState, TrashAction, TrashEffect> = {
         return;
       case "restore": {
         await hand.press(row(action.entry).getByRole("button", { name: "Restore" }), state.busy);
-        if (state.busy || effects.length > 0) return;
-        // The web goes to the page it restored, unlike the phones.
-        if (after.entries.some(({ id }) => id === action.entry)) hand.note("it was not restored");
-        await page
-          .getByTestId("page")
-          .getByText(`/d/${action.entry.split(":")[1]}`)
-          .waitFor();
-        await hand.open("/trash");
         return;
       }
       case "delete": {
@@ -45,7 +37,8 @@ export const trash: Reading<TrashState, TrashAction, TrashEffect> = {
 
   async performed(effect, hand) {
     if (effect.type === "confirm") await hand.showsQuestion(effect);
-    else await hand.showsToast(effect);
+    else if (effect.type === "toast") await hand.showsToast(effect);
+    else await hand.wentTo(effect.page, "/trash");
   },
 
   async differences(state, { page }, seen) {

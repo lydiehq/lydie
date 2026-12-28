@@ -163,6 +163,13 @@ const storeQueries: StoreBacked = {
       ...(p.expanded ? { expanded: p.expanded } : {}),
       ...spaceOf(p),
     }),
+  "doc.firstChildren": (p) =>
+    queries.firstChildren(p.workspaceId, p.parentId, {
+      limit: p.limit,
+      ...(p.space ? { space: p.space } : {}),
+    }),
+  "doc.byId": (p) => queries.documentsById(p.ids),
+  "doc.paths": (p) => queries.paths(p.ids),
   "doc.get": (p) => queries.getDoc(p.id, { includeBody: p.includeBody ?? false }),
   "doc.recent": (p) =>
     queries.recent(p.workspaceId, p.limit === undefined ? {} : { limit: p.limit }),
@@ -197,6 +204,7 @@ const storeQueries: StoreBacked = {
   "teamspace.members": (p) => queries.teamspaceMembers(p.teamspaceId),
   "teamspace.memberships": (p) => queries.teamspaceMemberships(p.workspaceId, p.userId),
   "doc.access": (p) => queries.myAccess(p.id),
+  "doc.accessOf": (p) => queries.accessOf(p.ids),
   "doc.grants": (p) => queries.grants(p.id),
   "doc.publicAccess": (p) => queries.publicAccess(p.id),
   "workspace.publicPages": (p) => queries.publicPages(p.workspaceId),

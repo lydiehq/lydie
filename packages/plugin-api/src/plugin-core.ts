@@ -13,6 +13,7 @@ import type {
 
 import type { Backend, BackendInfo } from "./backend.ts";
 import type { HostServices, PluginsApi } from "./hosted.ts";
+import type { ViewScreen } from "./screens/def.ts";
 
 export type {
   AppLock,
@@ -139,6 +140,9 @@ export type ViewBase<App = AppCore> = {
   // else a promise for when it is. The host calls it before showing the page and keeps the
   // previous one up meanwhile, briefly, so the new page paints whole instead of filling in.
   preload?: (path: TabPath, app: App) => void | Promise<void>;
+  // What the view shows and does, where it is one of the screens every platform shares: another renderer
+  // draws it from this, without the view's own component.
+  screen?: ViewScreen<App>;
 };
 
 export type SidebarSectionBase = {

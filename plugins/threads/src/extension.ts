@@ -92,12 +92,7 @@ export const NO_FOCUS: Focus = EMPTY.focus;
 
 export const activeOf = (focus: Focus) => (focus.kind === "open" ? focus.id : null);
 
-function nextFocus(
-  previous: Focus,
-  meta: ThreadsMeta | undefined,
-  tr: Transaction,
-  threads: readonly Marked[],
-): Focus {
+function nextFocus(previous: Focus, meta: ThreadsMeta | undefined, tr: Transaction): Focus {
   let focus = previous;
   if (meta?.draft) focus = meta.draft;
   else if (meta?.closeDraft !== undefined) {
@@ -110,10 +105,6 @@ function nextFocus(
     const from = tr.mapping.map(focus.range.from, 1);
     const to = tr.mapping.map(focus.range.to, -1);
     focus = { ...focus, range: from < to ? { from, to } : null };
-  }
-  if (focus.kind === "open") {
-    const id = focus.id;
-    if (!threads.some((t) => t.id === id)) return NO_FOCUS;
   }
   return focus;
 }
@@ -158,7 +149,7 @@ export function applyThreads(
     if (range) ranges.set(thread.id, range);
     else missing.add(thread.id);
   }
-  const state = { threads, ranges, focus: nextFocus(previous.focus, meta, tr, threads) };
+  const state = { threads, ranges, focus: nextFocus(previous.focus, meta, tr) };
   return { ...state, missing, decorations: decorate(doc, state) };
 }
 

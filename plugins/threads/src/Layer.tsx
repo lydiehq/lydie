@@ -2,44 +2,22 @@ import { assembleThreads, useDeviceSetting, useOps, useQuery } from "@lydie/plug
 import type { EditorOverlayProps } from "@lydie/plugin-api";
 import { TextSelection, useEditorState } from "@lydie/plugin-api/editor";
 import type { Editor } from "@lydie/plugin-api/editor";
-import { useEffect, useMemo, useSyncExternalStore } from "react";
+import { useScreen } from "@lydie/plugin-api/screens";
+import type { CommentsThread } from "@lydie/plugin-api/screens";
+import { useEffect, useMemo } from "react";
 
 import { commentsOf } from "./comments.ts";
 import { activeOf, NO_FOCUS, threadsKey, threadsState } from "./extension.ts";
 import type { Focus, Marked, ThreadsMeta } from "./extension.ts";
 import { Margin } from "./Margin.tsx";
 import type { MarginItem } from "./Margin.tsx";
-import {
-  editorOf,
-  nextDraftSeq,
-  resolvedShownIn,
-  setEditor,
-  SHOWN_KEY,
-  subscribe,
-} from "./store.ts";
+import { closeDraft, commentsBeside, openThread } from "./screen.ts";
+import { commentsIn, editorOf, nextDraftSeq, setComments, setEditor, SHOWN_KEY } from "./store.ts";
 import { anchorAt, docText } from "./text.ts";
 import { Composer } from "./ThreadCard.tsx";
 
 // How long after the last local edit a moved passage is saved as its thread's anchor.
 const SAVE_AFTER_MS = 1500;
-
-function setMeta(editor: Editor, meta: ThreadsMeta) {
-  if (editor.isDestroyed) return;
-  editor.view.dispatch(editor.state.tr.setMeta(threadsKey, meta).setMeta("addToHistory", false));
-}
-
-export function openThread(editor: Editor, id: string | null) {
-  setMeta(editor, { open: id });
-}
-
-// Ends that draft (after it was sent, or cancelled), leaving a newer one alone.
-function closeDraft(editor: Editor, seq: number) {
-  if (editor.isDestroyed) return;
-  const focus = threadsState(editor.state).focus;
-  if (focus.kind !== "drafting" || focus.seq !== seq) return;
-  setMeta(editor, { closeDraft: seq });
-  editor.view.focus();
-}
 
 // Mounted once per editor: feeds the document's open threads to the editor (the highlighted
 // passages), keeps their anchors up to date while the text is edited, and shows the comments
@@ -49,7 +27,7 @@ export function ThreadsLayer({ editor, docId, tabId }: EditorOverlayProps) {
   const { data } = useQuery("thread.list", { documentId: docId });
   const threads = useMemo(() => commentsOf(assembleThreads(data)), [data]);
   const [shown, setShown] = useDeviceSetting(SHOWN_KEY, true);
-  const withResolved = useSyncExternalStore(subscribe, () => resolvedShownIn(tabId));
+  const [state, dispatch] = useScreen(commentsBeside(editor), docId);
 
   const marked = useMemo(
     () =>
@@ -60,13 +38,19 @@ export function ThreadsLayer({ editor, docId, tabId }: EditorOverlayProps) {
         : [],
     [threads, shown],
   );
-  useEffect(() => setMeta(editor, { threads: marked }), [editor, marked]);
+  useEffect(() => mark(editor, marked), [editor, marked]);
 
   useEffect(() => {
     if (!tabId) return;
     setEditor(tabId, editor);
     return () => setEditor(tabId, null);
   }, [editor, tabId]);
+  useEffect(() => {
+    if (tabId) setComments(tabId, { state, dispatch });
+  }, [tabId, state, dispatch]);
+  useEffect(() => {
+    if (tabId) return () => setComments(tabId, null);
+  }, [tabId]);
 
   const view = useEditorState({
     editor,
@@ -115,42 +99,43 @@ export function ThreadsLayer({ editor, docId, tabId }: EditorOverlayProps) {
   }, [editor, ops]);
 
   // Open ones, then resolved ones when asked for; nothing while comments are hidden.
+  const placed =
+    (resolved: boolean) =>
+    (thread: CommentsThread): MarginItem => ({
+      thread,
+      resolved,
+      range: view.ranges?.get(thread.id) ?? null,
+    });
   const items: MarginItem[] = shown
-    ? threads
-        .filter((t) => !t.resolvedAt || withResolved)
-        .map((thread) => ({ thread, range: view.ranges?.get(thread.id) ?? null }))
+    ? [...state.threads.map(placed(false)), ...(state.resolved?.threads ?? []).map(placed(true))]
     : [];
+  const { compose } = state;
+  const cancel = () => {
+    dispatch({ type: "typeComment", text: "" });
+    closeDraft(editor);
+  };
 
   return (
     <Margin
       editor={editor}
       items={items}
       active={activeOf(focus)}
-      open={(id) => openThread(editor, id)}
+      open={(id) => (id ? dispatch({ type: "openThread", thread: id }) : openThread(editor, null))}
+      dispatch={dispatch}
       draft={
-        draft
+        draft && compose
           ? {
               onPage: !draft.anchor,
               key: draft.seq,
               content: (
                 <Composer
                   key={draft.seq}
-                  label="Comment"
-                  placeholder={draft.anchor ? "Add a comment" : "Comment on this page"}
-                  submitLabel="Add comment"
+                  field={compose}
                   buttons="always"
                   autoFocus
-                  onCancel={() => closeDraft(editor, draft.seq)}
-                  onSubmit={async (body) => {
-                    const anchor = anchorNow(editor, draft.seq) ?? draft.anchor;
-                    await ops.thread.create({
-                      documentId: docId,
-                      kind: "comment",
-                      body,
-                      ...(anchor ? { ...anchor, exact: true } : {}),
-                    });
-                    closeDraft(editor, draft.seq);
-                  }}
+                  onType={(text) => dispatch({ type: "typeComment", text })}
+                  onCancel={cancel}
+                  onSubmit={() => dispatch({ type: "sendComment" })}
                 />
               ),
             }
@@ -160,20 +145,25 @@ export function ThreadsLayer({ editor, docId, tabId }: EditorOverlayProps) {
   );
 }
 
-// The draft's passage as the text reads now: it may have been edited while the comment was written.
-function anchorNow(editor: Editor, seq: number) {
-  if (editor.isDestroyed) return null;
-  const focus = threadsState(editor.state).focus;
-  if (focus.kind !== "drafting" || focus.seq !== seq || !focus.range) return null;
-  return anchorAt(docText(editor.state.doc), focus.range);
+function mark(editor: Editor, threads: readonly Marked[]) {
+  if (editor.isDestroyed) return;
+  const meta: ThreadsMeta = { threads };
+  editor.view.dispatch(editor.state.tr.setMeta(threadsKey, meta).setMeta("addToHistory", false));
+}
+
+// Every comment starts with an empty field. False: this person may not comment.
+function clearField(tabId: string | null): boolean {
+  const comments = commentsIn(tabId);
+  if (!comments?.state.compose) return false;
+  comments.dispatch({ type: "typeComment", text: "" });
+  return true;
 }
 
 // Starts a comment on the selected text (the selection toolbar's button).
 export function startDraft(editor: Editor, tabId: string | null) {
-  if (!tabId) return;
   const { from, to } = editor.state.selection;
   const anchor = anchorAt(docText(editor.state.doc), { from, to });
-  if (!anchor) return;
+  if (!anchor || !clearField(tabId)) return;
   // The passage is marked as the draft's and the selection let go, so the selection toolbar
   // makes room for the field.
   const meta: ThreadsMeta = {
@@ -190,6 +180,9 @@ export function startDraft(editor: Editor, tabId: string | null) {
 // Starts a comment on the page as a whole (the top bar, the command).
 export function startPageDraft(tabId: string | null) {
   const editor = editorOf(tabId);
-  if (!editor) return;
-  setMeta(editor, { draft: { kind: "drafting", seq: nextDraftSeq(), anchor: null, range: null } });
+  if (!editor || !clearField(tabId)) return;
+  const meta: ThreadsMeta = {
+    draft: { kind: "drafting", seq: nextDraftSeq(), anchor: null, range: null },
+  };
+  editor.view.dispatch(editor.state.tr.setMeta(threadsKey, meta).setMeta("addToHistory", false));
 }

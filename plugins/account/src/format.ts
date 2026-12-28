@@ -61,6 +61,8 @@ export function passwordMessage(error: unknown): string {
 // The error code of a password sign-in that also needs a code (AccountApi.signIn).
 export const TWO_FACTOR_REQUIRED = "two_factor_required";
 
+const START_OVER = "The sign-in took too long. Sign in again.";
+
 // Two-step verification failures (setting it up, or the code step of a sign-in), in plain words.
 export function twoFactorMessage(error: unknown): string {
   const e = error as HostedApiError | null;
@@ -69,9 +71,9 @@ export function twoFactorMessage(error: unknown): string {
   if (code === "INVALID_CODE") return "That code is not right. Check the app and try again.";
   if (code === "INVALID_BACKUP_CODE") return "That backup code is not right, or was used already.";
   if (code === "TOO_MANY_ATTEMPTS_REQUEST_NEW_CODE" || code === "TWO_FACTOR_EXPIRED") {
-    return "This sign-in has expired. Sign in again.";
+    return START_OVER;
   }
-  if (code === "INVALID_TWO_FACTOR_COOKIE") return "This sign-in has expired. Sign in again.";
+  if (code === "INVALID_TWO_FACTOR_COOKIE") return START_OVER;
   if (code === "ACCOUNT_TEMPORARILY_LOCKED") {
     return "Too many wrong codes. Wait 15 minutes and try again.";
   }
