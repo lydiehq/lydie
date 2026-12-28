@@ -1,7 +1,7 @@
 // A view window for the local backend (the store's live view), with optimistic paint for value
 // edits.
 import type { DatabaseProperty, ViewResult } from "@lydie/contract";
-import type { DatabaseViewItem, DatabaseViewParams } from "@lydie/plugin-api";
+import type { DatabaseViewItem, DatabaseViewParams } from "@lydie/plugin-api/core";
 import { queries, rowKey } from "@lydie/store";
 import type { LiveQuery, Store } from "@lydie/store";
 

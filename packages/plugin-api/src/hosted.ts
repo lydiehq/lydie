@@ -12,7 +12,7 @@ import type {
   HostedOutput,
   WorkspaceRole,
 } from "./hosted-operations.ts";
-import type { PluginPermission } from "./plugin.ts";
+import type { PluginPermission } from "./plugin-core.ts";
 
 // `get` returns the same object until it changes (fits useSyncExternalStore).
 export type Observable<T> = {

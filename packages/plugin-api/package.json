@@ -8,6 +8,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./backend": "./src/backend.ts",
+    "./core": "./src/core.ts",
     "./ui": "./src/ui.ts",
     "./editor": "./src/editor.ts",
     "./databases": "./src/databases/index.ts",
@@ -19,7 +20,7 @@
   },
   "scripts": {
     "test": "bun test",
-    "typecheck": "bun check"
+    "typecheck": "bun check --no-script && bun check --no-script -p tsconfig.portable.json"
   },
   "dependencies": {
     "@lydie/contract": "workspace:*",

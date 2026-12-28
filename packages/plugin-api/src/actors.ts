@@ -1,5 +1,3 @@
-import type { AgentMark } from "@lydie/ui";
-
 // How an agent is named in the UI: its MCP client name ("claude-code") the way people know it.
 // The activity log and comments say the same.
 
@@ -32,7 +30,10 @@ export function appName(app: string): string {
   return words.map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
 }
 
-const APP_MARKS: Record<string, AgentMark> = {
+// Those of `BotAvatar`'s brand marks (`@lydie/ui`) that an app is known by.
+export type AppMark = "claude" | "cursor" | "windsurf" | "zed" | "gemini" | "opencode";
+
+const APP_MARKS: Record<string, AppMark> = {
   "claude-code": "claude",
   "claude-ai": "claude",
   claude: "claude",
@@ -66,6 +67,6 @@ export function actorsInActivityPath(path: string | null): string[] {
 }
 
 // The brand mark `BotAvatar` draws for an agent's app, when there is one.
-export function appMark(app: string): AgentMark | null {
+export function appMark(app: string): AppMark | null {
   return APP_MARKS[app.toLowerCase()] ?? null;
 }

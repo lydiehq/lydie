@@ -1,7 +1,7 @@
 import { hasContent, trashQuestion } from "@lydie/contract";
 
 import type { Backend } from "./backend.ts";
-import type { AppApi } from "./plugin.ts";
+import type { AppCore } from "./plugin-core.ts";
 
 async function inspect(backend: Pick<Backend, "query">, id: string) {
   const [row] = await backend.query("doc.get", { id, includeBody: true });
@@ -26,7 +26,7 @@ export { hasContent, trashQuestion } from "@lydie/contract";
 // Resolves true when the documents may go to the trash: none has content, or the person agreed.
 // `total` counts every document that goes (with a selection's subtrees); default `ids.length`.
 export async function confirmMoveToTrash(
-  app: Pick<AppApi, "backend" | "confirm" | "formatKeybinding">,
+  app: Pick<AppCore, "backend" | "confirm" | "formatKeybinding">,
   ids: readonly string[],
   total = ids.length,
 ): Promise<boolean> {
@@ -41,7 +41,7 @@ export async function confirmMoveToTrash(
   });
 }
 
-type TrashApp = Pick<AppApi, "backend" | "confirm" | "formatKeybinding" | "notify">;
+type TrashApp = Pick<AppCore, "backend" | "confirm" | "formatKeybinding" | "notify">;
 
 // "Move to trash" in a document menu (the sidebar's tree, Home): asks first when one has content,
 // moves them in one step (one undo), then says so with an Undo that restores them. `docs` are the

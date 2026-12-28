@@ -24,10 +24,32 @@ is authoritative and runs in CI.
 - Every user-visible action is an operation defined with `defineOperation` in `@lydie/contract`.
 - Types that back `useSyncExternalStore` use property (arrow) members, not methods.
 
+## What does not need React
+
+`@lydie/plugin-api/core` is everything here that a backend, a native host or another renderer of plugins can use: it is
+type-checked without React, the editor or a page (`tsconfig.portable.json`), as are `/sources` and `@lydie/app`'s backend.
+`/backend`, `/templates`, and `/grid` but for `useStoreSelector` need none of them either. The main entry has all of `core`
+too, so a plugin goes on importing from there.
+
+- **Data** (`core`): the `Backend` and its rows; the hosted services and their operations; `AppCore`, which is `AppApi` without
+  `editor` and `commands()`; and of each contribution its `…Base` (`src/plugin-core.ts`): id, title, order, keybinding, path,
+  what it matches, when it shows and what it runs. `App` is the app its callbacks get, so another renderer gives its own.
+  Also keybindings, dates, search, paths, routes, moving, the trash and who did something.
+- **Drawn** (`src/plugin.ts` adds it to the `…Base`): `icon` everywhere is a `ReactNode`. `component` is one of React's in views,
+  sidebar sections, panels, the status bar, settings pages, overlays, the workspace menu, link renderers, document slots, the
+  document tree, the home page and layers, and so are a view's `tabTitle` and a menu item's `submenu`. An importer's
+  `instructions` are too. Every hook, `ContributionBoundary`, `DocumentSlots` and the shared value editors belong here.
+- **The editor's**: `EditorContributions` (TipTap extensions, slash items, selection actions) and `AppApi.editor`. They need
+  ProseMirror as well as React.
+
+So without React a command (but its icon and `choices`), a document menu item (but its `submenu`), a source, and the search
+and order of settings pages work from their `…Base` alone. What has a `component` needs a second way to say what it shows.
+`plugin.ts` stays the definition of each kind: a field that is not drawn goes in its `…Base`, one that is, there.
+
 ## Public API
 
 Entry points. The plugin surface proper: `@lydie/plugin-api` (the block below),
-`@lydie/plugin-api/backend` (types only), `@lydie/plugin-api/ui` (re-exports `@lydie/ui`),
+`@lydie/plugin-api/backend` (types only), `@lydie/plugin-api/core` (above), `@lydie/plugin-api/ui` (re-exports `@lydie/ui`),
 `@lydie/plugin-api/editor` (re-exports `@lydie/editor`). Shared code for the built-in features,
 which changes with them and is not what a third-party plugin should build on:
 `@lydie/plugin-api/databases` (database hooks, shared value editors, the contract's database

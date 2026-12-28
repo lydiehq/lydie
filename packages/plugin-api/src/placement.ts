@@ -5,7 +5,7 @@ import { checkMove } from "@lydie/contract/screens";
 import type { MoveTarget } from "@lydie/contract/screens";
 
 import type { Backend } from "./backend.ts";
-import type { AppApi, OpenOptions } from "./plugin.ts";
+import type { AppCore, OpenOptions } from "./plugin-core.ts";
 
 // Spread into `doc.create`: the first live sibling as `beforeId`, nothing when there is none.
 export async function atTop(
@@ -22,7 +22,7 @@ export async function atTop(
 // open, which has just moved down a row. `create` writes the page with that id; it must start
 // the write before it awaits anything. Resolves with the id once the page exists.
 export async function createAndOpen(
-  app: Pick<AppApi, "backend" | "openDoc">,
+  app: Pick<AppCore, "backend" | "openDoc">,
   create: (id: string) => Promise<unknown>,
   options?: Omit<OpenOptions, "after">,
 ): Promise<string> {
@@ -36,7 +36,7 @@ export async function createAndOpen(
 // Whether the pages may go there: asks first when other people would see them, or fewer. Rejects with why
 // when the server would turn it down.
 export async function confirmMove(
-  app: Pick<AppApi, "backend" | "confirm" | "services">,
+  app: Pick<AppCore, "backend" | "confirm" | "services">,
   ids: readonly string[],
   to: MoveTarget,
 ): Promise<boolean> {

@@ -19,7 +19,7 @@ import type {
   LiveRow,
   LiveState,
   OperationOptions,
-} from "@lydie/plugin-api";
+} from "@lydie/plugin-api/core";
 import { addAttachment, BLOB_GRACE_MS, scheduleBlobCollection, uuid } from "@lydie/runtime";
 import type { Blob as BlobPort, Events, Runtime } from "@lydie/runtime";
 import { liveDefinition, queries, queryDefinition } from "@lydie/store";
@@ -50,6 +50,8 @@ export type LocalBackendOptions = {
   // Domain events published after commit (see `createEventHub`); re-runs queries the store cannot
   // watch by itself (the trash list). Without it they re-run after this backend's own mutations.
   events?: EventHub;
+  // An address for bytes on this device, which only a page can make (`page.ts` gives it).
+  objectUrl?: (data: Uint8Array, contentType: string) => string;
   lingerMs?: number;
   // Replaces the store's status, e.g. a hosted window's sync status (`@lydie/sync`'s
   // `parts.backendStatus`).
@@ -591,7 +593,8 @@ export function createLocalBackend(options: LocalBackendOptions): LocalBackend {
       async url(id) {
         const found = await backend.readAttachment(id);
         if (!found) return backend.remoteAttachmentUrl(id);
-        return URL.createObjectURL(new Blob([found.data as BlobPart], { type: found.contentType }));
+        if (!options.objectUrl) throw new LydieError("internal", "There is no page to show it in");
+        return options.objectUrl(found.data, found.contentType);
       },
       async read(id) {
         return (await backend.readAttachment(id))?.data ?? null;

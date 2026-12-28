@@ -150,6 +150,20 @@ describe("the portable check of the core", () => {
     });
 });
 
+describe("the portable check of the app's backend", () => {
+  const read = (path: string) => Bun.file(join(import.meta.dir, "../packages", path)).json();
+  it("has the plugins' data and the backend, as a page does not", async () => {
+    expect((await read("plugin-api/tsconfig.portable.json")).include).toContain("src/core.ts");
+    const { include, exclude } = await read("app/tsconfig.portable.json");
+    expect(include).toContain("src/backend");
+    expect(exclude).toEqual(["src/**/*.test.ts", "src/backend/index.ts", "src/backend/page.ts"]);
+    for (const name of ["plugin-api", "app"])
+      expect((await read(`${name}/package.json`)).scripts.typecheck).toContain(
+        "-p tsconfig.portable.json",
+      );
+  });
+});
+
 describe("rule b: internal dependency table", () => {
   it("allows dependencies listed in the table", () => {
     expect(rules(store, "src/index.ts", `import { op } from "@lydie/contract";`)).toEqual([]);

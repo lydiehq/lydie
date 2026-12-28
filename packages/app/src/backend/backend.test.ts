@@ -10,9 +10,10 @@ import { createMemoryPorts } from "@lydie/runtime/memory";
 import { openNodeStore } from "@lydie/store/node";
 
 import { removeTempDatabases, tempDatabase } from "../../test/temp.ts";
-import { createEventHub, createLocalBackend } from "./local.ts";
+import { createEventHub } from "./local.ts";
+import { createLocalBackend, createRemoteBackend } from "./page.ts";
 import { handledOperations } from "./registry.ts";
-import { applyLiveEvent, createRemoteBackend } from "./remote.ts";
+import { applyLiveEvent } from "./remote.ts";
 import { encodeRows, serveBackend } from "./serve.ts";
 import { backendService } from "./service.ts";
 
