@@ -136,7 +136,7 @@ transactions and savepoints, and the web's globals. The handlers are the same co
   value the other one wrote after it (`fuzz/interleave.ts`), and is not refused where there was no other.
 - **Uploaded**: an undo goes to the server with a fingerprint of what it found. A server that keeps rows as Postgres does (keys in
   another order, settings without their defaults and with one that is gone) must take every undo of someone
-  who works alone (`fuzz/uploaded.ts`; each kind of value: `packages/store/src/undo-fingerprints.test.ts`).
+  who works alone, also with its clock ten minutes ahead or ten days behind (`fuzz/uploaded.ts`; each kind of value: `packages/store/src/undo-fingerprints.test.ts`).
 
 An error that is no refusal (`internal` or `thrown`) is a failure too, though both stores agree on it.
 

@@ -24,6 +24,19 @@ Licence: AGPL-3.0-only.
 - Every mutation declared `undo: "inverse"` records, with `ctx.inverse(op, input)`, operations that
   restore exactly what it changed (the previous value, not a recomputation). `undo.test.ts` has one
   round-trip scenario per such operation and fails when one is missing.
+- An undo takes back its own change or is refused (`src/undo-guard.ts`); it never replaces what was written
+  since. **A value** (a title, a place, a cell, a setting) must be the one the change left, whoever wrote the
+  newer one: the same person in another window counts too. **Something made or trashed** has no value to
+  compare, so its last writer counts: the same person, in any window or session, is never someone else, nor is
+  a later step of the same operation. Another person is. So is an agent, also one's own: its work is not
+  thrown away unasked. So is what a folder brings in from another program.
+  Not a write by anyone: a comment's anchor that follows its passage (`thread.setAnchor` keeps the author), a
+  definition saved as it was, and the numbers a new ID property gives out, which the server may give otherwise
+  (its clock and its rows are not the device's; no fingerprint may depend on either).
+  An uploaded undo says that it is one (`undo` in its input), so the server sets off no automations for it.
+  A host that only puts in order what was just written (a title its files cannot have, an empty text) passes
+  `tidies: true`: the row keeps its author, and the undo still knows the value. A write by the system without
+  it counts as someone else's.
 - New port members are optional (`?`), with a fallback or an `internal` "not supported by this backend"
   error, so the core's Postgres ports keep compiling.
 - Tests: `bun test` (`bun --filter=@lydie/runtime run test`).

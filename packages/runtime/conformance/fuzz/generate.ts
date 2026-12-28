@@ -189,7 +189,86 @@ export class ActionSource {
       [16, () => ({ ...this.again(), as: other })],
       [22, () => ({ do: "undo" })],
       [8, () => ({ do: "redo" })],
+      [10, () => this.tidied()],
+      [4, () => this.build()],
     ])();
+  }
+
+  // What a folder does to pages after a change: an empty text, a title its files can have.
+  private tidied(): Action {
+    const as: As = {
+      actor: { type: "system", id: "file-bridge" },
+      history: false,
+      tidies: true,
+    };
+    const live = this.world.documents.filter((doc) => !doc.deletedAt);
+    if (live.length === 0) return { do: "wait", ms: 1 };
+    const texts = new Set(this.world.bodies.map(({ id }) => id));
+    // The newest ones most: they are what an undo is about.
+    const doc = this.random.chance(0.7) ? live.at(-1)! : this.random.pick(live);
+    const input = texts.has(doc.id)
+      ? {
+          id: doc.id,
+          title: `${
+            String(doc.title)
+              .replace(/[^\p{L}\p{N}]+/gu, " ")
+              .trim() || "Untitled"
+          }`,
+        }
+      : { id: doc.id, markdown: "" };
+    return {
+      do: "execute",
+      operation: "title" in input ? "doc.rename" : "doc.updateBody",
+      input,
+      as,
+    };
+  }
+
+  // A pasted table or a starter: collections with properties, a relation and pages, in one step.
+  private build(): Action {
+    const id = () => mintedId(900_000 + ++this.made);
+    const [one, two, points, project] = [id(), id(), id(), id()];
+    const workspaceId = "ws1";
+    const row = (databaseId: string, values: Json = {}) => ({
+      operation: "database.createRow",
+      input: {
+        databaseId,
+        id: id(),
+        title: this.random.pick(["Ada", "This / that", "Ken"]),
+        values,
+      },
+    });
+    const first = row(one);
+    return {
+      do: "transaction",
+      label: "Build",
+      operations: [
+        { operation: "database.create", input: { workspaceId, id: one, title: "Projects" } },
+        {
+          operation: "database.changeSchema",
+          input: { databaseId: one, add: [{ name: "Due", type: "date" }] },
+        },
+        {
+          operation: "database.addProperty",
+          input: { databaseId: one, id: points, name: "Points", type: "number" },
+        },
+        first,
+        row(one, { [points]: 3 }),
+        { operation: "database.create", input: { workspaceId, id: two, title: "Tasks" } },
+        {
+          operation: "database.addProperty",
+          input: {
+            databaseId: two,
+            id: project,
+            name: "Project",
+            type: "relation",
+            reverseName: "Tasks",
+            config: { relation: { databaseId: one, twoWay: true, limit: "one" } },
+          },
+        },
+        row(two, { [project]: [first.input.id] }),
+      ],
+    };
   }
 
   private lastOfOne: Call | null = null;

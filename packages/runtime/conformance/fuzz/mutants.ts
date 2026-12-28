@@ -153,7 +153,22 @@ export const mutants: Record<string, Edit> = {
   },
   "undo: puts a value over a newer one": {
     file: "undo-guard.ts",
-    find: "if (now !== null && now !== value) throw newer(step.op);",
+    find: "if (now === null || now === value) return;",
+    replace: "return;",
+  },
+  "undo: a folder's tidying is someone else's": {
+    file: "runtime.ts",
+    find: "const kept = frame.tidies ? rest : patch;",
+    replace: "const kept = patch;",
+  },
+  "undo: a definition saved as it was marks its parts": {
+    file: "handlers/database.ts",
+    find: "part.deletedAt !== null ||\n",
+    replace: "true ||\n",
+  },
+  "undo: a tidied value is a newer one": {
+    file: "undo-guard.ts",
+    find: "if (left === now) return;",
     replace: "",
   },
   "undo: takes away what someone else wrote in": {

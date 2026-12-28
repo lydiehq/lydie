@@ -52,7 +52,7 @@ import {
 } from "../database/refs.ts";
 import { queryContext, queryRelated, viewQueryOf } from "../database/related.ts";
 import { reconcileTwoWay } from "../database/two-way.ts";
-import { bucketOf, runView } from "../database/view.ts";
+import { bucketOf, runView, templatesOf } from "../database/view.ts";
 import type { ViewContext } from "../database/view.ts";
 import type { DatabasesRead, DatabasesWrite, DbRead, DbTx } from "../ports.ts";
 import { placeKey } from "../position.ts";
@@ -60,6 +60,7 @@ import { relationKeysIn } from "../property-links.ts";
 import { relinkRelations, renameLinkProperty } from "../relation-links.ts";
 import type { Handlers, MutationContext, QueryContext } from "../runtime.ts";
 import { linkKey } from "../text.ts";
+import { plain } from "../undo-guard.ts";
 import { relinkProperties, requireDoc, requireLive, unsupported, withTargets } from "./doc.ts";
 
 type Tx = DbRead | DbTx;
@@ -626,10 +627,13 @@ function nextUniqueId(ctx: MutationContext, databaseId: string, key: string) {
 async function numberRows(
   ctx: MutationContext,
   p: DatabaseProperty,
-  reason: SchemaRewrite["reason"],
   keep: boolean,
 ): Promise<number> {
-  const info: SchemaRewrite = { databaseId: p.databaseId, propertyId: p.id, reason };
+  const info: SchemaRewrite = {
+    databaseId: p.databaseId,
+    propertyId: p.id,
+    reason: "uniqueId",
+  };
   return rewriting(ctx, info, async () => {
     const { doc } = await requireDatabase(ctx.tx, p.databaseId);
     const rows = await ctx.tx.docs.children(doc.workspaceId, p.databaseId, {
@@ -942,6 +946,11 @@ async function syncTwoWay(
           else delete otherNext[change.p.key];
         }
         list = [rowId];
+        // An earlier change of these may have taken it from this row: the last one has it.
+        const own = track(pending, change.row, change.p);
+        const has = listOf(own[change.p.key]);
+        if (!has.includes(id))
+          own[change.p.key] = change.after.filter((x) => x === id || has.includes(x));
       }
       if (list.length > 0) next[reverse.key] = list;
       else delete next[reverse.key];
@@ -1166,11 +1175,31 @@ async function changePropertyType(
   // After the type change, so undo restores the previous values while the property can hold them.
   // Not with `convert: false`, which keeps the numbers rows have (undo).
   if (input.convert && input.type === "uniqueId" && p.type !== "uniqueId") {
-    converted = await numberRows(ctx, property, "type", false);
+    converted = await numberRows(ctx, property, false);
   }
   ctx.pin({ config: normalised });
   changed(ctx, p.workspaceId, p.databaseId, "properties");
   return { property, converted };
+}
+
+const isSame = (a: unknown, b: unknown) => JSON.stringify(plain(a)) === JSON.stringify(plain(b));
+
+// Whether a definition changes this part. One that does not leaves no trace on it: who wrote it last counts
+// when someone undoes what they made.
+const saysMore = (part: DatabaseProperty | DatabaseView, fields: object) =>
+  part.deletedAt !== null ||
+  Object.entries(fields).some(([key, value]) => !isSame(part[key as "name"], value));
+
+// Parts that stay in their order keep their places.
+function sortKeysFor(
+  wanted: readonly { id: string }[],
+  before: readonly { id: string; sortKey: string }[],
+): string[] {
+  const known = new Map(before.map(({ id, sortKey }) => [id, sortKey]));
+  const keys = wanted.flatMap(({ id }) => known.get(id) ?? []);
+  const isInOrder =
+    keys.length === wanted.length && keys.every((key, i) => !i || keys[i - 1]! < key);
+  return isInOrder ? keys : generateNKeysBetween(null, null, wanted.length);
 }
 
 const settingsOf = (config: DatabaseConfig) => ({
@@ -1301,7 +1330,7 @@ export const databaseHandlers: Handlers<Operations> = {
           collectionProperties(ctx, id),
         ));
     if (automations) ctx.pin({ automations });
-    const templateIds = input.templateIds ?? database.config.templateIds;
+    const templateIds = input.templateIds ?? templatesOf(database.config);
     if (input.defaultTemplateId && !templateIds.includes(input.defaultTemplateId)) {
       throw new LydieError("invalid_input", "The default template must be one of the templates");
     }
@@ -1395,7 +1424,7 @@ export const databaseHandlers: Handlers<Operations> = {
 
     // Properties: update, restore or create in the given order; delete the rest.
     const relink = await watchRelations(ctx, [database.id]);
-    const propKeys = generateNKeysBetween(null, null, input.definition.properties.length);
+    const propKeys = sortKeysFor(input.definition.properties, before.properties);
     const wanted = new Set(input.definition.properties.map((p) => p.id));
     const normalised: PropertyInput[] = [];
     for (const [i, p] of input.definition.properties.entries()) {
@@ -1409,8 +1438,10 @@ export const databaseHandlers: Handlers<Operations> = {
         config,
         sortKey: restore?.sortKeys[p.id] ?? propKeys[i]!,
       };
-      if (existing) await store.updateProperty(p.id, { ...fields, deletedAt: null, ...stamp(ctx) });
-      else {
+      if (existing) {
+        if (saysMore(existing, fields))
+          await store.updateProperty(p.id, { ...fields, deletedAt: null, ...stamp(ctx) });
+      } else {
         await store.insertProperty({
           id: p.id,
           workspaceId: ws,
@@ -1428,14 +1459,16 @@ export const databaseHandlers: Handlers<Operations> = {
         await store.updateProperty(p.id, { deletedAt: ctx.now, ...stamp(ctx) });
     }
 
-    const viewKeys = generateNKeysBetween(null, null, input.definition.views.length);
+    const viewKeys = sortKeysFor(input.definition.views, before.views);
     const wantedViews = new Set(input.definition.views.map((v) => v.id));
     for (const [i, v] of input.definition.views.entries()) {
       const existing = views.find((x) => x.id === v.id);
       const sortKey = restore?.sortKeys[v.id] ?? viewKeys[i]!;
       const fields = { name: v.name, type: v.type, config: v.config, sortKey };
-      if (existing) await store.updateView(v.id, { ...fields, deletedAt: null, ...stamp(ctx) });
-      else {
+      if (existing) {
+        if (saysMore(existing, fields))
+          await store.updateView(v.id, { ...fields, deletedAt: null, ...stamp(ctx) });
+      } else {
         await store.insertView({
           id: v.id,
           workspaceId: ws,
@@ -1461,7 +1494,8 @@ export const databaseHandlers: Handlers<Operations> = {
       const sortKey = restore?.sortKeys[id] ?? views.find((x) => x.id === id)?.sortKey;
       if (sortKey) await store.updateView(id, { ...fields, sortKey, ...back });
     }
-    await store.update(database.id, { config: input.definition.config, ...stamp(ctx) });
+    if (!isSame(database.config, input.definition.config))
+      await store.update(database.id, { config: input.definition.config, ...stamp(ctx) });
     const live = restore ? [] : await store.properties(database.id);
     for (const p of live) {
       if (p.type !== "relation") continue;
@@ -1595,7 +1629,7 @@ export const databaseHandlers: Handlers<Operations> = {
       changed(ctx, reverse.workspaceId, reverse.databaseId, "properties");
     }
     // Existing rows get numbers; undo (recorded later, so run first) takes them away again.
-    if (input.type === "uniqueId") await numberRows(ctx, property, "uniqueId", true);
+    if (input.type === "uniqueId") await numberRows(ctx, property, true);
     // Values already under the key (frontmatter written elsewhere) become the relation's.
     if (input.type === "relation") await adoptRelation(ctx, property);
     await relink();
@@ -2108,8 +2142,8 @@ export const databaseHandlers: Handlers<Operations> = {
 
   async "database.listTemplates"(ctx, input) {
     const { database } = await requireDatabase(ctx.tx, input.databaseId);
-    const docs = await loadDocs(ctx.tx, database.config.templateIds);
-    const templates = database.config.templateIds.flatMap((id) => {
+    const docs = await loadDocs(ctx.tx, templatesOf(database.config));
+    const templates = templatesOf(database.config).flatMap((id) => {
       const d = docs.get(id);
       return d && !d.deletedAt ? [d] : [];
     });

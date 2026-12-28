@@ -34,6 +34,10 @@ const redo = (must?: Must): Checked => ({ do: "redo", ...(must ? { must } : {}) 
 // Someone else at the same workspace, with an undo of their own.
 const theirs = (operation: string, input: unknown): Checked =>
   run(operation, input, {}, { actor: OTHER_USER, history: false });
+// The folder a workspace is kept in, which puts in order what was just written.
+const FOLDER = { type: "system", id: "file-bridge" } as const;
+const tidied = (operation: string, input: unknown): Checked =>
+  run(operation, input, {}, { actor: FOLDER, history: false, tidies: true });
 const refused = (what: string, rows: NonNullable<Must["rows"]>): Must => ({
   error: { code: "conflict" },
   rows,
@@ -389,6 +393,311 @@ export function regressions(s: SeedIds): Regression[] {
         redo({ like: 3 }),
         undo({ like: 2 }),
         undo({ like: 1 }),
+      ],
+    },
+    {
+      name: "undo: a collection built from a pasted table, then tidied by its folder",
+      about:
+        "The folder gives new pages an empty text and a title its files can have. That is nobody else's " +
+        "change: the build is undone, done again and undone.",
+      steps: [
+        run("database.create", { workspaceId: "ws1", id: NEW(1), title: "Pasted" }),
+        {
+          do: "transaction",
+          label: "Paste table",
+          operations: [
+            {
+              operation: "database.changeSchema",
+              input: { databaseId: NEW(1), add: [{ name: "Due", type: "date" }] },
+            },
+            {
+              operation: "database.addProperty",
+              input: { databaseId: NEW(1), id: NEW(11), name: "Points", type: "number" },
+            },
+            {
+              operation: "database.addProperty",
+              input: {
+                databaseId: NEW(1),
+                id: NEW(12),
+                name: "Status",
+                type: "select",
+                config: { options: [{ name: "Todo" }] },
+              },
+            },
+            {
+              operation: "database.createRow",
+              input: {
+                databaseId: NEW(1),
+                id: NEW(2),
+                title: "Ada / Grace",
+                values: { [NEW(11)]: 3, [NEW(12)]: "Todo" },
+              },
+            },
+            {
+              operation: "database.createRow",
+              input: { databaseId: NEW(1), id: NEW(3), title: "Ken", values: { [NEW(11)]: 1 } },
+            },
+          ],
+        },
+        tidied("doc.updateBody", { id: NEW(2), markdown: "" }),
+        tidied("doc.updateBody", { id: NEW(3), markdown: "" }),
+        tidied("doc.rename", { id: NEW(2), title: "Ada Grace" }),
+        undo({ like: 0 }),
+        redo(),
+        undo({ like: 0 }),
+      ],
+    },
+    {
+      name: "undo: a starter of two related collections, then tidied by its folder",
+      about: "All of it goes in one step, whatever the folder added to its pages.",
+      steps: [
+        {
+          do: "transaction",
+          label: "New collection",
+          operations: [
+            {
+              operation: "database.create",
+              input: { workspaceId: "ws1", id: NEW(1), title: "Projects" },
+            },
+            {
+              operation: "database.create",
+              input: { workspaceId: "ws1", id: NEW(2), title: "Project tasks" },
+            },
+            {
+              operation: "database.addProperty",
+              input: {
+                databaseId: NEW(2),
+                id: NEW(3),
+                name: "Project",
+                type: "relation",
+                reverseName: "Tasks",
+                config: { relation: { databaseId: NEW(1), twoWay: true, limit: "one" } },
+              },
+            },
+            {
+              operation: "database.createRow",
+              input: { databaseId: NEW(1), id: NEW(4), title: "Website" },
+            },
+            {
+              operation: "database.createRow",
+              input: {
+                databaseId: NEW(2),
+                id: NEW(5),
+                title: "Draft",
+                values: { [NEW(3)]: [NEW(4)] },
+              },
+            },
+          ],
+        },
+        tidied("doc.updateBody", { id: NEW(4), markdown: "" }),
+        tidied("doc.updateBody", { id: NEW(5), markdown: "" }),
+        undo({ like: -1 }),
+        redo(),
+        undo({ like: -1 }),
+      ],
+    },
+    {
+      name: "undo: what another program wrote in a new page",
+      about:
+        "The folder brings in what was written outside the app. Undoing the page's creation would take " +
+        "that away, and is refused.",
+      steps: [
+        page(1, "New"),
+        tidied("doc.updateBody", { id: NEW(1), markdown: "" }),
+        run(
+          "doc.updateBody",
+          { id: NEW(1), markdown: "Written elsewhere" },
+          {},
+          { actor: FOLDER, history: false },
+        ),
+        undo(refused("it", { documents: { [NEW(1)]: { deletedAt: null } } })),
+      ],
+    },
+    {
+      name: "undo: a title its folder could not keep",
+      about: "The title the folder made of it is still the change that is undone.",
+      steps: [
+        run("doc.rename", { id: s.atlas, title: "This / that" }),
+        tidied("doc.rename", { id: s.atlas, title: "This that" }),
+        undo({ like: -1 }),
+        run("doc.rename", { id: s.atlas, title: "One / two" }),
+        tidied("doc.rename", { id: s.atlas, title: "One two" }),
+        theirs("doc.rename", { id: s.atlas, title: "Theirs" }),
+        undo(refused("the title", { documents: { [s.atlas]: { title: "Theirs" } } })),
+      ],
+    },
+    {
+      name: "relations: one page given to two rows at once, where it can have only one",
+      about:
+        "The last row has it, on both sides, also when it had it before. As when a value is filled down " +
+        "a column.",
+      steps: [
+        run("database.create", { workspaceId: "ws1", id: NEW(1), title: "Projects" }),
+        run("database.create", { workspaceId: "ws1", id: NEW(2), title: "Tasks" }),
+        run("database.addProperty", {
+          databaseId: NEW(1),
+          id: NEW(3),
+          name: "Tasks",
+          type: "relation",
+          reverseName: "Project",
+          config: { relation: { databaseId: NEW(2), twoWay: true, reversePropertyId: NEW(7) } },
+        }),
+        run("database.updateProperty", {
+          id: NEW(7),
+          config: {
+            relation: {
+              databaseId: NEW(1),
+              twoWay: true,
+              reversePropertyId: NEW(3),
+              limit: "one",
+            },
+          },
+        }),
+        run("database.createRow", { databaseId: NEW(1), id: NEW(4), title: "One" }),
+        run("database.createRow", { databaseId: NEW(1), id: NEW(5), title: "Two" }),
+        run("database.createRow", { databaseId: NEW(2), id: NEW(6), title: "Task" }),
+        run("database.setValues", {
+          databaseId: NEW(1),
+          updates: [{ rowId: NEW(5), set: { [NEW(3)]: [NEW(6)] } }],
+        }),
+        run(
+          "database.setValues",
+          {
+            databaseId: NEW(1),
+            updates: [
+              { rowId: NEW(4), set: { [NEW(3)]: [NEW(6)] } },
+              { rowId: NEW(5), set: { [NEW(3)]: [NEW(6)] } },
+            ],
+          },
+          {
+            rows: {
+              documents: {
+                [NEW(4)]: { properties: {} },
+                [NEW(5)]: { properties: { Tasks: [NEW(6)] } },
+                [NEW(6)]: { properties: { Project: [NEW(5)] } },
+              },
+            },
+          },
+        ),
+      ],
+    },
+    {
+      name: "undo: a page taken out again before the one around it goes",
+      about:
+        "Someone else's page was put in a page just made, in one step. It leaves first, so it does not stand in " +
+        "the way; one that stays does.",
+      steps: [
+        theirs("doc.create", { workspaceId: "ws1", id: NEW(1), title: "Theirs" }),
+        theirs("doc.create", {
+          workspaceId: "ws1",
+          id: NEW(2),
+          title: "Under it",
+          parentId: NEW(1),
+        }),
+        {
+          do: "transaction",
+          label: "Gather",
+          operations: [
+            {
+              operation: "doc.create",
+              input: { workspaceId: "ws1", id: NEW(3), title: "Around" },
+            },
+            { operation: "doc.move", input: { id: NEW(1), parentId: NEW(3) } },
+          ],
+        },
+        undo({ like: 1 }),
+        redo(),
+        theirs("doc.create", { workspaceId: "ws1", id: NEW(4), title: "Stays", parentId: NEW(3) }),
+        undo(refused("it", { documents: { [NEW(3)]: { deletedAt: null } } })),
+      ],
+    },
+    {
+      name: "undo: an ID property that had to take another key",
+      about:
+        "The key it had is another property's, whose values are not the ones that are looked at.",
+      steps: [
+        run("database.addProperty", {
+          databaseId: s.db,
+          id: NEW(1),
+          name: "Status",
+          type: "updatedBy",
+        }),
+        run("database.changePropertyType", { id: NEW(1), type: "uniqueId" }),
+        undo({ like: 0 }),
+        redo({ like: 1 }),
+        undo({ like: 0 }),
+      ],
+    },
+    {
+      name: "undo: a comment whose passage someone else has edited",
+      about:
+        "The other one's editor keeps the comment on its passage. That is no writing in the comment, which " +
+        "its author can still take back; a place given to it by hand is a value like any other.",
+      steps: [
+        run("thread.create", { documentId: s.atlas, id: NEW(1), body: "Really?" }),
+        theirs("thread.setAnchor", {
+          id: NEW(1),
+          anchor: { quote: "edited", prefix: "", suffix: "" },
+        }),
+        undo({ like: -1 }),
+        run("thread.create", { documentId: s.atlas, id: NEW(2), body: "And this?" }),
+        run("thread.setAnchor", { id: NEW(2), anchor: { quote: "one", prefix: "", suffix: "" } }),
+        theirs("thread.setAnchor", {
+          id: NEW(2),
+          anchor: { quote: "two", prefix: "", suffix: "" },
+        }),
+        undo(refused("it", { threads: { [NEW(2)]: { deletedAt: null } } })),
+      ],
+    },
+    {
+      name: "undo: a collection someone else saved again as it was",
+      about:
+        "A definition written without a change marks nothing as written, so what was done before can be " +
+        "undone; one with a change marks what it changed.",
+      steps: [
+        run("database.create", {
+          workspaceId: "ws1",
+          id: NEW(1),
+          title: "Plans",
+          titlePropertyId: NEW(2),
+          viewId: NEW(3),
+        }),
+        run("database.addProperty", { databaseId: NEW(1), id: NEW(4), name: "One", type: "text" }),
+        run("database.addProperty", { databaseId: NEW(1), id: NEW(5), name: "Two", type: "text" }),
+        run("database.deleteProperty", { id: NEW(4) }),
+        run("database.addProperty", {
+          databaseId: NEW(1),
+          id: NEW(6),
+          name: "Three",
+          type: "text",
+        }),
+        theirs("database.setDefinition", {
+          id: NEW(1),
+          definition: {
+            config: {},
+            properties: [
+              { id: NEW(2), name: "Name", type: "title", key: "name", config: {} },
+              { id: NEW(5), name: "Two", type: "text", key: "Two", config: {} },
+              { id: NEW(6), name: "Three", type: "text", key: "Three", config: {} },
+            ],
+            views: [{ id: NEW(3), name: "Table", type: "table", config: {} }],
+          },
+        }),
+        undo({ rows: { properties: { [NEW(6)]: { updatedBy: "u1" } } } }),
+        redo(),
+        theirs("database.setDefinition", {
+          id: NEW(1),
+          definition: {
+            config: {},
+            properties: [
+              { id: NEW(2), name: "Name", type: "title", key: "name", config: {} },
+              { id: NEW(5), name: "Two", type: "text", key: "Two", config: {} },
+              { id: NEW(6), name: "Theirs", type: "text", key: "Three", config: {} },
+            ],
+            views: [{ id: NEW(3), name: "Table", type: "table", config: {} }],
+          },
+        }),
+        undo(refused("it", { properties: { [NEW(6)]: { name: "Theirs" } } })),
       ],
     },
     {

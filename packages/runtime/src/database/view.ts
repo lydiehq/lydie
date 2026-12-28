@@ -777,6 +777,10 @@ export function allGroupKeys(g: GroupBy, p: PropertyLike, present: Iterable<Grou
     .map((x) => x.k);
 }
 
+// Rows stored before there were templates say nothing of them, and the server gives them as stored.
+export const templatesOf = (config: { templateIds?: readonly string[] }): readonly string[] =>
+  config.templateIds ?? [];
+
 // `database.templateIds`: row templates, left out of every view (rows, counts, groups) (LYD-209).
 // `aggregates`: compute the view's summaries (`config.summaries`) too.
 export type ViewSpec = {

@@ -2116,6 +2116,15 @@ export class Bridge {
     return this.runtime.execute(id, input as never, { actor: BRIDGE_ACTOR, history: false });
   }
 
+  // What the folder makes of a change of this app's own. It is no change by anyone else.
+  private tidy(id: OperationId, input: Record<string, unknown>): Promise<unknown> {
+    return this.runtime.execute(id, input as never, {
+      actor: BRIDGE_ACTOR,
+      history: false,
+      tidies: true,
+    });
+  }
+
   // An operation changed the document and its file is not written yet (or its write failed).
   private isPending(id: string): boolean {
     return this.pending.has(id) || this.unwritten.has(id);
@@ -2132,6 +2141,8 @@ export class Bridge {
     ids: readonly string[],
     run: (exec: Exec, check: (ids: readonly string[]) => void) => Promise<void>,
     written: ReadonlyMap<string, number> = new Map(),
+    // Only what the folder made of this app's own change (`ExecuteOptions.tidies`).
+    tidies = false,
   ): Promise<boolean> {
     const check = (changing: readonly string[]) => {
       const ahead = (id: string) =>
@@ -2152,7 +2163,7 @@ export class Bridge {
             return byId[group]![name]!(input);
           }, check);
         },
-        { actor: BRIDGE_ACTOR, history: false },
+        { actor: BRIDGE_ACTOR, history: false, tidies },
       );
       return true;
     } catch (error) {
@@ -2730,7 +2741,7 @@ export class Bridge {
     // The file name is the title: when the title could not be used as is (characters files cannot
     // hold, a name taken), the title follows the name so a rebuild gives the same title.
     const name = baseName(entry.key);
-    if (titleOf(name) !== doc.title) await this.exec("doc.rename", { id, title: titleOf(name) });
+    if (titleOf(name) !== doc.title) await this.tidy("doc.rename", { id, title: titleOf(name) });
     if (created && isDatabase) {
       await this.files.mkdir(entry.key);
       entry.dir = true;
@@ -2771,7 +2782,7 @@ export class Bridge {
           lca: w.source,
         });
         // A document with a file has a body, if only an empty one (as a rebuild would read it).
-        if (w.emptyBody) await this.exec("doc.updateBody", { id: w.entry.id, markdown: "" });
+        if (w.emptyBody) await this.tidy("doc.updateBody", { id: w.entry.id, markdown: "" });
         this.noteId(w.entry);
         this.persistLater(w.entry);
       } catch (error) {
@@ -2972,6 +2983,7 @@ export class Bridge {
               );
             },
             this.writing ?? undefined,
+            from !== null,
           );
           if (!ran) {
             entry.hash = agreed.hash ?? (agreed.lca === null ? "" : await hashOf(agreed.lca));

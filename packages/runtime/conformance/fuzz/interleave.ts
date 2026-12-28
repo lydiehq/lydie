@@ -3,6 +3,7 @@
 import { operations } from "@lydie/contract";
 import type { AnyOperation, OperationId } from "@lydie/contract";
 
+import { plain } from "../../src/undo-guard.ts";
 import { sameJson } from "../recording.ts";
 import type { Action, Row, State } from "../recording.ts";
 import { OTHER_USER } from "../seeds.ts";
@@ -58,7 +59,11 @@ function rowsChanged(before: Required<State>, after: Required<State>) {
       if (
         was &&
         table !== "documents" &&
-        sameJson({ ...was, updatedAt, updatedBy }, { ...row, updatedAt, updatedBy })
+        // An editor keeps a comment on its passage while someone writes there.
+        sameJson(
+          { ...was, updatedAt, updatedBy, anchor: null },
+          { ...row, updatedAt, updatedBy, anchor: null },
+        )
       )
         continue;
       changed.push(`${table} ${String(row.id)}`);
@@ -93,9 +98,14 @@ export async function runInterleaved(
   const actions: Action[] = [];
   let world = await player.state();
   let now = cells(world);
-  // Cells whose value is the other person's, and the one last written by the one who undoes.
+  // Cells whose value is the other person's, and all those the one who undoes has written there: one put
+  // back by the other is what that one's undo may take.
   const theirs = new Set<string>();
-  const mine = new Map<string, unknown>();
+  const mine = new Map<string, Set<string>>();
+  const isMyValue = (cell: string, value: unknown) =>
+    mine.get(cell)?.has(JSON.stringify(plain(value))) === true;
+  const wrote = (cell: string, value: unknown) =>
+    void mine.set(cell, (mine.get(cell) ?? new Set()).add(JSON.stringify(plain(value))));
   // Rows the other one was the last to write to.
   const touched = new Set<string>();
   let alone = true;
@@ -107,7 +117,9 @@ export async function runInterleaved(
     const { error } = await player.step(action);
     const next = await player.state();
     const after = cells(next);
-    const other = "as" in action && action.as?.actor !== undefined;
+    // Putting a change in order is neither one's: who wrote a value stays who did.
+    const isTidying = "as" in action && action.as?.tidies === true;
+    const other = !isTidying && "as" in action && action.as?.actor !== undefined;
     const changed = [...new Set([...now.keys(), ...after.keys()])].filter(
       (cell) => !sameJson(now.get(cell), after.get(cell)),
     );
@@ -134,6 +146,12 @@ export async function runInterleaved(
         if (!isKnown(failure)) return { actions, failure };
       }
     }
+    if (isTidying) {
+      for (const cell of changed) if (!theirs.has(cell)) wrote(cell, after.get(cell));
+      world = next;
+      now = after;
+      continue;
+    }
     // The workspace's own things made anew (a purge) are nobody's to undo.
     if (rows.changed.length + changed.length > 0 && (other || !undoable(action))) alone = false;
     for (const row of rows.changed) other ? touched.add(row) : touched.delete(row);
@@ -148,10 +166,10 @@ export async function runInterleaved(
     for (const cell of changed) {
       const value = after.get(cell);
       const isMine = moved.has(`${cell.split(" ")[0]!} ${JSON.stringify(value)}`);
-      if (other && !isMine && !sameJson(value, mine.get(cell))) theirs.add(cell);
+      if (other && !isMine && !isMyValue(cell, value)) theirs.add(cell);
       else {
         theirs.delete(cell);
-        mine.set(cell, value);
+        wrote(cell, value);
       }
     }
     world = next;

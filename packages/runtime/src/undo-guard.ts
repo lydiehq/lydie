@@ -5,7 +5,7 @@ import {
   ViewConfig,
   viewTypeOf,
 } from "@lydie/contract";
-import type { InverseStep } from "@lydie/contract";
+import type { InverseStep, SchemaRewrite } from "@lydie/contract";
 
 import { touchesOf, touchesOverlap } from "./history.ts";
 import type { DbRead, DbTx } from "./ports.ts";
@@ -31,7 +31,7 @@ const from = (row: object | null | undefined, keys: readonly string[]) =>
   row ? pick(row as Input, keys) : undefined;
 
 // The same for the same value, whatever the order of its keys, and with null as good as nothing.
-function plain(value: unknown): unknown {
+export function plain(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(plain);
   if (!value || typeof value !== "object") return value;
   return Object.fromEntries(
@@ -155,7 +155,7 @@ async function present(tx: DbRead, op: string, input: Input, written?: Written):
   }
 }
 
-async function rowValues(tx: DbRead, input: Input, written?: Written): Promise<unknown> {
+async function rowValues(tx: DbRead, input: Input, written?: Written): Promise<RowValues> {
   type Update = { rowId: string; set?: Input; unset?: string[] };
   const updates = (input.updates as Update[] | undefined) ?? [];
   const properties =
@@ -181,10 +181,25 @@ async function fingerprint(
   op: string,
   input: unknown,
   written?: Written,
+  rewrite?: SchemaRewrite,
 ): Promise<string | null> {
-  const value = await present(tx, op, input as Input, written);
+  let value = await present(tx, op, input as Input, written);
+  if (isNumbering(op, rewrite)) value = withoutNumbers(value as RowValues, rewrite!.propertyId);
   return value === undefined ? null : hash(value);
 }
+
+// A new ID property gives the rows numbers in the order they were made. The server has times of its own,
+// and rows this device has not seen, and may give others: they come back with the next sync. Any number
+// there is one given out; anything else was written by someone.
+type RowValues = [string, Input][];
+const isNumbering = (op: string, rewrite?: SchemaRewrite) =>
+  op === "database.setValues" && rewrite?.reason === "uniqueId";
+const isNumber = (value: unknown) => typeof value === "number" && Number.isInteger(value);
+const withoutNumbers = (rows: RowValues, propertyId: string): RowValues =>
+  rows.map(([id, values]) => [
+    id,
+    isNumber(values[propertyId]) ? { ...values, [propertyId]: "a number" } : values,
+  ]);
 
 const hash = (value: unknown) => bodyVersion(JSON.stringify(plain(value)) ?? "");
 
@@ -205,11 +220,11 @@ export async function withLeft(
   const [first, ...rest] = steps;
   if (!first) return [];
   const values: (string | null)[] = [];
-  for (const { op, input } of steps)
+  for (const { op, input, rewrite } of steps)
     values.push(
       op in TAKEN && !MAKES.test(operation)
         ? hash(await ofOthers(tx, op, input, [by]))
-        : await fingerprint(tx, op, input, written),
+        : await fingerprint(tx, op, input, written, rewrite),
     );
   return [{ ...first, left: { by, values } }, ...rest];
 }
@@ -242,9 +257,15 @@ const recorded = (steps: Steps) =>
 // Refuses an undo that would take away, or bring back, what someone else wrote to since. For all its
 // steps before the first one runs: each marks what it changes as the undoer's.
 export async function checkTaken(tx: DbTx, steps: Steps, actor: string): Promise<void> {
+  // Where the steps before it put pages: those are no longer inside by then.
+  const moved = new Map<string, string | null>();
   for (const { step, value, by } of recorded(steps)) {
+    if (step.op === "doc.move") {
+      const { id, parentId } = step.input as { id: string; parentId: string | null };
+      moved.set(id, parentId);
+    }
     if (!(step.op in TAKEN)) continue;
-    const others = await ofOthers(tx, step.op, step.input, [by, actor]);
+    const others = await ofOthers(tx, step.op, step.input, [by, actor], moved);
     // What was there already counts only as far as it can be told: for one's own change.
     const same = value !== null && (actor !== by || value === hash(others));
     if (others.length > 0 && !same) throw newer(step.op);
@@ -258,11 +279,20 @@ export async function checkTaken(tx: DbTx, steps: Steps, actor: string): Promise
 export async function checkValues(tx: DbTx, steps: Steps): Promise<Set<InverseStep>> {
   const seen = new Set<InverseStep>();
   const written: string[] = [];
+  // Properties an operation before this one gives another key: until then theirs may be the values of
+  // another property.
+  const changed = new Set<string>();
+  let before = new Set<string>();
   for (const { step, value } of recorded(steps)) {
-    if (step.op in TAKEN || (/^database\./.test(step.op) && step.op !== "database.setValues"))
+    if (step.left) before = new Set(changed);
+    if (step.op in TAKEN || (/^database\./.test(step.op) && step.op !== "database.setValues")) {
+      const { id, key } = step.input as { id: string; key?: string };
+      if (key !== undefined || step.op === "database.setDefinition") changed.add(id);
       continue;
+    }
     const touches = touchesOf(step.op, step.input, [step]);
-    if (!touchesOverlap(written, touches)) {
+    const isLater = step.op === "database.setValues" && writes(step.input as Input, before);
+    if (!isLater && !touchesOverlap(written, touches)) {
       seen.add(step);
       await checkValue(tx, step, value);
     }
@@ -270,6 +300,13 @@ export async function checkValues(tx: DbTx, steps: Steps): Promise<Set<InverseSt
   }
   return seen;
 }
+
+// A definition is known by its collection's id, and may change any property of it.
+const writes = (input: Input, ids: ReadonlySet<string>) =>
+  ids.has(input.databaseId as string) ||
+  ((input.updates as { set?: Input; unset?: string[] }[] | undefined) ?? []).some(
+    ({ set = {}, unset = [] }) => [...Object.keys(set), ...unset].some((id) => ids.has(id)),
+  );
 
 // The rest, as each operation's inverse begins at `steps[at]`: what all its steps overwrite.
 export async function checkRest(
@@ -287,12 +324,41 @@ export async function checkRest(
 async function checkValue(tx: DbTx, step: InverseStep, value: string | null) {
   if (step.op in TAKEN || value === null) return;
   const now = await asWritten(tx, step);
-  if (now !== null && now !== value) throw newer(step.op);
+  if (now === null || now === value) return;
+  const tidied = tidiedIn.get(tx);
+  // It may have been put in order more than once.
+  for (let left: string | undefined = value, i = 0; left !== undefined && i < 5; i++) {
+    left = tidied?.get(placeOf(step.op, step.input, left));
+    if (left === now) return;
+  }
+  throw newer(step.op);
+}
+
+// What the host made of a value just written (`ExecuteOptions.tidies`), by the value it was. Kept while
+// the app runs: the undo stacks live no longer.
+export type Tidied = Map<string, string>;
+const TIDIED_MAX = 1000;
+const tidiedIn = new WeakMap<DbTx, Tidied>();
+export const knowTidied = (tx: DbTx, tidied: Tidied) => void tidiedIn.set(tx, tidied);
+
+const placeOf = (op: string, input: unknown, value: string) =>
+  `${op} ${String((input as Input).id)} ${value}`;
+
+// Before such an operation runs; what it returns is called after it.
+export async function tidying(tx: DbTx, op: string, input: unknown): Promise<() => Promise<void>> {
+  const was = await fingerprint(tx, op, input);
+  return async () => {
+    const now = await fingerprint(tx, op, input);
+    const tidied = tidiedIn.get(tx);
+    if (!tidied || was === null || now === null || was === now) return;
+    if (tidied.size >= TIDIED_MAX) tidied.delete(tidied.keys().next().value!);
+    tidied.set(placeOf(op, input, was), now);
+  };
 }
 
 // Rows the caller cannot see were written by a rewrite, and are read by one.
 function asWritten(tx: DbTx, { op, input, rewrite }: InverseStep): Promise<string | null> {
-  const read = () => fingerprint(tx, op, input);
+  const read = () => fingerprint(tx, op, input, undefined, rewrite);
   return rewrite && tx.databases?.rewrite ? tx.databases.rewrite(rewrite, read) : read();
 }
 
@@ -313,9 +379,29 @@ const TAKEN: Record<string, boolean> = {
   "thread.restore": true,
 };
 
+function stillInside<T extends { id: string; parentId: string | null }>(
+  rootId: string,
+  pages: readonly T[],
+  moved: ReadonlyMap<string, string | null>,
+): readonly T[] {
+  if (moved.size === 0) return pages;
+  const parents = new Map(pages.map(({ id, parentId }) => [id, parentId]));
+  for (const [id, parentId] of moved) if (parents.has(id)) parents.set(id, parentId);
+  return pages.filter(({ id }) => {
+    let at: string | null | undefined = id;
+    for (let i = 0; at && at !== rootId && i <= pages.length; i++) at = parents.get(at);
+    return at === rootId;
+  });
+}
+
 type Part = { id: string; updatedBy?: string | null; updatedAt: string; deletedAt: string | null };
 
-async function partsOf(tx: DbRead, op: string, id: string): Promise<(Part | null | undefined)[]> {
+async function partsOf(
+  tx: DbRead,
+  op: string,
+  id: string,
+  moved: ReadonlyMap<string, string | null>,
+): Promise<(Part | null | undefined)[]> {
   const store = tx.databases;
   const databaseParts = async () => {
     const database = await store?.get(id);
@@ -326,8 +412,8 @@ async function partsOf(tx: DbRead, op: string, id: string): Promise<(Part | null
     case "doc.delete": {
       const doc = await tx.docs.get(id);
       if (!doc || doc.deletedAt) return [];
-      const inside = [...(await tx.docs.descendants(id)), ...((await tx.threads?.list(id)) ?? [])];
-      return [doc, ...inside, ...(await databaseParts())];
+      const pages = stillInside(id, await tx.docs.descendants(id), moved);
+      return [doc, ...pages, ...((await tx.threads?.list(id)) ?? []), ...(await databaseParts())];
     }
     case "doc.restore":
       return [await tx.docs.get(id)];
@@ -365,8 +451,9 @@ async function ofOthers(
   op: string,
   input: unknown,
   own: readonly string[],
+  moved: ReadonlyMap<string, string | null> = new Map(),
 ): Promise<string[]> {
-  const parts = await partsOf(tx, op, (input as { id: string }).id);
+  const parts = await partsOf(tx, op, (input as { id: string }).id, moved);
   return parts
     .flatMap((part) =>
       part &&
@@ -383,10 +470,21 @@ async function ofOthers(
 // says what it found, so that the server refuses one that did not know of a newer change. Text is
 // left out: documents merge it. So is what is taken away: the server's times are its own.
 export const UNDO_KEY = "undo";
+export const isUndone = (rawInput: unknown) => Boolean((rawInput as Input | null)?.[UNDO_KEY]);
 
-export async function foundBy(tx: DbRead, op: string, input: unknown): Promise<string | null> {
-  const text = op === "doc.updateBody" || op === "doc.restoreVersion";
-  return text ? null : fingerprint(tx, op, input);
+export async function foundBy(
+  tx: DbRead,
+  op: string,
+  input: unknown,
+  rewrite?: SchemaRewrite,
+): Promise<string | null> {
+  if (op === "doc.updateBody" || op === "doc.restoreVersion") return null;
+  if (isNumbering(op, rewrite)) {
+    // Nothing is said of numbers given out: the server cannot tell them from others, and may have others.
+    const rows = await rowValues(tx, input as Input);
+    if (rows.some(([, values]) => isNumber(values[rewrite!.propertyId]))) return null;
+  }
+  return fingerprint(tx, op, input);
 }
 
 export async function checkFound(tx: DbRead, op: string, rawInput: unknown, input: unknown) {

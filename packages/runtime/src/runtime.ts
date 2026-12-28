@@ -39,6 +39,7 @@ import type {
   AutomationMark,
   RowChange,
 } from "./database/automations.ts";
+import { templatesOf } from "./database/view.ts";
 import { docPrepares } from "./handlers/doc.ts";
 import { coreHandlers } from "./handlers/index.ts";
 import { createHistory, touchesOf } from "./history.ts";
@@ -65,10 +66,13 @@ import {
   checkTaken,
   checkValues,
   foundBy,
+  isUndone,
+  knowTidied,
+  tidying,
   UNDO_KEY,
   withLeft,
 } from "./undo-guard.ts";
-import type { Written } from "./undo-guard.ts";
+import type { Tidied, Written } from "./undo-guard.ts";
 import { uuid } from "./uuid.ts";
 
 type BaseContext = {
@@ -218,6 +222,10 @@ export type ExecuteOptions = {
   replay?: boolean;
 };
 
+  // The host putting in order what was just written, for a reason of its own (a title no file can have):
+  // the row keeps its author and the time it was changed, and an undo of the change before still knows
+  // it. Not for what comes from elsewhere, which an undo must not take away.
+  tidies?: boolean;
 export type RuntimeConfig<R extends Registry = Operations> = {
   db: Db;
   search: Search;
@@ -289,6 +297,7 @@ type Frame = {
   written: Written;
 };
 
+  tidies: boolean;
 // Automations set off during a transaction (database/automations.ts). Each top-level operation
 // runs the ones its changes set off once its own work is done, then those their changes set off.
 type AutomationState = {
@@ -440,7 +449,10 @@ export function createRuntime<R extends Registry = Operations>(
     if (!step) checkScopes(op, frame.scopes);
     const input = parseInput(op, rawInput);
     if (frame.replay) await checkFound(frame.tx, id, rawInput, input);
-    const found = applyOptions.undo && !op.composite ? await foundBy(frame.tx, id, input) : null;
+    const found =
+      applyOptions.undo && !op.composite
+        ? await foundBy(frame.tx, id, input, applyOptions.rewrite)
+        : null;
     const operationId = ids.uuid();
     const steps: InverseStep[] = [];
     let pinned: Record<string, unknown> = {};
@@ -527,7 +539,9 @@ export function createRuntime<R extends Registry = Operations>(
     };
     const result = parseOutput(op, await handler(ctx, input));
     // A step an automation or a button took is labelled so, in the activity log and the journal.
+    const settle = frame.tidies ? await tidying(frame.tx, id, input) : null;
     const by = frame.automations.current?.by ?? replayed?.by;
+    await settle?.();
     // Only this operation's own events: a composite's steps record theirs in their own `apply`.
     // Titles are read now; the rows are written together when the transaction's work is done.
     if (frame.activity) {
@@ -540,7 +554,9 @@ export function createRuntime<R extends Registry = Operations>(
       );
     }
     let mark: AutomationMark | null = null;
-    if (changes.length > 0 && !applyOptions.undo && !replayed && frame.actor.type !== "system") {
+    // The device that undid it says so (`undo`), and set off none.
+    const isUndo = applyOptions.undo || (frame.replay && isUndone(rawInput));
+    if (changes.length > 0 && !isUndo && !replayed && frame.actor.type !== "system") {
       mark = await offerToAutomations(frame, changes);
     }
     if (by && !replayed) mark = { ...mark, by };
@@ -549,6 +565,7 @@ export function createRuntime<R extends Registry = Operations>(
     if (found !== null) pinned = { ...pinned, [UNDO_KEY]: { found } };
 
     const recorded = { ...(input as Record<string, unknown>), ...pinned };
+    else if (applyOptions.undo && applyOptions.rewrite) pinned = { ...pinned, [UNDO_KEY]: {} };
     parseInput(op, recorded);
     const workspaceId = firstWorkspace ?? workspaceOf(recorded, result);
     if (!remote) {
@@ -613,7 +630,7 @@ export function createRuntime<R extends Registry = Operations>(
       for (const change of changes) {
         if (change.databaseId !== databaseId) continue;
         // A template is not one of the collection's pages.
-        if (database.config.templateIds.includes(change.rowId)) continue;
+        if (templatesOf(database.config).includes(change.rowId)) continue;
         for (const automation of automations) {
           if (!triggers(automation, change, properties, when)) continue;
           // An automation never sets itself off again within one chain.
@@ -701,6 +718,8 @@ export function createRuntime<R extends Registry = Operations>(
 
   function newFrame(tx: DbTx, options: ExecuteOptions | undefined): Frame {
     const actor = options?.actor ?? config.actor;
+  const tidied: Tidied = new Map();
+
     const frame: Frame = {
       tx,
       now: clock.now().toISOString(),
@@ -719,8 +738,10 @@ export function createRuntime<R extends Registry = Operations>(
       written: { docs: new Map(), bodies: new Map() },
     };
     frame.tx = frameTx(tx, frame);
+      tidies: options?.tidies ?? false,
     return frame;
   }
+    knowTidied(frame.tx, tidied);
 
   // Opens a transaction, runs `body` in it, then publishes events and runs after-commit work.
   async function inTransaction<T>(
@@ -913,7 +934,12 @@ function frameTx(tx: DbTx, frame: Frame): DbTx {
     ...docs,
     purge: (ids) => (forget(), docs.purge(ids)),
     insert: (doc) => (note(doc.id, doc), docs.insert(doc)),
-    update: (id, patch) => (note(id, patch), docs.update(id, patch)),
+    update(id, patch) {
+      const { updatedBy: _, updatedAt: __, ...rest } = patch;
+      const kept = frame.tidies ? rest : patch;
+      note(id, kept);
+      return docs.update(id, kept);
+    },
     updateMany(updates) {
       for (const { id, patch } of updates) note(id, patch);
       return docs.updateMany(updates);

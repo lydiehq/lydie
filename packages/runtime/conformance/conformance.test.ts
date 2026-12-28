@@ -55,7 +55,9 @@ type Site = { where: string; code: string; pattern: RegExp };
 function refusalSites(): Site[] {
   const src = join(import.meta.dir, "../src");
   const sites: Site[] = [];
-  for (const file of readdirSync(src, { recursive: true, encoding: "utf8" })) {
+  for (const path of readdirSync(src, { recursive: true, encoding: "utf8" })) {
+    // Windows separates with a backslash.
+    const file = path.replaceAll("\\", "/");
     if (!file.endsWith(".ts") || file.endsWith(".test.ts") || file.startsWith("layout")) continue;
     const text = readFileSync(join(src, file), "utf8");
     const call =

@@ -66,3 +66,99 @@ test("a step from a journal without what it left is undone as before", async () 
   await runtime.ops.history.undoSession({ sessionId: "s" });
   expect(ports.state.docs.get(id)?.title).toBe("First");
 });
+
+const at = (time: string) => ({ now: () => new Date(time) });
+// What a device sends, applied by a server whose clock says something else.
+async function deviceAndServer(serverTime: string) {
+  const device = createMemoryPorts();
+  const server = createMemoryPorts();
+  const mine = createRuntime({ ...device, actor: ada, clock: at("2027-01-05T09:00:00.000Z") });
+  const core = createRuntime({ ...server, actor: ada, clock: at(serverTime) });
+  let sent = 0;
+  const upload = async () => {
+    const { oplog } = device.state;
+    for (; sent < oplog.length; sent++) {
+      const { operation, input } = oplog[sent]!;
+      await core.execute(operation as "doc.rename", input as never, { replay: true, ...later });
+    }
+  };
+  // Rows both had before, made by the server's clock.
+  const { database } = await mine.ops.database.create({ workspaceId: "ws1", title: "Tasks" });
+  await mine.ops.database.createRow({ databaseId: database.id, title: "Old" });
+  await upload();
+  for (const { state } of [device, server])
+    for (const [id, doc] of state.docs)
+      state.docs.set(id, { ...doc, createdAt: "2027-01-05T08:00:00.000Z" });
+  return { server, mine, core, upload, databaseId: database.id };
+}
+
+test.each(["2027-01-04T09:00:00.000Z", "2027-01-05T09:00:00.000Z", "2027-01-06T09:00:00.000Z"])(
+  "the numbers of a new ID property can be taken back whatever the server's clock says (%s)",
+  async (serverTime) => {
+    const { mine, server, upload, databaseId } = await deviceAndServer(serverTime);
+    await mine.ops.database.createRow({ databaseId, title: "New" });
+    await mine.ops.database.addProperty({ databaseId, name: "ID", type: "uniqueId" });
+    await upload();
+    await mine.history.undo();
+    expect(await failure(upload())).toBeNull();
+    expect([...server.state.docs.values()].flatMap((d) => Object.keys(d.properties))).toEqual([]);
+  },
+);
+
+test("they can be taken back where the server knew of a row the device did not", async () => {
+  const time = "2027-01-05T09:00:00.000Z";
+  const { mine, core, server, upload, databaseId } = await deviceAndServer(time);
+  await core.as(ben, "*", later).database.createRow({ databaseId, title: "Ben's" });
+  for (const [id, doc] of server.state.docs)
+    if (doc.title === "Ben's")
+      server.state.docs.set(id, { ...doc, createdAt: "2027-01-05T07:00:00.000Z" });
+  await mine.ops.database.addProperty({ databaseId, name: "ID", type: "uniqueId" });
+  await upload();
+  await mine.history.undo();
+  expect(await failure(upload())).toBeNull();
+});
+
+test("numbers do not go over a date someone else has given since", async () => {
+  const { runtime, ports } = workspace();
+  const { database } = await runtime.ops.database.create({ workspaceId: "ws1", title: "Tasks" });
+  const databaseId = database.id;
+  const { id } = await runtime.ops.database.addProperty({ databaseId, name: "Due", type: "date" });
+  const row = await runtime.ops.database.createRow({
+    databaseId,
+    title: "Row",
+    values: { [id]: "2027-01-01" },
+  });
+  await runtime.ops.database.changePropertyType({ id, type: "uniqueId" });
+  await runtime.history.undo();
+  expect(ports.state.docs.get(row.id)?.properties).toEqual({ Due: "2027-01-01" });
+  await runtime
+    .as(ben, "*", later)
+    .database.setValues({ databaseId, updates: [{ rowId: row.id, set: { [id]: "2027-02-02" } }] });
+  expect(await failure(runtime.history.redo())).toContain("changed again since");
+  expect(ports.state.docs.get(row.id)?.properties).toEqual({ Due: "2027-02-02" });
+});
+
+test("an undo sets off no automation, on the server either", async () => {
+  const { mine, server, upload, databaseId } = await deviceAndServer("2027-01-05T09:00:00.000Z");
+  await mine.ops.database.update({
+    id: databaseId,
+    automations: [
+      {
+        id: "00000000-0000-7000-d000-000000000001",
+        name: "Follow up",
+        trigger: { type: "pageAdded" },
+        actions: [{ type: "addPage", databaseId, title: "Made by the rule" }],
+      },
+    ],
+  });
+  const row = [...server.state.docs.values()].find((doc) => doc.title === "Old")!;
+  await mine.ops.doc.move({ id: row.id, parentId: null });
+  await mine.history.undo();
+  // As rows from before templates are stored.
+  for (const [id, { config, ...database }] of server.state.databases) {
+    const { templateIds: _, ...old } = config;
+    server.state.databases.set(id, { ...database, config: old as typeof config });
+  }
+  expect(await failure(upload())).toBeNull();
+  expect([...server.state.docs.values()].map((doc) => doc.title).sort()).toEqual(["Old", "Tasks"]);
+});

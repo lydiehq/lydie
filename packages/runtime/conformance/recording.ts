@@ -37,6 +37,8 @@ export type As = {
   coalesce?: string;
   // An entry of an uploaded log applied again.
   replay?: true;
+  // The host putting in order what was just written.
+  tidies?: true;
 };
 
 export type Action =

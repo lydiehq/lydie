@@ -101,7 +101,7 @@ function stackOf(action: Action): string | undefined {
 }
 
 function options(as: As = {}): ExecuteOptions {
-  const { actor, scopes, session, stack, history, activity, coalesce, replay } = as;
+  const { actor, scopes, session, stack, history, activity, coalesce, replay, tidies } = as;
   return {
     ...(actor ? { actor } : {}),
     ...(scopes ? { scopes } : {}),
@@ -111,6 +111,7 @@ function options(as: As = {}): ExecuteOptions {
     ...(activity === false ? { activity } : {}),
     ...(coalesce ? { coalesce } : {}),
     ...(replay ? { replay } : {}),
+    ...(tidies ? { tidies } : {}),
   };
 }
 
