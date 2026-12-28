@@ -66,3 +66,9 @@ export function tierOf(node: PMNode, definitions: Definitions): Tier {
   if (node.isLeaf || node.isAtom) return "atom";
   return "container";
 }
+
+// What `table` has by a name a host or a page gives, and not what every object has ("constructor").
+export const own = <T>(
+  table: Readonly<Record<string, T>> | undefined,
+  name: string,
+): T | undefined => (table && Object.hasOwn(table, name) ? table[name] : undefined);

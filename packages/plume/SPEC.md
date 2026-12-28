@@ -229,8 +229,9 @@ the engine in an editor of their own.
   and the position, the anchor staying where it is. Declines without a position.
 - **`moveBlockSelection`** (`direction`): needs selected blocks. Selects only the block beside the head, or
   beside the container the head is the last (first) of; at the document's edge the head block itself.
-- **`enterBlocks`**: needs selected blocks. The caret goes to the end of the last text in the anchor block. It
-  applies without a change when there is none.
+- **`enterBlocks`**: needs selected blocks, or one selected as a node that is no atom. The caret goes to the end of the
+  last text in the anchor block. It applies without a change when there is none, or when that text is in a closed
+  container that is no toggle.
 - **`deleteBlocks`**: needs selected blocks. Deletes them with `deleteRange`, so a container left empty goes too.
 - **`deleteSelection`**, **`joinBackward`**, **`joinForward`**, **`selectNodeBackward`**, **`selectNodeForward`**,
   **`newlineInCode`**, **`exitCode`**, **`createParagraphNear`**, **`liftEmptyBlock`**: `prosemirror-commands`', without
@@ -641,7 +642,20 @@ protocol). Besides ProseMirror's `text`, `node` and `all`:
 ## Changes
 
 For engines that follow this one: what changed, newest first, with the recordings (in `conformance/` here and in
-`packages/plume-lydie`) that show it. New ones are marked `+`.
+`packages/plume-lydie`) that show it. New ones are marked `+`. The Rust engine has everything up to the entry "the phone
+and the web agree" (34220d92).
+
+**2026-12-28, Return on a selected block, and names every object has**
+
+- `enterBlocks` also takes a block selected as a node (`node` selection of a block that is no atom), and leaves the
+  selection when the text it would go to is in a closed container that is no toggle: + "Return after Escape: the caret
+  at the block's end, in a list, code and a quote too", + "Return after Escape in a table: the caret at the end of its
+  last cell", + "Return after Escape on a toggle goes to its line, on
+  a closed callout does nothing".
+- An entity in pasted HTML that is no known name stays as written, `&constructor;` too: + the cases in
+  `src/html/cases/entity-named-as-an-object-property.json`.
+- A command or event nobody defined is `handled: false`, whatever its name: + "commands named as what every object has
+  are unknown".
 
 **2026-12-28, the phone and the web agree**
 

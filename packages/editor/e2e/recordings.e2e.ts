@@ -12,6 +12,7 @@ import { stepsOf } from "@lydie/plume-web/testing/recordings";
 import type { Recorded } from "@lydie/plume-web/testing/recordings";
 import type { Outcome } from "@lydie/plume-web/testing/web";
 
+import { getLydieSchema } from "../src/schema";
 import ledger from "./ledger.json";
 import { runsOf } from "./runs";
 
@@ -45,16 +46,27 @@ function adapted(script: Recorded): Recorded | null {
 
 type JSONSelection = { type: string; anchor: number; head?: number };
 
-// The web selects cells with prosemirror-tables, and one whole block as a node.
+// Whether the web's selected cells are all of the table that is selected as a block.
+function allOfTable(web: Outcome, { anchor, head = anchor }: JSONSelection, block: number) {
+  const doc = getLydieSchema().nodeFromJSON(web.doc);
+  const table = doc.nodeAt(block);
+  if (table?.type.name !== "table") return false;
+  return anchor === block + 2 && head + doc.nodeAt(head)!.nodeSize + 2 === block + table.nodeSize;
+}
+
+// The web selects cells with prosemirror-tables, a whole table as all its cells, and one whole block
+// as a node.
 function inEngineWords(web: Outcome, engine: Outcome): Outcome {
   const own = web.selection as JSONSelection;
   const wanted = engine.selection as JSONSelection;
-  if (own.type === "cell") return { ...web, selection: { ...own, type: "plumeCells" } };
+  const one = wanted.type === "plumeBlocks" && wanted.head === wanted.anchor;
   const sameBlock =
-    own.type === "node" &&
-    wanted.type === "plumeBlocks" &&
-    wanted.anchor === own.anchor &&
-    wanted.head === own.anchor;
+    one &&
+    (own.type === "cell"
+      ? allOfTable(web, own, wanted.anchor)
+      : own.type === "node" && own.anchor === wanted.anchor);
+  if (own.type === "cell" && !sameBlock)
+    return { ...web, selection: { ...own, type: "plumeCells" } };
   if (!sameBlock) return web;
   const { block, containers, can } = engine.format;
   return { ...web, selection: wanted, format: { ...web.format, block, containers, can } };

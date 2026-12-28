@@ -4,6 +4,7 @@ import {
   isPartOfTyping,
   linkBeforeBreak,
   normalizeKey,
+  own,
   pasteText,
   REQUEST,
   runInputRules,
@@ -315,11 +316,11 @@ function installed(state: EditorState): Installed | undefined {
 }
 
 export function runCommand(view: EditorView, name: string, args?: unknown): boolean {
-  const factory = installed(view.state)?.preset.commands?.[name];
+  const factory = own(installed(view.state)?.preset.commands, name);
   return factory ? factory(args)(view.state, view.dispatch, view) : false;
 }
 
 export function canRun(state: EditorState, name: string, args?: unknown): boolean {
-  const factory = installed(state)?.preset.commands?.[name];
+  const factory = own(installed(state)?.preset.commands, name);
   return factory ? factory(args)(state) : false;
 }

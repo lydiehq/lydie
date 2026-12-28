@@ -7,6 +7,7 @@ import type { Node } from "prosemirror-model";
 
 import { checkSave, editBlock, parseView } from "../test/fidelity";
 import { serialize } from "./index";
+import { importDoc } from "./normalize";
 import { parse } from "./parse";
 import { save, verifyRegions } from "./save";
 import type { Layout } from "./save";
@@ -140,6 +141,17 @@ describe("save", () => {
     expect(serialize({ type: "doc", content: [{ ...callout, content: [paragraph] }] })).toBe(
       "> [!note]- More\n> x\n",
     );
+  });
+
+  test("a fold that is no word of the editor's, but one every object has, stays", () => {
+    const content = [
+      {
+        type: "callout",
+        attrs: { kind: "note", fold: "constructor" },
+        content: [{ type: "paragraph" }],
+      },
+    ];
+    expect(importDoc({ type: "doc", content }).firstChild!.attrs.fold).toBe("constructor");
   });
 
   test("deleting a block removes it and one gap", () => {

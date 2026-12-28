@@ -9,6 +9,7 @@ replaySuite(join(import.meta.dir, "../conformance"), runsOf, [
   "HTML pasted: a table whole, items without their list, lines loose in a list",
   "HTML pasted: an image inside a paragraph splits it",
   "HTML pasted: spaces at the edges of a phrase, of a line, and of the clipboard's fragment",
+  "Return after Escape on a toggle goes to its line, on a closed callout does nothing",
   "Shift-Tab on blocks of two depths leaves whole blocks selected",
   "Tab and Shift-Tab with blocks selected: items nest and lift, a line is left as it is",
   "a composition ends where it is when blocks are selected or the caret goes elsewhere",

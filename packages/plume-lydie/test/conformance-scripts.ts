@@ -906,6 +906,25 @@ const MORE: Base[] = [
     ],
   },
   {
+    name: "Return after Escape in a table: the caret at the end of its last cell",
+    doc: "| A | B |\n| --- | --- |\n| c | d |\n\nend\n",
+    tables: "grid",
+    steps: [{ select: [0, 1] }, { key: "Escape" }, { key: "Enter" }, { type: "!" }],
+  },
+  {
+    name: "Return after Escape on a toggle goes to its line, on a closed callout does nothing",
+    doc: "> [!toggle]-\n> line\n>\n> under\n\n> [!note]- T\n> hidden\n\nend\n",
+    steps: [
+      { select: [0, 1] },
+      { key: "Escape" },
+      { key: "Enter" },
+      { type: "!" },
+      { select: [2, 0], to: [2, 0], blocks: true },
+      { key: "Enter" },
+      { type: "x" },
+    ],
+  },
+  {
     name: "a position that is nowhere in the document, or where no line can be, is refused",
     doc: "> [!note]- T\n> one\n\ntwo\n",
     steps: [

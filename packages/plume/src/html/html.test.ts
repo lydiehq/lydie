@@ -6,6 +6,7 @@ import { expectInStep, open, preset } from "../../test/open";
 import { testSchema as schema } from "../../test/schema";
 import { standardPreset, standardSchema } from "../index";
 import dottedI from "./cases/dropped-element-after-dotted-i.json";
+import inherited from "./cases/entity-named-as-an-object-property.json";
 import { htmlClipboard, readHTML } from "./index";
 
 // One line per block, indented by depth; marks wrap their text as <mark>…</mark>.
@@ -39,6 +40,16 @@ test.each(dottedI.cases)("a dropped element behind letters longer in lower case:
   const paragraphs: string[] = [];
   readHTML(each.html, schema).content.forEach((node) => void paragraphs.push(node.textContent));
   expect(paragraphs).toEqual(each.paragraphs);
+});
+
+test.each(inherited.cases)("a name every object has: $name", (each) => {
+  const { content } = readHTML(each.html, schema);
+  const paragraphs: string[] = [];
+  const hrefs: unknown[] = [];
+  content.forEach((node) => void paragraphs.push(node.textContent));
+  content.descendants((node) => node.marks.forEach((mark) => void hrefs.push(mark.attrs.href)));
+  expect(paragraphs).toEqual(each.paragraphs);
+  if (each.href) expect(hrefs).toEqual([each.href]);
 });
 
 describe("HTML other apps put on the pasteboard", () => {

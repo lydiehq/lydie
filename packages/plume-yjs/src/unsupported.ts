@@ -9,7 +9,11 @@ type Values = Record<string, unknown>;
 // same as none: y-prosemirror writes no null.
 function unknownAttribute(values: Values, known: Values | undefined): string | null {
   for (const name in values) {
-    if (values[name] !== null && values[name] !== undefined && !(known && name in known))
+    if (
+      values[name] !== null &&
+      values[name] !== undefined &&
+      !(known && Object.hasOwn(known, name))
+    )
       return name;
   }
   return null;

@@ -1014,6 +1014,26 @@ BASE.push(
     ],
   },
   {
+    name: "commands named as what every object has are unknown",
+    doc: "one\n",
+    steps: [
+      { command: "constructor" },
+      { command: "toString", args: "x" },
+      { command: "__proto__" },
+      { type: "x" },
+    ],
+  },
+  {
+    name: "Return after Escape: the caret at the block's end, in a list, code and a quote too",
+    doc: "one\n\n- two\n- three\n\n```\nfour\n```\n\n> five\n\nend\n",
+    steps: [0, 1, 3, 4].flatMap((block): AuthoredScript["steps"] => [
+      { select: [block, 0] },
+      { key: "Escape" },
+      { key: "Enter" },
+      { type: "!" },
+    ]),
+  },
+  {
     name: "Shift-Tab on blocks of two depths leaves whole blocks selected",
     doc: "- a\n  - b\n- c\n",
     steps: [

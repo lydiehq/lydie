@@ -484,3 +484,14 @@ test("text a view says it put into selected blocks changes nothing, and the view
     expectInStep(session, view);
   }
 });
+
+test("a command or an event named as what every object has is none", () => {
+  const { session, view } = open("> one\n");
+  const [block] = view.blocks;
+  for (const name of ["constructor", "toString", "hasOwnProperty", "__proto__"]) {
+    expect(session.can(name)).toBe(false);
+    expect(view.send({ type: "command", name }).handled).toBe(false);
+    for (const key of [block!.key, block!.containers[0]!.key])
+      expect(view.send({ type: "event", key, name }).handled).toBe(false);
+  }
+});

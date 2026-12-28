@@ -69,51 +69,54 @@ const WINDOWS =
   "\u20ac\u0081\u201a\u0192\u201e\u2026\u2020\u2021\u02c6\u2030\u0160\u2039\u0152\u008d\u017d\u008f" +
   "\u0090\u2018\u2019\u201c\u201d\u2022\u2013\u2014\u02dc\u2122\u0161\u203a\u0153\u009d\u017e\u0178";
 
-const NAMED: Record<string, string> = {
-  euro: "\u20ac",
-  larr: "\u2190",
-  uarr: "\u2191",
-  rarr: "\u2192",
-  darr: "\u2193",
-  le: "\u2264",
-  ge: "\u2265",
-  ne: "\u2260",
-  minus: "\u2212",
-  infin: "\u221e",
-  sbquo: "\u201a",
-  bdquo: "\u201e",
-  lsaquo: "\u2039",
-  rsaquo: "\u203a",
-  ensp: "\u2002",
-  emsp: "\u2003",
-  thinsp: "\u2009",
-  check: "\u2713",
-  amp: "&",
-  lt: "<",
-  gt: ">",
-  quot: '"',
-  apos: "'",
-  nbsp: " ",
-  mdash: "—",
-  ndash: "–",
-  hellip: "…",
-  lsquo: "‘",
-  rsquo: "’",
-  ldquo: "“",
-  rdquo: "”",
-  bull: "•",
-  middot: "·",
-  copy: "©",
-  reg: "®",
-  trade: "™",
-  times: "×",
-  shy: "­",
-  zwj: "‍",
-  zwnj: "‌",
-};
+// A map: a page may name an entity "constructor", which every object has.
+const NAMED = new Map(
+  Object.entries({
+    euro: "\u20ac",
+    larr: "\u2190",
+    uarr: "\u2191",
+    rarr: "\u2192",
+    darr: "\u2193",
+    le: "\u2264",
+    ge: "\u2265",
+    ne: "\u2260",
+    minus: "\u2212",
+    infin: "\u221e",
+    sbquo: "\u201a",
+    bdquo: "\u201e",
+    lsaquo: "\u2039",
+    rsaquo: "\u203a",
+    ensp: "\u2002",
+    emsp: "\u2003",
+    thinsp: "\u2009",
+    check: "\u2713",
+    amp: "&",
+    lt: "<",
+    gt: ">",
+    quot: '"',
+    apos: "'",
+    nbsp: " ",
+    mdash: "—",
+    ndash: "–",
+    hellip: "…",
+    lsquo: "‘",
+    rsquo: "’",
+    ldquo: "“",
+    rdquo: "”",
+    bull: "•",
+    middot: "·",
+    copy: "©",
+    reg: "®",
+    trade: "™",
+    times: "×",
+    shy: "­",
+    zwj: "‍",
+    zwnj: "‌",
+  }),
+);
 
 for (const [index, name] of LATIN.split(" ").entries())
-  NAMED[name] ??= String.fromCharCode(0xa0 + index);
+  if (!NAMED.has(name)) NAMED.set(name, String.fromCharCode(0xa0 + index));
 
 export function decodeEntities(text: string): string {
   return text.replace(/&(#x[0-9a-f]+|#\d+|[a-z][a-z\d]*);/gi, (whole, name: string) => {
@@ -125,7 +128,7 @@ export function decodeEntities(text: string): string {
       if (code >= 0x80 && code < 0xa0) return WINDOWS[code - 0x80]!;
       return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : whole;
     }
-    return NAMED[name] ?? NAMED[name.toLowerCase()] ?? whole;
+    return NAMED.get(name) ?? NAMED.get(name.toLowerCase()) ?? whole;
   });
 }
 
@@ -134,7 +137,8 @@ function parseAttrs(source: string): Record<string, string> {
   const pattern = /([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
   for (const match of source.matchAll(pattern)) {
     const name = match[1]!.toLowerCase();
-    if (!(name in attrs)) attrs[name] = decodeEntities(match[2] ?? match[3] ?? match[4] ?? "");
+    if (!Object.hasOwn(attrs, name))
+      attrs[name] = decodeEntities(match[2] ?? match[3] ?? match[4] ?? "");
   }
   return attrs;
 }

@@ -184,6 +184,16 @@ export const selectBlock: Command = (state, dispatch) => {
   return true;
 };
 
+// In a closed container that is no toggle: out of a toggle's hidden blocks the caret goes to its line.
+function hiddenForGood($pos: ResolvedPos): boolean {
+  const names = namesOf($pos.doc.type.schema);
+  for (let depth = $pos.depth; depth > 0; depth--) {
+    const node = $pos.node(depth);
+    if (names.isClosed(node) && !names.isToggle(node)) return true;
+  }
+  return false;
+}
+
 // The keys on selected blocks.
 export function blockKeys() {
   // Shift-ArrowUp/Down: the head moves one block on, growing the selection or, on the anchor's
@@ -245,13 +255,14 @@ export function blockKeys() {
     };
 
   // Return: the caret at the end of the anchor block's text. Never a new line in place of the
-  // blocks.
+  // blocks, and never into what a closed container hides.
   const enter: Command = (state, dispatch) => {
-    const blocks = isBlocks(state);
-    if (!blocks) return false;
-    const { from, to } = blockAt(state.doc, blocks.anchorBlock);
+    const ends = endsOf(state.selection);
+    if (!ends) return false;
+    const { from, to } = blockAt(state.doc, ends.anchor);
     const caret = Selection.findFrom(state.doc.resolve(to), -1, true);
-    if (caret && caret.from > from) dispatch?.(state.tr.setSelection(caret).scrollIntoView());
+    if (caret && caret.from > from && !hiddenForGood(caret.$from))
+      dispatch?.(state.tr.setSelection(caret).scrollIntoView());
     return true;
   };
 

@@ -66,12 +66,15 @@ function importNode(json: JsonNode): Node {
   const attrs = pickAttrs(type.spec.attrs ?? {}, json.attrs);
   // The editor's callout folds are "open"/"closed"; Markdown writes them as "+"/"-".
   if (type === schema.nodes.callout && typeof attrs.fold === "string") {
-    attrs.fold = EDITOR_FOLDS[attrs.fold] ?? attrs.fold;
+    attrs.fold = EDITOR_FOLDS.get(attrs.fold) ?? attrs.fold;
   }
   return type.create(attrs, Fragment.fromArray(content), marks);
 }
 
-const EDITOR_FOLDS: Record<string, string> = { open: "+", closed: "-" };
+const EDITOR_FOLDS = new Map([
+  ["open", "+"],
+  ["closed", "-"],
+]);
 
 // The editor's images are blocks, Markdown's inline (LYD-156). An inline node among blocks is
 // written as a paragraph of its own, which is what `![](src)` on its own line reads back as.

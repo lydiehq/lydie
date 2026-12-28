@@ -5,7 +5,7 @@ import { formatState, keyNames, plumeKey, plumePlugins, runCommand } from "@lydi
 import { Extension, isMacOS } from "@tiptap/core";
 import type { AnyExtension, CommandProps, Editor } from "@tiptap/core";
 import type { Node as ProseMirrorNode, Schema } from "@tiptap/pm/model";
-import { NodeSelection, Plugin, PluginKey } from "@tiptap/pm/state";
+import { NodeSelection, Plugin, PluginKey, Selection } from "@tiptap/pm/state";
 import type { EditorState } from "@tiptap/pm/state";
 import { CellSelection } from "@tiptap/pm/tables";
 import type { EditorView } from "@tiptap/pm/view";
@@ -307,7 +307,8 @@ export const PlumeNotionKeys = plumeKeys("plumeNotionKeys", 110, (mac) => [
 ]);
 
 // Tab on a selected table (all its cells) is the preset's, ahead of the table's own Tab, which
-// would add a row: it goes into the first cell.
+// would add a row: it goes into the first cell. Escape selects a table so, and Return then goes to the
+// end of its last cell, as in any selected block.
 export const PlumeTableTab = Extension.create({
   name: "plumeTableTab",
 
@@ -318,9 +319,14 @@ export const PlumeTableTab = Extension.create({
         key: new PluginKey("plumeTableTab"),
         props: {
           handleKeyDown(view, event) {
-            if (keyNames(event, mac)[0] !== "Tab" || !wholeTable(view.state.selection))
-              return false;
-            return plumeHandles(view, event);
+            const { state } = view;
+            const name = keyNames(event, mac)[0];
+            if (!wholeTable(state.selection)) return false;
+            if (name !== "Enter") return name === "Tab" && plumeHandles(view, event);
+            const { $anchorCell } = state.selection;
+            const end = Selection.findFrom(state.doc.resolve($anchorCell.end(-1)), -1, true);
+            if (end) view.dispatch(state.tr.setSelection(end).scrollIntoView());
+            return true;
           },
         },
       }),
@@ -349,7 +355,8 @@ export const PlumeSelectedBlockKeys = Extension.create({
             const blocks = selection instanceof BlockSelection;
             const takes =
               (blocks && ON_BLOCKS.has(name)) ||
-              ((blocks || blockNode(selection)) && EXTENDS_BLOCKS.has(name));
+              (blockNode(selection) && (name === "Enter" || EXTENDS_BLOCKS.has(name))) ||
+              (blocks && EXTENDS_BLOCKS.has(name));
             return takes && plumeHandles(view, event);
           },
         },

@@ -18,6 +18,7 @@ import { topLevelChanges } from "./changes";
 import type { Changes } from "./changes";
 import { caretOutOf } from "./commands/folds";
 import type { DecorationSpec } from "./decorations";
+import { own } from "./define";
 import type { Definitions } from "./define";
 import { installFastIndex } from "./fast-index";
 import { Finder } from "./find";
@@ -606,7 +607,7 @@ export class Session {
         if (this.leaveFold()) return true;
         return this.paste(intent.text, intent.fragment, intent.html);
       case "command": {
-        const factory = this.config.commands?.[intent.name];
+        const factory = own(this.config.commands, intent.name);
         if (!factory) return false;
         if (intent.block === undefined) return factory(intent.args)(this.state, this.apply);
         return this.onBlock(intent.block, factory(intent.args));
@@ -626,7 +627,7 @@ export class Session {
           this.apply(caretOutOf(this.state.tr, pos));
           return true;
         }
-        const handler = this.config.definitions.blocks[node.type.name]?.on?.[intent.name];
+        const handler = own(this.config.definitions.blocks[node.type.name]?.on, intent.name);
         return handler
           ? handler({ node, pos, payload: intent.payload })(this.state, this.apply)
           : false;

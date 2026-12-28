@@ -3,12 +3,13 @@ import type { MarkType, Node as PMNode, ResolvedPos } from "prosemirror-model";
 import { NodeSelection } from "prosemirror-state";
 import type { EditorState } from "prosemirror-state";
 
+import { own } from "./define";
 import { sameJSON } from "./model";
 import type { Preset, UndoState } from "./session";
 import type { FormatState } from "./types";
 
 export function canRun(state: EditorState, preset: Preset, name: string, args?: unknown): boolean {
-  const factory = preset.commands?.[name];
+  const factory = own(preset.commands, name);
   return factory ? factory(args)(state) : false;
 }
 

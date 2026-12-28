@@ -41,6 +41,7 @@ export type { AppliedRule, InputRule } from "./input-rules";
 export { pasteText } from "./paste";
 export { formatState } from "./format";
 export { normalizeKey } from "./keys";
+export { own } from "./define";
 export type { BlockDefinition, Definitions, EventContext, Token } from "./define";
 export { LINE_BREAK, OBJECT } from "./types";
 export type {
