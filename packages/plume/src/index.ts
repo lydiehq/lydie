@@ -19,14 +19,17 @@ export { PlumeDefinitionError } from "./definition/errors";
 export type { Issue } from "./definition/errors";
 export type { Definition } from "./definition/format";
 export { CellSelection } from "./grid";
+export { caretOutOf } from "./commands/folds";
 export type { PresetOptions } from "./preset";
 export { REQUEST, request } from "./requests";
 export type { TurnIntoType } from "./commands/turn-into";
-export { BlockSelection, blocksBetween } from "./block-selection";
+export { BlockSelection, blocksBetween, selectsBlocks } from "./block-selection";
 export type { SelectedBlocks } from "./commands/keys";
 export {
   firesOnReturn,
   INPUT_RULE,
+  isPartOfTyping,
+  linkBeforeBreak,
   markRule,
   named,
   runInputRules,

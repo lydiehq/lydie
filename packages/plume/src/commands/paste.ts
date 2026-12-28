@@ -49,7 +49,7 @@ export function linkOverSelection(
   let pasted = "";
   if (fragment) fragment.content.forEach((node) => (pasted += node.textContent));
   else pasted = text ?? "";
-  const [address] = addressesIn(pasted);
+  const [address] = addressesIn(pasted, true);
   const all = address?.from === 0 && address.to === pasted.length;
   const local = /^localhost(?::\d+)?(?:[/?#]\S*)?$/i.test(pasted);
   if (!all && !local) return null;

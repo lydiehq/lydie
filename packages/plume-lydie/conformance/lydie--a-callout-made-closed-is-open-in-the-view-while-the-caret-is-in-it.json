@@ -371,8 +371,8 @@
           "k2"
         ],
         "selection": {
-          "anchor": { "block": "k9", "offset": 0 },
-          "head": { "block": "k9", "offset": 0 }
+          "anchor": { "block": "k2", "offset": 0 },
+          "head": { "block": "k2", "offset": 0 }
         },
         "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
         "handled": true,

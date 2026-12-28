@@ -66,7 +66,8 @@ it, apply what the engine answers to the native view, then compare.
   `{ type: "compositionEnd" }`.
 - `{ "do": "compose", "texts": ["k", "か", "感"] }`: an input method. Each text is shown in place of
   the one before (the marked text), the first at the selection; each change is an `edit` with
-  `composing: true`. The last is what it commits, then `compositionEnd`. An empty last text is a
+  `composing: true`. The last is what it commits, then `compositionEnd`, but not when the
+  engine refused the text (`handled: false`, whole blocks selected): then there is no composition to end. An empty last text is a
   composition given up. With `"open": true` it is not committed: the composition goes on through the
   steps that follow, a `remote` among them, and the next `compose` replaces the same marked text,
   wherever that is by then (`composing` in the update before). When a step selected something else, the

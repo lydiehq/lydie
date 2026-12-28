@@ -90,20 +90,7 @@
             "lead": 0,
             "kind": "text",
             "text": "see ￼ ￼ costs $5 or $6 now￼ at www.a.co/b, or https://c.de. ",
-            "runs": [
-              {
-                "from": 31,
-                "to": 41,
-                "marks": [
-                  { "type": "link", "attrs": { "href": "https://www.a.co/b", "title": null } }
-                ]
-              },
-              {
-                "from": 46,
-                "to": 58,
-                "marks": [{ "type": "link", "attrs": { "href": "https://c.de", "title": null } }]
-              }
-            ],
+            "runs": [],
             "atoms": [
               {
                 "at": 4,
@@ -138,7 +125,7 @@
         "handled": true,
         "requests": [],
         "composing": null,
-        "ruled": "link"
+        "ruled": null
       }
     },
     {
@@ -154,21 +141,7 @@
             "lead": 0,
             "kind": "text",
             "text": "see ￼ ￼ costs $5 or $6 now￼ at www.a.co/b, or https://c.de. www.d.co  ",
-            "runs": [
-              {
-                "from": 31,
-                "to": 41,
-                "marks": [
-                  { "type": "link", "attrs": { "href": "https://www.a.co/b", "title": null } }
-                ]
-              },
-              {
-                "from": 46,
-                "to": 58,
-                "marks": [{ "type": "link", "attrs": { "href": "https://c.de", "title": null } }]
-              },
-              { "from": 60, "to": 69, "marks": [{ "type": "code" }] }
-            ],
+            "runs": [{ "from": 60, "to": 69, "marks": [{ "type": "code" }] }],
             "atoms": [
               {
                 "at": 4,

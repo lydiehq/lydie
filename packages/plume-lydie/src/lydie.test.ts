@@ -502,16 +502,16 @@ describe("Tab and Backspace", () => {
   });
 });
 
-test("a URL typed before a space becomes a link, without the full stop after it", () => {
+test("a URL typed before a space becomes a link, but not with a full stop after it", () => {
   const { blocks, typeEach } = editor("\n");
-  typeEach("see https://lydie.co. ");
+  typeEach("see https://lydie.co https://lydie.co. ");
   expect(blocks()[0]!.content).toEqual([
     text("see "),
     {
       ...text("https://lydie.co"),
       marks: [{ type: "link", attrs: { href: "https://lydie.co", title: null } }],
     },
-    text(". "),
+    text(" https://lydie.co. "),
   ]);
 });
 
@@ -971,7 +971,7 @@ describe("for the web editor", () => {
 });
 
 describe("blocks selected as blocks", () => {
-  test("Escape selects the block, Shift-ArrowDown grows it, typing replaces, Backspace removes", () => {
+  test("Escape selects the block, Shift-ArrowDown grows it, typing does nothing, Backspace removes", () => {
     const { session, view, blocks, caretIn } = editor("one\n\n- a\n- b\n\nthree\n");
     caretIn("a", 1);
     const selected = view.send({ type: "key", key: "Escape" }).selection!;
@@ -989,14 +989,16 @@ describe("blocks selected as blocks", () => {
     ).toBe("one|a|b");
     const { anchor, head } = view.selection!;
     view.send({ type: "edit", from: anchor, to: head, text: "x", applied: false });
-    expect(blocks()).toEqual([p("x"), p("three")]);
-    expect(view.selection!.blocks).toBeUndefined();
+    expect(blocks()[0]).toEqual(p("one"));
+    expect(view.selection!.blocks).toBe(true);
+    view.send({ type: "delete", direction: "backward", unit: "character" });
+    expect(blocks()).toEqual([p("three")]);
     view.send({ type: "key", key: "Escape" });
     // Nothing to lift: the key is still taken, so the platform does not move focus.
     expect(view.send({ type: "key", key: "Shift-Tab" }).handled).toBe(true);
     view.send({ type: "key", key: "ArrowDown" });
     view.send({ type: "delete", direction: "backward", unit: "character" });
-    expect(blocks()).toEqual([p("x")]);
+    expect(blocks()).toEqual([p()]);
     expectInStep(session, view);
   });
 

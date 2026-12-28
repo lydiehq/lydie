@@ -335,7 +335,7 @@ function recordNow(suite: Suite, script: AuthoredScript): ConformanceScript {
     } else if ("compose" in authored && typeof authored.compose === "string") {
       step = { do: "compose", text: authored.compose };
       for (const char of codePoints(authored.compose)) edit(char, true);
-      send({ type: "compositionEnd" });
+      if (view.last!.handled) send({ type: "compositionEnd" });
     } else if ("compose" in authored || "composing" in authored) {
       const open = "composing" in authored;
       const texts = open ? authored.composing : (authored.compose as string[]);
@@ -347,7 +347,8 @@ function recordNow(suite: Suite, script: AuthoredScript): ConformanceScript {
           updates.push(view.type(text, { block, offset: from }, { block, offset: to }, true));
         } else edit(text, true);
       }
-      if (!open) send({ type: "compositionEnd" });
+      // One the engine refused is over already.
+      if (!open && view.last!.handled) send({ type: "compositionEnd" });
     } else if ("wait" in authored) {
       step = { do: "wait", ms: authored.wait };
       clock += authored.wait;

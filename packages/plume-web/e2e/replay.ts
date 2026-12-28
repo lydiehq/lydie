@@ -17,6 +17,18 @@ import type { ReplayPage } from "./replay-page";
 
 declare const replay: ReplayPage;
 
+export type Difference = { reason: string; steps: Record<string, number[]>; browser?: string };
+
+// The steps of a recording that are known to differ in a browser.
+export const stepsKnown =
+  (differences: readonly Difference[]) =>
+  (name: string, browser: string): ReadonlySet<number> =>
+    new Set(
+      differences
+        .filter((each) => !each.browser || each.browser === browser)
+        .flatMap(({ steps }) => steps[name] ?? []),
+    );
+
 const ENGINES = { chromium, firefox, webkit };
 const engine = (process.env.BROWSER ?? "chromium") as keyof typeof ENGINES;
 
@@ -84,12 +96,17 @@ export function replayInBrowser(options: {
     server?.kill();
   });
 
-  // `texts`: what the input method shows, one after the other; the last is what it commits.
-  async function compose(texts: string[]) {
+  // What an input method shows that has not committed it yet.
+  let composing: string | null = null;
+
+  // `texts`: what the input method shows, one after the other; the last is what it commits, unless
+  // the composition stays open.
+  async function compose(texts: string[], open = false) {
     if (cdp) {
       // As a keyboard has it: the key an input method takes comes before its composition.
       const key = { key: "Process", windowsVirtualKeyCode: 229 };
-      await cdp.send("Input.dispatchKeyEvent", { type: "rawKeyDown", ...key });
+      if (composing === null)
+        await cdp.send("Input.dispatchKeyEvent", { type: "rawKeyDown", ...key });
       for (const text of texts) {
         await cdp.send("Input.imeSetComposition", {
           text,
@@ -97,14 +114,42 @@ export function replayInBrowser(options: {
           selectionEnd: text.length,
         });
       }
+      composing = open ? texts.at(-1)! : null;
+      if (open) return;
       await cdp.send("Input.insertText", { text: texts.at(-1)! });
     } else {
       await page.evaluate((list) => replay.compose(list), texts);
     }
     await page.waitForFunction(() => replay.settled());
+    // prosemirror-view reads the page once more after a composition; a person is slower than that.
+    if (cdp) await page.waitForTimeout(60);
+  }
+
+  // A word replaced by the keyboard, wherever the caret is: the input method is given its place.
+  async function replaceWord({
+    replace: places,
+    text,
+    caret,
+  }: Extract<Step, { replace: unknown }>) {
+    const [from, to] = await page.evaluate((given) => replay.textOffsets(given), places);
+    await cdp!.send("Input.imeSetComposition", {
+      text,
+      selectionStart: text.length,
+      selectionEnd: text.length,
+      replacementStart: from!,
+      replacementEnd: to!,
+    });
+    await cdp!.send("Input.insertText", { text });
+    await page.waitForFunction(() => replay.settled());
+    const [block, offset] = places[0]!;
+    if (caret[0] !== block || caret[1] !== offset + text.length)
+      await page.evaluate((select) => replay.run({ select }), caret);
   }
 
   async function run(step: Step) {
+    // A tap or a key elsewhere commits what the input method shows; a change from elsewhere does not.
+    if (composing !== null && !("composed" in step || "remote" in step || "wait" in step))
+      await compose([composing]);
     if ("type" in step) {
       for (const char of step.type) await page.keyboard.type(char);
     } else if ("compose" in step) {
@@ -113,7 +158,9 @@ export function replayInBrowser(options: {
     } else if ("wait" in step) {
       // The page's clock goes on between steps.
     } else if ("composed" in step) {
-      await compose(step.composed);
+      await compose(step.composed, step.open);
+    } else if ("replace" in step) {
+      await replaceWord(step);
     } else if ("key" in step) {
       const parts = step.key.split(/-(?!$)/);
       const names: Record<string, string> = { Mod: "Meta", Ctrl: "Control" };
@@ -136,12 +183,13 @@ export function replayInBrowser(options: {
   }
 
   for (const script of scripts) {
-    const steps = stepsOf(script, more);
+    const steps = stepsOf(script, more, engine === "chromium");
     // One that differs may leave the page: WebKit goes back on a Backspace nothing takes.
     if (!steps || script.differs) continue;
     for (const [index, { name, schema, preset }] of runsOf(script).entries()) {
       const title = `${name}${script.preset.tables ? ", grid" : ""}: ${script.name}`;
       test(title, async () => {
+        composing = null;
         const session = sessionDriver(schema, schema.nodeFromJSON(script.doc), preset);
         await page.evaluate(([s, i]) => replay.open(s, i), [script, index] as const);
         const start = Date.UTC(2026, 0, 1);

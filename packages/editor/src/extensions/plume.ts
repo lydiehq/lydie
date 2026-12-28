@@ -36,7 +36,7 @@ const editorBlocks: SelectedBlocks = {
     }
     return BlockSelection.create(doc, from, to);
   },
-  // Escape selects the block as a node, which typing goes into the end of (EscapeSelectsBlock).
+  // Escape selects the block as a node, whose own keys and ring the web has.
   selectOne: (doc, pos) => NodeSelection.create(doc, pos),
 };
 

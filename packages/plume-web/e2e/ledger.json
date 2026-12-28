@@ -1,0 +1,20 @@
+{
+  "about": "What prosemirror-view does otherwise than the engine in any editor, in Chromium, whose input method the recordings are driven with (replay.ts): by recording, the steps that differ. One that no longer differs fails.",
+  "accepted": [
+    {
+      "reason": "Someone else removes text beside a composition, or moves its block: prosemirror-view draws the line again, the browser drops the composition, and what the input method shows next goes in beside what it had. The phone's composition goes on.",
+      "browser": "chromium",
+      "steps": {
+        "text beside a composition removed by someone else": [3, 5],
+        "the block a composition is in moved into a quote by someone else": [3]
+      }
+    },
+    {
+      "reason": "A word corrected that is partly in a mark: prosemirror-view sees the letters that changed, so those that stay keep their marks. A phone says which word it replaced, and all of it gets the marks of its start.",
+      "browser": "chromium",
+      "steps": {
+        "autocorrections keep the marks of the word they replace": [3]
+      }
+    }
+  ]
+}

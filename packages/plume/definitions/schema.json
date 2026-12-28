@@ -611,6 +611,29 @@
             },
             "required": ["kind", "name", "match", "mark"],
             "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "autolink"
+              },
+              "name": {
+                "$ref": "#/$defs/__schema0"
+              },
+              "match": {
+                "$ref": "#/$defs/__schema0"
+              },
+              "mark": {
+                "$ref": "#/$defs/__schema0"
+              },
+              "not": {
+                "$ref": "#/$defs/__schema0"
+              }
+            },
+            "required": ["kind", "name", "match", "mark"],
+            "additionalProperties": false
           }
         ]
       }

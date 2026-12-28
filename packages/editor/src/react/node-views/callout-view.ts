@@ -1,8 +1,7 @@
+import { caretOutOf } from "@lydie/plume";
 import { closeForCaret, isOpenForCaret } from "@lydie/plume-web";
 import type { NodeViewRenderer } from "@tiptap/core";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
-import { Selection } from "@tiptap/pm/state";
-import type { Transaction } from "@tiptap/pm/state";
 
 import { calloutLabel } from "../../extensions/callout";
 import type { CalloutAttrs } from "../../extensions/callout";
@@ -114,19 +113,6 @@ const toggleView: NodeViewRenderer = ({ editor, node: initial, getPos }) => {
   };
 };
 
-// The caret in what a fold hides has nowhere to be drawn and its keys do nothing: it goes on after
-// the callout, or before it when nothing follows.
-function caretOutOf(tr: Transaction, pos: number): Transaction {
-  const node = tr.doc.nodeAt(pos);
-  const end = pos + (node?.nodeSize ?? 0);
-  const { from, to } = tr.selection;
-  if (to <= pos || from >= end || (from <= pos && to >= end)) return tr;
-  const outside =
-    Selection.findFrom(tr.doc.resolve(end), 1, true) ??
-    Selection.findFrom(tr.doc.resolve(pos), -1, true);
-  return outside ? tr.setSelection(outside) : tr;
-}
-
 // A callout: a title row (icon, editable title, fold toggle) over the editable content. A plain
 // ProseMirror node view, not a React one: TipTap's React node views move their content element in a
 // ref callback that reads the DOM selection, which forces a layout per block on open.
@@ -169,10 +155,11 @@ export const calloutView: NodeViewRenderer = (props) => {
     if (typeof pos !== "number") return;
     const { view } = editor;
     if (closeForCaret(view, pos)) view.dispatch(caretOutOf(view.state.tr, pos));
-    else if (isFolded()) setAttrs({ fold: "open" });
     else {
-      const tr = view.state.tr.setNodeMarkup(pos, undefined, { ...node.attrs, fold: "closed" });
-      view.dispatch(caretOutOf(tr, pos));
+      const fold = isFolded() ? "open" : "closed";
+      // Not `setNodeMarkup`, which takes the selection off a selected callout.
+      const tr = view.state.tr.setNodeAttribute(pos, "fold", fold);
+      view.dispatch(fold === "open" ? tr : caretOutOf(tr, pos));
     }
   });
 

@@ -266,11 +266,13 @@ const rules: Definition["rules"] = [
     node: "footnoteReference",
     attributes: { label: group(1) },
   }),
-  // The web finds links with linkifyjs; this takes only what starts with a scheme or `www.`.
-  rule("link", "link", /(?:^|\s)((?:https?:\/\/|www\.)[^\s]+?)[.,;:!?)\]'"]*\s$/, {
-    mark: "link",
-    not: "code",
-  }),
+  // The last word before the white space typed: TipTap's autolink, whose white space this is.
+  rule(
+    "link",
+    "autolink",
+    /([^\0- \xA0\u1680\u180E\u2000-\u2029\u205F\u3000\uFFFC]+)[\0- \xA0\u1680\u180E\u2000-\u2029\u205F\u3000\uFFFC]*[\0- \xA0\u1680\u180E\u2000-\u2029\u205F\u3000]$/,
+    { mark: "link", not: "code" },
+  ),
   // TipTap's Image rule: `![alt](src "title")`.
   rule("image", "replace", /(?:^|\s)(!\[(.+|:?)]\((\S+)(?:(?:\s+)["'](\S+)["'])?\))$/, {
     node: "image",

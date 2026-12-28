@@ -28,6 +28,7 @@ import { cellText, editCell } from "../commands/cells";
 import { insertReferences } from "../commands/files";
 import {
   backspaceAfterFold,
+  caretOutOf,
   command,
   deleteAtFoldEdge,
   indentIntoToggle,
@@ -97,6 +98,7 @@ import {
   tabInTable,
 } from "../grid";
 import {
+  autolinkRule,
   convertRule,
   linkRule,
   markRule,
@@ -472,6 +474,9 @@ export const RULES = {
   link: rule({ mark: "mark", "not?": "mark" }, (match, { mark, not }) =>
     linkRule(match, mark, not),
   ),
+  autolink: rule({ mark: "mark", "not?": "mark" }, (match, { mark, not }) =>
+    autolinkRule(match, mark, not),
+  ),
 } satisfies Record<string, RuleEntry>;
 
 export type EventEntry = {
@@ -491,7 +496,8 @@ const foldTo =
   (state, dispatch) => {
     const { attribute } = names.foldOf(node)!;
     const value = names.foldValue(node.type.name, open, node);
-    dispatch?.(state.tr.setNodeAttribute(pos, attribute, value));
+    const tr = state.tr.setNodeAttribute(pos, attribute, value);
+    dispatch?.(open ? tr : caretOutOf(tr, pos));
     return true;
   };
 

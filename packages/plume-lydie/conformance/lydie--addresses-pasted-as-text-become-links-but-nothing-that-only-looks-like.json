@@ -261,6 +261,87 @@
         "composing": null,
         "ruled": null
       }
+    },
+    {
+      "do": "intent",
+      "intent": {
+        "type": "select",
+        "anchor": { "block": "k1", "offset": 0 },
+        "head": { "block": "k1", "offset": 0 }
+      },
+      "expect": {
+        "blocks": ["k1"],
+        "selection": {
+          "anchor": { "block": "k1", "offset": 0 },
+          "head": { "block": "k1", "offset": 0 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    },
+    {
+      "do": "intent",
+      "intent": { "type": "paste", "text": "h.co:80/x " },
+      "expect": {
+        "blocks": [
+          {
+            "key": "k1",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [],
+            "lead": 0,
+            "kind": "text",
+            "text": "h.co:80/x node.js 1.2.3 e.g. this javascript:alert(1) see https://a.co/x_y_z. (www.b.co) c.co/d?e=1 me@f.coit",
+            "runs": [
+              {
+                "from": 10,
+                "to": 14,
+                "marks": [{ "type": "link", "attrs": { "href": "https://g.co", "title": null } }]
+              },
+              {
+                "from": 58,
+                "to": 76,
+                "marks": [
+                  { "type": "link", "attrs": { "href": "https://a.co/x_y_z", "title": null } }
+                ]
+              },
+              {
+                "from": 79,
+                "to": 87,
+                "marks": [
+                  { "type": "link", "attrs": { "href": "https://www.b.co", "title": null } }
+                ]
+              },
+              {
+                "from": 89,
+                "to": 99,
+                "marks": [
+                  { "type": "link", "attrs": { "href": "https://c.co/d?e=1", "title": null } }
+                ]
+              },
+              {
+                "from": 100,
+                "to": 107,
+                "marks": [{ "type": "link", "attrs": { "href": "mailto:me@f.co", "title": null } }]
+              }
+            ],
+            "atoms": [],
+            "code": false
+          }
+        ],
+        "selection": {
+          "anchor": { "block": "k1", "offset": 10 },
+          "head": { "block": "k1", "offset": 10 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
     }
   ]
 }

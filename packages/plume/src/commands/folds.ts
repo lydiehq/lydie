@@ -6,6 +6,7 @@ import type { Command, EditorState, Transaction } from "prosemirror-state";
 import { liftTarget } from "prosemirror-transform";
 
 import { isCell, isRow, isTable } from "../grid";
+import { namesOf } from "../names";
 import type { Names } from "../names";
 
 export function command(
@@ -312,6 +313,39 @@ export function outdentFromToggle(names: Names, state: EditorState): Transaction
   const after = $from.before(depth) + parent.nodeSize;
   const tr = state.tr.insert(after, state.doc.slice(start, end).content).delete(start, end);
   return shifted(state, tr, after - end);
+}
+
+// The outermost closed container that hides `$pos`, by its depth; 0 when it can be seen.
+function hiddenAt(names: Names, $pos: ResolvedPos): number {
+  for (let depth = 1; depth < $pos.depth; depth++) {
+    const node = $pos.node(depth);
+    if (names.isClosed(node) && (!names.isToggle(node) || $pos.index(depth) > 0)) return depth;
+  }
+  return 0;
+}
+
+// The caret in what a container closed by its marker hides has nowhere to be drawn: it goes to the
+// nearest text in view after the container, or before it when there is none. A toggle has a line to
+// go to (`caretOutOfFolds`).
+export function caretOutOf(tr: Transaction, pos: number): Transaction {
+  const { doc, selection } = tr;
+  const names = namesOf(doc.type.schema);
+  const node = doc.nodeAt(pos);
+  if (!node || names.isToggle(node)) return tr;
+  const end = pos + node.nodeSize;
+  const { from, to } = selection;
+  if (to <= pos || from >= end || (from <= pos && to >= end)) return tr;
+  const inView = (start: number, dir: 1 | -1) => {
+    let found = Selection.findFrom(doc.resolve(start), dir, true);
+    for (let depth; found && (depth = hiddenAt(names, found.$head));) {
+      const { $head } = found;
+      const edge = dir > 0 ? $head.after(depth) : $head.before(depth);
+      found = Selection.findFrom(doc.resolve(edge), dir, true);
+    }
+    return found;
+  };
+  const outside = inView(end, 1) ?? inView(pos, -1);
+  return outside ? tr.setSelection(outside) : tr;
 }
 
 // Opens or closes the container that folds at `pos`.

@@ -1,5 +1,5 @@
 import { Session } from "@lydie/plume";
-import type { Intent, Preset } from "@lydie/plume";
+import type { Intent, Point, Preset } from "@lydie/plume";
 import { expectInStep, ReferenceView } from "@lydie/plume/testing";
 import type { Node as PMNode, Schema } from "prosemirror-model";
 import { Step as PMStep } from "prosemirror-transform";
@@ -45,7 +45,13 @@ export function sessionDriver(schema: Schema, doc: PMNode, preset: Preset): Driv
             format = view.type(text, { block, offset: from }, { block, offset: to }, true).format;
           }
         }
-        send({ type: "compositionEnd" });
+        if (!step.open) send({ type: "compositionEnd" });
+      } else if ("replace" in step) {
+        const [from, to] = step.replace.map((at) => resolveAt(view.blocks, at)) as [Point, Point];
+        const { block, offset } = resolveAt(view.blocks, step.caret);
+        const caret = { block, offset };
+        const update = view.type(step.text, from, to, false, { anchor: caret, head: caret });
+        format = update.format;
       } else if ("key" in step) {
         const { key, times = 1 } = step;
         for (let time = 1; time < times; time++) send({ type: "key", key });

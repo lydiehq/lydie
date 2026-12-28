@@ -338,12 +338,24 @@ const VIEW_ONLY: Base[] = [
 const FOLDS: Base[] = [
   {
     name: "a callout folded around the caret: nothing it hides is typed in or deleted",
+    doc: "before\n\n> [!note]+ Open\n> inside\n\nafter\n",
+    steps: [
+      { select: [1, 3] },
+      { event: "toggle", at: 1, container: 0 },
+      { key: "Backspace" },
+      { event: "unfold", at: 1 },
+      { select: [1, -1] },
+      { type: "!" },
+    ],
+  },
+  {
+    name: "a callout closed by a command keeps the caret, and nothing it hides is typed in or deleted",
     differs:
       "the web's caret stays in the hidden text; the engine selects the callout when a key would change it",
     doc: "before\n\n> [!note]+ Open\n> inside\n\nafter\n",
     steps: [
       { select: [1, 3] },
-      { event: "toggle", at: 1, container: 0 },
+      { command: "setFold", args: { pos: 8, open: false } },
       { key: "Backspace" },
       { event: "unfold", at: 1 },
       { select: [1, -1] },
@@ -783,6 +795,8 @@ const MORE: Base[] = [
       { paste: "node.js 1.2.3 e.g. this javascript:alert(1) " },
       { select: [0, 0], to: [0, 4] },
       { paste: "g.co" },
+      { select: [0, 0] },
+      { paste: "h.co:80/x " },
     ],
   },
   {
@@ -813,6 +827,82 @@ const MORE: Base[] = [
       { key: "Enter" },
       { type: "me@c.co " },
       { type: "https://d.co/e. " },
+    ],
+  },
+  {
+    name: "addresses typed: what the web refuses, brackets, and code",
+    doc: "\n`x` y\n\n```\nz\n```\n\nend\n",
+    steps: [
+      { select: [0, 0] },
+      { type: "node.js a.co. (b.co) [c.co] a,d.co 1.2.3.4 localhost:3000 j.co:80/x e.co/f?g=1 " },
+      { select: [0, 1] },
+      { type: "h.co " },
+      { select: [1, -1] },
+      { type: "i.co " },
+    ],
+  },
+  {
+    name: "an address linked as it is typed is part of the typing: undo, Backspace, a line break",
+    doc: "\nend\n",
+    steps: [
+      { key: "Enter" },
+      { select: [0, 0] },
+      { type: "a.co " },
+      { key: "Backspace" },
+      { type: " " },
+      { key: "Mod-z" },
+      { type: "b.co" },
+      { key: "Shift-Enter" },
+      { type: "c.co and" },
+      { select: [0, -4] },
+      { key: "Enter" },
+    ],
+  },
+  {
+    name: "a space typed at the end of a link is not in it",
+    doc: "see [it](https://a.co)\n",
+    steps: [{ select: [0, -1] }, { type: "x y" }, { select: [0, 5] }, { type: " " }],
+  },
+  {
+    name: "a callout closed around the caret: past one that is closed, and a toggle",
+    doc: "> [!note]+ A\n> one\n\n> [!tip]- B\n> two\n\n> [!toggle]+\n> line\n>\n> under\n\nend\n",
+    steps: [
+      { select: [0, 1] },
+      { event: "toggle", at: 0, container: 0 },
+      { type: "x" },
+      { select: [3, 2] },
+      { event: "toggle", at: 2, container: 0 },
+      { type: "y" },
+    ],
+  },
+  {
+    name: "one block selected by its handle or by Escape: letters do nothing, Delete removes it",
+    doc: "one\n\ntwo\n\nthree\n",
+    steps: [
+      { select: [1, 0], to: [1, 0], blocks: true },
+      { type: "ab" },
+      { compose: ["k", "か"] },
+      { key: "Delete" },
+      { select: [0, 1] },
+      { key: "Escape" },
+      { compose: "é" },
+      { key: "Backspace" },
+      { select: [0, 0] },
+      { type: "z" },
+    ],
+  },
+  {
+    name: "HTML pasted: spaces at the edges of a phrase, of a line, and of the clipboard's fragment",
+    doc: "ab\n",
+    steps: [
+      { select: [0, 1] },
+      { html: "<b>x</b> <i>y </i>", text: "x y " },
+      { html: "<p>z </p>\n", text: "z" },
+      {
+        html: "<html>\n<body>\n<!--StartFragment--><b>w</b><!--EndFragment-->\n</body>\n</html>",
+        text: "w",
+      },
+      { html: "<b>u</b>\n", text: "u " },
     ],
   },
   {

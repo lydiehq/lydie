@@ -499,6 +499,17 @@ closed, in the first pair of the node's words); `is`: true when the group is exa
   `https://` before one that starts with `www.`. Declines where some of it has the mark or the mark `not`, or the
   block does not allow it.
 
+- **`autolink`** (`mark`, `not`?): the match is the last **word** and what is typed after it, and group 1 is the word.
+  When the word is an address (below) and nothing else, or one in a single pair of `()` or `[]`, the address gets the
+  mark. A word with anything more is none: `a.co.` and `a.co,b.co` stay text. Declines where some of the address has
+  the mark or the mark `not`, the block does not allow the mark, or the word began before the text looked at. Also,
+  the last character typed loses the mark when it ends the marked text (a space typed at the end of a link, in a
+  schema where the mark is inclusive), whether or not the word is an address.
+  Unlike the other rules it is **part of the typing**: no undo step of its own, Backspace deletes as always, and
+  `ruled` is null. It is not tried as a line end typed for Return. Instead, after Return or Shift-Return changed the
+  document in a block without `code` and left the selection further on, it runs on the text before the place where
+  the caret (or the selection's start) was, with U+000A after it; what it does belongs to the key's undo step.
+
 A rule that would put a block in a table's cell that does not take it declines.
 
 ## `track`, `always`, `paste`, `decorations`
@@ -531,7 +542,8 @@ the caret's marks. Before either, content on the clipboard is **put right**, bot
   as deep as the content.
 
 With nothing left, the clipboard's text is pasted. The result is the document the web editor has after pasting the
-same (`packages/editor/src/paste-parity.test.ts`). HTML opens as `Slice.maxOpen`, but no deeper than to a table.
+same (`packages/editor/src/paste-parity.test.ts`). In HTML, a space that would begin a line goes, and so does one that
+ends a block; one at the end of what was copied, after the last block, stays. Nothing after the comment `EndFragment` counts. HTML opens as `Slice.maxOpen`, but no deeper than to a table.
 
 - **`cells`**: in a table. Pasted cells go in from the caret's cell on, the table growing for them; into selected cells
   they are repeated or cut to fill them, and other content goes into each. Several lines go into a cell that holds
@@ -553,7 +565,7 @@ An **address** (`src/addresses.ts`) begins where no letter or digit is before it
 with `://`, or `mailto:`, up to the next space; a mail address; a name with dots, whose last part is in
 `src/top-level-domains.json`, with a port and what follows a `/`, `?` or `#`. It ends in no quote, bracket or
 `. , : ; ! ?`, but for a closing bracket whose opening one is in it. Without a scheme the link is to `https://`, or
-`mailto:`.
+`mailto:`. A name with a port and no scheme (`a.co:80`) is none, but for `linkOverSelection`.
 
 `decorations` lists the groups the page may have. `find` and `placeholder` are the engine's; the host sets the
 others by name. `syntax` may name the `node` whose text is coloured and the attribute with its `language`. A
@@ -571,14 +583,18 @@ collaboration, undo is the Yjs binding's.
 
 **A composition** (`edit` with `composing: true`) is over at `compositionEnd`, and also as soon as the selection is
 anything but a caret or range inside its text: blocks or cells selected, the caret elsewhere. Its text stays, no rule
-runs, and `composing` in the update is null; the view ends the native one. Over selected blocks, cells or a range of
+runs, and `composing` in the update is null; the view ends the native one. Over selected cells or a range of
 blocks the first text of a composition takes their place, and `composing` says where it is, so that the next one
 replaces it.
 
 **`applied: true`** says that the view already changed its own text from `from` to `to`, so the engine answers only
-with what it would have differently. It can be true of text inside one block alone. While whole blocks, cells or the
+with what it would have differently. It can be true of text inside one block alone. While whole cells or the
 page are selected there is no caret and nothing a view could have changed rightly: the edit still replaces the
 selection, exactly as with `applied: false`, and the blocks from `from` to `to` are sent again whole.
+
+**While whole blocks are selected** (`plumeBlocks`, or a `node` selection of a block that is no atom) an `edit` does
+nothing, composing or not, whatever its text: `handled` is false, `composing` null, the selection stays, and with
+`applied: true` the blocks from `from` to `to` are sent again whole. Backspace, Delete and pasting still act on them.
 
 **A position the host gives** to a command (`pos`, or `range`) that is no whole number from 0 to the document's size makes
 the command decline, with `handled: false`. It is not moved to the nearest one: the document has changed since, and that
@@ -597,14 +613,18 @@ undo then leaves them alone and goes on with the person's own steps around them.
 document, as written, and open in the view for as long as an end of the selection is in it: its
 `style.fold` is `open` and its blocks are there to type in. When the selection leaves, it is closed in the
 view too. That is the view's state alone, as a find's is: no step, nothing to undo or save. Its marker
-(`toggle`) closes it at once, with the caret in it. A container that was there before and is closed
+(`toggle`) closes it at once. A container that was there before and is closed
 around the caret stays closed. This is the session's, not a built-in's: an editor that draws its own
 folds does it itself (`plume-web` marks the container with a decoration, `isOpenForCaret`).
 
+**The marker** (the event `toggle`) that closes a container other than a toggle with an end of the selection in it, and
+not all of it selected, puts the caret in the nearest text in view after the container, or before it when there is
+none: text in another closed container is passed over. In a toggle the caret goes to the line (`caretOutOfFolds`).
+Commands that close one (`setFold`) leave the caret, and the next key selects the container.
+
 **Typed text** has the stored marks, else the marks at its place (`ResolvedPos.marks`), or those of the text it
 replaces (`marksAcross`), in each case only the ones the block allows. Text typed right after a deletion has the
-marks of what was deleted. Typed over selected blocks it takes their place in a new default block; over the whole
-page, the page's; over selected cells it goes into the head cell and empties the others.
+marks of what was deleted. Typed over the whole page it takes the page's place; over selected cells it goes into the head cell and empties the others.
 
 **Selections as JSON** (ProseMirror's `Selection.toJSON`; for steps, undo and the Yjs binding, not the view's
 protocol). Besides ProseMirror's `text`, `node` and `all`:
@@ -617,3 +637,36 @@ protocol). Besides ProseMirror's `text`, `node` and `all`:
   positions directly before the anchor cell and the head cell. Its ranges are the contents of the cells, the head's
   first, then the others in reading order. Mapped to where either is no cell of the same table, it becomes a text
   selection between the two.
+
+## Changes
+
+For engines that follow this one: what changed, newest first, with the recordings (in `conformance/` here and in
+`packages/plume-lydie`) that show it. New ones are marked `+`.
+
+**2026-12-28, the phone and the web agree**
+
+- An `edit` with whole blocks selected does nothing: "blocks selected by their handles, and typing over them", "typing
+  after Escape selected the block", "an input method over selected blocks", "a composition ends where it is when blocks
+  are selected or the caret goes elsewhere", + "one block selected by its handle or by Escape: letters do nothing, Delete
+  removes it".
+- The marker that closes a callout around the caret moves the caret out: "a callout made closed is open in the view
+  while the caret is in it", "a callout made closed: its marker closes it around the caret, Return twice leaves it", "a
+  closed callout shows a fold row, tapping it unfolds, the marker folds again", "a callout folded around the caret:
+  nothing it hides is typed in or deleted", + "a callout closed around the caret: past one that is closed, and a
+  toggle", + "a callout closed by a command keeps the caret, and nothing it hides is typed in or deleted".
+- The rule kind `autolink`, which Lydie's `link` rule is now (`link` stays in the format): "addresses typed, ended by a
+  space or by Return", "links, math and notes typed in a line, and an address linked by the space after it", +
+  "addresses typed: what the web refuses, brackets, and code", + "an address linked as it is typed is part of the
+  typing: undo, Backspace, a line break", + "a space typed at the end of a link is not in it".
+- Pasted text: a name with a port and no scheme is no address: "addresses pasted as text become links, but nothing that
+  only looks like one".
+- HTML ends at the comment `EndFragment`: + "HTML pasted: spaces at the edges of a phrase, of a line, and of the
+  clipboard's fragment".
+
+**2026-12-27, pasting as on the web**
+
+- `markWritten` in `paste`, and `linkOverSelection` takes any address: "Markdown's marks pasted as text become marks, and
+  undo takes all of it back", "addresses pasted as text become links, but nothing that only looks like one", "what is
+  pasted into code or copied in the editor keeps its characters".
+- `trailingParagraph` added without a change of the document is no step to undo (a test in
+  `packages/plume-lydie/src/session.test.ts`).

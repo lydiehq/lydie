@@ -52,8 +52,6 @@ export const BlockSelect = Extension.create({
         },
         props: {
           decorations: (state) => blockSelectKey.getState(state),
-          // A stray key must not replace the selected blocks.
-          handleTextInput: (view) => view.state.selection instanceof BlockSelection,
           handleDOMEvents: {
             mousedown: (view, event) => {
               if (event.button !== 0 || !event.shiftKey) return false;

@@ -121,26 +121,14 @@
       "do": "type",
       "text": "x",
       "expect": {
-        "blocks": [
-          {
-            "key": "k1",
-            "type": "paragraph",
-            "attrs": {},
-            "containers": [],
-            "lead": 0,
-            "kind": "text",
-            "text": "x",
-            "runs": [],
-            "atoms": [],
-            "code": false
-          }
-        ],
+        "blocks": ["k1", "k2"],
         "selection": {
-          "anchor": { "block": "k1", "offset": 1 },
-          "head": { "block": "k1", "offset": 1 }
+          "anchor": { "block": "k1", "offset": 0 },
+          "head": { "block": "k2", "offset": 3 },
+          "blocks": true
         },
-        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
-        "handled": true,
+        "format": { "marks": [], "block": null },
+        "handled": false,
         "requests": [],
         "composing": null,
         "ruled": null
@@ -151,28 +139,16 @@
       "texts": ["n", "に"],
       "open": true,
       "expect": {
-        "blocks": [
-          {
-            "key": "k1",
-            "type": "paragraph",
-            "attrs": {},
-            "containers": [],
-            "lead": 0,
-            "kind": "text",
-            "text": "xに",
-            "runs": [],
-            "atoms": [],
-            "code": false
-          }
-        ],
+        "blocks": ["k1", "k2"],
         "selection": {
-          "anchor": { "block": "k1", "offset": 2 },
-          "head": { "block": "k1", "offset": 2 }
+          "anchor": { "block": "k1", "offset": 0 },
+          "head": { "block": "k2", "offset": 3 },
+          "blocks": true
         },
-        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
-        "handled": true,
+        "format": { "marks": [], "block": null },
+        "handled": false,
         "requests": [],
-        "composing": { "block": "k1", "from": 1, "to": 2 },
+        "composing": null,
         "ruled": null
       }
     },
@@ -184,7 +160,7 @@
         "head": { "block": "k1", "offset": 0 }
       },
       "expect": {
-        "blocks": ["k1"],
+        "blocks": ["k1", "k2"],
         "selection": {
           "anchor": { "block": "k1", "offset": 0 },
           "head": { "block": "k1", "offset": 0 }
@@ -208,11 +184,12 @@
             "containers": [],
             "lead": 0,
             "kind": "text",
-            "text": "ほxに",
+            "text": "ほoneか",
             "runs": [],
             "atoms": [],
             "code": false
-          }
+          },
+          "k2"
         ],
         "selection": {
           "anchor": { "block": "k1", "offset": 1 },
@@ -238,11 +215,12 @@
             "containers": [],
             "lead": 0,
             "kind": "text",
-            "text": "ほmxに",
+            "text": "ほmoneか",
             "runs": [],
             "atoms": [],
             "code": false
-          }
+          },
+          "k2"
         ],
         "selection": {
           "anchor": { "block": "k1", "offset": 2 },
@@ -259,10 +237,10 @@
       "do": "intent",
       "intent": { "type": "key", "key": "Escape" },
       "expect": {
-        "blocks": ["k1"],
+        "blocks": ["k1", "k2"],
         "selection": {
           "anchor": { "block": "k1", "offset": 0 },
-          "head": { "block": "k1", "offset": 4 },
+          "head": { "block": "k1", "offset": 6 },
           "blocks": true
         },
         "format": { "marks": [], "block": null },
@@ -276,10 +254,10 @@
       "do": "intent",
       "intent": { "type": "split" },
       "expect": {
-        "blocks": ["k1"],
+        "blocks": ["k1", "k2"],
         "selection": {
-          "anchor": { "block": "k1", "offset": 4 },
-          "head": { "block": "k1", "offset": 4 }
+          "anchor": { "block": "k1", "offset": 6 },
+          "head": { "block": "k1", "offset": 6 }
         },
         "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
         "handled": true,
@@ -300,15 +278,16 @@
             "containers": [],
             "lead": 0,
             "kind": "text",
-            "text": "ほmxに!",
+            "text": "ほmoneか!",
             "runs": [],
             "atoms": [],
             "code": false
-          }
+          },
+          "k2"
         ],
         "selection": {
-          "anchor": { "block": "k1", "offset": 5 },
-          "head": { "block": "k1", "offset": 5 }
+          "anchor": { "block": "k1", "offset": 7 },
+          "head": { "block": "k1", "offset": 7 }
         },
         "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
         "handled": true,

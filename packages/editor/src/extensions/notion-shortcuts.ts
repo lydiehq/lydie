@@ -2,7 +2,6 @@
 // No new nodes or attributes: a Notion toggle is a callout of kind "toggle" (toggle.ts), a page
 // block a wiki link.
 import { Extension } from "@tiptap/core";
-import { NodeSelection, Plugin, PluginKey, TextSelection } from "@tiptap/pm/state";
 import type { EditorState } from "@tiptap/pm/state";
 
 import { plumeCommand } from "./plume";
@@ -63,32 +62,5 @@ export const NotionShortcuts = Extension.create<NotionShortcutsOptions>({
           ? plumeCommand("insertSubPage", title)(props)
           : false,
     };
-  },
-});
-
-// Escape selects the top-level block the caret is in as a node (the preset's Escape, plume.ts).
-export const EscapeSelectsBlock = Extension.create({
-  name: "escapeSelectsBlock",
-  priority: 10,
-
-  addProseMirrorPlugins() {
-    return [
-      new Plugin({
-        key: new PluginKey("escapeSelectsBlock"),
-        props: {
-          // Typing over a selected block (after Escape) goes to its end instead of replacing it.
-          handleTextInput(view, _from, _to, text) {
-            const { selection } = view.state;
-            if (!(selection instanceof NodeSelection)) return false;
-            const node = selection.node;
-            if (!node.isBlock || node.isAtom || node.content.size === 0) return false;
-            const end = TextSelection.near(view.state.doc.resolve(selection.to - 1), -1);
-            if (!(end instanceof TextSelection)) return false;
-            view.dispatch(view.state.tr.setSelection(end).insertText(text).scrollIntoView());
-            return true;
-          },
-        },
-      }),
-    ];
   },
 });

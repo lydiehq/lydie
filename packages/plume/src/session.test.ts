@@ -464,7 +464,7 @@ test("the toolbar is asked again when what a range holds changed, though the ran
   expect(session.can("bold")).toBe(false);
 });
 
-test("text a view says it put into selected blocks replaces them, and the view is put right", () => {
+test("text a view says it put into selected blocks changes nothing, and the view is put right", () => {
   for (const applied of [true, false]) {
     const { session, view } = open("one\n\ntwo\n\nthree\n");
     const [one, two] = view.blocks;
@@ -475,9 +475,12 @@ test("text a view says it put into selected blocks replaces them, and the view i
       head: { block: two!.key, offset: 0 },
       blocks: true,
     });
-    if (applied) view.type("x", at, at);
-    else view.send({ type: "edit", from: at, to: at, text: "x", applied });
-    expect(view.blocks.map(({ text }) => text)).toEqual(["x", "three"]);
+    const typed = applied
+      ? view.type("x", at, at)
+      : view.send({ type: "edit", from: at, to: at, text: "x", applied });
+    expect(typed.handled).toBe(false);
+    expect(view.selection?.blocks).toBe(true);
+    expect(view.blocks.map(({ text }) => text)).toEqual(["one", "two", "three"]);
     expectInStep(session, view);
   }
 });

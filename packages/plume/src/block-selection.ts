@@ -1,5 +1,5 @@
 import type { Node as PMNode, ResolvedPos } from "prosemirror-model";
-import { NodeSelection, Selection, TextSelection } from "prosemirror-state";
+import { NodeSelection, Selection } from "prosemirror-state";
 import type { Command, EditorState, SelectionBookmark } from "prosemirror-state";
 import type { Mappable } from "prosemirror-transform";
 
@@ -266,19 +266,9 @@ export function blockKeys() {
   return { extend, move, enter, remove };
 }
 
-// Typing with blocks selected replaces them with a line of the text.
-export function typeOverBlocks(state: EditorState, text: string) {
-  const blocks = isBlocks(state);
-  const textblock = state.schema.topNodeType.contentMatch.defaultType;
-  if (!blocks || !textblock?.isTextblock) return null;
-  const tr = state.tr.replaceWith(
-    blocks.from,
-    blocks.to,
-    textblock.create(null, text ? state.schema.text(text) : null),
-  );
-  const caret = TextSelection.findFrom(tr.doc.resolve(blocks.from), 1, true);
-  return caret ? tr.setSelection(TextSelection.create(tr.doc, caret.$from.end())) : tr;
-}
+// Whether whole blocks are selected, however a view has them. Typing then does nothing: a stray key
+// must not wipe them.
+export const selectsBlocks = (selection: Selection): boolean => endsOf(selection) !== null;
 
 // What a preset's block commands (`SelectedBlocks`) read of this selection.
 export const blockSelection = {

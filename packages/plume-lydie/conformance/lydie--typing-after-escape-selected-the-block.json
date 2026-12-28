@@ -85,27 +85,14 @@
       "do": "type",
       "text": "x",
       "expect": {
-        "blocks": [
-          {
-            "key": "k1",
-            "type": "paragraph",
-            "attrs": {},
-            "containers": [],
-            "lead": 0,
-            "kind": "text",
-            "text": "x",
-            "runs": [],
-            "atoms": [],
-            "code": false
-          },
-          "k2"
-        ],
+        "blocks": ["k1", "k2"],
         "selection": {
-          "anchor": { "block": "k1", "offset": 1 },
-          "head": { "block": "k1", "offset": 1 }
+          "anchor": { "block": "k1", "offset": 0 },
+          "head": { "block": "k1", "offset": 3 },
+          "blocks": true
         },
-        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
-        "handled": true,
+        "format": { "marks": [], "block": null },
+        "handled": false,
         "requests": [],
         "composing": null,
         "ruled": null
@@ -115,27 +102,14 @@
       "do": "type",
       "text": "y",
       "expect": {
-        "blocks": [
-          {
-            "key": "k1",
-            "type": "paragraph",
-            "attrs": {},
-            "containers": [],
-            "lead": 0,
-            "kind": "text",
-            "text": "xy",
-            "runs": [],
-            "atoms": [],
-            "code": false
-          },
-          "k2"
-        ],
+        "blocks": ["k1", "k2"],
         "selection": {
-          "anchor": { "block": "k1", "offset": 2 },
-          "head": { "block": "k1", "offset": 2 }
+          "anchor": { "block": "k1", "offset": 0 },
+          "head": { "block": "k1", "offset": 3 },
+          "blocks": true
         },
-        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
-        "handled": true,
+        "format": { "marks": [], "block": null },
+        "handled": false,
         "requests": [],
         "composing": null,
         "ruled": null

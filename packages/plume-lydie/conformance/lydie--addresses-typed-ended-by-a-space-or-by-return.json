@@ -103,7 +103,13 @@
             "lead": 0,
             "kind": "text",
             "text": "see a.co ",
-            "runs": [],
+            "runs": [
+              {
+                "from": 4,
+                "to": 8,
+                "marks": [{ "type": "link", "attrs": { "href": "https://a.co", "title": null } }]
+              }
+            ],
             "atoms": [],
             "code": false
           },
@@ -133,7 +139,13 @@
             "lead": 0,
             "kind": "text",
             "text": "see a.co https://b.co",
-            "runs": [],
+            "runs": [
+              {
+                "from": 4,
+                "to": 8,
+                "marks": [{ "type": "link", "attrs": { "href": "https://a.co", "title": null } }]
+              }
+            ],
             "atoms": [],
             "code": false
           },
@@ -155,7 +167,29 @@
       "intent": { "type": "split" },
       "expect": {
         "blocks": [
-          "k1",
+          {
+            "key": "k1",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [],
+            "lead": 0,
+            "kind": "text",
+            "text": "see a.co https://b.co",
+            "runs": [
+              {
+                "from": 4,
+                "to": 8,
+                "marks": [{ "type": "link", "attrs": { "href": "https://a.co", "title": null } }]
+              },
+              {
+                "from": 9,
+                "to": 21,
+                "marks": [{ "type": "link", "attrs": { "href": "https://b.co", "title": null } }]
+              }
+            ],
+            "atoms": [],
+            "code": false
+          },
           {
             "key": "k3",
             "type": "paragraph",
@@ -195,7 +229,13 @@
             "lead": 0,
             "kind": "text",
             "text": "me@c.co ",
-            "runs": [],
+            "runs": [
+              {
+                "from": 0,
+                "to": 7,
+                "marks": [{ "type": "link", "attrs": { "href": "mailto:me@c.co", "title": null } }]
+              }
+            ],
             "atoms": [],
             "code": false
           },
@@ -228,9 +268,9 @@
             "text": "me@c.co https://d.co/e. ",
             "runs": [
               {
-                "from": 8,
-                "to": 22,
-                "marks": [{ "type": "link", "attrs": { "href": "https://d.co/e", "title": null } }]
+                "from": 0,
+                "to": 7,
+                "marks": [{ "type": "link", "attrs": { "href": "mailto:me@c.co", "title": null } }]
               }
             ],
             "atoms": [],
@@ -246,7 +286,7 @@
         "handled": true,
         "requests": [],
         "composing": null,
-        "ruled": "link"
+        "ruled": null
       }
     }
   ]

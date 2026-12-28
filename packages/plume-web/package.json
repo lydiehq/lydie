@@ -9,6 +9,7 @@
     ".": "./src/index.ts",
     "./testing/*": "./test/*.ts",
     "./testing/e2e/*": "./e2e/*.ts",
+    "./testing/e2e/ledger.json": "./e2e/ledger.json",
     "./demo/*": "./demo/*.ts"
   },
   "scripts": {

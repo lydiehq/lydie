@@ -3,6 +3,7 @@ import { Selection } from "prosemirror-state";
 import type { EditorState, Transaction } from "prosemirror-state";
 import { canJoin, findWrapping, StepMap } from "prosemirror-transform";
 
+import { addressOf } from "./addresses";
 import { caretAfterBlock } from "./commands/basics";
 import { parseReference } from "./commands/references";
 import { takesBlock } from "./grid";
@@ -16,6 +17,8 @@ export type InputRule = {
   // What a host finds the rule by, to replace or drop it ("heading", "callout", ...).
   name?: string;
   match: RegExp;
+  // What it does is part of the typing: no undo step of its own, and Backspace does not take it back.
+  partOfTyping?: true;
   handler: (
     state: EditorState,
     match: RegExpExecArray,
@@ -48,6 +51,12 @@ function textBefore(block: PMNode, end: number): string {
   return text.slice(-LOOK_BACK);
 }
 
+// prosemirror-history puts what is appended to a transaction in the step before it.
+const partOfTyping = (tr: Transaction) => tr.setMeta("appendedTransaction", tr);
+
+export const isPartOfTyping = (tr: Transaction): boolean =>
+  tr.getMeta("appendedTransaction") === tr;
+
 export function runInputRules(state: EditorState, rules: readonly InputRule[]): Transaction | null {
   const { selection } = state;
   if (!selection.empty) return null;
@@ -63,6 +72,7 @@ export function runInputRules(state: EditorState, rules: readonly InputRule[]): 
     const match = rule.match.exec(before);
     if (!match) continue;
     const tr = rule.handler(state, match, $cursor.pos - match[0].length, $cursor.pos);
+    if (tr && rule.partOfTyping) return partOfTyping(tr);
     // The rule's name, for `Update.ruled`; anything truthy marks a rule's transaction.
     if (tr) return tr.setMeta(INPUT_RULE, rule.name ?? true);
   }
@@ -77,9 +87,31 @@ export function firesOnReturn(state: EditorState, rules: readonly InputRule[]): 
   const { $from } = selection;
   if (!rules.length || !selection.empty || !$from.parent.isTextblock) return false;
   if ($from.parent.type.spec.code) return false;
-  const tr = runInputRules(stateAfter(state, state.tr.insertText("\n")), rules);
+  const taking = rules.filter((rule) => !rule.partOfTyping);
+  const tr = runInputRules(stateAfter(state, state.tr.insertText("\n")), taking);
   // Only a rule that takes the newline in (a block rule) counts; a link before it does not.
   return tr !== null && tr.mapping.map($from.pos + 1, -1) <= tr.mapping.map($from.pos, 1);
+}
+
+// Return and a line break end a word as a space does: `made` is what the key did in `before`, `state`
+// what came of it.
+export function linkBeforeBreak(
+  before: EditorState,
+  made: Transaction,
+  state: EditorState,
+  rules: readonly InputRule[],
+): Transaction | null {
+  if (!made.docChanged) return null;
+  const end = made.mapping.map(before.selection.from, -1);
+  const { parent, parentOffset } = state.doc.resolve(end);
+  if (!parent.isTextblock || parent.type.spec.code || state.selection.from <= end) return null;
+  const text = `${textBefore(parent, parentOffset)}\n`;
+  for (const rule of rules) {
+    const match = rule.partOfTyping && rule.match.exec(text);
+    const tr = match && rule.handler(state, match, end + 1 - match[0].length, end);
+    if (tr) return partOfTyping(tr);
+  }
+  return null;
 }
 
 // Gives a rule the name a host finds it by.
@@ -260,6 +292,37 @@ export function convertRule(
       const range = tr.doc.resolve(start).blockRange();
       const wrapping = range && findWrapping(range, type, attrs);
       return range && wrapping ? tr.wrap(range, wrapping) : null;
+    },
+  };
+}
+
+// The pattern's first group is the word before the space typed, which becomes a link when it is an
+// address and no `not` mark is on it. The space is in no link that ends there, where links are inclusive.
+export function autolinkRule(match: RegExp, link: MarkType, not?: MarkType): InputRule {
+  return {
+    match,
+    partOfTyping: true,
+    handler(state, found, start, end) {
+      const $start = state.doc.resolve(start);
+      if (!$start.parent.type.allowsMarkType(link)) return null;
+      const { tr } = state;
+      const $end = state.doc.resolve(end);
+      const typed =
+        end - start === found[0].length ? link.isInSet($end.nodeBefore?.marks ?? []) : null;
+      if (typed && !typed.isInSet($end.nodeAfter?.marks ?? []))
+        tr.removeMark(end - 1, end, link).removeStoredMark(link);
+      const word = found[1]!;
+      const from = start + found[0].indexOf(word);
+      const address = addressOf(word);
+      // One longer than the text looked at.
+      const cut = found.index === 0 && start > $start.start();
+      if (address && !cut) {
+        const [a, b] = [from + address.from, from + address.to];
+        const { doc } = state;
+        if (!doc.rangeHasMark(a, b, link) && !(not && doc.rangeHasMark(a, b, not)))
+          tr.addMark(a, b, link.create({ href: address.href }));
+      }
+      return tr.docChanged ? tr : null;
     },
   };
 }

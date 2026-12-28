@@ -1,21 +1,25 @@
 import {
   CellSelection,
   firesOnReturn,
+  isPartOfTyping,
+  linkBeforeBreak,
   normalizeKey,
   pasteText,
   REQUEST,
   runInputRules,
+  selectsBlocks,
   undoInputRule,
 } from "@lydie/plume";
 import type { AppliedRule, InputRule, Preset, Request } from "@lydie/plume";
 import { closeHistory } from "prosemirror-history";
 import { Fragment, Slice } from "prosemirror-model";
-import type { ResolvedPos } from "prosemirror-model";
+import type { DOMParser, ResolvedPos } from "prosemirror-model";
 import { Plugin, PluginKey, TextSelection } from "prosemirror-state";
 import type { Command, EditorState, Transaction } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
 
 import { caretFold } from "./caret-fold";
+import { clipboardParser } from "./clipboard-parser";
 import { keyNames } from "./keys";
 
 export type PlumeOptions = {
@@ -69,6 +73,8 @@ function plainSlice(text: string, $context: ResolvedPos): Slice {
 
 // What a key an input method took reports as its `keyCode`.
 const INPUT_METHOD = 229;
+// The input events that type.
+const TYPES = new Set(["insertText", "insertReplacementText", "insertFromComposition"]);
 
 // An input method writes into the page itself, in the cell the caret would be in and beside what is
 // there: selected cells are emptied first, as typing over them does. In Chromium that has to be before
@@ -79,6 +85,38 @@ function emptyCells(view: EditorView) {
     view.dispatch(tr.deleteSelection());
 }
 
+// How long after a composition prosemirror-view reads the page once more.
+const READ_AFTER = 50;
+
+// An input method writes over selected blocks without asking (`handleTextInput`). What prosemirror-view
+// reads of it is refused, and it draws the page again as it was.
+function compositionOverBlocks() {
+  let state: "none" | "starting" | "on" = "none";
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return {
+    start(view: EditorView) {
+      clearTimeout(timer);
+      state = selectsBlocks(view.state.selection) ? "starting" : "none";
+      // prosemirror-view's own handler comes in between, and takes the selection for text or deletes it.
+      if (state !== "starting") return;
+      queueMicrotask(() => (state = "on"));
+      // Drawing the page again takes the composition's text away, and the browser then tells of no end.
+      setTimeout(() => {
+        if (!view.isDestroyed && view.composing && selectsBlocks(view.state.selection))
+          view.dom.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+      });
+    },
+    end() {
+      timer = setTimeout(() => (state = "none"), READ_AFTER);
+    },
+    refuses(tr: Transaction, { selection }: EditorState): boolean {
+      if (state === "none" || !selectsBlocks(selection)) return false;
+      const read = tr.getMeta("composition") !== undefined || (!tr.docChanged && tr.selectionSet);
+      return state === "starting" || read;
+    },
+  };
+}
+
 export function waitingForComposition(view: EditorView): boolean {
   return waiting.has(view);
 }
@@ -87,7 +125,8 @@ export function waitingForComposition(view: EditorView): boolean {
 function applyRules(view: EditorView, rules: readonly InputRule[]) {
   const tr = runInputRules(view.state, rules);
   if (!tr) return;
-  view.dispatch(closeHistory(tr).setMeta(plumeKey, { tr, selection: view.state.selection }));
+  if (isPartOfTyping(tr)) view.dispatch(tr);
+  else view.dispatch(closeHistory(tr).setMeta(plumeKey, { tr, selection: view.state.selection }));
 }
 
 function settle(view: EditorView, rules: readonly InputRule[]) {
@@ -107,11 +146,13 @@ export function plumePlugins(preset: Preset, options: PlumeOptions = {}): Plugin
   }
   const rules = preset.inputRules ?? [];
   const pasting = options.paste !== false;
+  const overBlocks = compositionOverBlocks();
   const installed: Installed = { preset, mac, ruled: null, asked: NO_REQUESTS };
 
   return [
     new Plugin<Installed>({
       key: plumeKey,
+      filterTransaction: (tr, state) => !overBlocks.refuses(tr, state),
       state: {
         init: () => installed,
         apply: (tr, value) => {
@@ -147,12 +188,22 @@ export function plumePlugins(preset: Preset, options: PlumeOptions = {}): Plugin
             if (!view.endOfTextblock(vertical)) return false;
           }
           for (const name of keyNames(event, mac)) {
-            const command = keymap.get(name);
-            if (command?.(view.state, view.dispatch, view)) return true;
+            const { state } = view;
+            let made: Transaction | null = null;
+            const dispatch = (tr: Transaction) => {
+              made = tr;
+              view.dispatch(tr);
+            };
+            if (!keymap.get(name)?.(state, dispatch, view)) continue;
+            const breaks = name === "Enter" || name === "Shift-Enter";
+            const tr = breaks && made ? linkBeforeBreak(state, made, view.state, rules) : null;
+            if (tr) view.dispatch(tr);
+            return true;
           }
           return false;
         },
         handleTextInput(view, _from, _to, _text, deflt) {
+          if (selectsBlocks(view.state.selection)) return true;
           if (view.composing || !rules.length) return false;
           view.dispatch(deflt());
           applyRules(view, rules);
@@ -172,6 +223,7 @@ export function plumePlugins(preset: Preset, options: PlumeOptions = {}): Plugin
               return html;
             }
           : undefined,
+        clipboardParser: pasting ? (clipboardParser as DOMParser) : undefined,
         clipboardTextParser: pasting ? (text, $context) => plainSlice(text, $context) : undefined,
         handlePaste: pasting
           ? (view, event, slice) => {
@@ -201,12 +253,26 @@ export function plumePlugins(preset: Preset, options: PlumeOptions = {}): Plugin
             if (event.keyCode === INPUT_METHOD) emptyCells(view);
             return false;
           },
+          // What an input method commits, a dictation or a correction, over selected blocks: a
+          // composition alone cannot be stopped here.
+          beforeinput(view, event) {
+            if (!TYPES.has(event.inputType) || !selectsBlocks(view.state.selection)) return false;
+            event.preventDefault();
+            return true;
+          },
           // Without such a key before it (WebKit's comes after).
           compositionstart(view) {
+            overBlocks.start(view);
             emptyCells(view);
             return false;
           },
+          // The input method goes on, and prosemirror-view starts anew.
+          compositionupdate(view) {
+            if (!view.composing) overBlocks.start(view);
+            return false;
+          },
           compositionend(view) {
+            overBlocks.end();
             waiting.add(view);
             // prosemirror-view reads the last composed text after this event: a later
             // transaction settles it (the plugin view below), or this, if none comes.

@@ -363,12 +363,13 @@ describe("Escape", () => {
     expect(press(target, "Escape")).toBe(false);
   });
 
-  it("typing over the selected block adds to its end instead of replacing it", () => {
+  it("typing with the block selected changes nothing", () => {
     const target = createEditor(doc(p("keep"), p()));
     target.commands.setTextSelection(posOf(target, "keep") + 1);
     press(target, "Escape");
     type(target, "s");
-    expect(blocks(target)[0]).toEqual(p("keeps"));
+    expect(blocks(target)[0]).toEqual(p("keep"));
+    expect(target.state.selection).toBeInstanceOf(NodeSelection);
   });
 
   it("closes an open suggestion menu without selecting the block", () => {

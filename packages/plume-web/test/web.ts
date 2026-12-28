@@ -20,7 +20,10 @@ export type Step =
   | { type: string }
   | { compose: string }
   // What an input method shows, each text in place of the one before; the last is committed.
-  | { composed: string[] }
+  // `open`: the composition goes on in a later step.
+  | { composed: string[]; open?: true }
+  // What a keyboard puts in place of a word by itself, and where it leaves the caret.
+  | { replace: [At, At]; text: string; caret: At }
   | { wait: number }
   | { key: string; times?: number }
   | { command: string; args?: unknown }
@@ -200,11 +203,7 @@ export type Mounted = {
   cellsBetween?: CellsBetween;
 };
 
-export function webDriver(
-  schema: Schema,
-  doc: PMNode,
-  preset: Preset,
-): Driver & { view: EditorView } {
+export function webDriver(schema: Schema, doc: PMNode, preset: Preset): WebDriver {
   const element = document.createElement("div");
   document.body.append(element);
   const editor = createEditor(element, { schema, doc, preset, mac: true });
@@ -218,7 +217,10 @@ export function webDriver(
   });
 }
 
-export function driverOf(mounted: Mounted): Driver & { view: EditorView } {
+// `posAt`: a place in the page as a position.
+export type WebDriver = Driver & { view: EditorView; posAt: (at: At) => number };
+
+export function driverOf(mounted: Mounted): WebDriver {
   const { view, preset } = mounted;
   const { schema } = view.state;
   const cellsBetween = mounted.cellsBetween ?? CellSelection.across;
@@ -248,6 +250,7 @@ export function driverOf(mounted: Mounted): Driver & { view: EditorView } {
 
   return {
     view,
+    posAt: (at) => toPos(view.state, preset, at),
     async run(step) {
       if ("type" in step) for (const char of codePoints(step.type)) input(char);
       else if ("compose" in step) {
@@ -289,7 +292,9 @@ export function driverOf(mounted: Mounted): Driver & { view: EditorView } {
         const tr = view.state.tr;
         for (const json of step.remote) tr.step(PMStep.fromJSON(schema, json));
         view.dispatch(step.undoable === false ? tr.setMeta("addToHistory", false) : tr);
-      } else if ("html" in step) view.pasteHTML(step.html);
+      } else if ("replace" in step)
+        throw new Error("only a browser's input method replaces a word");
+      else if ("html" in step) view.pasteHTML(step.html);
       else view.pasteText(step.paste);
     },
     outcome: () => ({

@@ -79,7 +79,7 @@ Headless:
   touches are highlighted again, results are cached by language and text, and an unlabelled
   block's language is guessed (highlightAuto) when it is first seen and again `GUESS_DELAY` after
   typing in it pauses, never per key; `code-highlight.test.ts` checks it against a full rebuild),
-  KeyboardShortcuts, NotionShortcuts, EscapeSelectsBlock, SlashCommands,
+  KeyboardShortcuts, NotionShortcuts, SlashCommands,
   DragFeedback (`drag-feedback.ts`, in place of StarterKit's dropcursor: the drop line,
   `.lydie-drop-indicator` with `data-kind="block" | "inline"`, spans the block's content box,
   not its padded border box; the dragged blocks get `.lydie-drag-source`; beside a block, where a
@@ -415,8 +415,8 @@ Notion's shortcuts (`notion-shortcuts.ts`, priority 110, above TipTap's own bind
   Mod-a selects the block's text, then (second press, empty block) the document.
 - Escape (the preset's, routed at priority 10 so suggestion menus and the links plugin get it
   first) selects the top-level block as a NodeSelection (`SelectedBlocks.selectOne`); with blocks
-  or a whole table already selected it returns false. Typing over a selected container block
-  appends to its end instead of replacing it (`EscapeSelectsBlock`).
+  or a whole table already selected it returns false. Typing with a block selected does
+  nothing (the preset's, `plume-web`).
 - Typing: `" ` (and `“ `) → blockquote besides `> `; `~s~` → strike besides `~~s~~` (no space
   inside the tildes); `[] ` → to-do is TipTap's own rule.
 - `+` menu (`wiki-link-suggestion.ts`, with `createSubPage`): at the block start or after a space,
@@ -473,7 +473,9 @@ dragging blocks with the handle beside another block:
 (`packages/plume-lydie/conformance`) in this editor in a real browser, every extension of this package
 around the preset, and compares document, selection and toolbar with the engine after each step. A
 difference passes only if `e2e/ledger.json` has it with a reason (`accepted`, or `toFix` when one side is to
-change), and an entry that no longer differs fails too. Extensions the app's plugins add (links, mentions,
+change) or `plume-web/e2e/ledger.json` (what prosemirror-view does in any editor), and an entry that no longer
+differs fails too. Compositions left open and autocorrections run in Chromium only, whose input method DevTools
+can drive. Extensions the app's plugins add (links, mentions,
 threads, vim, file drop) are not in it.
 
 `bun test`; `extensions/notion-shortcuts.test.ts` (every Notion key and typing rule; presses keys

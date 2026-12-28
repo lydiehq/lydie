@@ -55,7 +55,9 @@ function named(host: string): string | null {
   return null;
 }
 
-export function addressesIn(text: string): Address[] {
+// Without a scheme, a name with a port is none, as TipTap reads "a.co:" as a scheme it does not know;
+// `ports` takes it all the same.
+export function addressesIn(text: string, ports = false): Address[] {
   const found: Address[] = [];
   FOUND.lastIndex = 0;
   for (let match = FOUND.exec(text); match; match = FOUND.exec(text)) {
@@ -73,6 +75,10 @@ export function addressesIn(text: string): Address[] {
       address = name === host ? trimmed(host + rest) : (name ?? "");
       if (name) href = `https://${address}`;
     }
+    if (href && !ports && host !== undefined && /^:\d/.test(rest)) {
+      FOUND.lastIndex = match.index + address.length;
+      continue;
+    }
     if (!href) {
       // What is after a part that is none may be one.
       const next = /[^\p{L}\p{N}]/u.exec(match[0]);
@@ -83,4 +89,13 @@ export function addressesIn(text: string): Address[] {
     FOUND.lastIndex = match.index + address.length;
   }
   return found;
+}
+
+// The address a typed word is, alone or in one pair of brackets, as TipTap's autolink has it: a word
+// with anything else beside the address, a full stop too, is none.
+export function addressOf(word: string): Address | null {
+  const [address, more] = addressesIn(word);
+  if (!address || more) return null;
+  const around = [word.slice(0, address.from), word.slice(address.to)].join("");
+  return ["", "()", "[]"].includes(around) ? address : null;
 }

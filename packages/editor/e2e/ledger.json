@@ -1,9 +1,13 @@
 {
-  "about": "How Lydie's web editor differs from the engine the phone has, as e2e/recordings.e2e.ts finds it by replaying the recordings: a step that differs and is in neither list fails, and so does one here that no longer differs. `accepted` stays so, for the reason given. `toFix` is a disagreement: the reason names both sides and what is proposed.",
-  "replayed": 159,
+  "about": "How Lydie's web editor differs from the engine the phone has, as e2e/recordings.e2e.ts finds it by replaying the recordings: a step that differs and is in neither list fails, and so does one here that no longer differs. `accepted` stays so, for the reason given. `toFix` is a disagreement: the reason names both sides and what is proposed. What prosemirror-view does in any editor is in packages/plume-web/e2e/ledger.json. `browser`: only there.",
+  "replayed": {
+    "chromium": 176,
+    "webkit": 162
+  },
   "notDriven": [
     {
-      "reason": "Autocorrection: a phone's keyboard replaces a word by itself, away from the caret. No driver can make a desktop browser do it.",
+      "browser": "webkit",
+      "reason": "Only Chromium has an input method a driver can use (DevTools' Input.imeSetComposition); in WebKit the replay makes the events of a composition itself, and cannot replace a word away from the caret.",
       "recordings": [
         "a word corrected after the caret, in an item, with the caret staying in its word",
         "a word corrected after the caret leaves the caret before it",
@@ -15,7 +19,8 @@
       ]
     },
     {
-      "reason": "A composition left open while something else happens: the driver's input method commits at the end of each step. prosemirror-view keeps such a composition itself, and its own tests cover that.",
+      "browser": "webkit",
+      "reason": "Only Chromium has an input method a driver can use (DevTools' Input.imeSetComposition); in WebKit the replay makes the events of a composition itself, and nothing real stays open between two steps.",
       "recordings": [
         "a composition ends where it is when blocks are selected or the caret goes elsewhere",
         "a composition in a callout while someone else writes in it and folds another",
@@ -63,36 +68,10 @@
   ],
   "toFix": [
     {
-      "reason": "Typing with blocks selected. Phone: the text replaces them. Web: nothing happens (BlockSelect). Proposed: the phone does as the web, so that a stray key deletes nothing. The second step is undo, which then has nothing to take back.",
+      "reason": "Return after Escape selected a block. Phone: the caret goes to the end of the block's text. Web: a new line above the block, as the block is selected as a node there. Proposed: the web does as the phone, and as it does itself with several blocks selected.",
+      "browser": "chromium",
       "steps": {
-        "blocks selected by their handles, and typing over them": [1, 2]
-      }
-    },
-    {
-      "reason": "Typing after Escape selected a block. Phone: the text replaces the block. Web: it goes to the block's end (EscapeSelectsBlock). Proposed: one rule for both, the one above.",
-      "steps": {
-        "typing after Escape selected the block": [2]
-      }
-    },
-    {
-      "reason": "A callout closed with the caret in it. Phone: the caret stays, hidden. Web: it goes to the next text outside (callout-view). Proposed: the phone does as the web.",
-      "steps": {
-        "a callout made closed is open in the view while the caret is in it": [9],
-        "a callout made closed: its marker closes it around the caret, Return twice leaves it": [1],
-        "a closed callout shows a fold row, tapping it unfolds, the marker folds again": [1]
-      }
-    },
-    {
-      "reason": "Addresses typed. Web (TipTap's autolink): a.co and me@c.co become links too, and Return ends one as a space does. Phone: only https:// and www. before a space. Proposed: the phone does as the web, as it now does for pasting.",
-      "steps": {
-        "addresses typed, ended by a space or by Return": [2, 4, 5]
-      }
-    },
-    {
-      "reason": "Spaces at the edges of pasted HTML. Phone: the space after a copied phrase stays, one that would begin a line goes. Web: the other way round, so words run together. Proposed: the web does as the phone.",
-      "steps": {
-        "HTML pasted: a Google Docs line into a paragraph, a list after it": [1],
-        "HTML pasted: an image inside a paragraph splits it": [1]
+        "a composition ends where it is when blocks are selected or the caret goes elsewhere": [9]
       }
     }
   ]

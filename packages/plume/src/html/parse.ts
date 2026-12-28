@@ -197,6 +197,8 @@ export function parseHTMLTree(html: string): HTMLElement {
     if (textEnd > at) current().children.push(decodeEntities(html.slice(at, textEnd)));
     if (lt < 0) break;
     if (html.startsWith("<!--", lt)) {
+      // Windows puts line ends after what was copied, which are no space of it.
+      if (html.startsWith("<!--EndFragment-->", lt)) break;
       const end = html.indexOf("-->", lt + 4);
       at = end < 0 ? html.length : end + 3;
       continue;

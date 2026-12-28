@@ -60,8 +60,13 @@ blocks picked by their handles, HTML) are left to the native adapters; the test 
 
 `bun run test:e2e` replays the same recordings in a real browser: typing, keys and composing are
 the browser's own, the rest goes through `test/web.ts`. `BROWSER=webkit` or `firefox` picks the
-engine. Only Chromium has an input method to drive (CDP); elsewhere its events are made around the
-browser's own edits, which is not what a real one does.
+engine. Only Chromium has an input method to drive (CDP's `Input.imeSetComposition`), so only there are
+the recordings run in which a composition stays open over several steps or a keyboard corrects a word;
+elsewhere its events are made around the browser's own edits, which is not what a real one does.
+`e2e/ledger.json` has the steps where prosemirror-view itself does otherwise, with the reason.
+
+HTML is read by `src/clipboard-parser.ts`: prosemirror-model's parser, but for the spaces at the edges,
+which are as `@lydie/plume/html` has them.
 
 ## Demo
 

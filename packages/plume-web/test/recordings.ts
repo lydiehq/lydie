@@ -18,8 +18,9 @@ export type Recorded = {
 
 // The recording's steps as the drivers take them, or null when prosemirror-view has no part in
 // one. A block named by id is found by its place in what the view held before the step. `more`: also
-// whole blocks selected and HTML pasted, for an editor that has its own way of both.
-export function stepsOf(script: Recorded, more = false): Step[] | null {
+// whole blocks selected and HTML pasted, for an editor that has its own way of both. `ime`: also
+// compositions that go on over several steps and autocorrections, for a real input method.
+export function stepsOf(script: Recorded, more = false, ime = false): Step[] | null {
   let held = new Map<string, Json>();
   const order = (blocks: (Json | string)[]) => {
     const list = blocks.map((block) => (typeof block === "string" ? held.get(block)! : block));
@@ -40,10 +41,18 @@ export function stepsOf(script: Recorded, more = false): Step[] | null {
     }
     const step = ((): Step | null => {
       if (recorded.do === "type") return { type: recorded.text as string };
-      // One that goes on over the next steps is an adapter's: prosemirror-view reads it from the DOM.
-      if (recorded.do === "compose" && recorded.open) return null;
+      if (recorded.do === "compose" && recorded.open)
+        return ime ? { composed: recorded.texts as string[], open: true } : null;
       if (recorded.do === "compose" && recorded.texts)
         return { composed: recorded.texts as string[] };
+      if (recorded.do === "replace" && ime) {
+        const { head } = recorded.selection as { head: Json };
+        return {
+          replace: [at(recorded.from as Json), at(recorded.to as Json)],
+          text: recorded.text as string,
+          caret: at(head),
+        };
+      }
       if (recorded.do === "compose") return { compose: recorded.text as string };
       if (recorded.do === "wait") return { wait: recorded.ms as number };
       if (recorded.do === "remote")

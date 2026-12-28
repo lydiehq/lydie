@@ -1,3 +1,4 @@
+import { caretOutOf } from "@lydie/plume";
 import type { BlockDefinition, Preset } from "@lydie/plume";
 import type { Mark, Node as PMNode, Schema } from "prosemirror-model";
 import type {
@@ -57,8 +58,8 @@ function send(
   const node = pos === undefined ? null : view.state.doc.nodeAt(pos);
   const handler = definition.on?.[name];
   if (!handler || pos === undefined || !node) return;
-  if (name !== "toggle" || !closeForCaret(view, pos))
-    handler({ node, pos, payload: undefined })(view.state, view.dispatch, view);
+  if (name === "toggle" && closeForCaret(view, pos)) view.dispatch(caretOutOf(view.state.tr, pos));
+  else handler({ node, pos, payload: undefined })(view.state, view.dispatch, view);
   view.focus();
 }
 

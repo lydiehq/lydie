@@ -6,7 +6,7 @@ import { Selection } from "prosemirror-state";
 import { waitingForComposition } from "../src/plugins";
 import type { Recorded, Run, RunsOf } from "../test/recordings";
 import { driverOf, webDriver } from "../test/web";
-import type { Mounted, Step } from "../test/web";
+import type { At, Mounted, Step } from "../test/web";
 
 // The runs of the recordings this page is asked to open.
 let runsOf: RunsOf;
@@ -32,12 +32,26 @@ const page = {
   },
   // A second apart, so each step is its own undo step.
   tick: () => void (clock += 1000),
-  run: (step: Step) => web!.run(step).then(() => web!.view.focus()),
+  run: (step: Step) => web!.run(step).then(() => web!.view.composing || web!.view.focus()),
   // Whether the editor took the last key; one it left is the browser's.
   handled: () => handled,
   select(json: unknown) {
     const { state } = web!.view;
     web!.view.dispatch(state.tr.setSelection(Selection.fromJSON(state.doc, json as never)));
+  },
+  // Two places as an input method counts them: in the page's text, as the browser copies it.
+  textOffsets(places: At[]): number[] {
+    const { view, posAt } = web!;
+    const selection = getSelection()!;
+    const held = [selection.anchorNode, selection.anchorOffset, selection.focusNode] as const;
+    const { focusOffset } = selection;
+    const offsets = places.map((place) => {
+      const { node, offset } = view.domAtPos(posAt(place));
+      selection.setBaseAndExtent(view.dom, 0, node, offset);
+      return selection.toString().length;
+    });
+    selection.setBaseAndExtent(held[0]!, held[1], held[2]!, focusOffset);
+    return offsets;
   },
   // An input method where no driver has one: its events around the browser's own edits.
   compose(texts: string[]) {

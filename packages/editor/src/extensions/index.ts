@@ -18,7 +18,7 @@ import { Embed } from "./embed";
 import { FootnoteDefinition, FootnoteReference } from "./footnote";
 import { KeyboardShortcuts } from "./keyboard-shortcuts";
 import { MathBlock, MathInline } from "./math";
-import { EscapeSelectsBlock, NotionShortcuts } from "./notion-shortcuts";
+import { NotionShortcuts } from "./notion-shortcuts";
 import { PasteIntoLine } from "./paste-into-line";
 import {
   Plume,
@@ -169,10 +169,11 @@ export function createLydieExtensions(options: LydieExtensionsOptions = {}): Any
       table: { resizable: false, cellMinWidth: MIN_TABLE_COLUMN_WIDTH, View: LydieTableView },
     }),
     Image,
-    // An address pasted over a selection is the preset's (`linkOverSelection`).
-    Link.configure({
+    // Addresses typed and pasted are the preset's (its `autolink` rule, `linkOverSelection`). TipTap's
+    // Link is inclusive only with its own autolink.
+    Link.extend({ inclusive: true }).configure({
       openOnClick: false,
-      autolink: true,
+      autolink: false,
       linkOnPaste: false,
       defaultProtocol: "https",
     }),
@@ -204,7 +205,6 @@ export function createLydieExtensions(options: LydieExtensionsOptions = {}): Any
     Toggle,
     CaretBelow,
     PasteIntoLine,
-    EscapeSelectsBlock,
     BlockSelect,
     PlumeSelectedBlockKeys,
     DragFeedback,

@@ -125,8 +125,7 @@ describe("folds in the view", () => {
   test("nothing typed or deleted reaches what a fold hides when its caret is in there", () => {
     const { session, view, caret } = open("before\n\n> [!note]+ Open\n> inside\n\nafter\n");
     caret(1, 3);
-    const callout = view.blocks[1]!.containers[0]!.key;
-    view.send({ type: "event", key: callout, name: "toggle" });
+    view.send({ type: "command", name: "setFold", args: { pos: 8, open: false } });
     const closed = session.state.doc;
     const row = view.blocks[1]!.key;
     expect(view.selection?.head).toEqual({ block: row, offset: 0 });
@@ -148,7 +147,7 @@ describe("folds in the view", () => {
   test("Backspace with the caret in a fold only selects it, as Backspace after an object does", () => {
     const { session, view, caret } = open("> [!note]+ Open\n> inside\n\nafter\n");
     caret(0, 3);
-    view.send({ type: "event", key: view.blocks[0]!.containers[0]!.key, name: "toggle" });
+    view.send({ type: "command", name: "setFold", args: { pos: 0, open: false } });
     const closed = session.state.doc;
     view.send({ type: "key", key: "Backspace" });
     expect(session.state.doc).toBe(closed);

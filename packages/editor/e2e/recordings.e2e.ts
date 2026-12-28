@@ -4,7 +4,9 @@
 import { expect, test } from "bun:test";
 import { join } from "node:path";
 
-import { replayInBrowser } from "@lydie/plume-web/testing/e2e/replay";
+import viewLedger from "@lydie/plume-web/testing/e2e/ledger.json";
+import { replayInBrowser, stepsKnown } from "@lydie/plume-web/testing/e2e/replay";
+import type { Difference } from "@lydie/plume-web/testing/e2e/replay";
 import { recorded } from "@lydie/plume-web/testing/read-recordings";
 import { stepsOf } from "@lydie/plume-web/testing/recordings";
 import type { Recorded } from "@lydie/plume-web/testing/recordings";
@@ -13,12 +15,20 @@ import type { Outcome } from "@lydie/plume-web/testing/web";
 import ledger from "./ledger.json";
 import { runsOf } from "./runs";
 
-type Difference = { reason: string; steps: Record<string, number[]>; browser?: string };
-const differences = [...ledger.accepted, ...ledger.toFix] as unknown as Difference[];
+const browser = process.env.BROWSER === "webkit" ? "webkit" : "chromium";
+const differences = [
+  ...ledger.accepted,
+  ...ledger.toFix,
+  ...viewLedger.accepted,
+] as unknown as Difference[];
 
 const conformance = (name: string) => join(import.meta.dir, `../../${name}/conformance`);
 const recordings = recorded(conformance("plume-lydie"));
-const notDriven = new Set(ledger.notDriven.flatMap((group) => group.recordings));
+const notDriven = new Set(
+  (ledger.notDriven as { browser?: string; recordings: string[] }[])
+    .filter((group) => !group.browser || group.browser === browser)
+    .flatMap((group) => group.recordings),
+);
 
 // In the words and on the page the web editor has: folds are "open" and "closed", and a page that ends
 // in anything but a line has one after it from the start.
@@ -57,23 +67,22 @@ replayInBrowser({
   runsOf,
   blankSchema: "lydie",
   more: true,
-  known: (name, browser) =>
-    new Set(
-      differences
-        .filter((each) => !each.browser || each.browser === browser)
-        .flatMap(({ steps }) => steps[name] ?? []),
-    ),
+  known: stepsKnown(differences),
   same: inEngineWords,
 });
 
 const names = new Set(recordings.map(({ name }) => name));
 
 test("every recording is replayed, or is in the ledger with the reason it cannot be", () => {
-  const cannot = recordings.filter((script) => !stepsOf(script, true)).map(({ name }) => name);
+  const cannot = recordings
+    .filter((script) => !stepsOf(script, true, browser === "chromium"))
+    .map(({ name }) => name);
   expect(cannot.filter((name) => !notDriven.has(name))).toEqual([]);
   expect([...notDriven].filter((name) => !names.has(name))).toEqual([]);
-  console.log(`${recordings.length - notDriven.size} of ${recordings.length} recordings replayed`);
-  expect(recordings.length - notDriven.size).toBeGreaterThanOrEqual(ledger.replayed);
+  // One that differs in every ProseMirror view says so itself, and is not run (`differs`).
+  const replayed = recordings.filter(({ name, differs }) => !differs && !notDriven.has(name));
+  console.log(`${replayed.length} of ${recordings.length} recordings replayed`);
+  expect(replayed.length).toBeGreaterThanOrEqual(ledger.replayed[browser]);
 });
 
 test("the ledger names no recording that is gone", () => {

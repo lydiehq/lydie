@@ -1,5 +1,5 @@
 import { closeHistory, history } from "prosemirror-history";
-import { Fragment, Mark, Slice } from "prosemirror-model";
+import { Mark, Slice } from "prosemirror-model";
 import type { Node as PMNode, Schema } from "prosemirror-model";
 import {
   AllSelection,
@@ -13,9 +13,10 @@ import type { Command, Transaction } from "prosemirror-state";
 import { canSplit, ReplaceStep, StepMap } from "prosemirror-transform";
 import type { Mappable } from "prosemirror-transform";
 
-import { BlockSelection, typeOverBlocks } from "./block-selection";
+import { BlockSelection, selectsBlocks } from "./block-selection";
 import { topLevelChanges } from "./changes";
 import type { Changes } from "./changes";
+import { caretOutOf } from "./commands/folds";
 import type { DecorationSpec } from "./decorations";
 import type { Definitions } from "./define";
 import { installFastIndex } from "./fast-index";
@@ -24,7 +25,14 @@ import type { FindRequest } from "./find";
 import { Availability, canRun, formatState } from "./format";
 import { CellSelection, overTables } from "./grid";
 import { stateAfter } from "./hypothetical";
-import { firesOnReturn, INPUT_RULE, runInputRules, undoInputRule } from "./input-rules";
+import {
+  firesOnReturn,
+  INPUT_RULE,
+  isPartOfTyping,
+  linkBeforeBreak,
+  runInputRules,
+  undoInputRule,
+} from "./input-rules";
 import type { AppliedRule, InputRule } from "./input-rules";
 import { normalizeKey } from "./keys";
 import { plainText } from "./lines";
@@ -614,7 +622,10 @@ export class Session {
         // A reader's folds are the view's alone.
         if (!this.canEdit && (intent.name === "unfold" || intent.name === "toggle"))
           return this.model.toggleFold(intent.key);
-        if (intent.name === "toggle" && this.model.closeForCaret(intent.key)) return true;
+        if (intent.name === "toggle" && this.model.closeForCaret(intent.key)) {
+          this.apply(caretOutOf(this.state.tr, pos));
+          return true;
+        }
         const handler = this.config.definitions.blocks[node.type.name]?.on?.[intent.name];
         return handler
           ? handler({ node, pos, payload: intent.payload })(this.state, this.apply)
@@ -665,21 +676,33 @@ export class Session {
   private key(name: string): boolean {
     if (normalizeKey(name, false) === "Enter" && this.ruleOnReturn()) return true;
     const command = this.keymap.get(normalizeKey(name, this.config.mac ?? false));
-    return command ? command(this.state, this.apply) : false;
+    if (!command) return false;
+    const before = this.state;
+    let made: Transaction | null = null;
+    const ran = command(before, (tr) => {
+      made = tr;
+      this.apply(tr);
+    });
+    const breaks = /^(Shift-)?Enter$/.test(normalizeKey(name, false));
+    const tr =
+      made && breaks && this.canEdit
+        ? linkBeforeBreak(before, made, this.state, this.config.inputRules ?? [])
+        : null;
+    if (tr) this.apply(tr);
+    return ran;
   }
 
   private edit(intent: EditIntent, carried: Carried | null): boolean {
     const { selection: selected } = this.state;
-    // Whole blocks or cells, and all of the page: no view can change those itself, so what one
+    if (selectsBlocks(selected)) {
+      if (intent.applied) this.resend(intent);
+      return false;
+    }
+    // Whole cells, and all of the page: no view can change those itself, so what one
     // says it did (`applied`) is put back, and the text goes in their place as if it had asked.
-    const whole =
-      selected instanceof BlockSelection ||
-      selected instanceof CellSelection ||
-      selected instanceof AllSelection;
-    if (whole) {
+    if (selected instanceof CellSelection || selected instanceof AllSelection) {
       if (intent.applied) this.resend(intent);
       const tr = this.overWhole(selected, intent.text);
-      if (!tr) return false;
       if (intent.composing) tr.setMeta("composition", ++this.composition);
       this.apply(tr);
       this.composeBefore(intent);
@@ -793,9 +816,8 @@ export class Session {
     return true;
   }
 
-  // What is typed in place of whole blocks, cells or the page.
-  private overWhole(selection: Selection, text: string): Transaction | null {
-    if (selection instanceof BlockSelection) return typeOverBlocks(this.state, text);
+  // What is typed in place of whole cells or the page.
+  private overWhole(selection: Selection, text: string): Transaction {
     const { tr } = this.state;
     if (!text) return tr.deleteSelection();
     // The whole page: what comes in its place starts anew, as after Backspace on it.
@@ -838,6 +860,10 @@ export class Session {
     if (!this.canEdit || !rules?.length || this.composing) return false;
     const tr = runInputRules(this.state, rules);
     if (!tr) return false;
+    if (isPartOfTyping(tr)) {
+      this.apply(tr);
+      return true;
+    }
     // Its own undo step, as TipTap made it: undo right after it leaves the text typed.
     closeHistory(tr);
     const { selection } = this.state;

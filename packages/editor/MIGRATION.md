@@ -19,6 +19,9 @@ from the preset, what stays here and why, and where the two editors differ.
   selects (`extendBlocks`).
 - The line below a container's last block, for arrows and clicks (`lineAt`, `closedEnds`), the
   trailing paragraph, and the caret kept out of a closed toggle.
+- Addresses typed (the preset's `autolink` rule, TipTap's own autolink is off;
+  `src/autolink-parity.test.ts` compares the two).
+- Typing with blocks selected, which does nothing.
 - Markdown's marks and addresses in what is pasted (`markWritten`, `linkOverSelection`), instead of TipTap's
   paste rules and `linkOnPaste`.
 - Plain-text paste, and a heading pasted into a list item's, to-do's, quote's or toggle's line
@@ -46,7 +49,8 @@ Needs the DOM:
 - The arrows into math. The web hides a formula's source until the caret is in it, so the browser
   would skip it; on the phone a formula is an object the caret never enters.
 - Arrows, Home and End from a selected inline node: they set up a move the browser then makes.
-- HTML paste: the browser's parser with the schema's parse rules.
+- HTML paste: the browser's parser with the schema's parse rules; the spaces at the edges are the phone's
+  (`plume-web/src/clipboard-parser.ts`).
 
 Needs something the engine leaves out on purpose:
 
@@ -56,14 +60,8 @@ Needs something the engine leaves out on purpose:
   `prosemirror-tables`, whose `CellSelection` its mouse handling, cell paste and repair of merged
   cells need. The preset's grid (`tables: "grid"`) has the same keys for the phone, tested against
   this schema in plume-web. Two implementations until the web draws tables without that package.
-- Links: autolinking bare domains needs linkifyjs and its list of top-level domains (the preset
-  links what starts with a scheme or `www.`), and `setLink` refuses unsafe schemes.
+- Links: `setLink` refuses unsafe schemes.
 - The `/`, `[[` and `+` menus: TipTap's Suggestion and React.
-
-A choice that differs on purpose:
-
-- Typing with a block selected goes to its end (`EscapeSelectsBlock`), and with several selected
-  does nothing; on the phone it replaces them.
 
 ## Could run on the engine, not moved
 
