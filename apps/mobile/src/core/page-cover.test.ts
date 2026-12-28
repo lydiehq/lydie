@@ -2,13 +2,10 @@ import { expect, test } from "bun:test";
 
 import { COVER_COLORS, COVER_GRADIENTS, coverOf } from "@lydie/contract/screens";
 
-import { buildPageCovers } from "../../scripts/build-page-covers";
 import { drawnCover, placeCover } from "./page-cover";
 import fills from "./page-cover-fills.json";
 
-test("the covers' colours are the web's as they are now", async () => {
-  const hint = "run `bun run build:covers` in apps/mobile";
-  expect(await buildPageCovers(), hint).toEqual(fills);
+test("the covers are those a contract can name", () => {
   expect(COVER_COLORS).toEqual(Object.keys(fills.colors));
   expect(COVER_GRADIENTS).toEqual(Object.keys(fills.gradients));
   // By another implementation: Tailwind's own hex for orange-500, and a gray.

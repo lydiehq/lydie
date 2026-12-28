@@ -38,40 +38,4 @@ export function useHostedBody(documentId: string): Opened {
   return useSyncExternalStore(source.subscribe, source.getSnapshot);
 }
 
-const SYNC_WORDS = {
-  offline: "Offline. Changes are kept on this phone.",
-  "auth-expired": "Sign in again to send your changes. They are kept on this phone.",
-};
-
-// What to say about a page's text, or null when there is nothing to say.
-export function bodyLine(status: HostedBodyStatus): string | null {
-  switch (status.kind) {
-    case "loading":
-      return null;
-    case "offline":
-      return "The text of this page is not on this phone yet. It comes when you are online.";
-    case "gone":
-      return [
-        status.reason === "deleted"
-          ? "This page was deleted."
-          : "You no longer have access to this page.",
-        ...(status.unsent ? ["What you wrote that was not sent is kept under Workspaces."] : []),
-      ].join(" ");
-    case "error":
-      return `The text of this page could not be shown. ${status.message}`;
-    case "read-only":
-      if (status.reason !== "unsupported") {
-        return [
-          status.reason === "access"
-            ? "You can read this page, not edit it."
-            : "This page is in the trash.",
-          ...(status.unsent ? ["What you wrote last was not sent. It is only on this phone."] : []),
-        ].join(" ");
-      }
-      return "This page has something this version of the app cannot edit. Update Lydie, or edit the page on the web.";
-    case "ready":
-      return status.sync === "offline" || status.sync === "auth-expired"
-        ? SYNC_WORDS[status.sync]
-        : null;
-  }
-}
+export { bodyLine } from "@lydie/host";

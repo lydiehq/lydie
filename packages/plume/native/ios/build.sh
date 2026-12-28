@@ -19,18 +19,18 @@ SIM=${SIMULATOR:-booted}
 APP=build/PlumeProof.app
 ID=co.lydie.plume.proof
 rm -rf build && mkdir -p "$APP"
-# Lydie's engine is the phone app's own bundle entry, in both table modes (the conformance
+# Lydie's engine is the apps' own bundle entry, in both table modes (the conformance
 # recordings ask for either). lydie.js is the one the sample and the self-test use:
 # PLUME_TABLES=object draws tables as one read-only object instead of a grid of cells.
 for tables in grid object; do
-  bun build ../../../../apps/mobile/modules/plume/engine.ts --outfile "$APP/lydie-$tables.js" --format iife \
+  bun build ../../../host/src/engine/plume.ts --outfile "$APP/lydie-$tables.js" --format iife \
     --target browser --minify --define "PLUME_TABLES=\"$tables\"" >/dev/null
   bun build ../../../plume-lydie/native/hosted.ts --outfile "$APP/hosted-$tables.js" --format iife \
     --target browser --minify --define "PLUME_TABLES=\"$tables\"" >/dev/null
 done
 cp "$APP/lydie-${PLUME_TABLES:-grid}.js" "$APP/lydie.js"
 # The phone app's engine for hosted pages, whose replicas the self-test has edit one page.
-bun build ../../../../apps/mobile/modules/plume/hosted.ts --outfile "$APP/shared.js" --format iife \
+bun build ../../../host/src/engine/plume-hosted.ts --outfile "$APP/shared.js" --format iife \
   --target browser --minify >/dev/null
 mkdir -p "$APP/conformance"
 cp ../../conformance/*.json ../../../plume-lydie/conformance/*.json "$APP/conformance/"

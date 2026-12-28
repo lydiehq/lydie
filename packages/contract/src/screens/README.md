@@ -46,7 +46,7 @@ when it is pressed, so that Home, search and a collection need not each say what
 who wrote something and when. `pages/move-rule.ts` says when a move is refused and when it asks first; the
 web's sidebar and dialogs ask there too (`confirmMove` in @lydie/plugin-api). `PageReads`
 (`pages/reads.ts`) names what they read; an app answers each name with a query of its store
-(`apps/mobile/src/core/page-reads.ts`). `schema.ts` has the parts of contracts that several have: a
+(`pageReads` in @lydie/store). `schema.ts` has the parts of contracts that several have: a
 toast, a haptic, a question (`confirm`, answered by the action `answer`).
 
 ## What crosses the boundary

@@ -53,6 +53,9 @@ targets/                  the share extension and the widgets, plain Swift (@bac
 plugins/                  Expo config plugins
 ```
 
+What is free of React Native has moved to `@lydie/host`, `@lydie/sync/pages` and `@lydie/store`, with its
+tests; the files of those names here re-export it, for this app until it goes. Change it there.
+
 ## Rules
 
 - Screens are native. The editor's body is the only WebView, and Home never waits for it.
@@ -483,8 +486,8 @@ was not yet written to the database.
 
 ## Covers and local images
 
-- `page-cover-fills.json` is generated from the web's colours and gradients (`bun run build:covers`), as
-  the icon font is from its artwork (`bun run build:icons`). Tests fail until they are run again.
+- `page-cover-fills.json` is generated from the web's colours and gradients (`bun run design` at the root), as
+  the icon font is from its artwork (the same script). Tests fail until they are run again.
 - A cover is `COVER_HEIGHT` tall whatever its state, so the head's height never changes under the text.
 - `useCore().images` (null when hosted) finds and adds the images of the notes on this phone. The
   runtime has the same files as its `blob`.

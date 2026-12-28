@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { decodeToNative, decodeToWeb, encodeMessage, externalUrl } from "./protocol";
+import { decodeToNative, decodeToWeb, encodeMessage } from "./protocol";
 import type { ToNativeMessage, ToWebMessage } from "./protocol";
 
 const insets = { top: 0, right: 0, bottom: 34, left: 0 };
@@ -99,17 +99,5 @@ describe("protocol", () => {
     );
     expect(decoded.ok).toBe(false);
     expect(JSON.stringify(decoded)).not.toContain("secret");
-  });
-
-  test("only web, mail and phone links leave the app", () => {
-    const of = (href: string) => externalUrl({ kind: "href", href });
-    expect(of("https://example.com/a")).toBe("https://example.com/a");
-    expect(of("mailto:a@example.com")).toBe("mailto:a@example.com");
-    for (const href of ["javascript:alert(1)", "file:///etc/passwd", "Note.md", "app-settings:"]) {
-      expect(of(href)).toBeNull();
-    }
-    expect(externalUrl({ kind: "wiki", target: "https://a", heading: null, blockId: null })).toBe(
-      null,
-    );
   });
 });

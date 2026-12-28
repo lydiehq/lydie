@@ -178,6 +178,12 @@ YjsPersistence { load, append, replace, clear, setDirty, dirty }
 createMemoryYjsPersistence(), createIndexedDbYjsPersistence(name), indexedDbYjsDirty(name),
 deleteIndexedDbYjsPersistence(name)
 
+// Page text on a device whose editor is a native view (`@lydie/sync/pages`, src/pages/)
+openHostedBody({ documentId, collab, store, user }): HostedBody   // status, attach(replica), flush, close.
+  // No view is attached before the text has arrived: an empty one would write over it (body.test.ts)
+createRelay(options): Relay   // the document here ⇄ the replica in the view (`Replica`), as base64 updates
+createPrefetch, createTextIndex, plainText, markOpen, listenToMarks
+
 // Attachments
 createAttachmentSync({ api, store, blob, put?, fetch? }).{ progress, run(), downloadUrl(id), download(id) }
   // run() → { uploaded, waiting, failed, rejected }: bytes the server refuses, or storage does three

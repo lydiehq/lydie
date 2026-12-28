@@ -152,10 +152,4 @@ export const decodeToWeb = (data: unknown): Decoded<ToWebMessage> => decode(toWe
 export const decodeToNative = (data: unknown): Decoded<ToNativeMessage> =>
   decode(toNativeSchema, data);
 
-// The address of a link that may be handed to the system (`Linking.openURL`), or null. Documents
-// hold links from anywhere, so only these schemes leave the app.
-export function externalUrl(link: EditorLink): string | null {
-  if (link.kind !== "href") return null;
-  const href = link.href.trim();
-  return /^(?:https?:\/\/|mailto:|tel:)/i.test(href) ? href : null;
-}
+export { externalUrl } from "@lydie/host/editor/link";

@@ -262,8 +262,9 @@ jobs:
         run: bun run test:e2e:threads
       - name: Plume's bundles
         if: ${{ !cancelled() }}
-        working-directory: apps/mobile
-        run: bun run build:plume
+        run: |
+          bun --filter=@lydie/host run build:plume
+          bun --filter=@lydie/mobile run build:plume
 
   corpus:
     name: Obsidian's help vault

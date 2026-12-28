@@ -54,6 +54,7 @@
     "check:generated": "bun --filter=@lydie/sdk run generate:check && bun run screens --check",
     "screens": "bun scripts/screens/generate.ts",
     "screens:fuzz": "bun scripts/screens/fuzz/index.ts",
+    "design": "bun scripts/design/index.ts",
     "screens:swift": "bun scripts/screens/swift-check.ts",
     "seed": "bun scripts/seed/index.ts",
     "seed:demo": "bun scripts/seed/demo-folder.ts",

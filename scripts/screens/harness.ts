@@ -49,10 +49,9 @@ import type {
   Writer,
 } from "@lydie/contract/screens";
 import { coreHandlers, createRuntime } from "@lydie/runtime";
-import { assignedTo, liveDefinition, queries, saidTo } from "@lydie/store";
+import { assignedTo, liveDefinition, pageReads, queries, saidTo } from "@lydie/store";
 import { openNodeStore } from "@lydie/store/node";
 
-import { pageReads } from "../../apps/mobile/src/core/page-reads.ts";
 import { openAccountScreen } from "./account-harness.ts";
 import { WORKSPACE } from "./written.ts";
 

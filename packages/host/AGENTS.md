@@ -18,6 +18,25 @@ in tests only. `scripts/check-boundaries.ts` is authoritative and runs in CI.
   page) is a function here with a test, which the app calls. It is not left to a view.
 - Files are written by the names the released apps use: databases, keychain items, layouts. Do not rename them.
 
+## Public API
+
+`src/index.ts` exports all of it; what an app has to call, and when:
+
+| When                                | Call                                                                                     |
+| ----------------------------------- | ---------------------------------------------------------------------------------------- |
+| Start                               | `createCoreHost`, `createCaptures`, `createNotificationTaps`, `createPassages`           |
+| A workspace opens                   | `onRefusal(hosted.status, …)`, `createVisits(core)`; `createCaptures` hears of it itself |
+| The app leaves, and comes back      | `leaveForeground`; `hosted.resume()` and `captures.foreground()`                         |
+| A page shows                        | `visits.shown(id)`, `prefetchInside(core, id)`, `openText(hosted, id)`                   |
+| It slides away, is covered, is gone | `text.leaves("slides" \| "covered" \| "removed")`                                        |
+| Signing out, and in as someone else | `signOutHere`, `accountChanged`                                                          |
+
+- `@lydie/host/editor`: what the tools around the text offer, where a link leads (`whereLinkGoes`), comments
+  as decorations. `/editor/plume-session`: a folder page's Markdown and the engine's document (loads the parser).
+- `@lydie/host/engine/plume`, `/engine/plume-hosted`: the entries of the two engine scripts (`bun run build:plume`).
+- `@lydie/host/testing`: a phone for tests (keychain, databases, a network to cut) and the native view's side.
+
 ## Tests
 
-`bun --filter=@lydie/host run test`, on the store's Node driver.
+`bun --filter=@lydie/host run test`, on the store's Node driver. `test:live` needs a hosted server.
+`test/capture-kill.test.ts` kills a real process between saving a shared item and removing it.
