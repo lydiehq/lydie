@@ -2,6 +2,7 @@ import type { CommonPowerSyncDatabase, LockContext } from "@powersync/common";
 
 import { ensureDerivedIn, internalNames, readMeta } from "./derived.ts";
 import type { StoreMeta } from "./derived.ts";
+import { repairRelationLinks } from "./repair-links.ts";
 import type { StoreMode } from "./schema.ts";
 
 // Versioned migrations for the local database. PowerSync owns the views over its JSON tables and
@@ -191,6 +192,13 @@ export const MIGRATIONS: readonly Migration[] = [
     // `favorites` is a PowerSync table (no SQL); bumped for the same reason as 10.
     name: "favorites: a person's favorite documents",
     async up() {},
+  },
+  {
+    version: 14,
+    name: "links: those of relations say what the rows say",
+    async up(tx, { mode }) {
+      if (mode === "local") await repairRelationLinks(tx);
+    },
   },
 ];
 

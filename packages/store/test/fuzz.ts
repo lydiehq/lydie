@@ -60,6 +60,7 @@ async function work(worker: number): Promise<Stats> {
   while (performance.now() < end) {
     const number = stats.cases++;
     const at = mixSeed(mixSeed(Number(values.seed), worker), number);
+    console.log(at);
     const setting = { mode: at & 1 ? "hosted" : "local", seed: seeds[(at >> 1) & 1]! } as const;
     const check = checks[number % checks.length]!;
     const { actions, failure } = await randomCase(check, setting, at, Number(values.length));
@@ -99,9 +100,17 @@ const workers = Array.from({ length: Number(values.workers) }, async (_, worker)
     [process.execPath, import.meta.path, ...flags, "--worker", String(worker)],
     { stdout: "pipe", stderr: "inherit" },
   );
-  const text = await new Response(child.stdout).text();
-  if (await child.exited) throw new Error(`Worker ${worker} of seed ${values.seed} died`);
-  const stats = JSON.parse(text) as Stats;
+  // The case each worker is at, then what it found. One that is long over its time is in a loop.
+  let last = "";
+  let text = "";
+  const late = setTimeout(() => child.kill(), (Number(values.minutes) + 2) * 60_000);
+  for await (const chunk of child.stdout.pipeThrough(new TextDecoderStream())) {
+    text = (text + chunk).slice(-100_000);
+    last = /(\d+)\n[^\n]*$/.exec(text)?.[1] ?? last;
+  }
+  clearTimeout(late);
+  if (await child.exited) throw new Error(`Worker ${worker} stopped at the case of seed ${last}`);
+  const stats = JSON.parse(text.trimEnd().split("\n").at(-1)!) as Stats;
   total.cases += stats.cases;
   total.actions += stats.actions;
   for (const [kind, count] of Object.entries(stats.failures))
@@ -110,4 +119,5 @@ const workers = Array.from({ length: Number(values.workers) }, async (_, worker)
 await Promise.all(workers);
 console.log(`seed ${values.seed}: ${total.cases} cases, ${total.actions} actions`);
 for (const [kind, count] of Object.entries(total.failures)) console.log(`${count} × ${kind}`);
-process.exit(Object.keys(total.failures).length ? 1 : 0);
+if (!total.cases) console.log("nothing was run");
+process.exit(Object.keys(total.failures).length || !total.cases ? 1 : 0);

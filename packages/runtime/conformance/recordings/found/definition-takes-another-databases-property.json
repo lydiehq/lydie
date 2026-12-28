@@ -1,3 +1,0 @@
-{"name":"definition-takes-another-databases-property","about":"database.setDefinition with a property id of another database is meant to be refused (`belongs to another database`), but the check only sees this database's rows: the store fails on the duplicate id with an error of its own.","mode":"local","seed":"workspace","steps":[
-{"do":"execute","operation":"database.setDefinition","input":{"id":"00000000-0000-7000-8000-000000000259","definition":{"config":{"rows":"records"},"properties":[{"id":"00000000-0000-7000-8000-000000000100","name":"Name","type":"title","key":"name"}],"views":[]}},"expect":{"error":{"code":"thrown"}}}
-]}

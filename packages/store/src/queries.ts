@@ -617,7 +617,7 @@ export function search(
          JOIN doc_props d ON d.parent_id = p.database_id
          WHERE p.type = 'uniqueId' AND p.deleted_at IS NULL AND p.workspace_id = ?
            AND lower(json_extract(p.config, '$.prefix')) = ? AND d.deleted_at IS NULL
-           AND (d.props ->> ('$."' || replace(replace(p.key, '"', ''), '\\', '') || '"')) = ?
+           AND (d.props ->> ('$.' || json_quote(p.key))) = ?
          UNION ALL ${fts})
        GROUP BY id`
     : fts;

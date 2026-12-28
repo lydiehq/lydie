@@ -130,7 +130,15 @@ export const docDelete = defineOperation({
   summary: "Delete a document",
   description:
     "Soft-deletes a document and its subtree. Restore it with doc.restore. Deleting a deleted document is a no-op.",
-  input: z.object({ id: Uuid }),
+  input: z.object({
+    id: Uuid,
+    backUnder: Uuid.optional().describe(
+      "The parent, in the trash too, that doc.restore took it out from under: it goes back " +
+        "there. Recorded by undo, as are the next two.",
+    ),
+    backAt: SortKey.optional().describe("The sort key it had there."),
+    backTogether: z.boolean().optional().describe("Whether the two were trashed together."),
+  }),
   output: z.object({ id: Uuid, deletedAt: Timestamp, deletedIds: z.array(Uuid) }),
   scopes: ["docs:write"],
   destructive: true,

@@ -15,15 +15,21 @@ them there and on SQLite (`packages/store/src/conformance.test.ts`).
 - `recordings/refusals/`: one per operation, with what it refuses and in which words.
 - `recordings/stories/`: what takes several operations: order among siblings, subtrees in the trash,
   relations, automations, links through a rename, sessions.
-- `recordings/found/`: what the fuzzer found that is **not** as it should be, each with an `about`. They hold
-  what the core does today. Fixing one changes its recording. A port plays them too, or leaves them
-  out and says so.
+- `recordings/found/`: what the fuzzer found that is **not** as it should be, each with an `about`, until it is
+  fixed. They hold what the core does today. There are none now.
 - `seeds/`: the workspaces they start from, every row given.
 
-`operations.ts`, `refusals.ts`, `stories.ts` and `findings.ts` are the scripts. `bun run conformance`
+`operations.ts`, `refusals.ts`, `stories.ts`, `regressions.ts` and `findings.ts` are the scripts. A step of
+`regressions.ts` has a `must`: what is right, written by hand from what the operation is for (a row, a refusal,
+"the workspace is as it was after that step"). Recording stops where the core does something else. A bug
+that is fixed goes there from `findings.ts`. `bun run conformance`
 records them again, and a change that is meant shows in the diff. Never edit a recording by hand. The tests
 fail when a recording is not what the scripts give, when an operation has no recording that succeeds, and
 when a refusal in the source is in none of them (`OUT_OF_REACH` lists those no workspace can lead to).
+
+A recording is a specification. Before recording again, see which differ and why; a changed expectation is
+reviewed apart from the code that needs it, and says why the old one was wrong. Never record everything again to make
+code pass. (The repository's AGENTS.md, "Checks".)
 
 ## A recording
 
@@ -88,8 +94,7 @@ for (const [name, recording] of readRecordings()) {
 }
 ```
 
-`packages/store/test/conformance-host.ts` is one over SQLite. Four recordings in `found/` it is known not to
-match (`DIFFERS` in the test). It also checks what the store keeps beside
+`packages/store/test/conformance-host.ts` is one over SQLite. It also checks what the store keeps beside
 its rows (search index, derived tables), which no recording can know.
 
 ## Another core
@@ -142,6 +147,6 @@ bug that looks the same is passed over as well.
 Both stores run the same handlers, so the first check says nothing about those. The recordings do, and the
 undo check in part. A core in another language is fuzzed against this one with `runBoth`, whose sides may
 each bring a core of their own (`Side.core`). The gate does that with its planted bugs: the recordings
-find all 26, and 2,500 random cases find 22. What they miss needs several rare things in a row (an option
+find every one, and some thousand random cases find most. What those miss needs several rare things in a row (an option
 renamed that a filter names, then undone; saves spread over more than ten minutes), so write a story for
 such a thing and do not count on the fuzzer.

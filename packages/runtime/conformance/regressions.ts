@@ -1,0 +1,814 @@
+// What was once wrong, held to what is right. `must` is written by hand from what an operation is
+// for and is checked when the recording is made, so that a recording never just says what the core
+// happens to do.
+import { mintedId } from "./recording.ts";
+import type { Action, Row, Table } from "./recording.ts";
+import type { SeedIds } from "./seeds.ts";
+import type { Script } from "./stories.ts";
+
+export type Must = {
+  error?: { code: string; message?: string };
+  output?: unknown;
+  // Rows after the step by table and id, as far as given; null: there is no such row.
+  rows?: Partial<Record<Table, Record<string, Row | null>>>;
+  // People see the workspace as it was after that step (-1: as it started).
+  like?: number;
+};
+export type Checked = Action & { must?: Must };
+export type Regression = Omit<Script, "steps"> & { about: string; steps: Checked[] };
+
+const run = (operation: string, input: unknown, must?: Must): Checked => ({
+  do: "execute",
+  operation,
+  input,
+  ...(must ? { must } : {}),
+});
+
+const undo = (must?: Must): Checked => ({ do: "undo", ...(must ? { must } : {}) });
+const redo = (must?: Must): Checked => ({ do: "redo", ...(must ? { must } : {}) });
+
+// The nth id the core mints in a recording.
+const MINTED = (n: number) => mintedId(n);
+const NEW = (n: number) => `00000000-0000-7000-c000-${String(n).padStart(12, "0")}`;
+
+export function regressions(s: SeedIds): Regression[] {
+  return [
+    {
+      name: "purge: a page with an attachment, and the attachment with it",
+      about: "A page in the trash is deleted for good together with the attachments it holds.",
+      steps: [
+        run("doc.delete", { id: s.atlas }),
+        run(
+          "doc.purge",
+          { id: s.atlas },
+          { rows: { documents: { [s.atlas]: null }, attachments: { [s.picture]: null } } },
+        ),
+        run("trash.empty", { workspaceId: "ws1" }),
+      ],
+    },
+    {
+      name: "unique ids: a key with a quote and a backslash",
+      about:
+        "A new row gets a number no other row has, whatever characters the property's key has.",
+      steps: [
+        run("database.updateProperty", { id: s.number, key: 'q"\\q' }),
+        run(
+          "database.createRow",
+          { databaseId: s.db, id: NEW(1) },
+          { rows: { documents: { [NEW(1)]: { properties: { 'q"\\q': 6 } } } } },
+        ),
+        run(
+          "database.query",
+          {
+            databaseId: s.db,
+            today: "2027-01-05",
+            view: {
+              config: { filter: { type: "condition", propertyId: s.number, op: "eq", value: 6 } },
+            },
+          },
+          { output: { total: 1 } },
+        ),
+        run("doc.search", { workspaceId: "ws1", query: "TSK-6", limit: 50 }),
+      ],
+    },
+    {
+      name: "unique ids: rows with one number get their own",
+      about:
+        "The repair of what SQLite once did (src/repair-unique-ids.ts): of the rows with one " +
+        "number the oldest keeps it and the others get the next free ones.",
+      mode: "hosted",
+      steps: [
+        run("database.updateProperty", { id: s.number, key: 'q"q' }),
+        run("database.setValues", {
+          databaseId: s.db,
+          rowIds: [s.review, s.plain],
+          set: { [s.number]: 1 },
+        }),
+        run(
+          "database.setValues",
+          {
+            databaseId: s.db,
+            exact: true,
+            updates: [
+              { rowId: s.review, set: { [s.number]: 6 }, unset: [] },
+              { rowId: s.plain, set: { [s.number]: 7 }, unset: [] },
+            ],
+          },
+          {
+            rows: {
+              documents: {
+                [s.write]: { properties: { 'q"q': 1 } },
+                [s.review]: { properties: { 'q"q': 6 } },
+                [s.plain]: { properties: { 'q"q': 7 } },
+              },
+            },
+          },
+        ),
+      ],
+    },
+    {
+      name: "order: views and properties of which two have one sort key",
+      about:
+        "Something put right after or before one of two that share a sort key goes past both of " +
+        "them, as with pages.",
+      steps: [
+        run("database.createView", {
+          databaseId: s.clientsDb,
+          id: NEW(1),
+          name: "Second",
+          type: "list",
+          sortKey: "a0",
+        }),
+        run(
+          "database.duplicateView",
+          { id: s.clientsView, newId: NEW(2) },
+          { rows: { views: { [NEW(2)]: { sortKey: "a1" } } } },
+        ),
+        run("database.addProperty", {
+          databaseId: s.clientsDb,
+          id: NEW(3),
+          name: "Same key",
+          type: "text",
+          sortKey: "a1",
+        }),
+        run(
+          "database.moveProperty",
+          { id: s.reverse, afterId: s.active },
+          { rows: { properties: { [s.reverse]: { sortKey: "a2" } } } },
+        ),
+        run(
+          "database.moveProperty",
+          { id: s.reverse, beforeId: NEW(3) },
+          { rows: { properties: { [s.reverse]: { sortKey: "a0V" } } } },
+        ),
+      ],
+    },
+    {
+      name: "ids: a property or view of another database is not taken",
+      about:
+        "An id that another database's property or view has is refused, with a code of its own, and " +
+        "nothing changes.",
+      steps: [
+        ...[
+          { properties: [{ id: s.active, name: "Name", type: "title", key: "name" }], views: [] },
+          {
+            properties: [{ id: NEW(1), name: "Name", type: "title", key: "name" }],
+            views: [{ id: s.board, name: "Board", type: "board", config: {} }],
+          },
+        ].map((parts, i) =>
+          run(
+            "database.setDefinition",
+            { id: s.sheet, definition: { config: { rows: "records" }, ...parts } },
+            {
+              error: {
+                code: "invalid_input",
+                message: `${i ? s.board : s.active} belongs to another database`,
+              },
+              like: -1,
+            },
+          ),
+        ),
+        run(
+          "database.create",
+          { workspaceId: "ws1", title: "Copy", titlePropertyId: s.title },
+          { error: { code: "conflict" }, like: -1 },
+        ),
+        run(
+          "database.create",
+          { workspaceId: "ws1", title: "Copy", viewId: s.goneView },
+          { error: { code: "conflict" }, like: -1 },
+        ),
+        run(
+          "database.addProperty",
+          {
+            databaseId: s.db,
+            name: "Pair",
+            type: "relation",
+            config: {
+              relation: { databaseId: s.clientsDb, twoWay: true, reversePropertyId: s.active },
+            },
+          },
+          { error: { code: "conflict" }, like: -1 },
+        ),
+      ],
+    },
+    {
+      name: "links: caught by a rename, let go by its undo",
+      about:
+        "A page renamed to a title that links wait for gets those links. Undoing the rename gives " +
+        "them back: they wait again, and links the page had before stay.",
+      steps: [
+        run(
+          "doc.rename",
+          { id: s.twinA, title: "Missing" },
+          { rows: { documents: { [s.twinA]: { title: "Missing" } } } },
+        ),
+        run(
+          "doc.outgoingLinks",
+          { id: s.atlas },
+          { output: { links: [{ targetRef: "Roadmap" }, { target: { id: s.twinA } }] } },
+        ),
+        undo({ like: -1 }),
+        run(
+          "doc.outgoingLinks",
+          { id: s.atlas },
+          { output: { links: [{ targetRef: "Roadmap" }, { targetRef: "Missing", target: null }] } },
+        ),
+        redo({ like: 0 }),
+        undo({ like: -1 }),
+        run("doc.rename", { id: s.twinB, title: "Missing" }),
+        run(
+          "doc.outgoingLinks",
+          { id: s.atlas },
+          { output: { links: [{ targetRef: "Roadmap" }, { target: { id: s.twinB } }] } },
+        ),
+      ],
+    },
+    {
+      name: "links: kept through a rename, and through the undo of a later edit",
+      about:
+        "A link leads to the page it led to, also after the text was edited away and put back, " +
+        "whatever that page is called by then.",
+      steps: [
+        run("doc.rename", { id: s.atlas, title: "Map" }),
+        run("doc.updateBody", { id: s.notes, markdown: "plain" }),
+        undo({ like: 0 }),
+        run(
+          "doc.outgoingLinks",
+          { id: s.notes },
+          { output: { links: [{ targetRef: "Atlas", target: { id: s.atlas } }] } },
+        ),
+        redo({ like: 1 }),
+        run("doc.setProperties", { id: s.journal, unset: ["about"] }),
+        undo({ like: 4 }),
+        run("doc.delete", { id: s.atlas }),
+        run("doc.updateBody", { id: s.journal, markdown: "Again [[Atlas#^goals]]." }),
+        run("doc.restore", { id: s.atlas }),
+        run(
+          "doc.outgoingLinks",
+          { id: s.journal },
+          {
+            output: {
+              links: [
+                { sourceProperty: null, target: { id: s.atlas } },
+                { sourceProperty: "about", target: { id: s.atlas } },
+              ],
+            },
+          },
+        ),
+      ],
+    },
+    {
+      name: "links: written while their page was in the trash",
+      about: "A link by title to a page in the trash works once the page is back.",
+      steps: [
+        run("doc.create", { workspaceId: "ws1", id: NEW(1), markdown: "[[Old plans]]" }),
+        run(
+          "doc.outgoingLinks",
+          { id: NEW(1) },
+          { output: { links: [{ targetRef: "Old plans", target: null }] } },
+        ),
+        run("doc.restore", { id: s.old }),
+        run(
+          "doc.outgoingLinks",
+          { id: NEW(1) },
+          { output: { links: [{ targetRef: "Old plans", target: { id: s.old } }] } },
+        ),
+      ],
+    },
+    {
+      name: "links: of a relation follow its key",
+      about: "A relation's links say the key its values are under now.",
+      steps: [
+        run("database.updateProperty", { id: s.reverse, key: "Jobs" }),
+        run(
+          "doc.outgoingLinks",
+          { id: s.acme },
+          { output: { links: [{ sourceProperty: "Jobs", target: { id: s.write } }] } },
+        ),
+        undo({ like: -1 }),
+        redo({ like: 0 }),
+      ],
+    },
+    {
+      name: "links: of a relation last as long as it is one",
+      about:
+        "A value is a link while its property is a relation of the collection the page is in: not " +
+        "for a page moved out, a deleted property or a collection made a page, and again once it " +
+        "is back.",
+      steps: [
+        run("doc.move", { id: s.acme, parentId: null }),
+        run("doc.outgoingLinks", { id: s.acme }, { output: { links: [] } }),
+        undo({ like: -1 }),
+        run("database.deleteProperty", { id: s.reverse }),
+        run("doc.outgoingLinks", { id: s.acme }, { output: { links: [] } }),
+        undo({ like: -1 }),
+        run("database.delete", { id: s.clientsDb }),
+        run("doc.outgoingLinks", { id: s.acme }, { output: { links: [] } }),
+        undo({ like: -1 }),
+        run(
+          "doc.outgoingLinks",
+          { id: s.acme },
+          { output: { links: [{ sourceProperty: "Tasks", target: { id: s.write } }] } },
+        ),
+        run("doc.delete", { id: s.clientsDb }),
+        run(
+          "doc.restore",
+          { id: s.acme },
+          { rows: { documents: { [s.acme]: { parentId: null } } } },
+        ),
+        run("doc.outgoingLinks", { id: s.acme }, { output: { links: [] } }),
+      ],
+    },
+    {
+      name: "links: to a row deleted and restored in one step",
+      about:
+        "A relation names its page by id, in the trash as well, so that the link works once the page " +
+        "is back.",
+      steps: [
+        run("database.writeRows", {
+          databaseId: s.db,
+          rows: [
+            { id: s.write, delete: true },
+            { id: s.plain, values: { Client: [s.acme] } },
+          ],
+        }),
+        undo({ like: -1 }),
+        run(
+          "doc.outgoingLinks",
+          { id: s.acme },
+          { output: { links: [{ sourceProperty: "Tasks", target: { id: s.write } }] } },
+        ),
+        redo({ like: 0 }),
+      ],
+    },
+    {
+      name: "undo: a definition puts back every property as it was",
+      about:
+        "Undoing database.setDefinition brings back names, keys, types, settings and order exactly, " +
+        "also of properties that no longer pass its checks and of those that were in the trash.",
+      steps: [
+        run("database.changePropertyType", { id: s.labels, type: "createdTime" }),
+        run("database.changePropertyType", { id: s.status, type: "files" }),
+        run("database.deleteProperty", { id: s.due }),
+        run("database.setDefinition", {
+          id: s.db,
+          definition: {
+            config: {},
+            properties: [
+              { id: s.due, name: "Deadline", type: "date", key: "When" },
+              { id: s.title, name: "Name", type: "title", key: "name" },
+            ],
+            views: [],
+          },
+        }),
+        undo({
+          like: 2,
+          rows: {
+            properties: {
+              [s.labels]: { key: "Labels", type: "createdTime" },
+              [s.due]: { name: "Due", key: "Due" },
+            },
+          },
+        }),
+        redo({ like: 3 }),
+        undo({ like: 2 }),
+        undo({ like: 1 }),
+      ],
+    },
+    {
+      name: "undo: settings with an automation that no longer fits",
+      about:
+        "An automation watches a property that has become a computed one. Changes to other settings " +
+        "can still be undone, and the automation stays as it is.",
+      steps: [
+        run("database.update", {
+          id: s.db,
+          automations: [
+            {
+              id: NEW(1),
+              name: "Rule",
+              trigger: { type: "valueChanged", propertyId: s.due },
+              actions: [{ type: "setValues", values: {} }],
+            },
+          ],
+        }),
+        run("database.changePropertyType", { id: s.due, type: "createdTime" }),
+        run("database.update", { id: s.db, templateIds: [] }),
+        undo({ like: 1 }),
+        redo({ like: 2 }),
+      ],
+    },
+    {
+      name: "undo: a type change that gave the property another key",
+      about: "Undoing it brings the type and the key back together.",
+      steps: [
+        run("database.addProperty", {
+          databaseId: s.db,
+          id: NEW(1),
+          name: "Client",
+          type: "formula",
+          config: { expression: "1" },
+        }),
+        run(
+          "database.changePropertyType",
+          { id: NEW(1), type: "url" },
+          { rows: { properties: { [NEW(1)]: { key: "Client 2" } } } },
+        ),
+        undo({ like: 0, rows: { properties: { [NEW(1)]: { key: "Client", type: "formula" } } } }),
+        redo({ like: 1 }),
+      ],
+    },
+    {
+      name: "redo: deleting the only option of a status",
+      about: "A status property left without options stays without them.",
+      steps: [
+        run("database.addProperty", {
+          databaseId: s.db,
+          id: NEW(1),
+          name: "State",
+          type: "status",
+          config: { options: [{ id: NEW(2), name: "blue", color: "blue" }] },
+        }),
+        run(
+          "database.deleteOption",
+          { propertyId: NEW(1), optionId: NEW(2) },
+          { rows: { properties: { [NEW(1)]: { config: { options: [] } } } } },
+        ),
+        undo({ like: 0 }),
+        redo({ like: 1, rows: { properties: { [NEW(1)]: { config: { options: [] } } } } }),
+      ],
+    },
+    {
+      name: "options: renamed to one an automation already sets",
+      about: "The automation then names that option once, as pages do.",
+      steps: [
+        run("database.addProperty", {
+          databaseId: s.db,
+          id: NEW(1),
+          name: "Kinds",
+          type: "multiSelect",
+          config: { options: [{ id: NEW(2), name: "old" }] },
+        }),
+        run("database.update", {
+          id: s.db,
+          automations: [
+            {
+              id: NEW(3),
+              name: "Rule",
+              trigger: { type: "pageAdded" },
+              actions: [{ type: "setValues", values: { [NEW(1)]: ["new", "old", "other"] } }],
+            },
+          ],
+        }),
+        run(
+          "database.updateOption",
+          { propertyId: NEW(1), optionId: NEW(2), name: "new" },
+          {
+            rows: {
+              databases: {
+                [s.db]: {
+                  config: {
+                    automations: [{ actions: [{ values: { [NEW(1)]: ["new", "other"] } }] }],
+                  },
+                },
+              },
+            },
+          },
+        ),
+        undo({ like: 1 }),
+        redo({ like: 2 }),
+      ],
+    },
+    {
+      name: "undo: values of a relation to a collection that is a page again",
+      about: "Undoing a change to them works, on both sides, and so does doing it again.",
+      steps: [
+        run("database.delete", { id: s.clientsDb }),
+        run("database.createRow", {
+          databaseId: s.db,
+          id: NEW(1),
+          values: { [s.client]: [s.acme] },
+        }),
+        undo({
+          like: 0,
+          rows: { documents: { [s.acme]: { properties: { Active: true, Tasks: [s.write] } } } },
+        }),
+        redo({ like: 1 }),
+        run("database.deleteProperty", { id: s.reverse }),
+        undo({ like: 1 }),
+      ],
+    },
+    {
+      name: "undo: what was changed on a collection in the trash",
+      about:
+        "What can be changed while a page is in the trash can be undone there: a collection made a " +
+        "page, its options, and a favorite.",
+      steps: [
+        run("doc.delete", { id: s.db }),
+        run("database.delete", { id: s.db }),
+        undo({ rows: { databases: { [s.db]: { deletedAt: null } } } }),
+        run("database.moveOption", { propertyId: s.labels, optionId: s.red, index: 1 }),
+        undo({
+          rows: {
+            properties: { [s.labels]: { config: { options: [{ id: s.red }, { id: s.blue }] } } },
+          },
+        }),
+        run("doc.delete", { id: s.journal }),
+        run("favorite.remove", { documentId: s.journal }),
+        undo({}),
+        run("doc.restore", { id: s.journal }),
+        run("doc.restore", { id: s.db }, { like: -1 }),
+      ],
+    },
+    {
+      name: "undo: a unique id made another type, and its numbers",
+      about:
+        "Every row has the number it had: none is numbered anew, and a row without one stays " +
+        "without. `convert: false` leaves values as they are for every type.",
+      steps: [
+        run("doc.setProperties", { id: s.plain, unset: ["ID"] }),
+        run("database.changePropertyType", { id: s.number, type: "updatedBy" }),
+        undo({
+          like: 0,
+          rows: {
+            documents: {
+              [s.write]: { properties: { ID: 1 } },
+              [s.plain]: { properties: { ID: null } },
+              [s.template]: { properties: { ID: 5 } },
+            },
+          },
+        }),
+        redo({ like: 1 }),
+        undo({ like: 0 }),
+        run("database.changePropertyType", { id: s.number, type: "text" }),
+        undo({ like: 0 }),
+        run("database.changePropertyType", { id: s.estimate, type: "uniqueId" }),
+        undo({ like: 0 }),
+        redo({ like: 7 }),
+      ],
+    },
+    {
+      name: "undo: a value that was null",
+      about: "It is null again, and not a property that is not there.",
+      steps: [
+        run("doc.setProperties", { id: s.plain, set: { Labels: null, Client: null } }),
+        run("database.setValues", {
+          databaseId: s.db,
+          rowIds: [s.plain],
+          set: { [s.labels]: ["red"], [s.client]: [s.acme] },
+        }),
+        undo({ like: 0 }),
+        redo({ like: 1 }),
+        undo({ like: 0 }),
+      ],
+    },
+    {
+      name: "undo: a page restored without its parent goes back under it",
+      about:
+        "A page whose parent is in the trash is restored to the top level. Undone, it is in the " +
+        "trash where it was, and comes back with its parent.",
+      steps: [
+        run("doc.delete", { id: s.clientsDb }),
+        run(
+          "doc.restore",
+          { id: s.acme },
+          { rows: { documents: { [s.acme]: { parentId: null, deletedAt: null } } } },
+        ),
+        undo({ like: 0, rows: { documents: { [s.acme]: { parentId: s.clientsDb } } } }),
+        redo({ like: 1 }),
+        undo({ like: 0 }),
+        run("doc.restore", { id: s.clientsDb }, { like: -1 }),
+      ],
+    },
+    {
+      name: "trash: a page goes back only from where restoring it put it",
+      about:
+        "`backUnder` is refused for a page that is under another one by now, for a parent that is not in " +
+        "the trash, and for one below the page itself.",
+      steps: [
+        run("doc.move", { id: s.atlas, parentId: null }),
+        run("doc.delete", { id: s.notes }),
+        ...(
+          [
+            [s.twinA, s.journal, "conflict"],
+            [s.atlas, s.notes, "invalid_input"],
+            [s.write, s.notes, "conflict"],
+          ] as const
+        ).map(([id, parentId, code]) =>
+          run(
+            "doc.delete",
+            { id, backUnder: parentId, backAt: "a0", backTogether: true },
+            { error: { code }, like: 1 },
+          ),
+        ),
+      ],
+    },
+    {
+      name: "relations: a two-way one aimed at another collection",
+      about:
+        "It gets its other side in the new collection. The property that was its other side stays, " +
+        "one-way. Undo brings the old pair back and leaves nothing behind.",
+      steps: [
+        run(
+          "database.updateProperty",
+          {
+            id: s.reverse,
+            config: {
+              relation: { databaseId: s.sheet, twoWay: true, reversePropertyId: s.client },
+            },
+          },
+          {
+            rows: {
+              properties: {
+                [s.reverse]: {
+                  config: { relation: { databaseId: s.sheet, reversePropertyId: MINTED(4) } },
+                },
+                [MINTED(4)]: {
+                  databaseId: s.sheet,
+                  name: "Clients",
+                  config: {
+                    relation: {
+                      databaseId: s.clientsDb,
+                      twoWay: true,
+                      reversePropertyId: s.reverse,
+                    },
+                  },
+                },
+                [s.client]: { config: { relation: { twoWay: false, reversePropertyId: null } } },
+              },
+            },
+          },
+        ),
+        undo({ like: -1 }),
+        redo({ like: 0 }),
+        run("database.updateProperty", {
+          id: s.reverse,
+          config: { relation: { databaseId: s.clientsDb } },
+        }),
+        undo({ like: 0 }),
+      ],
+    },
+    {
+      name: "values: one property set and unset in one call",
+      about: "It is unset, on both ends of a relation, and gets no new option.",
+      steps: [
+        run(
+          "database.setValues",
+          {
+            databaseId: s.clientsDb,
+            rowIds: [s.acme],
+            set: { [s.reverse]: [s.plain] },
+            unset: [s.reverse],
+          },
+          {
+            rows: {
+              documents: {
+                [s.acme]: { properties: { Tasks: null } },
+                [s.write]: { properties: { Client: null } },
+                [s.plain]: { properties: { Client: null } },
+              },
+            },
+          },
+        ),
+        undo({ like: -1 }),
+        run(
+          "database.setValues",
+          {
+            databaseId: s.db,
+            rowIds: [s.write],
+            set: { [s.labels]: ["brand new"] },
+            unset: [s.labels],
+          },
+          {
+            rows: {
+              documents: { [s.write]: { properties: { Labels: null } } },
+              properties: { [s.labels]: { config: { options: [{}, {}] } } },
+            },
+          },
+        ),
+      ],
+    },
+    {
+      name: "filters: a checkbox is never empty",
+      about: "One that nobody has touched is off, as the app shows it, and not without a value.",
+      steps: (
+        [
+          ["isEmpty", undefined, 0],
+          ["isNotEmpty", undefined, 2],
+          ["eq", false, 1],
+          ["eq", true, 1],
+        ] as const
+      ).map(([op, value, total]) =>
+        run(
+          "database.query",
+          {
+            databaseId: s.clientsDb,
+            today: "2027-01-05",
+            view: {
+              config: { filter: { type: "condition", propertyId: s.active, op, value } },
+            },
+          },
+          { output: { total } },
+        ),
+      ),
+    },
+    {
+      name: "filters: a number that contains digits",
+      about: "A number is looked through as it is written.",
+      steps: [
+        run("database.setValues", {
+          databaseId: s.db,
+          updates: [
+            { rowId: s.write, set: { [s.estimate]: 13.5 } },
+            { rowId: s.plain, set: { [s.estimate]: 1e21 } },
+          ],
+        }),
+        ...(
+          [
+            ["contains", 3, 1],
+            ["contains", "3.5", 1],
+            ["contains", "e+21", 1],
+            ["startsWith", 1, 2],
+            ["endsWith", 5, 1],
+            ["notContains", 3, 2],
+          ] as const
+        ).map(([op, value, total]) =>
+          run(
+            "database.query",
+            {
+              databaseId: s.db,
+              today: "2027-01-05",
+              view: {
+                config: { filter: { type: "condition", propertyId: s.estimate, op, value } },
+              },
+            },
+            { output: { total } },
+          ),
+        ),
+      ],
+    },
+    {
+      name: "groups: of numbers however large, and of what is not a date",
+      about:
+        "A group of a number is called what the number is written as. A value that is no date is in " +
+        "the group without one.",
+      steps: [
+        run("database.setValues", {
+          databaseId: s.db,
+          rowIds: [s.plain],
+          set: { [s.estimate]: 1e21 },
+        }),
+        run(
+          "database.query",
+          {
+            databaseId: s.db,
+            today: "2027-01-05",
+            view: { config: { groupBy: { propertyId: s.estimate } } },
+          },
+          { output: { groups: [{ key: "3" }, { key: "1e+21" }, { key: null }] } },
+        ),
+        run("database.changePropertyType", { id: s.active, type: "date", convert: false }),
+        run(
+          "database.query",
+          {
+            databaseId: s.clientsDb,
+            today: "2027-01-05",
+            view: { config: { groupBy: { propertyId: s.active } } },
+          },
+          { output: { groups: [{ key: null, count: 2 }] } },
+        ),
+      ],
+    },
+    {
+      name: "clock: an export and a filter say the runtime's day",
+      about:
+        "The export is named after the day of the Clock port, and a query without `today` filters by it.",
+      steps: [
+        run(
+          "workspace.export",
+          { workspaceId: "ws1" },
+          { output: { filename: "Studio 2027-01-05.zip" } },
+        ),
+        { do: "wait", ms: 27 * 86_400_000 },
+        run(
+          "database.query",
+          {
+            databaseId: s.db,
+            view: {
+              config: {
+                filter: {
+                  type: "condition",
+                  propertyId: s.due,
+                  op: "eq",
+                  value: { relative: "today" },
+                },
+              },
+            },
+          },
+          { output: { total: 1 } },
+        ),
+      ],
+    },
+  ];
+}

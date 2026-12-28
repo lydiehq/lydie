@@ -141,6 +141,11 @@ export type LinksRead = {
   blockBacklinks?(targetId: string, blockId: string): Promise<Backlink[]>;
   // Outgoing links of a document.
   from?(sourceId: string): Promise<LinkRow[]>;
+  // `from` for several documents, in one read.
+  fromMany?(sourceIds: readonly string[]): Promise<LinkRow[]>;
+  // Documents, trashed ones too, with a link that has no target and this key (LinkRow.targetKey).
+  // Without it, undoing a rename leaves the links it caught.
+  danglingFrom?(workspaceId: string, key: string): Promise<string[]>;
   // The same with each target resolved to a live document, in one read (doc.outgoingLinks).
   outgoing?(sourceId: string): Promise<OutgoingLink[]>;
   // Links from live documents that resolve to nothing or to a trashed document.

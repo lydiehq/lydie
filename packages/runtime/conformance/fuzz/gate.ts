@@ -158,5 +158,5 @@ if (import.meta.main) {
     `${found.length} planted: ${by("recordings")} found by the recordings, ` +
       `${by("fuzzer")} by the fuzzer, ${by("undo")} by undoing alone`,
   );
-  process.exit(found.every((f) => f.recordings) ? 0 : 1);
+  process.exit(found.length && found.every((f) => f.recordings) ? 0 : 1);
 }

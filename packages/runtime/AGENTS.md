@@ -474,6 +474,27 @@ hosted core (which runs these handlers).
   replays it, and the server redacts before it writes its own log. Test: `secrets.test.ts`. `doc.updateBody` with a whole large body journals the edit it
   amounts to, plus `expectedVersion` (LYD-244).
 
+## What undo carries
+
+Undo runs inverses as ordinary operations, which are uploaded: what one needs has to be in its input, where a
+server that does not know the field leaves it out.
+
+- `exact` (`database.update`, `updateProperty`, `changePropertyType`, `setValues`) and `restore`
+  (`database.setDefinition`) put earlier settings back without checking or completing them, also on a
+  collection that is a page again or in the trash (`anyDatabase`). A key in use is still refused.
+- `linkTargets` (`doc.updateBody`, `doc.setProperties`, a row of `setValues.updates`): where links in the text
+  that comes back lead, when a title no longer says so. `links` (`doc.rename`): which links the title
+  lets go and catches. `backUnder` (`doc.delete`): the parent in the trash a restored page came from.
+- `convert: false` on `changePropertyType` keeps every value, so nothing is numbered.
+
+## Links of relations (`relation-links.ts`)
+
+A relation's value is a link while its property is a relation of the collection the page is in. A handler that
+changes that calls `watchRelations` before and what it returns after; `doc.move` and `doc.restore` call
+`relinkMoved`. The undo fuzzer checks after every step that the two agree. `links.fromMany` and
+`links.danglingFrom` are optional ports: without the first a schema change reads the links of each row on its own,
+without the second a rename's undo leaves the links it caught and `doc.restore` wakes none.
+
 ## Schema rewrites (LYD-246)
 
 - Some database changes rewrite every row: option rename or delete, key change, type change, and the

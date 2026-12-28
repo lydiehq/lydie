@@ -88,6 +88,67 @@ describe("migrations", () => {
     expect((await snapshots.list(alpha.id, 10)).map((v) => v.kind)).toEqual(["auto"]);
   });
 
+  it("make the links of relations what the rows say (version 14)", async () => {
+    const path = tempPath();
+    const store = await open(path);
+    const { ops } = createRuntime({ ...store.ports, actor: { type: "user", id: "u1" } });
+    const [people, tasks] = [
+      await ops.database.create({ workspaceId: "ws1", title: "People" }),
+      await ops.database.create({ workspaceId: "ws1", title: "Tasks" }),
+    ];
+    const owner = await ops.database.addProperty({
+      databaseId: tasks.database.id,
+      name: "Owner",
+      type: "relation",
+      key: 'the "owner"',
+      config: { relation: { databaseId: people.database.id } },
+    });
+    const ada = await ops.database.createRow({ databaseId: people.database.id, title: "Ada" });
+    const rows = [];
+    for (const title of ["Renamed", "Nowhere", "Lost", "Right"])
+      rows.push(
+        await ops.database.createRow({
+          databaseId: tasks.database.id,
+          title,
+          values: { [owner.id]: [ada.id] },
+        }),
+      );
+    const out = await ops.doc.create({
+      workspaceId: "ws1",
+      title: "Moved out",
+      properties: { 'the "owner"': [ada.id] },
+      markdown: "[[Ada]]",
+    });
+    const links = () =>
+      store.db.getAll<{ id: string }>(
+        `SELECT source_id, source_property, target_id, target_ref, target_key, kind, syntax, workspace_id
+         FROM links ORDER BY source_id, source_property`,
+      );
+    const right = await links();
+    const [renamed, nowhere, lost] = rows.map((row) => row.id);
+    // As the versions before it left them.
+    await store.db.execute("UPDATE links SET source_property = 'old' WHERE source_id = ?", [
+      renamed,
+    ]);
+    await store.db.execute("UPDATE links SET target_id = NULL WHERE source_id = ?", [nowhere]);
+    await store.db.execute("DELETE FROM links WHERE source_id = ?", [lost]);
+    await store.db.execute(
+      `INSERT INTO links (id, workspace_id, source_id, target_id, target_ref, target_key, kind, syntax, source_property)
+       SELECT 'stale', workspace_id, ?, target_id, target_ref, target_key, kind, syntax, source_property
+       FROM links WHERE source_id = ?`,
+      [out.id, rows[3]!.id],
+    );
+    expect(await links()).not.toEqual(right);
+
+    await store.db.execute("UPDATE lydie_meta SET value = '13' WHERE key = 'schema_version'");
+    expect(await migrate(store.db)).toEqual({ from: 13, to: SCHEMA_VERSION });
+    expect(await links()).toEqual(right);
+    const ids = await store.db.getAll("SELECT id FROM links ORDER BY id");
+    await store.db.execute("UPDATE lydie_meta SET value = '13' WHERE key = 'schema_version'");
+    await migrate(store.db);
+    expect(await store.db.getAll("SELECT id FROM links ORDER BY id")).toEqual(ids);
+  });
+
   it("are a no-op on an up-to-date database", async () => {
     const path = tempPath();
     const store = await open(path);

@@ -35,6 +35,7 @@ import {
   Uuid,
   WorkspaceId,
 } from "../entities.ts";
+import { LinkTargets } from "./doc.ts";
 
 // Databases (see database/entities.ts). Schema and view changes emit `database.changed`, which the
 // file bridge uses to rewrite the `.base` file; row values are document properties and emit
@@ -45,6 +46,13 @@ const placement = {
   beforeId: Uuid.optional().describe("Place directly before this sibling."),
   sortKey: SortKey.optional().describe("Explicit fractional key (recorded so replays converge)."),
 };
+
+// Settings that were valid once may not be now (a property they name is gone or has another type), and
+// checking or completing them again would refuse the undo or put something else back.
+const exact = z
+  .boolean()
+  .optional()
+  .describe("Put the settings back as given, without checking or completing them. Undo uses it.");
 
 const write = {
   scopes: ["docs:write"] as const,
@@ -121,6 +129,7 @@ export const databaseUpdate = defineOperation({
       .nullable()
       .optional()
       .describe("The collection's automations, all of them (null: none)."),
+    exact,
   }),
   output: Database,
   ...write,
@@ -170,7 +179,20 @@ export const databaseSetDefinition = defineOperation({
     "with a known id are updated, new ones created, live ones missing from it deleted. Row " +
     "values are not touched, except by a relation it adds or makes two-way (as " +
     "database.addProperty).",
-  input: z.object({ id: Uuid, definition: DefinitionInput }),
+  input: z.object({
+    id: Uuid,
+    definition: DefinitionInput,
+    restore: z
+      .object({
+        sortKeys: z.record(Uuid, SortKey),
+        trashed: DefinitionInput.pick({ properties: true, views: true }),
+      })
+      .optional()
+      .describe(
+        "The definition is an earlier one: put it back as given, without checking or completing " +
+          "it, with the sort keys its parts had and what was in the trash. Undo uses it.",
+      ),
+  }),
   output: DatabaseDefinition,
   ...write,
   emits: ["database.changed", "doc.propertiesChanged"],
@@ -313,6 +335,7 @@ export const databaseUpdateProperty = defineOperation({
     id: Uuid,
     key: PropertyKeyName.optional(),
     config: PropertyConfigInput.optional(),
+    exact,
   }),
   output: DatabaseProperty,
   ...write,
@@ -335,6 +358,8 @@ export const databaseChangePropertyType = defineOperation({
     type: PropertyType,
     config: PropertyConfigInput.optional(),
     convert: z.boolean().default(true),
+    exact,
+    key: PropertyKeyName.optional().describe("With exact: the key it had."),
   }),
   output: z.object({ property: DatabaseProperty, converted: z.number().int().min(0) }),
   ...write,
@@ -618,6 +643,7 @@ const RowUpdate = z.object({
   rowId: Uuid,
   set: RowValues.default({}),
   unset: z.array(Uuid).default([]),
+  linkTargets: LinkTargets.optional(),
 });
 
 export const databaseSetValues = defineOperation({

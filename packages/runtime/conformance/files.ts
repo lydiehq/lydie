@@ -14,6 +14,7 @@ export function readRecordings(): Map<string, Recording> {
     const text = readFileSync(join(recordingsDir, file), "utf8");
     out.set(file.replace(/\.json$/, "").replaceAll("\\", "/"), JSON.parse(text) as Recording);
   }
+  if (!out.size) throw new Error(`No recordings in ${recordingsDir}`);
   return out;
 }
 

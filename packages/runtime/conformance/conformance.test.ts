@@ -81,11 +81,10 @@ const bare = (message: string) => message.replace(/^Automation "[^"]*": /, "");
 const OUT_OF_REACH: Record<string, string> = {
   "attachments.ts invalid_input ^Empty attachment$": "addAttachment, before it runs an operation",
   "database/automations.ts invalid_input ^At most [^]* automations$": "the schema's limit is first",
-  "handlers/database.ts invalid_input ^[^]* belongs to another database$":
-    "asked of the database's own rows only, so it is never true",
   "handlers/doc.ts internal ^[^]* is not supported by this backend$": "both stores have every port",
   "handlers/history.ts internal ^Empty history id$": "an invariant",
   'handlers/template.ts not_found ^There is no template "[^]*"$': "the schema lists the templates",
+  "runtime.ts internal ^[^]* emitted undeclared event [^]*$": "an invariant",
   "runtime.ts internal ^[^]* is not composite and cannot run [^]*$": "an invariant",
   "runtime.ts internal ^[^]* is not composite and cannot run actions$": "an invariant",
   "runtime.ts internal ^[^]* returned invalid output$": "an invariant",

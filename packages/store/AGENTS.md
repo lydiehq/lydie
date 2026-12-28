@@ -248,6 +248,9 @@ versions); the derived objects are created only when missing or from another ver
 The first release (2.0.0-alpha.1) wrote version 10. Migrations 3, 5, 7 and 8 only reshaped data
 from before it and are empty steps now; a database without `schema_version` reads as version 0.
 
+Version 14 changes data: it makes the links of relations in a local workspace what the rows say
+(`repair-links.ts`). A cloud workspace's links are the server's to repair.
+
 Rules for migration authors (`src/migrations.ts`):
 
 1. Append a `Migration` with the next `version` (1, 2, 3, …). Never edit, reorder or remove a released

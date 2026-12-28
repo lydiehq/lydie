@@ -176,12 +176,6 @@ function comparable({ operation }: Call, output: unknown): unknown {
       return { backlinks: (value as { backlinks: unknown[] }).backlinks.sort(byJson) };
     case "doc.unresolvedLinks":
       return { links: (value as { links: unknown[] }).links.sort(byJson) };
-    // The file is named after the day by the system's clock.
-    case "workspace.export": {
-      const { url, filename, ...rest } = value as { url: string; filename: string };
-      const undated = (text: string) => text.replace(/\d{4}-\d{2}-\d{2}/, "<today>");
-      return { ...rest, url: undated(url), filename: undated(filename) };
-    }
     default:
       return value;
   }

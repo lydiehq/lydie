@@ -1,3 +1,6 @@
+import { isUuid } from "@lydie/contract";
+
+import { linkKey } from "../../src/text.ts";
 import type { Host, OpenHost } from "../host.ts";
 import { load } from "../host.ts";
 import { createPlayer } from "../play.ts";
@@ -83,8 +86,8 @@ export async function runUndone(
 ): Promise<Run> {
   const player = await start(side, setting);
   const actions: Action[] = [];
-  let before = visible(await player.state());
   let world = await player.state();
+  let before = world;
   for (let step = 0; ; step++) {
     const action = source(world, step);
     if (!action) return { actions, failure: null };
@@ -97,30 +100,87 @@ export async function runUndone(
     await player.step(action);
     const stack = "as" in action ? action.as?.stack : undefined;
     world = await player.state();
-    const after = visible(world);
+    const stray = strayRelationLinks(world);
+    if (stray)
+      return {
+        actions,
+        failure: {
+          kind: "broken",
+          step,
+          operation: nameOf(action),
+          what: `relation links: ${stray}`,
+        },
+      };
+    const after = world;
+    const healing = lookedUpAgain(before, after);
     if (!player.runtime.history.canUndo(stack)) {
       before = after;
       continue;
     }
     for (const kind of ["undo", "redo"] as const) {
       const { error } = await player.step({ do: kind, ...(stack ? { stack } : {}) });
-      const now = visible(await player.state());
+      const now = visible(await player.state(), healing);
       const what = error
         ? `${kind} refused: ${error.message ?? error.code}`
-        : firstDifference(kind === "undo" ? before : after, now);
+        : firstDifference(visible(kind === "undo" ? before : after, healing), now);
       if (!what) continue;
       const failure = { kind, step, operation: nameOf(action), what };
       if (!isKnown(failure)) return { actions, failure };
       break;
     }
     world = await player.state();
-    before = visible(world);
+    before = world;
   }
+}
+
+// A relation's value and its links say the same: one that differs, in words.
+function strayRelationLinks(state: Required<State>): string | null {
+  const pages = new Map(state.documents.map((d) => [d.id, d]));
+  const databases = new Set(state.databases.filter((d) => !d.deletedAt).map((d) => d.id));
+  const relations = new Map<unknown, string[]>();
+  for (const p of state.properties)
+    if (p.type === "relation" && !p.deletedAt && databases.has(p.databaseId))
+      relations.set(p.databaseId, [...(relations.get(p.databaseId) ?? []), p.key as string]);
+  const want = new Set<string>();
+  for (const row of state.documents)
+    for (const key of relations.get(row.parentId) ?? [])
+      for (const id of [(row.properties as Row)[key]].flat())
+        if (isUuid(id)) want.add([row.id, key, id, pages.has(id) ? id : null].join(" "));
+  const got = new Set(
+    state.links
+      .filter((link) => link.sourceProperty && isUuid(link.targetRef))
+      .map((l) => [l.sourceId, l.sourceProperty, l.targetRef, l.targetId ?? null].join(" ")),
+  );
+  const missing = [...want].find((link) => !got.has(link));
+  const extra = [...got].find((link) => !want.has(link));
+  return missing ? `lacks ${missing}` : extra ? `has ${extra}` : null;
+}
+
+const linkOf = (link: Row) => [link.sourceId, link.sourceProperty, link.targetRef].join(" ");
+
+// Links any save of their page looks up again, whatever else it changes, and undoing it leaves
+// where they lead now: those to a page in the trash or to none, where a live one has that title,
+// and relative ones, which follow the folder.
+function lookedUpAgain(state: Required<State>, after: Required<State>): Set<string> {
+  const live = state.documents.filter((d) => !d.deletedAt);
+  const ids = new Set(live.map((d) => d.id));
+  const titles = new Set(
+    [...live, ...after.documents.filter((d) => !d.deletedAt)].map((d) => linkKey(String(d.title))),
+  );
+  return new Set(
+    state.links
+      .filter(
+        ({ targetId, targetKey, targetRef }) =>
+          (!ids.has(targetId) && titles.has(targetKey as string)) ||
+          /^\.\.?\//.test(String(targetRef)),
+      )
+      .map(linkOf),
+  );
 }
 
 // What people see. Undoing a creation puts it in the trash, so what is there counts as gone; the
 // times and authors of rows and the ids of links are new each time.
-export function visible(state: Required<State>) {
+export function visible(state: Required<State>, healing: ReadonlySet<string> = new Set()) {
   const live = new Set(state.documents.filter((d) => !d.deletedAt).map((d) => d.id));
   const pick = (row: Row, fields: string[]) =>
     Object.fromEntries(fields.filter((f) => row[f] !== undefined).map((f) => [f, row[f]]));
@@ -144,8 +204,9 @@ export function visible(state: Required<State>) {
   const properties = parts(state.properties);
   const views = parts(state.views);
   const links: Record<string, string[]> = {};
-  for (const { id: _, sourceId, targetId, ...link } of state.links) {
-    if (!live.has(sourceId)) continue;
+  for (const row of state.links) {
+    const { id: _, sourceId, targetId, ...link } = row;
+    if (!live.has(sourceId) || healing.has(linkOf(row))) continue;
     const target = live.has(targetId) ? targetId : null;
     const rest = Object.entries(link).sort(([a], [b]) => (a < b ? -1 : 1));
     (links[sourceId as string] ??= []).push(JSON.stringify([target, rest]));
@@ -206,8 +267,9 @@ export async function shrink(check: Check, failing: Case, failure: Failure, limi
   let best = { ...failing, actions: failing.actions.slice(0, failure.step + 1) };
   let found = failure;
   let tries = 0;
+  const end = performance.now() + 60_000;
   const attempt = async (actions: Action[]): Promise<boolean> => {
-    if (tries++ >= limit) return false;
+    if (tries++ >= limit || performance.now() > end) return false;
     const { failure: now } = await playCase(check, { ...best, actions });
     if (!now || signature(now) !== wanted) return false;
     best = { ...best, actions: actions.slice(0, now.step + 1) };
@@ -231,7 +293,7 @@ export async function shrink(check: Check, failing: Case, failure: Failure, limi
           break;
         }
       }
-      if (done || tries >= limit) break;
+      if (done || tries >= limit || performance.now() > end) break;
     }
   }
   return { case: best, failure: found };

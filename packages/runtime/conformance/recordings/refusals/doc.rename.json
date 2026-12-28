@@ -7,5 +7,8 @@
 {"do":"execute","operation":"doc.rename","input":{"id":"00000000-0000-7000-8000-000000000018"},"expect":{"error":{"code":"invalid_input"}}},
 {"do":"execute","operation":"doc.rename","input":{"id":"00000000-0000-7000-8000-000000000018","title":null},"expect":{"error":{"code":"invalid_input"}}},
 {"do":"execute","operation":"doc.rename","input":{"id":"00000000-0000-7000-8000-000000000018","title":7},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"doc.rename","input":{"id":"00000000-0000-7000-8000-000000000018","title":"Missing","links":null},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"doc.rename","input":{"id":"00000000-0000-7000-8000-000000000018","title":"Missing","links":7},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"doc.rename","input":{"id":"00000000-0000-7000-8000-000000000018","title":"Missing","links":""},"expect":{"error":{"code":"invalid_input"}}},
 {"do":"execute","operation":"doc.rename","input":{"id":"00000000-0000-7000-8000-ffffffffffff","title":"Missing"},"expect":{"error":{"code":"not_found","message":"Document 00000000-0000-7000-8000-ffffffffffff not found"}}}
 ]}

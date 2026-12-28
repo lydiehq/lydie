@@ -15,5 +15,8 @@
 {"do":"execute","operation":"database.updateProperty","input":{"id":"00000000-0000-7000-8000-000000000130","key":"hours","config":null},"expect":{"error":{"code":"invalid_input"}}},
 {"do":"execute","operation":"database.updateProperty","input":{"id":"00000000-0000-7000-8000-000000000130","key":"hours","config":7},"expect":{"error":{"code":"invalid_input"}}},
 {"do":"execute","operation":"database.updateProperty","input":{"id":"00000000-0000-7000-8000-000000000130","key":"hours","config":""},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"database.updateProperty","input":{"id":"00000000-0000-7000-8000-000000000130","key":"hours","config":{"numberFormat":"commas","decimals":1},"exact":null},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"database.updateProperty","input":{"id":"00000000-0000-7000-8000-000000000130","key":"hours","config":{"numberFormat":"commas","decimals":1},"exact":7},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"database.updateProperty","input":{"id":"00000000-0000-7000-8000-000000000130","key":"hours","config":{"numberFormat":"commas","decimals":1},"exact":""},"expect":{"error":{"code":"invalid_input"}}},
 {"do":"execute","operation":"database.updateProperty","input":{"id":"00000000-0000-7000-8000-ffffffffffff","key":"hours","config":{"numberFormat":"commas","decimals":1}},"expect":{"error":{"code":"not_found","message":"Database property 00000000-0000-7000-8000-ffffffffffff not found"}}}
 ]}

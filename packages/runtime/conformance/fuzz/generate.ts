@@ -43,9 +43,7 @@ const TITLES = [
   "7",
 ];
 const NAMES = ["Status", "Labels", "Due", "Points", "Name", "Client", "New one", "status"];
-// Left out, since the stores are known to differ there (findings.ts, `stores-differ-…`): a double
-// quote in a key, a filter for an empty checkbox, `contains` on a number, and numbers from 1e21.
-const KEYS = ["tags", "status", "Labels", "Estimate", "about", "a.b", "Client"];
+const KEYS = ["tags", "status", "Labels", "Estimate", "about", "a.b", 'q"q', "b\\s", "Client"];
 const WORDS = ["map", "red", "blue", "Done", "high", "x", "[[Atlas]]", "[[Missing]]", "é"];
 const MARKDOWN = [
   "",
@@ -163,7 +161,7 @@ export class ActionSource {
         () => ({
           do: "transaction",
           label: "Together",
-          operations: [this.change(), this.change()].map(({ operation, input }) => ({
+          operations: [this.step(), this.step()].map(({ operation, input }) => ({
             operation,
             input,
           })),
@@ -174,6 +172,15 @@ export class ActionSource {
 
   change() {
     return this.call(this.random.weighted(CHANGES));
+  }
+
+  // Not doc.restoreVersion: it writes a version while the transaction holds SQLite's one writer, and
+  // waits two minutes for itself.
+  private step() {
+    for (;;) {
+      const change = this.change();
+      if (change.operation !== "doc.restoreVersion") return change;
+    }
   }
 
   private query() {
@@ -285,7 +292,7 @@ export class ActionSource {
     if (random.chance(0.07)) return random.pick([null, 7, "text", true, ["a"], ""]);
     switch (property.type) {
       case "number":
-        return random.pick([0, 1, -2, 3.5]);
+        return random.pick([0, 1, -2, 3.5, 1e21]);
       case "uniqueId":
         return random.pick([5, "TSK-9", 12]);
       case "checkbox":
@@ -328,13 +335,7 @@ export class ActionSource {
     const condition = (): Json => {
       const p = random.pick(properties);
       const ops = ["eq", "neq", "contains", "gt", "lte", "isEmpty", "isNotEmpty", "in"];
-      const op = random.pick(
-        p.type === "checkbox"
-          ? ops.filter((o) => !o.startsWith("is"))
-          : p.type === "number" || p.type === "uniqueId"
-            ? ops.filter((o) => o !== "contains")
-            : ops,
-      );
+      const op = random.pick(ops);
       const held = this.world.documents.flatMap((d) =>
         d.parentId === databaseId ? [(d.properties as Json)[p.key as string] ?? []].flat() : [],
       );
@@ -502,6 +503,11 @@ export class ActionSource {
           ...this.placed(childrenOf(parentId)),
         };
       }
+      // `links` and `backUnder` are for undo to write.
+      case "doc.delete":
+        return { id: this.one(this.live("documents")) };
+      case "doc.rename":
+        return { id: this.one(this.live("documents")), title: this.title() };
       case "doc.updateBody":
       case "doc.update": {
         const target = this.one(this.live("documents"));

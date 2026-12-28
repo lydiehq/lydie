@@ -77,7 +77,7 @@ export function assignedTo(workspaceId: string, userId: string): StoreQuery<Assi
           WHERE p.workspace_id = ? AND p.type = 'person' AND p.deleted_at IS NULL
             AND d.deleted_at IS NULL
             AND EXISTS (SELECT 1 FROM json_each(
-                  d.props, '$."' || replace(replace(p.key, '"', ''), '\\', '') || '"') v
+                  d.props, '$.' || json_quote(p.key)) v
                 WHERE v.value = ?)
           ORDER BY d.id, p.id`,
     parameters: [workspaceId, userId],

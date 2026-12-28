@@ -288,6 +288,16 @@ export function createMemoryPorts(): MemoryPorts {
       async from(sourceId) {
         return [...state.links.values()].filter((l) => l.sourceId === sourceId).map(clone);
       },
+      async fromMany(sourceIds) {
+        const wanted = new Set(sourceIds);
+        return [...state.links.values()].filter((l) => wanted.has(l.sourceId)).map(clone);
+      },
+      async danglingFrom(workspaceId, key) {
+        const found = [...state.links.values()].filter(
+          (l) => l.workspaceId === workspaceId && l.targetId === null && l.targetKey === key,
+        );
+        return [...new Set(found.map((l) => l.sourceId))].sort();
+      },
       async unresolved(workspaceId) {
         return [...state.links.values()]
           .filter(

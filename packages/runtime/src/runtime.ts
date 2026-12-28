@@ -77,6 +77,8 @@ type BaseContext = {
 
 export type QueryContext = BaseContext & {
   tx: DbRead;
+  // When it runs, by the runtime's clock. Absent only in a context a backend makes itself.
+  now?: string;
   // What the operation's prepare step returned (`Prepare`), if it has one.
   prepared?: unknown;
   // How far a long query has got (workspace.export), from `ExecuteOptions.onProgress`.
@@ -774,7 +776,13 @@ export function createRuntime<R extends Registry = Operations>(
         parseOutput(
           op,
           await handler(
-            { ...base(actor, options?.sessionId ?? null), tx, ...progress, ...before },
+            {
+              ...base(actor, options?.sessionId ?? null),
+              tx,
+              now: clock.now().toISOString(),
+              ...progress,
+              ...before,
+            },
             input,
           ),
         ),
@@ -808,7 +816,10 @@ export function createRuntime<R extends Registry = Operations>(
           const before = prepared ? { prepared: prepared.value } : {};
           return parseOutput(
             op,
-            await handler({ ...base(f.actor, f.sessionId), tx: f.tx, ...before }, parsed),
+            await handler(
+              { ...base(f.actor, f.sessionId), tx: f.tx, now: f.now, ...before },
+              parsed,
+            ),
           );
         }),
       ),

@@ -521,6 +521,8 @@ export function matchCondition(
   const v = readValue(row, p, ctx);
   const targets = scalarsOf(value).map((s) => resolveScalar(s, ctx));
   const first = targets[0];
+  // A checkbox is on or off, also where nobody has touched it.
+  if (p.type === "checkbox" && (op === "isEmpty" || op === "isNotEmpty")) return op !== "isEmpty";
   if (op === "isEmpty") return empty(v);
   if (op === "isNotEmpty") return !empty(v);
   if (op === "neq") return !matchCondition(row, p, "eq", value, ctx);
@@ -723,7 +725,9 @@ export function groupKeys(row: RowDoc, g: GroupBy, p: PropertyLike, ctx: ViewCon
     ];
     return keys.length > 0 ? keys : [null];
   }
-  if (DATES.has(p.type) && typeof v === "string") return [bucketOf(v, g.dateBucket ?? "month")];
+  // What is not a date is in no period.
+  if (DATES.has(p.type))
+    return [typeof v === "string" ? bucketOf(v, g.dateBucket ?? "month") : null];
   if (typeof v === "number") return [String(v)];
   if (typeof v === "object") return [JSON.stringify(v)];
   return [String(v as string | boolean)];

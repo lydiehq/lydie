@@ -70,8 +70,8 @@ export const mutants: Record<string, Edit> = {
   },
   "links: a renamed page loses the links written before": {
     file: "handlers/doc.ts",
-    find: "if (!d.deletedAt) live.add(d.id);",
-    replace: "if (d.deletedAt) live.add(d.id);",
+    find: "kept: live.has(before) ? before : undefined,",
+    replace: "kept: undefined,",
   },
   "links: of several pages with a title, the last one": {
     file: "links.ts",
@@ -135,5 +135,20 @@ export const mutants: Record<string, Edit> = {
     file: "activity.ts",
     find: "lastAt: at > previous.lastAt ? at : previous.lastAt,",
     replace: "lastAt: previous.lastAt,",
+  },
+  "doc.move: relation links stay with a row moved out": {
+    file: "handlers/doc.ts",
+    find: "if (parentId === doc.parentId || !mayLink(doc.properties)) return;",
+    replace: "return;",
+  },
+  "undo: settings put back are checked again": {
+    file: "handlers/database.ts",
+    find: "const { exact } = input;",
+    replace: "const exact = false;",
+  },
+  "undo: a rename keeps the links it caught": {
+    file: "handlers/doc.ts",
+    find: "input.links ? await releaseLinks(ctx, doc.id, from, input.links.release) : []",
+    replace: "[]",
   },
 };

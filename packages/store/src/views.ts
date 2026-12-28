@@ -47,6 +47,8 @@ import {
 } from "@lydie/runtime";
 import type { PropertyLike, RollupPlan, RowDoc, ViewContext, ViewQuery } from "@lydie/runtime";
 
+import { keyPath } from "./rows.ts";
+
 type Row = Record<string, unknown>;
 export type Read = (sql: string, params: unknown[]) => Promise<Row[]>;
 
@@ -98,20 +100,19 @@ const COLUMNS: Record<string, string> = {
   updatedBy: "d.updated_by",
 };
 
-// JSON path of a frontmatter key (double quotes cannot be expressed in a SQLite JSON path).
-const pathOf = (key: string) => `$."${key.replace(/["\\]/g, "")}"`;
-
 // The scalar value of a property (stored or column), as SQLite reads it.
 function value(p: DatabaseProperty): Frag {
   const column = COLUMNS[p.type];
-  return column ? raw(column) : sql`(d.props ->> ${pathOf(p.key)})`;
+  return column ? raw(column) : sql`(d.props ->> ${keyPath(p.key)})`;
 }
-const items = (p: DatabaseProperty) => sql`json_each(d.props, ${pathOf(p.key)})`;
+const items = (p: DatabaseProperty) => sql`json_each(d.props, ${keyPath(p.key)})`;
 const text = (p: DatabaseProperty, v: Frag = value(p)) => sql`CAST(${v} AS TEXT)`;
-const isTrue = (p: DatabaseProperty) => sql`(json_type(d.props, ${pathOf(p.key)}) IS 'true')`;
+// A number as JavaScript writes it: `->` keeps what JSON.stringify wrote, and CAST does not.
+const digits = (p: DatabaseProperty) => sql`(d.props -> ${keyPath(p.key)})`;
+const isTrue = (p: DatabaseProperty) => sql`(json_type(d.props, ${keyPath(p.key)}) IS 'true')`;
 
 function emptiness(p: DatabaseProperty, v: Frag = value(p)): Frag {
-  if (LIST.has(p.type)) return sql`(NOT EXISTS (SELECT 1 FROM ${items(p)}))`;
+  if (LIST.has(p.type)) return sql`(NOT EXISTS (SELECT 1 FROM ${items(p)} WHERE type <> 'null'))`;
   if (p.type === "checkbox") return raw("0");
   return sql`(${v} IS NULL OR ${v} = '')`;
 }
@@ -146,7 +147,7 @@ const itemKey = (item: string, doc: string) =>
 // earliest/latest.
 function rollupValueSql(plan: RollupPlan): Frag {
   if (plan.source === "none") return raw("NULL");
-  const from = sql`json_each(d.props, ${pathOf(plan.relation.key)}) AS ri
+  const from = sql`json_each(d.props, ${keyPath(plan.relation.key)}) AS ri
     JOIN doc_props r ON r.id = ri.value AND r.deleted_at IS NULL`;
   const agg = (e: Frag) => sql`(SELECT ${e} FROM ${from})`;
   const ratio = (k: Frag) =>
@@ -154,7 +155,7 @@ function rollupValueSql(plan: RollupPlan): Frag {
   const t = plan.target;
   const fn = plan.fn;
   if (plan.source === "count" || !t) return agg(raw("count(*)"));
-  const tp = pathOf(t.key);
+  const tp = keyPath(t.key);
   if (plan.source === "list") {
     const items = sql`json_each(r.props, ${tp})`;
     const n = sql`(SELECT count(*) FROM ${items} WHERE type <> 'null')`;
@@ -378,7 +379,7 @@ function condition(
         targets.map((x) => sql`${n(x)}`),
         ", ",
       )}))`;
-    return raw("0");
+    return sql`(${numeric} AND ${textCondition(digits(p), op, targets)})`;
   }
   return textCondition(text(p), op, targets);
 }
@@ -493,7 +494,7 @@ function grouping(g: GroupBy, p: DatabaseProperty, alias: string, rollup?: Rollu
   if (rollup) {
     key = rollupGroupKey(rollup);
   } else if (LIST.has(p.type)) {
-    joinFrag = sql`LEFT JOIN json_each(d.props, ${pathOf(p.key)}) AS ${raw(alias)}`;
+    joinFrag = sql`LEFT JOIN json_each(d.props, ${keyPath(p.key)}) AS ${raw(alias)}`;
     key = raw(`CAST(${alias}.value AS TEXT)`);
   } else if (p.type === "checkbox") {
     key = sql`(CASE WHEN ${isTrue(p)} THEN 'true' ELSE 'false' END)`;
@@ -506,6 +507,9 @@ function grouping(g: GroupBy, p: DatabaseProperty, alias: string, rollup?: Rollu
         : bucket === "week"
           ? sql`date(${day}, '-6 days', 'weekday 1')`
           : sql`substr(${day}, 1, ${bucket === "year" ? 4 : 7})`;
+  } else if (p.type === "number" || p.type === "uniqueId") {
+    key = sql`(CASE WHEN typeof(${value(p)}) IN ('integer', 'real') THEN ${digits(p)}
+      ELSE NULLIF(${text(p)}, '') END)`;
   } else {
     key = sql`NULLIF(${text(p)}, '')`;
   }
@@ -581,7 +585,7 @@ function summaryParts(p: PropertyLike, i: number): SummaryParts {
       text: v,
     };
   }
-  const path = pathOf(p.key);
+  const path = keyPath(p.key);
   const n = raw(String(i));
   const real = sql`CAST(${v} AS REAL)`;
   const tail = sql`instr(substr(${v}, 11), '/')`;

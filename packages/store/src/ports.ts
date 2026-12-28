@@ -59,6 +59,7 @@ import {
   documentColumns,
   FAVORITE_COLUMNS,
   HISTORY_COLUMNS,
+  keyPath,
   PROPERTY_COLUMNS,
   THREAD_COLUMNS,
   toActivity,
@@ -465,6 +466,23 @@ function linksRead(tx: LockContext): LinksRead {
         sourceId,
       ]);
       return rows.map(toLinkRow);
+    },
+    async fromMany(sourceIds) {
+      if (sourceIds.length === 0) return [];
+      const rows = await tx.getAll<Row>(
+        `SELECT ${LINK_COLUMNS} FROM links
+         WHERE source_id IN (SELECT value FROM json_each(?)) ORDER BY id`,
+        [json(sourceIds)],
+      );
+      return rows.map(toLinkRow);
+    },
+    async danglingFrom(workspaceId, key) {
+      const rows = await tx.getAll<{ source_id: string }>(
+        `SELECT DISTINCT source_id FROM links
+         WHERE workspace_id = ? AND target_id IS NULL AND target_key = ? ORDER BY source_id`,
+        [workspaceId, key],
+      );
+      return rows.map((row) => row.source_id);
     },
     outgoing: (sourceId) => run(outgoingLinks(sourceId)),
     unresolved: (workspaceId) => run(unresolvedLinks(workspaceId)),
@@ -922,7 +940,7 @@ function databases(tx: LockContext): DatabasesRead & DatabasesWrite {
     },
     updateView: (id, patch) => patchRow(tx, "database_views", VIEW_PATCH, id, patch),
     async nextUniqueId(databaseId, key) {
-      const path = `$."${key.replace(/["\\]/g, "")}"`;
+      const path = keyPath(key);
       const row = await tx.getOptional<Row>(
         `SELECT coalesce(max(props ->> ?), 0) + 1 AS n FROM doc_props
          WHERE parent_id = ? AND json_type(props, ?) = 'integer'`,
