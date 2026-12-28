@@ -138,6 +138,7 @@ describe("openWebStore", () => {
 const noop = {
   name: "one",
   sql: "SELECT 1 AS one",
+  tables: [],
   parameters: [],
   map: (row: Record<string, unknown>) => row,
   key: () => "1",

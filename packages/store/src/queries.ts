@@ -69,8 +69,9 @@ export type StoreQuery<T> = {
   readonly map: (row: Record<string, unknown>) => T;
   // Identity of a result row, so watched queries keep unchanged rows as the same object.
   readonly key: (row: T) => string;
-  // Tables whose changes re-run the query, when SQLite cannot tell (full-text search).
-  readonly tables?: readonly string[];
+  // Every table whose changes re-run the query, by its schema name. A table missing here leaves the
+  // query stale. Tables that triggers write report no changes: name the ones they are derived from.
+  readonly tables: readonly string[];
   // When only `guard.tables` changed, a live query reads this first and re-runs only if its value
   // moved: per-document and per-parent change counters (doc_versions, doc_parent_versions), so
   // typing in one note does not re-run every open query that reads `documents`.
@@ -182,6 +183,7 @@ export function listTree(workspaceId: string, options: TreeOptions = {}): StoreQ
     parameters: treeParameters(workspaceId, options),
     map: toTreeEntry,
     key: (e) => e.id,
+    tables: ["documents"],
     // With `expanded`, every row is a child of the root or of an expanded document.
     ...(options.expanded
       ? {
@@ -232,6 +234,7 @@ export function children(
     ],
     map: toChildEntry,
     key: (e) => e.id,
+    tables: ["documents"],
     // The children, and theirs (childCount).
     guard: parentVersions(
       "parent_id = coalesce(?, '') OR parent_id IN (SELECT id FROM documents WHERE parent_id IS ?)",
@@ -254,6 +257,7 @@ export function getDoc(
     parameters: [id],
     map: toDocWithBody,
     key: (r) => r.document.id,
+    tables: withBody ? ["documents", "document_bodies"] : ["documents"],
     guard: docGuard(id, withBody),
     // The body by its version (a hash of the Markdown), not by serialising the whole text.
     content: (r) => `${JSON.stringify(r.document)}\u0000${r.body?.version ?? ""}`,
@@ -279,7 +283,6 @@ export function recent(
     parameters: [workspaceId, options.limit ?? 20],
     map: toDocument,
     key: (d) => d.id,
-    // doc_props is written by triggers, which report no changes of their own.
     tables: ["documents"],
   };
 }
@@ -311,8 +314,7 @@ export function pagesWithValue(
     parameters: [workspaceId, key, value, value, key],
     map: toDocument,
     key: (d) => d.id,
-    // doc_props is written by triggers, which report no changes of their own.
-    tables: ["documents"],
+    tables: ["documents", "databases", "database_properties"],
   };
 }
 
@@ -343,6 +345,7 @@ export function backlinks(id: string): StoreQuery<Backlink> {
     parameters: [id],
     map: toBacklink,
     key: backlinkKey,
+    tables: ["links", "documents"],
     guard: linkedVersions("source_id", id),
   };
 }
@@ -357,6 +360,7 @@ export function blockBacklinks(id: string, blockId: string): StoreQuery<Backlink
     parameters: [id, blockId],
     map: toBacklink,
     key: backlinkKey,
+    tables: ["links", "documents"],
     guard: linkedVersions("source_id", id),
   };
 }
@@ -381,6 +385,7 @@ export function outgoingLinks(sourceId: string): StoreQuery<OutgoingLink> {
     parameters: [sourceId],
     map: withTargetIcon,
     key: (l) => l.id,
+    tables: ["links", "documents"],
     guard: linkedVersions("target_id", sourceId),
   };
 }
@@ -417,7 +422,6 @@ export function unresolvedLinks(workspaceId: string): StoreQuery<UnresolvedLink>
           WHERE l.workspace_id = ? AND s.deleted_at IS NULL
           ORDER BY l.target_ref, s.title, s.id`,
     parameters: [workspaceId, workspaceId, workspaceId],
-    // doc_props and doc_keys are written by triggers, which report no changes of their own.
     tables: ["documents", "links"],
     map: toUnresolvedLink,
     key: (l) => `${l.source.id}\u0000${l.kind}\u0000${l.syntax}\u0000${l.targetRef}`,
@@ -545,7 +549,7 @@ export function search(
         ],
     map: toSearchHit,
     key: (h) => h.id,
-    tables: ["documents", "document_bodies", "database_properties"],
+    tables: ["documents", "document_bodies", ...(id ? ["databases", "database_properties"] : [])],
   };
 }
 
@@ -566,6 +570,7 @@ export function attachments(
     ],
     map: toAttachment,
     key: (a) => a.id,
+    tables: ["attachments"],
   };
 }
 
@@ -579,6 +584,7 @@ export function threads(documentId: string): StoreQuery<ThreadRow> {
     parameters: [documentId],
     map: toThreadRow,
     key: (t) => t.id,
+    tables: ["threads"],
   };
 }
 
@@ -590,6 +596,7 @@ export function favorites(workspaceId: string): StoreQuery<Favorite> {
     parameters: [workspaceId],
     map: toFavorite,
     key: (f) => f.id,
+    tables: ["favorites"],
   };
 }
 
@@ -618,6 +625,7 @@ export function databases(workspaceId: string): StoreQuery<DatabaseSummary> {
       parentId: (row.parent_id as string | null) ?? null,
     }),
     key: (d) => d.id,
+    tables: ["databases", "documents"],
     // The databases' own documents (their rows change `databases`, which re-runs it anyway).
     guard: {
       sql: `SELECT count(*) || ':' || total(v.version) FROM databases x JOIN doc_versions v ON v.id = x.id
@@ -636,6 +644,7 @@ export function database(id: string): StoreQuery<Database> {
     parameters: [id],
     map: toDatabase,
     key: (d) => d.id,
+    tables: ["databases"],
   };
 }
 
@@ -650,6 +659,7 @@ export function databaseProperties(
     parameters: [databaseId, options.includeDeleted ? 1 : 0],
     map: toProperty,
     key: (p) => p.id,
+    tables: ["database_properties"],
   };
 }
 
@@ -664,6 +674,7 @@ export function databaseViews(
     parameters: [databaseId, options.includeDeleted ? 1 : 0],
     map: toView,
     key: (v) => v.id,
+    tables: ["database_views"],
   };
 }
 
@@ -675,6 +686,7 @@ export function workspace(workspaceId: string): StoreQuery<WorkspaceRow> {
     parameters: [workspaceId],
     map: toWorkspace,
     key: (w) => w.id,
+    tables: ["workspaces"],
   };
 }
 
@@ -688,6 +700,7 @@ export function workspaceMembers(workspaceId: string): StoreQuery<WorkspaceMembe
     parameters: [workspaceId],
     map: toWorkspaceMember,
     key: (m) => m.id,
+    tables: ["workspace_members"],
   };
 }
 
@@ -699,6 +712,7 @@ export function teamspaces(workspaceId: string): StoreQuery<TeamspaceRow> {
     parameters: [workspaceId],
     map: toTeamspace,
     key: (t) => t.id,
+    tables: ["teamspaces"],
   };
 }
 
@@ -710,6 +724,7 @@ export function teamspaceMembers(teamspaceId: string): StoreQuery<TeamspaceMembe
     parameters: [teamspaceId],
     map: toTeamspaceMember,
     key: (m) => m.id,
+    tables: ["teamspace_members"],
   };
 }
 
@@ -724,6 +739,7 @@ export function teamspaceMemberships(
     parameters: [workspaceId, userId],
     map: toTeamspaceMember,
     key: (m) => m.id,
+    tables: ["teamspace_members"],
   };
 }
 
@@ -739,6 +755,7 @@ export function databaseTemplates(databaseId: string): StoreQuery<Document> {
     parameters: [databaseId],
     map: toDocument,
     key: (d) => d.id,
+    tables: ["databases", "documents"],
   };
 }
 
@@ -751,6 +768,7 @@ export function grants(documentId: string): StoreQuery<DocumentGrantRow> {
     parameters: [documentId],
     map: toGrant,
     key: (g) => g.id,
+    tables: ["document_grants"],
   };
 }
 
@@ -765,6 +783,7 @@ export function myAccess(documentId: string): StoreQuery<DocumentAccess> {
     parameters: [documentId],
     map: toDocumentAccess,
     key: (a) => a.documentId,
+    tables: ["documents", "access_scope_members"],
     guard: docGuard(documentId, false),
   };
 }
@@ -785,6 +804,7 @@ export function publicPages(workspaceId: string): StoreQuery<PublicPageRow> {
     parameters: [workspaceId],
     map: toPublicPage,
     key: (p) => p.documentId,
+    tables: ["share_links", "documents"],
   };
 }
 
@@ -809,6 +829,7 @@ export function publicAccess(documentId: string): StoreQuery<PublicAccess> {
     parameters: [documentId, documentId],
     map: toPublicAccess,
     key: (a) => a.documentId,
+    tables: ["documents", "share_links"],
   };
 }
 
