@@ -106,12 +106,12 @@ Headless:
 - Blocks selected as blocks (`block-selection.ts`, Notion's): Plume's `BlockSelection`, whole
   sibling blocks of one parent (`create(doc, from, to, backward?)`; JSON type `plumeBlocks`;
   invisible, so no caret or text highlight), tinted through `.lydie-block-selected` decorations kept in plugin
-  state (rebuilt only when the selection or document changes; a text block selected with Escape,
-  a NodeSelection, gets the tint too). The preset's keys (`PlumeSelectedBlockKeys`, priority 120), while
+  state (rebuilt only when the selection or document changes; a text block selected as a
+  node, as the drag handle does, gets the tint too). The preset's keys (`PlumeSelectedBlockKeys`, priority 120), while
   blocks are selected: Shift-ArrowUp/Down grow the selection from its anchor block and shrink it back
-  (also from an Escape-selected block; past the first or last block of a list or other container
+  (also from a block selected as a node; past the first or last block of a list or other container
   the container becomes the selected block), ArrowUp/Down select the block next
-  to the head alone, Enter puts the caret at the end of the anchor block, Backspace/Delete remove
+  to the head alone, Enter and Shift-Enter put the caret at the end of the anchor block, Backspace/Delete, with Mod too, remove
   the blocks (`deleteRange`: a list left empty goes), Tab/Shift-Tab nest and lift selected list
   items and do nothing otherwise, typed text is dropped (none of these may replace the blocks),
   Escape goes to the host. Shift-click with blocks selected reaches to the clicked block
@@ -322,6 +322,10 @@ query)` (replaces the default `/` filter). Renderers get `SuggestionMenuProps`
 - `collaboration` needs `loadCollaboration()` first (the Yjs binding is its own chunk);
   `<LydieEditor>` with a Y.Doc waits for it (an `aria-busy` placeholder), so local windows never
   load Yjs. TipTap's drag handle imports y-tiptap too: it is lazy (preloaded at idle).
+- An empty or half-loaded copy never writes over shared content: y-tiptap writes no empty page until
+  a view update has shown it content. The content an editor opened with does not count there, so
+  `Collaboration` (`collaboration.ts`) writes a first change that empties the page itself, unless
+  the fragment has no children (nothing has arrived).
 - Every lazily loaded chunk (the Yjs binding, the drag handle, KaTeX, the code grammars) is a
   `lazyChunk(load)` (`lazy-chunk.ts`: idle, loading, ready or failed, with `subscribe`): a failed
   load is never cached, the next `load()` tries again. The Yjs binding failing shows "Try again"
@@ -387,7 +391,7 @@ embed, `$x$` → mathInline (Pandoc rule: no space inside the dollars), `$$ ` �
 footnoteReference (not at block start), `[^1]: ` → footnoteDefinition, `:::name ` → directive.
 Tab/Shift-Tab nest/lift list and task items or insert/remove a tab (v1 indent handler); Shift-Tab with
 nothing to outdent returns false, so a host extension (or the browser) takes it. On a selected node
-(Escape, a click on an image, the drag handle) Tab never types over it (LYD-378): a list or task
+(a click on an image, the drag handle) Tab never types over it (LYD-378): a list or task
 item indents (Shift-Tab outdents) and stays selected, an inline node gets the tab after it, any
 other block is left alone (Shift-Tab passes to the host) unless a toggle takes it (Toggles, above); a selected table (all its cells, as
 prosemirror-tables makes it) puts the caret in its first cell. Mod-k calls
@@ -426,8 +430,8 @@ Notion's shortcuts (`notion-shortcuts.ts`, priority 110, above TipTap's own bind
   blocks stay selected); Mod-Alt-t opens all foldable callouts, or closes all when any is open;
   Mod-a selects the block's text, then (second press, empty block) the document.
 - Escape (the preset's, routed at priority 10 so suggestion menus and the links plugin get it
-  first) selects the top-level block as a NodeSelection (`SelectedBlocks.selectOne`); with blocks
-  or a whole table already selected it returns false. Typing with a block selected does
+  first) selects the top-level block, a table too, as a `BlockSelection`; with blocks
+  already selected it returns false. Typing with a block selected does
   nothing (the preset's, `plume-web`).
 - Typing: `" ` (and `“ `) → blockquote besides `> `; `~s~` → strike besides `~~s~~` (no space
   inside the tildes); `[] ` → to-do is TipTap's own rule.
@@ -487,7 +491,7 @@ around the preset, and compares document, selection and toolbar with the engine 
 difference passes only if `e2e/ledger.json` has it with a reason (`accepted`, or `toFix` when one side is to
 change) or `plume-web/e2e/ledger.json` (what prosemirror-view does in any editor), and an entry that no longer
 differs fails too. Compositions left open and autocorrections run in Chromium only, whose input method DevTools
-can drive. Extensions the app's plugins add (links, mentions,
+can drive. `e2e/shared.e2e.ts` has two tabs on one shared page (`e2e/room.tsx`). Extensions the app's plugins add (links, mentions,
 threads, vim, file drop) are not in it.
 
 `bun test`; `extensions/notion-shortcuts.test.ts` (every Notion key and typing rule; presses keys
@@ -500,7 +504,8 @@ toggle's, list item's, to-do's or quote's line, through `view.pasteHTML`, which 
 props), `extensions/indent-handler.test.ts` (Tab and
 Shift-Tab on a selected block of every kind never remove it), `extensions/toggle-indent.test.ts` (Tab into
 and Shift-Tab out of toggles, Notion's Enter-Backspace-Tab flow), `extensions/callout-edges.test.ts`
-(Backspace and Delete across a callout's edge), `extensions/plume.test.ts` (the preset's keys,
+(Backspace and Delete across a callout's edge), `extensions/collaboration.test.tsx` (a shared
+page emptied by its first change, and one whose text has not arrived), `extensions/plume.test.ts` (the preset's keys,
 rules and paste getting past TipTap's own handlers, what it does as TipTap did, and each known
 difference left, as `it.failing` asserting what TipTap did), `react/LydieEditor.test.tsx` (mount, update,
 controlled content, editable, Yjs, the drag handle on an editor useEditor destroyed before its
