@@ -27,6 +27,8 @@ import {
   openInProcessStore,
   placeInSpaces,
 } from "../../../store/test/native.ts";
+import { ME, TEAM, WORKSPACE } from "./seeded.ts";
+import type { Seeded } from "./seeded.ts";
 
 export const SIZES = {
   small: { notes: 200, rows: 60, projects: 20, databases: 3, comments: 40, trashed: 10 },
@@ -43,25 +45,7 @@ export const SIZES = {
 } as const;
 export type Size = keyof typeof SIZES;
 
-export const WORKSPACE = "0192f000-0000-7000-8000-000000000001";
-// One of the people the seed gives rows to.
-export const ME = "ana";
-export const TEAM = "0192f000-0000-7000-8000-0000000000a1";
 const DESIGN = "0192f000-0000-7000-8000-0000000000a2";
-
-export type Seeded = {
-  tasks: string;
-  views: Record<string, string>;
-  properties: Record<string, string>;
-  rows: string[];
-  notes: string[];
-  folders: string[];
-  // The page at the end of the deepest path.
-  deep: string;
-  // The page with the most comments.
-  discussed: string;
-  hub: string;
-};
 
 const CACHE =
   process.env.LYDIE_SPEED_CACHE ??

@@ -22,7 +22,6 @@ import { assignedTo, queries, saidTo } from "@lydie/store";
 import type { Store, StoreQuery } from "@lydie/store";
 import type { z } from "zod";
 
-import { emptyQueues, openInProcessStore, readersBehind } from "../../../store/test/native.ts";
 import type { Statement } from "../../../store/test/native.ts";
 import { clock } from "../../src/clock.ts";
 import { openCollection } from "../../src/collection.ts";
@@ -31,11 +30,11 @@ import type { Core } from "../../src/core-host.ts";
 import { openLocalWorkspace } from "../../src/local-workspace.ts";
 import { pagePorts, searchPorts, settable } from "../../src/page-ports.ts";
 import { preparePage } from "../../src/prepare-page.ts";
-import { createMeter } from "./measure.ts";
-import type { Results, Work } from "./measure.ts";
-import { syncFrom } from "./server.ts";
-import { KEEP_ALL, ME, TEAM, WORKSPACE } from "./workspace.ts";
-import type { Seeded } from "./workspace.ts";
+import { createMeter, pause } from "./measure.ts";
+import type { Clock, Results, Work } from "./measure.ts";
+import { ME, TEAM, WORKSPACE } from "./seeded.ts";
+import type { Seeded } from "./seeded.ts";
+import type { Put } from "./server.ts";
 
 const TODAY = "2026-06-15";
 const names = new Map(["ana", "ben", "chen", "dara", "eli"].map((user) => [user, user]));
@@ -189,8 +188,22 @@ export function screenQueries(seeded: Seeded, size: { recent: string[] }): Store
 
 export type Seen = Map<string, Statement>;
 
+// What the walk needs of where it runs.
+export type Device = {
+  clock: Clock;
+  // A workspace of its own each time, whose every statement is told.
+  open(heard: (statement: Statement) => void): Promise<Store>;
+  // Throws when a read does not see what was written.
+  checkReaders?(store: Store): Promise<void>;
+  // Without it, sync is not measured.
+  syncFrom?(store: Store): Promise<{
+    batch(puts: readonly Put[]): () => Promise<void>;
+    close(): Promise<void>;
+  }>;
+};
+
 type Options = {
-  path: () => string;
+  device: Device;
   seeded: Seeded;
   results: Results;
   // One of each statement that ran, for its plan.
@@ -210,9 +223,10 @@ function print(name: string, { ms, settledMs }: Work, statements: readonly State
 }
 
 export async function walk(options: Options): Promise<void> {
-  const { path, seeded, results, seen, samples, only, show: shown } = options;
+  const { device, seeded, results, seen, samples, only, show: shown } = options;
   const { tasks, views, properties, notes, rows, folders, deep, discussed } = seeded;
-  const meter = createMeter();
+  const { clock } = device;
+  const meter = createMeter(clock);
   const wants = (part: string) => part.includes(only) || only.includes(part);
 
   const measure = async (name: string, run: () => unknown) => {
@@ -226,13 +240,12 @@ export async function walk(options: Options): Promise<void> {
   };
 
   for (let sample = 0; sample < samples; sample++) {
-    const file = path();
     let store!: Store;
     let core!: Core;
     let screens!: ReturnType<typeof screensOf>;
     let home!: ReturnType<ReturnType<typeof screensOf>["home"]>;
     await measure("open: the workspace, to Home", async () => {
-      store = await openInProcessStore(file, { mode: "synced", ...KEEP_ALL, heard: meter.heard });
+      store = await device.open(meter.heard);
       core = await assembleCore(await openLocalWorkspace(store), null);
       screens = screensOf(core);
       home = screens.home();
@@ -346,6 +359,21 @@ export async function walk(options: Options): Promise<void> {
       await type("a common word", "garden");
       await type("two words", "roadmap review");
       await type("a word nobody wrote", "qzxgardn");
+      // As a person does: the next letter comes whether or not the last one was answered, and an answer that
+      // nobody waits for any more is still worked out. Told is the wait after the last letter.
+      const word = "draft";
+      await measure("search: a word typed at speed, after its last letter", async () => {
+        for (let end = 1; end < word.length; end++) {
+          void search.act({ type: "search", text: word.slice(0, end) }, () => true);
+          await pause(clock, clock.letterMs);
+        }
+        const asked = performance.now();
+        await search.act(
+          { type: "search", text: word },
+          (state) => state.text === word && isRead(state),
+        );
+        return performance.now() - asked;
+      });
       search.close();
     }
 
@@ -399,15 +427,13 @@ export async function walk(options: Options): Promise<void> {
         await does("move to the trash", () => ops.doc.delete({ id: note }));
         await undo("a move to the trash");
       }
-      if ((await readersBehind(store)) > 0)
-        throw new Error("A reader does not see what was written");
+      await device.checkReaders?.(store);
       page.close();
       collection.close();
     }
 
-    if (wants("sync")) {
-      await emptyQueues(store);
-      const server = await syncFrom(store);
+    if (wants("sync") && device.syncFrom) {
+      const server = await device.syncFrom(store);
       const half = <T>(list: readonly T[]) => list.slice(Math.floor(list.length / 2));
       const changed = [...half(rows).slice(0, 300), ...half(notes)].slice(0, 500);
       const stored = await store.db.getAll<{ id: string; data: string }>(

@@ -1,22 +1,18 @@
-// Time as this thread's processor time, so that what else the machine does hardly counts. The phone runs the
-// core on one thread, and here SQLite is on it too: a sum of the work, not of the waiting.
-import { numberOfDFGCompiles } from "bun:jsc";
-
+// Time as the work's own: how a machine tells it is a `Clock` (machine.ts for Bun; on the phone, the app's).
 import type { Statement } from "../../../store/test/native.ts";
 
-function spin(times: number): number {
-  let sum = 0;
-  for (let i = 0; i < times; i++) sum = (sum + i * 7) % 1_000_003;
-  return sum;
-}
-
-// What JavaScriptCore answers for any function while its compilers are off.
-const NEVER = 1_000_000;
-
-export function isInterpreted(): boolean {
-  for (let i = 0; i < 300; i++) spin(2_000);
-  return numberOfDFGCompiles(spin) === NEVER;
-}
+export type Clock = {
+  // Starts counting; what it returns says the milliseconds since.
+  start(): () => number;
+  // Lets everything else that is waiting have its turn.
+  turn(): Promise<void>;
+  // How much longer than on the reference work takes right now.
+  pace(): number;
+  // Before each measure.
+  tidy(): void;
+  // Between two letters of someone who types fast, in this machine's time.
+  letterMs: number;
+};
 
 export type Work = {
   // Until what was asked for is there.
@@ -33,7 +29,8 @@ export type Work = {
 
 export type Meter = {
   heard: (statement: Statement) => void;
-  // `run` resolves when what was asked for is there; what it set off is waited for after that.
+  // `run` resolves when what was asked for is there; what it set off is waited for after that. It may say
+  // itself how long the part that counts took.
   work(run: () => unknown): Promise<Work>;
   // Waits, and says how long the core worked meanwhile. Never asleep: a core that rests for a few
   // milliseconds is clocked down, and what is measured next takes up to three times as long.
@@ -47,30 +44,8 @@ const QUIET_MS = 25;
 // something too: the engine looks after its heap in them.
 const TURNS_AFTER = 5;
 
-// What `spin` takes on the machine the budgets were set on: a fast core of an Apple M3. Work is told in that
-// machine's time, by what `spin` takes right before it: a shared runner is slower, and so is a laptop whose
-// slow cores have the work.
-const SPINS = 100_000;
-const REFERENCE_MS = 1.39;
-const REFERENCE_COMPILED_MS = 0.35;
-
-const spent = (since: ReturnType<typeof process.threadCpuUsage>) => {
-  const { user, system } = process.threadCpuUsage(since);
-  return (user + system) / 1000;
-};
-
-function pace(reference: number): number {
-  const times = Array.from({ length: 3 }, () => {
-    const start = process.threadCpuUsage();
-    spin(SPINS);
-    return spent(start);
-  });
-  return Math.min(...times) / reference;
-}
-
-export function createMeter(): Meter {
+export function createMeter(clock: Clock): Meter {
   let heard = 0;
-  const reference = isInterpreted() ? REFERENCE_MS : REFERENCE_COMPILED_MS;
   const meter: Meter = {
     statements: [],
     heard(statement) {
@@ -84,27 +59,27 @@ export function createMeter(): Meter {
       let since = performance.now();
       while (performance.now() - since < QUIET_MS) {
         const known = heard;
-        const start = process.threadCpuUsage();
-        await new Promise((resolve) => setImmediate(resolve));
+        const spent = clock.start();
+        await clock.turn();
         turn++;
         if (heard !== known) {
           last = turn;
           since = performance.now();
         }
-        if (turn - last <= TURNS_AFTER) worked += spent(start);
+        if (turn - last <= TURNS_AFTER) worked += spent();
       }
       return worked;
     },
     async work(run) {
       await meter.quiet();
-      Bun.gc(true);
+      clock.tidy();
       meter.statements = [];
-      const before = pace(reference);
-      const start = process.threadCpuUsage();
-      await run();
-      const ms = spent(start);
+      const before = clock.pace();
+      const spent = clock.start();
+      const said = await run();
+      const ms = typeof said === "number" ? said : spent();
       const settledMs = ms + (await meter.quiet());
-      const by = (before + pace(reference)) / 2;
+      const by = (before + clock.pace()) / 2;
       const found = meter.statements;
       const written = found.findIndex(({ writes, sql }) => writes && sql === "COMMIT");
       return {
@@ -118,6 +93,12 @@ export function createMeter(): Meter {
     },
   };
   return meter;
+}
+
+// The turns of the loop go on meanwhile, and the core stays at its speed.
+export async function pause(clock: Clock, ms: number): Promise<void> {
+  const until = performance.now() + ms;
+  while (performance.now() < until) await clock.turn();
 }
 
 export const median = (values: readonly number[]): number =>

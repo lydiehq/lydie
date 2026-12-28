@@ -39,12 +39,16 @@ export const BUDGETS: readonly Budget[] = [
 const EVERY_MATCH = "every page with the word is ranked before the first fifty are taken";
 const MANY_LINKS = "seven thousand pages link to this one, and all of them are read";
 export const KNOWN: Readonly<Partial<Record<Size, Readonly<Record<string, string>>>>> = {
+  daily: {
+    "query, cold: backlinks": "every page that links to this one is read",
+  },
   large: {
     "query, cold: backlinks": MANY_LINKS,
     "query, warm: backlinks": MANY_LINKS,
     "search: first letter": EVERY_MATCH,
     "search: a common word": EVERY_MATCH,
     "search: two words": EVERY_MATCH,
+    "search: a word typed at speed, after its last letter": EVERY_MATCH,
     "search: a word nobody wrote": "every title is compared, for one that resembles it",
     "operation: make a page of a collection":
       "the next unique id is looked for in every row, and the open view reads them all again",

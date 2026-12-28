@@ -5,10 +5,12 @@
 import { writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 
-import { openInProcessStore } from "../../../store/test/native.ts";
+import { emptyQueues, openInProcessStore, readersBehind } from "../../../store/test/native.ts";
 import { judge, KNOWN } from "./budgets.ts";
-import { createResults, isInterpreted, median } from "./measure.ts";
+import { bunClock, isInterpreted } from "./machine.ts";
+import { createResults, median } from "./measure.ts";
 import { plansOf } from "./plans.ts";
+import { syncFrom } from "./server.ts";
 import { screenQueries, walk } from "./walk.ts";
 import type { Seen } from "./walk.ts";
 import { KEEP_ALL, SIZES, workspaceOf } from "./workspace.ts";
@@ -51,7 +53,18 @@ const results = createResults();
 const seen: Seen = new Map();
 try {
   await walk({
-    path: copy,
+    device: {
+      clock: bunClock(),
+      open: (heard) => openInProcessStore(copy(), { mode: "synced", ...KEEP_ALL, heard }),
+      async checkReaders(store) {
+        if ((await readersBehind(store)) > 0)
+          throw new Error("A reader does not see what was written");
+      },
+      async syncFrom(store) {
+        await emptyQueues(store);
+        return syncFrom(store);
+      },
+    },
     seeded,
     results,
     seen,
