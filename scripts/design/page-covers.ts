@@ -2,44 +2,10 @@
 // hex instead of oklch and Tailwind's names, and stops close enough together that blending them in
 // sRGB looks like the web's blend in oklab. design.test.ts fails until it is run after a change.
 import { COVER_COLORS, COVER_GRADIENTS } from "../../packages/plugin-api/src/cover-fills";
+import { hex, parseColor, splitTop } from "./color.ts";
+import type { Color } from "./color.ts";
 
 const STEPS = 10;
-
-// Oklab, and alpha.
-type Lab = [l: number, a: number, b: number, alpha: number];
-
-function parseColor(text: string): Lab {
-  const [, l, unit, c, h, alpha = "1"] =
-    /^oklch\(([\d.]+)(%?) ([\d.]+) ([\d.]+)(?: \/ ([\d.]+))?\)$/.exec(text) ?? [];
-  if (!l) throw new Error(`Not a colour this reads: ${text}`);
-  const hue = (Number(h) * Math.PI) / 180;
-  return [
-    Number(l) / (unit ? 100 : 1),
-    Number(c) * Math.cos(hue),
-    Number(c) * Math.sin(hue),
-    Number(alpha),
-  ];
-}
-
-function hex([l, a, b, alpha]: Lab): string {
-  const long = (l + 0.3963377774 * a + 0.2158037573 * b) ** 3;
-  const medium = (l - 0.1055613458 * a - 0.0638541728 * b) ** 3;
-  const short = (l - 0.0894841775 * a - 1.291485548 * b) ** 3;
-  const channels = [
-    4.0767416621 * long - 3.3077115913 * medium + 0.2309699292 * short,
-    -1.2684380046 * long + 2.6097574011 * medium - 0.3413193965 * short,
-    -0.0041960863 * long - 0.7034186147 * medium + 1.707614701 * short,
-  ].map((c) => (c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055));
-  return `#${[...channels, ...(alpha < 1 ? [alpha] : [])]
-    .map((c) =>
-      Math.round(Math.max(0, Math.min(1, c)) * 255)
-        .toString(16)
-        .padStart(2, "0"),
-    )
-    .join("")}`;
-}
-
-const splitTop = (text: string) => text.split(/,\s*(?![^(]*\))/);
 
 function nativeGradient(css: string): string {
   const [, kind, inside] = /^(linear|radial)-gradient\((.*)\)$/.exec(css) ?? [];
@@ -53,11 +19,10 @@ function nativeGradient(css: string): string {
     const position = at ? Number(at) : (i / (parts.length - 1)) * 100;
     return { color: color!, position };
   });
-  const colors = stops.map(({ color }, i): Lab => {
+  const colors = stops.map(({ color }, i): Color => {
     if (color !== "transparent") return parseColor(color);
     // Blends are premultiplied on the web: fading out keeps the neighbour's colour.
-    const [l, a, b] = parseColor(stops[i - 1]!.color);
-    return [l, a, b, 0];
+    return { ...parseColor(stops[i - 1]!.color), alpha: 0 };
   });
   const positions = new Set(stops.map((stop) => stop.position));
   for (let i = 0; i <= STEPS; i++) positions.add((i / STEPS) * 100);
@@ -70,7 +35,9 @@ function nativeGradient(css: string): string {
       );
       const [from, to] = [stops[next - 1]!, stops[next]!];
       const t = (position - from.position) / (to.position - from.position);
-      const mixed = colors[next - 1]!.map((v, i) => v + (colors[next]![i]! - v) * t) as Lab;
+      const between = (key: keyof Color) =>
+        colors[next - 1]![key] + (colors[next]![key] - colors[next - 1]![key]) * t;
+      const mixed = { l: between("l"), a: between("a"), b: between("b"), alpha: between("alpha") };
       return `${hex(mixed)} ${position}%`;
     });
   return `${kind}-gradient(${[...(shape ? [shape] : []), ...sampled].join(", ")})`;

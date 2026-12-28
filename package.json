@@ -55,6 +55,7 @@
     "screens": "bun scripts/screens/generate.ts",
     "screens:fuzz": "bun scripts/screens/fuzz/index.ts",
     "design": "bun scripts/design/index.ts",
+    "design:check": "bun scripts/design/index.ts --check",
     "screens:swift": "bun scripts/screens/swift-check.ts",
     "seed": "bun scripts/seed/index.ts",
     "seed:demo": "bun scripts/seed/demo-folder.ts",
