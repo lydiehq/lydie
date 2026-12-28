@@ -220,12 +220,12 @@ export type ExecuteOptions = {
   // what its input says automations did on the device that made it is trusted, and they are not
   // run again (their steps are entries of the log too).
   replay?: boolean;
-};
-
   // The host putting in order what was just written, for a reason of its own (a title no file can have):
   // the row keeps its author and the time it was changed, and an undo of the change before still knows
   // it. Not for what comes from elsewhere, which an undo must not take away.
   tidies?: boolean;
+};
+
 export type RuntimeConfig<R extends Registry = Operations> = {
   db: Db;
   search: Search;
@@ -295,9 +295,9 @@ type Frame = {
   replay: boolean;
   automations: AutomationState;
   written: Written;
+  tidies: boolean;
 };
 
-  tidies: boolean;
 // Automations set off during a transaction (database/automations.ts). Each top-level operation
 // runs the ones its changes set off once its own work is done, then those their changes set off.
 type AutomationState = {
@@ -537,11 +537,11 @@ export function createRuntime<R extends Registry = Operations>(
         return runAutomated(frame, { by, depth: 0, chain: [] }, source, actions);
       },
     };
-    const result = parseOutput(op, await handler(ctx, input));
-    // A step an automation or a button took is labelled so, in the activity log and the journal.
     const settle = frame.tidies ? await tidying(frame.tx, id, input) : null;
-    const by = frame.automations.current?.by ?? replayed?.by;
+    const result = parseOutput(op, await handler(ctx, input));
     await settle?.();
+    // A step an automation or a button took is labelled so, in the activity log and the journal.
+    const by = frame.automations.current?.by ?? replayed?.by;
     // Only this operation's own events: a composite's steps record theirs in their own `apply`.
     // Titles are read now; the rows are written together when the transaction's work is done.
     if (frame.activity) {
@@ -563,9 +563,9 @@ export function createRuntime<R extends Registry = Operations>(
     if (mark) pinned = { ...pinned, [AUTOMATION_KEY]: mark };
     if (op.composite) return result;
     if (found !== null) pinned = { ...pinned, [UNDO_KEY]: { found } };
+    else if (applyOptions.undo && applyOptions.rewrite) pinned = { ...pinned, [UNDO_KEY]: {} };
 
     const recorded = { ...(input as Record<string, unknown>), ...pinned };
-    else if (applyOptions.undo && applyOptions.rewrite) pinned = { ...pinned, [UNDO_KEY]: {} };
     parseInput(op, recorded);
     const workspaceId = firstWorkspace ?? workspaceOf(recorded, result);
     if (!remote) {
@@ -716,10 +716,10 @@ export function createRuntime<R extends Registry = Operations>(
     }
   }
 
-  function newFrame(tx: DbTx, options: ExecuteOptions | undefined): Frame {
-    const actor = options?.actor ?? config.actor;
   const tidied: Tidied = new Map();
 
+  function newFrame(tx: DbTx, options: ExecuteOptions | undefined): Frame {
+    const actor = options?.actor ?? config.actor;
     const frame: Frame = {
       tx,
       now: clock.now().toISOString(),
@@ -736,12 +736,12 @@ export function createRuntime<R extends Registry = Operations>(
       replay: options?.replay ?? false,
       automations: { queue: [], current: null, draining: false, done: new Set() },
       written: { docs: new Map(), bodies: new Map() },
+      tidies: options?.tidies ?? false,
     };
     frame.tx = frameTx(tx, frame);
-      tidies: options?.tidies ?? false,
+    knowTidied(frame.tx, tidied);
     return frame;
   }
-    knowTidied(frame.tx, tidied);
 
   // Opens a transaction, runs `body` in it, then publishes events and runs after-commit work.
   async function inTransaction<T>(
