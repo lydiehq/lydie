@@ -45,13 +45,14 @@ Loads the body with `useQuery("doc.get", { includeBody })`, converts with `app.e
 - **Slash menu**: the editor's blocks plus every plugin's items, ranked by `slash-ranking.ts` (fuzzy title > keyword, recently used first, registry commands (the slash-menu plugin's document commands) only when typing); uses are stored per device (`slash-recents`).
 - **Preload**: the view's `preload` is `prefetchDoc`, so the host opens a page once its queries
   have results and, hosted, its collaborative body is loaded (so the live editor is bound in the
-  first paint, never the empty local one); breadcrumbs prefetch their page on hover (`useDocPrefetch`). While a hosted
+  first paint); breadcrumbs prefetch their page on hover (`useDocPrefetch`). While a hosted
   window's first download is on its way (`awaitingFirstSync`), a page that is not here shows as
   loading, not as missing.
-- **Hosted body** (as in v1): until the collaborative document is loaded (`useCollabDocument`
-  is `"loading"`), the body this device has (`doc.get`'s markdown) shows read-only in an editor
-  of its own (`key="local"`), without `onCreate`, so nothing is saved, focused or restored on it;
-  the collaborative editor (`key="live"`) then takes its place.
+- **Hosted body**: a page mounts one editor, over its collaborative document. While that loads
+  (`useCollabDocument` is `"loading"`: a read on this device and the collaboration chunk, never
+  the network) nothing stands in its place, and the scroll position is restored once it is there.
+  `doc.get`'s markdown is not shown meanwhile: a hosted page has a body row only when an operation
+  on this device wrote one (an import, a template), and collaborative edits do not update it.
 - **Tab title** shows the page icon (`pageIconOf`).
 - **Page menu** (`PageMenu.tsx`, LYD-292): a ••• button at the right of the breadcrumbs bar, as in
   Notion, after the `documents` "actions" slots (Share). "Full width" (a checkable item with a
