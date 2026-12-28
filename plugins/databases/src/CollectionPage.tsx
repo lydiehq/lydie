@@ -20,7 +20,7 @@ import {
   useTabState,
 } from "@lydie/plugin-api";
 import type { DocumentSlotProps } from "@lydie/plugin-api";
-import { isSheet, useDatabase } from "@lydie/plugin-api/databases";
+import { useDatabase } from "@lydie/plugin-api/databases";
 import { Button } from "@lydie/plugin-api/ui";
 import { useEffect, useRef } from "react";
 
@@ -58,15 +58,6 @@ export function CollectionBody({ docId, fallback }: DocumentSlotProps) {
     scroller?.current?.scrollTo({ top: 0 });
     region.current?.querySelector<HTMLElement>("[data-doc-content]")?.focus();
   }, [adding, scroller]);
-
-  // A sheet has no text of its own: its views are the page.
-  if (definition && isSheet(definition.database.config)) {
-    return (
-      <div className="flex min-h-0 grow flex-col">
-        <DatabaseScreen definition={definition} stateKey={COLLECTION_STATE_KEY} fullWidth />
-      </div>
-    );
-  }
 
   return (
     <div

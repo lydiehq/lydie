@@ -105,7 +105,7 @@ InverseStep { op, input }, HistoryEntry, HistorySession, Warning, BodyEdit
 // DatabaseView, ViewType, ViewConfig, ViewLayout, ViewColumn, Sort, GroupBy, GroupKey, DateBucket,
 // FilterNode (condition | expression | group and/or/not, 3 levels), FilterOp, FilterValue, RelativeDate,
 // MeValue, DatabaseDefinition, DefinitionInput, PropertyInput, ViewInput, ViewWindow, ViewResult,
-// ViewRow, ViewGroup, RelatedRow, STORED_TYPES, LIST_TYPES, isStoredType, DatabaseRows, isSheet
+// ViewRow, ViewGroup, RelatedRow, STORED_TYPES, LIST_TYPES, isStoredType
 // .base files: toBaseObject, fromBaseObject, effectiveColumns, BASE_FORMAT_VERSION,
 //   baseMembership(filters) → { folder, rest } (the folder `file.inFolder("…")` names, as the whole
 //   top-level filter or at the top of its `and`; slashes at the ends dropped); the text
@@ -227,14 +227,6 @@ the trash, and in what words.
 A database is a document; its live children are the rows; every row is an ordinary document whose
 `properties` hold its values. Schema and views are three tables (`databases` id = document id,
 `database_properties`, `database_views`), all soft-deleted.
-
-A **sheet** is a database with `config.rows: "records"` (`isSheet(config)`; absent means
-`"pages"`, so older configs read as they were): its rows have a title and values but no body and
-no sub-pages. A record is still a document under the database, so membership, queries and views
-are the same. `database.create({ rows: "records" })` makes one (not with `documentId`);
-`database.writeRows` refuses `markdown` there and `database.createRow` leaves a template's body
-out. Nothing else in the runtime stops a body being written to a record (the file bridge still
-reads rows from Markdown files), and a `.base` file carries it as `lydie.rows: records`.
 
 Property values by type:
 

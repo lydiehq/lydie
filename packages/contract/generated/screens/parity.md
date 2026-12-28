@@ -147,7 +147,7 @@ done. –: the app does not use the screen's driver.
 | Action | `rename` | ✓ | ✓ |  |
 | Action | `answer` | ✓ | ✓ |  |
 | Action | `undo` | ✓ | ✓ |  |
-| Action | `goUp` | ✓ | **missing** |  |
+| Action | `goUp` | ✓ | no (4) |  |
 | Effect | `openPage` | ✓ | ✓ |  |
 | Effect | `goUp` | ✓ | ✓ |  |
 | Effect | `movePage` | ✓ | ✓ |  |
@@ -344,3 +344,4 @@ done. –: the app does not use the screen's driver.
 1. The sheet of views does it (collectionViews), which is not built yet.
 2. The sheet of view options does it (viewOptions), which is not built yet.
 3. The sheet for moving a card does it (moveCard), which is not built yet.
+4. Only a page's own menu offers it, which comes with the page's screen.

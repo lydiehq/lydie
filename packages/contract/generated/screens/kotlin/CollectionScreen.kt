@@ -14,8 +14,6 @@ import kotlinx.serialization.modules.SerializersModule
 data class CollectionState(
     val phase: CollectionScreenPhase = CollectionScreenPhase.Unknown,
     val message: String? = null,
-    /** Its pages are rows of a sheet, without text. */
-    val record: Boolean,
     val views: kotlin.collections.List<CollectionViewName>,
     /** The one that is open. */
     val view: String? = null,

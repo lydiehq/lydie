@@ -34,10 +34,6 @@
             "null"
           ]
         },
-        "record": {
-          "type": "boolean",
-          "description": "Its pages are rows of a sheet, without text."
-        },
         "views": {
           "type": "array",
           "items": {
@@ -87,7 +83,6 @@
       "required": [
         "phase",
         "message",
-        "record",
         "views",
         "view",
         "edited",

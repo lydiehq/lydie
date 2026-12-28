@@ -102,7 +102,7 @@ export function CollectionScreen({ collection, head, readOnly = false, onScrolle
   const shown = {
     viewId: view.id,
     canEdit: canAdd,
-    menu: state.record ? ("record" as const) : ("row" as const),
+    menu: "row" as const,
     dispatch,
     head: (
       <>

@@ -74,8 +74,7 @@
        "icon": null,
        "page": "page",
        "depth": 0,
-       "expanded": false,
-       "sheet": false
+       "expanded": false
       },
       {
        "kind": "page",
@@ -84,8 +83,7 @@
        "icon": null,
        "page": "page",
        "depth": 0,
-       "expanded": null,
-       "sheet": false
+       "expanded": null
       },
       {
        "kind": "page",
@@ -94,8 +92,7 @@
        "icon": null,
        "page": "page",
        "depth": 0,
-       "expanded": null,
-       "sheet": false
+       "expanded": null
       }
      ]
     }
@@ -167,8 +164,7 @@
         "icon": null,
         "page": "page",
         "depth": 1,
-        "expanded": null,
-        "sheet": false
+        "expanded": null
        }
       ]
      },

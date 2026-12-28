@@ -239,7 +239,6 @@ enum class LydiePageKind {
     @SerialName("page") Page,
     @SerialName("collection") Collection,
     @SerialName("row") Row,
-    @SerialName("record") Record,
     /** One this build does not know. */
     @SerialName("unknown") Unknown,
 }

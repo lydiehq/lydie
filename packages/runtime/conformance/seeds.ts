@@ -160,7 +160,7 @@ export async function workspaceSeed() {
     type: "calendar",
   });
   await ops.database.deleteView({ id: goneView.id });
-  const sheet = await ops.database.create({ workspaceId: WS, title: "Sheet", rows: "records" });
+  const costs = await ops.database.create({ workspaceId: WS, title: "Costs" });
   const wasDb = await ops.database.create({ workspaceId: WS, title: "Was a database" });
   await ops.database.delete({ id: wasDb.database.id });
 
@@ -219,7 +219,7 @@ export async function workspaceSeed() {
       clientsView: clients.views[0]!.id,
       clientsDb,
       db,
-      sheet: sheet.database.id,
+      costs: costs.database.id,
       wasDb: wasDb.database.id,
       red: optionIn(labels, "red"),
       blue: optionIn(labels, "blue"),

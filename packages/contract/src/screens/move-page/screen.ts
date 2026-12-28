@@ -1,4 +1,3 @@
-import { isSheet } from "../../database/index.ts";
 import type { PagePorts } from "../pages/actions.ts";
 import { findPages, hitOf, RETRY, searchFailed } from "../pages/find.ts";
 import type { FindPorts, Found, FoundPage } from "../pages/find.ts";
@@ -41,9 +40,6 @@ export function movePageScreen(id: string, ports: MovePagePorts): MovePageScreen
 
     const page = () => asker.ask("page", { id }).data[0]?.document;
     const access = () => asker.ask("access", { id }).data[0];
-    // A sheet's rows have no text, so a page put there would lose sight of its own.
-    const isSheetPage = (other: string) =>
-      asker.ask("collections", {}).data.some((c) => c.id === other && isSheet(c.config));
 
     const isInSection = (teamspaceId: string | null) => {
       const of = access();
@@ -79,11 +75,9 @@ export function movePageScreen(id: string, ports: MovePagePorts): MovePageScreen
       );
     };
 
-    // Not into the page itself, what is in it, or a sheet and its rows.
+    // Not into the page itself or what is in it.
     const isRefused = ({ id: other, place }: FoundPage) =>
-      other === id ||
-      isSheetPage(other) ||
-      (place?.above.some((crumb) => crumb.id === id || isSheetPage(crumb.id)) ?? false);
+      other === id || (place?.above.some((crumb) => crumb.id === id) ?? false);
 
     const search = () => {
       searching.abort();
@@ -150,7 +144,7 @@ export function movePageScreen(id: string, ports: MovePagePorts): MovePageScreen
             depth: row.depth,
             // The page itself stays closed: it cannot go into what is in it.
             expanded: row.expandable && row.id !== id ? row.expanded : null,
-            disabled: row.id === id || row.sheet,
+            disabled: row.id === id,
           });
         }
       }

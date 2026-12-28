@@ -14,7 +14,7 @@ import type {
   DatabaseView,
   DatabaseViewParams,
 } from "@lydie/plugin-api/databases";
-import { isSheet, titleProperty, withSearch } from "@lydie/plugin-api/databases";
+import { titleProperty, withSearch } from "@lydie/plugin-api/databases";
 import { EmptyState, StatusBanner } from "@lydie/plugin-api/ui";
 import { useEffect, useState } from "react";
 import type { ReactNode, RefObject } from "react";
@@ -30,7 +30,6 @@ import { ListView } from "./ListView.tsx";
 import { overlayStorageKey, pruneOverlay } from "./overlay.ts";
 import { PageScrollProvider, usePageBar } from "./page-scroll.tsx";
 import { PageSheetHost } from "./PageSheet.tsx";
-import { SheetTitle } from "./SheetTitle.tsx";
 import { saveViewCsv } from "./table-export.ts";
 import { TableView } from "./table/TableView.tsx";
 import { Toolbar } from "./Toolbar.tsx";
@@ -79,8 +78,6 @@ export function DatabaseScreen({
   const { key, overlay, view } = useViewOverlay(saved, embedKey);
   const [search, setSearch] = useState("");
   const title = titleProperty(definition);
-  // A sheet's own page: one bar (its name, the views, the toolbar) and the view from edge to edge.
-  const sheet = !compact && isSheet(definition.database.config);
   const params = ((): DatabaseViewParams => {
     const base: DatabaseViewParams = { databaseId: definition.database.id, me: "local" };
     if (!view) return base;
@@ -139,9 +136,8 @@ export function DatabaseScreen({
           <FilterUiProvider>
             <Screen
               compact={compact}
-              sheet={sheet}
               fullWidth={fullWidth}
-              scroller={compact || sheet ? null : scroller}
+              scroller={compact ? null : scroller}
               search={search}
               onSearch={setSearch}
               onSelect={setChosen}
@@ -149,7 +145,7 @@ export function DatabaseScreen({
             >
               {app.workspace.persistent === false && !compact && (
                 <div className="sticky left-0 w-[var(--page-width)]">
-                  <div className={`${sheet ? SHEET_COLUMN : pageColumnClass(fullWidth)} py-2`}>
+                  <div className={`${pageColumnClass(fullWidth)} py-2`}>
                     <StatusBanner kind="warning" variant="card">
                       This workspace lives in memory only: changes are lost when the tab closes.
                     </StatusBanner>
@@ -185,17 +181,7 @@ const BOARD_INSET =
   "[--view-inset:max(0.5rem,calc(var(--page-width,100%)*0.5-var(--page-text-width,688px)/2-0.5rem))]";
 const BOARD_INSET_FULL = "[--view-inset:calc(var(--page-pad,5rem)-0.5rem)]";
 
-// A sheet keeps no column: its bar and its views start at the tab's left edge.
-const SHEET_COLUMN = "w-full px-3";
-const SHEET_TABLE_INSET = "[--table-inset:0px]";
-const SHEET_BOARD_INSET = "[--view-inset:0.25rem]";
-
-function viewInset(type: string, fullWidth: boolean, sheet: boolean): string {
-  if (sheet) {
-    if (type === "table") return SHEET_TABLE_INSET;
-    if (type === "board") return SHEET_BOARD_INSET;
-    return "px-3";
-  }
+function viewInset(type: string, fullWidth: boolean): string {
   if (type === "table") return fullWidth ? TABLE_INSET_FULL : TABLE_INSET;
   if (type === "board") return fullWidth ? BOARD_INSET_FULL : BOARD_INSET;
   return `${fullWidth ? VIEW_INSET_FULL : VIEW_INSET} ${PAGE_WIDTH_TRANSITION}`;
@@ -203,7 +189,6 @@ function viewInset(type: string, fullWidth: boolean, sheet: boolean): string {
 
 function Screen({
   compact,
-  sheet,
   fullWidth,
   scroller,
   search,
@@ -213,7 +198,6 @@ function Screen({
   children,
 }: {
   compact: boolean;
-  sheet: boolean;
   fullWidth: boolean;
   scroller: RefObject<HTMLElement | null> | null;
   search: string;
@@ -230,7 +214,7 @@ function Screen({
   // On its own page the bar and the chips keep to the title's column (as wide as the text, or
   // the full-width page's); the views below run on to the window's edge. Embedded, the editor
   // does the same through `data-embed-column` (editor-content.css).
-  const inset = compact ? "" : sheet ? SHEET_COLUMN : pageColumnClass(fullWidth);
+  const inset = compact ? "" : pageColumnClass(fullWidth);
   const column = compact ? { "data-embed-column": "" } : {};
   return (
     <div
@@ -260,12 +244,6 @@ function Screen({
         <div className={inset} {...column}>
           {/* The bar's line: the open view's tab is underlined on it. */}
           <div className="relative flex items-center justify-between gap-x-2 border-b border-gray-950/[0.07] pt-1">
-            {sheet && (
-              <div className="flex shrink-0 items-center gap-2 self-end pr-2 pb-2">
-                <SheetTitle id={ctx.definition.database.id} />
-                <span aria-hidden className="h-4 w-px bg-gray-950/10" />
-              </div>
-            )}
             {page && (
               <FoldedTitle id={ctx.definition.database.id} pinned={pinned} onPress={toTop} />
             )}
@@ -292,7 +270,7 @@ function Screen({
         </div>
       </div>
       <div
-        className={`flex flex-col ${compact ? `min-h-0 ${type === "table" ? EMBED_TABLE_INSET : ""}` : `grow ${viewInset(type, fullWidth, sheet)}`} ${
+        className={`flex flex-col ${compact ? `min-h-0 ${type === "table" ? EMBED_TABLE_INSET : ""}` : `grow ${viewInset(type, fullWidth)}`} ${
           // Only a table and a board are wider than the page.
           page
             ? `in-data-held:min-h-[calc(100cqh-var(--view-top))] ${type === "table" || type === "board" ? "" : "w-[var(--page-width)]"}`

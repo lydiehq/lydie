@@ -38,7 +38,7 @@ export function readHome(state: HomeState): string[] {
             const indent = "  ".repeat(entry.depth);
             if (entry.kind === "more") return `${indent}(more)`;
             const mark = entry.expanded === null ? "" : entry.expanded ? " ▾" : " ▸";
-            const kind = entry.sheet ? " [sheet]" : entry.page === "collection" ? " []" : "";
+            const kind = entry.page === "collection" ? " []" : "";
             return `${indent}${entry.icon ? `${entry.icon} ` : ""}${entry.title}${kind}${mark}`;
           })),
       ...(section.message ? [`(${section.message})`] : []),
@@ -310,15 +310,14 @@ export const homeScripts: WrittenScript[] = [
         workspaceId: WORKSPACE,
         id: P.Forecast,
         title: "Costs",
-        rows: "records",
       }),
     ],
-    start: ["Notes", "⛺ Trip", "Tasks []", "Costs [sheet]"],
+    start: ["Notes", "⛺ Trip", "Tasks []", "Costs []"],
     steps: [
       [does({ type: "togglePage", page: P.Ideas })],
       [
         change("doc.setProperties", { id: P.Trip, set: { icon: "doodle:star:blue" } }),
-        ["Notes", "doodle:star:blue Trip", "Tasks []", "Costs [sheet]"],
+        ["Notes", "doodle:star:blue Trip", "Tasks []", "Costs []"],
       ],
     ],
   }),

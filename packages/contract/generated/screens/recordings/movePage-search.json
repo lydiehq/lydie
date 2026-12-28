@@ -1,6 +1,6 @@
 {
  "name": "search",
- "about": "found by name, without the page, what is in it, and sheets",
+ "about": "found by name, without the page and what is in it",
  "screen": "movePage",
  "open": "00000000-0000-7000-8000-000000000100",
  "context": {
@@ -50,8 +50,7 @@
    "input": {
     "workspaceId": "00000000-0000-7000-8000-000000000001",
     "id": "00000000-0000-7000-8000-000000000107",
-    "title": "Cost list",
-    "rows": "records"
+    "title": "Cost list"
    }
   }
  ],
@@ -99,7 +98,7 @@
        "collection": true,
        "depth": 0,
        "expanded": null,
-       "disabled": true
+       "disabled": false
       }
      ]
     }
@@ -145,6 +144,14 @@
         "icon": null,
         "collection": false,
         "where": "List of ideas",
+        "snippet": []
+       },
+       {
+        "id": "00000000-0000-7000-8000-000000000107",
+        "title": "Cost list",
+        "icon": null,
+        "collection": true,
+        "where": null,
         "snippet": []
        },
        {
@@ -252,7 +259,7 @@
           "collection": true,
           "depth": 0,
           "expanded": null,
-          "disabled": true
+          "disabled": false
          }
         ]
        }

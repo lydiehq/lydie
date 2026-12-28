@@ -1,6 +1,5 @@
 import { effectiveDefault, newMenuItems } from "../../collection/index.ts";
 import type { TemplateRef } from "../../collection/index.ts";
-import { isSheet } from "../../database/index.ts";
 import type { DatabaseDefinition, GroupKey } from "../../database/index.ts";
 import { createKeys } from "../keys.ts";
 import { shared } from "../patch.ts";
@@ -87,8 +86,7 @@ export function collectionScreen(id: string, ports: CollectionPorts): Collection
     changed,
     keys: createKeys(),
     onScreen(ids) {
-      // A sheet's rows have no text to fetch.
-      if (shown && !shown.hasText && !isSheet(shown.definition.database.config)) prefetch.show(ids);
+      if (shown && !shown.hasText) prefetch.show(ids);
     },
   };
 
@@ -179,7 +177,6 @@ export function collectionScreen(id: string, ports: CollectionPorts): Collection
     const definition = data[0];
     const none = {
       message: null,
-      record: false,
       views: [],
       view: null,
       edited: false,
@@ -197,17 +194,15 @@ export function collectionScreen(id: string, ports: CollectionPorts): Collection
         : { ...none, phase: "gone" };
     }
     if (!ports.choices.get(id)) return { ...none, phase: "loading" };
-    const { config } = definition.database;
     const about = {
       ...none,
       phase: "ready" as const,
-      record: isSheet(config),
       views: definition.views.map(({ id: viewId, name, type }) => ({ id: viewId, name, type })),
     };
     if (!shown || !held) return about;
     const { view, edited, names, canEdit } = shown;
     const templates = ports.templates(id).getSnapshot().data;
-    const start = effectiveDefault(templates, config.defaultTemplateId);
+    const start = effectiveDefault(templates, definition.database.config.defaultTemplateId);
     return {
       ...about,
       view: view.id,

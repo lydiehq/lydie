@@ -25,7 +25,6 @@ export const HomeEntry = named(
       page: PageKind,
       depth: z.int().describe("How many pages above it are in the same section."),
       expanded: maybe(z.boolean()).describe("Null: there is nothing in it to show."),
-      sheet: z.boolean().describe("No page can be put in it."),
     }),
     z.object({
       kind: z.literal("more"),

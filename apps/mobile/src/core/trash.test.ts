@@ -151,16 +151,12 @@ test("a row found by search is known for what it is", async () => {
   const core = await localCore();
   const { workspaceId, runtime } = core;
   const pages = (await runtime.ops.database.create({ workspaceId, title: "Tasks" })).database.id;
-  const sheet = (
-    await runtime.ops.database.create({ workspaceId, title: "Costs", rows: "records" })
-  ).database.id;
   const collections = await core.store.query(queries.databases(workspaceId));
   const kind = (id: string, parentId: string | null) => pageKind(collections, { id, parentId });
-  expect([
-    kind(pages, null),
-    kind("x", pages),
-    kind("x", sheet),
-    kind("x", null),
-    kind("x", "y"),
-  ]).toEqual(["collection", "row", "record", "page", "page"]);
+  expect([kind(pages, null), kind("x", pages), kind("x", null), kind("x", "y")]).toEqual([
+    "collection",
+    "row",
+    "page",
+    "page",
+  ]);
 });

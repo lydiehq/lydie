@@ -63,8 +63,8 @@ export const PageHeadState = named(
       "Loading until the head's height is known.",
     ),
     message: maybe(z.string()).describe("In place of the page: gone and failed."),
-    content: named("PageHeadContent", z.enum(["text", "collection", "record"])).describe(
-      "What stands under the head. A record, a row of a sheet, has nothing.",
+    content: named("PageHeadContent", z.enum(["text", "collection"])).describe(
+      "What stands under the head.",
     ),
     canEdit: z.boolean(),
     canAddInside: z.boolean(),

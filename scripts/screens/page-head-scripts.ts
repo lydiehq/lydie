@@ -291,29 +291,6 @@ export const pageHeadScripts: WrittenScript[] = [
       ],
     },
   ),
-  writtenScript("pageHead", "kinds", "a collection, and a record, which is its values alone", {
-    context: local,
-    names,
-    open: G.Home,
-    seed: [
-      run("database.create", {
-        workspaceId: WORKSPACE,
-        id: G.Projects,
-        title: "Costs",
-        rows: "records",
-      }),
-      ...["A", "B", "C", "D", "E", "F", "G", "H"].map((name) =>
-        run("database.addProperty", { databaseId: G.Projects, name, type: "text" }),
-      ),
-      run("database.createRow", { databaseId: G.Projects, id: G.Home, title: "Rent" }),
-    ],
-    start: [
-      "Costs > record",
-      "Rent",
-      ...["A", "B", "C", "D", "E", "F", "G", "H"].map((name) => `${name}: Empty <type>`),
-    ],
-    steps: [],
-  }),
   writtenScript("pageHead", "read-only", "what someone may only read, and may edit later", {
     context: hosted,
     names,

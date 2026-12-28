@@ -44,8 +44,7 @@
    "input": {
     "workspaceId": "00000000-0000-7000-8000-000000000001",
     "id": "00000000-0000-7000-8000-000000000107",
-    "title": "Costs",
-    "rows": "records"
+    "title": "Costs"
    }
   }
  ],
@@ -75,8 +74,7 @@
        "icon": "⛺",
        "page": "page",
        "depth": 0,
-       "expanded": null,
-       "sheet": false
+       "expanded": null
       },
       {
        "kind": "page",
@@ -85,8 +83,7 @@
        "icon": null,
        "page": "collection",
        "depth": 0,
-       "expanded": null,
-       "sheet": false
+       "expanded": null
       },
       {
        "kind": "page",
@@ -95,8 +92,7 @@
        "icon": null,
        "page": "collection",
        "depth": 0,
-       "expanded": null,
-       "sheet": true
+       "expanded": null
       }
      ]
     }

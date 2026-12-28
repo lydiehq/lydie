@@ -378,7 +378,6 @@ public enum LydiePageKind: String, Codable, Equatable, Sendable {
     case page
     case collection
     case row
-    case record
     /// One this build does not know.
     case unknown
 

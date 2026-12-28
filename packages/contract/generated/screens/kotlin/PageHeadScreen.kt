@@ -16,7 +16,7 @@ data class PageHeadState(
     val phase: PageHeadPhase = PageHeadPhase.Unknown,
     /** In place of the page: gone and failed. */
     val message: String? = null,
-    /** What stands under the head. A record, a row of a sheet, has nothing. */
+    /** What stands under the head. */
     val content: PageHeadContent = PageHeadContent.Unknown,
     val canEdit: Boolean,
     val canAddInside: Boolean,
@@ -47,7 +47,6 @@ enum class PageHeadPhase {
 enum class PageHeadContent {
     @SerialName("text") Text,
     @SerialName("collection") Collection,
-    @SerialName("record") Record,
     /** One this build does not know. */
     @SerialName("unknown") Unknown,
 }

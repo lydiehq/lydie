@@ -271,7 +271,6 @@ export const CollectionState = named(
     // `gone`: the page is no collection, or no longer here.
     phase: named("CollectionScreenPhase", z.enum(["loading", "ready", "gone", "failed"])),
     message: maybe(z.string()),
-    record: z.boolean().describe("Its pages are rows of a sheet, without text."),
     views: z.array(
       named("CollectionViewName", z.object({ id: z.string(), name: z.string(), type: ViewType })),
     ),

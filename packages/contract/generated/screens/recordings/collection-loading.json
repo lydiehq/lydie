@@ -164,7 +164,6 @@
  "start": {
   "state": {
    "message": null,
-   "record": false,
    "views": [],
    "view": null,
    "edited": false,

@@ -5,7 +5,6 @@ import {
   Database,
   DatabaseDefinition,
   DatabaseProperty,
-  DatabaseRows,
   DatabaseSource,
   DatabaseView,
   DefinitionInput,
@@ -66,8 +65,7 @@ export const databaseCreate = defineOperation({
   description:
     "Creates a database: a document whose children are its rows. With documentId, turns an " +
     "existing document into a database (its children become rows). Starts with a title " +
-    'property and one view. With rows "records" it is a sheet: its rows have a title and ' +
-    "values but no body and no sub-pages.",
+    "property and one view.",
   input: z.object({
     workspaceId: WorkspaceId,
     id: Uuid.optional().describe("Client-minted id of the new database document."),
@@ -87,10 +85,6 @@ export const databaseCreate = defineOperation({
       ),
     ...placement,
     viewType: ViewType.default("table"),
-    rows: DatabaseRows.default("pages").describe(
-      'What a row is: "pages" (each row is a page) or "records" (a sheet: rows without a ' +
-        "body). Not with documentId.",
-    ),
     titlePropertyId: Uuid.optional(),
     viewId: Uuid.optional(),
   }),
@@ -832,8 +826,7 @@ export const databaseWriteRows = defineOperation({
     "updated (title renames it); delete: true moves it to the trash. values are keyed by property " +
     "id, frontmatter key or name; relation values are row ids; select values are option names " +
     '(new names become options); uniqueId values are numbers (pass 12 or "LYD-12"; new rows ' +
-    "get the next number). unset clears properties. markdown sets the row's page content " +
-    "(not in a sheet, whose rows have none).",
+    "get the next number). unset clears properties. markdown sets the row's page content.",
   input: z.object({
     databaseId: Uuid,
     rows: z

@@ -5,7 +5,6 @@
 export type ArrangeRow = {
   id: string;
   depth: number;
-  sheet: boolean;
   page: { parentId: string | null };
 };
 export type ArrangeItem<R extends ArrangeRow = ArrangeRow> =

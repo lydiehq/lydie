@@ -4,8 +4,6 @@ import Foundation
 public struct CollectionState: Codable, Equatable, Sendable {
     public var phase: CollectionScreenPhase
     public var message: String?
-    /// Its pages are rows of a sheet, without text.
-    public var record: Bool
     public var views: [CollectionViewName]
     /// The one that is open.
     public var view: String?
@@ -21,10 +19,9 @@ public struct CollectionState: Codable, Equatable, Sendable {
     public var templates: [CollectionTemplate]
     public var body: CollectionBody
 
-    public init(phase: CollectionScreenPhase, message: String? = nil, record: Bool, views: [CollectionViewName], view: String? = nil, edited: Bool, canSave: Bool, narrowing: [String], search: String, canAdd: Bool, templates: [CollectionTemplate], body: CollectionBody) {
+    public init(phase: CollectionScreenPhase, message: String? = nil, views: [CollectionViewName], view: String? = nil, edited: Bool, canSave: Bool, narrowing: [String], search: String, canAdd: Bool, templates: [CollectionTemplate], body: CollectionBody) {
         self.phase = phase
         self.message = message
-        self.record = record
         self.views = views
         self.view = view
         self.edited = edited

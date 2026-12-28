@@ -237,10 +237,6 @@
                 "boolean",
                 "null"
               ]
-            },
-            "sheet": {
-              "type": "boolean",
-              "description": "No page can be put in it."
             }
           },
           "required": [
@@ -250,8 +246,7 @@
             "icon",
             "page",
             "depth",
-            "expanded",
-            "sheet"
+            "expanded"
           ],
           "additionalProperties": false
         },
@@ -286,8 +281,7 @@
       "enum": [
         "page",
         "collection",
-        "row",
-        "record"
+        "row"
       ]
     },
     "HomeAction": {

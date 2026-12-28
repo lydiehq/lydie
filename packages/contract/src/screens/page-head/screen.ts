@@ -1,5 +1,4 @@
 import { cutText } from "../../cut-text.ts";
-import { isSheet } from "../../database/index.ts";
 import { newPageInside, renamePage, UNTITLED } from "../pages/actions.ts";
 import type { PagePorts } from "../pages/actions.ts";
 import { faceOf } from "../pages/kind.ts";
@@ -108,19 +107,12 @@ export function pageHeadScreen(id: string, ports: PageHeadPorts): PageHeadScreen
       values.page().document !== undefined &&
       !asker.ask("definition", { id }).isLoading &&
       !values.parent().isLoading;
-    const isRecord = () => {
-      const { definition } = values.parent();
-      return definition !== undefined && isSheet(definition.database.config);
-    };
     const content = (): PageHeadState["content"] =>
-      asker.ask("definition", { id }).data[0] ? "collection" : isRecord() ? "record" : "text";
+      asker.ask("definition", { id }).data[0] ? "collection" : "text";
     const shown = () => {
       const { document } = values.page();
       const { definition } = values.parent();
-      return document && definition
-        ? // A record is its values: there is no text for them to push down.
-          headProperties(definition, document, isRecord() ? Infinity : undefined)
-        : { shown: [], more: 0 };
+      return document && definition ? headProperties(definition, document) : { shown: [], more: 0 };
     };
 
     // A second tap while the first page is being made would make two.

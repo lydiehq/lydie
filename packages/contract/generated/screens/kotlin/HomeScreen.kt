@@ -91,8 +91,6 @@ sealed interface HomeEntry {
         val depth: Int,
         /** Null: there is nothing in it to show. */
         val expanded: Boolean? = null,
-        /** No page can be put in it. */
-        val sheet: Boolean,
     ) : HomeEntry
 
     @Serializable

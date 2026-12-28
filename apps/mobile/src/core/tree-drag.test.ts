@@ -7,7 +7,7 @@ import type { Spot } from "./tree-drag";
 const page = (id: string, depth = 0, parentId: string | null = null, more = {}): TreeItem => ({
   kind: "page",
   key: id,
-  row: { id, depth, page: { id, parentId }, sheet: false, expanded: false, ...more } as TreeRow,
+  row: { id, depth, page: { id, parentId }, expanded: false, ...more } as TreeRow,
 });
 const section = (key: string, teamspaceId?: string | null): TreeItem => ({
   kind: "section",
@@ -36,7 +36,7 @@ const items: TreeItem[] = [
   { kind: "empty", key: "empty:private", failed: false }, // 400
   section("shared"), // 440
   page("s"), // 480
-  page("sheet", 1, "s", { sheet: true }), // 520
+  page("under", 1, "s"), // 520
 ];
 const spots = new Map<string, Spot>(items.map((item, i) => [item.key, { y: i * 40, height: 40 }]));
 const drop = (id: string, y: number, deeper = 0) => {
@@ -69,13 +69,6 @@ test("a page lands before, in or after the row under the finger", () => {
     beforeId: "a1",
     section: "t1",
     mark: "bottom a 1",
-  });
-  // A sheet has no pages in it.
-  expect(drop("b", 535)).toEqual({
-    parentId: "s",
-    beforeId: "sheet",
-    section: "shared",
-    mark: "top sheet 1",
   });
 });
 

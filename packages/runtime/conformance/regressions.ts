@@ -158,7 +158,7 @@ export function regressions(s: SeedIds): Regression[] {
         ].map((parts, i) =>
           run(
             "database.setDefinition",
-            { id: s.sheet, definition: { config: { rows: "records" }, ...parts } },
+            { id: s.costs, definition: { config: {}, ...parts } },
             {
               error: {
                 code: "invalid_input",
@@ -615,17 +615,17 @@ export function regressions(s: SeedIds): Regression[] {
           {
             id: s.reverse,
             config: {
-              relation: { databaseId: s.sheet, twoWay: true, reversePropertyId: s.client },
+              relation: { databaseId: s.costs, twoWay: true, reversePropertyId: s.client },
             },
           },
           {
             rows: {
               properties: {
                 [s.reverse]: {
-                  config: { relation: { databaseId: s.sheet, reversePropertyId: MINTED(4) } },
+                  config: { relation: { databaseId: s.costs, reversePropertyId: MINTED(4) } },
                 },
                 [MINTED(4)]: {
-                  databaseId: s.sheet,
+                  databaseId: s.costs,
                   name: "Clients",
                   config: {
                     relation: {

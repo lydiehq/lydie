@@ -1,5 +1,4 @@
 import type { Database } from "../../database/index.ts";
-import { isSheet } from "../../database/index.ts";
 import type { PageKind } from "../schema.ts";
 
 type Collection = Pick<Database, "id" | "config">;
@@ -13,8 +12,7 @@ export function kindIn(
 ): PageKind {
   if (collections.has(page.id)) return "collection";
   const parent = page.parentId ? collections.get(page.parentId) : undefined;
-  if (!parent) return "page";
-  return isSheet(parent.config) ? "record" : "row";
+  return parent ? "row" : "page";
 }
 
 export const pageKind = (

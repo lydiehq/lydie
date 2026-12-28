@@ -328,8 +328,7 @@
        "icon": null,
        "page": "page",
        "depth": 0,
-       "expanded": true,
-       "sheet": false
+       "expanded": true
       },
       {
        "kind": "page",
@@ -338,8 +337,7 @@
        "icon": null,
        "page": "page",
        "depth": 1,
-       "expanded": null,
-       "sheet": false
+       "expanded": null
       }
      ]
     },
@@ -359,8 +357,7 @@
        "icon": null,
        "page": "page",
        "depth": 0,
-       "expanded": null,
-       "sheet": false
+       "expanded": null
       }
      ]
     },
@@ -380,8 +377,7 @@
        "icon": null,
        "page": "page",
        "depth": 0,
-       "expanded": null,
-       "sheet": false
+       "expanded": null
       },
       {
        "kind": "page",
@@ -390,8 +386,7 @@
        "icon": null,
        "page": "page",
        "depth": 0,
-       "expanded": null,
-       "sheet": false
+       "expanded": null
       }
      ]
     }
@@ -462,8 +457,7 @@
         "icon": null,
         "page": "page",
         "depth": 0,
-        "expanded": null,
-        "sheet": false
+        "expanded": null
        }
       ]
      }
@@ -508,8 +502,7 @@
         "icon": null,
         "page": "page",
         "depth": 0,
-        "expanded": null,
-        "sheet": false
+        "expanded": null
        }
       ]
      }

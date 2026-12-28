@@ -333,7 +333,6 @@ export function operationTrials({
           id: NEW(6),
           parentId: s.atlas,
           title: "Ledger",
-          rows: "records",
           titlePropertyId: NEW(7),
           viewId: NEW(8),
           beforeId: s.notes,
@@ -341,7 +340,6 @@ export function operationTrials({
       ],
       refuses: [
         { workspaceId: WS, documentId: s.db },
-        { workspaceId: WS, documentId: s.atlas, rows: "records" },
         { workspaceId: WS, documentId: s.elsewhere },
         { workspaceId: WS, documentId: s.old },
         { workspaceId: WS, id: s.atlas },
@@ -779,7 +777,6 @@ export function operationTrials({
         },
       ],
       refuses: [
-        { databaseId: s.sheet, rows: [{ title: "x", markdown: "text" }] },
         { databaseId: s.db, rows: [{ delete: true }] },
         { databaseId: s.db, rows: [{ id: s.acme, title: "x" }] },
         { databaseId: s.db, rows: [{ id: "TSK-99", title: "x" }] },

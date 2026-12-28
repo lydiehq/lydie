@@ -50,13 +50,13 @@ export function homeItems(sections: readonly HomeSection[]): HomeItem[] {
       ...head,
       ...entries.map((entry): HomeItem => {
         if (entry.kind === "more") return { kind: "more", key: entry.id, depth: entry.depth };
-        const { id: page, depth, sheet } = entry;
+        const { id: page, depth } = entry;
         above[depth] = page;
         const parentId = depth === 0 ? null : above[depth - 1]!;
         return {
           kind: "page",
           key: kind === "favorites" ? `favorite:${page}` : page,
-          row: { id: page, depth, sheet, page: { parentId }, entry },
+          row: { id: page, depth, page: { parentId }, entry },
         };
       }),
     ];

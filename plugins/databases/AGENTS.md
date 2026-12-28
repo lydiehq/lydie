@@ -2,33 +2,17 @@
 
 Built-in plugin "Collections" (called databases in the code, contract and folders): a collection is a
 page whose sub-pages share properties and views. A collection is made as one ("New collection", the
-slash item "Collection", "New sheet", a CSV import) and stays one: nothing in the UI turns a page
+slash item "Collection", a CSV import) and stays one: nothing in the UI turns a page
 into a collection or a collection back into a page (decided Nov 2026, LYD-489). The operations
 `database.create { documentId }` and `database.delete` remain for agents and the API, and the open
 page follows them. Its views show on its own page (under the page's text) and inline
 (`![[Name.base]]` / `![[Name.base#View]]`, or `![[<id>.base]]`, in any document).
 
-A **sheet** is a collection whose rows are records (`isSheet(definition.database.config)`,
-`rows: "records"` in the contract): the same properties, views and operations, but a row has no
-page body. What differs here:
-
-- Its page has no page head: `CollectionPage.tsx` returns the views alone, and `DatabaseScreen`
-  (`sheet`, never in an embed) puts the name in the bar of views (`SheetTitle.tsx`: an input as
-  wide as the name, renamed on Enter or blur, selected when the tab opens with `focusTitle`) and
-  lets the bar and the views start at the tab's left edge (`SHEET_COLUMN`, `SHEET_TABLE_INSET`).
-- "New sheet" (`databases.newSheet`) makes one at the top level. There is no turning a sheet into
-  a page or a collection of pages, or back, and "Edit description" is not offered for it.
-- "Open" on a row still opens it in the panel or a tab; the editor-view plugin shows a record as
-  its name and values, without an editor.
-- Not done yet: one `.csv` per sheet in a folder (rows are still Markdown files there), links to a
-  row, "row" instead of "page" in the labels, sheets in the tree's and slash menu's "new" lists.
-
 User-facing words: collection (never "database"), page (never "row"), properties, views, filter,
 sort, group / sub-group, summary. One exception, so people who look for a database find it: the
 slash item's description starts "A database:", and "database", "table", "board", "kanban",
-"spreadsheet" and "tracker" are keywords of the slash items and of the palette's "New collection",
-"New sheet" and "Import CSV as collection…" (`COLLECTION_WORDS`). "New collection" and "New sheet"
-are also in the menu on the sidebar's "New document" row (`newMenu`), and a page's menu has "New
+"spreadsheet" and "tracker" are keywords of the slash items and of the palette's "New collection"
+and "Import CSV as collection…" (`COLLECTION_WORDS`). "New collection" is also in the menu on the sidebar's "New document" row (`newMenu`), and a page's menu has "New
 collection inside" (`databases.newInside`, not on a collection). Code names (`database.*` operations, `data-testid`s,
 component names) stay as they are.
 
@@ -80,7 +64,7 @@ Licence: AGPL-3.0-only.
   so a search or another view with few pages does not pull the title in; another view starts at
   its own top. What is pinned sideways is `100cqw` wide (`--page-width`), as the page itself is as
   wide as its table. `usePageScroll()` tells a view whether it scrolls with the page or (null:
-  embedded, a sheet) inside itself: a virtualised view reads its place with `scrolledBehind`. A
+  embedded) inside itself: a virtualised view reads its place with `scrolledBehind`. A
   board's columns still scroll inside themselves, at most as tall as the room under the bar, and
   leave the wheel to the page until its title is gone (`data-page-moves`). Where the doc view does
   not offer its scrolling, the views fill the page (at least 70vh under a description) and scroll
@@ -168,7 +152,7 @@ Licence: AGPL-3.0-only.
   A template's page shows `TemplateBanner.tsx` (documents slot `top`, before page-decor's cover):
   "Template for {Collection}", the default switch, and "Done", which closes the panel it is in or
   opens the collection. The sidebar tree never lists a collection's pages, so templates are not in
-  it either; search and the quick switcher do find them. A sheet has no templates in the UI.
+  it either; search and the quick switcher do find them.
 - In a folder a template is an ordinary Markdown file in the collection's folder, and Obsidian's
   Bases list it as a row (a known difference). A native filter by file name is not written: it
   would go stale when a template is renamed, and be read back as a filter the user set.

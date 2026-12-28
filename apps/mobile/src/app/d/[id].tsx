@@ -36,21 +36,6 @@ export default function PageScreen() {
     );
     if (state.content === "collection") {
       content = <CollectionScreen collection={id} head={head} onScrolled={onScrolled} />;
-    } else if (state.content === "record") {
-      content = (
-        <ScrollView
-          contentInsetAdjustmentBehavior="automatic"
-          automaticallyAdjustKeyboardInsets
-          keyboardShouldPersistTaps="handled"
-          contentContainerStyle={styles.record}
-          scrollEventThrottle={16}
-          onScroll={({ nativeEvent: { contentOffset, contentInset } }) =>
-            onScrolled(contentOffset.y + contentInset.top)
-          }
-        >
-          {head}
-        </ScrollView>
-      );
     } else {
       content = (
         <PageEditor
@@ -73,6 +58,5 @@ export default function PageScreen() {
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
-  record: { paddingBottom: 48 },
   missing: { fontSize: 15, textAlign: "center", marginTop: 48, paddingHorizontal: 20 },
 });

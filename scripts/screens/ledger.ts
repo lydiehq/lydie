@@ -119,6 +119,7 @@ export function readLedger(): { screens: Screen[]; problems: string[] } {
         elsewhere: ui.elsewhere?.[screen] ?? {},
       };
     });
+    const [actionNames, effectNames] = [casesOf(action), casesOf(effect)];
     const cell = (does: Does | undefined, i: number, sort: string, name: string): Cell => {
       const why = found[i]!.except[name];
       const other = found[i]!.elsewhere[name];
@@ -127,7 +128,8 @@ export function readLedger(): { screens: Screen[]; problems: string[] } {
           problems.push(`${uis[i]!.name}, ${screen}: ${name} is not what ${other} does instead`);
         return { screen: other };
       }
-      if (does && why)
+      // An Action and an Effect can share a name, and the exception be only the one's.
+      if (does && why && !(actionNames.includes(name) && effectNames.includes(name)))
         problems.push(`${uis[i]!.name}, ${screen}: ${name} is there now, so its exception can go`);
       if (does) return does;
       if (why) return { why };

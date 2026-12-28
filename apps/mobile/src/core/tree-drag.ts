@@ -77,7 +77,7 @@ export function treeDrop(
     const { row } = item;
     const spot = spots.get(item.key)!;
     const part = (y - spot.y) / spot.height;
-    const edge = row.sheet ? 0.5 : 0.25;
+    const edge = 0.25;
     if (part < edge) return before(row);
     if (part < 1 - edge) return { parentId: row.id, section, mark: { kind: "into", id: row.id } };
     return below(row);

@@ -126,17 +126,14 @@ public enum HomeEntry: Codable, Equatable, Sendable, Identifiable {
         public var depth: Int
         /// Null: there is nothing in it to show.
         public var expanded: Bool?
-        /// No page can be put in it.
-        public var sheet: Bool
 
-        public init(id: String, title: String, icon: String? = nil, page: LydiePageKind, depth: Int, expanded: Bool? = nil, sheet: Bool) {
+        public init(id: String, title: String, icon: String? = nil, page: LydiePageKind, depth: Int, expanded: Bool? = nil) {
             self.id = id
             self.title = title
             self.icon = icon
             self.page = page
             self.depth = depth
             self.expanded = expanded
-            self.sheet = sheet
         }
     }
 

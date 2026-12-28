@@ -29,7 +29,7 @@ import {
 import { useAttachmentNamed, useAttachmentUrl } from "./attachments.ts";
 import { COVER_COLORS, COVER_GRADIENTS } from "./cover-fills.ts";
 import type { CoverColor, CoverGradient } from "./cover-fills.ts";
-import { useDatabaseIndex, useIsDatabaseKind } from "./database-index.ts";
+import { useDatabaseIndex, useIsInDatabaseIndex } from "./database-index.ts";
 import { useDocumentMark } from "./doc-marks.ts";
 
 export * from "./cover-fills.ts";
@@ -219,11 +219,11 @@ export function useCoverUrl(cover: string | null, docId: string | null): string 
 
 // The workspace's database ids (one shared live query), for database icons.
 export function useDatabaseIds(enabled = true): ReadonlySet<string> {
-  return useDatabaseIndex(enabled).all;
+  return useDatabaseIndex(enabled);
 }
 
 export function useIsDatabase(id: string | null | undefined): boolean {
-  return useIsDatabaseKind(id, "any");
+  return useIsInDatabaseIndex(id);
 }
 
 // A page icon (emoji, a set's icon or a doodle) when set; otherwise a page with lines of text, a shorter page with another

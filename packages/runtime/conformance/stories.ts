@@ -575,18 +575,6 @@ export function stories(s: SeedIds): Script[] {
       ],
     },
     {
-      name: "a sheet: rows of values alone, and pages kept out of it",
-      steps: [
-        run("database.writeRows", {
-          databaseId: s.sheet,
-          rows: [{ title: "One" }, { title: "Two" }],
-        }),
-        run("doc.move", { id: s.journal, parentId: s.sheet }),
-        page(1, "By hand", { parentId: s.sheet, markdown: "text" }),
-        run("database.get", { id: s.sheet }),
-      ],
-    },
-    {
       name: "automations: one sets off another, none runs twice, and one undo takes all back",
       mode: "hosted",
       steps: [

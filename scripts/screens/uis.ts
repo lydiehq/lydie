@@ -105,6 +105,7 @@ export const uis: readonly Ui[] = [
         setColumns: "The sheet of view options does it (viewOptions), which is not built yet.",
         moveCard: "The sheet for moving a card does it (moveCard), which is not built yet.",
       },
+      pageMenu: { goUp: "Only a page's own menu offers it, which comes with the page's screen." },
     },
   },
   { name: "Web", language: "ts", root: "plugins", screens: {} },

@@ -55,13 +55,12 @@ export function pageActions(page: PageSituation): PageAction[] {
   const edits = !hosted || (level !== undefined && !onlyReads(level));
   const actions: (PageAction | false)[] = [
     { id: "open", title: "Open" },
-    edits && kind !== "record" && { id: "new-inside", title: "New page inside" },
+    edits && { id: "new-inside", title: "New page inside" },
     edits && { id: "rename", title: "Rename" },
-    // A hosted page's text is not in this database, so a copy would lack it. A record has none.
-    edits &&
-      (kind === "record" || (kind === "row" && !hosted)) && { id: "duplicate", title: "Duplicate" },
+    // A hosted page's text is not in this database, so a copy would lack it.
+    edits && kind === "row" && !hosted && { id: "duplicate", title: "Duplicate" },
     { id: "favorite", title: page.favorite ? "Remove from favorites" : "Add to favorites" },
-    edits && kind !== "record" && { id: "move", title: "Move to…" },
+    edits && { id: "move", title: "Move to…" },
     page.link && { id: "copy-link", title: "Copy link" },
     edits && { id: "trash", title: "Move to trash" },
   ];

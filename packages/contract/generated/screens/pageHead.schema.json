@@ -37,7 +37,7 @@
           ]
         },
         "content": {
-          "description": "What stands under the head. A record, a row of a sheet, has nothing.",
+          "description": "What stands under the head.",
           "$ref": "#/$defs/PageHeadContent"
         },
         "canEdit": {
@@ -127,8 +127,7 @@
       "type": "string",
       "enum": [
         "text",
-        "collection",
-        "record"
+        "collection"
       ]
     },
     "PageHeadCover": {

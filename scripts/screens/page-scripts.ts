@@ -180,27 +180,6 @@ export const pageMenuScripts: WrittenScript[] = [
     ],
     steps: [[choose("duplicate"), undefined, ["done"]]],
   }),
-  writtenScript(
-    "pageMenu",
-    "record",
-    "a row of a sheet has no pages in it and stays in the sheet",
-    {
-      context: local,
-      names,
-      open: P.Tent,
-      seed: [
-        run("database.create", {
-          workspaceId: WORKSPACE,
-          id: P.Costs,
-          title: "Costs",
-          rows: "records",
-        }),
-        run("database.createRow", { databaseId: P.Costs, id: P.Tent, title: "Tent" }),
-      ],
-      start: ["Costs / Tent", "Open", "Rename", "Duplicate", "Add to favorites", "Move to trash"],
-      steps: [],
-    },
-  ),
   writtenScript("pageMenu", "hosted", "what this person's access allows, and a link to the page", {
     context: hosted,
     names,
@@ -324,22 +303,21 @@ export const movePageScripts: WrittenScript[] = [
         workspaceId: WORKSPACE,
         id: P.Costs,
         title: "Costs",
-        rows: "records",
       }),
     ],
     // Open where Home is, but the page itself: it cannot go into what is in it.
-    start: ["Top level", "Trip ▾", "  -Packing-", "Ideas", "-Costs-"],
+    start: ["Top level", "Trip ▾", "  -Packing-", "Ideas", "Costs"],
     steps: [
       [move({ type: "pickPage", page: P.Trip }), undefined, ["close"]],
-      [move({ type: "togglePage", page: P.Trip }), ["Top level", "Trip ▸", "Ideas", "-Costs-"]],
+      [move({ type: "togglePage", page: P.Trip }), ["Top level", "Trip ▸", "Ideas", "Costs"]],
       [
         move({ type: "pickPage", page: P.Ideas }),
-        ["Top level", "Trip", "Ideas ▸", "-Costs-"],
+        ["Top level", "Trip", "Ideas ▸", "Costs"],
         ["close"],
       ],
       [
         move({ type: "pickTop", section: "documents" }),
-        ["Top level ✓", "Trip", "Ideas", "-Costs-", "-Packing-"],
+        ["Top level ✓", "Trip", "Ideas", "Costs", "-Packing-"],
         ["close"],
       ],
       [move({ type: "pickTop", section: "documents" }), undefined, ["close"]],
@@ -352,56 +330,47 @@ export const movePageScripts: WrittenScript[] = [
       ],
     ],
   }),
-  writtenScript(
-    "movePage",
-    "search",
-    "found by name, without the page, what is in it, and sheets",
-    {
-      context: local,
-      names,
-      open: P.Trip,
-      seed: [
-        page(P.Trip, "Trip list"),
-        page(P.Packing, "Packing list", P.Trip),
-        page(P.Ideas, "List of ideas"),
-        page(P.Tent, "Shopping list", P.Ideas),
-        run("database.create", {
-          workspaceId: WORKSPACE,
-          id: P.Costs,
-          title: "Cost list",
-          rows: "records",
-        }),
+  writtenScript("movePage", "search", "found by name, without the page and what is in it", {
+    context: local,
+    names,
+    open: P.Trip,
+    seed: [
+      page(P.Trip, "Trip list"),
+      page(P.Packing, "Packing list", P.Trip),
+      page(P.Ideas, "List of ideas"),
+      page(P.Tent, "Shopping list", P.Ideas),
+      run("database.create", {
+        workspaceId: WORKSPACE,
+        id: P.Costs,
+        title: "Cost list",
+      }),
+    ],
+    start: ["Top level ✓", "-Trip list-", "List of ideas ▸", "Cost list"],
+    steps: [
+      [
+        move({ type: "search", text: " list " }),
+        ["? list", "Shopping list (List of ideas)", "Cost list", "List of ideas"],
       ],
-      start: ["Top level ✓", "-Trip list-", "List of ideas ▸", "-Cost list-"],
-      steps: [
-        [
-          move({ type: "search", text: " list " }),
-          ["? list", "Shopping list (List of ideas)", "List of ideas"],
-        ],
-        [move({ type: "search", text: "zebra" }), ["? zebra", "(No pages match “zebra”)"]],
-        [
-          move({ type: "search", text: "" }),
-          ["Top level ✓", "-Trip list-", "List of ideas ▸", "-Cost list-"],
-        ],
-        [
-          move({ type: "search", text: "shopping" }),
-          ["? shopping", "Shopping list (List of ideas)"],
-        ],
-        [
-          move({ type: "pickPage", page: P.Tent }),
-          ["? shopping", "Shopping list (List of ideas)"],
-          ["close"],
-        ],
-        [{ do: "fail", what: "pages", message: "The file is damaged" }],
-        [
-          move({ type: "search", text: "ideas" }),
-          ["? ideas", "(The search did not work. The file is damaged)", "<Try again>"],
-        ],
-        [{ do: "release" }],
-        [move({ type: "retry" }), ["? ideas", "List of ideas"]],
+      [move({ type: "search", text: "zebra" }), ["? zebra", "(No pages match “zebra”)"]],
+      [
+        move({ type: "search", text: "" }),
+        ["Top level ✓", "-Trip list-", "List of ideas ▸", "Cost list"],
       ],
-    },
-  ),
+      [move({ type: "search", text: "shopping" }), ["? shopping", "Shopping list (List of ideas)"]],
+      [
+        move({ type: "pickPage", page: P.Tent }),
+        ["? shopping", "Shopping list (List of ideas)"],
+        ["close"],
+      ],
+      [{ do: "fail", what: "pages", message: "The file is damaged" }],
+      [
+        move({ type: "search", text: "ideas" }),
+        ["? ideas", "(The search did not work. The file is damaged)", "<Try again>"],
+      ],
+      [{ do: "release" }],
+      [move({ type: "retry" }), ["? ideas", "List of ideas"]],
+    ],
+  }),
   writtenScript("movePage", "sections", "to another section, which asks when other people see it", {
     context: hosted,
     names,

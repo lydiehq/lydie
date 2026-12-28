@@ -271,7 +271,7 @@ export const offers: Tables = {
         ...sections.flatMap((section) => [
           ...when(section.canArrange, may("dropPage", { page, section: section.id })),
           ...section.entries.flatMap((entry) =>
-            entry.kind === "page" && !entry.sheet
+            entry.kind === "page"
               ? [may("dropPage", { page, section: section.id, parent: entry.id })]
               : [],
           ),

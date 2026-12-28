@@ -2,7 +2,6 @@
 // workspace stands in sections (each teamspace, Private, Shared with you). One live query per open
 // level and each cut off, so what Home reads and draws does not grow with the workspace.
 import type { TeamspaceMemberRow, TeamspaceRow } from "../../access.ts";
-import { isSheet } from "../../database/index.ts";
 import type { ChildEntry, Document } from "../../entities.ts";
 import { jumpList, recordOpen } from "../../recents.ts";
 import type { Opened } from "../../recents.ts";
@@ -18,8 +17,6 @@ export type TreeRow = {
   depth: number;
   // A collection's rows belong to its views, not to the tree.
   collection: boolean;
-  // One whose rows have no pages: none can be put in it.
-  sheet: boolean;
   expandable: boolean;
   expanded: boolean;
 };
@@ -251,7 +248,6 @@ export function createPageTree(
               kind,
               depth,
               collection: kind === "collection",
-              sheet: kind === "collection" && isSheet(collections.get(page.id)!.config),
               ...tree,
             };
       drawn.set(key, row);

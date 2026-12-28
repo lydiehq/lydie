@@ -572,7 +572,6 @@ export class ActionSource {
                 ...id(),
                 ...this.maybe(0.3, () => ({ parentId: this.one(this.live("documents")) })),
               }),
-          ...this.maybe(0.1, () => ({ rows: "records" })),
         };
       case "database.update":
         return {

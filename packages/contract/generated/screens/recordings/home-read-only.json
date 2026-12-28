@@ -226,8 +226,7 @@
        "icon": null,
        "page": "page",
        "depth": 0,
-       "expanded": null,
-       "sheet": false
+       "expanded": null
       },
       {
        "kind": "page",
@@ -236,8 +235,7 @@
        "icon": null,
        "page": "page",
        "depth": 0,
-       "expanded": null,
-       "sheet": false
+       "expanded": null
       }
      ]
     },

@@ -1,4 +1,4 @@
-// The toolbar's "New": its menu follows the collection's templates, and a sheet has none.
+// The toolbar's "New": its menu follows the collection's templates.
 import { afterEach, expect, mock, test } from "bun:test";
 
 import { BackendProvider, HostProvider } from "@lydie/plugin-api";
@@ -71,9 +71,4 @@ test("the main part makes a page, the menu one from a template or an empty one",
   fireEvent.click(screen.getByRole("button", { name: "Templates" }));
   fireEvent.click(screen.getByRole("menuitem", { name: "Empty page" }));
   expect(onNew).toHaveBeenLastCalledWith(null);
-});
-
-test("a sheet has no templates menu", () => {
-  show({ templateIds: [], rows: "records" }, []);
-  expect(screen.queryByRole("button", { name: "Templates" })).toBeNull();
 });

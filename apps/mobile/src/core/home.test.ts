@@ -54,7 +54,6 @@ test("a drag finds each page's parent in what Home shows, and a favorite is not 
     page: "page",
     depth,
     expanded,
-    sheet: false,
   });
   const section = (id: string, kind: HomeSection["kind"], entries: HomeSection["entries"]) => ({
     id,

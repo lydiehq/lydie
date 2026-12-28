@@ -6,7 +6,7 @@ public struct PageHeadState: Codable, Equatable, Sendable {
     public var phase: PageHeadPhase
     /// In place of the page: gone and failed.
     public var message: String?
-    /// What stands under the head. A record, a row of a sheet, has nothing.
+    /// What stands under the head.
     public var content: PageHeadContent
     public var canEdit: Bool
     public var canAddInside: Bool
@@ -56,7 +56,6 @@ public enum PageHeadPhase: String, Codable, Equatable, Sendable {
 public enum PageHeadContent: String, Codable, Equatable, Sendable {
     case text
     case collection
-    case record
     /// One this build does not know.
     case unknown
 

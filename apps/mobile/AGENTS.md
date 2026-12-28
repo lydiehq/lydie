@@ -268,7 +268,7 @@ tests; the files of those names here re-export it, for this app until it goes. C
   phone reports what they refuse. A new option name adds the option, and the runtime keeps the other
   side of a two-way relation.
 - Text, numbers and addresses are edited in place, a checkbox is pressed, the rest opens the sheet
-  `property` (from a table's cell, text too). A sheet's row (`isSheet`) has no text and shows its properties alone.
+  `property` (from a table's cell, text too).
 - The phone does not change a property's settings: an end date or a time is offered only when the
   property, or the value, already has one.
 

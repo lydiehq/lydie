@@ -33,8 +33,8 @@ export const confirm = act("confirm", {
 });
 export const answer = act("answer", { ask: z.string(), yes: z.boolean() });
 
-// A row is of a collection of pages; a record of a sheet, whose rows have no text or subpages.
-export const PageKind = named("PageKind", z.enum(["page", "collection", "row", "record"]));
+// A row is a page of a collection.
+export const PageKind = named("PageKind", z.enum(["page", "collection", "row"]));
 export type PageKind = z.output<typeof PageKind>;
 
 export const pageFace = {

@@ -81,15 +81,11 @@ test("a menu offers what the page is, where it lives and this person's access al
   expect(ids({})).toBe("open new-inside rename favorite move trash");
   expect(ids({ kind: "collection" })).toBe("open new-inside rename favorite move trash");
   expect(ids({ kind: "row" })).toBe("open new-inside rename duplicate favorite move trash");
-  expect(ids({ kind: "record" })).toBe("open rename duplicate favorite trash");
 
   const hosted = { hosted: true, link: true };
-  // A copy of a hosted page would lack its text; a record has none to lack.
+  // A copy of a hosted page would lack its text.
   expect(ids({ ...hosted, kind: "row", level: "edit" })).toBe(
     "open new-inside rename favorite move copy-link trash",
-  );
-  expect(ids({ ...hosted, kind: "record", level: "full" })).toBe(
-    "open rename duplicate favorite copy-link trash",
   );
   expect(ids({ ...hosted, level: "view" })).toBe("open favorite copy-link");
   expect(ids({ ...hosted, level: "comment" })).toBe("open favorite copy-link");

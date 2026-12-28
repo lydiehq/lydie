@@ -53,7 +53,6 @@ function entryOf(row: TreeRow): HomeEntry {
     page: row.kind,
     depth: row.depth,
     expanded: row.expandable ? row.expanded : null,
-    sheet: row.sheet,
   };
 }
 
@@ -161,7 +160,7 @@ export function homeScreen(ports: HomePorts): HomeScreen {
       const { items } = tree.getSnapshot();
       const from = rowIn(items, page);
       const into = parent ? rowIn(items, parent) : null;
-      if (!from || (parent && (!into || into.row.sheet))) return;
+      if (!from || (parent && !into)) return;
       const parentId = parent ?? null;
       const target = tree
         .getSnapshot()
