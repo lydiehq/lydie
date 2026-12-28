@@ -1,0 +1,387 @@
+// Someone else on a shared page: a document of their own with the web editor's real binding on it, and
+// what is under way between them and the engine.
+import type { Node, Schema } from "prosemirror-model";
+import type { EditorState, Plugin, PluginView, Transaction } from "prosemirror-state";
+import type * as Yjs from "yjs";
+
+import { anyJson, attributeValue } from "./attributes";
+import type { PlumeCase, PlumeReference } from "./intents";
+import type { Plume } from "./plume";
+import type { Random } from "./random";
+import type { Json } from "./runner";
+import type { SharedModules } from "./shared-modules";
+import { commentSteps, randomSteps } from "./steps";
+
+export type PeerEdit = "steps" | "type" | "undo" | "redo" | "raw" | "wild" | "old";
+
+export const encode = (bytes: Uint8Array) => Buffer.from(bytes).toString("base64");
+export const decode = (text: string) => new Uint8Array(Buffer.from(text, "base64"));
+
+// `@tiptap/y-tiptap`'s plugins without a DOM, as `packages/plume-yjs/test/tiptap.ts` drives them.
+export class WebEditor {
+  state: EditorState;
+  readonly isDestroyed = false;
+  private views: PluginView[] = [];
+
+  constructor(
+    private plume: Plume,
+    schema: Schema,
+    readonly doc: Yjs.Doc,
+  ) {
+    const { web } = plume.shared!;
+    const plugins = [web.ySyncPlugin(doc.getXmlFragment("default")), web.yUndoPlugin()];
+    this.state = plume.state.EditorState.create({ schema, plugins });
+    for (const plugin of this.state.plugins as Plugin[]) {
+      const view = plugin.spec.view?.(this as never);
+      if (view) this.views.push(view);
+    }
+  }
+
+  hasFocus() {
+    return false;
+  }
+
+  dispatch = (tr: Transaction) => {
+    const previous = this.state;
+    this.state = this.state.apply(tr);
+    for (const view of this.views) view.update?.(this as never, previous);
+  };
+
+  edit(edit: PeerEdit, random: Random) {
+    const { state, plume } = this;
+    const { web, Y } = plume.shared!;
+    if (edit === "undo" || edit === "redo") return void web[edit](state);
+    if (edit === "old") return this.doc.transact(() => withoutDefaults(this.doc, state.schema, Y));
+    if (edit === "raw" || edit === "wild") {
+      this.doc.transact(() => rawEdit(this.doc, Y, random, edit === "wild"));
+      return;
+    }
+    const { tr } = state;
+    if (edit === "type") {
+      const at: number[] = [];
+      state.doc.descendants((node, pos) => {
+        if (node.isTextblock) at.push(pos + 1 + random.int(node.content.size + 1));
+      });
+      if (!at.length) return;
+      tr.insertText(random.pick(["w", "web ", "é", "漢"]), random.pick(at));
+    } else {
+      const steps = [
+        ...randomSteps(random, state.doc, plume.transform),
+        ...(random.chance(0.2) ? commentSteps(random, state.doc) : []),
+      ];
+      for (const step of steps)
+        try {
+          tr.step(plume.transform.Step.fromJSON(state.schema, step) as never);
+        } catch {
+          // It did not fit after the others.
+        }
+    }
+    this.dispatch(tr);
+  }
+
+  destroy() {
+    for (const view of this.views) view.destroy?.();
+  }
+}
+
+type Type = Yjs.XmlElement | Yjs.XmlText;
+
+// The page as an app before the attributes that have a default left it.
+function withoutDefaults(doc: Yjs.Doc, schema: Schema, Y: SharedModules["Y"]) {
+  const visit = (parent: Yjs.XmlFragment) => {
+    for (const child of parent.toArray()) {
+      if (!(child instanceof Y.XmlElement)) continue;
+      const specs = schema.nodes[child.nodeName]?.spec.attrs ?? {};
+      for (const [name, value] of Object.entries(child.getAttributes()))
+        if (specs[name] && specs[name].default === value) child.removeAttribute(name);
+      visit(child);
+    }
+  };
+  visit(doc.getXmlFragment("default"));
+}
+
+// What another client may do to the page that no editor here would: `wild`, also what the schema has no
+// place for.
+function rawEdit(doc: Yjs.Doc, Y: SharedModules["Y"], random: Random, wild: boolean) {
+  const root = doc.getXmlFragment("default");
+  const [elements, texts]: [Yjs.XmlFragment[], Yjs.XmlText[]] = [[root], []];
+  const visit = (parent: Yjs.XmlFragment) => {
+    for (const child of parent.toArray() as Type[])
+      if (child instanceof Y.XmlText) texts.push(child);
+      else {
+        elements.push(child);
+        visit(child);
+      }
+  };
+  visit(root);
+  const parent = random.pick(elements);
+  const element = parent as Yjs.XmlElement;
+  const text = texts.length ? random.pick(texts) : undefined;
+  const paragraph = (own: string) => {
+    const made = new Y.XmlElement("paragraph");
+    made.insert(0, [new Y.XmlText(own)]);
+    return made;
+  };
+  const place = () => random.int(parent.length + 1);
+  const mark = () =>
+    random.pick<{ [name: string]: Json }>([
+      { bold: {} },
+      { italic: {} },
+      { bold: null as never },
+      { link: { href: "https://a.b" } },
+      ...(wild
+        ? [{ "comment--AAAAAAAA": { id: "x", more: 1 } }, { nope: {} }, { bold: true }]
+        : []),
+    ]);
+  const attributes = Object.keys(
+    parent instanceof Y.XmlElement ? parent.getAttributes() : {},
+  ).filter((name) => name !== "odd");
+  random.weighted<() => void>([
+    [6, () => text?.insert(random.int(text.length + 1), random.pick(["r", "raw ", "é"]))],
+    [
+      4,
+      () => {
+        if (!text?.length) return;
+        const at = random.int(text.length);
+        text.delete(at, 1 + random.int(text.length - at));
+      },
+    ],
+    [
+      4,
+      () => {
+        if (!text?.length) return;
+        const at = random.int(text.length);
+        text.format(at, 1 + random.int(text.length - at), mark());
+      },
+    ],
+    [2, () => root.insert(random.int(root.length + 1), [paragraph("raw line")])],
+    [2, () => parent.length && parent.delete(random.int(parent.length), 1)],
+    // A text beside another, as two people leave who both write in an empty line.
+    [
+      2,
+      () => text && (text.parent as Yjs.XmlFragment).insert(random.int(2), [new Y.XmlText("two")]),
+    ],
+    [
+      2,
+      () => {
+        const name = attributes.length ? random.pick(attributes) : undefined;
+        if (!name) return;
+        if (random.chance(0.2)) element.removeAttribute(name);
+        else element.setAttribute(name, attributeValue(random, name) as string);
+      },
+    ],
+    // Moved: gone here and new there.
+    [
+      2,
+      () => {
+        if (root.length < 2) return;
+        const from = random.int(root.length);
+        const own = root.get(from).clone();
+        root.delete(from, 1);
+        root.insert(random.int(root.length + 1), [own as Yjs.XmlElement]);
+      },
+    ],
+    [
+      wild ? 14 : 0,
+      () =>
+        random.pick([
+          () => parent.insert(place(), [new Y.XmlElement(random.pick(["kanban", "listItem"]))]),
+          () => parent.insert(place(), [new Y.XmlText("loose")]),
+          () => {
+            const item = new Y.XmlElement("listItem");
+            item.insert(0, [paragraph("an item")]);
+            root.insert(random.int(root.length + 1), [item]);
+          },
+          () => {
+            const at = text?.length ?? 0;
+            text?.insert(at, "gone", { nope: {} });
+            text?.delete(at, 4);
+          },
+          () => parent.insert(place(), [new Y.XmlElement("heading"), paragraph("in here")]),
+          () => parent !== root && element.setAttribute("odd", anyJson(random, 1) as string),
+          () => text?.insertEmbed(random.int(text.length + 1), { image: "x" }),
+          () => text?.setAttribute("odd", "1"),
+          () => text?.insertEmbed(random.int(text.length + 1), new Y.XmlElement("image")),
+        ])(),
+    ],
+  ])();
+}
+
+const CLIENTS = [1501, 1502];
+
+export class Peer {
+  readonly config: { [name: string]: Json };
+  readonly web: WebEditor;
+  private toPhone: string[] = [];
+  private toWeb: string[] = [];
+  readonly threw: string[] = [];
+  private clocks = new Map<number, number>();
+
+  constructor(
+    readonly plume: Plume,
+    schema: Schema,
+    private test: PlumeCase,
+  ) {
+    const { Y, web } = plume.shared!;
+    const { client, user, focused, as } = test.shared!;
+    (globalThis as { plumeNow?: () => number }).plumeNow = () => 0;
+    const doc = new Y.Doc();
+    doc.clientID = 77;
+    const updates: string[] = [];
+    const store = (update: Uint8Array) => updates.push(encode(update));
+    doc.on("update", store);
+    const { Node } = plume.model;
+    const fragment = doc.getXmlFragment("default");
+    doc.transact(() =>
+      web.prosemirrorToYXmlFragment(Node.fromJSON(schema as never, test.doc) as never, fragment),
+    );
+    doc.off("update", store);
+    const state: { [name: string]: Json } =
+      as === "updates"
+        ? { updates }
+        : as === "v2"
+          ? { state: encode(Y.encodeStateAsUpdateV2(doc)), version: 2 }
+          : { state: encode(Y.encodeStateAsUpdate(doc)) };
+    this.config = {
+      ...state,
+      client,
+      ...(user === undefined ? {} : { user }),
+      ...(focused ? { focused } : {}),
+    };
+    doc.on("update", (update: Uint8Array, origin: unknown) => {
+      if (origin !== "phone") this.toPhone.push(encode(update));
+    });
+    this.web = new WebEditor(plume, schema, doc);
+  }
+
+  took(answer: string) {
+    if (!answer.startsWith("{")) return;
+    const { yjs } = JSON.parse(answer) as { yjs?: string[] };
+    if (yjs) this.toWeb.push(...yjs);
+  }
+
+  edit(edit: PeerEdit, random: Random) {
+    if (edit === "wild" && random.chance(0.6)) this.elsewhere(random);
+    else this.bearing(() => this.web.edit(edit, random));
+  }
+
+  // By someone without the web editor, which takes out what does not fit before anyone sees it.
+  private elsewhere(random: Random) {
+    const { Y } = this.plume.shared!;
+    const { doc } = this.web;
+    const other = new Y.Doc();
+    Y.applyUpdate(other, Y.encodeStateAsUpdate(doc));
+    other.clientID = 88;
+    const before = Y.encodeStateVector(other);
+    other.transact(() => rawEdit(other, Y, random, true));
+    const update = Y.encodeStateAsUpdate(other, before);
+    this.toPhone.push(encode(update));
+    this.bearing(() => Y.applyUpdate(doc, update, "phone"));
+  }
+
+  // The web editor throws on some of what it has no place for, once the change is in its document.
+  private bearing(run: () => void) {
+    try {
+      run();
+    } catch (error) {
+      this.threw.push(String(error));
+    }
+  }
+
+  // With `random` some come late, twice or out of order; what is late comes with a later call.
+  private scrambled(waiting: string[], random: Random | null): string[] {
+    if (!random) return waiting.splice(0);
+    const now = waiting.splice(0).filter((update) => random.chance(0.8) || !waiting.push(update));
+    if (now.length && random.chance(0.3)) now.push(random.pick(now));
+    return now.sort(() => (random.chance(0.3) ? 1 : -1));
+  }
+
+  forPhone(random: Random | null): string[][] {
+    const now = this.scrambled(this.toPhone, random);
+    if (!now.length) return [];
+    return !random || random.chance(0.6) ? [now] : now.map((update) => [update]);
+  }
+
+  arrive(random: Random | null) {
+    const { Y } = this.plume.shared!;
+    for (const update of this.scrambled(this.toWeb, random))
+      this.bearing(() => Y.applyUpdate(this.web.doc, decode(update), "phone"));
+  }
+
+  // What another client says of itself, or the engine's own said again.
+  presence(random: Random): string {
+    const { Y } = this.plume.shared!;
+    const { doc } = this.web;
+    const types: Yjs.AbstractType<unknown>[] = [doc.getXmlFragment("default") as never];
+    for (let at = 0; at < types.length && types.length < 60; at++) {
+      const inner = types[at] as unknown as Yjs.XmlFragment;
+      if (inner instanceof Y.XmlFragment) types.push(...(inner.toArray() as never[]));
+    }
+    const place = () => {
+      const type = random.pick(types) as Yjs.XmlText;
+      const { _length: length } = type as unknown as { _length: number };
+      const assoc = random.pick([0, -1]);
+      const own = Y.createRelativePositionFromTypeIndex(type, random.int(length + 1), assoc);
+      return Y.relativePositionToJSON(own) as Json;
+    };
+    const parts = Array.from({ length: 1 + random.int(2) }, () => {
+      const client = random.chance(0.06) ? this.test.shared!.client : random.pick(CLIENTS);
+      const last = this.clocks.get(client) ?? 0;
+      const clock = random.chance(0.1) ? last : last + 1 + random.int(2);
+      this.clocks.set(client, clock);
+      const anchor = place();
+      const state = random.weighted<() => Json>([
+        [2, () => null],
+        [1, () => ({ user: { name: "Reader" } })],
+        [
+          12,
+          () => ({
+            user: random.pick<Json>([
+              { name: "Ana", color: "#d4553b" },
+              { color: "red" },
+              { name: "Bo", color: null, more: [1] },
+              {},
+            ]),
+            cursor: { anchor, head: random.chance(0.4) ? anchor : place() },
+          }),
+        ],
+        [1, () => ({ cursor: null, user: { name: "Ana" } })],
+      ])();
+      return { client, clock, state };
+    });
+    return encode(awarenessUpdate(parts));
+  }
+
+  destroy() {
+    this.web.destroy();
+    this.web.doc.destroy();
+  }
+}
+
+export function awarenessUpdate(
+  parts: readonly { client: number; clock: number; state: Json }[],
+): Uint8Array {
+  const out: number[] = [];
+  const number = (value: number) => {
+    for (; value > 127; value = Math.floor(value / 128)) out.push((value % 128) | 128);
+    out.push(value);
+  };
+  number(parts.length);
+  for (const { client, clock, state } of parts) {
+    number(client);
+    number(clock);
+    const text = new TextEncoder().encode(JSON.stringify(state));
+    number(text.length);
+    out.push(...text);
+  }
+  return Uint8Array.from(out);
+}
+
+export const docOf = (plume: Plume, schema: Schema, json: string): Node =>
+  plume.model.Node.fromJSON(schema as never, JSON.parse(json)) as never;
+
+export function peerFor(reference: PlumeReference, test: PlumeCase): Peer {
+  const { definition, open, shared } = test;
+  const plume = shared!.unguarded ? (reference.unguarded ?? reference.plume) : reference.plume;
+  return new Peer(plume, reference.schema(definition, open.mac, shared!.unguarded), test);
+}

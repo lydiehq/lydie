@@ -3,6 +3,7 @@ import { expect, test } from "bun:test";
 
 import { findMutants } from "./gate";
 import { findPlumeMutants } from "./gate-plume";
+import { findSharedMutants } from "./gate-shared";
 import { findYjsMutants } from "./gate-yjs";
 
 test("the harness finds every planted bug", async () => {
@@ -29,7 +30,21 @@ test("the harness finds every bug planted in Plume", async () => {
 
 test("the harness finds every bug planted in Yjs", async () => {
   const found = await findYjsMutants(1, 10_000);
-  console.log(`${found.length} planted in Yjs`);
   expect(found.length).toBeGreaterThan(0);
-  expect(found.filter(({ cases }) => cases === null).map(({ name }) => name)).toEqual([]);
-}, 900_000);
+  const missed = found.filter(({ cases }) => cases === null).map(({ name }) => name);
+  console.log(`${found.length} planted in Yjs, ${missed.length} looked for longer`);
+  const again = missed.length ? await findYjsMutants(2, 60_000, undefined, missed) : [];
+  expect(again.length).toBe(missed.length);
+  expect(again.filter(({ cases }) => cases === null).map(({ name }) => name)).toEqual([]);
+}, 1_800_000);
+
+test("the harness finds every bug planted in the Yjs binding", async () => {
+  console.warn = () => {};
+  const found = await findSharedMutants(1, 5_000);
+  expect(found.length).toBeGreaterThan(0);
+  const missed = found.filter(({ cases }) => cases === null).map(({ name }) => name);
+  console.log(`${found.length} planted in the binding, ${missed.length} looked for longer`);
+  const again = missed.length ? await findSharedMutants(2, 30_000, undefined, missed) : [];
+  expect(again.length).toBe(missed.length);
+  expect(again.filter(({ cases }) => cases === null).map(({ name }) => name)).toEqual([]);
+}, 1_800_000);

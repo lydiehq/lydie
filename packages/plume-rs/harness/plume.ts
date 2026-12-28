@@ -5,6 +5,8 @@ import { dirname, join } from "node:path";
 
 import { copyModules } from "./modules";
 import type { Edit } from "./modules";
+import { copyShared } from "./shared-modules";
+import type { SharedEdits, SharedModules } from "./shared-modules";
 
 export const packages = join(import.meta.dir, "../..");
 
@@ -17,6 +19,9 @@ export type Plume = {
   html: typeof import("../../plume/src/html/index");
   model: typeof import("prosemirror-model");
   transform: typeof import("prosemirror-transform");
+  state: typeof import("prosemirror-state");
+  // The Yjs binding and the collab host, where they were asked for.
+  shared?: SharedModules;
 };
 
 const root = (specifier: string) => {
@@ -43,6 +48,7 @@ function ownSource(): string {
 export async function loadPlume(
   edits: readonly PlumeEdit[] = [],
   below: readonly Edit[] = [],
+  sharing?: SharedEdits,
 ): Promise<Plume> {
   const dir = copyModules(below);
   const modules = join(dir, "node_modules");
@@ -77,6 +83,8 @@ export async function loadPlume(
     html: (await load("src/html/index.ts")) as Plume["html"],
     model: (await load("model.mjs")) as Plume["model"],
     transform: (await load("transform.mjs")) as Plume["transform"],
+    state: (await load("state.mjs")) as Plume["state"],
+    ...(sharing ? { shared: await copyShared(dir, sharing) } : {}),
   };
 }
 
@@ -123,6 +131,22 @@ function linkedByRule(text: string): string {
   return JSON.stringify(definition);
 }
 
+// With a mark that can be on a text several times, as comments are, and attributes of any JSON.
+function commented(text: string): string {
+  const definition = JSON.parse(text) as {
+    schema: { nodes: { name: string; attrs?: object }[]; marks: object[] };
+  };
+  definition.schema.marks.push({
+    name: "comment",
+    excludes: "",
+    inclusive: false,
+    attrs: { id: { default: null }, data: { default: null } },
+  });
+  const paragraph = definition.schema.nodes.find(({ name }) => name === "paragraph")!;
+  paragraph.attrs = { ...paragraph.attrs, data: { default: null }, tags: { default: [] } };
+  return JSON.stringify(definition);
+}
+
 const lydie = read("plume-lydie/definitions/lydie.json");
 const hosted = read("plume-lydie/definitions/hosted.json");
 export const definitionTexts: { [name: string]: string } = {
@@ -131,4 +155,5 @@ export const definitionTexts: { [name: string]: string } = {
   "lydie linked": linkedByRule(lydie),
   hosted,
   "hosted objects": withoutGrid(hosted),
+  "hosted commented": commented(hosted),
 };

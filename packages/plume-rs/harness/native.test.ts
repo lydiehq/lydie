@@ -1,6 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
 
 import { readCases } from "./cases";
 import { jsEngine, prosemirror, runCase } from "./engine";
@@ -8,8 +6,7 @@ import { generateCase, Generator } from "./generate";
 import { nativeEngine, requireLibrary } from "./native";
 import { mixSeed, Random } from "./random";
 import { jsYjs, loadYjs, nativeYjs } from "./yjs";
-import { compareYjs, runYjs, yjsCase } from "./yjs-cases";
-import type { YCase } from "./yjs-cases";
+import { compareYjs, readYjsCases, runYjs, yjsCase } from "./yjs-cases";
 
 describe("the native library", () => {
   const native = nativeEngine(requireLibrary());
@@ -60,16 +57,10 @@ describe("the native library", () => {
 
   test("answers the kept sessions of Yjs replicas byte for byte", async () => {
     const [reference, own] = [jsYjs("yjs", await loadYjs()), nativeYjs(native)];
-    const dir = join(import.meta.dir, "../yjs-cases");
-    const files = readdirSync(dir);
-    expect(files.length).toBeGreaterThan(3);
-    for (const file of files) {
-      const kept = JSON.parse(readFileSync(join(dir, file), "utf8")) as { case: YCase };
-      expect({ file, found: compareYjs(reference, [own], kept.case) }).toEqual({
-        file,
-        found: null,
-      });
-    }
+    const cases = readYjsCases();
+    expect(cases.length).toBeGreaterThan(6);
+    for (const { name, case: kept } of cases)
+      expect({ name, found: compareYjs(reference, [own], kept) }).toEqual({ name, found: null });
   });
 
   test("answers sessions of Yjs replicas byte for byte, its own and mixed with Yjs's", async () => {

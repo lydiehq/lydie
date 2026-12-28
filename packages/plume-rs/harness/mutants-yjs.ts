@@ -191,4 +191,107 @@ export const yjsMutants: [name: string, edit: YjsEdit][] = [
     edit("encoder.writeAny(this.opts);", "encoder.writeAny({});"),
   ],
   ["content: undefined in JSON is null", edit("if (c === 'undefined') {", "if (false) {")],
+  [
+    "undo: every change is a step",
+    edit("this.lastChange > 0 && now - this.lastChange < this.captureTimeout", "false"),
+  ],
+  [
+    "undo: a change at the limit is still the last step's",
+    edit(
+      "now - this.lastChange < this.captureTimeout",
+      "now - this.lastChange <= this.captureTimeout",
+    ),
+  ],
+  [
+    "undo: what others do is taken back too",
+    edit(
+      "(!this.trackedOrigins.has(transaction.origin) && (!transaction.origin || !this.trackedOrigins.has(transaction.origin.constructor)))",
+      "false",
+    ),
+  ],
+  ["undo: a change leaves what can be redone", edit("this.clear(false, true);", "")],
+  ["undo: what it may need again is collected", edit("keepItem(item, true);", "")],
+  [
+    "undo: what holds children goes before them",
+    edit(
+      "for (let i = itemsToDelete.length - 1; i >= 0; i--) {\n        const item",
+      "for (let i = 0; i < itemsToDelete.length; i++) {\n        const item",
+    ),
+  ],
+  ["undo: no filter", edit("if (undoManager.deleteFilter(item)) {", "if (true) {")],
+  [
+    "undo: what came and went in one step comes back",
+    edit("!isDeleted(stackItem.insertions, struct.id)", "true"),
+  ],
+  [
+    "undo: a step that changes nothing is one",
+    edit(
+      "undoManager.currStackItem = performedChange ? stackItem : null;",
+      "undoManager.currStackItem = stackItem;",
+    ),
+  ],
+  [
+    "undo: what was put back is not found to delete",
+    edit("if (struct.redone !== null) {", "if (false) {"),
+  ],
+  [
+    "redo: what holds it is not put back first",
+    edit(
+      "(!redoitems.has(parentItem) || redoItem(transaction, parentItem, redoitems, itemsToDelete, ignoreRemoteMapChanges, um) === null)",
+      "true",
+    ),
+  ],
+  [
+    "redo: a name others set is set again",
+    edit("if (left && left.right !== null) {", "if (false) {"),
+  ],
+  [
+    "redo: its neighbours are not followed",
+    edit(
+      "leftTrace = leftTrace.redone === null ? null : getItemCleanStart(transaction, leftTrace.redone);",
+      "leftTrace = null;",
+    ),
+  ],
+  [
+    "events: the way counts what is gone",
+    edit("if (!c.deleted && c.countable) {", "if (c.countable) {"),
+  ],
+  [
+    "events: a name set twice is only new",
+    edit("while (prev !== null && this.adds(prev)) {", "while (false) {"),
+  ],
+  [
+    "events: what came and went is told",
+    edit("if (this.deletes(item) && !this.adds(item)) {", "if (this.deletes(item)) {"),
+  ],
+  [
+    "events: a text's old formats are not known",
+    edit("oldAttributes.set(key, value);\n                const attr", "const attr"),
+  ],
+  [
+    "events: a retain at the end is told",
+    edit("if (lastOp.retain !== undefined && lastOp.attributes === undefined) {", "if (false) {"),
+  ],
+  [
+    "place: what is before it is not what it stays with",
+    edit("(res.diff + (assoc >= 0 ? 0 : 1))", "res.diff"),
+  ],
+  [
+    "place: past the end it is lost",
+    edit(
+      "return createRelativePosition(type, t.lastId, assoc)",
+      "return createRelativePosition(type, null, assoc)",
+    ),
+  ],
+  [
+    "place: what an undo put back is not followed",
+    edit(
+      "const res = followUndoneDeletions ? followRedone(store, rightID) : getItemWithOffset(store, rightID);",
+      "const res = getItemWithOffset(store, rightID);",
+    ),
+  ],
+  [
+    "place: the end of a type is its start",
+    edit("      index = type._length;", "      index = 0;"),
+  ],
 ];

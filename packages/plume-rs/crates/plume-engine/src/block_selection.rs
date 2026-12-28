@@ -312,12 +312,29 @@ pub fn move_selection(
     }
 }
 
-/// The caret at the end of the anchor block's text. Never a new line in place of the blocks.
-pub fn enter(state: &EditorState, dispatch: Dispatch) -> Result<bool> {
-    let Some(blocks) = as_blocks(state.selection()) else { return Ok(false) };
-    let (from, to) = block_at(state.doc(), blocks.anchor)?;
+/// In a closed container that is no toggle: out of a toggle's hidden blocks the caret goes to its line.
+fn hidden_for_good(names: &Names, pos: &ResolvedPos) -> Result<bool> {
+    for depth in 1..=pos.depth() {
+        let node = pos.node(depth)?;
+        if names.is_closed(node) && !names.is_toggle(node) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// The caret at the end of the anchor block's text. Never a new line in place of the blocks, and never
+/// into what a closed container hides.
+pub fn enter(names: &Names, state: &EditorState, dispatch: Dispatch) -> Result<bool> {
+    let Some((anchor, _)) = ends_of(state.selection()) else { return Ok(false) };
+    let (from, to) = block_at(state.doc(), anchor)?;
     let caret = Selection::find_from(&state.doc().resolve(to)?, -1, true)?;
-    match caret.filter(|caret| caret.from() > from) {
+    let caret = caret.filter(|caret| caret.from() > from);
+    let hidden = match &caret {
+        Some(caret) => hidden_for_good(names, caret.from_pos())?,
+        None => false,
+    };
+    match caret.filter(|_| !hidden) {
         Some(caret) => scrolled(state, dispatch, |tr| tr.set_selection(caret)),
         None => Ok(true),
     }

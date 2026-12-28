@@ -3,26 +3,36 @@
 //! (`TypeId`, and structs inside), as they point at each other both ways.
 
 mod any;
+mod binding;
 mod content;
 mod delete_set;
 mod doc;
 mod encoding;
+mod event;
 mod item;
 mod list;
 mod map;
 mod merge;
 mod ordered;
+mod position;
 mod text;
 mod transaction;
+mod undo;
 mod update;
+mod v2;
 
 pub use any::Any;
 pub use content::TypeKind;
 pub use delete_set::{DeleteItem, DeleteSet};
 pub use doc::{Doc, Id, TypeId};
 pub use encoding::{Decoder, Encoder};
+pub use event::{Action, Change, KeyChange, Step};
 pub use list::{New, Out};
 pub use merge::{diff_update, encode_state_vector_from_update, merge_updates};
 pub use ordered::OrderedMap;
-pub use text::{Delta, DeltaOp, Insert};
+pub use position::RelativePosition;
+pub use text::{Delta, DeltaOp, Held, Insert};
+pub use transaction::Origin;
+pub use undo::{StackItem, UndoManager};
 pub use update::{decode_state_vector, encode_state_vector_of};
+pub use v2::update_from_v2;

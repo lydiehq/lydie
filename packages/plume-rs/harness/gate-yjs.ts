@@ -2,7 +2,7 @@
 import { yjsMutants } from "./mutants-yjs";
 import { mixSeed } from "./random";
 import { jsYjs, loadYjs } from "./yjs";
-import { compareYjs, yjsCase } from "./yjs-cases";
+import { compareYjs, readYjsCases, yjsCase } from "./yjs-cases";
 
 export type Found = { name: string; cases: number | null };
 
@@ -10,12 +10,15 @@ export async function findYjsMutants(
   seed: number,
   most: number,
   tell: (found: Found) => void = () => {},
+  only?: readonly string[],
 ): Promise<Found[]> {
   const reference = jsYjs("yjs", await loadYjs());
   const found: Found[] = [];
-  for (const [name, edit] of yjsMutants) {
+  for (const [name, edit] of yjsMutants.filter(([name]) => !only || only.includes(name))) {
     const mutant = jsYjs(name, await loadYjs([edit]));
-    let cases: number | null = null;
+    // What only a session made for it shows is found in that.
+    const kept = readYjsCases().some((test) => compareYjs(reference, [mutant], test.case));
+    let cases: number | null = kept ? 0 : null;
     for (let i = 0; i < most && cases === null; i++)
       if (compareYjs(reference, [mutant], yjsCase(mixSeed(seed, i)))) cases = i + 1;
     found.push({ name, cases });

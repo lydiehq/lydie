@@ -1,0 +1,37 @@
+{
+  "about": "Found by the fuzzer, seed 1214196149.",
+  "case": {
+    "definition": "hosted commented",
+    "doc": {
+      "type": "doc",
+      "content": []
+    },
+    "open": {
+      "mac": true
+    },
+    "ops": [
+      {
+        "do": "find",
+        "ask": {
+          "query": "HELLO"
+        }
+      },
+      {
+        "do": "remoteText",
+        "text": "hello"
+      },
+      {
+        "do": "presence",
+        "seed": 1446277400
+      },
+      {
+        "do": "command",
+        "name": "undo"
+      }
+    ],
+    "shared": {
+      "client": 5,
+      "focused": true
+    }
+  }
+}

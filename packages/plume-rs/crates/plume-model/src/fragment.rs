@@ -56,7 +56,7 @@ impl Fragment {
         for (i, node) in nodes.iter().enumerate() {
             match (joined.last_mut(), node.text()) {
                 (Some(last), Some(text)) if nodes[i - 1].same_markup(node) => {
-                    *last = last.with_joined_text(text);
+                    *last = last.with_joined_text(text).with_marks_of(node);
                 }
                 _ => joined.push(node.clone()),
             }
@@ -333,7 +333,7 @@ impl Fragment {
     }
 
     /// Where the child at an index starts, which is the end for the count of children.
-    pub(crate) fn offset_of(&self, index: usize) -> Result<i64> {
+    pub fn offset_of(&self, index: usize) -> Result<i64> {
         if index > self.child_count() {
             return Err(Error::range(format!("Index {} out of range", self.child_count())));
         }

@@ -26,6 +26,7 @@ dependencies = [
  "plume-model",
  "plume-state",
  "plume-transform",
+ "plume-yjs",
  "regress",
 ]
 

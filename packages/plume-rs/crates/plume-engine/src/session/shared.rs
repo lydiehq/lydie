@@ -1,0 +1,592 @@
+//! A session whose document is a page in Yjs: what y-prosemirror's sync, undo and cursor plugins do for
+//! an `EditorView`. What the person does is written to the page as it is applied, and what comes from
+//! elsewhere arrives as one transaction.
+
+use std::sync::Arc;
+
+use plume_model::{Error, Fragment, Node, Object, Result, Slice, Str, Value};
+use plume_state::{Selection, Transaction};
+use plume_transform::replace_step;
+use plume_yjs::{Doc, TypeId};
+
+use super::{OUTSIDE, Session, SessionConfig};
+use crate::decorations::DecorationSpec;
+use crate::keys::normalize_key;
+use crate::rules::INPUT_RULE;
+use crate::shared::{BINDING, Binding, REMOTE, RelativeSelection, UNDO, base64};
+use crate::types::Update;
+use crate::util::{missing, nullish};
+
+/// Marks a transaction that came from the page and is not written to it.
+const FROM_PAGE: &str = "plumeYjs";
+
+pub struct SharedConfig {
+    pub doc: Doc,
+    /// The name of the page's fragment.
+    pub fragment: Str,
+    /// Who this person is to the others: what a caret shows.
+    pub user: Value,
+    /// Whether the person is editing from the start. Others see a caret only while they are.
+    pub focused: bool,
+    /// Without it, content the schema has no place for is deleted for everyone, as y-prosemirror does.
+    pub guard: bool,
+}
+
+/// Where the transaction goes that an undo makes: to the session, or to a command run on a block.
+enum Undoing {
+    Applied,
+    Captured(Option<Box<Transaction>>),
+}
+
+pub(super) struct Shared {
+    binding: Binding,
+    /// What the binding does itself is not to come back to it.
+    muted: bool,
+    undoing: Option<Undoing>,
+    before: Option<RelativeSelection>,
+    previous: Option<RelativeSelection>,
+    focused: bool,
+    published: Option<RelativeSelection>,
+    carets: String,
+    keys: [(String, bool); 3],
+    /// This side's changes since the last answer.
+    updates: Vec<String>,
+}
+
+/// What every answer about a shared page has beside the engine's own fields.
+pub struct SharedOutput {
+    pub yjs: Vec<String>,
+    pub awareness: Vec<String>,
+    pub editable: bool,
+    pub reason: Option<String>,
+    pub gap: bool,
+}
+
+impl Session {
+    pub fn open_shared(config: SessionConfig, own: SharedConfig) -> Result<Session> {
+        let SharedConfig { doc, fragment, user, focused, guard } = own;
+        let clock = config.clock.clone().unwrap_or_else(plume_state::system_clock);
+        let schema = config.preset.names.schema;
+        let mut binding = Binding::new(doc, fragment, schema, guard, clock())?;
+        let doc = Some(binding.document()?);
+        let key = |name: &str| normalize_key(&Str::from(name), config.mac);
+        let keys = [(key("Mod-z")?, false), (key("Mod-Shift-z")?, true), (key("Mod-y")?, true)];
+        let mut session = Session::new(SessionConfig { doc, history: false, ..config })?;
+        binding.doc.observe();
+        binding.doc.record_updates();
+        binding.opening = false;
+        if user.truthy() {
+            binding.awareness.set_local_field("user", user, clock());
+        }
+        session.shared = Some(Box::new(Shared {
+            binding,
+            muted: false,
+            undoing: None,
+            before: None,
+            previous: None,
+            focused,
+            published: None,
+            carets: "[]".into(),
+            keys,
+            updates: Vec::new(),
+        }));
+        session.publish()?;
+        session.close_unsupported();
+        Ok(session)
+    }
+
+    pub fn is_shared(&self) -> bool {
+        self.shared.is_some()
+    }
+
+    fn own(&mut self) -> Result<&mut Shared> {
+        self.shared.as_deref_mut().ok_or_else(|| missing("a Yjs page"))
+    }
+
+    /// Writing a block back that holds something unsupported would drop that.
+    fn close_unsupported(&mut self) {
+        if self.shared.as_ref().is_some_and(|own| own.binding.reason.is_some()) {
+            self.editable.store(false, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+
+    pub fn take_shared(&mut self) -> Result<SharedOutput> {
+        let editable = self.can_edit();
+        let own = self.own()?;
+        let awareness = own.binding.awareness.take_local();
+        Ok(SharedOutput {
+            yjs: std::mem::take(&mut own.updates),
+            awareness: awareness.iter().map(|update| base64::encode(update)).collect(),
+            editable,
+            reason: own.binding.reason.clone(),
+            gap: own.binding.doc.has_gap(),
+        })
+    }
+
+    /// Runs changes to the page, and then what follows from them.
+    fn on_page<T>(&mut self, run: impl FnOnce(&mut Binding) -> Result<T>) -> Result<T> {
+        let own = self.shared.as_deref_mut().ok_or_else(|| missing("a Yjs page"))?;
+        let first = !own.binding.doc.is_busy();
+        if first && own.before.is_none() && !own.muted {
+            let (doc, selection) = (self.state.doc(), self.state.selection());
+            own.before = Some(own.binding.relative_selection(doc, selection)?);
+        }
+        let result = run(&mut own.binding);
+        if first {
+            self.settle()?;
+        }
+        result
+    }
+
+    /// Goes through the transactions of the page: what the session shows of each, the undo step it is,
+    /// and the update it makes.
+    fn settle(&mut self) -> Result<()> {
+        let mut result = Ok(());
+        while let Some(tx) = self.own()?.binding.doc.next_transaction() {
+            let muted = self.own()?.muted;
+            let told = if muted { Ok(()) } else { self.page_changed(tx) };
+            // Also when it failed on the way.
+            self.close_unsupported();
+            let now = self.state.now() as f64;
+            let editable = self.can_edit();
+            let own = self.own()?;
+            let origin = own.binding.doc.origin(tx);
+            let is_undo = own.binding.undo.is_busy();
+            let step = own.binding.undo.after_transaction(&mut own.binding.doc, tx, now);
+            let step = step.map(|step| {
+                if let Some(step) = step {
+                    step.meta = if is_undo { own.before.clone() } else { own.previous.clone() };
+                }
+            });
+            let finished = own.binding.doc.finish_transaction(tx);
+            for (update, _) in own.binding.doc.take_updates() {
+                if origin != REMOTE && editable {
+                    own.updates.push(base64::encode(&update));
+                }
+            }
+            result = result.and(told).and(step).and(finished);
+        }
+        self.own()?.before = None;
+        result
+    }
+
+    /// y-prosemirror's `_typeChanged`.
+    fn page_changed(&mut self, tx: usize) -> Result<()> {
+        let state = self.state.clone();
+        let own = self.own()?;
+        let binding = &mut own.binding;
+        let targets = binding.doc.deep_events(tx, binding.root);
+        if targets.is_empty() {
+            return Ok(());
+        }
+        let is_undo = binding.doc.origin(tx) == UNDO;
+        let undone = binding.undo.current.as_ref().filter(|_| is_undo);
+        let undone = undone.and_then(|step| step.meta.clone());
+        // Where a step's selection was in the document says nothing in this one.
+        let old = if undone.is_some() { None } else { Some(state.doc()) };
+        let selection = undone.or_else(|| own.before.clone());
+        let elements = binding.changed_elements(&targets);
+        let before = elements.as_ref().and_then(|elements| {
+            let nodes = elements.iter().map(|id| binding.mapping.node(*id).cloned());
+            nodes.collect::<Option<Vec<Node>>>()
+        });
+        binding.forget_changed(tx)?;
+        if binding.checks() {
+            elements.iter().flatten().for_each(|id| binding.check(*id));
+        }
+        let fresh = || {
+            let mut tr = state.tr();
+            tr.set_meta("addToHistory", false);
+            tr
+        };
+        let mut tr = fresh();
+        let replaced = match elements.zip(before) {
+            Some((elements, before)) => replace_elements(binding, &mut tr, &elements, &before)?,
+            None => false,
+        };
+        if !replaced {
+            tr = fresh();
+            let content = binding.content()?;
+            replace_changed_children(&mut tr, &content)?;
+        }
+        if let Some(selection) = &selection {
+            binding.restore_selection(&mut tr, selection, old)?;
+        }
+        tr.set_meta(FROM_PAGE, true);
+        own.muted = true;
+        self.close_unsupported();
+        let shown = self.show_change(tr);
+        self.own()?.muted = false;
+        shown?;
+        self.show_carets()
+    }
+
+    fn show_change(&mut self, mut tr: Transaction) -> Result<()> {
+        match &mut self.own()?.undoing {
+            Some(Undoing::Captured(made)) => *made = Some(Box::new(tr)),
+            Some(Undoing::Applied) => drop(self.apply(tr)?),
+            None => {
+                tr.set_meta(OUTSIDE, true);
+                self.apply(tr)?;
+                self.unsent()?;
+            }
+        }
+        Ok(())
+    }
+
+    /// What JavaScript does for an Update that is not sent, as it is part of the one being made.
+    fn unsent(&mut self) -> Result<()> {
+        self.update_model()?;
+        let undo = self.undo_state();
+        self.available.get(&self.state, &self.preset, undo)?;
+        self.requests.clear();
+        self.unplaced.clear();
+        // The matches are not brought in step yet: one past the end is an error, as in JavaScript.
+        self.find_status().map(|_| ())
+    }
+
+    /// Writes what a transaction did to the page.
+    pub(super) fn applied(&mut self, tr: &Transaction, before: (&Node, &Selection)) -> Result<()> {
+        if !self.can_edit() || !tr.doc_changed() || tr.meta_value(FROM_PAGE).truthy() {
+            return Ok(());
+        }
+        let now = self.state.now() as f64;
+        let own = self.own()?;
+        // An input rule is an undo step of its own.
+        if tr.meta_value(INPUT_RULE).truthy() {
+            own.binding.undo.stop_capturing();
+        }
+        let undo = &own.binding.undo;
+        // As the undo manager decides, with a margin for the time the writing takes.
+        let starts = undo.last_change == 0.0
+            || now - undo.last_change >= undo.capture_timeout - 50.0
+            || undo.undo_stack.is_empty();
+        own.previous = match starts {
+            true => Some(own.binding.relative_selection(before.0, before.1)?),
+            false => None,
+        };
+        // The schema's placeholder is not written before what is shared arrives.
+        if !own.binding.has_content {
+            let empty = tr.doc.node_type().create_and_fill(&Value::Null, None, None)?;
+            if let Some(empty) = empty
+                && tr.doc.content().find_diff_start(empty.content())?.is_none()
+            {
+                return Ok(());
+            }
+        }
+        own.binding.has_content = true;
+        let undoable = !matches!(tr.meta_value("addToHistory"), Value::Bool(false));
+        if !undoable {
+            own.binding.undo.stop_capturing();
+        }
+        own.muted = true;
+        let written = self.on_page(|binding| {
+            binding.transact(BINDING, |binding| {
+                if !undoable {
+                    binding.doc.keep_from_history();
+                }
+                if !binding.write_prepended(tr)? {
+                    binding.write_changed(tr.before(), &tr.doc)?;
+                }
+                Ok(())
+            })
+        });
+        self.own()?.muted = false;
+        written
+    }
+
+    /// Whether there is something to undo and to redo; none when the history says so.
+    pub(super) fn undo_state(&self) -> Option<(bool, bool)> {
+        let undo = &self.shared.as_ref()?.binding.undo;
+        Some((!undo.undo_stack.is_empty(), !undo.redo_stack.is_empty()))
+    }
+
+    /// Whether a key undoes or redoes on the page.
+    pub(super) fn history_key(&self, key: &str) -> Option<bool> {
+        let keys = &self.shared.as_ref()?.keys;
+        keys.iter().rev().find(|(own, _)| own == key).map(|(_, redo)| *redo)
+    }
+
+    /// Whether a command undoes or redoes on the page.
+    pub(super) fn history_command(&self, name: &Str) -> Option<bool> {
+        self.shared.as_ref()?;
+        if name.is("undo") { Some(false) } else { name.is("redo").then_some(true) }
+    }
+
+    /// Undoes or redoes on the page. With `captured`, what it does to the document is only given.
+    pub(super) fn undo_on_page(
+        &mut self,
+        redo: bool,
+        captured: Option<&mut Option<Transaction>>,
+    ) -> Result<bool> {
+        let can = self.undo_state().is_some_and(|(undo, redone)| if redo { redone } else { undo });
+        if !can || !self.can_edit() {
+            return Ok(false);
+        }
+        let own = self.own()?;
+        let captures = captured.is_some();
+        own.undoing = Some(if captures { Undoing::Captured(None) } else { Undoing::Applied });
+        let ran = self.on_page(|binding| {
+            let (undo, doc) = (&mut binding.undo, &mut binding.doc);
+            if redo { undo.redo(doc) } else { undo.undo(doc) }
+        });
+        let own = self.own()?;
+        own.binding.undo.undone();
+        if let (Some(Undoing::Captured(made)), Some(captured)) = (own.undoing.take(), captured) {
+            *captured = made.map(|made| *made);
+        }
+        ran.map(|()| true)
+    }
+
+    /// Several changes answered in one Update.
+    fn batch(&mut self, run: impl FnOnce(&mut Session) -> Result<()>) -> Result<Update> {
+        run(self)?;
+        let update = self.flush(Value::Null, true)?;
+        self.publish()?;
+        Ok(update)
+    }
+
+    /// Updates from the other replica, as one change.
+    pub fn apply_updates(&mut self, updates: &[Vec<u8>]) -> Result<Update> {
+        self.batch(|session| {
+            session.on_page(|binding| {
+                binding.transact(REMOTE, |binding| {
+                    updates.iter().try_for_each(|update| binding.doc.apply_update(update))
+                })
+            })
+        })
+    }
+
+    /// The others' carets, as decorations of the group "presence".
+    pub fn apply_awareness(&mut self, update: &[u8]) -> Result<Update> {
+        self.batch(|session| {
+            let now = session.state.now();
+            if session.own()?.binding.awareness.apply(update, now)? {
+                session.show_carets()?;
+            }
+            Ok(())
+        })
+    }
+
+    /// To be called every ten seconds or so.
+    pub fn tick(&mut self, now: Option<i64>) -> Result<Update> {
+        self.batch(|session| {
+            let now = now.unwrap_or_else(|| session.state.now());
+            if session.own()?.binding.awareness.tick(now) {
+                session.show_carets()?;
+            }
+            Ok(())
+        })
+    }
+
+    /// Whether the person is editing: a view says so when its text gains or loses focus.
+    pub fn set_focused(&mut self, focused: bool) -> Result<Update> {
+        self.batch(|session| {
+            session.own()?.focused = focused;
+            if focused { session.publish() } else { session.release() }
+        })
+    }
+
+    /// Ends the page: the others are told that this person left.
+    pub fn close_shared(&mut self) -> Result<SharedOutput> {
+        self.release()?;
+        let now = self.state.now();
+        self.own()?.binding.awareness.set_local(Value::Null, now);
+        self.take_shared()
+    }
+
+    /// The page's state as an update: all of it, or what a replica with the vector lacks.
+    pub fn page_state(&mut self, vector: Option<&[u8]>) -> Result<Vec<u8>> {
+        self.own()?.binding.doc.encode_state(vector)
+    }
+
+    pub fn page_vector(&mut self) -> Result<Vec<u8>> {
+        Ok(self.own()?.binding.doc.encode_state_vector())
+    }
+
+    /// Tells the others where this person's selection is: "cursor" while they edit, and the last one of
+    /// each page in "lastSelection".
+    pub(super) fn publish(&mut self) -> Result<()> {
+        let Some(own) = self.shared.as_deref_mut().filter(|own| own.focused) else {
+            return Ok(());
+        };
+        if !own.binding.awareness.local().truthy() {
+            return Ok(());
+        }
+        let selection = own.binding.relative_selection(self.state.doc(), self.state.selection())?;
+        let same = own.published.as_ref().is_some_and(|published| {
+            published.anchor == selection.anchor && published.head == selection.head
+        });
+        if !same {
+            own.write_cursor(&selection, true, self.state.now());
+            own.published = Some(selection);
+        }
+        Ok(())
+    }
+
+    fn release(&mut self) -> Result<()> {
+        let now = self.state.now();
+        let own = self.own()?;
+        if let Some(published) = own.published.take() {
+            own.write_cursor(&published, false, now);
+        }
+        Ok(())
+    }
+
+    fn show_carets(&mut self) -> Result<()> {
+        let specs = self.carets()?;
+        let shown = Value::array(specs.iter().map(shown_caret).collect()).to_json();
+        let own = self.own()?;
+        if own.carets == shown {
+            return Ok(());
+        }
+        own.carets = shown;
+        self.update_model()?;
+        self.unplaced.clear();
+        self.model.decorate(&"presence".into(), specs)?;
+        self.unsent()
+    }
+
+    fn carets(&mut self) -> Result<Vec<DecorationSpec>> {
+        let doc = self.state.doc().clone();
+        let max = (doc.content().size() - 1).max(0);
+        let binding = &mut self.own()?.binding;
+        if binding.mapping.is_empty() {
+            return Ok(Vec::new());
+        }
+        let own = binding.doc.client_id;
+        let states = binding.awareness.states();
+        let states: Vec<(u64, Value, Value)> = states
+            .filter(|(client, state)| *client != own && state.get("cursor").truthy())
+            .map(|(client, state)| (client, state.get("cursor").clone(), state.get("user").clone()))
+            .collect();
+        let mut specs = Vec::new();
+        for (client, cursor, user) in states {
+            let mut place = |name: &str| {
+                let json = cursor.get(name);
+                if nullish(json) {
+                    return Err(Error::missing("a position"));
+                }
+                binding.to_absolute(&doc, &plume_yjs::RelativePosition::from_json(json))
+            };
+            let (Some(anchor), Some(head)) = (place("anchor")?, place("head")?) else { continue };
+            let (anchor, head) = (anchor.min(max), head.min(max));
+            let mut attrs = Object::new();
+            attrs.set("clientId".into(), (client as f64).into());
+            let name = user.get("name");
+            let unnamed = || format!("User: {client}").as_str().into();
+            attrs.set("name".into(), if nullish(name) { unnamed() } else { name.clone() });
+            if !user.get("color").is_undefined() {
+                attrs.set("color".into(), user.get("color").clone());
+            }
+            let attrs = Some(Arc::new(attrs));
+            if anchor != head {
+                specs.push(DecorationSpec {
+                    id: format!("{client}:selection").as_str().into(),
+                    kind: "selection".into(),
+                    from: anchor.min(head),
+                    to: anchor.max(head),
+                    attrs: attrs.clone(),
+                });
+            }
+            let id = client.to_string().as_str().into();
+            specs.push(DecorationSpec { id, kind: "caret".into(), from: head, to: head, attrs });
+        }
+        Ok(specs)
+    }
+}
+
+fn shown_caret(spec: &DecorationSpec) -> Value {
+    Value::array(vec![
+        spec.id.clone().into(),
+        spec.from.into(),
+        spec.to.into(),
+        spec.attrs.clone().map_or(Value::Null, Value::Object),
+    ])
+}
+
+impl Shared {
+    fn write_cursor(&mut self, selection: &RelativeSelection, focused: bool, now: i64) {
+        let field = self.binding.field().clone();
+        let awareness = &mut self.binding.awareness;
+        let Some(current) = awareness.local().as_object() else { return };
+        let mut state = (**current).clone();
+        let (anchor, head) = (selection.anchor.to_presence(), selection.head.to_presence());
+        let cursor = Value::object([("anchor", anchor.clone()), ("head", head.clone())]);
+        state.set("cursor".into(), if focused { cursor } else { Value::Null });
+        let entry = Value::object([
+            ("anchor", anchor),
+            ("head", head),
+            ("time", now.into()),
+            ("focused", focused.into()),
+        ]);
+        let last = state.get(&Str::from("lastSelection")).and_then(Value::as_object);
+        let mut last = last.map(|last| (**last).clone()).unwrap_or_default();
+        last.set(field, entry);
+        state.set("lastSelection".into(), Value::Object(last.into()));
+        awareness.set_local(Value::Object(state.into()), now);
+    }
+}
+
+/// The nodes of the elements that changed, each in place of the one it was: every other top-level node
+/// stays the same one. False when one of them is not where it should be.
+fn replace_elements(
+    binding: &mut Binding,
+    tr: &mut Transaction,
+    elements: &[TypeId],
+    before: &[Node],
+) -> Result<bool> {
+    let children = tr.doc.clone();
+    let mut changes = Vec::new();
+    for (id, old) in elements.iter().zip(before) {
+        let index = children.children().position(|own| own.ptr_eq(old));
+        let node = binding.node_from(*id)?;
+        let Some((index, node)) = index.zip(node) else { return Ok(false) };
+        if !node.ptr_eq(old) {
+            changes.push((index, *id, old, node));
+        }
+    }
+    changes.sort_by_key(|(index, ..)| std::cmp::Reverse(*index));
+    for (index, id, old, node) in changes {
+        let pos = tr.doc.content().offset_of(index)?;
+        let end = pos + old.node_size();
+        if !node.same_markup(old) || node.is_leaf() {
+            tr.replace_with(pos, end, node)?;
+            continue;
+        }
+        // Its content alone, which leaves the top level as it is. The document then holds a copy of
+        // the node, and the mapping follows it.
+        tr.replace(pos + 1, end - 1, &Slice::new(node.content().clone(), 0, 0))?;
+        let held = tr.doc.child(index)?.clone();
+        binding.project(id, held);
+    }
+    Ok(true)
+}
+
+pub fn replace_changed_children(tr: &mut Transaction, content: &Fragment) -> Result<()> {
+    let doc = tr.doc.clone();
+    let old = doc.content();
+    let Some((start, old_end, _)) = old.change_to(content) else { return Ok(()) };
+    let from = old.offset_of(start)?;
+    let after = old.size() - old.offset_of(old_end)?;
+    let slice = Slice::new(content.cut(from, content.size() - after)?, 0, 0);
+    if let Some(step) = replace_step(&doc, from, old.size() - after, &slice)? {
+        let applied = step.apply(&doc)?;
+        if applied.doc().is_some_and(|doc| doc.content() == content) {
+            return tr.step(step);
+        }
+    }
+    // To fit the schema the whole document may have to go.
+    tr.replace(0, old.size(), &Slice::new(content.clone(), 0, 0))
+}
+
+/// Whether a page can be edited without losing any of it.
+pub fn unsupported_in(
+    doc: Doc,
+    fragment: Str,
+    schema: plume_model::Schema,
+) -> Result<Option<String>> {
+    let mut binding = Binding::new(doc, fragment, schema, true, 0)?;
+    binding.document()?;
+    Ok(binding.reason)
+}

@@ -27,8 +27,26 @@ const values: { [name: string]: (random: Random) => Json } = {
   // Links, directives and what is not a block's own.
   href: (random) => random.pick(["https://a.b", "page", ""]),
   name: (random) => random.pick(["box", ""]),
+  // The mark that can be on a text several times, and attributes of any JSON.
+  id: (random) => random.pick([null, "c1", "c2", "æ–漢😀", ""]),
+  data: (random) => anyJson(random, 2),
+  tags: (random) => random.pick<Json>([[], ["a"], ["b", "a"]]),
   attrs: (random) => random.pick<Json>([{}, { a: 1 }]),
 };
+
+export function anyJson(random: Random, depth: number): Json {
+  const key = () => random.pick(["b", "a", "2", "10", "é", "", "a b", "toString"]);
+  const some = <T>(make: () => T) => Array.from({ length: random.int(4) }, make);
+  return random.weighted<() => Json>([
+    [2, () => null],
+    [1, () => random.chance(0.5)],
+    [2, () => random.pick([0, 1, -1, 2147483647, 2147483648, -2147483649, 63, 64, 1e21])],
+    [2, () => random.pick([0.5, 0.1, -2.75, 1e-7, 1.7976931348623157e308])],
+    [2, () => random.pick(["", "x", "æøå", "漢字", "😀", "a\nb"])],
+    [depth, () => some(() => anyJson(random, depth - 1))],
+    [depth, () => Object.fromEntries(some(() => [key(), anyJson(random, depth - 1)]))],
+  ])();
+}
 
 export function attributeValue(random: Random, name: string): Json {
   const value = values[name];

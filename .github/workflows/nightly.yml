@@ -34,7 +34,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        what: ["fuzz", "fuzz:plume"]
+        include:
+          # ProseMirror's model and transforms, then states, history and commands.
+          - { what: documents, run: "fuzz --kind document --workers 4" }
+          - { what: sessions, run: "fuzz --kind session --workers 4" }
+          - { what: Plume, run: "fuzz:plume --workers 4" }
+          - { what: shared pages, run: "fuzz:plume --shared --workers 4" }
+          - { what: rooms, run: "fuzz:rooms" }
+          - { what: Yjs, run: "fuzz:yjs" }
+          - { what: Yjs mixed, run: "fuzz:yjs --mixed" }
     runs-on: ubuntu-latest
     timeout-minutes: 100
     steps:
@@ -67,14 +75,19 @@ jobs:
           key: rust-${{ runner.os }}-${{ hashFiles('packages/plume-rs/Cargo.lock', 'packages/plume-rs/rust-toolchain.toml') }}
 
       - name: Seed
-        run: echo "SEED=$(( SEED % 1000000000 ))" >> "$GITHUB_ENV"
+        run: |
+          SEED=$(( SEED % 1000000000 ))
+          echo "Seed $SEED"
+          echo "SEED=$SEED" >> "$GITHUB_ENV"
 
       - name: Build the library
         working-directory: packages/plume-rs
         run: cargo build --release
       - name: Fuzz
         working-directory: packages/plume-rs
-        run: bun run ${{ matrix.what }} --seed "$SEED" --minutes "$MINUTES" --workers 4
+        run: |
+          set -o pipefail
+          bun run ${{ matrix.run }} --seed "$SEED" --minutes "$MINUTES" 2>&1 | tee fuzz.log
 
       - name: Keep what differed
         if: failure()
@@ -84,6 +97,7 @@ jobs:
           path: |
             packages/plume-rs/cases/*-[0-9]*.json
             packages/plume-rs/plume-cases/*-[0-9]*.json
+            packages/plume-rs/fuzz.log
           if-no-files-found: ignore
           retention-days: 30
 

@@ -1,5 +1,7 @@
 //! One document being edited: intents in, updates out.
 
+pub mod shared;
+
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock};
@@ -58,6 +60,13 @@ pub struct SessionConfig {
     pub clock: Option<Clock>,
 }
 
+/// What a command's name stands for.
+enum Runs {
+    Chain(Chain),
+    /// Undo on a shared page, or redo.
+    OnPage(bool),
+}
+
 /// What the view gives text typed where it just deleted text itself.
 struct Carried {
     block: Key,
@@ -95,6 +104,8 @@ pub struct Session {
     finder: Option<Finder>,
     placeholder: Option<DecorationSpec>,
     unplaced: Vec<Str>,
+    /// The page in Yjs the document is of.
+    shared: Option<Box<shared::Shared>>,
 }
 
 /// Marks a change from elsewhere, which a read-only session lets through.
@@ -186,6 +197,7 @@ impl Session {
             finder: None,
             placeholder: None,
             unplaced: Vec::new(),
+            shared: None,
         })
     }
 
@@ -193,7 +205,7 @@ impl Session {
         &self.state
     }
 
-    fn can_edit(&self) -> bool {
+    pub fn can_edit(&self) -> bool {
         self.editable.load(Ordering::Relaxed)
     }
 
@@ -281,6 +293,7 @@ impl Session {
         let carried = self.carried.take();
         self.refused = false;
         let handled = !self.lost && self.handle(intent, carried)?;
+        self.publish()?;
         self.flush(ack, handled && !self.refused)
     }
 
@@ -288,7 +301,13 @@ impl Session {
     pub fn transact(&mut self, mut tr: Transaction) -> Result<Update> {
         tr.set_meta(OUTSIDE, true);
         self.apply(tr)?;
-        self.flush(Value::Null, true)
+        self.broadcast()
+    }
+
+    fn broadcast(&mut self) -> Result<Update> {
+        let update = self.flush(Value::Null, true)?;
+        self.publish()?;
+        Ok(update)
     }
 
     /// Replaces one named group ("find", "threads", "presence"). The decorations then follow their
@@ -297,7 +316,7 @@ impl Session {
         self.update_model()?;
         let placed = self.placed(decorations)?;
         self.model.decorate(group, placed)?;
-        self.flush(Value::Null, true)
+        self.broadcast()
     }
 
     /// Those that are nowhere in the document are left out and named in the Update.
@@ -391,7 +410,7 @@ impl Session {
                 self.model.reveal(at, FoldedBy::Find)?;
             }
         }
-        self.flush(Value::Null, true)
+        self.broadcast()
     }
 
     fn find_status(&mut self) -> Result<Option<FindStatus>> {
@@ -558,7 +577,14 @@ impl Session {
     /// The transactions applied: `tr` and what plugins appended to it.
     fn apply(&mut self, tr: Transaction) -> Result<Vec<Arc<Transaction>>> {
         self.ruled = None;
-        let (state, transactions) = self.state.apply_transaction(tr)?;
+        let (state, transactions) = if self.shared.is_some() {
+            let own = self.state.clone();
+            own.apply_transaction_with(tr, &mut |before, tr| {
+                self.applied(tr, (before.doc(), before.selection()))
+            })?
+        } else {
+            self.state.apply_transaction(tr)?
+        };
         if transactions.is_empty() {
             self.refused = true;
         }
@@ -636,11 +662,20 @@ impl Session {
             "paste" => Ok(self.leave_fold()? || self.paste(intent)?),
             "command" => {
                 let name = intent.get("name").to_js_string();
-                let Some(chain) = self.preset.command(&name).cloned() else { return Ok(false) };
+                let command = match self.history_command(&name) {
+                    Some(redo) => Runs::OnPage(redo),
+                    None => match self.preset.command(&name) {
+                        Some(chain) => Runs::Chain(chain.clone()),
+                        None => return Ok(false),
+                    },
+                };
                 let args = intent.get("args");
-                match intent.get("block") {
-                    Value::Undefined => self.run(&chain, args),
-                    block => self.on_block(key_from(block).unwrap_or(Key::MAX), &chain, args),
+                match (intent.get("block"), &command) {
+                    (Value::Undefined, Runs::OnPage(redo)) => self.undo_on_page(*redo, None),
+                    (Value::Undefined, Runs::Chain(chain)) => self.run(chain, args),
+                    (block, command) => {
+                        self.on_block(key_from(block).unwrap_or(Key::MAX), command, args)
+                    }
                 }
             }
             "event" => self.event(intent),
@@ -685,7 +720,7 @@ impl Session {
 
     /// Runs a command as if the selection were on the block, then puts the selection back where it
     /// was, mapped through what the command changed.
-    fn on_block(&mut self, key: Key, chain: &Chain, args: &Value) -> Result<bool> {
+    fn on_block(&mut self, key: Key, command: &Runs, args: &Value) -> Result<bool> {
         self.update_model()?;
         let Some((pos, node)) = self.model.locate(key)? else { return Ok(false) };
         let state = self.state.clone();
@@ -701,16 +736,16 @@ impl Session {
         let there = state_after(&state, &there)?;
         let cx = self.cx();
         let mut made: Option<Transaction> = None;
-        let ran = commands::run(
-            &cx,
-            chain,
-            args,
-            &there,
-            Some(&mut |tr| {
-                made = Some(tr);
-                Ok(())
-            }),
-        )?;
+        let ran = match command {
+            Runs::OnPage(redo) => self.undo_on_page(*redo, Some(&mut made))?,
+            Runs::Chain(chain) => {
+                let mut keep = |tr| {
+                    made = Some(tr);
+                    Ok(())
+                };
+                commands::run(&cx, chain, args, &there, Some(&mut keep))?
+            }
+        };
         let Some(done) = made else { return Ok(ran) };
         let mut tr = state.tr();
         for step in &done.steps {
@@ -746,7 +781,11 @@ impl Session {
         if normalize_key(name, false)? == "Enter" && self.rule_on_return()? {
             return Ok(true);
         }
-        let Some(chain) = self.keymap.get(&normalize_key(name, self.mac)?).cloned() else {
+        let own = normalize_key(name, self.mac)?;
+        if let Some(redo) = self.history_key(&own) {
+            return self.undo_on_page(redo, None);
+        }
+        let Some(chain) = self.keymap.get(&own).cloned() else {
             return Ok(false);
         };
         let (cx, before) = (self.cx(), self.state.clone());
@@ -1287,15 +1326,16 @@ impl Session {
 
     fn format(&mut self) -> Result<FormatState> {
         let kept = if std::mem::take(&mut self.plain) { self.available.last() } else { None };
+        let undo = self.undo_state();
         let mut can = match kept {
             Some(can) => can,
-            None => self.available.get(&self.state, &self.preset)?,
+            None => self.available.get(&self.state, &self.preset, undo)?,
         };
         let editable = self.can_edit();
         if !editable {
             can.iter_mut().for_each(|(_, can)| *can = false);
         }
-        let mut format = format_state(&self.state, can)?;
+        let mut format = format_state(&self.state, can, undo)?;
         format.can_undo &= editable;
         format.can_redo &= editable;
         Ok(format)

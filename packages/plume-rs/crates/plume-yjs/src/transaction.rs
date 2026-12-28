@@ -8,8 +8,21 @@ use crate::doc::{Doc, Ref, TypeId};
 use crate::encoding::Encoder;
 use crate::ordered::OrderedMap;
 
+/// Who a change comes from, by a number of the caller's own.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Origin(pub u32);
+
+impl Origin {
+    pub const NONE: Origin = Origin(0);
+}
+
 #[derive(Debug)]
 pub(crate) struct Transaction {
+    pub origin: Origin,
+    /// Not for an undo to take back (the binding's `addToHistory`).
+    pub beside_history: bool,
+    /// The types a change was in, each with those that changed below it (`changedParentTypes`).
+    pub changed_parents: OrderedMap<TypeId, Vec<TypeId>>,
     pub delete_set: DeleteSet,
     /// Each client's next clock before and after.
     pub before: OrderedMap<u64, u64>,
@@ -28,16 +41,61 @@ impl Doc {
         self.transact_as(true, |doc, _| run(doc))
     }
 
+    /// `transact` with an origin. Inside another it is that one's.
+    pub fn transact_by<T>(
+        &mut self,
+        origin: Origin,
+        run: impl FnOnce(&mut Doc) -> Result<T>,
+    ) -> Result<T> {
+        self.transact_from(origin, true, |doc, _| run(doc))
+    }
+
+    /// Keeps the changes made in the transaction going on out of an undo manager.
+    pub fn keep_from_history(&mut self) {
+        if let Some(current) = self.current {
+            self.transactions[current].beside_history = true;
+        }
+    }
+
     pub(crate) fn transact_as<T>(
         &mut self,
+        local: bool,
+        run: impl FnOnce(&mut Doc, usize) -> Result<T>,
+    ) -> Result<T> {
+        self.transact_from(Origin::NONE, local, run)
+    }
+
+    pub(crate) fn transact_from<T>(
+        &mut self,
+        origin: Origin,
         local: bool,
         run: impl FnOnce(&mut Doc, usize) -> Result<T>,
     ) -> Result<T> {
         if let Some(current) = self.current {
             return run(self, current);
         }
+        let current = self.begin(origin, local);
+        let result = run(self, current);
+        self.end()?;
+        result
+    }
+
+    /// `transact` in two halves, for a caller that cannot put what it does in a closure: false inside
+    /// another, which then is not this one's to end.
+    pub fn start(&mut self, origin: Origin) -> bool {
+        let free = self.current.is_none();
+        if free {
+            self.begin(origin, true);
+        }
+        free
+    }
+
+    fn begin(&mut self, origin: Origin, local: bool) -> usize {
         let current = self.transactions.len();
         self.transactions.push(Transaction {
+            origin,
+            beside_history: false,
+            changed_parents: OrderedMap::default(),
             delete_set: DeleteSet::default(),
             before: self.state_vector(),
             after: OrderedMap::default(),
@@ -47,34 +105,62 @@ impl Doc {
             needs_cleanup: false,
         });
         self.current = Some(current);
-        let result = run(self, current);
-        self.current = None;
-        if current == 0 {
-            let mut done = Ok(());
-            let mut next = 0;
-            while next < self.transactions.len() {
-                done = done.and(self.clean_up(next));
-                next += 1;
-            }
-            self.transactions.clear();
-            let dead = std::mem::take(&mut self.dead);
-            for at in &dead {
-                self.s_mut(*at).body = crate::doc::Body::Gc;
-            }
-            self.free.extend(dead);
-            done?;
-        }
-        result
+        current
     }
 
-    fn clean_up(&mut self, tx: usize) -> Result<()> {
+    pub fn end(&mut self) -> Result<()> {
+        let current = self.current.take();
+        if current == Some(0) && !self.observed {
+            let mut done = Ok(());
+            while let Some(tx) = self.next_transaction() {
+                done = done.and(self.finish_transaction(tx));
+            }
+            done?;
+        }
+        Ok(())
+    }
+
+    /// From here on a transaction is only cleaned up when asked: after each `transact` that is not
+    /// inside another, `next_transaction` gives what changed, and `finish_transaction` goes on, until
+    /// there is none. Changes made in between are transactions of their own that come after.
+    pub fn observe(&mut self) {
+        self.observed = true;
+    }
+
+    /// Whether a transaction is going on or waits to be finished.
+    pub fn is_busy(&self) -> bool {
+        !self.transactions.is_empty()
+    }
+
+    /// The next transaction whose changes can be looked at, by its number.
+    pub fn next_transaction(&mut self) -> Option<usize> {
+        let tx = self.finished;
+        if tx < self.transactions.len() {
+            self.tell_changes(tx);
+            return Some(tx);
+        }
+        self.finished = 0;
+        self.transactions.clear();
+        let dead = std::mem::take(&mut self.dead);
+        for at in &dead {
+            self.s_mut(*at).body = crate::doc::Body::Gc;
+        }
+        self.free.extend(dead);
+        None
+    }
+
+    fn tell_changes(&mut self, tx: usize) {
         self.transactions[tx].delete_set.sort_and_merge();
         self.transactions[tx].after = self.state_vector();
         let changed: Vec<TypeId> =
             self.transactions[tx].changed.iter().map(|(id, _)| *id).collect();
         let local = self.transactions[tx].local;
-        for id in changed.into_iter().filter(|_| !local) {
+        for id in changed {
             if self.is_gone(id) {
+                continue;
+            }
+            self.tell_parents(tx, id);
+            if local {
                 continue;
             }
             let own = self.t_mut(id);
@@ -85,6 +171,20 @@ impl Doc {
                 self.transactions[tx].needs_cleanup = true;
             }
         }
+    }
+
+    /// `callTypeObservers`
+    fn tell_parents(&mut self, tx: usize, target: TypeId) {
+        let mut own = Some(target);
+        while let Some(id) = own {
+            self.transactions[tx].changed_parents.or_insert(id, Vec::new).push(target);
+            own = self.parent(id);
+        }
+    }
+
+    pub fn finish_transaction(&mut self, tx: usize) -> Result<()> {
+        self.finished = tx + 1;
+        let local = self.transactions[tx].local;
         let tidied = match self.transactions[tx].needs_cleanup {
             true => self.clean_up_formatting(tx),
             false => Ok(()),

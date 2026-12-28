@@ -2,11 +2,13 @@
 // every answer of the second held to it.
 import { ReferenceView } from "../../plume/test/view";
 import type { Native } from "./native";
+import { peerFor } from "./peer";
+import type { Peer, PeerEdit } from "./peer";
 import { definitionTexts } from "./plume";
 import type { Plume } from "./plume";
 import { mixSeed, Random } from "./random";
 import type { Json } from "./runner";
-import { randomSteps } from "./steps";
+import { commentSteps, prependSteps, randomSteps } from "./steps";
 
 type Update = Parameters<ReferenceView["apply"]>[0];
 type Range = NonNullable<ReferenceView["selection"]>;
@@ -40,34 +42,60 @@ export type PlumeOp =
   | { do: "decorate"; group: string; seed: number }
   | { do: "respond"; value: Json }
   | { do: "read"; what: "changes" | "copy" | "quote" | "snapshot"; anchor?: At; head?: At }
-  | { do: "more"; count?: number };
+  | { do: "more"; count?: number }
+  // On a shared page: what someone in the web editor does, and what of it arrives.
+  | { do: "peer"; edit: PeerEdit; seed: number }
+  | { do: "deliver"; to: "phone" | "web" | "both"; scrambled?: number }
+  | { do: "presence"; seed: number }
+  | { do: "focus"; on: boolean }
+  | { do: "tick"; ms: number }
+  | { do: "comment"; seed: number }
+  | { do: "prepend"; seed: number };
+
+export type SharedPage = {
+  client: number;
+  // Content that does not fit is deleted, as the web editor does.
+  unguarded?: boolean;
+  user?: Json;
+  focused?: boolean;
+  // The state in the second format, or as the updates it came in.
+  as?: "v2" | "updates";
+};
 
 export type PlumeCase = {
   definition: string;
   doc: Json;
   open: { mac: boolean; editable?: boolean; placeholder?: string; first?: number };
+  shared?: SharedPage;
   ops: PlumeOp[];
 };
 
 export type PlumeEngine = {
   name: string;
   clock(now: number): void;
-  open(definition: string, config: object): string;
+  open(definition: string, config: object, shared?: SharedPage): string;
+  // Whether shared pages of these options can be opened without losing any of it.
+  check(definition: string, config: object): string;
   call(method: string, id: number, ...args: Json[]): string;
-  close(id: number): void;
+  close(id: number): string | void;
 };
 
 export type PlumeReference = PlumeEngine & {
   plume: Plume;
+  unguarded?: Plume;
   doc(id: number): import("prosemirror-model").Node;
+  schema(definition: string, mac: boolean, unguarded?: boolean): import("prosemirror-model").Schema;
 };
 
 export const isError = (answer: string) => answer.startsWith('{"error"');
 
-export function jsPlume(name: string, plume: Plume): PlumeReference {
-  const opened = new Map<string, ReturnType<Plume["engine"]["createHostParts"]>>();
+type Parts = ReturnType<Plume["engine"]["createHostParts"]>;
+
+// `unguarded`: the copy whose binding deletes what does not fit.
+export function jsPlume(name: string, plume: Plume, unguarded?: Plume): PlumeReference {
+  const opened = new Map<string, Parts & { schema: import("prosemirror-model").Schema }>();
   let next = 1;
-  const sessions = new Map<number, [ReturnType<Plume["engine"]["createHostParts"]>, number]>();
+  const sessions = new Map<number, [Parts, number]>();
   let now = 0;
   const attempt = (run: () => string): string => {
     const clock = globalThis as { plumeNow?: () => number };
@@ -78,24 +106,44 @@ export function jsPlume(name: string, plume: Plume): PlumeReference {
       return JSON.stringify({ error: (error as Error).name, message: (error as Error).message });
     }
   };
+  const partsOf = (definition: string, mac: boolean, shared?: SharedPage) => {
+    const from = shared?.unguarded ? unguarded! : plume;
+    const key = `${definition} ${mac} ${!!shared} ${!!shared?.unguarded}`;
+    let parts = opened.get(key);
+    if (!parts) {
+      const text = definitionTexts[definition]!;
+      const { schema, preset } = from.definition.loadDocument(text, { mac });
+      const own = { schema, preset: { ...preset, ...from.html.htmlClipboard(schema) } };
+      if (shared) {
+        const host = from.shared!.createCollabHost(own);
+        parts = { host: host as never, get: (id) => host.session(id), add: () => 0, schema };
+      } else parts = { ...from.engine.createHostParts(own), schema };
+      opened.set(key, parts);
+    }
+    return parts;
+  };
   return {
     name,
     plume,
+    unguarded,
     clock: (ms) => void (now = ms),
-    open(definition, config) {
+    schema: (definition, mac, own = false) =>
+      partsOf(definition, mac, { client: 0, unguarded: own }).schema,
+    check: (definition, config) =>
+      attempt(() => {
+        const { host } = partsOf(definition, false, { client: 0 });
+        return (host as never as { checkYjs(json: string): string }).checkYjs(
+          JSON.stringify(config),
+        );
+      }),
+    open(definition, config, shared) {
       const { mac = false } = config as { mac?: boolean };
-      const key = `${definition} ${mac}`;
-      let parts = opened.get(key);
-      if (!parts) {
-        const text = definitionTexts[definition]!;
-        const { schema, preset } = plume.definition.loadDocument(text, { mac });
-        const clipboard = plume.html.htmlClipboard(schema);
-        parts = plume.engine.createHostParts({ schema, preset: { ...preset, ...clipboard } });
-        opened.set(key, parts);
-      }
-      const { host } = parts;
+      const parts = partsOf(definition, mac, shared);
+      const host = parts.host as never as {
+        [name in "open" | "openYjs"]: (json: string) => string;
+      };
       return attempt(() => {
-        const text = host.open(JSON.stringify(config));
+        const text = host[shared ? "openYjs" : "open"](JSON.stringify(config));
         const own = Number(/^\{"id":(\d+)/.exec(text)![1]);
         sessions.set(next, [parts, own]);
         return text.replace(/^\{"id":\d+/, `{"id":${next++}`);
@@ -116,8 +164,8 @@ export function jsPlume(name: string, plume: Plume): PlumeReference {
     },
     close(id) {
       const [{ host }, own] = sessions.get(id)!;
-      host.close(own);
       sessions.delete(id);
+      return attempt(() => (host.close as (id: number) => string)(own) ?? "null");
     },
     doc: (id) => {
       const [parts, own] = sessions.get(id)!;
@@ -129,24 +177,37 @@ export function jsPlume(name: string, plume: Plume): PlumeReference {
 export function nativePlume(native: Native): PlumeEngine {
   const loaded = new Map<string, number>();
   let opens = 0;
+  const load = (definition: string) => {
+    let id = loaded.get(definition);
+    if (id === undefined) {
+      const answer = native.call("load", JSON.stringify([definitionTexts[definition]!]));
+      const made = (JSON.parse(answer) as { definition?: number }).definition;
+      if (made === undefined) throw new Error(answer);
+      loaded.set(definition, (id = made));
+    }
+    return id;
+  };
   return {
     name: "native",
     clock: (now) => void native.call("clock", String(now)),
-    open(definition, config) {
-      let id = loaded.get(definition);
-      if (id === undefined) {
-        const answer = native.call("load", JSON.stringify([definitionTexts[definition]!]));
-        const made = (JSON.parse(answer) as { definition?: number }).definition;
-        if (made === undefined) throw new Error(answer);
-        loaded.set(definition, (id = made));
-      }
-      const own = { ...config, definition: id };
+    check: (definition, config) =>
+      native.call("checkYjs", JSON.stringify([{ ...config, definition: load(definition) }])),
+    open(definition, config, shared) {
+      const own = { ...config, definition: load(definition) };
+      if (shared) native.call("unguarded", JSON.stringify(!!shared.unguarded));
       // A host may send JSON or JSON's text.
       const asText = ++opens % 2 === 0;
-      return native.call("open", JSON.stringify([asText ? JSON.stringify(own) : own]));
+      const method = shared ? "openYjs" : "open";
+      return native.call(method, JSON.stringify([asText ? JSON.stringify(own) : own]));
     },
-    call: (method, id, ...args) => native.call(method, JSON.stringify([id, ...args])),
-    close: (id) => void native.call("close", JSON.stringify([id])),
+    call(method, id, ...args) {
+      const answer = native.call(method, JSON.stringify([id, ...args]));
+      // Text the JavaScript host gives as it is, and the native one as JSON.
+      return method.startsWith("state") && answer.startsWith('"')
+        ? (JSON.parse(answer) as string)
+        : answer;
+    },
+    close: (id) => native.call("close", JSON.stringify([id])),
   };
 }
 
@@ -167,6 +228,9 @@ export function sameAnswer(a: string, b: string): boolean {
   if (b.startsWith('{"error":"panic"')) return false;
   if (a === b) return true;
   if (isError(a) || isError(b)) return isError(a) && isError(b);
+  if (!/^[[{]/.test(a) || !/^[[{]/.test(b)) return false;
+  // JavaScript cuts the reason a page is read-only for after fifty units of its content.
+  if (/"reason":"[^"]*Invalid content/.test(a)) a = a.replace(/\\ud[89ab][\da-f]{2}/g, "\ufffd");
   return JSON.stringify(canonical(JSON.parse(a))) === JSON.stringify(canonical(JSON.parse(b)));
 }
 
@@ -210,18 +274,38 @@ export function runPair(reference: PlumeReference, other: PlumeEngine, test: Plu
     other.clock(now);
   };
   tick(0);
-  const config = { ...test.open, doc: test.doc };
+  const { shared } = test;
   const ids: number[] = [];
+  let peer: Peer | undefined;
+  if (shared && !(shared.unguarded ? reference.unguarded : reference.plume)?.shared)
+    throw new Error("A shared page needs the reference that `sharedPlume` makes");
   try {
+    peer = shared && peerFor(reference, test);
+  } catch (error) {
+    // No page to share: the document is not one.
+    return { ...ran, threw: `page: ${String(error)}` };
+  }
+  try {
+    const config = peer ? { ...test.open, ...peer.config } : { ...test.open, doc: test.doc };
+    if (peer)
+      same("check", reference.check(test.definition, config), other.check(test.definition, config));
     const answers = [reference, other].map((engine) => {
-      const text = engine.open(test.definition, config);
+      const text = engine.open(test.definition, config, shared);
       if (!isError(text)) ids.push(Number(/^\{"id":(\d+)/.exec(text)![1]));
       return text.replace(/^\{"id":\d+,/, "{");
     });
     const opened = same("open", answers[0]!, answers[1]!);
     const [mine, theirs] = ids as [number, number];
-    const call = (method: string, ...args: Json[]) =>
-      same(method, reference.call(method, mine, ...args), other.call(method, theirs, ...args));
+    const call = (method: string, ...args: Json[]) => {
+      const answer = same(
+        method,
+        reference.call(method, mine, ...args),
+        other.call(method, theirs, ...args),
+      );
+      peer?.took(answer);
+      return answer;
+    };
+    peer?.took(opened);
     const update = (method: string, ...args: Json[]) => JSON.parse(call(method, ...args)) as Update;
     try {
       reference.doc(mine).check();
@@ -235,11 +319,12 @@ export function runPair(reference: PlumeReference, other: PlumeEngine, test: Plu
       } as never,
       JSON.parse(opened) as never,
     );
-    const run = new Work(view, call, update, tick, reference, mine);
+    const run = new Work(view, call, update, tick, reference, mine, peer);
     for (const op of test.ops) {
       index++;
       run.op(op);
       call("document");
+      if (shared) call("state");
     }
     index = test.ops.length;
     const blocks = call("blocks");
@@ -249,19 +334,37 @@ export function runPair(reference: PlumeReference, other: PlumeEngine, test: Plu
       !sameAnswer(blocks, JSON.stringify(view.blocks))
     )
       ran.misfit = "the view's blocks are not the engine's";
-  } catch (error) {
+    if (shared) {
+      call("stateVector");
+      const [a, b] = ids.splice(0) as [number, number];
+      same("close", reference.close(a) ?? "", other.close(b) ?? "");
+    }
+  } catch (thrown) {
+    let error: unknown = thrown;
+    // Both threw: what each is left with is still the same.
+    if (error instanceof Ended && shared && ids.length === 2)
+      try {
+        const [mine, theirs] = ids as [number, number];
+        for (const method of ["document", "state", "tick", "snapshot", "blocks"]) {
+          const [want, got] = [reference.call(method, mine), other.call(method, theirs)];
+          if (!sameAnswer(want, got)) throw new Differs({ method: `then ${method}`, want, got });
+        }
+      } catch (after) {
+        error = after;
+      }
     if (error instanceof Differs) ran.difference = { index, ...error.difference };
     else if (error instanceof Error && error.message.startsWith("view: "))
       ran.misfit = error.message;
     else if (!(error instanceof Ended)) throw error;
   } finally {
+    peer?.destroy();
     if (ids[0] !== undefined && reference) reference.close(ids[0]);
     if (ids[1] !== undefined) other.close(ids[1]);
   }
   return ran;
 }
 
-class Work {
+export class Work {
   constructor(
     private view: ReferenceView,
     private call: (method: string, ...args: Json[]) => string,
@@ -269,6 +372,7 @@ class Work {
     private tick: (ms: number) => void,
     private reference: PlumeReference,
     private id: number,
+    private peer?: Peer,
   ) {}
 
   // -1 is the caret's block.
@@ -400,7 +504,7 @@ class Work {
         this.tick(op.ms);
         return;
       case "remote": {
-        const { transform } = this.reference.plume;
+        const { transform } = this.peer?.plume ?? this.reference.plume;
         const steps = randomSteps(new Random(op.seed), this.reference.doc(this.id), transform);
         view.apply(this.update("transact", steps, { undoable: op.undoable }));
         return;
@@ -438,6 +542,35 @@ class Work {
         return;
       case "more":
         view.apply(this.update("more", ...(op.count === undefined ? [] : [op.count])));
+        return;
+      case "peer":
+        this.peer!.edit(op.edit, new Random(op.seed));
+        return;
+      case "deliver": {
+        const random = op.scrambled === undefined ? null : new Random(op.scrambled);
+        if (op.to !== "web")
+          for (const batch of this.peer!.forPhone(random))
+            if (batch.length === 1) view.apply(this.update("applyUpdate", batch[0]!));
+            else view.apply(this.update("applyUpdates", batch));
+        if (op.to !== "phone") this.peer!.arrive(random);
+        return;
+      }
+      case "presence":
+        view.apply(this.update("applyAwareness", this.peer!.presence(new Random(op.seed))));
+        return;
+      case "focus":
+        view.apply(this.update("setFocused", op.on));
+        return;
+      case "tick":
+        this.tick(op.ms);
+        view.apply(this.update("tick"));
+        return;
+      case "prepend":
+      case "comment": {
+        const make = op.do === "comment" ? commentSteps : prependSteps;
+        const steps = make(new Random(op.seed), this.reference.doc(this.id));
+        if (steps.length) view.apply(this.update("transact", steps));
+      }
     }
   }
 

@@ -47,3 +47,51 @@ export function randomSteps(random: Random, doc: Node, transform: Plume["transfo
   }
   return tr.steps.map((step) => step.toJSON() as Json);
 }
+
+// Marks that may lie over each other put on, and one taken off again.
+export function commentSteps(random: Random, doc: Node): Json[] {
+  if (!doc.type.schema.marks.comment) return [];
+  const { size } = doc.content;
+  return Array.from({ length: 1 + random.int(2) }, (): Json => {
+    const from = random.int(size + 1);
+    const mark = {
+      type: "comment",
+      attrs: { id: attributeValue(random, "id"), data: attributeValue(random, "data") },
+    };
+    return {
+      stepType: random.chance(0.8) ? "addMark" : "removeMark",
+      mark,
+      from,
+      to: from + random.int(Math.min(size + 1 - from, random.pick([4, 40]))),
+    };
+  });
+}
+
+// A line put in before one that has text, by a split or with the end of what is pasted, and now and then a
+// change to the one that stays.
+export function prependSteps(random: Random, doc: Node): Json[] {
+  const lines: { pos: number; node: Node }[] = [];
+  doc.descendants((node, pos) => {
+    if (node.isTextblock && node.content.size) lines.push({ pos, node });
+  });
+  if (!lines.length) return [];
+  const { pos, node } = random.pick(lines);
+  const line = { type: node.type.name, attrs: node.attrs as Json };
+  const words = random.chance(0.5) ? { content: [{ type: "text", text: "more" }] } : {};
+  const first = { ...line, ...(random.chance(0.4) ? words : {}) };
+  const slice = {
+    content: [first, { ...line, ...(random.chance(0.3) ? words : {}) }] as Json[],
+    openStart: 1,
+    openEnd: 1,
+  };
+  const steps: Json[] = [{ stepType: "replace", from: pos + 1, to: pos + 1, slice }];
+  const name = random.pick(Object.keys(node.attrs));
+  if (name && random.chance(0.4)) {
+    const value = attributeValue(random, name);
+    steps.push({ stepType: "attr", pos: pos + sizeOf(first), attr: name, value });
+  }
+  return steps;
+}
+
+const sizeOf = (line: { content?: { text: string }[] }) =>
+  2 + (line.content?.[0]!.text.length ?? 0);

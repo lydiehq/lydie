@@ -1,5 +1,8 @@
 // Made-up sessions of several Yjs replicas that edit and send each other updates late, twice and out of
 // order, and what each engine makes of them.
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+
 import * as encoding from "lib0/encoding";
 
 import { Random } from "./random";
@@ -7,7 +10,11 @@ import type { Json } from "./runner";
 import type { Replica, YAnswer, YEdit, YEngine } from "./yjs";
 
 export type YStep =
-  | { replica: number; edits: YEdit[]; together: boolean }
+  | { replica: number; edits: YEdit[]; together: boolean; mine?: boolean }
+  /** What a replica's undo manager does. */
+  | { replica: number; undo: "undo" | "redo" | "stop" }
+  /** The clock goes on, in milliseconds. */
+  | { wait: number }
   /** Any update there was so far, or with `next` the first one this replica was not given. */
   | { replica: number; deliver: number; next?: boolean }
   /** What `from` has and this one lacks. */
@@ -19,7 +26,21 @@ export type YStep =
   /** An update cut to what a replica lacks. */
   | { replica: number; diff: number };
 
-export type YCase = { clients: number[]; gc: boolean[]; steps: YStep[] };
+export type YCase = {
+  clients: number[];
+  gc: boolean[];
+  watched?: boolean;
+  late?: boolean;
+  steps: YStep[];
+};
+
+export function readYjsCases(): { name: string; case: YCase }[] {
+  const dir = join(import.meta.dir, "../yjs-cases");
+  return readdirSync(dir).map((name) => ({
+    name,
+    case: (JSON.parse(readFileSync(join(dir, name), "utf8")) as { case: YCase }).case,
+  }));
+}
 
 // Kinds of content nothing here makes: older JSON, subdocuments, hooks, embeds that are no objects.
 function foreignUpdate(random: Random): string {
@@ -149,6 +170,7 @@ export class YGenerator {
         [1, false],
         [2, 1],
         [2, "a"],
+        [1, "a\ud83d"],
         [2, { href: "a" }],
         [1, { href: "b" }],
         [1, { href: "a", list: [1] }],
@@ -254,6 +276,8 @@ export class YGenerator {
     const kind = root === "text" && !path.length ? "ytext" : root === "map" ? "map" : "any";
     let edit: YEdit;
     if (random.chance(0.12)) edit = { op: "read", index: random.int(1000) };
+    else if (random.chance(0.06))
+      edit = { op: "mark", index: random.int(1000), assoc: random.pick([-1, -1, 0, 1]) };
     else {
       edit = this.change(
         !path.length && root !== "text" ? (root === "map" ? "map" : "element") : kind,
@@ -298,6 +322,7 @@ export function yjsCase(seed: number): YCase {
   const clash = count > 1 && random.chance(0.15);
   // Long runs in one text are what search markers and joined items need.
   const typing = random.chance(0.3) ? generator.edit() : null;
+  const undoes = random.chance(0.5);
   const steps = Array.from({ length: 2 + random.int(random.pick([8, 30, 80])) }, (): YStep => {
     const replica = random.int(count);
     return random.weighted<() => YStep>([
@@ -321,8 +346,14 @@ export function yjsCase(seed: number): YCase {
               : edit;
           }),
           together: random.chance(0.5),
+          mine: random.chance(0.75),
         }),
       ],
+      [
+        undoes ? 4 : 0,
+        () => ({ replica, undo: random.pick(["undo", "undo", "undo", "redo", "redo", "stop"]) }),
+      ],
+      [undoes ? 2 : 0, () => ({ wait: random.pick([1, 100, 499, 500, 1000]) })],
       [count > 1 ? 4 : 0.3, () => ({ replica, deliver: random.int(1000) })],
       [count > 1 ? 6 : 0, () => ({ replica, deliver: 0, next: true })],
       [count > 1 ? 1.5 : 0, () => ({ replica, from: random.int(count) })],
@@ -331,7 +362,8 @@ export function yjsCase(seed: number): YCase {
       [0.15, () => ({ foreign: foreignUpdate(random) })],
     ])();
   });
-  return { clients, gc, steps };
+  const late = !undoes && random.chance(0.3);
+  return { clients, gc, steps, late, watched: !late && random.chance(0.3) };
 }
 
 export type YResult = {
@@ -349,7 +381,12 @@ export type YResult = {
 function contentOf(replica: Replica): Json {
   const text = (value: Json) => JSON.stringify(value);
   const read = (root: string, path: number[]): Json => {
-    const { values, vector } = replica.edit([{ op: "read", index: 0, root, path }], false);
+    const { values, vector } = replica.edit(
+      [{ op: "read", index: 0, root, path }],
+      false,
+      false,
+      0,
+    );
     const [names, list, ...rest] = values[0] as [[string, Json][], Json[], ...Json[]];
     // The types in it, as `path` numbers them.
     const isType = (value: Json) => typeof value === "string" && / \d+ \d+$/.test(value);
@@ -364,13 +401,15 @@ function contentOf(replica: Replica): Json {
 }
 
 /** `engines` are the replicas' in turn; the first also does what needs no document. */
-export function runYjs(engines: YEngine[], { clients, gc, steps }: YCase): YResult {
+export function runYjs(engines: YEngine[], test: YCase): YResult {
+  const { clients, gc, steps, watched = false, late = false } = test;
+  let now = 1_000_000;
   const [tool] = engines as [YEngine];
   const answers: Json[] = [];
   const updates: string[] = [];
   const given = clients.map(() => new Set<number>());
   const replicas: Replica[] = clients.map((client, i) =>
-    engines[i % engines.length]!.open(client, gc[i]!),
+    engines[i % engines.length]!.open(client, { gc: gc[i]!, watched, late }),
   );
   const pairs = /[\ud800-\udfff]|\\ud[89a-f]/.test(JSON.stringify(steps));
   let clean = new Set(clients).size === clients.length && gc.every(Boolean) && !pairs;
@@ -395,7 +434,7 @@ export function runYjs(engines: YEngine[], { clients, gc, steps }: YCase): YResu
     tried(() => tool.diff(replicas[from]!.since(null), vectors[to]!));
     if (since === null) return;
     updates.push(since);
-    takeFrom(to, replicas[to]!.apply(since));
+    takeFrom(to, replicas[to]!.apply(since, now));
   };
   const vectors = clients.map(() => "00");
   const takeFrom = (replica: number, answer: YAnswer) => {
@@ -404,7 +443,9 @@ export function runYjs(engines: YEngine[], { clients, gc, steps }: YCase): YResu
   };
   try {
     for (const step of steps) {
-      if ("foreign" in step) updates.push(step.foreign);
+      if ("wait" in step) now += step.wait;
+      else if ("undo" in step) takeFrom(step.replica, replicas[step.replica]!.undo(step.undo, now));
+      else if ("foreign" in step) updates.push(step.foreign);
       else if ("merge" in step) {
         if (!updates.length) continue;
         const own = step.merge.map((at) => updates[at % updates.length]!);
@@ -412,9 +453,13 @@ export function runYjs(engines: YEngine[], { clients, gc, steps }: YCase): YResu
         if (merged !== null) {
           updates.push(merged);
           tried(() => tool.vectorOf(merged));
+          tried(() => tool.fromV2(merged));
         }
       } else if ("edits" in step)
-        takeFrom(step.replica, replicas[step.replica]!.edit(step.edits, step.together));
+        takeFrom(
+          step.replica,
+          replicas[step.replica]!.edit(step.edits, step.together, step.mine ?? false, now),
+        );
       else if ("from" in step) pull(step.replica, step.from);
       else if ("diff" in step) {
         if (!updates.length) continue;
@@ -427,7 +472,7 @@ export function runYjs(engines: YEngine[], { clients, gc, steps }: YCase): YResu
         if (step.next) at = updates.findIndex((_, i) => !own.has(i));
         if (at < 0) continue;
         own.add(at);
-        takeFrom(step.replica, replicas[step.replica]!.apply(updates[at]!));
+        takeFrom(step.replica, replicas[step.replica]!.apply(updates[at]!, now));
       }
     }
     for (let round = 0; round < 2; round++)

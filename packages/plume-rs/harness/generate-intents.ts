@@ -125,7 +125,7 @@ const commandNames = Object.fromEntries(
   ]),
 );
 
-class Content extends Generator {
+export class Content extends Generator {
   override text(): string {
     const { random } = this;
     if (random.chance(0.05)) return written(random);
@@ -147,7 +147,7 @@ class Content extends Generator {
 }
 
 // Tables and folds have the most to go wrong, and a random walk seldom gets to one.
-function documentOf(content: Content): Node {
+export function documentOf(content: Content): Node {
   const { random, schema } = content;
   const doc = content.doc();
   const { table, callout, blockquote, horizontalRule } = schema.nodes;
@@ -173,7 +173,7 @@ function documentOf(content: Content): Node {
 }
 
 const schemas = new Map<string, Schema>();
-const schemaOf = (definition: string) => {
+export const schemaOf = (definition: string) => {
   const name = definition.split(" ")[0]!;
   let schema = schemas.get(name);
   if (!schema) {
@@ -342,7 +342,7 @@ function written(random: Random): string {
   );
 }
 
-function operation(random: Random, definition: string, content: Content): PlumeOp {
+export function operation(random: Random, definition: string, content: Content): PlumeOp {
   const intent = (type: string, more: { [name: string]: Json } = {}): PlumeOp => ({
     do: "intent",
     intent: { type, ...more },
@@ -536,7 +536,7 @@ function operation(random: Random, definition: string, content: Content): PlumeO
 }
 
 // What takes several steps in a row to get to, which a random walk seldom does.
-function scene(random: Random, content: Content): PlumeOp[] {
+export function scene(random: Random, content: Content): PlumeOp[] {
   const key = (name: string): PlumeOp => ({ do: "intent", intent: { type: "key", key: name } });
   const select = (blocks: boolean): PlumeOp => {
     const anchor = at(random);

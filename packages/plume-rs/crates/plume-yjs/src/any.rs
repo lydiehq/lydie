@@ -15,6 +15,8 @@ pub enum Any {
     Object(Arc<Vec<(Str, Any)>>),
     Array(Arc<Vec<Any>>),
     Buffer(Arc<[u8]>),
+    /// A list or an object of JSON alone: what is read is the very one that was written, as `===` asks.
+    Json(Value),
 }
 
 impl Any {
@@ -29,6 +31,22 @@ impl Any {
         Any::Object(Arc::new(ordered.collect()))
     }
 
+    /// `Json` where that can hold it.
+    pub fn shared(self) -> Any {
+        fn is_plain(value: &Any) -> bool {
+            match value {
+                Any::BigInt(_) | Any::Buffer(_) => false,
+                Any::Object(entries) => entries.iter().all(|(_, value)| is_plain(value)),
+                Any::Array(items) => items.iter().all(is_plain),
+                _ => true,
+            }
+        }
+        match &self {
+            Any::Object(_) | Any::Array(_) if is_plain(&self) => Any::Json(self.to_value()),
+            _ => self,
+        }
+    }
+
     /// Bytes become a list of numbers, a long number a number.
     pub fn to_value(&self) -> Value {
         match self {
@@ -38,6 +56,7 @@ impl Any {
             Any::Number(number) => Value::Number(*number),
             Any::BigInt(number) => Value::Number(*number as f64),
             Any::Str(text) => Value::Str(text.clone()),
+            Any::Json(value) => value.clone(),
             Any::Object(entries) => {
                 let entries = entries.iter().map(|(key, value)| (key.clone(), value.to_value()));
                 Value::Object(Arc::new(Object::from_entries(entries.collect())))
@@ -58,11 +77,7 @@ impl From<&Value> for Any {
             Value::Bool(value) => Any::Bool(*value),
             Value::Number(number) => Any::Number(*number),
             Value::Str(text) => Any::Str(text.clone()),
-            Value::Array(items) => Any::Array(Arc::new(items.iter().map(Any::from).collect())),
-            Value::Object(entries) => {
-                let entries = entries.iter().map(|(key, value)| (key.clone(), value.into()));
-                Any::Object(Arc::new(entries.collect()))
-            }
+            Value::Array(_) | Value::Object(_) => Any::Json(value.clone()),
         }
     }
 }

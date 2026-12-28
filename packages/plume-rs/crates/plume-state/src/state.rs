@@ -154,12 +154,23 @@ impl EditorState {
         &self,
         root: Transaction,
     ) -> Result<(EditorState, Vec<Arc<Transaction>>)> {
+        self.apply_transaction_with(root, &mut |_, _| Ok(()))
+    }
+
+    /// The same, where `applied` is called with each transaction as it is applied and the state it was applied
+    /// to, as a plugin's own `apply` is in JavaScript: also for those before one that fails.
+    pub fn apply_transaction_with(
+        &self,
+        root: Transaction,
+        applied: &mut dyn FnMut(&EditorState, &Transaction) -> Result<()>,
+    ) -> Result<(EditorState, Vec<Arc<Transaction>>)> {
         if !self.accepts(&root, None) {
             return Ok((self.clone(), Vec::new()));
         }
         let root = Arc::new(root);
         let mut trs = vec![root.clone()];
         let mut state = self.apply_inner(&root)?;
+        applied(self, &root)?;
         // By plugin, the state it saw last and how many transactions there were.
         let mut seen: Option<Vec<(EditorState, usize)>> = None;
         loop {
@@ -183,7 +194,9 @@ impl EditorState {
                         seen = Some(first.collect());
                     }
                     let tr = Arc::new(tr);
-                    state = state.apply_inner(&tr)?;
+                    let next = state.apply_inner(&tr)?;
+                    applied(&state, &tr)?;
+                    state = next;
                     trs.push(tr);
                     have_new = true;
                 }

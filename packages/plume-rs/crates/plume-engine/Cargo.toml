@@ -11,4 +11,5 @@ plume-history = { path = "../plume-history" }
 plume-model = { path = "../plume-model" }
 plume-state = { path = "../plume-state" }
 plume-transform = { path = "../plume-transform" }
+plume-yjs = { path = "../plume-yjs" }
 regress = { version = "0.12.0", features = ["utf16"] }

@@ -19,6 +19,10 @@ the notices of ProseMirror and Yjs in `LICENSE-prosemirror` and `LICENSE-yjs`.
   `bun run test:gate` (slow), and a few minutes of `bun harness/fuzz.ts`, `fuzz-plume.ts`, `fuzz-html.ts` and `fuzz-yjs.ts`.
 - Yjs is the reference for `plume-yjs`, down to the byte: search markers and the order of clean-up change what is
   written. Do not read Yrs for it. Something new goes into `yjs.ts`, `yjs.rs` and `yjs-cases.ts`, with a planted bug.
+- `packages/plume-yjs` is the reference for `src/shared` and `session/shared.rs`, and what is written to Yjs is
+  compared as bytes. Which value it is matters there too (`strict_eq`): Yjs compares attributes with `===`. A
+  change there goes into `generate-shared.ts` with a planted bug, and `bun harness/fuzz-plume.ts --shared` and
+  `bun harness/fuzz-rooms.ts` run for a while.
 - When the pinned ProseMirror or Yjs versions change, the tests under `tests/upstream` and the code follow in the
   same change.
 - `package.json` makes the harness a workspace package: the repository's `test` and `typecheck` run

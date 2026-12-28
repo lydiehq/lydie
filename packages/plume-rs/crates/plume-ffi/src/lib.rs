@@ -30,6 +30,8 @@ static HOST: LazyLock<Mutex<Host>> = LazyLock::new(Mutex::default);
 /// - `html`: `{ definition, html }`, a definition's text and a list, in; for each the slice it is read
 ///   as and the HTML that slice is written as out, or null.
 /// - `clock`: milliseconds in; sessions opened from then on have this time until the next call.
+/// - `unguarded`: true or false in; shared pages opened from then on are guarded or not.
+/// - `markNames`: `{ schema, marks }` in, the key of each in a shared text out.
 /// - `yjs`: one call on a Yjs document, as harness/yjs.ts makes them.
 /// - `run`: `{ schema, doc, ops }` in, the result of each operation out.
 pub fn call(method: &str, input: &[u8]) -> Vec<u8> {
@@ -50,7 +52,8 @@ pub fn call(method: &str, input: &[u8]) -> Vec<u8> {
 }
 
 /// What `dispatch` answers itself; the rest is the engine's.
-const OWN: [&str; 8] = ["html", "yjs", "schema", "echo", "check", "matches", "clock", "run"];
+const OWN: [&str; 10] =
+    ["html", "yjs", "schema", "echo", "check", "matches", "clock", "run", "unguarded", "markNames"];
 
 fn dispatch(method: &str, input: &[u8]) -> Result<Vec<u8>> {
     if !OWN.contains(&method) {
@@ -72,6 +75,11 @@ fn dispatch(method: &str, input: &[u8]) -> Result<Vec<u8>> {
         "matches" => plume::matches(&input)?,
         "html" => plume::html(&input)?,
         "yjs" => yjs::call(&input)?,
+        "markNames" => plume::mark_names(&input)?,
+        "unguarded" => {
+            HOST.lock().unwrap_or_else(PoisonError::into_inner).unguarded = input.truthy();
+            Value::Null
+        }
         "clock" => {
             static NOW: AtomicI64 = AtomicI64::new(0);
             NOW.store(input.as_int().unwrap_or(0), Ordering::Relaxed);

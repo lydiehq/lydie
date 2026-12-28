@@ -105,7 +105,7 @@ fn run_step(
             _ => Ok(false),
         },
         "moveBlockSelection" => blocks::move_selection(cx, down, state, dispatch),
-        "enterBlocks" => blocks::enter(state, dispatch),
+        "enterBlocks" => blocks::enter(cx, state, dispatch),
         "deleteBlocks" => blocks::remove(state, dispatch),
         "deleteSelection" => pm(state, dispatch, &pm_commands::delete_selection),
         "deleteEmptyBlock" => basics::delete_current_node(state, dispatch),

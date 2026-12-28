@@ -1,0 +1,262 @@
+//! Selections that stay where they are while others write.
+
+use plume_model::{Attrs, Node, Result, Value};
+use plume_state::{Selection, Transaction};
+use plume_yjs::RelativePosition;
+
+use super::Binding;
+use crate::util::strict_eq;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Kind {
+    Text,
+    Node,
+    All,
+    /// Of the engine's own: it comes back as text.
+    Other,
+}
+
+#[derive(Clone, Debug)]
+pub struct RelativeSelection {
+    kind: Kind,
+    pub anchor: RelativePosition,
+    pub head: RelativePosition,
+    /// Where they were in the document of then.
+    at: (i64, i64),
+}
+
+impl Binding {
+    /// y-prosemirror's walk to a position starts at the fragment's first child, which on a long page costs
+    /// more than all else a keystroke does. This one starts in the top-level child it is in, where the
+    /// walk arrives with the same rest.
+    fn to_relative(&self, doc: &Node, pos: i64) -> Result<RelativePosition> {
+        let place = doc.resolve(pos)?;
+        let top = if place.depth() > 0 { self.type_of(place.node(1)?) } else { None };
+        let size = |id| self.mapping.size(id);
+        let Some(top) = top else { return self.doc.from_editor(pos, self.root, &size) };
+        let local = pos - place.before(1)? - 1;
+        if local > 0 {
+            return self.doc.from_editor(local, top, &size);
+        }
+        match self.doc.first_type(top) {
+            Some(first) if self.is_xml_text(first) => self.doc.relative_position(first, 0, -1),
+            Some(first) => self.doc.position_before(first),
+            None => self.doc.position_in(top),
+        }
+    }
+
+    pub fn to_absolute(&mut self, doc: &Node, place: &RelativePosition) -> Result<Option<i64>> {
+        let mut top = self.doc.absolute_position(place, true)?.map(|(id, _)| id);
+        while let Some(parent) = top.and_then(|top| self.doc.parent(top)) {
+            if parent == self.root {
+                break;
+            }
+            top = Some(parent);
+        }
+        let top = top.filter(|top| self.is_element(*top) && !self.doc.is_gone(*top));
+        let node = top.and_then(|top| self.mapping.node(top));
+        let index = node.and_then(|node| doc.children().position(|own| own.ptr_eq(node))).zip(top);
+        let mapping = &self.mapping;
+        let size = |id| mapping.size(id);
+        let Some((index, top)) = index else {
+            return self.doc.to_editor(place, self.root, &size);
+        };
+        let start = doc.content().offset_of(index)?;
+        Ok(self.doc.to_editor(place, top, &size)?.map(|inner| start + 1 + inner))
+    }
+
+    pub fn relative_selection(
+        &self,
+        doc: &Node,
+        selection: &Selection,
+    ) -> Result<RelativeSelection> {
+        let at = (selection.anchor(), selection.head());
+        let (kind, anchor, head);
+        if selection.is_text() {
+            kind = Kind::Text;
+            anchor = self.to_relative(doc, at.0)?;
+            head = if at.0 == at.1 { anchor.clone() } else { self.to_relative(doc, at.1)? };
+        } else {
+            kind = if selection.is_all() {
+                Kind::All
+            } else if selection.selected_node().is_some() {
+                Kind::Node
+            } else {
+                Kind::Other
+            };
+            let size = |id| self.mapping.size(id);
+            anchor = self.doc.from_editor(at.0, self.root, &size)?;
+            head = self.doc.from_editor(at.1, self.root, &size)?;
+        }
+        Ok(RelativeSelection { kind, anchor, head, at })
+    }
+
+    /// Puts a selection back in the document a transaction made. `old`: what it was in, when its own
+    /// positions still say something.
+    pub fn restore_selection(
+        &mut self,
+        tr: &mut Transaction,
+        selection: &RelativeSelection,
+        old: Option<&Node>,
+    ) -> Result<()> {
+        let doc = tr.doc.clone();
+        if selection.kind == Kind::All {
+            return tr.set_selection(Selection::all(&doc)?);
+        }
+        let place = |binding: &mut Binding, place: &RelativePosition| {
+            if selection.kind == Kind::Text {
+                return binding.to_absolute(&doc, place);
+            }
+            let mapping = &binding.mapping;
+            binding.doc.to_editor(place, binding.root, &|id| mapping.size(id))
+        };
+        let anchor = place(self, &selection.anchor)?;
+        if selection.kind == Kind::Node {
+            let Some(pos) = anchor else { return Ok(()) };
+            let place = doc.resolve(pos)?;
+            let selection = if place.node_after()?.is_some() {
+                Selection::node(place)?
+            } else {
+                Selection::near(&place, 1)?
+            };
+            return tr.set_selection(selection);
+        }
+        let head = place(self, &selection.head)?;
+        let recover = |at: i64, found: Option<i64>| match old {
+            Some(old) => recovered(&doc, old, at, found),
+            None => Ok(found),
+        };
+        let anchor = recover(selection.at.0, anchor)?;
+        let head = recover(selection.at.1, head)?;
+        if let (Some(anchor), Some(head)) = (anchor.or(head), head.or(anchor)) {
+            let (anchor, head) = (doc.resolve(anchor)?, doc.resolve(head)?);
+            tr.set_selection(Selection::between(&anchor, &head, 0)?)?;
+        }
+        Ok(())
+    }
+}
+
+/// `recoverSelectionEndpoint`
+fn recovered(doc: &Node, old: &Node, at: i64, found: Option<i64>) -> Result<Option<i64>> {
+    if at < 0 || at > old.content().size() {
+        return Ok(found);
+    }
+    let misplaced = match found {
+        None => true,
+        Some(found) => (at > 1 && found <= 1) || is_misplaced(old, doc, at, found)?,
+    };
+    if !misplaced {
+        return Ok(found);
+    }
+    Ok(moved_place(old, doc, at)?.or(found))
+}
+
+fn equal_attrs(a: &Attrs, b: &Attrs) -> bool {
+    std::sync::Arc::ptr_eq(a, b)
+        || (a.len() == b.len()
+            && a.iter().all(|(key, own)| strict_eq(own, b.get(key).unwrap_or(&Value::Undefined))))
+}
+
+/// `isMisresolvedAfterStructuralChange`: a position that went into another block.
+fn is_misplaced(old: &Node, new: &Node, at: i64, found: i64) -> Result<bool> {
+    let (before, now) = (old.resolve(at)?, new.resolve(found)?);
+    let (own, held) = (before.parent(), now.parent());
+    if !own.is_textblock() {
+        return Ok(false);
+    }
+    if !held.is_textblock()
+        || own.text_content()? != held.text_content()?
+        || (before.parent_offset() != 0 && now.parent_offset() == 0)
+    {
+        return Ok(true);
+    }
+    let at_start = before.parent_offset() == 0 && now.parent_offset() == 0;
+    let suspicious = before.parent_offset() != now.parent_offset()
+        || own.node_type() != held.node_type()
+        || !equal_attrs(own.attrs(), held.attrs());
+    if !at_start && !suspicious {
+        return Ok(false);
+    }
+    Ok(moved_place(old, new, at)?.is_some_and(|expected| expected != found))
+}
+
+fn has_distinctive_attrs(node: &Node) -> bool {
+    let specs = node.node_type().spec().get("attrs").as_object();
+    node.attrs().iter().any(|(key, value)| {
+        let spec = specs.and_then(|specs| specs.get(key)).and_then(Value::as_object);
+        let default = spec.and_then(|spec| spec.iter().find(|(name, _)| name.is("default")));
+        default.is_none_or(|(_, default)| !strict_eq(default, value))
+    })
+}
+
+/// `findAbsolutePositionAfterStructuralChange`: the position in the block that moved, none when more
+/// than one could be it.
+pub(super) fn moved_place(old: &Node, new: &Node, at: i64) -> Result<Option<i64>> {
+    let (mut pos, mut target) = (0, 0);
+    while let Some(child) = old.maybe_child(target).filter(|child| pos + child.node_size() <= at) {
+        pos += child.node_size();
+        target += 1;
+    }
+    let Some(own) = old.maybe_child(target) else { return Ok(None) };
+    let before = old.resolve(at)?;
+    let place = |start: i64, block: &Node| -> Result<Option<i64>> {
+        if before.depth() == 0 {
+            let end = start + block.node_size() - 1;
+            return Ok(Some((start + 1).max((start + at - pos).min(end))));
+        }
+        if before.depth() > 1 {
+            let inner = moved_place(before.node(1)?, block, before.pos() - before.start(1)?)?;
+            return Ok(inner.map(|inner| start + 1 + inner));
+        }
+        let within = before.parent_offset().min(block.content().size());
+        Ok(block.is_textblock().then_some(start + 1 + within))
+    };
+    type Is<'a> = &'a dyn Fn(&Node) -> Result<bool>;
+    let find = |is: Is, alone: bool| -> Result<Option<i64>> {
+        let mut occurrence = 0;
+        for child in old.children().take(target + 1) {
+            occurrence += usize::from(is(child)?);
+        }
+        let (mut count, mut found, mut start) = (0, None, 0);
+        for child in new.children() {
+            if is(child)? {
+                count += 1;
+                if count == occurrence {
+                    found = Some((start, child));
+                }
+            }
+            start += child.node_size();
+        }
+        match found {
+            Some((start, block)) if !alone || (occurrence, count) == (1, 1) => place(start, block),
+            _ => Ok(None),
+        }
+    };
+    let alike = |child: &Node| {
+        child.node_type() == own.node_type() && equal_attrs(child.attrs(), own.attrs())
+    };
+    let text = own.text_content()?;
+    let by_all = find(&|child| Ok(alike(child) && child.text_content()? == text), false)?;
+    if by_all.is_some() {
+        return Ok(by_all);
+    }
+    let same_type = |child: &Node| child.node_type() == own.node_type();
+    let by_text = find(&|child| Ok(same_type(child) && child.text_content()? == text), false)?;
+    if by_text.is_some() {
+        return Ok(by_text);
+    }
+    if !own.is_textblock() || has_distinctive_attrs(own) {
+        let by_attrs = find(&|child| Ok(alike(child)), true)?;
+        if by_attrs.is_some() {
+            return Ok(by_attrs);
+        }
+    }
+    let grew = |child: &Node| {
+        if !alike(child) || text.is_empty() {
+            return Ok(false);
+        }
+        let other = child.text_content()?;
+        Ok(!other.is_empty() && (text.starts_with(&other) || other.starts_with(&text)))
+    };
+    find(&grew, true)
+}

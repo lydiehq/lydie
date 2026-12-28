@@ -1,6 +1,6 @@
 //! Updates: what a replica lacks, as bytes.
 
-use plume_model::{Error, Result, Str};
+use plume_model::{Error, Object, Result, Str, Value};
 
 use crate::content::{Content, TypeKind};
 use crate::delete_set::DeleteSet;
@@ -8,6 +8,7 @@ use crate::doc::{Body, Doc, Id, Item, Parent, Ref, Struct, TypeId, Waiting};
 use crate::encoding::{Decoder, Encoder};
 use crate::merge::{diff_update, merge_updates};
 use crate::ordered::OrderedMap;
+use crate::transaction::Origin;
 
 pub(crate) const HAS_ORIGIN: u8 = 0x80;
 pub(crate) const HAS_RIGHT_ORIGIN: u8 = 0x40;
@@ -242,7 +243,11 @@ impl Doc {
     }
 
     pub fn apply_update(&mut self, update: &[u8]) -> Result<()> {
-        self.transact_as(false, |doc, tx| {
+        self.apply_update_from(update, Origin::NONE)
+    }
+
+    pub fn apply_update_from(&mut self, update: &[u8], origin: Origin) -> Result<()> {
+        self.transact_from(origin, false, |doc, tx| {
             doc.transactions[tx].local = false;
             doc.take_in(tx, update)
         })
@@ -422,6 +427,14 @@ impl Doc {
         waiting.sort_by_key(|(client, _)| std::cmp::Reverse(**client));
         to.var_uint(waiting.len() as u64);
         for (client, structs) in waiting {
+            for at in structs {
+                // Yjs keeps what waits in its other format, which has JSON's text as UTF-8.
+                if let Body::Item(item) = &mut self.s_mut(*at).body
+                    && let Content::Format { value, .. } | Content::Embed(value) = &mut item.content
+                {
+                    *value = through_utf8(value);
+                }
+            }
             self.write_client(&mut to, *client, 0, structs)?;
         }
         to.var_uint(0);
@@ -478,5 +491,19 @@ impl Doc {
         to.var_uint(0);
         unapplied.write(&mut to);
         Ok(Some(to.out))
+    }
+}
+
+/// Half a surrogate pair does not survive it.
+fn through_utf8(value: &Value) -> Value {
+    let text = |own: &Str| Str::from(own.to_string_lossy().as_str());
+    match value {
+        Value::Str(own) => text(own).into(),
+        Value::Array(items) => Value::array(items.iter().map(through_utf8).collect()),
+        Value::Object(own) => {
+            let entries = own.iter().map(|(key, own)| (text(key), through_utf8(own)));
+            Value::Object(Object::from_entries(entries.collect()).into())
+        }
+        value => value.clone(),
     }
 }

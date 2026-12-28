@@ -98,6 +98,20 @@ impl Encoder {
                 self.var_uint(items.len() as u64);
                 items.iter().for_each(|item| self.any(item));
             }
+            Any::Json(Value::Object(entries)) => {
+                self.byte(118);
+                self.var_uint(entries.len() as u64);
+                for (key, value) in entries.iter() {
+                    self.string(key);
+                    self.any(&value.into());
+                }
+            }
+            Any::Json(Value::Array(items)) => {
+                self.byte(117);
+                self.var_uint(items.len() as u64);
+                items.iter().for_each(|item| self.any(&item.into()));
+            }
+            Any::Json(value) => self.any(&value.into()),
             Any::Buffer(bytes) => {
                 self.byte(116);
                 self.bytes(bytes);
@@ -118,6 +132,10 @@ fn ended() -> Error {
 impl<'a> Decoder<'a> {
     pub fn new(bytes: &'a [u8]) -> Decoder<'a> {
         Decoder { bytes, at: 0 }
+    }
+
+    pub fn is_at_end(&self) -> bool {
+        self.at >= self.bytes.len()
     }
 
     pub fn byte(&mut self) -> Result<u8> {
@@ -182,7 +200,7 @@ impl<'a> Decoder<'a> {
     }
 
     pub fn any(&mut self) -> Result<Any> {
-        self.any_at(0)
+        self.any_at(0).map(Any::shared)
     }
 
     fn any_at(&mut self, depth: usize) -> Result<Any> {

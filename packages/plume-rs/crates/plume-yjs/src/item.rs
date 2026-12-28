@@ -50,6 +50,13 @@ impl Item {
 impl Doc {
     /// Makes an item with the next id of this replica and puts it in.
     pub(crate) fn insert(&mut self, tx: usize, new: NewItem) -> Result<Ref> {
+        let made = self.make(new);
+        self.integrate(tx, made, 0)?;
+        Ok(made)
+    }
+
+    /// The item alone, not yet in its place.
+    pub(crate) fn make(&mut self, new: NewItem) -> Ref {
         let NewItem { left, right, parent, parent_sub, content } = new;
         let item = Item {
             origin: left.map(|left| self.s(left).last_id()),
@@ -61,10 +68,7 @@ impl Doc {
             ..Item::new(content)
         };
         let len = item.content.len();
-        let made = Struct { id: self.next_id(), len, body: Body::Item(Box::new(item)) };
-        let made = self.add_struct(made);
-        self.integrate(tx, made, 0)?;
-        Ok(made)
+        self.add_struct(Struct { id: self.next_id(), len, body: Body::Item(Box::new(item)) })
     }
 
     /// Splits an item in two at `diff`. The right one is not in the client's list yet.

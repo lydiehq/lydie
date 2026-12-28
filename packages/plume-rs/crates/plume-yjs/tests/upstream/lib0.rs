@@ -22,7 +22,7 @@ fn any(value: &Any) {
     let mut to = Encoder::default();
     to.any(value);
     let read = Decoder::new(&to.out).any().unwrap();
-    assert_eq!(format!("{read:?}"), format!("{value:?}"));
+    assert_eq!(format!("{read:?}"), format!("{:?}", value.clone().shared()));
 }
 
 fn string(text: &str) {

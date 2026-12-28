@@ -45,6 +45,9 @@ impl Rule {
     }
 }
 
+/// The meta of what a rule made, which a shared page takes as an undo step of its own.
+pub const INPUT_RULE: &str = "inputRule";
+
 /// The history puts what is appended to a transaction in the step before it.
 fn part_of_typing(state: &EditorState, mut tr: Transaction) -> Transaction {
     tr.put_meta("appendedTransaction", Meta::Transaction(Arc::new(state.tr())));
@@ -95,7 +98,13 @@ pub fn run_input_rules<'a>(
         let Some(found) = find(rule, &before) else { continue };
         let start = caret.pos() - found.len;
         if let Some(tr) = handle(&preset.names, rule, state, &found, start, caret.pos())? {
-            let tr = if rule.is_part_of_typing() { part_of_typing(state, tr) } else { tr };
+            let tr = if rule.is_part_of_typing() {
+                part_of_typing(state, tr)
+            } else {
+                let mut tr = tr;
+                tr.set_meta(INPUT_RULE, true);
+                tr
+            };
             return Ok(Some(Ruled { tr, rule }));
         }
     }

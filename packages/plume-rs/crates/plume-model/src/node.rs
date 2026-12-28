@@ -233,6 +233,14 @@ impl Node {
         Node::new_text(self.node_type(), self.attrs().clone(), text, self.marks().clone())
     }
 
+    pub(crate) fn with_marks_of(mut self, other: &Node) -> Node {
+        if let Some(own) = Arc::get_mut(&mut self.0) {
+            own.attrs = other.attrs().clone();
+            own.marks = other.marks().clone();
+        }
+        self
+    }
+
     pub(crate) fn with_joined_text(&self, more: &Str) -> Node {
         let mut text = self.text().map_or_else(Vec::new, |text| text.to_vec());
         text.extend_from_slice(more);

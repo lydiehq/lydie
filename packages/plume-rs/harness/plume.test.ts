@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import dottedI from "../../plume/src/html/cases/dropped-element-after-dotted-i.json";
+import inherited from "../../plume/src/html/cases/entity-named-as-an-object-property.json";
 import {
   definitionCase,
   matchesOf,
@@ -10,18 +11,18 @@ import {
   problemsOf,
   textsFor,
 } from "./definitions";
+import { sharedPlume } from "./gate-shared";
 import { intentCase } from "./generate-intents";
 import { compareHTML, htmlCase, jsHTML, nativeHTML } from "./html";
-import { jsPlume, nativePlume, runPair } from "./intents";
+import { nativePlume, runPair } from "./intents";
 import { nativeEngine, requireLibrary } from "./native";
-import { loadPlume } from "./plume";
 import { readPlumeCases } from "./plume-cases";
 import { mixSeed, Random } from "./random";
 
 describe("the native engine", async () => {
   const native = nativeEngine(requireLibrary());
-  const plume = await loadPlume();
-  const reference = jsPlume("plume", plume);
+  const reference = await sharedPlume("plume");
+  const { plume } = reference;
 
   test("answers the kept cases as Plume does", () => {
     const own = nativePlume(native);
@@ -60,6 +61,15 @@ describe("the native engine", async () => {
       return content.map((line) => line.content[0]!.text);
     });
     expect(lines).toEqual(cases.map(({ paragraphs }) => paragraphs));
+  });
+
+  test("leaves an entity named as what every object has as it is written", () => {
+    const html = inherited.cases.map((each) => each.html);
+    expect(html.length).toBeGreaterThan(6);
+    const read = nativeHTML(native)("lydie", html);
+    expect(read).toEqual(jsHTML(plume)("lydie", html));
+    for (const [index, { paragraphs }] of inherited.cases.entries())
+      expect(JSON.stringify(read[index])).toContain(JSON.stringify(paragraphs[0]));
   });
 
   test("reads HTML nested deeply, and refuses what no page is", () => {

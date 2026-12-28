@@ -4,6 +4,8 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { convertUpdateFormatV1ToV2 } from "yjs";
+
 import type { Native } from "./native";
 import type { Json } from "./runner";
 
@@ -11,6 +13,7 @@ type Yjs = typeof import("yjs");
 // oxlint-disable-next-line typescript/no-explicit-any -- a type of any events: they are not told apart here
 type Shared = InstanceType<typeof import("yjs").AbstractType<any>>;
 type Item = NonNullable<Shared["_item"]>;
+type Position = InstanceType<Yjs["RelativePosition"]>;
 
 export type YEdit = {
   op: string;
@@ -26,22 +29,36 @@ export type YAnswer = {
   gap: boolean;
   changed: boolean;
   values: Json[];
+  // What deep observers of the roots were told, by transaction, where the replica is watched.
+  events: Json[];
+  // How many steps can be undone and redone.
+  stacks: number[];
   error: boolean;
 };
 
+// `late`: the roots get their kind when they are first used, and undo has nothing in scope.
+export type YOptions = { gc: boolean; watched: boolean; late: boolean };
+
+const ROOTS = ["page", "text", "array", "map"];
+const MINE = "mine";
+
 export interface Replica {
-  edit(edits: YEdit[], together: boolean): YAnswer;
-  apply(update: string): YAnswer;
+  // `mine`: its undo manager takes it back.
+  edit(edits: YEdit[], together: boolean, mine: boolean, now: number): YAnswer;
+  undo(what: "undo" | "redo" | "stop", now: number): YAnswer;
+  apply(update: string, now: number): YAnswer;
   since(vector: string | null): string;
   close(): void;
 }
 
 export interface YEngine {
   name: string;
-  open(client: number, gc: boolean): Replica;
+  open(client: number, options: YOptions): Replica;
   merge(updates: string[]): string;
   diff(update: string, vector: string): string;
   vectorOf(update: string): string;
+  // An update in the second format, given in the first, as one of the first.
+  fromV2(update: string): string;
 }
 
 export function nativeYjs(native: Native): YEngine {
@@ -53,11 +70,13 @@ export function nativeYjs(native: Native): YEngine {
   };
   return {
     name: "native",
-    open(client, gc) {
-      const doc = call({ open: client, gc });
+    open(client, options) {
+      const doc = call({ open: client, ...options });
       return {
-        edit: (edits, together) => call({ doc, edits, together } as Json) as unknown as YAnswer,
-        apply: (apply) => call({ doc, apply }) as unknown as YAnswer,
+        edit: (edits, together, mine, now) =>
+          call({ doc, edits, together, mine, now } as Json) as unknown as YAnswer,
+        undo: (undo, now) => call({ doc, undo, now }) as unknown as YAnswer,
+        apply: (apply, now) => call({ doc, apply, now }) as unknown as YAnswer,
         since: (since) => call({ doc, since }) as string,
         close: () => void call({ doc, close: true }),
       };
@@ -65,8 +84,11 @@ export function nativeYjs(native: Native): YEngine {
     merge: (merge) => call({ merge }) as string,
     diff: (diff, vector) => call({ diff, vector }) as string,
     vectorOf: (vectorOf) => call({ vectorOf }) as string,
+    fromV2: (update) => call({ fromV2: toV2(update) }) as string,
   };
 }
+
+const toV2 = (update: string) => hex(convertUpdateFormatV1ToV2(bytes(update)));
 
 const hex = (bytes: Uint8Array) => Buffer.from(bytes).toString("hex");
 const bytes = (text: string) => new Uint8Array(Buffer.from(text, "hex"));
@@ -77,14 +99,8 @@ const source = Bun.fileURLToPath(import.meta.resolve("yjs"));
 let root: string | undefined;
 let copies = 0;
 
-// Yjs as a copy of its own, for planted bugs.
-export async function loadYjs(edits: readonly YjsEdit[] = []): Promise<Yjs> {
-  if (!root) {
-    const made = mkdtempSync(join(tmpdir(), "plume-yjs-"));
-    process.on("exit", () => rmSync(made, { recursive: true, force: true }));
-    root = made;
-  }
-  mkdirSync(root, { recursive: true });
+// Yjs's source with its own imports resolved, and what differs in it from what is installed.
+export function yjsSource(edits: readonly YjsEdit[] = []): string {
   let text = readFileSync(source, "utf8").replace(
     /from '(lib0\/[a-z0-9-]+)'/g,
     (_, name: string) => `from ${JSON.stringify(Bun.resolveSync(name, source))}`,
@@ -93,6 +109,8 @@ export async function loadYjs(edits: readonly YjsEdit[] = []): Promise<Yjs> {
   for (const { find, replace, count = 1 } of [
     ...edits,
     { find: "console.error(e);", replace: "" },
+    // The undo manager's clock is the case's own.
+    { find: "const now = time.getUnixTime();", replace: "const now = globalThis.plumeNow();" },
     // Which of an item and what was collected of it comes first is not Yjs's to say but the sort's, and
     // JavaScript's engines differ there from four updates on.
     {
@@ -107,7 +125,7 @@ export async function loadYjs(edits: readonly YjsEdit[] = []): Promise<Yjs> {
       throw new Error(`${parts.length - 1} times in Yjs, not ${count}: ${find}`);
     text = parts.join(replace);
   }
-  text += `
+  return `${text}
 function byHalves(items, compare) {
   const out = [];
   for (const item of items) {
@@ -122,8 +140,18 @@ function byHalves(items, compare) {
   return out;
 }
 `;
+}
+
+// Yjs as a copy of its own, for planted bugs.
+export async function loadYjs(edits: readonly YjsEdit[] = []): Promise<Yjs> {
+  if (!root) {
+    const made = mkdtempSync(join(tmpdir(), "plume-yjs-"));
+    process.on("exit", () => rmSync(made, { recursive: true, force: true }));
+    root = made;
+  }
+  mkdirSync(root, { recursive: true });
   const file = join(root, `${copies++}.mjs`);
-  writeFileSync(file, text);
+  writeFileSync(file, yjsSource(edits));
   return (await import(file)) as Yjs;
 }
 
@@ -307,7 +335,47 @@ export function jsYjs(name: string, Y: Yjs): YEngine {
     }
   };
 
-  const edit = (doc: InstanceType<Yjs["Doc"]>, op: YEdit): Json => {
+  // Keeps a relative position, and says where all that are kept are now.
+  const mark = (doc: InstanceType<Yjs["Doc"]>, marks: Position[], type: Shared, op: YEdit) => {
+    const index = (op.index as number) % (type._length + 2);
+    const made = Y.decodeRelativePosition(
+      Y.encodeRelativePosition(
+        Y.createRelativePositionFromTypeIndex(type, index, op.assoc as number),
+      ),
+    );
+    const json = JSON.parse(JSON.stringify(Y.relativePositionToJSON(made))) as Json;
+    marks.push(Y.createRelativePositionFromJSON(json));
+    const places = marks.flatMap((own) =>
+      [true, false].map((follow) => {
+        const found = Y.createAbsolutePositionFromRelativePosition(own, doc, follow);
+        return found && [typeName(found.type), found.index];
+      }),
+    );
+    return [json, hex(Y.encodeRelativePosition(made)), ...places] as Json;
+  };
+
+  type Event = InstanceType<typeof import("yjs").YEvent<Shared>>;
+  const told = (event: Event): Json => {
+    const subs = [...event.transaction.changed.get(event.target)!];
+    const names = subs.filter((sub) => sub !== null);
+    const keys = [...event.keys].map(([key, { action, oldValue }]) => [
+      key,
+      action,
+      shown(oldValue as unknown),
+    ]);
+    const isOwnText = isText(event.target);
+    const delta = event.delta.map(({ insert, retain, delete: gone, attributes }) => {
+      if (gone !== undefined) return ["delete", gone];
+      if (retain !== undefined)
+        return attributes ? ["retain", retain, { ...attributes }] : ["retain", retain];
+      if (!isOwnText) return ["insert", (insert as unknown[]).map(shown)];
+      const own = insert instanceof Y.AbstractType ? typeName(insert) : insert;
+      return ["insert", own, attributes ? { ...attributes } : null];
+    });
+    return [event.path, names, subs.includes(null), keys, delta] as Json;
+  };
+
+  const edit = (doc: InstanceType<Yjs["Doc"]>, marks: Position[], op: YEdit): Json => {
     let type = rootOf(doc, op.root!);
     for (const step of op.path ?? []) {
       const held = [
@@ -317,20 +385,52 @@ export function jsYjs(name: string, Y: Yjs): YEngine {
       if (!held.length) break;
       type = held[step % held.length]!;
     }
-    return change(type, op);
+    return op.op === "mark" ? mark(doc, marks, type, op) : change(type, op);
   };
 
   return {
     name,
-    open(client, gc) {
+    open(client, { gc, watched, late }) {
       const doc = new Y.Doc({ gc });
       doc.clientID = client;
+      const roots = late ? [] : ROOTS.map((root) => rootOf(doc, root));
       let updates: YAnswer["updates"] = [];
+      let events: Json[] = [];
+      let clock = 0;
       doc.on("update", (update: Uint8Array, _origin, _doc, transaction) =>
         updates.push({ update: hex(update), local: transaction.local }),
       );
-      const answer = (run: (values: Json[]) => void): YAnswer => {
+      // As `observeDeep` has them, but root by root in one order: reading a delta may write.
+      if (watched)
+        doc.on("afterTransaction", (transaction: InstanceType<Yjs["Transaction"]>) => {
+          const all = roots.flatMap((root) => {
+            const found = (transaction.changedParentTypes.get(root) ?? []).filter(
+              ({ target }) => !target._item?.deleted,
+            );
+            for (const event of found) {
+              event.currentTarget = root;
+              event._path = null;
+            }
+            return found.sort((a, b) => a.path.length - b.path.length).map(told);
+          });
+          if (all.length) events.push([transaction.local, all]);
+        });
+      const undo = new Y.UndoManager(roots, {
+        doc,
+        trackedOrigins: new Set([MINE]),
+        deleteFilter: (item) => {
+          if (!(item.content instanceof Y.ContentType)) return true;
+          const { type } = item.content;
+          const kept = type instanceof Y.XmlElement && type.nodeName === "paragraph";
+          return !(kept || type instanceof Y.Text) || type._length === 0;
+        },
+      });
+      const marks: InstanceType<Yjs["RelativePosition"]>[] = [];
+      const answer = (now: number, run: (values: Json[]) => void): YAnswer => {
+        clock = now;
+        (globalThis as { plumeNow?: () => number }).plumeNow = () => clock;
         updates = [];
+        events = [];
         const before = doc.clientID;
         const values: Json[] = [];
         let error = false;
@@ -348,17 +448,26 @@ export function jsYjs(name: string, Y: Yjs): YEngine {
           gap: !!(doc.store.pendingStructs || doc.store.pendingDs),
           changed,
           values,
+          events,
+          stacks: [undo.undoStack.length, undo.redoStack.length],
           error,
         };
       };
       return {
-        edit: (edits, together) =>
-          answer((values) => {
-            const all = () => edits.forEach((op) => values.push(edit(doc, op)));
-            if (together) doc.transact(all);
-            else all();
+        edit: (edits, together, mine, now) =>
+          answer(now, (values) => {
+            const origin = mine ? MINE : null;
+            const one = (op: YEdit) =>
+              doc.transact(() => values.push(edit(doc, marks, op)), origin);
+            if (together) doc.transact(() => edits.forEach(one), origin);
+            else edits.forEach(one);
           }),
-        apply: (update) => answer(() => Y.applyUpdate(doc, bytes(update))),
+        undo: (what, now) =>
+          answer(now, (values) => {
+            if (what === "stop") undo.stopCapturing();
+            else if (undo[what]()) values.push("undone");
+          }),
+        apply: (update, now) => answer(now, () => Y.applyUpdate(doc, bytes(update), "remote")),
         since: (vector) => hex(Y.encodeStateAsUpdate(doc, vector ? bytes(vector) : undefined)),
         close: () => doc.destroy(),
       };
@@ -366,5 +475,6 @@ export function jsYjs(name: string, Y: Yjs): YEngine {
     merge: (updates) => hex(Y.mergeUpdates(updates.map(bytes))),
     diff: (update, vector) => hex(Y.diffUpdate(bytes(update), bytes(vector))),
     vectorOf: (update) => hex(Y.encodeStateVectorFromUpdate(bytes(update))),
+    fromV2: (update) => hex(Y.convertUpdateFormatV2ToV1(bytes(toV2(update)))),
   };
 }

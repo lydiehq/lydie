@@ -63,6 +63,10 @@ impl Content {
         })
     }
 
+    pub(crate) fn all(&self) -> Vec<Out> {
+        (0..self.len() as usize).filter_map(|index| self.get(index)).collect()
+    }
+
     pub(crate) fn last(&self) -> Option<Out> {
         self.get((self.len() as usize).checked_sub(1)?)
     }

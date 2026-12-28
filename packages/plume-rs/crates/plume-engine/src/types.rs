@@ -360,6 +360,12 @@ impl Write for str {
     }
 }
 
+impl Write for String {
+    fn write(&self, to: &mut Writer) {
+        self.as_str().write(to);
+    }
+}
+
 impl Write for Str {
     fn write(&self, to: &mut Writer) {
         json::write_string(self, &mut to.out);
@@ -576,34 +582,38 @@ impl Write for FindStatus {
     }
 }
 
+impl Update {
+    pub fn fields(&self, own: &mut Fields) {
+        own.set("rev", &(self.rev as i64));
+        own.set("ack", &self.ack);
+        own.set("handled", &self.handled);
+        own.set("reset", &self.reset);
+        own.set("patches", &self.patches);
+        own.set("selection", &self.selection);
+        match &self.composing {
+            Some((block, from, to)) => own.object("composing", |own| {
+                own.set("block", block);
+                own.set("from", from);
+                own.set("to", to);
+            }),
+            None => own.set("composing", &None::<bool>),
+        }
+        own.set("format", &self.format);
+        own.set("requests", &self.requests);
+        own.set("ruled", &self.ruled);
+        own.maybe("find", &self.find);
+        if !self.unplaced.is_empty() {
+            own.set("unplaced", &self.unplaced);
+        }
+        if self.more {
+            own.set("more", &true);
+        }
+    }
+}
+
 impl Write for Update {
     fn write(&self, to: &mut Writer) {
-        to.object(|own| {
-            own.set("rev", &(self.rev as i64));
-            own.set("ack", &self.ack);
-            own.set("handled", &self.handled);
-            own.set("reset", &self.reset);
-            own.set("patches", &self.patches);
-            own.set("selection", &self.selection);
-            match &self.composing {
-                Some((block, from, to)) => own.object("composing", |own| {
-                    own.set("block", block);
-                    own.set("from", from);
-                    own.set("to", to);
-                }),
-                None => own.set("composing", &None::<bool>),
-            }
-            own.set("format", &self.format);
-            own.set("requests", &self.requests);
-            own.set("ruled", &self.ruled);
-            own.maybe("find", &self.find);
-            if !self.unplaced.is_empty() {
-                own.set("unplaced", &self.unplaced);
-            }
-            if self.more {
-                own.set("more", &true);
-            }
-        });
+        to.object(|own| self.fields(own));
     }
 }
 

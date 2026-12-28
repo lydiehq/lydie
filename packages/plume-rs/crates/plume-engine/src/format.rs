@@ -53,8 +53,14 @@ pub struct Availability {
 }
 
 impl Availability {
-    pub fn get(&mut self, state: &EditorState, preset: &Preset) -> Result<Can> {
-        let context = context_of(state)?;
+    /// `undo`: what there is to undo and redo where that is not the history's.
+    pub fn get(
+        &mut self,
+        state: &EditorState,
+        preset: &Preset,
+        undo: Option<(bool, bool)>,
+    ) -> Result<Can> {
+        let context = context_of(state, undo)?;
         let same = context.len() == self.context.len()
             && context.iter().zip(&self.context).all(|(a, b)| a.same(b));
         if let Some(can) = self.can.as_ref().filter(|_| same) {
@@ -63,7 +69,12 @@ impl Availability {
         let mut can: Can = Vec::new();
         for name in &preset.track {
             if !can.iter().any(|(own, _)| own == name) {
-                can.push((name.clone(), can_run(state, preset, name, &Value::Undefined)?));
+                let own = match undo {
+                    Some((undo, _)) if name.is("undo") => undo,
+                    Some((_, redo)) if name.is("redo") => redo,
+                    _ => can_run(state, preset, name, &Value::Undefined)?,
+                };
+                can.push((name.clone(), own));
             }
         }
         self.context = context;
@@ -77,7 +88,7 @@ impl Availability {
     }
 }
 
-fn context_of(state: &EditorState) -> Result<Vec<Part>> {
+fn context_of(state: &EditorState, undo: Option<(bool, bool)>) -> Result<Vec<Part>> {
     let selection = state.selection();
     let kind = if selection.is_text() {
         0
@@ -92,7 +103,7 @@ fn context_of(state: &EditorState) -> Result<Vec<Part>> {
     } else {
         5
     };
-    let (undo, redo) = undo_state(state);
+    let (undo, redo) = undo.unwrap_or_else(|| undo_state(state));
     let mut context = vec![
         Part::Number(kind),
         Part::Marks(state.stored_marks().cloned()),
@@ -187,7 +198,11 @@ fn undo_state(state: &EditorState) -> (bool, bool) {
 }
 
 /// What an update reports for this state; `can` is the tracked commands' availability.
-pub fn format_state(state: &EditorState, can: Can) -> Result<FormatState> {
+pub fn format_state(
+    state: &EditorState,
+    can: Can,
+    undo: Option<(bool, bool)>,
+) -> Result<FormatState> {
     let selection = state.selection();
     let from = selection.from_pos();
     let marks = if selection.is_empty() {
@@ -207,7 +222,7 @@ pub fn format_state(state: &EditorState, can: Can) -> Result<FormatState> {
     for depth in 1..from.depth() {
         containers.push(from.node(depth)?.node_type().name().clone());
     }
-    let (can_undo, can_redo) = undo_state(state);
+    let (can_undo, can_redo) = undo.unwrap_or_else(|| undo_state(state));
     let shown = node.is_textblock() || node.is_atom() || node.is_leaf();
     Ok(FormatState {
         marks,

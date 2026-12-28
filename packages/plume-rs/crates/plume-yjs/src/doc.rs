@@ -119,6 +119,8 @@ pub(crate) struct Waiting {
 
 pub struct Doc {
     pub client_id: u64,
+    /// Taken when another replica turns out to use the client id.
+    pub spare_client: Option<u64>,
     pub(crate) gc: bool,
     pub(crate) share: Vec<(Str, TypeId)>,
     pub(crate) structs: Vec<Struct>,
@@ -129,6 +131,9 @@ pub struct Doc {
     /// Those not cleaned up yet, and which of them changes go to.
     pub(crate) transactions: Vec<Transaction>,
     pub(crate) current: Option<usize>,
+    /// How many of them are cleaned up, and whether that is the caller's to ask for.
+    pub(crate) finished: usize,
+    pub(crate) observed: bool,
     pub(crate) stamp: u64,
     /// What is written to an item that is none.
     nowhere: Item,
@@ -155,6 +160,7 @@ impl Doc {
     pub fn new(client_id: u64) -> Doc {
         Doc {
             client_id,
+            spare_client: None,
             gc: true,
             share: Vec::new(),
             structs: Vec::new(),
@@ -164,6 +170,8 @@ impl Doc {
             waiting_deletes: None,
             transactions: Vec::new(),
             current: None,
+            finished: 0,
+            observed: false,
             stamp: 0,
             nowhere: Item::nothing(),
             dead: Vec::new(),
@@ -187,13 +195,21 @@ impl Doc {
         self.updates.as_mut().map(std::mem::take).unwrap_or_default()
     }
 
+    /// Whether any replica wrote something here under a client id.
+    pub fn knows(&self, client: u64) -> bool {
+        self.clients.has(&client)
+    }
+
     /// Whether something waits for an update that never came.
     pub fn has_gap(&self) -> bool {
         self.waiting.is_some() || self.waiting_deletes.is_some()
     }
 
     pub(crate) fn change_client(&mut self) {
-        self.client_id = random_client();
+        self.client_id = match self.spare_client.take() {
+            Some(client) => client,
+            None => random_client(),
+        };
     }
 
     /// The root of that name, which is what it is first asked for as.

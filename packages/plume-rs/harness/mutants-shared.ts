@@ -1,0 +1,373 @@
+// Bugs planted in the Yjs binding and the collab host (`packages/plume-yjs`), one for each rule, that the
+// comparison has to find. Not here, as no session was found that shows it: that a mark's ends without text
+// under them do not count (`unsupported.rs` has a test).
+import type { SharedEdits } from "./shared-modules";
+
+type Mutant = [name: string, edits: SharedEdits];
+const own = (name: string, file: string, find: string, replace: string, count?: number): Mutant => [
+  name,
+  { binding: [{ file, find, replace, count }] },
+];
+const lib =
+  (dir: string) => (name: string, file: string, find: string, replace: string, count?: number) =>
+    own(name, `y-tiptap/lib/utils/${dir}/${file}.ts`, find, replace, count);
+const conversion = lib("conversion");
+const reconciliation = lib("reconciliation");
+const places = lib("positions");
+const binding = (name: string, find: string, replace: string, count?: number) =>
+  own(name, "binding.ts", find, replace, count);
+const host = (name: string, find: string, replace: string, count?: number) =>
+  own(name, "collab-host.ts", find, replace, count);
+const awareness = (name: string, find: string, replace: string, count?: number) =>
+  own(name, "awareness.ts", find, replace, count);
+const reasons = (name: string, find: string, replace: string) =>
+  own(name, "unsupported.ts", find, replace);
+
+export const sharedMutants: Mutant[] = [
+  conversion(
+    "marks: those that overlap have one name",
+    "marksToAttributes",
+    "isOverlapping ?",
+    "false ?",
+  ),
+  conversion(
+    "marks: the hash is not folded",
+    "hashOfJSON",
+    "digest[i % hashBytes] = digest[i % hashBytes] ^ digest[i];",
+    "",
+  ),
+  conversion(
+    "marks: their hash is of the attributes",
+    "marksToAttributes",
+    "mark.toJSON()",
+    "mark.attrs",
+  ),
+  conversion(
+    "marks: a hash stays in the name",
+    "yattr2markname",
+    "?.[1] ?? attrName",
+    "?.[0] ?? attrName",
+  ),
+  conversion(
+    "nodes: null attributes are written",
+    "createTypeFromTextOrElementNode",
+    "val !== null &&",
+    "val !== undefined &&",
+  ),
+  conversion(
+    "nodes: text of two formats is two texts",
+    "normalizePNodeContent",
+    "i < c.length && tnode.isText;",
+    "textNodes.length < 1;",
+  ),
+  conversion(
+    "texts: one's own beside each other stay two",
+    "mergeNextYText",
+    "if (!(nextText instanceof Y.Text)) return;",
+    "return;",
+  ),
+  conversion(
+    "texts: others' are joined too",
+    "mergeNextYText",
+    " || nextItem.id.client !== nextDoc.clientID",
+    "",
+  ),
+  conversion(
+    "nodes: a local one is not checked",
+    "createNodeFromYElement",
+    "projectedMappings.get(meta.mapping)?.get(el) === cachedSingleNode",
+    "true",
+  ),
+  conversion(
+    "nodes: an equal one is a new one",
+    "createNodeFromYElement",
+    "if (cachedSingleNode?.eq(node)) {",
+    "if (false) {",
+  ),
+  conversion(
+    "guard: skipped content is not looked at again",
+    "createNodeFromYElement",
+    "if (hasSkippedChild && meta.reportInvalidContent) {",
+    "if (false) {",
+  ),
+  conversion(
+    "repair: a text that does not fit stays",
+    "createTextNodesFromYText",
+    "      deleteYType(text);\n",
+    "",
+  ),
+  conversion(
+    "repair: an element that does not fit stays",
+    "createNodeFromYElement",
+    "    deleteYType(el);\n",
+    "",
+  ),
+
+  reconciliation(
+    "walk: the right is never better",
+    "updateYFragment",
+    "equalityLeft.equalityFactor < equalityRight.equalityFactor",
+    "false",
+  ),
+  reconciliation(
+    "walk: a mapped child says no more than equal content",
+    "updateYFragment",
+    "equalityLeft.foundMappedChild && !equalityRight.foundMappedChild",
+    "false",
+  ),
+  reconciliation(
+    "walk: nor on the right",
+    "updateYFragment",
+    "!equalityLeft.foundMappedChild && equalityRight.foundMappedChild",
+    "false",
+  ),
+  reconciliation(
+    "walk: equal children at the end are written again",
+    "updateYFragment",
+    "for (; right + left + 1 < minCnt; right++) {",
+    "for (; false; right++) {",
+  ),
+  reconciliation(
+    "walk: the text of an emptied block goes",
+    "updateYFragment",
+    "yChildCnt === 1 && pChildCnt === 0",
+    "false",
+  ),
+  reconciliation(
+    "moved: children are not matched by what they are mapped to",
+    "reconcileMappedChildren",
+    "anchors.length < 2 ||",
+    "true ||",
+  ),
+  reconciliation(
+    "moved: those that stayed may cross",
+    "findMappedChildAnchors",
+    "predecessors[index] = low > 0 ? tails[low - 1] : -1;",
+    "predecessors[index] = index - 1;",
+  ),
+  reconciliation(
+    "text: marks that went stay",
+    "updateYText",
+    "Object.assign({}, nAttrs,",
+    "Object.assign({},",
+  ),
+  reconciliation(
+    "text: written anew",
+    "updateYText",
+    'simpleDiff(str, content.map((c) => c.insert).join(""))',
+    '{ index: 0, remove: str.length, insert: content.map((c) => c.insert).join("") }',
+  ),
+  reconciliation(
+    "text: equal marks are written again",
+    "equalYTextPText",
+    "attributes.length === marks.length &&",
+    "!marks.length && !attributes.length &&",
+  ),
+  reconciliation(
+    "attributes: null is a difference",
+    "equalAttrs",
+    ".filter((key) => pattrs[key] !== null)",
+    "",
+  ),
+  reconciliation(
+    "attributes: what is null stays",
+    "updateYElementAttributes",
+    "      element.removeAttribute(key);\n      continue;",
+    "      continue;",
+  ),
+  reconciliation(
+    "attributes: a missing one is written at once",
+    "updateYElementAttributes",
+    "mapped?.type === node.type &&",
+    "false &&",
+  ),
+  reconciliation(
+    "prepended: the line that was there is the new one",
+    "preservePrependedTextblock",
+    "  if (!retained) {",
+    "  if (true) {",
+  ),
+  reconciliation(
+    "prepended: an older document's line is not known",
+    "preservePrependedTextblock",
+    "{ allowMissingDefaults: true }",
+    "{ allowMissingDefaults: false }",
+  ),
+  reconciliation(
+    "prepended: its attributes stay",
+    "preservePrependedTextblock",
+    "  updateRetainedAttributes(original, before.parent.attrs, after.parent.attrs);\n",
+    "",
+  ),
+  reconciliation(
+    "prepended: only the first step counts",
+    "preservePrependedTextblock",
+    "index < transaction.steps.length;",
+    "index < Math.min(1, transaction.steps.length);",
+  ),
+
+  places(
+    "place: after what is typed there",
+    "absolutePositionToRelativePosition",
+    "return Y.createRelativePositionFromTypeIndex(n, pos, -1);",
+    "return Y.createRelativePositionFromTypeIndex(n, pos, 0);",
+  ),
+  places(
+    "place: in a text that is gone it is its start",
+    "relativePositionToAbsolutePosition",
+    "if (isMisresolvedTextPosition(y, relPos, absPos)) {",
+    "if (false) {",
+  ),
+  places(
+    "place: a block that moved is not followed",
+    "findAbsolutePositionAfterStructuralChange",
+    "  if (byAll !== null) {",
+    "  return null;\n  if (byAll !== null) {",
+  ),
+  places(
+    "place: a caret in another block is right",
+    "isMisresolvedAfterStructuralChange",
+    "  if ($old.parent.textContent !== $new.parent.textContent) {\n    return true;",
+    "  if ($old.parent.textContent !== $new.parent.textContent) {\n    return false;",
+  ),
+  own(
+    "place: a block's first position is in its parent",
+    "positions.ts",
+    "if (first instanceof Y.XmlText) return Y.createRelativePositionFromTypeIndex(first, 0, -1);",
+    "",
+  ),
+
+  binding("undo: deletes paragraphs others wrote in", "item.content.type._length === 0", "true"),
+  binding(
+    "undo: a rule is part of the typing",
+    "if (tr.getMeta(INPUT_RULE)) this.undoManager.stopCapturing();",
+    "",
+  ),
+  binding("undo: takes back what is not to be", 'ytr.meta.set("addToHistory", addToHistory);', ""),
+  binding(
+    "undo: goes on over what is not to be",
+    "if (!addToHistory) this.undoManager.stopCapturing();",
+    "",
+  ),
+  binding(
+    "undo: a step soon after one has no selection",
+    "manager.captureTimeout - 50",
+    "manager.captureTimeout + 50",
+  ),
+  binding(
+    "undo: the selection stays where it is",
+    "const selection = undoSelection ?? this.beforeSelection;",
+    "const selection = this.beforeSelection;",
+  ),
+  binding(
+    "undo: its selection is of this document",
+    "const oldDoc = undoSelection ? undefined : state.doc;",
+    "const oldDoc = state.doc;",
+  ),
+  binding("undo: a reader can", "!stack.length || !this.session?.editable", "!stack.length"),
+  binding("page: the placeholder is written", "!this.initialContentChanged &&", "false &&"),
+  binding(
+    "page: what is appended to a change from it is not written",
+    "if (tr.docChanged && !tr.getMeta(bindingKey)) {",
+    'if (tr.docChanged && !tr.getMeta(bindingKey) && !tr.getMeta("appendedTransaction")) {',
+  ),
+  binding(
+    "page: changes from it are written back",
+    "tr.docChanged && !tr.getMeta(bindingKey)",
+    "tr.docChanged",
+  ),
+  binding(
+    "page: a changed element's copy is not mapped",
+    "      this.mapping.set(element, held);\n",
+    "",
+  ),
+  binding(
+    "page: a change inside is a new block",
+    "if (!node.sameMarkup(old) || node.isLeaf) {",
+    "if (true) {",
+  ),
+  binding("guard: an element is checked once", "      this.supported.delete(type);\n", ""),
+  binding(
+    "guard: blocks that do not fit the page are shown",
+    "nodes.filter((node) => topNodeType.contentMatch.matchType(node.type))",
+    "nodes",
+  ),
+  binding(
+    "caret: said while only reading",
+    "if (!awareness || !this.focused) return;",
+    "if (!awareness) return;",
+  ),
+  binding("caret: said again though it stayed", "sameSelection(cursor, { anchor, head })", "false"),
+  binding(
+    "caret: its last place still has the focus",
+    "this.writeCursor(current, this.published, false,",
+    "this.writeCursor(current, this.published, true,",
+  ),
+  binding("caret: stays when the focus goes", "ownsCursor ? null : cursor", "cursor"),
+  binding(
+    "caret: one past the end is not brought back",
+    "anchor: Math.min(anchor, max), head: Math.min(head, max)",
+    "anchor, head",
+  ),
+  binding("caret: nobody is nameless", "user.name ??= `User: ${clientId}`;", ""),
+  binding(
+    "caret: does not follow what others write",
+    "    this.notifyCarets();\n  };\n\n  // y-prosemirror's cursor",
+    "  };\n\n  // y-prosemirror's cursor",
+  ),
+
+  reasons(
+    "reason: an attribute the schema lacks is nothing",
+    'if (attribute) return `the schema\'s "${name}" has no attribute "${attribute}"`;',
+    "",
+  ),
+  reasons(
+    "reason: an object in a text is nothing",
+    'else return "text holds an embedded object";',
+    "else continue;",
+  ),
+
+  host(
+    "host: what came in goes out again",
+    "origin !== REMOTE && session.editable",
+    "session.editable",
+  ),
+  host(
+    "host: a reader's page is written to",
+    "origin !== REMOTE && session.editable",
+    "origin !== REMOTE",
+  ),
+  host("host: the page can still be edited", "            held.session.setEditable(false);\n", ""),
+  host(
+    "host: a gap is not told",
+    "gap: pendingStructs !== null || pendingDs !== null,",
+    "gap: false,",
+  ),
+  host(
+    "host: several updates are several changes",
+    "for (const bytes of decoded) Y.applyUpdate(held.doc, bytes, REMOTE);\n      }, REMOTE);",
+    "}, REMOTE);\n      for (const bytes of decoded) Y.applyUpdate(held.doc, bytes, REMOTE);",
+  ),
+  host("host: closing says nothing", "      held.awareness.setLocalState(null);\n", ""),
+  host(
+    "host: changes from elsewhere go into a page that is read",
+    "if (!held.session.editable) throw",
+    "if (false) throw",
+  ),
+
+  awareness("presence: an old one counts", "clock < known ||", "false ||"),
+  awareness("presence: one that left comes back only later", "!(state === null && before)", "true"),
+  awareness("presence: said to be gone, it says nothing", "if (before) this.advance(now);", ""),
+  awareness("presence: a quiet client says nothing", "now - own.heard >= OUTDATED / 2", "false"),
+  awareness(
+    "presence: says so too late",
+    "now - own.heard >= OUTDATED / 2",
+    "now - own.heard > OUTDATED / 2",
+  ),
+  awareness("presence: others are never forgotten", "now - heard >= OUTDATED", "false"),
+  awareness(
+    "presence: forgotten a moment too late",
+    "now - heard >= OUTDATED",
+    "now - heard > OUTDATED",
+  ),
+];

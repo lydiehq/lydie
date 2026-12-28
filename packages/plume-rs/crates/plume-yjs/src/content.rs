@@ -222,18 +222,23 @@ impl Content {
 
 /// What is kept of a subdocument's options.
 fn doc_options(given: &Any) -> Any {
-    let entries = if let Any::Object(entries) = given { &entries[..] } else { &[] };
-    let get = |name: &str| entries.iter().find(|(key, _)| key.is(name)).map(|(_, value)| value);
+    let get = |name: &str| match given {
+        Any::Object(entries) => {
+            entries.iter().find(|(key, _)| key.is(name)).map(|(_, value)| value.clone())
+        }
+        Any::Json(value) => Some(Any::from(value.get(name))),
+        _ => None,
+    };
     let truthy = |value: &Any| value.to_value().truthy();
     let mut kept = Vec::new();
-    if get("gc").is_some_and(|gc| !matches!(gc, Any::Undefined) && !truthy(gc)) {
+    if get("gc").is_some_and(|gc| !matches!(gc, Any::Undefined) && !truthy(&gc)) {
         kept.push(("gc".into(), Any::Bool(false)));
     }
-    if get("autoLoad").is_some_and(truthy) {
+    if get("autoLoad").is_some_and(|own| truthy(&own)) {
         kept.push(("autoLoad".into(), Any::Bool(true)));
     }
     if let Some(meta) = get("meta").filter(|meta| !matches!(meta, Any::Undefined | Any::Null)) {
-        kept.push(("meta".into(), meta.clone()));
+        kept.push(("meta".into(), meta));
     }
     Any::Object(Arc::new(kept))
 }

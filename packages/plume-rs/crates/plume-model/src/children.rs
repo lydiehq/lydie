@@ -342,7 +342,9 @@ impl Builder {
             && node.same_markup(last)
         {
             let both = node.text().filter(|_| last.text().is_some());
-            *last = last.with_joined_text(both.ok_or_else(|| Error::missing("a text"))?);
+            let text = both.ok_or_else(|| Error::missing("a text"))?;
+            // The later one's marks: equal ones, but Yjs asks whether they are the same.
+            *last = last.with_joined_text(text).with_marks_of(node);
         } else {
             self.push(node.clone());
         }

@@ -32,6 +32,15 @@ pub struct Delta {
     pub attributes: Option<Object>,
 }
 
+/// One thing in a type's list.
+#[derive(Clone, Debug)]
+pub enum Held {
+    Type(TypeId),
+    Text(Vec<u16>),
+    Format(Str, Value),
+    Other,
+}
+
 /// A change to a text that is not in the document yet.
 #[derive(Debug)]
 pub(crate) enum Pending {
@@ -43,7 +52,7 @@ pub(crate) enum Pending {
     Unset(Str),
 }
 
-type Attributes = OrderedMap<Str, Value>;
+pub(crate) type Attributes = OrderedMap<Str, Value>;
 
 /// `===`: an object is only itself.
 fn same(a: &Value, b: &Value) -> bool {
@@ -59,7 +68,7 @@ fn same(a: &Value, b: &Value) -> bool {
 }
 
 /// `equalAttrs`: the same, or objects that hold the same.
-fn alike(a: &Value, b: &Value) -> bool {
+pub(crate) fn alike(a: &Value, b: &Value) -> bool {
     if same(a, b) {
         return true;
     }
@@ -84,14 +93,14 @@ fn alike(a: &Value, b: &Value) -> bool {
 }
 
 /// `attributes.get(key) ?? null`
-fn held(attributes: &Attributes, key: &Str) -> Value {
+pub(crate) fn held(attributes: &Attributes, key: &Str) -> Value {
     match attributes.get(key) {
         None | Some(Value::Undefined) => Value::Null,
         Some(value) => value.clone(),
     }
 }
 
-fn update(attributes: &mut Attributes, key: &Str, value: &Value) {
+pub(crate) fn update(attributes: &mut Attributes, key: &Str, value: &Value) {
     if matches!(value, Value::Null) {
         attributes.remove(key);
     } else {
@@ -524,6 +533,25 @@ impl Doc {
             }
             Ok(())
         })
+    }
+
+    /// What is in a type's list that is not deleted, format marks too.
+    pub fn held(&self, id: TypeId) -> Vec<Held> {
+        let mut out = Vec::new();
+        let mut next = self.t(id).start;
+        while let Some(at) = next {
+            let own = self.item(at);
+            next = own.right;
+            if !own.deleted {
+                out.push(match &own.content {
+                    Content::Type(id) => Held::Type(*id),
+                    Content::String(text) => Held::Text(text.clone()),
+                    Content::Format { key, value } => Held::Format(key.clone(), value.clone()),
+                    _ => Held::Other,
+                });
+            }
+        }
+        out
     }
 
     pub fn text_len(&self, id: TypeId) -> u64 {

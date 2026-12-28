@@ -5,11 +5,27 @@ use std::sync::{Mutex, PoisonError};
 
 use plume_model::{Error, Object, Result, Str, Value};
 use plume_yjs::{
-    Any, DeltaOp, Doc, Insert, New, Out, TypeId, TypeKind, diff_update,
-    encode_state_vector_from_update, merge_updates,
+    Action, Any, Change, DeltaOp, Doc, Insert, New, Origin, Out, RelativePosition, Step, TypeId,
+    TypeKind, UndoManager, diff_update, encode_state_vector_from_update, merge_updates,
+    update_from_v2,
 };
 
-type Docs = (usize, HashMap<usize, Doc>);
+/// What an undo manager takes back, what it changes, and what comes from another replica.
+const MINE: Origin = Origin(1);
+const UNDO: Origin = Origin(2);
+const REMOTE: Origin = Origin(3);
+
+const ROOTS: [&str; 4] = ["page", "text", "array", "map"];
+
+struct Replica {
+    doc: Doc,
+    undo: UndoManager<()>,
+    /// Events are told, whose reading may write.
+    watched: bool,
+    marks: Vec<RelativePosition>,
+}
+
+type Docs = (usize, HashMap<usize, Replica>);
 
 static DOCS: Mutex<Option<Docs>> = Mutex::new(None);
 
@@ -45,6 +61,9 @@ pub fn call(input: &Value) -> Result<Value> {
     if has("vectorOf") {
         return encode_state_vector_from_update(&bytes(input.get("vectorOf"))?).map(|v| hex(&v));
     }
+    if has("fromV2") {
+        return update_from_v2(&bytes(input.get("fromV2"))?).map(|update| hex(&update));
+    }
     let mut docs = DOCS.lock().unwrap_or_else(PoisonError::into_inner);
     let (next, docs) = docs.get_or_insert_default();
     if has("open") {
@@ -52,15 +71,31 @@ pub fn call(input: &Value) -> Result<Value> {
         let mut doc =
             if input.get("gc").truthy() { Doc::new(client) } else { Doc::without_gc(client) };
         doc.record_updates();
+        doc.observe();
+        let mut roots = Vec::new();
+        for name in ROOTS.iter().filter(|_| !input.get("late").truthy()) {
+            roots.push(doc.get(&(*name).into(), root_kind(&(*name).into()))?);
+        }
+        let mut undo = UndoManager::new(Vec::new(), UNDO, vec![MINE]);
+        // The way y-prosemirror's filter is: a text or a paragraph is only deleted once it is empty.
+        undo.may_delete = Box::new(|doc, held| {
+            let Some(id) = held else { return true };
+            let kept = matches!(doc.kind(id), TypeKind::XmlElement(name) if name.is("paragraph"));
+            !(kept || doc.kind(id).is_text()) || doc.is_empty(id)
+        });
+        undo.scope = roots;
         *next += 1;
-        docs.insert(*next, doc);
+        let watched = input.get("watched").truthy();
+        docs.insert(*next, Replica { doc, undo, watched, marks: Vec::new() });
         return Ok((*next).into());
     }
     let id = number(input.get("doc")) as usize;
     if has("close") {
         return Ok(Value::Bool(docs.remove(&id).is_some()));
     }
-    let doc = docs.get_mut(&id).ok_or_else(|| Error::range("No such document"))?;
+    let own = docs.get_mut(&id).ok_or_else(|| Error::range("No such document"))?;
+    let now = input.get("now").as_int().unwrap_or(1) as f64;
+    let Replica { doc, undo, watched, marks } = own;
     if has("since") {
         let vector = input.get("since");
         let vector = if matches!(vector, Value::Null) { None } else { Some(bytes(vector)?) };
@@ -68,18 +103,53 @@ pub fn call(input: &Value) -> Result<Value> {
     }
     let client = doc.client_id;
     let mut values = Vec::new();
-    let done = if has("apply") {
-        doc.apply_update(&bytes(input.get("apply"))?)
-    } else {
-        let ops = input.get("edits").as_array().unwrap_or_default();
-        let mut all = |doc: &mut Doc| {
-            for op in ops {
-                values.push(edit(doc, op)?);
+    let mut events = Vec::new();
+    let mut settle = |doc: &mut Doc, undo: &mut UndoManager<()>| -> Result<()> {
+        let mut done = Ok(());
+        while let Some(tx) = doc.next_transaction() {
+            if *watched {
+                events.extend(told(doc, tx)?);
             }
-            Ok(())
-        };
-        if input.get("together").truthy() { doc.transact(all) } else { all(doc) }
+            undo.after_transaction(doc, tx, now)?;
+            done = done.and(doc.finish_transaction(tx));
+        }
+        done
     };
+    let mut done = if has("apply") {
+        doc.apply_update_from(&bytes(input.get("apply"))?, REMOTE)
+    } else if has("undo") {
+        match input.get("undo").to_js_string().to_string_lossy().as_str() {
+            "undo" => undo.undo(doc),
+            "redo" => undo.redo(doc),
+            _ => {
+                undo.stop_capturing();
+                Ok(())
+            }
+        }
+    } else {
+        Ok(())
+    };
+    done = done.and(settle(doc, undo));
+    values.extend(undo.undone().is_some().then(|| "undone".into()));
+    if has("edits") {
+        let ops = input.get("edits").as_array().unwrap_or_default();
+        let origin = if input.get("mine").truthy() { MINE } else { Origin::NONE };
+        let mut all = |doc: &mut Doc, op: &Value| {
+            let made = doc.transact_by(origin, |doc| edit(doc, marks, op));
+            made.map(|value| values.push(value))
+        };
+        if input.get("together").truthy() {
+            let ran = doc.transact_by(origin, |doc| ops.iter().try_for_each(|op| all(doc, op)));
+            done = done.and(ran).and(settle(doc, undo));
+        } else {
+            for op in ops {
+                if done.is_ok() {
+                    done = all(doc, op);
+                }
+                done = done.and(settle(doc, undo));
+            }
+        }
+    }
     let changed = doc.client_id != client;
     if changed {
         doc.client_id = client + 1000;
@@ -95,6 +165,8 @@ pub fn call(input: &Value) -> Result<Value> {
         ("gap", Value::Bool(doc.has_gap())),
         ("changed", Value::Bool(changed)),
         ("values", Value::array(values)),
+        ("events", Value::array(events)),
+        ("stacks", Value::array(vec![undo.undo_stack.len().into(), undo.redo_stack.len().into()])),
         ("error", Value::Bool(done.is_err())),
     ]))
 }
@@ -175,7 +247,7 @@ fn attributes(value: &Value) -> Option<Object> {
     value.as_object().map(|object| Object::clone(object))
 }
 
-fn edit(doc: &mut Doc, op: &Value) -> Result<Value> {
+fn edit(doc: &mut Doc, marks: &mut Vec<RelativePosition>, op: &Value) -> Result<Value> {
     let root = text(op.get("root"));
     let mut id = doc.get(&root, root_kind(&root))?;
     for step in op.get("path").as_array().unwrap_or_default() {
@@ -185,7 +257,91 @@ fn edit(doc: &mut Doc, op: &Value) -> Result<Value> {
         }
         id = held[number(step) as usize % held.len()];
     }
+    if op.get("op").as_str().is_some_and(|op| op.is("mark")) {
+        return mark(doc, marks, id, op);
+    }
     change(doc, id, op)
+}
+
+/// Keeps a relative position, and says where all that are kept are now.
+fn mark(doc: &mut Doc, marks: &mut Vec<RelativePosition>, id: TypeId, op: &Value) -> Result<Value> {
+    let len = if doc.kind(id).is_text() { doc.text_len(id) } else { doc.len(id) };
+    // One past the end is lost, or stays with the last there is.
+    let index = number(op.get("index")) % (len + 2);
+    let assoc = op.get("assoc").as_int().unwrap_or(0);
+    let made = doc.relative_position(id, index as i64, assoc)?;
+    let made = RelativePosition::decode(&made.encode()?)?;
+    let json = made.to_json();
+    marks.push(RelativePosition::from_json(&json));
+    let mut out = vec![json, hex(&made.encode()?)];
+    for own in marks.iter() {
+        for follow in [true, false] {
+            out.push(match doc.absolute_position(own, follow)? {
+                Some((id, index)) => Value::array(vec![type_name(doc, id), (index as f64).into()]),
+                None => Value::Null,
+            });
+        }
+    }
+    Ok(Value::array(out))
+}
+
+/// The deep events of every root in a transaction.
+fn told(doc: &mut Doc, tx: usize) -> Result<Option<Value>> {
+    let mut all = Vec::new();
+    for root in ROOTS {
+        let root = doc.get(&root.into(), TypeKind::Unknown)?;
+        for target in doc.deep_events(tx, root) {
+            let path = doc.path(root, target).into_iter().map(|step| match step {
+                Step::Name(name) => name.into(),
+                Step::Index(index) => (index as f64).into(),
+            });
+            let path = Value::array(path.collect());
+            let (names, list) = doc.changed_names(tx, target);
+            let keys = doc.event_keys(tx, target);
+            let keys = keys.iter().map(|(name, change)| {
+                let action = match change.action {
+                    Action::Add => "add",
+                    Action::Update => "update",
+                    Action::Delete => "delete",
+                };
+                let old = change.old.as_ref().map_or("undefined".into(), |old| shown(doc, old));
+                Value::array(vec![name.clone().into(), action.into(), old])
+            });
+            let keys = Value::array(keys.collect());
+            let delta = doc.event_delta(tx, target)?;
+            let delta = delta.iter().map(|change| match change {
+                Change::Insert(held) => {
+                    let held = held.iter().map(|own| shown(doc, own)).collect();
+                    Value::array(vec!["insert".into(), Value::array(held)])
+                }
+                Change::Text(own, attributes) => {
+                    let own = match own {
+                        Insert::Text(text) => text.clone().into(),
+                        Insert::Embed(value) => value.clone(),
+                        Insert::Type(id) => type_name(doc, *id),
+                    };
+                    let with =
+                        attributes.clone().map_or(Value::Null, |own| Value::Object(own.into()));
+                    Value::array(vec!["insert".into(), own, with])
+                }
+                Change::Retain(count) => {
+                    Value::array(vec!["retain".into(), (*count as f64).into()])
+                }
+                Change::Format(count, own) => {
+                    let own = Value::Object(own.clone().into());
+                    Value::array(vec!["retain".into(), (*count as f64).into(), own])
+                }
+                Change::Delete(count) => {
+                    Value::array(vec!["delete".into(), (*count as f64).into()])
+                }
+            });
+            let delta = Value::array(delta.collect());
+            let names = Value::array(names.into_iter().map(Into::into).collect());
+            all.push(Value::array(vec![path, names, list.into(), keys, delta]));
+        }
+    }
+    let local = doc.is_local(tx).into();
+    Ok((!all.is_empty()).then(|| Value::array(vec![local, Value::array(all)])))
 }
 
 fn change(doc: &mut Doc, id: TypeId, op: &Value) -> Result<Value> {

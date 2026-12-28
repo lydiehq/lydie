@@ -1,0 +1,118 @@
+// The Yjs binding, the collab host and the web editor's own binding (`@tiptap/y-tiptap`) as copies on
+// the edited copies of ProseMirror and Plume, all on one copy of Yjs, with client ids and a clock of the
+// case's own.
+import { cpSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+
+import type { YjsEdit } from "./yjs";
+import { yjsSource } from "./yjs";
+
+type SourceEdit = { file: string; find: string; replace: string; count?: number };
+
+export type SharedEdits = {
+  binding?: readonly SourceEdit[];
+  yjs?: readonly YjsEdit[];
+  // As y-prosemirror has it: what does not fit the schema is deleted for everyone.
+  unguarded?: boolean;
+};
+
+type CollabHost = typeof import("../../plume-yjs/src/collab-host");
+type Host = ReturnType<CollabHost["createCollabHost"]>;
+
+export type SharedModules = {
+  createCollabHost(
+    ...own: Parameters<CollabHost["createCollabHost"]>
+  ): Host & { session(id: number): import("../../plume/src/index").Session };
+  hashOfJSON(json: unknown): string;
+  Y: typeof import("yjs");
+  web: typeof import("@tiptap/y-tiptap");
+};
+
+const here = Bun.fileURLToPath(import.meta.url);
+const yjsPackage = join(dirname(here), "../../plume-yjs");
+const packageOf = (specifier: string, from: string) => {
+  let dir = dirname(Bun.resolveSync(specifier, from));
+  const name = specifier.startsWith("@") ? specifier : specifier.split("/")[0]!;
+  while (!dir.endsWith(`node_modules/${name}`)) dir = dirname(dir);
+  return dir;
+};
+
+// What the reference does otherwise than its source: the case says the client id and the time.
+const always: SourceEdit[] = [
+  {
+    file: "collab-host.ts",
+    find: 'function replica({ state, updates, version, fragment = "default" }: YjsState) {',
+    replace:
+      'function replica({ state, updates, version, fragment = "default", client }: YjsState & { client: number }) {',
+  },
+  {
+    file: "collab-host.ts",
+    find: 'const doc = new Y.Doc({ guid: "replica" });',
+    replace: 'const doc = new Y.Doc({ guid: "replica" });\n  doc.clientID = client;',
+  },
+  {
+    file: "collab-host.ts",
+    find: "const { host: plain, add } = createHostParts(own);",
+    replace: "const { host: plain, add, get } = createHostParts(own);",
+  },
+  {
+    file: "collab-host.ts",
+    find: "  return host;\n",
+    replace: "  return Object.assign(host, { session: get });\n",
+  },
+  { file: "awareness.ts", find: "Date.now()", replace: "globalThis.plumeNow()", count: 3 },
+  { file: "binding.ts", find: "Date.now()", replace: "globalThis.plumeNow()", count: 2 },
+];
+
+const unguarded: SourceEdit[] = [
+  { file: "collab-host.ts", find: "onUnsupported(found) {", replace: "unused(found) {" },
+  {
+    file: "collab-host.ts",
+    find: "if (reason) session.setEditable(false);",
+    replace: "reason = null;",
+  },
+];
+
+export async function copyShared(dir: string, edits: SharedEdits): Promise<SharedModules> {
+  const modules = join(dir, "node_modules");
+  const asPackage = (name: string, target: string) => {
+    const own = join(modules, name);
+    mkdirSync(own, { recursive: true });
+    const text = JSON.stringify({ name, type: "module", exports: "./index.js" });
+    writeFileSync(join(own, "package.json"), text);
+    writeFileSync(join(own, "index.js"), `export * from ${JSON.stringify(target)};`);
+  };
+  writeFileSync(join(dir, "yjs.mjs"), yjsSource(edits.yjs));
+  asPackage("yjs", join(dir, "yjs.mjs"));
+  asPackage("@lydie/plume", join(dir, "src/index.ts"));
+  for (const name of ["lib0", "prosemirror-view"])
+    symlinkSync(
+      packageOf(name === "lib0" ? "lib0/encoding" : name, yjsPackage),
+      join(modules, name),
+    );
+  const web = join(dir, "web.mjs");
+  cpSync(join(packageOf("@tiptap/y-tiptap", yjsPackage), "dist/index.js"), web);
+
+  const source = join(dir, "plume-yjs");
+  cpSync(join(yjsPackage, "src"), source, {
+    recursive: true,
+    filter: (path) => !path.endsWith(".test.ts"),
+  });
+  const own = edits.unguarded ? unguarded : [];
+  for (const { file, find, replace, count = 1 } of [...(edits.binding ?? []), ...always, ...own]) {
+    const path = join(source, file);
+    const parts = readFileSync(path, "utf8").split(find);
+    if (parts.length !== count + 1)
+      throw new Error(`${parts.length - 1} times in ${file}, not ${count}: ${find}`);
+    writeFileSync(path, parts.join(replace));
+  }
+  const load = async (path: string): Promise<unknown> => await import(join(dir, path));
+  const host = (await load("plume-yjs/collab-host.ts")) as SharedModules;
+  const hash = "plume-yjs/y-tiptap/lib/utils/conversion/hashOfJSON.ts";
+  return {
+    createCollabHost: host.createCollabHost,
+    hashOfJSON: ((await load(hash)) as SharedModules).hashOfJSON,
+    Y: (await load("yjs.mjs")) as SharedModules["Y"],
+    web: (await import(web)) as SharedModules["web"],
+  };
+}

@@ -1,10 +1,12 @@
 // `bun harness/fuzz-plume.ts [--minutes 5] [--cases n] [--seed s] [--workers 2]`: random work on random
-// documents through Plume's JavaScript engine and the native one. A case that differs is shrunk
+// documents through Plume's JavaScript engine and the native one. With `--shared` the documents are pages
+// in Yjs, with someone in the web editor on the other end. A case that differs is shrunk
 // and written to plume-cases/.
 import { writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 
 import { intentCase } from "./generate-intents";
+import { sharedCase } from "./generate-shared";
 import { jsPlume, nativePlume, runPair, shrinkPair } from "./intents";
 import type { Difference } from "./intents";
 import { nativeEngine, requireLibrary } from "./native";
@@ -20,6 +22,7 @@ const { values } = parseArgs({
     workers: { type: "string", default: "2" },
     worker: { type: "string" },
     keep: { type: "string", default: "6" },
+    shared: { type: "boolean", default: false },
   },
 });
 
@@ -52,7 +55,9 @@ function parting({ want, got }: Difference): string {
 
 async function work(worker: number): Promise<Stats> {
   const native = nativePlume(nativeEngine(requireLibrary()));
-  const reference = jsPlume("plume", await loadPlume());
+  const reference = values.shared
+    ? jsPlume("plume", await loadPlume([], [], {}), await loadPlume([], [], { unguarded: true }))
+    : jsPlume("plume", await loadPlume());
   const end = performance.now() + Number(values.minutes) * 60_000;
   const stats = none();
   const seed = mixSeed(Number(values.seed), worker);
@@ -60,7 +65,7 @@ async function work(worker: number): Promise<Stats> {
   const told = new Set<string>();
   while (performance.now() < end && stats.cases < Number(values.cases)) {
     const current = mixSeed(seed, stats.cases);
-    const test = intentCase(current);
+    const test = values.shared ? sharedCase(current) : intentCase(current);
     if (process.env.PLUME_TRACE) writeFileSync(process.env.PLUME_TRACE, String(current));
     stats.cases++;
     stats.operations += test.ops.length;
@@ -99,7 +104,9 @@ async function rounds(worker: number, total: Stats & { crashed: boolean }) {
   for (let round = 0; performance.now() < end; round++) {
     const minutes = Math.min(10, (end - performance.now()) / 60_000);
     const flags = { ...values, minutes, worker: worker + round * 1000 };
-    const args = Object.entries(flags).flatMap(([name, value]) => [`--${name}`, String(value)]);
+    const args = Object.entries(flags).flatMap(([name, value]) =>
+      typeof value === "boolean" ? (value ? [`--${name}`] : []) : [`--${name}`, String(value)],
+    );
     const child = Bun.spawn([process.execPath, import.meta.path, ...args], {
       stdout: "pipe",
       stderr: "inherit",

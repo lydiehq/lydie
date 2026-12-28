@@ -260,23 +260,9 @@ fn parse_attrs(source: &[u16]) -> Vec<(Str, Str)> {
             }
         }
         let name: Str = lower(&source[start..end]).into();
-        // In JavaScript every object has these already.
-        let inherited = [
-            "constructor",
-            "toString",
-            "valueOf",
-            "__proto__",
-            "hasOwnProperty",
-            "isPrototypeOf",
-            "propertyIsEnumerable",
-            "toLocaleString",
-            "__defineGetter__",
-            "__defineSetter__",
-            "__lookupGetter__",
-            "__lookupSetter__",
-        ];
         let known = attrs.iter().any(|(own, _)| *own == name);
-        if !known && !inherited.iter().any(|own| name.is(own)) {
+        // An object's own `__proto__` takes no text.
+        if !known && !name.is("__proto__") {
             attrs.push((name, decode_entities(value)));
         }
     }

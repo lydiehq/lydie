@@ -4,7 +4,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use plume_engine::definition::{LoadOptions, Preset, read_definition};
 use plume_engine::html::{read_html, write_html};
-use plume_model::{Error, ErrorKind, Result, Str, Value};
+use plume_engine::mark_name;
+use plume_model::{Error, ErrorKind, Mark, Result, Str, Value};
 
 use crate::runner::{attempt, list};
 
@@ -33,6 +34,14 @@ pub fn matches(input: &Value) -> Result<Value> {
             })
             .into()
     }))
+}
+
+/// The key each of `marks` has in a shared text, by the schema's spec.
+pub fn mark_names(input: &Value) -> Result<Value> {
+    let schema = plume_model::Schema::new(input.get("schema"))?;
+    let marks = input.get("marks").as_array().unwrap_or_default().iter();
+    let names = marks.map(|mark| Ok(mark_name(&Mark::from_json(schema, mark)?).into()));
+    names.collect::<Result<Vec<Value>>>().map(Value::array)
 }
 
 /// Each of `html` as the definition's schema reads it, and that written again.
