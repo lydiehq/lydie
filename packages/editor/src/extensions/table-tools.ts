@@ -13,6 +13,8 @@ import {
 } from "@tiptap/pm/tables";
 import type { TableRect } from "@tiptap/pm/tables";
 
+import { copyOf } from "./copy-of";
+
 // Edits on one row or column of a table, addressed by the table's position and an index rather
 // than by the selection, so the table handles can act on the row or column under the pointer.
 // Markdown pins the shape: the first row is always the header (it is what `| --- |` follows), so
@@ -151,13 +153,13 @@ export function editTable(
       if (axis === "row") {
         let rowPos = tableStart;
         for (let i = 0; i <= index; i++) rowPos += table.child(i).nodeSize;
-        return tr.insert(rowPos, table.child(index).copy(table.child(index).content));
+        return tr.insert(rowPos, copyOf(table.child(index)));
       }
       // Each copy goes in right after its original; positions are mapped as earlier rows grow.
       for (const pos of cellsOf(rect, "column", index)) {
         const cell = table.nodeAt(pos);
         if (!cell) continue;
-        tr.insert(tr.mapping.map(tableStart + pos + cell.nodeSize), cell.copy(cell.content));
+        tr.insert(tr.mapping.map(tableStart + pos + cell.nodeSize), copyOf(cell));
       }
       return tr;
     }

@@ -18,6 +18,7 @@ import { CellSelection } from "@tiptap/pm/tables";
 
 import { BlockSelection } from "./block-selection";
 import type { CalloutAttrs } from "./callout";
+import { copiesOf } from "./copy-of";
 import { wholeTable } from "./table-tools";
 import { isToggle } from "./turn-into";
 import type { WikiLinkAttrs } from "./wiki-link";
@@ -224,8 +225,8 @@ export const NotionShortcuts = Extension.create<NotionShortcutsOptions>({
           const range = blockRangeOf(state);
           if (!range) return false;
           if (dispatch) {
-            const copy = state.doc.slice(range.from, range.to).content;
-            tr.insert(range.to, copy);
+            const { content } = state.doc.slice(range.from, range.to);
+            tr.insert(range.to, copiesOf(content));
             // Notion moves to the copy.
             const shift = range.to - range.from;
             tr.setSelection(shifted(state.selection, tr.doc, shift));
