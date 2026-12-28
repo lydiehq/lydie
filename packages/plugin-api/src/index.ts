@@ -18,6 +18,7 @@ export { useImageUrl } from "@lydie/ui";
 export { useAsyncAction, useInlineEdit } from "@lydie/ui";
 export type { AsyncAction, InlineEdit } from "@lydie/ui";
 export * from "./prefetch.ts";
+export * from "./lazy-component.tsx";
 export * from "./page-link.tsx";
 export * from "./doc-picker-item.tsx";
 export * from "./link-style.ts";

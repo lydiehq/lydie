@@ -1,6 +1,8 @@
-import { describe, expect, it } from "bun:test";
+import { afterEach, describe, expect, it } from "bun:test";
 
+import { CAPTURE_MARKDOWN_MAX } from "@lydie/contract";
 import { htmlToMarkdown } from "@lydie/editor/html";
+import { extract, parse } from "@lydie/markdown";
 
 import type { PageData } from "../page/extract.ts";
 import { buildClip, dateOf, typesFor } from "./build.ts";
@@ -16,8 +18,10 @@ function page(over: Partial<PageData> = {}): PageData {
     image: "",
     contentHtml: "<h2>Part</h2><p>Some <strong>text</strong>.</p>",
     wordCount: 400,
+    partial: false,
     selectionHtml: "",
     jsonLd: [],
+    video: null,
     ...over,
   };
 }
@@ -29,6 +33,12 @@ const recipeLd = {
   recipeInstructions: ["Mix."],
   recipeYield: "2",
 };
+
+const zone = process.env.TZ;
+afterEach(() => {
+  if (zone === undefined) delete process.env.TZ;
+  else process.env.TZ = zone;
+});
 
 describe("typesFor", () => {
   it("puts the selection first, then a recipe, then the article", () => {
@@ -55,6 +65,7 @@ describe("buildClip", () => {
       url: "https://www.example.com/post",
       markdown: "## Part\n\nSome **text**.\n",
       properties: { Site: "example.com", Author: "Sam", Published: "2026-11-03" },
+      partial: false,
     });
   });
 
@@ -74,8 +85,61 @@ describe("buildClip", () => {
       htmlToMarkdown,
     );
     expect(clip.markdown).toBe(
-      "![](https://example.com/a.png)\n\nWhat it is about.\n\n[https://www.example.com/post](https://www.example.com/post)\n",
+      "![](https://example.com/a.png)\n\nWhat it is about.\n\nhttps://www.example.com/post\n",
     );
+  });
+
+  it("a bookmark's description and addresses are text, never Markdown", () => {
+    const description = "# Big\n\n![[secret]] [[x]]\n---\nend";
+    const image = "https://e.com/a)b (1).png";
+    const { markdown } = buildClip(page({ description, image }), "bookmark", htmlToMarkdown);
+    const read = extract(markdown);
+    expect(read.headings).toEqual([]);
+    expect(read.links.filter((l) => l.kind === "wikilink" || l.kind === "embed")).toEqual([]);
+    expect(parse(markdown).doc.firstChild?.firstChild?.attrs.src).toBe(image);
+
+    const front = page({ description: "---\nType: evil\n---\nhi" });
+    expect(parse(buildClip(front, "bookmark", htmlToMarkdown).markdown).frontmatter).toBeNull();
+  });
+
+  it("cuts a property value a capture would refuse", () => {
+    const clip = buildClip(page({ author: "a".repeat(5000) }), "bookmark", htmlToMarkdown);
+    expect(clip.properties.Author).toHaveLength(2000);
+  });
+
+  it("a page that can't be converted is a bookmark", () => {
+    const clip = buildClip(page(), "article", () => {
+      throw new RangeError("Maximum call stack size exceeded.");
+    });
+    expect(clip).toMatchObject({ type: "bookmark", title: "A post" });
+    expect(clip.markdown).toStartWith("What it is about.");
+  });
+
+  it("cuts a long article between blocks and says where the rest is", () => {
+    const contentHtml = Array.from(
+      { length: 5000 },
+      (_, i) => `<p>Paragraph ${i} ${"word ".repeat(10)}end.</p>`,
+    ).join("");
+    const { markdown } = buildClip(page({ contentHtml }), "article", htmlToMarkdown);
+    expect(markdown.length).toBeLessThanOrEqual(CAPTURE_MARKDOWN_MAX);
+    expect(markdown.length).toBeGreaterThan(CAPTURE_MARKDOWN_MAX * 0.95);
+    const [last, note] = markdown.trimEnd().split("\n\n").slice(-2);
+    expect(last).toMatch(/^Paragraph \d+ (?:word ){10}end\.$/);
+    expect(note).toContain("[on the page](https://www.example.com/post)");
+  });
+
+  it.each([
+    [
+      "list",
+      `<ul>${`<li>${"item ".repeat(40)}end</li>`.repeat(1500)}</ul>`,
+      /^- (?:item ){40}end$/,
+    ],
+    ["paragraph", `<p>${"word ".repeat(60_000)}</p>`, /^(?:word ?)+$/],
+  ])("cuts inside a %s longer than a clip", (_, contentHtml, lastLine) => {
+    const { markdown } = buildClip(page({ contentHtml }), "article", htmlToMarkdown);
+    expect(markdown.length).toBeLessThanOrEqual(CAPTURE_MARKDOWN_MAX);
+    expect(markdown.length).toBeGreaterThan(CAPTURE_MARKDOWN_MAX * 0.7);
+    expect(markdown.trimEnd().split("\n").at(-3)).toMatch(lastLine);
   });
 
   it("a recipe takes its name and its own properties", () => {
@@ -90,5 +154,15 @@ describe("buildClip", () => {
     expect(dateOf("March 4, 2025 12:00 UTC")).toBe("2025-03-04");
     expect(dateOf("")).toBeNull();
     expect(dateOf("someday")).toBeNull();
+    expect(dateOf("5")).toBeNull();
+    expect(dateOf("2024-13-45")).toBeNull();
+    expect(dateOf("2024-02-30")).toBeNull();
+  });
+
+  it.each(["Asia/Tokyo", "America/Los_Angeles"])("keeps a zoneless date's day in %s", (tz) => {
+    process.env.TZ = tz;
+    expect(new Date(2024, 2, 5).getTimezoneOffset()).toBe(tz === "Asia/Tokyo" ? -540 : 480);
+    expect(dateOf("March 5, 2024")).toBe("2024-03-05");
+    expect(dateOf("Tue, 05 Mar 2024 00:30:00 GMT")).toBe("2024-03-05");
   });
 });

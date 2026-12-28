@@ -1,0 +1,173 @@
+{
+  "url": "https://www.allrecipes.com/recipe/10813/best-chocolate-chip-cookies/",
+  "title": "Best Chocolate Chip Cookies",
+  "image": "https://www.allrecipes.com/thmb/tE0hu3yYOGBJpQ9X_govmxWcTGY=/1500x0/filters:no_upscale():max_bytes(150000):strip_icc()/4462051_Best-Chocolate-Chip-Cookies-2x1-1-b196424f3d6c441c94e22c5cd58303c0.jpg",
+  "jsonLd": [
+    {
+      "@type": ["Recipe", "NewsArticle"],
+      "aggregateRating": {
+        "@type": "AggregateRating",
+        "ratingCount": "19349",
+        "ratingValue": "4.6"
+      },
+      "author": [
+        {
+          "@type": "Person",
+          "name": "Dora"
+        }
+      ],
+      "cookTime": "PT10M",
+      "datePublished": "1998-04-18T16:10:32-04:00",
+      "description": "This classic chocolate chip cookie recipe makes deliciously buttery cookies with crisp edges, chewy middles, and gooey chocolate chips in every bite.",
+      "image": {
+        "@type": "ImageObject",
+        "url": "https://www.allrecipes.com/thmb/8xwaWAHtl_QLij6D-G0Z4B1HDVA=/1500x0/filters:no_upscale():max_bytes(150000):strip_icc()/10813-best-chocolate-chip-cookies-mfs-146-4x3-b108aceffa6043a1ac81c3c5a9b034c8.jpg",
+        "contentUrl": "https://www.allrecipes.com/thmb/8xwaWAHtl_QLij6D-G0Z4B1HDVA=/1500x0/filters:no_upscale():max_bytes(150000):strip_icc()/10813-best-chocolate-chip-cookies-mfs-146-4x3-b108aceffa6043a1ac81c3c5a9b034c8.jpg",
+        "width": 1500,
+        "height": 1125
+      },
+      "keywords": "publisher-tested",
+      "mainEntityOfPage": {
+        "@id": "https://www.allrecipes.com/recipe/10813/best-chocolate-chip-cookies/",
+        "@type": ["WebPage"]
+      },
+      "name": "Best Chocolate Chip Cookies",
+      "nutrition": {
+        "@type": "NutritionInformation",
+        "calories": "146 kcal",
+        "carbohydrateContent": "19 g",
+        "cholesterolContent": "10 mg",
+        "fatContent": "8 g",
+        "fiberContent": "1 g",
+        "proteinContent": "2 g",
+        "saturatedFatContent": "4 g",
+        "sodiumContent": "76 mg",
+        "unsaturatedFatContent": "0 g"
+      },
+      "prepTime": "PT20M",
+      "recipeCategory": ["Dessert"],
+      "recipeCuisine": ["American"],
+      "recipeIngredient": [
+        "1 cup butter, softened",
+        "1 cup white sugar",
+        "1 cup packed brown sugar",
+        "2 eggs",
+        "2 teaspoons vanilla extract",
+        "1 teaspoon baking soda",
+        "2 teaspoons hot water",
+        "0.5 teaspoon salt",
+        "3 cups all-purpose flour",
+        "2 cups semisweet chocolate chips",
+        "1 cup chopped walnuts"
+      ],
+      "recipeInstructions": [
+        {
+          "@type": "HowToStep",
+          "image": [
+            {
+              "@type": "ImageObject",
+              "url": "https://www.allrecipes.com/thmb/ikAh8YlzsTfWmVA6G6MRHlq7xtU=/1500x0/filters:no_upscale():max_bytes(150000):strip_icc()/10813-best-chocolate-chip-cookies-ddmfs-3188-4x3-step-01-61fd6c03b33f40e0a8bd756cb56ecac1.jpg",
+              "contentUrl": "https://www.allrecipes.com/thmb/ikAh8YlzsTfWmVA6G6MRHlq7xtU=/1500x0/filters:no_upscale():max_bytes(150000):strip_icc()/10813-best-chocolate-chip-cookies-ddmfs-3188-4x3-step-01-61fd6c03b33f40e0a8bd756cb56ecac1.jpg"
+            }
+          ],
+          "text": "Gather your ingredients, making sure your butter is softened, and your eggs are room temperature."
+        },
+        {
+          "@type": "HowToStep",
+          "image": [
+            {
+              "@type": "ImageObject",
+              "url": "https://www.allrecipes.com/thmb/HZVO7UCA4f6YjwRUxMm2bo5Wz2U=/1500x0/filters:no_upscale():max_bytes(150000):strip_icc()/10813-best-chocolate-chip-cookies-mfs-step-2-1191-1b57f642a52849ce84a25c48363c4013.jpg",
+              "contentUrl": "https://www.allrecipes.com/thmb/HZVO7UCA4f6YjwRUxMm2bo5Wz2U=/1500x0/filters:no_upscale():max_bytes(150000):strip_icc()/10813-best-chocolate-chip-cookies-mfs-step-2-1191-1b57f642a52849ce84a25c48363c4013.jpg"
+            }
+          ],
+          "text": "Preheat the oven to 350 degrees F (175 degrees C). Beat butter, white sugar, and brown sugar together in a large bowl with an electric mixer until light and creamy, about 4 minutes."
+        },
+        {
+          "@type": "HowToStep",
+          "image": [
+            {
+              "@type": "ImageObject",
+              "url": "https://www.allrecipes.com/thmb/vb_CS6Q-CEf0cZySd5HgkUV-T_Y=/1500x0/filters:no_upscale():max_bytes(150000):strip_icc()/10813-best-chocolate-chip-cookies-mfs-step-3-121-f73dc5abc3454dfab534d8efc0e966e6.jpg",
+              "contentUrl": "https://www.allrecipes.com/thmb/vb_CS6Q-CEf0cZySd5HgkUV-T_Y=/1500x0/filters:no_upscale():max_bytes(150000):strip_icc()/10813-best-chocolate-chip-cookies-mfs-step-3-121-f73dc5abc3454dfab534d8efc0e966e6.jpg"
+            }
+          ],
+          "text": "Beat in eggs, one at a time, then stir in vanilla."
+        },
+        {
+          "@type": "HowToStep",
+          "image": [
+            {
+              "@type": "ImageObject",
+              "url": "https://www.allrecipes.com/thmb/EHPMpRCIHiCbzy9a3hGDZn0Tgyc=/1500x0/filters:no_upscale():max_bytes(150000):strip_icc()/10813-best-chocolate-chip-cookies-mfs-step-4-123-abd5290df87f47668cbc8eef6587c292.jpg",
+              "contentUrl": "https://www.allrecipes.com/thmb/EHPMpRCIHiCbzy9a3hGDZn0Tgyc=/1500x0/filters:no_upscale():max_bytes(150000):strip_icc()/10813-best-chocolate-chip-cookies-mfs-step-4-123-abd5290df87f47668cbc8eef6587c292.jpg"
+            }
+          ],
+          "text": "Dissolve baking soda in hot water; add to batter along with salt and mix until combined."
+        },
+        {
+          "@type": "HowToStep",
+          "image": [
+            {
+              "@type": "ImageObject",
+              "url": "https://www.allrecipes.com/thmb/4cwC_GLPXQVWlqI2KH0GUbC1-V4=/1500x0/filters:no_upscale():max_bytes(150000):strip_icc()/10813-best-chocolate-chip-cookies-mfs-step-5-125-b755dee648e949129ad022d8b019b405.jpg",
+              "contentUrl": "https://www.allrecipes.com/thmb/4cwC_GLPXQVWlqI2KH0GUbC1-V4=/1500x0/filters:no_upscale():max_bytes(150000):strip_icc()/10813-best-chocolate-chip-cookies-mfs-step-5-125-b755dee648e949129ad022d8b019b405.jpg"
+            }
+          ],
+          "text": "Stir in flour just until no dry streaks remain. Fold in chocolate chips and walnuts, if using, until evenly distributed."
+        },
+        {
+          "@type": "HowToStep",
+          "image": [
+            {
+              "@type": "ImageObject",
+              "url": "https://www.allrecipes.com/thmb/A63M4EgkpKCDtqT1qWgMciQ3-hI=/1500x0/filters:no_upscale():max_bytes(150000):strip_icc()/10813-best-chocolate-chip-cookies-mfs-step-6-128-44e1d4355a6a4441a3ba993e2a2b74fa.jpg",
+              "contentUrl": "https://www.allrecipes.com/thmb/A63M4EgkpKCDtqT1qWgMciQ3-hI=/1500x0/filters:no_upscale():max_bytes(150000):strip_icc()/10813-best-chocolate-chip-cookies-mfs-step-6-128-44e1d4355a6a4441a3ba993e2a2b74fa.jpg"
+            }
+          ],
+          "text": "Drop rounded 1 ½-tablespoon portions of dough 2 inches apart onto ungreased baking sheets, using a medium cookie scoop if desired."
+        },
+        {
+          "@type": "HowToStep",
+          "image": [
+            {
+              "@type": "ImageObject",
+              "url": "https://www.allrecipes.com/thmb/NFy1pucQzBWKkvRGRvcQgFcmu9E=/1500x0/filters:no_upscale():max_bytes(150000):strip_icc()/10813-best-chocolate-chip-cookies-mfs-step-7-134-e0952f5171a2434dbb2b3bb53b18648a.jpg",
+              "contentUrl": "https://www.allrecipes.com/thmb/NFy1pucQzBWKkvRGRvcQgFcmu9E=/1500x0/filters:no_upscale():max_bytes(150000):strip_icc()/10813-best-chocolate-chip-cookies-mfs-step-7-134-e0952f5171a2434dbb2b3bb53b18648a.jpg"
+            }
+          ],
+          "text": "Bake in the preheated oven until the edges are lightly browned and the centers are just set, about 10 minutes."
+        },
+        {
+          "@type": "HowToStep",
+          "image": [
+            {
+              "@type": "ImageObject",
+              "url": "https://www.allrecipes.com/thmb/5tMxJUaTaqQNYD3O-56aG4L9t00=/1500x0/filters:no_upscale():max_bytes(150000):strip_icc()/10813-best-chocolate-chip-cookies-mfs-step-8-138-d4f25b55db5c417b9d6ece8cf98700f3.jpg",
+              "contentUrl": "https://www.allrecipes.com/thmb/5tMxJUaTaqQNYD3O-56aG4L9t00=/1500x0/filters:no_upscale():max_bytes(150000):strip_icc()/10813-best-chocolate-chip-cookies-mfs-step-8-138-d4f25b55db5c417b9d6ece8cf98700f3.jpg"
+            }
+          ],
+          "text": "Let the cookies cool briefly on the baking sheets, then transfer them to a wire rack to cool completely."
+        },
+        {
+          "@type": "HowToStep",
+          "image": [
+            {
+              "@type": "ImageObject",
+              "url": "https://www.allrecipes.com/thmb/8xwaWAHtl_QLij6D-G0Z4B1HDVA=/1500x0/filters:no_upscale():max_bytes(150000):strip_icc()/10813-best-chocolate-chip-cookies-mfs-146-4x3-b108aceffa6043a1ac81c3c5a9b034c8.jpg",
+              "contentUrl": "https://www.allrecipes.com/thmb/8xwaWAHtl_QLij6D-G0Z4B1HDVA=/1500x0/filters:no_upscale():max_bytes(150000):strip_icc()/10813-best-chocolate-chip-cookies-mfs-146-4x3-b108aceffa6043a1ac81c3c5a9b034c8.jpg"
+            }
+          ],
+          "text": "Serve or store cooled cookies in an airtight container."
+        }
+      ],
+      "recipeYield": ["48", "4 dozen cookies"],
+      "totalTime": "PT30M",
+      "video": {
+        "@type": "VideoObject",
+        "name": "How to Make the Best Chocolate Chip Cookies",
+        "contentUrl": "https://content.jwplatform.com/videos/qHQSNVCK-K3AjnAEN.mp4"
+      }
+    }
+  ]
+}

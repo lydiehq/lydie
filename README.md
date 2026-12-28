@@ -1,7 +1,7 @@
 # Lydie
 
-A writing app that works on a folder of Markdown files, or against a hosted workspace. Web and desktop
-(Electron) from one React app.
+An open-source Notion alternative with no block limit: pages and databases on a folder of Markdown
+files, or in a shared workspace. Web and desktop (Electron) from one React app.
 
 The folder is plain Markdown that Obsidian also opens; its format is specified at
 [developers.lydie.co/folder-format](https://developers.lydie.co/folder-format).

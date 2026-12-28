@@ -322,6 +322,10 @@ export type DocumentMenuItemDef = {
   danger?: boolean;
   when?: (doc: DocumentRef) => boolean;
   run(doc: DocumentRef, app: AppApi): void | Promise<void>;
+  // What the item opens beside the menu of a document in a list (the tree, Home, a collection's
+  // rows) instead of running, e.g. a picker. Such an item is left out of the page's own ••• menu,
+  // where the page shows the same thing; the palette still calls `run`.
+  submenu?: ComponentType<{ doc: DocumentRef; close(): void }>;
   // The same for several selected documents at once ("Add 4 documents to favorites"), offered
   // when `when` holds for each of them. Without it the item is for one document only.
   many?: {
@@ -520,6 +524,10 @@ export type AppApi = {
     show(panelId: string): void;
   };
   notify(options: ToastOptions): void;
+  // Something a mounted component still loads that is not a live query (a chunk of its code,
+  // `lazyComponent`): a window that is starting is shown once it has settled, within the first
+  // screen's limit. Later it does nothing.
+  loading(pending: Promise<unknown>): void;
   // Tells the shell which colour scheme the window uses, so native menus and dialogs match it
   // (desktop). The page itself follows the `.dark` class on <html>.
   setColorScheme(scheme: "light" | "dark" | "system"): void;

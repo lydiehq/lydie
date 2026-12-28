@@ -38,6 +38,11 @@ Unsigned Mac and Windows files end in `-unsigned`. Each OS is built by its own j
 same runner from prebuilt native modules), and the release job puts the files side by side; the
 channel file names differ by OS, so none overwrites another.
 
+The web clipper's relay (`apps/desktop/native/clipper-host.c`) is compiled in each job for both
+arches: Xcode's clang on macOS, the runner's LLVM on Windows, `cc` and `aarch64-linux-gnu-gcc` (which
+the job installs) on Linux. The build fails when one cannot be compiled (`LYDIE_RELAY_ARCHS`), and
+`check-release.ts` when a packaged app has no `clipper-host/`.
+
 - Windows: one installer per arch (not one installer carrying both, which would double the
   download). `alpha.yml` lists both and electron-updater takes the one whose name contains its
   arch. The installer is per user (`%LOCALAPPDATA%\Programs\Lydie`, no admin prompt) and adds

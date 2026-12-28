@@ -6,8 +6,10 @@
 //   - the self-hosted Inter (latin), which the first paint uses;
 //   - a data block (`lydie-preloads`) listing what only a browser window needs: the in-page
 //     database's chunks (`src/compose-browser.ts`, `@lydie/store/web`), PowerSync's database worker,
-//     its SQLite build and WASM. `src/early.ts` turns it into <link rel=preload> where there is no
-//     desktop shell, so an Electron window (same index.html) does not fetch them.
+//     its SQLite build and WASM; then the chunks a page's first screen loads lazily (`FIRST_SCREEN`)
+//     and, marked `hosted`, what a hosted window loads on its way (`HOSTED`). `src/early.ts` turns
+//     it into <link rel=preload> where there is no desktop shell, so an Electron window (same
+//     index.html) does not fetch them, and the hosted ones only for a hosted window.
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -22,8 +24,9 @@ type Chunk = Rolldown.OutputChunk;
 export type StartupFiles = {
   // Chunks every window needs before it can show anything (entry excluded).
   app: string[];
-  // What only a browser window needs: module chunks and plain files (worker, WASM).
-  browser: { href: string; rel: "modulepreload" | "preload" }[];
+  // What only a browser window needs: module chunks and plain files (worker, WASM). `hosted`:
+  // only a window that opens a hosted workspace.
+  browser: { href: string; rel: "modulepreload" | "preload"; hosted?: true }[];
   font: string | null;
 };
 
@@ -77,6 +80,16 @@ function databaseWorkerFiles(bundle: Bundle): string[] {
   return [...new Set([worker, ...sqlite, ...opfs, ...wasm])];
 }
 
+// Lazy chunks an open page renders at once: fetched with the app, they are in when it mounts, so
+// what they show is part of the first screen (`Host.firstScreen`) instead of arriving after it.
+const FIRST_SCREEN = [
+  "/plugins/properties/src/PropertiesPanel.tsx",
+  "/plugins/databases/src/DatabaseScreen.tsx",
+];
+// The sync engine and the editor's Yjs binding: a hosted window waits for the first to open and
+// for the second to show a page's body.
+const HOSTED = ["/src/hosted-lazy.ts", "/packages/editor/src/extensions/collaboration.ts"];
+
 export function startupFiles(bundle: Bundle, entry: Chunk): StartupFiles {
   const initial = new Set(closureFrom(bundle, entry.fileName));
   const app = closure(bundle, "/src/mount.tsx").filter((name) => !initial.has(name));
@@ -90,11 +103,24 @@ export function startupFiles(bundle: Bundle, entry: Chunk): StartupFiles {
   const font =
     Object.keys(bundle).find((name) => /(^|\/)inter-latin-wght-normal-[\w-]+\.woff2$/.test(name)) ??
     null;
+  const listed = new Set([...shared, ...browserChunks]);
+  const more = (modules: string[]) => {
+    const names = [...new Set(modules.flatMap((suffix) => closure(bundle, suffix)))];
+    const fresh = names.filter((name) => !listed.has(name));
+    for (const name of fresh) listed.add(name);
+    return fresh;
+  };
   return {
     app,
     browser: [
       ...browserChunks.map((name) => ({ href: name, rel: "modulepreload" as const })),
       ...databaseWorkerFiles(bundle).map((name) => ({ href: name, rel: "preload" as const })),
+      ...more(FIRST_SCREEN).map((name) => ({ href: name, rel: "modulepreload" as const })),
+      ...more(HOSTED).map((name) => ({
+        href: name,
+        rel: "modulepreload" as const,
+        hosted: true as const,
+      })),
     ],
     font,
   };
@@ -200,7 +226,7 @@ export function startupPreloads(): Plugin {
           });
         }
         if (files.browser.length > 0) {
-          const list = files.browser.map((file) => ({ href: url(file.href), rel: file.rel }));
+          const list = files.browser.map((file) => ({ ...file, href: url(file.href) }));
           tags.push({
             tag: "script",
             attrs: { type: "application/json", id: "lydie-preloads" },

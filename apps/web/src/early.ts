@@ -1,13 +1,20 @@
 // What a browser window starts before the app's code has loaded (`main.tsx` runs it first): the
-// single-tab lock, the database worker's files and, when the window opens this browser's own
-// workspace, its database (the folder's index, or the database a workspace from before folders
-// still lives in). The database then opens while the rest of the app downloads and runs,
-// instead of after it. `compose-browser.ts` takes what was started here. Not in Electron, where the
+// single-tab lock, the database worker's files and the window's database: this browser's own
+// workspace's (the folder's index, or the database a workspace from before folders still lives
+// in), or the synced copy of the signed-in user for a hosted window. The database then opens
+// while the rest of the app downloads and runs, instead of after it. `compose-browser.ts` takes what was started here. Not in Electron, where the
 // database lives in the main process.
 import { getInjectedPlatform } from "@lydie/platform";
 import type { WebStore } from "@lydie/store/web";
-import { parseScope, readProviderReturn } from "@lydie/sync";
+import {
+  hostedDatabaseName,
+  parseScope,
+  readProviderReturn,
+  sessionStorageKey,
+  storedSessionUserId,
+} from "@lydie/sync";
 
+import { apiUrl, secretKey } from "./api-url.ts";
 import { listenForReloadAll } from "./reload-tabs.ts";
 import { urlNamesHosted } from "./routes.ts";
 import { createTabLock, multiTabSupported, openUnder, whenLost } from "./single-tab.ts";
@@ -66,9 +73,14 @@ type Early = {
   // Settles once this tab holds the single-tab lock (at once for a hosted window where tabs share
   // the database).
   lock: Promise<void>;
-  // The database of this browser's workspace, opening. Closed if another tab takes over before
-  // the composition takes it (`handOver`), which then closes it itself.
-  store: { dbFilename: string; opening: Promise<WebStore>; handOver: () => void } | null;
+  // The window's database, opening. Closed if another tab takes over before the composition
+  // takes it (`handOver`), which then closes it itself.
+  store: {
+    dbFilename: string;
+    mode: "local" | "synced";
+    opening: Promise<WebStore>;
+    handOver: () => void;
+  } | null;
   // Resolves once the database has started opening (or will not be opened here).
   started: Promise<void>;
 };
@@ -108,6 +120,16 @@ export function expectedLocalDatabase(options: { benchmark: boolean }): string |
   return record.folder ? folderIndexName(record.id) : (record.db ?? FIRST_DB);
 }
 
+// The synced database of a hosted window: the stored session's user's. Null when nobody is signed
+// in here (the window then opens this browser's workspace with the sign-in dialog) or a provider
+// sign-in is coming back (it may sign someone else in).
+function expectedHostedDatabase(): string | null {
+  if (readProviderReturn(new URL(window.location.href))) return null;
+  if (!namesHosted()) return null;
+  const userId = storedSessionUserId(localStorage.getItem(secretKey(sessionStorageKey(apiUrl()))));
+  return userId ? hostedDatabaseName(userId) : null;
+}
+
 function namesHosted(): boolean {
   const base = import.meta.env.BASE_URL ?? "/";
   const linked = urlNamesHosted(base, window.location.pathname);
@@ -116,7 +138,7 @@ function namesHosted(): boolean {
 
 export function startEarly(options: { benchmark: boolean }): void {
   if (early || getInjectedPlatform()?.services) return;
-  preloadDatabaseFiles();
+  preloadBrowserFiles();
   // Before the database opens, which another tab may be blocking: "Reload Lydie tabs" reaches
   // this one too.
   listenForReloadAll();
@@ -134,14 +156,17 @@ export function startEarly(options: { benchmark: boolean }): void {
   const local = options.benchmark || !namesHosted();
   const lock = local || !multiTabSupported() ? takeLock(steal) : Promise.resolve();
   lock.catch(() => {});
-  const dbFilename = expectedLocalDatabase(options);
+  const localName = expectedLocalDatabase(options);
+  const hostedName = localName || options.benchmark ? null : expectedHostedDatabase();
+  const dbFilename = localName ?? hostedName;
+  const mode = localName ? "local" : "synced";
   let started = () => {};
   const starting = new Promise<void>((resolve) => (started = resolve));
   let store: Early["store"] = null;
   if (dbFilename) {
     const opening = lock.then(async () => {
       const { openWebStore } = await import("@lydie/store/web");
-      const opening = openWebStore({ dbFilename });
+      const opening = openWebStore({ dbFilename, mode });
       started();
       return opening;
     });
@@ -151,7 +176,7 @@ export function startEarly(options: { benchmark: boolean }): void {
         () => {},
       ),
     );
-    store = { dbFilename, opening, handOver: () => void handOver() };
+    store = { dbFilename, mode, opening, handOver: () => void handOver() };
   }
   // Whoever takes it reports a failure (`compose-browser.ts`).
   store?.opening.catch(started);
@@ -172,19 +197,23 @@ export function takeEarly(options: { benchmark: boolean }): Early {
   return early ?? { lock: Promise.resolve(), store: null, started: Promise.resolve() };
 }
 
-// The in-page database's chunks, its worker, SQLite build and WASM, listed by the build in
-// index.html (`lydie-preloads`, see vite-startup.ts): fetched now, they arrive while the app's code
-// downloads. A data block, not static <link>s, so the desktop app (same index.html) skips them.
-function preloadDatabaseFiles(): void {
+// The in-page database's chunks, its worker, SQLite build and WASM, the lazy chunks of a page's
+// first screen and, for a hosted window, the sync engine and the editor's Yjs binding, listed by
+// the build in index.html (`lydie-preloads`, see vite-startup.ts): fetched now, they arrive while
+// the app's code downloads. A data block, not static <link>s, so the desktop app (same
+// index.html) skips them.
+function preloadBrowserFiles(): void {
   const block = document.getElementById("lydie-preloads");
   if (!block?.textContent) return;
-  let files: { href: string; rel: "modulepreload" | "preload" }[];
+  let files: { href: string; rel: "modulepreload" | "preload"; hosted?: true }[];
   try {
     files = JSON.parse(block.textContent) as typeof files;
   } catch {
     return;
   }
+  const hosted = namesHosted();
   for (const file of files) {
+    if (file.hosted && !hosted) continue;
     const link = document.createElement("link");
     link.rel = file.rel;
     // The worker fetches them itself: a plain fetch puts them in the HTTP cache it reads. Low

@@ -8,7 +8,9 @@ export type Boot =
   | { state: "updating" }
   | { state: "other-tab" }
   | { state: "lost" }
-  | { state: "ready"; host: Host }
+  // `shown`: the first screen has what it reads (`Host.firstScreen`); until then the app renders
+  // out of sight, over the boot frame.
+  | { state: "ready"; host: Host; shown: boolean }
   | { state: "error"; error: unknown }
   | { state: "start"; start: NoWorkspaceError };
 
@@ -16,19 +18,22 @@ export type BootEvent =
   | { type: "progress"; label: string }
   | { type: "slow" }
   | { type: "ready"; host: Host }
+  | { type: "shown" }
   | { type: "failed"; error: unknown }
   | { type: "other-tab" }
   | { type: "start"; start: NoWorkspaceError }
   | { type: "updating" }
   | { type: "lost" };
 
-// Everything but `lost` happens only while loading; `lost` wins from anywhere and is final.
+// Everything but `lost` and `shown` happens only while loading; `lost` wins from anywhere and is
+// final.
 export function bootReducer(boot: Boot, event: BootEvent): Boot {
   if (boot.state === "lost") return boot;
   if (event.type === "lost") return { state: "lost" };
   if (boot.state === "updating") {
     return event.type === "failed" ? { state: "error", error: event.error } : boot;
   }
+  if (boot.state === "ready") return event.type === "shown" ? { ...boot, shown: true } : boot;
   if (boot.state !== "loading") return boot;
   switch (event.type) {
     case "progress":
@@ -38,7 +43,9 @@ export function bootReducer(boot: Boot, event: BootEvent): Boot {
     case "updating":
       return { state: "updating" };
     case "ready":
-      return { state: "ready", host: event.host };
+      return { state: "ready", host: event.host, shown: false };
+    case "shown":
+      return boot;
     case "failed":
       return { state: "error", error: event.error };
     case "other-tab":

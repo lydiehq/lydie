@@ -99,7 +99,7 @@ dragging put it away; touch never opens it. The open document's row has none (it
 page on screen), and a row that comes under a still pointer (a scroll, a folder opening, the open
 document being revealed) waits until the pointer moves. Tests: plugin-api's `doc-summary.test.ts`, the "hover card" test in
 `DocumentTree.test.tsx`. The context menu is plugin-api's `documentMenuItems` (shared with Home), with
-`documentMenu` contributions; "Move to trash" goes through its `moveToTrash`. Rows are draggable into tab groups (`DRAG_TYPES.doc`).
+`documentMenu` contributions (one with a `submenu` opens it beside the menu: page-decor's "Icon", the icon picker); "Move to trash" goes through its `moveToTrash`. Rows are draggable into tab groups (`DRAG_TYPES.doc`).
 
 The same tree is offered to other plugins as the `documentTree` contribution (`<DocumentTreeView>` in
 `@lydie/plugin-api`, props `DocumentTreeProps`): `space` (one hosted space's top level), `filterRoot`,

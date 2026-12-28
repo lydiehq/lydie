@@ -7,3 +7,7 @@ paths = [
   '''^packages/connectors/src/webhook\.test\.ts$''',
   '''^packages/contract/src/secrets\.test\.ts$''',
 ]
+
+[[allowlists]]
+description = "The web clipper's public key, which fixes its extension id"
+paths = ['''^apps/clipper/public/manifest\.json$''']

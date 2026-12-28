@@ -138,6 +138,8 @@ StatusItemDef, SettingsPageDef, OverlayDef { id, component({ close, props }), ur
 the web app's address bar, below the base: opening adds a history entry, Back closes it */ },
 DocumentMenuItemDef { id, label /* or (doc) => label, read when a menu opens: documentMenuLabel(def, doc) */,
   run(doc, app), icon?, group?, order?, when?, danger?,
+  submenu?: Component({ doc, close }) /* opened beside the menu of a document in a list instead of running (a picker); such
+  an item is left out of the page's ••• menu, and the palette calls `run` */,
   many?: { label(docs), run(docs, app) } /* the same for a selection of several, offered when `when` holds for each; without it the
   item is for one document only */ }
 //   (the page's ••• menu shows the icon and puts each group between separators; group "new" also
@@ -350,6 +352,10 @@ prefetchDoc(backend, id, collab?) → void | Promise<void>   // (src/prefetch.ts
 //   (`app.services?.collab`, always pass it) a hosted page's collaborative body too
 //   (`CollabApi.prefetch`, and the editor's collaboration chunk): waited for only when the page's
 //   access row is here, so a page just made is not held.
+lazyComponent(load, fallback?) → Component & { preload() }   // (src/lazy-component.tsx) a component
+  // in a chunk of its own, without Suspense (whose fallback stays up some 300 ms once shown):
+  // `fallback(props)` until the chunk is in, reported through `app.loading` so a starting window
+  // waits for it; a failed load throws where it renders and the next mount tries again
 useDocPrefetch(id | null) → { onMouseEnter, onMouseLeave, onMouseDown }   // spread on whatever
 //   opens a document on click: fetches after a 60 ms rest and on the press (tree rows, breadcrumbs)
 docPickerItem({ id, title, properties? }, extra?) → PickerItem   // a document as a PickerDialog row
@@ -433,7 +439,8 @@ PropertyEditor({ property: PropertyLike, value, related?, initialText?, rowId?, 
   // page's own value (a tag) has "Delete from every page", `doc.deletePropertyValue` after a
   // confirmation with the number of pages). Needs the host above it
 OptionList({ property })   // a select, multi-select or status property's options in their order,
-  // which sorting and grouping follow: drag (or the up and down buttons), rename, recolour, add,
+  // which sorting and grouping follow: drag (the option follows the pointer and the others glide
+  // aside, as a dragged tab; no drop line), the up and down buttons, rename, recolour, add,
   // delete (always shown; the arrows on hover); a status by group, moved between groups too. Each change is an operation. In the
   // column's menu and the properties panel's
 EditorPopover({ anchor, label, cover /* anchor height */, onClose, fill?, strong?, nonModal? })

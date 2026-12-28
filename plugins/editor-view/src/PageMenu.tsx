@@ -55,7 +55,7 @@ export function PageMenu({ doc, fullWidth }: { doc: DocumentRef; fullWidth: bool
   const collection = useIsDatabase(doc.id);
   const groups = menuGroups(
     useContributions("documentMenu")
-      .filter((m) => !m.when || m.when(doc))
+      .filter((m) => !m.submenu && (!m.when || m.when(doc)))
       .map((def) => ({ id: `${def.pluginId}:${def.id}`, def })),
   );
   return (

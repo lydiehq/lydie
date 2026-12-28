@@ -94,10 +94,17 @@ type EngineFacts = {
   // When the engine was created (ms). A `lastSyncedAt` from before it is an earlier session's.
   openedAt: number;
   outdated?: boolean;
+  // Whether the core answered since PowerSync reported an error. PowerSync reports a device
+  // with no connection the same way as a refusal, so the engine asks the core itself.
+  reach?: Reach;
 };
+
+type Reach = "reachable" | "unreachable";
 
 export const OUTDATED_MESSAGE =
   "This version of Lydie is too old to sync. Update Lydie to send your changes; they are kept on this device until then.";
+
+const REACH_TIMEOUT_MS = 10_000;
 
 export const STALLED_MESSAGE =
   "Sync is not starting. Another Lydie tab in this browser may have stopped responding.";
@@ -117,8 +124,15 @@ export function deriveStatus(facts: EngineFacts): SyncStatus {
     state = facts.uploadError.offline ? "offline" : "error";
     error = facts.uploadError.message;
   } else if (store.sync === "error") {
-    state = "error";
-    error = store.error;
+    if (facts.reach === "reachable") {
+      state = "error";
+      error = store.error;
+    } else if (facts.reach === "unreachable") {
+      state = "offline";
+      error = store.error;
+    } else {
+      state = "connecting";
+    }
   } else if (store.sync === "local-only") {
     state = "offline";
   } else {
@@ -145,12 +159,13 @@ export function deriveStatus(facts: EngineFacts): SyncStatus {
     error,
     retryAt: facts.retryAt,
     // Not the phase alone: "offline" is also the moment before connecting, and "synced" comes
-    // from an earlier session's sync until the first checkpoint. Failing to reach the server is
-    // "error" (PowerSync keeps its download error until a sync succeeds), and then it is not
-    // coming soon.
+    // from an earlier session's sync until the first checkpoint. PowerSync keeps its download
+    // error until a sync succeeds, whether the server refused or could not be reached, and then
+    // nothing is coming soon.
     awaitingFirstSync:
       facts.session === "signed-in" &&
       state !== "error" &&
+      store.sync !== "error" &&
       !syncedSince(store.lastSyncedAt, facts.openedAt),
     stalled,
     outdated: facts.session === "signed-in" && facts.started && facts.outdated === true,
@@ -372,6 +387,7 @@ export function createHostedSync(options: HostedSyncOptions): HostedSync {
     attempt: number;
     retryTimer: ReturnType<typeof setTimeout> | null;
     lastPending: string;
+    reach: { asking: boolean; attempt: number; timer: ReturnType<typeof setTimeout> | null };
   };
   type Lifecycle =
     | { kind: "idle" }
@@ -429,6 +445,42 @@ export function createHostedSync(options: HostedSyncOptions): HostedSync {
     });
   }
 
+  // Asks the core whether it can be reached, for as long as PowerSync reports an error: that
+  // error alone does not say whether sync is failing or this device is offline.
+  function checkReach(run: Run) {
+    if (!isCurrent(run)) return;
+    const { reach } = run;
+    if (facts.store.sync !== "error" || facts.session !== "signed-in") {
+      if (reach.timer) clearTimeout(reach.timer);
+      reach.timer = null;
+      reach.attempt = 0;
+      if (facts.reach !== undefined) update({ reach: undefined });
+      return;
+    }
+    if (reach.asking || reach.timer) return;
+    reach.asking = true;
+    void api
+      .get("/health", { auth: false, signal: run.abort.signal, timeoutMs: REACH_TIMEOUT_MS })
+      .then(
+        (): Reach => "reachable",
+        (error: unknown): Reach =>
+          isApiError(error) && error.kind === "network" ? "unreachable" : "reachable",
+      )
+      .then((answer) => {
+        reach.asking = false;
+        if (!isCurrent(run) || run.abort.signal.aborted) return;
+        if (facts.store.sync !== "error" || facts.session !== "signed-in") return checkReach(run);
+        update({ reach: answer });
+        reach.timer = setTimeout(
+          () => {
+            reach.timer = null;
+            checkReach(run);
+          },
+          backoffDelay(reach.attempt++, options.backoff),
+        );
+      });
+  }
+
   // Which connect call is current: a stuck one that returns after a later one must not clear
   // that one's watchdog.
   let connecting = 0;
@@ -467,6 +519,7 @@ export function createHostedSync(options: HostedSyncOptions): HostedSync {
       attempt: 0,
       retryTimer: null,
       lastPending: "",
+      reach: { asking: false, attempt: 0, timer: null },
     };
     lifecycle = { kind: "running", run };
     // An error from before a stop is not this run's.
@@ -474,11 +527,13 @@ export function createHostedSync(options: HostedSyncOptions): HostedSync {
       started: true,
       session: sessionStatus(options.session.get()),
       uploadError: null,
+      reach: undefined,
     });
     run.offs.push(
       store.status.subscribe((next) => {
         if (!isCurrent(run)) return;
         update({ store: storeStatus() });
+        checkReach(run);
         // Both, not their sum: one file more and one operation less is news.
         const pending = `${next.pendingOperations} ${next.pendingUploads}`;
         const isWaiting = next.pendingOperations + next.pendingUploads > 0;
@@ -488,7 +543,9 @@ export function createHostedSync(options: HostedSyncOptions): HostedSync {
       store.db.registerListener({
         statusChanged: () => {
           const next = storeStatus();
-          if (failed && isCurrent(run)) update({ store: next });
+          if (!failed || !isCurrent(run)) return;
+          update({ store: next });
+          checkReach(run);
         },
       }),
       options.session.subscribe((session) => {
@@ -496,6 +553,7 @@ export function createHostedSync(options: HostedSyncOptions): HostedSync {
         const was = facts.session;
         const is = sessionStatus(session);
         update({ session: is });
+        checkReach(run);
         if (is === "signed-in" && was !== "signed-in") {
           // Signed in again: PowerSync needs fresh credentials, and the queue can move.
           void connect(run).catch((error: unknown) => {
@@ -516,6 +574,7 @@ export function createHostedSync(options: HostedSyncOptions): HostedSync {
         }),
       );
     }
+    checkReach(run);
     if (facts.session === "signed-in") {
       // Uploads go to the API, not through PowerSync: they need not wait for it to connect.
       pump(run);
@@ -527,11 +586,13 @@ export function createHostedSync(options: HostedSyncOptions): HostedSync {
     run.abort.abort();
     if (run.retryTimer) clearTimeout(run.retryTimer);
     run.retryTimer = null;
+    if (run.reach.timer) clearTimeout(run.reach.timer);
+    run.reach.timer = null;
     for (const off of run.offs.splice(0)) off();
     await run.pumping?.catch(() => {});
     connecting++;
     if (options.powersync !== false) await store.db.disconnect();
-    update({ started: false, retryAt: null, stalled: false });
+    update({ started: false, retryAt: null, stalled: false, reach: undefined });
   }
 
   const engine: HostedSync = {
@@ -570,6 +631,12 @@ export function createHostedSync(options: HostedSyncOptions): HostedSync {
       }
       if (sessionStatus(options.session.get()) !== "signed-in") throw new Error("Not signed in");
       const signal = lifecycle.kind === "running" ? lifecycle.run.abort.signal : undefined;
+      if (lifecycle.kind === "running") {
+        const { run } = lifecycle;
+        if (run.reach.timer) clearTimeout(run.reach.timer);
+        run.reach.timer = null;
+        checkReach(run);
+      }
       await connector.drain(signal);
       if (attachments) await mutex.run(() => attachments.run(signal));
       update({ uploadError: null, retryAt: null });

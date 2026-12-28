@@ -211,28 +211,39 @@ through `CollabApi.prefetch`. Test: `warm-bodies.test.ts`.
   `urlNamesHosted` in `src/routes.ts`, which `scope.test.ts` checks against `linkedScope`) and, if
   so, takes the single-tab lock and starts `openWebStore` (the folder's index, or the database a
   workspace from before folders still lives in) before the app's code is evaluated. A window
-  that turns out to open it later takes the lock then (`holdLocalLock`). Then
+  that turns out to open it later takes the lock then (`holdLocalLock`). A window that names a
+  hosted workspace starts the synced database of the stored session's user the same way
+  (`expectedHostedDatabase`: the user id read from `localStorage`, no session yet);
+  `composeHosted` takes it when the session names the same database, and it is closed when the
+  window opens something else after all. Then
   it imports `src/mount.tsx` (the app), which starts `bootOnce` (`src/boot.ts`: compose, then
   `startApp`) before React renders: what is shown waits for the boot, the boot does not wait for
   what is shown (the desktop app lock only gates what is shown).
 - `vite-startup.ts` (a Vite plugin) adds to `index.html`: modulepreloads for the app's chunks
   (`mount.tsx` and what it imports), a preload of Inter latin, and a data block (`lydie-preloads`)
   listing the browser-only files: the in-page database's chunks, PowerSync's database worker, its
-  SQLite build and WASM. `early.ts` turns the block into `<link rel=preload>`s (low priority for the
-  worker files) only where there is no desktop shell, so an Electron window does not fetch them.
+  SQLite build and WASM, the lazy chunks an open page renders at once (`FIRST_SCREEN`: the
+  properties panel, a collection's views) and, marked `hosted`, what a hosted window loads on its
+  way (`HOSTED`: `hosted-lazy.ts`, the editor's Yjs binding). `early.ts` turns the block into
+  `<link rel=preload>`s (low priority for the worker files) only where there is no desktop shell,
+  so an Electron window does not fetch them, and the hosted ones only for a hosted window. The
+  service worker precaches all of them, so a hosted workspace also opens offline after an update.
 - Measures: `lydie:open-index` (the database), `lydie:open-store` (the folder: the database and
   the index of the folder), `lydie:move-into-folder`, `lydie:compose`, `lydie:start-app`, and the
   `lydie:ready` mark. Reopening (Chromium, M-series Mac): 500 notes in about 85 ms of which the
   database 35 ms, 3,000 notes in about 230 ms of which 25 ms: the rest is the folder's scan, about
   65 µs a note (one `getFile()` each). The database alone, which is all the browser opened before
   its workspace was a folder, is the lower bound.
+- The app first renders transparent over the boot frame and is shown once its first screen has
+  its data (`Host.firstScreen`, 600 ms at most; `Boot`'s `ready.shown` in `src/boot-state.ts`), so
+  a reload paints the sidebar, the tabs and the page in one frame. The boot frame goes then.
 - `public/theme.js` (head) applies the saved theme before the first paint; light by default. It
   reads the settings plugin's key (`lydie:plugin:settings:appearance.theme`), then its name before
   plugins had storage of their own.
 - `public/boot-shell.js` (after `#root`) paints the shell's frame (window background and content
   card, at the saved sidebar width) before any module loads, so a reload never shows a blank page.
-  It mirrors `LydieApp`'s geometry: keep them in step. `src/boot-shell.ts` removes it once the app,
-  an error or another page renders; the loading label fades in only after 1.5 s.
+  It mirrors `LydieApp`'s geometry: keep them in step. `src/boot-shell.ts` removes it once the app is
+  shown, or an error or another page renders; the loading label fades in only after 1.5 s.
 - Both are classic same-origin scripts, not inline: the desktop CSP forbids inline scripts.
 - Vendor chunks (`vite.config.ts`, LYD-226): `react`, `editor` (ProseMirror/TipTap), `markdown`
   (micromark/mdast) and `powersync` split out of the entry, so a deploy that changes only the app

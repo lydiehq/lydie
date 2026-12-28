@@ -15,6 +15,7 @@ on:
       - apps/desktop/build/**
       - apps/desktop/electron-builder.config.ts
       - apps/desktop/electron.vite.config.ts
+      - apps/desktop/native/**
       - apps/desktop/package.json
       - apps/desktop/scripts/**
       - apps/desktop/src/main/index.ts

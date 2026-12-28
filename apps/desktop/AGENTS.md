@@ -44,7 +44,9 @@ src/main/updater.ts           electron-updater behind the platform Updater; back
 src/main/update-feed.ts       Electron-free: which release a build updates from (channel, GitHub Atom feed)
 src/main/update-state.ts      Electron-free: the updater's legal transitions (no check during a download)
 src/main/trackpad.ts          loads the trackpad addon; converts its scroll events for the page
+src/main/clipper*.ts          the web clipper's way to folders (native messaging), see "Web clipper"
 native/trackpad.mm            the trackpad addon (Objective-C++, Node-API): scroll phases for swipes
+native/clipper-host.c         the web clipper's relay (C, no dependencies), started by browsers
 src/main/flatpak.ts           Electron-free: the Flatpak app id when running in a Flatpak sandbox
 flatpak/                      the Flatpak (co.lydie.Lydie): manifest, wrapper, desktop entry, metainfo
 src/preload/index.ts          builds the desktop Platform from the contract; exposes window.lydiePlatform
@@ -196,8 +198,9 @@ canonical path>/` (`chatsDirectory`, mode 0600): on this device, not in the fold
 bun run dev               # web dev server (reused if already on :3000) + electron-vite dev; app window
 bun run dev:diagnostics   # same, but opens the diagnostic page (also: Developer → Platform Diagnostics)
 bun run build             # builds apps/web and the trackpad addon, then main/preload/diagnostics into out/
-bun run build:native      # the trackpad addon only (macOS; native/build/trackpad.node)
-bun run package           # dmg+zip (mac arm64/x64), nsis (win), AppImage and .deb (linux) into dist/
+bun run build:native      # the trackpad addon (macOS; native/build/trackpad.node) and the clipper
+                          # relay (native/build/clipper-host/<platform>-<arch>/)
+bun run package           # dmg+zip (mac arm64/x64), nsis (win), AppImage (linux) into dist/
 bun run package:dir       # unpacked app for the current platform only
 bun run test              # unit tests, bun test ./src (src/**/*.test.ts)
 bun run test:e2e          # trackpad addon + electron-vite build, then bun test ./e2e/*.e2e.ts (playwright-core _electron)
@@ -217,6 +220,11 @@ bun run test:e2e          # trackpad addon + electron-vite build, then bun test 
                           # second-instance.e2e.ts: Lydie started again opens a folder path,
                           #   a new window (--new-window), or nothing
                           # keep-running.e2e.ts: staying in the tray (Windows and Linux)
+                          # clipper.e2e.ts: a test extension in Playwright's Chromium reaches the
+                          #   app through the real relay (LYDIE_CLIPPER_HOSTS, LYDIE_CLIPPER): folders listed, a
+                          #   clip in the folder's Inbox; with the app closed, the cached folders,
+                          #   the relay starting the app, the clip, and that app quitting idle
+                          #   (macOS and Linux; needs `bunx playwright install chromium`)
                           # chat.e2e.ts: the home page's box, a message to a scripted agent (LYDIE_AGENTS),
                           #   the chat in the sidebar and not among the notes, a page the agent
                           #   writes opening beside the chat (through the chat's MCP server), a
@@ -238,7 +246,8 @@ bun run typecheck
 ```
 
 Dev ports: web 3000, diagnostic page 5184. Command-line switches: `--open-folder=<path>`,
-`--diagnostics` (unpackaged only), `--new-window` (the Windows jump list's task), a plain folder
+`--diagnostics` (unpackaged only), `--new-window` (the Windows jump list's task), `--clipper`
+(started by the web clipper's relay: no window), a plain folder
 path or `file://` URI (what Explorer's "Open with" and Linux file managers pass; only existing
 directories), `lydie://…` links (packaged builds only, where the scheme is registered):
 `lydie://auth/callback` is where a Google sign-in returns when the app could not listen, taken by
@@ -258,7 +267,10 @@ covered window gets no frames and closing dialogs never finish; the e2e launches
 `e2e/env.ts`, `LYDIE_E2E_FOREGROUND=1` turns it off to watch a run), `LYDIE_USER_DATA` (profile
 directory; dev uses "Lydie Dev"), `LYDIE_AGENTS` (unpackaged only: the agents chats offer, as JSON), `LYDIE_WEB_URL` (dev UI URL, unpackaged only), `LYDIE_WEB_DIST` (another web build served over
 the app scheme, unpackaged only; e2e), `LYDIE_MEASURE*`,
-`LYDIE_DISABLE_UPDATER`, `LYDIE_MEASURE_UPDATE`; at package time `LYDIE_UPDATE_REPO` (owner/repo of the GitHub
+`LYDIE_DISABLE_UPDATER`, `LYDIE_MEASURE_UPDATE`, `LYDIE_CLIPPER_EXTENSION_IDS` (more Chrome
+extension ids the relay serves, comma-separated: an unpacked clipper), and unpackaged only
+`LYDIE_CLIPPER_HOSTS` (NativeMessagingHosts folders to register in instead of the browsers'),
+`LYDIE_CLIPPER` (`1`: the clipper without a Lydie admin signed in) and `LYDIE_CLIPPER_IDLE_MS`; at package time `LYDIE_UPDATE_REPO` (owner/repo of the GitHub
 releases feed, default `GITHUB_REPOSITORY`, then lydiehq/lydie; `none` for no feed),
 `LYDIE_UPDATE_URL` (a generic feed instead), and the signing variables in `electron-builder.config.ts`.
 
@@ -334,6 +346,59 @@ releases feed, default `GITHUB_REPOSITORY`, then lydiehq/lydie; `none` for no fe
   posts trackpad-like events into AppKit for `e2e/swipe.e2e.ts`. Three-finger swipes arrive as
   the window's `swipe` event and are delivered as the menu actions `core.back` ("left") /
   `core.forward` ("right").
+
+## Web clipper: saving to folders (LYD-538)
+
+The clipper extension (`apps/clipper`) saves to folders through the app over native messaging; the
+protocol is `@lydie/contract`'s clipper-native.ts. Alpha, for Lydie admins only (`clipper-gate.ts`):
+the socket and the browsers' manifests are there while the signed-in account has the server's
+`admin` flag, and are removed when it does not or signs out. Quitting leaves the manifests. Never on
+in a Flatpak or a packaged run with `LYDIE_USER_DATA`; unpackaged runs only with
+`LYDIE_CLIPPER_HOSTS`, so development and CI never touch a browser profile, and there
+`LYDIE_CLIPPER=1` turns it on without an account (tests).
+
+- **The relay** (`native/clipper-host.c`) is what browsers start. The app's fuses turn off
+  `runAsNode`, and Electron itself would take a second or more and a Dock icon per popup, so it
+  is a C program of a few hundred lines that passes bytes between the browser's stdio and the
+  app's socket without parsing them; protocol changes never touch it. `scripts/build-native.ts`
+  builds it (macOS universal with Xcode's clang; Linux with `cc`, and `aarch64-linux-gnu-gcc` for
+  arm64 on x64; Windows with clang) and fails when an arch in `LYDIE_RELAY_ARCHS` cannot be built;
+  it is packaged as `resources/clipper-host/`, and `check-release.ts` fails a package without it.
+- **Where it lives** (`clipper-setup.ts`): when it is turned on, the app copies it to
+  `userData/clipper/` (when it differs) and writes `host.conf` next to it: the socket, a secret,
+  how to start the app, the cached folder list. The browsers' manifests point at that copy, so
+  moving or updating the app, running it translocated or as an AppImage never leaves them
+  dangling.
+- **Registration** (`clipper-hosts.ts`, after the first window, best effort; `unregisterHosts` takes
+  back only what names this profile's relay): a manifest
+  `co.lydie.clipper.json` in the `NativeMessagingHosts` folder of each browser whose profile folder
+  exists (Chrome and its channels, Chrome for Testing, Chromium, Edge, Brave, Arc, Vivaldi; Firefox
+  with `allowed_extensions`), on Windows an HKCU key per vendor set with `reg.exe`, pointing at a
+  manifest in `userData/clipper/`. Written only when different. `allowed_origins` lists
+  `CLIPPER_EXTENSION_IDS` (contract) plus `LYDIE_CLIPPER_EXTENSION_IDS`; no Chrome id means no
+  Chromium manifest.
+- **The socket** (`clipper-server.ts`): `userData/clipper/app.sock` (0600, folder 0700), or in a
+  0700 folder of its own in `XDG_RUNTIME_DIR`/the temp folder when that path is too long for a
+  socket address; app and relay both refuse a folder that is another user's or open to others. On
+  Windows a named pipe named after the profile. A connection's first message must carry the secret and an
+  allowed extension (Chrome's origin argument, Firefox's add-on id), else it is dropped; messages
+  are capped at 24 MB (an image of up to 15 MB, in base64) and parsed with the contract's schemas.
+  Only `hello`, `destinations`, `upload`, `capture` and `show`: nothing reads notes.
+- **Folders** (`clipper-app.ts`): those open in windows, then the recent list (still on disk);
+  ids are hashes of the path, so the extension can name nothing else. A clip runs `inbox.capture`
+  on the folder's vault from `VaultManager` (held as `clipper:<folder>` for two minutes after),
+  as `agent(app "web-clipper")`, which the activity log shows as "Web Clipper". A clip's images
+  come first, one `upload` each (an image type, checked against its SHA-256), into the vault's
+  `Blob` (staged until the capture's `attachments` names them); a capture naming bytes that are not
+  there is refused. While the app lock is on, no folders are listed and nothing is stored.
+- **Lydie not running**: the relay answers with `userData/clipper/destinations.json` (the list
+  the app last wrote; nothing while locked), and starts the app only when the extension saves to
+  one (`open -g -j` on macOS; the executable or AppImage, detached and out of the browser's job,
+  elsewhere) with `--clipper`, then waits up to 20 s for the socket. The app opens no window and
+  has no Dock icon; it quits a minute after the last relay left unless a window was opened (or
+  the tray icon is on). A second start with `--clipper` is ignored.
+- **Safety of the files**: only this process writes a folder (the same vault the windows use),
+  never a second one: two file bridges on one folder would fight over `.lydie/`.
 
 ## Staying in the tray (Windows and Linux, LYD-495)
 
@@ -523,11 +588,14 @@ then one draft release).
   linking to the release) and Settings → About's Updates row, both over `app.updater`.
 - Cross-arch packaging: Bun installs only the host's `@parcel/watcher-<os>-<arch>`, so packaging
   the other arch needs `bun install --os=<darwin|win32|linux> --cpu='*'`; `after-pack.ts` keeps
-  each app's own. Every native module is a prebuild, so each OS packages both arches on one
-  runner; the arm64 builds are smoke-tested on arm64 runners.
+  each app's own. Every native module is a prebuild and the clipper's relay is cross-compiled, so
+  each OS packages both arches on one runner; the arm64 builds are smoke-tested on arm64 runners.
 
 ## Not done yet
 
 No IME/spellcheck checks on Windows and Linux. No signed macOS release yet (needed for updates to
 install in place on macOS). Windows builds are not code signed. Linux has no "Open with" for folders from the file manager.
+The clipper relay is run in tests on macOS only (Linux: built and smoke-run in a container;
+Windows: registry and pipe code untested); browsers from Snap or Flatpak cannot start it; the
+Chrome Web Store id is not in `CLIPPER_EXTENSION_IDS` yet.
 Tracked in the Lydie issues (LYD-68 and follow-ups).

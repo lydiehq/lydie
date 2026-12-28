@@ -52,10 +52,10 @@ reset all, filter; commands with `bindable: false` are left out unless they stil
 folders, link format and path, and what keeps version history (snapshots, git or off), kept in the folder's `.lydie/workspace.json`), Plugins (on/off
 per device via `app.plugins`, applied on reload), Agents & API (local MCP server toggle under "On this computer", shown only in folder
 workspaces, hosted MCP URL with copyable client configs (`mcp-snippets.ts`: API token or OAuth),
-connected OAuth apps with Disconnect, hosted API URL, personal API tokens of the hosted workspace:
+connected OAuth apps with Disconnect (the question names what the grant allowed), hosted API URL, personal API tokens of the hosted workspace:
 create with access (read and write, read only, or add to the inbox only: `inbox:write`) and
-expiry, secret shown once and filled into the configs, with a clipper key (`encodeClipperKey`) for
-an inbox-only token, revoke), Import and export
+expiry, secret shown once and filled into the configs, revoke; for a Lydie admin (`AccountUser.admin`), an
+inbox-only token also shows a web clipper key (`encodeClipperKey`), marked Alpha), Import and export
 (`pages/ImportExport.tsx`, `/settings/import-export`; Import: the `importer` contributions by
 `order`, each with Import, which opens `ImportDialog.tsx` in the page (not an overlay; the open
 importer is the page's path, `/settings/import-export/notion`, so Home can open one directly): the
@@ -127,5 +127,5 @@ new documents at the top level.
 `bun test` (navigation, search and its sections, Mod+K, deep links, the phone's list and back button, shortcut recording and conflicts; the activity
 page's wording, date groups, session folding and filters, and `pages/Activity.test.tsx` against a
 fake backend: sessions and Undo, hosted reads, an older server, retry; `import-summary.test.ts`; `pages/UpdatesRow.test.tsx`: check, download, restart, the release
-link, quiet errors).
+link, quiet errors; `pages/Agents.test.tsx`: who sees a clipper key, what disconnecting says).
 End-to-end: `apps/web/e2e/settings-team.e2e.ts`.

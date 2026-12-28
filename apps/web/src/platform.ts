@@ -2,6 +2,7 @@ import { PlatformError } from "@lydie/platform";
 import type { OperatingSystem, Platform, UpdateState, WindowState } from "@lydie/platform";
 
 import { version } from "../package.json";
+import { secretKey } from "./api-url.ts";
 import { createWebDownloads } from "./downloads.ts";
 
 // The browser's Platform: no folder access (OPFS-only "private local workspace"), one window,
@@ -65,9 +66,9 @@ export function createWebPlatform(): Platform {
     },
     menus: { onAction: () => () => {} },
     secrets: {
-      get: async (key) => localStorage.getItem(`lydie:secret:${key}`),
-      set: async (key, value) => localStorage.setItem(`lydie:secret:${key}`, value),
-      delete: async (key) => localStorage.removeItem(`lydie:secret:${key}`),
+      get: async (key) => localStorage.getItem(secretKey(key)),
+      set: async (key, value) => localStorage.setItem(secretKey(key), value),
+      delete: async (key) => localStorage.removeItem(secretKey(key)),
     },
     updater: {
       state: () => UPDATER,

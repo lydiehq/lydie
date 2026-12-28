@@ -12,7 +12,6 @@ import { Layers } from "./Layers.tsx";
 import { WindowLayout } from "./LayoutView.tsx";
 import { Confirms, Overlays } from "./Overlays.tsx";
 import { PanelToggle } from "./PanelToggle.tsx";
-import { PeekHint } from "./PeekHint.tsx";
 import { RightPanel } from "./RightPanel.tsx";
 import { useSidebarPeek } from "./sidebar-peek.ts";
 import { Sidebar } from "./Sidebar.tsx";
@@ -159,7 +158,8 @@ export function LydieApp({ host, banner, framed = false }: Props) {
 
   useEffect(() => guardFileDrops(window), []);
 
-  // The drawer closes once a page opens from it, on Escape, or on a tap beside it.
+  // The drawer closes once a page or an overlay (settings, the palette) opens from it, on Escape,
+  // or on a tap beside it.
   useEffect(() => {
     if (!drawer) return;
     const where = () => {
@@ -171,12 +171,16 @@ export function LydieApp({ host, banner, framed = false }: Props) {
     const off = host.app.subscribeActiveTab(() => {
       if (where() !== from) close();
     });
+    const offOverlay = host.overlay.subscribe(() => {
+      if (host.overlay.get()) close();
+    });
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape" && !event.defaultPrevented) close();
     };
     window.addEventListener("keydown", onKey);
     return () => {
       off();
+      offOverlay();
       window.removeEventListener("keydown", onKey);
     };
   }, [drawer, host]);
@@ -288,7 +292,7 @@ export function LydieApp({ host, banner, framed = false }: Props) {
                     data-testid={peeking ? "sidebar-peek" : drawer ? "sidebar-drawer" : undefined}
                     className={clsx(
                       drawer
-                        ? "fixed inset-y-0 left-0 z-50 w-[min(300px,85vw)] animate-in overflow-hidden bg-canvas shadow-popover duration-200 slide-in-from-left motion-reduce:animate-none"
+                        ? "fixed inset-y-0 left-0 z-40 w-[min(300px,85vw)] animate-in overflow-hidden bg-canvas shadow-popover duration-200 slide-in-from-left motion-reduce:animate-none"
                         : peeking
                           ? "fixed bottom-[11px] left-[11px] z-40 overflow-hidden rounded-lg rounded-l-[3px] bg-elevated shadow-popover"
                           : "h-full",
@@ -304,7 +308,7 @@ export function LydieApp({ host, banner, framed = false }: Props) {
                 <div
                   aria-hidden
                   data-testid="sidebar-drawer-backdrop"
-                  className="fixed inset-0 z-40 bg-gray-950/25"
+                  className="fixed inset-0 z-30 bg-gray-950/25"
                   onPointerDown={() => host.shell.set((s) => ({ ...s, sidebarOpen: false }))}
                 />
               )}
@@ -317,7 +321,6 @@ export function LydieApp({ host, banner, framed = false }: Props) {
                   style={{ top: topRow }}
                 />
               )}
-              {!narrow && !noHover && <PeekHint open={shell.sidebarOpen} peeking={peeking} />}
               <ElasticHandle panel={sidebar} controls="app-sidebar" label="Resize sidebar" />
               <main
                 ref={mainRef}

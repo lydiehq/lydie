@@ -112,7 +112,7 @@ test("a photo on a page made offline goes up after the page, also when the app w
   const { id } = await hosted.runtime.execute("doc.create", { workspaceId, title: "Trip" });
   const { filename } = await hosted.photos!.add({ documentId: id, ...photo("sea") });
   await until(() => hosted.status.get().state === "offline", "the phone to notice");
-  expect(hosted.status.get().pendingUploads).toBe(1);
+  await until(() => hosted.status.get().pendingUploads === 1, "the photo to be counted");
   expect(
     await signOut({
       session,

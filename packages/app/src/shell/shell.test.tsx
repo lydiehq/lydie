@@ -1004,28 +1004,6 @@ describe("shell", () => {
     }
   });
 
-  test("the first collapse on a device points at the edge that peeks; the peek puts it away", async () => {
-    const { host } = await setup();
-    render(<LydieApp host={host} />);
-    const hint = () => screen.queryByTestId("peek-hint")?.dataset.shown !== undefined;
-    const setOpen = (sidebarOpen: boolean) =>
-      act(async () => host.shell.set((s) => ({ ...s, sidebarOpen })));
-    expect(hint()).toBe(false);
-    await setOpen(false);
-    await waitFor(hint);
-    const ledge = () => document.querySelector<HTMLElement>("div[data-sidebar-peek-trigger]");
-    await waitFor(() => ledge() !== null);
-    expect(hint()).toBe(true);
-    fireEvent.pointerMove(screen.getByTestId("tab-bar"));
-    fireEvent.pointerMove(ledge()!);
-    await waitFor(() => !hint());
-    await setOpen(true);
-    await setOpen(false);
-    // Proves the hint does not come back once seen; nothing to wait for.
-    await settle();
-    expect(hint()).toBe(false);
-  });
-
   test("on a phone the sidebar starts closed and opens over the page until a page opens", async () => {
     const real = window.matchMedia;
     // A 390 px touch screen.
@@ -1052,6 +1030,13 @@ describe("shell", () => {
       await act(async () => host.app.openDoc(doc.id));
       await waitFor(() => !host.shell.get().sidebarOpen);
       expect(screen.queryByTestId("sidebar-drawer")).toBeNull();
+
+      // Settings fill a phone's screen: the drawer would cover them.
+      await act(async () => host.shell.set((s) => ({ ...s, sidebarOpen: true })));
+      await screen.findByTestId("sidebar-drawer");
+      await act(async () => host.app.overlays.open("core.palette"));
+      await waitFor(() => !host.shell.get().sidebarOpen);
+      await act(async () => host.app.overlays.close("core.palette"));
 
       await act(async () => host.shell.set((s) => ({ ...s, sidebarOpen: true })));
       fireEvent.pointerDown(await screen.findByTestId("sidebar-drawer-backdrop"));
@@ -1174,6 +1159,47 @@ describe("shell", () => {
     await settle(120);
     expect(path()).toBe("/slow/here");
     expect(start).not.toBe("/slow/here");
+  });
+
+  test("the first screen waits for the focused page's data, and no longer than its limit", async () => {
+    let ready = () => {};
+    const slow = definePlugin({
+      id: "test-slow",
+      name: "Slow pages",
+      activate(ctx) {
+        ctx.views.register({
+          path: "/slow/:id",
+          component: () => null,
+          // "/slow/here" has its data already.
+          preload: (path) =>
+            path === "/slow/here" ? undefined : new Promise<void>((resolve) => (ready = resolve)),
+        });
+      },
+    });
+    const { host } = await setup({ plugins: [slow], holdMs: 0 });
+    host.app.open("/slow/a");
+
+    let shown = false;
+    void host.firstScreen(5000).then(() => (shown = true));
+    // Proves it is not shown while the page's data is still coming.
+    await settle(120);
+    expect(shown).toBe(false);
+    ready();
+    await waitFor(() => shown);
+
+    // A chunk a mounted component still loads holds it too.
+    host.app.open("/slow/here");
+    let loaded = () => {};
+    host.app.loading(new Promise<void>((resolve) => (loaded = resolve)));
+    shown = false;
+    void host.firstScreen(5000).then(() => (shown = true));
+    await settle(120);
+    expect(shown).toBe(false);
+    loaded();
+    await waitFor(() => shown);
+
+    host.app.open("/slow/b");
+    await host.firstScreen(50);
   });
 
   test("while a page is held, the focused tab says where it is going", async () => {

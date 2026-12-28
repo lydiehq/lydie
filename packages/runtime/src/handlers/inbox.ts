@@ -23,6 +23,7 @@ const TYPE_COLORS: Record<CaptureType, Color> = {
   selection: "yellow",
   bookmark: "gray",
   recipe: "orange",
+  video: "red",
   post: "pink",
 };
 
@@ -43,16 +44,18 @@ export const INBOX_PROPERTIES = [
 ] as const;
 
 // An inbox made before a capture type existed lacks its option, and doc.create does not add
-// options (database.setValues would), so the value would show as an uncoloured stray.
+// options (database.setValues would), so the value would show as an uncoloured stray. Kept when the
+// capture is undone: addOption's inverse restores the whole config, dropping options added since.
 async function ensureTypeOption(ctx: MutationContext, inboxId: string, type: CaptureType) {
   const property = (await ctx.tx.databases?.properties(inboxId))?.find(
     (p) => p.key === "Type" && p.type === "select",
   );
   if (!property || property.config.options?.some((o) => o.name === type)) return;
-  await ctx.exec("database.addOption", {
-    propertyId: property.id,
-    option: { name: type, color: TYPE_COLORS[type] },
-  });
+  await ctx.exec(
+    "database.addOption",
+    { propertyId: property.id, option: { name: type, color: TYPE_COLORS[type] } },
+    { keep: true },
+  );
 }
 
 export const inboxHandlers: Handlers<Operations> = {

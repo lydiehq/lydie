@@ -50,6 +50,16 @@ const bundle = Object.fromEntries(
     }),
     chunk("assets/web-1.js", { moduleIds: ["/w/packages/store/src/web.ts"] }),
     chunk("assets/settings-1.js", { moduleIds: ["/w/plugins/settings/src/index.tsx"] }),
+    chunk("assets/PropertiesPanel-1.js", {
+      moduleIds: ["/w/plugins/properties/src/PropertiesPanel.tsx"],
+      imports: ["assets/react-1.js", "assets/values-1.js"],
+    }),
+    chunk("assets/values-1.js", {}),
+    chunk("assets/hosted-lazy-1.js", {
+      moduleIds: ["/w/apps/web/src/hosted-lazy.ts"],
+      imports: ["assets/web-1.js", "assets/values-1.js", "assets/yjs-1.js"],
+    }),
+    chunk("assets/yjs-1.js", {}),
     asset(
       "assets/worker-AbCdEfGh.js",
       'import("./wa-sqlite-C-yAeIoP.js");import("./wa-sqlite-async-12345678.js");import("./SimpleOpfsFileSystem-abcdefgh.js")',
@@ -65,7 +75,7 @@ const bundle = Object.fromEntries(
 
 const entry = bundle["assets/index-1.js"] as Rolldown.OutputChunk;
 
-test("startup files: the app's chunks, then what only a browser window needs", () => {
+test("startup files: the app's chunks, then what only a browser window needs, each once", () => {
   const files = startupFiles(bundle, entry);
   expect(files.app).toEqual(["assets/mount-1.js", "assets/react-1.js"]);
   expect(files.browser).toEqual([
@@ -75,11 +85,15 @@ test("startup files: the app's chunks, then what only a browser window needs", (
     { href: "assets/wa-sqlite-C-yAeIoP.js", rel: "preload" },
     { href: "assets/SimpleOpfsFileSystem-abcdefgh.js", rel: "preload" },
     { href: "assets/wa-sqlite-ABCDEFGH.wasm", rel: "preload" },
+    { href: "assets/PropertiesPanel-1.js", rel: "modulepreload" },
+    { href: "assets/values-1.js", rel: "modulepreload" },
+    { href: "assets/hosted-lazy-1.js", rel: "modulepreload", hosted: true },
+    { href: "assets/yjs-1.js", rel: "modulepreload", hosted: true },
   ]);
   expect(files.font).toBe("assets/inter-latin-wght-normal-Xy12.woff2");
 });
 
-test("the service worker precaches the page, its scripts and the startup files, not lazy chunks", () => {
+test("the service worker precaches the page, its scripts and the startup files, not other lazy chunks", () => {
   const publicDir = mkdtempSync(join(tmpdir(), "lydie-public-"));
   try {
     writeFileSync(join(publicDir, "theme.js"), "1");
@@ -100,6 +114,10 @@ test("the service worker precaches the page, its scripts and the startup files, 
       "/assets/wa-sqlite-C-yAeIoP.js",
       "/assets/SimpleOpfsFileSystem-abcdefgh.js",
       "/assets/wa-sqlite-ABCDEFGH.wasm",
+      "/assets/PropertiesPanel-1.js",
+      "/assets/values-1.js",
+      "/assets/hosted-lazy-1.js",
+      "/assets/yjs-1.js",
       "/assets/inter-latin-wght-normal-Xy12.woff2",
     ]);
     expect(manifest.apiPrefix).toBe("/__core/");

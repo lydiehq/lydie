@@ -123,6 +123,15 @@ belowBase(base, pathname)
   that show them before the write commits (`patchers` in `local.ts`); the store's emission replaces
   the patch, a failure restores the real rows. Undo/redo wait for in-flight operations, so Cmd+Z
   right after an action undoes that action.
+- **First screen** (`Host.firstScreen(limitMs = 600)`): resolves once the window as it starts has
+  what it reads: a navigation still held has landed, the focused page's `ViewDef.preload` has
+  resolved, and no running live query is without its first result (`Backend.pendingReads`) for two
+  frames in a row, since a result paints a frame after it arrives and what it paints reads more.
+  What a mounted component loads besides queries counts when it says so (`AppApi.loading`, which
+  `lazyComponent` calls: the properties panel, a collection's views).
+  Whoever mounts `LydieApp` keeps it transparent until then (the web shell, over its boot frame),
+  so a reload shows the sidebar, the tabs and the page at once instead of part by part. The
+  network is not waited for. Test: "the first screen waits…" in `shell.test.tsx`.
 - **Held navigation** (`whenReady` in `host/host.ts`, after TanStack Router's loaders and pending
   threshold): `open` (replace, tab) calls the target view's `ViewDef.preload`. When it
   returns a promise, the layout changes once it resolves or after `holdMs` (150), so the page on
@@ -285,7 +294,7 @@ belowBase(base, pathname)
   the panel opens and closes: it sits over the end of the top-right tab row, or of the open
   panel's own row, and both leave it room (`panelToggleRoom`). As in Linear, the sidebar's
   top differs by frame: with a drawn title bar (`inset.custom`, macOS desktop) a row of its own
-  holds the window buttons above the workspace row; otherwise (web, native frame) the workspace
+  holds the window buttons above the workspace row; otherwise (web, native frame, full screen) the workspace
   row is level with the tab row. Search (the command palette) and New document are rows in the
   sidebar (`ActionRow` in `Sidebar.tsx`) with their shortcuts at the end, grouped under a leading
   section that is itself a row (Home). While any command has `newMenu`, hovering "New document"
@@ -338,15 +347,12 @@ belowBase(base, pathname)
   outside the shell (menus and their underlays) holds it as it is, so a menu opened from it keeps
   it open. After a collapse the ledge waits until the pointer has been elsewhere. Opening the
   sidebar for good ends the peek at once. Test: "collapsed, the left edge…" in `shell.test.tsx`.
-  The first collapse on a device (`shell.peekHintSeen`) shows `PeekHint`: a pulsing mark on the
-  edge and "Hover the edge to show the sidebar" beside it, for 6 s or until the peek opens; it
-  never takes the pointer. Test: "the first collapse on a device…".
 - **Narrow windows** (phones, under 768 px, `NARROW` in `LydieApp.tsx`): the sidebar is a drawer
   over the content (`sidebar-drawer`, `min(300px, 85vw)`, a backdrop that closes it), never a
   column beside it, and the window starts with it closed whatever was saved (a layout effect,
   before the first paint; `apps/web/public/boot-shell.js` paints the same). It closes when the
   focused tab goes to another page, on Escape, or on a tap on the backdrop. Without a hovering
-  pointer (`(hover: none)`) there is no peek ledge and no `PeekHint`, and the sidebar's rows hide
+  pointer (`(hover: none)`) there is no peek ledge, and the sidebar's rows hide
   their shortcuts (`pointer-coarse:hidden`). Test: "on a phone the sidebar…" in `shell.test.tsx`.
 - **Framed** (`LydieApp`'s `framed`): the app fills a box on a page that is not its own (the
   try-out, `apps/web`) instead of the window. The shell takes the box's height and has layout

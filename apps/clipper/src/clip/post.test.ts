@@ -39,8 +39,10 @@ function page(over: Partial<PostData> = {}, rest: Partial<PageData> = {}): PageD
     image: "https://cdn.example.com/og.jpg",
     contentHtml: "",
     wordCount: 0,
+    partial: false,
     selectionHtml: "",
     jsonLd: [],
+    video: null,
     post: post(over),
     ...rest,
   };
@@ -65,6 +67,7 @@ describe("a post clip", () => {
       url: "https://www.instagram.com/p/CAR0usel1/",
       properties: { Site: "Instagram", Author: "@mossandfern", Published: "2026-10-04" },
       imagePrefix: "mossandfern-CAR0usel1",
+      partial: false,
       markdown:
         "![](https://cdn.example.com/1.jpg?sig=a)\n\n" +
         "![A fern](https://cdn.example.com/2.jpg?sig=b)\n\n" +

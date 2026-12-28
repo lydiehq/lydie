@@ -211,6 +211,7 @@ jobs:
       VITE_LYDIE_API_URL: https://api.lydie.co
       WIN_SIGNED: ${{ vars.SIGNPATH_ORGANIZATION_ID != '' && github.ref_type == 'tag' }}
       VERSION: ${{ needs.version.outputs.version }}
+      LYDIE_RELAY_ARCHS: x64,arm64
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -345,6 +346,7 @@ jobs:
     env:
       LYDIE_UPDATE_REPO: ${{ github.repository }}
       VITE_LYDIE_API_URL: https://api.lydie.co
+      LYDIE_RELAY_ARCHS: x64,arm64
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -357,6 +359,12 @@ jobs:
       # Both Linux architectures' optional native packages: arm64 is packaged on this x64 runner
       # (every native module is a prebuild) and smoke-tested on an arm64 runner.
       - run: bun install --frozen-lockfile --os=linux --cpu='*'
+
+      # The web clipper's relay is the one native part compiled here (scripts/build-native.ts).
+      - name: Install the arm64 C compiler
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-aarch64-linux-gnu libc6-dev-arm64-cross
 
       - name: Build
         working-directory: apps/desktop

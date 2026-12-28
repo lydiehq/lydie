@@ -70,6 +70,8 @@ export {
   DIFFERENT_ACCOUNT,
   formatScope,
   hostedDatabaseName,
+  sessionStorageKey,
+  storedSessionUserId,
   parseScope,
   readProviderReturn,
   acceptProviderReturn,

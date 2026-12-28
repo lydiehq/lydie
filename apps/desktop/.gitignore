@@ -1,2 +1,2 @@
-# The compiled trackpad addon (scripts/build-native.ts).
+# The compiled trackpad addon and clipper relay (scripts/build-native.ts).
 native/build
