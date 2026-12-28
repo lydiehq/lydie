@@ -30,7 +30,7 @@ struct PageMark: View {
         Group {
             switch drawn {
             case .text(let text): Text(text).font(.system(size: side - 2)).lineLimit(1)
-            case .glyph(let glyph, let color): Text(glyph).font(.custom("Lydie page icons", fixedSize: side)).foregroundStyle(color)
+            case .glyph(let glyph, let color): Text(glyph).font(.custom("LydiePageIcons", fixedSize: side)).foregroundStyle(color)
             case .none: Image(systemName: isCollection ? "square.grid.2x2" : "doc.text").font(.system(size: side - 2)).foregroundStyle(Ink.secondary)
             }
         }
