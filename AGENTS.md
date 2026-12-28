@@ -246,6 +246,11 @@ queues it behind the others: a build (`cargo`, `swift build`, `xcodebuild`, `bui
 or browser run, a fuzzer, or a whole package's tests. A typecheck or one test file is not heavy.
 
 - Write the code first. Typecheck as you go. Run heavy checks once, when a piece is finished.
-- Run the tests for what you touched, not every package.
-- One simulator each, erased when done. No fuzz run longer than ten minutes here: long runs belong
-  to the nightly workflow.
+- Run the tests for what you touched, not every package: `bun scripts/test-affected.ts <base>` finds
+  them.
+- A typecheck is light: `bun check` in a package takes under a second. Use it freely.
+- Swift: compile to see that it builds (`apps/ios/build.sh -compile`), without a simulator. One
+  simulator is shared by everyone; `apps/ios/verify.sh` builds once and replays the recordings on it.
+  Do not create simulators of your own.
+- Rust: `cargo check` while writing, one shared target folder, release builds only for a fuzz run.
+- No fuzz run longer than ten minutes here: long runs belong to the nightly workflow.
