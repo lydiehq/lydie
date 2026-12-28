@@ -237,3 +237,15 @@ plugin); formatting is `[fmt]` there. No lint or format packages are installed.
 
 Open an issue describing the change before a large pull request. Plugins, connectors and importers are
 the preferred contribution surface. Disclose AI assistance in the pull request description.
+
+## Heavy commands, one at a time
+
+This machine has 8 cores and 16 GB. Several builds, simulators and test suites at once ran it out of
+memory and disk, and it restarted. Run anything heavy through `scripts/heavy.sh <command>`, which
+queues it behind the others: a build (`cargo`, `swift build`, `xcodebuild`, `build.sh`), a simulator
+or browser run, a fuzzer, or a whole package's tests. A typecheck or one test file is not heavy.
+
+- Write the code first. Typecheck as you go. Run heavy checks once, when a piece is finished.
+- Run the tests for what you touched, not every package.
+- One simulator each, erased when done. No fuzz run longer than ten minutes here: long runs belong
+  to the nightly workflow.
