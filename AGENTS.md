@@ -98,7 +98,7 @@ version used locally (`BUN_VERSION`; bump it with Bun). No secrets.
   entry in `scripts/checks/ledger.ts` (`swipe.e2e.ts`: macOS only).
 
 `.github/workflows/engines.yml` runs beside it, for the phone app and its engines: `rust` (the port with its
-library built and required), `planted-bugs` (the slow gate), `recordings-browser` (Chromium and WebKit),
+library built and required), `planted-bugs` (the slow gate), `recordings-browser` (Chromium and WebKit; also the web app's own editor, `packages/editor/e2e`),
 `conformance` (the core on both stores, the screens, `scripts/`), `phone`, `corpus`, and `swift` (macOS, pull
 requests only, not a required check). `nightly.yml` fuzzes for an hour with a new seed, mutates the Rust ports
 and tries the libraries' newer releases. A failure's log has its seed and its artifact the smallest case.

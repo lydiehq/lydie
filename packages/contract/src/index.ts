@@ -3,6 +3,7 @@ export * from "./activity.ts";
 export * from "./attachment-names.ts";
 export * from "./attachment-types.ts";
 export * from "./cut-text.ts";
+export * from "./pace.ts";
 export * from "./dates.ts";
 export * from "./database/index.ts";
 export * from "./entities.ts";

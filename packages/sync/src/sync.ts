@@ -1,4 +1,6 @@
+import { syncStateOf } from "@lydie/store";
 import type { Store, StoreStatus } from "@lydie/store";
+import type { SyncStatus as SyncStatusOfPowerSync } from "@powersync/common";
 
 import { createAttachmentSync } from "./attachments.ts";
 import type { AttachmentProgress, AttachmentSync, PutTransport } from "./attachments.ts";
@@ -234,9 +236,30 @@ export function createHostedSync(options: HostedSyncOptions): HostedSync {
     owner ??= userIdOf(session);
     return userIdOf(session) === owner ? session.status : "signed-out";
   };
+  // PowerSync keeps the error of a write checkpoint it could not ask for until its next upload, also
+  // once it asked again and synced: what synced after an error is over it. Uploads that fail are
+  // `uploadError` here.
+  let failed: { error: unknown; syncedAt: number | undefined } | null = null;
+  const storeStatus = (): StoreStatus => {
+    const next = store.status.get();
+    const { connected, connecting, hasSynced, lastSyncedAt, dataFlowStatus } =
+      store.db.currentStatus;
+    const { uploadError, ...flow } = {
+      downloadError: dataFlowStatus.downloadError,
+      uploadError: dataFlowStatus.uploadError,
+      downloading: dataFlowStatus.downloading,
+      uploading: dataFlowStatus.uploading,
+    };
+    const syncedAt = lastSyncedAt?.getTime();
+    if (!uploadError) failed = null;
+    else if (failed?.error !== uploadError) failed = { error: uploadError, syncedAt };
+    if (!failed || flow.downloadError || syncedAt === failed.syncedAt) return next;
+    const now = { connected, connecting, hasSynced, dataFlowStatus: flow } as SyncStatusOfPowerSync;
+    return { ...next, sync: syncStateOf(store.mode, now), error: null };
+  };
   let facts: EngineFacts = {
     session: sessionStatus(options.session.get()),
-    store: store.status.get(),
+    store: storeStatus(),
     uploadError: null,
     retryAt: null,
     uploading: {},
@@ -348,7 +371,7 @@ export function createHostedSync(options: HostedSyncOptions): HostedSync {
     again: boolean;
     attempt: number;
     retryTimer: ReturnType<typeof setTimeout> | null;
-    lastPending: number;
+    lastPending: string;
   };
   type Lifecycle =
     | { kind: "idle" }
@@ -443,7 +466,7 @@ export function createHostedSync(options: HostedSyncOptions): HostedSync {
       again: false,
       attempt: 0,
       retryTimer: null,
-      lastPending: -1,
+      lastPending: "",
     };
     lifecycle = { kind: "running", run };
     // An error from before a stop is not this run's.
@@ -455,10 +478,18 @@ export function createHostedSync(options: HostedSyncOptions): HostedSync {
     run.offs.push(
       store.status.subscribe((next) => {
         if (!isCurrent(run)) return;
-        update({ store: next });
-        const pending = next.pendingOperations + next.pendingUploads;
-        if (pending > 0 && pending !== run.lastPending) pump(run);
+        update({ store: storeStatus() });
+        // Both, not their sum: one file more and one operation less is news.
+        const pending = `${next.pendingOperations} ${next.pendingUploads}`;
+        const isWaiting = next.pendingOperations + next.pendingUploads > 0;
+        if (isWaiting && pending !== run.lastPending) pump(run);
         run.lastPending = pending;
+      }),
+      store.db.registerListener({
+        statusChanged: () => {
+          const next = storeStatus();
+          if (failed && isCurrent(run)) update({ store: next });
+        },
       }),
       options.session.subscribe((session) => {
         if (!isCurrent(run)) return;

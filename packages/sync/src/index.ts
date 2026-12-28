@@ -50,6 +50,7 @@ export {
   colourFor,
   createHostedBackendParts,
   forgetUnreadableWhenSynced,
+  pushPendingWhenSynced,
   SignInRequiredError,
   whenServerHas,
 } from "./hosted.ts";

@@ -220,30 +220,30 @@ export function planFolder(snapshot: FolderSnapshot): FolderPlan {
   for (const id of tree) {
     const doc = docs.get(id)!;
     const key = keys.get(id)!;
-    const linked = doc.parentId
-      ? databases.get(doc.parentId)?.properties.filter((p) => !p.deletedAt)
-      : undefined;
-    const properties: Properties = { ...doc.properties };
-    for (const p of linked ?? []) {
-      if (p.type !== "relation" && p.type !== "files") continue;
-      const value = properties[p.key];
-      if (value === undefined || value === null) continue;
-      properties[p.key] = toFileValue(p, value, { linkFor });
-    }
     const isDatabase = databases.has(id);
     // Documents carry their id in the file, as documents Lydie creates do (plan §3). A database
     // has a note only sometimes, so its id goes to the sidecar; so does the id of a document that
     // uses `id` as a property of its own.
-    const writeId = !isDatabase && !Object.hasOwn(properties, "id");
+    const writeId = !isDatabase && !Object.hasOwn(doc.properties, "id");
     if (!writeId) ids[key] = id;
-    const frontmatter = writeId ? { id, ...properties } : properties;
-    const head = Object.keys(frontmatter).length ? frontmatterBlock(frontmatter) : "";
+    const hasHead = writeId || Object.keys(doc.properties).length > 0;
     entries.push({
       kind: "note",
       path: `${key}.md`,
       documentId: id,
-      head,
-      optional: isDatabase && head === "",
+      // Written when it is read, a note at a time: the YAML of every page at once is seconds of work.
+      get head() {
+        if (!hasHead) return "";
+        const properties: Properties = { ...doc.properties };
+        for (const p of (doc.parentId && databases.get(doc.parentId)?.properties) || []) {
+          if (p.deletedAt || (p.type !== "relation" && p.type !== "files")) continue;
+          const value = properties[p.key];
+          if (value === undefined || value === null) continue;
+          properties[p.key] = toFileValue(p, value, { linkFor });
+        }
+        return frontmatterBlock(writeId ? { id, ...properties } : properties);
+      },
+      optional: isDatabase && !hasHead,
     });
     if (isDatabase && !(children.get(id)?.length ?? 0)) entries.push({ kind: "folder", path: key });
   }

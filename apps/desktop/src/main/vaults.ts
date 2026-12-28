@@ -20,6 +20,7 @@ import type { ServiceContract, ServiceHandlers, Unsubscribe } from "@lydie/platf
 import type { Exports } from "@lydie/runtime";
 import { z } from "zod";
 
+import { inTime } from "./in-time.ts";
 import type { ServiceCaller, ServiceImplementation, ServiceRegistry } from "./services.ts";
 import { Slots } from "./slots.ts";
 
@@ -54,6 +55,8 @@ export type VaultManagerOptions = {
   // `@lydie/bridge-fs/extract-worker` (`?modulePath` in index.ts). Without it, extraction runs in
   // the main process.
   extractWorker?: ExtractWorker;
+  // How long an agent on a folder may take to stop as the folder closes. Default 5 s.
+  agentCloseMs?: number;
 };
 
 export class VaultManager {
@@ -162,10 +165,13 @@ export class VaultManager {
   }
 
   private async closeHost(folder: string, host: VaultHost): Promise<void> {
+    const stopped = (agent: unknown) =>
+      inTime(Promise.resolve(agent), this.options.agentCloseMs ?? 5_000, "Stopping an agent");
     const steps = [
-      () => this.options.onClose?.(folder),
+      // An agent that never stops must not keep the folder's last writes from being made.
+      () => stopped(this.options.onClose?.(folder)),
       () => host.vaultHandlers.close(),
-      () => host.mcp?.close(),
+      () => stopped(host.mcp?.close()),
       () => host.backend.close(),
       () => host.vault.close(),
     ];

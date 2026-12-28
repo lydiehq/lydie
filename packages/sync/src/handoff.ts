@@ -270,9 +270,9 @@ export async function planHandoff(
   }
   const gettingStarted = from !== to && ids.has(from) ? { from, to } : null;
   const copies: Record<string, string> = {};
+  const createdAt = new Map(docs.map((d) => [d.id, d.createdAt]));
   for (const { id } of conflicts) {
-    const doc = docs.find((d) => d.id === id)!;
-    copies[id] = await deterministicUuid(`${target.workspaceId}:copy:${id}`, doc.createdAt);
+    copies[id] = await deterministicUuid(`${target.workspaceId}:copy:${id}`, createdAt.get(id)!);
   }
   for (const a of attachments) {
     if (!takenAttachments.has(a.id)) continue;
@@ -459,6 +459,7 @@ export async function runHandoff(
   const progress = (phase: HandoffPhase, done: number, total: number) =>
     options.onProgress?.({ phase, done, total });
 
+  const docIds = new Set(docs.map((d) => d.id));
   const result: HandoffResult = {
     scope: Object.freeze({ kind: "hosted", workspaceId: target.workspaceId }),
     ok: true,
@@ -467,9 +468,7 @@ export async function runHandoff(
     rejected: [],
     bodies: { pushed: 0, skipped: 0, failed: [] },
     attachments: { uploaded: 0, missing: [], failed: [] },
-    renamed: Object.fromEntries(
-      Object.entries(copies).filter(([id]) => docs.some((d) => d.id === id)),
-    ),
+    renamed: Object.fromEntries(Object.entries(copies).filter(([id]) => docIds.has(id))),
   };
 
   const op = (

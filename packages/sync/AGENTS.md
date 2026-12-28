@@ -108,6 +108,8 @@ createHostedSync({ store, api, session, outdated?, blob?, put?, backoff?, powers
   // wait for the network): the status is "error" with STALLED_MESSAGE and `stalled: true`
   // unless PowerSync syncs anyway, so the window shows what it has instead of "offline" and
   // skeletons for good, and the web app can offer to reload its tabs.
+  // An upload error PowerSync keeps after a later sync completed (a write checkpoint it asked for
+  // again) is not one: storeStatus() in sync.ts.
   // { connector, attachments, status: Observable<SyncStatus>, rejected, warnings, dismissRejected(ids?),
   //   start(), stop(), flush() }
   // stop() ends a run: nothing it started connects, uploads or reports after it; start() while
@@ -153,6 +155,10 @@ createCollab({ api | token, persistence, url?, user?, reconnect?, compactEvery?,
   // that still looks connected.
 forgetUnreadableWhenSynced(collab, synced, readable)   // each time sync catches up, drops the stored
   // bodies of documents the user can no longer read (not open, no unsent edits); hosted parts do it
+  // A document whose last write fails as it closes stays until the write succeeds or it is opened
+  // again (the new one takes the text over); close() waits up to 5 s for that. onLeftUnsent(listener)
+  // tells of a document closed with changes the server has not taken.
+pushPendingWhenSynced(collab, synced)   // sends those as they close and each time sync catches up
   // warm: opens a document ahead of its being asked for and holds it `holdMs` (10 s), so an
   // `open` then finds it loaded. Returns nothing when its body is here (a copy stored on this
   // device, or the server's has arrived), else a promise for when it is; a document the server

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
+import { syncStateOf } from "@lydie/store";
 import type { Store } from "@lydie/store";
 
 import { createFakeCore } from "../test/fake-core.ts";
@@ -498,4 +499,108 @@ test("a file the server refuses is among the refused changes, by name, until it 
   await store.uploads.set("file-1", "local");
   await waitFor(() => sync.rejected.get().length === 0);
   expect((await store.uploads.get("file-1"))?.state).toBe("uploaded");
+});
+
+// simulation/found/error-stays-after-a-lost-checkpoint-request.json
+test("an error PowerSync keeps after it asked again and synced is over", async () => {
+  const core = createFakeCore();
+  const { store } = await openTestStore("synced");
+  const listeners = new Set<{ statusChanged?: () => void }>();
+  const at = (second: number) => new Date(Date.UTC(2027, 0, 4, 9, 8, second));
+  let current = { connected: true, hasSynced: true, lastSyncedAt: at(0), dataFlowStatus: {} };
+  const db = Object.create(store.db, {
+    currentStatus: { get: () => current },
+    registerListener: {
+      value: (listener: { statusChanged?: () => void }) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+    },
+  }) as Store["db"];
+  const statusOf = () => ({
+    ...storeStatus,
+    sync: syncStateOf("synced", current as never),
+    error: "uploadError" in current.dataFlowStatus ? "network down" : null,
+  });
+  const status = createObservable(statusOf(), (a, b) => JSON.stringify(a) === JSON.stringify(b));
+  const engine = createHostedSync({
+    store: { ...store, db, status } as unknown as Store,
+    api: createApiClient({ baseUrl: "http://core.test", token: () => "t", fetch: core.fetch }),
+    session: createObservable<SessionState>({
+      status: "signed-in",
+      user: { id: "ada", email: "ada@x.dev", name: "Ada" } as never,
+      token: "t",
+    }),
+    powersync: false,
+  });
+  stops.push(() => engine.stop());
+  await engine.start();
+  const say = (next: Partial<typeof current>) => {
+    current = { ...current, ...next };
+    for (const { statusChanged } of listeners) statusChanged?.();
+    status.set(statusOf());
+  };
+  const lost = { uploadError: new Error("network down") };
+  say({ dataFlowStatus: lost });
+  expect(engine.status.get()).toMatchObject({ state: "error", error: "network down" });
+  say({ dataFlowStatus: { ...lost, downloading: { totalOperations: 1 } } });
+  expect(engine.status.get().state).toBe("error");
+  say({ dataFlowStatus: lost, lastSyncedAt: at(5) });
+  expect(engine.status.get()).toMatchObject({ state: "synced", error: null });
+  say({ connected: false });
+  expect(engine.status.get().state).toBe("offline");
+  say({ connected: true, dataFlowStatus: { uploadError: new Error("network down") } });
+  expect(engine.status.get().state).toBe("error");
+});
+
+// simulation/found/a-file-is-never-sent.json
+test("a file added while the only queued change goes out is sent", async () => {
+  const { store } = await openTestStore();
+  const core = createFakeCore();
+  const doc = await createDoc(store, { workspaceId: "ws-1", title: "Doc" });
+  const now = new Date().toISOString();
+  await store.ports.db.write((tx) =>
+    tx.attachments!.insert({
+      id: "file-1",
+      workspaceId: "ws-1",
+      documentId: doc.id,
+      filename: "note.txt",
+      contentType: "text/plain",
+      size: 1,
+      sha256: "abc",
+      createdAt: now,
+      updatedAt: now,
+      deletedAt: null,
+      createdBy: "user-1",
+      updatedBy: "user-1",
+    }),
+  );
+  await store.uploads.set("file-1", "uploaded");
+  // The counts as the store says them, a moment after the fact.
+  const status = createObservable({ ...storeStatus, pendingOperations: 1 });
+  const sync = createHostedSync({
+    store: { ...store, status } as unknown as Store,
+    api: createApiClient({
+      baseUrl: "http://core.test",
+      token: () => "token-1",
+      fetch: core.fetch,
+    }),
+    session: createObservable<SessionState>({
+      status: "signed-in",
+      user: { id: "user-1", email: "", name: "", image: null },
+      token: "token-1",
+    }),
+    blob: { get: async () => new Uint8Array(1), put: async () => {}, delete: async () => {} },
+    put: async () => {},
+    powersync: false,
+  });
+  stops.push(() => sync.stop());
+  await sync.start();
+  status.set({ ...status.get(), conflicts: 1 });
+  await waitFor(async () => (await store.oplog.list()).length === 0);
+  await sync.flush();
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  await store.uploads.set("file-1", "local");
+  status.set({ ...storeStatus, pendingUploads: 1 });
+  await waitFor(async () => (await store.uploads.get("file-1"))?.state === "uploaded");
 });

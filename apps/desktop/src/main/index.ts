@@ -18,6 +18,7 @@ import { saveExportDialog } from "./export-dialog.ts";
 import { flatpakAppId } from "./flatpak.ts";
 import { registerHandlers } from "./handlers.ts";
 import { HostedManager } from "./hosted.ts";
+import { allInTime } from "./in-time.ts";
 import { checkDownloadUrl, createOriginPolicy } from "./ipc-validation.ts";
 import { KeepRunning } from "./keep-running.ts";
 import { parseLaunchArgs } from "./launch-args.ts";
@@ -76,6 +77,7 @@ registerAppScheme();
 // Quitting closes databases and watchers and waits for queued file writes: `will-quit` lets the
 // app exit only once that is done.
 type AppPhase = "running" | "closing" | "closed";
+const QUIT_MS = 15_000;
 
 // `restoring`: the folder is the last workspace, not one the user asked for; if it cannot be opened,
 // the start screen shows instead of an error.
@@ -543,10 +545,15 @@ async function start() {
     // state.json is written here, after the windows have closed and saved their bounds, and
     // awaited: exiting in the middle of the write would leave it half written.
     const busy = vaults.busy() || hosted.busy();
-    const databases = Promise.all([vaults.closeAll(), hosted.closeAll()]).then(() => {
-      if (busy) console.info("[lydie] databases closed");
-    });
-    void Promise.allSettled([store.flush(), databases]).finally(() => {
+    const work = {
+      "Saving the state": store.flush(),
+      "Closing the folders": vaults.closeAll(),
+      "Closing the cloud workspaces": hosted.closeAll(),
+    };
+    // An app that never ends keeps its lock, and Lydie could not be started again.
+    void allInTime(work, QUIT_MS).then((errors) => {
+      for (const error of errors) console.error("[lydie] quitting:", error);
+      if (busy && errors.length === 0) console.info("[lydie] databases closed");
       phase = "closed";
       app.quit();
     });

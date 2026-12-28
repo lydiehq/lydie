@@ -113,12 +113,128 @@ export function recentTexts(): Iterable<string> {
 
 // Parses the whole text, whatever is known of it.
 export function parseAll(source: string): ParseResult {
+  return finished(parsing(source, PIECE_LENGTH));
+}
+
+function finished<T>(work: Generator<void, T>): T {
+  for (;;) {
+    const step = work.next();
+    if (step.done) return step.value;
+  }
+}
+
+// `parse` for a thread that others wait for: a long text is read a piece at a time, with `pause`
+// awaited in between. `parse` and `extract` of the text after it find the result.
+export async function parseInPieces(
+  source: string,
+  pause: () => Promise<unknown>,
+): Promise<ParseResult> {
+  const hit = cached(source);
+  if (hit) return hit;
+  const work = parsing(source, SMALL_PIECE_LENGTH);
+  for (;;) {
+    const step = work.next();
+    if (step.done) return step.value;
+    await pause();
+  }
+}
+
+// micromark takes time that grows with the square of a text's length where it has containers, so a
+// long text is parsed in pieces also when nobody waits.
+const PIECE_LENGTH = 8 * 1024;
+// About 10 ms without a JIT.
+const SMALL_PIECE_LENGTH = 512;
+
+function* parsing(source: string, size: number): Generator<void, ParseResult> {
   const frontmatter = splitFrontmatter(source);
   const bodyStart = frontmatter ? frontmatter.to : source.startsWith("\uFEFF") ? 1 : 0;
-  const result = fromTree(source, frontmatter, bodyStart, parseMdast(source.slice(bodyStart)));
+  const result =
+    (yield* parsePieces(source, frontmatter, bodyStart, size)) ??
+    fromTree(source, frontmatter, bodyStart, parseMdast(source.slice(bodyStart)));
   recent.delete(source);
   rememberParse(result);
   return result;
+}
+
+// A blank line with a line after it that is not indented: where a top-level block may start.
+const BLOCK_START = /(?:\r\n|\n|\r(?!\n))[ \t]*(?:\r\n|\n|\r(?!\n))(?=[^ \t\r\n])/g;
+// A block comment reads as text until its end is found, however far on.
+const COMMENT_START = /(?:^|[\r\n]) {0,3}%%/;
+const LONGEST_PROBE = 1000;
+
+// The parse of a long text, put together from parses of parts of it; yields between them. Null for
+// a text to be parsed whole: a short one, or one with link or footnote definitions, which count for
+// all of it.
+//
+// A part ends where the parse of it together with the line after it says that a top-level block
+// starts there. What comes before a block's start is read the same whatever follows it: the parser
+// goes from left to right, and only a comment is taken back.
+function* parsePieces(
+  source: string,
+  frontmatter: Frontmatter | null,
+  bodyStart: number,
+  size: number,
+): Generator<void, ParseResult | null> {
+  if (source.length - bodyStart < size * 2 || source.includes("]:", bodyStart)) return null;
+  const blocks: Node[] = [];
+  const spans: Span[] = [];
+  const fallbacks: Fallback[] = [];
+  const links: LinkRef[] = [];
+  let from = bodyStart;
+  let length = size;
+  while (from < source.length) {
+    const end = pieceEnd(source, from + length);
+    const isLast = end === null || COMMENT_START.test(source.slice(from, end.at));
+    const to = isLast ? source.length : end.at;
+    const tree = parseMdast(source.slice(from, isLast ? to : end.probe));
+    if (!isLast) {
+      const next = tree.children.findIndex((child) => child.position!.start.offset === to - from);
+      if (next < 0) {
+        // The line belongs to what is before it. Longer each time, so that the text read again
+        // stays in proportion.
+        length *= 2;
+        yield;
+        continue;
+      }
+      tree.children.length = next;
+    }
+    const run = fromTree(source.slice(from, to), null, 0, tree);
+    for (const link of bodyLinksOf.get(run)!) {
+      const block = link.block < 0 ? -1 : blocks.length + link.block;
+      links.push({ ...link, from: link.from + from, to: link.to + from, block });
+    }
+    for (const f of run.fallbacks) fallbacks.push({ ...f, from: f.from + from, to: f.to + from });
+    if (run.body.children) {
+      run.doc.forEach((child) => void blocks.push(child));
+      for (const span of run.body.children) spans.push(shiftSpan(span, from));
+    }
+    from = to;
+    length = size;
+    if (from < source.length) yield;
+  }
+  if (blocks.length === 0) return null;
+  const result: ParseResult = {
+    source,
+    doc: schema.nodes.doc.create(null, blocks),
+    properties: frontmatter ? frontmatter.properties : null,
+    frontmatter,
+    body: { from: bodyStart, to: source.length, children: spans },
+    eol: detectEol(source),
+    fallbacks,
+  };
+  bodyLinksOf.set(result, links);
+  return result;
+}
+
+// The first place at or after `from` where a block may start, and the end of its line.
+function pieceEnd(source: string, from: number): { at: number; probe: number } | null {
+  BLOCK_START.lastIndex = from;
+  while (BLOCK_START.test(source)) {
+    const at = BLOCK_START.lastIndex;
+    const line = source.slice(at, at + LONGEST_PROBE).search(/[\r\n]/);
+    if (line >= 0) return { at, probe: at + line };
+  }
+  return null;
 }
 
 // A cache entry, made the most recent.
@@ -182,6 +298,11 @@ export function shiftSpan(span: Span, by: number): Span {
 // A body on its own, as `parse` would read it after frontmatter: nothing at its start is taken
 // for a BOM or frontmatter. Not cached (a part of a document, to verify it).
 export function parseFragment(text: string): ParseResult {
+  return finished(parsePieces(text, null, 0, PIECE_LENGTH)) ?? parseWhole(text);
+}
+
+// The same in one go, which `parsePieces` must agree with.
+export function parseWhole(text: string): ParseResult {
   return fromTree(text, null, 0, parseMdast(text));
 }
 

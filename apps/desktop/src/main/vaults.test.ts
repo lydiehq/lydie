@@ -70,6 +70,21 @@ test("a folder is closed, its last writes done, also when an agent on it does no
   expect(errors).toMatchObject([{ message: "The agent does not answer" }]);
 });
 
+test("a folder is closed also when an agent on it never answers", async () => {
+  const { folder, dataDir } = setup();
+  const errors: unknown[] = [];
+  manager = new VaultManager({
+    dataDir,
+    agentCloseMs: 20,
+    onClose: () => new Promise(() => {}),
+    onError: (error) => errors.push(error),
+  });
+  const { vault } = await manager.acquire(folder, "w1");
+  await manager.release("w1");
+  expect(vault.status().state).toBe("closed");
+  expect(errors).toMatchObject([{ message: "Stopping an agent took more than 0.02 s" }]);
+});
+
 test("a folder that opened halfway is closed again, and opens the next time", async () => {
   const { folder, dataDir } = setup();
   const opened: Vault[] = [];

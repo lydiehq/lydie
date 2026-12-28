@@ -173,6 +173,118 @@ describe("collab provider", () => {
     expect(copy.getText("body").toJSON()).toBe("last words");
   });
 
+  // A device whose disk takes nothing while `isFull`.
+  function fullDisk() {
+    const persistence = createMemoryYjsPersistence();
+    const disk = { isFull: true, refused: 0 };
+    const orFull =
+      <A extends unknown[]>(write: (...args: A) => Promise<void>) =>
+      async (...args: A) => {
+        if (disk.isFull) {
+          disk.refused++;
+          throw new Error("database or disk is full");
+        }
+        await write(...args);
+      };
+    const full: YjsPersistence = {
+      ...persistence,
+      append: orFull(persistence.append),
+      replace: orFull(persistence.replace),
+      setDirty: orFull(persistence.setDirty),
+    };
+    const stored = async (docId: string) => {
+      const copy = new Y.Doc();
+      for (const update of await persistence.load(docId)) Y.applyUpdate(copy, update);
+      return copy.getText("body").toJSON();
+    };
+    return { persistence, full, disk, stored };
+  }
+
+  // simulation/found/text-lost-when-the-last-write-fails.json
+  test("text whose last write failed as its page closed is stored once the disk takes it", async () => {
+    const { persistence, full, disk, stored } = fullDisk();
+    const collab = createCollab({ token: () => new Promise(() => {}), persistence: full });
+    cleanups.push(() => collab.close());
+    const doc = collab.open("doc-full");
+    await doc.loaded;
+    doc.ydoc.getText("body").insert(0, "typed last");
+    doc.release();
+    await waitFor(() => disk.refused >= 3, { what: "the write to be tried again" });
+    disk.isFull = false;
+    await waitFor(async () => (await stored("doc-full")) === "typed last");
+    expect(await persistence.dirty()).toEqual(["doc-full"]);
+    await waitFor(() => !("doc-full" in collab.status.get().documents));
+  });
+
+  // simulation/found/text-lost-when-the-disk-is-full-at-quit.json
+  test("closing everything waits for a full disk to take the text", async () => {
+    const { persistence, full, disk, stored } = fullDisk();
+    const collab = createCollab({ token: () => new Promise(() => {}), persistence: full });
+    const doc = collab.open("doc-quit");
+    await doc.loaded;
+    doc.ydoc.getText("body").insert(0, "typed last");
+    const closed = collab.close();
+    await waitFor(() => disk.refused >= 3, { what: "the write to be tried again" });
+    disk.isFull = false;
+    await closed;
+    expect(await stored("doc-quit")).toBe("typed last");
+    expect(await persistence.dirty()).toEqual(["doc-quit"]);
+  });
+
+  test("a page opened again while its text could not be stored has the text, and stores it", async () => {
+    const { persistence, full, disk, stored } = fullDisk();
+    const collab = createCollab({ token: () => new Promise(() => {}), persistence: full });
+    cleanups.push(() => collab.close());
+    const first = collab.open("doc-back");
+    await first.loaded;
+    first.ydoc.getText("body").insert(0, "typed");
+    first.release();
+    await waitFor(() => disk.refused >= 2);
+    const again = collab.open("doc-back");
+    await again.loaded;
+    expect(text(again)).toBe("typed");
+    again.ydoc.getText("body").insert(5, " more");
+    disk.isFull = false;
+    await waitFor(async () => (await stored("doc-back")) === "typed more");
+    expect(await persistence.dirty()).toEqual(["doc-back"]);
+  });
+
+  // simulation/found/sent-text-stays-marked-unsent.json
+  test("text the server took is not left marked unsent by one failed write", async () => {
+    const s = await server();
+    const persistence = createMemoryYjsPersistence();
+    let failures = 1;
+    const collab = client(s, "ada", {
+      ...persistence,
+      setDirty: async (docId, dirty) => {
+        if (!dirty && failures-- > 0) throw new Error("database is locked");
+        await persistence.setDirty(docId, dirty);
+      },
+    });
+    const doc = collab.open("doc-mark");
+    await doc.whenSynced();
+    doc.ydoc.getText("body").insert(0, "typed");
+    await waitFor(() => failures <= 0);
+    await waitFor(async () => (await persistence.dirty()).length === 0);
+    expect(doc.state.get().unsent).toBe(false);
+  });
+
+  test("a write that failed is tried again by itself while the page is open", async () => {
+    const { full, disk, stored } = fullDisk();
+    const collab = createCollab({
+      token: () => new Promise(() => {}),
+      persistence: full,
+      flushMs: 10,
+    });
+    cleanups.push(() => collab.close());
+    const doc = collab.open("doc-open");
+    await doc.loaded;
+    doc.ydoc.getText("body").insert(0, "typed once");
+    await waitFor(() => disk.refused >= 3);
+    disk.isFull = false;
+    await waitFor(async () => (await stored("doc-open")) === "typed once");
+  });
+
   test("a write that fails as access ends does not bring the copy back", async () => {
     const s = await server();
     const persistence = createMemoryYjsPersistence();

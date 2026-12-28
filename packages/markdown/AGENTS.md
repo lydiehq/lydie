@@ -30,6 +30,12 @@ hostedSchema: Schema                             // only from `@lydie/markdown/h
                                                  // schema.test.ts fails when the two differ in anything
 parse(source): ParseResult                       // { source, doc, properties, frontmatter, body: Span, eol, fallbacks };
                                                  // shared with later parses of the same text: never mutate it
+parseInPieces(source, pause): Promise<ParseResult>   // `parse` that awaits `pause` between pieces of
+                                                 // about 10 ms without a JIT; `parse` and `extract` of
+                                                 // the text after it find the result. Every long text
+                                                 // is parsed in pieces (`parsePieces`): micromark takes
+                                                 // quadratic time. Not one with link or footnote
+                                                 // definitions, nor what follows a line opening `%%`
 serialize(doc, properties?, { eol? }): string    // canonical Markdown for a new file
 save({ original: ParseResult | string, doc, properties? }): { source, verified, parse }
                                                  // parse: of `source`, the next save's original

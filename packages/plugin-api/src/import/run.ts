@@ -398,7 +398,9 @@ export async function runImport(
   const byDatabase = new Map<string, ImportPage[]>();
   for (const row of rows) {
     if (!row.parentId || !added.has(row.parentId)) continue;
-    byDatabase.set(row.parentId, [...(byDatabase.get(row.parentId) ?? []), row]);
+    const list = byDatabase.get(row.parentId);
+    if (list) list.push(row);
+    else byDatabase.set(row.parentId, [row]);
   }
   for (const [databaseId, list] of byDatabase) {
     const properties = added.get(databaseId)!;

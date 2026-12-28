@@ -50,25 +50,27 @@ leaves other people's renames alone; the app closes and leaves no timers; no unh
 
 ## Found so far
 
-Each fails when played (`expect` is the kind of failure). None is fixed.
+Fixed, each with a test in `src` that names its plan. Played again, none fails:
 
-- `error-stays-after-a-lost-checkpoint-request`: PowerSync's request for a write checkpoint fails once. The
-  retry succeeds but never clears `uploadError`, so the status is "error" with nothing left to send.
-  Smallest fix: `syncStateOf` and `errorOf` in the store do not go by `uploadError`; the engine keeps its own.
-- `text-of-a-closed-page-waits-for-a-restart`: text typed in a page closed before it was sent goes up only
-  when the page is opened again or the app starts, as `pushPending` runs only in `start`. Smallest fix: run it
-  each time sync catches up, one at a time.
-- `text-lost-when-the-last-write-fails`, `text-lost-when-the-disk-is-full-at-quit`: the write made as a page
-  closes fails, and `letGo` in `collab.ts` drops the document all the same. Smallest fix: write again
-  before letting go while `entry.behind`.
-- `undo-takes-back-a-later-rename`: undoing a rename puts the old title over one another person gave since.
-  The cause was not traced.
-- `offline-after-a-server-restart`: one device still says "offline" 15 minutes after a 20 s restart. Not
-  traced; it may be the simulated server's fault.
+- `text-lost-when-the-last-write-fails`, `text-lost-when-the-disk-is-full-at-quit`: a page that closed as
+  its last write failed was dropped with the text. It now stays until the write succeeds.
+- `text-of-a-closed-page-waits-for-a-restart`: `pushPending` ran only at start.
+- `error-stays-after-a-lost-checkpoint-request`: PowerSync keeps `uploadError` after it recovered. The engine
+  now takes a sync that completes later as the end of it. (`syncStateOf` in the store still goes by it.)
+- `offline-after-a-server-restart`: this simulation's own doing. All devices must be "synced" at one moment;
+  the error above kept one from it until, 15 minutes on, another was between two download streams.
+- `a-file-is-never-sent`: the engine went by operations plus files, so an operation sent as a file was added
+  looked like no change.
+- `sent-text-stays-marked-unsent`: the write that clears the mark failed once.
+
+Not fixed:
+
+- `undo-takes-back-a-later-rename`: the undo stack holds a plain `doc.rename` to the old title and runs it
+  whatever the title is by then. The journal's `undoSession` does check. The smallest fix is in
+  `@lydie/runtime`: the step keeps the title it left, and an undo that finds another one is a conflict.
 
 ## What remains
 
-- Trace the last two above.
 - Declare what it uses: `better-sqlite3` (and its types, the one type error here), `@lydie/runtime`,
   `@powersync/shared-internals` and ProseMirror are found only because other packages install them.
 - Prove the checks: the three known bugs with their fixes taken out (a failed local write, a page reopened
