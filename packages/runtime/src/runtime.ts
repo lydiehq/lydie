@@ -68,6 +68,7 @@ import {
   foundBy,
   isUndone,
   knowTidied,
+  rememberAuthors,
   tidying,
   UNDO_KEY,
   withLeft,
@@ -296,6 +297,8 @@ type Frame = {
   automations: AutomationState;
   written: Written;
   tidies: boolean;
+  // Something was undone in it.
+  undoes: boolean;
 };
 
 // Automations set off during a transaction (database/automations.ts). Each top-level operation
@@ -448,6 +451,7 @@ export function createRuntime<R extends Registry = Operations>(
     }
     if (!step) checkScopes(op, frame.scopes);
     const input = parseInput(op, rawInput);
+    if (applyOptions.undo) frame.undoes = true;
     if (frame.replay) await checkFound(frame.tx, id, rawInput, input);
     const found =
       applyOptions.undo && !op.composite
@@ -737,6 +741,7 @@ export function createRuntime<R extends Registry = Operations>(
       automations: { queue: [], current: null, draining: false, done: new Set() },
       written: { docs: new Map(), bodies: new Map() },
       tidies: options?.tidies ?? false,
+      undoes: false,
     };
     frame.tx = frameTx(tx, frame);
     knowTidied(frame.tx, tidied);
@@ -802,10 +807,10 @@ export function createRuntime<R extends Registry = Operations>(
         prepared.push(await prepareBefore(op, s.input, config.scopes ?? "*"));
       }
       const { frame } = await inTransaction({ scope }, async (f) => {
-        await checkTaken(f.tx, step.inverse, actorRef(f.actor));
         const seen = await checkValues(f.tx, step.inverse);
         for (const [i, s] of step.inverse.entries()) {
           await checkRest(f.tx, step.inverse, i, seen);
+          await checkTaken(f.tx, step.inverse, s, actorRef(f.actor));
           await apply(f, s.op, s.input, { rewrite: s.rewrite, undo: true, prepared: prepared[i] });
         }
         await f.tx.history?.markUndone(step.entryIds, f.now);
@@ -962,6 +967,7 @@ function frameTx(tx: DbTx, frame: Frame): DbTx {
       updateProperty: (id, patch) => (forget(), store.updateProperty(id, patch)),
     };
   }
+  rememberAuthors(wrapped, () => frame.undoes);
   return wrapped;
 }
 

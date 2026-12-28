@@ -254,22 +254,86 @@ const recorded = (steps: Steps) =>
     }),
   );
 
-// Refuses an undo that would take away, or bring back, what someone else wrote to since. For all its
-// steps before the first one runs: each marks what it changes as the undoer's.
-export async function checkTaken(tx: DbTx, steps: Steps, actor: string): Promise<void> {
-  // Where the steps before it put pages: those are no longer inside by then.
-  const moved = new Map<string, string | null>();
-  for (const { step, value, by } of recorded(steps)) {
-    if (step.op === "doc.move") {
-      const { id, parentId } = step.input as { id: string; parentId: string | null };
-      moved.set(id, parentId);
-    }
-    if (!(step.op in TAKEN)) continue;
-    const others = await ofOthers(tx, step.op, step.input, [by, actor], moved);
-    // What was there already counts only as far as it can be told: for one's own change.
-    const same = value !== null && (actor !== by || value === hash(others));
-    if (others.length > 0 && !same) throw newer(step.op);
+// Refuses the step of an undo that would take away, or bring back, what someone else wrote to since.
+// Right before it runs: what is inside a page by then is what goes with it.
+export async function checkTaken(
+  tx: DbTx,
+  steps: Steps,
+  step: InverseStep,
+  actor: string,
+): Promise<void> {
+  if (!(step.op in TAKEN)) return;
+  const left = recorded(steps).find((known) => known.step === step);
+  if (!left) return;
+  const { value, by } = left;
+  const others = await ofOthers(tx, step.op, step.input, [by, actor], authorsIn.get(tx));
+  // What was there already counts only as far as it can be told: for one's own change.
+  const same = value !== null && (actor !== by || value === hash(others));
+  if (others.length > 0 && !same) throw newer(step.op);
+}
+
+// Who wrote a row before this undo did: each of its steps marks what it changes as the undoer's.
+type Table = "documents" | "databases" | "properties" | "views" | "attachments" | "threads";
+type Authors = Map<string, Pick<Part, "updatedBy" | "updatedAt">>;
+const authorsIn = new WeakMap<DbTx, Authors>();
+
+export function rememberAuthors(tx: DbTx, isUndoing: () => boolean): void {
+  const authors: Authors = new Map();
+  authorsIn.set(tx, authors);
+  const { docs, databases, attachments, threads } = tx;
+  async function remember(
+    table: Table,
+    ids: readonly string[],
+    read: (ids: readonly string[]) => Promise<readonly (Part | null)[]>,
+  ) {
+    const unknown = isUndoing() ? ids.filter((id) => !authors.has(`${table} ${id}`)) : [];
+    if (unknown.length === 0) return;
+    for (const row of await read(unknown)) if (row) authors.set(`${table} ${row.id}`, row);
   }
+  tx.docs = {
+    ...docs,
+    async update(id, patch) {
+      await remember("documents", [id], docs.getMany);
+      return docs.update(id, patch);
+    },
+    async updateMany(updates) {
+      const ids = updates.map(({ id }) => id);
+      await remember("documents", ids, docs.getMany);
+      return docs.updateMany(updates);
+    },
+  };
+  if (databases)
+    tx.databases = {
+      ...databases,
+      async update(id, patch) {
+        await remember("databases", [id], async () => [await databases.get(id)]);
+        return databases.update(id, patch);
+      },
+      async updateProperty(id, patch) {
+        await remember("properties", [id], async () => [await databases.property(id)]);
+        return databases.updateProperty(id, patch);
+      },
+      async updateView(id, patch) {
+        await remember("views", [id], async () => [await databases.view(id)]);
+        return databases.updateView(id, patch);
+      },
+    };
+  if (attachments)
+    tx.attachments = {
+      ...attachments,
+      async update(id, patch) {
+        await remember("attachments", [id], async () => [await attachments.get(id)]);
+        return attachments.update(id, patch);
+      },
+    };
+  if (threads)
+    tx.threads = {
+      ...threads,
+      async update(id, patch) {
+        await remember("threads", [id], async () => [await threads.get(id)]);
+        return threads.update(id, patch);
+      },
+    };
 }
 
 // Refuses an undo that would overwrite another value than its change left. Pages also before the first
@@ -379,62 +443,60 @@ const TAKEN: Record<string, boolean> = {
   "thread.restore": true,
 };
 
-function stillInside<T extends { id: string; parentId: string | null }>(
-  rootId: string,
-  pages: readonly T[],
-  moved: ReadonlyMap<string, string | null>,
-): readonly T[] {
-  if (moved.size === 0) return pages;
-  const parents = new Map(pages.map(({ id, parentId }) => [id, parentId]));
-  for (const [id, parentId] of moved) if (parents.has(id)) parents.set(id, parentId);
-  return pages.filter(({ id }) => {
-    let at: string | null | undefined = id;
-    for (let i = 0; at && at !== rootId && i <= pages.length; i++) at = parents.get(at);
-    return at === rootId;
-  });
-}
-
 type Part = { id: string; updatedBy?: string | null; updatedAt: string; deletedAt: string | null };
 
 async function partsOf(
   tx: DbRead,
   op: string,
   id: string,
-  moved: ReadonlyMap<string, string | null>,
+  authors: Authors | undefined,
 ): Promise<(Part | null | undefined)[]> {
   const store = tx.databases;
+  const written = (table: Table, rows: readonly (Part | null | undefined)[] = []) =>
+    rows.map((row) => {
+      const author = row && authors?.get(`${table} ${row.id}`);
+      if (!author) return row;
+      return { ...row, updatedBy: author.updatedBy, updatedAt: author.updatedAt };
+    });
   const databaseParts = async () => {
     const database = await store?.get(id);
     if (!store || !database || database.deletedAt) return [];
-    return [database, ...(await store.properties(id)), ...(await store.views(id))];
+    return [
+      ...written("databases", [database]),
+      ...written("properties", await store.properties(id)),
+      ...written("views", await store.views(id)),
+    ];
   };
   switch (op) {
     case "doc.delete": {
       const doc = await tx.docs.get(id);
       if (!doc || doc.deletedAt) return [];
-      const pages = stillInside(id, await tx.docs.descendants(id), moved);
-      return [doc, ...pages, ...((await tx.threads?.list(id)) ?? []), ...(await databaseParts())];
+      return [
+        ...written("documents", [doc, ...(await tx.docs.descendants(id))]),
+        ...written("threads", await tx.threads?.list(id)),
+        ...(await databaseParts()),
+      ];
     }
     case "doc.restore":
-      return [await tx.docs.get(id)];
+      return written("documents", [await tx.docs.get(id)]);
     case "database.delete":
       return databaseParts();
     case "database.restore":
-      return [await store?.get(id)];
+      return written("databases", [await store?.get(id)]);
     case "database.deleteProperty":
     case "database.restoreProperty":
-      return [await store?.property(id)];
+      return written("properties", [await store?.property(id)]);
     case "database.deleteView":
     case "database.restoreView":
-      return [await store?.view(id)];
+      return written("views", [await store?.view(id)]);
     case "attachment.delete":
     case "attachment.restore":
-      return [await tx.attachments?.get(id)];
+      return written("attachments", [await tx.attachments?.get(id)]);
     default: {
       const thread = await tx.threads?.get(id);
-      if (!thread || op === "thread.restore") return [thread];
+      if (!thread || op === "thread.restore") return written("threads", [thread]);
       const all = await tx.threads!.list(thread.documentId);
-      return [thread, ...all.filter((t) => t.parentId === id)];
+      return written("threads", [thread, ...all.filter((t) => t.parentId === id)]);
     }
   }
 }
@@ -451,9 +513,9 @@ async function ofOthers(
   op: string,
   input: unknown,
   own: readonly string[],
-  moved: ReadonlyMap<string, string | null> = new Map(),
+  authors?: Authors,
 ): Promise<string[]> {
-  const parts = await partsOf(tx, op, (input as { id: string }).id, moved);
+  const parts = await partsOf(tx, op, (input as { id: string }).id, authors);
   return parts
     .flatMap((part) =>
       part &&

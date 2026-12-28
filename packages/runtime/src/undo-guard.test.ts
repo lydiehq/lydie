@@ -32,6 +32,19 @@ test("letters typed as one step are not undone over a rename that came between t
   expect(ports.state.docs.get(id)?.title).toBe("Mi");
 });
 
+test("a page someone else wrote in stays, also when an earlier step of the undo writes it", async () => {
+  const { ports, runtime } = workspace();
+  const { id } = await runtime.transaction("Make a page", async (ops) => {
+    const page = await ops.doc.create({ workspaceId: "ws1", title: "First" });
+    return ops.doc.rename({ id: page.id, title: "Second" });
+  });
+  await runtime.as(ben, "*", later).doc.setProperties({ id, set: { Status: "Done" } });
+  expect(await failure(runtime.history.undo())).toBe(
+    'Cannot undo "Make a page": it was changed again since',
+  );
+  expect(ports.state.docs.get(id)).toMatchObject({ title: "Second", deletedAt: null });
+});
+
 test("a server refuses an undo made without knowing of a newer title, and takes it from an older app", async () => {
   const client = workspace();
   const server = workspace();
