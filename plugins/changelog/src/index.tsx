@@ -1,8 +1,9 @@
 import { definePlugin } from "@lydie/plugin-api";
-import { QuestionRegular } from "@lydie/plugin-api/ui";
+import { QuestionRegular, Refresh2Regular } from "@lydie/plugin-api/ui";
 
 import { ChangelogButton } from "./ChangelogButton.tsx";
 import { ChangelogView } from "./ChangelogView.tsx";
+import { runUpdateCommand, UPDATE_COMMAND_TITLE, updateCommandTitle } from "./update-command.ts";
 import { createOfferStore } from "./update-offer.ts";
 import type { OfferStore } from "./update-offer.ts";
 import { updateButton } from "./UpdateButton.tsx";
@@ -23,6 +24,21 @@ export const changelogPlugin = definePlugin({
         align: "left",
         order: -5,
         component: updateButton(offers),
+      });
+      ctx.commands.register({
+        id: "changelog.update",
+        title: UPDATE_COMMAND_TITLE,
+        paletteTitle: () => updateCommandTitle(updater.state()),
+        keywords: ["update", "upgrade", "version", "install", "restart"],
+        icon: <Refresh2Regular />,
+        group: "General",
+        bindable: false,
+        run: ({ app }) =>
+          runUpdateCommand({
+            updater,
+            notify: (toast) => app.notify(toast),
+            openUrl: (url) => void window.open(url, "_blank", "noopener,noreferrer"),
+          }),
       });
     }
     for (const path of ["/changelog", "/changelog/:id"]) {
