@@ -701,6 +701,8 @@ function DocEditor({
   const [saver] = useState(() => new BodySaver());
   const file = useFileSession(id, editorRef, () => saver.unsaved, !binding);
   const [dismissedConflict, setDismissedConflict] = useState<string | null>(null);
+  // The shared document that can only be read here, for something in it the editor cannot show.
+  const [unfit, setUnfit] = useState<unknown>(null);
 
   const write = (): Promise<void> | null => {
     if (binding) return null;
@@ -926,6 +928,12 @@ function DocEditor({
           {binding?.readOnly && (
             <StatusBanner kind="info">You can view this page but not edit it.</StatusBanner>
           )}
+          {binding && !binding.readOnly && unfit === binding.session.ydoc && (
+            <StatusBanner kind="info">
+              This page has something this version of Lydie cannot show. You can read the rest here,
+              but not edit it, so that nothing is lost.
+            </StatusBanner>
+          )}
           {file.conflict && file.conflict.at !== dismissedConflict && (
             <ConflictBanner
               docId={id}
@@ -984,6 +992,8 @@ function DocEditor({
                           awareness: binding.session.awareness,
                           readOnly: binding.readOnly,
                           user: binding.session.user,
+                          onFit: (fit) =>
+                            setUnfit(fit.fits || fit.reason === null ? null : binding.session.ydoc),
                         }
                       : undefined
                   }
