@@ -7,7 +7,7 @@ import type { AnyExtension, CommandProps, Editor } from "@tiptap/core";
 import type { Node as ProseMirrorNode, Schema } from "@tiptap/pm/model";
 import { NodeSelection, Plugin, PluginKey } from "@tiptap/pm/state";
 import type { EditorState } from "@tiptap/pm/state";
-import { CellSelection } from "@tiptap/pm/tables";
+import { CellSelection, nextCell } from "@tiptap/pm/tables";
 import type { EditorView } from "@tiptap/pm/view";
 
 import { blockNode, BlockSelection } from "./block-selection";
@@ -309,8 +309,17 @@ export const PlumeNotionKeys = plumeKeys("plumeNotionKeys", 110, (mac) => [
 // Tab on a selected table (all its cells) is the preset's, ahead of the table's own Tab, which
 // would add a row: it goes into the first cell. Return with cells selected is Plume's too, which this
 // preset, whose tables are objects, does not bind.
+const SHIFT_ARROWS: Record<string, [axis: "horiz" | "vert", direction: 1 | -1]> = {
+  "Shift-ArrowUp": ["vert", -1],
+  "Shift-ArrowDown": ["vert", 1],
+  "Shift-ArrowLeft": ["horiz", -1],
+  "Shift-ArrowRight": ["horiz", 1],
+};
+
 export const PlumeTableTab = Extension.create({
   name: "plumeTableTab",
+  // Before PlumeSimpleKeys, which has Shift-Return for text.
+  priority: 105,
 
   addProseMirrorPlugins() {
     const mac = isMacOS();
@@ -321,7 +330,11 @@ export const PlumeTableTab = Extension.create({
           handleKeyDown(view, event) {
             const { state } = view;
             const name = keyNames(event, mac)[0];
-            if (name === "Enter") return enterCells(state, view.dispatch);
+            if (name === "Enter" || name === "Shift-Enter") return enterCells(state, view.dispatch);
+            // At the table's edge its own key declines, and prosemirror-view moves the caret out.
+            const grows = SHIFT_ARROWS[name ?? ""];
+            if (grows && state.selection instanceof CellSelection)
+              return nextCell(state.selection.$headCell, ...grows) === null;
             return name === "Tab" && wholeTable(state.selection) && plumeHandles(view, event);
           },
         },

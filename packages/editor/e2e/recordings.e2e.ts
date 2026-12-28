@@ -48,10 +48,11 @@ type JSONSelection = { type: string; anchor: number; head?: number };
 
 // Whether the web's selected cells are all of the table that is selected as a block.
 function allOfTable(web: Outcome, { anchor, head = anchor }: JSONSelection, block: number) {
+  const [first, last] = [Math.min(anchor, head), Math.max(anchor, head)];
   const doc = getLydieSchema().nodeFromJSON(web.doc);
   const table = doc.nodeAt(block);
   if (table?.type.name !== "table") return false;
-  return anchor === block + 2 && head + doc.nodeAt(head)!.nodeSize + 2 === block + table.nodeSize;
+  return first === block + 2 && last + doc.nodeAt(last)!.nodeSize + 2 === block + table.nodeSize;
 }
 
 // The web selects cells with prosemirror-tables, a whole table as all its cells, and one whole block

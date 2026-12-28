@@ -1516,6 +1516,9 @@
       "key": "Shift-Enter",
       "do": [
         {
+          "do": "enterCells"
+        },
+        {
           "do": "exitCode"
         },
         {

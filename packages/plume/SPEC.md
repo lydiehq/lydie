@@ -430,7 +430,8 @@ Selected cells are a rectangle from an anchor cell to a head cell. A cell's row 
   with the caret in the first cell.
 - **`nextCell`**, **`previousCell`**: select the content of the next or previous cell in reading order. After the last,
   `nextCell` adds a row (each cell of the type above it, but `tableCell` below a header row) and puts the caret in its
-  first cell; before the first, `previousCell` declines. Both decline outside a table.
+  first cell; before the first, `previousCell` declines. With every cell selected, `nextCell` puts the caret at the
+  start of the first cell instead. Both decline outside a table.
 - **`lineBreakInCell`**: in one block of a cell, without `code`, that cannot be split there: the role `lineBreak`'s node
   replaces the selection.
 - **`enterCells`**: needs selected cells. The caret goes to the end of the text of the last of them (in the document),
@@ -442,7 +443,8 @@ Selected cells are a rectangle from an anchor cell to a head cell. A cell's row 
   nearest selection outside the table. Declines otherwise.
 - **`selectCells`** (`direction`): with cells selected, the head moves one cell that way. At a caret at the edge of a
   cell that way (its first or last block; `left` and `right`: also that block's start or end), the cell and its
-  neighbour are selected. Declines at the table's edge.
+  neighbour are selected. With cells selected and none that way, it applies without a change; a caret's cell with no
+  neighbour makes it decline.
 
 ## `rules`
 
@@ -646,6 +648,36 @@ protocol). Besides ProseMirror's `text`, `node` and `all`:
 For engines that follow this one: what changed, newest first, with the recordings (in `conformance/` here and in
 `packages/plume-lydie`) that show it. New ones are marked `+`. The Rust engine has everything up to the
 entry "the phone and the web agree" (34220d92); whoever ports a later one says so here.
+
+**2026-12-28, the keys on selected cells**
+
+To port: `enterCells` first in the chain of Shift-Return too (`withGrid`), `nextCell` with every cell selected, and
+`selectCells` at the table's edge.
+
+- Shift-Return with cells selected does as Return: + "cells selected and Shift-Return: their text stays, the caret at the
+  end of the last of them".
+- Tab with every cell selected goes to the first cell and adds no row: + "cells selected and Tab: every one of them goes
+  to the first cell, some to the one after".
+- A Shift-arrow with cells selected and no cell that way changes nothing, and is `handled: true`, where it was false: +
+  "cells selected and Shift with an arrow, in each direction".
+- Recorded, and no change to the engine: + "cells selected and Shift-Tab: the cell before", + "cells selected and an arrow,
+  in each direction", + "cells selected and Escape selects
+  the table, Mod-a the page", + "cells selected and Delete: some are emptied, with every one the table goes".
+
+**2026-12-28, shared pages**
+
+To port, all three from what the Rust port of `packages/plume-yjs` found; it has them as the JavaScript had. Each is a
+test of `packages/plume-yjs/test/host-suite.ts`.
+
+- A page's first change is written also when it empties the page: only while the fragment has no children is an empty page
+  not written ("everything deleted right after opening is deleted, and undo brings it back", "a page nothing has arrived
+  for writes nothing for an empty view, and takes what comes whole", "half a page that is emptied takes away only the
+  half that was there").
+- The Update a `transact` or `setDecorations` answers in the middle of a dispatch or a batch has no `find`: the one that
+  ends it has ("with a find open, the page may get shorter than where its matches were").
+- A selection whose place in the fragment is past the page's end, in text left out of it, counts as not found; one that is
+  no text selection is then left where the change puts it ("content that spoils the block the selection is in stops
+  editing, and throws nothing").
 
 **2026-12-28, selected cells**
 

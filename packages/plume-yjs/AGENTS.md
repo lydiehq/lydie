@@ -30,6 +30,11 @@ in tests only. Nothing of Lydie's, tests included.
   `onUnsupported` the binding leaves it out of the session and says so, at open and whenever it
   arrives; the session is read-only from that moment (`src/unsupported.ts` finds what conversion
   passes over in silence: attributes). `collaborate` without it behaves as the web does.
+- **An empty or half-loaded copy never writes over shared content.** An empty page is written unless the fragment
+  has no children: then nothing has arrived, and the empty line on screen is the schema's own. With children, the
+  page showed them, so an empty one is the person's doing and is written as the deletion it is. Yjs keeps the
+  rest: a deletion names the items this replica has, so what has not arrived yet cannot be deleted by it.
+  y-prosemirror, and so the web editor, never writes a first change that empties a page (`ySyncPlugin`).
 - The host (`src/host.ts`) runs in a bare JavaScriptCore: nothing it reaches may need a global
   beyond "Required globals", a timer included. `bun run smoke:jsc` is the check.
 - `src/globals.ts` is imported before anything that imports yjs, as a side-effect import (the
@@ -102,6 +107,16 @@ The second drives the host through JSON as an embedder does (`test/exchange.ts`)
 - `bun run bench`: opening 5,000 paragraphs and a keystroke there, beside the plain host.
 - Random edits leave undo out: Yjs's `UndoManager` (`redoItem`) can bring text back between
   neighbours in the wrong order, and replicas then place it differently. The web has it too.
+
+## Known, not decided
+
+- **A page that did not fit the schema for a moment stays read-only until it is opened again.** Changing a block's kind is
+  a deletion and an insertion in Yjs. When the insertion builds on someone's update that has not come yet, only the
+  deletion takes effect, and a cell, column or item is empty until the rest is here (`gap` is true meanwhile). Among
+  26,892 made-up rooms of real actions, each person's updates in order, 124 ended read-only, and 117 of those pages were
+  fine once everything had arrived. Mostly: one person turns a line into something else while another types in it.
+  Not to judge a page during a `gap`, and to lift the read-only state when it fits again, would lose nothing.
+  Deleting what does not fit, as y-prosemirror does, would lose text that is only late.
 
 ## Left out on purpose
 

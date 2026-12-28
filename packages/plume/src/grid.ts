@@ -417,8 +417,15 @@ function cellType(state: EditorState, row: PMNode | null): NodeType | undefined 
   );
 }
 
-// TipTap's Tab in a table: the next cell, or a new row from the last one.
+// TipTap's Tab in a table: the next cell, or a new row from the last one. With every cell selected, the
+// first.
 export const tabInTable: Command = (state, dispatch) => {
+  const { selection } = state;
+  if (selection instanceof CellSelection && selection.isWholeTable()) {
+    const first = state.doc.resolve(selection.$anchorCell.start(-1));
+    dispatch?.(state.tr.setSelection(Selection.near(first)).scrollIntoView());
+    return true;
+  }
   if (goToCell(1)(state, dispatch)) return true;
   const $cell = selectionCell(state);
   if (!$cell) return false;
@@ -513,7 +520,8 @@ export const arrowInTable =
     return true;
   };
 
-// Shift with an arrow at a cell's edge selects cells, and grows the selection by a cell.
+// Shift with an arrow at a cell's edge selects cells, and grows the selection by a cell. With nowhere to
+// grow it stays, and the key is taken: a view left to itself would move its caret out of the table.
 export const shiftArrowInTable =
   (axis: "horiz" | "vert", dir: -1 | 1): Command =>
   (state, dispatch) => {
@@ -526,7 +534,7 @@ export const shiftArrowInTable =
       cells = new CellSelection($cell);
     }
     const $head = nextCell(cells.$headCell, axis, dir);
-    if (!$head) return false;
+    if (!$head) return selection instanceof CellSelection;
     dispatch?.(state.tr.setSelection(new CellSelection(cells.$anchorCell, $head)));
     return true;
   };

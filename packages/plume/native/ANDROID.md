@@ -356,7 +356,7 @@ key goes to the engine, and typed text as an `edit` with `applied: false`.
   without asking, so it is stopped before its text is in: iOS refuses `setMarkedText`. On Android do not pass the call on, answer
   `true`, and `restartInput`, or the keyboard keeps a word that is nowhere.
 - **Cells**: a letter replaces the text of all of them and lands in the head cell. Backspace clears them, or removes the table when
-  all are selected. Return only puts the caret at the end of the last one's text.
+  all are selected. Return and Shift-Return only put the caret at the end of the last one's text.
 - Hide the caret with `setCursorVisible(false)`; the selection highlight has to go too, and the handles **[unverified]**: a range as long
   as the blocks brings them up. Holding a bare caret in the view, and the blocks only in the adapter, may be simpler here.
 

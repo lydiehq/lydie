@@ -381,14 +381,12 @@ export class YBinding {
 
   // y-prosemirror's sync plugin view update and `_prosemirrorChanged`, for one transaction.
   private write(tr: Transaction, state: EditorState) {
-    const empty = state.doc.type.createAndFill();
-    // The schema's placeholder document is not written before shared content arrives.
-    if (
-      !this.initialContentChanged &&
-      empty &&
-      state.doc.content.findDiffStart(empty.content) === null
-    ) {
-      return;
+    // The schema's placeholder document is not written before shared content arrives. Once there is
+    // some, this page showed it, and an empty one is what the person made of it: y-prosemirror
+    // skips that too, and the page is back the next time.
+    if (!this.initialContentChanged && this.type.length === 0) {
+      const empty = state.doc.type.createAndFill();
+      if (empty && state.doc.content.findDiffStart(empty.content) === null) return;
     }
     this.initialContentChanged = true;
     const addToHistory = tr.getMeta("addToHistory") !== false;

@@ -89,12 +89,23 @@ export function restoreSelection(
   binding: Positions,
   oldDoc?: PMNode,
 ) {
+  // Text the schema has no place for is in the fragment and not in the page: a position in it may
+  // be past the page's end.
+  const { size } = tr.doc.content;
+  const isPast = (at: number | null) => at !== null && at > size;
   if (!rel || rel.type !== "text" || rel.anchor === null || rel.head === null) {
+    const ends = rel && rel.type !== "all" ? [rel.anchor, rel.head] : [];
+    // Then the selection stays where the change itself left it.
+    if (ends.some((end) => end !== null && isPast(toAbsolute(binding, tr.doc, end)))) return;
     restoreRelativeSelection(tr, rel, binding, oldDoc);
     return;
   }
-  let anchor = toAbsolute(binding, tr.doc, rel.anchor);
-  let head = toAbsolute(binding, tr.doc, rel.head);
+  const inPage = (position: Y.RelativePosition) => {
+    const at = toAbsolute(binding, tr.doc, position);
+    return isPast(at) ? null : at;
+  };
+  let anchor = inPage(rel.anchor);
+  let head = inPage(rel.head);
   if (oldDoc) {
     anchor = recover(tr.doc, oldDoc, rel.absAnchor, anchor);
     head = recover(tr.doc, oldDoc, rel.absHead, head);

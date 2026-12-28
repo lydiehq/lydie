@@ -149,6 +149,84 @@ export function hostSuite({ schema, grid, parse, docs, edited }: Setup) {
       expect(engine.host.changes(engine.id)).toBe("null");
     });
 
+    test("everything deleted right after opening is deleted, and undo brings it back", () => {
+      for (const text of ["only line\n", "one\n\ntwo\n", "# title\n\n- item\n"]) {
+        const app = markdown(text);
+        const before = content(app);
+        const engine = open(app);
+        engine.view.send({ type: "command", name: "selectAll" });
+        engine.view.send({ type: "delete", direction: "backward", unit: "character" });
+        expect(texts(engine).join("")).toBe("");
+        expect(engine.last.yjs.length, text).toBeGreaterThan(0);
+        expect(engine.differences(), text).toBeNull();
+        // As the next person to open it finds it.
+        expect(texts(open(app)).join("")).toBe("");
+        engine.view.send({ type: "command", name: "undo" });
+        expect(engine.differences(), text).toBeNull();
+        // An app's preset may have added an empty last line.
+        const filled = (embedder: Embedder) => texts(embedder).filter(Boolean);
+        expect(filled(open(app)), text).toEqual(filled(open(page(parse(text).doc))));
+        expect((content(app) as unknown[]).length).toBeGreaterThanOrEqual(
+          (before as unknown[]).length,
+        );
+      }
+    });
+
+    test("a page nothing has arrived for writes nothing for an empty view, and takes what comes whole", () => {
+      const app = new Y.Doc();
+      const engine = open(app);
+      // What a person does on an empty page without writing on it.
+      for (const key of ["Backspace", "Delete", "Mod-a", "Backspace", "ArrowDown", "Mod-z"])
+        engine.view.send({ type: "key", key });
+      engine.view.send({ type: "command", name: "selectAll" });
+      engine.view.send({ type: "delete", direction: "backward", unit: "character" });
+      expect(engine.sent).toEqual([]);
+      const server = markdown("First\n\nSecond\n");
+      const arrived = content(server);
+      Y.applyUpdate(app, Y.encodeStateAsUpdate(server));
+      expect(texts(engine).filter(Boolean)).toEqual(["First", "Second"]);
+      expect(content(app)).toEqual(arrived);
+      expect(engine.sent).toEqual([]);
+    });
+
+    test("half a page that is emptied takes away only the half that was there", () => {
+      const server = new Y.Doc();
+      const updates: Uint8Array[] = [];
+      server.on("update", (update: Uint8Array) => updates.push(update));
+      const fragment = server.getXmlFragment("default");
+      for (const words of ["First", "Second"]) {
+        const line = new Y.XmlElement("paragraph");
+        server.transact(() => {
+          fragment.insert(fragment.length, [line]);
+          line.insert(0, [new Y.XmlText(words)]);
+        });
+      }
+      const app = new Y.Doc();
+      Y.applyUpdate(app, updates[0]!);
+      const engine = open(app);
+      engine.view.send({ type: "command", name: "selectAll" });
+      engine.view.send({ type: "delete", direction: "backward", unit: "character" });
+      expect(texts(engine).join("")).toBe("");
+      Y.applyUpdate(app, updates[1]!);
+      expect(texts(engine).filter(Boolean)).toEqual(["Second"]);
+      expect(engine.differences()).toBeNull();
+    });
+
+    test("with a find open, the page may get shorter than where its matches were", () => {
+      const app = markdown("one\n\ntwo\n\nthree x\n");
+      const engine = open(app);
+      const last = "three x";
+      caretIn(engine, last, last.length);
+      engine.view.type("x");
+      engine.receive(engine.host.find(engine.id, JSON.stringify({ query: "x" })));
+      engine.view.send({ type: "command", name: "undo" });
+      expect(engine.view.last!.find!.count).toBe(1);
+      app.getXmlFragment("default").delete(1, app.getXmlFragment("default").length - 1);
+      expect(engine.view.last!.find).toMatchObject({ query: "x", count: 0, at: null });
+      expect(texts(engine)[0]).toBe("one");
+      expect(engine.differences()).toBeNull();
+    });
+
     test("a state in either update format, another fragment, and a page of the plain host beside it", () => {
       const host = createCollabHost({ schema, preset: grid });
       const doc = new Y.Doc();
@@ -408,6 +486,87 @@ export function hostSuite({ schema, grid, parse, docs, edited }: Setup) {
         expect(engine.differences()).toBeNull();
       },
     );
+
+    // The caret has nowhere to go but where the page still is.
+    test.each(UNSUPPORTED)(
+      "%s that takes the place of the text the caret is in stops editing, and throws nothing",
+      (_name, make, reason) => {
+        for (const [text, at] of [
+          ["before", 0],
+          ["after", 1],
+        ] as const)
+          for (const whole of [true, false]) {
+            const app = markdown("before\n\nafter\n");
+            const engine = open(app, { focused: true, user: { name: "Lars" } });
+            caretIn(engine, text, 5);
+            const sent = engine.sent.length;
+            const fragment = app.getXmlFragment("default");
+            app.transact(() => {
+              if (whole) fragment.delete(0, fragment.length);
+              else fragment.delete(at, 1);
+              fragment.insert(whole ? 0 : at, [make()]);
+            });
+            const after = content(app);
+            expect(engine.last.editable).toBe(false);
+            expect(engine.last.reason).toMatch(reason);
+            // Nothing may be left to put a caret in.
+            if (engine.view.selection) engine.view.type("x");
+            expect(engine.sent.slice(sent)).toEqual([]);
+            expect(content(app)).toEqual(after);
+            expect(engine.differences()).toBeNull();
+          }
+      },
+    );
+
+    test("content that spoils the block the selection is in stops editing, and throws nothing", () => {
+      const spoil: Record<string, (line: Y.XmlElement) => void> = {
+        "a mark": (line) => (line.get(0) as Y.XmlText).format(0, 2, { zap: {} }),
+        "a node in the text": (line) => (line.get(0) as Y.XmlText).insertEmbed(1, { a: 1 }),
+        "a block in the line": (line) => line.insert(0, [new Y.XmlElement("paragraph")]),
+        "a node in place of the text": (line) => {
+          line.delete(0, line.length);
+          line.insert(0, [new Y.XmlElement("zap")]);
+        },
+      };
+      const pages = ["before\n", "after\n\nbefore\n", "- before\n- b\n", "after\n\n> - before\n"];
+      const ranges = [
+        [0, 0],
+        [3, 3],
+        [6, 6],
+        [1, 5],
+        [0, 6, "blocks"],
+      ] as const;
+      const lineIn = (type: Y.XmlFragment): Y.XmlElement | undefined => {
+        for (const child of type.toArray()) {
+          if (!(child instanceof Y.XmlElement)) continue;
+          if (child.nodeName === "paragraph" && child.toString().includes("before")) return child;
+          const found = lineIn(child);
+          if (found) return found;
+        }
+        return undefined;
+      };
+      for (const [name, change] of Object.entries(spoil))
+        for (const text of pages)
+          for (const [from, to, blocks] of ranges) {
+            const app = markdown(text);
+            const engine = open(app, { focused: true, user: { name: "Lars" } });
+            const block = engine.view.blocks.find((shown) => shown.text === "before")!.key;
+            engine.view.send({
+              type: "select",
+              anchor: { block, offset: from },
+              head: { block, offset: to },
+              ...(blocks ? { blocks: true } : {}),
+            });
+            app.transact(() => change(lineIn(app.getXmlFragment("default"))!));
+            const after = content(app);
+            const where = `${name}, ${JSON.stringify(text)}, ${from} to ${to}`;
+            expect(engine.last.editable, where).toBe(false);
+            expect(engine.last.reason, where).toBeString();
+            engine.view.type("x");
+            expect(content(app), where).toEqual(after);
+            expect(engine.differences(), where).toBeNull();
+          }
+    });
 
     test("an attribute the schema lacks, set on a block that was fine, stops editing too", () => {
       const app = markdown("before\n\nafter\n");

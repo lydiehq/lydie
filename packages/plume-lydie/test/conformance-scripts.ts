@@ -1296,6 +1296,35 @@ const cellsOf = (...rows: string[][]) => ({
   openEnd: 1,
 });
 
+// Blocks: a to i 0 to 8, after 9.
+const NINE = "| a | b | c |\n| --- | --- | --- |\n| d | e | f |\n| g | h | i |\n\nafter\n";
+// The key with every cell selected, both ways, with some, and with the last ones.
+type Place = [block: number, offset: number];
+const ON_CELLS: [Place, Place][] = [
+  [
+    [0, 0],
+    [8, 1],
+  ],
+  [
+    [8, 1],
+    [0, 0],
+  ],
+  [
+    [0, 0],
+    [4, 1],
+  ],
+  [
+    [4, 1],
+    [0, 0],
+  ],
+  [
+    [7, 0],
+    [8, 1],
+  ],
+];
+const onCells = (key: string, ranges = ON_CELLS): Base["steps"] =>
+  ranges.flatMap(([select, to]): Base["steps"] => [{ select, to }, { key }]);
+
 const GRID_KEYS: Base[] = [
   {
     name: "cells pasted into a table with short rows, which get their missing cells",
@@ -1346,6 +1375,44 @@ const GRID_KEYS: Base[] = [
       { key: "Enter" },
       { type: "?" },
     ],
+  },
+  {
+    name: "cells selected and Shift-Return: their text stays, the caret at the end of the last of them",
+    doc: NINE,
+    steps: [...onCells("Shift-Enter"), { type: "!" }],
+  },
+  {
+    name: "cells selected and Tab: every one of them goes to the first cell, some to the one after",
+    doc: NINE,
+    steps: [...onCells("Tab"), ...onCells("Tab", [ON_CELLS[1]!]), { type: "!" }],
+  },
+  {
+    name: "cells selected and Shift-Tab: the cell before",
+    doc: NINE,
+    steps: onCells("Shift-Tab"),
+  },
+  {
+    name: "cells selected and an arrow, in each direction",
+    doc: NINE,
+    steps: ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].flatMap((key) => onCells(key)),
+  },
+  {
+    name: "cells selected and Shift with an arrow, in each direction",
+    doc: NINE,
+    // Every edge is among them: there the selection stays, and the key is taken all the same.
+    steps: ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].flatMap((key) =>
+      onCells(`Shift-${key}`),
+    ),
+  },
+  {
+    name: "cells selected and Escape selects the table, Mod-a the page",
+    doc: NINE,
+    steps: [...onCells("Escape"), ...onCells("Mod-a")],
+  },
+  {
+    name: "cells selected and Delete: some are emptied, with every one the table goes",
+    doc: NINE,
+    steps: [...onCells("Delete", [ON_CELLS[2]!]), ...onCells("Delete", [ON_CELLS[0]!])],
   },
   {
     name: "every cell selected and a letter typed: it takes the place of their text, and undo gives it back",

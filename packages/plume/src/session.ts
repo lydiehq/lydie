@@ -496,14 +496,20 @@ export class Session {
     return this.model.decorationSpecs();
   }
 
+  // Says nothing of a find: its matches follow the document only once the whole change is made.
   private unsent(): Update {
     this.model.update(this.state.doc);
     const format = this.formatWith(this.available.get(this.state, this.config));
-    return { ...this.answer(null, true, format), requests: [] };
+    return { ...this.answer(null, true, format, false), requests: [] };
   }
 
   // An Update without patches.
-  private answer(ack: number | null, handled: boolean, format = this.format()): Update {
+  private answer(
+    ack: number | null,
+    handled: boolean,
+    format = this.format(),
+    find = true,
+  ): Update {
     const unplaced = this.unplaced;
     this.unplaced = [];
     return {
@@ -517,7 +523,7 @@ export class Session {
       format,
       requests: this.requests.splice(0),
       ruled: this.ruledName(),
-      ...this.findStatus(),
+      ...(find ? this.findStatus() : {}),
       ...(unplaced.length ? { unplaced } : {}),
     };
   }
