@@ -264,6 +264,34 @@ export function getDoc(
   };
 }
 
+// The depth bound ends the walk on a parent cycle in bad data.
+const ANCESTORS = `WITH RECURSIVE up(id, parent_id, title, depth) AS (
+    SELECT id, parent_id, title, 0 FROM documents WHERE id = ?
+    UNION ALL
+    SELECT d.id, d.parent_id, d.title, up.depth + 1
+    FROM up JOIN documents d ON d.id = up.parent_id WHERE up.depth < 64
+  )`;
+
+// The pages above a document, from the top down to its parent, trashed ones included. Stops below
+// the first one this device does not have (a page shared without its parents).
+export function ancestors(id: string): StoreQuery<Pick<Document, "id" | "title">> {
+  return {
+    name: "ancestors",
+    sql: `${ANCESTORS}
+          SELECT id, title FROM up GROUP BY id HAVING min(depth) > 0 ORDER BY min(depth) DESC`,
+    parameters: [id],
+    map: (row) => ({ id: String(row.id), title: String(row.title ?? "") }),
+    key: (d) => d.id,
+    tables: ["documents"],
+    // What the rows hold, not a sum of versions: a move swaps the set, and the sums could match.
+    guard: {
+      sql: `${ANCESTORS} SELECT json_group_array(json_array(id, title)) FROM up`,
+      parameters: [id],
+      tables: ["documents"],
+    },
+  };
+}
+
 // Live documents, most recently changed first (title, properties, place or body). Hosted: a
 // collaborative edit does not touch `updated_at` until something else on the row changes.
 // Read from doc_props: its index gives this order without a sort (the id ends every entry of a
@@ -837,6 +865,7 @@ export const queries = {
   listTree,
   children,
   getDoc,
+  ancestors,
   recent,
   pagesWithValue,
   backlinks,

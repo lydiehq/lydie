@@ -157,6 +157,15 @@ for (const [kind, open] of [
       const keep = handle.subscribe(() => {});
       cleanup.push(async () => keep());
       await waitFor(handle, (s) => s.data.length === 1);
+      const under = await backend.ops.doc.create({
+        workspaceId: WS,
+        title: "In A",
+        parentId: a.id,
+      });
+      const above = backend.live("doc.ancestors", { id: under.id });
+      const keepAbove = above.subscribe(() => {});
+      cleanup.push(async () => keepAbove());
+      await waitFor(above, (s) => s.data[0]?.title === "A");
       // Shown before the operation settles (remote: after the frame-batched notification).
       // A short wait that proves no duplicate row shows up afterwards.
       const flush = () => new Promise((r) => setTimeout(r, 0));
@@ -178,8 +187,10 @@ for (const [kind, open] of [
       const renamed = backend.ops.doc.rename({ id: a.id, title: "A!" });
       // Synchronously patched; the remote backend paints on the round trip instead.
       if (kind === "local") expect(titles()).toEqual(["A!", "B"]);
+      if (kind === "local") expect(above.getSnapshot().data[0]?.title).toBe("A!");
       await renamed;
       await waitFor(handle, (s) => s.data[0]?.title === "A!");
+      await waitFor(above, (s) => s.data[0]?.title === "A!");
       const moved = backend.ops.doc.move({ id: b.id, parentId: null, beforeId: a.id });
       if (kind === "local") expect(titles()).toEqual(["B", "A!"]);
       await moved;

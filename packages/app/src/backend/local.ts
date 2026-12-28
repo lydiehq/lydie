@@ -162,6 +162,7 @@ const storeQueries: StoreBacked = {
       ...spaceOf(p),
     }),
   "doc.get": (p) => queries.getDoc(p.id, { includeBody: p.includeBody ?? false }),
+  "doc.ancestors": (p) => queries.ancestors(p.id),
   "doc.recent": (p) =>
     queries.recent(p.workspaceId, p.limit === undefined ? {} : { limit: p.limit }),
   "doc.search": (p) =>

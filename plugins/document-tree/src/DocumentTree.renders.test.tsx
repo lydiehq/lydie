@@ -108,10 +108,11 @@ test("scrolling, a save and navigating render only the rows that change", async 
   });
   expect(rowRenders).toBe(0);
 
-  // Navigating: the row it leaves and the one it marks.
+  // Navigating: the row it leaves and the one it marks, then both again as reveal, which reads the
+  // pages above first, moves the focus.
   activeTab = { id: "tab", path: "/d/d5" };
   await act(async () => {
     for (const listener of tabListeners) listener();
   });
-  expect(rowRenders).toBe(2);
+  expect(rowRenders).toBe(4);
 });
