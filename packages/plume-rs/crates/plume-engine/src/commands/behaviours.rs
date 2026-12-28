@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use plume_model::{Node, NodeType, ResolvedPos, Result, Value};
+use plume_model::{Node, NodeType, ResolvedPos, Result, Schema, Str, Value};
 use plume_state::{
     EditorState, FieldValue, Plugin, PluginKey, PluginSpec, Selection, StateConfig, StateField,
     Transaction,
@@ -10,6 +10,7 @@ use plume_state::{
 
 use super::{caret_at, caret_below, pages};
 use crate::names::{Cx, Names, NodeRole};
+use crate::util::nullish;
 
 pub fn plugin(name: &str, cx: &Cx) -> Option<Plugin> {
     match name {
@@ -117,4 +118,64 @@ pub fn hidden_in(names: &Names, pos: &ResolvedPos) -> Result<Option<i64>> {
         }
     }
     Ok(None)
+}
+
+/// A null where the schema's default is another value becomes the default: a shared page stores no null, so
+/// whoever reads it has the default.
+pub fn nulls_as_defaults(schema: Schema) -> Option<Plugin> {
+    let mut defaults: Vec<(NodeType, Vec<(Str, Value)>)> = Vec::new();
+    for node_type in schema.nodes() {
+        let attrs = node_type.spec().get("attrs").as_object();
+        let own = attrs.into_iter().flat_map(|attrs| attrs.iter());
+        let own = own.map(|(name, spec)| (name.clone(), spec.get("default").clone()));
+        let own: Vec<_> = own.filter(|(_, default)| !nullish(default)).collect();
+        if !own.is_empty() {
+            defaults.push((*node_type, own));
+        }
+    }
+    if defaults.is_empty() {
+        return None;
+    }
+    let append = move |trs: &[Arc<Transaction>], old: &EditorState, state: &EditorState| {
+        if !trs.iter().any(|tr| tr.doc_changed()) {
+            return Ok(None);
+        }
+        let mut found = Vec::new();
+        each_changed(Some(old.doc()), state.doc(), 0, &mut |node, pos| {
+            let own = defaults.iter().find(|(own, _)| *own == node.node_type());
+            for (name, value) in own.into_iter().flat_map(|(_, own)| own) {
+                if matches!(node.attrs().get(name), Some(Value::Null)) {
+                    found.push((pos, name.clone(), value.clone()));
+                }
+            }
+        });
+        if found.is_empty() {
+            return Ok(None);
+        }
+        let mut tr = state.tr();
+        for (pos, name, value) in found {
+            tr.set_node_attribute(pos, name, value)?;
+        }
+        Ok(Some(tr))
+    };
+    Some(Plugin::new(PluginSpec {
+        append_transaction: Some(Arc::new(append)),
+        ..PluginSpec::default()
+    }))
+}
+
+/// The nodes in `now` that are not the same ones in `old`, but for those beside the first and last change.
+fn each_changed(old: Option<&Node>, now: &Node, start: i64, visit: &mut impl FnMut(&Node, i64)) {
+    let before: Vec<&Node> = old.into_iter().flat_map(Node::children).collect();
+    let after: Vec<&Node> = now.children().collect();
+    let same = |(a, b): &(&&Node, &&Node)| a.ptr_eq(b);
+    let first = after.iter().zip(&before).take_while(same).count();
+    let end = after[first..].iter().rev().zip(before.iter().rev()).take_while(same).count();
+    let alone = after.len() - end - first == 1 && before.len() == after.len();
+    let mut pos = start + after[..first].iter().map(|node| node.node_size()).sum::<i64>();
+    for (index, node) in after.iter().enumerate().take(after.len() - end).skip(first) {
+        visit(node, pos);
+        each_changed(before.get(index).copied().filter(|_| alone), node, pos + 1, visit);
+        pos += node.node_size();
+    }
 }

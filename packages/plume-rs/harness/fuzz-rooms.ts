@@ -1,7 +1,7 @@
 // `bun harness/fuzz-rooms.ts [--minutes 2] [--seed s] [--real] [--ordered]`: made-up rooms of the web editor,
 // the JavaScript engine and the native one, which all have to end with one page (`judgeRoom`). One that does
 // not is made smaller and written to room-cases/. `--real`: only what people do; `--ordered`: what each sends
-// arrives in order.
+// arrives in order; `--javascript`: with that engine in the native one's place, for what is not ported.
 import { parseArgs } from "node:util";
 
 import { jsPlume, nativePlume } from "./intents";
@@ -15,17 +15,21 @@ import type { Room } from "./rooms";
 const { values } = parseArgs({
   options: {
     minutes: { type: "string", default: "2" },
+    rooms: { type: "string", default: "Infinity" },
     seed: { type: "string", default: String(Date.now() % 1e9) },
     // Of each fault.
     keep: { type: "string", default: "3" },
     real: { type: "boolean", default: false },
     ordered: { type: "boolean", default: false },
+    javascript: { type: "boolean", default: false },
   },
 });
 console.warn = () => {};
 const engines = {
   plume: jsPlume("plume", await loadPlume([], [], {})),
-  native: nativePlume(nativeEngine(requireLibrary())),
+  native: values.javascript
+    ? jsPlume("plume", await loadPlume([], [], {}))
+    : nativePlume(nativeEngine(requireLibrary())),
 };
 const judge = (room: Room) => judgeRoom(engines, room);
 const wrong = wrongCases(judge);
@@ -44,7 +48,7 @@ const faults = new Map<string, number>();
 const known = new Map<string, number>();
 const errors = new Map<string, { times: number; seed: number }>();
 const more = (map: Map<string, number>, name: string) => map.set(name, (map.get(name) ?? 0) + 1);
-for (let i = 0; performance.now() < end; i++) {
+for (let i = 0; performance.now() < end && i < Number(values.rooms); i++) {
   const seed = mixSeed(Number(values.seed), i);
   let room = roomOf(seed);
   if (values.real) room = realRoom(room);

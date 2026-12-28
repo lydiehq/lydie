@@ -58,8 +58,9 @@ export type SharedPage = {
   unguarded?: boolean;
   user?: Json;
   focused?: boolean;
-  // The state in the second format, or as the updates it came in.
-  as?: "v2" | "updates";
+  // The state in the second format, or as the updates it came in; nothing yet, or without an update that the
+  // last one builds on, which both come with what others write.
+  as?: "v2" | "updates" | "late" | "gap";
 };
 
 export type PlumeCase = {

@@ -14,6 +14,7 @@ use plume_transform::{Mappable, Transform, can_split};
 
 use crate::block_selection::{select_around, slice_of};
 use crate::commands::Dispatch;
+use crate::copy_of::copies_of;
 use crate::lines::as_one_line;
 use crate::names::{Cx, Names, NodeRole};
 use crate::types::Containers;
@@ -812,6 +813,7 @@ fn clip_cells(cells: Pasted, width: usize, height: usize) -> Result<Pasted> {
     if cells.height != height {
         rows = (0..height).map(|row| rows[row % cells.height].clone()).collect();
     }
+    let rows = rows.iter().map(copies_of).collect::<Result<_>>()?;
     Ok(Pasted { width, height, rows })
 }
 

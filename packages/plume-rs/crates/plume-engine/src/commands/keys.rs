@@ -14,6 +14,7 @@ use super::pages::request;
 use super::turn_into::{Into_, turn_into};
 use super::{Dispatch, NO_ATTRS, caret_at, caught, change, depth_of, pm};
 use crate::block_selection::{Range, block_range, blocks_between, select_range, slice_of};
+use crate::copy_of::copies_of;
 use crate::grid::cell_allows;
 use crate::names::{Cx, Names, NodeRole};
 use crate::util::{attr, missing, with_attr};
@@ -619,7 +620,7 @@ pub fn duplicate_block(cx: &Cx, state: &EditorState, dispatch: Dispatch) -> Resu
         return Ok(false);
     }
     change(state, dispatch, |tr| {
-        tr.insert(range.1, content)?;
+        tr.insert(range.1, copies_of(&content)?)?;
         let copy = reselect(cx, state, &tr.doc, range, range.1 - range.0)?;
         tr.set_selection(copy)
     })
@@ -636,13 +637,24 @@ pub fn move_block(cx: &Cx, down: bool, state: &EditorState, dispatch: Dispatch) 
     let Some(neighbour) = index.and_then(|index| place.parent().maybe_child(index)) else {
         return Ok(true);
     };
+    if dispatch.is_none() {
+        return Ok(true);
+    }
     let size = neighbour.node_size();
     let neighbour = Fragment::from(neighbour.clone());
+    let order = if down { neighbour.append(&moved) } else { moved.append(&neighbour) };
+    let start = place.parent_index();
+    let end = end_index.unwrap_or(0);
+    let (first, last) = if down { (start, end + 1) } else { (start - 1, end) };
+    // Nor where the parent cannot have them in that order, as an item begins with its line.
+    if !place.parent().can_replace(first, last, &order)? {
+        return Ok(true);
+    }
     change(state, dispatch, |tr| {
         if down {
-            tr.replace_with(from, to + size, neighbour.append(&moved))?;
+            tr.replace_with(from, to + size, order)?;
         } else {
-            tr.replace_with(from - size, to, moved.append(&neighbour))?;
+            tr.replace_with(from - size, to, order)?;
         }
         let shift = if down { size } else { -size };
         let same = reselect(cx, state, &tr.doc, (from, to), shift)?;

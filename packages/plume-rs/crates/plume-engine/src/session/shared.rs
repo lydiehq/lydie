@@ -12,6 +12,7 @@ use plume_yjs::{Doc, TypeId};
 use super::{OUTSIDE, Session, SessionConfig};
 use crate::decorations::DecorationSpec;
 use crate::keys::normalize_key;
+use crate::names::Names;
 use crate::rules::INPUT_RULE;
 use crate::shared::{BINDING, Binding, MISSING, REMOTE, RelativeSelection, UNDO, base64};
 use crate::types::Update;
@@ -63,6 +64,7 @@ pub struct SharedOutput {
     pub awareness: Vec<String>,
     pub editable: bool,
     pub reason: Option<String>,
+    pub code: Option<&'static str>,
     pub gap: bool,
 }
 
@@ -70,8 +72,7 @@ impl Session {
     pub fn open_shared(config: SessionConfig, own: SharedConfig) -> Result<Session> {
         let SharedConfig { doc, fragment, user, focused, guard } = own;
         let clock = config.clock.clone().unwrap_or_else(plume_state::system_clock);
-        let schema = config.preset.names.schema;
-        let mut binding = Binding::new(doc, fragment, schema, guard, clock())?;
+        let mut binding = Binding::of(doc, fragment, &config.preset.names, guard, clock())?;
         let doc = Some(binding.document()?);
         let key = |name: &str| normalize_key(&Str::from(name), config.mac);
         let keys = [(key("Mod-z")?, false), (key("Mod-Shift-z")?, true), (key("Mod-y")?, true)];
@@ -129,6 +130,7 @@ impl Session {
             awareness: awareness.iter().map(|update| base64::encode(update)).collect(),
             editable,
             reason: own.binding.reason().map(str::to_owned),
+            code: own.binding.code(),
             gap: own.binding.doc.has_gap(),
         })
     }
@@ -584,7 +586,7 @@ fn replace_elements(
     let children = tr.doc.clone();
     let mut changes = Vec::new();
     for (id, old) in elements.iter().zip(before) {
-        let index = children.children().position(|own| own.ptr_eq(old));
+        let index = binding.index_of(&children, *id, old);
         let node = binding.node_from(*id)?;
         let Some((index, node)) = index.zip(node) else { return Ok(false) };
         if !node.ptr_eq(old) {
@@ -629,12 +631,9 @@ pub fn replace_changed_children(tr: &mut Transaction, content: &Fragment) -> Res
 pub fn unsupported_in(
     doc: Doc,
     fragment: Str,
-    schema: plume_model::Schema,
-) -> Result<Option<String>> {
-    let mut binding = Binding::new(doc, fragment, schema, true, 0)?;
+    names: &Names,
+) -> Result<Option<(String, &'static str)>> {
+    let mut binding = Binding::of(doc, fragment, names, true, 0)?;
     binding.document()?;
-    if binding.is_open() {
-        return Ok(None);
-    }
-    Ok(Some(binding.reason().unwrap_or(MISSING).to_owned()))
+    Ok(binding.code().map(|code| (binding.reason().unwrap_or(MISSING).to_owned(), code)))
 }

@@ -31,7 +31,7 @@ impl Binding {
     /// walk arrives with the same rest.
     fn to_relative(&self, doc: &Node, pos: i64) -> Result<RelativePosition> {
         let place = doc.resolve(pos)?;
-        let top = if place.depth() > 0 { self.type_of(place.node(1)?) } else { None };
+        let top = if place.depth() > 0 { self.type_at(doc, place.index(0)?) } else { None };
         let size = |id| self.mapping.size(id);
         let Some(top) = top else { return self.doc.from_editor(pos, self.root, &size) };
         let local = pos - place.before(1)? - 1;
@@ -55,7 +55,7 @@ impl Binding {
         }
         let top = top.filter(|top| self.is_element(*top) && !self.doc.is_gone(*top));
         let node = top.and_then(|top| self.mapping.node(top));
-        let index = node.and_then(|node| doc.children().position(|own| own.ptr_eq(node))).zip(top);
+        let index = node.zip(top).and_then(|(node, top)| self.index_of(doc, top, node)).zip(top);
         let mapping = &self.mapping;
         let size = |id| mapping.size(id);
         let Some((index, top)) = index else {

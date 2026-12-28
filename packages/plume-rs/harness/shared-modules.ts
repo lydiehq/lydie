@@ -4,6 +4,7 @@
 import { cpSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
+import { edited } from "./edits";
 import type { YjsEdit } from "./yjs";
 import { yjsSource } from "./yjs";
 
@@ -26,6 +27,8 @@ export type SharedModules = {
   hashOfJSON(json: unknown): string;
   Y: typeof import("yjs");
   web: typeof import("@tiptap/y-tiptap");
+  // Of the app's web editor: nothing is deleted to make a page fit.
+  guard: typeof import("../../editor/src/extensions/shared-content");
 };
 
 const here = Bun.fileURLToPath(import.meta.url);
@@ -105,18 +108,21 @@ export async function copyShared(dir: string, edits: SharedEdits): Promise<Share
     `${text.replace(/\b(?:eventloop\.)?timeout\(0, /g, "later(")}\nfunction later() {}\n`,
   );
 
+  const kept = join(yjsPackage, "../editor/src/extensions/shared-content.ts");
+  const guard = readFileSync(kept, "utf8")
+    .replaceAll("@tiptap/pm/", "prosemirror-")
+    .replaceAll("@tiptap/y-tiptap", "./web.mjs");
+  writeFileSync(join(dir, "shared-content.ts"), guard);
+
   const source = join(dir, "plume-yjs");
   cpSync(join(yjsPackage, "src"), source, {
     recursive: true,
     filter: (path) => !path.endsWith(".test.ts"),
   });
   const own = edits.unguarded ? unguarded : [];
-  for (const { file, find, replace, count = 1 } of [...(edits.binding ?? []), ...always, ...own]) {
-    const path = join(source, file);
-    const parts = readFileSync(path, "utf8").split(find);
-    if (parts.length !== count + 1)
-      throw new Error(`${parts.length - 1} times in ${file}, not ${count}: ${find}`);
-    writeFileSync(path, parts.join(replace));
+  for (const edit of [...(edits.binding ?? []), ...always, ...own]) {
+    const path = join(source, edit.file);
+    writeFileSync(path, edited(readFileSync(path, "utf8"), edit, edit.file));
   }
   const load = async (path: string): Promise<unknown> => await import(join(dir, path));
   const host = (await load("plume-yjs/collab-host.ts")) as SharedModules;
@@ -126,5 +132,6 @@ export async function copyShared(dir: string, edits: SharedEdits): Promise<Share
     hashOfJSON: ((await load(hash)) as SharedModules).hashOfJSON,
     Y: (await load("yjs.mjs")) as SharedModules["Y"],
     web: (await import(web)) as SharedModules["web"],
+    guard: (await load("shared-content.ts")) as SharedModules["guard"],
   };
 }

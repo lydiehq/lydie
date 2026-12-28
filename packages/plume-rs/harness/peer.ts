@@ -7,7 +7,7 @@ import type * as Yjs from "yjs";
 import { anyJson, attributeValue } from "./attributes";
 import type { PlumeCase, PlumeReference } from "./intents";
 import type { Plume } from "./plume";
-import type { Random } from "./random";
+import { Random } from "./random";
 import type { Json } from "./runner";
 import type { SharedModules } from "./shared-modules";
 import { commentSteps, randomSteps, wholePlace } from "./steps";
@@ -27,14 +27,31 @@ export class WebEditor {
     private plume: Plume,
     schema: Schema,
     readonly doc: Yjs.Doc,
+    // As apps up to v2.0.0-alpha.14: what does not fit is deleted for everyone.
+    private readonly old = true,
   ) {
-    const { web } = plume.shared!;
-    const plugins = [web.ySyncPlugin(doc.getXmlFragment("default")), web.yUndoPlugin()];
+    const { web, guard } = plume.shared!;
+    const fragment = doc.getXmlFragment("default");
+    const plugins = old
+      ? [web.ySyncPlugin(fragment), web.yUndoPlugin()]
+      : [
+          guard.keepingContent() as never,
+          web.ySyncPlugin(fragment, { onInvalidContent() {} }),
+          web.yUndoPlugin(),
+          guard.tellingFit(undefined) as never,
+        ];
     this.state = plume.state.EditorState.create({ schema, plugins });
     for (const plugin of this.state.plugins as Plugin[]) {
       const view = plugin.spec.view?.(this as never);
       if (view) this.views.push(view);
     }
+  }
+
+  // Whether the page does not fit, and is not to be edited.
+  get locked(): boolean {
+    const { ySyncPluginKey } = this.plume.shared!.web;
+    const binding = ySyncPluginKey.getState(this.state as never)?.binding;
+    return !this.old && Boolean((binding as { invalidContentError?: Error }).invalidContentError);
   }
 
   hasFocus() {
@@ -66,6 +83,7 @@ export class WebEditor {
   // `whole`: typing is never in the middle of a character.
   edit(edit: PeerEdit, random: Random, whole = false) {
     const { state, plume } = this;
+    if (this.locked) return;
     const { web, Y } = plume.shared!;
     if (edit === "undo" || edit === "redo") return void web[edit](state);
     if (edit === "old") return this.doc.transact(() => withoutDefaults(this.doc, state.schema, Y));
@@ -255,12 +273,28 @@ export class Peer {
       web.prosemirrorToYXmlFragment(Node.fromJSON(schema as never, test.doc) as never, fragment),
     );
     doc.off("update", store);
+    const whole = encode(Y.encodeStateAsUpdate(doc));
+    const missed: string[] = as === "late" ? [whole] : [];
+    if (as === "gap") {
+      const random = new Random(client);
+      const other = new Y.Doc();
+      other.clientID = 88;
+      Y.applyUpdate(other, decode(whole));
+      const made: Uint8Array[] = [];
+      other.on("update", (update: Uint8Array) => made.push(update));
+      for (let i = 0; i < 3; i++) other.transact(() => rawEdit(other, Y, random, false));
+      for (const update of made) Y.applyUpdate(doc, update);
+      missed.push(...made.slice(0, -1).map(encode));
+      updates.splice(0, updates.length, whole, ...made.slice(-1).map(encode));
+    }
     const state: { [name: string]: Json } =
-      as === "updates"
-        ? { updates }
-        : as === "v2"
-          ? { state: encode(Y.encodeStateAsUpdateV2(doc)), version: 2 }
-          : { state: encode(Y.encodeStateAsUpdate(doc)) };
+      as === "late"
+        ? {}
+        : as === "updates" || as === "gap"
+          ? { updates }
+          : as === "v2"
+            ? { state: encode(Y.encodeStateAsUpdateV2(doc)), version: 2 }
+            : { state: encode(Y.encodeStateAsUpdate(doc)) };
     this.config = {
       ...state,
       client,
@@ -270,8 +304,15 @@ export class Peer {
     doc.on("update", (update: Uint8Array, origin: unknown) => {
       if (origin !== "phone") this.toPhone.push(encode(update));
     });
+    this.toPhone.push(...missed);
+    // On a page with an element inside a text y-tiptap joins two texts again and again.
+    doc.on("beforeTransaction", () => {
+      if (++this.transactions > 5000) throw new Error("The web editor never ends");
+    });
     this.web = new WebEditor(plume, schema, doc);
   }
+
+  private transactions = 0;
 
   // Whether the engine's page can only be read now.
   locked = false;
@@ -304,6 +345,7 @@ export class Peer {
 
   // The web editor throws on some of what it has no place for, once the change is in its document.
   private bearing(run: () => void) {
+    this.transactions = 0;
     try {
       run();
     } catch (error) {

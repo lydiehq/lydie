@@ -13,7 +13,7 @@ export function wholePlace(doc: Node, pos: number): number {
   return cut && /^[\udc00-\udfff]/.test(nodeAfter?.text ?? "") ? pos - 1 : pos;
 }
 
-// `whole`: no character is cut in two.
+// `whole`: as an editor would, so that no character is cut in two and the document fits its schema.
 export function randomSteps(
   random: Random,
   doc: Node,
@@ -59,6 +59,14 @@ export function randomSteps(
       // It did not fit there; the steps before it stand.
     }
   }
+  if (whole)
+    try {
+      tr.doc.check();
+      // `join` in a text takes a unit from either side.
+      if (/\\ud[89a-f]/.test(JSON.stringify(tr.doc.toJSON()))) return [];
+    } catch {
+      return [];
+    }
   return tr.steps.map((step) => step.toJSON() as Json);
 }
 

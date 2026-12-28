@@ -487,7 +487,7 @@ impl Binding {
             return None;
         }
         let (old, now) = (old.maybe_child(start)?, now.maybe_child(start)?);
-        let id = self.type_of(old).filter(|_| old.node_type() == now.node_type())?;
+        let id = self.type_at(before, start).filter(|_| old.node_type() == now.node_type())?;
         Some((id, now.clone()))
     }
 

@@ -249,12 +249,14 @@ impl Host {
             Some(client) => replica(client, &config, state)?,
             None => replica(Doc::default().client_id, &config, state)?,
         };
-        let schema = self.preset(&config)?.names.schema;
-        let reason = unsupported_in(doc, fragment_of(&config), schema)?;
+        let preset = self.preset(&config)?;
+        let found = unsupported_in(doc, fragment_of(&config), &preset.names)?;
+        let (reason, code) = found.unzip();
         let mut writer = Writer::default();
         writer.object(|own| {
             own.set("ok", &reason.is_none());
             own.maybe("reason", &reason.as_deref());
+            own.maybe("code", &code);
         });
         Ok(writer.out)
     }
@@ -342,6 +344,7 @@ fn answered(shared: &SharedOutput, body: impl FnOnce(&mut Fields)) -> Result<Vec
         own.set("awareness", &shared.awareness);
         own.set("editable", &shared.editable);
         own.set("reason", &shared.reason);
+        own.set("code", &shared.code);
         own.set("gap", &shared.gap);
     });
     Ok(writer.out)

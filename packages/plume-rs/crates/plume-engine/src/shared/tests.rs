@@ -1101,7 +1101,8 @@ mod compatibility {
     }
 
     fn listed(own: &str) -> Node {
-        let items = vec![node(*RICH, "item", "", vec![]), node(*RICH, "item", "", vec![line(own)])];
+        let items =
+            vec![node(*RICH, "item", "", vec![hidden()]), node(*RICH, "item", "", vec![line(own)])];
         doc(vec![node(*RICH, "list", "", items)])
     }
 
@@ -1122,8 +1123,20 @@ mod compatibility {
     }
 
     #[test]
-    fn keeps_an_empty_list_item() {
+    fn keeps_a_list_item_with_an_unknown_node() {
         keeps(listed("Item"), lists(), r#"doc(list(item(paragraph("Item"))))"#);
+    }
+
+    /// Not as y-tiptap, which leaves it out.
+    #[test]
+    fn shows_an_empty_list_item_with_a_line() {
+        let items = vec![node(*RICH, "item", "", vec![])];
+        let mut own = Writer::on(1, lists(), &doc(vec![node(*RICH, "list", "", items)]), true);
+        let state = own.state();
+        assert_eq!(shown(&own.doc()), "doc(list(item(paragraph)))");
+        assert!(own.session.can_edit());
+        assert_eq!(own.state(), state);
+        assert!(own.session.take_shared().unwrap().yjs.is_empty());
     }
 
     #[test]

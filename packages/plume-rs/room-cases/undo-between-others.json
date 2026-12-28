@@ -1,36 +1,86 @@
 {
-  "about": "An undo brings text back beside what someone else wrote there.",
+  "about": "An undo brings text back in another order for the others (yjs#857).",
   "fault": "the pages differ",
   "room": {
-    "definition": "hosted commented",
+    "definition": "lydie",
     "doc": {
       "type": "doc",
       "content": [
         {
-          "type": "footnoteDefinition",
+          "type": "callout",
           "content": [
             {
-              "type": "heading"
+              "type": "heading",
+              "content": [
+                {
+                  "type": "mathInline",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "1"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "rawBlock"
+            },
+            {
+              "type": "mathBlock",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "HELLO漢字HELLO  aa😀￼"
+                }
+              ]
+            },
+            {
+              "type": "horizontalRule"
+            },
+            {
+              "type": "codeBlock",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "12`c**d**`\nüber.de\nword\n__b__anaïve👩‍👧(b.app)https://a.b/c_(d)ftp://x"
+                }
+              ]
             }
           ]
+        },
+        {
+          "type": "embed"
+        },
+        {
+          "type": "rawBlock"
+        },
+        {
+          "type": "rawBlock"
         }
       ]
     },
     "kinds": ["native", "web"],
     "turns": [
       {
-        "who": 0,
-        "op": {
-          "do": "type",
-          "text": "["
-        }
+        "who": 1,
+        "edit": "steps",
+        "seed": 773201001
       },
       {
         "who": 0,
         "op": {
-          "do": "prepend",
-          "seed": 130554432
+          "do": "intent",
+          "intent": {
+            "type": "key",
+            "key": "Mod-Alt-8"
+          }
         }
+      },
+      {
+        "who": 1,
+        "edit": "undo",
+        "seed": 453404000
       },
       {
         "from": 0,
@@ -39,21 +89,17 @@
       {
         "who": 1,
         "edit": "steps",
-        "seed": 1554886846
+        "seed": 1379671737
       },
       {
-        "from": 1,
-        "to": 0
+        "who": 1,
+        "edit": "steps",
+        "seed": 94101684
       },
       {
-        "who": 0,
-        "op": {
-          "do": "intent",
-          "intent": {
-            "type": "key",
-            "key": "Mod-z"
-          }
-        }
+        "who": 1,
+        "edit": "undo",
+        "seed": 1143187263
       }
     ]
   }

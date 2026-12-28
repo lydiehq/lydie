@@ -273,7 +273,7 @@ impl Doc {
                     found = first.and_then(|at| self.type_in(at));
                     pos -= 1;
                 } else {
-                    if pos == 1 && len == 0 && whole > 1 {
+                    if pos > 0 && pos < whole && len == 0 {
                         return self.position_in(own);
                     }
                     pos -= whole;

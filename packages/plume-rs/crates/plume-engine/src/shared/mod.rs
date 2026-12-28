@@ -15,12 +15,20 @@ mod unsupported;
 
 use std::collections::{HashMap, HashSet};
 
-use plume_model::{Node, Result, Schema, Str};
+use plume_model::{Node, NodeType, Result, Schema, Str};
 use plume_yjs::{Doc, Origin, TypeId, TypeKind, UndoManager};
+
+use crate::empty_line::empty_line_of;
+use crate::names::{Names, NodeRole};
 
 pub use awareness::Awareness;
 pub use convert::mark_name;
 pub use place::RelativeSelection;
+
+/// Whether two top-level blocks are one node, as a block and its copy may be until one changes.
+fn is_twin(doc: &Node, node: &Node) -> bool {
+    doc.children().filter(|own| own.ptr_eq(node)).nth(1).is_some()
+}
 
 /// What came from the embedder.
 pub const REMOTE: Origin = Origin(1);
@@ -106,6 +114,8 @@ pub struct Binding {
     /// The root's name.
     field: Str,
     schema: Schema,
+    /// Tables and rows, which get no line.
+    of_cells: Vec<NodeType>,
     pub mapping: Mapping,
     /// Content the schema has no place for is left out and locks the page, where y-prosemirror deletes it
     /// for everyone.
@@ -129,7 +139,13 @@ pub struct Binding {
 }
 
 impl Binding {
-    pub fn new(doc: Doc, field: Str, schema: Schema, guard: bool, now: i64) -> Result<Binding> {
+    pub fn of(doc: Doc, field: Str, names: &Names, guard: bool, now: i64) -> Result<Binding> {
+        let of_cells = [names.node(NodeRole::Table), names.node(NodeRole::TableRow)];
+        let binding = Binding::new(doc, field, names.schema, guard, now)?;
+        Ok(Binding { of_cells: of_cells.into_iter().flatten().collect(), ..binding })
+    }
+
+    fn new(doc: Doc, field: Str, schema: Schema, guard: bool, now: i64) -> Result<Binding> {
         let mut doc = doc;
         let root = doc.get(&field, TypeKind::XmlFragment)?;
         let mut undo = UndoManager::new(vec![root], UNDO, vec![BINDING]);
@@ -146,6 +162,7 @@ impl Binding {
             root,
             field,
             schema,
+            of_cells: Vec::new(),
             mapping: Mapping::default(),
             guard,
             fits: true,
@@ -203,12 +220,14 @@ impl Binding {
             let Some(id) = own.filter(|own| self.is_element(*own)) else {
                 return Some("the page has text outside any block".into());
             };
-            if !self.verdicts.contains_key(&id) {
-                let verdict = self.misfit_in(id);
-                self.verdicts.insert(id, verdict);
+            let known = self.verdicts.get(&id).cloned();
+            let verdict = known.unwrap_or_else(|| self.misfit_in(id));
+            // What is empty now may only be waiting (`filler_of`).
+            if !self.doc.has_gap() {
+                self.verdicts.insert(id, verdict.clone());
             }
-            if let Some(Some(reason)) = self.verdicts.get(&id) {
-                return Some(reason.clone());
+            if verdict.is_some() {
+                return verdict;
             }
             let TypeKind::XmlElement(name) = self.doc.kind(id) else { continue };
             let node_type = self.schema.node_type_units(name).ok();
@@ -221,6 +240,19 @@ impl Binding {
     /// Once the session shows all of a page that fits again.
     pub fn joins_texts(&mut self) {
         self.keeps_texts = false;
+    }
+
+    /// The same for a program.
+    pub fn code(&self) -> Option<&'static str> {
+        if self.changed {
+            Some("changed-by-reading")
+        } else if self.fits {
+            None
+        } else if self.misfit.is_none() {
+            Some("updates-missing")
+        } else {
+            Some("does-not-fit")
+        }
     }
 
     pub fn is_open(&self) -> bool {
@@ -240,12 +272,49 @@ impl Binding {
         *self.doc.kind(id) == TypeKind::XmlText
     }
 
-    /// The top-level element a top-level node was made from or written to.
-    pub fn type_of(&self, node: &Node) -> Option<TypeId> {
-        let id = self.mapping.type_of(node)?;
-        let there =
-            self.is_element(id) && !self.doc.is_gone(id) && self.doc.parent(id) == Some(self.root);
+    /// The top-level element the top-level node at `index` was made from or written to.
+    pub fn type_at(&self, doc: &Node, index: usize) -> Option<TypeId> {
+        let node = doc.maybe_child(index)?;
+        let id = if is_twin(doc, node) {
+            let types = self.top_types(doc)?;
+            types.get(index).copied().flatten()?
+        } else {
+            self.mapping.type_of(node)?
+        };
+        let there = self.is_element(id)
+            && self.mapping.node(id).is_some_and(|own| own.ptr_eq(node))
+            && !self.doc.is_gone(id)
+            && self.doc.parent(id) == Some(self.root);
         there.then_some(id)
+    }
+
+    /// Where in `doc` the node of a top-level element is.
+    pub fn index_of(&self, doc: &Node, id: TypeId, node: &Node) -> Option<usize> {
+        if is_twin(doc, node) {
+            return self.top_types(doc)?.iter().position(|own| *own == Some(id));
+        }
+        doc.children().position(|own| own.ptr_eq(node))
+    }
+
+    /// The page's own children, while there are as many as the document has.
+    fn top_types(&self, doc: &Node) -> Option<Vec<Option<TypeId>>> {
+        let types = self.children(self.root);
+        (types.len() == doc.child_count()).then_some(types)
+    }
+
+    /// What an element without children is shown with. Not while updates are missing: its line may be among
+    /// them.
+    fn filler_of(&self, id: TypeId) -> Result<Vec<Node>> {
+        let TypeKind::XmlElement(name) = self.doc.kind(id) else { return Ok(Vec::new()) };
+        let Ok(node_type) = self.schema.node_type_units(name) else { return Ok(Vec::new()) };
+        if !self.guard
+            || self.doc.len(id) != 0
+            || self.of_cells.contains(&node_type)
+            || self.doc.has_gap()
+        {
+            return Ok(Vec::new());
+        }
+        empty_line_of(node_type)
     }
 
     /// The top-level elements a transaction changed inside; none when it changed the fragment's own

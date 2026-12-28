@@ -1,6 +1,8 @@
 // Bugs planted in the Yjs binding and the collab host (`packages/plume-yjs`), one for each rule, that the
 // comparison has to find. Not here, as no session was found that shows it: that a mark's ends without text
-// under them do not count (`unsupported.rs` has a test).
+// under them do not count (`unsupported.rs` has a test), that a page is locked for good when reading it changed
+// it (`tests.rs` has one), that texts are joined again once a page fits, and what `isTwin` is for, since
+// commands put in copies.
 import type { SharedEdits } from "./shared-modules";
 
 type Mutant = [name: string, edits: SharedEdits];
@@ -335,8 +337,8 @@ export const sharedMutants: Mutant[] = [
 
   host(
     "host: several updates are several changes",
-    "for (const bytes of decoded) Y.applyUpdate(held.doc, bytes, REMOTE);\n      }, REMOTE);",
-    "}, REMOTE);\n      for (const bytes of decoded) Y.applyUpdate(held.doc, bytes, REMOTE);",
+    "    const update = held.session.batch(() => {\n      held.doc.transact(() => {",
+    "    const update = held.session.batch(() => {\n      ((run: () => void, _by: unknown) => run())(() => {",
   ),
   host("host: closing says nothing", "      held.awareness.setLocalState(null);\n", ""),
   host(
@@ -373,14 +375,13 @@ export const sharedMutants: Mutant[] = [
     "",
   ),
   host("lock: none", "!changed && fit.fits;", "!changed;"),
-  host("lock: none for a page that reading it changed", "!changed && fit.fits;", "fit.fits;"),
   host(
     "lock: a reader may write once it fits",
     "config.editable !== false && !changed",
     "!changed",
   ),
   host("lock: a gap is not told", "gap: updatesMissing(held.doc),", "gap: false,"),
-  host("lock: missing updates are no reason", "fit.reason ?? MISSING", 'fit.reason ?? "unknown"'),
+  host("lock: missing updates are no reason", "reason ?? MISSING", 'reason ?? "unknown"'),
   binding(
     "lock: judged while updates are missing",
     "reason: updatesMissing(this.doc) ? null : reason",
@@ -402,13 +403,26 @@ export const sharedMutants: Mutant[] = [
     "",
   ),
   binding(
-    "lock: texts are never joined again",
-    "    this.deferTextMerge = undefined;\n    this.show",
-    "    this.show",
-  ),
-  binding(
     "lock: the order of the blocks is not judged",
     "!types.length || match?.validEnd",
     "true || match?.validEnd",
+  ),
+
+  binding(
+    "line: an emptied container has none",
+    "options.onFit ? (type) => fillerOf(this.doc, type) : undefined",
+    "undefined",
+  ),
+  binding("line: shown while updates are missing", "updatesMissing(doc) ? [] :", "false ? [] :"),
+  places(
+    "place: in a line only the view has",
+    "absolutePositionToRelativePosition",
+    "pos > 0 && pos < pNodeSize && n._length === 0",
+    "pos === 1 && n._length === 0 && pNodeSize > 1",
+  ),
+  host(
+    "lock: its code is that of what does not fit",
+    '"updates-missing" : "does-not-fit"',
+    '"does-not-fit" : "does-not-fit"',
   ),
 ];

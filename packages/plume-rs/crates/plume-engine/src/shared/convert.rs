@@ -166,6 +166,7 @@ impl Binding {
                 }
             }
         }
+        children.extend(self.filler_of(id)?);
         let made = self.make_node(id, children);
         let mut node = match made {
             Ok(node) => node,
@@ -224,6 +225,7 @@ impl Binding {
                 children.extend(told(texts, reason).into_iter().flatten());
             }
         }
+        children.extend(told(self.filler_of(id), reason).into_iter().flatten());
         told(self.make_node(id, children), reason)
     }
 

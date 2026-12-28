@@ -16,7 +16,7 @@ use regress::Regex;
 
 use crate::block_selection::{as_blocks, select_around, select_blocks, selects_blocks};
 use crate::changes::top_level_changes;
-use crate::commands::behaviours::plugin;
+use crate::commands::behaviours::{nulls_as_defaults, plugin};
 use crate::commands::{
     self, Dispatch, caret_out_of, change, heading_into_line, link_over_selection, paste_and_mark,
     paste_text, request, requests_of, state_after,
@@ -159,6 +159,7 @@ impl Session {
             plugins.push(history(HistoryOptions::default()));
         }
         plugins.extend(preset.always.iter().filter_map(|name| plugin(name, &preset.names)));
+        plugins.extend(nulls_as_defaults(schema));
         plugins.push(read_only(editable.clone()));
         let state = EditorState::create(&StateConfig {
             doc: Some(doc.clone()),

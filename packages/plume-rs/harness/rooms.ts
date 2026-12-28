@@ -14,7 +14,8 @@ import type { Plume } from "./plume";
 import { Random } from "./random";
 import type { Json } from "./runner";
 
-export type Kind = "web" | "plume" | "native";
+// "old web": an app from before the web kept what it cannot show.
+export type Kind = "web" | "old web" | "plume" | "native";
 type Turn =
   | { who: number; op: PlumeOp }
   | { who: number; edit: PeerEdit; seed: number }
@@ -49,6 +50,9 @@ type Replica = {
   act(turn: Turn): void;
   state(): string;
   doc(): Node;
+  // Whether an update builds on one it never got, and what an app does then: asks the server for the rest.
+  hasGap(): boolean;
+  fetch(from: (vector: string) => string): void;
   // Whether the page can only be read now, and why.
   locked(): boolean;
   reason(): string | null;
@@ -63,6 +67,7 @@ function webReplica(
   reference: PlumeReference,
   state: string,
   client: number,
+  old: boolean,
 ): Replica {
   const { Y } = plume.shared!;
   const doc = new Y.Doc();
@@ -72,7 +77,7 @@ function webReplica(
   doc.on("update", (update: Uint8Array, origin: unknown) => {
     if (origin !== "room") sent.push(encode(update));
   });
-  const editor = new WebEditor(plume, reference.schema(room.definition, false), doc);
+  const editor = new WebEditor(plume, reference.schema(room.definition, false), doc, old);
   return {
     sent,
     waiting: [],
@@ -83,8 +88,10 @@ function webReplica(
     },
     state: () => encode(Y.encodeStateAsUpdate(doc)),
     doc: () => editor.state.doc,
-    locked: () => false,
+    locked: () => editor.locked,
     reason: () => null,
+    hasGap: () => false,
+    fetch() {},
     close() {
       editor.destroy();
       doc.destroy();
@@ -104,7 +111,10 @@ function hostReplica(
   if (isError(text)) throw new Threw(`open: ${text}`);
   const { id, ...opened } = JSON.parse(text) as { id: number };
   const sent: string[] = [];
-  let page: { editable: boolean; reason: string | null } = { editable: true, reason: null };
+  let page: { editable: boolean; reason: string | null; gap?: boolean } = {
+    editable: true,
+    reason: null,
+  };
   const call = (method: string, ...args: Json[]) => {
     const answer = engine.call(method, id, ...args);
     if (isError(answer)) throw new Threw(`${method}: ${answer}`);
@@ -135,9 +145,21 @@ function hostReplica(
     state: () => engine.call("state", id),
     doc,
     locked: () => !page.editable,
+    hasGap: () => page.gap === true,
+    fetch(from) {
+      const vector = engine.call("stateVector", id);
+      view.apply(update("applyUpdates", [from(vector)]));
+    },
     reason: () => page.reason,
     close: () => void engine.close(id),
   };
+}
+
+// Without a caret of its own, which could be in the middle of a character.
+function placed(op: PlumeOp): PlumeOp {
+  if (op.do !== "replace") return op;
+  const { caret: _, extend: __, ...rest } = op;
+  return rest;
 }
 
 export function roomOf(seed: number): Room {
@@ -153,10 +175,10 @@ export function roomOf(seed: number): Room {
   const doc = documentOf(content).toJSON() as Json;
   const count = 2 + random.int(3);
   const kinds = Array.from({ length: count }, () =>
-    random.pick<Kind>(["web", "plume", "native", "native"]),
+    random.pick<Kind>(["web", "old web", "plume", "native", "native"]),
   );
   kinds[0] = "native";
-  if (random.chance(0.6)) kinds[1] = "web";
+  if (random.chance(0.6)) kinds[1] = random.chance(0.8) ? "web" : "old web";
   const seeded = () => random.int(2 ** 31);
   // An undo can put text back where two replicas order it differently, in Yjs as it is.
   const undoes = random.chance(0.4);
@@ -166,7 +188,7 @@ export function roomOf(seed: number): Room {
     (undoes || !/z"|"undo"|"redo"/i.test(JSON.stringify(op)));
   const turns: Turn[] = [];
   const act = (who: number) => {
-    if (kinds[who] === "web") {
+    if (kinds[who]!.endsWith("web")) {
       const edit = random.weighted<PeerEdit>([
         [8, "type"],
         [8, "steps"],
@@ -181,7 +203,7 @@ export function roomOf(seed: number): Room {
       : random.chance(0.12)
         ? [{ do: random.pick(["comment", "prepend"] as const), seed: seeded() }]
         : [operation(random, definition, content)];
-    turns.push(...made.filter(allowed).map((op) => ({ who, op })));
+    turns.push(...made.filter(allowed).map((op) => ({ who, op: placed(op) })));
   };
   for (let left = 4 + random.int(random.pick([20, 60, 120])); left > 0; left--) {
     if (random.chance(0.6)) act(random.int(count));
@@ -191,9 +213,9 @@ export function roomOf(seed: number): Room {
       turns.push({ from, to, ...(random.chance(0.4) ? { seed: seeded() } : {}) });
     }
   }
-  // What HTML's rules make U+FFFD of looks like half a character afterwards.
-  const text = JSON.stringify(turns).replace(/&#(?:xD83D|1114112|0);/g, "");
-  return { definition, doc, kinds, turns: JSON.parse(text) as Turn[] };
+  // Half a character is only to come from an engine: none is given, nor what HTML's rules make U+FFFD of.
+  const half = /&#(?:xD83D|1114112|0);|\\ud[89a-f][\da-f]{2}/g;
+  return JSON.parse(JSON.stringify({ definition, doc, kinds, turns }).replace(half, "x")) as Room;
 }
 
 function hand(replica: Replica, from: number, seed?: number) {
@@ -218,14 +240,31 @@ export const CUT = "a character is cut in two";
 export const LOCKED = "read-only, and the page fits";
 export const DISAGREE = "with the JavaScript engine it ends otherwise";
 
-// A document as far as Yjs can keep it: a mark is only on text there. Half a character is U+FFFD, which
-// is what an update makes of it.
+type Shown = { type?: string; text?: string; marks?: { type: string }[]; content?: Shown[] };
+
+// The page is the same page
+// - whatever the order of a text's marks: Yjs keeps a text's formats as a set, and where comments overlap
+//   each reader puts them in the order they came to it. What is marked with what is the page;
+// - without the marks on what is not text, which y-prosemirror does not keep;
+// - with U+FFFD for half a character, which is what an update makes of it.
 function kept(doc: Node): string {
-  const text = JSON.stringify(doc.toJSON(), (_key, value: { type?: string; marks?: unknown }) => {
-    if (!value?.marks || value.type === "text") return value;
-    const { marks: _, ...rest } = value;
-    return rest;
-  });
+  const clean = ({ marks, content, ...own }: Shown): Shown => {
+    if (own.type === "text") {
+      const sorted = marks?.map((mark) => JSON.stringify(mark)).sort();
+      return sorted ? { ...own, marks: sorted.map((mark) => JSON.parse(mark) as never) } : own;
+    }
+    if (!content) return own;
+    const made: Shown[] = [];
+    for (const child of content.map(clean)) {
+      const last = made.at(-1);
+      const joins = last?.type === "text" && child.type === "text";
+      if (joins && JSON.stringify(last.marks) === JSON.stringify(child.marks))
+        last.text = `${last.text}${child.text}`;
+      else made.push(child);
+    }
+    return { ...own, content: made };
+  };
+  const text = JSON.stringify(clean(doc.toJSON() as Shown));
   return text.replace(/\\ud[89a-f][\da-f]{2}/g, HALF);
 }
 
@@ -253,12 +292,14 @@ export function runRoom(engines: Engines, room: Room): RoomEnd {
   const state = encode(Y.encodeStateAsUpdate(first));
   const replicas: Replica[] = [];
   let sent = 0;
+  const all: string[] = [state];
   const spread = () => {
     let any = false;
     for (const [from, replica] of replicas.entries())
       for (const update of replica.sent.splice(0)) {
         any = true;
         sent++;
+        all.push(update);
         for (const [to, other] of replicas.entries())
           if (to !== from) other.waiting[from]!.push(update);
       }
@@ -275,8 +316,8 @@ export function runRoom(engines: Engines, room: Room): RoomEnd {
       // Neither the order they came in nor that of the one before.
       const client = [50, 7, 3_000_000_000, 1200][index]!;
       const made =
-        kind === "web"
-          ? webReplica(plume, room, reference, state, client)
+        kind === "web" || kind === "old web"
+          ? webReplica(plume, room, reference, state, client, kind === "old web")
           : hostReplica(engines[kind], room, reference, state, client, tick);
       made.waiting = room.kinds.map(() => []);
       replicas.push(made);
@@ -300,16 +341,36 @@ export function runRoom(engines: Engines, room: Room): RoomEnd {
           spread();
         }
     }
+    // An app with a gap asks the server, which has all that was sent.
+    for (let round = 0; round < 5 && replicas.some((own) => own.hasGap()); round++) {
+      const server = new Y.Doc();
+      for (const update of all) Y.applyUpdate(server, decode(update));
+      const from = (vector: string) => encode(Y.encodeStateAsUpdate(server, decode(vector)));
+      for (const replica of replicas) if (replica.hasGap()) replica.fetch(from);
+      while (spread())
+        for (const replica of replicas)
+          for (const other of replica.waiting.keys()) hand(replica, other);
+    }
     const { documents } = ended("bytes");
-    const states = replicas.map((own) => own.state());
+    // What a locked copy changed is not sent before the page fits, so it is asked of the others.
+    const open = replicas.filter((own) => !own.locked());
+    const states = (open.length ? open : replicas).map((own) => own.state());
     const reader = new Y.Doc();
     Y.applyUpdate(reader, decode(states[0]!));
     const read = web.yXmlFragmentToProseMirrorRootNode(
       reader.getXmlFragment("default"),
       reference.schema(room.definition, true) as never,
     ) as never as Node;
-    // An empty page has its empty line, as every editor shows it.
-    const page = kept(read.childCount ? read : (read.type.createAndFill() ?? read));
+    let page = kept(read);
+    // An engine shows a line where the page has none, so it is asked where that reading is not enough.
+    if (documents.some((text) => text !== page)) {
+      const config = { mac: true, state: states[0]!, client: 77 };
+      const opened = reference.open(room.definition, config, { client: 77 });
+      if (isError(opened)) throw new Threw(`open: ${opened}`);
+      const { id } = JSON.parse(opened) as { id: number };
+      page = kept(reference.doc(id));
+      reference.close(id);
+    }
     const canonical = (text: string) => {
       const doc = new Y.Doc();
       Y.applyUpdate(doc, decode(text));
@@ -317,7 +378,8 @@ export function runRoom(engines: Engines, room: Room): RoomEnd {
     };
     if ([page, ...documents].some((text) => text.includes(HALF))) return ended("apart", CUT);
     const same = new Set(states).size === 1;
-    if (!same && new Set(states.map(canonical)).size > 1) return ended("apart", "the pages differ");
+    if (open.length && !same && new Set(states.map(canonical)).size > 1)
+      return ended("apart", "the pages differ");
     const reason = replicas.map((own) => own.reason()).find(Boolean);
     if (replicas.some((own) => own.locked())) {
       const fits = reference.check(room.definition, { state: states[0]!, client: 77 });
@@ -325,7 +387,7 @@ export function runRoom(engines: Engines, room: Room): RoomEnd {
       return { ...end, ...(reason ? { reason } : {}) };
     }
     if (documents.some((text) => text !== page)) {
-      const hosts = documents.filter((_, i) => room.kinds[i] !== "web");
+      const hosts = documents.filter((_, i) => !room.kinds[i]!.endsWith("web"));
       const isWeb = hosts.every((text) => text === page);
       const about = isWeb ? "a web editor shows what the page has not" : "the documents differ";
       return { ...ended("apart", about), page };
@@ -360,12 +422,7 @@ export function realRoom(room: Room): Room {
     if (turn.op.do === "intent") return !("fragment" in turn.op.intent);
     return !["remote", "remoteText", "comment", "prepend"].includes(turn.op.do);
   };
-  const turns = room.turns.filter(isReal).map((turn): Turn => {
-    if (!("op" in turn) || turn.op.do !== "replace") return turn;
-    const { caret: _, extend: __, ...op } = turn.op;
-    return { ...turn, op };
-  });
-  return { ...room, turns };
+  return { ...room, turns: room.turns.filter(isReal) };
 }
 
 export const orderedRoom = (room: Room): Room => ({

@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { edited } from "./edits";
 import type { Modules } from "./runner";
 
 type Package = "model" | "transform" | "state" | "history" | "commands" | "schema-list";
@@ -64,12 +65,8 @@ export function copyModules(edits: readonly Edit[]): string {
       )
       .replace(/from 'prosemirror-([a-z-]+)'/g, (_, other: string) => `from "./${other}.mjs"`);
   }
-  for (const { file, find, replace, count = 1 } of [...edits, ...endless]) {
-    const parts = sources[file].split(find);
-    if (parts.length !== count + 1)
-      throw new Error(`${parts.length - 1} times in ${file}, not ${count}: ${find}`);
-    sources[file] = parts.join(replace);
-  }
+  for (const edit of [...edits, ...endless])
+    sources[edit.file] = edited(sources[edit.file], edit, edit.file);
   for (const name of packages) writeFileSync(join(dir, `${name}.mjs`), sources[name]);
   return dir;
 }

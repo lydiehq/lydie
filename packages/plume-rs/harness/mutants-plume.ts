@@ -563,6 +563,7 @@ export const working: { [step: string]: Mutant[] } = {
       "",
     ),
   ],
+  // Not here: that open cells are filled in (`fitSlice` in `paste`), which what comes from the clipboard already is.
   grids: [
     edit(
       "grid: a span is always one",
@@ -580,12 +581,6 @@ export const working: { [step: string]: Mutant[] } = {
       "grid: cells of two tables",
       "grid.ts",
       "if (other >= $cell.before(-1) && other <= $cell.after(-1)) return null;",
-      "",
-    ),
-    edit(
-      "grid: open cells are pasted as they are",
-      "grid.ts",
-      "if (left || right) cells = fitSlice(row, new Slice(cells, left, right)).content;",
       "",
     ),
     edit(
@@ -630,6 +625,18 @@ export const working: { [step: string]: Mutant[] } = {
       "session.ts",
       "return tr && leavesValid(tr) ? tr : null;",
       "return tr;",
+    ),
+    edit(
+      "move: blocks go where their parent cannot have them",
+      "commands/keys.ts",
+      "if (!parent.canReplace(first, last, order)) return true;",
+      "",
+    ),
+    edit(
+      "nulls: stay where the default is another value",
+      "commands/behaviours.ts",
+      "if (node.attrs[name] === null) tr",
+      "if (false) tr",
     ),
   ],
 };

@@ -3,6 +3,7 @@
 import { cpSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
+import { edited } from "./edits";
 import { copyModules } from "./modules";
 import type { Edit } from "./modules";
 import { copyShared } from "./shared-modules";
@@ -68,12 +69,9 @@ export async function loadPlume(
   symlinkSync(root("zod"), join(modules, "zod"));
   const source = join(dir, "src");
   cpSync(ownSource(), source, { recursive: true });
-  for (const { file, find, replace, count = 1 } of edits) {
-    const path = join(source, file);
-    const parts = readFileSync(path, "utf8").split(find);
-    if (parts.length !== count + 1)
-      throw new Error(`${parts.length - 1} times in ${file}, not ${count}: ${find}`);
-    writeFileSync(path, parts.join(replace));
+  for (const edit of edits) {
+    const path = join(source, edit.file);
+    writeFileSync(path, edited(readFileSync(path, "utf8"), edit, edit.file));
   }
   const load = async (path: string): Promise<unknown> => await import(join(dir, path));
   return {

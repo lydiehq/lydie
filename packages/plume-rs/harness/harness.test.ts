@@ -1,7 +1,14 @@
 import { expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 
 import { readCases } from "./cases";
+import { edited, Stale } from "./edits";
 import { jsEngine, prosemirror, runCase } from "./engine";
+import { mutants } from "./mutants";
+import { clipboard, loading, working } from "./mutants-plume";
+import { sharedMutants } from "./mutants-shared";
+import { yjsMutants } from "./mutants-yjs";
 
 test("ProseMirror still answers the kept cases as it did", () => {
   const cases = readCases();
@@ -12,4 +19,51 @@ test("ProseMirror still answers the kept cases as it did", () => {
     expect({ name, answer: JSON.parse(answer) }).toEqual({ name, answer: kept.expected } as never);
   }
   console.log(`${cases.length} kept cases`);
+});
+
+// The gate that looks for them takes half an hour; that one's source has moved is seen here.
+test("no planted bug is stale", () => {
+  const source = Bun.resolveSync("yjs", join(import.meta.dir, "../../plume-yjs"));
+  const yjs = readFileSync(source.replace(/yjs\.cjs$/, "yjs.mjs"), "utf8");
+  const stale: string[] = [];
+  let planted = 0;
+  const plant = (
+    name: string,
+    text: () => string,
+    edit: Parameters<typeof edited>[1],
+    at: string,
+  ) => {
+    planted++;
+    try {
+      edited(text(), edit, at);
+    } catch (error) {
+      if (!(error instanceof Stale)) throw error;
+      stale.push(`${name}: ${error.message}`);
+    }
+  };
+  const inPackage = (
+    name: string,
+    dir: string,
+    edit: { file: string; find: string; replace: string },
+  ) =>
+    plant(
+      name,
+      () => readFileSync(join(import.meta.dir, "../..", dir, edit.file), "utf8"),
+      edit,
+      edit.file,
+    );
+  for (const [name, edits] of Object.entries(mutants))
+    for (const edit of edits) {
+      const own = Bun.resolveSync(`prosemirror-${edit.file}`, import.meta.dir);
+      plant(name, () => readFileSync(own.replace(/\.cjs$/, ".js"), "utf8"), edit, edit.file);
+    }
+  for (const [name, edit] of [...loading, ...clipboard, ...Object.values(working).flat()])
+    inPackage(name, "plume/src", edit);
+  for (const [name, edits] of sharedMutants) {
+    for (const edit of edits.binding ?? []) inPackage(name, "plume-yjs/src", edit);
+    for (const edit of edits.yjs ?? []) plant(name, () => yjs, edit, "Yjs");
+  }
+  for (const [name, edit] of yjsMutants) plant(name, () => yjs, edit, "Yjs");
+  expect(planted).toBeGreaterThan(280);
+  expect(stale).toEqual([]);
 });

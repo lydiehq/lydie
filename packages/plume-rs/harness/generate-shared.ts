@@ -56,7 +56,7 @@ export function sharedCase(seed: number, most = 24): PlumeCase {
       ...(wild && random.chance(0.5) ? { unguarded: true } : {}),
       ...(random.chance(0.5) ? { user: { name: "Maya", color: "#336699" } } : {}),
       ...(random.chance(0.7) ? { focused: true } : {}),
-      ...(random.chance(0.2) ? { as: random.pick(["v2", "updates"] as const) } : {}),
+      ...(random.chance(0.3) ? { as: random.pick(["v2", "updates", "late", "gap"] as const) } : {}),
     },
   };
 }

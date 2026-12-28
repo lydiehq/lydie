@@ -6,6 +6,7 @@ import { join } from "node:path";
 
 import { convertUpdateFormatV1ToV2 } from "yjs";
 
+import { edited } from "./edits";
 import type { Native } from "./native";
 import type { Json } from "./runner";
 
@@ -106,7 +107,7 @@ export function yjsSource(edits: readonly YjsEdit[] = []): string {
     (_, name: string) => `from ${JSON.stringify(Bun.resolveSync(name, source))}`,
   );
   // It says so on the console when it takes another client id, and when it is there twice.
-  for (const { find, replace, count = 1 } of [
+  for (const edit of [
     ...edits,
     { find: "console.error(e);", replace: "" },
     // The undo manager's clock is the case's own.
@@ -119,12 +120,8 @@ export function yjsSource(edits: readonly YjsEdit[] = []): string {
     },
     { find: "logging.print(logging.ORANGE", replace: "void (logging.ORANGE" },
     { find: "if (glo[importIdentifier] === true) {", replace: "if (false) {" },
-  ]) {
-    const parts = text.split(find);
-    if (parts.length !== count + 1)
-      throw new Error(`${parts.length - 1} times in Yjs, not ${count}: ${find}`);
-    text = parts.join(replace);
-  }
+  ])
+    text = edited(text, edit, "Yjs");
   return `${text}
 function byHalves(items, compare) {
   const out = [];

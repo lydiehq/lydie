@@ -455,3 +455,58 @@ fn shared<'a>(pairs: impl Iterator<Item = (&'a Part, &'a Part)>) -> (usize, i64)
         .take_while(|(a, b)| a.same(b))
         .fold((0, 0), |(count, size), (part, _)| (count + part.len(), size + part.0.size))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Schema, Value};
+
+    fn schema() -> Schema {
+        let spec = r#"{"nodes": {"doc": {"content": "leaf*"}, "leaf": {}, "text": {}},
+            "marks": {"bold": {}}}"#;
+        Schema::new(&Value::parse(spec).unwrap()).unwrap()
+    }
+
+    fn leaves(schema: Schema, count: usize) -> Vec<Node> {
+        (0..count).map(|_| schema.node("leaf", &Value::Null, None, None).unwrap()).collect()
+    }
+
+    #[test]
+    fn a_changed_list_shares_every_other_chunk() {
+        let schema = schema();
+        let old = Children::new(leaves(schema, 5 * CHUNK));
+        let new = old.with(2 * CHUNK, leaves(schema, 1).remove(0));
+        let size = 2 * CHUNK;
+        assert_eq!(shared_start(&old, &new), (size, size as i64));
+        assert_eq!(shared_end(&old, &new), (size, size as i64));
+    }
+
+    #[test]
+    fn a_chunk_with_another_node_knows_what_it_holds() {
+        let schema = schema();
+        let leaf = || leaves(schema, 1).remove(0);
+        let bold = [schema.mark_type("bold").unwrap().create(&Value::Null).unwrap()];
+        let text = schema.text("a", None).unwrap();
+        let marked = schema.node("leaf", &Value::Null, None, Some(&bold)).unwrap();
+        let holds = |part: &Part| (part.0.text, part.0.marks);
+        let plain = Part::new(leaves(schema, 3));
+        assert_eq!(holds(&plain), (false, false));
+        assert_eq!(holds(&plain.with(1, leaf())), (false, false));
+        assert_eq!(holds(&plain.with(1, text.clone())), (true, false));
+        assert_eq!(holds(&plain.with(1, marked.clone())), (false, true));
+        assert_eq!(holds(&plain.with(1, text).with(0, leaf())), (true, false));
+        assert_eq!(holds(&plain.with(1, marked).with(0, leaf())), (false, true));
+    }
+
+    #[test]
+    fn a_known_match_is_kept_for_a_node_of_the_same_type_alone() {
+        let schema = schema();
+        let start = schema.top_node_type().content_match();
+        let part = Part::new(leaves(schema, 3));
+        assert!(part.run(start).is_some());
+        assert!(part.with(1, leaves(schema, 1).remove(0)).0.run.get().is_some());
+        let other = part.with(1, schema.text("a", None).unwrap());
+        assert!(other.0.run.get().is_none());
+        assert!(other.run(start).is_none());
+    }
+}

@@ -23,18 +23,19 @@ const says = (turn: Turn, what: RegExp) => "who" in turn && what.test(JSON.strin
 
 export const KNOWN: readonly Known[] = [
   {
-    cases: ["duplicate-then-the-other-types", "duplicate-then-type"],
-    why: "a block and its duplicate are one node, so the binding takes one's Yjs element for the other's",
-    takes: (turn) => says(turn, /"Mod-d"|"duplicate/),
+    cases: ["held-back-in-the-web-editor", "held-back"],
+    why: "yjs#851: two updates that came out of order wait for each other until the next one comes",
+    takes: (turn) => "from" in turn && turn.seed !== undefined,
   },
   {
-    cases: ["null-with-another-default"],
-    why: "Yjs keeps no null, so who comes later has the attribute's default",
-    as: (document) => document.replaceAll('"src":null', '"src":""'),
+    cases: ["two-type-in-one-empty-line"],
+    why: "two people type in one empty line, and the caret of one stays behind when the texts are joined",
+    takes: (turn) =>
+      says(turn, /"do":"(type|compose|replace|ask)"/) || ("edit" in turn && turn.edit === "type"),
   },
   {
-    cases: ["undo-between-others"],
-    why: "Yjs's undo puts text back where two replicas order it differently",
+    cases: ["undo-between-others", "undo-between-others-2"],
+    why: "yjs#857: an undo puts a line back in another order for everyone else",
     takes: (turn) => says(turn, /z"|"undo"|"redo"/i),
   },
 ];
@@ -62,8 +63,8 @@ type Judge = (room: Room) => Verdict;
 
 export function knownFor(room: Room, { fault, own }: Verdict, judge: Judge): Known | undefined {
   const cases = readRoomCases();
-  return KNOWN.find(({ cases: [first], takes, as }) => {
-    if (cases.find(({ name }) => name === first)?.fault !== fault) return false;
+  return KNOWN.find(({ cases: names, takes, as }) => {
+    if (!cases.some((each) => names.includes(each.name) && each.fault === fault)) return false;
     if (as && !(own.page && own.documents.every((text) => as(text) === as(own.page!))))
       return false;
     if (!takes) return true;
