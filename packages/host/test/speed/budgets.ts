@@ -44,8 +44,7 @@ export const BUDGETS: readonly Budget[] = [
 // here and stays gone.
 const EVERY_MATCH = "every page with the word is ranked before the first fifty are taken";
 const MANY_LINKS = "seven thousand pages link to this one, and all of them are read";
-const WHOLE_TEXT =
-  "each save goes over every block, and hashes the text from the edit to its end";
+const WHOLE_TEXT = "each save goes over every block, and hashes the text from the edit to its end";
 // They do not depend on the workspace.
 const TYPING = {
   "type: a save, page of 5000 paragraphs": WHOLE_TEXT,
@@ -77,6 +76,7 @@ export function judge(size: Size, name: string, result: Result): Verdict {
   if (!budget) throw new Error(`"${name}" has no budget`);
   const ms = result[budget.of] * PHONE;
   const isKnown = KNOWN[size]?.[name] !== undefined;
+  if (!Number.isFinite(ms)) throw new Error(`"${name}" was not measured: ${ms} ms`);
   const isOver = ms > budget.ms * MARGIN;
   const verdict = isKnown
     ? ms < budget.ms / MARGIN

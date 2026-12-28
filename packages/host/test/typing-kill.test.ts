@@ -5,6 +5,8 @@ import { join } from "node:path";
 
 import { openNodeStore } from "@lydie/store/node";
 
+import { expectKilled } from "./killed.ts";
+
 const cleanups: (() => unknown)[] = [];
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
@@ -22,7 +24,7 @@ test("text the core has had for a second and a half survives a kill", async () =
     stderr: "inherit",
   });
   await app.exited;
-  expect(app.signalCode).toBe("SIGKILL");
+  expectKilled(app);
 
   const store = await openNodeStore({ path: join(dir, "workspace.sqlite") });
   cleanups.push(() => store.close());

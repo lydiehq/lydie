@@ -65,6 +65,7 @@ jobs:
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: bun run check:boundaries
       - name: Design values are generated from the web's theme
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: bun run design:check
       - name: Nothing private
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}

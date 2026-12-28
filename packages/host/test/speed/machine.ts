@@ -2,6 +2,7 @@
 // core on one thread, and here SQLite is on it too: a sum of the work, not of the waiting.
 import { numberOfDFGCompiles } from "bun:jsc";
 
+import { threadTime } from "../../../store/test/thread-time.ts";
 import { PHONE } from "./budgets.ts";
 import type { Clock } from "./measure.ts";
 
@@ -26,18 +27,16 @@ const SPINS = 100_000;
 const REFERENCE_MS = 1.39;
 const REFERENCE_COMPILED_MS = 0.35;
 
-const spent = (since: ReturnType<typeof process.threadCpuUsage>) => {
-  const { user, system } = process.threadCpuUsage(since);
-  return (user + system) / 1000;
-};
-
 function pace(reference: number): number {
   const times = Array.from({ length: 3 }, () => {
-    const start = process.threadCpuUsage();
+    const start = threadTime();
     spin(SPINS);
-    return spent(start);
+    return threadTime() - start;
   });
-  return Math.min(...times) / reference;
+  const fastest = Math.min(...times);
+  // Everything is divided by it.
+  if (!(fastest > 0)) throw new Error("This machine's clock is too coarse to measure with");
+  return fastest / reference;
 }
 
 const LETTER_MS = 150;
@@ -46,8 +45,8 @@ export function bunClock(): Clock {
   const reference = isInterpreted() ? REFERENCE_MS : REFERENCE_COMPILED_MS;
   return {
     start() {
-      const since = process.threadCpuUsage();
-      return () => spent(since);
+      const since = threadTime();
+      return () => threadTime() - since;
     },
     turn: () => new Promise((resolve) => setImmediate(resolve)),
     pace: () => pace(reference),

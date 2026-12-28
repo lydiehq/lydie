@@ -208,6 +208,8 @@ test("what waited for a later change is written also when that one cannot be sav
   // It does not fit, and the view has no document to give.
   text.changed(JSON.stringify({ replacements: [], count: -1 }));
   await until(async () => (await at.stored()) === "Hello there\n");
+  // Said once the write has ended, which is after it can be read.
+  await until(() => errors.length > 0);
   expect(errors).toHaveLength(1);
   await text.leaves("removed");
 });

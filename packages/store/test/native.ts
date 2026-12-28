@@ -13,6 +13,7 @@ import { createSchema, SYNCED_TABLES } from "../src/schema.ts";
 import type { StoreMode } from "../src/schema.ts";
 import { createStore } from "../src/store.ts";
 import type { CreateStoreOptions, Store } from "../src/store.ts";
+import { threadTime } from "./thread-time.ts";
 
 const READERS = 3;
 const EVERY = ["PRAGMA cache_size = -51200", "PRAGMA temp_store = 2"];
@@ -74,7 +75,7 @@ class Connection extends LockContext {
     for (const pragma of [...EVERY, ...(writes ? WRITER : [])]) this.db.query(pragma).all();
   }
   private run(sql: string, parameters: readonly unknown[] = []) {
-    const before = process.threadCpuUsage();
+    const before = threadTime();
     let statement = this.prepared.get(sql);
     // Bun leaves one of these unfinished, and its connection then reads the data of that moment for good.
     const isOnce = sql.startsWith("EXPLAIN");
@@ -96,8 +97,7 @@ class Connection extends LockContext {
       lastId = Number(done.lastInsertRowid);
     }
     if (isOnce) statement.finalize();
-    const spent = process.threadCpuUsage(before);
-    const ms = (spent.user + spent.system) / 1000;
+    const ms = threadTime() - before;
     this.heard({ sql, parameters: values, writes: this.writes, rows: rows.length, ms });
     return { rows, changes, lastId };
   }

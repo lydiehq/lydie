@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { queries } from "@lydie/store";
 
 import { openPhoneWithQueue } from "./capture-phone.ts";
+import { expectKilled } from "./killed.ts";
 
 const cleanups: (() => unknown)[] = [];
 afterEach(async () => {
@@ -43,7 +44,7 @@ test.each(["saved", "leaving"])(
       stderr: "inherit",
     });
     await app.exited;
-    expect(app.signalCode).toBe("SIGKILL");
+    expectKilled(app);
     expect(readdirSync(join(dir, "capture/queue"))).toHaveLength(1);
 
     const { store, runtime, workspaceId, queue } = await openPhoneWithQueue(dir);
