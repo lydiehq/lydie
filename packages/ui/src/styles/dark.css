@@ -25,15 +25,15 @@
     /* The window behind the cards (canvas) is the darkest, the cards (surface) lighter, and what
        floats over them (elevated) lighter again. The ramp's low end sits just above the surface,
        as gray-50 sits just below white in light mode. */
-    --color-surface: #171717;
-    --color-elevated: #212121;
-    --color-paper: #2a2a2a;
-    --color-canvas: #121212;
+    --color-surface: #131313;
+    --color-elevated: #1d1d1d;
+    --color-paper: #252525;
+    --color-canvas: #0e0e0e;
 
-    --color-gray-50: #1b1b1b;
-    --color-gray-100: #1f1f1f;
-    --color-gray-200: #292929;
-    --color-gray-300: #353535;
+    --color-gray-50: #171717;
+    --color-gray-100: #1b1b1b;
+    --color-gray-200: #252525;
+    --color-gray-300: #313131;
     --color-gray-400: #616161;
     --color-gray-500: #8c8c8c;
     --color-gray-600: #a5a5a5;

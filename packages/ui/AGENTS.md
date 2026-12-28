@@ -370,8 +370,8 @@ working. So:
 
 - Backgrounds: `bg-surface` for pages, cards and inputs (never `bg-white`); `bg-elevated` for
   popovers, menus, dialogs, toasts and floating cards; `bg-canvas` for the window behind the
-  content cards (the shell, standalone pages): the avatars' warm paper, `#121212` in dark mode, darker
-  than the cards (`surface`, `#171717`), with `elevated` lighter again.
+  content cards (the shell, standalone pages): the avatars' warm paper, `#0e0e0e` in dark mode, darker
+  than the cards (`surface`, `#131313`), with `elevated` lighter again.
   `apps/web/public/boot-shell.js` and the desktop window's `backgroundColor` repeat it.
 - Neutral overlays, borders and rings: `gray-950/N` (e.g. `hover:bg-gray-950/5`), never `black/N`.
 - Text on a solid dark-gray chip or button: `text-surface`, not `text-white`.
