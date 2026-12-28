@@ -19,7 +19,7 @@ import type {
   ViewRow,
 } from "@lydie/plugin-api/databases";
 
-import { windowFor } from "./virtual.ts";
+import { PAGE, windowFor } from "./virtual.ts";
 
 export const DEFAULT_WIDTH = 180;
 export const TITLE_WIDTH = 280;
@@ -141,16 +141,21 @@ function sameGroups(a: readonly ViewGroup[], b: readonly ViewGroup[]) {
   );
 }
 
-// The data window for the items [start, end) on screen: the positions they show, a page either
-// side. An empty view's total is a total: read as unknown, it asked for another window than a
-// view of a few pages, and undoing to empty and back flipped between the two windows' stale
-// results forever.
+export type DataWindow = { offset: number; limit: number };
+
+export const FIRST_WINDOW: DataWindow = { offset: 0, limit: 2 * PAGE };
+
+// The window to load for the items [start, end) on screen: `asked` for as long as it holds what they
+// show and a page either side. The items come from a total that may be old, as a window left a moment
+// ago still says it. So the total alone never moves the window: each would send the screen to the
+// other. Items past the end show nothing, and move nothing. Groups can still disagree on where a page
+// is: who calls this moves only so often in one turn.
 export function dataWindow(
+  asked: DataWindow,
   items: readonly TableItem[],
   start: number,
   end: number,
-  total: number | undefined,
-) {
+): DataWindow {
   let first = Number.POSITIVE_INFINITY;
   let last = 0;
   for (let i = start; i < end; i++) {
@@ -160,8 +165,10 @@ export function dataWindow(
       last = Math.max(last, item.position + 1);
     }
   }
-  if (first === Number.POSITIVE_INFINITY) first = 0;
-  return windowFor(first, Math.max(last, first + 1), total);
+  if (last === 0) return asked;
+  const isHeld =
+    asked.offset <= Math.max(0, first - PAGE) && asked.offset + asked.limit >= last + PAGE;
+  return isHeld ? asked : windowFor(first, last);
 }
 
 // Group headers, row slots (positions in the ordered result) and a "New" row per group.
