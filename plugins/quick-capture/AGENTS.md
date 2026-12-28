@@ -17,4 +17,17 @@ Licence: AGPL-3.0-only.
 
 ## What it does
 
-Mod+Shift+I opens a small box; Enter runs the contract's `inbox.capture` (LYD-385), which appends `- HH:mm text` to a top-level "Inbox" note (named per device under the storage key `inbox`, created when missing); one undoable step. The web clipper (`apps/clipper`) and automations use the same operation through the API with a capture-only token; their captures have titles, which makes the inbox a collection (its pages are rows; these list items stay above the views as its text). A system-wide shortcut needs the desktop shell to register a global shortcut and deliver the command id `quick-capture.open` through `platform.menus` actions, which the host already runs as commands.
+Mod+Shift+I opens a small box that sends what is written to one of three places (`Target` in
+`src/capture.ts`), each as one undoable step:
+
+- **The inbox** (the default): the contract's `inbox.capture` (LYD-385), which appends `- HH:mm text` to a top-level "Inbox" note (named per device under the storage key `inbox`, created when missing). The web clipper (`apps/clipper`) and automations use the same operation through the API with a capture-only token; their captures have titles, which makes the inbox a collection (its pages are rows; these list items stay above the views as its text).
+- **A new page** (`doc.create`): the first line with text is the title, the rest the body (`splitPage`); at the top level or under a page that is picked.
+- **The end of a page** that is picked (`doc.updateBody` with an `append` edit).
+
+The mode and each mode's destination are remembered per device (storage keys `mode`, `parent`, `appendTo`); a remembered page that is gone is no destination. `DestinationPicker.tsx` replaces the text while a page is picked; Escape there goes back to the text.
+
+Keys in the box: Enter sends and closes, Shift+Enter makes a new line, Mod+Enter sends and opens the page, Alt+Enter sends and keeps the box open. Mod+1 to Mod+3 pick the mode and Mod+Shift+O the destination; in a browser tab those are the browser's, so their hints are hidden there (`app.bindingWorks`) and the buttons do it.
+
+Text in a box that closes without sending is kept in memory for five minutes and is there when the box opens again (`keepDraft`, `draftText`).
+
+A system-wide shortcut needs the desktop shell to register a global shortcut and deliver the command id `quick-capture.open` through `platform.menus` actions, which the host already runs as commands.

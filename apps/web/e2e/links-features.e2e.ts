@@ -1336,6 +1336,35 @@ describe("page icons and quick capture", () => {
       .waitFor();
     await shot("capture");
   });
+
+  test("quick capture makes a page, then adds to the page that is picked", async () => {
+    const dialog = page.getByRole("dialog", { name: "Quick capture" });
+    const box = dialog.getByRole("textbox", { name: "Capture" });
+    const open = () =>
+      page.evaluate(() => (window as any).__lydie.host.app.runCommand("quick-capture.open"));
+
+    await open();
+    await dialog.getByRole("button", { name: "New page" }).click();
+    await box.fill("Trip to Oslo\nBook the train");
+    // Alt+Enter sends and keeps the box open for the next one.
+    await box.press("Alt+Enter");
+    await treeItem(page, "Trip to Oslo").waitFor();
+    await until(async () => (await box.inputValue()) === "", 5000, "the box emptied");
+
+    await dialog.getByRole("button", { name: "Add to a page" }).click();
+    await box.fill("Pack a raincoat");
+    // No page chosen yet: sending asks for one, and keeps the text.
+    await box.press("Enter");
+    await dialog.getByLabel("Add to the page").fill("oslo");
+    await dialog.getByRole("option", { name: "Trip to Oslo" }).waitFor();
+    await page.keyboard.press("Enter");
+    await box.press("Enter");
+    await dialog.waitFor({ state: "detached" });
+
+    await treeItem(page, "Trip to Oslo").click();
+    await activeEditor(page).getByText("Book the train").waitFor();
+    await activeEditor(page).getByText("Pack a raincoat").waitFor();
+  });
 });
 
 describe("mentions", () => {

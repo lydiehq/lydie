@@ -174,6 +174,7 @@ AppApi { backend, workspace, open(path, { mode: replace|tab|background|split, si
   subscribeActiveTab(fn), setTabState(tabId, state),
   historyScope(), runCommand(id), commands(), formatKeybinding(binding), keymap: { set, subscribe },
   keyCaps(binding) → [["⌘", "K"]] | [["G"], ["H"]], keybindings(commandId) /* the ones that work here */,
+  bindingWorks(binding) /* false for the browser's own in a browser tab */,
   overlays: { open, close }, panels: { toggle, show },
   documentSelection: { get, subscribe, publish(selection) → withdraw }   // one per window: a
   //   list publishes while two or more are selected; with several published, the latest is current.

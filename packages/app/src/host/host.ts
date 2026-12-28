@@ -771,6 +771,7 @@ export function createHost(options: HostOptions): Host {
     runCommand: (id, args) => runCommand(id, args, "api"),
     formatKeybinding: (binding) => formatKeybinding(binding, mac),
     keyCaps: (binding) => keyCaps(binding, mac),
+    bindingWorks: (binding) => !browserTab || !isBrowserShortcut(binding, mac),
     keybindings: (id) => {
       const command = allCommands().find((c) => c.id === id);
       return command ? activeBindings(keymap.bindings(command.id, command.keybinding)) : [];
