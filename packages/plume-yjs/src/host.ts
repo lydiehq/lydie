@@ -2,4 +2,4 @@
 import "./globals";
 
 export { createCollabHost } from "./collab-host";
-export type { YjsCheck, YjsConfig, YjsOutput, YjsState } from "./collab-host";
+export type { LockCode, YjsCheck, YjsConfig, YjsOutput, YjsState } from "./collab-host";

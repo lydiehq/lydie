@@ -43,7 +43,7 @@ export const absolutePositionToRelativePosition = (
         n = getYType(n._first);
         pos--;
       } else {
-        if (pos === 1 && n._length === 0 && pNodeSize > 1) {
+        if (pos > 0 && pos < pNodeSize && n._length === 0) {
           return new Y.RelativePosition(
             n._item === null ? null : n._item.id,
             n._item === null ? Y.findRootTypeKey(n) : null,

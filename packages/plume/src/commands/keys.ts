@@ -15,6 +15,7 @@ import type { Command, EditorState, Transaction } from "prosemirror-state";
 import { joinPoint, liftTarget, Mapping } from "prosemirror-transform";
 
 import { blocksBetween } from "../block-selection";
+import { copiesOf } from "../copy-of";
 import { cellAllows, isTable } from "../grid";
 import { stateAfter } from "../hypothetical";
 import type { Names, NodeRole } from "../names";
@@ -521,7 +522,7 @@ export function duplicateBlock(names: Names, blocks?: SelectedBlocks): Command {
     const { content } = state.doc.slice(range.from, range.to);
     if (!cellAllows($end.parent, $end.index(), $end.index(), content)) return false;
     if (dispatch) {
-      const tr = state.tr.insert(range.to, content);
+      const tr = state.tr.insert(range.to, copiesOf(content));
       dispatch(tr.setSelection(reselect(state, tr.doc, range, range.to - range.from, blocks)));
     }
     return true;
@@ -549,21 +550,18 @@ export function moveBlock(
         : endIndex < parent.childCount
           ? parent.child(endIndex)
           : null;
-    // At the edge nothing moves, but the key is still taken.
+    // At the edge nothing moves, but the key is still taken. Nor where the parent cannot have them in that
+    // order, as an item begins with its line.
     if (!neighbour || !dispatch) return true;
+    const order = direction === "up" ? moved.addToEnd(neighbour) : moved.addToStart(neighbour);
+    const [first, last] =
+      direction === "up" ? [startIndex - 1, endIndex] : [startIndex, endIndex + 1];
+    if (!parent.canReplace(first, last, order)) return true;
     const tr = state.tr;
     if (direction === "up") {
-      tr.replaceWith(
-        range.from - neighbour.nodeSize,
-        range.to,
-        moved.append(Fragment.from(neighbour)),
-      );
+      tr.replaceWith(range.from - neighbour.nodeSize, range.to, order);
     } else {
-      tr.replaceWith(
-        range.from,
-        range.to + neighbour.nodeSize,
-        Fragment.from(neighbour).append(moved),
-      );
+      tr.replaceWith(range.from, range.to + neighbour.nodeSize, order);
     }
     const shift = direction === "up" ? -neighbour.nodeSize : neighbour.nodeSize;
     dispatch(tr.setSelection(reselect(state, tr.doc, range, shift, blocks)));

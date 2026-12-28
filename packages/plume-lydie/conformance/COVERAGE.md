@@ -54,14 +54,14 @@ named: the first three, and how many there are.
 - `lineAt`: `lydie--commands-by-position-a-line-at-a-callout-s-end-blocks-up-to-one-a-fold`
 - `link`: `lydie--marks-and-a-link-by-command-on-a-selection-and-with-only-a-caret`
 - `mathBlock`: `lydie--links-embeds-math-and-notes-by-command`
-- `moveBlock`: `lydie--blocks-duplicated-and-moved-by-command-and-by-key-an-item-with-what-is`
+- `moveBlock`: `lydie--blocks-duplicated-and-moved-by-command-and-by-key-an-item-with-what-is`, `lydie--blocks-moved-to-where-their-item-cannot-have-them-stay-and-stay-select`
 - `orderedList`: `lydie--block-types-by-command`
 - `outdent`: `lydie--a-quote-and-list-levels-by-command-and-out-again`, `lydie--tasks-nested-and-lifted-by-command-and-by-shift-tab`, `lydie--tab-takes-blocks-into-the-toggle-above-shift-tab-out-of-it-by-key-and` and 1 more
 - `paragraph`: `lydie--block-types-by-command`, `lydie--headings-and-code-by-command-toggled-set-and-a-level-out-of-range`
 - `redo`: `lydie--undo-and-redo-by-key-and-command-across-an-input-rule`
 - `respond`: `lydie--mod-alt-9-asks-the-host-for-a-page-and-its-answer-turns-the-line-into`, `lydie--pages-by-command-a-line-into-one-one-at-the-caret-an-answer-that-says`
 - `selectAll`: `lydie--the-whole-page-selected-by-command-and-typed-over`
-- `setCallout`: `lydie--a-callout-by-command-made-with-a-kind-a-title-and-a-fold-changed-left`
+- `setCallout`: `lydie--a-callout-by-command-made-with-a-kind-a-title-and-a-fold-changed-left`, `lydie--a-callout-asked-for-with-a-kind-of-nothing-is-a-note`
 - `setCodeBlock`: `lydie--headings-and-code-by-command-toggled-set-and-a-level-out-of-range`
 - `setFold`: `lydie--a-callout-closed-by-a-command-keeps-the-caret-and-nothing-it-hides-is`, `lydie--commands-by-position-a-line-at-a-callout-s-end-blocks-up-to-one-a-fold`, `lydie--a-callout-by-command-made-with-a-kind-a-title-and-a-fold-changed-left` and 1 more
 - `setHeading`: `lydie--headings-and-code-by-command-toggled-set-and-a-level-out-of-range`
@@ -80,7 +80,7 @@ named: the first three, and how many there are.
 
 - `always caretOutOfFolds`: `lydie--mod-enter-by-command-a-selected-link-a-task-a-link-beside-a-fold-nothi`, `lydie--a-callout-closed-around-the-caret-past-one-that-is-closed-and-a-toggle`, `lydie--return-after-escape-on-a-toggle-goes-to-its-line-on-a-closed-callout-d` and 1 more
 - `always pendingPages`: `lydie--mod-alt-9-asks-the-host-for-a-page-and-its-answer-turns-the-line-into`, `lydie--pages-by-command-a-line-into-one-one-at-the-caret-an-answer-that-says`
-- `always trailingParagraph`: `lydie--a-bullet-list-from-return-to-the-next-item-return-twice-to-leave-it`, `lydie--a-numbered-list-from-1-and-one-that-goes-on-from-2`, `lydie--tasks-from-and` and 50 more
+- `always trailingParagraph`: `lydie--a-bullet-list-from-return-to-the-next-item-return-twice-to-leave-it`, `lydie--a-numbered-list-from-1-and-one-that-goes-on-from-2`, `lydie--tasks-from-and` and 51 more
 - `always unusedLineBelow`: `lydie--a-line-below-a-callout-s-last-block-by-arrowright-and-arrowdown-gone-w`
 - `arrowInTable`: `hosted--a-cell-of-two-paragraphs-return-splits-backspace-joins-the-arrows-leav`, `lydie--a-grid-table-arrowdown-to-the-cell-below-and-out-under-the-last-row-ma`, `lydie--cells-selected-and-an-arrow-in-each-direction` and 1 more
 - `arrowPastFolds`: `lydie--a-closed-toggle-the-arrows-go-past-its-hidden-blocks-and-typing-lands`, `lydie--the-arrows-across-a-closed-toggle-s-hidden-blocks-right-left-and-up`, `lydie--blocks-selected-by-keys-around-a-table-and-the-arrows-past-a-toggle`
@@ -130,7 +130,7 @@ named: the first three, and how many there are.
 - `lineIntoPage`: `lydie--mod-alt-9-asks-the-host-for-a-page-and-its-answer-turns-the-line-into`, `lydie--pages-by-command-a-line-into-one-one-at-the-caret-an-answer-that-says`
 - `listBackspace`: `lydie--return-in-the-middle-of-an-item-splits-it-backspace-joins-it-back`, `lydie--backspace-in-an-empty-item-and-at-the-start-of-the-first-item`, `lydie--a-rule-stays-once-the-caret-moved-more-was-typed-or-someone-else-typed`
 - `listDelete`: `lydie--delete-at-the-end-of-an-item-in-an-empty-item-and-in-an-empty-line`, `lydie--delete-before-a-nested-list-whose-items-have-more-under-them`
-- `moveBlock`: `lydie--blocks-selected-with-escape-and-shift-arrowdown-duplicated-moved-remov`, `lydie--blocks-duplicated-and-moved-by-command-and-by-key-an-item-with-what-is`
+- `moveBlock`: `lydie--blocks-selected-with-escape-and-shift-arrowdown-duplicated-moved-remov`, `lydie--blocks-duplicated-and-moved-by-command-and-by-key-an-item-with-what-is`, `lydie--blocks-moved-to-where-their-item-cannot-have-them-stay-and-stay-select`
 - `moveBlockSelection`: `lydie--blocks-selected-by-keys-grown-shrunk-moved-along-left-with-return-remo`, `lydie--up-and-down-after-escape-the-block-beside-is-selected-and-none-past-th`, `lydie--blocks-selected-with-escape-and-shift-arrowdown-duplicated-moved-remov` and 2 more
 - `newlineInCode`: `lydie--a-quote-from-and-a-code-block-from-ts-where-return-is-a-newline`, `lydie--code-coloured-by-its-tokens-which-typing-in-it-moves`, `lydie--out-of-a-code-block-three-returns-arrowup-at-the-page-s-start-backspac`
 - `nextCell`: `hosted--a-cell-of-two-paragraphs-return-splits-backspace-joins-the-arrows-leav`, `lydie--tab-through-the-cells-a-new-row-after-the-last-shift-tab-back`, `lydie--several-lines-pasted-into-a-cell-stay-in-it-and-tab-goes-on-to-the-nex` and 4 more
@@ -140,7 +140,7 @@ named: the first three, and how many there are.
 - `outdentFromToggle`: `lydie--tab-takes-blocks-into-the-toggle-above-shift-tab-out-of-it-by-key-and`
 - `paste cells`: `hosted--lines-pasted-over-selected-cells-are-paragraphs-where-a-cell-holds-sev`, `lydie--several-lines-pasted-into-a-cell-stay-in-it-and-tab-goes-on-to-the-nex`, `lydie--cells-pasted-into-a-table-with-short-rows-which-get-their-missing-cell` and 2 more
 - `paste linkOverSelection`: `lydie--a-url-pasted-over-a-selection`, `lydie--addresses-pasted-as-text-become-links-but-nothing-that-only-looks-like`
-- `paste markWritten`: `hosted--html-pasted-an-image-inside-a-paragraph-splits-it`, `lydie--pasting-several-lines-of-plain-text-into-a-paragraph-a-list-item-and-c`, `lydie--pasting-several-lines-into-bold-text-the-caret-s-marks-no-blank-lines` and 12 more
+- `paste markWritten`: `hosted--html-pasted-an-image-inside-a-paragraph-splits-it`, `lydie--pasting-several-lines-of-plain-text-into-a-paragraph-a-list-item-and-c`, `lydie--pasting-several-lines-into-bold-text-the-caret-s-marks-no-blank-lines` and 13 more
 - `previousCell`: `lydie--tab-through-the-cells-a-new-row-after-the-last-shift-tab-back`, `lydie--cells-selected-and-shift-tab-the-cell-before`
 - `quoteBackspace`: `lydie--backspace-in-a-quote-s-second-block-and-after-a-quote`
 - `redo`: `lydie--undo-and-redo-by-key-and-command-across-an-input-rule`, `lydie--undo-by-pauses-what-is-typed-within-half-a-second-is-one-step`, `lydie--undo-remembers-a-hundred-steps-and-a-few-more` and 2 more
@@ -180,8 +180,8 @@ named: the first three, and how many there are.
 - `toggleWrapWith`: `lydie--a-callout-by-command-made-with-a-kind-a-title-and-a-fold-changed-left`
 - `turnInto`: `lydie--turn-into-a-line-through-every-kind-and-back`, `lydie--turn-into-several-blocks-at-once-one-item-out-of-a-list-and-a-toggle-w`
 - `turnIntoText`: `lydie--block-types-by-key-option-shortcuts-and-shift-digits`, `lydie--text-from-inside-nested-lists-and-a-toggle-made-and-undone-by-key-and`
-- `undo`: `hosted--an-image-block-selected-and-removed-brought-back-backspace-after-it`, `hosted--an-image-block-return-on-it-makes-a-line-below-typing-over-it-replaces`, `hosted--lines-pasted-over-selected-cells-are-paragraphs-where-a-cell-holds-sev` and 19 more
-- `wrapIn`: `lydie--a-callout-by-command-made-with-a-kind-a-title-and-a-fold-changed-left`, `lydie--a-directive-columns-and-a-table-by-command`
+- `undo`: `hosted--an-image-block-selected-and-removed-brought-back-backspace-after-it`, `hosted--an-image-block-return-on-it-makes-a-line-below-typing-over-it-replaces`, `hosted--lines-pasted-over-selected-cells-are-paragraphs-where-a-cell-holds-sev` and 21 more
+- `wrapIn`: `lydie--a-callout-by-command-made-with-a-kind-a-title-and-a-fold-changed-left`, `lydie--a-directive-columns-and-a-table-by-command`, `lydie--a-callout-asked-for-with-a-kind-of-nothing-is-a-note`
 
 ## Steps of chains
 
@@ -331,7 +331,7 @@ named: the first three, and how many there are.
 - `Mod-i`: `lydie--marks-toggled-by-key-on-a-selection-and-switched-on-before-typing`
 - `Mod-k`: `lydie--mod-k-asks-to-edit-a-link-mod-enter-beside-a-wiki-link-asks-to-open-it`
 - `Mod-y`: `lydie--undo-and-redo-by-key-and-command-across-an-input-rule`
-- `Mod-z`: `hosted--an-image-block-selected-and-removed-brought-back-backspace-after-it`, `hosted--an-image-block-return-on-it-makes-a-line-below-typing-over-it-replaces`, `hosted--lines-pasted-over-selected-cells-are-paragraphs-where-a-cell-holds-sev` and 19 more
+- `Mod-z`: `hosted--an-image-block-selected-and-removed-brought-back-backspace-after-it`, `hosted--an-image-block-return-on-it-makes-a-line-below-typing-over-it-replaces`, `hosted--lines-pasted-over-selected-cells-are-paragraphs-where-a-cell-holds-sev` and 21 more
 - `Shift-ArrowDown`: `lydie--blocks-selected-by-keys-grown-shrunk-moved-along-left-with-return-remo`, `lydie--blocks-selected-while-someone-else-types-in-them-and-adds-one`, `lydie--mod-backspace-and-mod-delete-after-escape-delete-the-block-and-undo-br` and 5 more
 - `Shift-ArrowLeft`: `lydie--backspace-on-some-cells-empties-them-delete-on-all-removes-the-table`, `lydie--cells-selected-and-shift-with-an-arrow-in-each-direction`, `lydie--arrows-with-cells-selected-and-the-shortcuts-that-clear-them`
 - `Shift-ArrowRight`: `lydie--shift-arrow-at-a-cell-s-edge-selects-cells-and-typing-clears-them`, `lydie--cells-selected-and-shift-with-an-arrow-in-each-direction`, `lydie--arrows-with-cells-selected-and-the-shortcuts-that-clear-them`
@@ -379,30 +379,30 @@ named: the first three, and how many there are.
 
 ## Blocks
 
-- `blockquote`: `lydie--a-quote-from-and-a-code-block-from-ts-where-return-is-a-newline`, `lydie--block-types-by-key-option-shortcuts-and-shift-digits`, `lydie--a-quote-and-list-levels-by-command-and-out-again` and 10 more
-- `bulletList`: `hosted--an-image-and-a-list-in-cells-the-image-removed-a-list-typed-cells-clea`, `lydie--a-bullet-list-from-return-to-the-next-item-return-twice-to-leave-it`, `lydie--return-in-the-middle-of-an-item-splits-it-backspace-joins-it-back` and 46 more
-- `callout`: `hosted--folds-as-open-and-closed-a-callout-unfolded-by-its-row-a-toggle-folded`, `lydie--a-closed-callout-shows-a-fold-row-tapping-it-unfolds-the-marker-folds`, `lydie--a-closed-toggle-the-arrows-go-past-its-hidden-blocks-and-typing-lands` and 31 more
+- `blockquote`: `lydie--a-quote-from-and-a-code-block-from-ts-where-return-is-a-newline`, `lydie--block-types-by-key-option-shortcuts-and-shift-digits`, `lydie--a-quote-and-list-levels-by-command-and-out-again` and 11 more
+- `bulletList`: `hosted--an-image-and-a-list-in-cells-the-image-removed-a-list-typed-cells-clea`, `lydie--a-bullet-list-from-return-to-the-next-item-return-twice-to-leave-it`, `lydie--return-in-the-middle-of-an-item-splits-it-backspace-joins-it-back` and 47 more
+- `callout`: `hosted--folds-as-open-and-closed-a-callout-unfolded-by-its-row-a-toggle-folded`, `lydie--a-closed-callout-shows-a-fold-row-tapping-it-unfolds-the-marker-folds`, `lydie--a-closed-toggle-the-arrows-go-past-its-hidden-blocks-and-typing-lands` and 32 more
 - `column`: `lydie--every-block-lydie-has-as-it-is-drawn`, `lydie--a-directive-columns-and-a-table-by-command`
 - `columnList`: `lydie--every-block-lydie-has-as-it-is-drawn`, `lydie--a-directive-columns-and-a-table-by-command`
 - `directive`: `lydie--every-block-lydie-has-as-it-is-drawn`, `lydie--a-directive-columns-and-a-table-by-command`, `lydie--block-rules-quotation-mark-tildes-math-footnote-directive`
 - `embed`: `hosted--an-embed-of-an-image-file-is-an-image-one-of-a-page-is-not`, `lydie--an-embed-of-an-image-file-is-an-image-one-of-a-page-is-not`, `lydie--every-block-lydie-has-as-it-is-drawn` and 4 more
 - `footnoteDefinition`: `lydie--every-block-lydie-has-as-it-is-drawn`, `lydie--block-rules-quotation-mark-tildes-math-footnote-directive`
 - `footnoteReference`: `lydie--every-block-lydie-has-as-it-is-drawn`, `lydie--links-embeds-math-and-notes-by-command`, `lydie--links-math-and-notes-typed-in-a-line-and-an-address-linked-by-the-spac`
-- `heading`: `lydie--headings-from-and-and-stays-text`, `lydie--block-types-by-key-option-shortcuts-and-shift-digits`, `lydie--block-types-by-command` and 16 more
+- `heading`: `lydie--headings-from-and-and-stays-text`, `lydie--block-types-by-key-option-shortcuts-and-shift-digits`, `lydie--block-types-by-command` and 17 more
 - `horizontalRule`: `lydie--at-the-start-of-a-line`, `lydie--block-types-by-command`, `lydie--a-divider-return-on-it-makes-a-line-backspace-after-it-and-delete-befo` and 8 more
-- `image`: `hosted--an-image-block-selected-and-removed-brought-back-backspace-after-it`, `hosted--an-image-block-return-on-it-makes-a-line-below-typing-over-it-replaces`, `hosted--an-image-typed-as-markdown-becomes-a-block-and-typing-goes-on-after-it` and 4 more
-- `listItem`: `hosted--an-image-and-a-list-in-cells-the-image-removed-a-list-typed-cells-clea`, `lydie--a-bullet-list-from-return-to-the-next-item-return-twice-to-leave-it`, `lydie--a-numbered-list-from-1-and-one-that-goes-on-from-2` and 48 more
+- `image`: `hosted--an-image-block-selected-and-removed-brought-back-backspace-after-it`, `hosted--an-image-block-return-on-it-makes-a-line-below-typing-over-it-replaces`, `hosted--an-image-typed-as-markdown-becomes-a-block-and-typing-goes-on-after-it` and 5 more
+- `listItem`: `hosted--an-image-and-a-list-in-cells-the-image-removed-a-list-typed-cells-clea`, `lydie--a-bullet-list-from-return-to-the-next-item-return-twice-to-leave-it`, `lydie--a-numbered-list-from-1-and-one-that-goes-on-from-2` and 50 more
 - `mathBlock`: `lydie--every-block-lydie-has-as-it-is-drawn`, `lydie--links-embeds-math-and-notes-by-command`, `lydie--block-rules-quotation-mark-tildes-math-footnote-directive`
 - `mathInline`: `lydie--every-block-lydie-has-as-it-is-drawn`, `lydie--links-embeds-math-and-notes-by-command`, `lydie--links-math-and-notes-typed-in-a-line-and-an-address-linked-by-the-spac` and 1 more
-- `orderedList`: `lydie--a-numbered-list-from-1-and-one-that-goes-on-from-2`, `lydie--block-types-by-key-option-shortcuts-and-shift-digits`, `lydie--block-types-by-command` and 3 more
+- `orderedList`: `lydie--a-numbered-list-from-1-and-one-that-goes-on-from-2`, `lydie--block-types-by-key-option-shortcuts-and-shift-digits`, `lydie--block-types-by-command` and 4 more
 - `rawBlock`: `lydie--every-block-lydie-has-as-it-is-drawn`
 - `rawInline`: `lydie--every-block-lydie-has-as-it-is-drawn`
 - `table`: `hosted--a-table-as-one-object-a-cell-of-two-paragraphs-edited-one-with-an-imag`, `hosted--lines-pasted-over-selected-cells-are-paragraphs-where-a-cell-holds-sev`, `hosted--a-cell-of-two-paragraphs-return-splits-backspace-joins-the-arrows-leav` and 40 more
 - `tableCell`: `hosted--lines-pasted-over-selected-cells-are-paragraphs-where-a-cell-holds-sev`, `hosted--a-cell-of-two-paragraphs-return-splits-backspace-joins-the-arrows-leav`, `hosted--an-image-and-a-list-in-cells-the-image-removed-a-list-typed-cells-clea` and 35 more
 - `tableHeader`: `lydie--return-after-escape-in-a-table-the-caret-at-the-end-of-its-last-cell`, `lydie--a-table-selected-by-escape-letters-and-an-input-method-do-nothing-the`, `lydie--tab-through-the-cells-a-new-row-after-the-last-shift-tab-back` and 30 more
 - `tableRow`: `hosted--lines-pasted-over-selected-cells-are-paragraphs-where-a-cell-holds-sev`, `hosted--a-cell-of-two-paragraphs-return-splits-backspace-joins-the-arrows-leav`, `hosted--an-image-and-a-list-in-cells-the-image-removed-a-list-typed-cells-clea` and 35 more
-- `taskItem`: `lydie--tasks-from-and`, `lydie--tab-nests-an-item-shift-tab-lifts-it-also-in-tasks`, `lydie--block-types-by-key-option-shortcuts-and-shift-digits` and 7 more
-- `taskList`: `lydie--tasks-from-and`, `lydie--tab-nests-an-item-shift-tab-lifts-it-also-in-tasks`, `lydie--block-types-by-key-option-shortcuts-and-shift-digits` and 7 more
+- `taskItem`: `lydie--tasks-from-and`, `lydie--tab-nests-an-item-shift-tab-lifts-it-also-in-tasks`, `lydie--block-types-by-key-option-shortcuts-and-shift-digits` and 9 more
+- `taskList`: `lydie--tasks-from-and`, `lydie--tab-nests-an-item-shift-tab-lifts-it-also-in-tasks`, `lydie--block-types-by-key-option-shortcuts-and-shift-digits` and 9 more
 - `wikiLink`: `lydie--mod-alt-9-asks-the-host-for-a-page-and-its-answer-turns-the-line-into`, `lydie--mod-k-asks-to-edit-a-link-mod-enter-beside-a-wiki-link-asks-to-open-it`, `lydie--every-block-lydie-has-as-it-is-drawn` and 4 more
 
 ## TurnInto

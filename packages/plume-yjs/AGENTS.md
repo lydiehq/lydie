@@ -39,6 +39,14 @@ in tests only. Nothing of Lydie's, tests included.
 - **The lock lifts as soon as the page fits.** After each Yjs transaction a locked page is asked again, of the fragment and not of the session
   (`misfit`, one verdict for each top-level element until it changes). What this side changed while locked (an undo can
   leave a page unfit) is withheld and goes out when the lock lifts, never before. A page that reading it changed stays locked.
+- **A container two edits emptied has a line in the view only** (Plume's `emptyLineOf`): one person turned its only line into something else, another took
+  that away. The line is written when someone types in it. The web editor does the same
+  (`packages/editor/src/extensions/shared-content.ts`). Web apps up to v2.0.0-alpha.14 delete such a container, and anything
+  else they cannot place, for everyone as soon as they show it; the phone then follows.
+- **What the writer holds is what a reader builds.** Yjs stores no null, so a null in an attribute with another default
+  becomes that default (Plume's `nullsAsDefaults`). A property test over the schema holds every value to it.
+- A top-level node that is on the page twice as one object is found by its place (`isTwin`). Commands that repeat content put in new nodes
+  (Plume's `copyOf`): y-tiptap has no such check, and loses what someone else types in one of the two meanwhile.
 - **An empty or half-loaded copy never writes over shared content.** An empty page is written unless the fragment
   has no children: then nothing has arrived, and the empty line on screen is the schema's own. With children, the
   page showed them, so an empty one is the person's doing and is written as the deletion it is. Yjs keeps the
@@ -75,7 +83,7 @@ awareness updates cross to the document's owner, which holds the connection.
 mac?, editable?, focused? (false), first?, placeholder? }` → `{ id, ...snapshot, ...output }`.
 - Every answer about such a page carries `yjs: string[]` and `awareness: string[]` (this side's
   updates since the last answer, V1), `editable`, `reason` (what the schema has no place for, while it has none, or
-  null) and `gap` (an update builds on one that never arrived). `onUpdate(id, base64)` and
+  null), `code` (the same for a program, `LockCode`) and `gap` (an update builds on one that never arrived). `onUpdate(id, base64)` and
   `onAwareness(id, base64)` can be set to get the same updates by callback instead.
 - `updates` are V1 updates as they were stored, applied after `state` as one change. An app that
   keeps a page as such a log can open it here before (or without) loading it itself: encoding a
@@ -86,7 +94,7 @@ mac?, editable?, focused? (false), first?, placeholder? }` → `{ id, ...snapsho
 - `setFocused(id, focused)`: a caret is published only while editing. `tick(id, now?)`: every 10
   seconds or so; it renews this client's presence, which others drop after 30.
 - `state(id, vector?)`, `stateVector(id)`: for resyncing. `checkYjs(config)` → `{ ok }` or
-  `{ ok: false, reason }`; `openYjs` makes the same check itself, so an app need not ask first. `close(id)` → the last output, with the
+  `{ ok: false, reason, code }`; `openYjs` makes the same check itself, so an app need not ask first. `close(id)` → the last output, with the
   awareness update that says this person left.
 - `changes(id)` is null for these pages: the server makes their Markdown.
 
@@ -114,6 +122,7 @@ The second drives the host through JSON as an embedder does (`test/exchange.ts`)
 - `bun run smoke:jsc`: the bundled host in macOS's `jsc`, compilers off, every other global taken
   away: random edits both ways, batches, and the error without randomness.
 - `bun run bench`: opening 5,000 paragraphs and a keystroke there, beside the plain host.
+- `bun scripts/yjs-undo-order.ts`: Yjs alone puts an undone line back in another order for everyone else (yjs#857).
 - Random edits leave undo out: Yjs's `UndoManager` (`redoItem`) can bring text back between
   neighbours in the wrong order, and replicas then place it differently. The web has it too.
 

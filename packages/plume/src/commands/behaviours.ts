@@ -60,3 +60,50 @@ export function hiddenIn(names: Names, $pos: ResolvedPos): number | null {
   }
   return null;
 }
+
+// A null where the schema's default is another value becomes the default. A shared page stores no null,
+// so whoever reads it has the default, and the page this person sees has to be that one.
+export function nullsAsDefaults(schema: Schema): Plugin | null {
+  const defaults = new Map<string, [name: string, value: unknown][]>();
+  for (const type of Object.values(schema.nodes)) {
+    const own = Object.entries(type.spec.attrs ?? {}).flatMap(([name, spec]) =>
+      spec.default === undefined || spec.default === null
+        ? []
+        : [[name, spec.default] as [string, unknown]],
+    );
+    if (own.length) defaults.set(type.name, own);
+  }
+  if (!defaults.size) return null;
+  return new Plugin({
+    appendTransaction(transactions, old, state) {
+      if (!transactions.some(({ docChanged }) => docChanged)) return null;
+      const { tr } = state;
+      eachChanged(old.doc, state.doc, 0, (node, pos) => {
+        for (const [name, value] of defaults.get(node.type.name) ?? [])
+          if (node.attrs[name] === null) tr.setNodeAttribute(pos, name, value);
+      });
+      return tr.docChanged ? tr : null;
+    },
+  });
+}
+
+// The nodes in `now` that are not the same objects in `old`, but for those beside the first and last change.
+function eachChanged(
+  old: PMNode | null,
+  now: PMNode,
+  start: number,
+  visit: (node: PMNode, pos: number) => void,
+) {
+  const [before, after] = [old?.content.content ?? [], now.content.content];
+  let first = 0;
+  while (first < after.length && after[first] === before[first]) start += after[first++]!.nodeSize;
+  let end = 0;
+  while (end < after.length - first && after.at(-1 - end) === before.at(-1 - end)) end++;
+  const alone = after.length - end - first === 1 && before.length === after.length;
+  for (let index = first; index < after.length - end; index++) {
+    const node = after[index]!;
+    visit(node, start);
+    eachChanged(alone ? before[index]! : null, node, start + 1, visit);
+    start += node.nodeSize;
+  }
+}

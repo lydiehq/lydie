@@ -179,3 +179,29 @@ test("a view that could not be edited for a while is edited, and its words kept,
   for (const stored of server.stored.values()) Y.applyUpdate(kept, stored);
   expect(kept.getXmlFragment("other").toString()).toContain("Withheld");
 });
+
+test("a view whose engine changed the page by reading it is never written from, whatever words it says it in", async () => {
+  const { server, collab, connect, body } = await pageOfTheServer(tokenFor);
+  connect();
+  await waitFor(() => body.status.get().kind === "ready", { what: "the text" });
+  const { replica, opened } = eagerReplica();
+  const relay = body.attach(replica);
+  await waitFor(() => opened.length > 0, { what: "the view" });
+  const theirs = new Y.Doc();
+  theirs.getXmlFragment("other").insert(0, [paragraph("Altered")]);
+  const yjs = [Buffer.from(Y.encodeStateAsUpdate(theirs)).toString("base64")];
+  const answer = { yjs: [], awareness: [], gap: false };
+
+  relay.received({ ...answer, editable: false, reason: "Siden", code: "changed-by-reading" });
+  expect(body.status.get()).toMatchObject({ kind: "read-only", detail: "Siden" });
+  relay.received({ ...answer, yjs, editable: true, reason: null, code: null });
+  expect(body.status.get()).toMatchObject({ kind: "read-only", detail: "Siden" });
+  await body.close();
+  await collab.close();
+  await server.stop();
+  for (const stored of server.stored.values()) {
+    const kept = new Y.Doc();
+    Y.applyUpdate(kept, stored);
+    expect(kept.getXmlFragment("other").toString()).toBe("");
+  }
+});

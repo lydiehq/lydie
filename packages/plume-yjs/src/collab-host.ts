@@ -40,7 +40,17 @@ export type YjsConfig = YjsState & {
   focused?: boolean;
 };
 
-export type YjsCheck = { ok: true } | { ok: false; reason: string };
+// Why a page that was opened to be edited cannot be, for a program: `reason` says it to a person, and its
+// words may change. SPEC.md lists them (packages/plume, "Shared pages: why one is read-only").
+export type LockCode =
+  // It holds something the schema has no place for. Ends when it fits.
+  | "does-not-fit"
+  // It does not fit, and updates it builds on are missing: `reason` is null. Ends with either.
+  | "updates-missing"
+  // Reading it altered it. For good: nothing this side holds may be written.
+  | "changed-by-reading";
+
+export type YjsCheck = { ok: true } | { ok: false; reason: string; code: LockCode };
 
 // What every answer about a Yjs page carries beside the engine's own fields.
 export type YjsOutput = {
@@ -52,6 +62,7 @@ export type YjsOutput = {
   // Why a page is read-only although it was opened to be edited: it holds content this version's
   // schema has no place for. It can be edited again, and this is null, as soon as it fits.
   reason: string | null;
+  code: LockCode | null;
   // An update arrived that builds on one this side never got; its content waits. Send
   // `applyUpdate` the difference to `stateVector`, or the whole state. A page that does not fit
   // meanwhile is read-only without a `reason`: the missing one may put it right.
@@ -71,6 +82,7 @@ type Page = {
   // What this side changed that left the page unfit (an undo): sent once it fits.
   withheld: string[];
   reason: string | null;
+  code: LockCode | null;
 };
 
 type Listener = (id: number, base64: string) => void;
@@ -95,6 +107,7 @@ export function createCollabHost(own: { schema: Schema; preset: Preset }) {
       awareness,
       editable: held.session.editable,
       reason: held.reason,
+      code: held.code,
       gap: updatesMissing(held.doc),
     };
     const json = JSON.stringify({ ...body, ...output });
@@ -142,6 +155,7 @@ export function createCollabHost(own: { schema: Schema; preset: Preset }) {
       let held: Page | null = null;
       const fitted = (page: Page) => {
         page.reason = changed ? CHANGED : fit.fits ? null : fit.reason;
+        page.code = codeOf(changed, fit);
         const editable = config.editable !== false && !changed && fit.fits;
         page.session.setEditable(editable);
         if (editable) page.updates.push(...page.withheld.splice(0));
@@ -169,7 +183,16 @@ export function createCollabHost(own: { schema: Schema; preset: Preset }) {
         },
       );
       doc.off("update", change);
-      held = { doc, session, binding, awareness, updates: [], withheld: [], reason: null };
+      held = {
+        doc,
+        session,
+        binding,
+        awareness,
+        updates: [],
+        withheld: [],
+        reason: null,
+        code: null,
+      };
       fitted(held);
       const { updates, withheld } = held;
       doc.on("update", (update: Uint8Array, origin: unknown) => {
@@ -297,9 +320,17 @@ export function createCollabHost(own: { schema: Schema; preset: Preset }) {
   return host;
 }
 
+function codeOf(changed: boolean, fit: Fit): LockCode | null {
+  if (changed) return "changed-by-reading";
+  if (fit.fits) return null;
+  return fit.reason === null ? "updates-missing" : "does-not-fit";
+}
+
 function checked(changed: boolean, fit: Fit): YjsCheck {
-  if (changed) return { ok: false, reason: CHANGED };
-  return fit.fits ? { ok: true } : { ok: false, reason: fit.reason ?? MISSING };
+  const code = codeOf(changed, fit);
+  if (code === null) return { ok: true };
+  const reason = changed ? CHANGED : fit.fits ? null : fit.reason;
+  return { ok: false, reason: reason ?? MISSING, code };
 }
 
 function replica({ state, updates, version, fragment = "default" }: YjsState) {

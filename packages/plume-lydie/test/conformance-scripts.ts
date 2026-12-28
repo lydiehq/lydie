@@ -1390,6 +1390,28 @@ const GRID_KEYS: Base[] = [
     ],
   },
   {
+    name: "blocks moved to where their item cannot have them stay, and stay selected",
+    doc: "- [ ] a\n- [ ] b\n\n  > q\n\n  - c\n\nend\n",
+    steps: [
+      { select: [1, 0], to: [2, 0], blocks: true },
+      { command: "moveBlock", args: { direction: "down" } },
+      { select: [2, 0], blocks: true },
+      { command: "moveBlock", args: { direction: "up" } },
+      { command: "moveBlock", args: { direction: "down" } },
+      { type: "x" },
+    ],
+  },
+  {
+    name: "a callout asked for with a kind of nothing is a note",
+    doc: "one\n",
+    steps: [
+      { select: [0, 1] },
+      { command: "setCallout", args: { kind: null } },
+      { type: "x" },
+      { key: "Mod-z" },
+    ],
+  },
+  {
     name: "Tab past the last cell of a table whose last row is short",
     doc: UNEVEN,
     steps: [{ select: [5, 0] }, { key: "Tab" }, { type: "g" }],

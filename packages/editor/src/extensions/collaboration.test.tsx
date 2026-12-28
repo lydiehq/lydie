@@ -93,6 +93,19 @@ describe("a shared page emptied by the first change to it", () => {
     expect(lines(server)).toEqual([""]);
   });
 
+  it("is empty for everyone when its only block, a divider, goes", () => {
+    const server = new Y.Doc();
+    fragment(server).insert(0, [new Y.XmlElement("horizontalRule")]);
+    const mine = new Y.Doc();
+    connect(mine, server);
+    const editor = open(mine);
+    editor.commands.setNodeSelection(0);
+    editor.commands.deleteSelection();
+    const left = fragment(server).toArray() as Y.XmlElement[];
+    expect(left.map(({ nodeName }) => nodeName)).toEqual(["paragraph"]);
+    expect(open(server).state.doc.toJSON()).toEqual(editor.state.doc.toJSON());
+  });
+
   it("keeps the one character that was left", () => {
     const { server, editor } = opened("One", "Two");
     editor.view.dispatch(editor.state.tr.delete(2, editor.state.doc.content.size - 1));
@@ -150,6 +163,45 @@ describe("an empty page", () => {
       connect(mine, server);
       expect(lines(server).filter(Boolean)).toEqual(["One", "Two"]);
       expect(editor.state.doc.textContent).toBe("OneTwo");
+    }
+  });
+});
+
+describe("a block and its duplicate", () => {
+  const at = ({ state }: Editor, index: number) => {
+    let end = 0;
+    state.doc.forEach((node, offset, i) => {
+      if (i === index) end = offset + 1 + node.content.size;
+    });
+    return end;
+  };
+  const type = (editor: Editor, index: number, text: string) =>
+    editor.view.dispatch(editor.state.tr.insertText(text, at(editor, index)));
+
+  it("keep what two people type in them at the same time", () => {
+    for (const index of [0, 1]) {
+      const theirs = sharedPage("same", "end");
+      const mine = new Y.Doc();
+      connect(mine, theirs);
+      const [me, them] = [open(mine), open(theirs)];
+      me.commands.setTextSelection(3);
+      me.commands.duplicateBlock();
+      expect(lines(theirs).slice(0, 3)).toEqual(["same", "same", "end"]);
+
+      // Neither has the other's words yet.
+      const late = new Y.Doc();
+      Y.applyUpdate(late, Y.encodeStateAsUpdate(theirs));
+      const other = open(late);
+      type(me, index, " mine");
+      type(other, 1 - index, " theirs");
+      Y.applyUpdate(theirs, Y.encodeStateAsUpdate(late));
+      const wanted = ["same theirs", "same theirs"];
+      wanted[index] = "same mine";
+      for (const editor of [me, them]) {
+        const shown: string[] = [];
+        editor.state.doc.forEach((node) => shown.push(node.textContent));
+        expect(shown.slice(0, 3)).toEqual([...wanted, "end"]);
+      }
     }
   });
 });

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, setSystemTime, spyOn, test } from "bun:test";
 
 import type { Update } from "@lydie/plume";
-import { prosemirrorToYXmlFragment } from "@tiptap/y-tiptap";
+import { prosemirrorToYXmlFragment, yXmlFragmentToProseMirrorRootNode } from "@tiptap/y-tiptap";
 import type { Node as PMNode } from "prosemirror-model";
 import { applyAwarenessUpdate, Awareness, encodeAwarenessUpdate } from "y-protocols/awareness";
 import * as Y from "yjs";
@@ -434,8 +434,17 @@ export function hostSuite({ schema, grid, parse, docs, edited }: Setup) {
       const { host, opened, sent } = open(app, { user: { name: "Lars" } });
       const state = encodeBase64(Y.encodeStateAsUpdate(app));
       const reason = "reading the page changed it";
-      expect(opened).toMatchObject({ editable: false, reason, yjs: [] });
-      expect(JSON.parse(host.checkYjs(JSON.stringify({ state })))).toEqual({ ok: false, reason });
+      expect(opened).toMatchObject({
+        editable: false,
+        reason,
+        code: "changed-by-reading",
+        yjs: [],
+      });
+      expect(JSON.parse(host.checkYjs(JSON.stringify({ state })))).toEqual({
+        ok: false,
+        reason,
+        code: "changed-by-reading",
+      });
       expect(sent).toEqual([]);
     } finally {
       spy.mockRestore();
@@ -452,7 +461,12 @@ export function hostSuite({ schema, grid, parse, docs, edited }: Setup) {
         const engine = open(app, { user: { name: "Lars" }, focused: true });
         const state = encodeBase64(Y.encodeStateAsUpdate(app));
         const check = JSON.parse(engine.host.checkYjs(JSON.stringify({ state }))) as YjsCheck;
-        expect(check).toEqual({ ok: false, reason: engine.opened.reason! });
+        expect(check).toEqual({
+          ok: false,
+          reason: engine.opened.reason!,
+          code: "does-not-fit",
+        });
+        expect(engine.opened.code).toBe("does-not-fit");
         expect(engine.opened.reason).toMatch(reason);
         expect(engine.opened.editable).toBe(false);
         // The rest of the page is there to read.
@@ -611,12 +625,89 @@ export function hostSuite({ schema, grid, parse, docs, edited }: Setup) {
 
     test("a page opened to be read is not said to hold anything wrong", () => {
       const engine = open(markdown("one\n"), { editable: false });
-      expect(engine.opened).toMatchObject({ editable: false, reason: null });
+      expect(engine.opened).toMatchObject({ editable: false, reason: null, code: null });
       caretIn(engine, "one", 1);
       expect(engine.view.type("x").handled).toBe(false);
       expect(engine.sent).toEqual([]);
       expect(JSON.parse(engine.host.copy(engine.id))).toMatchObject({ text: "" });
     });
+  });
+
+  describe("attributes", () => {
+    // A document around one node of the type, as deep as the schema has it.
+    const around = (node: PMNode): PMNode | null => {
+      const top = schema.topNodeType;
+      const line = top.contentMatch.defaultType!;
+      const wrappers = node.isInline ? [line] : top.contentMatch.findWrapping(node.type);
+      const inner = wrappers?.reduceRight<PMNode | null>(
+        (held, type) => held && type.createAndFill(null, held),
+        node,
+      );
+      return inner ? top.createAndFill(null, inner) : null;
+    };
+    const VALUES = [
+      null,
+      undefined,
+      "",
+      "1",
+      0,
+      1,
+      2.5,
+      -1,
+      true,
+      false,
+      {},
+      { a: null },
+      [],
+      [80],
+    ];
+    const written = (doc: PMNode) => {
+      const app = markdown("one\n");
+      const engine = open(app);
+      const size = parse("one\n").doc.content.size;
+      const now = JSON.parse(engine.host.document(engine.id)) as object;
+      const end = schema.nodeFromJSON(now).content.size;
+      expect(end).toBeGreaterThanOrEqual(size);
+      const step = {
+        stepType: "replace",
+        from: 0,
+        to: end,
+        slice: { content: doc.toJSON().content },
+      };
+      engine.receive(engine.host.transact(engine.id, JSON.stringify([step])));
+      return { app, engine };
+    };
+    const held = (engine: Embedder) => JSON.parse(engine.host.document(engine.id)) as unknown;
+
+    test("whoever writes one, whatever its value, holds what everyone else reads", () => {
+      const wrong: string[] = [];
+      const look = (what: string, doc: PMNode | null) => {
+        expect(doc, what).not.toBeNull();
+        const { app, engine } = written(doc!);
+        const mine = JSON.stringify(held(engine));
+        const reader = JSON.stringify(held(open(app)));
+        const web = JSON.stringify(
+          yXmlFragmentToProseMirrorRootNode(app.getXmlFragment("default"), schema).toJSON(),
+        );
+        if (mine !== reader || mine !== web) wrong.push(what);
+      };
+      for (const type of Object.values(schema.nodes))
+        for (const name in type.spec.attrs)
+          for (const value of VALUES)
+            look(
+              `${type.name}.${name}: ${JSON.stringify(value)}`,
+              around(type.createAndFill({ [name]: value })!),
+            );
+      const line = schema.topNodeType.contentMatch.defaultType!;
+      for (const type of Object.values(schema.marks))
+        for (const name in type.spec.attrs)
+          for (const value of VALUES)
+            look(
+              `${type.name}.${name}: ${JSON.stringify(value)}`,
+              around(line.create(null, schema.text("x", [type.create({ [name]: value })]))),
+            );
+      expect(wrong).toEqual([]);
+    }, 60_000);
   });
 
   describe("a page that does not fit the schema for a while", () => {
@@ -710,26 +801,30 @@ export function hostSuite({ schema, grid, parse, docs, edited }: Setup) {
 
     test("one opened that way can be edited once it fits, and one opened to be read cannot", () => {
       for (const editable of [true, false]) {
-        const app = markdown("> quote\n\nend\n");
-        quoteIn(app).delete(0, 1);
+        const app = markdown("| a |\n| --- |\n\nend\n");
+        const table = app.getXmlFragment("default").get(0) as Y.XmlElement;
+        const [row] = table.toArray() as Y.XmlElement[];
+        const again = row!.clone();
+        table.delete(0, 1);
         const engine = open(app, { editable });
         expect(engine.opened.editable).toBe(false);
-        expect(engine.opened.reason).toMatch(/blockquote/);
-        quoteIn(app).insert(0, [element("paragraph", {}, new Y.XmlText("again"))]);
+        expect(engine.opened.reason).toMatch(/table/);
+        table.insert(0, [again]);
         expect(engine.last).toMatchObject({ editable, reason: null });
-        expect(texts(engine).filter(Boolean)).toEqual(["again", "end"]);
+        expect(texts(engine).filter(Boolean)).toEqual(["a", "end"]);
         expect(engine.differences()).toBeNull();
       }
     });
 
     test("one opened with updates missing is not judged until they are here, and then it is", () => {
-      const app = markdown("> quote\n\nend\n");
+      const app = markdown("| a |\n| --- |\n\nend\n");
       const other = copy(app);
       const updates: string[] = [];
       other.on("update", (update: Uint8Array) => updates.push(encodeBase64(update)));
-      const line = quoteIn(other).get(0) as Y.XmlElement;
-      (line.get(0) as Y.XmlText).insert(5, "s");
-      quoteIn(other).delete(0, 1);
+      const table = other.getXmlFragment("default").get(0) as Y.XmlElement;
+      const cell = (table.get(0) as Y.XmlElement).get(0) as Y.XmlElement;
+      ((cell.get(0) as Y.XmlElement).get(0) as Y.XmlText).insert(1, "s");
+      table.delete(0, 1);
       const config = {
         state: encodeBase64(Y.encodeStateAsUpdate(app)),
         updates: [updates[1]!],
@@ -740,7 +835,7 @@ export function hostSuite({ schema, grid, parse, docs, edited }: Setup) {
       expect(check.ok).toBe(false);
       receive(engine, [updates[0]!]);
       expect(engine.last).toMatchObject({ gap: false, editable: false });
-      expect(engine.last.reason).toMatch(/blockquote/);
+      expect(engine.last.reason).toMatch(/table/);
       expect(engine.sent).toEqual([]);
     });
 
@@ -760,28 +855,99 @@ export function hostSuite({ schema, grid, parse, docs, edited }: Setup) {
     });
 
     test("an undo that leaves the page unfit goes out only once it fits again", () => {
-      const app = markdown("> quote\n\nend\n");
+      const app = markdown("| a |\n| --- |\n\nend\n");
       const engine = open(app);
-      caretIn(engine, "end", 3);
-      engine.view.type("!");
-      caretIn(engine, "quote", 5);
-      engine.view.send({ type: "split" });
-      const quote = quoteIn(app);
-      expect(quote).toHaveLength(2);
-      // The line that was there goes, and undo takes the new one.
-      quote.delete(0, 1);
+      caretIn(engine, "a", 1);
+      engine.view.send({ type: "key", key: "Tab" });
+      const table = app.getXmlFragment("default").get(0) as Y.XmlElement;
+      expect(table).toHaveLength(2);
+      const again = (table.get(0) as Y.XmlElement).clone();
+      // The row that was there goes, and undo takes the new one.
+      table.delete(0, 1);
       const sent = engine.sent.length;
       engine.view.send({ type: "command", name: "undo" });
-      expect(engine.last.editable).toBe(false);
-      expect(engine.last.reason).toMatch(/blockquote/);
+      expect(engine.last).toMatchObject({ editable: false, code: "does-not-fit" });
       expect(engine.sent).toHaveLength(sent);
-      expect(quote).toHaveLength(1);
+      expect(table).toHaveLength(1);
 
-      quote.push([element("paragraph", {}, new Y.XmlText("again"))]);
-      expect(engine.last).toMatchObject({ editable: true, reason: null });
+      table.push([again]);
+      expect(engine.last).toMatchObject({ editable: true, reason: null, code: null });
       expect(engine.sent.length).toBeGreaterThan(sent);
-      expect(quote).toHaveLength(1);
+      expect(table).toHaveLength(1);
       expect(engine.differences()).toBeNull();
+    });
+
+    describe("a container two edits emptied", () => {
+      const emptied = () => {
+        const app = markdown("before\n\n> quote\n\nend\n");
+        quoteIn(app).delete(0, 1);
+        return app;
+      };
+
+      test("has an empty line to type in, which is nobody's until someone does", () => {
+        const app = markdown("before\n\n> quote\n\nend\n");
+        const engine = open(app, { focused: true, user: { name: "Lars" } });
+        caretIn(engine, "quote", 5);
+        quoteIn(app).delete(0, 1);
+        expect(engine.last).toMatchObject({ editable: true, reason: null });
+        expect(texts(engine).slice(0, 3)).toEqual(["before", "", "end"]);
+        expect(texts(open(app)).slice(0, 3)).toEqual(["before", "", "end"]);
+        // Typing elsewhere, and the caret in it, write nothing into it.
+        caretIn(engine, "before", 6);
+        engine.view.type("!");
+        const { key } = engine.view.blocks[1]!;
+        const at = { block: key, offset: 0 };
+        engine.view.send({ type: "select", anchor: at, head: at });
+        expect(quoteIn(app)).toHaveLength(0);
+        expect(engine.view.selection!.head).toEqual(at);
+        const first = app.getXmlFragment("default").get(0) as Y.XmlElement;
+        (first.get(0) as Y.XmlText).insert(0, "just ");
+        expect(engine.view.selection!.head).toEqual(at);
+
+        engine.view.type("new");
+        expect(texts(engine).slice(0, 3)).toEqual(["just before!", "new", "end"]);
+        expect(quoteIn(app).toString()).toContain("new");
+        expect(engine.differences()).toBeNull();
+        engine.view.send({ type: "command", name: "undo" });
+        expect(engine.last.editable).toBe(true);
+        expect(engine.differences()).toBeNull();
+      });
+
+      test("keeps the words of two people who type in it at once", () => {
+        const app = emptied();
+        const both = [open(copy(app)), open(copy(app))];
+        for (const [index, engine] of both.entries()) {
+          const at = { block: engine.view.blocks[1]!.key, offset: 0 };
+          engine.view.send({ type: "select", anchor: at, head: at });
+          engine.view.type(`words${index}`);
+        }
+        const [a, b] = both.map(({ sent }) => [...sent]);
+        receive(both[0]!, b!);
+        receive(both[1]!, a!);
+        expect(both.map((each) => each.last.editable)).toEqual([true, true]);
+        expect(texts(both[0]!)).toEqual(texts(both[1]!));
+        for (const word of ["words0", "words1"]) expect(texts(both[0]!)).toContain(word);
+      });
+
+      test("is waited for while updates are missing", () => {
+        const app = markdown("> quote\n\nend\n");
+        const engine = open(app);
+        const other = copy(app);
+        const updates: string[] = [];
+        other.on("update", (update: Uint8Array) => updates.push(encodeBase64(update)));
+        const line = quoteIn(other).get(0) as Y.XmlElement;
+        (line.get(0) as Y.XmlText).insert(5, "s");
+        quoteIn(other).delete(0, 1);
+        receive(engine, [updates[1]!]);
+        expect(engine.last).toMatchObject({
+          editable: false,
+          reason: null,
+          code: "updates-missing",
+        });
+        receive(engine, [updates[0]!]);
+        expect(engine.last).toMatchObject({ editable: true, reason: null, code: null });
+        expect(texts(engine)[0]).toBe("");
+      });
     });
   });
 

@@ -1,6 +1,6 @@
 // The relay between a hosted page's document in the app and the replica the native view edits.
 // Both hold the whole page; only Yjs and awareness updates cross, as base64, so neither side can
-// overwrite the other. Free of React Native.
+// overwrite the other.
 import { fromBase64, toBase64 } from "@lydie/store";
 import {
   applyAwarenessUpdate,
@@ -26,6 +26,8 @@ export type ReplicaAnswer = {
   awareness: string[];
   editable: boolean;
   reason: string | null;
+  // `reason` for a program (`LockCode` in @lydie/plume-yjs/host): what is acted on.
+  code?: string | null;
   gap: boolean;
 };
 
@@ -45,9 +47,10 @@ export type Replica = {
 };
 
 const FROM_REPLICA = Symbol("lydie.replica");
-// The engine's `reason` for a page it altered merely by reading it, in its words
-// (packages/plume-yjs/src/collab-host.ts). Any other reason ends when the page fits again.
+// Engines and views from before `code` say it in these words only.
 const CHANGED_BY_READING = "reading the page changed it";
+const isChangedByReading = ({ code, reason }: ReplicaAnswer) =>
+  code ? code === "changed-by-reading" : reason === CHANGED_BY_READING;
 // The others forget a client that is silent for 30 seconds.
 const TICK_MS = 10_000;
 // A native view on its way out may never answer; nothing waits longer for it than this.
@@ -98,7 +101,7 @@ export function createRelay(options: RelayOptions): Relay {
   // not, whatever it sends.
   let writable = false;
   // Such a replica is never written from, whatever it answers later.
-  let changedByReading = false;
+  let changedByReading: string | null = null;
 
   // What the next turns do. All of it goes through one loop, so calls never overlap and what
   // piles up behind a slow one goes as one batch.
@@ -139,8 +142,8 @@ export function createRelay(options: RelayOptions): Relay {
   };
 
   function took(answer: ReplicaAnswer) {
-    if (answer.reason === CHANGED_BY_READING) changedByReading = true;
-    if (changedByReading) writable = false;
+    if (isChangedByReading(answer)) changedByReading = answer.reason ?? CHANGED_BY_READING;
+    if (changedByReading !== null) writable = false;
     // Also when a page that did not fit the schema fits again: this answer may bring what was kept back.
     else if (answer.editable && openedFor) writable = true;
     if (writable) {
@@ -153,7 +156,7 @@ export function createRelay(options: RelayOptions): Relay {
     }
     if (answer.gap && filledAt !== version) difference = true;
     if (!answer.editable) writable = false;
-    const unsupported = changedByReading ? CHANGED_BY_READING : answer.reason;
+    const unsupported = changedByReading ?? answer.reason;
     if (state.kind === "open" && state.unsupported !== unsupported) {
       set({ kind: "open", unsupported });
     }
@@ -180,7 +183,7 @@ export function createRelay(options: RelayOptions): Relay {
     updates.length = 0;
     difference = stored.length > 0;
     openedFor = wanted;
-    changedByReading = false;
+    changedByReading = null;
     // An event for the first key can come before the answer.
     writable = wanted;
     const page = stored.length

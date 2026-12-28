@@ -11,6 +11,8 @@ Changes from upstream:
 - `lib/plugins/keys.ts` keeps only `ySyncPluginKey` (the origin of the helpers' own transactions).
 - `getRelativeSelection` and `restoreRelativeSelection` take a `PositionBinding`
   (`types/PositionBinding.ts`) instead of the view-bound `ProsemirrorBinding`.
+- `BindingMetadata.fillEmpty`, which `createNodeFromYElement` shows an element without children with, and
+  `absolutePositionToRelativePosition` takes any position in such an element for the element's own.
 - Files that do not type-check under `noUncheckedIndexedAccess` start with `// @ts-nocheck`.
 - Formatted with `bun fmt`.
 

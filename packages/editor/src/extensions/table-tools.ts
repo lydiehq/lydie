@@ -1,4 +1,5 @@
 import { tableColumnWidths } from "@lydie/markdown/table-widths";
+import { copyOf } from "@lydie/plume";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import type { EditorState, Selection, Transaction } from "@tiptap/pm/state";
 import {
@@ -151,13 +152,13 @@ export function editTable(
       if (axis === "row") {
         let rowPos = tableStart;
         for (let i = 0; i <= index; i++) rowPos += table.child(i).nodeSize;
-        return tr.insert(rowPos, table.child(index).copy(table.child(index).content));
+        return tr.insert(rowPos, copyOf(table.child(index)));
       }
       // Each copy goes in right after its original; positions are mapped as earlier rows grow.
       for (const pos of cellsOf(rect, "column", index)) {
         const cell = table.nodeAt(pos);
         if (!cell) continue;
-        tr.insert(tr.mapping.map(tableStart + pos + cell.nodeSize), cell.copy(cell.content));
+        tr.insert(tr.mapping.map(tableStart + pos + cell.nodeSize), copyOf(cell));
       }
       return tr;
     }

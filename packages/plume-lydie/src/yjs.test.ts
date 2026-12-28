@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -126,4 +126,56 @@ test("a fold a find opened, then gone into, opens for everyone, and undo leaves 
   for (const update of chosen.yjs) Y.applyUpdate(app, decodeBase64(update));
   expect(callout().getAttribute("fold")).toBe("+");
   expect(chosen.format.canUndo).toBe(false);
+});
+
+describe("a block and its duplicate, which are one node object in the editor", () => {
+  const twins = () => {
+    const app = markdown("same\n\nend\n");
+    const engine = open(app);
+    caretIn(engine, "same", 4);
+    engine.view.send({ type: "key", key: "Mod-d" });
+    expect(texts(engine).filter(Boolean)).toEqual(["same", "same", "end"]);
+    return { app, engine };
+  };
+  const typeIn = (engine: Embedder, index: number, text: string) => {
+    const block = engine.view.blocks[index]!.key;
+    const at = { block, offset: 4 };
+    engine.view.send({ type: "select", anchor: at, head: at });
+    if (text) engine.view.type(text);
+  };
+  const shared = (app: Y.Doc) => texts(open(app)).filter(Boolean);
+
+  test.each([0, 1])("a caret in copy %d is there after someone else writes above", (index) => {
+    const { app, engine } = twins();
+    typeIn(engine, index, "");
+    const { block } = engine.view.selection!.head;
+    const above = new Y.XmlElement("paragraph");
+    above.insert(0, [new Y.XmlText("above")]);
+    app.getXmlFragment("default").insert(0, [above]);
+    expect(engine.view.selection!.head).toEqual({ block, offset: 4 });
+    expect(engine.view.blocks.findIndex(({ key }) => key === block)).toBe(index + 1);
+  });
+
+  test.each([0, 1])("words typed in copy %d are written to that one", (index) => {
+    const { app, engine } = twins();
+    typeIn(engine, index, "!");
+    const wanted = ["same", "same", "end"].map((text, at) => (at === index ? "same!" : text));
+    expect(texts(engine).filter(Boolean)).toEqual(wanted);
+    expect(shared(app)).toEqual(wanted);
+  });
+
+  test.each([0, 1])("someone else's words in copy %d are shown in that one", (index) => {
+    const { app, engine } = twins();
+    const lines: Y.XmlText[] = [];
+    const visit = (type: Y.XmlFragment) => {
+      for (const child of type.toArray())
+        if (child instanceof Y.XmlText) lines.push(child);
+        else visit(child as Y.XmlElement);
+    };
+    visit(app.getXmlFragment("default"));
+    lines[index]!.insert(4, "!");
+    const wanted = ["same", "same", "end"].map((text, at) => (at === index ? "same!" : text));
+    expect(shared(app)).toEqual(wanted);
+    expect(texts(engine).filter(Boolean)).toEqual(wanted);
+  });
 });

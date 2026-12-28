@@ -58,7 +58,7 @@ Headless:
 
 - `createLydieExtensions(options)`: the full extension set. Options: `placeholder` (empty
   paragraphs; an empty heading shows "Heading N" instead),
-  `collaboration: { document: Y.Doc, field?, awareness?, user?, renderCaret?, renderSelection? }`
+  `collaboration: { document: Y.Doc, field?, awareness?, user?, renderCaret?, renderSelection?, onFit? }`
   (disables local undo; `awareness` adds collaboration carets), `slashItems` (array or getter),
   `slashRender`, `searchDocuments`, `wikiLinkRender`, `onOpenWikiLink`, `onOpenLink`,
   `createSubPage(title) => Promise<WikiLinkSuggestion | null>` (the host creates a child of the open
@@ -322,6 +322,17 @@ query)` (replaces the default `/` filter). Renderers get `SuggestionMenuProps`
 - `collaboration` needs `loadCollaboration()` first (the Yjs binding is its own chunk);
   `<LydieEditor>` with a Y.Doc waits for it (an `aria-busy` placeholder), so local windows never
   load Yjs. TipTap's drag handle imports y-tiptap too: it is lazy (preloaded at idle).
+- **Nothing is ever deleted from a shared page to make it fit**, as on the phone (`packages/plume-yjs/AGENTS.md`).
+  y-tiptap deletes what it cannot place, for everyone, unless it has `onInvalidContent`: `Collaboration` always gives it one. Then the rest
+  of the page shows, nothing is written, and the editor is read-only until the page fits; `collaboration.onFit` (`collab.onFit` on
+  `LydieEditor`) is told, with the reason, null while updates are missing. `extensions/shared-content.ts` adds what y-tiptap
+  lacks, around its binding's `createDocumentContent`: attributes the schema does not have (it drops them with the next change to the
+  block), text outside any block (it throws), a page nothing is left of, and the empty line a container that two
+  edits emptied is shown with (`emptyLineOf`), which is written once someone types in it. Look at that file when y-tiptap is updated;
+  `shared-content.test.ts` has a case for each. It also keeps y-tiptap from merging two texts of which the second holds an embedded
+  element, which never ends.
+- A command that repeats content inserts Plume's `copyOf` it: with one node object in two places y-tiptap takes one for the other, and what
+  someone else types there at the same time is lost.
 - An empty or half-loaded copy never writes over shared content: y-tiptap writes no empty page until
   a view update has shown it content. The content an editor opened with does not count there, so
   `Collaboration` (`collaboration.ts`) writes a first change that empties the page itself, unless
@@ -504,7 +515,7 @@ toggle's, list item's, to-do's or quote's line, through `view.pasteHTML`, which 
 props), `extensions/indent-handler.test.ts` (Tab and
 Shift-Tab on a selected block of every kind never remove it), `extensions/toggle-indent.test.ts` (Tab into
 and Shift-Tab out of toggles, Notion's Enter-Backspace-Tab flow), `extensions/callout-edges.test.ts`
-(Backspace and Delete across a callout's edge), `extensions/collaboration.test.tsx` (a shared
+(Backspace and Delete across a callout's edge), `extensions/shared-content.test.ts` (content the editor cannot place), `extensions/collaboration.test.tsx` (a shared
 page emptied by its first change, and one whose text has not arrived), `extensions/plume.test.ts` (the preset's keys,
 rules and paste getting past TipTap's own handlers, what it does as TipTap did, and each known
 difference left, as `it.failing` asserting what TipTap did), `react/LydieEditor.test.tsx` (mount, update,

@@ -132,6 +132,27 @@ export function bindingSuite({ schema, preset, grid, parse, docs, edited }: Setu
     return found;
   }
 
+  // The rooms `duplicate-then-type` and `duplicate-then-the-other-types` of packages/plume-rs.
+  test("a block that is in the page twice as one node: words typed in either are in that one for everyone", () => {
+    for (const index of [0, 1])
+      for (const who of ["phone", "web"] as const) {
+        const { session, web, deliver } = pair(parse("same\n\nend\n").doc);
+        const [node] = session.state.doc.content.content;
+        session.transact(session.state.tr.insert(node!.nodeSize, node!));
+        expect(session.state.doc.child(0)).toBe(session.state.doc.child(1));
+        deliver();
+        const end = (index + 1) * node!.nodeSize - 1;
+        if (who === "phone") session.transact(session.state.tr.insertText("!", end));
+        else web.dispatch(web.state.tr.insertText("!", end));
+        deliver();
+        const wanted = ["same", "same", "end"].map((text, at) => (at === index ? "same!" : text));
+        for (const { doc } of [session.state, web.state]) {
+          const shown = doc.content.content.map((block) => block.textContent);
+          expect(shown.slice(0, 3), `${who} in ${index}`).toEqual(wanted);
+        }
+      }
+  });
+
   test("a document written through the binding has the web editor's Yjs layout and reads back", () => {
     // Without the preset's plugins: the trailing paragraph would be written too.
     const config = { ...preset, schema, mac: true, plugins: [] };

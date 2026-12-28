@@ -1,8 +1,8 @@
 {
   "about": "How Lydie's web editor differs from the engine the phone has, as e2e/recordings.e2e.ts finds it by replaying the recordings: a step that differs and is in neither list fails, and so does one here that no longer differs. `accepted` stays so, for the reason given. `toFix` is a disagreement: the reason names both sides and what is proposed. What prosemirror-view does in any editor is in packages/plume-web/e2e/ledger.json. `browser`: only there.",
   "replayed": {
-    "chromium": 197,
-    "webkit": 183
+    "chromium": 199,
+    "webkit": 185
   },
   "notDriven": [
     {
@@ -35,6 +35,7 @@
       "reason": "Content on the clipboard as ProseMirror JSON, which only the phone's pasteboard has: the web has HTML. src/paste-parity.test.ts pastes the same content in both.",
       "recordings": [
         "cells pasted into a table with short rows, which get their missing cells",
+        "pasted attributes that say nothing have the schema's default",
         "pasted cells and columns cut open where they hold nothing leave a page that fits",
         "pasted content cut open where it holds nothing is closed, and one lifted out is whole",
         "pasted content that the schema does not allow is put right",

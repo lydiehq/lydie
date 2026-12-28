@@ -1105,6 +1105,25 @@ BASE.push(
     ],
   },
   {
+    name: "pasted attributes that say nothing have the schema's default",
+    doc: "one\n",
+    steps: [
+      { select: [0, 3] },
+      {
+        fragment: [
+          { type: "heading", attrs: { level: null }, content: [text("a")] },
+          { type: "orderedList", attrs: { start: null }, content: [block("listItem", line("b"))] },
+          {
+            type: "taskList",
+            content: [{ type: "taskItem", attrs: { checked: null }, content: [line("c")] }],
+          },
+          { type: "image", attrs: { src: null, alt: "d", title: null } },
+        ],
+      },
+      { key: "Mod-z" },
+    ],
+  },
+  {
     name: "pasted content cut open where it holds nothing is closed, and one lifted out is whole",
     doc: "one\n\n- two\n\nend\n",
     steps: [

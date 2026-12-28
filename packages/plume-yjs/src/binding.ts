@@ -1,7 +1,7 @@
-import { childStart, INPUT_RULE, Session } from "@lydie/plume";
+import { childStart, emptyLineOf, INPUT_RULE, Session } from "@lydie/plume";
 import type { CommandFactory, DecorationSpec, SessionConfig, UndoState } from "@lydie/plume";
 import { Fragment, Node as PMNode, Slice } from "prosemirror-model";
-import type { ContentMatch, Schema } from "prosemirror-model";
+import type { ContentMatch, NodeType, Schema } from "prosemirror-model";
 import { Plugin, PluginKey } from "prosemirror-state";
 import type { Command, EditorState, Transaction } from "prosemirror-state";
 import * as Y from "yjs";
@@ -124,9 +124,10 @@ export class YBinding {
   private readonly awareness: AwarenessLike | undefined;
   private readonly user: CaretUser | undefined;
   private readonly exhaustive: boolean;
-  // y-tiptap's conversion reads these two from its metadata, which is this object.
+  // y-tiptap's conversion reads these three from its metadata, which is this object.
   readonly reportInvalidContent: ((error: Error) => void) | undefined;
   deferTextMerge: (() => void) | undefined;
+  readonly fillEmpty: ((type: NodeType) => readonly PMNode[]) | undefined;
   private readonly onFit: ((fit: Fit) => void) | undefined;
   private fits = true;
   // Top-level elements found to hold nothing unsupported since they last changed.
@@ -144,6 +145,7 @@ export class YBinding {
     this.focused = options.focused !== false;
     this.onFit = options.onFit;
     this.reportInvalidContent = options.onFit ? () => this.unfit() : undefined;
+    this.fillEmpty = options.onFit ? (type) => fillerOf(this.doc, type) : undefined;
     const protectedNodes = options.protectedNodes ?? new Set(["paragraph"]);
     this.undoManager = new Y.UndoManager(fragment, {
       trackedOrigins: new Set([this]),
@@ -309,12 +311,21 @@ export class YBinding {
     return toAbsolute(this, state.doc, Y.createRelativePositionFromJSON(json));
   }
 
-  // The top-level Yjs element a top-level node was made from or written to.
-  yTypeOf(node: PMNode): Y.XmlElement | null {
-    const type = this.mapping.types.get(node);
+  // The top-level Yjs element the top-level node at `index` was made from or written to.
+  yTypeAt(doc: PMNode, index: number): Y.XmlElement | null {
+    const node = doc.child(index);
+    const type = isTwin(doc, node)
+      ? doc.childCount === this.type.length && this.type.get(index)
+      : this.mapping.types.get(node);
     if (!(type instanceof Y.XmlElement) || this.mapping.get(type) !== node) return null;
     const item = type._item;
     return item && !item.deleted && item.parent === this.type ? type : null;
+  }
+
+  // Where in `doc` the node of a top-level element is, or -1.
+  indexOf(doc: PMNode, element: Y.XmlElement, node: PMNode): number {
+    if (!isTwin(doc, node)) return doc.content.content.indexOf(node);
+    return doc.childCount === this.type.length ? this.type.toArray().indexOf(element) : -1;
   }
 
   private content(schema: Schema) {
@@ -365,7 +376,8 @@ export class YBinding {
       if (!(type instanceof Y.XmlElement)) return "the page has text outside any block";
       const known = this.verdicts.get(type);
       const reason = known === undefined ? misfitIn(type, schema) : known;
-      this.verdicts.set(type, reason);
+      // What is empty now may only be waiting (`fillerOf`).
+      if (!updatesMissing(this.doc)) this.verdicts.set(type, reason);
       if (reason !== null) return reason;
     }
     let match: ContentMatch | null = schema.topNodeType.contentMatch;
@@ -478,7 +490,7 @@ export class YBinding {
     while (end > start && old[end] === now[end]) end--;
     if (start !== end) return null;
     const node = now[start]!;
-    const type = node.type === old[start]!.type ? this.yTypeOf(old[start]!) : null;
+    const type = node.type === old[start]!.type ? this.yTypeAt(before, start) : null;
     return type ? { type, node } : null;
   }
 
@@ -506,11 +518,10 @@ export class YBinding {
     before: readonly PMNode[],
   ): boolean {
     const { schema } = tr.doc.type;
-    const children = tr.doc.content.content;
     const changes: { index: number; old: PMNode; node: PMNode; element: Y.XmlElement }[] = [];
     for (let at = 0; at < elements.length; at++) {
       const element = elements[at]!;
-      const index = children.indexOf(before[at]!);
+      const index = this.indexOf(tr.doc, element, before[at]!);
       const node = createNodeFromYElement(element, schema, this);
       if (index < 0 || !node) return false;
       if (node !== before[at]) changes.push({ index, old: before[at]!, node, element });
@@ -656,6 +667,14 @@ export class YBinding {
   }
 }
 
+// Not while updates are missing: its line may be among them.
+const fillerOf = (doc: Y.Doc, type: NodeType) => (updatesMissing(doc) ? [] : emptyLineOf(type));
+
+// Whether two top-level blocks are one node object, as a block and its duplicate are until one changes.
+function isTwin({ content }: PMNode, node: PMNode) {
+  return content.content.indexOf(node) !== content.content.lastIndexOf(node);
+}
+
 // `unsupportedIn`, or what the conversion says of the rest.
 function misfitIn(element: Y.XmlElement, schema: Schema): string | null {
   let reason = unsupportedIn(element, schema);
@@ -665,6 +684,7 @@ function misfitIn(element: Y.XmlElement, schema: Schema): string | null {
     isOMark: new Map(),
     reportInvalidContent: (error) => (reason ??= error.message),
     deferTextMerge: () => {},
+    fillEmpty: (type) => fillerOf(element.doc!, type),
   });
   return reason;
 }

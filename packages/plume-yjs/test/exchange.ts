@@ -1,4 +1,4 @@
-// Two replicas of a page as the phone app has them: the app's Y.Doc (Hermes) and the collab
+// Two replicas of a page as the iOS app has them: the app's Y.Doc and the collab
 // host's, with nothing but base64 between them. Shared by the Bun tests and the jsc smoke run, so
 // nothing here may need more than the language.
 import type { Block, Intent, Snapshot, Update } from "@lydie/plume";

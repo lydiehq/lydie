@@ -23,6 +23,8 @@ export { caretOutOf } from "./commands/folds";
 export type { PresetOptions } from "./preset";
 export { REQUEST, request } from "./requests";
 export type { TurnIntoType } from "./commands/turn-into";
+export { copyOf } from "./copy-of";
+export { emptyLineOf } from "./empty-line";
 export { BlockSelection, blocksBetween, selectsBlocks } from "./block-selection";
 export type { SelectedBlocks } from "./commands/keys";
 export {

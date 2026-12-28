@@ -35,6 +35,7 @@ import {
   toPlume,
 } from "./plume";
 import { RawBlock, RawInline } from "./raw";
+import type { Fit } from "./shared-content";
 import { SlashCommands } from "./slash-commands";
 import type { SlashCommandItem, SuggestionRender } from "./slash-commands";
 import { LydieTableView, MIN_TABLE_COLUMN_WIDTH, TableResize } from "./table-resize";
@@ -99,6 +100,8 @@ export type LydieExtensionsOptions = {
     user?: { name: string; color: string };
     renderCaret?: (user: Record<string, unknown>) => HTMLElement;
     renderSelection?: (user: Record<string, unknown>) => Record<string, string>;
+    // Told when the page stops fitting the schema, and is read-only for it, and when it fits again.
+    onFit?: (fit: Fit) => void;
   };
   // Items for the `/` menu. A function is re-read on every keystroke, so it can change over time.
   slashItems?: readonly SlashCommandItem[] | (() => readonly SlashCommandItem[]);
@@ -257,6 +260,7 @@ export function createLydieExtensions(options: LydieExtensionsOptions = {}): Any
       Collaboration.configure({
         document: collab.document,
         field: collab.field ?? "default",
+        onFit: collab.onFit,
       }),
     );
     if (collab.awareness) {

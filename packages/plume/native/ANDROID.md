@@ -470,7 +470,7 @@ rows, which get their missing cells".
   Availability is `format.canUndo`.
 - **Remote changes** (`transact`, `applyUpdates`): send what is pending first, or the engine answers to a text the view no longer has. Then apply
   as any update, selection included.
-- **A shared page** also answers with `yjs` and `awareness` to send on, and with `editable`, `reason` and `gap`: it may turn read-only with any
+- **A shared page** also answers with `yjs` and `awareness` to send on, and with `editable`, `reason`, `code` and `gap`: it may turn read-only with any
   answer, and editable again with any later one. Tell it when editing begins and ends (`setFocused`).
 - **Find**: matches come as decorations; scroll to `find.at`. A match in a closed fold opens it in the view alone.
 - **Requests** (`openLink`, or `host` with a `name`) are for the app. One with an `id` waits for the command `respond`.

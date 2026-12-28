@@ -5,6 +5,7 @@ import type { Node as PMNode, SchemaSpec } from "prosemirror-model";
 import type { Command } from "prosemirror-state";
 
 import { blockSelection } from "../block-selection";
+import { nullsAsDefaults } from "../commands/behaviours";
 import type { SelectedBlocks } from "../commands/keys";
 import type { BlockDefinition, Definitions } from "../define";
 import { cellStyle, gridStyle } from "../grid";
@@ -565,6 +566,7 @@ class Loader {
         this.issue(`always[${index}]`, `there is no built-in ${show(name)}`);
         return null;
       })
+      .concat(nullsAsDefaults(this.schema))
       .filter((plugin) => plugin !== null);
     const { trace } = options;
     const pastes = definition.paste.flatMap((name, index) => {

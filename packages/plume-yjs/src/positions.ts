@@ -22,8 +22,8 @@ export type Positions = {
   doc: Y.Doc;
   type: Y.XmlFragment;
   mapping: ProsemirrorMapping;
-  // The Yjs type a node is mapped from, while the mapping still says so.
-  yTypeOf(node: PMNode): Y.XmlElement | null;
+  yTypeAt(doc: PMNode, index: number): Y.XmlElement | null;
+  indexOf(doc: PMNode, element: Y.XmlElement, node: PMNode): number;
 };
 
 // y-tiptap's absolutePositionToRelativePosition. Arriving at a top-level child its walk carries
@@ -31,7 +31,7 @@ export type Positions = {
 // child's first position it answers from the step before (entering the child), done here.
 export function toRelative(binding: Positions, doc: PMNode, pos: number): Y.RelativePosition {
   const $pos = doc.resolve(pos);
-  const top = $pos.depth > 0 ? binding.yTypeOf($pos.node(1)) : null;
+  const top = $pos.depth > 0 ? binding.yTypeAt(doc, $pos.index(0)) : null;
   if (!top) return absolutePositionToRelativePosition(pos, binding.type, binding.mapping);
   const local = pos - $pos.before(1) - 1;
   if (local > 0) return absolutePositionToRelativePosition(local, top, binding.mapping);
@@ -57,7 +57,8 @@ export function toAbsolute(
     top instanceof Y.XmlElement && top._item && !top._item.deleted
       ? binding.mapping.get(top)
       : undefined;
-  const index = node instanceof PMNode ? doc.content.content.indexOf(node) : -1;
+  const index =
+    node instanceof PMNode && top instanceof Y.XmlElement ? binding.indexOf(doc, top, node) : -1;
   if (index < 0 || !(top instanceof Y.XmlElement)) {
     return relativePositionToAbsolutePosition(binding.doc, binding.type, rel, binding.mapping);
   }

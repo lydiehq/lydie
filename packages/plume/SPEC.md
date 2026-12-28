@@ -287,7 +287,8 @@ the engine in an editor of their own.
   was. They are the selected blocks; a selected block node; else the siblings the selection covers, or the
   whole item when they start with an item's first block.
 - **`moveBlock`** (`direction`, a value: `down`, else up): the blocks acted on change places with the sibling beside
-  them, the selection with them. Without one it applies and changes nothing. Declines without blocks.
+  them, the selection with them. Without one, or where the parent could not have them in that order (`canReplace`), it
+  applies and changes nothing. Declines without blocks.
 
 ### Lists
 
@@ -647,11 +648,47 @@ protocol). Besides ProseMirror's `text`, `node` and `all`:
   first, then the others in reading order. Mapped to where either is no cell of the same table, it becomes a text
   selection between the two.
 
+## Shared pages: why one is read-only
+
+An answer about a shared page (`packages/plume-yjs`) says with `code` why a page that was opened to be edited cannot be, for a
+program, beside `reason`, the words for a person. Act on `code`: the words may change. Both are null while the page can be edited, or
+was opened to be read. New codes may come: treat one you do not know as `does-not-fit`.
+
+| `code`               | `reason`                      | Until                                                           |
+| -------------------- | ----------------------------- | --------------------------------------------------------------- |
+| `does-not-fit`       | what has no place             | it fits                                                         |
+| `updates-missing`    | null, and `gap` is true       | the missing updates come: then as above                         |
+| `changed-by-reading` | "reading the page changed it" | the page is opened again: nothing from this side may be written |
+
+`checkYjs` answers with the same codes, and always with words.
+
 ## Changes
 
 For engines that follow this one: what changed, newest first, with the recordings (in `conformance/` here and in
 `packages/plume-lydie`) that show it. New ones are marked `+`. The Rust engine has everything up to the
-entry "the keys on selected cells" (84946a3a); whoever ports a later one says so here.
+entry "a block selected by Escape, pages that fit again, and what a paste may leave" (9c24e1b0); whoever ports a later one says so here.
+
+**2026-12-29, copies that stay the same**
+
+To port:
+
+- Null in a node's attribute whose default is another value becomes the default, in a transaction appended after any that changed the document
+  (`nullsAsDefaults` in `src/commands/behaviours.ts`, the last of the plugins, on every definition). Yjs stores no null, so everyone
+  else read the default: + "pasted attributes that say nothing have the schema's default", + "a callout asked for with a kind of nothing is a note".
+  In `packages/plume-yjs`: "whoever writes one, whatever its value, holds what everyone else reads".
+- A block and its duplicate were one node object, and `packages/plume-yjs` finds a block's Yjs element by its node: a change to one was written to, and shown
+  in, the other. Two parts. `duplicateBlock` puts in new nodes, all the way down, and so do pasted cells that are repeated (`copyOf` in
+  `src/copy-of.ts`). And the binding, for a node that is on the page twice all the same, goes by where it is (`isTwin`). An engine whose nodes are shared (an
+  `Rc`, an `Arc`) needs both; one that goes by place needs neither. Tests: the rooms `duplicate-then-type` and
+  `duplicate-then-the-other-types`, "a block that is in the page twice as one node" in `test/binding-suite.ts`, and "a block and its
+  duplicate, which are one node object in the editor" in `packages/plume-lydie/src/yjs.test.ts`.
+- `packages/plume-yjs`: an element without any children, of a type that needs a line, is shown with what `fillBefore` puts in it (`emptyLineOf` in `src/empty-line.ts`), and nothing is
+  written until someone changes that. Not while updates are missing, not for the roles `table` and `tableRow`, not when the filling holds no
+  textblock, and only where the type takes the filling twice. A position in it is the element's own (`RelativePosition` with its id alone). The page
+  fits, so it is not locked: "a container two edits emptied" in `test/host-suite.ts`.
+- `moveBlock` changes nothing, and is handled, where the parent could not have the blocks in the new order (`canReplace`): an item begins with its
+  line. It used to throw or to add an empty line: + "blocks moved to where their item cannot have them stay, and stay selected".
+- `packages/plume-yjs`: `code` beside `reason`, in every answer and in `checkYjs` ("Shared pages: why one is read-only", above).
 
 **2026-12-28, a block selected by Escape, pages that fit again, and what a paste may leave**
 

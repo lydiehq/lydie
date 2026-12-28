@@ -127,6 +127,8 @@ export const createNodeFromYElement = (
     textNodes?.forEach((textNode) => children.push(textNode));
   };
   getSnapshotChildren(el, snapshot, prevSnapshot, contentSnapshot).forEach(createChildren);
+  const own = schema.nodes[el.nodeName];
+  if (el._length === 0 && own && meta.fillEmpty) children.push(...meta.fillEmpty(own));
   try {
     const attrs: Record<string, unknown> = el.getAttributes(contentSnapshot);
     const ychange = snapshot ? getYChange(el, snapshot, prevSnapshot, computeYChange) : undefined;

@@ -10,6 +10,7 @@ import type { Mappable } from "prosemirror-transform";
 import { canSplit, Transform } from "prosemirror-transform";
 
 import { BlockSelection } from "./block-selection";
+import { copiesOf } from "./copy-of";
 import { asOneLine } from "./lines";
 import { namesOf } from "./names";
 import type { Names, NodeRole } from "./names";
@@ -630,7 +631,7 @@ function clipCells({ width, height, rows }: Cells, newWidth: number, newHeight: 
     rows = Array.from({ length: newHeight }, (_, row) => rows[row % height]!);
     height = newHeight;
   }
-  return { width, height, rows };
+  return { width, height, rows: rows.map(copiesOf) };
 }
 
 // prosemirror-tables' TableMap.positionAt: where the cell at `row`, `column` starts, or the end
