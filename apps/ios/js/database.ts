@@ -20,11 +20,8 @@ type InternalConnector = Parameters<BasePowerSyncDatabase["generateSyncStreamImp
 
 const READERS = 3;
 // As the React Native package sets them.
-const EVERY = [
-  "PRAGMA busy_timeout = 30000",
-  "PRAGMA cache_size = -51200",
-  "PRAGMA temp_store = 2",
-];
+const BUSY_TIMEOUT = "PRAGMA busy_timeout = 30000";
+const EVERY = [BUSY_TIMEOUT, "PRAGMA cache_size = -51200", "PRAGMA temp_store = 2"];
 const WRITER = [
   "PRAGMA journal_mode = WAL",
   "PRAGMA journal_size_limit = 6291456",
@@ -68,16 +65,24 @@ class Connection extends LockContext {
   close = () => ask<void>((call) => host.sqlClose(call, this.id));
 }
 
+const isMissing = async (path: string) =>
+  (await ask<string>((call) => host.native(call, "file.exists", JSON.stringify({ path })))) ===
+  "false";
+
 // The schema version a database file records, read without PowerSync: it would first apply this version's
-// schema, which drops local tables it does not know. 0 for a new file or one from before versions.
+// schema, which drops local tables it does not know. 0 for a new file or one from before versions; a file
+// that cannot be read says nothing about its version, so that is an error.
 export async function readSchemaVersion(path: string): Promise<number> {
   let connection: Connection;
   try {
     connection = await Connection.open(path, true);
-  } catch {
-    return 0;
+  } catch (error) {
+    if (await isMissing(path)) return 0;
+    throw error;
   }
   try {
+    // Another connection may still be recovering the log.
+    await connection.execute(BUSY_TIMEOUT);
     const { rows } = await ask<SqlAnswer>((call) =>
       host.sqlRun(
         call,
@@ -87,14 +92,15 @@ export async function readSchemaVersion(path: string): Promise<number> {
       ),
     );
     return Number(rows[0]?.value ?? 0);
-  } catch {
-    return 0;
+  } catch (error) {
+    if (error instanceof Error && error.message.startsWith("no such table: lydie_meta")) return 0;
+    throw error;
   } finally {
     await connection.close();
   }
 }
 
-class HostAdapter extends DBAdapter {
+export class HostAdapter extends DBAdapter {
   private readonly pools: Promise<{
     writer: Semaphore<Connection>;
     readers: Semaphore<Connection>;
@@ -129,13 +135,26 @@ class HostAdapter extends DBAdapter {
     try {
       return await run(item);
     } finally {
-      const { tables } = await item.get<{ tables: string }>(
-        "SELECT powersync_update_hooks('get') AS tables",
-      );
-      const changed = JSON.parse(tables) as string[];
-      if (changed.length > 0) this.iterateListeners((l) => l.tablesUpdated?.({ tables: changed }));
-      release();
+      try {
+        const { tables } = await item.get<{ tables: string }>(
+          "SELECT powersync_update_hooks('get') AS tables",
+        );
+        this.tell(JSON.parse(tables) as string[]);
+      } finally {
+        release();
+      }
     }
+  }
+  private tell(tables: string[]) {
+    if (tables.length === 0) return;
+    this.iterateListeners((listener) => {
+      try {
+        listener.tablesUpdated?.({ tables });
+      } catch (error) {
+        // What was written is stored: its writer must not hear that it failed.
+        console.error("A listener for changed tables failed", error);
+      }
+    });
   }
   async refreshSchema() {
     const { items, release } = await (await this.pools).readers.requestAll();

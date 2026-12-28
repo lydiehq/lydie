@@ -722,10 +722,6 @@ public enum CollectionAction: Codable, Equatable, Sendable {
     case showViews
     case showOptions(ShowOptions)
     case search(Search)
-    case setFilter(SetFilter)
-    case setSorts(SetSorts)
-    case setGrouping(SetGrouping)
-    case setColumns(SetColumns)
     case resetView
     case saveView
     case showItems(ShowItems)
@@ -738,7 +734,6 @@ public enum CollectionAction: Codable, Equatable, Sendable {
     case pressCell(PressCell)
     case newPage(NewPage)
     case dropCard(DropCard)
-    case moveCard(MoveCard)
     case chooseColumn(ChooseColumn)
     case showPeriod(ShowPeriod)
     case pickDay(PickDay)
@@ -768,38 +763,6 @@ public enum CollectionAction: Codable, Equatable, Sendable {
 
         public init(text: String) {
             self.text = text
-        }
-    }
-
-    public struct SetFilter: Codable, Equatable, Sendable {
-        public var filter: JSONValue?
-
-        public init(filter: JSONValue? = nil) {
-            self.filter = filter
-        }
-    }
-
-    public struct SetSorts: Codable, Equatable, Sendable {
-        public var sorts: [LydieSort]
-
-        public init(sorts: [LydieSort]) {
-            self.sorts = sorts
-        }
-    }
-
-    public struct SetGrouping: Codable, Equatable, Sendable {
-        public var groupBy: LydieGroupBy?
-
-        public init(groupBy: LydieGroupBy? = nil) {
-            self.groupBy = groupBy
-        }
-    }
-
-    public struct SetColumns: Codable, Equatable, Sendable {
-        public var columns: [LydieViewColumn]
-
-        public init(columns: [LydieViewColumn]) {
-            self.columns = columns
         }
     }
 
@@ -902,18 +865,6 @@ public enum CollectionAction: Codable, Equatable, Sendable {
         }
     }
 
-    public struct MoveCard: Codable, Equatable, Sendable {
-        public var card: String
-        public var from: String
-        public var to: String
-
-        public init(card: String, from: String, to: String) {
-            self.card = card
-            self.from = from
-            self.to = to
-        }
-    }
-
     public struct ChooseColumn: Codable, Equatable, Sendable {
         public var card: String
         public var from: String
@@ -949,10 +900,6 @@ public enum CollectionAction: Codable, Equatable, Sendable {
         case "showViews": self = .showViews
         case "showOptions": self = .showOptions(try ShowOptions(from: decoder))
         case "search": self = .search(try Search(from: decoder))
-        case "setFilter": self = .setFilter(try SetFilter(from: decoder))
-        case "setSorts": self = .setSorts(try SetSorts(from: decoder))
-        case "setGrouping": self = .setGrouping(try SetGrouping(from: decoder))
-        case "setColumns": self = .setColumns(try SetColumns(from: decoder))
         case "resetView": self = .resetView
         case "saveView": self = .saveView
         case "showItems": self = .showItems(try ShowItems(from: decoder))
@@ -965,7 +912,6 @@ public enum CollectionAction: Codable, Equatable, Sendable {
         case "pressCell": self = .pressCell(try PressCell(from: decoder))
         case "newPage": self = .newPage(try NewPage(from: decoder))
         case "dropCard": self = .dropCard(try DropCard(from: decoder))
-        case "moveCard": self = .moveCard(try MoveCard(from: decoder))
         case "chooseColumn": self = .chooseColumn(try ChooseColumn(from: decoder))
         case "showPeriod": self = .showPeriod(try ShowPeriod(from: decoder))
         case "pickDay": self = .pickDay(try PickDay(from: decoder))
@@ -987,18 +933,6 @@ public enum CollectionAction: Codable, Equatable, Sendable {
             try held.encode(to: encoder)
         case .search(let held):
             try container.encode("search", forKey: .type)
-            try held.encode(to: encoder)
-        case .setFilter(let held):
-            try container.encode("setFilter", forKey: .type)
-            try held.encode(to: encoder)
-        case .setSorts(let held):
-            try container.encode("setSorts", forKey: .type)
-            try held.encode(to: encoder)
-        case .setGrouping(let held):
-            try container.encode("setGrouping", forKey: .type)
-            try held.encode(to: encoder)
-        case .setColumns(let held):
-            try container.encode("setColumns", forKey: .type)
             try held.encode(to: encoder)
         case .resetView:
             try container.encode("resetView", forKey: .type)
@@ -1033,9 +967,6 @@ public enum CollectionAction: Codable, Equatable, Sendable {
             try held.encode(to: encoder)
         case .dropCard(let held):
             try container.encode("dropCard", forKey: .type)
-            try held.encode(to: encoder)
-        case .moveCard(let held):
-            try container.encode("moveCard", forKey: .type)
             try held.encode(to: encoder)
         case .chooseColumn(let held):
             try container.encode("chooseColumn", forKey: .type)

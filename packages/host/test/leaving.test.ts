@@ -3,12 +3,12 @@ import { afterEach, expect, test } from "bun:test";
 import { uuid } from "@lydie/runtime";
 import { plainText } from "@lydie/sync/pages";
 
-import { assembleCore } from "../src/core-host.ts";
+import { assembleCore, written } from "../src/core-host.ts";
 import type { CoreState } from "../src/core-host.ts";
 import { UnsentChangesError } from "../src/hosted-workspace.ts";
-import { signOutHere } from "../src/leave-account.ts";
+import { accountChanged, signOutHere } from "../src/leave-account.ts";
 import { openText } from "../src/page-text.ts";
-import { createPage } from "../src/pages.ts";
+import { createPage, renamePage } from "../src/pages.ts";
 import { createPassages } from "../src/passages.ts";
 import { createPhone, NativeView } from "./phone.ts";
 import type { Phone } from "./phone.ts";
@@ -100,4 +100,42 @@ test("signing out turns notifications off while the session lasts, and drafts of
   expect(steps).toEqual(["push off, signed-in", "local", "network"]);
   expect(passages.of("page").getSnapshot().draft).toBeNull();
   expect(session.state.get().status).toBe("signed-out");
+});
+
+test("signing in as someone else takes the images of the account before off the phone", async () => {
+  const { phone, session, core } = await signedInOffline();
+  const steps: string[] = [];
+  const account = {
+    session,
+    kv: phone.kv,
+    copies: phone.copies,
+    async openLocal() {
+      steps.push("local");
+      await core.close();
+    },
+    forgetNetwork: () => void steps.push("network"),
+  };
+  await accountChanged(account, "u1");
+  expect(steps).toEqual([]);
+  await accountChanged(account, "u0");
+  expect(steps).toEqual(["local", "network"]);
+});
+
+test("a title still on its way to the database is stored before the app may be suspended", async () => {
+  const { core } = await signedInOffline();
+  const { id, created } = createPage(core);
+  await created;
+  // Another write, sync's say, has the database.
+  let letGo = () => {};
+  const held = core.store.db.writeLock(() => new Promise<void>((done) => (letGo = done)));
+  let isStored = false;
+  void renamePage(core, id, "The last letters").then(() => (isStored = true));
+  let isWritten = false;
+  const waited = written(core.store).then(() => (isWritten = true));
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(isWritten).toBe(false);
+  letGo();
+  await Promise.all([held, waited]);
+  expect(isStored).toBe(true);
+  await core.close();
 });

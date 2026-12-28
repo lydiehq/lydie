@@ -31,6 +31,8 @@ final class Shell {
 
     let source: ScreenSource
     var path: [Route] = []
+    // What the app was opened for, until Home does it.
+    var errand: Arrival?
     // One over the other.
     var sheets: [SheetRoute] = []
     var question: Question?
@@ -54,6 +56,25 @@ final class Shell {
         sheets = []
         if let at = path.lastIndex(where: { $0.pageId == page }) { path.removeLast(path.count - at - 1) } else { path.append(.page(id: page, isNew: false)) }
     }
+    // The page is no more, by something that was done here.
+    func close(page: String) { if path.last?.pageId == page { path.removeLast() } }
+
+    func open(address: String, failed: String) {
+        guard let url = URL(string: address) else { return say(.error, failed) }
+        // A recording ends in this app.
+        guard !source.isRecording else { return }
+        UIApplication.shared.open(url) { [weak self] isOpen in if !isOpen { self?.say(.error, failed) } }
+    }
+    // What was tapped in a page's text.
+    func follow(_ text: PageText, _ type: String, _ attrs: JSONValue) async {
+        struct Ask: Encodable { let text: Int, type: String, attrs: JSONValue }
+        struct Goes: Decodable { let kind: String, url: String?, id: String? }
+        let goes = try? await text.core.call("followLink", Ask(text: text.number, type: type, attrs: attrs), as: Goes.self)
+        if let url = goes?.url { open(address: url, failed: "Could not open the link") } else if let page = goes?.id { open(page: page) } else {
+            UINotificationFeedbackGenerator().notificationOccurred(.warning)
+        }
+    }
+
     func present(_ sheet: SheetRoute) { sheets.append(sheet) }
     func dismissSheet() { if !sheets.isEmpty { sheets.removeLast() } }
 

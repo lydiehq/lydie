@@ -163,7 +163,7 @@ and say nothing by hand.
 ```
 
 Besides `dispatch` a step is `change` (someone else writes), `context` (another day, other rights),
-`wait` (so much time passes), and `hold`, `fail` and `release` of the definition, the pages, the
+`wait` (so much time passes), `arrange` (a sheet over a collection changes the view for this person), and `hold`, `fail` and `release` of the definition, the pages, the
 screen's writes or the server. Expectations are for when nothing is on its way that is not held. `patches` lead from
 the State before a step to the one after it.
 

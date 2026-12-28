@@ -1,7 +1,7 @@
 import SwiftUI
 import WidgetKit
 
-// What the app writes: src/core/capture-widget.ts.
+// What the app writes: packages/host/src/capture-widget.ts.
 struct Snapshot: Decodable {
     struct Page: Decodable, Identifiable {
         var id: String

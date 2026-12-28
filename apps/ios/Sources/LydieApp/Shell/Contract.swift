@@ -21,16 +21,23 @@ final class Dispatch<Action> {
 // Where screens come from: the core of the app, or a recording.
 @MainActor
 protocol ScreenSource: AnyObject {
+    var isRecording: Bool { get }
     // `receive` is called on any thread with each message of the core, its State first.
     func connect(name: String, open: JSONValue, receive: @escaping @Sendable (String) -> Void) -> Connection
     // For who has to know when a screen has drawn what it was told.
     func opened(_ name: String, settle: @escaping () async -> Void)
     // The page on screen, or nil for a screen that is none.
     func shown(page: String?)
+    // A page's text, for as long as it is held; none in a recording.
+    func openText(_ page: String) -> PageText.Open?
+    func image(page: String, src: String) async -> ImageAddress
 }
 extension ScreenSource {
+    var isRecording: Bool { false }
     func opened(_: String, settle _: @escaping () async -> Void) {}
     func shown(page _: String?) {}
+    func openText(_: String) -> PageText.Open? { nil }
+    func image(page _: String, src _: String) async -> ImageAddress { .later }
 }
 struct Connection {
     let send: @Sendable (String) -> Void

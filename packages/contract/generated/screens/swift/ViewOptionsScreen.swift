@@ -3,7 +3,7 @@ import Foundation
 
 public struct ViewOptionsState: Codable, Equatable, Sendable {
     public var phase: LydieSheetPhase
-    /// Why there is nothing: failed.
+    /// Why there is nothing: gone and failed.
     public var message: String?
     public var title: String
     public var canGoBack: Bool
@@ -423,12 +423,14 @@ public enum ViewOptionsAction: Codable, Equatable, Sendable {
     case removeCondition
     case showColumn(ShowColumn)
     case stepColumn(StepColumn)
+    case placeColumn(PlaceColumn)
     case groupBy(GroupBy)
     case pickBucket(PickBucket)
     case pickDirection(PickDirection)
     case toggleEmpty
     case showGroup(ShowGroup)
     case stepGroup(StepGroup)
+    case placeGroup(PlaceGroup)
     case saveView
     case resetView
     /// One this build does not know.
@@ -534,6 +536,16 @@ public enum ViewOptionsAction: Codable, Equatable, Sendable {
         }
     }
 
+    public struct PlaceColumn: Codable, Equatable, Sendable {
+        public var property: String
+        public var before: String?
+
+        public init(property: String, before: String? = nil) {
+            self.property = property
+            self.before = before
+        }
+    }
+
     public struct GroupBy: Codable, Equatable, Sendable {
         public var property: String?
 
@@ -578,6 +590,16 @@ public enum ViewOptionsAction: Codable, Equatable, Sendable {
         }
     }
 
+    public struct PlaceGroup: Codable, Equatable, Sendable {
+        public var group: String
+        public var before: String?
+
+        public init(group: String, before: String? = nil) {
+            self.group = group
+            self.before = before
+        }
+    }
+
     private enum Tag: String, CodingKey { case type }
 
     public init(from decoder: Decoder) throws {
@@ -602,12 +624,14 @@ public enum ViewOptionsAction: Codable, Equatable, Sendable {
         case "removeCondition": self = .removeCondition
         case "showColumn": self = .showColumn(try ShowColumn(from: decoder))
         case "stepColumn": self = .stepColumn(try StepColumn(from: decoder))
+        case "placeColumn": self = .placeColumn(try PlaceColumn(from: decoder))
         case "groupBy": self = .groupBy(try GroupBy(from: decoder))
         case "pickBucket": self = .pickBucket(try PickBucket(from: decoder))
         case "pickDirection": self = .pickDirection(try PickDirection(from: decoder))
         case "toggleEmpty": self = .toggleEmpty
         case "showGroup": self = .showGroup(try ShowGroup(from: decoder))
         case "stepGroup": self = .stepGroup(try StepGroup(from: decoder))
+        case "placeGroup": self = .placeGroup(try PlaceGroup(from: decoder))
         case "saveView": self = .saveView
         case "resetView": self = .resetView
         default: self = .unknown(value)
@@ -667,6 +691,9 @@ public enum ViewOptionsAction: Codable, Equatable, Sendable {
         case .stepColumn(let held):
             try container.encode("stepColumn", forKey: .type)
             try held.encode(to: encoder)
+        case .placeColumn(let held):
+            try container.encode("placeColumn", forKey: .type)
+            try held.encode(to: encoder)
         case .groupBy(let held):
             try container.encode("groupBy", forKey: .type)
             try held.encode(to: encoder)
@@ -683,6 +710,9 @@ public enum ViewOptionsAction: Codable, Equatable, Sendable {
             try held.encode(to: encoder)
         case .stepGroup(let held):
             try container.encode("stepGroup", forKey: .type)
+            try held.encode(to: encoder)
+        case .placeGroup(let held):
+            try container.encode("placeGroup", forKey: .type)
             try held.encode(to: encoder)
         case .saveView:
             try container.encode("saveView", forKey: .type)

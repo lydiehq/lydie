@@ -30,6 +30,7 @@ archive)
     codesign --force --sign - --entitlements "$OUT/expanded.entitlements" "$1"
   }
   [ -d "$APP" ] || { echo "The archive has no app"; exit 1; }
+  plutil -remove NSAppTransportSecurity "$APP/Info.plist"
   # Inside out: a signature covers what is in the bundle.
   for framework in "$APP"/Frameworks/*; do sign "$framework"; done
   sign "$APP/PlugIns/LydieShare.appex" Extensions/Share/Share.entitlements

@@ -23,7 +23,7 @@ export type SheetSource = {
 };
 
 const LOADING: Closed = { phase: "loading", message: null };
-const GONE: Closed = { phase: "gone", message: null };
+const GONE: Closed = { phase: "gone", message: "This collection is no longer here" };
 
 // `viewId` left out: the view that is open on this device.
 export function sheetSource(

@@ -523,6 +523,17 @@ export function viewOptionsScreen(
             change({ columns: movedColumns(columns, action.property, before?.id ?? null) });
             return;
           }
+          case "placeColumn": {
+            const { columns, at } = columnAt(action.property);
+            if (at === -1 || columns[at]!.property.type === "title") return;
+            const rest = columns.filter((_, i) => i !== at);
+            const to = rest.findIndex(({ property }) => property.id === action.before);
+            const before = rest[to]?.property.type === "title" ? rest[to + 1] : rest[to];
+            change({
+              columns: movedColumns(columns, action.property, before?.property.id ?? null),
+            });
+            return;
+          }
           case "groupBy": {
             const propertyId = action.property ?? null;
             const by = propertyId === null ? undefined : named(propertyId);
@@ -561,6 +572,19 @@ export function viewOptionsScreen(
               return beside === undefined || !shown.includes(key)
                 ? null
                 : moveGroup(shown, key, beside, isUp ? "before" : "after");
+            });
+            return;
+          }
+          case "placeGroup": {
+            const key = groupAt(open, action.group);
+            const before = action.before == null ? undefined : groupAt(open, action.before);
+            if (key === undefined) return;
+            setGroups((shown) => {
+              if (!shown.includes(key)) return null;
+              const rest = shown.filter((each) => each !== key);
+              const at = before === undefined ? -1 : rest.indexOf(before);
+              rest.splice(at === -1 ? rest.length : at, 0, key);
+              return rest;
             });
             return;
           }

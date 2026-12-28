@@ -10,16 +10,19 @@ struct ReadTime: Sendable {
 }
 
 // Reads what the core says of one screen, in order, on a queue of its own: the main thread is given a State
-// that is ready. A patch that does not fit asks for the whole State.
+// that is ready. A patch that does not fit asks for the whole State, once: one that cannot be read either
+// would be asked for without end.
 final class ScreenReader<State: Decodable & Sendable, Effect: Decodable & Sendable>: @unchecked Sendable {
     enum News: Sendable { case state(State), effect(Effect), refused(String) }
 
-    var deliver: (@Sendable (News) -> Void)?
+    // The last to be set: what was received before it waits.
+    var deliver: (@Sendable (News) -> Void)? { didSet { queue.activate() } }
     var resync: (@Sendable () -> Void)?
-    private let queue = DispatchQueue(label: "Lydie screen", qos: .userInteractive)
+    private let queue = DispatchQueue(label: "Lydie screen", qos: .userInteractive, attributes: .initiallyInactive)
     private var tree = JSONValue.null
     private var rev = 0
     private var isBehind = false
+    private var hasAsked = false
     private var took: [ReadTime] = []
 
     func receive(_ text: String) {
@@ -28,6 +31,11 @@ final class ScreenReader<State: Decodable & Sendable, Effect: Decodable & Sendab
             if took.count > 500 { took.removeFirst(250) }
             do { try read(text) } catch {
                 isBehind = true
+                guard !hasAsked else {
+                    deliver?(.refused("A State this app cannot read: \(error)"))
+                    return
+                }
+                hasAsked = true
                 resync?()
             }
         }
@@ -56,6 +64,7 @@ final class ScreenReader<State: Decodable & Sendable, Effect: Decodable & Sendab
         case .state(let whole):
             (tree, rev, isBehind) = (whole.state, whole.rev, false)
             deliver?(.state(try timed(\.typed) { try tree.decoded(as: State.self) }))
+            hasAsked = false
         case .patch(let patch):
             guard !isBehind else { return }
             guard patch.rev == rev + 1 else { throw ScreenPatchError.doesNotFit(path: []) }

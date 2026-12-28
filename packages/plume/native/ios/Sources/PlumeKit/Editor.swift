@@ -59,6 +59,7 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
         view.textContainerInset = .zero
         view.textContainer.lineFragmentPadding = 0
         view.inputAccessoryView = textView.inputAccessoryView
+        view.inputView = panel
         view.isEditable = textView.isEditable
         view.smartInsertDeleteType = .no
         Self.withoutInlinePredictions(view)
@@ -256,6 +257,28 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
     }
 
     // MARK: The keyboard
+
+    // Over the keyboard, of the page's text and its cells alike.
+    public var accessory: UIView? {
+        didSet {
+            textView.inputAccessoryView = accessory
+            cellEditorView?.inputAccessoryView = accessory
+            if accessory !== oldValue { reloadInput() }
+        }
+    }
+    // In the keyboard's place: the caret stays where it is.
+    public var panel: UIView? {
+        didSet {
+            guard panel !== oldValue else { return }
+            textView.inputView = panel
+            cellEditorView?.inputView = panel
+            reloadInput()
+        }
+    }
+    private func reloadInput() {
+        let views: [UIView?] = [textView, cellEditorView]
+        for view in views where view?.isFirstResponder == true { view?.reloadInputViews() }
+    }
 
     // Until when a page that opens gets the keyboard, which was asked for before it was there.
     private var focusBefore: Date?

@@ -4,25 +4,28 @@ SwiftUI over Lydie's TypeScript core in JavaScriptCore. How it is made: `AGENTS.
 
 Needs Xcode, Bun (`bun install` at the repository's root) and `brew install xcodegen`.
 
-## On a simulator, without Xcode
+## Does it build, and does it work
 
 ```sh
-xcrun simctl boot <udid>            # no window
-export SIMULATOR=<udid>
-./build.sh                          # the app, on this simulator's notes
-API=http://localhost:4100 DEBUG=1 ./build.sh   # with accounts, on a local server
-./build.sh -seeded                  # over 7,000 pages
-./build.sh -selftest                # the host's own checks
-./build.sh -conformance "$PWD/../../packages/runtime/conformance"   # what every operation does, on this SQLite
-./build.sh -migration               # an install over the React Native app
-./build.sh -wiring                  # shared things, visits, the widgets
-./build.sh -measure
-./build.sh -none && ./replay.sh     # the contracts' recordings, on the real screens with a finger
-./replay.sh -only HomeTests/testLocal
+./build.sh -compile         # only errors; no simulator
+./verify.sh trash           # builds, then plays a contract's recordings on the real screen, with a finger
+./verify.sh                 # all of them, and the tests of the editor
+./verify.sh --core --host   # what every operation does on this SQLite; the keychain, an install over the old app
 ```
 
-One of these at a time on a simulator: each ends the app the other is using. `bun test design` checks that the
+Each waits for its turn (`scripts/heavy.sh`) and uses the one simulator there is, "lydie-shared", which
+`verify.sh` makes, boots without a window, and shuts down. Logs: `build/logs/`. `bun test design` checks that the
 Swift made from `design/tokens.json` is up to date.
+
+## To look at it
+
+```sh
+xcrun simctl boot lydie-shared
+API=http://localhost:4100 ./build.sh    # the app; with accounts, on a local server
+./build.sh -seeded                      # over 7,000 pages
+RELEASE=1 ./build.sh -measure
+xcrun simctl shutdown lydie-shared
+```
 
 ## In Xcode
 

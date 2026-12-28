@@ -1,17 +1,17 @@
 // What the app asks of the core: one workspace, its screens, and the coming and going of the app itself.
 import { serveScreen } from "@lydie/contract/screens";
 import type { ScreenHost } from "@lydie/contract/screens";
-import { whereLinkGoes } from "@lydie/host/editor/link";
-import type { EditorLink } from "@lydie/host/editor/link";
+import type { ImageAnswer, ImageRequest } from "@lydie/host";
 
 import { contracts } from "../../../../scripts/screens/contracts.ts";
 import { host } from "../host.ts";
 import { createApp } from "./app.ts";
 import type { App, Setup } from "./app.ts";
 import { checkDay, openScreen } from "./screens.ts";
+import { openPageText, textCalls } from "./texts.ts";
 
 let app: App | null = null;
-const here = () => {
+export const here = () => {
   if (!app) throw new Error("The app has not started");
   return app;
 };
@@ -99,9 +99,20 @@ export const phoneCalls = {
   async notificationTapped(data: unknown) {
     here().tapped(data);
   },
-  // Where a link tapped in the text of `page` leads.
-  async followLink({ page, link }: { page: string; link: EditorLink }) {
-    return whereLinkGoes(openedCore(), page, link);
+
+  ...textCalls,
+  async openText({ text, page }: { text: number; page: string }) {
+    openPageText(text, openedCore(), page);
+  },
+  // Where an image of a page loads from.
+  async resolveImage(request: ImageRequest): Promise<ImageAnswer> {
+    const { images, hosted } = openedCore();
+    try {
+      return await (images?.resolve ?? hosted!.resolveImage)(request);
+    } catch (error) {
+      console.warn("Image", error);
+      return { kind: "later" };
+    }
   },
 
   async background() {

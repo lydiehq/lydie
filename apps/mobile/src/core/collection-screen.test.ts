@@ -10,6 +10,7 @@ import { openNodeStore } from "@lydie/store/node";
 
 import { createCollectionContext, openCollection } from "./collection";
 import { probeLines } from "./collection-probe-hooks";
+import { changeView } from "./collection-view";
 import { createLiveCache } from "./live-cache";
 import type { LiveCache } from "./live-cache";
 import { openLocalWorkspace } from "./local-workspace";
@@ -107,14 +108,12 @@ test("a screen left and come back to follows its collection again", async () => 
 
 test("a sheet over the screen and the screen show the same view", async () => {
   await shows(["Paint", "Plan", "Buy"]);
-  const other = openCollection({ store, runtime, live, hosted: null }, databaseId, context);
-  other.dispatch({
-    type: "setFilter",
+  const open = { collection: databaseId, view: screen.state.view! };
+  changeView({ store, live }, open, {
     filter: { type: "condition", propertyId: statusId, op: "eq", value: "Todo" },
   });
   await shows(["Paint", "Buy"]);
   expect(screen.state.edited).toBe(true);
-  other.close();
 });
 
 test("a card lands where it was put, in columns read from the phone's database", async () => {

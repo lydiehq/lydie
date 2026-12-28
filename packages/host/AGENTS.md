@@ -32,7 +32,8 @@ in tests only. `scripts/check-boundaries.ts` is authoritative and runs in CI.
 | Signing out, and in as someone else | `signOutHere`, `accountChanged`                                                          |
 
 - `@lydie/host/editor`: what the tools around the text offer, where a link leads (`whereLinkGoes`), comments
-  as decorations. `/editor/plume-session`: a folder page's Markdown and the engine's document (loads the parser).
+  as decorations. `/editor/local-text`: the text of a page on this phone for a native view (`openLocalText`: shows, saves,
+  keeps what could not be written); it and `/editor/plume-session` load the parser.
 - `@lydie/host/engine/plume`, `/engine/plume-hosted`: the entries of the two engine scripts (`bun run build:plume`).
 - `@lydie/host/testing`: a phone for tests (keychain, databases, a network to cut) and the native view's side.
 

@@ -31,7 +31,7 @@ func providePush(to core: Core) {
 @MainActor
 final class Notifications: NSObject, UNUserNotificationCenterDelegate {
     static let shared = Notifications()
-    private var waiting: [CheckedContinuation<Data, Error>] = []
+    private var waiting: [UUID: CheckedContinuation<Data, Error>] = [:]
     private var early: Data?
     // One that started the app waits for this.
     var onTap: ((Data) -> Void)? {
@@ -43,15 +43,21 @@ final class Notifications: NSObject, UNUserNotificationCenterDelegate {
     }
 
     func address() async throws -> Data {
-        try await withCheckedThrowingContinuation { continuation in
-            waiting.append(continuation)
-            if waiting.count == 1 { UIApplication.shared.registerForRemoteNotifications() }
+        let id = UUID()
+        return try await withCheckedThrowingContinuation { continuation in
+            waiting[id] = continuation
+            UIApplication.shared.registerForRemoteNotifications()
+            // Without a network the system may never answer.
+            Task {
+                try? await Task.sleep(for: .seconds(20))
+                waiting.removeValue(forKey: id)?.resume(throwing: CoreError(message: "Apple did not answer. Try again when you are online."))
+            }
         }
     }
     func registered(_ result: Result<Data, Error>) {
         let told = waiting
-        waiting = []
-        for each in told { each.resume(with: result) }
+        waiting = [:]
+        for each in told.values { each.resume(with: result) }
     }
 
     // Also while the app is open: the inbox is not always in sight.

@@ -7,6 +7,7 @@ import SwiftUI
 // asks here for the rest, by files in a folder both can read: `ask-<n>.json`, `answer-<n>.json`.
 @MainActor
 final class Replay: ScreenSource {
+    let isRecording = true
     struct Ask: Decodable {
         // `do` (the step is done here), `did` (it was done on the screen) or `look` (only the State now).
         let what: String

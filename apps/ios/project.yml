@@ -86,6 +86,7 @@ targets:
         ITSAppUsesNonExemptEncryption: false
         NSPhotoLibraryUsageDescription: Lydie adds the photos you choose to your pages.
         NSCameraUsageDescription: Lydie uses the camera when you take a photo or scan a document for a page.
+        # For a server on this computer. ship.sh takes it out of what is shipped.
         NSAppTransportSecurity: { NSAllowsLocalNetworking: true }
     entitlements:
       # No keychain-access-groups: with one, items would go to another group than the React Native app's, and

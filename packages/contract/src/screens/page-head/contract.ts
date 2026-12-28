@@ -117,7 +117,7 @@ export const PagePropertiesState = named(
   "PagePropertiesState",
   z.object({
     phase: SheetPhase,
-    message: maybe(z.string()).describe("Why there is nothing: failed."),
+    message: maybe(z.string()).describe("Why there is nothing: gone and failed."),
     properties: z.array(PropertyLine),
   }),
 );
@@ -198,7 +198,7 @@ export const EditPropertyState = named(
   "EditPropertyState",
   z.object({
     phase: SheetPhase,
-    message: maybe(z.string()).describe("Why there is nothing: failed."),
+    message: maybe(z.string()).describe("Why there is nothing: gone and failed."),
     title: z.string(),
     editor: maybe(EditPropertyEditor),
   }),

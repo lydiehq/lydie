@@ -152,6 +152,12 @@ enum HostTests {
             await wait { FileManager.default.fileExists(atPath: folders.shared!.appending(path: "capture/widget.json").path()) }
             let widget = (try? String(contentsOf: folders.shared!.appending(path: "capture/widget.json"), encoding: .utf8)) ?? "none"
             check("the widgets have the pages", widget.contains("Shared meanwhile"), widget)
+            app.arrive(Arrival(URL(string: "lydie://d/\(ids[1])")!)!)
+            check("a widget's page opens", shell.path == [.page(id: ids[1], isNew: false)], "\(shell.path)")
+            app.arrive(Arrival(URL(string: "lydie://cloud/\(ids[1])")!)!)
+            check("one of another workspace does not", shell.path.isEmpty, "\(shell.path)")
+            app.arrive(Arrival(URL(string: "lydie://capture-new")!)!)
+            check("a new note is Home's to make", shell.path.isEmpty && shell.errand == .newPage, "\(String(describing: shell.errand))")
             let places = (try? String(contentsOf: folders.shared!.appending(path: "capture/destinations.json"), encoding: .utf8)) ?? "none"
             check("the share sheet has the places", places.contains("local"), places)
             await app.core.stop()

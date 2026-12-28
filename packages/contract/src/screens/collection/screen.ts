@@ -317,23 +317,6 @@ export function collectionScreen(id: string, ports: CollectionPorts): Collection
         refresh();
         changed();
         return;
-      case "setFilter":
-        change({ filter: action.filter ?? null });
-        return;
-      case "setSorts":
-        change({
-          sorts: action.sorts.map(({ propertyId, direction = "asc" }) => ({
-            propertyId,
-            direction,
-          })),
-        });
-        return;
-      case "setGrouping":
-        change({ groupBy: action.groupBy ? { direction: "asc", ...action.groupBy } : null });
-        return;
-      case "setColumns":
-        change({ columns: action.columns.map((column) => ({ visible: true, ...column })) });
-        return;
       case "resetView":
         if (shown.edited) change(null);
         return;

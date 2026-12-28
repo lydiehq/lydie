@@ -148,57 +148,6 @@ enum class LydiePropertyType {
 }
 
 @Serializable
-data class LydieSort(
-    val propertyId: String,
-    val direction: LydieSortDirection = LydieSortDirection.Unknown,
-)
-
-@Serializable
-enum class LydieSortDirection {
-    @SerialName("asc") Asc,
-    @SerialName("desc") Desc,
-    /** One this build does not know. */
-    @SerialName("unknown") Unknown,
-}
-
-@Serializable
-data class LydieGroupBy(
-    val propertyId: String,
-    val direction: LydieGroupByDirection = LydieGroupByDirection.Unknown,
-    val order: kotlin.collections.List<String?>? = null,
-    /** Hide groups with no rows (board columns). */
-    val hideEmpty: Boolean? = null,
-    /** Date grouping; default month. */
-    val dateBucket: LydieGroupByDateBucket? = null,
-    val collapsed: kotlin.collections.List<String?>? = null,
-)
-
-@Serializable
-enum class LydieGroupByDirection {
-    @SerialName("asc") Asc,
-    @SerialName("desc") Desc,
-    /** One this build does not know. */
-    @SerialName("unknown") Unknown,
-}
-
-@Serializable
-enum class LydieGroupByDateBucket {
-    @SerialName("day") Day,
-    @SerialName("week") Week,
-    @SerialName("month") Month,
-    @SerialName("year") Year,
-    /** One this build does not know. */
-    @SerialName("unknown") Unknown,
-}
-
-@Serializable
-data class LydieViewColumn(
-    val propertyId: String,
-    val visible: Boolean,
-    val width: Int? = null,
-)
-
-@Serializable
 enum class LydieHapticStyle {
     @SerialName("selection") Selection,
     @SerialName("light") Light,

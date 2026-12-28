@@ -448,30 +448,6 @@ sealed interface CollectionAction {
     ) : CollectionAction
 
     @Serializable
-    @SerialName("setFilter")
-    data class SetFilter(
-        val filter: JsonElement? = null,
-    ) : CollectionAction
-
-    @Serializable
-    @SerialName("setSorts")
-    data class SetSorts(
-        val sorts: kotlin.collections.List<LydieSort>,
-    ) : CollectionAction
-
-    @Serializable
-    @SerialName("setGrouping")
-    data class SetGrouping(
-        val groupBy: LydieGroupBy? = null,
-    ) : CollectionAction
-
-    @Serializable
-    @SerialName("setColumns")
-    data class SetColumns(
-        val columns: kotlin.collections.List<LydieViewColumn>,
-    ) : CollectionAction
-
-    @Serializable
     @SerialName("resetView")
     data object ResetView : CollectionAction
 
@@ -550,14 +526,6 @@ sealed interface CollectionAction {
         val to: String,
         /** Its place among that column's other cards. */
         val index: Int,
-    ) : CollectionAction
-
-    @Serializable
-    @SerialName("moveCard")
-    data class MoveCard(
-        val card: String,
-        val from: String,
-        val to: String,
     ) : CollectionAction
 
     @Serializable

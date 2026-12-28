@@ -1,0 +1,385 @@
+import LydieContracts
+import LydieCore
+import PlumeKit
+import SwiftUI
+
+// What the core says of a page's text (js/phone/texts.ts).
+struct TextState: Decodable, Equatable {
+    struct Inside: Decodable, Equatable, Identifiable { let id: String, title: String, icon: String?, collection: Bool }
+    var shown = false
+    var isLoading = true
+    var editable = false
+    var line: String?
+    var canRetry = false
+    var unsent = false
+    var pages: [Inside] = []
+    var takesPhotos = false
+}
+
+// Where the caret is, for the bar over the keyboard.
+struct TextFormat: Equatable {
+    var marks: [String] = []
+    // By the names of the block commands: "heading1", "taskList", "paragraph".
+    var block = "paragraph"
+    var canUndo = false, canRedo = false, canIndent = false, canOutdent = false
+
+    init() {}
+    init(_ format: FormatState) {
+        marks = format.marks
+        (canUndo, canRedo) = (format.canUndo, format.canRedo)
+        (canIndent, canOutdent) = (format.can["indent"] ?? false, format.can["outdent"] ?? false)
+        let wrappers: Set = ["taskList", "orderedList", "bulletList", "blockquote"]
+        if let wrapper = format.containers.last(where: wrappers.contains) { block = wrapper } else if let kind = format.block {
+            block = kind.type == "heading" ? "heading\(kind.attrs["level"]?.int ?? 1)" : kind.type
+        }
+    }
+}
+
+struct Suggestions: Decodable, Equatable {
+    struct Row: Decodable, Equatable, Identifiable { let id: String, title: String, place: String?, command: String, args: JSONValue? }
+    var rows: [Row]
+    var hint: String?
+}
+
+// The text of one open page: its view, and the core's questions to it. The core holds it, by its number, until
+// it has everything that was typed; a screen that goes only says so (`PageText.Open`).
+@MainActor @Observable
+final class PageText {
+    enum Panel { case insert, block }
+
+    private(set) var state = TextState()
+    private(set) var format = TextFormat()
+    private(set) var isEditing = false
+    private(set) var suggestions: Suggestions?
+    // How far the page is scrolled, by steps: whether its title has gone under the bar.
+    private(set) var isTitleGone = false
+    @ObservationIgnored var titleGoneAt: CGFloat = 48
+    var panel: Panel? {
+        didSet {
+            guard panel != oldValue else { return }
+            editor.panel = panel.map { surface.panel($0) }
+        }
+    }
+
+    @ObservationIgnored let page: String
+    @ObservationIgnored let isHosted: Bool
+    @ObservationIgnored private(set) var surface: PageSurface!
+    @ObservationIgnored private(set) var editor: PlumeEditor
+    @ObservationIgnored private(set) var find: PageFind!
+    // What only the app can do.
+    @ObservationIgnored var openLink: ((_ type: String, _ attrs: JSONValue) -> Void)?
+    @ObservationIgnored var failed: ((String) -> Void)?
+    @ObservationIgnored var addPhoto: ((Photos.Source) -> Void)?
+    @ObservationIgnored var pasteImages: (([URL]) -> Void)?
+    @ObservationIgnored let core: Core
+    @ObservationIgnored let number: Int
+    @ObservationIgnored private var typeahead: Typeahead?
+    @ObservationIgnored private var isDirty = false
+    @ObservationIgnored private var timer: Timer?
+    // A hosted page's editors, by the core's number of the replica in each.
+    @ObservationIgnored private var replicas: [Int: PlumeEditor] = [:]
+    @ObservationIgnored private var hasBeenUsed = false
+
+    private static var open: [Int: PageText] = [:]
+    private static var last = 0
+
+    // A page's text for as long as this is held.
+    @MainActor final class Open {
+        let text: PageText
+        init(_ page: String, isHosted: Bool, core: Core) { text = PageText(page, isHosted: isHosted, core: core) }
+        deinit {
+            let text = text
+            DispatchQueue.main.async { MainActor.assumeIsolated { text.leaves("removed") } }
+        }
+    }
+
+    private init(_ page: String, isHosted: Bool, core: Core) {
+        (self.page, self.isHosted, self.core) = (page, isHosted, core)
+        Self.last += 1
+        number = Self.last
+        editor = PlumeEditor(engine: Engines.take(isHosted: isHosted))
+        surface = PageSurface(self)
+        find = PageFind(self)
+        Self.open[number] = self
+        use(editor)
+        core.listen("text \(number)") { json in
+            guard let next = try? JSONDecoder().decode(TextState.self, from: Data(json.utf8)) else { return }
+            DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in self?.take(next) } }
+        }
+        core.listen("text \(number) error") { json in
+            let message = (try? JSONDecoder().decode(String.self, from: Data(json.utf8))) ?? json
+            DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in self?.failed?(message) } }
+        }
+        send("openText", ["page": .string(page)])
+        for name in [UITextView.textDidBeginEditingNotification, UITextView.textDidEndEditingNotification] {
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
+                guard let view = note.object as? UITextView else { return }
+                MainActor.assumeIsolated { self?.editingChanged(view) }
+            }
+        }
+    }
+
+    private func take(_ next: TextState) {
+        state = next
+        editor.isEditable = next.editable
+        editor.onPasteImages = next.takesPhotos ? { [weak self] in self?.pasteImages?($0) } : nil
+        editor.placeholder = next.isLoading || next.editable ? Self.placeholder : nil
+        editor.accessory = next.editable ? surface.bar : nil
+        if !next.shown, !next.isLoading, hasBeenUsed { empty() }
+        surface.setNeedsLayout()
+    }
+    private static let placeholder = "Write something, or type / for blocks"
+
+    // MARK: The view
+
+    private func use(_ editor: PlumeEditor) {
+        self.editor = editor
+        editor.opensInSteps = true
+        editor.imageScope = page
+        editor.placeholder = Self.placeholder
+        editor.isEditable = state.editable
+        editor.textView.backgroundColor = .clear
+        editor.onChange = { [weak self] in self?.follow() }
+        editor.onDocumentChange = { [weak self] in self?.changed() }
+        editor.onScroll = { [weak self] _ in self?.scrolled() }
+        editor.onOpenLink = { [weak self] type, attrs in
+            guard let self, let json = try? JSONSerialization.data(withJSONObject: attrs.mapValues(\.any)), let value = try? JSONDecoder().decode(JSONValue.self, from: json)
+            else { return }
+            openLink?(type, value)
+        }
+        editor.onRequest = { [weak editor] name, payload in if name == "editLink" { editor?.openLinkEditor(href: payload["href"]?.string) } }
+        editor.onTypeahead = { [weak self] in self?.typing($0) }
+        editor.onFind = { [weak self] in self?.find.told($0) }
+        editor.onFindAsked = { [weak self] in self?.find.show() }
+        editor.resolveImage = { [weak self] src, fresh, done in
+            guard let self else { return done(.missing) }
+            let (core, page) = (core, page)
+            Task {
+                switch await core.image(page: page, src: src, fresh: fresh) {
+                case .url(let url): done(.url(url))
+                case .missing: done(.missing)
+                case .later: done(.later)
+                }
+            }
+        }
+        editor.onError = { [weak self, weak editor] message in
+            guard let self, let editor else { return }
+            NSLog("editor: %@", message)
+            if let replica = replicas.first(where: { $0.value === editor })?.key {
+                send("textFailed", ["replica": .number(Double(replica)), "message": .string(message)])
+            }
+        }
+        surface.show(editor)
+        follow()
+    }
+
+    // The text that was here is gone.
+    private func empty() {
+        hasBeenUsed = false
+        panel = nil
+        use(PlumeEditor(engine: Engines.take(isHosted: isHosted)))
+    }
+
+    private func follow() {
+        if let now = editor.format.map(TextFormat.init), now != format { format = now }
+        if isEditing != editor.isEditing { isEditing = editor.isEditing }
+    }
+    private func editingChanged(_ view: UITextView) {
+        guard editor.owns(view) else { return }
+        // From the text into one of its cells is no end.
+        DispatchQueue.main.async { [self] in
+            guard editor.isEditing != isEditing else { return }
+            follow()
+            editor.setFocused(isEditing)
+            if !isEditing {
+                panel = nil
+                report()
+            }
+        }
+    }
+    func scrolled() {
+        surface.follow()
+        let isGone = surface.scrolled > titleGoneAt
+        if isGone != isTitleGone { isTitleGone = isGone }
+    }
+
+    // MARK: What the tools do
+
+    func focus() { editor.focus() }
+    func run(_ command: String, _ args: JSONValue? = nil) {
+        switch command {
+        case "blur": editor.blur()
+        // It selects the block and deletes that.
+        case "deleteBlock": _ = editor.deleteBlock()
+        default:
+            if command.hasPrefix("heading"), let level = Int(command.dropFirst(7)) { _ = editor.command("heading", args: ["level": level]) } else {
+                _ = editor.command(command, args: args?.any)
+            }
+        }
+    }
+    func retry() { send("retryText") }
+    func words() async -> String { (try? await core.call("textWords", ["text": number], as: String.self)) ?? "" }
+
+    private func typing(_ next: Typeahead?) {
+        typeahead = next
+        guard let next else { return suggestions = nil }
+        struct Ask: Encodable { let text: Int, trigger: String, query: String }
+        Task {
+            let found = try? await core.call("suggest", Ask(text: number, trigger: next.trigger, query: next.query), as: Suggestions.self)
+            // Typed on since.
+            if typeahead == next, let found { suggestions = found }
+        }
+    }
+    func pick(_ row: Suggestions.Row) {
+        guard let typeahead else { return }
+        editor.complete(typeahead, command: row.command, args: row.args?.any as? [String: Any])
+    }
+
+    // MARK: The core's questions
+
+    // "slides", "covered" or "removed" (packages/host/src/page-text.ts).
+    func leaves(_ how: String) { send("leaveText", ["how": .string(how)]) }
+
+    private func send(_ name: String, _ more: [String: JSONValue] = [:]) {
+        let input = JSONValue.object(more.merging(["text": .number(Double(number))]) { $1 })
+        guard let json = try? JSONEncoder().encode(input) else { return }
+        core.send(name, String(decoding: json, as: UTF8.self))
+    }
+
+    // A page on this phone tells what was typed a moment after; of a hosted one the core heard each letter.
+    private func changed() {
+        guard editor.isEditable, !isHosted else { return }
+        isDirty = true
+        timer?.invalidate()
+        timer = Timer.scheduledTimer(withTimeInterval: 0.4, repeats: false) { [weak self] _ in MainActor.assumeIsolated { self?.report() } }
+    }
+    private func report() {
+        guard let changes = changes() else { return }
+        send("textChanged", ["changes": .string(changes)])
+    }
+    // Told once.
+    private func changes() -> String? {
+        timer?.invalidate()
+        guard !isHosted else { return nil }
+        editor.flush()
+        guard isDirty else { return nil }
+        guard let changes = editor.engine.changes() else {
+            failed?("The editor could not say what changed: \(editor.engine.failure ?? "unknown")")
+            return nil
+        }
+        isDirty = false
+        return changes
+    }
+
+    static func provide(to core: Core) {
+        for name in ["load", "flush", "document", "close", "yjs", "embed"] {
+            core.provide("text.\(name)") { json in try await answer(name, json) }
+        }
+    }
+    private static func answer(_ name: String, _ json: String) throws -> String {
+        guard let input = try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any], let number = input["text"] as? Int, let text = open[number]
+        else { throw CoreError(message: "no page's text is open under this number") }
+        let answer = try text.answer(name, input)
+        return String(decoding: try JSONSerialization.data(withJSONObject: answer, options: .fragmentsAllowed), as: UTF8.self)
+    }
+    private func answer(_ name: String, _ input: [String: Any]) throws -> Any {
+        switch name {
+        case "load":
+            // What is being typed wins.
+            let changes = changes()
+            guard changes == nil, editor.textView.markedTextRange == nil else { return ["loaded": false, "changes": changes ?? NSNull()] as [String: Any] }
+            editor.load(json: input["json"] as? String)
+            hasBeenUsed = true
+            return ["loaded": true, "changes": NSNull()] as [String: Any]
+        case "flush": return changes() ?? NSNull()
+        case "document": return editor.engine.document() ?? NSNull()
+        // Photos that are stored now. False: the page no longer takes them.
+        case "embed": return editor.isEditable && editor.command("insertEmbeds", args: ["targets": input["targets"] ?? []])
+        case "close":
+            core.listen("text \(number)", nil)
+            core.listen("text \(number) error", nil)
+            NotificationCenter.default.removeObserver(self)
+            Self.open[number] = nil
+            return NSNull()
+        default: return try shared(input["call"] as? String ?? "", input["replica"] as? Int ?? 0, input)
+        }
+    }
+
+    private func shared(_ call: String, _ replica: Int, _ input: [String: Any]) throws -> Any {
+        if call == "open" {
+            if hasBeenUsed { empty() }
+            hasBeenUsed = true
+            replicas[replica] = editor
+            editor.engine.onShared = { [weak self] output in
+                guard let json = try? JSONSerialization.data(withJSONObject: output.json), let answer = try? JSONDecoder().decode(JSONValue.self, from: json) else { return }
+                self?.send("textReceived", ["replica": .number(Double(replica)), "answer": answer])
+            }
+            defer { Engines.prepare(isHosted: true) }
+            return try editor.openShared(input["config"] as? [String: Any] ?? [:]).json
+        }
+        guard let editor = replicas[replica] else { throw CoreError(message: "no replica \(replica) is open") }
+        switch call {
+        case "applyUpdates": return try editor.shared(call, String(decoding: JSONSerialization.data(withJSONObject: input["updates"] ?? []), as: UTF8.self)).json
+        case "applyAwareness": return try editor.shared(call, input["update"] as? String).json
+        case "tick": return try editor.shared(call).json
+        case "stateVector": return try editor.engine.stateVector()
+        case "state":
+            editor.flush()
+            return try editor.engine.state(vector: input["vector"] as? String ?? "")
+        default:
+            replicas[replica] = nil
+            return try editor.closeShared().json
+        }
+    }
+}
+
+// The editor's engines: a script of 400 KB each, evaluated before the page that needs it.
+@MainActor
+enum Engines {
+    private static var spare: [Bool: Engine] = [:]
+    private static var preparing: Set<Bool> = []
+
+    private static func make(_ isHosted: Bool) -> Engine {
+        let url = Bundle.main.url(forResource: isHosted ? "editor-hosted" : "editor-local", withExtension: "js")!
+        return Engine(script: (try? String(contentsOf: url, encoding: .utf8)) ?? "", name: isHosted ? "PlumeHosted" : "Plume")
+    }
+    static func take(isHosted: Bool) -> Engine {
+        defer { prepare(isHosted: isHosted) }
+        return spare.removeValue(forKey: isHosted) ?? make(isHosted)
+    }
+    static func prepare(isHosted: Bool) {
+        guard spare[isHosted] == nil, preparing.insert(isHosted).inserted else { return }
+        let engine = make(isHosted)
+        engine.prepare {
+            preparing.remove(isHosted)
+            spare[isHosted] = engine
+        }
+    }
+}
+
+enum ImageAddress { case url(URL), missing, later }
+extension Core {
+    func image(page: String, src: String, fresh: Bool = false) async -> ImageAddress {
+        struct Ask: Encodable { let documentId: String, src: String, fresh: Bool }
+        struct Answer: Decodable { let kind: String, url: String? }
+        guard let answer = try? await call("resolveImage", Ask(documentId: page, src: src, fresh: fresh), as: Answer.self) else { return .later }
+        return switch answer.kind {
+        case "url": answer.url.flatMap(URL.init(string:)).map(ImageAddress.url) ?? .missing
+        case "later": .later
+        default: .missing
+        }
+    }
+}
+
+extension JSONValue {
+    var any: Any {
+        switch self {
+        case .object(let fields): fields.mapValues(\.any)
+        case .array(let items): items.map(\.any)
+        case .string(let text): text
+        case .number(let number): number == number.rounded() ? Int(number) as Any : number
+        case .bool(let bool): bool
+        case .null: NSNull()
+        }
+    }
+}

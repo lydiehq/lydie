@@ -1,6 +1,6 @@
 import Foundation
 
-// The files the app reads: src/core/capture-item.ts and capture-native.ts have the other side.
+// The files the app reads: capture-item.ts and capture-files.ts in packages/host/src have the other side.
 
 struct Destination: Codable, Hashable {
     var kind: String

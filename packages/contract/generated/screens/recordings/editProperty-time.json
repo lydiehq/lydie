@@ -265,6 +265,34 @@
     ],
     "effects": []
    }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "typeTime",
+    "end": "start",
+    "text": "08:45"
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "editor",
+       "times"
+      ],
+      "value": [
+       {
+        "end": "start",
+        "label": "Time",
+        "text": "08:45",
+        "enabled": true
+       }
+      ]
+     }
+    ],
+    "effects": []
+   }
   }
  ]
 }

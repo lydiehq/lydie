@@ -9,6 +9,8 @@ import SwiftUI
 //   -migration           an install over the React Native app (HostTests.swift)
 //   -wiring              shared things, visits, the widgets (HostTests.swift)
 //   -measure             launch, a collection of 2,000 rows (Measure.swift)
+//   -page <folder>       the app on the notes in this folder, on a page of them (UITests/PageTextTests.swift)
+//   -page <folder> <title>   on a page of this name in a hosted workspace of the local server's demo account
 //   -seeded [-view <name>]   the app over 7,000 pages, on the collection
 @MainActor
 enum Harness {
@@ -31,6 +33,7 @@ enum Harness {
         if arguments.contains("-wiring") { return AnyView(Text("Wiring").task { await HostTests.wiring() }) }
         if arguments.contains("-selftest") { return AnyView(Text("Measuring").onAppear { SelfTest.start() }) }
         if arguments.contains("-measure") { return AnyView(Seeded(measures: true, view: nil)) }
+        if let at = arguments.firstIndex(of: "-page") { return AnyView(OnePage(folder: URL(fileURLWithPath: arguments[at + 1]), hosted: arguments.count > at + 2 ? arguments[at + 2] : nil)) }
         if arguments.contains("-seeded") { return AnyView(Seeded(measures: false, view: arguments.firstIndex(of: "-view").map { arguments[$0 + 1] })) }
         return nil
     }
@@ -42,6 +45,20 @@ enum Harness {
         case "collection": CollectionScreen(id: open.string)
         case "search": SearchHost()
         case "pageMenu": PageMenuHost(page: open.string)
+        case "pageHead": PageScreen(id: open.string, isNew: false)
+        case "pageProperties": PagePropertiesSheet(id: open.string)
+        case "movePage": ClosingHost { MovePageScreen(id: open.string, close: $0) }
+        case "trash": TrashScreen()
+        case "captures": CapturesScreen()
+        case "workspaces": WorkspacesScreen()
+        case "signIn": SignInScreen()
+        case "deleteAccount": DeleteAccountScreen()
+        case "editProperty": ClosingHost { EditPropertyScreen(open: open, close: $0) }
+        case "collectionViews": ClosingHost { CollectionViewsScreen(id: open.string, close: $0) }
+        case "viewOptions": ViewOptionsScreen(open: open)
+        case "moveCard": ClosingHost { MoveCardScreen(open: open, close: $0) }
+        case "inbox": InboxScreen()
+        case "comments": CommentsScreen(open: open)
         default: Unbuilt(name)
         }
     }
@@ -65,6 +82,29 @@ private struct PageMenuHost: View {
 struct SeededPages: Codable {
     let databaseId: String
     let views: [String: String]
+}
+
+private struct OnePage: View {
+    let folder: URL
+    var hosted: String?
+    @State private var app: AppModel?
+
+    var body: some View {
+        ZStack { if let app { WorkspaceView(app: app) } }.task {
+            guard app == nil, let folders = try? Folders.inside(folder) else { return }
+            let setup = hosted == nil ? AppModel.Setup() : .init(apiUrl: "http://localhost:4100", webUrl: "http://localhost:3000", isDevelopment: true)
+            let app = AppModel(core: Core(script: Scripts.bench, folders: folders, secrets: MemorySecrets()), setup: setup)
+            self.app = app
+            while app.workspace?.kind != .open { try? await Task.sleep(for: .milliseconds(5)) }
+            do {
+                // scripts/seed/demo.ts of the hosted core makes this account.
+                let id = if let hosted { try await app.core.call("hostedPage", ["email": "maya@example.com", "password": "password1234", "title": hosted], as: String.self) }
+                    else { try await app.core.call("onePage", JSONValue.null, as: String.self) }
+                while app.workspace?.kind != .open || app.workspace?.hosted != (hosted != nil) { try await Task.sleep(for: .milliseconds(5)) }
+                app.shell.path = [.page(id: id, isNew: false)]
+            } catch { NSLog("page: %@", "\(error)") }
+        }
+    }
 }
 
 private struct Seeded: View {

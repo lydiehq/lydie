@@ -26,10 +26,13 @@ const over = {
 
 // ---
 
-export const readCollectionViews = ({ phase, views }: CollectionViewsState): string[] =>
+const closed = (phase: string, message: string | null) =>
+  `(${phase}${message ? `: ${message}` : ""})`;
+
+export const readCollectionViews = ({ phase, message, views }: CollectionViewsState): string[] =>
   phase === "ready"
     ? views.map(({ name, type, selected }) => `${name} (${type})${selected ? " ✓" : ""}`)
-    : [`(${phase})`];
+    : [closed(phase, message)];
 
 export const collectionViewsScripts: WrittenScript[] = [
   writtenScript("collectionViews", "views", "the views of a collection, and another one opened", {
@@ -56,20 +59,20 @@ export const collectionViewsScripts: WrittenScript[] = [
     seed: [],
     context,
     open: TASKS,
-    start: ["(gone)"],
+    start: ["(gone: This collection is no longer here)"],
     steps: [],
   }),
 ];
 
 // ---
 
-export const readMoveCard = ({ phase, groups }: MoveCardState): string[] =>
+export const readMoveCard = ({ phase, message, groups }: MoveCardState): string[] =>
   phase === "ready"
     ? groups.map(
         ({ label, color, selected }) =>
           `${label}${color ? ` (${color})` : ""}${selected ? " ✓" : ""}`,
       )
-    : [`(${phase})`];
+    : [closed(phase, message)];
 
 const card = JSON.stringify({
   collection: TASKS,
@@ -436,6 +439,45 @@ export const viewOptionsScripts: WrittenScript[] = [
       ],
       // Nothing stands over the title.
       [act({ type: "stepColumn", property: P.status, by: "up" })],
+      // Dragged: before another one, or to the end.
+      [
+        act({ type: "placeColumn", property: P.points, before: P.status }),
+        [
+          "< Properties",
+          "[x!] Name",
+          "[x] Points ↓",
+          "[x] Status ↑ ↓",
+          "[ ] Due ↑ ↓",
+          "[x] Paid ↑",
+          MINE,
+        ],
+      ],
+      [
+        act({ type: "placeColumn", property: P.points }),
+        [
+          "< Properties",
+          "[x!] Name",
+          "[x] Status ↓",
+          "[ ] Due ↑ ↓",
+          "[x] Paid ↑ ↓",
+          "[x] Points ↑",
+          MINE,
+        ],
+      ],
+      // Over the title is as high as it goes: right under it.
+      [
+        act({ type: "placeColumn", property: P.paid, before: P.title }),
+        [
+          "< Properties",
+          "[x!] Name",
+          "[x] Paid ↓",
+          "[x] Status ↑ ↓",
+          "[ ] Due ↑ ↓",
+          "[x] Points ↑",
+          MINE,
+        ],
+      ],
+      [act({ type: "placeColumn", property: P.title })],
       [
         act({ type: "goBack" }),
         ["View options", "+ filter", "+ sort", "> Properties, 3 shown", "> Group", MINE],
@@ -471,6 +513,26 @@ export const viewOptionsScripts: WrittenScript[] = [
           "[ ] No Status",
         ]),
       ],
+      [
+        act({ type: "placeGroup", group: key("Doing"), before: key("Done") }),
+        byStatus("Ascending, Descending", [
+          "[x] Doing ↓",
+          "[x] Done ↑ ↓",
+          "[x] Todo ↑",
+          "[ ] No Status",
+        ]),
+      ],
+      // Among the hidden ones is after those that show.
+      [
+        act({ type: "placeGroup", group: key("Doing"), before: key(null) }),
+        byStatus("Ascending, Descending", [
+          "[x] Done ↓",
+          "[x] Todo ↑ ↓",
+          "[x] Doing ↑",
+          "[ ] No Status",
+        ]),
+      ],
+      [act({ type: "placeGroup", group: key(null), before: key("Done") })],
       [
         act({ type: "showGroup", group: key("Done"), shown: false }),
         byStatus("Ascending, Descending", [

@@ -61,7 +61,11 @@ export function createPageValues(id: string, ports: PageValuesPorts, changed: ()
     const [own, above] = [page(), parent()];
     const error = own.error ?? above.error;
     if (error) return { phase: "failed", message: unread(error) };
-    return { phase: own.isLoading || above.isLoading ? "loading" : "gone", message: null };
+    if (own.isLoading || above.isLoading) return { phase: "loading", message: null };
+    return {
+      phase: "gone",
+      message: `This ${own.document ? "property" : "page"} is no longer here`,
+    };
   };
   const asking = () => {
     const { me, today } = context.getSnapshot();

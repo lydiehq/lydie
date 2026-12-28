@@ -142,6 +142,8 @@ struct TreeDropLayer: UIViewRepresentable {
             self.dispatch = dispatch
             super.init(frame: .zero)
             addInteraction(UIDropInteraction(delegate: self))
+            // There while a page is dragged, until the system is done with it: then the next can be.
+            accessibilityIdentifier = "dragging"
         }
         @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
 
@@ -151,7 +153,10 @@ struct TreeDropLayer: UIViewRepresentable {
         private func place(_ session: UIDropSession) -> (page: HomeEntry.Page, section: HomeSection, zone: TreeDrag.Zone)? {
             drag.zone(at: session.location(in: self.window ?? self))
         }
-        func dropInteraction(_: UIDropInteraction, canHandle _: UIDropSession) -> Bool { drag.page != nil }
+        func dropInteraction(_: UIDropInteraction, canHandle _: UIDropSession) -> Bool {
+            isAccessibilityElement = drag.page != nil
+            return drag.page != nil
+        }
         func dropInteraction(_: UIDropInteraction, sessionDidUpdate session: UIDropSession) -> UIDropProposal {
             let next = place(session).flatMap { $0.page.id == drag.page ? nil : $0 }
             if drag.target?.page != next?.page.id || drag.target?.zone != next?.zone { drag.target = next.map { ($0.page.id, $0.zone) } }
@@ -166,6 +171,7 @@ struct TreeDropLayer: UIViewRepresentable {
         func dropInteraction(_: UIDropInteraction, sessionDidEnd _: UIDropSession) {
             if let page = drag.page { drag.dropped[page, default: 0] += 1 }
             (drag.page, drag.target) = (nil, nil)
+            isAccessibilityElement = false
         }
     }
 }

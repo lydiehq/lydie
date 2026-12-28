@@ -301,6 +301,13 @@
      {
       "op": "set",
       "path": [
+       "message"
+      ],
+      "value": "This page is no longer here"
+     },
+     {
+      "op": "set",
+      "path": [
        "properties"
       ],
       "value": []

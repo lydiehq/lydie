@@ -18,6 +18,7 @@ final class AppModel: ScreenSource {
     private(set) var shell: Shell!
     @ObservationIgnored let core: Core
     @ObservationIgnored private var screens = 0
+    @ObservationIgnored private var arrival: Arrival?
 
     struct Setup: Encodable {
         var apiUrl: String?
@@ -51,6 +52,7 @@ final class AppModel: ScreenSource {
         }
         providePush(to: core)
         provideCapture(to: core)
+        PageText.provide(to: core)
         core.listen("news") { json in
             guard let news = try? JSONDecoder().decode(News.self, from: Data(json.utf8)) else { return }
             DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in self?.hear(news) } }
@@ -74,6 +76,9 @@ final class AppModel: ScreenSource {
             shell.sheets = []
         }
         workspace = next
+        goThere()
+        // The first page opened does not wait for the editor to start.
+        if next.kind == .open { Engines.prepare(isHosted: next.hosted) }
     }
 
     // What happened without a press (js/phone/app.ts).
@@ -104,7 +109,26 @@ final class AppModel: ScreenSource {
 
     // The core counts a visit, and fetches ahead what is inside.
     func shown(page: String?) { send("shown", ["page": page]) }
+    func openText(_ page: String) -> PageText.Open? { PageText.Open(page, isHosted: workspace?.hosted ?? false, core: core) }
+    func image(page: String, src: String) async -> ImageAddress { await core.image(page: page, src: src) }
     func tapped(notification: Data) { core.send("notificationTapped", String(decoding: notification, as: UTF8.self)) }
+
+    // Also before a workspace is open: a widget can start the app.
+    func arrive(_ next: Arrival) {
+        arrival = next
+        goThere()
+    }
+    private func goThere() {
+        guard let next = arrival, let workspace, workspace.kind == .open else { return }
+        arrival = nil
+        shell.sheets = []
+        shell.path = []
+        switch next {
+        case .newPage, .search: shell.errand = next
+        // Of the workspace that was open when the widget was drawn.
+        case .page(let id, let isHosted): if isHosted == workspace.hosted { shell.open(page: id) }
+        }
+    }
 
     func openLocalWorkspace() { core.send("openLocalWorkspace", "null") }
 

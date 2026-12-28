@@ -7,6 +7,7 @@ struct CollectionList<Head: View>: View {
     let dispatch: Dispatch<CollectionAction>
     @ViewBuilder let head: Head
     @State private var headHeight: CGFloat = 0
+    @State private var slots = RowSlots<CollectionRow>()
     @ScaledMetric(relativeTo: .body) private var line = 22
     @ScaledMetric(relativeTo: .footnote) private var second = 24
     @ScaledMetric(relativeTo: .subheadline) private var headingLine = 20
@@ -16,31 +17,63 @@ struct CollectionList<Head: View>: View {
 
     var body: some View {
         let items = ListItems(grouped: list.grouped, total: list.total, sections: list.sections)
-        let rows = Dictionary(uniqueKeysWithValues: list.rows.map { ($0.position, $0) })
         ScrollView {
             LazyVStack(spacing: 0) {
                 head.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headHeight = $0 }
-                ForEach(items) { item in
-                    switch item {
-                    case .section(let section):
-                        GroupHeader(
-                            id: section.id, label: section.label, color: section.color, count: section.count, isCollapsed: section.collapsed,
-                            onToggle: { dispatch(.toggleSection(.init(section: section.id))) },
-                            onAdd: list.canAddToSection ? { dispatch(.newPage(.init(section: section.id))) } : nil
-                        )
-                        .frame(height: heading)
-                    case .row(let position):
-                        CollectionRowView(row: rows[position], check: list.check, hasValues: list.hasValues, canEdit: canEdit, dispatch: dispatch)
-                            .frame(height: rowHeight)
-                    }
-                }
+                ListRows(
+                    items: items, check: list.check, hasValues: list.hasValues, canEdit: canEdit, canAdd: list.canAddToSection, rowHeight: rowHeight,
+                    heading: heading, slots: slots, dispatch: dispatch
+                )
+                .equatable()
                 if list.phase == .loading { Waiting { ForEach(0..<8, id: \.self) { _ in WaitingRow(hasValues: list.hasValues).frame(height: rowHeight) } } }
                 if items.isEmpty { Message(text: list.message) }
                 if list.canAdd { NewPageRow { dispatch(.newPage(.init())) } }
             }
             .padding(.bottom, 96)
         }
+        .onChange(of: list.rows, initial: true) { slots.take(list.rows, at: \.position, in: items) }
         .saysItems(items, head: headHeight, row: rowHeight, heading: heading, dispatch: dispatch)
+    }
+}
+
+// Made again only when there are others (`TableRows`).
+private struct ListRows: View, @MainActor Equatable {
+    let items: ListItems
+    let check: CollectionCheck?
+    let hasValues: Bool
+    let canEdit: Bool
+    let canAdd: Bool
+    let rowHeight: CGFloat
+    let heading: CGFloat
+    let slots: RowSlots<CollectionRow>
+    let dispatch: Dispatch<CollectionAction>
+
+    static func == (a: Self, b: Self) -> Bool {
+        a.items == b.items && a.check == b.check && a.hasValues == b.hasValues && a.canEdit == b.canEdit && a.canAdd == b.canAdd
+            && a.rowHeight == b.rowHeight && a.heading == b.heading && a.slots === b.slots
+    }
+
+    var body: some View {
+        ForEach(items) { item in
+            switch item {
+            case .section(let section):
+                GroupHeader(
+                    id: section.id, label: section.label, color: section.color, count: section.count, isCollapsed: section.collapsed,
+                    onToggle: { dispatch(.toggleSection(.init(section: section.id))) },
+                    onAdd: canAdd ? { dispatch(.newPage(.init(section: section.id))) } : nil
+                )
+                .frame(height: heading)
+            case .row(let position):
+                Slotted(slot: slots.slot(position)) { CollectionRowView(row: $0, check: check, hasValues: hasValues, canEdit: canEdit, dispatch: dispatch) }
+                    .frame(height: rowHeight)
+            }
+        }
+    }
+
+    private struct Slotted<Content: View>: View {
+        let slot: RowSlots<CollectionRow>.Slot
+        @ViewBuilder let content: (CollectionRow?) -> Content
+        var body: some View { content(slot.row) }
     }
 }
 

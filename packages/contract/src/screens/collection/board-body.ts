@@ -201,16 +201,6 @@ export function boardBody(ports: BodyPorts, first: Shown): Body {
         case "dropCard":
           drop(action.card, action.from, action.to, action.index);
           return;
-        case "moveCard": {
-          const card = canMove() && action.to !== action.from && find(action.card, action.from);
-          const to = groups().find(({ key }) => sectionId(key) === action.to);
-          if (!card || !to) return;
-          const { definition, view, edited } = drawn.shown;
-          moveRow(writer, definition, { view, edited }, { ...card, group: to.key }).catch(
-            (error: unknown) => send(toast("Could not move the page", error)),
-          );
-          return;
-        }
         case "chooseColumn":
           if (!canMove() || !find(action.card, action.from)) return;
           send({ type: "haptic", style: "selection" });

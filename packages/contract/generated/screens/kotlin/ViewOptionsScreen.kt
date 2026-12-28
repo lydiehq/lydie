@@ -13,7 +13,7 @@ import kotlinx.serialization.modules.SerializersModule
 @Serializable
 data class ViewOptionsState(
     val phase: LydieSheetPhase = LydieSheetPhase.Unknown,
-    /** Why there is nothing: failed. */
+    /** Why there is nothing: gone and failed. */
     val message: String? = null,
     val title: String,
     val canGoBack: Boolean,
@@ -337,6 +337,13 @@ sealed interface ViewOptionsAction {
     ) : ViewOptionsAction
 
     @Serializable
+    @SerialName("placeColumn")
+    data class PlaceColumn(
+        val property: String,
+        val before: String? = null,
+    ) : ViewOptionsAction
+
+    @Serializable
     @SerialName("groupBy")
     data class GroupBy(
         val property: String? = null,
@@ -370,6 +377,13 @@ sealed interface ViewOptionsAction {
     data class StepGroup(
         val group: String,
         val by: LydieStep = LydieStep.Unknown,
+    ) : ViewOptionsAction
+
+    @Serializable
+    @SerialName("placeGroup")
+    data class PlaceGroup(
+        val group: String,
+        val before: String? = null,
     ) : ViewOptionsAction
 
     @Serializable

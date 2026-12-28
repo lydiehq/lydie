@@ -67,8 +67,7 @@ private struct HomeReading: Reading {
         row.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.5)).press(
             forDuration: 1, thenDragTo: to.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: edge)), withVelocity: .slow, thenHoldForDuration: 0.5)
         // The system takes no other drag until the dropped row has flown to its place.
-        Thread.sleep(forTimeInterval: 1.2)
-        return true
+        return hand.find("dragging").waitForNonExistence(timeout: 10)
     }
 
     func performed(_ effect: HomeEffect, _: HomeState, _ hand: Hand) {

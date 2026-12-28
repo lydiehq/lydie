@@ -64,6 +64,13 @@ export async function orClose<T>(
   }
 }
 
+// Resolves when every write asked for until now is stored: a database writes one at a time, in order.
+export async function written(store: Pick<Store, "db">): Promise<void> {
+  // An operation asks for its turn a few microtasks after it is called.
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  await store.db.writeLock(async () => {});
+}
+
 // Owns the workspace from here: closes it when it cannot be put together.
 export function assembleCore(
   workspace: Pick<Core, "store" | "runtime" | "workspaceId">,
@@ -125,8 +132,9 @@ export type CoreHost = {
   getSnapshot: () => CoreState;
   subscribe: (listener: () => void) => () => void;
   // Leaves the workspace that is open and opens another; the last one asked for wins. Resolves
-  // when nothing is moving any more.
-  open(scope: WindowScope): Promise<void>;
+  // when nothing is moving any more. A scope that has to be found out first and cannot be ends in
+  // `failed`, not in another workspace.
+  open(scope: WindowScope | (() => Promise<WindowScope>)): Promise<void>;
 };
 
 export function createCoreHost(openCore: (scope: WindowScope) => Promise<Core>): CoreHost {
@@ -139,7 +147,7 @@ export function createCoreHost(openCore: (scope: WindowScope) => Promise<Core>):
     for (const listener of [...listeners]) listener();
   };
 
-  async function move(scope: WindowScope, request: number) {
+  async function move(wanted: Parameters<CoreHost["open"]>[0], request: number) {
     if (request !== latest) return;
     const leaving = state.kind === "open" ? state.core : null;
     set({ kind: "opening" });
@@ -149,12 +157,17 @@ export function createCoreHost(openCore: (scope: WindowScope) => Promise<Core>):
       await leaving.close().catch((error: unknown) => console.warn("Closing a workspace", error));
     }
     if (request !== latest) return;
+    // Not known yet: whatever it is, the notes on this phone are something else to open.
+    let isHosted = true;
     try {
+      const scope = typeof wanted === "function" ? await wanted() : wanted;
+      if (request !== latest) return;
+      isHosted = scope.kind === "hosted";
       const core = await openCore(scope);
       if (request === latest) set({ kind: "open", core });
       else await core.close();
     } catch (error) {
-      if (request === latest) set({ kind: "failed", hosted: scope.kind === "hosted", error });
+      if (request === latest) set({ kind: "failed", hosted: isHosted, error });
     }
   }
 

@@ -11,6 +11,8 @@ enum Collection: Contract {
 // The pages of a collection, under the head of the page it is.
 struct CollectionScreen: View {
     let id: String
+    // Of the page it is.
+    var head: AnyView?
     @Environment(Shell.self) private var shell
     @State private var search = ""
     // Where the core asked the calendar to scroll.
@@ -48,14 +50,17 @@ struct CollectionScreen: View {
 
     @ViewBuilder private func content(_ state: CollectionState, _ dispatch: Dispatch<CollectionAction>) -> some View {
         switch state.phase {
-        case .loading: Waiting { WaitingRow(hasValues: false).frame(height: 60) }.frame(maxHeight: .infinity, alignment: .top)
+        case .loading: VStack(spacing: 0) { head; Waiting { WaitingRow(hasValues: false).frame(height: 60) } }.frame(maxHeight: .infinity, alignment: .top)
         case .ready: view(state, dispatch).id(state.view)
         case .gone, .failed, .unknown: ScrollView { Message(text: state.message ?? "This collection is no longer here") }
         }
     }
 
     @ViewBuilder private func view(_ state: CollectionState, _ dispatch: Dispatch<CollectionAction>) -> some View {
-        let head = ViewBar(state: state, dispatch: dispatch)
+        let head = VStack(spacing: 0) {
+            self.head
+            ViewBar(state: state, dispatch: dispatch)
+        }
         switch state.body {
         case .list(let list): CollectionList(list: list, canEdit: state.canAdd, dispatch: dispatch) { head }
         case .table(let table): CollectionTable(table: table, dispatch: dispatch) { head }

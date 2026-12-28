@@ -10,20 +10,30 @@ enum Route: Hashable {
     case inbox
     case trash
 
+    // What the tests call it: in a recording, where nothing answers another screen, a placeholder stands there.
+    var place: String {
+        switch self {
+        case .page(let id, _), .collection(let id): "page:\(id)"
+        case .inbox: "Inbox"
+        case .trash: "Trash"
+        }
+    }
     var pageId: String? { if case .page(let id, _) = self { id } else { nil } }
 
     @MainActor @ViewBuilder var view: some View {
         switch self {
         case .page(let id, let isNew): PageScreen(id: id, isNew: isNew)
         case .collection(let id): CollectionScreen(id: id)
-        case .inbox: Unbuilt("Inbox")
-        case .trash: Unbuilt("Trash")
+        case .inbox: InboxScreen()
+        case .trash: TrashScreen()
         }
     }
 }
 
 enum SheetRoute: Hashable, Identifiable {
     case workspaces
+    case signIn
+    case deleteAccount
     case captures
     case movePage(id: String)
     case pageMenu(id: String)
@@ -35,19 +45,36 @@ enum SheetRoute: Hashable, Identifiable {
     case comments(page: String, thread: String?)
 
     var id: Self { self }
+    var place: String {
+        switch self {
+        case .workspaces: "Workspaces"
+        case .captures: "Shared to Lydie"
+        case .movePage: "Move"
+        case .pageMenu: "The page's menu"
+        case .pageProperties: "Properties"
+        case .editProperty: "A property"
+        case .collectionViews: "Views"
+        case .viewOptions: "View options"
+        case .moveCard: "Move a card"
+        case .comments: "Comments"
+        default: "\(self)"
+        }
+    }
 
     @MainActor @ViewBuilder var view: some View {
         switch self {
-        case .workspaces: Unbuilt("Workspaces")
-        case .captures: Unbuilt("Shared to Lydie")
-        case .movePage: Unbuilt("Move")
+        case .workspaces: WorkspacesScreen()
+        case .signIn: SignInScreen()
+        case .deleteAccount: DeleteAccountScreen()
+        case .captures: CapturesScreen()
+        case .movePage(let id): MovePageSheet(id: id)
         case .pageMenu: Unbuilt("The page's menu")
-        case .pageProperties: Unbuilt("Properties")
-        case .editProperty: Unbuilt("A property")
-        case .collectionViews: Unbuilt("Views")
-        case .viewOptions: Unbuilt("View options")
-        case .moveCard: Unbuilt("Move a card")
-        case .comments: Unbuilt("Comments")
+        case .pageProperties(let id): PagePropertiesSheet(id: id)
+        case .editProperty(let page, let property): EditPropertySheet(page: page, property: property)
+        case .collectionViews(let id): CollectionViewsSheet(id: id)
+        case .viewOptions(let collection, let view, let property): ViewOptionsScreen(collection: collection, view: view, property: property)
+        case .moveCard(let collection, let view, let card, let from): MoveCardSheet(collection: collection, view: view, card: card, from: from)
+        case .comments(let page, let thread): CommentsScreen(page: page, thread: thread)
         }
     }
 }

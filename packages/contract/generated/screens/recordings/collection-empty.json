@@ -108,9 +108,9 @@
  },
  "steps": [
   {
-   "do": "dispatch",
-   "action": {
-    "type": "setFilter",
+   "do": "arrange",
+   "view": "00000000-0000-7000-8000-000000000030",
+   "patch": {
     "filter": {
      "type": "condition",
      "propertyId": "00000000-0000-7000-8000-000000000020",

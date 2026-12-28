@@ -52,7 +52,7 @@ export type {
   KeptText,
   OpenSyncedStore,
 } from "./hosted-workspace.ts";
-export { assembleCore, createCoreHost, orClose } from "./core-host.ts";
+export { assembleCore, createCoreHost, orClose, written } from "./core-host.ts";
 export type { Core, CoreHost, CoreState } from "./core-host.ts";
 export { pagePorts, searchPorts, sendToSection, settable } from "./page-ports.ts";
 export type { Api, Settable } from "./page-ports.ts";
@@ -116,6 +116,7 @@ export type { Leaving, OpenText } from "./page-text.ts";
 export { createPassages } from "./passages.ts";
 export type { Passages } from "./passages.ts";
 export { accountChanged, signOutHere } from "./leave-account.ts";
+export { startingScope } from "./starting-scope.ts";
 export type { AccountOnPhone } from "./leave-account.ts";
 export { createNotificationTaps } from "./notification-taps.ts";
 export type { NotificationTaps } from "./notification-taps.ts";

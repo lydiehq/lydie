@@ -50,6 +50,7 @@ import {
   reloadWidgets,
   sharedFolder,
 } from "./native.ts";
+import { leaveTexts } from "./texts.ts";
 
 export type Setup = {
   // None: this build has no accounts, and nothing leaves the phone.
@@ -218,6 +219,8 @@ export function createApp(setup: Setup) {
 
   // Opens a workspace, now and at the next launch.
   async function openWorkspace(scope: WindowScope): Promise<void> {
+    // While the workspace can still store them.
+    await leaveTexts("removed");
     await cloud?.scopes.set(scope);
     await coreHost.open(scope);
   }
@@ -313,6 +316,7 @@ export function createApp(setup: Setup) {
     },
     // Resolves when what was typed is stored: the system gives a few seconds.
     async background() {
+      await leaveTexts("covered");
       const state = coreHost.getSnapshot();
       const hosted = state.kind === "open" ? state.core.hosted : null;
       if (!hosted) return;

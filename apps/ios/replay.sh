@@ -4,6 +4,7 @@
 # app). -only <class or test>... for some of them, as HomeTests or HomeTests/testLocal. Prints a line for each recording.
 set -e
 cd "$(dirname "$0")"
+[ -n "$HEAVY_HELD" ] || exec ../../scripts/heavy.sh "$PWD/replay.sh" "$@"
 SIM=${SIMULATOR:?a simulator udid}
 DEV=$(xcode-select -p)/Platforms/iPhoneSimulator.platform/Developer
 OUT=build/uitest
@@ -25,7 +26,7 @@ cp -R "$DEV"/Library/PrivateFrameworks/XCT*.framework \
 xcrun -sdk iphonesimulator swiftc -target arm64-apple-ios18.0-simulator -module-name LydieUITests -parse-as-library \
   -emit-library -Xlinker -bundle -F "$DEV/Library/Frameworks" -F "$DEV/Library/PrivateFrameworks" -I "$DEV/usr/lib" -L "$DEV/usr/lib" \
   -framework XCTest -framework XCUIAutomation -lXCTestSwiftSupport \
-  -Xlinker -rpath -Xlinker @executable_path/Frameworks UITests/*.swift "$CONTRACT"/generated/screens/swift/*.swift "$CONTRACT/src/screens/native/ScreenSupport.swift" -o "$TESTS/LydieUITests"
+  -Xlinker -rpath -Xlinker @executable_path/Frameworks ${TESTS_OF:-UITests/*.swift} "$CONTRACT"/generated/screens/swift/*.swift "$CONTRACT/src/screens/native/ScreenSupport.swift" -o "$TESTS/LydieUITests"
 plutil -create xml1 "$TESTS/Info.plist"
 plutil -insert CFBundleExecutable -string LydieUITests "$TESTS/Info.plist"
 plutil -insert CFBundleIdentifier -string co.lydie.app.uitests "$TESTS/Info.plist"

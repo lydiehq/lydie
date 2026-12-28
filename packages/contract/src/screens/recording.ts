@@ -1,5 +1,6 @@
 // A recording: a store as it starts, what happens step by step, and what a screen shows and asks for
 // after each. README.md, "Recordings", says how one is replayed.
+import type { Personal } from "./collection/choices.ts";
 import { applyPatches, diff } from "./patch.ts";
 import type { Patch } from "./patch.ts";
 import type { Screen } from "./screen.ts";
@@ -16,6 +17,8 @@ export type Step =
   | { do: "change"; operation: string; input: unknown }
   // Who looks, on which day, and what they may do: the fields that are others.
   | { do: "context"; set: Record<string, unknown> }
+  // A sheet over a collection changes how this person sees one of its views; null: as everyone does.
+  | { do: "arrange"; view: string; patch: Personal | null }
   | { do: "wait"; ms: number }
   | { do: "hold"; what: Gate }
   | { do: "fail"; what: Gate; message: string }

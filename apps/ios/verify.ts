@@ -1,0 +1,172 @@
+// The body of verify.sh, which holds the turn (scripts/heavy.sh).
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+import { $ } from "bun";
+
+const here = import.meta.dir;
+const root = join(here, "../..");
+const RECORDINGS = join(root, "packages/contract/generated/screens/recordings");
+const LOGS = join(here, "build/logs");
+const SHARED = "lydie-shared";
+const ID = "co.lydie.app";
+// A simulator grows with each run and never shrinks.
+const ERASE_OVER_MB = 4_000;
+
+const flags = process.argv.slice(2).filter((arg) => arg.startsWith("--"));
+const asked = process.argv.slice(2).filter((arg) => !arg.startsWith("--"));
+const HOST_CHECKS = ["-selftest", "-migration", "-wiring"];
+for (const flag of flags)
+  if (flag !== "--core" && flag !== "--host") throw new Error(`There is no ${flag}`);
+
+const recordings = readdirSync(RECORDINGS)
+  .filter((name) => name.endsWith(".json"))
+  .map((name) => name.slice(0, -5))
+  .sort();
+const contractOf = (recording: string) => recording.split("-")[0]!;
+const contracts = [...new Set(recordings.map(contractOf))];
+
+type Test = { file: string; path: string; recording: string | null };
+const tests: Test[] = readdirSync(join(here, "UITests"))
+  .filter((name) => name.endsWith("Tests.swift"))
+  .flatMap((file) => {
+    const text = readFileSync(join(here, "UITests", file), "utf8");
+    const found: Test[] = [];
+    let name = "";
+    for (const line of text.split("\n")) {
+      name = /^final class (\w+)/.exec(line)?.[1] ?? name;
+      const method = /^ {4}func (test\w+)\(/.exec(line)?.[1];
+      if (method)
+        found.push({
+          file,
+          path: `${name}/${method}`,
+          recording: /play\("([\w-]+)"/.exec(line)?.[1] ?? null,
+        });
+    }
+    return found;
+  });
+
+const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+let failures = 0;
+const say = (ok: boolean, name: string, why = "") => {
+  if (!ok) failures++;
+  console.log(`${ok ? "pass" : "FAIL"}  ${name}${why ? `\n      ${why.slice(0, 400)}` : ""}`);
+};
+
+// What was asked for: contracts by name, or a file of tests (PageText).
+const wanted: Test[] = [];
+const onlyHost = asked.length === 0 && flags.length > 0;
+const names = onlyHost ? [] : asked.length > 0 ? asked : contracts;
+let missing = 0;
+for (const name of names) {
+  const own = tests.filter(({ recording }) => recording && contractOf(recording) === name);
+  const file = tests.filter((test) => test.file === `${capital(name)}Tests.swift`);
+  if (own.length === 0 && file.length === 0 && !contracts.includes(name))
+    throw new Error(`There is no contract ${name}, nor UITests/${capital(name)}Tests.swift`);
+  wanted.push(...(own.length > 0 ? own : file));
+  for (const recording of recordings)
+    if (contractOf(recording) === name && !own.some((test) => test.recording === recording)) {
+      missing++;
+      console.log(`no test  ${recording}`);
+    }
+}
+if (asked.length === 0 && !onlyHost)
+  // The hosted ones need a server, and are asked for by name.
+  wanted.push(...tests.filter(({ recording, file }) => !recording && !file.startsWith("Hosted")));
+
+async function simulator(): Promise<string> {
+  const { devices } = (await $`xcrun simctl list devices -j`.json()) as {
+    devices: Record<string, { name: string; udid: string; isAvailable: boolean }[]>;
+  };
+  const known = Object.values(devices)
+    .flat()
+    .find((device) => device.name === SHARED && device.isAvailable);
+  return known?.udid ?? (await $`xcrun simctl create ${SHARED} ${"iPhone 17"}`.text()).trim();
+}
+
+async function replay(udid: string, app: string): Promise<void> {
+  const files = [...new Set(wanted.map(({ file }) => file))];
+  const env = {
+    ...process.env,
+    SIMULATOR: udid,
+    TESTS_OF: ["Player.swift", ...files].map((file) => `UITests/${file}`).join(" "),
+  };
+  const run = await $`./replay.sh -only ${wanted.map(({ path }) => path)}`
+    .cwd(here)
+    .env(env)
+    .nothrow()
+    .quiet();
+  const text = run.stdout.toString() + run.stderr.toString();
+  writeFileSync(join(LOGS, "verify.log"), text);
+  const lines = text.split("\n");
+  const notCompiled = lines.filter((line) => /^\/.*error:/.test(line) && !line.includes("-["));
+  if (!text.includes("Test Suite")) {
+    say(false, "the tests compile", notCompiled.slice(0, 5).join("\n      ") || text.slice(-400));
+    return;
+  }
+  for (const { path, recording } of wanted) {
+    const [suite, method] = path.split("/");
+    const at = `[LydieUITests.${suite} ${method}]`;
+    const passed = lines.some((line) => line.includes(`'-${at}' passed`));
+    const error = lines.find((line) => line.includes(at) && line.includes("error:"));
+    const first =
+      (recording && lines.find((line) => line.startsWith(`REPLAY   ${recording} `))) ||
+      error?.replace(/^.*?: error: -\[.*?\] : /, "") ||
+      "it did not run to its end";
+    say(passed, recording ?? path, passed ? "" : first.replace(/^REPLAY +/, ""));
+  }
+  await $`xcrun simctl uninstall ${udid} ${app}.uitests.xctrunner`.nothrow().quiet();
+}
+
+// One of the app's own checks, which leave a file of JSON.
+async function check(udid: string, args: string[]) {
+  const data = (await $`xcrun simctl get_app_container ${udid} ${ID} data`.text()).trim();
+  const file = join(data, "Documents/selftest.json");
+  rmSync(file, { force: true });
+  await $`xcrun simctl launch --terminate-running-process ${udid} ${ID} ${args}`
+    .env({ ...process.env, SIMCTL_CHILD_JSC_useJIT: "false" })
+    .quiet();
+  const until = Date.now() + 300_000;
+  while (!existsSync(file) && Date.now() < until) await Bun.sleep(250);
+  const name = args[0]!.slice(1);
+  if (!existsSync(file)) return say(false, name, "no answer in five minutes");
+  const { checks } = JSON.parse(readFileSync(file, "utf8")) as {
+    checks: { name: string; ok: boolean; detail: string }[];
+  };
+  for (const each of checks) if (!each.ok) say(false, `${name}: ${each.name}`, each.detail);
+  const fine = checks.filter(({ ok }) => ok).length;
+  console.log(`${fine === checks.length ? "pass" : "    "}  ${name}: ${fine} of ${checks.length}`);
+}
+
+const since = Date.now();
+const seconds = (from: number) => `${Math.round((Date.now() - from) / 1000)} s`;
+mkdirSync(LOGS, { recursive: true });
+const built = await $`./build.sh -app`.cwd(here).nothrow().quiet();
+if (built.exitCode !== 0) {
+  console.log(`FAIL  the app builds\n${built.stdout.toString()}${built.stderr.toString()}`);
+  process.exit(1);
+}
+console.log(`built in ${seconds(since)}`);
+
+const udid = await simulator();
+const run = Date.now();
+try {
+  await $`xcrun simctl bootstatus ${udid} -b`.quiet();
+  // Without what a run before left.
+  await $`xcrun simctl uninstall ${udid} ${ID}`.nothrow().quiet();
+  await $`xcrun simctl install ${udid} build/Lydie.app`.cwd(here).quiet();
+  if (flags.includes("--core"))
+    await check(udid, ["-conformance", join(root, "packages/runtime/conformance")]);
+  if (flags.includes("--host")) for (const each of HOST_CHECKS) await check(udid, [each]);
+  if (wanted.length > 0) await replay(udid, ID);
+} finally {
+  await $`xcrun simctl uninstall ${udid} ${ID}`.nothrow().quiet();
+  await $`xcrun simctl shutdown ${udid}`.nothrow().quiet();
+  const folder = `${process.env.HOME}/Library/Developer/CoreSimulator/Devices/${udid}`;
+  const size = Number((await $`du -sm ${folder}`.nothrow().quiet().text()).split("\t")[0]);
+  if (size > ERASE_OVER_MB) await $`xcrun simctl erase ${udid}`.nothrow().quiet();
+}
+console.log(
+  `${failures === 0 ? "All pass" : `${failures} failed`}${missing ? `, ${missing} without a test` : ""}: ${wanted.length} tests in ${seconds(run)}. Log: apps/ios/build/logs/verify.log`,
+);
+process.exit(failures === 0 ? 0 : 1);

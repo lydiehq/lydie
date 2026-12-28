@@ -332,8 +332,15 @@ export const pageHeadScripts: WrittenScript[] = [
 
 // ---
 
-export const readPageProperties = ({ phase, properties }: PagePropertiesState): string[] =>
-  phase === "ready" ? properties.map(readLine) : [`(${phase})`];
+const closed = (phase: string, message: string | null) =>
+  `(${phase}${message ? `: ${message}` : ""})`;
+
+export const readPageProperties = ({
+  phase,
+  message,
+  properties,
+}: PagePropertiesState): string[] =>
+  phase === "ready" ? properties.map(readLine) : [closed(phase, message)];
 
 export const pagePropertiesScripts: WrittenScript[] = [
   writtenScript("pageProperties", "all", "every property, the hidden ones last", {
@@ -381,15 +388,15 @@ export const pagePropertiesScripts: WrittenScript[] = [
         undefined,
         ["editProperty Paint Due"],
       ],
-      [change("doc.delete", { id: R.paint }), ["(gone)"]],
+      [change("doc.delete", { id: R.paint }), ["(gone: This page is no longer here)"]],
     ],
   }),
 ];
 
 // ---
 
-export function readEditProperty({ phase, title, editor }: EditPropertyState): string[] {
-  if (!editor) return [`(${phase})`];
+export function readEditProperty({ phase, message, title, editor }: EditPropertyState): string[] {
+  if (!editor) return [closed(phase, message)];
   const lines = (): string[] => {
     switch (editor.kind) {
       case "choices":
@@ -610,6 +617,10 @@ export const editPropertyScripts: WrittenScript[] = [
         edit({ type: "typeTime", end: "start", text: "8:15" }),
         ["Start", "2027-01-06", "Time: 08:15", "Clear"],
       ],
+      [
+        edit({ type: "typeTime", end: "start", text: "08:45" }),
+        ["Start", "2027-01-06", "Time: 08:45", "Clear"],
+      ],
     ],
   }),
   writtenScript(
@@ -629,7 +640,10 @@ export const editPropertyScripts: WrittenScript[] = [
           ["toast error Not a number: “many” cannot be the Points."],
         ],
         [edit({ type: "writeText", text: "7" }), ["Points", '"7" (number)']],
-        [change("database.deleteProperty", { id: P.points }), ["(gone)"]],
+        [
+          change("database.deleteProperty", { id: P.points }),
+          ["(gone: This property is no longer here)"],
+        ],
       ],
     },
   ),

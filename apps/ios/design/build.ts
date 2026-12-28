@@ -13,6 +13,24 @@ const number = (hex: string) => `0x${hex.slice(1).padEnd(8, "f")}`;
 const color = ([light, dark]: Pair) => `Color(light: ${number(light!)}, dark: ${number(dark!)})`;
 const text = (value: string) => JSON.stringify(value);
 
+// CSS's gradients as `CoverGradient`s, the one on top first.
+function layers(css: string): string {
+  return css
+    .split(/, (?=linear-|radial-)/)
+    .map((layer) => {
+      const [, kind, head, rest] = /^(linear|radial)-gradient\((.*?), (#.*)\)$/.exec(layer)!;
+      const stops = rest!.split(", ").map((stop) => {
+        const [hex, at] = stop.split(" ");
+        return `(${number(hex!)}, ${parseFloat(at!) / 100})`;
+      });
+      const [a, b, c, d] = head!.match(/[\d.]+/g)!.map((value) => parseFloat(value));
+      return kind === "linear"
+        ? `.linear(degrees: ${a}, [${stops.join(", ")}])`
+        : `.radial(width: ${a! / 100}, height: ${b! / 100}, x: ${c! / 100}, y: ${d! / 100}, [${stops.join(", ")}])`;
+    })
+    .join(", ");
+}
+
 export function tokensSwift(): string {
   const { ink, options, icons: iconInk, row } = tokens;
   const names = Object.keys(options) as (keyof typeof options)[];
@@ -89,6 +107,14 @@ enum CoverFills {
     static let colors: [String: Color] = [
 ${Object.entries(covers.colors)
   .map(([name, hex]) => `        ${text(name)}: ${color([hex, hex])},`)
+  .join("\n")}
+    ]
+    static let gradients: [String: (color: Color, layers: [CoverGradient])] = [
+${Object.entries(covers.gradients)
+  .map(
+    ([name, { color: hex, image }]) =>
+      `        ${text(name)}: (${color([hex, hex])}, [${layers(image)}]),`,
+  )
   .join("\n")}
     ]
 }

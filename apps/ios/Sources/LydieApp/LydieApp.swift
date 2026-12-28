@@ -19,7 +19,11 @@ private struct Launched: View {
 
     var body: some View {
         WorkspaceView(app: app)
-            .onAppear { Notifications.shared.onTap = { [app] in app.tapped(notification: $0) } }
+            .onAppear {
+                Notifications.shared.onTap = { [app] in app.tapped(notification: $0) }
+                Shortcuts.onChoose = { [app] in app.arrive($0) }
+            }
+            .onOpenURL { if let arrival = Arrival($0) { app.arrive(arrival) } }
             .onChange(of: phase) { _, next in
             if next == .background { app.enterBackground() } else if next == .active { app.enterForeground() }
         }

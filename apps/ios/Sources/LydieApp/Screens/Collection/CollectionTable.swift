@@ -8,6 +8,7 @@ struct CollectionTable<Head: View>: View {
     let dispatch: Dispatch<CollectionAction>
     @ViewBuilder let head: Head
     @State private var headHeight: CGFloat = 0
+    @State private var slots = RowSlots<CollectionTableRow>()
     @State private var screen: CGFloat = 0
     // The columns near the screen, which are those drawn.
     @State private var near = 0..<4
@@ -20,27 +21,17 @@ struct CollectionTable<Head: View>: View {
 
     var body: some View {
         let items = ListItems(grouped: table.grouped, total: table.total, sections: table.sections)
-        let rows = Dictionary(uniqueKeysWithValues: table.rows.map { ($0.position, $0) })
         let widths = TableWidths(table, screen: screen, scale: scale)
         let drawn = near.clamped(to: 0..<table.columns.count)
         ScrollView([.horizontal, .vertical]) {
             LazyVStack(alignment: .leading, spacing: 0, pinnedViews: .sectionHeaders) {
                 head.frame(width: screen).onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headHeight = $0 }.still()
                 Section {
-                    ForEach(items) { item in
-                        switch item {
-                        case .section(let section):
-                            GroupHeader(
-                                id: section.id, label: section.label, color: section.color, count: section.count, isCollapsed: section.collapsed,
-                                onToggle: { dispatch(.toggleSection(.init(section: section.id))) },
-                                onAdd: table.canAddToSection ? { dispatch(.newPage(.init(section: section.id))) } : nil
-                            )
-                            .frame(width: screen, height: heading).still()
-                        case .row(let position):
-                            TableRow(row: rows[position], columns: table.columns, widths: widths, drawn: drawn, dispatch: dispatch)
-                                .frame(height: rowHeight)
-                        }
-                    }
+                    TableRows(
+                        items: items, columns: table.columns, widths: widths, drawn: drawn, screen: screen, rowHeight: rowHeight, heading: heading,
+                        canAdd: table.canAddToSection, slots: slots, dispatch: dispatch
+                    )
+                    .equatable()
                     VStack(spacing: 0) {
                         if table.phase == .loading { Waiting { ForEach(0..<8, id: \.self) { _ in WaitingRow(hasValues: false).frame(height: rowHeight) } } }
                         if table.canAdd { NewPageRow { dispatch(.newPage(.init())) } }
@@ -58,6 +49,7 @@ struct CollectionTable<Head: View>: View {
         .scrollIndicators(.hidden)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { screen = $0 }
         .onScrollGeometryChange(for: Range<Int>.self) { widths.near($0.contentOffset.x, screen: $0.containerSize.width) } action: { near = $1 }
+        .onChange(of: table.rows, initial: true) { slots.take(table.rows, at: \.position, in: items) }
         .saysItems(items, head: headHeight + rowHeight, row: rowHeight, heading: heading, dispatch: dispatch)
     }
 }
@@ -156,18 +148,55 @@ struct Rule: View {
     var body: some View { Ink.border.frame(width: isAcross ? nil : pixel, height: isAcross ? pixel : nil) }
 }
 
+// The headings and rows, made again only when there are others: comparing thousands takes longer than a frame.
+private struct TableRows: View, @MainActor Equatable {
+    let items: ListItems
+    let columns: [CollectionColumn]
+    let widths: TableWidths
+    let drawn: Range<Int>
+    let screen: CGFloat
+    let rowHeight: CGFloat
+    let heading: CGFloat
+    let canAdd: Bool
+    let slots: RowSlots<CollectionTableRow>
+    let dispatch: Dispatch<CollectionAction>
+
+    static func == (a: Self, b: Self) -> Bool {
+        a.items == b.items && a.columns == b.columns && a.widths == b.widths && a.drawn == b.drawn && a.screen == b.screen && a.rowHeight == b.rowHeight
+            && a.heading == b.heading && a.canAdd == b.canAdd && a.slots === b.slots
+    }
+
+    var body: some View {
+        ForEach(items) { item in
+            switch item {
+            case .section(let section):
+                GroupHeader(
+                    id: section.id, label: section.label, color: section.color, count: section.count, isCollapsed: section.collapsed,
+                    onToggle: { dispatch(.toggleSection(.init(section: section.id))) },
+                    onAdd: canAdd ? { dispatch(.newPage(.init(section: section.id))) } : nil
+                )
+                .frame(width: screen, height: heading).still()
+            case .row(let position):
+                TableRow(slot: slots.slot(position), columns: columns, widths: widths, drawn: drawn, dispatch: dispatch).frame(height: rowHeight)
+            }
+        }
+    }
+}
+
 private struct TableRow: View {
-    let row: CollectionTableRow?
+    let slot: RowSlots<CollectionTableRow>.Slot
     let columns: [CollectionColumn]
     let widths: TableWidths
     let drawn: Range<Int>
     let dispatch: Dispatch<CollectionAction>
 
+    private var row: CollectionTableRow? { slot.row }
+
     var body: some View {
         ZStack(alignment: .topLeading) {
             ForEach(drawn, id: \.self) { index in
                 Group {
-                    if let row { TableCell(row: row, column: columns[index], cell: row.cells[index], dispatch: dispatch) }
+                    if let row, row.cells.indices.contains(index) { TableCell(row: row, column: columns[index], cell: row.cells[index], dispatch: dispatch) }
                     else { WaitingBar(width: widths.columns[index] * 0.6).padding(.horizontal, 10) }
                 }
                 .frame(width: widths.columns[index], alignment: .leading).frame(maxHeight: .infinity)

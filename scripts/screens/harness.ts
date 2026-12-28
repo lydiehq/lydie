@@ -49,7 +49,14 @@ import type {
   Writer,
 } from "@lydie/contract/screens";
 import { coreHandlers, createRuntime } from "@lydie/runtime";
-import { assignedTo, liveDefinition, pageReads, queries, saidTo } from "@lydie/store";
+import {
+  assignedTo,
+  liveDefinition,
+  pageReads,
+  queries,
+  queryDefinition,
+  saidTo,
+} from "@lydie/store";
 import { openNodeStore } from "@lydie/store/node";
 
 import { openAccountScreen } from "./account-harness.ts";
@@ -286,6 +293,9 @@ export async function openHarness(
     for (const listener of [...contextListeners, ...followingView]) listener();
   };
 
+  // One for the screen and the sheets over it (`arrange`).
+  const choices = createViewChoices(store);
+
   const open = async (): Promise<Harness["screen"]> =>
     openAccountScreen({
       script,
@@ -307,7 +317,7 @@ export async function openHarness(
           view: (params) => entry(JSON.stringify(params), "pages", () => store.liveView(params)),
         },
         context: contextAs(collectionContext),
-        choices: createViewChoices(store),
+        choices,
         writer,
         prefetch() {},
         newId,
@@ -322,7 +332,7 @@ export async function openHarness(
           entry(JSON.stringify(params), "pages" as const, () => store.liveView(params)),
       },
       context: contextAs(collectionContext),
-      choices: createViewChoices(store),
+      choices,
       writer,
       reads,
     });
@@ -368,7 +378,7 @@ export async function openHarness(
           today: string;
           names: Record<string, string>;
         };
-        return { me: me ?? "local", today, names: new Map(Object.entries(known)) };
+        return { me: me ?? "local", today, names: inOrder(known) };
       }),
     });
     const find: Pick<FindPorts, "search" | "searchHere" | "searchThere"> = {
@@ -412,7 +422,7 @@ export async function openHarness(
           inbox: hosted ? news : null,
           context: contextAs((from) => ({
             ...(from as Pick<InboxContext, "me" | "notifications">),
-            names: new Map(Object.entries(from.names as Record<string, string>)),
+            names: inOrder(from.names as Record<string, string>),
           })),
         });
       }
@@ -438,7 +448,7 @@ export async function openHarness(
           ...clockPorts,
           context: contextAs((from) => ({
             me: from.me as string | null,
-            names: new Map(Object.entries(from.names as Record<string, string>)),
+            names: inOrder(from.names as Record<string, string>),
           })),
           view: {
             getSnapshot: () => view,
@@ -530,6 +540,16 @@ export async function openHarness(
         case "context":
           setContext(step.set);
           return;
+        case "arrange": {
+          const row = await store.db.getOptional<{ database_id: string }>(
+            "SELECT database_id FROM database_views WHERE id = ?",
+            [step.view],
+          );
+          const [found] = row ? await queryDefinition(store, row.database_id) : [];
+          const saved = found?.views.find((each) => each.id === step.view);
+          if (saved) choices.change(saved, step.patch);
+          return;
+        }
         case "wait":
           clock += step.ms;
           for (const timer of [...timers]) {
@@ -580,11 +600,15 @@ export async function openHarness(
   return harness;
 }
 
+// A recording read by another language has lost the order of an object's keys.
+const inOrder = (names: Record<string, string>) =>
+  new Map(Object.entries(names).sort(([a], [b]) => (a < b ? -1 : 1)));
+
 function collectionContext(from: Record<string, unknown>): CollectionContext {
   const { names, ...rest } = from as Omit<CollectionContext, "names"> & {
     names: Record<string, string>;
   };
-  return { ...rest, names: new Map(Object.entries(names)) };
+  return { ...rest, names: inOrder(names) };
 }
 
 const clockPorts = {

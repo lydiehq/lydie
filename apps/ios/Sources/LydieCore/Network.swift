@@ -52,8 +52,19 @@ final class Network: NSObject, URLSessionDataDelegate, URLSessionWebSocketDelega
 
     func cancelFetch(_ id: Int) { locked { requests.removeValue(forKey: id) }?.cancel() }
 
+    // URLSession ends the app for a socket with any other scheme; the web takes http(s) for ws(s).
+    static func socketAddress(_ text: String) -> URL? {
+        guard var parts = URLComponents(string: text), parts.host?.isEmpty == false else { return nil }
+        switch parts.scheme?.lowercased() {
+        case "ws", "http": parts.scheme = "ws"
+        case "wss", "https": parts.scheme = "wss"
+        default: return nil
+        }
+        return parts.url
+    }
+
     func openSocket(_ id: Int, _ url: String) {
-        guard let url = URL(string: url) else { return answer(.closed(id, code: 1006, reason: "Not an address")) }
+        guard let url = Self.socketAddress(url) else { return answer(.closed(id, code: 1006, reason: "Not an address")) }
         let task = session.webSocketTask(with: url)
         task.maximumMessageSize = 64 << 20
         task.taskDescription = "\(id)"

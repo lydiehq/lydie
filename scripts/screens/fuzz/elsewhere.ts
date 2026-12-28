@@ -1,6 +1,6 @@
 // What happens to a screen that nobody does on it: another device writes, sync brings rows, who may do what
 // changes, and the store or the server is slow or fails.
-import type { Script, Step } from "@lydie/contract/screens";
+import type { Personal, Script, Step } from "@lydie/contract/screens";
 
 import type { Random } from "../../../packages/runtime/conformance/fuzz/random.ts";
 import type { Watch } from "../harness.ts";
@@ -79,6 +79,19 @@ export async function elsewhere(
       1,
       () => change("database.renameProperty", { id: id(property), name: "Other name" }),
     ]);
+  }
+  if (views.length > 0 && properties.length > 0) {
+    const propertyId = id(random.pick(properties));
+    const patch = random.pick<Personal | null>([
+      null,
+      { filter: null },
+      { filter: { type: "condition", propertyId, op: "isNotEmpty" } },
+      { sorts: [{ propertyId, direction: "desc" }] },
+      { groupBy: { propertyId, direction: "asc" } },
+      { groupBy: null },
+      { columns: [{ propertyId, visible: false }] },
+    ]);
+    choices.push([3, () => ({ do: "arrange", view: id(random.pick(views)), patch })]);
   }
   if (views.length > 1)
     choices.push([1, () => change("database.deleteView", { id: id(random.pick(views)) })]);

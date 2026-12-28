@@ -121,6 +121,13 @@ public final class Core: @unchecked Sendable {
         }
     }
 
+    // Not in what is shipped: an error can quote what a person wrote, and the system's log is read by others.
+    private static func note(_ words: @autoclosure () -> String) {
+        #if DEBUG || HARNESS
+        NSLog("core: %@", words())
+        #endif
+    }
+
     // MARK: The host's side (js/host.ts)
 
     private func start(_ script: URL) {
@@ -128,7 +135,7 @@ public final class Core: @unchecked Sendable {
         context.exceptionHandler = { [unowned self] _, exception in
             failure = failure ?? exception?.toString()
             let stack = exception?.objectForKeyedSubscript("stack")?.toString() ?? ""
-            NSLog("core: %@ %@", exception?.toString() ?? "unknown", stack)
+            Self.note("\(exception?.toString() ?? "unknown") \(stack)")
         }
         let host = JSValue(newObjectIn: context)!
         install(on: host)
@@ -154,7 +161,7 @@ public final class Core: @unchecked Sendable {
         func give(_ name: String, _ block: Any) { host.setObject(block, forKeyedSubscript: name as NSString) }
 
         let log: @convention(block) (String, String) -> Void = { level, message in
-            if level != "debug" { NSLog("core %@: %@", level, message) }
+            if level != "debug" { Self.note("\(level): \(message)") }
         }
         give("log", log)
 

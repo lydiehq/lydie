@@ -3,7 +3,7 @@ import Foundation
 
 public struct CollectionViewsState: Codable, Equatable, Sendable {
     public var phase: LydieSheetPhase
-    /// Why there is nothing: failed.
+    /// Why there is nothing: gone and failed.
     public var message: String?
     public var views: [CollectionViewsEntry]
 

@@ -29,7 +29,7 @@
         },
         "message": {
           "default": null,
-          "description": "Why there is nothing: failed.",
+          "description": "Why there is nothing: gone and failed.",
           "type": [
             "string",
             "null"

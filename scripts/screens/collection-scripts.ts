@@ -1,5 +1,5 @@
 import { BLANK } from "@lydie/contract/screens";
-import type { CollectionAction, Script, SeedStep, Step } from "@lydie/contract/screens";
+import type { CollectionAction, Personal, Script, SeedStep, Step } from "@lydie/contract/screens";
 
 import { WORKSPACE } from "./written.ts";
 
@@ -83,6 +83,8 @@ export const context = {
   hosted: false,
 };
 
+// In a sheet over it: what this person alone sees of a view.
+const arrange = (viewId: string, patch: Personal): Step => ({ do: "arrange", view: viewId, patch });
 const does = (action: CollectionAction): Step => ({ do: "dispatch", action });
 const change = (operation: string, input: unknown): Step => ({ do: "change", operation, input });
 const column = (name: string) => JSON.stringify(name);
@@ -182,9 +184,8 @@ export const collectionScripts: Script[] = [
       does({ type: "pressCell", page: R.plan, property: P.finish }),
       { do: "release" },
       does({ type: "showOptions", property: P.points }),
-      does({ type: "setSorts", sorts: [{ propertyId: P.points, direction: "desc" }] }),
-      does({
-        type: "setColumns",
+      arrange(V.table, { sorts: [{ propertyId: P.points, direction: "desc" }] }),
+      arrange(V.table, {
         columns: [
           { propertyId: P.points, visible: true, width: 90 },
           { propertyId: P.due, visible: false },
@@ -215,7 +216,6 @@ export const collectionScripts: Script[] = [
       does({ type: "dropCard", card: R.plan, from: column("Doing"), to: column("Done"), index: 0 }),
       { do: "release" },
       does({ type: "chooseColumn", card: R.plan, from: column("Doing") }),
-      does({ type: "moveCard", card: R.plan, from: column("Doing"), to: column("Done") }),
     ],
   }),
   script(
@@ -246,7 +246,7 @@ export const collectionScripts: Script[] = [
           index: 1,
         }),
         { do: "wait", ms: 1000 },
-        does({ type: "setGrouping", groupBy: { propertyId: P.paid } }),
+        arrange(V.board, { groupBy: { propertyId: P.paid, direction: "asc" } }),
         does({
           type: "dropCard",
           card: R.plan,
@@ -255,7 +255,7 @@ export const collectionScripts: Script[] = [
           index: 0,
         }),
         { do: "wait", ms: 1000 },
-        does({ type: "setGrouping", groupBy: null }),
+        arrange(V.board, { groupBy: null }),
       ],
     },
   ),
@@ -319,14 +319,12 @@ export const collectionScripts: Script[] = [
   script("own-view", "a filter, sorts and groups that are one's own until they are saved", {
     seed: tasks,
     steps: [
-      does({
-        type: "setFilter",
+      arrange(V.table, {
         filter: { type: "condition", propertyId: P.status, op: "eq", value: "Todo" },
       }),
-      does({ type: "setSorts", sorts: [{ propertyId: P.points, direction: "desc" }] }),
+      arrange(V.table, { sorts: [{ propertyId: P.points, direction: "desc" }] }),
       does({ type: "resetView" }),
-      does({
-        type: "setFilter",
+      arrange(V.table, {
         filter: { type: "condition", propertyId: P.points, op: "gt", value: 1 },
       }),
       // Someone else sorts it meanwhile, which saving the filter leaves alone.
@@ -335,7 +333,7 @@ export const collectionScripts: Script[] = [
         config: { sorts: [{ propertyId: P.points, direction: "desc" }] },
       }),
       does({ type: "saveView" }),
-      does({ type: "setGrouping", groupBy: { propertyId: P.status, direction: "desc" } }),
+      arrange(V.table, { groupBy: { propertyId: P.status, direction: "desc" } }),
       { do: "context", set: { canEdit: false } },
       does({ type: "saveView" }),
     ],
@@ -387,7 +385,7 @@ export const collectionScripts: Script[] = [
     steps: [
       does({ type: "pressCell", page: R.plan, property: P.paid }),
       does({ type: "newPage" }),
-      does({ type: "setSorts", sorts: [{ propertyId: P.points, direction: "desc" }] }),
+      arrange(V.table, { sorts: [{ propertyId: P.points, direction: "desc" }] }),
       does({ type: "saveView" }),
       does({ type: "openView", view: V.board }),
       does({
@@ -412,8 +410,7 @@ export const collectionScripts: Script[] = [
         view(V.chart, "Chart", "chart", {}),
       ],
       steps: [
-        does({
-          type: "setFilter",
+        arrange(V.table, {
           filter: { type: "condition", propertyId: P.title, op: "contains", value: "x" },
         }),
         does({ type: "openView", view: V.board }),

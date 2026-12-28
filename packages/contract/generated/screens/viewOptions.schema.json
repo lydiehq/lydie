@@ -29,7 +29,7 @@
         },
         "message": {
           "default": null,
-          "description": "Why there is nothing: failed.",
+          "description": "Why there is nothing: gone and failed.",
           "type": [
             "string",
             "null"
@@ -1063,6 +1063,32 @@
           "properties": {
             "type": {
               "type": "string",
+              "const": "placeColumn"
+            },
+            "property": {
+              "type": "string"
+            },
+            "before": {
+              "default": null,
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "property",
+            "before"
+          ],
+          "additionalProperties": false,
+          "description": "Dragged to stand before another one; null: last. Nothing stands over the title."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
               "const": "groupBy"
             },
             "property": {
@@ -1167,6 +1193,32 @@
             "by"
           ],
           "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "placeGroup"
+            },
+            "group": {
+              "type": "string"
+            },
+            "before": {
+              "default": null,
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "group",
+            "before"
+          ],
+          "additionalProperties": false,
+          "description": "Dragged to stand before another one that shows; anything else: the last that shows."
         },
         {
           "type": "object",

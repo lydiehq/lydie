@@ -32,6 +32,9 @@ let package = Package(
         .target(name: "LydieCore", dependencies: ["CSQLite", .product(name: "PowerSyncSQLiteCore", package: "powersync-sqlite-core-swift")], swiftSettings: [.swiftLanguageMode(.v5)]),
         // The screens' State, Actions and Effects, generated from packages/contract.
         .target(name: "LydieContracts", swiftSettings: [.swiftLanguageMode(.v5)]),
+        // Rules of the screens that are neither drawing nor the core's: Tests/logic.sh runs their tests on a Mac.
+        .target(name: "LydieLogic"),
+        .testTarget(name: "LydieLogicTests", dependencies: ["LydieLogic"]),
         .target(
             name: "LydieApp", dependencies: ["LydieCore", "LydieContracts", .product(name: "PlumeKit", package: "native")], swiftSettings: [.swiftLanguageMode(.v5)]),
         // For build.sh. Not called Lydie: the Xcode project's scheme is.

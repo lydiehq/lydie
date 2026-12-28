@@ -79,3 +79,30 @@ test("a shell that lost count gets a whole State, and one that talks nonsense is
   host.receive("{");
   expect(said.slice(-2).map(({ type }) => type)).toEqual(["refused", "refused"]);
 });
+
+test("a State that cannot be written is an error to whoever opens or asks, and not a wait", () => {
+  let state: unknown = { count: 1 };
+  const screen: Screen<unknown, Action, never> = {
+    get state() {
+      return state;
+    },
+    dispatch() {},
+    subscribe: () => () => {},
+    onEffect: () => () => {},
+    close() {},
+  };
+  const contract = {
+    name: "broken",
+    version: 1,
+    state: z.unknown(),
+    action: z.object({ type: z.literal("add"), by: z.number() }),
+    effect: z.unknown(),
+  };
+  const said: CoreMessage[] = [];
+  const serve = () => serveScreen(contract, screen, (text) => said.push(JSON.parse(text)));
+  const host = serve();
+  state = { count: 1n };
+  host.receive(JSON.stringify({ type: "resync" }));
+  expect(said.map(({ type }) => type)).toEqual(["state", "refused"]);
+  expect(serve).toThrow();
+});

@@ -529,8 +529,19 @@ supply(
   },
 );
 
-type Request = { resolve(answer: Answer): void; reject(error: unknown): void; body: Body };
+type Request = {
+  resolve(answer: Answer): void;
+  reject(error: unknown): void;
+  body: Body;
+  ended(): void;
+};
 const requests = new Map<number, Request>();
+function forget(id: number): Request | undefined {
+  const request = requests.get(id);
+  requests.delete(id);
+  request?.ended();
+  return request;
+}
 let lastRequest = 0;
 supply(
   "fetch",
@@ -547,19 +558,19 @@ supply(
       const { signal } = init;
       if (signal?.aborted) return reject(signal.reason);
       const id = ++lastRequest;
-      const cancel = () => host.cancelFetch(id);
+      const cancel = () => {
+        if (forget(id)) host.cancelFetch(id);
+      };
       const body = new Body(cancel);
-      requests.set(id, { resolve, reject, body });
-      signal?.addEventListener(
-        "abort",
-        () => {
-          if (!requests.delete(id)) return;
-          cancel();
-          reject(signal.reason);
-          body.finish(signal.reason);
-        },
-        { once: true },
-      );
+      const abort = () => {
+        cancel();
+        reject(signal!.reason);
+        body.finish(signal!.reason);
+      };
+      // A signal can outlive many requests.
+      const ended = () => signal?.removeEventListener("abort", abort);
+      requests.set(id, { resolve, reject, body, ended });
+      signal?.addEventListener("abort", abort, { once: true });
       const headers: string[] = [];
       new HeaderList(init.headers).forEach((value, name) => headers.push(name, value));
       const sent = init.body;
@@ -582,13 +593,9 @@ answers.response = (id, status, statusText, pairs) => {
   request.resolve(new Answer(status, statusText, headers, request.body));
 };
 answers.chunk = (id, data) => requests.get(id)?.body.push(new Uint8Array(data));
-answers.end = (id) => {
-  requests.get(id)?.body.finish();
-  requests.delete(id);
-};
+answers.end = (id) => forget(id)?.body.finish();
 answers.fail = (id, message) => {
-  const request = requests.get(id);
-  requests.delete(id);
+  const request = forget(id);
   const error = new TypeError(message);
   request?.reject(error);
   request?.body.finish(error);

@@ -10,7 +10,7 @@ export const CollectionViewsState = named(
   "CollectionViewsState",
   z.object({
     phase: SheetPhase,
-    message: maybe(z.string()).describe("Why there is nothing: failed."),
+    message: maybe(z.string()).describe("Why there is nothing: gone and failed."),
     views: z.array(
       named(
         "CollectionViewsEntry",
@@ -45,7 +45,7 @@ export const MoveCardState = named(
   "MoveCardState",
   z.object({
     phase: SheetPhase,
-    message: maybe(z.string()).describe("Why there is nothing: failed."),
+    message: maybe(z.string()).describe("Why there is nothing: gone and failed."),
     groups: z.array(
       named(
         "MoveCardGroup",
@@ -223,7 +223,7 @@ export const ViewOptionsState = named(
   "ViewOptionsState",
   z.object({
     phase: SheetPhase,
-    message: maybe(z.string()).describe("Why there is nothing: failed."),
+    message: maybe(z.string()).describe("Why there is nothing: gone and failed."),
     title: z.string(),
     canGoBack: z.boolean(),
     page: maybe(ViewOptionsPage),
@@ -262,12 +262,18 @@ export const ViewOptionsAction = named(
 
     act("showColumn", { property: z.string(), shown: z.boolean() }),
     act("stepColumn", { property: z.string(), by: StepBy }),
+    act("placeColumn", { property: z.string(), before: maybe(z.string()) }).describe(
+      "Dragged to stand before another one; null: last. Nothing stands over the title.",
+    ),
     act("groupBy", { property: maybe(z.string()) }),
     act("pickBucket", { bucket: Bucket }),
     act("pickDirection", { direction: Direction }),
     act("toggleEmpty", {}),
     act("showGroup", { group: z.string(), shown: z.boolean() }),
     act("stepGroup", { group: z.string(), by: StepBy }),
+    act("placeGroup", { group: z.string(), before: maybe(z.string()) }).describe(
+      "Dragged to stand before another one that shows; anything else: the last that shows.",
+    ),
 
     act("saveView", {}),
     act("resetView", {}),

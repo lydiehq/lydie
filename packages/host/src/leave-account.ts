@@ -52,11 +52,13 @@ export async function accountChanged(
     kv,
     copies,
     openLocal,
-  }: Pick<AccountOnPhone, "session" | "kv" | "copies" | "openLocal">,
+    forgetNetwork,
+  }: Pick<AccountOnPhone, "session" | "kv" | "copies" | "openLocal" | "forgetNetwork">,
   previousUserId: string | null,
 ): Promise<void> {
   if (!previousUserId || session.user()?.id === previousUserId) return;
   await openLocal();
+  await forgetNetwork();
   await createSignedOutUsers(kv).add(previousUserId);
   await forgetSignedOut({ session, kv, copies });
 }

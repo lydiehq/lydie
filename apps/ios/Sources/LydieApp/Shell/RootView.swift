@@ -8,7 +8,9 @@ struct RootView<Home: View>: View {
 
     var body: some View {
         NavigationStack(path: $shell.path) {
-            home.navigationDestination(for: Route.self) { $0.view }
+            home.navigationDestination(for: Route.self) { route in
+                if shell.source.isRecording { Unbuilt(route.place) } else { route.view }
+            }
         }
         .modifier(SheetLevel(shell: shell, level: 0))
         .modifier(Questions(shell: shell, level: 0))
@@ -30,7 +32,7 @@ private struct SheetLevel: ViewModifier {
                 get: { shell.sheets.indices.contains(level) ? shell.sheets[level] : nil },
                 set: { if $0 == nil, shell.sheets.count > level { shell.sheets.removeLast(shell.sheets.count - level) } })
         ) { sheet in
-            NavigationStack { sheet.view }
+            NavigationStack { if shell.source.isRecording { Unbuilt(sheet.place) } else { sheet.view } }
                 .presentationDetents([.medium, .large])
                 .presentationBackground(Ink.surface)
                 .overlay(alignment: .bottom) { if shell.sheets.count == level + 1 { ToastView(shell: shell) } }

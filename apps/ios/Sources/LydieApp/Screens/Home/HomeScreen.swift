@@ -19,6 +19,11 @@ struct HomeScreen: View {
                 .navigationTitle(state.title)
                 .searchable(text: $search, isPresented: $isSearching)
                 .toolbar { bar(state, dispatch) }
+                .onChange(of: shell.errand, initial: true) {
+                    if shell.errand == .search { isSearching = true }
+                    if shell.errand == .newPage { dispatch(.newPage(.init())) }
+                    shell.errand = nil
+                }
         } perform: { effect, dispatch in
             switch effect {
             case .openPage(let open): shell.open(page: open.page, isNew: open.isNew)
@@ -113,7 +118,7 @@ private struct HomeList: View {
             }
         }
         .plainList()
-        .overlay { TreeDropLayer(drag: drag, dispatch: dispatch).accessibilityHidden(true) }
+        .overlay { TreeDropLayer(drag: drag, dispatch: dispatch) }
         .animation(.snappy(duration: 0.25), value: state.sections)
         .onAppear { if state.phase != .loading { Measure.homeDrawn() } }
         .onChange(of: state.phase) { if state.phase != .loading { Measure.homeDrawn() } }

@@ -39,26 +39,24 @@ Extensions/              the share extension and the widgets
    `ScreenView(<Name>.self, open:)` with the views and a `switch effect` without a `default`.
 2. Its line in `Shell/Routes.swift` in place of `Unbuilt`, and in `Harness.screen`.
 3. `UITests/<Name>Tests.swift`: a `Reading` (what a finger does for each Action, what each Effect opens, what
-   the accessibility tree must show) and a test for each recording. `SearchTests.swift` is the shortest.
-4. `scripts/screens/uis.ts`, then `bun run screens`: the ledger must have no gap without a reason.
+   the accessibility tree must show) and a test for each recording. `SearchTests.swift` is the shortest. In a
+   recording every other place is a placeholder with its name (`Route.place`), whether it is built or not.
+4. `scripts/screens/uis.ts`: the ledger must have no gap without a reason.
+
+Write all of it, then `./build.sh -compile`, which prints only errors and needs no simulator. When it builds,
+`./verify.sh <contract>` once: it plays that contract's recordings. Both wait for their turn by themselves.
+Everybody builds in this one folder and shares one simulator: never `xcrun simctl create`, and no build folder
+or copy of the scripts of your own. A build has everyone's screens in it; an error in a file that is not yours is
+somebody writing, so wait and try again.
 
 The system's control comes first: `List`, `swipeActions`, `contextMenu`, sheets with detents, `searchable`,
 `refreshable`. Views find their colours in `Ink` and their sizes in `Row`. A listed row takes `.pageMenu(id)`.
 
 ## Screens
 
-| Contract                                             | Here                 |
-| ---------------------------------------------------- | -------------------- |
-| home                                                 | `Screens/Home`       |
-| search                                               | `Screens/Search`     |
-| pageMenu (of a row)                                  | `Shell/RowMenus`     |
-| collection                                           | `Screens/Collection` |
-| pageHead, pageProperties, the editor                 | not yet: together    |
-| editProperty, collectionViews, viewOptions, moveCard | not yet              |
-| movePage, trash                                      | not yet              |
-| workspaces, signIn, deleteAccount                    | not yet              |
-| inbox, comments                                      | not yet              |
-| captures                                             | not yet              |
+`packages/contract/generated/screens/parity.md` has which of them are here and what they leave out. Each is in
+`Screens/<Name>`, but for `pageMenu` of a row (`Shell/RowMenus.swift`), and `pageHead` and `pageProperties`, which
+are in `Screens/Page` with the text.
 
 ## The page's text
 

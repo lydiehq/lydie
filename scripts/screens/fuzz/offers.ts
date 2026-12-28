@@ -104,7 +104,6 @@ const bodyOf = (body: CollectionBody, canEdit: boolean): Offer[] => {
             ...when(body.canMove, does("chooseColumn", { card, from })),
             ...(body.canMove
               ? body.columns.flatMap(({ id: to }) => [
-                  ...when(to !== from, does("moveCard", { card, from, to })),
                   ...[0, 1, 9].map((index) => may("dropCard", { card, from, to, index })),
                 ])
               : []),
@@ -149,16 +148,11 @@ export const offers: Tables = {
           ...typed("search"),
           ...when(s.edited, does("resetView")),
           ...when(s.canSave, does("saveView")),
-          ...when(s.view, may("setFilter", { filter: null }), may("setSorts", { sorts: [] })),
           ...(s.body.kind === "table"
             ? s.body.columns.flatMap(({ id: propertyId }) => [
                 does("showOptions", { property: propertyId }),
-                may("setSorts", { sorts: [{ propertyId, direction: "desc" }] }),
-                may("setFilter", { filter: { type: "condition", propertyId, op: "isNotEmpty" } }),
-                may("setColumns", { columns: [{ propertyId, visible: false }] }),
               ])
             : []),
-          ...when(s.view, may("setGrouping", { groupBy: null })),
           ...when(
             s.canAdd,
             does("newPage"),
@@ -177,6 +171,11 @@ export const offers: Tables = {
         ...when(each.canToggle, does(`show${kind}`, { [key]: each.id, shown: !each.shown })),
         ...when(each.canMoveUp, does(`step${kind}`, { [key]: each.id, by: "up" })),
         ...when(each.canMoveDown, does(`step${kind}`, { [key]: each.id, by: "down" })),
+        ...when(
+          each.canMoveUp || each.canMoveDown,
+          may(`place${kind}`, { [key]: each.id }),
+          ...list.map(({ id }) => may(`place${kind}`, { [key]: each.id, before: id })),
+        ),
       ]);
     };
     const inPage = (): Offer[] => {

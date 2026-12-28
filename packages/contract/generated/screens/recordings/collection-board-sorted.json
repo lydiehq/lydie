@@ -713,9 +713,9 @@
    }
   },
   {
-   "do": "dispatch",
-   "action": {
-    "type": "setGrouping",
+   "do": "arrange",
+   "view": "00000000-0000-7000-8000-000000000033",
+   "patch": {
     "groupBy": {
      "propertyId": "00000000-0000-7000-8000-000000000025",
      "direction": "asc"
@@ -1016,9 +1016,9 @@
    }
   },
   {
-   "do": "dispatch",
-   "action": {
-    "type": "setGrouping",
+   "do": "arrange",
+   "view": "00000000-0000-7000-8000-000000000033",
+   "patch": {
     "groupBy": null
    },
    "expect": {

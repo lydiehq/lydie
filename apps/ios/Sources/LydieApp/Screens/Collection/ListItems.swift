@@ -76,3 +76,34 @@ extension View {
         } action: { _, shown in dispatch(.showItems(.init(start: shown.lowerBound, end: shown.upperBound))) }
     }
 }
+
+// The rows that have been read, each watched by itself: when the core tells of others, only those on screen that
+// changed are drawn again, and not the list of all of them.
+@MainActor
+final class RowSlots<Row: Equatable> {
+    @Observable final class Slot {
+        fileprivate(set) var row: Row?
+    }
+    private var slots: [Int: Slot] = [:]
+    private var items: ListItems?
+
+    func slot(_ position: Int) -> Slot {
+        if let known = slots[position] { return known }
+        let made = Slot()
+        slots[position] = made
+        return made
+    }
+    // One that is no longer told of keeps what it had, to be there when it is scrolled back to; in a list that
+    // is another one now, its place may be another row's.
+    func take(_ rows: [Row], at position: (Row) -> Int, in items: ListItems) {
+        let told = Dictionary(rows.map { (position($0), $0) }) { first, _ in first }
+        if items != self.items {
+            for (at, slot) in slots where told[at] == nil && slot.row != nil { slot.row = nil }
+            self.items = items
+        }
+        for (at, row) in told {
+            let slot = slot(at)
+            if slot.row != row { slot.row = row }
+        }
+    }
+}

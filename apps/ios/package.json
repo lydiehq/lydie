@@ -5,7 +5,7 @@
   "license": "AGPL-3.0-only",
   "type": "module",
   "scripts": {
-    "test": "bun test ./design",
+    "test": "bun test ./design ./js",
     "typecheck": "bun check"
   },
   "dependencies": {

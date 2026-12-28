@@ -1,6 +1,7 @@
 // For the measurements (Sources/LydieApp/Harness): what the app has, and calls that seed, wait and count.
 import { LYDIE_VERSION, operations } from "@lydie/contract";
 import type { Operations } from "@lydie/contract";
+import { createPage, renamePage } from "@lydie/host";
 import { coreHandlers, createRuntime, uuid } from "@lydie/runtime";
 import type { Runtime } from "@lydie/runtime";
 import { queries } from "@lydie/store";
@@ -11,7 +12,7 @@ import type { Collab, HostedParts } from "@lydie/sync";
 import { seedWorkspace } from "../../../scripts/seed/seed.ts";
 import { addCalls } from "./calls.ts";
 import { ask, host, shared } from "./host.ts";
-import { openedCore, phoneCalls } from "./phone/calls.ts";
+import { here as theApp, openedCore, phoneCalls } from "./phone/calls.ts";
 import { openStore } from "./store.ts";
 
 // Home's first level, as `LEVEL_FIRST` of the phone's page tree.
@@ -146,6 +147,42 @@ addCalls({
   async nameWorkspace() {
     const { store, workspaceId } = here();
     await store.meta.set("workspace_id", workspaceId);
+  },
+  // The same page of a hosted workspace, made by whoever asks for it first.
+  async hostedPage({ email, password, title }: Record<"email" | "password" | "title", string>) {
+    const { cloud, openWorkspace } = theApp();
+    await cloud!.session.signIn({ email, password });
+    const [workspace] = await cloud!.session.workspaces();
+    await openWorkspace({ kind: "hosted", workspaceId: workspace!.id });
+    const core = openedCore();
+    const known = async () =>
+      (await core.store.query(queries.children(core.workspaceId, null))).find(
+        (page) => page.title === title,
+      )?.id;
+    // What is on the server comes first: a page made before that would be a second one.
+    const until = Date.now() + 60_000;
+    while (core.hosted!.status.get().awaitingFirstSync && Date.now() < until)
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    const there = await known();
+    if (there) return there;
+    const { id, created } = createPage(core);
+    await created;
+    await renamePage(core, id, title);
+    return id;
+  },
+  // The page the editor's tests write on, made once in each folder.
+  async onePage() {
+    const { store, runtime, workspaceId } = openedCore();
+    const top = await store.query(queries.children(workspaceId, null));
+    const known = top.find(({ title }) => title === "Trip");
+    if (known) return known.id;
+    await runtime.execute("doc.create", { workspaceId, title: "Packing", markdown: "Socks\n" });
+    const { id } = await runtime.execute("doc.create", {
+      workspaceId,
+      title: "Trip",
+      markdown: "First line\n\nSee [[Packing]]\n\nLast line\n",
+    });
+    return id;
   },
   async execute({ operation, input }: { operation: string; input: unknown }) {
     return here().runtime.execute(operation as "doc.create", input as never);

@@ -3,15 +3,7 @@
 // and JSON Schema forms of these.
 import { z } from "zod";
 
-import {
-  Color,
-  FilterNode,
-  GroupBy,
-  PropertyType,
-  Sort,
-  ViewColumn,
-  ViewType,
-} from "../../database/index.ts";
+import { Color, PropertyType, ViewType } from "../../database/index.ts";
 import { act, haptic, maybe, named, toast } from "../schema.ts";
 import type { ScreenContract } from "../screen.ts";
 
@@ -318,10 +310,6 @@ export const CollectionAction = named(
     act("showOptions", { property: maybe(z.string()).describe("From the head of its column.") }),
     act("search", { text: z.string() }),
 
-    act("setFilter", { filter: maybe(FilterNode) }),
-    act("setSorts", { sorts: z.array(Sort.meta({ id: "Sort" })) }),
-    act("setGrouping", { groupBy: maybe(GroupBy) }),
-    act("setColumns", { columns: z.array(ViewColumn) }),
     act("resetView", {}),
     act("saveView", {}),
 
@@ -350,7 +338,6 @@ export const CollectionAction = named(
       to: z.string(),
       index: z.int().describe("Its place among that column's other cards."),
     }),
-    act("moveCard", { card: z.string(), from: z.string(), to: z.string() }),
     act("chooseColumn", { card: z.string(), from: z.string() }),
 
     act("showPeriod", { period: z.int() }),
@@ -358,11 +345,7 @@ export const CollectionAction = named(
     act("newPageOnDay", {}),
   ]),
 );
-type Written = z.input<typeof CollectionAction>;
-export type CollectionAction =
-  | Exclude<Written, { type: "setFilter" }>
-  // A filter's schema does not say what it takes.
-  | { type: "setFilter"; filter?: FilterNode | null };
+export type CollectionAction = z.input<typeof CollectionAction>;
 
 export const CollectionEffect = named(
   "CollectionEffect",

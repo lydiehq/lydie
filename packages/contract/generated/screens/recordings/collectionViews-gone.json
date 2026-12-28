@@ -17,7 +17,7 @@
  "start": {
   "state": {
    "phase": "gone",
-   "message": null,
+   "message": "This collection is no longer here",
    "views": []
   },
   "effects": []

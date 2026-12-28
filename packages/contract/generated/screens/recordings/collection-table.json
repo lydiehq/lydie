@@ -691,9 +691,9 @@
    }
   },
   {
-   "do": "dispatch",
-   "action": {
-    "type": "setSorts",
+   "do": "arrange",
+   "view": "00000000-0000-7000-8000-000000000030",
+   "patch": {
     "sorts": [
      {
       "propertyId": "00000000-0000-7000-8000-000000000023",
@@ -784,9 +784,9 @@
    }
   },
   {
-   "do": "dispatch",
-   "action": {
-    "type": "setColumns",
+   "do": "arrange",
+   "view": "00000000-0000-7000-8000-000000000030",
+   "patch": {
     "columns": [
      {
       "propertyId": "00000000-0000-7000-8000-000000000023",

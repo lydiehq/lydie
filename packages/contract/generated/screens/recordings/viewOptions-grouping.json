@@ -499,6 +499,152 @@
   {
    "do": "dispatch",
    "action": {
+    "type": "placeGroup",
+    "group": "\"Doing\"",
+    "before": "\"Done\""
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "list",
+      "path": [
+       "page",
+       "groups"
+      ],
+      "ids": [
+       "\"Doing\"",
+       "\"Done\"",
+       "\"Todo\"",
+       "null"
+      ],
+      "added": []
+     },
+     {
+      "op": "set",
+      "path": [
+       "page",
+       "groups",
+       "\"Doing\"",
+       "canMoveUp"
+      ],
+      "value": false
+     },
+     {
+      "op": "set",
+      "path": [
+       "page",
+       "groups",
+       "\"Doing\"",
+       "canMoveDown"
+      ],
+      "value": true
+     },
+     {
+      "op": "set",
+      "path": [
+       "page",
+       "groups",
+       "\"Done\"",
+       "canMoveUp"
+      ],
+      "value": true
+     },
+     {
+      "op": "set",
+      "path": [
+       "page",
+       "groups",
+       "\"Todo\"",
+       "canMoveDown"
+      ],
+      "value": false
+     }
+    ],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "placeGroup",
+    "group": "\"Doing\"",
+    "before": "null"
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "list",
+      "path": [
+       "page",
+       "groups"
+      ],
+      "ids": [
+       "\"Done\"",
+       "\"Todo\"",
+       "\"Doing\"",
+       "null"
+      ],
+      "added": []
+     },
+     {
+      "op": "set",
+      "path": [
+       "page",
+       "groups",
+       "\"Done\"",
+       "canMoveUp"
+      ],
+      "value": false
+     },
+     {
+      "op": "set",
+      "path": [
+       "page",
+       "groups",
+       "\"Todo\"",
+       "canMoveDown"
+      ],
+      "value": true
+     },
+     {
+      "op": "set",
+      "path": [
+       "page",
+       "groups",
+       "\"Doing\"",
+       "canMoveUp"
+      ],
+      "value": true
+     },
+     {
+      "op": "set",
+      "path": [
+       "page",
+       "groups",
+       "\"Doing\"",
+       "canMoveDown"
+      ],
+      "value": false
+     }
+    ],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "placeGroup",
+    "group": "null",
+    "before": "\"Done\""
+   },
+   "expect": {
+    "patches": [],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
     "type": "showGroup",
     "group": "\"Done\"",
     "shown": false
