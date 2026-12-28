@@ -36,15 +36,15 @@ export type CollabBinding = {
 };
 
 // The collaborative body of a document in a hosted window: `null` where bodies are not collaborative
-// (local mode), `"loading"` until the local copy is loaded (the doc view shows the body it has
-// meanwhile, read-only), else the session (for the editor's `collab` prop) and what its live state
+// (local mode), `"loading"` until the local copy is loaded (a read on this device, never a wait for
+// the server), else the session (for the editor's `collab` prop) and what its live state
 // says about access (read-only, access removed). Released on unmount.
 export function useCollabDocument(documentId: string | null): CollabBinding | "loading" | null {
   const collab = useApp().services?.collab ?? null;
   const [session, setSession] = useState<{ session: CollabSession; loaded: boolean } | null>(null);
   // A layout effect: a document that is already loaded (open in another tab) is bound before the
-  // first paint. The Yjs binding (a chunk of its own) is waited for here too, so the editor never
-  // stands empty between the local copy and the collaborative one.
+  // first paint. The Yjs binding (a chunk of its own) is waited for here too, so the editor
+  // is mounted once, over a document it can bind.
   useLayoutEffect(() => {
     if (!collab || !documentId) return;
     const opened = collab.open(documentId);
