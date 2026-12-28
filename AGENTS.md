@@ -238,12 +238,19 @@ plugin); formatting is `[fmt]` there. No lint or format packages are installed.
 Open an issue describing the change before a large pull request. Plugins, connectors and importers are
 the preferred contribution surface. Disclose AI assistance in the pull request description.
 
-## Heavy commands, one at a time
+## Heavy commands, one at a time in each lane
 
 This machine has 8 cores and 16 GB. Several builds, simulators and test suites at once ran it out of
 memory and disk, and it restarted. Run anything heavy through `scripts/heavy.sh <command>`, which
 queues it behind the others: a build (`cargo`, `swift build`, `xcodebuild`, `build.sh`), a simulator
 or browser run, a fuzzer, or a whole package's tests. A typecheck or one test file is not heavy.
+
+There are two lanes, served first come, first served, one command in each: `ios` (anything under
+`apps/ios` or PlumeKit, `xcodebuild`, `simctl`, `swift build` and `swift test`, which share one build
+folder and one simulator) and `main` (everything else). The lane is guessed from the command and the
+folder; `HEAVY_LANE=ios` or `main` says it outright. A command is stopped after 60 minutes with all it
+started (`HEAVY_MAX_MIN` changes that): plan a run to fit, and split what does not. Never edit
+`scripts/heavy.sh` while commands wait in it.
 
 - Write the code first. Typecheck as you go. Run heavy checks once, when a piece is finished.
 - Run the tests for what you touched, not every package: `bun scripts/test-affected.ts <base>` finds
