@@ -106,7 +106,7 @@ private struct ToastView: View {
                     }
                 }
                 .padding(14)
-                .background(Ink.elevated, in: .rect(cornerRadius: 14, style: .continuous))
+                .background(Ink.elevated, in: .rect(cornerRadius: WebTheme.Radius.xl2, style: .continuous))
                 .shadow(color: .black.opacity(0.18), radius: 12, y: 6)
                 // The same again: it nods.
                 .phaseAnimator([1, 1.04, 1], trigger: toast.repeats) { $0.scaleEffect($1) } animation: { _ in .snappy(duration: 0.15) }

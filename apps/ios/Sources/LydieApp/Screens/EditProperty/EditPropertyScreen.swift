@@ -166,7 +166,7 @@ private struct TextValueEditor: View {
             .keyboardType(keyboard)
             .textInputAutocapitalization(isLong ? .sentences : .never).autocorrectionDisabled(!isLong)
             .submitLabel(isLong ? .return : .done)
-            .padding(12).background(Ink.pressed, in: .rect(cornerRadius: 10)).padding(16)
+            .padding(12).background(Ink.pressed, in: .rect(cornerRadius: Row.radius)).padding(16)
             .accessibilityLabel(name).accessibilityIdentifier("field")
         }
         .scrollDismissesKeyboard(.interactively)

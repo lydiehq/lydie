@@ -1,6 +1,5 @@
 // Which workspace this phone is on, its account, and what reaches it from outside: @lydie/host over this
-// app's files and system. The files and the keychain items are the React Native app's own, so an install over
-// it goes on with what is there.
+// app's files and system.
 import {
   accountChanged,
   assembleCore,

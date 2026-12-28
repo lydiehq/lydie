@@ -56,11 +56,7 @@ struct Provider: TimelineProvider {
     }
 }
 
-private let paper = Color(UIColor { traits in
-    traits.userInterfaceStyle == .dark
-        ? UIColor(red: 0x17 / 255, green: 0x17 / 255, blue: 0x17 / 255, alpha: 1)
-        : UIColor(red: 1, green: 0xfe / 255, blue: 0xfc / 255, alpha: 1)
-})
+private let paper = WebTheme.Colors.surface
 
 struct NewNoteView: View {
     @Environment(\.widgetFamily) private var family
@@ -74,7 +70,7 @@ struct NewNoteView: View {
                 }
             } else {
                 VStack(alignment: .leading) {
-                    Image(systemName: "square.and.pencil").font(.system(size: 30, weight: .medium))
+                    Image(systemName: "square.and.pencil").font(.title.weight(.medium))
                     Spacer()
                     Text("New note").font(.headline)
                 }

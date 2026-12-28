@@ -21,7 +21,7 @@ const asked = process.argv.slice(2).filter((arg) => !arg.startsWith("--"));
 const HOST_CHECKS = [
   "globals",
   "selftest",
-  "migration",
+  "keychain",
   "wiring",
   "photos",
   "leaving",

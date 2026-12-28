@@ -10,12 +10,12 @@ Needs Xcode, Bun (`bun install` at the repository's root) and `brew install xcod
 ./build.sh -compile         # only errors; no simulator
 ./verify.sh trash           # builds, then plays a contract's recordings on the real screen, with a finger
 ./verify.sh                 # all of them, and the tests of the editor
-./verify.sh --core --host   # what every operation does on this SQLite; the keychain, an install over the old app
+./verify.sh --core --host   # what every operation does on this SQLite; the keychain, shared things
 ```
 
 Each waits for its turn (`scripts/heavy.sh`) and uses the one simulator there is, "lydie-shared", which
-`verify.sh` makes, boots without a window, and shuts down. Logs: `build/logs/`. `bun test design` checks that the
-Swift made from `design/tokens.json` is up to date.
+`verify.sh` makes, boots without a window, and shuts down. Logs: `build/logs/`. `bun run design:check` at the
+repository's root checks that the Swift made from the web's theme is up to date.
 
 ## To look at it
 
@@ -41,8 +41,7 @@ Once:
 2. In App Store Connect, Users and Access, Integrations, make a **team** key with the role Admin (cloud signing
    needs it). Keep the `.p8` file outside the repository.
 
-Each time: raise `CURRENT_PROJECT_VERSION` in `project.yml` (7 is the first of this app; the React Native app
-ended at 6), then
+Each time: raise `CURRENT_PROJECT_VERSION` in `project.yml` (7 is the first of this app), then
 
 ```sh
 export ASC_KEY_ID=… ASC_ISSUER_ID=… ASC_KEY_PATH=~/…/AuthKey_….p8
@@ -51,9 +50,7 @@ export ASC_KEY_ID=… ASC_ISSUER_ID=… ASC_KEY_PATH=~/…/AuthKey_….p8
 ./ship.sh upload
 ```
 
-The app in App Store Connect has the Apple ID `6852058097`, the team is `73GQN42S3K`. The React Native app was built
-on EAS (project `53b472e6-3a26-48a2-90d5-35acc233c44a`, owner `larssalling`), which keeps the distribution certificate
-and profiles it made. Nothing here uses them.
+The app in App Store Connect has the Apple ID `6852058097`, the team is `73GQN42S3K`.
 
 ## Sign in with Apple, once
 

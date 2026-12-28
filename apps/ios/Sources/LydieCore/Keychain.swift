@@ -8,9 +8,8 @@ public protocol SecretStore: Sendable {
     func delete(_ key: String) throws
 }
 
-// The keychain, in items as expo-secure-store writes them: a sign-in made in the React Native app is this
-// app's too. After the first unlock, since the app can start before a person looks at it, and on this device
-// only: not in a backup restored to another.
+// After the first unlock, since the app can start before a person looks at it, and on this device only: not in
+// a backup restored to another.
 public struct Keychain: SecretStore {
     private let service: String
     public init(service: String = "app:no-auth") { self.service = service }

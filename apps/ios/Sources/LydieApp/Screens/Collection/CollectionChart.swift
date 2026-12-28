@@ -30,7 +30,7 @@ private struct Drawing: View {
         case .bars(let bars): BarsChart(marks: bars.marks)
         case .columns(let columns):
             Chart(Array(columns.marks.enumerated()), id: \.offset) { _, mark in
-                BarMark(x: .value("Label", mark.label), y: .value("Value", mark.value)).foregroundStyle(mark.color.mark).cornerRadius(4).said(mark)
+                BarMark(x: .value("Label", mark.label), y: .value("Value", mark.value)).foregroundStyle(mark.color.mark).cornerRadius(WebTheme.Radius.sm).said(mark)
             }
             .frame(height: 240).spoken(columns.marks)
         case .line(let line):
@@ -69,11 +69,12 @@ extension ChartContent {
 
 private struct NumberChart: View {
     let number: CollectionChart.Number
+    @ScaledMetric(relativeTo: .largeTitle) private var size = 64
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(number.caption).font(.subheadline).foregroundStyle(Ink.secondary)
-            Text(number.text).font(.system(size: 64, weight: .semibold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.4).foregroundStyle(Ink.text)
+            Text(number.text).font(.system(size: size, weight: .semibold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.4).foregroundStyle(Ink.text)
             if let goal = number.goal {
                 ProgressView(value: goal.share).tint(LydieColor.green.mark)
                 Text("\(Int((goal.share * 100).rounded()))% of \(goal.text)").font(.subheadline).foregroundStyle(Ink.secondary)
@@ -138,7 +139,7 @@ private struct Heatmap: View {
                 ForEach(Array(weeks.enumerated()), id: \.offset) { _, week in
                     VStack(spacing: 3) {
                         ForEach(week, id: \.id) { day in
-                            RoundedRectangle(cornerRadius: 3)
+                            RoundedRectangle(cornerRadius: WebTheme.Radius.xs)
                                 .fill(day.value.map { $0 > 0 ? heat.color.mark.opacity(0.3 + 0.7 * $0 / most) : Ink.pressed } ?? .clear)
                                 .frame(width: 13, height: 13)
                         }

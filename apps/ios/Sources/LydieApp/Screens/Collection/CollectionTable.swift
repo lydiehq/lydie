@@ -242,7 +242,7 @@ private struct TableCell: View {
                         if cell.busy { ProgressView().controlSize(.mini) }
                         Text(column.button ?? column.name).font(.footnote.weight(.medium)).lineLimit(1).foregroundStyle(column.enabled ? Ink.text : Ink.tertiary)
                     }
-                    .padding(.horizontal, 10).padding(.vertical, 5).background(Ink.pressed, in: .rect(cornerRadius: 7))
+                    .padding(.horizontal, 10).padding(.vertical, 5).background(Ink.pressed, in: .rect(cornerRadius: WebTheme.Radius.md))
                 default: Values(values: cell.values, isStrong: true)
                 }
             }

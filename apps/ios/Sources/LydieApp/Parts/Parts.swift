@@ -20,7 +20,7 @@ struct CheckMark: View {
     @ScaledMetric(relativeTo: .body) private var side = 20
 
     var body: some View {
-        RoundedRectangle(cornerRadius: 5)
+        RoundedRectangle(cornerRadius: WebTheme.Radius.sm)
             .fill(isOn ? Ink.text : .clear)
             .strokeBorder(isOn ? Ink.text : Ink.tertiary, lineWidth: 1.5)
             .overlay { if isOn { Image(systemName: "checkmark").font(.system(size: side * 0.6, weight: .bold)).foregroundStyle(Ink.surface) } }
@@ -49,7 +49,7 @@ struct Values: View {
             .foregroundStyle(value.color?.letters ?? (value.page || isStrong ? Ink.text : Ink.secondary))
             .padding(.horizontal, isChip ? 7 : 0)
             .padding(.vertical, 1)
-            .background(value.color?.fill ?? (value.page ? Ink.pressed : .clear), in: .rect(cornerRadius: 5))
+            .background(value.color?.fill ?? (value.page ? Ink.pressed : .clear), in: .rect(cornerRadius: WebTheme.Radius.sm))
     }
 }
 
@@ -101,7 +101,7 @@ struct GroupHeader: View {
                     Text(label).font(.subheadline.weight(.semibold)).lineLimit(1)
                         .foregroundStyle(color?.letters ?? Ink.text)
                         .padding(.horizontal, color == nil ? 0 : 7)
-                        .background(color?.fill ?? .clear, in: .rect(cornerRadius: 5))
+                        .background(color?.fill ?? .clear, in: .rect(cornerRadius: WebTheme.Radius.sm))
                     Text("\(count)").font(.subheadline).monospacedDigit().foregroundStyle(Ink.secondary)
                     if let isCollapsed {
                         Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Ink.tertiary)
@@ -155,7 +155,7 @@ struct WaitingBar: View {
     var width: CGFloat = 180
     var height: CGFloat = 12
 
-    var body: some View { RoundedRectangle(cornerRadius: 4).fill(Ink.pressed).frame(width: width, height: height) }
+    var body: some View { RoundedRectangle(cornerRadius: WebTheme.Radius.sm).fill(Ink.pressed).frame(width: width, height: height) }
 }
 
 // What stands where a view will be, once that takes a while: a shorter wait would flicker.

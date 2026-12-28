@@ -8,7 +8,7 @@ import SwiftUI
 //   -selftest            the host's own checks and measurements (SelfTest.swift)
 //   -conformance <packages/runtime/conformance>   the core's own recordings, through this host (HostTests.swift)
 //   -globals <address>   what the core assumes of a host, with the server of packages/runtime/conformance/host
-//   -migration           an install over the React Native app (HostTests.swift)
+//   -keychain            the account in the real keychain (HostTests.swift)
 //   -wiring              shared things, visits, the widgets (HostTests.swift)
 //   -leaving <address>   nothing of an account stays (SafetyTests.swift, as the next two)
 //   -saving <address>    no page takes typing it cannot save
@@ -43,7 +43,7 @@ enum Harness {
             let server = arguments[at + 1]
             return AnyView(Text("Asking the host").task { await HostTests.globals(server) })
         }
-        if arguments.contains("-migration") { return AnyView(Text("Moving in").task { await HostTests.migration() }) }
+        if arguments.contains("-keychain") { return AnyView(Text("Signing in").task { await HostTests.keychain() }) }
         if arguments.contains("-wiring") { return AnyView(Text("Wiring").task { await HostTests.wiring() }) }
         if let at = arguments.firstIndex(of: "-leaving") {
             let server = arguments[at + 1]

@@ -17,7 +17,7 @@ struct PickRow: View {
             HStack(spacing: Row.gap) {
                 if let symbol { RowSymbol(name: symbol) }
                 if let color {
-                    Text(label).font(.callout).foregroundStyle(color.letters).padding(.horizontal, 8).padding(.vertical, 2).background(color.fill, in: .rect(cornerRadius: 6))
+                    Text(label).font(.callout).foregroundStyle(color.letters).padding(.horizontal, 8).padding(.vertical, 2).background(color.fill, in: .rect(cornerRadius: WebTheme.Radius.md))
                 } else {
                     Text(label).font(.body).foregroundStyle(isDestructive ? Ink.danger : Ink.text)
                 }
@@ -61,6 +61,6 @@ struct ClosingHost<Content: View>: View {
 
     var body: some View {
         content { closed += 1 }
-            .overlay(alignment: .bottomLeading) { Text("\(closed)").font(.system(size: 4)).opacity(0.02).accessibilityIdentifier("closed") }
+            .overlay(alignment: .bottomLeading) { Text("\(closed)").font(.caption2).opacity(0.02).accessibilityIdentifier("closed") }
     }
 }

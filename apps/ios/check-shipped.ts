@@ -7,8 +7,8 @@ import { $ } from "bun";
 type Plist = Record<string, unknown>;
 const ID = "co.lydie.app";
 const GROUPS = { "com.apple.security.application-groups": [`group.${ID}`] };
-// The rest of what a part may do is refused: a keychain group most of all, with which an update over the
-// React Native app would find nobody signed in.
+// The rest of what a part may do is refused: a keychain group most of all, with which an update would
+// find nobody signed in.
 const PARTS: { path: string; id: string; rights: Plist }[] = [
   {
     path: "",

@@ -301,7 +301,7 @@ private struct ConditionField: View {
         )
         .focused($isFocused)
         .keyboardType(value.number ? .numbersAndPunctuation : .default).textInputAutocapitalization(.never).autocorrectionDisabled().submitLabel(.done)
-        .padding(.horizontal, 12).frame(minHeight: Row.height).background(Ink.pressed, in: .rect(cornerRadius: 10))
+        .padding(.horizontal, 12).frame(minHeight: Row.height).background(Ink.pressed, in: .rect(cornerRadius: Row.radius))
         .accessibilityLabel(value.label).accessibilityIdentifier("field").controlRow()
         .onAppear { if text.isEmpty { isFocused = true } }
     }

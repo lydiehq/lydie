@@ -143,7 +143,7 @@ private struct WorkspaceTile: View {
     private var side: CGFloat { min(scaled, 48) }
 
     var body: some View {
-        RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Ink.pressed).frame(width: side, height: side)
+        RoundedRectangle(cornerRadius: WebTheme.Radius.lg, style: .continuous).fill(Ink.pressed).frame(width: side, height: side)
             .overlay {
                 Group {
                     if let name { Text(name.trimmingCharacters(in: .whitespaces).prefix(1).uppercased()) } else { Image(systemName: "iphone") }

@@ -79,6 +79,7 @@ struct EditorBar: View {
             button("Hide keyboard", "keyboard.chevron.compact.down") { text.run("blur") }
         }
         .padding(.horizontal, 4).frame(height: 44)
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
         .accessibilityElement(children: .contain).accessibilityIdentifier("editor bar")
     }
 
@@ -88,8 +89,8 @@ struct EditorBar: View {
     }
     private func button(_ label: String, _ symbol: String, isOn: Bool = false, isOff: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: symbol).font(.system(size: 18)).foregroundStyle(isOff ? Ink.tertiary : Ink.text)
-                .frame(width: 40, height: 36).background(isOn ? Ink.rowSelected : .clear, in: .rect(cornerRadius: 8)).contentShape(.rect)
+            Image(systemName: symbol).font(.body).foregroundStyle(isOff ? Ink.tertiary : Ink.text)
+                .frame(width: 40, height: 36).background(isOn ? Ink.rowSelected : .clear, in: .rect(cornerRadius: WebTheme.Radius.lg)).contentShape(.rect)
         }
         .buttonStyle(.plain).disabled(isOff)
         .accessibilityLabel(label).accessibilityAddTraits(isOn ? .isSelected : [])
@@ -169,7 +170,7 @@ struct EditorPanel: View {
                 Spacer(minLength: 0)
                 if isOn { Image(systemName: "checkmark").font(.footnote.weight(.semibold)) }
             }
-            .padding(.horizontal, 12).frame(minHeight: 44).background(Ink.elevated, in: .rect(cornerRadius: 10, style: .continuous))
+            .padding(.horizontal, 12).frame(minHeight: 44).background(Ink.elevated, in: .rect(cornerRadius: Row.radius, style: .continuous))
         }
         .buttonStyle(.plain).accessibilityLabel(label).accessibilityAddTraits(isOn ? .isSelected : [])
     }

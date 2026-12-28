@@ -2,7 +2,6 @@
 import Foundation
 import LydieContracts
 import LydieCore
-import Security
 
 @MainActor
 enum HostTests {
@@ -49,66 +48,41 @@ enum HostTests {
         finish(checks)
     }
 
-    // MARK: An install over the React Native app
+    // MARK: The account in the phone's own keychain
 
-    // As that app leaves a phone: its files where op-sqlite and expo-file-system put them, and its account in
-    // the keychain in the very attributes expo-secure-store uses. This app must open all three.
-    static func migration() async {
+    // The other checks keep their secrets in memory. The keychain outlives a deleted app; its folders do not.
+    static func keychain() async {
         var checks: [(name: String, detail: String?)] = []
         func check(_ name: String, _ ok: Bool, _ detail: String) { checks.append((name, ok ? nil : detail)) }
-        // An address nobody answers at: what is on the phone opens without the network.
+        // An address nobody answers at: who is signed in is known without the network.
         let address = "http://localhost:59999"
-        let root = URL.temporaryDirectory.appending(path: "migration-\(UUID().uuidString)")
-        do {
-            let folders = try Folders.inside(root)
-            let title = "Written in the React Native app"
-            // The database, made by the same store: only where it is, and its name, are the other app's.
-            let before = Core(script: Scripts.bench, folders: folders, secrets: MemorySecrets())
-            let database = folders.library.appending(path: "lydie-local.db").path(percentEncoded: false)
-            let opened = try await before.call("openLocal", Path(path: database), as: Opened_.self)
-            let made = JSONValue.object([
-                "operation": .string("doc.create"), "input": .object(["workspaceId": .string(opened.workspaceId), "title": .string(title)]),
-            ])
-            _ = try await before.call("execute", String(decoding: JSONEncoder().encode(made), as: UTF8.self))
-            _ = try await before.call("nameWorkspace")
-            _ = try await before.call("close")
-            await before.stop()
-            try Data().write(to: folders.documents.appending(path: ".installed"))
-
-            let session = #"{"token":"t0ken","user":{"id":"u-old","email":"maya@example.com","name":"Maya","image":null}}"#
-            let encoded = "lydie.session_3a_http_3a__2f__2f_localhost_3a_59999"
-            let name = Data(encoded.utf8)
-            let item: [CFString: Any] = [kSecClass: kSecClassGenericPassword, kSecAttrService: "app:no-auth", kSecAttrGeneric: name, kSecAttrAccount: name]
-            SecItemDelete(item as CFDictionary)
-            defer { SecItemDelete(item as CFDictionary) }
-            let status = SecItemAdd(
-                item.merging([kSecValueData: Data(session.utf8), kSecAttrAccessible: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly]) { $1 } as CFDictionary, nil)
-            check("the keychain takes the other app's item", status == errSecSuccess, "status \(status)")
-
+        let key = "lydie.session_3a_http_3a__2f__2f_localhost_3a_59999"
+        let root = URL.temporaryDirectory.appending(path: "keychain-\(UUID().uuidString)")
+        let keychain = Keychain()
+        defer { try? keychain.delete(key) }
+        func start(_ folders: Folders) async throws -> AppModel {
             let app = AppModel(core: Core(script: Scripts.core, folders: folders), setup: .init(apiUrl: address, isDevelopment: true))
             for _ in 0..<600 where app.workspace?.kind != .open { try await Task.sleep(for: .milliseconds(20)) }
             check("the workspace opens", app.workspace?.kind == .open, "\(String(describing: app.workspace))")
-            let home = Opened<Home>(app)
-            for _ in 0..<300 where home.state?.phase != .ready { try await Task.sleep(for: .milliseconds(20)) }
-            let titles = home.state?.sections.flatMap(\.pages).map(\.title) ?? []
-            check("the notes are there", titles.contains(title), "\(titles)")
-            check("in the same database, not beside a new one", titles.filter { $0 == "Getting started" }.count <= 2, "\(titles)")
+            return app
+        }
+        do {
+            let folders = try Folders.inside(root.appending(path: "first"))
+            await (try start(folders)).core.stop()
+            try keychain.set(key, "to be written over")
+            try keychain.set(key, #"{"token":"t0ken","user":{"id":"u1","email":"maya@example.com","name":"Maya","image":null}}"#)
 
+            let app = try await start(folders)
             let workspaces = Opened<WorkspacesProbe>(app)
             for _ in 0..<300 where workspaces.state?["account"] == nil { try await Task.sleep(for: .milliseconds(20)) }
             let account = String(describing: workspaces.state)
-            check("the person is still signed in", account.contains("maya@example.com"), account)
-            let kept = try Keychain().get(encoded)
+            check("the person is signed in at the next start", account.contains("maya@example.com"), account)
+            let kept = try keychain.get(key)
             check("and stays so", kept?.contains("t0ken") == true, kept ?? "nothing")
-
-            // The other way round: installed anew, the keychain's leftover account is forgotten.
-            let fresh = try Folders.inside(root.appending(path: "again"))
-            let again = AppModel(core: Core(script: Scripts.core, folders: fresh), setup: .init(apiUrl: address, isDevelopment: true))
-            for _ in 0..<600 where again.workspace?.kind != .open { try await Task.sleep(for: .milliseconds(20)) }
-            check("a new install forgets an earlier one's account", try Keychain().get(encoded) == nil, "it is still there")
-            check("and marks itself", FileManager.default.fileExists(atPath: fresh.documents.appending(path: ".installed").path(percentEncoded: false)), "no mark")
             await app.core.stop()
-            await again.core.stop()
+
+            await (try start(try Folders.inside(root.appending(path: "again")))).core.stop()
+            check("a new install forgets an earlier one's account", try keychain.get(key) == nil, "it is still there")
         } catch { check("the test ran to its end", false, "\(error)") }
         try? FileManager.default.removeItem(at: root)
         finish(checks)

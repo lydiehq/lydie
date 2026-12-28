@@ -1,5 +1,5 @@
-// Every screen of the contracts over what is open here, by its name. It is what the hooks of the React Native
-// app are to its screens: who looks, on which day, and what they may do, kept current while a screen is open.
+// Every screen of the contracts over what is open here, by its name: who looks, on which day, and what they may
+// do, kept current while a screen is open.
 import {
   capturesScreen,
   collectionViewsScreen,

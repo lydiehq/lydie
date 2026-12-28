@@ -145,7 +145,7 @@ struct ShareForm: View {
         if let thumbnail = model.thumbnail {
             Image(uiImage: thumbnail).resizable().scaledToFill()
                 .frame(width: 52, height: 52)
-                .clipShape(RoundedRectangle(cornerRadius: 8))
+                .clipShape(RoundedRectangle(cornerRadius: WebTheme.Radius.lg))
                 .accessibilityHidden(true)
         } else {
             Image(systemName: symbol).font(.title3).foregroundStyle(.secondary)

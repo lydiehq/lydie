@@ -5,7 +5,7 @@
 # The rest installs it on the shared simulator, which has to be booted, and starts it with the arguments:
 #   ./build.sh                     the app on the notes of that simulator
 #   ./build.sh -none               installs it only
-#   ./build.sh -selftest | -migration | -wiring | -measure      checks and measures; prints JSON
+#   ./build.sh -selftest | -keychain | -wiring | -measure      checks and measures; prints JSON
 #   ./build.sh -conformance "$PWD/../../packages/runtime/conformance"   the core's recordings
 #   ./build.sh -seeded [-view board]                            the app over 7,000 pages
 # RELEASE=1: as shipped, for measurements; else a debug build, which only compiles the files that changed.
@@ -73,7 +73,7 @@ rm -f "$DATA/Documents/selftest.json"
 [ -n "$JIT" ] || export SIMCTL_CHILD_JSC_useJIT=false
 xcrun simctl launch "$SIM" $ID "$@" >/dev/null
 case " $* " in
-  *" -selftest "* | *" -measure "* | *" -speed "* | *" -conformance "* | *" -migration "* | *" -wiring "*)
+  *" -selftest "* | *" -measure "* | *" -speed "* | *" -conformance "* | *" -keychain "* | *" -wiring "*)
     for _ in $(seq 1 600); do [ -f "$DATA/Documents/selftest.json" ] && break; sleep 0.5; done
     cat "$DATA/Documents/selftest.json"
     ;;

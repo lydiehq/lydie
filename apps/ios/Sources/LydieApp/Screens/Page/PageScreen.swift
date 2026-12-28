@@ -179,7 +179,7 @@ private struct PageTitleMenu: View {
         } label: {
             HStack(spacing: 5) {
                 Text(title ?? inside).font(title == nil ? .subheadline : .headline).foregroundStyle(title == nil ? Ink.secondary : Ink.text).lineLimit(1)
-                Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold)).foregroundStyle(Ink.secondary)
+                Image(systemName: "chevron.down").font(.caption2.weight(.semibold)).foregroundStyle(Ink.secondary)
             }
             .frame(maxWidth: 220, minHeight: 44).contentShape(.rect)
         }

@@ -100,7 +100,7 @@ struct CollectionBoard<Head: View>: View {
                     WaitingBar(width: 88, height: 18).padding(.vertical, 5)
                     ForEach(0..<count, id: \.self) { _ in WaitingCard(board: board) }
                 }
-                .padding(8).frame(width: width).background(Ink.sunken, in: .rect(cornerRadius: 14))
+                .padding(8).frame(width: width).background(Ink.sunken, in: .rect(cornerRadius: WebTheme.Radius.xl2))
             }
         }
         .padding(.leading, 16)
@@ -134,7 +134,7 @@ private struct BoardColumn: View {
             if board.canMove { NewPageRow(label: "New page in \(column.label)", inset: 14) { dispatch(.newPage(.init(section: column.id))) } }
         }
         .padding(.bottom, 6)
-        .background(column.tinted ? column.color?.fill ?? Ink.sunken : Ink.sunken, in: .rect(cornerRadius: 14))
+        .background(column.tinted ? column.color?.fill ?? Ink.sunken : Ink.sunken, in: .rect(cornerRadius: WebTheme.Radius.xl2))
         .overlay(alignment: .top) { if let dropAt { DropLine().offset(y: line(dropAt)) } }
         .coordinateSpace(.named(column.id))
         .onDrop(of: [.text], delegate: ColumnDrop(isOn: board.canMove, lifted: lifted, place: place, at: $dropAt) { card, from, index in
@@ -234,8 +234,8 @@ private struct CardFace: View {
             }
             .padding(.horizontal, 12).padding(.vertical, 10).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
         }
-        .background(Ink.raised).clipShape(.rect(cornerRadius: 10))
-        .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(Ink.border, lineWidth: 0.5) }
+        .background(Ink.raised).clipShape(.rect(cornerRadius: WebTheme.Radius.lg))
+        .overlay { RoundedRectangle(cornerRadius: WebTheme.Radius.lg).strokeBorder(Ink.border, lineWidth: 0.5) }
     }
 }
 
@@ -250,6 +250,6 @@ private struct WaitingCard: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity, minHeight: (board.cover?.height ?? 0) + 22 + (21 + 24 * CGFloat(min(2, board.lineCount))) * scale, alignment: .topLeading)
-        .background(Ink.raised, in: .rect(cornerRadius: 10))
+        .background(Ink.raised, in: .rect(cornerRadius: WebTheme.Radius.lg))
     }
 }

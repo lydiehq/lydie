@@ -25,7 +25,7 @@ struct PageHeadView: View {
                         if let more = state.more {
                             Button { dispatch(.showProperties) } label: {
                                 HStack(spacing: 9) {
-                                    Image(systemName: "chevron.down").font(.system(size: 13, weight: .medium)).foregroundStyle(Ink.tertiary)
+                                    Image(systemName: "chevron.down").font(.footnote.weight(.medium)).foregroundStyle(Ink.tertiary)
                                     Text(more).font(.subheadline).foregroundStyle(Ink.secondary)
                                 }
                                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)

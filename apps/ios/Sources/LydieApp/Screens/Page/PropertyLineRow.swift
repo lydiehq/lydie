@@ -30,13 +30,13 @@ struct PropertyLineRow: View {
     var body: some View {
         HStack(spacing: 12) {
             HStack(spacing: 7) {
-                Image(systemName: line.type.symbol).font(.system(size: 15)).foregroundStyle(Ink.tertiary).frame(width: 20)
+                Image(systemName: line.type.symbol).font(.subheadline).foregroundStyle(Ink.tertiary).frame(width: 20)
                 Text(line.name).font(.subheadline).foregroundStyle(Ink.secondary).lineLimit(1)
             }
             .frame(width: min(nameWidth, 180), alignment: .leading)
             value.frame(maxWidth: .infinity, alignment: .leading)
             if line.link {
-                Button { actions.open(line.id) } label: { Image(systemName: "arrow.up.right").font(.system(size: 15)).foregroundStyle(Ink.secondary).frame(width: 44, height: 44) }
+                Button { actions.open(line.id) } label: { Image(systemName: "arrow.up.right").font(.subheadline).foregroundStyle(Ink.secondary).frame(width: 44, height: 44) }
                     .accessibilityLabel("Open \(line.name)").accessibilityIdentifier("open:\(line.id)")
             }
         }
@@ -55,7 +55,7 @@ struct PropertyLineRow: View {
                     if line.busy { ProgressView().controlSize(.small) }
                     Text(line.button ?? line.name).font(.subheadline.weight(.medium))
                 }
-                .padding(.horizontal, 12).frame(minHeight: 32).background(Ink.pressed, in: .rect(cornerRadius: 8))
+                .padding(.horizontal, 12).frame(minHeight: 32).background(Ink.pressed, in: .rect(cornerRadius: WebTheme.Radius.lg))
             }
             .buttonStyle(.plain).foregroundStyle(line.enabled ? Ink.text : Ink.tertiary).disabled(!line.enabled || line.busy)
             .accessibilityLabel(line.button ?? line.name).accessibilityValue(line.busy ? "running" : "").accessibilityIdentifier("property:\(line.id)")

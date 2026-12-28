@@ -59,7 +59,7 @@ export const askApple = (hashedNonce: string, wantsName: boolean) =>
 
 const KEY = /^[0-9a-f]{64}$/;
 
-// Attachment bytes by their SHA-256, where the React Native app has them (local-images-native.ts).
+// Attachment bytes by their SHA-256.
 export function imageFiles(root = `${folders.documents}/attachments`) {
   const pathOf = (key: string) => {
     if (!KEY.test(key)) throw new Error(`Invalid attachment key "${key}"`);

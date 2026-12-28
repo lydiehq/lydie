@@ -1,7 +1,6 @@
 import Foundation
 
-// Where the app keeps things. These are the React Native app's places (op-sqlite's databases in Library, the
-// attachments and the mark of an installation in Documents), so an install over it finds everything.
+// Where the app keeps things: databases in Library, attachments and the mark of an installation in Documents.
 public struct Folders: Sendable {
     public var documents: URL
     public var library: URL
