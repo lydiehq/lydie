@@ -16,19 +16,18 @@ import {
   markdownLineEnding,
   markdownLineEndingOrSpace,
 } from "micromark-util-character";
-import { splice } from "micromark-util-chunked";
 import { classifyCharacter } from "micromark-util-classify-character";
-import { resolveAll } from "micromark-util-resolve-all";
 import type {
   Code,
   Construct,
   Effects,
-  Event,
   Extension,
   State,
-  Token,
   TokenizeContext,
 } from "micromark-util-types";
+
+import { definedElsewhere, linearCore, linearGfm, pairWhole } from "./linear";
+import type { Defined } from "./linear";
 
 declare module "micromark-util-types" {
   interface TokenTypeMap {
@@ -152,63 +151,13 @@ function tokenizeWikiLink(this: TokenizeContext, effects: Effects, ok: State, no
 const highlight: Construct = {
   name: "lydieHighlight",
   tokenize: tokenizeHighlight,
-  resolveAll: resolveAllHighlight,
+  resolveAll: pairWhole({
+    temporary: "lydieHighlightSequenceTemporary",
+    sequence: "lydieHighlightSequence",
+    group: "lydieHighlight",
+    text: "lydieHighlightText",
+  }),
 };
-
-function resolveAllHighlight(events: Event[], context: TokenizeContext): Event[] {
-  let index = -1;
-  while (++index < events.length) {
-    const ev = events[index]!;
-    if (ev[0] === "enter" && ev[1].type === "lydieHighlightSequenceTemporary" && ev[1]._close) {
-      let open = index;
-      while (open--) {
-        const o = events[open]!;
-        if (o[0] === "exit" && o[1].type === "lydieHighlightSequenceTemporary" && o[1]._open) {
-          ev[1].type = "lydieHighlightSequence";
-          o[1].type = "lydieHighlightSequence";
-          const group: Token = {
-            type: "lydieHighlight",
-            start: { ...o[1].start },
-            end: { ...ev[1].end },
-          };
-          const text: Token = {
-            type: "lydieHighlightText",
-            start: { ...o[1].end },
-            end: { ...ev[1].start },
-          };
-          const next: Event[] = [
-            ["enter", group, context],
-            ["enter", o[1], context],
-            ["exit", o[1], context],
-            ["enter", text, context],
-          ];
-          const insideSpan = context.parser.constructs.insideSpan.null;
-          if (insideSpan) {
-            splice(
-              next,
-              next.length,
-              0,
-              resolveAll(insideSpan, events.slice(open + 1, index), context),
-            );
-          }
-          splice(next, next.length, 0, [
-            ["exit", text, context],
-            ["enter", ev[1], context],
-            ["exit", ev[1], context],
-            ["exit", group, context],
-          ]);
-          splice(events, open - 1, index - open + 3, next);
-          index = open + next.length - 2;
-          break;
-        }
-      }
-    }
-  }
-  for (const ev of events) {
-    if (ev[1].type === "lydieHighlightSequenceTemporary") ev[1].type = "data";
-  }
-  return events;
-}
 
 function tokenizeHighlight(this: TokenizeContext, effects: Effects, ok: State, nok: State): State {
   const previous = this.previous;
@@ -425,10 +374,16 @@ function tokenizeCommentFlow(
 // Inline math with Obsidian's rules: `$x$` (no space after the opener or before the closer, the
 // closer not followed by a digit) and `$$x$$` on one line. Block `$$` fences use micromark-extension-math.
 
+// By the number of dollars, the line on which nothing further on closes that many.
+const unclosedMath = new WeakMap<TokenizeContext, number[]>();
+
 const mathText: Construct = { name: "lydieMathText", tokenize: tokenizeMathText };
 
 function tokenizeMathText(this: TokenizeContext, effects: Effects, ok: State, nok: State): State {
   const previous = this.previous;
+  const { line } = this.now();
+  const unclosed = unclosedMath.get(this) ?? [];
+  unclosedMath.set(this, unclosed);
   let open = 0;
   let lastSpace = false;
   let lastDollar = false;
@@ -452,11 +407,12 @@ function tokenizeMathText(this: TokenizeContext, effects: Effects, ok: State, no
     effects.exit("lydieMathTextSequence");
     if (code === null || markdownLineEnding(code)) return nok(code);
     if (open === 1 && markdownLineEndingOrSpace(code)) return nok(code);
+    if (unclosed[open] === line) return nok(code);
     effects.enter("lydieMathTextData");
     return inside(code);
   }
   function inside(code: Code): State | undefined {
-    if (code === null || markdownLineEnding(code)) return nok(code);
+    if (code === null || markdownLineEnding(code)) return never(code);
     if (code === DOLLAR && !(open === 1 && (lastSpace || lastDollar))) {
       effects.exit("lydieMathTextData");
       return effects.attempt(closing, after, notClosing)(code);
@@ -466,8 +422,12 @@ function tokenizeMathText(this: TokenizeContext, effects: Effects, ok: State, no
     effects.consume(code);
     return code === BACKSLASH ? escaped : inside;
   }
+  function never(code: Code): State | undefined {
+    unclosed[open] = line;
+    return nok(code);
+  }
   function escaped(code: Code): State | undefined {
-    if (code === null || markdownLineEnding(code)) return nok(code);
+    if (code === null || markdownLineEnding(code)) return never(code);
     lastSpace = false;
     effects.consume(code);
     return inside;
@@ -628,7 +588,7 @@ function withoutConstructs(extension: Extension, names: ReadonlySet<string>): Ex
   };
 }
 
-const gfmSyntax = gfm({ singleTilde: false });
+const gfmSyntax = linearGfm(gfm({ singleTilde: false }));
 const gfmMdast = gfmFromMarkdown();
 
 type Parser = { extensions: Extension[]; mdastExtensions: FromMarkdownExtension[] };
@@ -648,6 +608,7 @@ function parserFor(kinds: AutolinkKinds): Parser {
   const none = !kinds.email && !kinds.www && !kinds.protocol;
   parser = {
     extensions: [
+      linearCore,
       withoutConstructs(gfmSyntax, skipped),
       mathFlowOnly,
       containerDirectiveOnly,
@@ -699,7 +660,16 @@ function directives(): FromMarkdownExtension {
 }
 
 // Parses Markdown (without frontmatter) into mdast with source positions.
-// `kinds`: which literal autolinks to look for (tests pass all of them to compare).
-export function parseMdast(markdown: string, kinds = autolinkKinds(markdown)): Root {
-  return fromMarkdown(markdown, parserFor(kinds));
+// `kinds`: which literal autolinks to look for (tests pass all of them to compare). `defined`: labels
+// that count as defined though `markdown`, a part of a document, does not define them.
+export function parseMdast(
+  markdown: string,
+  kinds = autolinkKinds(markdown),
+  defined?: Defined,
+): Root {
+  const { extensions, mdastExtensions } = parserFor(kinds);
+  return fromMarkdown(markdown, {
+    extensions: defined ? [...extensions, definedElsewhere(defined)] : extensions,
+    mdastExtensions,
+  });
 }

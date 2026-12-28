@@ -68,6 +68,20 @@ const BLOCKS = [
   " indented by one",
   "",
   "\t\ttabs",
+  "[one]: https://a.b 'title'",
+  "[Two  words\nof it]:\nhttps://a.b",
+  "> [in a quote]: <x y>\n> and text",
+  "[esc\\]aped]: x",
+  "[straße]: x\nSetext\n===",
+  "[^1]: a note\n\n    going on\n\n    - [^2]: within",
+  "- [^İi]: in a list",
+  "[not a definition]: a b",
+  "```\n[in code]: x\n```",
+  "see [one], [ONE][], [text][one] and ![one]",
+  "> a [two\n> words of it] and [in\n> a quote]",
+  "[esc\\]aped] [STRASSE] [not a definition] [in code]",
+  "words[^1] ![^1] ![ ^2 ] [^2] [^İi] [^i] [^none]",
+  "[[Page]]: a page",
 ];
 
 // A small generator of its own, so a failure is found again by its seed.
@@ -110,12 +124,12 @@ describe("a text parsed in pieces", () => {
       .map((name) => readFileSync(join(root, name), "utf8"));
     expect(texts.length).toBeGreaterThan(10);
     for (const text of texts) await expectSame(text);
-    await expectSame(texts.filter((text) => !/]:|%%/.test(text)).join("\n\n"));
+    await expectSame(texts.filter((text) => !text.includes("%%")).join("\n\n"));
   });
 
   test("takes time in proportion to its length", () => {
     const quotes = (n: number) => {
-      const text = "> quoted text\n\n".repeat(n);
+      const text = `${"> quoted text\n\n".repeat(n)}[a]: b\n`;
       const started = performance.now();
       parseFragment(text);
       return performance.now() - started;

@@ -34,8 +34,8 @@ parseInPieces(source, pause): Promise<ParseResult>   // `parse` that awaits `pau
                                                  // about 10 ms without a JIT; `parse` and `extract` of
                                                  // the text after it find the result. Every long text
                                                  // is parsed in pieces (`parsePieces`): micromark takes
-                                                 // quadratic time. Not one with link or footnote
-                                                 // definitions, nor what follows a line opening `%%`
+                                                 // quadratic time. Not one with a definition inside a
+                                                 // directive, nor what follows a line opening `%%`
 serialize(doc, properties?, { eol? }): string    // canonical Markdown for a new file
 save({ original: ParseResult | string, doc, properties? }): { source, verified, parse }
                                                  // parse: of `source`, the next save's original
@@ -94,6 +94,7 @@ bun --filter=@lydie/markdown run test          # unit + spec/OFM corpus + reconc
 bun --filter=@lydie/markdown run fetch-corpus  # download the Obsidian help vault into .cache/
 bun --filter=@lydie/markdown run test:corpus   # help vault (skips with a message if absent, ~1 min)
 bun scripts/fidelity-report.ts [--only=gfm] [--verbose] [--no-edits] [--vault-filter=en/]
+bun scripts/sweep.ts --max 20000               # is every shape of test/shapes.ts parsed in proportional time
 bun --filter=@lydie/markdown run bench         # parse/save/reconcile timings
 ```
 
@@ -104,6 +105,18 @@ bun --filter=@lydie/markdown run bench         # parse/save/reconcile timings
   - **GFM literal autolinks:** email needs "@" or `&commat;`, www needs "www", URLs need "http";
     any `&#` keeps all of them. Without any of the three, the mdast autolink transform is skipped too.
   - **GFM tables:** need "|", or ":-"/"-:" for a one-column table.
+- **No text takes the square of its length** (`linear.ts`): micromark looks ahead for a construct's end,
+  or back for its start, from every place it may begin. Ours stand in for its constructs, call them
+  and remember what a failed look has shown: attention, strikethrough and highlight (what a closer was
+  refused by; finished spans are folded into one event), code, unclosed HTML, labels, link titles,
+  footnotes, GFM autolinks, setext headings, and math in `syntax.ts`. They find micromark's by name in
+  `parser.constructs`, disabled there. `linear.test.ts` compares the trees with micromark's own and
+  runs a short sweep without a JIT; a new inline construct gets its delimiter in `test/shapes.ts`.
+  Images nested in images stay quadratic, in native code (mdast-util-from-markdown), and above some
+  20,000 delimiters in one paragraph so does joining pieces of text (an array `splice` in micromark).
+- **Definitions and pieces**: which labels are defined matters only within lines, so a long text is
+  read in pieces first and the pieces that may use a label once more with all of them known.
+  `reparse` and a verified save still read the whole text, in pieces, when it has any `]:`.
 - Both are tried at nearly every word or line start, which is what made prose slow to parse.
 - **Verifying only what changed** (`verifyRegions` in `save.ts`, LYD-440): a save parses only
   the runs of top-level blocks it changed (or whose gap it changed), each with an unchanged

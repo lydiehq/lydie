@@ -9,6 +9,7 @@ import { bodyLinks } from "./extract";
 import type { LinkRef } from "./extract";
 import { splitFrontmatter } from "./frontmatter";
 import type { Frontmatter, Properties } from "./frontmatter";
+import type { Defined } from "./linear";
 import { reparseFromRecent } from "./reparse";
 import { schema } from "./schema";
 import { parseMdast } from "./syntax";
@@ -162,33 +163,37 @@ const BLOCK_START = /(?:\r\n|\n|\r(?!\n))[ \t]*(?:\r\n|\n|\r(?!\n))(?=[^ \t\r\n]
 const COMMENT_START = /(?:^|[\r\n]) {0,3}%%/;
 const LONGEST_PROBE = 1000;
 
+type Piece = { from: number; to: number; probe: number; next: number; run: ParseResult };
+
 // The parse of a long text, put together from parses of parts of it; yields between them. Null for
-// a text to be parsed whole: a short one, or one with link or footnote definitions, which count for
-// all of it.
+// a text to be parsed whole: a short one, or one with a definition in a directive.
 //
 // A part ends where the parse of it together with the line after it says that a top-level block
 // starts there. What comes before a block's start is read the same whatever follows it: the parser
-// goes from left to right, and only a comment is taken back.
+// goes from left to right, and only a comment is taken back. Link and footnote definitions count
+// for all of the text, but only within lines, never for where blocks are: the parts that may use
+// one are read again once all are known.
 function* parsePieces(
   source: string,
   frontmatter: Frontmatter | null,
   bodyStart: number,
   size: number,
 ): Generator<void, ParseResult | null> {
-  if (source.length - bodyStart < size * 2 || source.includes("]:", bodyStart)) return null;
-  const blocks: Node[] = [];
-  const spans: Span[] = [];
-  const fallbacks: Fallback[] = [];
-  const links: LinkRef[] = [];
+  if (source.length - bodyStart < size * 2) return null;
+  const pieces: Piece[] = [];
+  const defined: Defined = { links: [], footnotes: [] };
+  const mayDefine = source.includes("]:", bodyStart);
   let from = bodyStart;
   let length = size;
   while (from < source.length) {
     const end = pieceEnd(source, from + length);
     const isLast = end === null || COMMENT_START.test(source.slice(from, end.at));
     const to = isLast ? source.length : end.at;
-    const tree = parseMdast(source.slice(from, isLast ? to : end.probe));
+    const probe = isLast ? to : end.probe;
+    const tree = parseMdast(source.slice(from, probe));
+    let next = tree.children.length;
     if (!isLast) {
-      const next = tree.children.findIndex((child) => child.position!.start.offset === to - from);
+      next = tree.children.findIndex((child) => child.position!.start.offset === to - from);
       if (next < 0) {
         // The line belongs to what is before it. Longer each time, so that the text read again
         // stays in proportion.
@@ -198,7 +203,66 @@ function* parsePieces(
       }
       tree.children.length = next;
     }
-    const run = fromTree(source.slice(from, to), null, 0, tree);
+    if (mayDefine && !collectDefinitions(tree, defined)) return null;
+    pieces.push({ from, to, probe, next, run: fromTree(source.slice(from, to), null, 0, tree) });
+    from = to;
+    length = size;
+    if (from < source.length) yield;
+  }
+  const mayUse = usesOf(defined);
+  for (const piece of pieces) {
+    const text = source.slice(piece.from, piece.to);
+    if (!mayUse(text)) continue;
+    yield;
+    const part = source.slice(piece.from, piece.probe);
+    const tree = parseMdast(part, undefined, defined);
+    tree.children.length = piece.next;
+    piece.run = fromTree(text, null, 0, tree);
+  }
+  return joined(source, frontmatter, bodyStart, pieces);
+}
+
+// False when one is in a directive: micromark reads those last, and text outside does not see them.
+function collectDefinitions(node: M.Parent, defined: Defined, inDirective = false): boolean {
+  return node.children.every((child) => {
+    const isLink = child.type === "definition";
+    if (isLink || child.type === "footnoteDefinition") {
+      if (inDirective) return false;
+      defined[isLink ? "links" : "footnotes"].push(child.identifier.toUpperCase());
+    }
+    if (!("children" in child)) return true;
+    return collectDefinitions(child, defined, inDirective || child.type === "containerDirective");
+  });
+}
+
+// Above this many, looking for each in every piece costs more than reading the pieces again.
+const MOST_LOOKED_FOR = 100;
+
+// Whether a text may refer to one of `defined`. A label may be broken over lines, with a quote's
+// marker in between, so only its last word and what may be between it and the bracket are looked for.
+function usesOf(defined: Defined): (text: string) => boolean {
+  const labels = new Set([...defined.links, ...defined.footnotes]);
+  if (labels.size === 0) return () => false;
+  const words = [...labels].map((label) => label.slice(label.lastIndexOf(" ") + 1));
+  // The parser reads a NUL as U+FFFD.
+  if (words.length > MOST_LOOKED_FOR || words.some((word) => word.includes("\uFFFD")))
+    return (text) => text.includes("]");
+  const escaped = words.map((word) => word.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&"));
+  const reference = new RegExp(`(?:${escaped.join("|")})[\\t\\n\\r >]*\\]`);
+  return (text) => reference.test(text.toLowerCase().toUpperCase());
+}
+
+function joined(
+  source: string,
+  frontmatter: Frontmatter | null,
+  bodyStart: number,
+  pieces: Piece[],
+): ParseResult | null {
+  const blocks: Node[] = [];
+  const spans: Span[] = [];
+  const fallbacks: Fallback[] = [];
+  const links: LinkRef[] = [];
+  for (const { from, run } of pieces) {
     for (const link of bodyLinksOf.get(run)!) {
       const block = link.block < 0 ? -1 : blocks.length + link.block;
       links.push({ ...link, from: link.from + from, to: link.to + from, block });
@@ -208,9 +272,6 @@ function* parsePieces(
       run.doc.forEach((child) => void blocks.push(child));
       for (const span of run.body.children) spans.push(shiftSpan(span, from));
     }
-    from = to;
-    length = size;
-    if (from < source.length) yield;
   }
   if (blocks.length === 0) return null;
   const result: ParseResult = {

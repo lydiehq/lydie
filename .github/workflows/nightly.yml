@@ -229,6 +229,11 @@ jobs:
           set -o pipefail
           bun run speed --size ${{ matrix.size }} --check --plans --json speed.json 2>&1 | tee speed.log
 
+      - name: Markdown in proportional time
+        if: ${{ !cancelled() && matrix.size == 'daily' }}
+        working-directory: packages/markdown
+        run: bun scripts/sweep.ts --max 20000
+
       - name: Keep the table
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
