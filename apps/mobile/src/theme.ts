@@ -11,7 +11,7 @@ const light = {
 };
 
 const dark: typeof light = {
-  surface: "#171717",
+  surface: "#131313",
   text: "#f0f0f0",
   secondary: "#a5a5a5",
   tertiary: "#6e6e6e",
