@@ -6,7 +6,7 @@
   "type": "module",
   "scripts": {
     "test": "bun test ./design ./js",
-    "typecheck": "bun check"
+    "typecheck": "bun check && bun check -p js/tsconfig.test.json"
   },
   "dependencies": {
     "@lydie/contract": "workspace:*",

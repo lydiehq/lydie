@@ -94,8 +94,12 @@ export const uis: readonly Ui[] = [
     screens: {
       collection: [`${IOS}/Screens/Collection`],
       home: [`${IOS}/Screens/Home`],
-      pageMenu: [`${IOS}/Shell/RowMenus.swift`],
+      pageMenu: [`${IOS}/Shell/RowMenus.swift`, `${IOS}/Screens/Page/PageScreen.swift`],
       search: [`${IOS}/Screens/Search`],
+      pageHead: ["PageScreen", "PageHeadView", "PropertyLineRow"].map(
+        (name) => `${IOS}/Screens/Page/${name}.swift`,
+      ),
+      pageProperties: [`${IOS}/Screens/Page/PropertyLineRow.swift`],
       workspaces: [`${IOS}/Screens/Workspaces`],
       signIn: [`${IOS}/Screens/SignIn`],
       deleteAccount: [`${IOS}/Screens/DeleteAccount`],
@@ -111,7 +115,9 @@ export const uis: readonly Ui[] = [
     },
     elsewhere: { collection: { openView: "collectionViews" } },
     except: {
-      pageMenu: { goUp: "Only a page's own menu offers it, which comes with the page's screen." },
+      pageHead: {
+        openMenu: "The system's menu opens where the title is pressed, without the core.",
+      },
     },
   },
   { name: "Web", language: "ts", root: "plugins", screens: {} },

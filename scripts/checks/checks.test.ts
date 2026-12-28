@@ -11,6 +11,7 @@ import {
   repositoryFiles,
   ROOT,
   scriptsInCI,
+  starts,
   takes,
   testingFiles,
 } from "./find.ts";
@@ -54,7 +55,10 @@ test("every test file is run by a script of its package that CI runs, or is in l
     }
     const { dir, scripts } = own;
     const path = file.slice(dir.length + 1);
-    const running = Object.entries(scripts).filter(([, command]) => takes(command, path));
+    const source = (at: string) => read(`${dir}/${at}`);
+    const running = Object.entries(scripts).filter(
+      ([, command]) => takes(command, path) || starts(command, path, source),
+    );
     // `test` runs with the others'; what it calls runs with it.
     const runs = ([name]: [string, string]) =>
       name === "test" ||
@@ -90,4 +94,8 @@ test("the checks see what they are for", () => {
   expect(takes("bun run build && bun test ./e2e/*.e2e.ts", "e2e/a.e2e.ts")).toBe(true);
   expect(takes("bun test --cwd web ./src", "web/src/a.test.ts")).toBe(true);
   expect(takes("bun test", "e2e/a.e2e.ts")).toBe(false);
+  const runner = () => 'join(import.meta.dir, "a.test.ts")';
+  expect(starts("bun test ./b.test.ts && bun x/run.ts", "x/a.test.ts", runner)).toBe(true);
+  expect(starts("bun x/run.ts", "x/other-a.test.ts", runner)).toBe(false);
+  expect(starts("bun run x/run.ts", "x/a.test.ts", runner)).toBe(false);
 });

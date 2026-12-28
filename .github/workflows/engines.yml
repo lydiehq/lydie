@@ -341,3 +341,7 @@ jobs:
         if: ${{ !cancelled() }}
         working-directory: packages/plume-yjs
         run: bun run smoke:jsc
+      # Without the app or a simulator: a package of its own, built in seconds.
+      - name: What the app decides in Swift
+        if: ${{ !cancelled() }}
+        run: apps/ios/Tests/logic.sh

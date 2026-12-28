@@ -12,9 +12,9 @@ done. –: the app does not use the screen's driver.
 | viewOptions | 28 of 30 | all | – |
 | moveCard | all | all | – |
 | home | all | 20 of 21 | – |
-| pageMenu | all | 13 of 15 | – |
-| pageHead | all | – | – |
-| pageProperties | all | – | – |
+| pageMenu | all | 14 of 15 | – |
+| pageHead | all | 13 of 15 | – |
+| pageProperties | all | all | – |
 | editProperty | all | all | – |
 | movePage | all | all | – |
 | trash | all | all | – |
@@ -144,7 +144,7 @@ done. –: the app does not use the screen's driver.
 | Action | `rename` | ✓ | ✓ |  |
 | Action | `answer` | ✓ | ✓ |  |
 | Action | `undo` | ✓ | ✓ |  |
-| Action | `goUp` | ✓ | no (2) |  |
+| Action | `goUp` | ✓ | ✓ |  |
 | Effect | `openPage` | ✓ | ✓ |  |
 | Effect | `goUp` | ✓ | ✓ |  |
 | Effect | `movePage` | ✓ | ✓ |  |
@@ -160,32 +160,32 @@ done. –: the app does not use the screen's driver.
 
 |  |  | Phone (React Native) | iOS (SwiftUI) | Web |
 | --- | --- | --- | --- | --- |
-| Action | `typeTitle` | ✓ |  |  |
-| Action | `leaveTitle` | ✓ |  |  |
-| Action | `pressProperty` | ✓ |  |  |
-| Action | `writeProperty` | ✓ |  |  |
-| Action | `openAddress` | ✓ |  |  |
-| Action | `showProperties` | ✓ |  |  |
-| Action | `openMenu` | ✓ |  |  |
-| Action | `newPageInside` | ✓ |  |  |
-| Effect | `editProperty` | ✓ |  |  |
-| Effect | `openAddress` | ✓ |  |  |
-| Effect | `toast` | ✓ |  |  |
-| Effect | `showProperties` | ✓ |  |  |
-| Effect | `openMenu` | ✓ |  |  |
-| Effect | `openPage` | ✓ |  |  |
-| Effect | `haptic` | ✓ |  |  |
+| Action | `typeTitle` | ✓ | ✓ |  |
+| Action | `leaveTitle` | ✓ | ✓ |  |
+| Action | `pressProperty` | ✓ | ✓ |  |
+| Action | `writeProperty` | ✓ | ✓ |  |
+| Action | `openAddress` | ✓ | ✓ |  |
+| Action | `showProperties` | ✓ | ✓ |  |
+| Action | `openMenu` | ✓ | no (2) |  |
+| Action | `newPageInside` | ✓ | ✓ |  |
+| Effect | `editProperty` | ✓ | ✓ |  |
+| Effect | `openAddress` | ✓ | ✓ |  |
+| Effect | `toast` | ✓ | ✓ |  |
+| Effect | `showProperties` | ✓ | ✓ |  |
+| Effect | `openMenu` | ✓ | passes over |  |
+| Effect | `openPage` | ✓ | ✓ |  |
+| Effect | `haptic` | ✓ | ✓ |  |
 
 ## pageProperties (version 1)
 
 |  |  | Phone (React Native) | iOS (SwiftUI) | Web |
 | --- | --- | --- | --- | --- |
-| Action | `pressProperty` | ✓ |  |  |
-| Action | `writeProperty` | ✓ |  |  |
-| Action | `openAddress` | ✓ |  |  |
-| Effect | `editProperty` | ✓ |  |  |
-| Effect | `openAddress` | ✓ |  |  |
-| Effect | `toast` | ✓ |  |  |
+| Action | `pressProperty` | ✓ | ✓ |  |
+| Action | `writeProperty` | ✓ | ✓ |  |
+| Action | `openAddress` | ✓ | ✓ |  |
+| Effect | `editProperty` | ✓ | ✓ |  |
+| Effect | `openAddress` | ✓ | ✓ |  |
+| Effect | `toast` | ✓ | ✓ |  |
 
 ## editProperty (version 1)
 
@@ -339,4 +339,4 @@ done. –: the app does not use the screen's driver.
 ## Why not
 
 1. It has buttons that move one step, and is not worked on any more.
-2. Only a page's own menu offers it, which comes with the page's screen.
+2. The system's menu opens where the title is pressed, without the core.

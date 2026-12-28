@@ -65,6 +65,14 @@ export function takes(command: string, file: string): boolean {
   });
 }
 
+// Whether `command` runs a file of its package that starts `file` itself: `bun harness/x.ts`, which names it.
+export function starts(command: string, file: string, source: (path: string) => string): boolean {
+  const name = file.slice(file.lastIndexOf("/") + 1);
+  return [...command.matchAll(/(?:^|&&|;)\s*bun (?!test\b|run\b)(\S+\.ts)\b/g)].some(([, path]) =>
+    source(path!).includes(`"${name}"`),
+  );
+}
+
 type Step = { run?: string; "working-directory"?: string };
 type Workflow = { jobs: Record<string, { steps?: Step[] }> };
 
