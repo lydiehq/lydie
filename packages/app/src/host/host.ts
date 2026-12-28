@@ -408,6 +408,11 @@ export function createHost(options: HostOptions): Host {
     openOptions: OpenOptions = {},
     settled?: (outcome: Navigation) => void,
   ) => {
+    // A panel has no pages of its own: the workspace's app window shows them.
+    if (platform.panel) {
+      platform.panel.openInApp(path);
+      return;
+    }
     const mode = openOptions.mode ?? "replace";
     const group = activeGroupOfWindow();
     const state = openOptions.state;

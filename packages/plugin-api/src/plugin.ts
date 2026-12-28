@@ -294,7 +294,9 @@ export type DocumentTreeDef = { id: string; component: ComponentType<DocumentTre
 // Modal UI opened by id (quick switcher, dialogs). `props` is whatever `app.overlays.open` passed.
 export type OverlayDef = {
   id: string;
-  component: ComponentType<{ close(): void; props: unknown }>;
+  // `standalone`: the overlay is the whole window (the desktop's quick-capture panel), so it
+  // draws its content without a dialog around it; closing it hides the window.
+  component: ComponentType<{ close(): void; props: unknown; standalone?: boolean }>;
   // The overlay's place in the address bar, where the window has one (the web app). Opening it
   // adds a history entry, so Back closes it; a change of props replaces that entry.
   url?: {

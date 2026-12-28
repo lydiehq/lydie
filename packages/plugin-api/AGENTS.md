@@ -135,7 +135,8 @@ SidebarSectionDef { id, order?, title?, fill?, replaces?, actions? [{ label, ico
 //   use `sidebarSectionTitleClass` from @lydie/ui (sentence case, font-medium), as should a plugin's own;
 //   a component that renders nothing hides the whole section, title included (Favorites with none)
    PanelDef { id, title, order?, component({ activeTab }) }
-StatusItemDef, SettingsPageDef, OverlayDef { id, component({ close, props }), url?: { path(props), parse(path) } /* its place in
+StatusItemDef, SettingsPageDef, OverlayDef { id, component({ close, props, standalone? /* the overlay is the whole window (a
+panel): no dialog around it */ }), url?: { path(props), parse(path) } /* its place in
 the web app's address bar, below the base: opening adds a history entry, Back closes it */ },
 DocumentMenuItemDef { id, label /* or (doc) => label, read when a menu opens: documentMenuLabel(def, doc) */,
   run(doc, app), icon?, group?, order?, when?, danger?,

@@ -19,6 +19,8 @@ export type WindowBootstrap = {
   update: UpdateState;
   // `windows.open({ route })`: what the window shows first.
   route?: WindowRoute | null;
+  // The quick-capture panel: the page shows one overlay and nothing else.
+  panel?: boolean;
 };
 
 const SWITCH = "--lydie-bootstrap=";

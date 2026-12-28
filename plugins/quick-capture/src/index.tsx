@@ -54,7 +54,9 @@ const MODE_INFO: Record<
   },
 };
 
-function CaptureBox({ close }: { close: () => void; props: unknown }) {
+type Props = { close: () => void; props: unknown; standalone?: boolean };
+
+function CaptureBox({ close, standalone = false }: Props) {
   const app = useApp();
   const [text, setText] = useState(() => draftText());
   const latest = useRef(text);
@@ -71,6 +73,7 @@ function CaptureBox({ close }: { close: () => void; props: unknown }) {
   const [parentId, setParentId] = useState(() => app.storage.get<string>(PARENT_KEY) ?? null);
   const [appendId, setAppendId] = useState(() => app.storage.get<string>(APPEND_KEY) ?? null);
   const [picking, setPicking] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
 
   const [candidates, setCandidates] = useState<FindCandidate[] | null>(null);
   // Read again after a capture that keeps the box open: the page it made can be picked next.
@@ -112,11 +115,12 @@ function CaptureBox({ close }: { close: () => void; props: unknown }) {
       return;
     }
     const sentText = text;
+    setFailure(null);
     let docId: string | null;
     try {
       docId = await send(app, target, sentText);
     } catch (error) {
-      app.notify({ title: "Could not capture", description: String(error), kind: "error" });
+      setFailure(error instanceof Error ? error.message : String(error));
       return;
     }
     if (!docId) return;
@@ -163,97 +167,115 @@ function CaptureBox({ close }: { close: () => void; props: unknown }) {
         ? `To ${appendTo.title || "Untitled"}`
         : "Choose a page";
 
+  const content = (
+    <>
+      {picking && mode !== "inbox" ? (
+        <DestinationPicker
+          mode={mode}
+          candidates={candidates}
+          onCancel={() => setPicking(false)}
+          onPick={(id) => {
+            if (mode === "page") {
+              setParentId(id);
+              app.storage.set(PARENT_KEY, id);
+            } else {
+              setAppendId(id);
+              app.storage.set(APPEND_KEY, id);
+            }
+            setPicking(false);
+          }}
+        />
+      ) : (
+        <form
+          className="flex flex-col gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void sending.run("close");
+          }}
+        >
+          <div className="flex h-6 items-center">
+            {mode === "inbox" ? (
+              <span className="px-1 text-xs text-gray-500">To the inbox</span>
+            ) : (
+              <Button
+                size="xs"
+                variant="ghost"
+                aria-label={`Destination: ${destination}`}
+                tooltip="Change where it goes"
+                tooltipOptions={{ hotkeys: caps("Mod+Shift+O") }}
+                onPress={() => setPicking(true)}
+                className="max-w-full"
+              >
+                <span className="truncate">{destination}</span>
+                <DownRegular data-icon="inline-end" />
+              </Button>
+            )}
+          </div>
+          {/* Borderless: the box around it is the field. */}
+          <textarea
+            aria-label="Capture"
+            // oxlint-disable-next-line jsx-a11y/no-autofocus -- the box is for typing at once
+            autoFocus
+            rows={4}
+            value={text}
+            onChange={(e) => write(e.target.value)}
+            onKeyDown={onKeyDown}
+            placeholder={info.placeholder}
+            className="resize-none rounded-md px-1 text-sm text-gray-900 outline-none"
+          />
+          {failure && (
+            <p role="alert" className="px-1 text-xs text-red-600">
+              Could not capture: {failure}
+            </p>
+          )}
+          <div className="flex items-center gap-1">
+            <Toolbar aria-label="What to make" className="grow items-center gap-1">
+              {MODES.map((m, i) => (
+                <Button
+                  key={m}
+                  size="icon-sm"
+                  variant="ghost"
+                  aria-label={MODE_INFO[m].label}
+                  aria-pressed={m === mode}
+                  data-current={m === mode || undefined}
+                  tooltipOptions={{ hotkeys: caps(`Mod+${i + 1}`) }}
+                  onPress={() => chooseMode(m)}
+                >
+                  {MODE_INFO[m].icon}
+                </Button>
+              ))}
+            </Toolbar>
+            <span className="px-1 text-xs text-gray-500">
+              {app.formatKeybinding("Mod+Enter")} opens it · {app.formatKeybinding("Alt+Enter")}{" "}
+              keeps writing
+            </span>
+            <Button
+              size="sm"
+              variant="primary"
+              type="submit"
+              isDisabled={!text.trim()}
+              isPending={sending.pending}
+            >
+              {info.send}
+            </Button>
+          </div>
+        </form>
+      )}
+    </>
+  );
+
+  if (standalone) {
+    return (
+      <section aria-label="Quick capture" className="p-3">
+        {content}
+      </section>
+    );
+  }
   return (
     // Escape or a click outside closes it.
     <Modal isOpen isDismissable onOpenChange={(open) => !open && close()} size="lg">
       <Dialog aria-label="Quick capture" className="p-3">
-        {picking && mode !== "inbox" ? (
-          <DestinationPicker
-            mode={mode}
-            candidates={candidates}
-            onCancel={() => setPicking(false)}
-            onPick={(id) => {
-              if (mode === "page") {
-                setParentId(id);
-                app.storage.set(PARENT_KEY, id);
-              } else {
-                setAppendId(id);
-                app.storage.set(APPEND_KEY, id);
-              }
-              setPicking(false);
-            }}
-          />
-        ) : (
-          <form
-            className="flex flex-col gap-2"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void sending.run("close");
-            }}
-          >
-            <div className="flex h-6 items-center">
-              {mode === "inbox" ? (
-                <span className="px-1 text-xs text-gray-500">To the inbox</span>
-              ) : (
-                <Button
-                  size="xs"
-                  variant="ghost"
-                  aria-label={`Destination: ${destination}`}
-                  tooltip="Change where it goes"
-                  tooltipOptions={{ hotkeys: caps("Mod+Shift+O") }}
-                  onPress={() => setPicking(true)}
-                  className="max-w-full"
-                >
-                  <span className="truncate">{destination}</span>
-                  <DownRegular data-icon="inline-end" />
-                </Button>
-              )}
-            </div>
-            {/* Borderless: the box around it is the field. */}
-            <textarea
-              aria-label="Capture"
-              // oxlint-disable-next-line jsx-a11y/no-autofocus -- the box is for typing at once
-              autoFocus
-              rows={4}
-              value={text}
-              onChange={(e) => write(e.target.value)}
-              onKeyDown={onKeyDown}
-              placeholder={info.placeholder}
-              className="resize-none rounded-md px-1 text-sm text-gray-900 outline-none"
-            />
-            <div className="flex items-center gap-1">
-              <Toolbar aria-label="What to make" className="grow items-center gap-1">
-                {MODES.map((m, i) => (
-                  <Button
-                    key={m}
-                    size="icon-sm"
-                    variant="ghost"
-                    aria-label={MODE_INFO[m].label}
-                    aria-pressed={m === mode}
-                    data-current={m === mode || undefined}
-                    tooltipOptions={{ hotkeys: caps(`Mod+${i + 1}`) }}
-                    onPress={() => chooseMode(m)}
-                  >
-                    {MODE_INFO[m].icon}
-                  </Button>
-                ))}
-              </Toolbar>
-              <span className="px-1 text-xs text-gray-500">
-                {app.formatKeybinding("Mod+Enter")} opens it · {app.formatKeybinding("Alt+Enter")}{" "}
-                keeps writing
-              </span>
-              <Button
-                size="sm"
-                variant="primary"
-                type="submit"
-                isDisabled={!text.trim()}
-                isPending={sending.pending}
-              >
-                {info.send}
-              </Button>
-            </div>
-          </form>
-        )}
+        {content}
       </Dialog>
     </Modal>
   );

@@ -30,4 +30,4 @@ Keys in the box: Enter sends and closes, Shift+Enter makes a new line, Mod+Enter
 
 Text in a box that closes without sending is kept in memory for five minutes and is there when the box opens again (`keepDraft`, `draftText`).
 
-A system-wide shortcut needs the desktop shell to register a global shortcut and deliver the command id `quick-capture.open` through `platform.menus` actions, which the host already runs as commands.
+The desktop's system-wide shortcut sends the command id `quick-capture.open` as a menu action. With a workspace open it goes to the capture panel, a small window of its own over other apps: there the overlay gets `standalone` and draws the same box without a dialog, a failure shows in the box (a panel has no toasts), and "open" shows the page in the app window. Otherwise it goes to the app window, which shows the dialog.

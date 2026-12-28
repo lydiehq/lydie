@@ -319,11 +319,21 @@ export type Platform = {
   readonly downloads?: Downloads | null;
   // Absent (or null) in the browser, where only the page's own fetch (and its CORS rules) exists.
   readonly net?: Net | null;
+  // Present in a window that shows one overlay over other apps and has no pages of its own (the
+  // desktop's quick-capture panel). `windows.close()` hides such a window.
+  readonly panel?: Panel | null;
   // Opens an http(s) or mailto URL in the system browser or mail client.
   openExternal(url: string): Promise<void>;
   // The app's colour scheme, for native UI the page cannot style (context and app menus, dialogs).
   // Absent where the shell has no native UI of its own, such as the browser.
   setColorScheme?(scheme: ColorScheme): void;
+};
+
+export type Panel = {
+  // Shows a path in the workspace's app window and brings that window forward.
+  openInApp(path: string): void;
+  // The height the panel's content needs, in CSS pixels: the window follows it.
+  setHeight(height: number): void;
 };
 
 export type ColorScheme = "light" | "dark" | "system";
