@@ -11,6 +11,7 @@ import { BlockSelect } from "./block-selection";
 import { Callout } from "./callout";
 import { CaretBelow } from "./caret-below";
 import { Column, ColumnList } from "./columns";
+import { SeparateCopies } from "./copy-of";
 import { Code, CodeBlock, Image, Link, OrderedList } from "./core-overrides";
 import { Directive } from "./directive";
 import { DragFeedback } from "./drag-feedback";
@@ -162,6 +163,8 @@ export function createLydieExtensions(options: LydieExtensionsOptions = {}): Any
   });
 
   const behaviour: AnyExtension[] = [
+    // First: TipTap asks the last extension first, so this comes right before the tables.
+    SeparateCopies,
     IndentHandler,
     KeyboardShortcuts.configure({ onOpenLink: options.onOpenLink ?? null }),
     NotionShortcuts.configure({

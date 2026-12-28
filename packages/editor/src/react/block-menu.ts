@@ -5,6 +5,7 @@ import { IMAGE_ALIGNS } from "@lydie/markdown/image-size";
 import type { Editor } from "@tiptap/core";
 import { TextSelection } from "@tiptap/pm/state";
 
+import { copyOf } from "../extensions/copy-of";
 import { embedSource } from "../extensions/embed";
 import type { EmbedAttrs } from "../extensions/embed";
 import { imageAlignOf, setImageAlign } from "../extensions/image-align";
@@ -101,7 +102,7 @@ export function blockMenuFor(
       onAction: () => {
         const block = current(editor, target);
         if (!block) return;
-        const tr = editor.state.tr.insert(range.to, block);
+        const tr = editor.state.tr.insert(range.to, copyOf(block));
         const inside = TextSelection.findFrom(tr.doc.resolve(range.to), 1, true);
         if (inside) tr.setSelection(inside);
         editor.view.dispatch(tr.scrollIntoView());

@@ -327,6 +327,8 @@ query)` (replaces the default `/` filter). Renderers get `SuggestionMenuProps`
   load is never cached, the next `load()` tries again. The Yjs binding failing shows "Try again"
   in place of the placeholder; the drag handle is left out and retried by the next editor; math
   keeps its source and retries on the next change; grammars retry when the next editor opens.
+- A command that repeats content inserts `copyOf` it (`extensions/copy-of.ts`): with one node object in two places
+  y-tiptap takes one for the other, and what someone else types there at the same time is lost.
 - The view is created empty; the content goes in after `EditorContent` has installed the node views
   (a layout effect, before the host's `onCreate`), with `addToHistory: false` and `preventUpdate`:
   TipTap re-sets node views on mount and ProseMirror redraws everything when they change.
