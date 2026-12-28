@@ -29,7 +29,7 @@ final class CellTextView: UITextView {
     }
 
     override func setMarkedText(_ markedText: String?, selectedRange: NSRange) {
-        if markedText?.isEmpty == false, markedTextRange == nil { editor?.cellComposes(self) }
+        if let markedText, !markedText.isEmpty, markedTextRange == nil, editor?.cellComposes(self, markedText) == true { return }
         isMarking = true
         super.setMarkedText(markedText, selectedRange: selectedRange)
         isMarking = false

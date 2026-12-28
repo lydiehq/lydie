@@ -1121,7 +1121,14 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
     public func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
         if applying { return true }
         if blocks.isEmpty { return false }
-        if textView.markedTextRange != nil { return true }
+        if textView.markedTextRange != nil {
+            // UIKit would put the line break in the place of the marked text.
+            guard text == "\n" else { return true }
+            textView.unmarkText()
+            flush()
+            send(["type": "split"])
+            return false
+        }
         // On selected blocks every key is the engine's, and typed text replaces them.
         if let selection, selection.blocks {
             if text.isEmpty { send(["type": "key", "key": "Backspace"]) }
@@ -1236,22 +1243,22 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
                 // The text view changed more than one block. The engine is told, and the
                 // view starts over from what the engine then holds.
                 let to = point(change.location + change.oldLength) ?? from
-                _ = engine.dispatch([
-                    "type": "edit", "from": from.json, "to": to.json, "text": change.text, "applied": true,
+                let update = engine.dispatch([
+                    "type": "edit", "from": from.json, "to": to.json, "text": change.text, "applied": true, "composing": marked,
                 ])
-                startOver()
+                startOver(composingAs: update)
                 return
             }
             let typedAt = change.oldLength == 0 ? carried.flatMap { $0.block == block.key && $0.offset == inside ? $0.marks : nil } : nil
             blocks[index] = editNatively(block, from: inside, to: inside + change.oldLength, text: change.text, marks: typedAt)
             lengths[index] = blocks[index].length
             invalidateStarts(from: index + 1)
-            composing = marked
+            composing = marked || givesUp(change.text)
             edits += 1
             var intent: [String: Any] = [
                 "type": "edit", "from": from.json,
                 "to": Point(block: block.key, offset: inside + change.oldLength).json,
-                "text": change.text, "applied": true, "composing": marked,
+                "text": change.text, "applied": true, "composing": composing,
             ]
             // The native selection is where the whole batch left it, so only its last change can say.
             if number == changes.count - 1 {
@@ -1281,13 +1288,22 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
         }
     }
 
+    // An input method that takes back all it had marked is still composing: undo then takes back one step, with what
+    // its first letter replaced.
+    private func givesUp(_ text: String) -> Bool { composing && text.isEmpty }
+
     // The view shows what the engine holds, its selection included.
-    private func startOver() {
-        // An input method would put its next text beside what replaces the marked one.
-        if composing { _ = engine.dispatch(["type": "compositionEnd"]) }
+    // `composingAs`: the answer that has where an input method's text is now. It goes on there: it would put its next
+    // text beside what replaces the marked one.
+    private func startOver(composingAs update: Update? = nil) {
+        if update?.composing == nil, composing { _ = engine.dispatch(["type": "compositionEnd"]) }
         endMarking()
         resyncs += 1
         show(engine.snapshot())
+        if let update, update.composing != nil {
+            composing = true
+            return markAgain(update)
+        }
         guard let selection, !selection.cells, let anchor = offset(selection.anchor), let head = offset(selection.head) else { return }
         applying = true
         textView.selectedRange = NSRange(location: min(anchor, head), length: abs(anchor - head))
@@ -1390,12 +1406,14 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
         isMarking = true
         defer { isMarking = false }
         if textView.markedTextRange != nil { textView.unmarkText() }
+        // Nothing is marked right now: a line that someone else has made a heading can look like one.
+        restyleDeferred()
         textView.selectedRange = text
         textView.setMarkedText(marked, selectedRange: NSRange(location: text.length, length: 0))
         applying = wasApplying
     }
     private func markAgain(_ text: NSRange, in block: Block, _ cell: Cell) {
-        guard let view = cellEditorView, view.key == block.key, view.shown != block, text.length > 0, NSMaxRange(text) <= (block.text as NSString).length else { return }
+        guard let view = cellEditorView, view.key == block.key, view.shown != block || view.markedTextRange == nil, text.length > 0, NSMaxRange(text) <= (block.text as NSString).length else { return }
         let wasApplying = applying
         applying = true
         view.unmarkText()
@@ -1408,17 +1426,19 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
     // The engine has ended the composition, by a selection elsewhere say: what was composed stays as it is, and
     // the input method lets go of it. The engine is not told: it knows, and its input rules must not run.
     private func endMarking() {
-        let views = [textView, cellEditorView].compactMap { $0 }.filter { ($0.markedTextRange.map { !$0.isEmpty }) ?? false }
-        guard !views.isEmpty else { return }
         let wasApplying = applying
         applying = true
         isMarking = true
-        views.forEach { $0.unmarkText() }
+        for view: UITextView? in [textView, cellEditorView] where view?.markedTextRange != nil { view?.unmarkText() }
         isMarking = false
+        // Also where nothing is marked any more, since someone else has deleted what was.
         composing = false
+        restyleDeferred()
+        applying = wasApplying
+    }
+    private func restyleDeferred() {
         for key in deferred { if let index = index(key) { restyle(index) } }
         deferred = []
-        applying = wasApplying
     }
     // What UIKit reports meanwhile is no end of the composition.
     private var isMarking = false
@@ -1547,7 +1567,13 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
     // While cells are selected every key and typed text is the engine's; Return is a cell key;
     // text within the block is typed natively.
     func cellShouldChange(_ view: CellTextView, _ range: NSRange, _ text: String) -> Bool {
-        if applying || view.markedTextRange != nil { return true }
+        if applying { return true }
+        if view.markedTextRange != nil {
+            guard text == "\n" else { return true }
+            view.unmarkText()
+            send(["type": "key", "key": "Enter"])
+            return false
+        }
         guard let selection, let index = index(view.key) else { return false }
         if selection.cells || (blocks[index].kind == "atom" && text != "\n") {
             if text.isEmpty { send(["type": "delete", "direction": "backward", "unit": "character"]) }
@@ -1604,11 +1630,11 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
         lengths[index] = blocks[index].length
         invalidateStarts(from: index + 1)
         view.shown = blocks[index]
-        composing = marked
+        composing = marked || givesUp(text)
         edits += 1
         var intent: [String: Any] = [
             "type": "edit", "from": Point(block: block.key, offset: from).json,
-            "to": Point(block: block.key, offset: to).json, "text": text, "applied": true, "composing": marked,
+            "to": Point(block: block.key, offset: to).json, "text": text, "applied": true, "composing": composing,
         ]
         intent["selection"] = nativeSelection(view.selectedRange, unless: from + (text as NSString).length, in: block.key)
         let update = engine.dispatch(intent)
@@ -1661,13 +1687,16 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
         send(["type": "select", "anchor": at, "head": at], setSelection: false)
     }
 
-    // An input method asks nobody before it writes: selected cells are emptied first, as by a letter typed.
-    func cellComposes(_ view: CellTextView) {
-        guard !applying, selection?.cells == true, view.isEditable else { return }
-        // Not `delete`, which takes the table away when all of its cells are selected.
-        if let selection { send(["type": "edit", "from": selection.anchor.json, "to": selection.head.json, "text": "", "applied": false]) }
-        view.selectedRange = NSRange(location: 0, length: 0)
-        selectCaret(in: view)
+    // An input method asks nobody before it writes. Over selected cells its text goes in the place of all of theirs,
+    // which only the engine can do; then it is marked where the engine has put it. False: the view does it itself.
+    func cellComposes(_ view: CellTextView, _ text: String) -> Bool {
+        guard !applying, view.isEditable, let selection, selection.cells else { return false }
+        let update = engine.dispatch([
+            "type": "edit", "from": selection.anchor.json, "to": selection.head.json, "text": text, "applied": false, "composing": true,
+        ])
+        composing = true
+        apply(update, setSelection: true)
+        return true
     }
 
     func cellBackspaceAtStart(_ view: CellTextView) {
@@ -2136,7 +2165,8 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
         var range = textView.selectedRange
         if range.length == 0 {
             guard range.location < textView.textStorage.length else { return }
-            range = NSRange(location: range.location, length: 1)
+            // Never a part of an emoji.
+            range = (textView.textStorage.string as NSString).rangeOfComposedCharacterSequence(at: range.location)
         }
         if textView(textView, shouldChangeTextIn: range, replacementText: ""),
             let from = textView.position(from: textView.beginningOfDocument, offset: range.location),
@@ -2154,6 +2184,8 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
         guard let a = index(anchor.block), let h = index(head.block), blocks[a].gridCell == nil, blocks[h].gridCell == nil,
             let from = offset(anchor), let to = offset(head)
         else { return false }
+        // A touch commits what an input method has marked, before anything is selected.
+        if textView.markedTextRange != nil { textView.unmarkText() }
         if activeCellView() != nil { textView.becomeFirstResponder() }
         activeCell = nil
         unbindCell()

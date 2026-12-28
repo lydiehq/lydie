@@ -216,6 +216,10 @@ final class Conformance {
     private func perform(_ step: [String: Any]) {
         switch step["do"] as? String {
         case "type":
+            // An input method commits what it has marked before another key is typed.
+            let typed: UITextView = editor.activeCellView() ?? editor.textView
+            if typed.markedTextRange != nil { typed.unmarkText() }
+            editor.flush()
             for scalar in (step["text"] as? String ?? "").unicodeScalars {
                 let text = String(scalar)
                 if editor.activeCellView() != nil { editor.pressInCell(text) } else { editor.press(text) }
@@ -271,7 +275,15 @@ final class Conformance {
         // Asked first, as the keyboard does and a call of `replace` does not.
         let asked = NSRange(location: base + from.offset, length: to.offset - from.offset)
         let may = (view as? CellTextView).map { editor.cellShouldChange($0, asked, text) } ?? editor.textView(editor.textView, shouldChangeTextIn: asked, replacementText: text)
-        if may { view.replace(range, withText: text) }
+        let before = editor.lastUpdate?.rev
+        // Nothing is replaced: the emoji picker and dictation type it, at the caret.
+        if may, asked.length == 0 {
+            if view.selectedRange != asked { view.selectedRange = asked }
+            view.insertText(text)
+        } else if may { view.replace(range, withText: text) }
+        editor.flush()
+        // Where a rule has made something else of it, the caret is the engine's.
+        if editor.lastUpdate?.rev != before, editor.lastUpdate?.ruled != nil { return }
         let selection = step["selection"] as? [String: Any]
         if let anchor = point(selection?["anchor"]), let head = point(selection?["head"]), anchor.block == head.block {
             let wanted = NSRange(location: base + min(anchor.offset, head.offset), length: abs(head.offset - anchor.offset))
