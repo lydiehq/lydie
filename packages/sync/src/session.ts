@@ -310,6 +310,7 @@ export type Session = {
   // Sets the signed-in person's picture (a URL, or an SVG `data:` URL); null goes back to the
   // generated one. The server copies it to their memberships, so others see it too.
   setImage(image: string | null): Promise<SessionUser>;
+  // Callers at the same time share one request.
   workspaces(): Promise<WorkspaceSummary[]>;
   // gettingStarted: the server adds the Getting started page before it answers.
   createWorkspace(input: {
@@ -484,6 +485,10 @@ export function createSession(options: SessionOptions): Session {
     const now = state.get();
     return now.status !== "signed-out" && now.user.id === userId;
   };
+
+  // The workspace list on its way, shared by whoever asks meanwhile with the same token.
+  type Listing = { token: string | null; list: Promise<WorkspaceSummary[]> };
+  let listing: Listing | null = null;
 
   // A password sign-in waiting for its second factor.
   let challenge: { value: string; expiresAt: number } | null = null;
@@ -819,8 +824,21 @@ export function createSession(options: SessionOptions): Session {
       },
     },
 
-    async workspaces() {
-      return (await api.get<{ workspaces: WorkspaceSummary[] }>("/v1/workspaces")).workspaces;
+    workspaces() {
+      const asked = token();
+      if (listing?.token === asked) return listing.list;
+      const mine: Listing = {
+        token: asked,
+        // A stalled request would otherwise hold up every later caller.
+        list: api
+          .get<{ workspaces: WorkspaceSummary[] }>("/v1/workspaces", { timeoutMs: 30_000 })
+          .then((data) => data.workspaces)
+          .finally(() => {
+            if (listing === mine) listing = null;
+          }),
+      };
+      listing = mine;
+      return mine.list;
     },
     createWorkspace: (input) => api.post<WorkspaceSummary>("/v1/workspaces", input),
     async teamspaces(workspaceId) {

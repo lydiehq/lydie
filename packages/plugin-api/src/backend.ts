@@ -117,6 +117,9 @@ export type LiveQueries = {
   "doc.byId": { params: { ids: readonly string[] }; row: Document };
   // Each page and those above it, from the page up.
   "doc.paths": { params: { ids: readonly string[] }; row: PathEntry & { up: number } };
+  // The pages above a document, from the top down to its parent (trashed ones included), as far up
+  // as this device has them.
+  "doc.ancestors": { params: { id: string }; row: Pick<Document, "id" | "title"> };
   // Live documents, most recently changed first (default 20). Hosted: live edits by others reach
   // `updatedAt` only when the row itself changes.
   "doc.recent": { params: { workspaceId: string; limit?: number }; row: Document };

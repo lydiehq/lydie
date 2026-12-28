@@ -773,15 +773,16 @@ function DocEditor({
   }, [app, tabId]);
 
   const opensAsCollection = useRef(collection);
-  // Restore the scroll position (from the tab state bag) or jump to a heading from the route.
+  // Restore the scroll position (from the tab state bag), once there is a body to scroll.
+  const bodyLoading = collab === "loading";
   useLayoutEffect(() => {
     const el = scroller.current;
-    if (!el) return;
+    if (!el || bodyLoading) return;
     // A collection's views are not there yet: it would stop partway down the head.
     if (opensAsCollection.current) return;
     const scroll = readTabState("scroll");
     if (typeof scroll === "number") el.scrollTop = scroll;
-  }, [readTabState]);
+  }, [readTabState, bodyLoading]);
 
   const onCreate = (editor: Editor) => {
     editorRef.current = editor;
@@ -981,25 +982,10 @@ function DocEditor({
             slot="body"
             docId={id}
             fallback={
-              collab === "loading" ? (
-                // As in v1: the body this device has, read-only, until the collaborative document is
-                // loaded and takes its place (a few ms; a spinner there made every page jump).
+              // Nothing meanwhile, not `markdown`: collaborative edits do not update a hosted page's
+              // body row, so it can be out of date.
+              collab === "loading" ? null : (
                 <LydieEditor
-                  key="local"
-                  aria-label="Document content"
-                  content={content}
-                  editable={false}
-                  extensions={app.editor.extensions()}
-                  renderCodeBlockToolbar={(toolbar) => <CodeBlockToolbar {...toolbar} />}
-                  renderEmbed={({ target, onTargetChange }) => (
-                    <EmbedSlot target={target} sourceId={id} onTargetChange={onTargetChange} />
-                  )}
-                  fullWidth={fullWidth}
-                  className="grow"
-                />
-              ) : (
-                <LydieEditor
-                  key="live"
                   aria-label="Document content"
                   content={content}
                   collab={

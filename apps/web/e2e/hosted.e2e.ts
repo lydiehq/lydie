@@ -128,14 +128,17 @@ async function waitSynced(page: Page, timeout = 30_000) {
   );
 }
 
-// A second person (or device) signs in from a fresh browser and opens the workspace by name.
+// A second person (or device) signs in from a fresh browser, which opens one of the account's
+// workspaces by itself, and switches to the named one if that is another.
 async function signInAndOpen(page: Page, email: string, workspaceName: string) {
   await resetLimits();
   await page.getByRole("button", { name: /^Workspace:/ }).click();
   await page.getByRole("button", { name: "Sign in…" }).click();
   await signInDialog(page, email, "sign-in");
-  await page.getByRole("dialog", { name: /Sign in/ }).waitFor({ state: "detached" });
-  await page.getByRole("button", { name: /^Workspace:/ }).click();
+  await waitForHosted(page);
+  const menu = page.getByRole("button", { name: /^Workspace:/ });
+  if ((await menu.getAttribute("aria-label"))?.startsWith(`Workspace: ${workspaceName}`)) return;
+  await menu.click();
   await page
     .getByTestId("workspace-list")
     .getByRole("button")

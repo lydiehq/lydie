@@ -51,6 +51,7 @@ export function saidTo(
       createdBy: (row.created_by as string | null) ?? null,
     }),
     key: (row) => row.id,
+    tables: ["threads", "documents"],
   };
 }
 
@@ -91,7 +92,6 @@ export function assignedTo(workspaceId: string, userId: string): StoreQuery<Assi
       updatedBy: (row.updated_by as string | null) ?? null,
     }),
     key: (row) => `${row.documentId}:${row.propertyId}`,
-    // doc_props is written by triggers, which report no changes of their own.
     tables: ["documents", "databases", "database_properties"],
   };
 }

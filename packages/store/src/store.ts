@@ -328,23 +328,10 @@ export async function createStore(
   const run = async <T>(q: StoreQuery<T>) =>
     (await db.getAll<Record<string, unknown>>(q.sql, [...q.parameters])).map(q.map);
 
-  // The tables a statement reads depend on its SQL, not its parameters: resolved once per
-  // statement, so a live query for another document starts with one round trip, not two.
-  const resolved = new Map<string, Promise<string[]>>();
-  const tablesOf = (q: { sql: string; parameters: readonly unknown[] }) => {
-    let tables = resolved.get(q.sql);
-    if (!tables) {
-      tables = db.resolveTables(q.sql, [...q.parameters]);
-      resolved.set(q.sql, tables);
-      tables.catch(() => resolved.delete(q.sql));
-    }
-    return tables;
-  };
-
   const coalesceMs = (watchOptions?: WatchOptions) =>
     watchOptions?.throttleMs ?? options.watchThrottleMs ?? DEFAULT_COALESCE_MS;
 
-  // A live query: re-runs on changes to the tables it reads (coalesced, see coalesce.ts) and keeps
+  // A live query: re-runs on changes to its `tables` (coalesced, see coalesce.ts) and keeps
   // unchanged rows (same key, same content) as the same objects. With a guard, a change to only
   // its tables re-runs the query only if the guard's value moved (see changes.ts).
   const live = <T>(q: StoreQuery<T>, watchOptions?: WatchOptions): LiveQuery<T> => {
@@ -352,7 +339,6 @@ export async function createStore(
     let state: LiveState<T> = { data: [], isLoading: true, error: undefined };
     let previous = new Map<string, { row: T; content: string }>();
     let closed = false;
-    let offChange: (() => void) | null = null;
     // A change the guard does not answer for came in since the last run started.
     let unguarded = true;
     // The guard's value read just before the rows were; null when not read (it is not read
@@ -412,16 +398,8 @@ export async function createStore(
       }
       emit();
     }, coalesceMs(watchOptions));
-    void (async () => {
-      try {
-        const tables = [...(await tablesOf(q)), ...(q.tables ?? [])];
-        if (closed) return;
-        offChange = changes.watch(tables, onChange);
-      } catch {
-        // Unresolvable SQL: the first run reports the error.
-      }
-      rerun.changed();
-    })();
+    const offChange = changes.watch(q.tables, onChange);
+    rerun.changed();
     return {
       get state() {
         return state;
@@ -433,7 +411,7 @@ export async function createStore(
       async close() {
         closed = true;
         rerun.dispose();
-        offChange?.();
+        offChange();
         listeners.clear();
       },
     };

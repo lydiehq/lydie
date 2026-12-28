@@ -171,6 +171,7 @@ const storeQueries: StoreBacked = {
   "doc.byId": (p) => queries.documentsById(p.ids),
   "doc.paths": (p) => queries.paths(p.ids),
   "doc.get": (p) => queries.getDoc(p.id, { includeBody: p.includeBody ?? false }),
+  "doc.ancestors": (p) => queries.ancestors(p.id),
   "doc.recent": (p) =>
     queries.recent(p.workspaceId, p.limit === undefined ? {} : { limit: p.limit }),
   "doc.search": (p) =>

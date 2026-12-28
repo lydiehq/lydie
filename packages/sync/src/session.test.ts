@@ -320,6 +320,43 @@ describe("session", () => {
     await waitFor(() => !core.sessions.has(token));
   });
 
+  test("callers at the same time share one workspace list, but never a failed or another account's", async () => {
+    const core = createFakeCore();
+    const session = createSession({
+      baseUrl: "http://core.test",
+      secrets: memorySecrets(),
+      fetch: core.fetch,
+    });
+    const answers: Array<(outcome: Response | "network") => void> = [];
+    core.hook = ({ path }) =>
+      path === "/v1/workspaces" ? new Promise((resolve) => answers.push(resolve)) : undefined;
+    const listOf = (id: string) => Response.json({ workspaces: [{ id }] });
+
+    await session.signIn({ email: "ada@x.dev", password: "password1234" });
+    const failing = [session.workspaces(), session.workspaces()];
+    expect(answers).toHaveLength(1);
+    answers[0]!("network");
+    expect((await Promise.allSettled(failing)).map((r) => r.status)).toEqual([
+      "rejected",
+      "rejected",
+    ]);
+
+    const adas = session.workspaces();
+    expect(answers).toHaveLength(2);
+    await session.signOut();
+    await session.signIn({ email: "bob@x.dev", password: "password1234" });
+    const bobs = session.workspaces();
+    expect(answers).toHaveLength(3);
+    answers[1]!(listOf("adas"));
+    await adas;
+    // Ada's late answer does not end Bob's request.
+    const bobsToo = session.workspaces();
+    expect(answers).toHaveLength(3);
+    answers[2]!(listOf("bobs"));
+    expect((await bobs).map((w) => w.id)).toEqual(["bobs"]);
+    expect((await bobsToo).map((w) => w.id)).toEqual(["bobs"]);
+  });
+
   test("sign-out forgets the token", async () => {
     const core = createFakeCore();
     const secrets = memorySecrets();

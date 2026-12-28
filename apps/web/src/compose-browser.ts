@@ -626,11 +626,6 @@ async function composeHosted(options: {
   parts.needsReopen.subscribe((reopen) => {
     if (reopen) window.location.reload();
   });
-  // The name for next time (and the workspace switcher).
-  void session
-    .workspaces()
-    .then(rememberWorkspaceNames)
-    .catch(() => {});
   const user = { name: parts.user.name || parts.user.email, color: colourFor(parts.user.id) };
   const account = createAccount({
     session,

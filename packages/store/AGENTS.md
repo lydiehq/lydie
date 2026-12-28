@@ -59,7 +59,7 @@ type Store = {
   getDoc(id, { includeBody? }), listTree(ws, TreeOptions), search(ws, text, { limit? }), backlinks(id);
   query(q): Promise<T[]>;
   live(q, { throttleMs? }): LiveQuery<T>;  // { state: { data, isLoading, error }, subscribe, close }
-                                           // the tables a statement reads are resolved once per SQL string
+                                           // re-runs on changes to `q.tables`; nothing is resolved at runtime
   status: { get(): StoreStatus; subscribe(fn) };   // StoreStatus below
   fileIndex: { list, putMany, remove, removeMany };
   oplog: { list({ limit? }), remove(ids), isEmpty() };   // the upload queue (AppliedOperation, oldest first)
@@ -87,8 +87,9 @@ StoreStatus = { sync: "local-only" | "offline" | "connecting" | "syncing" | "syn
 
 queries.listTree(ws, { rootId?, includeDeleted?, expanded? }) | children(ws, parentId) (+ childCount) |
   firstChildren(ws, parentId, { limit, space? }) (one level or sidebar section, cut off: the phone's Home) |
-  documentsById(ids) | paths(ids) (each page and what is above it, for breadcrumbs) |
-  getDoc(id) | recent(ws, { limit? }) (live documents by updated_at, newest first; default 20) | backlinks(id) | blockBacklinks(id, blockId) | unresolvedLinks(ws) |
+  documentsById(ids) | paths(ids) (each page and what is above it, with its place and whether it is a collection) |
+  getDoc(id) | ancestors(id) ({ id, title } from the top down to the parent, at most 64, trashed ones
+  included; stops below a page this device lacks) | recent(ws, { limit? }) (live documents by updated_at, newest first; default 20) | backlinks(id) | blockBacklinks(id, blockId) | unresolvedLinks(ws) |
   pagesWithValue(ws, key, value) (live pages whose `key` is the value or holds it, rows of a collection
   owning `key` left out; read from `doc_props`; also the runtime port `docs.withPropertyValue`) |
   unlinkedMentions(ws, targetId, phrases) | search(ws, text) | attachments(ws, { documentId?, includeDeleted? }) |
@@ -99,7 +100,7 @@ queries.listTree(ws, { rootId?, includeDeleted?, expanded? }) | children(ws, par
   publicPages(ws) (pages with a live public link) | publicAccess(docId) (0/1: the nearest page
   whose link reaches it, through live, unrestricted pages; expiry checked when the query runs) |
   outgoingLinks(sourceId) (each target with `icon`, its `icon` property, or null)
-  : StoreQuery<T> { name, sql, parameters, map, key, tables?, guard?: Guard, content?(row) }
+  : StoreQuery<T> { name, sql, parameters, map, key, tables, guard?: Guard, content?(row) }
   // guard { sql, parameters, tables }: see "Live queries: guards"; content: what a row holds for
   // keeping identity (default its JSON; getDoc uses the body version, not the Markdown)
 ViewParams = { databaseId, viewId?, view?: { type?, config? }, window?: ViewWindow, rowId?, me?, today? }
@@ -184,7 +185,8 @@ and, partially, trashed rows by workspace (`unresolvedLinks`); `doc_parent_versi
 version)` and `doc_versions(id, version, body)`, change counters per parent and per document (row
 and body apart; a delete bumps too, so they only grow). Plus `lydie_meta` (schema_version,
 derived_version, derived_for). PowerSync reports no changes for tables that triggers write: a
-query that reads one names `documents` in `tables`.
+query that reads one names the tables it is derived from in `tables` (`documents`, and
+`document_bodies` for the search tables).
 
 ## Search
 
@@ -401,6 +403,11 @@ property links, each in document order, with `target` resolved to a live documen
 
 - Every live query of a store listens through one table listener (`changes.ts`), so a commit
   reaches them all in the same task.
+- `StoreQuery.tables` declares every table the query reads, by its schema name (`documents`, the
+  same in both modes: `changes.ts` maps PowerSync's internal names). SQL that varies with its
+  input computes `tables` from the same input. A missing table leaves the query stale without an
+  error: `query-tables.test.ts` checks each query in `queries` against the tables SQLite opens for
+  it (a query without a case does not compile). Add a case per SQL variant.
 - `StoreQuery.guard` is a scalar subquery over the change counters (`doc_versions`,
   `doc_parent_versions`) that moves whenever the query's rows may have. When only `guard.tables`
   changed, the live query reads its guard and re-runs only if the value moved; the guards of
@@ -410,7 +417,8 @@ property links, each in document order, with `target` resolved to a live documen
 - Guarded: `getDoc` (the document, and its body when included), `children` (the parent and each
   child, for childCount), `listTree` with `expanded` (the root and the expanded documents),
   `outgoingLinks` (the targets), `backlinks`/`blockBacklinks` (the sources), `myAccess`,
-  `databases` (the database documents). Typing in one note re-runs its `getDoc` and the queries
+  `databases` (the database documents), `ancestors` (the ids and titles themselves, not counters:
+  a move changes which documents are read). Typing in one note re-runs its `getDoc` and the queries
   that read every body (unlinked mentions, search), not every open tab and tree level
   (`live-guards.test.ts`; benchmark "updateBody + … live queries settle").
 - A query with a guard must not depend on documents outside it: say why in the guard's comment.

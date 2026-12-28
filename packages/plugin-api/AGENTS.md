@@ -93,7 +93,8 @@ type Backend = {
   //   save(doc), subscribe(event: steps | conflict | closed), close() }
   close();
 };
-LiveQueries: "doc.children" | "doc.tree" | "doc.get" | "doc.search" | "doc.backlinks" |
+LiveQueries: "doc.children" | "doc.tree" | "doc.get" | "doc.ancestors" ({ id } → { id, title }: the
+  pages above, from the top down to the parent, as far up as this device has them) | "doc.search" | "doc.backlinks" |
   "doc.blockBacklinks" | "doc.unresolvedLinks" | "doc.withValue" ({ workspaceId, key, value } → the
   pages `doc.deletePropertyValue` changes) | "doc.unlinkedMentions" | "trash.list" | "attachment.list" |
   "database.get" ({ id } → 0/1 DatabaseDefinition) | "database.list" ({ workspaceId } → DatabaseSummaryRow) |

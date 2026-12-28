@@ -67,6 +67,7 @@ createSession({ baseUrl, secrets, fetch?, version?, client?, checkTimeoutMs?, re
   //   signInWithToken(oneTimeToken, { verifier?, sameUserAs? }), signInWithApple(identity, { sameUserAs? }), signInMethods(),
   //   signOut(), deleteAccount({password?,code?,appleAuthorizationCode?}) /* rejects coded with the reason */, markExpired(), workspaces(), createWorkspace({name,id?,gettingStarted?}),
   //   teamspaces(workspaceId) }
+  // workspaces(): callers at the same time share one request (per token; nothing is kept after it).
 readProviderReturn(url) → { token } | { error } | null; withoutProviderReturn(url)   // ?login= / ?login_error=
 SessionState = signed-out | signed-in { user, token } | expired { user }
 WindowScope = { kind: "local", workspaceId | null } | { kind: "hosted", workspaceId }
