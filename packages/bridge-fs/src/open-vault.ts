@@ -8,6 +8,7 @@ import {
   createGettingStarted,
   createRuntime,
   createSnapshotVersions,
+  repairUniqueIds,
   uuid,
 } from "@lydie/runtime";
 import type { Blob, Exports, Handlers, Runtime, Versions } from "@lydie/runtime";
@@ -338,7 +339,7 @@ export async function openVaultWith(setup: VaultSetup): Promise<Vault> {
   let index: IndexReport | null = null;
   let gettingStartedId: string | null = null;
   let closing = false;
-  // The index, then version history and the Getting started page, which need it.
+  // The index, then version history, the repair of unique ids and the Getting started page, which need it.
   async function finishOpening(): Promise<IndexReport> {
     const done = await bridge.open({
       watch: setup.watch !== false,
@@ -357,6 +358,13 @@ export async function openVaultWith(setup: VaultSetup): Promise<Vault> {
       versionHistory = "snapshots";
     }
     emitHistory();
+    try {
+      // Here, not in the store: the files say the numbers, and only an operation reaches them.
+      await repairUniqueIds(runtime, config!.workspaceId);
+    } catch (error) {
+      report(error);
+    }
+    if (closing) return done;
     if (fresh && setup.gettingStarted) {
       const workspaceId = config!.workspaceId;
       const mode = setup.gettingStarted;

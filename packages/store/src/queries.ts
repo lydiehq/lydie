@@ -23,7 +23,7 @@ import type {
   WorkspaceMemberRow,
   WorkspaceRow,
 } from "@lydie/contract";
-import { asciiLower, queryTrigrams, SIMILAR_TITLE } from "@lydie/runtime";
+import { asciiLower, isShortSearch, queryTrigrams, SIMILAR_TITLE } from "@lydie/runtime";
 
 import {
   ATTACHMENT_COLUMNS,
@@ -452,14 +452,25 @@ const backlinkKey = (b: Backlink) =>
     b.sourceProperty ?? "",
   ].join("\u0000");
 
-export function backlinks(id: string): StoreQuery<Backlink> {
+// `limit` and `offset` count the pages that link here, not their links. By title.
+export function backlinks(
+  id: string,
+  { limit = -1, offset = 0 }: { limit?: number; offset?: number } = {},
+): StoreQuery<Backlink> {
   return {
     name: "backlinks",
+    // The links themselves are read of these pages only.
     sql: `SELECT ${BACKLINK_COLUMNS}
-          FROM links l JOIN documents s ON s.id = l.source_id
-          WHERE l.target_id = ? AND s.deleted_at IS NULL
+          FROM (
+            SELECT p.id, p.title, p.parent_id, p.workspace_id
+            FROM (SELECT DISTINCT source_id FROM links WHERE target_id = ?) x
+            CROSS JOIN doc_props p ON p.id = x.source_id
+            WHERE p.deleted_at IS NULL ORDER BY p.title, p.id LIMIT ? OFFSET ?
+          ) s CROSS JOIN links l ON l.target_id = ? AND l.source_id = s.id
           ORDER BY s.title, s.id, l.id`,
-    parameters: [id],
+    parameters: [id, limit, offset, id],
+    // doc_props is written by triggers, which report no changes of their own.
+    tables: ["documents"],
     map: toBacklink,
     key: backlinkKey,
     guard: linkedVersions("source_id", id),
@@ -588,6 +599,62 @@ export function unlinkedMentions(
   };
 }
 
+// Of the pages with a short word in their title, the ones made last that are looked at.
+const SHORT_TITLES = 1000;
+
+// A word of one or two letters is in most pages, and how often says nothing: titles come first, the one
+// that is the word before the others, then the page changed last; and only where those are too few,
+// the pages made last that have it in their text. None is ranked, and no similar title is looked for.
+function shortSearch(
+  workspaceId: string,
+  text: string,
+  match: string,
+  limit: number,
+): StoreQuery<SearchHit> {
+  const inWorkspace = `CROSS JOIN search_map m ON m.rowid = search_fts.rowid
+           CROSS JOIN doc_props d ON d.id = m.doc_id
+           WHERE search_fts MATCH ? AND d.workspace_id = ? AND d.deleted_at IS NULL`;
+  return {
+    name: "search",
+    sql: `WITH exact AS MATERIALIZED (
+            SELECT d.id, d.title, d.updated_at FROM doc_keys k JOIN doc_props d ON d.id = k.doc_id
+            WHERE k.workspace_id = ? AND k.key = ? AND d.deleted_at IS NULL LIMIT ?),
+          titles AS MATERIALIZED (
+            SELECT id, title, row_number() OVER (ORDER BY exact DESC, updated_at DESC, id DESC) AS n
+            FROM (
+              SELECT id, title, updated_at, 1 AS exact FROM exact
+              UNION ALL
+              SELECT * FROM (
+                SELECT d.id, d.title, d.updated_at, 0 FROM search_fts ${inWorkspace}
+                ORDER BY search_fts.rowid DESC LIMIT ${SHORT_TITLES})
+              WHERE id NOT IN (SELECT id FROM exact))
+            ORDER BY n LIMIT ?),
+          texts AS MATERIALIZED (
+            SELECT d.id, d.title, snippet(search_fts, -1, '<mark>', '</mark>', '…', 16) AS snippet,
+                   search_fts.rowid AS made
+            FROM search_fts ${inWorkspace} AND d.id NOT IN (SELECT id FROM titles)
+            ORDER BY search_fts.rowid DESC LIMIT ? - (SELECT count(*) FROM titles))
+          SELECT id, title, title AS snippet, (n - 1) / 1e6 - 2 AS score FROM titles
+          UNION ALL
+          SELECT id, title, snippet, (row_number() OVER (ORDER BY made DESC) - 1) / 1e6 - 1 FROM texts
+          ORDER BY score`,
+    parameters: [
+      workspaceId,
+      asciiLower(text.trim()),
+      limit,
+      `title : (${match})`,
+      workspaceId,
+      limit,
+      match,
+      workspaceId,
+      limit,
+    ],
+    map: toSearchHit,
+    key: (h) => h.id,
+    tables: ["documents", "document_bodies"],
+  };
+}
+
 export function search(
   workspaceId: string,
   text: string,
@@ -595,6 +662,8 @@ export function search(
 ): StoreQuery<SearchHit> {
   const match = toFtsQuery(text);
   const limit = options.limit ?? 20;
+  if (match && isShortSearch(text) && !splitUniqueId(text))
+    return shortSearch(workspaceId, text, match, limit);
   // A title equal to the query comes first. Looked up in doc_keys (lower(trim(title))): reading
   // each match's title in the score doubled the time of a common word.
   const fts = `SELECT d.id AS id, d.title AS title,
@@ -604,7 +673,7 @@ export function search(
                 ) THEN 1e6 ELSE 0 END AS score
          FROM search_fts
          JOIN search_map m ON m.rowid = search_fts.rowid
-         JOIN documents d ON d.id = m.doc_id
+         JOIN doc_props d ON d.id = m.doc_id
          WHERE search_fts MATCH ? AND d.workspace_id = ? AND d.deleted_at IS NULL`;
   const ftsParameters = [workspaceId, asciiLower(text.trim()), match, workspaceId];
   const id = splitUniqueId(text);
@@ -873,14 +942,16 @@ export function grants(documentId: string): StoreQuery<DocumentGrantRow> {
   };
 }
 
+// The level in a subquery: joined, SQLite reads every scope for each document.
+const ACCESS_COLUMNS = `d.id AS id, d.teamspace_id AS teamspace_id, d.private_owner_id AS private_owner_id,
+  d.restricted AS restricted, d.scope_id AS scope_id,
+  (SELECT a.level FROM access_scope_members a WHERE a.scope_id = d.scope_id LIMIT 1) AS level`;
+
 // Zero or one row: the document's space and the signed-in user's level in it (through its scope).
 export function myAccess(documentId: string): StoreQuery<DocumentAccess> {
   return {
     name: "myAccess",
-    sql: `SELECT d.id AS id, d.teamspace_id AS teamspace_id, d.private_owner_id AS private_owner_id,
-                 d.restricted AS restricted, d.scope_id AS scope_id, a.level AS level
-          FROM documents d LEFT JOIN access_scope_members a ON a.scope_id = d.scope_id
-          WHERE d.id = ? LIMIT 1`,
+    sql: `SELECT ${ACCESS_COLUMNS} FROM documents d WHERE d.id = ?`,
     parameters: [documentId],
     map: toDocumentAccess,
     key: (a) => a.documentId,
@@ -892,10 +963,7 @@ export function myAccess(documentId: string): StoreQuery<DocumentAccess> {
 export function accessOf(ids: readonly string[]): StoreQuery<DocumentAccess> {
   return {
     name: "accessOf",
-    sql: `SELECT d.id AS id, d.teamspace_id AS teamspace_id, d.private_owner_id AS private_owner_id,
-                 d.restricted AS restricted, d.scope_id AS scope_id, a.level AS level
-          FROM json_each(?) j CROSS JOIN documents d ON d.id = j.value
-          LEFT JOIN access_scope_members a ON a.scope_id = d.scope_id`,
+    sql: `SELECT ${ACCESS_COLUMNS} FROM json_each(?) j CROSS JOIN documents d ON d.id = j.value`,
     parameters: [JSON.stringify(ids)],
     map: toDocumentAccess,
     key: (a) => a.documentId,

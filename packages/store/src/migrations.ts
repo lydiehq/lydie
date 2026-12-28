@@ -5,6 +5,7 @@ import type { StoreMeta } from "./derived.ts";
 import { repairRelationLinks } from "./repair-links.ts";
 import { renumberDuplicates } from "./repair-unique-ids.ts";
 import type { StoreMode } from "./schema.ts";
+import { createUniqueNumbers } from "./unique-numbers.ts";
 
 // Versioned migrations for the local database. PowerSync owns the views over its JSON tables and
 // rebuilds them from the schema at every open, so adding or removing a column there needs no
@@ -202,6 +203,15 @@ export const MIGRATIONS: readonly Migration[] = [
       await repairRelationLinks(tx);
       await renumberDuplicates(tx);
     },
+  },
+  {
+    version: 15,
+    name: "the numbers of unique ids, in order",
+    up: (tx, ctx) =>
+      createUniqueNumbers(tx, {
+        documents: ctx.internal("documents"),
+        properties: ctx.internal("database_properties"),
+      }),
   },
 ];
 

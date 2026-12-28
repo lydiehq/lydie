@@ -59,7 +59,6 @@ import {
   documentColumns,
   FAVORITE_COLUMNS,
   HISTORY_COLUMNS,
-  keyPath,
   PROPERTY_COLUMNS,
   THREAD_COLUMNS,
   toActivity,
@@ -79,6 +78,7 @@ import {
   toWorkspace,
   VIEW_COLUMNS,
 } from "./rows.ts";
+import { nextUniqueNumber } from "./unique-numbers.ts";
 import { runViewQuery } from "./views.ts";
 
 // Writes go to PowerSync's views (never the internal tables) so the same statements work with sync
@@ -461,6 +461,8 @@ function linksRead(tx: LockContext): LinksRead {
     (await tx.getAll<Row>(q.sql, [...q.parameters])).map(q.map);
   return {
     backlinks: (targetId) => run(backlinks(targetId)),
+    backlinksPage: (targetId, { limit = -1, offset = 0 }) =>
+      run(backlinks(targetId, { limit, offset })),
     blockBacklinks: (targetId, blockId) => run(blockBacklinks(targetId, blockId)),
     async from(sourceId) {
       const rows = await tx.getAll<Row>(`SELECT ${LINK_COLUMNS} FROM links WHERE source_id = ?`, [
@@ -940,15 +942,7 @@ function databases(tx: LockContext): DatabasesRead & DatabasesWrite {
       );
     },
     updateView: (id, patch) => patchRow(tx, "database_views", VIEW_PATCH, id, patch),
-    async nextUniqueId(databaseId, key) {
-      const path = keyPath(key);
-      const row = await tx.getOptional<Row>(
-        `SELECT coalesce(max(props ->> ?), 0) + 1 AS n FROM doc_props
-         WHERE parent_id = ? AND json_type(props, ?) = 'integer'`,
-        [path, databaseId, path],
-      );
-      return Math.max(1, Number(row?.n ?? 1));
-    },
+    nextUniqueId: (databaseId, key) => nextUniqueNumber(tx, databaseId, key),
   };
 }
 

@@ -30,6 +30,12 @@ export const BUDGETS: readonly Budget[] = [
     of: "settledMs",
     why: "with everything that shows it, a change is seen as it is made",
   },
+  {
+    measures: /^type:/,
+    ms: 33,
+    of: "settledMs",
+    why: "two frames: it comes every second while someone types, and what they tap waits for it",
+  },
   { measures: /^query/, ms: 25, of: "ms", why: "a screen asks several" },
   { measures: /^sync:/, ms: 250, of: "settledMs", why: "nobody waits, but a tap in it does" },
 ];
@@ -38,20 +44,25 @@ export const BUDGETS: readonly Budget[] = [
 // here and stays gone.
 const EVERY_MATCH = "every page with the word is ranked before the first fifty are taken";
 const MANY_LINKS = "seven thousand pages link to this one, and all of them are read";
+const WHOLE_TEXT =
+  "each save goes over every character five times: hashing it, and finding the edit";
+// They do not depend on the workspace.
+const TYPING = {
+  "type: a save, page of 500 paragraphs": WHOLE_TEXT,
+  "type: a save, page of 5000 paragraphs": WHOLE_TEXT,
+};
 export const KNOWN: Readonly<Partial<Record<Size, Readonly<Record<string, string>>>>> = {
-  daily: {
-    "query, cold: backlinks": "every page that links to this one is read",
-  },
+  small: TYPING,
+  daily: TYPING,
   large: {
-    "query, cold: backlinks": MANY_LINKS,
-    "query, warm: backlinks": MANY_LINKS,
-    "search: first letter": EVERY_MATCH,
+    ...TYPING,
+    "query, cold: backlinks": "the titles of seven thousand pages are read for the first fifty",
+    "query, cold: backlinks, all": MANY_LINKS,
+    "query, warm: backlinks, all": MANY_LINKS,
     "search: a common word": EVERY_MATCH,
     "search: two words": EVERY_MATCH,
     "search: a word typed at speed, after its last letter": EVERY_MATCH,
     "search: a word nobody wrote": "every title is compared, for one that resembles it",
-    "operation: make a page of a collection":
-      "the next unique id is looked for in every row, and the open view reads them all again",
   },
 };
 

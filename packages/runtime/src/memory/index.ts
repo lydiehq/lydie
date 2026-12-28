@@ -33,7 +33,7 @@ import type {
   WorkspaceRecord,
 } from "../ports.ts";
 import { linkKey } from "../text.ts";
-import { queryTrigrams, SIMILAR_TITLE, titleSimilarity } from "../trigrams.ts";
+import { isShortSearch, queryTrigrams, SIMILAR_TITLE, titleSimilarity } from "../trigrams.ts";
 import { createSnapshotVersions } from "../versions.ts";
 import type { VersionRecord, VersionStore } from "../versions.ts";
 
@@ -616,10 +616,45 @@ export function createMemoryPorts(): MemoryPorts {
   };
 
   const textOf = (doc: Document) => state.bodies.get(doc.id)?.markdown ?? "";
+  function shortSearch(workspaceId: string, query: string, limit: number): SearchHit[] {
+    const terms = tokens(query);
+    const holds = (text: string) => {
+      const words = tokens(text);
+      return terms.every((term) => words.some((word) => word.startsWith(term)));
+    };
+    const live = [...state.docs.values()].filter(
+      (doc) => doc.workspaceId === workspaceId && !doc.deletedAt,
+    );
+    const isExact = (doc: Document) =>
+      asciiLower(trimSpaces(doc.title)) === asciiLower(query.trim());
+    const titles = live
+      .filter((doc) => isExact(doc) || holds(doc.title))
+      .sort(
+        (a, b) =>
+          Number(isExact(b)) - Number(isExact(a)) ||
+          binary(b.updatedAt, a.updatedAt) ||
+          binary(b.id, a.id),
+      );
+    const texts = live
+      .filter((doc) => !titles.includes(doc) && holds(`${doc.title} ${textOf(doc)}`))
+      .reverse();
+    return [
+      ...titles.map(({ id, title }, i) => ({ id, title, snippet: title, score: i / 1e6 - 2 })),
+      ...texts.map((doc, i) => ({
+        id: doc.id,
+        title: doc.title,
+        snippet: snippet(textOf(doc), terms),
+        score: i / 1e6 - 1,
+      })),
+    ].slice(0, limit);
+  }
+
   const search: Search = {
     async query({ workspaceId, query, limit }) {
       const terms = tokens(query);
       if (terms.length === 0) return [];
+      if (isShortSearch(query) && !splitUniqueId(query))
+        return shortSearch(workspaceId, query, limit);
       const hits: SearchHit[] = [];
       for (const doc of state.docs.values()) {
         if (doc.workspaceId !== workspaceId || doc.deletedAt) continue;

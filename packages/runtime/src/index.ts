@@ -49,6 +49,7 @@ export type { CreateGettingStartedOptions, GettingStartedOps } from "./getting-s
 export type { AddAttachmentInput } from "./attachments.ts";
 export { applyEdits, bodyVersion, extract, extractLinks, linkKey } from "./text.ts";
 export {
+  isShortSearch,
   queryTrigrams,
   SIMILAR_TITLE,
   titleSimilarity,

@@ -33,14 +33,14 @@ function Section({
   children,
 }: {
   title: string;
-  count?: number;
+  count?: number | string;
   children: ReactNode;
 }) {
   return (
     <section aria-label={title} className="flex flex-col gap-1 px-3 py-3">
       <h3 className={`px-1 ${sidebarSectionTitleClass}`}>
         {title}
-        {count !== undefined && count > 0 ? ` · ${count}` : ""}
+        {count ? ` · ${count}` : ""}
       </h3>
       {children}
     </section>
@@ -224,8 +224,11 @@ function PartBadge({ link, targetId }: { link: Backlink; targetId: string }) {
 }
 
 function Linked({ id, title }: { id: string; title: string }) {
-  const backlinks = useQuery("doc.backlinks", { id });
   const [shown, setShown] = useState(PAGE);
+  // One more than is shown says whether there are more. The shorter list stands until a longer one is there.
+  const wanted = useQuery("doc.backlinks", { id, limit: shown + 1 });
+  const before = useQuery("doc.backlinks", shown > PAGE ? { id, limit: shown - PAGE + 1 } : null);
+  const backlinks = wanted.isLoading && shown > PAGE ? before : wanted;
   // One row per linking document, however many links it has.
   const sources = new Map<string, { id: string; title: string; links: Backlink[] }>();
   for (const link of backlinks.data) {
@@ -235,7 +238,7 @@ function Linked({ id, title }: { id: string; title: string }) {
   }
   const rows = [...sources.values()];
   return (
-    <Section title="Linked mentions" count={rows.length}>
+    <Section title="Linked mentions" count={rows.length > shown ? `${shown}+` : rows.length}>
       {backlinks.error ? (
         <p className="px-1 text-xs text-red-600">Could not load backlinks.</p>
       ) : backlinks.isLoading && rows.length === 0 ? (
@@ -268,7 +271,7 @@ function Linked({ id, title }: { id: string; title: string }) {
       )}
       {rows.length > shown && (
         <Button size="xs" variant="ghost" onPress={() => setShown(shown + PAGE)}>
-          Show {Math.min(PAGE, rows.length - shown)} more
+          Show more
         </Button>
       )}
     </Section>

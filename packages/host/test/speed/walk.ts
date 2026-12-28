@@ -180,7 +180,8 @@ export function screenQueries(seeded: Seeded, size: { recent: string[] }): Store
     queries.teamspaceMemberships(WORKSPACE, ME),
     queries.threads(discussed),
     queries.outgoingLinks(notes[9]!),
-    queries.backlinks(hub),
+    queries.backlinks(hub, { limit: 51 }),
+    { ...queries.backlinks(hub), name: "backlinks, all" },
     saidTo(WORKSPACE, ME, { limit: 50 }),
     assignedTo(WORKSPACE, ME),
   ] as StoreQuery<unknown>[];
@@ -385,6 +386,8 @@ export async function walk(options: Options): Promise<void> {
         { type: "openView", view: views.table! },
         ({ body }) => body.kind === "table" && body.phase === "ready",
       );
+      // The view it was left in is read for a second more (`VIEW_LINGER_MS` of the store's live cache).
+      await pause(clock, 1_100);
       const row = rows[Math.floor(rows.length / 3) + sample]!;
       const page = screens.pageHead(row);
       await page.until(isRead);

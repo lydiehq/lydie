@@ -428,8 +428,19 @@ export const docSearch = defineQuery({
 export const docBacklinks = defineQuery({
   id: "doc.backlinks",
   summary: "List backlinks",
-  description: "Lists live documents that link to this document.",
-  input: z.object({ id: Uuid }),
+  description:
+    "Lists live documents that link to this document, by title. `limit` and `offset` count " +
+    "documents, not links: a page with fewer than `limit` is the last.",
+  input: z.object({
+    id: Uuid,
+    limit: z
+      .int()
+      .min(1)
+      .max(1000)
+      .optional()
+      .describe("At most so many linking documents. Default: all."),
+    offset: z.int().min(0).optional().describe("Linking documents to skip."),
+  }),
   output: z.object({ backlinks: z.array(Backlink) }),
   scopes: ["docs:read"],
   rest: { method: "GET", path: "/documents/{id}/backlinks" },

@@ -113,7 +113,8 @@ export type LiveQueries = {
   "doc.search": { params: { workspaceId: string; text: string; limit?: number }; row: SearchHit };
   // The pages doc.deletePropertyValue would change (outside collections that own the key).
   "doc.withValue": { params: { workspaceId: string; key: string; value: string }; row: Document };
-  "doc.backlinks": { params: { id: string }; row: Backlink };
+  // `limit`: of the pages that link there, by title. Default: all.
+  "doc.backlinks": { params: { id: string; limit?: number }; row: Backlink };
   // The links in one document as written, each with the live document it resolves to (or null).
   "doc.links": { params: { id: string }; row: OutgoingLink };
   "doc.blockBacklinks": { params: { id: string; blockId: string }; row: Backlink };

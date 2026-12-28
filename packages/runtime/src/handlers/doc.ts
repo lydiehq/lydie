@@ -844,7 +844,17 @@ export const docHandlers: Handlers<Operations> = {
 
   async "doc.backlinks"(ctx, input) {
     await requireDoc(ctx.tx, input.id);
-    return { backlinks: await ctx.tx.links.backlinks(input.id) };
+    const { limit, offset } = input;
+    const { links } = ctx.tx;
+    if (limit === undefined && offset === undefined)
+      return { backlinks: await links.backlinks(input.id) };
+    if (links.backlinksPage)
+      return { backlinks: await links.backlinksPage(input.id, { limit, offset }) };
+    const all = await links.backlinks(input.id);
+    const from = offset ?? 0;
+    const sources = [...new Set(all.map((link) => link.source.id))];
+    const wanted = new Set(sources.slice(from, limit === undefined ? undefined : from + limit));
+    return { backlinks: all.filter((link) => wanted.has(link.source.id)) };
   },
 
   async "doc.outgoingLinks"(ctx, input) {

@@ -2,7 +2,9 @@
 //
 //   bun run speed [--size small|daily|large] [--only operation] [--samples 5] [--jit] [--check] [--plans]
 //     [--show 'set a value'] [--json <file>]
-import { writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { parseArgs } from "node:util";
 
 import { emptyQueues, openInProcessStore, readersBehind } from "../../../store/test/native.ts";
@@ -11,6 +13,7 @@ import { bunClock, isInterpreted } from "./machine.ts";
 import { createResults, median } from "./measure.ts";
 import { plansOf } from "./plans.ts";
 import { syncFrom } from "./server.ts";
+import { measureTyping } from "./typing.ts";
 import { screenQueries, walk } from "./walk.ts";
 import type { Seen } from "./walk.ts";
 import { KEEP_ALL, SIZES, workspaceOf } from "./workspace.ts";
@@ -49,6 +52,7 @@ if (interpreted === values.jit)
   );
 
 const { copy, seeded, dispose } = await workspaceOf(size);
+const empty = mkdtempSync(join(tmpdir(), "lydie-speed-"));
 const results = createResults();
 const seen: Seen = new Map();
 try {
@@ -71,6 +75,14 @@ try {
     samples: Number(values.samples),
     only: values.only,
     show: values.show,
+  });
+  let stores = 0;
+  await measureTyping({
+    clock: bunClock(),
+    open: (mode, heard) =>
+      openInProcessStore(join(empty, `${++stores}.sqlite`), { mode, ...KEEP_ALL, heard }),
+    results,
+    only: values.only,
   });
   const summary = results.summary();
   const pace = median(Object.values(summary).map((result) => result.pace));
@@ -110,5 +122,6 @@ try {
   }
 } finally {
   dispose();
+  rmSync(empty, { recursive: true, force: true });
 }
 process.exit();

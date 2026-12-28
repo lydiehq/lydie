@@ -134,9 +134,13 @@ export type BodiesWrite = {
   ): Promise<void>;
 };
 
+export type BacklinksPage = { limit?: number | undefined; offset?: number | undefined };
+
 export type LinksRead = {
   // Links from live documents to `targetId`.
   backlinks(targetId: string): Promise<Backlink[]>;
+  // Of `limit` of the documents that link there, after the first `offset`, by title.
+  backlinksPage?(targetId: string, page: BacklinksPage): Promise<Backlink[]>;
   // Links from live documents to one block of `targetId`.
   blockBacklinks?(targetId: string, blockId: string): Promise<Backlink[]>;
   // Outgoing links of a document.

@@ -27,6 +27,8 @@ Licence: AGPL-3.0-only.
   `test/setup.ts` (preloaded via `bunfig.toml`). Do not use `expect(promise).rejects` with database
   promises: Bun's matcher waits without running macrotasks, and PowerSync settles them from a worker
   thread, so it hangs. Use `rejection(promise)` from `test-utils.ts`.
+- `test/native.ts`: the store over SQLite in this process, as the iPhone app sets it up. The speed checks of
+  `@lydie/host` (`bun run speed`) run on it.
 - Benchmarks: `bun --filter=@lydie/store run bench` (`client/scripts/bench/store.bench.ts`, budgets
   enforced; not in the default run). Keep them green when changing queries.
 
@@ -136,8 +138,11 @@ created_at, updated_at)` (public links without token or password; migration 11 i
   for it) — hosted only (the core's client schema); empty in local mode.
 - `documents(id, workspace_id, parent_id, title, sort_key, properties JSON, created_at, updated_at,
 deleted_at, created_by, updated_by, teamspace_id, private_owner_id, restricted, scope_id)` — indexes
-  (workspace_id, parent_id, sort_key), (parent_id). No deleted_at index on purpose (SQLite would prefer
-  it over the tree index). The last four columns are hosted only.
+  (workspace_id, parent_id, sort_key, deleted_at, teamspace_id, private_owner_id), (parent_id, deleted_at):
+  a level is filtered, and children are counted, without reading a row's JSON. No index starts with
+  deleted_at (SQLite would prefer it over the tree index). The last four columns are hosted only.
+  Declared indexes need no migration: PowerSync compares them with the file's at every open, of a local
+  workspace too (`schema-indexes.test.ts`).
 - `databases(id = document id, workspace_id, config JSON, created_at, updated_at, deleted_at,
 created_by, updated_by)`, `database_properties(id, workspace_id, database_id, name, type, key, config
 JSON, sort_key, …authorship, deleted_at)`, `database_views(id, workspace_id, database_id, name, type,
@@ -184,7 +189,8 @@ query that reads one names `documents` in `tables`.
 ## Search
 
 `queries.search` (and the `Search` port): FTS5 over title and body, every word as a prefix, bm25
-with titles weighted 10. A title equal to the query (ASCII case, spaces trimmed; looked up in
+with titles weighted 10 (not for a search of one or two letters, see `shortSearch`: titles first, the page
+changed last before the others, then pages with it in their text; nothing ranked, no similar titles). A title equal to the query (ASCII case, spaces trimmed; looked up in
 `doc_keys`) scores 1e6 lower, so it comes first. When nothing matches, titles sharing at least
 `SIMILAR_TITLE` (0.5) of the query's trigrams come back instead (`@lydie/runtime` `trigrams`,
 pg_trgm-style), scored `1 - share`, with the title as the snippet. `doc_props.gram_text` holds the
@@ -267,6 +273,10 @@ Version 14 changes data, in a local workspace only: it makes the links of relati
 (`repair-links.ts`), and gives rows that share a unique id their own (`repair-unique-ids.ts`), unless a
 folder holds the pages: there `repairUniqueIds` of @lydie/runtime does it, so that the files follow. A cloud
 workspace is the server's to repair.
+
+Version 15 makes `unique_keys` and `unique_numbers` (`unique-numbers.ts`): the numbers rows have under each
+unique id property, kept by triggers on PowerSync's own tables, so whatever writes a row (operations, undo,
+sync, repairs) is counted. They are made from the rows, after 14 has repaired those.
 
 Rules for migration authors (`src/migrations.ts`):
 
