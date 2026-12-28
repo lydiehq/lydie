@@ -21,8 +21,6 @@ const NOT_FROM_CONTENT: Record<string, string> = {
     "reads a cover's computed gradient for the tab; an image cover is an <img> and gives none",
   "plugins/databases/src/CoverObject.tsx": "draws the URL Card.tsx got from useImageUrl",
   "plugins/changelog/src/ChangelogView.tsx": "the app's own bundled pictures",
-  "apps/mobile/src/components/PageCover.tsx":
-    "gradients of its own table; an image cover shows only in the notes on the phone, which have no proxy",
   "apps/web/src/OAuthConsentPage.tsx": "the logo URL comes proxied from the server",
 };
 
@@ -34,8 +32,6 @@ const SOURCES = [
   "plugins",
   "apps/web/src",
   "apps/desktop/src",
-  "apps/mobile/src",
-  "apps/mobile/editor-web/src",
 ];
 
 function drawingFiles(): string[] {

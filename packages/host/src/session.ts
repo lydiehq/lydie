@@ -1,6 +1,5 @@
-// The account on this phone, free of React Native: what `createSession` needs from it, and signing
-// in with Google or Apple. session-native.ts gives it the keychain, the network, the system's browser
-// and Apple's sheet.
+// The account on this phone: what `createSession` needs from it, and signing in with Google or Apple.
+// The app gives it the keychain, the network, the system's browser and Apple's sheet.
 import { CLIENT_OUTDATED, LYDIE_VERSION } from "@lydie/contract";
 import {
   acceptProviderReturn,
@@ -55,7 +54,7 @@ export function isLocalAddress(address: string): boolean {
   );
 }
 
-// What expo-secure-store offers.
+// The system's keychain.
 export type NativeSecrets = {
   getItemAsync(key: string): Promise<string | null>;
   setItemAsync(key: string, value: string): Promise<void>;
@@ -177,7 +176,7 @@ export function isSignInLink(link: string): boolean {
   }
 }
 
-// expo-web-browser's `openAuthSessionAsync`.
+// The system's browser session: opens `url`, answers with the address that began with `returnTo`.
 export type OpenAuthSession = (
   url: string,
   returnTo: string,
@@ -247,7 +246,7 @@ export async function signInWithGoogle(
   }
 }
 
-// What expo-apple-authentication's `signInAsync` answers.
+// What Apple's sheet answers.
 export type AppleCredential = {
   identityToken: string | null;
   authorizationCode: string | null;

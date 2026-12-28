@@ -1,7 +1,6 @@
 import UIKit
 
-// The formatting bar of Lydie's phone app (apps/mobile/src/editor/EditorToolbar.tsx) above the
-// keyboard, with a quote and a code block besides, so the proof can be judged by hand.
+// A formatting bar above the keyboard, with a quote and a code block besides, so the proof can be judged by hand.
 final class FormatBar: UIInputView {
     struct Item {
         let command: String
@@ -16,7 +15,7 @@ final class FormatBar: UIInputView {
         Item(command: name, label: label, symbol: symbol, active: { $0.marks.contains(name) })
     }
 
-    // The innermost list or quote the caret is in, else the block, as the phone app's toolbar has it.
+    // The innermost list or quote the caret is in, else the block.
     private static func block(_ state: FormatState) -> String {
         if let wrapper = state.containers.last(where: { ["taskList", "orderedList", "bulletList", "blockquote"].contains($0) }) {
             return wrapper

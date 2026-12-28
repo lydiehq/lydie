@@ -9,7 +9,6 @@
     ".": "./src/index.ts",
     "./node": "./src/node.ts",
     "./web": "./src/web.ts",
-    "./react-native": "./src/react-native.ts",
     "./vite": "./src/vite.ts"
   },
   "scripts": {
@@ -23,11 +22,9 @@
     "@journeyapps/wa-sqlite": "2.0.11",
     "@lydie/contract": "workspace:*",
     "@lydie/runtime": "workspace:*",
-    "@op-engineering/op-sqlite": "18.2.5",
     "@powersync/common": "2.5.1",
     "@powersync/node": "1.4.1",
     "@powersync/react": "2.3.1",
-    "@powersync/react-native": "2.4.4",
     "@powersync/web": "2.7.2",
     "better-sqlite3": "13.2.0"
   },

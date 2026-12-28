@@ -1,5 +1,5 @@
 // Keeps the words of the hosted pages this phone has searchable without a connection: a page's text is
-// indexed as its copy is stored, whether it was opened or fetched ahead. Free of React Native.
+// indexed as its copy is stored, whether it was opened or fetched ahead.
 import { cutText } from "@lydie/contract";
 import type { PageTexts, Store } from "@lydie/store";
 

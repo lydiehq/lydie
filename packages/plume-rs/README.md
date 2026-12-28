@@ -100,7 +100,7 @@ page as Yjs has it, and beside what the person does there is someone with the we
 (`harness/peer.ts`, on `@tiptap/y-tiptap`), whose updates come late, twice and out of order, now and then with
 content the definition has no place for. Both engines have the same client id and clock, and every answer, with
 its updates and presence, the document and the encoded page must be the same after every step. The planted
-bugs are in `harness/mutants-shared.ts`. `harness/relay.test.ts` puts this host behind the phone app's relay.
+bugs are in `harness/mutants-shared.ts`. `harness/relay.test.ts` puts this host behind the relay (`packages/sync/src/pages`).
 
 ### Rooms
 

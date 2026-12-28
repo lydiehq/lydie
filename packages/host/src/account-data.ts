@@ -1,5 +1,5 @@
 // Deleting the account from the phone: what confirms it, the server's answer, and what goes from
-// here. Free of React Native.
+// here.
 import { createSignedOutUsers, isApiError } from "@lydie/sync";
 import type { KeyValueStorage, Session } from "@lydie/sync";
 

@@ -1,5 +1,5 @@
 // Notifications of this phone: whether the server can send them, the permission, and the address Apple
-// gives the app on this phone. Free of React Native.
+// gives the app on this phone.
 import { createObservable, isApiError } from "@lydie/sync";
 import type { KeyValueStorage, Observable, Session } from "@lydie/sync";
 

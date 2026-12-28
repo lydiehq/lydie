@@ -2,7 +2,7 @@
 
 `Sources/PlumeKit` is Plume's iOS adapter: one `UITextView` on TextKit 2 holding the whole
 document, blocks separated by `"\n"`, and the engine bundle in a JavaScriptCore context on the
-main thread. Lydie's phone app wraps it in an Expo module (`apps/mobile/modules/plume`).
+main thread. Lydie's iOS app (`apps/ios`) uses it as a Swift package.
 `Sources/Proof` is a small app around it, built without an Xcode project.
 
 ```sh
@@ -134,8 +134,7 @@ mode and text size: `xcrun simctl ui <udid> appearance dark`, `... content_size 
   while the pasteboard still holds that copy (its change count), then HTML, then plain text.
   Images on the pasteboard (`public.png`, ...) are not pasted.
 - **In an app, ask for results rather than events while a view leaves.** Events from a native view
-  that is being removed never reach React Native, so the Expo wrapper's `flush` returns the
-  changes instead.
+  that is being removed may reach nobody, so `flush` returns the changes instead.
 
 - **The engine never ends the app.** A call that throws answers an update that changes nothing,
   and the message goes to `PlumeEditor.onError`. The next intent finds out whether the engine is

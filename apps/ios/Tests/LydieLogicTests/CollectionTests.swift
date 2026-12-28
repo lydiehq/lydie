@@ -1,5 +1,4 @@
-// apps/mobile/src/core/collection-layout.test.ts, collection-table.test.ts and collection-chart.test.ts. Each test
-// has the name of the one it is.
+// The names are those of the TypeScript tests these come from (Sources/LydieLogic/PARITY.md).
 import LydieLogic
 import XCTest
 

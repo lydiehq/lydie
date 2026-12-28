@@ -1,7 +1,6 @@
 # AGENTS.md - apps/ios
 
-The iPhone and iPad app: SwiftUI over the shared TypeScript core, which runs in JavaScriptCore. It replaces
-`apps/mobile`, which stays as the reference until Home and the page work here. Licence: AGPL-3.0-only.
+The iPhone and iPad app: SwiftUI over the shared TypeScript core, which runs in JavaScriptCore. Licence: AGPL-3.0-only.
 Building, testing and shipping: `README.md`.
 
 ## Layout

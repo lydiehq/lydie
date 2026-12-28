@@ -51,6 +51,38 @@ export ASC_KEY_ID=… ASC_ISSUER_ID=… ASC_KEY_PATH=~/…/AuthKey_….p8
 ./ship.sh upload
 ```
 
+The app in App Store Connect has the Apple ID `6852058097`, the team is `73GQN42S3K`. The React Native app was built
+on EAS (project `53b472e6-3a26-48a2-90d5-35acc233c44a`, owner `larssalling`), which keeps the distribution certificate
+and profiles it made. Nothing here uses them.
+
+## Sign in with Apple, once
+
+In the developer portal, by an admin of the team:
+
+1. Identifiers, `co.lydie.app`: turn on "Sign in with Apple" as a primary App ID; the same for `co.lydie.app.dev`,
+   grouped with it, if the development build should have it. Profiles made before must be made again.
+2. Keys: a new key with "Sign in with Apple" for `co.lydie.app`. The server needs the `.p8` file (one download only),
+   the key's id and the team id, to exchange authorization codes and to revoke Apple's grant when an account is
+   deleted. The app needs none of them; never put them here.
+3. The server accepts identity tokens whose audience is the bundle identifier, `co.lydie.app.dev` only on a
+   development server. A Services ID is only for signing in with Apple on the web.
+4. Services, Sign in with Apple for Email Communication: register the domain Lydie sends from, or mail to people who
+   hid their address does not arrive.
+
+Then on a device: a first sign-in (Apple gives the name and address that once), a second, closing the sheet, an address
+that already has a Google account, deleting the account, and that Lydie is gone from Settings, Apple Account, Sign in
+with Apple. To get the name again, remove Lydie there first.
+
+## Before the App Store
+
+- `LYDIE_UPDATE_URL` in `project.yml`: the public TestFlight link, later the App Store page.
+- `MARKETING_VERSION` goes up with a release: the app names itself to the server by it (`mobile/<version>`), which can
+  then refuse a build that is too old.
+- The server must refuse a Google sign-in's token whose start had a PKCE challenge without its verifier.
+- By hand on a phone, both hosted and not, offline and signed out: share a Safari page, selected text, a HEIC photo, a
+  screenshot from its editor, a PDF from Files and several photos; "New note" and "Search" on the icon with the app
+  closed and open; both widgets in light, dark and tinted, the Lock Screen button, and a page opened from each.
+
 ## Dependencies
 
 - PowerSync's SQLite extension 0.5.4, a Swift package with a checksum: 0.8 MB in the app.

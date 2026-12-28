@@ -1,5 +1,5 @@
 // The workspace the screens are on, and moving to another: the notes on this phone or a hosted
-// workspace, never two at once. Free of React Native.
+// workspace, never two at once.
 import type { Opened, Operations } from "@lydie/contract";
 import type { Runtime } from "@lydie/runtime";
 import type { LiveCache, Store } from "@lydie/store";

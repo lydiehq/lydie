@@ -1,6 +1,5 @@
 // Fetches the text of hosted pages before they are opened. Sync brings only a page's title and
 // properties; its text comes the first time the page is opened on a phone, unless it was fetched here.
-// Free of React Native.
 import type { Collab, CollabDocument } from "../collab/collab.ts";
 
 // How long a page stays open after a finger was put on its row, and after it was fetched.

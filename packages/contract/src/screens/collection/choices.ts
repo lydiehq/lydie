@@ -28,7 +28,7 @@ export type Layouts = {
 const viewLayout = (databaseId: string) => `collection-view:${databaseId}`;
 const changesLayout = (databaseId: string) => `collection-view-changes:${databaseId}`;
 
-// What the phone app kept before other apps had these.
+// What an app on a phone kept before other apps had these.
 async function loadKept({ layouts }: Layouts, id: string): Promise<unknown> {
   const kept = await layouts.load(id);
   if (kept !== null && kept !== undefined) return kept;

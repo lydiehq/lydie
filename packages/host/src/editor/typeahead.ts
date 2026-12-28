@@ -1,7 +1,6 @@
-// What the native editor offers while `[[query` or `/query` is being typed, free of React Native.
+// What the native editor offers while `[[query` or `/query` is being typed.
 // The `/` list is the web editor's (`defaultSlashItems` in @lydie/editor, which is DOM code and
-// not for this app), as engine commands; columns stack on a phone and are left out, as the
-// WebView's list leaves them out.
+// not for this app), as engine commands; columns stack on a phone and are left out.
 
 export type Typeahead = { trigger: "[[" | "/"; query: string };
 

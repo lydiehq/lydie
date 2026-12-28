@@ -1,5 +1,5 @@
 // The text of a hosted page on this phone: its shared document, kept in the synced database and
-// connected to the server, and the native view that edits it. Free of React Native.
+// connected to the server, and the native view that edits it.
 import { queries } from "@lydie/store";
 import type { Store } from "@lydie/store";
 import * as Y from "yjs";

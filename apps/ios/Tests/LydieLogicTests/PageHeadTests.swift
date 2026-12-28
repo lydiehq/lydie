@@ -1,4 +1,4 @@
-// apps/mobile/src/core/page-cover.test.ts and page-icon.test.ts. Each test has the name of the one it is.
+// The names are those of the TypeScript tests these come from (Sources/LydieLogic/PARITY.md).
 import LydieLogic
 import XCTest
 
@@ -9,7 +9,7 @@ final class PageHeadTests: XCTestCase {
         XCTAssertEqual(read("blue"), .color(0x2b7fffff))
         XCTAssertEqual(read("#e8d5c4"), .color(0xe8d5c4ff))
         XCTAssertEqual(read("gradient:dusk"), .gradient("dusk"))
-        // Swift only: React Native reads the short form itself.
+        // Swift only.
         XCTAssertEqual(read("#abc"), .color(0xaabbccff))
         XCTAssertNil(read("gradient:later"))
         XCTAssertNil(read("constructor"))

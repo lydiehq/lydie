@@ -1,4 +1,4 @@
-// Without imports: the phone app's build reads these tables by path.
+// Without imports: scripts/design reads these tables by path.
 
 // The colours a cover can be instead of an image, by the name kept in the file (`cover: blue`), in
 // the order pickers show them: strong ones, then soft ones. They look the same in both themes:

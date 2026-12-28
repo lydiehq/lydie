@@ -11,9 +11,6 @@ export async function designFiles(): Promise<Record<string, Uint8Array<ArrayBuff
   const json = (value: unknown) => new TextEncoder().encode(`${JSON.stringify(value, null, 2)}\n`);
   const [{ font, glyphs }, covers] = await Promise.all([buildPageIcons(), buildPageCovers()]);
   return {
-    "apps/mobile/assets/page-icons.otf": font,
-    "apps/mobile/src/core/page-icon-glyphs.json": json(glyphs),
-    "apps/mobile/src/core/page-cover-fills.json": json(covers),
     "apps/ios/Resources/page-icons.otf": font,
     "apps/ios/design/page-icon-glyphs.json": json(glyphs),
     "apps/ios/design/page-cover-fills.json": json(covers),

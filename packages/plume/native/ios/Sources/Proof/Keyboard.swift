@@ -75,7 +75,7 @@ final class KeyboardViewController: UIViewController {
 
     private var presses = 0
 
-    // The head as React Native puts it: beside the text view, moved up as the text scrolls.
+    // The head as an app puts it: beside the text view, moved up as the text scrolls.
     private func addHead(over text: UITextView, of editor: PlumeEditor) {
         let area = UIView(frame: text.frame)
         area.clipsToBounds = true

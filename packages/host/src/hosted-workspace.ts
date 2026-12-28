@@ -1,5 +1,5 @@
 // A hosted workspace on this phone: the signed-in person's synced database beside the local one,
-// which it never touches. Free of React Native, so the tests run it on the Node driver.
+// which it never touches.
 import { LYDIE_VERSION, LydieError } from "@lydie/contract";
 import type { Operations, SearchHit } from "@lydie/contract";
 import { coreHandlers, createRuntime } from "@lydie/runtime";

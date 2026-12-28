@@ -1,5 +1,4 @@
-// The private workspace on this device, over an opened store. Free of React Native, so the tests
-// run it on the Node driver.
+// The private workspace on this device, over an opened store.
 import { operations } from "@lydie/contract";
 import type { Operations } from "@lydie/contract";
 import {

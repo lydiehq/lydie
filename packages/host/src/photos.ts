@@ -1,4 +1,4 @@
-// Putting photos into a page, free of React Native.
+// Putting photos into a page.
 import type { HostedPhotos } from "./hosted-photos.ts";
 import type { LocalImages, NewImage, PhotoStore } from "./local-images.ts";
 

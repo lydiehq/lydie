@@ -78,7 +78,7 @@ describe("React Compiler", () => {
 
   test("finds the packages, and a component that it skips", async () => {
     expect([...sources().keys()]).toEqual(
-      expect.arrayContaining(["apps/web", "apps/mobile", "packages/ui", "plugins/databases"]),
+      expect.arrayContaining(["apps/web", "packages/ui", "plugins/databases"]),
     );
   });
 });

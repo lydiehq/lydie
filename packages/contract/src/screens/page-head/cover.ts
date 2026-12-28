@@ -2,7 +2,7 @@
 // @lydie/plugin-api). How a named one looks is each app's.
 import type { PageHeadState } from "./contract.ts";
 
-// Held to the web's own by `page-cover.test.ts` in apps/mobile.
+// Held to the web's own by `scripts/design/design.test.ts`.
 export const COVER_COLORS: readonly string[] =
   "gray brown red orange yellow green teal blue indigo purple pink black sand blush mint sky lavender".split(
     " ",

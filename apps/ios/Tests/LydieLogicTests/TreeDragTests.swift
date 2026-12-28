@@ -1,4 +1,4 @@
-// apps/mobile/src/core/tree-drag.test.ts and home.test.ts. Each test has the name of the one it is.
+// The names are those of the TypeScript tests these come from (Sources/LydieLogic/PARITY.md).
 import LydieLogic
 import XCTest
 

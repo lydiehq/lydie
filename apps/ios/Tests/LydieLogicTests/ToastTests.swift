@@ -1,4 +1,4 @@
-// apps/mobile/src/core/toast.test.ts, and the toast's part of swipe.test.ts. Each test has the name of the one it is.
+// The names are those of the TypeScript tests these come from (Sources/LydieLogic/PARITY.md).
 import LydieLogic
 import XCTest
 

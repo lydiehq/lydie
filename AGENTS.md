@@ -1,7 +1,7 @@
 # AGENTS.md - Lydie client (public repo)
 
 The open-source Lydie client: a writing app that works on a folder of Markdown files (local mode) or
-against a hosted workspace. Web and Electron from one React app, and a phone app on the same core.
+against a hosted workspace. Web and Electron from one React app, and an iOS app (SwiftUI) on the same core.
 Licence: AGPL-3.0; the packages marked MIT below are MIT.
 
 ## Packages
@@ -33,7 +33,7 @@ Licence: AGPL-3.0; the packages marked MIT below are MIT.
 | `plugins/*`                      | Built-in features.                                                                                         | `@lydie/plugin-api` only                                                   |
 | `apps/web`, `apps/desktop`       | Thin shells implementing `@lydie/platform`.                                                                | every package above except cli (mcp-local: desktop only), plus `plugins/*` |
 | `apps/clipper`                   | Web clipper browser extension: saves a page to an inbox (`inbox.capture`), cloud or folder.                | contract, markdown, editor, ui                                             |
-| `apps/mobile`                    | The phone app: native screens (Expo, React Native) over the shared core; the editor in a WebView.          | contract, runtime, store, markdown, sync, sdk, platform, editor, plume*    |
+| `apps/ios`                       | The iPhone and iPad app: SwiftUI over the shared core in JavaScriptCore, and PlumeKit for the text.        | contract, runtime, store, markdown, sync, host, plume*                     |
 
 The "May depend on" column is enforced by `scripts/check-boundaries.ts` (`bun run check:boundaries`),
 which is authoritative: change the table there first, then here.
@@ -99,9 +99,9 @@ version used locally (`BUN_VERSION`; bump it with Bun). No secrets.
   push to `main` would be marked failed for want of one. Suites that cannot run on an OS skip themselves there with `describe.skipIf` and an
   entry in `scripts/checks/ledger.ts` (`swipe.e2e.ts`: macOS only).
 
-`.github/workflows/engines.yml` runs beside it, for the phone app and its engines: `rust` (the port with its
+`.github/workflows/engines.yml` runs beside it, for the iOS app and the engines: `rust` (the port with its
 library built and required), `planted-bugs` (the slow gate), `recordings-browser` (Chromium and WebKit; also the web app's own editor, `packages/editor/e2e`),
-`conformance` (the core on both stores, the screens, `scripts/`), `phone`, `corpus`, and `swift` (macOS, pull
+`conformance` (the core on both stores, the screens, `scripts/`), `comments`, `corpus`, and `swift` (macOS, pull
 requests only, not a required check). `nightly.yml` fuzzes for an hour with a new seed, mutates the Rust ports
 and tries the libraries' newer releases. A failure's log has its seed and its artifact the smallest case.
 

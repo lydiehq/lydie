@@ -41,7 +41,7 @@ const DRAWN = new Set([
   "rawInline",
 ]);
 
-// Parsing a long page costs hundreds of milliseconds on Hermes. Deciding whether the view draws a
+// Parsing a long page costs hundreds of milliseconds on a phone. Deciding whether the view draws a
 // page and showing it parse the same body, once.
 let lastParse: { markdown: string; parsed: ParseResult } | null = null;
 function parseOnce(markdown: string): ParseResult {

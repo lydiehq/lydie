@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 
-import { createPage, newPageInSection } from "./actions.ts";
+import { createPage, newPageInSection, newPageSpace } from "./actions.ts";
+import type { TreeItem } from "./tree.ts";
 
 function making(first: string | null, hosted = false) {
   const written: unknown[] = [];
@@ -43,4 +44,22 @@ test("the first page of all goes beside nothing", async () => {
     "doc.create",
     { workspaceId: "w1", id: "new", parentId: null, title: "Untitled" },
   ]);
+});
+
+test("a new page goes to the private section, or as on the web to everyone's teamspace", () => {
+  const section = (key: string, teamspaceId: string | null, isDefault?: boolean): TreeItem => ({
+    kind: "section",
+    key,
+    section: {
+      key,
+      title: key,
+      collapsed: false,
+      teamspaceId,
+      ...(isDefault ? { isDefault } : {}),
+    },
+  });
+  const items = [section("t2", "t2"), section("t1", "t1", true), section("private", null)];
+  expect(newPageSpace(items)).toBeNull();
+  expect(newPageSpace(items, "workspace")).toBe("t1");
+  expect(newPageSpace(items.slice(2), "workspace")).toBeNull();
 });

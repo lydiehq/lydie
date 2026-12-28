@@ -1,7 +1,8 @@
 # Parity with the React Native app
 
-One row for each file of `apps/mobile/src/core` whose rules a native app needs. Change the row with the code.
-Tests are counted in the TypeScript file; a test here has the name of the one it is. Run them: `Tests/logic.sh`.
+A record: where the rules in this folder come from. The TypeScript was `src/core` of the React Native app,
+`apps/mobile`, which is gone; it is in the history before its removal. Tests are counted in the TypeScript file; a test
+here has the name of the one it is. Run them: `Tests/logic.sh`.
 
 | TypeScript             | Swift                          | Tests  | Deliberate differences                                                                                     |
 | ---------------------- | ------------------------------ | ------ | ---------------------------------------------------------------------------------------------------------- |
@@ -19,11 +20,22 @@ Tests are counted in the TypeScript file; a test here has the name of the one it
 
 26 of 47. The other 21:
 
-- 12 test what is a driver's in `@lydie/contract/screens`, which no app does again: steps and who would see a page,
-  what a dropped card writes and how it is painted, `cellPress`, reading a chart, Home's notice, where a new page goes.
+- 12 test what is a driver's in `@lydie/contract/screens`, which no app does again. They are beside it now
+  (`packages/contract/src/screens`: arranging, drops, `cellPress`, Home's notice, where a new page goes) or, for the
+  five that read a chart from a store, in `packages/host/test/screens`.
 - 6 are the system's here: row swipes (3), a hold that becomes a drag, the pull at an edge, the shares of a ring.
-- 2 hold tables that `scripts/design/design.test.ts` checks for this app (covers, icon colours).
+- 2 hold tables that `scripts/design/design.test.ts` checks (covers, icon colours).
 - 1 is about a bar of tabs this app does not have.
+
+## What that app did and this one does not yet
+
+- A board whose cards take their image from the page's text leaves no image: State's `image` is null there. The rule is
+  `firstImage` in `packages/contract/src/screens/collection/cover.ts`. An image that is an attachment (an id, not an
+  address) is not drawn either.
+- How the photos added to a page are getting on: `uploadLine` in `@lydie/host`, over the bottom of the page, and
+  "A photo here was not uploaded" with its reason and "Try again" (`hosted.photos.refused`, `retry`).
+- A heatmap in words says how many days have a value. It said more: the total with its unit, the days with any, the
+  current streak and the longest (`heatmap` in `@lydie/contract/collection` has all four).
 
 ## For Kotlin
 

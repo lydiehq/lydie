@@ -42,3 +42,11 @@ export function coverSource(property: DatabaseProperty, row: ViewRow): string | 
   const first: unknown = Array.isArray(value) ? value[0] : null;
   return typeof first === "string" && (isUrlLike(first) || isUuid(first)) ? first : null;
 }
+
+const IMAGE = /!\[[^\]]*\]\(([^)\s]+)|!\[\[([^\]|#]+\.(?:png|jpe?g|gif|webp|avif))/i;
+
+// For a cover whose `property` is null: the first image in a page's Markdown.
+export function firstImage(markdown: string): string | null {
+  const found = IMAGE.exec(markdown);
+  return found?.[1] ?? found?.[2] ?? null;
+}

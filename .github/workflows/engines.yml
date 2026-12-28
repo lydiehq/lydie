@@ -1,5 +1,5 @@
-# The checks behind the phone app and its engines: Plume in Rust and in browsers, the core's and the
-# screens' recordings, the phone app itself. ci.yml has the rest. What a job needs it installs; without
+# The checks behind the iOS app and the engines: Plume in Rust and in browsers, the core's and the
+# screens' recordings, comments on the web. ci.yml has the rest. What a job needs it installs; without
 # it the tests fail, they never skip (AGENTS.md, "Checks").
 name: Engines
 
@@ -214,10 +214,10 @@ jobs:
             bun run fuzz --seed "$seed" --minutes 1 --workers 2
           done
 
-  phone:
-    name: Phone app
+  comments:
+    name: Comments and the engine's bundles
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -243,28 +243,15 @@ jobs:
       - run: bun install --frozen-lockfile
 
       - name: Install the browser
-        run: bunx playwright install --with-deps chromium webkit
+        run: bunx playwright install --with-deps chromium
 
-      - name: Type check
-        working-directory: apps/mobile
-        run: bun run typecheck
-      - name: Tests
-        if: ${{ !cancelled() }}
-        working-directory: apps/mobile
-        run: bun run test
-      - name: The editor's page
-        if: ${{ !cancelled() }}
-        working-directory: apps/mobile
-        run: bun run test:e2e:editor
       - name: Notes and comments on the web
         if: ${{ !cancelled() }}
         working-directory: apps/web
         run: bun run test:e2e:threads
       - name: Plume's bundles
         if: ${{ !cancelled() }}
-        run: |
-          bun --filter=@lydie/host run build:plume
-          bun --filter=@lydie/mobile run build:plume
+        run: bun --filter=@lydie/host run build:plume
 
   corpus:
     name: Obsidian's help vault

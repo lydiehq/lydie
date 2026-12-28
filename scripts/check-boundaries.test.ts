@@ -183,9 +183,7 @@ describe("rule b: internal dependency table", () => {
     expect(rules(host, "src/session.ts", source)).toEqual(["b"]);
     expect(rules(host, "src/session.test.ts", source)).toEqual([]);
     expect(rules(host, "test/phone.ts", source)).toEqual([]);
-    expect(rules(host, "src/session.ts", `import { File } from "expo-file-system";`)).toEqual([
-      "f",
-    ]);
+    expect(rules(host, "src/session.ts", `import { app } from "electron";`)).toEqual(["f"]);
   });
 
   it("rejects packages missing from the table", () => {

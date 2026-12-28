@@ -2185,7 +2185,7 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
         return nil
     }
 
-    // Kept for the Expo wrapper, which asks for markers again after changing insets.
+    // For an app that changed the insets: draws the markers again.
     public func refreshGutter() {
         decorations.invalidate()
     }

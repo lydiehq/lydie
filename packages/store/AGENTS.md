@@ -15,8 +15,7 @@ Licence: AGPL-3.0-only.
 - The only package that writes SQL. Writes to PowerSync tables go through their views, never the
   `ps_data*` tables (only derived-table triggers and data migrations of synced tables touch those).
 - Driver-specific imports stay in their entry points: `@powersync/node` and `better-sqlite3` only in
-  `src/node.ts`, `@powersync/web` only in `src/web.ts`, `@powersync/react-native` and
-  `@op-engineering/op-sqlite` only in `src/react-native.ts`.
+  `src/node.ts`, `@powersync/web` only in `src/web.ts`. The iOS app's driver is its own (`apps/ios/js/database.ts`).
 - Schema changes follow "Migrations" below. Derived tables (`search_fts`, `search_map`, `doc_keys`) must
   stay rebuildable from the rows; bump `DERIVED_VERSION` in `src/derived.ts` when changing them.
 - The SQLite ports and the memory ports in `@lydie/runtime/memory` must agree: `parity.test.ts` runs
@@ -45,9 +44,6 @@ openWebStore({ dbFilename, mode?, vfs?, attempts?, retryDelayMs? }): Promise<Sto
   // throws WebStoreOpenError { dbFilename, cause } after its attempts (StoreVersionError is not retried)
 readWebDatabaseFiles(dbFilename): Promise<{ database: File | null; journal: File | null }>  // read-only
 deleteWebDatabaseFiles(dbFilename): Promise<void>  // a database nothing has open; fails otherwise
-// "@lydie/store/react-native" — iOS and Android via op-sqlite, which the app must build with FTS5
-openNativeStore({ dbFilename, mode?, ...CreateStoreOptions }): Promise<Store>
-  // checks the file's schema version through a read-only connection before PowerSync opens it
 // "@lydie/store/vite" — build-time fix for PowerSync's SimpleOpfsVFS; bundlers of the web driver must use it
 powersyncOpfsFix()   // in `plugins` and `worker.plugins` (see "Web driver: OPFS" below)
 
