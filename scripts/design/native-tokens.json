@@ -21,7 +21,7 @@
   },
   "options": {
     "default": {
-      "fill": ["#f0f0ee", "#2a2a2a"],
+      "fill": ["#f0f0ee", "#232323"],
       "text": ["#333333", "#d9d9d9"],
       "mark": "#a1a1a1"
     },

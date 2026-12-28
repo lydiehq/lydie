@@ -98,7 +98,7 @@ const OVERLAY_INSET_RIGHT = 138;
 function overlayStyle() {
   const dark = nativeTheme.shouldUseDarkColors;
   return dark
-    ? { color: "#121212", symbolColor: "#d4d4d4", height: OVERLAY_HEIGHT }
+    ? { color: "#0b0b0b", symbolColor: "#d4d4d4", height: OVERLAY_HEIGHT }
     : { color: "#faf9f6", symbolColor: "#3f3f3f", height: OVERLAY_HEIGHT };
 }
 
@@ -270,7 +270,7 @@ export class WindowManager {
       show: false,
       // The app shell's gray-100 in each theme (packages/ui/src/styles/dark.css); the renderer applies
       // the saved theme before its first paint.
-      backgroundColor: nativeTheme.shouldUseDarkColors ? "#121212" : "#faf9f6",
+      backgroundColor: nativeTheme.shouldUseDarkColors ? "#0b0b0b" : "#faf9f6",
       title: scope.kind === "local" ? scope.folder.name : "Lydie",
       ...(isMac ? { titleBarStyle: "hiddenInset", trafficLightPosition: TRAFFIC_LIGHTS } : {}),
       ...(overlay ? { titleBarStyle: "hidden", titleBarOverlay: overlayStyle() } : {}),

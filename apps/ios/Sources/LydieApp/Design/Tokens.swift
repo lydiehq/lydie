@@ -3,9 +3,9 @@ import LydieContracts
 import SwiftUI
 
 enum Ink {
-    static let surface = Color(light: 0xfffefcff, dark: 0x171717ff)
-    static let elevated = Color(light: 0xfffefcff, dark: 0x212121ff)
-    static let raised = Color(light: 0xfffefcff, dark: 0x212121ff)
+    static let surface = Color(light: 0xfffefcff, dark: 0x101010ff)
+    static let elevated = Color(light: 0xfffefcff, dark: 0x1a1a1aff)
+    static let raised = Color(light: 0xfffefcff, dark: 0x1a1a1aff)
     static let text = Color(light: 0x0a0a0aff, dark: 0xf0f0f0ff)
     static let secondary = Color(light: 0x6b6b6bff, dark: 0xa5a5a5ff)
     static let tertiary = Color(light: 0xa1a1a1ff, dark: 0x6e6e6eff)
@@ -36,7 +36,7 @@ extension LydieColor {
     // A chip's ground, its letters, and the stronger ink of a chart's marks.
     var fill: Color {
         switch self {
-        case .default, .unknown: Color(light: 0xf0f0eeff, dark: 0x2a2a2aff)
+        case .default, .unknown: Color(light: 0xf0f0eeff, dark: 0x232323ff)
         case .gray: Color(light: 0xe4e4e2ff, dark: 0x3a3a3aff)
         case .brown: Color(light: 0xf3e6d8ff, dark: 0x3d2e22ff)
         case .orange: Color(light: 0xffe8d2ff, dark: 0x452a17ff)

@@ -60,7 +60,7 @@ test("dark is dark.css over the light theme, mixed on its own surface", () => {
   if (token.kind !== "color") throw new Error("Not a colour");
   expect(hex(token.light)).toBe("#fef2f2");
   expect(hex(token.dark)).toBe(
-    hex(parseColor("color-mix(in oklab, oklch(63.7% 0.237 25.331) 10%, #171717)")),
+    hex(parseColor("color-mix(in oklab, oklch(63.7% 0.237 25.331) 10%, #101010)")),
   );
   expect(theme.tokens.get("animate-appear")).toEqual({
     kind: "motion",
