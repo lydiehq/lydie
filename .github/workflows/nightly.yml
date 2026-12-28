@@ -6,6 +6,10 @@ name: Nightly
 on:
   schedule:
     - cron: "17 1 * * *"
+  # A change to this file runs every job for a moment, so that it is not first tried at night. It also makes
+  # the workflow known on a branch: GitHub dispatches none it has not seen.
+  pull_request:
+    paths: [.github/workflows/nightly.yml]
   workflow_dispatch:
     inputs:
       minutes:
@@ -19,12 +23,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: nightly
-  cancel-in-progress: false
+  group: nightly-${{ github.event_name == 'pull_request' && github.ref || 'full' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   BUN_VERSION: "1.5.0"
-  MINUTES: ${{ inputs.minutes || '60' }}
+  MINUTES: ${{ inputs.minutes || (github.event_name == 'pull_request' && '2') || '60' }}
   # A new one each night. Every log prints it.
   SEED: ${{ inputs.seed || github.run_id }}
 
@@ -97,6 +101,7 @@ jobs:
           path: |
             packages/plume-rs/cases/*-[0-9]*.json
             packages/plume-rs/plume-cases/*-[0-9]*.json
+            packages/plume-rs/room-cases/*-[0-9]*.json
             packages/plume-rs/fuzz.log
           if-no-files-found: ignore
           retention-days: 30
@@ -194,11 +199,11 @@ jobs:
           retention-days: 30
 
   mutants-rust:
-    name: Mutants (Rust, ${{ matrix.shard }} of 8)
+    name: Mutants (Rust, ${{ matrix.shard }})
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+        shard: ${{ fromJSON(github.event_name == 'pull_request' && '["0/200"]' || '["0/8","1/8","2/8","3/8","4/8","5/8","6/8","7/8"]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
@@ -230,17 +235,23 @@ jobs:
             packages/plume-rs/target
           key: rust-${{ runner.os }}-${{ hashFiles('packages/plume-rs/Cargo.lock', 'packages/plume-rs/rust-toolchain.toml') }}
 
+      - id: cargo-mutants
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cargo/bin/cargo-mutants
+          key: cargo-mutants-27.1.0-${{ runner.os }}
       - name: Install cargo-mutants
+        if: steps.cargo-mutants.outputs.cache-hit != 'true'
         run: cargo install cargo-mutants --version 27.1.0 --locked
       - name: Make bugs, run the tests
         working-directory: packages/plume-rs
-        run: bun run mutants --shard ${{ matrix.shard }}/8 --jobs 2
+        run: bun run mutants --shard ${{ matrix.shard }} --jobs 2
 
       - name: Keep the results
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: mutants-rust-${{ matrix.shard }}
+          name: mutants-rust-${{ strategy.job-index }}
           path: packages/plume-rs/mutants.out/*.txt
           if-no-files-found: ignore
           retention-days: 30
