@@ -585,7 +585,8 @@ then one draft release).
   ends the app once its background check is done. `scripts/packaged-app.ts` is what it shares with
   the smoke test.
 - The UI: the changelog plugin's sidebar footer pill ("Restart to update", or "Update available"
-  linking to the release) and Settings → About's Updates row, both over `app.updater`.
+  linking to the release), its "Check for updates" command and Settings → About's Updates row,
+  all over `app.updater`.
 - Cross-arch packaging: Bun installs only the host's `@parcel/watcher-<os>-<arch>`, so packaging
   the other arch needs `bun install --os=<darwin|win32|linux> --cpu='*'`; `after-pack.ts` keeps
   each app's own. Every native module is a prebuild and the clipper's relay is cross-compiled, so
