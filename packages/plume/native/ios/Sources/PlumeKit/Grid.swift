@@ -28,6 +28,16 @@ final class CellTextView: UITextView {
         super.deleteBackward()
     }
 
+    override func setMarkedText(_ markedText: String?, selectedRange: NSRange) {
+        if markedText?.isEmpty == false, markedTextRange == nil { editor?.cellComposes(self) }
+        isMarking = true
+        super.setMarkedText(markedText, selectedRange: selectedRange)
+        isMarking = false
+        editor?.cellDidChange(self)
+    }
+    // UIKit tells of the first letter before it says that it is marked.
+    private(set) var isMarking = false
+
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
         var rest = Set<UIPress>()
         for press in presses {

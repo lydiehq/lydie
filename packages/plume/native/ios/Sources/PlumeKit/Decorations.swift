@@ -491,6 +491,20 @@ final class Decorations {
         return nil
     }
 
+    // What VoiceOver finds beside the text, from the top: a text view is one element, and hides what lies in it.
+    var accessible: [Any] {
+        views.values.filter { !$0.isHidden }.sorted { ($0.frame.minY, $0.frame.minX) < ($1.frame.minY, $1.frame.minX) }.flatMap { view -> [Any] in
+            switch view {
+            case let table as TableView: table.cells()
+            case let grid as GridView:
+                grid.labels.values.filter { !$0.isHidden }.map { ($0, $0.convert($0.bounds.origin, to: grid)) }
+                    .sorted { ($0.1.y, $0.1.x) < ($1.1.y, $1.1.x) }.map { $0.0.object?.view ?? $0.0 }
+            case is UIButton, is ImageObjectView: [view]
+            default: view.accessibilityTraits.contains(.link) ? [view] : []
+            }
+        }
+    }
+
     var grids: [GridView] { views.values.compactMap { $0 as? GridView } }
 
     // For tests and accessibility checks: the views drawn now, by kind.

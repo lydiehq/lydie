@@ -1,3 +1,4 @@
+#if DEBUG || HARNESS
 import LydieContracts
 import LydieCore
 import SwiftUI
@@ -6,8 +7,13 @@ import SwiftUI
 //   -replay <recording> <folder of recordings> <folder to talk in>   (UITests/Player.swift)
 //   -selftest            the host's own checks and measurements (SelfTest.swift)
 //   -conformance <packages/runtime/conformance>   the core's own recordings, through this host (HostTests.swift)
+//   -globals <address>   what the core assumes of a host, with the server of packages/runtime/conformance/host
 //   -migration           an install over the React Native app (HostTests.swift)
 //   -wiring              shared things, visits, the widgets (HostTests.swift)
+//   -leaving <address>   nothing of an account stays (SafetyTests.swift, as the next two)
+//   -kill write <folder>, -kill read <folder> <ms>   what is typed outlives the app's end; verify.ts ends it
+//   -kill now <folder> <ms>, -kill lost <folder>   the same where the app ends itself in the middle of a word
+//   -photos              a page of 40 photos of 12 megapixels
 //   -measure             launch, a collection of 2,000 rows (Measure.swift)
 //   -page <folder>       the app on the notes in this folder, on a page of them (UITests/PageTextTests.swift)
 //   -page <folder> <title>   on a page of this name in a hosted workspace of the local server's demo account
@@ -29,8 +35,32 @@ enum Harness {
             let folder = URL(fileURLWithPath: arguments[at + 1])
             return AnyView(Text("Conforming").task { await HostTests.conformance(folder) })
         }
+        if let at = arguments.firstIndex(of: "-globals") {
+            let server = arguments[at + 1]
+            return AnyView(Text("Asking the host").task { await HostTests.globals(server) })
+        }
         if arguments.contains("-migration") { return AnyView(Text("Moving in").task { await HostTests.migration() }) }
         if arguments.contains("-wiring") { return AnyView(Text("Wiring").task { await HostTests.wiring() }) }
+        if let at = arguments.firstIndex(of: "-leaving") {
+            let server = arguments[at + 1]
+            return AnyView(TestedApp { await SafetyTests.leaving(server, show: $0) })
+        }
+        if let at = arguments.firstIndex(of: "-kill") {
+            let (what, folder) = (arguments[at + 1], TestFiles.documents.appending(path: arguments[at + 2]))
+            let ms = arguments.count > at + 3 ? Int(arguments[at + 3]) ?? 0 : 0
+            return AnyView(TestedApp { show in
+                guard let folders = try? Folders.inside(folder) else { return }
+                let app = AppModel(core: Core(script: Scripts.bench, folders: folders, secrets: MemorySecrets()), setup: .init())
+                show(app)
+                switch what {
+                case "write": await SafetyTests.type(in: folder, app)
+                case "read": await SafetyTests.readTyped(in: folder, after: ms, app)
+                case "now": await SafetyTests.typeUntilKilled(in: folder, after: Double(ms), app)
+                default: await SafetyTests.readLost(in: folder, app)
+                }
+            })
+        }
+        if arguments.contains("-photos") { return AnyView(TestedApp { await SafetyTests.photos(show: $0) }) }
         if arguments.contains("-selftest") { return AnyView(Text("Measuring").onAppear { SelfTest.start() }) }
         if arguments.contains("-measure") { return AnyView(Seeded(measures: true, view: nil)) }
         if let at = arguments.firstIndex(of: "-page") { return AnyView(OnePage(folder: URL(fileURLWithPath: arguments[at + 1]), hosted: arguments.count > at + 2 ? arguments[at + 2] : nil)) }
@@ -127,3 +157,4 @@ private struct Seeded: View {
         }
     }
 }
+#endif

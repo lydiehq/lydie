@@ -59,8 +59,11 @@ export const phoneCalls = {
     coreHost.subscribe(tell);
     await app.start();
   },
+  async tryAgain() {
+    await here().start();
+  },
   async openLocalWorkspace() {
-    await here().openWorkspace({ kind: "local", workspaceId: null });
+    await here().openLocalNow();
   },
 
   // `screen` is the app's own number for it; what it says comes on `screen <number>`, its State first.

@@ -9,10 +9,12 @@ import type { Store } from "@lydie/store";
 import { createHostedBackendParts, createSession } from "@lydie/sync";
 import type { Collab, HostedParts } from "@lydie/sync";
 
+import { markKnown } from "../../../packages/host/test/known-page.ts";
 import { seedWorkspace } from "../../../scripts/seed/seed.ts";
 import { addCalls } from "./calls.ts";
 import { ask, host, shared } from "./host.ts";
 import { here as theApp, openedCore, phoneCalls } from "./phone/calls.ts";
+import { files } from "./phone/native.ts";
 import { openStore } from "./store.ts";
 
 // Home's first level, as `LEVEL_FIRST` of the phone's page tree.
@@ -97,10 +99,17 @@ addCalls({
     workspace: string;
     path: string;
   }) {
-    const session = createSession({ baseUrl: options.baseUrl, version: LYDIE_VERSION, secrets });
+    const session = createSession({
+      baseUrl: options.baseUrl,
+      version: LYDIE_VERSION,
+      secrets,
+    });
     await session.restore();
     if (session.state.get().status !== "signed-in") {
-      await session.signIn({ email: options.email, password: options.password });
+      await session.signIn({
+        email: options.email,
+        password: options.password,
+      });
     }
     const workspace =
       (await session.workspaces()).findLast((w) => w.name === options.workspace) ??
@@ -114,7 +123,12 @@ addCalls({
       openStore: ({ mode }) => openStore(options.path, mode),
       yjs: (_user, store) => store.yjs,
       createRuntime: ({ store, actor, versions }) =>
-        createRuntime<Operations>({ ...store.ports, registry, actor, versions }),
+        createRuntime<Operations>({
+          ...store.ports,
+          registry,
+          actor,
+          versions,
+        }),
     });
     open = {
       store: parts.store,
@@ -170,13 +184,96 @@ addCalls({
     await renamePage(core, id, title);
     return id;
   },
+  // The first workspace of the account that is signed in, with a page of this name.
+  async firstHosted({ title }: { title: string }) {
+    const { cloud, openWorkspace } = theApp();
+    const [workspace] = await cloud!.session.workspaces();
+    await openWorkspace({ kind: "hosted", workspaceId: workspace!.id });
+    const core = openedCore();
+    const { id, created } = createPage(core);
+    await created;
+    await renamePage(core, id, title);
+    await markKnown(core, id);
+    const { id: user } = cloud!.session.user()!;
+    return { user, workspace: workspace!.id, name: workspace!.name, page: id };
+  },
+  // A page with a text, in a collection with a property to write in.
+  async pageToType() {
+    const { runtime, workspaceId } = openedCore();
+    const { database } = await runtime.execute("database.create", {
+      workspaceId,
+    });
+    const property = await runtime.execute("database.addProperty", {
+      databaseId: database.id,
+      name: "Note",
+      type: "text",
+    });
+    const { id } = await runtime.execute("doc.create", {
+      workspaceId,
+      parentId: database.id,
+      title: "Typed",
+      markdown: "First line\n",
+    });
+    return { page: id, property: property.id };
+  },
+  async readTyped({ page, property }: { page: string; property: string }) {
+    const { store, runtime } = openedCore();
+    const { document, body } = await runtime.execute("doc.get", { id: page });
+    const [column] = (await store.query(queries.databaseProperties(document.parentId!))).filter(
+      ({ id }) => id === property,
+    );
+    return {
+      title: document.title,
+      property: document.properties[column!.key] ?? null,
+      markdown: body?.markdown ?? "",
+    };
+  },
+  async readBody({ page }: { page: string }) {
+    const { body } = await openedCore().runtime.execute("doc.get", {
+      id: page,
+    });
+    return { markdown: body?.markdown ?? "" };
+  },
+  // `count` photos, each its own file: decoders stop at a JPEG's end, so one more byte there makes another.
+  async photoPage({ photo, count }: { photo: string; count: number }) {
+    const { runtime, workspaceId, images } = openedCore();
+    const jpeg = new Uint8Array((await files.read(photo))!);
+    const { id } = await runtime.execute("doc.create", {
+      workspaceId,
+      title: "Photos",
+    });
+    const shown: string[] = [];
+    for (let number = 0; number < count; number++) {
+      const data = new Uint8Array(jpeg.length + 1);
+      data.set(jpeg);
+      data[jpeg.length] = number;
+      const name = `photo-${number}.jpg`;
+      shown.push(
+        await images!.add({
+          documentId: id,
+          name,
+          contentType: "image/jpeg",
+          data,
+        }),
+      );
+    }
+    await runtime.execute("doc.updateBody", {
+      id,
+      markdown: `${shown.join("\n\n")}\n`,
+    });
+    return id;
+  },
   // The page the editor's tests write on, made once in each folder.
   async onePage() {
     const { store, runtime, workspaceId } = openedCore();
     const top = await store.query(queries.children(workspaceId, null));
     const known = top.find(({ title }) => title === "Trip");
     if (known) return known.id;
-    await runtime.execute("doc.create", { workspaceId, title: "Packing", markdown: "Socks\n" });
+    await runtime.execute("doc.create", {
+      workspaceId,
+      title: "Packing",
+      markdown: "Socks\n",
+    });
     const { id } = await runtime.execute("doc.create", {
       workspaceId,
       title: "Trip",
@@ -198,7 +295,11 @@ addCalls({
       host.emit(
         "home",
         JSON.stringify(
-          live.state.data.map(({ id, title, childCount }) => ({ id, title, childCount })),
+          live.state.data.map(({ id, title, childCount }) => ({
+            id,
+            title,
+            childCount,
+          })),
         ),
       ),
     );
@@ -286,7 +387,10 @@ addCalls({
     const { runtime, workspaceId } = here();
     if (!together) {
       for (let i = 0; i < count; i++) {
-        await runtime.execute("doc.create", { workspaceId, title: `Made ${i}` });
+        await runtime.execute("doc.create", {
+          workspaceId,
+          title: `Made ${i}`,
+        });
       }
       return;
     }

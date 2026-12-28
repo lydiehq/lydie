@@ -24,7 +24,6 @@ struct CollectionList<Head: View>: View {
                     items: items, check: list.check, hasValues: list.hasValues, canEdit: canEdit, canAdd: list.canAddToSection, rowHeight: rowHeight,
                     heading: heading, slots: slots, dispatch: dispatch
                 )
-                .equatable()
                 if list.phase == .loading { Waiting { ForEach(0..<8, id: \.self) { _ in WaitingRow(hasValues: list.hasValues).frame(height: rowHeight) } } }
                 if items.isEmpty { Message(text: list.message) }
                 if list.canAdd { NewPageRow { dispatch(.newPage(.init())) } }

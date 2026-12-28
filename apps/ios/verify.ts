@@ -4,6 +4,9 @@ import { join } from "node:path";
 
 import { $ } from "bun";
 
+import { serveAccounts } from "../../packages/host/test/account-server.ts";
+import { serveHostSuite } from "../../packages/runtime/conformance/host/server.ts";
+
 const here = import.meta.dir;
 const root = join(here, "../..");
 const RECORDINGS = join(root, "packages/contract/generated/screens/recordings");
@@ -15,9 +18,10 @@ const ERASE_OVER_MB = 4_000;
 
 const flags = process.argv.slice(2).filter((arg) => arg.startsWith("--"));
 const asked = process.argv.slice(2).filter((arg) => !arg.startsWith("--"));
-const HOST_CHECKS = ["-selftest", "-migration", "-wiring"];
+const HOST_CHECKS = ["globals", "selftest", "migration", "wiring", "photos", "leaving", "kill"];
 for (const flag of flags)
-  if (flag !== "--core" && flag !== "--host") throw new Error(`There is no ${flag}`);
+  if (!["core", "host", ...HOST_CHECKS].includes(flag.slice(2)))
+    throw new Error(`There is no ${flag}`);
 
 const recordings = readdirSync(RECORDINGS)
   .filter((name) => name.endsWith(".json"))
@@ -119,8 +123,10 @@ async function replay(udid: string, app: string): Promise<void> {
 }
 
 // One of the app's own checks, which leave a file of JSON.
-async function check(udid: string, args: string[]) {
-  const data = (await $`xcrun simctl get_app_container ${udid} ${ID} data`.text()).trim();
+const dataOf = async (udid: string) =>
+  (await $`xcrun simctl get_app_container ${udid} ${ID} data`.text()).trim();
+async function check(udid: string, args: string[], isQuiet = false): Promise<string[]> {
+  const data = await dataOf(udid);
   const file = join(data, "Documents/selftest.json");
   rmSync(file, { force: true });
   await $`xcrun simctl launch --terminate-running-process ${udid} ${ID} ${args}`
@@ -129,13 +135,69 @@ async function check(udid: string, args: string[]) {
   const until = Date.now() + 300_000;
   while (!existsSync(file) && Date.now() < until) await Bun.sleep(250);
   const name = args[0]!.slice(1);
-  if (!existsSync(file)) return say(false, name, "no answer in five minutes");
+  if (!existsSync(file)) {
+    say(false, name, "no answer in five minutes");
+    return [];
+  }
   const { checks } = JSON.parse(readFileSync(file, "utf8")) as {
     checks: { name: string; ok: boolean; detail: string }[];
   };
   for (const each of checks) if (!each.ok) say(false, `${name}: ${each.name}`, each.detail);
+  const names = checks.map((each) => each.name);
+  if (isQuiet) return names;
+  for (const each of checks) if (/: [\d.]+$/.test(each.name)) console.log(`      ${each.name}`);
   const fine = checks.filter(({ ok }) => ok).length;
   console.log(`${fine === checks.length ? "pass" : "    "}  ${name}: ${fine} of ${checks.length}`);
+  return names;
+}
+
+// The app is left while somebody types, and ended a moment later: 15 times, each on a new folder.
+async function kill(udid: string) {
+  const documents = join(await dataOf(udid), "Documents");
+  for (const ms of [0, 50, 100, 250, 500])
+    for (let round = 0; round < 3; round++) {
+      const folder = `kill-${ms}-${round}`;
+      const typed = join(documents, folder, "typed.json");
+      const count = () =>
+        existsSync(typed)
+          ? (JSON.parse(readFileSync(typed, "utf8")) as { typed: unknown[] }).typed.length
+          : 0;
+      await $`xcrun simctl launch --terminate-running-process ${udid} ${ID} -kill write ${folder}`
+        .env({ ...process.env, SIMCTL_CHILD_JSC_useJIT: "false" })
+        .quiet();
+      const until = Date.now() + 40_000;
+      // Not always after the same kind of value.
+      while (count() < 6 + round && Date.now() < until) await Bun.sleep(20);
+      await $`xcrun simctl launch ${udid} com.apple.Preferences`.quiet();
+      await Bun.sleep(ms);
+      await $`xcrun simctl terminate ${udid} ${ID}`.nothrow().quiet();
+      await check(udid, ["-kill", "read", folder, String(ms)], true);
+      rmSync(join(documents, folder), { recursive: true, force: true });
+    }
+  console.log("      killed 15 times after it was left");
+
+  const lost: number[] = [];
+  for (let round = 0; round < 30; round++) {
+    const folder = `kill-now-${round}`;
+    // At another place in the second between two saves each time.
+    await $`xcrun simctl launch --terminate-running-process ${udid} ${ID} -kill now ${folder} ${700 + round * 97}`
+      .env({ ...process.env, SIMCTL_CHILD_JSC_useJIT: "false" })
+      .quiet();
+    const isOver = async () =>
+      existsSync(join(documents, folder, "letters.txt")) &&
+      !(await $`xcrun simctl spawn ${udid} launchctl list`.quiet().text()).includes(
+        `UIKitApplication:${ID}[`,
+      );
+    const until = Date.now() + 40_000;
+    while (!(await isOver()) && Date.now() < until) await Bun.sleep(200);
+    const names = await check(udid, ["-kill", "lost", folder], true);
+    lost.push(...names.flatMap((name) => /lost: (\d+)$/.exec(name)?.[1] ?? []).map(Number));
+    rmSync(join(documents, folder), { recursive: true, force: true });
+  }
+  lost.sort((a, b) => a - b);
+  console.log(
+    `      killed ${lost.length} times in the middle of a word: ${lost[lost.length >> 1]} ms of typing lost, ${lost.at(-1)} ms at most`,
+  );
 }
 
 const since = Date.now();
@@ -157,7 +219,19 @@ try {
   await $`xcrun simctl install ${udid} build/Lydie.app`.cwd(here).quiet();
   if (flags.includes("--core"))
     await check(udid, ["-conformance", join(root, "packages/runtime/conformance")]);
-  if (flags.includes("--host")) for (const each of HOST_CHECKS) await check(udid, [each]);
+  const isAsked = (name: string) => flags.includes("--host") || flags.includes(`--${name}`);
+  for (const name of HOST_CHECKS.filter(isAsked)) {
+    if (name === "globals") {
+      const server = await serveHostSuite();
+      await check(udid, ["-globals", server.address]);
+      await server.stop();
+    } else if (name === "leaving") {
+      const accounts = await serveAccounts();
+      await check(udid, ["-leaving", accounts.address]);
+      await accounts.stop();
+    } else if (name === "kill") await kill(udid);
+    else await check(udid, [`-${name}`]);
+  }
   if (wanted.length > 0) await replay(udid, ID);
 } finally {
   await $`xcrun simctl uninstall ${udid} ${ID}`.nothrow().quiet();

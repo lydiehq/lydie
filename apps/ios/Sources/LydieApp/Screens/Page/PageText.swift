@@ -75,10 +75,13 @@ final class PageText {
     @ObservationIgnored let number: Int
     @ObservationIgnored private var typeahead: Typeahead?
     @ObservationIgnored private var isDirty = false
+    @ObservationIgnored private var dirtySince = 0.0
     @ObservationIgnored private var timer: Timer?
     // A hosted page's editors, by the core's number of the replica in each.
     @ObservationIgnored private var replicas: [Int: PlumeEditor] = [:]
     @ObservationIgnored private var hasBeenUsed = false
+
+    @ObservationIgnored private var observers: [any NSObjectProtocol] = []
 
     private static var open: [Int: PageText] = [:]
     private static var last = 0
@@ -111,7 +114,7 @@ final class PageText {
             DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in self?.failed?(message) } }
         }
         send("openText", ["page": .string(page)])
-        for name in [UITextView.textDidBeginEditingNotification, UITextView.textDidEndEditingNotification] {
+        observers = [UITextView.textDidBeginEditingNotification, UITextView.textDidEndEditingNotification].map { name in
             NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
                 guard let view = note.object as? UITextView else { return }
                 MainActor.assumeIsolated { self?.editingChanged(view) }
@@ -164,7 +167,9 @@ final class PageText {
         }
         editor.onError = { [weak self, weak editor] message in
             guard let self, let editor else { return }
+            #if DEBUG || HARNESS
             NSLog("editor: %@", message)
+            #endif
             if let replica = replicas.first(where: { $0.value === editor })?.key {
                 send("textFailed", ["replica": .number(Double(replica)), "message": .string(message)])
             }
@@ -247,16 +252,21 @@ final class PageText {
     }
 
     // A page on this phone tells what was typed a moment after; of a hosted one the core heard each letter.
+    // Somebody who types on without a pause is not waited for longer than a second.
     private func changed() {
         guard editor.isEditable, !isHosted else { return }
+        let now = CACurrentMediaTime()
+        if !isDirty { dirtySince = now }
         isDirty = true
         timer?.invalidate()
-        timer = Timer.scheduledTimer(withTimeInterval: 0.4, repeats: false) { [weak self] _ in MainActor.assumeIsolated { self?.report() } }
+        timer = Timer.scheduledTimer(withTimeInterval: min(0.4, max(0, dirtySince + 1 - now)), repeats: false) { [weak self] _ in MainActor.assumeIsolated { self?.report() } }
     }
     private func report() {
         guard let changes = changes() else { return }
         send("textChanged", ["changes": .string(changes)])
     }
+    // The app may be on its way to the background, where it has little time.
+    static func reportAll() { open.values.forEach { $0.report() } }
     // Told once.
     private func changes() -> String? {
         timer?.invalidate()
@@ -298,7 +308,8 @@ final class PageText {
         case "close":
             core.listen("text \(number)", nil)
             core.listen("text \(number) error", nil)
-            NotificationCenter.default.removeObserver(self)
+            observers.forEach(NotificationCenter.default.removeObserver)
+            observers = []
             Self.open[number] = nil
             return NSNull()
         default: return try shared(input["call"] as? String ?? "", input["replica"] as? Int ?? 0, input)

@@ -17,6 +17,8 @@ final class Network: NSObject, URLSessionDataDelegate, URLSessionWebSocketDelega
     var answer: (Event) -> Void = { _ in }
     private let lock = NSLock()
     private var requests: [Int: URLSessionTask] = [:]
+    // Those that must not be sent on to another address.
+    private var staying: Set<Int> = []
     private var sockets: [Int: URLSessionWebSocketTask] = [:]
     private lazy var session: URLSession = {
         let configuration = URLSessionConfiguration.ephemeral
@@ -33,7 +35,7 @@ final class Network: NSObject, URLSessionDataDelegate, URLSessionWebSocketDelega
         return run()
     }
 
-    func fetch(_ id: Int, _ method: String, _ url: String, _ headers: [String], _ body: Data?) {
+    func fetch(_ id: Int, _ method: String, _ url: String, _ headers: [String], _ body: Data?, follows: Bool) {
         guard let url = URL(string: url) else { return answer(.fail(id, "Not an address: \(url)")) }
         var request = URLRequest(url: url)
         request.httpMethod = method
@@ -43,7 +45,10 @@ final class Network: NSObject, URLSessionDataDelegate, URLSessionWebSocketDelega
         }
         let task = session.dataTask(with: request)
         task.taskDescription = "\(id)"
-        locked { requests[id] = task }
+        locked {
+            requests[id] = task
+            if !follows { staying.insert(id) }
+        }
         task.resume()
     }
 
@@ -109,9 +114,9 @@ final class Network: NSObject, URLSessionDataDelegate, URLSessionWebSocketDelega
         _: URLSession, task: URLSessionTask, willPerformHTTPRedirection _: HTTPURLResponse, newRequest: URLRequest,
         completionHandler: @escaping (URLRequest?) -> Void
     ) {
-        guard task.originalRequest?.value(forHTTPHeaderField: "Authorization") != nil else { return completionHandler(newRequest) }
-        completionHandler(nil)
         let id = id(task)
+        guard task.originalRequest?.value(forHTTPHeaderField: "Authorization") != nil || locked({ staying.contains(id) }) else { return completionHandler(newRequest) }
+        completionHandler(nil)
         if locked({ requests.removeValue(forKey: id) }) != nil { answer(.fail(id, "The server answered with another address")) }
         task.cancel()
     }
@@ -133,6 +138,7 @@ final class Network: NSObject, URLSessionDataDelegate, URLSessionWebSocketDelega
 
     func urlSession(_: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         let id = id(task)
+        locked { _ = staying.remove(id) }
         if task is URLSessionWebSocketTask {
             return ended(id, code: 1006, reason: error?.localizedDescription ?? "")
         }

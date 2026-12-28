@@ -187,7 +187,14 @@ function openHosted(text: number, core: Core, page: string): Open {
 const warn = (error: unknown) => console.warn("Storing a page's text", error);
 
 export function openPageText(text: number, core: Core, page: string) {
-  texts.set(text, core.hosted ? openHosted(text, core, page) : openLocal(text, core, page));
+  try {
+    texts.set(text, core.hosted ? openHosted(text, core, page) : openLocal(text, core, page));
+  } catch (error) {
+    teller(text)({ ...NOTHING, isLoading: false, line: "This page's text could not be opened." });
+    // Its view is held until it is told to close.
+    void native("text.close", { text }).catch(warn);
+    throw error;
+  }
 }
 
 async function leave(text: number, how: Leaving) {

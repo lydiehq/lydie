@@ -77,6 +77,43 @@ and awareness updates cross. Swift is the relay's `Replica` and nothing more. Wh
 
 A page on this phone is Markdown and has no replica: `packages/host/src/editor/plume-session.ts`.
 
+What is typed in it is saved 0.4 s after the last letter, and while somebody types on without a pause, a second after
+the first letter that is not saved: the most that an app which is ended without a word can lose is that second and
+the write. It is saved at once as the app becomes inactive (before the background: the switcher, a call, Control
+Center), when the text loses the keyboard, and when the page slides away, is covered or closes. The React Native app
+waited for the pause of 0.4 s without a limit.
+
+## Checks
+
+What no recording shows: `./verify.sh --host`. Each is a launch argument (`Harness/HostTests.swift`,
+`SafetyTests.swift`) that writes `selftest.json`, read by `verify.ts`.
+
+- `-leaving`: nothing of an account stays. Against `packages/host/test/account-server.ts`, Ann signs in, opens her
+  workspace and a page with an image, and something is shared to it. When the image is kept and the widgets and the
+  share sheet have the account, she signs out; then the same again with Ben signing in instead. Expected each time:
+  no `lydie-hosted-*` file of hers in Library, no `account-attachments/<Ann>`, no response for the image's address
+  in `Caches/plume-images`, no title of hers in `widget.json`, no workspace of hers in `destinations.json`, and no
+  session but Ben's in the secrets.
+- `-kill`, driven by `verify.ts`, for the rule under "The page's text". Fifteen times a title, a property and words in
+  the text are typed in turn, the app is left (Settings opens) and ended 0, 50, 100, 250 or 500 ms later: every value
+  typed before it was left must be there. At 0 ms the last one may be missing, never an older one. Then thirty times
+  letters are typed without a pause and the app ends itself (SIGKILL) right after one in the middle of a word, each
+  time at another place in the second between two saves: what is stored is the text up to some letter, and no letter
+  is missing that was typed more than 1250 ms before.
+- `-photos`: a page of 40 JPEGs of 4032 x 3024, scrolled to its end and back. `phys_footprint` is never over 200 MB,
+  and under 120 MB five seconds after the page closed. A simulator ends no app for its memory, so the number is the
+  check.
+- `-migration` makes its old install itself. Still to do, with a real one: the container of a React Native build with
+  20 pages, two attachments, a collection and a signed-in account, saved as a folder here without real tokens. Copy
+  it into the app's container before the launch, its keychain items under the service `app:no-auth`, and start
+  twice. Expected each time: the page ids, titles and Markdown of a list saved with it; each attachment's bytes
+  match its SHA-256 name; the account signed in and the same workspace open; `lydie_meta.schema_version` is the
+  app's own.
+
+By hand, on a phone: Japanese and Chinese input and autocorrection while someone else types on the page, and
+VoiceOver's order through a page with images and tables, and whether an image flickers when it scrolls back. `Resources/PrivacyInfo.xcprivacy` names one reason, file
+timestamps (C617.1), for `Files.swift` and SQLite's `stat`; compare its data types with the App Store answers.
+
 ## Threads
 
 The core has a thread of its own (`CoreThread`), the editor's engine is on the main thread, and they share only

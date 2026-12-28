@@ -51,7 +51,7 @@ const names = [
   "globals",
   "core",
   ...Object.keys(ENGINES),
-  ...(process.argv.includes("--shipped") ? [] : ["bench", "replay", "conformance"]),
+  ...(process.argv.includes("--shipped") ? [] : ["bench", "replay", "conformance", "host-suite"]),
 ];
 const made = await Promise.all(
   names.map(async (name) => {

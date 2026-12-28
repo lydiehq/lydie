@@ -25,7 +25,11 @@ final class RowMenus {
         menu.perform = { [weak self, weak shell, weak menu] effect in
             guard let shell, let menu else { return }
             self?.last = menu
-            perform(effect, menu.dispatch, shell)
+            // Held by the toast for as long as it offers to undo.
+            perform(effect, menu.dispatch, shell) {
+                self?.last = menu
+                menu.dispatch(.undo)
+            }
         }
         opened[page] = (menu, 1)
         return menu
@@ -37,7 +41,7 @@ final class RowMenus {
 }
 
 @MainActor
-private func perform(_ effect: PageMenuEffect, _ dispatch: Dispatch<PageMenuAction>, _ shell: Shell) {
+private func perform(_ effect: PageMenuEffect, _ dispatch: Dispatch<PageMenuAction>, _ shell: Shell, undo: @escaping () -> Void) {
     switch effect {
     case .openPage(let open): shell.open(page: open.page, isNew: open.isNew)
     case .goUp(let up): shell.goUp(to: up.page)
@@ -46,7 +50,7 @@ private func perform(_ effect: PageMenuEffect, _ dispatch: Dispatch<PageMenuActi
     case .copy(let copy): shell.copy(copy.text, copied: copy.copied)
     // A menu closes by itself.
     case .done, .unknown: break
-    case .trashed(let trashed): shell.say(.info, trashed.message, button: trashed.undo) { dispatch(.undo) }
+    case .trashed(let trashed): shell.say(.info, trashed.message, button: trashed.undo, action: undo)
     case .confirm(let ask):
         shell.ask(ask.message, detail: ask.detail, confirm: ask.confirm, isDestructive: ask.destructive) { dispatch(.answer(.init(ask: ask.ask, yes: $0))) }
     case .toast(let toast): shell.say(toast.style, toast.message, detail: toast.detail)

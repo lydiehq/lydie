@@ -1,3 +1,4 @@
+#if DEBUG || HARNESS
 import LydieContracts
 import LydieCore
 import SwiftUI
@@ -167,3 +168,6 @@ private final class Frames: NSObject {
         }
     }
 }
+#else
+@MainActor enum Measure { static func homeDrawn() {} }
+#endif

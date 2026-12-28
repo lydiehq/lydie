@@ -48,6 +48,8 @@ struct Connection {
 @MainActor @Observable
 final class Opened<C: Contract> {
     private(set) var state: C.State?
+    // The core says something this app cannot read, also when asked again.
+    private(set) var hasFailed = false
     @ObservationIgnored private(set) var dispatch: Dispatch<C.Action>!
     // The last one set performs them; what came before it waits.
     @ObservationIgnored var perform: ((C.Effect) -> Void)? {
@@ -85,7 +87,15 @@ final class Opened<C: Contract> {
         switch news {
         case .state(let next): if state != next { state = next }
         case .effect(let effect): if let perform { perform(effect) } else { waiting.append(effect) }
-        case .refused(let message): NSLog("%@: %@", C.name, message)
+        case .failed(let message):
+            hasFailed = true
+            #if DEBUG || HARNESS
+            NSLog("%@ cannot be read: %@", C.name, message)
+            #endif
+        case .refused(let message):
+            #if DEBUG || HARNESS
+            NSLog("%@: %@", C.name, message)
+            #endif
         }
     }
 
@@ -113,7 +123,9 @@ struct ScreenView<C: Contract, Content: View>: View {
 
     var body: some View {
         ZStack {
-            if let opened, let state = opened.state { content(state, opened.dispatch) } else { Ink.surface.ignoresSafeArea() }
+            if opened?.hasFailed == true {
+                ContentUnavailableView("Could not show this", systemImage: "exclamationmark.triangle", description: Text("Go back and open it again. If that does not help, look for an update of Lydie."))
+            } else if let opened, let state = opened.state { content(state, opened.dispatch) } else { Ink.surface.ignoresSafeArea() }
         }
         .onAppear {
             let opened = self.opened ?? Opened<C>(shell.source, open: open)

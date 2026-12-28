@@ -8,7 +8,11 @@ public struct Lydie: App {
 
     public var body: some Scene {
         WindowGroup {
+            #if DEBUG || HARNESS
             if let harness = Harness.view { harness } else { Launched(phase: phase) }
+            #else
+            Launched(phase: phase)
+            #endif
         }
     }
 }
@@ -24,8 +28,30 @@ private struct Launched: View {
                 Shortcuts.onChoose = { [app] in app.arrive($0) }
             }
             .onOpenURL { if let arrival = Arrival($0) { app.arrive(arrival) } }
-            .onChange(of: phase) { _, next in
-            if next == .background { app.enterBackground() } else if next == .active { app.enterForeground() }
+            .comesAndGoes(app, phase)
+    }
+}
+
+extension View {
+    // `phase`: the scene's.
+    func comesAndGoes(_ app: AppModel, _ phase: ScenePhase) -> some View { modifier(ComingAndGoing(app: app, phase: phase)) }
+}
+private struct ComingAndGoing: ViewModifier {
+    let app: AppModel
+    let phase: ScenePhase
+    @State private var isAway = false
+
+    func body(content: Content) -> some View {
+        content.onChange(of: phase) { _, next in
+            if next == .inactive { PageText.reportAll() }
+            // Control Center and calls make it inactive only, and the connection stays.
+            if next == .background {
+                isAway = true
+                app.enterBackground()
+            } else if next == .active, isAway {
+                isAway = false
+                app.enterForeground()
+            }
         }
     }
 }
@@ -40,6 +66,7 @@ struct WorkspaceView: View {
             ContentUnavailableView {
                 Label("Could not open your notes", systemImage: "exclamationmark.triangle")
             } description: { Text(workspace.message ?? "") } actions: {
+                Button("Try again") { app.tryAgain() }
                 if workspace.hosted { Button("Open the notes on this phone") { app.openLocalWorkspace() } }
             }
         } else { Ink.surface.ignoresSafeArea() }

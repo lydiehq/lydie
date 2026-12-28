@@ -267,7 +267,11 @@ final class Conformance {
             let end = view.position(from: view.beginningOfDocument, offset: base + to.offset),
             let range = view.textRange(from: start, to: end)
         else { return }
-        view.replace(range, withText: step["text"] as? String ?? "")
+        let text = step["text"] as? String ?? ""
+        // Asked first, as the keyboard does and a call of `replace` does not.
+        let asked = NSRange(location: base + from.offset, length: to.offset - from.offset)
+        let may = (view as? CellTextView).map { editor.cellShouldChange($0, asked, text) } ?? editor.textView(editor.textView, shouldChangeTextIn: asked, replacementText: text)
+        if may { view.replace(range, withText: text) }
         let selection = step["selection"] as? [String: Any]
         if let anchor = point(selection?["anchor"]), let head = point(selection?["head"]), anchor.block == head.block {
             let wanted = NSRange(location: base + min(anchor.offset, head.offset), length: abs(head.offset - anchor.offset))
@@ -281,6 +285,8 @@ final class Conformance {
         let cell = editor.activeCellView()
         switch type {
         case "key":
+            // An input method keeps its keys to itself: only the engine can be asked what the recording has.
+            if editor.isComposing { return send(intent) }
             let name = keyName(intent["key"] as? String ?? "")
             let taken = cell != nil ? editor.keyInCell(name) : editor.hardwareKey(name)
             if !taken { handled = false }
@@ -371,7 +377,7 @@ final class Conformance {
             if let found = compareRequests(expect["requests"] as? [[String: Any]] ?? []) { return found }
         }
         if !(expect["composing"] is NSNull), expect["composing"] != nil {
-            if !editor.isComposing { return "composing: want a composition, the view has none" }
+            if !editor.isComposing { return "composing: want a composition, the view has none (marked in a cell \(editor.activeCellView()?.markedTextRange != nil), in the page \(editor.textView.markedTextRange != nil), engine \(editor.lastUpdate?.composing != nil))" }
         } else if editor.isComposing {
             return "composing: the view is still composing"
         }

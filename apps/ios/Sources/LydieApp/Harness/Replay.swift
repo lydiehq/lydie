@@ -1,3 +1,4 @@
+#if DEBUG || HARNESS
 import LydieContracts
 import LydieCore
 import SwiftUI
@@ -202,3 +203,4 @@ struct ReplayView: View {
             .task { do { try await replay.start() } catch { NSLog("replay: %@", "\(error)") } }
     }
 }
+#endif

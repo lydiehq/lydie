@@ -21,6 +21,8 @@ export type Host = {
     url: string,
     headers: string[],
     body: string | ArrayBuffer | null,
+    // Whether it may be sent on to another address.
+    follows: boolean,
   ): void;
   cancelFetch(request: number): void;
 

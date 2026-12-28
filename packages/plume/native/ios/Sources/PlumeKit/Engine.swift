@@ -62,7 +62,9 @@ public final class Engine {
         context.evaluateScript(script())
         context.exceptionHandler = { [weak self] _, exception in
             self?.failure = exception?.toString()
+            #if DEBUG || HARNESS
             NSLog("plume engine: %@", exception?.toString() ?? "unknown")
+            #endif
         }
         return context.objectForKeyedSubscript(name)
     }

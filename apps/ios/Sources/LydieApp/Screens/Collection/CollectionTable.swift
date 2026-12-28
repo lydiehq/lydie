@@ -31,7 +31,6 @@ struct CollectionTable<Head: View>: View {
                         items: items, columns: table.columns, widths: widths, drawn: drawn, screen: screen, rowHeight: rowHeight, heading: heading,
                         canAdd: table.canAddToSection, slots: slots, dispatch: dispatch
                     )
-                    .equatable()
                     VStack(spacing: 0) {
                         if table.phase == .loading { Waiting { ForEach(0..<8, id: \.self) { _ in WaitingRow(hasValues: false).frame(height: rowHeight) } } }
                         if table.canAdd { NewPageRow { dispatch(.newPage(.init())) } }
@@ -149,6 +148,7 @@ struct Rule: View {
 }
 
 // The headings and rows, made again only when there are others: comparing thousands takes longer than a frame.
+// Never with `.equatable()`: a lazy stack then makes all of them at once.
 private struct TableRows: View, @MainActor Equatable {
     let items: ListItems
     let columns: [CollectionColumn]

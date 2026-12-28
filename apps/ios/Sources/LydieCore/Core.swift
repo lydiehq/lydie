@@ -203,8 +203,8 @@ public final class Core: @unchecked Sendable {
         }
         give("sqlClose", sqlClose)
 
-        let fetch: @convention(block) (Int, String, String, [String], JSValue) -> Void = { [unowned self] id, method, url, headers, body in
-            network.fetch(id, method, url, headers, body.isNull ? nil : body.isString ? Data(body.toString().utf8) : Self.data(body))
+        let fetch: @convention(block) (Int, String, String, [String], JSValue, Bool) -> Void = { [unowned self] id, method, url, headers, body, follows in
+            network.fetch(id, method, url, headers, body.isNull ? nil : body.isString ? Data(body.toString().utf8) : Self.data(body), follows: follows)
         }
         give("fetch", fetch)
         let cancelFetch: @convention(block) (Int) -> Void = { [unowned self] id in network.cancelFetch(id) }

@@ -36,7 +36,7 @@ expand Lydie.entitlements >"$RIGHTS"
 plutil -insert application-identifier -string "73GQN42S3K.$ID" "$RIGHTS"
 xcrun derq query -f xml -i "$RIGHTS" -o "$RIGHTS.der" --raw
 nice swift build --scratch-path "$BUILD/swift" --triple arm64-apple-ios18.0-simulator \
-  --sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)" -c $CONF \
+  --sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)" -c $CONF ${RELEASE:+-Xswiftc -DHARNESS} \
   -Xlinker -rpath -Xlinker @executable_path/Frameworks \
   -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __entitlements -Xlinker "$RIGHTS" \
   -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __ents_der -Xlinker "$RIGHTS.der" >"$BUILD/swift.log" 2>&1 || {

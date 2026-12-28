@@ -1,3 +1,4 @@
+import ImageIO
 import UIKit
 
 // Objects in the text are attachments that keep their space and draw nothing; their views are
@@ -59,7 +60,10 @@ final class PlumeAttachment: NSTextAttachment {
     // The key of the block it is in.
     var block: String?
     private let images: ImageLoader
-    private(set) var loaded: UIImage?
+    // The view that shows it holds it: scrolled away, it is only the store's to keep.
+    private(set) weak var loaded: UIImage?
+    // As it loaded: its space stays when the image is let go of.
+    private(set) var loadedSize: CGSize?
     // The last try to load it ended without an image; the next view of it tries again.
     private(set) var failed = false
     // The view that shows it now.
@@ -74,10 +78,16 @@ final class PlumeAttachment: NSTextAttachment {
         self.images = images
         super.init(data: nil, ofType: nil)
         accessibilityLabel = label
-        if case .image(let src, _, _) = content { loaded = images.cached(src) }
+        if case .image(let src, _, _) = content { take(images.cached(src)) }
     }
 
     required init?(coder: NSCoder) { fatalError("not decoded") }
+
+    private func take(_ image: UIImage?) {
+        guard let image else { return }
+        loaded = image
+        loadedSize = image.size
+    }
 
     override func attachmentBounds(
         for attributes: [NSAttributedString.Key: Any], location: NSTextLocation, textContainer: NSTextContainer?,
@@ -106,9 +116,9 @@ final class PlumeAttachment: NSTextAttachment {
         case .table(let rows):
             return CGRect(x: 0, y: 0, width: wide, height: TableView.height(rows, width: wide, scale: scale))
         case .image(_, _, let aspect):
-            if let image = loaded, image.size.width > 0 {
-                let shown = min(wide, image.size.width)
-                return CGRect(x: 0, y: 0, width: shown, height: (shown * image.size.height / image.size.width).rounded())
+            if let size = loadedSize, size.width > 0 {
+                let shown = min(wide, size.width)
+                return CGRect(x: 0, y: 0, width: shown, height: (shown * size.height / size.width).rounded())
             }
             let height = aspect.map { wide / $0 } ?? (96 * scale).rounded()
             return CGRect(x: 0, y: 0, width: wide, height: height.rounded())
@@ -141,7 +151,7 @@ final class PlumeAttachment: NSTextAttachment {
         view.isUserInteractionEnabled = false
         view.isAccessibilityElement = true
         view.accessibilityLabel = accessibilityLabel
-        if case .image = content { view.accessibilityTraits = .image }
+        if case .image = content { view.accessibilityTraits = .image } else if link != nil { view.accessibilityTraits = .link }
         return view
     }
 
@@ -149,16 +159,21 @@ final class PlumeAttachment: NSTextAttachment {
     // scrolls back. An answer may never come (the app was leaving), so a new view does not wait for
     // the last one's.
     fileprivate func ask(_ src: String) {
+        if loaded == nil, let kept = images.cached(src) {
+            take(kept)
+            changed?()
+        }
         guard loaded == nil else { return }
         asks += 1
         let number = asks
         images.load(src) { [weak self] result in
             guard let self, self.loaded == nil else { return }
             if case .image(let image) = result {
-                self.loaded = image
+                let before = self.loadedSize
+                self.take(image)
                 self.failed = false
                 self.changed?()
-                self.resized?()
+                if before != image.size { self.resized?() }
             } else if number == self.asks {
                 if case .later = result { self.failed = false } else { self.failed = true }
                 self.changed?()
@@ -297,6 +312,24 @@ final class TableView: UIView {
     }
 
     required init?(coder: NSCoder) { fatalError("not decoded") }
+
+    // For VoiceOver, which finds nothing in what is only drawn.
+    func cells() -> [UIAccessibilityElement] {
+        let columns = max(1, rows.map(\.count).max() ?? 1)
+        let width = (bounds.width - 1) / CGFloat(columns)
+        var y: CGFloat = 0
+        return zip(rows, Self.heights(rows, width: bounds.width - 1, scale: scale)).enumerated().flatMap { index, row in
+            defer { y += row.1 }
+            return row.0.enumerated().map { column, text in
+                let cell = UIAccessibilityElement(accessibilityContainer: self)
+                cell.accessibilityLabel = text.isEmpty ? "Empty" : text
+                cell.accessibilityHint = "Row \(index + 1), column \(column + 1)"
+                cell.accessibilityTraits = index == 0 ? .header : .staticText
+                cell.accessibilityFrameInContainerSpace = CGRect(x: CGFloat(column) * width, y: y, width: width, height: row.1)
+                return cell
+            }
+        }
+    }
 
     // The row and column of the cell under a point of this view.
     func cell(at point: CGPoint) -> (row: Int, column: Int)? {
@@ -457,7 +490,29 @@ final class ImageLoader {
 // kept.
 final class ImageStore {
     static let shared = ImageStore()
-    private let cache = NSCache<NSString, UIImage>()
+    private let cache: NSCache<NSString, UIImage> = {
+        let cache = NSCache<NSString, UIImage>()
+        cache.totalCostLimit = 64 << 20
+        return cache
+    }()
+    private static let screenWidth = UIScreen.main.nativeBounds.width
+
+    // No wider than the screen: a photo of 12 megapixels is 48 MB as it is.
+    private static func decoded(_ data: Data) -> UIImage? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary),
+            let known = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+            let width = known[kCGImagePropertyPixelWidth] as? CGFloat, let height = known[kCGImagePropertyPixelHeight] as? CGFloat
+        else { return UIImage(data: data)?.preparingForDisplay() }
+        // From 5 on it lies on its side.
+        let shown = (known[kCGImagePropertyOrientation] as? Int ?? 1) >= 5 ? height : width
+        guard shown > screenWidth else { return UIImage(data: data)?.preparingForDisplay() }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: (max(width, height) * screenWidth / shown).rounded(),
+        ]
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary).map { UIImage(cgImage: $0) }
+    }
     private var waiting: [String: [(ImageResult) -> Void]] = [:]
     // Raised by `clear`: what was being loaded for the account before is not kept.
     private var generation = 0
@@ -483,9 +538,9 @@ final class ImageStore {
         waiting[load] = [done]
         let started = generation
         let finish: (Data?) -> Void = { data in
-            let image = data.flatMap { UIImage(data: $0) }?.preparingForDisplay()
+            let image = data.flatMap(Self.decoded)
             DispatchQueue.main.async { [self] in
-                if let image, started == generation { cache.setObject(image, forKey: key as NSString) }
+                if let image, started == generation { cache.setObject(image, forKey: key as NSString, cost: (image.cgImage?.bytesPerRow ?? 0) * (image.cgImage?.height ?? 0)) }
                 let result: ImageResult = data == nil ? .unreachable : image.map(ImageResult.image) ?? .missing
                 for callback in waiting.removeValue(forKey: load) ?? [] { callback(result) }
             }

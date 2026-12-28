@@ -79,7 +79,14 @@ final class Shell {
     func dismissSheet() { if !sheets.isEmpty { sheets.removeLast() } }
 
     func ask(_ message: String, detail: String?, confirm: String, isDestructive: Bool, answer: @escaping (Bool) -> Void) {
-        question = Question(message: message, detail: detail, confirm: confirm, isDestructive: isDestructive, answer: answer)
+        // Whoever asked before still waits.
+        question?.answer(false)
+        var isAnswered = false
+        question = Question(message: message, detail: detail, confirm: confirm, isDestructive: isDestructive) { yes in
+            guard !isAnswered else { return }
+            isAnswered = true
+            answer(yes)
+        }
     }
 
     func say(_ style: LydieToastStyle, _ message: String, detail: String? = nil, button: String? = nil, action: (() -> Void)? = nil) {

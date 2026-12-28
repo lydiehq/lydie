@@ -13,7 +13,7 @@ struct ReadTime: Sendable {
 // that is ready. A patch that does not fit asks for the whole State, once: one that cannot be read either
 // would be asked for without end.
 final class ScreenReader<State: Decodable & Sendable, Effect: Decodable & Sendable>: @unchecked Sendable {
-    enum News: Sendable { case state(State), effect(Effect), refused(String) }
+    enum News: Sendable { case state(State), effect(Effect), refused(String), failed(String) }
 
     // The last to be set: what was received before it waits.
     var deliver: (@Sendable (News) -> Void)? { didSet { queue.activate() } }
@@ -32,7 +32,7 @@ final class ScreenReader<State: Decodable & Sendable, Effect: Decodable & Sendab
             do { try read(text) } catch {
                 isBehind = true
                 guard !hasAsked else {
-                    deliver?(.refused("A State this app cannot read: \(error)"))
+                    deliver?(.failed("\(error)"))
                     return
                 }
                 hasAsked = true

@@ -1,3 +1,4 @@
+#if DEBUG || HARNESS
 import Foundation
 import LydieContracts
 import LydieCore
@@ -5,10 +6,21 @@ import Security
 
 @MainActor
 enum HostTests {
-    private static func finish(_ checks: [(name: String, detail: String?)]) {
+    static func finish(_ checks: [(name: String, detail: String?)]) {
         let steps = checks.map { ["name": $0.name, "ok": $0.detail == nil, "detail": $0.detail ?? ""] as [String: Any] }
         let result: [String: Any] = ["checks": steps, "passed": checks.allSatisfy { $0.detail == nil }]
         try! JSONSerialization.data(withJSONObject: result).write(to: TestFiles.documents.appending(path: "selftest.json"), options: .atomic)
+    }
+
+    // MARK: What the core assumes of a host
+
+    static func globals(_ server: String) async {
+        struct Result: Decodable { let global: String, name: String, detail: String? }
+        let core = Core(script: Scripts.hostSuite, secrets: MemorySecrets())
+        do {
+            let results = try await core.call("hostSuite", ["server": server], as: [Result].self)
+            finish(results.map { ("\($0.global): \($0.name)", $0.detail) })
+        } catch { finish([("the suite ran to its end", "\(error)")]) }
     }
 
     // MARK: Conformance
@@ -174,3 +186,4 @@ enum HostTests {
         static let name = "workspaces"
     }
 }
+#endif

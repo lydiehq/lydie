@@ -40,7 +40,7 @@ export async function serveHostSuite(port = 0) {
     socket.on("error", () => {});
     socket.once("data", () => {
       socket.write(
-        "HTTP/1.1 200 OK\r\nContent-Length: 10\r\nAccess-Control-Allow-Origin: *\r\n\r\nabc",
+        "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: 10\r\nAccess-Control-Allow-Origin: *\r\n\r\nabc",
         () => setTimeout(() => socket.destroy(), 20),
       );
     });

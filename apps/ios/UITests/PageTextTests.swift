@@ -97,14 +97,11 @@ final class PageTextTests: XCTestCase {
         row.tap()
         XCTAssert(!words.contains("[[Pack"), words)
         bar("Hide keyboard").tap()
-        // The pill in the second line.
-        app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0)).withOffset(link()).tap()
+        let link = app.links["Link to Packing"].firstMatch
+        XCTAssert(link.waitForExistence(timeout: 5), "a screen reader finds the link")
+        link.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         XCTAssert(app.textFields["title"].waitForExistence(timeout: 5) || app.textViews["title"].exists)
         XCTAssert(holds("Socks"), words)
-    }
-    private func link() -> CGVector {
-        let frame = app.textViews["text"].links.firstMatch.exists ? text.links.firstMatch.frame : CGRect(x: 60, y: text.frame.minY, width: 60, height: 20)
-        return CGVector(dx: frame.midX, dy: frame.midY)
     }
 
     func testFindInThePage() {
@@ -114,7 +111,7 @@ final class PageTextTests: XCTestCase {
         XCTAssert(field.waitForExistence(timeout: 5), "the system's find bar")
         field.typeText("line")
         XCTAssert(app.staticTexts.matching(NSPredicate(format: "label CONTAINS '2'")).firstMatch.waitForExistence(timeout: 5), "two are found")
-        app.buttons["Done"].firstMatch.tap()
+        app.buttons["find.doneButton"].tap()
         XCTAssert(field.waitForNonExistence(timeout: 5))
     }
 }

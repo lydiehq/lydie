@@ -6,5 +6,6 @@
 #   ./verify.sh pageText           a file of tests by its name (UITests/PageTextTests.swift)
 #   ./verify.sh --core             the core's own recordings on this host (packages/runtime/conformance)
 #   ./verify.sh --host             the host's checks: keychain, an install over the old app, shared things
+#   ./verify.sh --kill --leaving   some of them (AGENTS.md, "Checks")
 # A line for each recording, with the first thing that differs; fails when one does.
 cd "$(dirname "$0")" && exec ../../scripts/heavy.sh bun verify.ts "$@"

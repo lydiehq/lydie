@@ -1,5 +1,6 @@
 import LydieContracts
 import LydieCore
+import PlumeKit
 import SwiftUI
 import UIKit
 
@@ -44,6 +45,7 @@ final class AppModel: ScreenSource {
         provideSystemSheets(to: core)
         core.provide("network.forget") { _ in
             Core.forgetNetwork()
+            await MainActor.run { PlumeEditor.clearImages() }
             return "null"
         }
         core.listen("workspace") { json in
@@ -130,6 +132,7 @@ final class AppModel: ScreenSource {
         }
     }
 
+    func tryAgain() { core.send("tryAgain", "null") }
     func openLocalWorkspace() { core.send("openLocalWorkspace", "null") }
 
     // MARK: Screens

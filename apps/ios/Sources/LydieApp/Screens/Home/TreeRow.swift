@@ -41,7 +41,11 @@ struct TreeRow: View {
                     Spacer(minLength: page.expanded == nil ? 0 : 40)
                 }
             }
-            .buttonStyle(RowStyle(depth: page.depth, isSelected: zone == .into, onPress: { dispatch(.pressPage(.init(page: page.id))) }))
+            .buttonStyle(RowStyle(depth: page.depth, isSelected: zone == .into, onPress: {
+                // Of a drag that never began: a new press is another.
+                drag.page = nil
+                dispatch(.pressPage(.init(page: page.id)))
+            }))
             .accessibilityLabel(page.title).accessibilityIdentifier("\(isInTree ? "page" : "favorite"):\(page.id)")
             .accessibilityAction(named: "Move up") { if isInTree { dispatch(.stepPage(.init(page: page.id, by: .up))) } }
             .accessibilityAction(named: "Move down") { if isInTree { dispatch(.stepPage(.init(page: page.id, by: .down))) } }
@@ -99,6 +103,9 @@ private struct Draggable: ViewModifier {
     func body(content: Content) -> some View {
         if isOn {
             content.onDrag {
+                // The system can ask again as the finger moves off, and then asks the row it has reached: what was
+                // taken up first stays what is dragged.
+                let page = drag.page ?? page
                 drag.page = page
                 drag.target = nil
                 drag.count += 1
@@ -142,10 +149,12 @@ struct TreeDropLayer: UIViewRepresentable {
             self.dispatch = dispatch
             super.init(frame: .zero)
             addInteraction(UIDropInteraction(delegate: self))
-            // There while a page is dragged, until the system is done with it: then the next can be.
-            accessibilityIdentifier = "dragging"
         }
         @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+
+        // There while a page is dragged, until the system is done with it: then the next can be. The tests see a
+        // view with a name also when it is no element.
+        override var isAccessibilityElement: Bool { didSet { accessibilityIdentifier = isAccessibilityElement ? "dragging" : nil } }
 
         // Touches go through it to the list; a drag does not. Without a touch it is the drag that asks.
         override func point(inside point: CGPoint, with event: UIEvent?) -> Bool { drag.page != nil && event?.type != .touches && super.point(inside: point, with: event) }

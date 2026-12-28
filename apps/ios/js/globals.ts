@@ -2,6 +2,8 @@
 // each made from the host. A script of its own, evaluated before the core's: some libraries read them as
 // they load, and a bundler decides for itself which module of a script comes first.
 import { answers, host, shared } from "./host.ts";
+import { hostOf, hrefOf, parseAddress, shown } from "./url.ts";
+import type { Address } from "./url.ts";
 
 const target = globalThis as unknown as Record<string, unknown>;
 // Only where missing, and a list of what was, for the report.
@@ -72,7 +74,10 @@ supply("console", {
 
 // Text and bytes
 
-supply("btoa", (text: string) => host.base64Encode(text));
+supply("btoa", (text: string) => {
+  if (/[^\0-\xff]/.test(text)) throw new Error("btoa: a character that is no byte");
+  return host.base64Encode(text);
+});
 supply("atob", (text: string) => {
   const decoded = host.base64Decode(text);
   if (decoded === null) throw new Error("atob: not base64");
@@ -335,7 +340,16 @@ const formEncode = (text: string) =>
   encodeURIComponent(text)
     .replace(/%20/g, "+")
     .replace(/[!'()~]/g, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`);
-const formDecode = (text: string) => decodeURIComponent(text.replace(/\+/g, " "));
+// A stray "%" stands for itself.
+const formDecode = (text: string) =>
+  text.replace(/\+/g, " ").replace(/(?:%[0-9a-f]{2})+/gi, (coded) => {
+    try {
+      return decodeURIComponent(coded);
+    } catch {
+      const bytes = coded.slice(1).split("%");
+      return host.decodeUtf8(new Uint8Array(bytes.map((hex) => parseInt(hex, 16))).buffer);
+    }
+  });
 class SearchParams {
   private pairs: [string, string][] = [];
   constructor(
@@ -374,54 +388,54 @@ class SearchParams {
   [Symbol.iterator] = () => this.pairs[Symbol.iterator]();
 }
 supply("URLSearchParams", SearchParams);
-supply(
-  "URL",
-  class {
-    protocol: string;
-    host: string;
-    pathname: string;
-    search: string;
-    hash: string;
-    readonly searchParams: SearchParams;
-    constructor(address: string | { href: string }, base?: string) {
-      const text = typeof address === "string" ? address : address.href;
-      const absolute = /^[a-z][a-z0-9+.-]*:/i.test(text);
-      const parts = /^([a-z][a-z0-9+.-]*:)(?:\/\/([^/?#]*))?([^?#]*)(\?[^#]*)?(#.*)?$/i.exec(
-        absolute || !base
-          ? text
-          : /^[^:]+:\/\/[^/]*/.exec(base)![0] + (text[0] === "/" ? "" : "/") + text,
-      );
-      if (!parts) throw new TypeError(`Invalid URL: ${text}`);
-      this.protocol = parts[1]!.toLowerCase();
-      this.host = (parts[2] ?? "").toLowerCase();
-      this.pathname = parts[3] || (parts[2] === undefined ? "" : "/");
-      this.search = parts[4] ?? "";
-      this.hash = parts[5] ?? "";
-      this.searchParams = new SearchParams(this.search, () => {
-        const query = this.searchParams.toString();
-        this.search = query ? `?${query}` : "";
-      });
-    }
-    get hostname() {
-      return this.host.replace(/:\d+$/, "");
-    }
-    get port() {
-      return /:(\d+)$/.exec(this.host)?.[1] ?? "";
-    }
-    get origin() {
-      return `${this.protocol}//${this.host}`;
-    }
-    get href() {
-      return `${this.protocol}//${this.host}${this.pathname}${this.search}${this.hash}`;
-    }
-    toString() {
-      return this.href;
-    }
-    toJSON() {
-      return this.href;
-    }
-  },
-);
+class WebAddress {
+  private at: Address;
+  readonly searchParams: SearchParams;
+  constructor(address: string | { href: string }, base?: string | { href: string }) {
+    this.at = parseAddress(
+      String(address),
+      base === undefined ? undefined : parseAddress(String(base)),
+    );
+    this.searchParams = new SearchParams(this.search, () => {
+      const query = this.searchParams.toString();
+      this.at = { ...this.at, search: query ? `?${query}` : "" };
+    });
+  }
+  get protocol() {
+    return this.at.protocol;
+  }
+  get host() {
+    return hostOf(this.at);
+  }
+  get hostname() {
+    return this.at.hostname ?? "";
+  }
+  get port() {
+    return this.at.port;
+  }
+  get pathname() {
+    return this.at.pathname;
+  }
+  get search() {
+    return shown(this.at.search);
+  }
+  get hash() {
+    return shown(this.at.hash);
+  }
+  get origin() {
+    return /^(https?|wss?|ftp):$/.test(this.protocol) ? `${this.protocol}//${this.host}` : "null";
+  }
+  get href() {
+    return hrefOf(this.at);
+  }
+  toString() {
+    return this.href;
+  }
+  toJSON() {
+    return this.href;
+  }
+}
+supply("URL", WebAddress);
 
 // The network
 
@@ -552,6 +566,9 @@ supply(
       headers?: ConstructorParameters<typeof HeaderList>[0];
       body?: string | ArrayBuffer | ArrayBufferView;
       signal?: Signal;
+      // "error": the request fails where the server sends it on. It is followed otherwise, unless it signs in
+      // (Network.swift).
+      redirect?: string;
     } = {},
   ) =>
     new Promise<Answer>((resolve, reject) => {
@@ -582,6 +599,7 @@ supply(
         sent === undefined || sent === null || typeof sent === "string"
           ? (sent ?? null)
           : bytesOf(sent),
+        init.redirect !== "error",
       );
     }),
 );

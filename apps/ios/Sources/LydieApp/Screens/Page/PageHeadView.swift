@@ -8,6 +8,7 @@ struct PageHeadView: View {
     let state: PageHeadState
     let dispatch: Dispatch<PageHeadAction>
     var onReturn: () -> Void = {}
+    @ScaledMetric(relativeTo: .largeTitle) private var titleSize: CGFloat = 30
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -15,7 +16,7 @@ struct PageHeadView: View {
             VStack(alignment: .leading, spacing: 8) {
                 if let icon = state.icon { PageMark(icon: icon, isCollection: state.content == .collection, size: 40).accessibilityHidden(false).accessibilityIdentifier("icon") }
                 if state.canEdit { PageTitleField(isNew: isNew, state: state, dispatch: dispatch, onReturn: onReturn) } else {
-                    Text(state.title).font(.system(size: 30, weight: .bold)).foregroundStyle(Ink.text).textSelection(.enabled).accessibilityIdentifier("title")
+                    Text(state.title).font(.system(size: titleSize, weight: .bold)).foregroundStyle(Ink.text).textSelection(.enabled).accessibilityIdentifier("title")
                 }
                 if !state.properties.isEmpty || state.more != nil {
                     VStack(alignment: .leading, spacing: 0) {
@@ -48,11 +49,12 @@ private struct PageTitleField: View {
     // What was typed and has not come back in a State yet: that one would undo what was typed since.
     @State private var sent: [String] = []
     @FocusState private var isFocused: Bool
+    @ScaledMetric(relativeTo: .largeTitle) private var titleSize: CGFloat = 30
     @Environment(\.scenePhase) private var phase
 
     var body: some View {
         TextField(state.placeholder, text: Binding(get: { text }, set: type), axis: .vertical)
-            .font(.system(size: 30, weight: .bold)).foregroundStyle(Ink.text).submitLabel(.next).focused($isFocused)
+            .font(.system(size: titleSize, weight: .bold)).foregroundStyle(Ink.text).submitLabel(.next).focused($isFocused)
             .accessibilityLabel("Title").accessibilityIdentifier("title")
             .onAppear {
                 text = state.titleText

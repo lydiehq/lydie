@@ -15,7 +15,6 @@ import {
   createSecrets,
   createVisits,
   forgetEarlierInstall,
-  forgetSignedOut,
   leaveForeground,
   onRefusal,
   openHostedWorkspace,
@@ -24,11 +23,12 @@ import {
   PHOTOS_ON,
   prefetchInside,
   pushTarget,
-  removeOrphans,
   signInWithApple,
   signInWithGoogle,
   signOutHere,
+  startingScope,
   titleOf,
+  written,
 } from "@lydie/host";
 import type { AccountCopies, AccountOnPhone, CaptureReport, Core, Visits } from "@lydie/host";
 import { createScopePreference, hostedDatabaseName } from "@lydie/sync";
@@ -297,28 +297,26 @@ export function createApp(setup: Setup) {
       signInWithApple(cloud!.session, (nonce) => askApple(nonce, !again), again),
 
     async start() {
-      let scope = LOCAL;
-      if (cloud) {
-        try {
-          const { session, kv, scopes } = cloud;
-          await settleInstall();
-          const state = await session.load();
-          // Not waited for: offline, or on a slow network, what is on the phone opens at once.
-          void session.check();
-          await forgetSignedOut({ session, kv, copies });
-          await removeOrphans({ session, copies });
-          ({ scope } = await scopes.choose(state, LOCAL));
-        } catch (error) {
-          console.error("The account could not be read", error);
-        }
-      }
-      await coreHost.open(scope);
+      await coreHost.open(
+        cloud ? () => startingScope({ ...cloud, copies, settleInstall, local: LOCAL }) : LOCAL,
+      );
+    },
+    // Asked for where the workspace could not be opened, so also when the choice cannot be kept.
+    async openLocalNow() {
+      await leaveTexts("removed");
+      await cloud?.scopes
+        .set(LOCAL)
+        .catch((error: unknown) => console.warn("Keeping the choice of workspace", error));
+      await coreHost.open(LOCAL);
     },
     // Resolves when what was typed is stored: the system gives a few seconds.
     async background() {
       await leaveTexts("covered");
       const state = coreHost.getSnapshot();
-      const hosted = state.kind === "open" ? state.core.hosted : null;
+      if (state.kind !== "open") return;
+      const { store, hosted } = state.core;
+      // A title or a property that was just left.
+      await written(store).catch((error: unknown) => console.warn("Storing changes", error));
       if (!hosted) return;
       let marked = Promise.resolve();
       await leaveForeground(hosted, () => {

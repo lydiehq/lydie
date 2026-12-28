@@ -1,3 +1,4 @@
+#if DEBUG || HARNESS
 import JavaScriptCore
 import LydieCore
 import PlumeKit
@@ -398,7 +399,7 @@ final class Typing {
     private var keys: [Double] = []
 
     init() {
-        let script = try! String(contentsOf: Bundle.main.url(forResource: "editor", withExtension: "js")!, encoding: .utf8)
+        let script = try! String(contentsOf: Bundle.main.url(forResource: "editor-hosted", withExtension: "js")!, encoding: .utf8)
         editor = PlumeEditor(engine: Engine(script: script, name: "PlumeHosted"))
         editor.textView.frame = CGRect(x: 0, y: 0, width: 390, height: 700)
         _ = try! editor.openShared(["user": ["name": "Maya", "color": "#0090ff"], "editable": true])
@@ -421,3 +422,4 @@ final class Typing {
         return keys
     }
 }
+#endif

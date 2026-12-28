@@ -335,7 +335,12 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
     public func shared(_ call: String, _ argument: String? = nil) throws -> SharedOutput {
         if !pending.isEmpty { flush() }
         let (update, output) = try engine.shared(call, argument)
+        // The keyboard remembers the words around the caret, and would correct one that is no longer there.
+        let isOther = update.reset != nil || update.patches.contains { $0.text != nil || $0.whole == true || $0.type == "splice" }
+        let keyboard = isOther && textView.isFirstResponder && textView.markedTextRange == nil ? textView.inputDelegate : nil
+        keyboard?.textWillChange(textView)
         apply(update, setSelection: true)
+        keyboard?.textDidChange(textView)
         return output
     }
 
@@ -515,6 +520,8 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
         guard caret, arrow == "ArrowUp" || arrow == "ArrowLeft" else { return false }
         if arrow == "ArrowLeft" && selection.head.offset != 0 { return false }
         if arrow == "ArrowUp" && !sameLine(range.location, start(index)) { return false }
+        // Out of a code block that begins the page: the engine adds a line above.
+        if arrow == "ArrowUp" && index == 0 && block.code { return true }
         return index > 0 && blocks[index - 1].type == "fold"
     }
 
@@ -1139,7 +1146,10 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
             send(["type": "split"])
             return false
         }
-        if inside && (block.code || !text.contains("\n")) { return true }
+        if inside && (block.code || !text.contains("\n")) {
+            asked = (range, text)
+            return true
+        }
         // A selected block object: Backspace deletes it through the keymap, as on the web.
         if block.kind == "atom" && from.block == to.block && text.isEmpty && range.length == 1 {
             syncSelection(range)
@@ -1207,7 +1217,7 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
         guard !blocks.isEmpty else { return }
         let marked = textView.markedTextRange != nil
         for (number, reported) in changes.enumerated() {
-            guard let change = narrowed(reported).map(wholeMarked), let (index, inside) = locate(change.location) else { continue }
+            guard let change = (changes.count == 1 ? askedFor(reported) : nil) ?? narrowed(reported).map(wholeMarked), let (index, inside) = locate(change.location) else { continue }
             let block = blocks[index]
             let fits =
                 block.kind == "text" && inside + change.oldLength <= lengths[index]
@@ -1254,7 +1264,8 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
             }
             apply(update, setSelection: !marked && movesSelection(update))
         }
-        if !marked {
+        // One in a cell is not over because the page's own text view has none.
+        if !marked, cellEditorView?.markedTextRange == nil {
             compositionEnded()
             // A batch whose last report was no change told the engine nothing of the selection.
             if textView.isFirstResponder, lastUpdate?.ruled == nil { syncSelection() }
@@ -1263,6 +1274,9 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
 
     // The view shows what the engine holds, its selection included.
     private func startOver() {
+        // An input method would put its next text beside what replaces the marked one.
+        if composing { _ = engine.dispatch(["type": "compositionEnd"]) }
+        endMarking()
         resyncs += 1
         show(engine.snapshot())
         guard let selection, !selection.cells, let anchor = offset(selection.anchor), let head = offset(selection.head) else { return }
@@ -1290,6 +1304,20 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
 
     // The text storage reports a wider range than what changed when it fixes attributes
     // next to the edit: typing at the end of a line arrives as "x\n" replacing "\n".
+    // A change as UIKit asked for it: autocorrection replaces a word, which takes the marks of its beginning,
+    // also where only some of its letters change.
+    private var asked: (range: NSRange, text: String)?
+    private func askedFor(_ change: (location: Int, oldLength: Int, text: String)) -> (location: Int, oldLength: Int, text: String)? {
+        defer { asked = nil }
+        guard let (range, text) = asked, range.length > 1, !text.isEmpty else { return nil }
+        // Reported narrower, or with what stands beside it (`narrowed`).
+        let reported = NSRange(location: change.location, length: change.oldLength)
+        guard [range, reported].contains(NSUnionRange(range, reported)),
+            (text as NSString).length - range.length == (change.text as NSString).length - change.oldLength
+        else { return nil }
+        return (range.location, range.length, text)
+    }
+
     private func narrowed(
         _ change: (location: Int, oldLength: Int, text: String)
     ) -> (location: Int, oldLength: Int, text: String)? {
@@ -1343,7 +1371,8 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
     // UIKit forgets which text is marked when other text of the storage changes, and the input method would
     // put its next text beside it. Marked again where the engine has it.
     private func markAgain(_ update: Update) {
-        guard let range = update.composing, let index = index(range.block), blocks[index].gridCell == nil else { return }
+        guard let range = update.composing, let index = index(range.block) else { return }
+        if let cell = blocks[index].gridCell { return markAgain(NSRange(location: range.from, length: range.to - range.from), in: blocks[index], cell.cell) }
         let text = NSRange(location: start(index) + range.from, length: range.to - range.from)
         guard text.length > 0, NSMaxRange(text) <= textView.textStorage.length else { return }
         let marked = (textView.textStorage.string as NSString).substring(with: text)
@@ -1354,6 +1383,17 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
         if textView.markedTextRange != nil { textView.unmarkText() }
         textView.selectedRange = text
         textView.setMarkedText(marked, selectedRange: NSRange(location: text.length, length: 0))
+        applying = wasApplying
+    }
+    private func markAgain(_ text: NSRange, in block: Block, _ cell: Cell) {
+        guard let view = cellEditorView, view.key == block.key, view.shown != block, text.length > 0, NSMaxRange(text) <= (block.text as NSString).length else { return }
+        let wasApplying = applying
+        applying = true
+        view.unmarkText()
+        view.attributedText = cellText(block, cell: cell)
+        view.shown = block
+        view.selectedRange = text
+        view.setMarkedText((block.text as NSString).substring(with: text), selectedRange: NSRange(location: text.length, length: 0))
         applying = wasApplying
     }
     // The engine has ended the composition, by a selection elsewhere say: what was composed stays as it is, and
@@ -1523,7 +1563,7 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
     // What the cell's text view changed itself, read from what it shows against the block: also
     // what marked text and autocorrection did.
     func cellDidChange(_ view: CellTextView) {
-        guard !applying, let index = index(view.key) else { return }
+        guard !applying, !view.isMarking, let index = index(view.key) else { return }
         let block = blocks[index]
         let old = block.text as NSString
         let new = view.textStorage.string as NSString
@@ -1533,6 +1573,12 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
         while tail < old.length - head && tail < new.length - head
             && old.character(at: old.length - 1 - tail) == new.character(at: new.length - 1 - tail)
         { tail += 1 }
+        // All of the marked text, as in the page (`wholeMarked`): the engine marks what it is told of.
+        if let range = view.markedTextRange {
+            let start = view.offset(from: view.beginningOfDocument, to: range.start)
+            let end = view.offset(from: view.beginningOfDocument, to: range.end)
+            (head, tail) = (min(head, start), min(tail, new.length - end))
+        }
         let from = head
         let to = old.length - tail
         let text = new.substring(with: NSRange(location: head, length: new.length - head - tail))
@@ -1569,7 +1615,7 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
     }
 
     func cellSelectionChanged(_ view: CellTextView) {
-        guard !applying, view.markedTextRange == nil else { return }
+        guard !applying, !view.isMarking, view.markedTextRange == nil else { return }
         activeCell = view.key
         compositionEnded()
         syncSelection()
@@ -1599,6 +1645,20 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
         guard let end = view.selectedTextRange?.end else { return }
         let caret = view.convert(view.caretRect(for: end), to: textView)
         textView.scrollRectToVisible(caret.insetBy(dx: 0, dy: -12), animated: false)
+    }
+
+    private func selectCaret(in view: CellTextView) {
+        let at = Point(block: view.key, offset: view.selectedRange.location).json
+        send(["type": "select", "anchor": at, "head": at], setSelection: false)
+    }
+
+    // An input method asks nobody before it writes: selected cells are emptied first, as by a letter typed.
+    func cellComposes(_ view: CellTextView) {
+        guard !applying, selection?.cells == true, view.isEditable else { return }
+        // Not `delete`, which takes the table away when all of its cells are selected.
+        if let selection { send(["type": "edit", "from": selection.anchor.json, "to": selection.head.json, "text": "", "applied": false]) }
+        view.selectedRange = NSRange(location: 0, length: 0)
+        selectCaret(in: view)
     }
 
     func cellBackspaceAtStart(_ view: CellTextView) {
@@ -1884,6 +1944,9 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
 
     // MARK: Accessibility
 
+    // The checkboxes, cells and images near the screen, for the view around the text view to list after it.
+    public var accessibleObjects: [Any] { decorations.accessible }
+
     // Actions on what the caret is in, for VoiceOver: tick a task, open a link.
     private func accessibilityActions() -> [UIAccessibilityCustomAction] {
         var actions: [UIAccessibilityCustomAction] = []
@@ -1927,6 +1990,8 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
         activeCell = key
         view.becomeFirstResponder()
         view.selectedRange = NSRange(location: offset ?? view.textStorage.length, length: 0)
+        // Selected cells are the engine's, which the text view's range does not take back.
+        if selection?.cells == true { selectCaret(in: view) }
         // The range may already have been there, which tells no delegate.
         syncSelection()
         return true
@@ -2172,7 +2237,7 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
         let storage = textView.textStorage
         storage.enumerateAttribute(.attachment, in: NSRange(location: 0, length: storage.length)) { value, _, _ in
             guard let attachment = value as? PlumeAttachment, case .image = attachment.content else { return }
-            states.append(attachment.loaded != nil ? "loaded" : attachment.failed ? "failed" : "waiting")
+            states.append(attachment.loadedSize != nil ? "loaded" : attachment.failed ? "failed" : "waiting")
         }
         return states
     }

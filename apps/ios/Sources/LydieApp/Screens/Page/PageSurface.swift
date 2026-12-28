@@ -10,6 +10,7 @@ final class PageSurface: UIView {
     let foot = Beside()
     private let suggestions = Beside()
     private var keyboard = CGRect.null
+    private var observer: (any NSObjectProtocol)?
 
     // SwiftUI, as tall as what is in it.
     final class Beside: UIHostingController<AnyView> {
@@ -50,7 +51,7 @@ final class PageSurface: UIView {
             addSubview(beside.view)
             beside.onHeight = { [weak self] in self?.setNeedsLayout() }
         }
-        NotificationCenter.default.addObserver(forName: UIResponder.keyboardWillChangeFrameNotification, object: nil, queue: .main) { [weak self] note in
+        observer = NotificationCenter.default.addObserver(forName: UIResponder.keyboardWillChangeFrameNotification, object: nil, queue: .main) { [weak self] note in
             guard let frame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
             MainActor.assumeIsolated {
                 self?.keyboard = frame
@@ -59,6 +60,8 @@ final class PageSurface: UIView {
         }
     }
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+
+    deinit { if let observer { NotificationCenter.default.removeObserver(observer) } }
 
     func show(_ next: PlumeEditor) {
         editor?.scrolls(from: nil)
@@ -73,6 +76,15 @@ final class PageSurface: UIView {
             return $0.isDescendant(of: head.view) || $0.isDescendant(of: foot.view)
         })
         setNeedsLayout()
+    }
+
+    override var accessibilityElements: [Any]? {
+        get {
+            guard let editor else { return nil }
+            let around = [foot.view!, suggestions.view!].filter { !$0.isHidden && $0.frame.height > 0 }
+            return [head.view!, editor.textView] + editor.accessibleObjects + around
+        }
+        set {}
     }
 
     // How far, from the top of the page.
