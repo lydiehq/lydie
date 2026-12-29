@@ -5,8 +5,7 @@ name: Engines
 
 on:
   push:
-    # native: its pull request conflicts with main, and GitHub runs nothing for one that does. Goes once it merges cleanly.
-    branches: [main, native]
+    branches: [main]
   pull_request:
   workflow_dispatch:
 

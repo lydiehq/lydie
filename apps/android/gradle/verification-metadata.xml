@@ -3,6 +3,9 @@
    <configuration>
       <verify-metadata>true</verify-metadata>
       <verify-signatures>false</verify-signatures>
+      <trusted-artifacts>
+         <trust file=".*[.](pom|module)" regex="true" reason="Which of these Gradle reads depends on the order it visits versions in, so no list is complete. What they name still needs its checksum here."/>
+      </trusted-artifacts>
    </configuration>
    <components>
       <component group="androidx.activity" name="activity" version="1.13.1">

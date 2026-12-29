@@ -171,8 +171,10 @@ not in it. The budgets are `packages/host/test/speed/budgets.ts`.
 
 ## Dependencies
 
-Every version is exact, and `gradle/verification-metadata.xml` has the SHA-256 of all that Gradle downloads: a build stops at
-one that differs. After a change of versions, look at the difference of what this writes:
+Every version is exact, and `gradle/verification-metadata.xml` has the SHA-256 of every library, plugin and tool that Gradle
+downloads: a build stops at one that differs or is not there. Only the files that describe them (`.pom`, `.module`) are taken as they
+are: which of those Gradle reads differs from one machine to the next, and one that names something else leads to a file without a
+checksum here, where the build stops. After a change of versions, look at the difference of what this writes:
 
 ```sh
 ./gradlew --no-daemon --write-verification-metadata sha256 help
