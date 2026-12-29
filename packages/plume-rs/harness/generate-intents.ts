@@ -26,6 +26,14 @@ const words = [
   "😀",
   "👩‍👧",
   "e\u0301",
+  "👍🏽",
+  "🇩🇰🇸🇪",
+  "1\ufe0f\u20e3",
+  "❤️‍🔥",
+  "각\u11a8",
+  "\u1112\u1161",
+  "\u0301",
+  "\u200d👧",
   "İx",
   "12",
   "x_y",
@@ -395,7 +403,7 @@ export function operation(random: Random, definition: string, content: Content):
       7,
       () => {
         const texts = Array.from({ length: 1 + random.int(3) }, () =>
-          random.pick(["k", "か", "かん", "漢", "é", "", "😀", "- ", "** "]),
+          random.pick(["k", "か", "かん", "漢", "é", "", "😀", "하", "한", "\u0301", "- ", "** "]),
         );
         return { do: "compose", texts, ...(random.chance(0.2) ? { open: true } : {}) };
       },
@@ -508,6 +516,9 @@ export function operation(random: Random, definition: string, content: Content):
           { query: "o" },
           { query: "" },
           { query: "HELLO" },
+          { query: "e" },
+          { query: "👩" },
+          { query: "🇰🇸" },
           { close: true },
           { close: true, select: true },
         ]);

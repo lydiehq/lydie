@@ -38,8 +38,6 @@ pub const UNDO: Origin = Origin(3);
 /// Content that does not fit, taken out.
 const SYNC: Origin = Origin(4);
 
-/// What a page is read-only for when reading it wrote to it.
-pub const CHANGED: &str = "reading the page changed it";
 pub const MISSING: &str = "updates the page builds on are missing";
 
 /// What a Yjs type stands for: a node, or text nodes side by side.
@@ -124,11 +122,6 @@ pub struct Binding {
     pub fits: bool,
     /// What it has none for; none while updates the page builds on are missing.
     misfit: Option<String>,
-    /// Reading the page wrote to it: it is locked for good.
-    changed: bool,
-    /// The page is being opened: a write is one that reading it made.
-    pub opening: bool,
-    keeps_texts: bool,
     /// Top-level elements that held nothing unsupported since they last changed.
     supported: HashSet<TypeId>,
     /// What the schema lacks for a top-level element, as of its last change.
@@ -167,9 +160,6 @@ impl Binding {
             guard,
             fits: true,
             misfit: None,
-            changed: false,
-            opening: true,
-            keeps_texts: false,
             supported: HashSet::new(),
             verdicts: HashMap::new(),
             undo,
@@ -197,8 +187,6 @@ impl Binding {
 
     /// Before anything can be written: what is wrong is said once the change is over (`judge`).
     fn unfit(&mut self) {
-        // Joining this replica's texts is a write too.
-        self.keeps_texts = true;
         self.fits = false;
         self.misfit = None;
     }
@@ -237,16 +225,9 @@ impl Binding {
         (!fits).then(|| "the page's blocks do not fit the schema".into())
     }
 
-    /// Once the session shows all of a page that fits again.
-    pub fn joins_texts(&mut self) {
-        self.keeps_texts = false;
-    }
-
     /// The same for a program.
     pub fn code(&self) -> Option<&'static str> {
-        if self.changed {
-            Some("changed-by-reading")
-        } else if self.fits {
+        if self.fits {
             None
         } else if self.misfit.is_none() {
             Some("updates-missing")
@@ -256,12 +237,12 @@ impl Binding {
     }
 
     pub fn is_open(&self) -> bool {
-        self.fits && !self.changed
+        self.fits
     }
 
     /// Why the page can only be read.
     pub fn reason(&self) -> Option<&str> {
-        if self.changed { Some(CHANGED) } else { self.misfit.as_deref() }
+        self.misfit.as_deref()
     }
 
     fn is_element(&self, id: TypeId) -> bool {

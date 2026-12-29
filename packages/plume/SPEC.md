@@ -681,7 +681,7 @@ was opened to be read. New codes may come: treat one you do not know as `does-no
 
 For engines that follow this one: what changed, newest first, with the recordings (in `conformance/` here and in
 `packages/plume-lydie`) that show it. New ones are marked `+`. The Rust engine has everything up to the
-entry "copies that stay the same" (09a832a8); whoever ports a later one says so here.
+entry "input methods, corrections and other people's changes" (0808fc83); whoever ports a later one says so here.
 
 **2026-12-30, input methods, corrections and other people's changes**
 

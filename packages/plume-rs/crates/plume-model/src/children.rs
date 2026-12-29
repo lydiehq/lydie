@@ -207,12 +207,14 @@ impl Children {
         start: usize,
         end: usize,
     ) -> Result<Option<ContentMatch>> {
+        if start >= end {
+            return Ok(Some(state));
+        }
         let mut at = 0;
         let step = |state: ContentMatch, node: &Node| state.match_type(node.node_type());
         match self {
             Children::Few(nodes) => {
-                let range =
-                    start.min(nodes.len())..end.min(nodes.len()).max(start.min(nodes.len()));
+                let range = start.min(nodes.len())..end.min(nodes.len());
                 match nodes[range].iter().try_fold(state, step) {
                     Some(end) => state = end,
                     None => return Ok(None),
@@ -241,7 +243,7 @@ impl Children {
                 }
             }
         }
-        if start < end && end > at.max(self.len()) {
+        if end > at.max(self.len()) {
             return Err(Error::range(format!("Index {} out of range", self.len())));
         }
         Ok(Some(state))
@@ -508,5 +510,34 @@ mod tests {
         let other = part.with(1, schema.text("a", None).unwrap());
         assert!(other.0.run.get().is_none());
         assert!(other.run(start).is_none());
+    }
+
+    #[test]
+    fn any_range_of_a_long_list_matches_as_a_short_one() {
+        let spec = r#"{"nodes": {"doc": {"content": "a* b* a*"}, "a": {}, "b": {}, "text": {}}}"#;
+        let schema = Schema::new(&Value::parse(spec).unwrap()).unwrap();
+        let start = schema.top_node_type().content_match();
+        let named = |name: &str| schema.node(name, &Value::Null, None, None).unwrap();
+        let (a, b, c) = (CHUNK + 5, 2 * CHUNK + 9, 4 * CHUNK - 3);
+        let nodes = (0..c).map(|i| named(if (a..b).contains(&i) { "b" } else { "a" }));
+        let nodes: Vec<Node> = nodes.chain([named("b")]).collect();
+        let long = Children::new(nodes.clone());
+        let edges = [0, 1, a - 1, a, a + 1, b, c, c + 1];
+        let edges = edges.into_iter().chain((0..=5).flat_map(|i| [i * CHUNK, i * CHUNK + 1]));
+        let edges: Vec<usize> = edges.collect();
+        for from in &edges {
+            for to in &edges {
+                let found = long.match_from(start, *from, *to);
+                let own = nodes.get(*from..(*to).min(nodes.len())).unwrap_or_default();
+                let step = |at: ContentMatch, node: &Node| at.match_type(node.node_type());
+                match own.iter().try_fold(start, step) {
+                    // Nothing before the end is wrong, so it goes on past it.
+                    Some(_) if from < to && *to > nodes.len() => {
+                        assert!(found.is_err(), "{from} {to}");
+                    }
+                    expected => assert!(found.unwrap() == expected, "{from} {to}"),
+                }
+            }
+        }
     }
 }

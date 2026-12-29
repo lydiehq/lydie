@@ -11,7 +11,7 @@ use plume_model::{Error, LeafText, Marks, Node, Result, Str, Value};
 use plume_state::{
     Clock, EditorState, Plugin, PluginKey, PluginSpec, Selection, StateConfig, Transaction,
 };
-use plume_transform::{Mappable, Step, StepMap, can_split};
+use plume_transform::{Mappable, Mapping, Step, StepMap, can_split};
 use regress::Regex;
 
 use crate::block_selection::{as_blocks, select_around, select_blocks, selects_blocks};
@@ -30,6 +30,7 @@ use crate::fragment::{leaves_valid, paste_slice, read_fragment};
 use crate::grid::{Clip, as_cells, cells_across, edit_cell, over_tables, paste_into_table};
 use crate::html::{read_html, write_html};
 use crate::keys::normalize_key;
+use crate::line_change::{between_characters, select_characters};
 use crate::lines::plain_text;
 use crate::model::{FoldedBy, TextModel, replace};
 use crate::names::{Cx, MarkRole};
@@ -42,7 +43,7 @@ use crate::types::{
     Block, FindStatus, FormatState, Key, Kind, Patch, Point, SelectionRange, Snapshot, Update,
     Whole, key_from,
 };
-use crate::util::{OBJECT, index_of, is_match, missing, nullish, regex, units};
+use crate::util::{OBJECT, found_in, index_of, is_match, missing, nullish, regex, units};
 
 #[derive(Clone)]
 pub struct SessionConfig {
@@ -122,24 +123,61 @@ pub fn selection_range(value: &Value) -> Result<(Point, Point)> {
     Ok((point(value.get("anchor"))?, point(value.get("head"))?))
 }
 
-/// The one mapping of a transaction. A binding that replaces the whole document (Yjs does) would map
-/// every position into the replaced range; mapping through what differs keeps decorations on their
-/// text.
-fn mapping_of(tr: &Transaction) -> Result<Option<StepMap>> {
-    let [Step::Replace(step)] = &tr.steps[..] else { return Ok(None) };
-    let before = tr.before().content();
-    if step.from > 0 || step.to < before.size() {
-        return Ok(None);
+/// The mapping of a transaction. A binding replaces a whole block, or the whole document, for a letter in it,
+/// which would map every position into the replaced range; mapping through what differs keeps the composition
+/// and the decorations on their text.
+fn mapping_of(tr: &Transaction, outside: bool) -> Result<Mapping> {
+    let mut mapping = Mapping::default();
+    for (index, step) in tr.steps.iter().enumerate() {
+        let before = &tr.docs[index];
+        let map = match step {
+            Step::Replace(own) if own.to > own.from && own.slice.size() > 0 => {
+                let whole = own.from == 0 && own.to == before.content().size();
+                let after = tr.docs.get(index + 1).unwrap_or(&tr.doc);
+                if whole || outside { differing(before, after)? } else { step.get_map() }
+            }
+            _ => step.get_map(),
+        };
+        mapping.append_map(map, None);
     }
-    let after = tr.doc.content();
-    let Some(start) = before.find_diff_start(after)? else { return Ok(Some(StepMap::empty())) };
+    Ok(mapping)
+}
+
+fn differing(before: &Node, after: &Node) -> Result<StepMap> {
+    let (before, after) = (before.content(), after.content());
+    let Some(start) = before.find_diff_start(after)? else { return Ok(StepMap::empty()) };
     let (mut a, mut b) = before.find_diff_end(after)?.ok_or_else(|| missing("a difference"))?;
     let overlap = start - a.min(b);
     if overlap > 0 {
         a += overlap;
         b += overlap;
     }
-    Ok(Some(StepMap::new(&[[start, a - start, b - start]])))
+    Ok(StepMap::new(&[[start, a - start, b - start]]))
+}
+
+/// Where the composed text is after a change. A binding knows where the caret went, also when the line changed
+/// on both sides of it: the text is still around it then.
+fn composed_after(
+    (from, to): (i64, i64),
+    caret: i64,
+    tr: &Transaction,
+    mapping: &Mapping,
+) -> Result<Option<(i64, i64)>> {
+    let selection = tr.selection()?;
+    if tr.selection_set() && selection.is_empty() && (from..=to).contains(&caret) {
+        let start = selection.head() - (caret - from);
+        let end = start + (to - from);
+        let text =
+            |page: &Node, a, b| page.text_between(a, b, Some(&[10]), LeafText::Text(&[OBJECT]));
+        if start >= 0
+            && end <= tr.doc.content().size()
+            && text(&tr.doc, start, end)? == text(tr.before(), from, to)?
+        {
+            return Ok(Some((start, end)));
+        }
+    }
+    let (start, end) = (mapping.map(from, 1), mapping.map(to, -1));
+    Ok((end > start).then_some((start, end)))
 }
 
 impl Session {
@@ -300,9 +338,33 @@ impl Session {
 
     /// Changes that do not come from the view: collaboration, the host app.
     pub fn transact(&mut self, mut tr: Transaction) -> Result<Update> {
-        tr.set_meta(OUTSIDE, true);
+        self.apply_outside(&mut tr)?;
         self.apply(tr)?;
         self.broadcast()
+    }
+
+    /// Readies a change that is not the person's.
+    fn apply_outside(&mut self, tr: &mut Transaction) -> Result<()> {
+        tr.set_meta(OUTSIDE, true);
+        let Some((from, to)) = self.composing else { return select_characters(tr) };
+        // What someone else puts in right after the composed text would take the caret with it, and a caret
+        // outside the text ends the composition.
+        let selection = self.state.selection();
+        let head = selection.head();
+        if !selection.is_empty()
+            || !tr.doc_changed()
+            || tr.selection_set()
+            || !(from..=to).contains(&head)
+        {
+            return Ok(());
+        }
+        let (from, to) = (tr.mapping.map(from, 1), tr.mapping.map(to, -1));
+        if to <= from {
+            return Ok(());
+        }
+        let head = from.max(tr.mapping.map(head, -1));
+        let selection = Selection::text_at(&tr.doc, head, head)?;
+        tr.set_selection(selection)
     }
 
     fn broadcast(&mut self) -> Result<Update> {
@@ -578,6 +640,7 @@ impl Session {
     /// The transactions applied: `tr` and what plugins appended to it.
     fn apply(&mut self, tr: Transaction) -> Result<Vec<Arc<Transaction>>> {
         self.ruled = None;
+        let mut caret = self.state.selection().head();
         let (state, transactions) = if self.shared.is_some() {
             let own = self.state.clone();
             own.apply_transaction_with(tr, &mut |before, tr| {
@@ -594,16 +657,12 @@ impl Session {
             if !applied.doc_changed() {
                 continue;
             }
-            let own = mapping_of(applied)?;
-            let mapping: &dyn Mappable = match &own {
-                Some(map) => map,
-                None => &applied.mapping,
-            };
-            if let Some((from, to)) = self.composing {
-                let (from, to) = (mapping.map(from, 1), mapping.map(to, -1));
-                self.composing = (to > from).then_some((from, to));
+            let mapping = mapping_of(applied, applied.meta_value(OUTSIDE).truthy())?;
+            if let Some(composing) = self.composing {
+                self.composing = composed_after(composing, caret, applied, &mapping)?;
             }
-            self.model.map_decorations(mapping);
+            self.model.map_decorations(&mapping);
+            caret = applied.selection()?.head();
         }
         self.state = state;
         Ok(transactions)
@@ -1253,7 +1312,8 @@ impl Session {
         if let Some(widened) = over_tables(&cx, &doc, a, h)? {
             return Ok(Some(widened));
         }
-        let (start, end) = (doc.resolve(a)?, doc.resolve(h)?);
+        let whole = |pos: i64| doc.resolve(between_characters(&doc.resolve(pos)?));
+        let (start, end) = (whole(a)?, whole(h)?);
         if start.parent().inline_content() && end.parent().inline_content() {
             return Ok(Some(Selection::text(start, end)));
         }
@@ -1413,6 +1473,33 @@ fn run_event(
     }
 }
 
+/// One emoji as keyboards delete it, whole: with its skin tone or variation, a keycap, a flag of two letters or
+/// of tags, and people joined into one. Its length, or 0 where a character is all there is to delete.
+fn emoji_at(text: &[u16], at: usize, backward: bool) -> usize {
+    const ONE: &str =
+        r"\p{Emoji}(?:\p{Emoji_Modifier}|\uFE0F\u20E3?|[\u{E0020}-\u{E007E}]+\u{E007F})?";
+    static BEFORE: LazyLock<Regex> =
+        LazyLock::new(|| regex(&format!(r"(?:{ONE}(?:\u200D{ONE})*)$"), "u"));
+    static AFTER: LazyLock<Regex> =
+        LazyLock::new(|| regex(&format!(r"^(?:{ONE}(?:\u200D{ONE})*)"), "u"));
+    static LETTERS: LazyLock<Regex> = LazyLock::new(|| regex(r"\p{Regional_Indicator}+$", "u"));
+    static FLAG: LazyLock<Regex> = LazyLock::new(|| regex(r"^\p{Regional_Indicator}{2}", "u"));
+    // More than any emoji has.
+    const FAR: usize = 64;
+    let length = |found: Option<std::ops::Range<usize>>| found.map_or(0, |found| found.len());
+    if !backward {
+        let after = &text[at.min(text.len())..text.len().min(at + FAR)];
+        return length(found_in(&FLAG, after).or_else(|| found_in(&AFTER, after)));
+    }
+    let before = &text[at.saturating_sub(FAR)..at];
+    // Two letters are a flag, counted from the first of them.
+    match length(found_in(&LETTERS, before)) {
+        0 => length(found_in(&BEFORE, before)),
+        letters if letters % 4 == 0 => 4,
+        _ => 2,
+    }
+}
+
 fn boundary(text: &[u16], at: usize, backward: bool, unit: &Str) -> usize {
     static WORD: LazyLock<Regex> = LazyLock::new(|| regex(r"[\p{L}\p{N}_]", "u"));
     if unit.is("line") {
@@ -1426,6 +1513,10 @@ fn boundary(text: &[u16], at: usize, backward: bool, unit: &Str) -> usize {
     };
     if unit.is("character") {
         let Some(unit) = unit_at(at) else { return at };
+        let emoji = emoji_at(text, at, backward);
+        if emoji > 0 {
+            return step(at, emoji);
+        }
         let half = if backward { 0xdc00..0xe000 } else { 0xd800..0xdc00 };
         return step(at, if half.contains(unit) { 2 } else { 1 });
     }

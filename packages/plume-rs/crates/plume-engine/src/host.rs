@@ -309,7 +309,10 @@ fn replica(client: u64, config: &Value, state: Option<&str>) -> Result<Doc> {
     }
     updates.extend(decoded(config.get("updates"))?);
     // One change: what a later update brings, an earlier one may wait for.
-    doc.transact_by(REMOTE, |doc| updates.iter().try_for_each(|update| doc.apply_update(update)))?;
+    doc.transact_by(REMOTE, |doc| {
+        updates.iter().try_for_each(|update| doc.apply_update(update))?;
+        doc.take_waiting()
+    })?;
     doc.get(&fragment_of(config), TypeKind::XmlFragment)?;
     Ok(doc)
 }

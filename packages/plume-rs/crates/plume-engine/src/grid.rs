@@ -780,12 +780,11 @@ fn pasted_cells(names: &Names, slice: &Slice) -> Result<Option<Pasted>> {
     if width == 0 {
         return Ok(None);
     }
-    let empty = types.cell.map(empty_of).transpose()?.flatten();
-    if let Some(empty) = empty {
-        for (cells, own) in rows.iter_mut().zip(&widths) {
-            if *own < width {
-                *cells = cells.append(&vec![empty.clone(); width - own].into());
-            }
+    if let Some(cell) = types.cell {
+        for (cells, own) in rows.iter_mut().zip(&widths).filter(|(_, own)| **own < width) {
+            let empty = || empty_of(cell)?.ok_or_else(|| missing("an empty cell"));
+            let empty = (*own..width).map(|_| empty()).collect::<Result<Vec<Node>>>()?;
+            *cells = cells.append(&empty.into());
         }
     }
     Ok(Some(Pasted { width, height: rows.len(), rows }))
@@ -890,17 +889,19 @@ fn grow_table(
     if height > grid.height {
         let grown = table_at(&tr.doc)?;
         let last = grid.height.checked_sub(1).ok_or_else(|| missing("a last row"))? * grid.width;
-        let mut cells = Vec::new();
-        for index in 0..grid.width.max(width) {
-            let above = match index < grid.width {
-                true => grown.node_at(grid.map[last + index])?,
-                false => None,
-            };
-            cells.push(empty(above.is_some_and(|above| names.is_header_cell(&above)))?);
-        }
+        let cells = || -> Result<Vec<Node>> {
+            let below = (0..grid.width.max(width)).map(|index| {
+                let above = match index < grid.width {
+                    true => grown.node_at(grid.map[last + index])?,
+                    false => None,
+                };
+                empty(above.is_some_and(|above| names.is_header_cell(&above)))
+            });
+            below.collect()
+        };
         let mut rows = Vec::new();
         for _ in grid.height..height {
-            rows.push(row.create(&Value::Null, Some(cells.clone().into()), None)?);
+            rows.push(row.create(&Value::Null, Some(cells()?.into()), None)?);
         }
         tr.insert(table_pos + grown.node_size() - 1, rows)?;
     }

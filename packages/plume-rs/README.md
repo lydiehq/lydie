@@ -25,6 +25,54 @@ decorations, grids and HTML on the clipboard), Yjs, and the binding between the 
 - `cases`: what is replayed for ever, by `cargo test` (without JavaScript) and by `bun test`;
   `plume-cases` the same for Plume and `yjs-cases` for Yjs, by `bun test`.
 
+## Status
+
+As of 29 December 2026. No app uses this engine yet: the JavaScript one runs everywhere.
+
+**In short:** for everything ported, no known document, edit or shared page gets another answer than JavaScript's,
+other than what is listed under "What is compared less strictly" and "Where the Rust differs on purpose". That
+is shown by comparing, not proven. Where both engines are wrong, comparing shows nothing: only the rooms do.
+
+| Part                                                 | What has to pass                                                         | Where it stands                   |
+| ---------------------------------------------------- | ------------------------------------------------------------------------ | --------------------------------- |
+| Documents, steps, state, history, commands, lists    | upstream's own tests, random cases, planted bugs                         | passes                            |
+| Plume: definitions, sessions, rules, clipboard, find | every recording, random cases, planted bugs                              | passes                            |
+| Yjs, to the byte                                     | random sessions of up to four replicas, planted bugs                     | passes                            |
+| Shared pages: the binding and its host               | plume-yjs's own suite, random cases against the web editor, planted bugs | passes                            |
+| People writing at once                               | everyone ends with one page (`Rooms`)                                    | passes, but for the faults below  |
+| Speed and memory                                     | faster than JavaScript without a JIT, in less memory                     | measured on a Mac, not on a phone |
+
+**What was run.**
+
+- On the port of 0808fc83, all of CI's steps: 950 Rust tests, 379 recordings (2,630 steps), plume-yjs's own suite (85)
+  and ten runs of the fuzzers, with no difference; nor in 147,498 rooms.
+- The bugs planted in ProseMirror (69), Plume (119) and the binding (90) were all found on that port, and 59 of the 60 in
+  Yjs: the run was cut off while it may still have looked for the last one.
+- The 24-hour gates have **never run to their end**: both were stopped after 49 of 288 rounds, without a difference.
+  The nightly job, an hour of each fuzzer with a new seed, is there in their place.
+- Bugs made by `cargo-mutants`: none goes unnoticed in `diff.rs`. In `children.rs` 18 did, in finding a match in a long
+  list. There is a test for them that has **not been run against them**, and that run ended before its last ones.
+  Two in `crates/plume-state/src/state.rs` do still.
+
+**Known faults of shared pages, in both engines.** A room of each is in `room-cases/`.
+
+- An undo can put a line back in another order for the others (yjs#857).
+- A list or quote that is empty on a copy that lacks an update stays hidden there when the update comes, until the
+  page is opened again. The page in Yjs is right. None in 68,956 rooms of real actions.
+- A caret that is put back inside an emoji, by an undo or someone else's change that left the page as it was, stays
+  there, and the next letter cuts the emoji in two. 1 in 68,956 rooms of real actions.
+- A web editor released before the remedy for yjs#851 can stay behind, until the next change, when updates come out of
+  order.
+- A cell of a table can be left without what it needs by odd input, and the engine then refuses the edit: 1 in 100 rooms
+  of made-up actions, none of real ones.
+
+**Speed**, against the same JavaScript without a JIT, as a phone's app has to run it: a keystroke 5 to 11 times as
+fast, opening a page 1.2 to 2.7 times, find 6 to 116 times. A page of 10,000 paragraphs peaks at 36 MB, JavaScript's at
+45 MB. Measured before 0808fc83, whose checks of whole characters are not in these numbers.
+
+**Not covered:** a real phone, a real keyboard or input method, a page over a slow network, and Markdown, which is
+not here. Of the newer releases of ProseMirror, what `packages/plume/upstream/ledger.json` says is to port.
+
 ## Commands
 
 From `packages/plume-rs`; the harness finds the library through `CARGO_TARGET_DIR`, or in `target`. On a machine
@@ -105,12 +153,19 @@ bugs are in `harness/mutants-shared.ts`. `harness/relay.test.ts` puts this host 
 ### Rooms
 
 `harness/rooms.ts` has two to four people, each with the web editor, the JavaScript engine or this one, who
-write at once. When all has arrived everyone has the same page and shows the same document. A room that
-does not end so is run again with the JavaScript engine in this one's place, and has to end the very same way.
-Some seven in a hundred do. Nearly all of those have lists, tables or folds that several people take apart at
-once: what is left when the changes come together does not fit the definition (a list without items), the web
-editor deletes it for everyone, and Plume shows the page read-only. The others are the faults below, and half
-of a surrogate pair.
+write at once and get each other's changes late, twice and out of order. At the end everyone gets what they
+lack, and then all must have the same Yjs state and show the same page, with no character cut in two.
+The fuzzer judges that by itself: it does not need a second engine that does it right.
+
+- Read-only, because the page the changes add up to does not fit the definition, is an ending of its own and is
+  counted. What a locked page holds back is not compared.
+- Anything else that ends apart fails the run. The room is made smaller, saved in `room-cases/` and run again
+  with the JavaScript engine in this one's place, which says whose fault it is.
+- `KNOWN` in `harness/room-cases.ts` lists what is known to end apart, each with a saved room. Every run
+  prints the list and how often each came up, and fails when one of its rooms ends well: then it leaves the list.
+- `--real` has people do only what a person can do in an editor; `--ordered` delivers in order; `--javascript`
+  leaves this engine out; `--rooms <n>` ends after so many.
+- The order of the marks on a text is not part of the page, as y-tiptap does not keep it.
 
 What is compared less strictly:
 

@@ -1,8 +1,7 @@
 // Bugs planted in the Yjs binding and the collab host (`packages/plume-yjs`), one for each rule, that the
 // comparison has to find. Not here, as no session was found that shows it: that a mark's ends without text
-// under them do not count (`unsupported.rs` has a test), that a page is locked for good when reading it changed
-// it (`tests.rs` has one), that texts are joined again once a page fits, and what `isTwin` is for, since
-// commands put in copies.
+// under them do not count (`unsupported.rs` has a test), what `isTwin` is for, since commands put
+// in copies, and that updates Yjs holds back are applied once more (plume-yjs's own suite has it).
 import type { SharedEdits } from "./shared-modules";
 
 type Mutant = [name: string, edits: SharedEdits];
@@ -61,18 +60,6 @@ export const sharedMutants: Mutant[] = [
     "normalizePNodeContent",
     "i < c.length && tnode.isText;",
     "textNodes.length < 1;",
-  ),
-  conversion(
-    "texts: one's own beside each other stay two",
-    "mergeNextYText",
-    "if (!(nextText instanceof Y.Text)) return;",
-    "return;",
-  ),
-  conversion(
-    "texts: others' are joined too",
-    "mergeNextYText",
-    " || nextItem.id.client !== nextDoc.clientID",
-    "",
   ),
   conversion(
     "nodes: a local one is not checked",
@@ -424,5 +411,27 @@ export const sharedMutants: Mutant[] = [
     "lock: its code is that of what does not fit",
     '"updates-missing" : "does-not-fit"',
     '"does-not-fit" : "does-not-fit"',
+  ),
+  binding(
+    "texts: two in one line become one",
+    "const line = this.writeLine(tr.before, state.doc);",
+    "const line = null as Y.XmlElement | null;",
+  ),
+  binding(
+    "texts: on the seam goes to the one after",
+    "run.from <= from && from <= run.to",
+    "run.from <= from && (from < run.to || run.to === end)",
+  ),
+  binding(
+    "texts: what a line is in keeps the old line",
+    "      holder = holder.parent;\n",
+    "      break;\n",
+  ),
+  own("caret: put into a character", "binding.ts", "    selectingCharacters(tr);\n", ""),
+  places(
+    "caret: at the end of an empty line",
+    "absolutePositionToRelativePosition",
+    "Y.createRelativePositionFromTypeIndex(type, 0, -1)",
+    "Y.createRelativePositionFromTypeIndex(type, 0, type._length === 0 ? 0 : -1)",
   ),
 ];

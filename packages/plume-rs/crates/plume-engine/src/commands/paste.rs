@@ -1,6 +1,6 @@
 use std::sync::LazyLock;
 
-use plume_model::{Fragment, LeafText, MarkType, Node, ResolvedPos, Result, Slice, Str, Value};
+use plume_model::{Fragment, MarkType, Node, ResolvedPos, Result, Slice, Str, Value};
 use plume_state::{EditorState, Transaction};
 use plume_transform::Mappable;
 use regress::Regex;
@@ -98,40 +98,57 @@ static WRITTEN: LazyLock<[(MarkRole, Regex); 7]> = LazyLock::new(|| {
     .map(|(role, pattern)| (role, regex(pattern, "")))
 });
 
-/// The parts of `tr`'s document that it put in, by the block they are in.
+/// The parts of `tr`'s document that it put in, by the block they are in, a unit for each position. Each part
+/// by itself: between two of them is what was there.
 fn pasted_lines(tr: &Transaction) -> Result<Vec<(i64, Vec<u16>)>> {
-    let mut from = tr.doc.content().size();
-    let mut to = 0;
+    let mut ranges = Vec::new();
     for (index, map) in tr.mapping.maps().iter().enumerate() {
         let after = tr.mapping.slice_from(index + 1);
         map.for_each(|_, _, start, end| {
-            from = from.min(after.map(start, -1));
-            to = to.max(after.map(end, 1));
+            let (from, to) = (after.map(start, -1), after.map(end, 1));
+            if from < to {
+                ranges.push((from, to));
+            }
         });
     }
+    ranges.sort_by_key(|(from, _)| *from);
     let mut lines = Vec::new();
-    if from >= to {
-        return Ok(lines);
+    let mut done = 0;
+    for (from, to) in ranges {
+        let from = from.max(done);
+        if from >= to {
+            continue;
+        }
+        done = to;
+        tr.doc.try_nodes_between(from, to, |node, pos, _, _| {
+            if !node.is_textblock() {
+                return Ok(!node.is_inline());
+            }
+            if node.node_type().spec().get("code").truthy() {
+                return Ok(false);
+            }
+            let start = from.max(pos + 1);
+            let end = to.min(pos + 1 + node.content().size());
+            if start < end {
+                let own = (start - pos - 1) as usize..(end - pos - 1) as usize;
+                lines.push((start, line_text(node)[own].to_vec()));
+            }
+            Ok(false)
+        })?;
     }
-    tr.doc.try_nodes_between(from, to, |node, pos, _, _| {
-        if !node.is_textblock() {
-            return Ok(!node.is_inline());
-        }
-        if node.node_type().spec().get("code").truthy() {
-            return Ok(false);
-        }
-        let start = from.max(pos + 1);
-        let end = to.min(pos + 1 + node.content().size());
-        if start < end {
-            let (start_in, end_in) = (start - pos - 1, end - pos - 1);
-            lines.push((
-                start,
-                node.text_between(start_in, end_in, None, LeafText::Text(&[OBJECT]))?,
-            ));
-        }
-        Ok(false)
-    })?;
     Ok(lines)
+}
+
+/// An object in the line stands for as many places as it takes, whatever text it holds (a formula's).
+fn line_text(line: &Node) -> Vec<u16> {
+    let mut text = Vec::new();
+    for node in line.children() {
+        match node.text() {
+            Some(own) => text.extend_from_slice(own),
+            None => text.resize(text.len() + node.node_size() as usize, OBJECT),
+        }
+    }
+    text
 }
 
 /// `heading_into_line` or the default paste, and then, in what came from another app: addresses become

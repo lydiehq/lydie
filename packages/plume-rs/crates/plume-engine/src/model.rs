@@ -10,7 +10,9 @@ use plume_transform::Mappable;
 use crate::decorations::{DecorationSpec, Decorations, Piece};
 use crate::definition::values::{image_text, is_image_target, referenced, text_of};
 use crate::definition::{BlockDef, BlockKind, Fill, GridPart, Marker, Preset, Style, View};
+use crate::grapheme::{character_end, character_start};
 use crate::grid::{cell_style, cell_text, grid_style};
+use crate::line_change::line_units;
 use crate::types::{
     Block, BlockText, Container, Containers, InlineAtom, Key, Kind, MarkRun, Point,
 };
@@ -307,18 +309,30 @@ impl TextModel {
         self.decorations.group(group)
     }
 
+    /// The edge of the character a point of a text is in.
+    fn character_edge(&self, point: Point, of: fn(&[u16], usize) -> usize) -> i64 {
+        let keyed = self.at(point.block);
+        match usize::try_from(point.offset) {
+            Ok(at) if keyed.tier == Tier::Text => of(&line_units(&keyed.node), at) as i64,
+            _ => point.offset,
+        }
+    }
+
     fn cut(&mut self, from: i64, to: i64) -> Result<Vec<Piece>> {
         let Some(start) = self.to_point(from, 1)? else { return Ok(Vec::new()) };
+        // Never inside a character: someone else may have made one of two at its edge.
         if from == to {
-            return Ok(vec![Piece { key: start.block, from: start.offset, to: start.offset }]);
+            let at = self.character_edge(start, character_end);
+            return Ok(vec![Piece { key: start.block, from: at, to: at }]);
         }
         let Some(end) = self.to_point(to, -1)? else { return Ok(Vec::new()) };
         let mut pieces = Vec::new();
         let mut key = start.block;
-        let mut offset = start.offset;
+        let mut offset = self.character_edge(start, character_start);
         loop {
             let last = key == end.block;
-            let stop = if last { end.offset } else { self.length_of(key) };
+            let stop =
+                if last { self.character_edge(end, character_end) } else { self.length_of(key) };
             if stop > offset {
                 pieces.push(Piece { key, from: offset, to: stop });
             }

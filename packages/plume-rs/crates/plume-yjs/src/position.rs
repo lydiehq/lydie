@@ -234,6 +234,11 @@ impl Doc {
         self.relative(id, None, 0)
     }
 
+    /// Before what someone else writes in an empty type, as a caret in a text is.
+    pub fn position_at_start(&self, id: TypeId) -> Result<RelativePosition> {
+        self.relative(id, None, -1)
+    }
+
     /// `absolutePositionToRelativePosition`: a position of ProseMirror's in the content of `id`.
     pub fn from_editor(&self, pos: i64, id: TypeId, size: Sizes) -> Result<RelativePosition> {
         let lost = || Error::missing("a type at this position");
@@ -274,7 +279,7 @@ impl Doc {
                     pos -= 1;
                 } else {
                     if pos > 0 && pos < whole && len == 0 {
-                        return self.position_in(own);
+                        return self.position_at_start(own);
                     }
                     pos -= whole;
                     if let Some(next) = next {

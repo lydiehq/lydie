@@ -1,5 +1,7 @@
 //! A fragment made to match a node, keeping the types of what is still there.
 
+use crate::line_change::line_change;
+use plume_state::Transaction;
 use std::borrow::Cow;
 use std::collections::HashMap;
 
@@ -491,15 +493,74 @@ impl Binding {
         Some((id, now.clone()))
     }
 
-    /// What was written for a transaction, as `updateYFragment` has it, without its walk over every
-    /// child where only one changed.
-    pub fn write_changed(&mut self, before: &Node, after: &Node) -> Result<()> {
-        match self.only_changed(before, after) {
-            Some((id, node)) => {
-                self.mapping.set(self.root, Mapped::Node(after.clone()));
-                self.update_fragment(id, &node)
-            }
-            None => self.update_fragment(self.root, after),
+    /// Writes a transaction, as `updateYFragment` does, without its walk over every child where only one
+    /// changed.
+    pub fn write(&mut self, tr: &Transaction) -> Result<()> {
+        let (before, after) = (tr.before(), &tr.doc);
+        let only = self.only_changed(before, after);
+        let line = self.write_line(before, after)?;
+        if line.is_none() && self.write_prepended(tr)? {
+            return Ok(());
         }
+        let Some((id, node)) = only else { return self.update_fragment(self.root, after) };
+        self.mapping.set(self.root, Mapped::Node(after.clone()));
+        if line == Some(id) { Ok(()) } else { self.update_fragment(id, &node) }
+    }
+
+    /// Text changed in a line that has two texts side by side, as two people who begin to type in one empty line
+    /// leave them, each letter in the text it is in: `update_fragment` makes one of them, which takes away what
+    /// someone else is writing in the other. Text on the seam belongs to the one before it. The line's element,
+    /// or none when there is nothing of the kind.
+    fn write_line(&mut self, before: &Node, after: &Node) -> Result<Option<TypeId>> {
+        let Some(change) = line_change(before, after)? else { return Ok(None) };
+        let line = self.mapping.type_of(&change.before).filter(|id| self.is_element(*id));
+        let Some(line) = line else { return Ok(None) };
+        let children = self.children(line);
+        let is_text = |id: &Option<TypeId>| id.is_some_and(|id| self.is_xml_text(id));
+        if !children.windows(2).any(|two| two.iter().all(is_text)) {
+            return Ok(None);
+        }
+        let mut runs = Vec::new();
+        let mut end = 0;
+        for child in children {
+            let start = end;
+            match child.filter(|child| self.is_xml_text(*child)) {
+                Some(text) => {
+                    end += self.doc.len(text) as i64;
+                    runs.push((text, start, end));
+                }
+                None => end += child.and_then(|id| self.mapping.size(id)).unwrap_or(1),
+            }
+        }
+        let (from, to) = (change.from, change.to);
+        let into = runs.iter().find(|(_, start, end)| *start <= from && from <= *end).copied();
+        let Some((into, into_start, _)) = into.filter(|_| end == change.before.content().size())
+        else {
+            return Ok(None);
+        };
+        for (text, start, end) in &runs {
+            let (first, last) = (from.max(*start), to.min(*end));
+            if last > first {
+                self.doc.text_delete(*text, (first - start) as u64, (last - first) as u64)?;
+            }
+        }
+        let mut at = (from - into_start) as u64;
+        for node in &change.text {
+            let text = node.text().cloned().unwrap_or_else(|| "".into());
+            let marks = attributes_of(node.marks());
+            self.doc.text_insert(into, at, Insert::Text(text), Some(marks))?;
+            at += node.node_size() as u64;
+        }
+        for (text, ..) in runs {
+            self.mapping.delete(text);
+        }
+        // What the line is in too: a container that has its old node would show the old line again.
+        let mut holder = Some(line);
+        for node in change.path.iter().rev() {
+            let Some(id) = holder.filter(|id| self.is_element(*id)) else { break };
+            self.mapping.set(id, Mapped::Node(node.clone()));
+            holder = self.doc.parent(id);
+        }
+        Ok(Some(line))
     }
 }

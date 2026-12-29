@@ -1207,21 +1207,15 @@ mod compatibility {
         (own, read, updates)
     }
 
+    /// Not as y-tiptap, which joins them (`write_line`).
     #[test]
-    fn does_not_merge_text_while_content_is_invalid() {
-        let (_, read, updates) = as_its_author(doc(vec![line("Hello"), hidden()]), true);
-        assert_eq!(shown(&read), r#"doc(paragraph("Hello world"))"#);
-        assert_eq!(updates, 0);
-    }
-
-    #[test]
-    fn merges_text_while_content_is_valid() {
-        let (own, read, updates) = as_its_author(doc(vec![p("Hello")]), true);
-        assert_eq!(shown(&read), r#"doc(paragraph("Hello world"))"#);
-        assert_eq!(own.doc.len(own.doc.child_types(own.root)[0]), 1);
-        assert!(updates > 0);
-        // The host does not let such a page be edited.
-        assert_eq!(own.reason(), Some(super::super::CHANGED));
+    fn never_merges_texts() {
+        for content in [doc(vec![line("Hello"), hidden()]), doc(vec![p("Hello")])] {
+            let (own, read, updates) = as_its_author(content, true);
+            assert_eq!(shown(&read), r#"doc(paragraph("Hello world"))"#);
+            assert_eq!(own.doc.len(own.doc.child_types(own.root)[0]), 2);
+            assert_eq!(updates, 0);
+        }
     }
 }
 

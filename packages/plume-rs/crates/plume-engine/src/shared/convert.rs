@@ -153,10 +153,6 @@ impl Binding {
                 skipped |= !node.as_ref().zip(held).is_some_and(|(node, held)| node.ptr_eq(held));
                 children.extend(node);
             } else if self.is_xml_text(child) {
-                if !self.keeps_texts && self.doc.text_to_merge(child).is_some() {
-                    self.doc.merge_next_text(child)?;
-                    self.changed |= self.opening && self.guard;
-                }
                 match self.texts_from(child) {
                     Ok(texts) => children.extend(texts),
                     Err(_) => {

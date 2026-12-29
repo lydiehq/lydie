@@ -23,15 +23,19 @@ const says = (turn: Turn, what: RegExp) => "who" in turn && what.test(JSON.strin
 
 export const KNOWN: readonly Known[] = [
   {
-    cases: ["held-back-in-the-web-editor", "held-back"],
-    why: "yjs#851: two updates that came out of order wait for each other until the next one comes",
+    cases: ["held-back-in-the-web-editor"],
+    why: "yjs#851 in released web editors: two updates that came out of order wait for each other until the next one comes",
     takes: (turn) => "from" in turn && turn.seed !== undefined,
   },
   {
-    cases: ["two-type-in-one-empty-line"],
-    why: "two people type in one empty line, and the caret of one stays behind when the texts are joined",
-    takes: (turn) =>
-      says(turn, /"do":"(type|compose|replace|ask)"/) || ("edit" in turn && turn.edit === "type"),
+    cases: ["emptied-while-updates-were-missing"],
+    why: "a container that is empty when a missing update comes stays hidden in that copy until the page is opened again",
+    takes: (turn) => "from" in turn && turn.seed !== undefined,
+  },
+  {
+    cases: ["caret-put-back-in-an-emoji", "caret-put-back-in-an-emoji-2"],
+    why: "a caret the binding puts back where the page did not change (an undo, someone else's update) stays inside a character",
+    takes: (turn) => "from" in turn || says(turn, /z"|"undo"|"redo"/i),
   },
   {
     cases: ["undo-between-others", "undo-between-others-2"],

@@ -1,0 +1,161 @@
+{
+  "about": "Someone else's change comes to a line with an emoji, and Return is pressed.",
+  "fault": "a character is cut in two",
+  "room": {
+    "definition": "hosted commented",
+    "doc": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "horizontalRule"
+        },
+        {
+          "type": "taskList",
+          "content": [
+            {
+              "type": "taskItem",
+              "content": [
+                {
+                  "type": "paragraph"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "paragraph"
+        },
+        {
+          "type": "orderedList",
+          "content": [
+            {
+              "type": "listItem",
+              "content": [
+                {
+                  "type": "paragraph"
+                }
+              ]
+            },
+            {
+              "type": "listItem",
+              "content": [
+                {
+                  "type": "paragraph"
+                }
+              ]
+            },
+            {
+              "type": "listItem",
+              "content": [
+                {
+                  "type": "paragraph"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "kinds": ["native", "web"],
+    "turns": [
+      {
+        "who": 0,
+        "op": {
+          "do": "intent",
+          "intent": {
+            "type": "delete",
+            "direction": "backward",
+            "unit": "word"
+          }
+        }
+      },
+      {
+        "who": 1,
+        "edit": "type",
+        "seed": 434157378
+      },
+      {
+        "from": 0,
+        "to": 1
+      },
+      {
+        "who": 1,
+        "edit": "steps",
+        "seed": 1133467979
+      },
+      {
+        "from": 1,
+        "to": 0,
+        "seed": 475818442
+      },
+      {
+        "who": 0,
+        "op": {
+          "do": "type",
+          "text": "q\" "
+        }
+      },
+      {
+        "who": 0,
+        "op": {
+          "do": "select",
+          "anchor": [35, 4],
+          "head": [35, 4]
+        }
+      },
+      {
+        "who": 0,
+        "op": {
+          "do": "copyPaste",
+          "anchor": [37, 0],
+          "head": [-1, 9],
+          "into": [40, 0],
+          "html": true
+        }
+      },
+      {
+        "who": 0,
+        "op": {
+          "do": "ask",
+          "from": [17, 20],
+          "to": [10, 5],
+          "text": "`c￼❤️‍🔥"
+        }
+      },
+      {
+        "from": 1,
+        "to": 0
+      },
+      {
+        "from": 0,
+        "to": 1
+      },
+      {
+        "who": 1,
+        "edit": "steps",
+        "seed": 2022720842
+      },
+      {
+        "who": 0,
+        "op": {
+          "do": "select",
+          "anchor": [17, 0],
+          "head": [17, 0]
+        }
+      },
+      {
+        "from": 1,
+        "to": 0
+      },
+      {
+        "who": 0,
+        "op": {
+          "do": "intent",
+          "intent": {
+            "type": "split"
+          }
+        }
+      }
+    ]
+  }
+}

@@ -249,6 +249,15 @@ pub fn regex_any_case(pattern: &str) -> Regex {
     regex(&out, "")
 }
 
+/// Where a pattern with the flag `u` is found first.
+pub fn found_in(regex: &Regex, text: &[u16]) -> Option<std::ops::Range<usize>> {
+    regex.find_from_utf16(text, 0).next().map(|found| found.range())
+}
+
+pub fn matches_in(regex: &Regex, text: &[u16]) -> bool {
+    found_in(regex, text).is_some()
+}
+
 /// A pattern without the flag `u` reads code units; `regress` calls that UCS-2.
 pub fn is_match(regex: &Regex, text: &[u16]) -> bool {
     regex.find_from_ucs2(text, 0).next().is_some()

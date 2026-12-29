@@ -2,7 +2,7 @@
 // changed under it to get a page that reading it writes to. `shared.test.ts` has such a page.
 import { join } from "node:path";
 
-const LEAST = 40;
+const LEAST = 85;
 const without = "a page that reading it changes opens read-only, as the check says";
 const { exitCode, stderr } = Bun.spawnSync(
   [

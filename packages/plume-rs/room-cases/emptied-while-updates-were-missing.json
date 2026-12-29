@@ -1,5 +1,5 @@
 {
-  "about": "Updates reach the engine out of order, and the last of them is held back.",
+  "about": "A list is emptied for a copy that lacks an update, and is not shown there when the update comes.",
   "fault": "the documents differ",
   "room": {
     "definition": "hosted",

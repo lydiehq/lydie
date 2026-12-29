@@ -41,7 +41,7 @@ impl Binding {
         match self.doc.first_type(top) {
             Some(first) if self.is_xml_text(first) => self.doc.relative_position(first, 0, -1),
             Some(first) => self.doc.position_before(first),
-            None => self.doc.position_in(top),
+            None => self.doc.position_at_start(top),
         }
     }
 

@@ -200,6 +200,13 @@ impl Doc {
         self.clients.has(&client)
     }
 
+    /// Yjs may keep updates back that it has all for, until the next one comes (yjs#851): two of them each wait
+    /// for the other. Once more takes them.
+    pub fn take_waiting(&mut self) -> Result<()> {
+        let update = self.waiting.as_ref().map(|waiting| waiting.update.clone());
+        update.map_or(Ok(()), |update| self.apply_update(&update))
+    }
+
     /// Whether something waits for an update that never came.
     pub fn has_gap(&self) -> bool {
         self.waiting.is_some() || self.waiting_deletes.is_some()

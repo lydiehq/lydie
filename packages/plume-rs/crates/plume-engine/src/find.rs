@@ -8,6 +8,7 @@ use plume_model::{Attrs, Node, Object, Result, Str};
 
 use crate::decorations::DecorationSpec;
 use crate::definition::Preset;
+use crate::grapheme::is_inside_character;
 use crate::text::ReadText;
 use crate::util::{index_of, lower};
 
@@ -202,10 +203,14 @@ impl Finder {
         let length = self.needle.len();
         let mut from = 0;
         while let Some(at) = index_of(&hay, &self.needle, from) {
+            from = at + length;
+            // Part of a character is none: replacing it would leave the rest.
+            if is_inside_character(&read.text, at) || is_inside_character(&read.text, from) {
+                continue;
+            }
             let id = format!("m{}", self.next).as_str().into();
             self.next += 1;
             found.push(Match { id, from: read.start(at), to: read.end(at + length - 1) });
-            from = at + length;
         }
         Ok(())
     }

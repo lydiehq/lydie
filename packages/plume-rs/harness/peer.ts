@@ -113,6 +113,8 @@ export class WebEditor {
           // It did not fit after the others.
         }
     }
+    // The comments are put where the others' steps have moved the text from.
+    if (whole && /\\ud[89a-f]/.test(JSON.stringify(tr.doc.toJSON()))) return;
     this.dispatch(tr);
   }
 

@@ -9,9 +9,10 @@ use plume_state::{Selection, Transaction};
 use plume_transform::replace_step;
 use plume_yjs::{Doc, TypeId};
 
-use super::{OUTSIDE, Session, SessionConfig};
+use super::{Session, SessionConfig};
 use crate::decorations::DecorationSpec;
 use crate::keys::normalize_key;
+use crate::line_change::select_characters;
 use crate::names::Names;
 use crate::rules::INPUT_RULE;
 use crate::shared::{BINDING, Binding, MISSING, REMOTE, RelativeSelection, UNDO, base64};
@@ -80,7 +81,6 @@ impl Session {
         let mut session = Session::new(SessionConfig { doc, history: false, ..config })?;
         binding.doc.observe();
         binding.doc.record_updates();
-        binding.opening = false;
         if user.truthy() {
             binding.awareness.set_local_field("user", user, clock());
         }
@@ -201,7 +201,6 @@ impl Session {
         self.lock_or_open();
         replace_changed_children(&mut tr, &content)?;
         let own = self.own()?;
-        own.binding.joins_texts();
         if !tr.doc_changed() {
             return Ok(());
         }
@@ -259,6 +258,7 @@ impl Session {
         if let Some(selection) = &selection {
             binding.restore_selection(&mut tr, selection, old)?;
         }
+        select_characters(&mut tr)?;
         tr.set_meta(FROM_PAGE, true);
         own.muted = true;
         self.lock_or_open();
@@ -273,7 +273,7 @@ impl Session {
             Some(Undoing::Captured(made)) => *made = Some(Box::new(tr)),
             Some(Undoing::Applied) => drop(self.apply(tr)?),
             None => {
-                tr.set_meta(OUTSIDE, true);
+                self.apply_outside(&mut tr)?;
                 self.apply(tr)?;
                 self.unsent()?;
             }
@@ -332,10 +332,7 @@ impl Session {
                 if !undoable {
                     binding.doc.keep_from_history();
                 }
-                if !binding.write_prepended(tr)? {
-                    binding.write_changed(tr.before(), &tr.doc)?;
-                }
-                Ok(())
+                binding.write(tr)
             })
         });
         self.own()?.muted = false;
@@ -398,7 +395,8 @@ impl Session {
         self.batch(|session| {
             session.on_page(|binding| {
                 binding.transact(REMOTE, |binding| {
-                    updates.iter().try_for_each(|update| binding.doc.apply_update(update))
+                    updates.iter().try_for_each(|update| binding.doc.apply_update(update))?;
+                    binding.doc.take_waiting()
                 })
             })
         })
