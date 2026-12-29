@@ -26,6 +26,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -83,6 +84,8 @@ val Collection = Contract("collection", CollectionState.serializer(), Collection
 @Composable
 fun CollectionScreen(id: String, list: LazyListState = rememberLazyListState(), head: @Composable () -> Unit = {}) {
     val shell = LocalShell.current
+    // The period the core asked a calendar to show, until it does.
+    val goal = remember { mutableStateOf<Int?>(null) }
     ScreenView(
         Collection,
         JsonPrimitive(id),
@@ -96,8 +99,7 @@ fun CollectionScreen(id: String, list: LazyListState = rememberLazyListState(), 
                 is CollectionEffect.ChooseColumn -> shell.present(Route.MoveCard(id, effect.view, effect.card, effect.from))
                 is CollectionEffect.Haptic -> shell.feel(effect.style)
                 is CollectionEffect.Toast -> shell.say(Shell.Said(effect.style, effect.message, effect.detail, effect.durationMs, effect.key))
-                // There is no calendar here yet.
-                is CollectionEffect.ScrollToPeriod -> Unit
+                is CollectionEffect.ScrollToPeriod -> goal.value = effect.period
                 CollectionEffect.Unknown -> Unit
             }
         },
@@ -108,7 +110,7 @@ fun CollectionScreen(id: String, list: LazyListState = rememberLazyListState(), 
                     head()
                     Box(Modifier.fillMaxWidth().padding(40.dp), Alignment.Center) { Waiting() }
                 }
-                CollectionScreenPhase.Ready -> key(state.view) { Body(state, dispatch, list, head) }
+                CollectionScreenPhase.Ready -> key(state.view) { Body(state, dispatch, list, goal, head) }
                 else -> Message(state.message ?: "This collection is no longer here")
             }
             if (state.canAdd) Floating { NewButton(state, dispatch) }
@@ -120,7 +122,7 @@ fun CollectionScreen(id: String, list: LazyListState = rememberLazyListState(), 
 private const val ABOVE = 1
 
 @Composable
-private fun Body(state: CollectionState, dispatch: Dispatch<CollectionAction>, list: LazyListState, head: @Composable () -> Unit) {
+private fun Body(state: CollectionState, dispatch: Dispatch<CollectionAction>, list: LazyListState, goal: MutableState<Int?>, head: @Composable () -> Unit) {
     val above = @Composable {
         Column {
             head()
@@ -149,10 +151,9 @@ private fun Body(state: CollectionState, dispatch: Dispatch<CollectionAction>, l
             CollectionTable(body, items, slots, menus, list, dispatch, above) { Below(body.phase, items.size, body.message, body.canAdd, dispatch) }
         }
         CollectionBody.None -> above()
-        is CollectionBody.Board, is CollectionBody.Calendar, is CollectionBody.Chart -> Column {
-            above()
-            Message("This kind of view is not here yet")
-        }
+        is CollectionBody.Board -> CollectionBoard(body, menus, dispatch, above)
+        is CollectionBody.Calendar -> CollectionCalendar(body, state.canAdd, menus, list, goal.value, { goal.value = null }, dispatch, above)
+        is CollectionBody.Chart -> CollectionChart(body, above)
         CollectionBody.Unknown -> Message("This view needs a newer version of Lydie")
     }
 }
@@ -248,7 +249,7 @@ private fun NewButton(state: CollectionState, dispatch: Dispatch<CollectionActio
     }
 }
 
-private val LydieViewType.icon
+internal val LydieViewType.icon
     get() = when (this) {
         LydieViewType.Table -> R.drawable.table_rows
         LydieViewType.Board -> R.drawable.view_kanban

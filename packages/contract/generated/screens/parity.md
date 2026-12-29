@@ -7,9 +7,9 @@ done. –: the app does not use the screen's driver.
 
 | Screen | iOS (SwiftUI) | Android (Compose) | Web |
 | --- | --- | --- | --- |
-| collection | 28 of 29 | 18 of 29 | – |
-| collectionViews | all | – | – |
-| viewOptions | all | – | – |
+| collection | 28 of 29 | 28 of 29 | – |
+| collectionViews | all | all | – |
+| viewOptions | all | all | – |
 | moveCard | all | all | – |
 | home | 21 of 22 | 21 of 22 | – |
 | pageMenu | 15 of 16 | 15 of 16 | – |
@@ -21,43 +21,43 @@ done. –: the app does not use the screen's driver.
 | trash | 7 of 8 | 7 of 8 | all |
 | search | 8 of 9 | 8 of 9 | 8 of 9 |
 | inbox | 7 of 8 | 7 of 8 | – |
-| comments | all | – | all |
+| comments | all | all | all |
 | workspaces | all | all | – |
 | signIn | all | all | 6 of 8 |
-| deleteAccount | all | – | 5 of 8 |
-| captures | all | – | – |
+| deleteAccount | all | all | 5 of 8 |
+| captures | all | all | – |
 
 ## collection (version 1)
 
 |  |  | iOS (SwiftUI) | Android (Compose) | Web |
 | --- | --- | --- | --- | --- |
-| Action | `openView` | in collectionViews | no (1) |  |
+| Action | `openView` | in collectionViews | in collectionViews |  |
 | Action | `showViews` | ✓ | ✓ |  |
 | Action | `showOptions` | ✓ | ✓ |  |
 | Action | `search` | ✓ | ✓ |  |
 | Action | `resetView` | ✓ | ✓ |  |
 | Action | `saveView` | ✓ | ✓ |  |
 | Action | `showItems` | ✓ | ✓ |  |
-| Action | `showColumns` | ✓ | no (2) |  |
-| Action | `showCards` | ✓ | no (2) |  |
-| Action | `showMore` | ✓ | no (2) |  |
+| Action | `showColumns` | ✓ | ✓ |  |
+| Action | `showCards` | ✓ | ✓ |  |
+| Action | `showMore` | ✓ | ✓ |  |
 | Action | `toggleSection` | ✓ | ✓ |  |
 | Action | `pressPage` | ✓ | ✓ |  |
 | Action | `openPage` | ✓ | ✓ |  |
 | Action | `pressCell` | ✓ | ✓ |  |
 | Action | `newPage` | ✓ | ✓ |  |
-| Action | `dropCard` | ✓ | no (2) |  |
-| Action | `chooseColumn` | ✓ | no (2) |  |
-| Action | `showPeriod` | ✓ | no (3) |  |
-| Action | `pickDay` | ✓ | no (3) |  |
-| Action | `newPageOnDay` | ✓ | no (3) |  |
+| Action | `dropCard` | ✓ | ✓ |  |
+| Action | `chooseColumn` | ✓ | ✓ |  |
+| Action | `showPeriod` | ✓ | ✓ |  |
+| Action | `pickDay` | ✓ | ✓ |  |
+| Action | `newPageOnDay` | ✓ | ✓ |  |
 | Effect | `openPage` | ✓ | ✓ |  |
 | Effect | `preparePage` | passes over | passes over |  |
 | Effect | `editValue` | ✓ | ✓ |  |
 | Effect | `showViews` | ✓ | ✓ |  |
 | Effect | `showOptions` | ✓ | ✓ |  |
 | Effect | `chooseColumn` | ✓ | ✓ |  |
-| Effect | `scrollToPeriod` | ✓ | passes over |  |
+| Effect | `scrollToPeriod` | ✓ | ✓ |  |
 | Effect | `haptic` | ✓ | ✓ |  |
 | Effect | `toast` | ✓ | ✓ |  |
 
@@ -65,43 +65,43 @@ done. –: the app does not use the screen's driver.
 
 |  |  | iOS (SwiftUI) | Android (Compose) | Web |
 | --- | --- | --- | --- | --- |
-| Action | `pickView` | ✓ |  |  |
-| Effect | `close` | ✓ |  |  |
+| Action | `pickView` | ✓ | ✓ |  |
+| Effect | `close` | ✓ | ✓ |  |
 
 ## viewOptions (version 1)
 
 |  |  | iOS (SwiftUI) | Android (Compose) | Web |
 | --- | --- | --- | --- | --- |
-| Action | `goBack` | ✓ |  |  |
-| Action | `addFilter` | ✓ |  |  |
-| Action | `addSort` | ✓ |  |  |
-| Action | `openColumns` | ✓ |  |  |
-| Action | `openGrouping` | ✓ |  |  |
-| Action | `pickProperty` | ✓ |  |  |
-| Action | `openFilter` | ✓ |  |  |
-| Action | `removeFilter` | ✓ |  |  |
-| Action | `filterProperty` | ✓ |  |  |
-| Action | `turnSort` | ✓ |  |  |
-| Action | `removeSort` | ✓ |  |  |
-| Action | `sortProperty` | ✓ |  |  |
-| Action | `pickOperator` | ✓ |  |  |
-| Action | `pickValue` | ✓ |  |  |
-| Action | `pickDay` | ✓ |  |  |
-| Action | `typeValue` | ✓ |  |  |
-| Action | `removeCondition` | ✓ |  |  |
-| Action | `showColumn` | ✓ |  |  |
-| Action | `stepColumn` | ✓ |  |  |
-| Action | `placeColumn` | ✓ |  |  |
-| Action | `groupBy` | ✓ |  |  |
-| Action | `pickBucket` | ✓ |  |  |
-| Action | `pickDirection` | ✓ |  |  |
-| Action | `toggleEmpty` | ✓ |  |  |
-| Action | `showGroup` | ✓ |  |  |
-| Action | `stepGroup` | ✓ |  |  |
-| Action | `placeGroup` | ✓ |  |  |
-| Action | `saveView` | ✓ |  |  |
-| Action | `resetView` | ✓ |  |  |
-| Effect | `toast` | ✓ |  |  |
+| Action | `goBack` | ✓ | ✓ |  |
+| Action | `addFilter` | ✓ | ✓ |  |
+| Action | `addSort` | ✓ | ✓ |  |
+| Action | `openColumns` | ✓ | ✓ |  |
+| Action | `openGrouping` | ✓ | ✓ |  |
+| Action | `pickProperty` | ✓ | ✓ |  |
+| Action | `openFilter` | ✓ | ✓ |  |
+| Action | `removeFilter` | ✓ | ✓ |  |
+| Action | `filterProperty` | ✓ | ✓ |  |
+| Action | `turnSort` | ✓ | ✓ |  |
+| Action | `removeSort` | ✓ | ✓ |  |
+| Action | `sortProperty` | ✓ | ✓ |  |
+| Action | `pickOperator` | ✓ | ✓ |  |
+| Action | `pickValue` | ✓ | ✓ |  |
+| Action | `pickDay` | ✓ | ✓ |  |
+| Action | `typeValue` | ✓ | ✓ |  |
+| Action | `removeCondition` | ✓ | ✓ |  |
+| Action | `showColumn` | ✓ | ✓ |  |
+| Action | `stepColumn` | ✓ | ✓ |  |
+| Action | `placeColumn` | ✓ | ✓ |  |
+| Action | `groupBy` | ✓ | ✓ |  |
+| Action | `pickBucket` | ✓ | ✓ |  |
+| Action | `pickDirection` | ✓ | ✓ |  |
+| Action | `toggleEmpty` | ✓ | ✓ |  |
+| Action | `showGroup` | ✓ | ✓ |  |
+| Action | `stepGroup` | ✓ | ✓ |  |
+| Action | `placeGroup` | ✓ | ✓ |  |
+| Action | `saveView` | ✓ | ✓ |  |
+| Action | `resetView` | ✓ | ✓ |  |
+| Effect | `toast` | ✓ | ✓ |  |
 
 ## moveCard (version 1)
 
@@ -186,7 +186,7 @@ done. –: the app does not use the screen's driver.
 | Action | `writeProperty` | ✓ | ✓ |  |
 | Action | `openAddress` | ✓ | ✓ |  |
 | Action | `showProperties` | ✓ | ✓ |  |
-| Action | `openMenu` | no (4) | no (4) |  |
+| Action | `openMenu` | no (1) | no (1) |  |
 | Action | `newPageInside` | ✓ | ✓ |  |
 | Effect | `editProperty` | ✓ | ✓ |  |
 | Effect | `openAddress` | ✓ | ✓ |  |
@@ -286,15 +286,15 @@ done. –: the app does not use the screen's driver.
 
 |  |  | iOS (SwiftUI) | Android (Compose) | Web |
 | --- | --- | --- | --- | --- |
-| Action | `openThread` | ✓ |  | ✓ |
-| Action | `toggleResolved` | ✓ |  | ✓ |
-| Action | `typeComment` | ✓ |  | ✓ |
-| Action | `sendComment` | ✓ |  | ✓ |
-| Action | `resolveThread` | ✓ |  | ✓ |
-| Action | `deleteComment` | ✓ |  | ✓ |
-| Action | `undoDelete` | ✓ |  | ✓ |
-| Effect | `deleted` | ✓ |  | ✓ |
-| Effect | `toast` | ✓ |  | ✓ |
+| Action | `openThread` | ✓ | ✓ | ✓ |
+| Action | `toggleResolved` | ✓ | ✓ | ✓ |
+| Action | `typeComment` | ✓ | ✓ | ✓ |
+| Action | `sendComment` | ✓ | ✓ | ✓ |
+| Action | `resolveThread` | ✓ | ✓ | ✓ |
+| Action | `deleteComment` | ✓ | ✓ | ✓ |
+| Action | `undoDelete` | ✓ | ✓ | ✓ |
+| Effect | `deleted` | ✓ | ✓ | ✓ |
+| Effect | `toast` | ✓ | ✓ | ✓ |
 
 ## workspaces (version 1)
 
@@ -328,7 +328,7 @@ done. –: the app does not use the screen's driver.
 | Action | `signIn` | ✓ | ✓ | ✓ |
 | Action | `verify` | ✓ | ✓ | ✓ |
 | Action | `useOther` | ✓ | ✓ | ✓ |
-| Action | `update` | ✓ | ✓ | no (5) |
+| Action | `update` | ✓ | ✓ | no (2) |
 | Effect | `signedIn` | ✓ | ✓ | ✓ |
 | Effect | `clearCode` | ✓ | ✓ | ✓ |
 | Effect | `openStore` | ✓ | ✓ | passes over |
@@ -337,30 +337,27 @@ done. –: the app does not use the screen's driver.
 
 |  |  | iOS (SwiftUI) | Android (Compose) | Web |
 | --- | --- | --- | --- | --- |
-| Action | `retry` | ✓ |  | ✓ |
-| Action | `deleteAccount` | ✓ |  | ✓ |
-| Action | `update` | ✓ |  | no (5) |
-| Action | `answer` | ✓ |  | ✓ |
-| Effect | `goHome` | ✓ |  | passes over |
-| Effect | `deleted` | ✓ |  | ✓ |
-| Effect | `openStore` | ✓ |  | passes over |
-| Effect | `confirm` | ✓ |  | ✓ |
+| Action | `retry` | ✓ | ✓ | ✓ |
+| Action | `deleteAccount` | ✓ | ✓ | ✓ |
+| Action | `update` | ✓ | ✓ | no (2) |
+| Action | `answer` | ✓ | ✓ | ✓ |
+| Effect | `goHome` | ✓ | ✓ | passes over |
+| Effect | `deleted` | ✓ | ✓ | ✓ |
+| Effect | `openStore` | ✓ | ✓ | passes over |
+| Effect | `confirm` | ✓ | ✓ | ✓ |
 
 ## captures (version 1)
 
 |  |  | iOS (SwiftUI) | Android (Compose) | Web |
 | --- | --- | --- | --- | --- |
-| Action | `retry` | ✓ |  |  |
-| Action | `redirectItem` | ✓ |  |  |
-| Action | `deleteItem` | ✓ |  |  |
-| Action | `answer` | ✓ |  |  |
-| Effect | `confirm` | ✓ |  |  |
-| Effect | `toast` | ✓ |  |  |
+| Action | `retry` | ✓ | ✓ |  |
+| Action | `redirectItem` | ✓ | ✓ |  |
+| Action | `deleteItem` | ✓ | ✓ |  |
+| Action | `answer` | ✓ | ✓ |  |
+| Effect | `confirm` | ✓ | ✓ |  |
+| Effect | `toast` | ✓ | ✓ |  |
 
 ## Why not
 
-1. The sheet of the views is not here yet.
-2. Boards are not drawn on Android yet.
-3. Calendars are not drawn on Android yet.
-4. The system's menu opens where the title is pressed, without the core.
-5. The web app is the server's own version, and says by itself when a newer one is there.
+1. The system's menu opens where the title is pressed, without the core.
+2. The web app is the server's own version, and says by itself when a newer one is there.

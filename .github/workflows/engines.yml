@@ -166,6 +166,81 @@ jobs:
           (cd packages/plume && bun run test:demo)
           (cd packages/plume-lydie && bun run test:demo)
 
+  # The Android app on the runner's own SDK, NDK and JDK. Gradle checks the SHA-256 of all it downloads against
+  # gradle/verification-metadata.xml.
+  android:
+    name: Android app
+    runs-on: ubuntu-24.04
+    # Hermes for Linux is built from its source, which takes most of a first run.
+    timeout-minutes: 75
+    env:
+      GRADLE: ./gradlew --no-daemon --console=plain
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: bun-${{ runner.os }}-
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('apps/android/gradle/verification-metadata.xml', 'apps/android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: gradle-${{ runner.os }}-
+
+      - run: bun install --frozen-lockfile
+      - name: Java 21
+        run: echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+
+      # The engine changes only with its release, which hermes.ts names. Kept as soon as it is built: a test that fails
+      # later would have the next run build it again.
+      - id: hermes
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: apps/android/build/hermes
+          key: hermes-${{ runner.os }}-${{ hashFiles('apps/android/hermes.ts') }}
+      - name: Hermes
+        working-directory: apps/android
+        run: bun hermes.ts prepare build/hermes
+      - if: steps.hermes.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: apps/android/build/hermes
+          key: ${{ steps.hermes.outputs.cache-primary-key }}
+
+      - name: The contracts, the core and the editor's engine from Kotlin
+        id: core
+        working-directory: apps/android
+        run: $GRADLE :contracts:test :core-host:test :plume:test
+      - name: The screens
+        if: ${{ !cancelled() && steps.core.conclusion != 'skipped' }}
+        working-directory: apps/android
+        run: $GRADLE :ui:testDebugUnitTest
+      - name: The app, fit to ship
+        if: ${{ !cancelled() && steps.core.conclusion != 'skipped' }}
+        working-directory: apps/android
+        run: |
+          $GRADLE :app:assembleRelease
+          bun check-shipped.ts app/build/outputs/apk/release/app-release-unsigned.apk
+
+      # What each test said, also where the log is cut off.
+      - if: ${{ failure() && steps.core.conclusion != 'skipped' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-test-results
+          path: apps/android/*/build/test-results/**/*.xml
+          if-no-files-found: ignore
+          retention-days: 7
+
   conformance:
     name: Recordings of the core and the screens
     runs-on: ubuntu-latest

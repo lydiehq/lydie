@@ -14,8 +14,6 @@ export type Ui = {
 
 const IOS = "apps/ios/Sources/LydieApp";
 const ANDROID = "apps/android/ui/src/main/kotlin/co/lydie/ui";
-const NO_BOARD = "Boards are not drawn on Android yet.";
-const NO_CALENDAR = "Calendars are not drawn on Android yet.";
 const SHARED = "packages/plugin-api/src/screens/effects.ts";
 const ACCOUNT = "plugins/account/src";
 const NEWEST =
@@ -75,19 +73,14 @@ export const uis: readonly Ui[] = [
       moveCard: [`${ANDROID}/screens/move/MoveCardSheet.kt`],
       editProperty: [`${ANDROID}/screens/property`],
       collection: [`${ANDROID}/screens/collection`],
+      collectionViews: [`${ANDROID}/screens/views/CollectionViewsSheet.kt`],
+      viewOptions: [`${ANDROID}/screens/views/ViewOptionsSheet.kt`],
+      comments: [`${ANDROID}/screens/comments`],
+      captures: [`${ANDROID}/screens/captures`],
+      deleteAccount: [`${ANDROID}/screens/account`],
     },
+    elsewhere: { collection: { openView: "collectionViews" } },
     except: {
-      collection: {
-        openView: "The sheet of the views is not here yet.",
-        showColumns: NO_BOARD,
-        showCards: NO_BOARD,
-        showMore: NO_BOARD,
-        dropCard: NO_BOARD,
-        chooseColumn: NO_BOARD,
-        showPeriod: NO_CALENDAR,
-        pickDay: NO_CALENDAR,
-        newPageOnDay: NO_CALENDAR,
-      },
       pageHead: {
         openMenu: "The system's menu opens where the title is pressed, without the core.",
       },

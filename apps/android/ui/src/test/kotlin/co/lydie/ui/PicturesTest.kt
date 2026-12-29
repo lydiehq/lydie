@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.asAndroidBitmap
@@ -37,6 +38,9 @@ import co.lydie.ui.screens.page.PageBarMenu
 import co.lydie.ui.screens.page.PageScreen
 import co.lydie.ui.screens.search.SearchScreen
 import co.lydie.ui.screens.trash.TrashScreen
+import co.lydie.ui.share.ShareForm
+import co.lydie.ui.share.Sharing
+import co.lydie.ui.share.contentOf
 import co.lydie.ui.shell.AppModel
 import co.lydie.ui.shell.Root
 import co.lydie.ui.shell.Route
@@ -47,6 +51,7 @@ import co.lydie.ui.shell.Workspace
 import java.io.File
 import kotlin.math.sin
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -191,6 +196,36 @@ class PicturesTest(private val look: String) {
     @Test fun `picking a day`() = picture("edit-day", edit(-78), { Box(Modifier.fillMaxSize()) }, sheet = Route.EditProperty(TASK, id(-78)))
     @Test fun `a table`() = picture("table", tasks("table"), { Page("", bar = { Text("Flat") }) { Box(Modifier.padding(top = it.calculateTopPadding())) { CollectionScreen(id(-90)) } } })
     @Test fun `a list in groups`() = picture("list", tasks("list"), { Page("", bar = { Text("Flat") }) { Box(Modifier.padding(top = it.calculateTopPadding())) { CollectionScreen(id(-90)) } } })
+    private fun collection(name: String, view: String, config: String) = picture(name, tasks(view, config), { Page("", bar = { Text("Flat") }) { Box(Modifier.padding(top = it.calculateTopPadding())) { CollectionScreen(id(-90)) } } })
+    private val byStatus = """"groupBy": {"propertyId": "${id(-79)}"}"""
+    @Test fun `a board`() = collection("board", "board", """$byStatus, "layout": {"colorColumns": true}""")
+    @Test fun `a calendar`() = collection("calendar", "calendar", """"layout": {"calendarPropertyId": "${id(-78)}"}""")
+    @Test fun `bars`() = collection("chart-bar", "chart", """$byStatus, "layout": {"chart": {"kind": "bar", "measure": "sum", "measurePropertyId": "${id(-77)}"}}""")
+    @Test fun `columns`() = collection("chart-column", "chart", """"groupBy": {"propertyId": "${id(-78)}", "dateBucket": "day"}, "layout": {"chart": {"kind": "bar", "measure": "sum", "measurePropertyId": "${id(-77)}"}}""")
+    @Test fun `a line`() = collection("chart-line", "chart", """"groupBy": {"propertyId": "${id(-78)}", "dateBucket": "day"}, "layout": {"chart": {"kind": "line", "measure": "sum", "measurePropertyId": "${id(-77)}"}}""")
+    @Test fun `a donut`() = collection("chart-donut", "chart", """$byStatus, "layout": {"chart": {"kind": "donut"}}""")
+    @Test fun `a number`() = collection("chart-number", "chart", """"layout": {"chart": {"kind": "number", "measure": "sum", "measurePropertyId": "${id(-77)}"}}""")
+    @Test fun `a heatmap`() = collection("chart-heatmap", "chart", """"layout": {"chart": {"kind": "heatmap", "datePropertyId": "${id(-78)}"}}""")
+    // `at`: how many of its steps are done first.
+    private fun sheet(name: String, recorded: String, sheet: Route, at: Int) = picture(name, recording(recorded), { Box(Modifier.fillMaxSize()) }, sheet = sheet, steps = at)
+    @Test fun comments() = sheet("comments", "comments-threads", Route.Comments("00000000-0000-7000-8000-000000000100", null), 2)
+    @Test fun views() = sheet("views", "collectionViews-views", Route.CollectionViews("00000000-0000-7000-8000-000000000010"), 0)
+    @Test fun `what a view shows`() = sheet("view-options", "viewOptions-save", options, 2)
+    @Test fun `the columns of a view`() = sheet("view-columns", "viewOptions-columns", options, 2)
+    @Test fun `the groups of a view`() = sheet("view-groups", "viewOptions-grouping", options, 3)
+    @Test fun captures() = sheet("captures", "captures-held", Route.Captures, 0)
+    @Test fun `deleting an account`() = sheet("delete-account", "deleteAccount-password", Route.DeleteAccount, 0)
+    @Test
+    fun `sharing to Lydie`() {
+        assumeTrue("no folder for pictures", folder != null)
+        val root = newFolder()
+        val sharing = Sharing(root) { contentOf("https://ferries.example/summer", "Ferries to the islands, summer 2027") }
+        rule.setContent { LydieTheme(isDark = look == "dark") { Surface { Box(Modifier.fillMaxSize(), Alignment.BottomCenter) { ShareForm(sharing, {}, {}) } } } }
+        rule.waitUntil { sharing.content != null || runCatching { runBlocking { sharing.load() } }.isSuccess }
+        rule.waitForIdle()
+        keep("share-$look")
+        root.deleteRecursively()
+    }
     @Test @Config(fontScale = 2f) fun `the largest text`() = picture("home-large-text", script("home", PAGES), { HomeScreen() })
     @Test @Config(fontScale = 2f) fun `the largest text in the trash`() = picture("trash-large-text", script("trash", PAGES, DELETED), { TrashScreen() })
 
@@ -324,7 +359,9 @@ Everything else can wait until we are back. The boat is in the shed, the key is 
         )
 
         // The same database with a week's work in it.
-        private fun tasks(view: String): JsonObject {
+        private val options = Route.ViewOptions("00000000-0000-7000-8000-000000000010", "00000000-0000-7000-8000-000000000030", null)
+
+        private fun tasks(view: String, config: String? = """"groupBy": {"propertyId": "${id(-79)}"}""".takeIf { view == "list" }): JsonObject {
             val whole = page("collection")
             val rows = listOf(
                 listOf("Paint the hall", "This week", "2027-01-11", "31"), listOf("Order a new sink", "This week", "2027-01-12", "240"),
@@ -340,8 +377,8 @@ Everything else can wait until we are back. The boat is in the shed, the key is 
                 val input = step.jsonObject.getValue("input").jsonObject + mapOf("viewId" to JsonPrimitive(id(-70)), "viewType" to JsonPrimitive(view))
                 JsonObject(step.jsonObject + ("input" to JsonObject(input)))
             }
-            val grouped = """{"operation": "database.updateView", "input": {"id": "${id(-70)}", "config": {"groupBy": {"propertyId": "${id(-79)}"}}}}"""
-            val seed = made + rows + if (view == "list") listOf(ScreenJson.parseToJsonElement(grouped)) else emptyList()
+            val grouped = """{"operation": "database.updateView", "input": {"id": "${id(-70)}", "config": {$config}}}"""
+            val seed = made + rows + if (config != null) listOf(ScreenJson.parseToJsonElement(grouped)) else emptyList()
             val context = JsonObject(whole.getValue("context").jsonObject + ("canEdit" to JsonPrimitive(true)))
             return JsonObject(whole + mapOf("open" to JsonPrimitive(id(-90)), "seed" to JsonArray(seed), "context" to context))
         }

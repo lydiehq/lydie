@@ -75,6 +75,7 @@ private object NoActions : TextActions {
     override val page = "page"
     override fun follow(type: String, attrs: JsonObject) = Unit
     override fun fold(key: String, event: String) = Unit
+    override fun comment(thread: String) = Unit
 }
 
 @RunWith(RobolectricTestRunner::class)

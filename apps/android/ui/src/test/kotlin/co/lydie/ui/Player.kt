@@ -39,7 +39,7 @@ fun <State : Any, Action : Any, Effect : Any> play(name: String, reading: Readin
     val contract = reading.contract
     fun typed(state: JsonElement) = ScreenJson.decodeFromJsonElement(contract.state, state)
     fun ask(step: Int, did: List<String>?): State {
-        val isOwn = replay.steps.getOrNull(step)?.get("action")?.type == "showItems"
+        val isOwn = replay.steps.getOrNull(step)?.get("action")?.type in setOf("showItems", "showColumns")
         val answer = hand.await { replay.ask(step, did, isOwn) }
         answer.wrong.forEach(hand::note)
         return typed(answer.state)

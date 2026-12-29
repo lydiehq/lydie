@@ -17,6 +17,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import co.lydie.design.Ink
 import co.lydie.design.OptionColor
@@ -35,7 +36,7 @@ fun Chip(text: String, color: LydieColor, style: TextStyle = LocalTextStyle.curr
 
 // Values beside each other: on one line, what does not fit cut off, or on as many as they need. Said by what they are in.
 @Composable
-fun Words(values: List<CollectionValue>, wraps: Boolean = false, isStrong: Boolean = false, style: TextStyle = MaterialTheme.typography.bodyMedium) {
+fun Words(values: List<CollectionValue>, wraps: Boolean = false, isStrong: Boolean = false, style: TextStyle = MaterialTheme.typography.bodyMedium, room: Dp = 6.dp) {
     val quiet = Modifier.clearAndSetSemantics {}
     if (values.isEmpty()) {
         if (wraps) Text("Empty", quiet, Ink.tertiary.now, style = style)
@@ -51,6 +52,6 @@ fun Words(values: List<CollectionValue>, wraps: Boolean = false, isStrong: Boole
             )
         }
     }
-    if (wraps) FlowRow(quiet.padding(vertical = 6.dp), Arrangement.spacedBy(6.dp), Arrangement.spacedBy(6.dp)) { each() }
+    if (wraps) FlowRow(quiet.padding(vertical = room), Arrangement.spacedBy(6.dp), Arrangement.spacedBy(6.dp)) { each() }
     else Row(quiet.clipToBounds(), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) { each() }
 }

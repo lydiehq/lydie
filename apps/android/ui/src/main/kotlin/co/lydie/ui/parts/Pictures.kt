@@ -2,6 +2,7 @@ package co.lydie.ui.parts
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
 import android.net.Uri
 import android.util.LruCache
 import androidx.compose.ui.unit.IntSize
@@ -73,6 +74,17 @@ fun picture(address: String, width: Int, measured: (IntSize) -> Unit = {}): Bitm
     options.inJustDecodeBounds = false
     return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
 }
+
+// A photo as every app of Lydie can show it: HEIC and the like are not. Upright, and without where and when it was taken.
+fun asJpeg(from: File, to: File) {
+    val image = ImageDecoder.decodeBitmap(ImageDecoder.createSource(from)) { decoder, info, _ ->
+        decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+        val most = maxOf(info.size.width, info.size.height)
+        if (most > MOST_SIDE) decoder.setTargetSize((info.size.width * MOST_SIDE / most).coerceAtLeast(1), (info.size.height * MOST_SIDE / most).coerceAtLeast(1))
+    }
+    to.outputStream().use { check(image.compress(Bitmap.CompressFormat.JPEG, 88, it)) { "The image could not be read." } }
+}
+private const val MOST_SIDE = 4096
 
 private fun InputStream.most(): ByteArray {
     val all = ByteArrayOutputStream()

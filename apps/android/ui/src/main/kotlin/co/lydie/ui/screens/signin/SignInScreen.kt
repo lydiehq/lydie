@@ -129,15 +129,7 @@ private fun Password(state: SignInState, dispatch: Dispatch<SignInAction>, typed
         label = { Text("Email") }, lineLimits = TextFieldLineLimits.SingleLine, onKeyboardAction = { next.requestFocus() },
         keyboardOptions = KeyboardOptions(KeyboardCapitalization.None, autoCorrectEnabled = false, KeyboardType.Email, ImeAction.Next),
     )
-    OutlinedSecureTextField(
-        password, Modifier.fillMaxWidth().focusRequester(next).testTag("password").semantics {
-            contentType = ContentType.Password
-            // Compose tells an accessibility service the letters themselves.
-            editableText = AnnotatedString("•".repeat(password.text.length))
-        },
-        label = { Text("Password") }, onKeyboardAction = { if (canSignIn) signIn() },
-        keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Password, imeAction = ImeAction.Go),
-    )
+    PasswordField(password, Modifier.focusRequester(next)) { if (canSignIn) signIn() }
     Failure(state.error)
     Button(onClick = ::signIn, Modifier.wide("signIn"), enabled = canSignIn) { Label("Sign in", state.pending == SignInPending.Form) }
 }
@@ -162,10 +154,21 @@ private fun Code(state: SignInState, dispatch: Dispatch<SignInAction>, code: Tex
     state.other?.let { TextButton(onClick = { dispatch(SignInAction.UseOther) }, Modifier.wide("other"), enabled = !isBusy) { Text(it) } }
 }
 
-private fun Modifier.wide(id: String) = fillMaxWidth().heightIn(min = 48.dp).testTag(id)
+internal fun Modifier.wide(id: String) = fillMaxWidth().heightIn(min = 48.dp).testTag(id)
 
 @Composable
-private fun Label(text: String, isPending: Boolean) {
+internal fun PasswordField(password: TextFieldState, modifier: Modifier = Modifier, onGo: () -> Unit) = OutlinedSecureTextField(
+    password, modifier.fillMaxWidth().testTag("password").semantics {
+        contentType = ContentType.Password
+        // Compose tells an accessibility service the letters themselves.
+        editableText = AnnotatedString("•".repeat(password.text.length))
+    },
+    label = { Text("Password") }, onKeyboardAction = { onGo() },
+    keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Password, imeAction = ImeAction.Go),
+)
+
+@Composable
+internal fun Label(text: String, isPending: Boolean) {
     Text(text)
     if (isPending) {
         Spacer(Modifier.width(12.dp))
@@ -177,6 +180,6 @@ private fun Label(text: String, isPending: Boolean) {
 private fun Quiet(text: String, modifier: Modifier) = Text(text, modifier, MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
 
 @Composable
-private fun Failure(error: String?) {
+internal fun Failure(error: String?) {
     if (error != null) Text(error, Modifier.testTag("error").semantics { liveRegion = LiveRegionMode.Polite }, MaterialTheme.colorScheme.error)
 }

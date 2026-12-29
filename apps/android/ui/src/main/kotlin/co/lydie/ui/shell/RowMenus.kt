@@ -39,12 +39,13 @@ internal fun perform(effect: RowActionsEffect, dispatch: Dispatch<RowActionsActi
     RowActionsEffect.Unknown -> Unit
 }
 
-// What a hold on a listed page offers.
+// What a hold on a listed page offers; `first`: what only its list has.
 @Composable
-fun PageMenu(page: String, actions: List<PageMenuItem>, isOpen: Boolean, onClose: () -> Unit) {
+fun PageMenu(page: String, actions: List<PageMenuItem>, isOpen: Boolean, first: @Composable () -> Unit = {}, onClose: () -> Unit) {
     val shell = LocalShell.current
     // In light its ground is the page's: the line is what sets it apart.
     DropdownMenu(isOpen, onClose, offset = DpOffset(RowSize.inset + RowSize.pad, 0.dp), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+        first()
         for (action in actions) ActionItem(action) {
             onClose()
             shell.choose(action.id, page)

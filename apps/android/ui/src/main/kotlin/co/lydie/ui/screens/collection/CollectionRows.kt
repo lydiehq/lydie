@@ -106,7 +106,7 @@ internal fun WaitingBar(width: Dp, modifier: Modifier = Modifier) = Box(modifier
 
 // `slot`: empty until its part of the view is read.
 @Composable
-private fun ListRow(slot: State<CollectionRow?>, check: CollectionCheck?, hasValues: Boolean, canEdit: Boolean, menus: Map<String, LydieRowMenu>, dispatch: Dispatch<CollectionAction>) {
+internal fun ListRow(slot: State<CollectionRow?>, check: CollectionCheck?, hasValues: Boolean, canEdit: Boolean, menus: Map<String, LydieRowMenu>, dispatch: Dispatch<CollectionAction>) {
     val row = slot.value
     Row(Modifier.fillMaxWidth().height(rowHeight(hasValues)), verticalAlignment = Alignment.CenterVertically) {
         if (row == null) return@Row WaitingBar(200.dp, Modifier.padding(start = 20.dp))

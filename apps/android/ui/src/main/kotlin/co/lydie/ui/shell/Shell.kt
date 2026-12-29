@@ -25,6 +25,8 @@ class Shell(val source: ScreenSource) {
     }
 
     class Question(val message: String, val detail: String?, val confirm: String, val isDestructive: Boolean, val answer: (Boolean) -> Unit)
+    // Said to be read and closed, over whatever the app shows by then: the workspace it is about may be gone.
+    class Notice(val message: String, val detail: String)
     class NameQuestion(val title: String, val answer: (String) -> Unit)
 
     // `times`: how often the same was said again while it showed.
@@ -68,6 +70,8 @@ class Shell(val source: ScreenSource) {
     var question by mutableStateOf<Question?>(null)
         private set
     var nameQuestion by mutableStateOf<NameQuestion?>(null)
+        private set
+    var notice by mutableStateOf<Notice?>(null)
         private set
     var toast by mutableStateOf<Toast?>(null)
         private set
@@ -147,6 +151,12 @@ class Shell(val source: ScreenSource) {
             answer(yes)
             closeWhatIsOver()
         }
+    }
+    fun notice(message: String, detail: String) {
+        notice = Notice(message, detail)
+    }
+    fun closeNotice() {
+        notice = null
     }
     fun askName(title: String, answer: (String) -> Unit) {
         nameQuestion = NameQuestion(title, answer)

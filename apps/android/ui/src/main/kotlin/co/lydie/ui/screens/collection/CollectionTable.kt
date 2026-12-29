@@ -82,7 +82,7 @@ data class TableWidths(val title: Dp, val columns: List<Dp>) {
 }
 
 // What the desktop gives a column nobody set, which is wide for a phone.
-private const val UNSET = 200.0
+private const val UNSET = 180.0
 
 fun tableWidths(titleWidth: Double, columns: List<CollectionColumn>, screen: Dp, fontScale: Float): TableWidths {
     val scale = fontScale.coerceIn(1f, 1.5f)

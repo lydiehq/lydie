@@ -82,6 +82,7 @@ fun Root(shell: Shell, first: (@Composable () -> Unit)? = null) {
             }
         }
         shell.question?.let { Ask(it) }
+        shell.notice?.let { Tell(it, shell::closeNotice) }
         shell.nameQuestion?.let { key(it) { AskName(it, shell) } }
     }
 }
@@ -97,6 +98,12 @@ private fun Ask(question: Shell.Question) = AlertDialog(
             Text(question.confirm, color = if (question.isDestructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
         }
     },
+)
+
+@Composable
+private fun Tell(notice: Shell.Notice, onClose: () -> Unit) = AlertDialog(
+    onClose, title = { Text(notice.message) }, text = { Text(notice.detail) },
+    confirmButton = { TextButton(onClose, Modifier.testTag("close notice")) { Text("OK") } },
 )
 
 @Composable

@@ -172,7 +172,7 @@ fun Heading(id: String, title: String, isCollapsed: Boolean, modifier: Modifier 
 
 // Something to pick in a sheet.
 @Composable
-fun PickRow(id: String, label: String, icon: Int? = null, color: LydieColor? = null, isSelected: Boolean = false, isEnabled: Boolean = true, onPick: () -> Unit) = PressRow(
+fun PickRow(id: String, label: String, icon: Int? = null, color: LydieColor? = null, isSelected: Boolean = false, isEnabled: Boolean = true, isDestructive: Boolean = false, onPick: () -> Unit) = PressRow(
     Modifier.testTag(id).semantics {
         contentDescription = label
         selected = isSelected
@@ -181,10 +181,10 @@ fun PickRow(id: String, label: String, icon: Int? = null, color: LydieColor? = n
     onClick = onPick,
 ) {
     if (icon != null) {
-        Icon(painterResource(icon), null, Modifier.size(20.dp), Ink.secondary.now)
+        Icon(painterResource(icon), null, Modifier.size(20.dp), if (isDestructive) Ink.danger.now else Ink.secondary.now)
         Spacer(Modifier.width(RowSize.gap))
     }
-    Box(Modifier.weight(1f)) { if (color == null) Text(label) else Chip(label, color) }
+    Box(Modifier.weight(1f)) { if (color == null) Text(label, color = if (isDestructive) Ink.danger.now else Color.Unspecified) else Chip(label, color) }
     if (isSelected) Icon(painterResource(R.drawable.check), null)
 }
 

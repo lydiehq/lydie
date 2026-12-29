@@ -71,6 +71,7 @@ interface TextActions {
     val page: String
     fun follow(type: String, attrs: JsonObject)
     fun fold(key: String, event: String)
+    fun comment(thread: String)
 }
 
 private val STEP = 24.dp
@@ -183,7 +184,7 @@ private fun BlockView(block: Block, inCell: Boolean, align: String?, actions: Te
 private fun Letters(block: Block, from: Int, to: Int, inCell: Boolean, align: String?, actions: TextActions) {
     val (style, colors) = block.letters(inCell) to colors
     val asked by rememberUpdatedState(actions)
-    val text = remember(block, from, to, colors) { block.written(from, to, colors) { type, attrs -> asked.follow(type, attrs) } }
+    val text = remember(block, from, to, colors) { block.written(from, to, colors, { asked.comment(it) }) { type, attrs -> asked.follow(type, attrs) } }
     val ground = if (!block.code) Modifier else Modifier.padding(vertical = 4.dp).clip(RoundedCornerShape(WebTheme.Radius.lg)).background(Ink.pressed.now).padding(12.dp)
     // Each block by itself: what a lazy list has let go of would be missing from a copy that ran over it.
     SelectionContainer(Modifier.fillMaxWidth().then(ground)) {

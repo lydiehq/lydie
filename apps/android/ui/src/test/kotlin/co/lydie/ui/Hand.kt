@@ -150,9 +150,22 @@ class Hand(val rule: Rule) {
         if (!has(matcher) && has("list")) runCatching { find("list").performScrollToNode(matcher) }
         return has(matcher)
     }
+    // The test's own scrolls only the nearest list, which on a board goes sideways.
+    fun show(matcher: SemanticsMatcher) {
+        runCatching { find(matcher).performScrollTo() }
+        val node = find(matcher).fetchSemanticsNode()
+        for (around in generateSequence(node.parent) { it.parent }) {
+            if (SemanticsProperties.VerticalScrollAxisRange !in around.config) continue
+            val (top, bottom) = around.boundsInWindow.top to around.boundsInWindow.bottom
+            val (from, to) = node.positionInWindow.y to node.positionInWindow.y + node.size.height
+            val by = if (to > bottom) to - bottom + 8 else if (from < top) from - top - 8 else continue
+            rule.runOnUiThread { around.config.getOrNull(SemanticsActions.ScrollBy)?.action?.invoke(0f, by) }
+            rule.waitForIdle()
+        }
+    }
     fun tap(matcher: SemanticsMatcher): Boolean {
         if (!reach(matcher) || !isEnabled(matcher)) return false
-        runCatching { find(matcher).performScrollTo() }
+        show(matcher)
         find(matcher).performClick()
         return true
     }
@@ -173,6 +186,12 @@ class Hand(val rule: Rule) {
             cancel()
         }
         return emptyList()
+    }
+    // What a screen reader offers of something besides pressing it.
+    fun does(id: String, action: String): Boolean {
+        if (!reach(hasTestTag(id))) return false
+        val offered = find(id).fetchSemanticsNode().config.getOrNull(SemanticsActions.CustomActions).orEmpty().firstOrNull { it.label == action } ?: return false
+        return rule.runOnUiThread(offered.action)
     }
     fun isFocused(id: String) = has(id) && find(id).fetchSemanticsNode().config.getOrNull(SemanticsProperties.Focused) == true
 

@@ -122,6 +122,8 @@ data class Update(
     val ruled: String? = null,
     val find: FindStatus? = null,
     val more: Boolean = false,
+    // Of the decorations just set, those whose quote is not in the document.
+    val unplaced: List<String>? = null,
 )
 
 // What an answer about a shared page says beside the view's own update.

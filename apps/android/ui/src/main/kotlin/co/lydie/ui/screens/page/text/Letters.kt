@@ -47,11 +47,11 @@ fun Block.letters(inCell: Boolean): TextStyle {
 }
 val Block.level get() = (attrs["level"].number?.toInt() ?: 1).coerceIn(1, headings.size)
 
-data class Colors(val quiet: Color, val behind: Color, val link: Color, val highlight: Color)
+data class Colors(val quiet: Color, val behind: Color, val link: Color, val highlight: Color, val comment: Color)
 
 val colors: Colors
     @Composable @ReadOnlyComposable
-    get() = Colors(Ink.secondary.now, Ink.pressed.now, optionColors.getValue("blue").letters.now, optionColors.getValue("yellow").fill.now)
+    get() = Colors(Ink.secondary.now, Ink.pressed.now, optionColors.getValue("blue").letters.now, optionColors.getValue("yellow").fill.now, optionColors.getValue("orange").fill.now)
 
 fun InlineAtom.isImage() = (view as? JsonObject)?.get("kind").text == "image"
 
@@ -59,22 +59,29 @@ fun InlineAtom.isImage() = (view as? JsonObject)?.get("kind").text == "image"
 fun InlineAtom.words() = (view as? JsonObject)?.get("text").text ?: label
 
 // The text between two places of a block, with its marks. A link is one, whatever marks are inside it.
-fun Block.written(from: Int, to: Int, colors: Colors, follow: (type: String, attrs: JsonObject) -> Unit): AnnotatedString = buildAnnotatedString {
+fun Block.written(from: Int, to: Int, colors: Colors, comment: (thread: String) -> Unit = {}, follow: (type: String, attrs: JsonObject) -> Unit): AnnotatedString = buildAnnotatedString {
     val cuts = sortedSetOf(from, to)
     for (run in runs) cuts += listOf(run.from, run.to)
     for (atom in atoms) cuts += listOf(atom.at, atom.at + 1)
+    val commented = decorations.filter { it.group == "comments" && it.to > it.from }
+    for (each in commented) cuts += listOf(each.from, each.to)
     val links = mutableListOf<Link>()
+    val passages = mutableListOf<Triple<Int, Int, String>>()
     for ((start, end) in cuts.filter { it in from..to }.zipWithNext()) {
         val marks = runs.firstOrNull { start >= it.from && start < it.to }?.marks.orEmpty()
         val atom = atoms.firstOrNull { it.at == start }
         val begins = length
         withStyle(styleOf(marks.map { it.type }, atom, colors)) { append(atom?.words() ?: text.substring(start, end).replace(LINE_BREAK, '\n')) }
         val target = if (atom?.type == "wikiLink") atom.type to atom.attrs else marks.firstOrNull { it.type == "link" }?.let { it.type to (it.attrs ?: JsonObject(emptyMap())) }
+        // A tap on a link follows it, also where it was commented on.
+        if (target == null) commented.firstOrNull { start >= it.from && start < it.to }?.let { passages += Triple(begins, length, it.id) }
+        if (commented.any { start >= it.from && start < it.to }) addStyle(SpanStyle(background = colors.comment), begins, length)
         if (target == null) continue
         val last = links.lastOrNull()
         if (atom == null && last?.end == begins && last.target == target) links[links.lastIndex] = last.copy(end = length) else links += Link(begins, length, target)
     }
     val styles = TextLinkStyles(SpanStyle(colors.link, textDecoration = TextDecoration.Underline))
+    for ((start, end, thread) in passages) addLink(LinkAnnotation.Clickable("comment", TextLinkStyles(SpanStyle())) { comment(thread) }, start, end)
     for ((start, end, target) in links) addLink(LinkAnnotation.Clickable(target.first, styles) { follow(target.first, target.second) }, start, end)
 }
 

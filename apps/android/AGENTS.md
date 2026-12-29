@@ -15,11 +15,13 @@ plume/                      the editor's engine from Kotlin: `PlumeEngine` (a pa
                             types, and what a view holds after its own edit (`edited`) and an update (`applied`). No view that
                             edits yet: what one must do is in packages/plume/native/ANDROID.md
 ui/                         the app but for the system: `shell/` (the core's screens, places, sheets, questions, the toast, what a
-                            row offers), `screens/`, `parts/`, and `design/Tokens.kt` with the icon font, which
+                            row offers), `screens/`, `parts/`, `logic/` (what a view works out for itself, without Compose, as
+                            the iPhone's `LydieLogic`; `LogicTest`), `share/` (what other apps share, for `ShareActivity`), and `design/Tokens.kt` with the icon font, which
                             `bun run design` writes
 hermes.ts                   fetches Hermes for this computer, builds the binding for it, compiles scripts to bytecode
 app/                        what only a phone has: the activity, the Keystore, the app's folders
 internal.ts                 signs a build for one's own phone (README.md)
+KNOWN.md                    what only a phone can show, to tick off with an APK in hand
 check-shipped.ts            whether an APK is fit to ship: its addresses, scripts, permissions, and no path of the machine it was built on
 cases.ts                    the recordings with the State after each step, for the test in contracts/
 ```
@@ -76,16 +78,24 @@ It is only to be read yet. Rules 1 to 3 of `apps/ios/AGENTS.md`, "The page's tex
 - No text is shown, nor that there is none, before the core says `shown`.
 - `partsOf` makes the entries of the lazy list from the engine's blocks: a block each, and of a table each row. A callout or a quote
   is drawn in pieces, by where each begins and ends (`Frame`).
+- A commented passage is a decoration of the engine's, set again when text comes that it was missing in. The core is told which
+  passages are gone (`placeComments`).
 - A block is selected by itself: a selection over a lazy list loses what has scrolled away, and a copy would lack it unsaid.
 - The document has no sizes of images. They are read some blocks ahead (`LoadsAhead`), and the place of one that is on screen
   already keeps its size while the image comes, so nothing below it moves.
+
+## What other apps share
+
+`ShareActivity` writes it into the queue of the shared folder, whole and then renamed, and starts no core: the core empties the queue
+when Lydie is in front (`packages/host/src/capture-queue.ts`). It takes `content:` addresses of other apps only. With any other, an app
+could have Lydie read its own files for it.
 
 ## Differences from the iPhone's host
 
 - **Secrets**: the Keystore keeps keys and no values, so each secret is a file encrypted with one of them.
 - **Backups**: Android decides per app, so `file.excludeFromBackup` does nothing and the manifest keeps all of it out.
 - **Files**: a written file is flushed to the disk before it takes its place, since a rename can outlive its contents.
-- **Shared folder**: an ordinary folder. What other apps share comes to this app itself, not to an extension.
+- **Shared folder**: an ordinary folder, since what other apps share comes to this app itself and not to an extension.
 - **WebSocket**: OkHttp queues at most 16 MB to send and closes the socket beyond that.
 - **Status text**: what the server wrote, which HTTP/2 does not have; iOS makes one up from the code.
 - **Background sync**: nothing yet. It is WorkManager's here, and calls the core's `foreground` as iOS does.
@@ -100,11 +110,10 @@ It is only to be read yet. Rules 1 to 3 of `apps/ios/AGENTS.md`, "The page's tex
   Android's keyboards do; plume-yjs's suite for shared pages (`js/shared-suite.ts`: Bun runs it and asks a JVM); and who is told
   of what in a shared page.
 - `:ui:testDebugUnitTest`, in Robolectric, which is Android's own framework on a computer: `RecordingsTest` plays every recording
-  of the contracts that have a screen, by touches and by what a screen reader does; `AppTest` is the app over the core that ships,
+  of the contracts, by touches and by what a screen reader does; `AppTest` is the app over the core that ships,
   also signing in; `TreeDropTest` and `PageIconTest` need no Android. `PicturesTest` draws the screens into the folder
   `-Plydie.pictures` names, and fails when something the tree has is not drawn. `-Plydie.only=home` plays only those recordings.
-  `LongListTest` says what each step in a long collection draws; `-Plydie.rows=9999` makes it that long. Boards, calendars and charts
-  have no screen yet: `RecordingsTest` names the recordings that wait for one (`UNBUILT`).
+  `LongListTest` says what each step in a long collection draws; `-Plydie.rows=9999` makes it that long.
   `PageTextTest` draws the last document of each of the editor's recordings and holds what is read of it against the blocks, and
   scrolls through 5,000 of them.
 - `:core-host:speed`: from nothing to a first answer, and the core's own measures.

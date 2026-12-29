@@ -16,6 +16,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.performFirstLinkClick
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
@@ -238,6 +239,27 @@ class AppTest {
             val first = ScreenJson.parseToJsonElement(before).jsonArray
             assertEquals("only the other has written since", first.size + 2, writers.size)
             assertTrue("what was there is as it was", writers.containsAll(first))
+        }
+    }
+
+    @Test
+    fun `a page's comments are written and read, and marked where their passage is`() = withAccounts { address ->
+        withSharedPage(address) { page ->
+            hand.waitFor("the text") { hand.tree().all.any { it.label == "Under the image" } }
+            hand.waitFor("a way to comment") { hand.has("comments") }
+            assertTrue(hand.tap("comments") && hand.appears("field:new") && hand.type("Which image?", "field:new") && hand.appears("send:new") && hand.tap("send:new"))
+            hand.waitFor("what was written") { hand.tree().all.any { it.id.startsWith("message:") && it.label.endsWith("Which image?") } }
+            rule.runOnUiThread { shown!!.shell.closeSheets() }
+            hand.waitFor("the count") { hand.tree().byId["comments"]?.label == "1 comment" }
+
+            val made = hand.await { shown!!.core.call("commentOn", """{"page":"$page","here":"the image","gone":"a boat"}""") }
+            val here = ScreenJson.parseToJsonElement(made).jsonObject.getValue("here").jsonPrimitive.content
+            hand.waitFor("three") { hand.tree().byId["comments"]?.label == "3 comments" }
+            val line = SemanticsMatcher("the line") { node -> node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == "Under the image" && it.hasLinkAnnotations(0, it.length) } == true }
+            hand.waitFor("the passage to be marked") { rule.onAllNodes(line, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+            rule.onNode(line, useUnmergedTree = true).performFirstLinkClick()
+            assertTrue("its thread opens", hand.appears("message:$here"))
+            hand.waitFor("the one that is about nothing in the page") { hand.tree().all.any { "a boat, No longer in the page" in it.label } }
         }
     }
 

@@ -13,6 +13,10 @@ import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.swipeLeft
+import co.lydie.screens.CollectionChart
 import co.lydie.screens.CollectionAction
 import co.lydie.screens.CollectionBody
 import co.lydie.screens.CollectionCheck
@@ -281,14 +285,53 @@ class CollectionReading(private val page: String) : Reading<CollectionState, Col
         is CollectionAction.ShowItems -> ifSo(state.body is CollectionBody.List && scroll(action.start, hand))
         is CollectionAction.ToggleSection -> ifSo(hand.tap("section:${action.section}"))
         is CollectionAction.PressPage -> hand.press("row:${action.page}")
-        is CollectionAction.OpenPage -> ifSo(hand.tap("row:${action.page}"))
+        is CollectionAction.OpenPage -> ifSo(hand.tap(if (state.body is CollectionBody.Board) "card:${action.page}" else "row:${action.page}"))
         is CollectionAction.PressCell -> ifSo(hand.tap(if (state.body is CollectionBody.Table) "cell:${action.page}:${action.property}" else "check:${action.page}"))
         is CollectionAction.NewPage -> ifSo(state.canAdd && new(action, state, hand))
-        // Of a board and of a calendar.
-        is CollectionAction.ShowColumns, is CollectionAction.ShowCards, is CollectionAction.ShowMore, is CollectionAction.DropCard, is CollectionAction.ChooseColumn,
-        is CollectionAction.ShowPeriod, is CollectionAction.PickDay, CollectionAction.NewPageOnDay -> null
+        is CollectionAction.ShowColumns -> ifSo(state.body is CollectionBody.Board && runCatching { hand.find("columns").performScrollToIndex(action.last) }.isSuccess)
+        is CollectionAction.ShowMore -> ifSo((state.body as? CollectionBody.Board)?.columns?.firstOrNull { it.id == action.column }?.let { hand.tapNamed("Show more in ${it.label}") } == true)
+        is CollectionAction.DropCard -> ifSo(drag(action, state, hand))
+        is CollectionAction.ChooseColumn -> ifSo(hand.reach(hasTestTag("card:${action.card}")) && run {
+            hand.show(hasTestTag("card:${action.card}"))
+            hand.find("card:${action.card}").performTouchInput { longClick() }
+            hand.appears("menu:column") && hand.tap("menu:column")
+        })
+        // One way by a finger over the days, the other by the button.
+        is CollectionAction.ShowPeriod -> ifSo(when (action.period - (state.body as CollectionBody.Calendar).period) {
+            1 -> hand.reach(hasTestTag("days")) && run {
+                hand.find("days").performTouchInput { swipeLeft() }
+                true
+            }
+            -1 -> hand.tapNamed("Previous month") || hand.tapNamed("Previous week")
+            else -> false
+        })
+        is CollectionAction.PickDay -> ifSo(hand.tap("day:${action.day}"))
+        CollectionAction.NewPageOnDay -> ifSo(hand.tapNamed("New page on ${(state.body as? CollectionBody.Calendar)?.selectedLabel}"))
+        // The board's own, as it scrolls.
+        is CollectionAction.ShowCards -> null
         // In the sheet of the views.
         is CollectionAction.OpenView, CollectionAction.Unknown -> null
+    }
+
+    // Taken up with a hold, and let go over the place among the others that the column has there.
+    private fun drag(drop: CollectionAction.DropCard, state: CollectionState, hand: Hand): Boolean {
+        val board = state.body as? CollectionBody.Board ?: return false
+        val to = board.columns.firstOrNull { it.id == drop.to }
+        if (!board.canMove || to == null) return false
+        if (!hand.has("card:${drop.card}") || !hand.has("section:${drop.to}")) runCatching { hand.find("columns").performScrollToIndex(board.columns.indexOfFirst { it.id == drop.from }) }
+        if (!hand.has("card:${drop.card}") || !hand.has("section:${drop.to}")) return false
+        hand.show(hasTestTag("card:${drop.card}"))
+        val whole = hand.find("columns").fetchSemanticsNode().let { it.positionInRoot to it.size }
+        fun place(id: String) = hand.find(id).fetchSemanticsNode().let { it.positionInRoot - whole.first to it.size }
+        val (at, size) = place("card:${drop.card}")
+        val others = to.cards.filter { it.id != drop.card }
+        val head = place("section:${drop.to}")
+        val y = others.getOrNull(drop.index)?.let { place("card:${it.id}").first.y + 4 } ?: others.lastOrNull()?.let { card -> place("card:${card.id}").let { it.first.y + it.second.height - 2 } }
+            ?: (head.first.y + head.second.height + 10)
+        // A column at the side shows only its edge.
+        val x = (head.first.x + 20).coerceIn(4f, whole.second.width - 6f)
+        hand.find("columns").performTouchInput { carry(at + Offset(size.width * 0.3f, size.height / 2f), Offset(x, y)) }
+        return true
     }
 
     private fun top(hand: Hand) = !isScrolled || scroll(0, hand)
@@ -348,8 +391,61 @@ class CollectionReading(private val page: String) : Reading<CollectionState, Col
                 order(body.grouped, body.sections, body.rows.map { it.position to it.id }, body.canAddToSection, seen)
                 table(body, state, seen)
             }
-            else -> Unit
+            is CollectionBody.Board -> board(body, state, seen)
+            is CollectionBody.Calendar -> calendar(body, state, seen)
+            is CollectionBody.Chart -> chart(body, seen)
+            CollectionBody.None, CollectionBody.Unknown -> Unit
         }
+    }
+
+    private fun board(board: CollectionBody.Board, state: CollectionState, seen: Tree) {
+        if (board.phase == CollectionPhase.Empty || board.phase == CollectionPhase.Failed) seen.says("message", board.message)
+        val heads = seen.all.filter { it.id.startsWith("section:") }.sortedBy { it.frame.left }.map { it.id }
+        val wanted = board.columns.map { "section:${it.id}" }
+        seen.want(heads.isEmpty() == wanted.isEmpty() && (heads.isEmpty() || wanted.drop(wanted.indexOf(heads.first())).take(heads.size) == heads)) { "columns: want $wanted have $heads" }
+        for (column in board.columns) {
+            seen.says("section:${column.id}", if ("section:${column.id}" in heads) "${column.label}, ${column.count}" else continue)
+            val cards = column.cards.map { "card:${it.id}" }
+            seen.want(seen.all.filter { it.id in cards }.sortedBy { it.y }.map { it.id } == cards) { "cards of ${column.label}" }
+            for (card in column.cards) {
+                seen.says("card:${card.id}", (listOf(card.title) + card.lines.flatMap { line -> line.values.map { it.text } }).joinToString())
+                val offered = listOfNotNull("Change ${board.groupName}".takeIf { board.canMove }) + state.menus.firstOrNull { it.id == card.menu }?.actions.orEmpty().map { it.title }
+                seen.want(seen.byId["card:${card.id}"]?.actions == offered) { "${card.title} offers ${seen.byId["card:${card.id}"]?.actions}, want $offered" }
+            }
+            val more = seen.all.firstOrNull { it.label == "Show more in ${column.label}" }
+            seen.want(more?.value.orEmpty() == if (column.more > 0) "${column.more}" else "") { "more of ${column.label}: ${more?.value}" }
+            seen.want(seen.has("New page in ${column.label}") == board.canMove) { "whether ${column.label} takes a page" }
+        }
+    }
+    private fun calendar(calendar: CollectionBody.Calendar, state: CollectionState, seen: Tree) {
+        said(calendar.phase, calendar.message.takeIf { "message" in seen.byId || calendar.days.isEmpty() }, seen)
+        if (calendar.days.isEmpty()) return
+        seen.says("period", calendar.title)
+        seen.says("selected", calendar.selectedLabel)
+        seen.want(seen.has("New page on ${calendar.selectedLabel}") == calendar.canAdd) { "whether the day takes a page" }
+        seen.want(seen.all.filter { it.id.startsWith("day:") }.map { it.id } == calendar.days.map { "day:${it.id}" }) { "the days" }
+        for (day in calendar.days) {
+            val have = seen.byId["day:${day.id}"]
+            val label = (listOf(day.label) + (if (day.today) listOf("today") else emptyList()) + if (day.count == 1) "1 page" else "${day.count} pages").joinToString()
+            seen.want(have?.label == label && have.isSelected == (day.id == calendar.selected)) { "day: want $label have ${have?.label} ${have?.isSelected}" }
+        }
+        // They can be below the screen.
+        if (seen.all.any { it.id.startsWith("row:") }) seen.piece(calendar.rows.map { "row:${it.id}" }, "row:")
+        rows(calendar.rows, calendar.check, state, seen)
+    }
+    private fun chart(held: CollectionBody.Chart, seen: Tree) {
+        val chart = held.chart
+        if (chart is CollectionChart.Hint) seen.says("message", chart.text) else said(held.phase, held.message, seen)
+        val marks = when (chart) {
+            is CollectionChart.Bars -> chart.marks
+            is CollectionChart.Columns -> chart.marks
+            is CollectionChart.Line -> chart.marks
+            is CollectionChart.Donut -> chart.marks
+            is CollectionChart.Number -> return seen.want(seen.all.any { chart.text in it.label && chart.caption in it.label }) { "the number" }
+            is CollectionChart.Heatmap -> return seen.says("heatmap", "${chart.days.size} days with ${chart.unit}")
+            is CollectionChart.Hint, CollectionChart.Unknown, null -> emptyList()
+        }
+        for (mark in marks) seen.byId["mark:${mark.label}"].let { have -> seen.want(have?.label == mark.label && have.value == mark.text) { "mark: want ${mark.label} ${mark.text} have ${have?.label} ${have?.value}" } }
     }
 
     private fun said(phase: CollectionPhase, message: String?, seen: Tree) {

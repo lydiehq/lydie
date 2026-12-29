@@ -15,6 +15,9 @@ fun readerEngine(context: Context, isHosted: Boolean): PlumeHost {
     return ScriptHost(Hermes(), script, if (isHosted) "PlumeHosted" else "Plume")
 }
 
+// Where ShareActivity leaves what other apps share, for the core.
+fun sharedFolder(context: Context) = File(context.filesDir, "Shared").apply { mkdirs() }
+
 // The core with what this system has for it.
 fun phoneCore(context: Context): Core {
     // Hermes asks Java for `Intl` through it, and it has to be loaded from Java to know how.
@@ -27,7 +30,7 @@ fun phoneCore(context: Context): Core {
         caches = context.cacheDir,
         temporary = folder(context.cacheDir, "tmp"),
         // What other apps share comes to this same app here, which has no extension of its own process.
-        shared = folder(files, "Shared"),
+        shared = sharedFolder(context),
     )
     val scripts = listOf("globals.hbc", "core.hbc").map { name ->
         name to { context.assets.open(name).use { it.readBytes() } }

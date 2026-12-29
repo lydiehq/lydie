@@ -25,6 +25,8 @@ import co.lydie.plume.PlumeHost
 import co.lydie.screens.LydieToastStyle
 import co.lydie.screens.ScreenJson
 import co.lydie.ui.parts.LydieTheme
+import co.lydie.ui.parts.asJpeg
+import java.io.File
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
@@ -81,6 +83,13 @@ class AppModel(val core: Core, setup: Setup, engine: (isHosted: Boolean) -> Plum
         // OkHttp keeps nothing here: Network has no cache.
         core.provide("network.forget") {
             shell.pictures.clear()
+            "null"
+        }
+        // There are none here yet.
+        core.provide("widgets.reload") { "null" }
+        core.provide("image.jpeg") { json ->
+            val asked = ScreenJson.parseToJsonElement(json).jsonObject
+            asJpeg(File(asked.getValue("path").jsonPrimitive.content), File(asked.getValue("to").jsonPrimitive.content))
             "null"
         }
         core.provide("auth.web") { json ->

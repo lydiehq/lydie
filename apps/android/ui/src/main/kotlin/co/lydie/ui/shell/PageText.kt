@@ -49,6 +49,9 @@ data class TextState(
     val canRetry: Boolean = false,
     val pages: List<Inside> = emptyList(),
     val menus: List<LydieRowMenu> = emptyList(),
+    // How many are open.
+    val comments: Int = 0,
+    val canComment: Boolean = false,
 ) {
     @Serializable
     data class Inside(val id: String, val title: String, val icon: String? = null, val collection: Boolean = false, val menu: String? = null)
@@ -103,6 +106,9 @@ class PageText internal constructor(val page: String, internal val number: Int, 
     private var engine: PlumeEngine? = null
     private var replica = 0
     private var blocks: List<Block> = emptyList()
+    // The commented passages as the core knows them, and those that are not in the text.
+    private var comments = "[]"
+    private var unplaced: List<String>? = null
 
     internal fun start() {
         core.listen("text $number") { json ->
@@ -167,6 +173,11 @@ class PageText internal constructor(val page: String, internal val number: Int, 
             JsonNull
         }
         "embed" -> JsonPrimitive(false)
+        "comments" -> {
+            comments = input.getValue("decorations").toString()
+            placeComments()
+            JsonNull
+        }
         // "flush" and "document": nothing was typed.
         else -> JsonNull
     }
@@ -192,6 +203,8 @@ class PageText internal constructor(val page: String, internal val number: Int, 
             val config = JsonObject(input.getValue("config").jsonObject + ("editable" to JsonPrimitive(false)))
             val (snapshot, output) = engine.openShared(config)
             show(snapshot.blocks)
+            unplaced = null
+            placeComments()
             return said(output)
         }
         val engine = engine.takeIf { replica == number && it?.isShared == true } ?: throw CoreError("no replica $number is open")
@@ -200,7 +213,10 @@ class PageText internal constructor(val page: String, internal val number: Int, 
             return said(answer.second)
         }
         return when (call) {
-            "applyUpdates" -> took(engine.applyUpdates(input.getValue("updates").jsonArray.map { it.jsonPrimitive.content }))
+            "applyUpdates" -> took(engine.applyUpdates(input.getValue("updates").jsonArray.map { it.jsonPrimitive.content })).also {
+                // The text of one may just have come.
+                if (!unplaced.isNullOrEmpty()) placeComments()
+            }
             "applyAwareness" -> took(engine.applyAwareness(input.getValue("update").jsonPrimitive.content))
             "tick" -> took(engine.tick())
             "stateVector" -> JsonPrimitive(engine.stateVector())
@@ -208,6 +224,17 @@ class PageText internal constructor(val page: String, internal val number: Int, 
             "state" -> JsonPrimitive(NO_UPDATE)
             else -> said(engine.closeShared())
         }
+    }
+
+    // Marks the commented passages, once there is a text to find them in, and tells the core which are gone.
+    private fun placeComments() {
+        val engine = engine?.takeIf { it.isShared } ?: return
+        val update = engine.decorate("comments", comments)
+        take(engine, update)
+        val missing = update.unplaced.orEmpty()
+        if (missing == unplaced) return
+        unplaced = missing
+        send("textUnplaced") { put("threads", JsonArray(missing.map(::JsonPrimitive))) }
     }
 
     // Reading a page can change the engine's copy of it, and that must not reach anybody.
