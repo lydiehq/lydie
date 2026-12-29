@@ -4,6 +4,7 @@ import {
   elementsGone,
   emptyLineOf,
   INPUT_RULE,
+  REREAD,
   safely,
   selectingCharacters,
   Session,
@@ -26,7 +27,8 @@ import {
   toAbsolute,
 } from "./positions";
 import type { RelativeSelection } from "./positions";
-import { treeOf } from "./tree";
+import { sinceBefore, treeOf } from "./tree";
+import type { Since } from "./tree";
 import { unsupportedIn } from "./unsupported";
 import { deleteMapping } from "./y-tiptap/lib/utils/binding/deleteMapping";
 import { projectedMappings } from "./y-tiptap/lib/utils/binding/projectedMappings";
@@ -137,7 +139,7 @@ export class YBinding {
   private undoDispatch: ((tr: Transaction) => void) | null = null;
   private beforeSelection: RelativeSelection | null = null;
   private previousSelection: RelativeSelection | null = null;
-  private since: ReadonlyMap<number, number> | null = null;
+  private since: Since | undefined;
   // What an undo under way selects.
   private undoneSelection: RelativeSelection | null = null;
   private initial: PMNode | null = null;
@@ -267,20 +269,19 @@ export class YBinding {
   // "presence": a "caret" at each head, and a "selection" over each range, with the person in
   // `attrs` (`clientId`, `name`, `color`).
   showCarets(): () => void {
-    let shown: DecorationSpec[] = [];
     const show = () => {
       const session = this.session;
       if (!session) return;
       const specs = caretDecorations(this.carets());
-      if (sameSpecs(specs, shown)) return;
-      shown = specs;
+      // Where they are now: a change may have moved them otherwise than the people.
+      if (sameSpecs(specs, session.decorations.get("presence") ?? [])) return;
       session.setDecorations("presence", specs);
     };
     show();
     const stop = this.onCarets(show);
     return () => {
       stop();
-      if (shown.length) this.session?.setDecorations("presence", []);
+      if (this.session?.decorations.has("presence")) this.session.setDecorations("presence", []);
     };
   }
 
@@ -500,7 +501,7 @@ export class YBinding {
     const selection = this.undoneSelection ?? this.beforeSelection;
     this.beforeSelection = null;
     this.undoneSelection = null;
-    this.since = null;
+    this.since = undefined;
     safely("whether the page fits is not known", () => this.settle(selection));
   };
 
@@ -861,8 +862,7 @@ export class YBinding {
     const selection = undoSelection ?? this.beforeSelection;
     const state = session.state;
     // Historical absolute positions belong to the saved document.
-    // Several changes may come at once, and the caret's place is from before the first.
-    this.since ??= transaction.beforeState;
+    this.since = sinceBefore(this.since, transaction);
     const since = undoSelection ? undefined : this.since;
     const found = this.exhaustive ? null : this.changedElements(events, state.doc);
     // One that has no place in the page is left out of it: then all of it is read again.
@@ -890,7 +890,7 @@ export class YBinding {
     }
     restoreSelection(tr, selection, this, since);
     selectingCharacters(tr);
-    tr.setMeta(bindingKey, { remote: true });
+    tr.setMeta(bindingKey, { remote: true }).setMeta(REREAD, true);
     this.muted = true;
     try {
       if (this.undoDispatch) this.undoDispatch(tr);

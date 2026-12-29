@@ -219,3 +219,26 @@ test("what is drawn after any change, of many steps too, is what is drawn anew",
     }
   }
 });
+
+test("what lay in a list that is put in again is drawn where the step takes it", () => {
+  for (const line of ["one", "two", "three", "four"]) {
+    const { session } = open("- one\n- two\n- three\n- four\n");
+    const { from } = find(session, line)[0]!;
+    session.setDecorations("carets", [{ id: "caret", type: "caret", from, to: from }]);
+    const { doc, schema } = session.state;
+    const list = doc.firstChild!;
+    const items = list.content.content.slice();
+    const last = items[3]!;
+    items[3] = last.copy(Fragment.from(last.firstChild!.copy(Fragment.from(schema.text("new")))));
+    // As a plugin adds it, which says nothing of where it comes from.
+    const plugin = session.state.tr.replace(
+      1,
+      list.nodeSize - 1,
+      new Slice(Fragment.from(items), 0, 0),
+    );
+    (session as unknown as { apply(tr: typeof plugin): void }).apply(plugin);
+    session.batch(() => {});
+    const drawn = session.blocks.map(({ decorations }) => decorations?.length ?? 0);
+    expect(drawn, line).toEqual([1, 0, 0, 0]);
+  }
+});

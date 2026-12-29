@@ -5,6 +5,10 @@ import type { Attrs, Decoration } from "./types";
 // What a host sets, in ProseMirror positions. `from === to` is a caret.
 export type DecorationSpec = { id: string; type: string; from: number; to: number; attrs?: Attrs };
 
+// On a transaction that puts in again what it did not change, as an undo on a shared page does with all of a list: what
+// is drawn over that stays where it is.
+export const REREAD = "reread";
+
 // A range cut into blocks: the key and offsets of each piece.
 export type Cut = (from: number, to: number) => { key: string; from: number; to: number }[];
 
@@ -28,7 +32,7 @@ export class Decorations {
   private groups = new Map<string, Entry[]>();
   private pieces = new Map<string, Map<Entry, Decoration>>();
   private lists = new Map<string, readonly Decoration[]>();
-  // Added or dropped since the last sync.
+  // Added, dropped, or moved otherwise than the text around, since the last sync.
   private pending = new Set<Entry>();
 
   get idle() {
@@ -116,6 +120,8 @@ export class Decorations {
           // Where it was.
         } else if (entry.from === entry.to) {
           entry.from = entry.to = mapping.map(entry.from, -1);
+          // Its line may be put in again as it was, and it is not in it any more.
+          this.pending.add(entry);
         } else {
           const from = mapping.map(entry.from, 1);
           const to = mapping.map(entry.to, -1);
@@ -126,6 +132,7 @@ export class Decorations {
           }
           entry.from = from;
           entry.to = to;
+          this.pending.add(entry);
         }
         kept?.push(entry);
       }

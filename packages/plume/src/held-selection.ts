@@ -22,6 +22,8 @@ export type Tree<E> = {
   before(of: E): { parent: E | null; element: E | null };
   // Whether the change brought it, or its last word.
   isNew(of: E): boolean;
+  // Whether the change did anything to its words.
+  isChanged(of: E): boolean;
 };
 
 type Block<E> = {
@@ -286,8 +288,22 @@ function elementsAt<E>(
   return null;
 }
 
-// Where a caret goes whose line is gone, or null for one whose line is still there with its words. Another line that says
-// the same is another line: only one the change brought is the caret's own, moved or made into something else.
+// Whether a line says now what another said before. Lines that change places are written so, each in the other's words.
+export function saysAnothers(page: PMNode, was: PMNode, now: PMNode): boolean {
+  if (now === was || !now.content.size || now.content.eq(was.content)) return false;
+  let isAnothers = false;
+  page.descendants((node) => {
+    if (isAnothers) return false;
+    if (node.isTextblock && node.content.size === now.content.size)
+      isAnothers = node.content.eq(now.content);
+    return !node.isTextblock;
+  });
+  return isAnothers;
+}
+
+// Where a caret goes whose line is gone or says something else, or null for one that is right where it is. Another
+// line that says the same is another line: only one that did not before the change is the caret's own, moved or made
+// into something else.
 export function caretWhereLineWas<E>(
   tree: Tree<E>,
   doc: PMNode,
@@ -298,6 +314,7 @@ export function caretWhereLineWas<E>(
   const shownIn = shownBy(tree);
   const { size } = was.content;
   const moved: number[] = [];
+  const joined: number[] = [];
   const visit = (holder: E | null, node: PMNode, start: number) => {
     const shown = shownIn(holder, node);
     node.forEach((child, childOffset, index) => {
@@ -307,12 +324,14 @@ export function caretWhereLineWas<E>(
       if (!child.isTextblock) return visit(element, child, inside);
       const past = child.content.size - size;
       // At the end of another's too: two lines were made one.
-      if (past < 0 || !child.content.cut(past).eq(was.content) || !tree.isNew(element)) return;
-      moved.push(inside + past + offset);
+      if (past < 0 || !child.content.cut(past).eq(was.content)) return;
+      if (past ? tree.isNew(element) : tree.isChanged(element))
+        (past ? joined : moved).push(inside + past + offset);
     });
   };
   if (size) visit(null, doc, 0);
-  if (moved.length === 1) return moved[0]!;
+  const own = moved.length ? moved : joined;
+  if (own.length === 1) return own[0]!;
   if (tree.parent(line) !== undefined) return null;
 
   for (let gone: E | null = line; gone !== null;) {

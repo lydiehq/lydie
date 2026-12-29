@@ -683,6 +683,24 @@ For engines that follow this one: what changed, newest first, with the recording
 `packages/plume-lydie`) that show it. New ones are marked `+`. The Rust engine has everything up to the
 entry "what is selected after someone else's change" (754221cf); whoever ports a later one says so here.
 
+**2026-12-29, a caret goes with its line when lines change places**
+
+No recording changed. To port, a correction of "a caret whose line someone deletes" below (`caretWhereLineWas`, `saysAnothers` in `src/held-selection.ts`). Lines that change places are written by the words that differ, each in the
+line that was there: of "First item" and "Second item" only the first words are new.
+
+- **The caret's own line is the one that says all its line said and did not before the change**: the change put something in it or took something out. That its last word is new is asked only of a line that ends in the caret's.
+- **Also where the letter beside the caret is still there**, when its line now says exactly what another said before.
+
+Test: "a caret goes with its line when lines change places" in `packages/plume-yjs/src/selected-blocks.test.ts`.
+
+**2026-12-29, what is drawn stays on its line after an undo**
+
+No recording changed. To port: **an undo on a shared page moves what is drawn as someone else's change does** (`REREAD` in `src/decorations.ts`, `mappingOf` in `src/session.ts`): only what differs between the two pages counts as replaced. The
+undo puts all of a list in again, and by its steps other people's carets went to the list's first line and highlights on lines that were as before went out. A host's carets are set again unless they are where the session has
+them now, not where they were last set. Tests: `packages/plume-yjs/src/drawn.test.ts`.
+
+An engine that cuts only some decorations again also does so for each that lay inside what a step replaced, though its line did not change.
+
 **2026-12-29, what is drawn over the text moves with it**
 
 No recording changed. Nothing to port for an engine that cuts every decoration again. One that does so only near what changed (`Decorations.sync`) has to do it for **what was drawn in the changed blocks before**, too: a change that

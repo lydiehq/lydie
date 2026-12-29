@@ -10,6 +10,7 @@ import {
   holdSelection,
   lineAt,
   safely,
+  saysAnothers,
   selectHeld,
   textChange,
 } from "@lydie/plume";
@@ -347,10 +348,21 @@ const placeOf = ({ element }: { element: Y.XmlElement }) =>
 const lastWord = (text: Y.XmlText) =>
   Y.createRelativePositionFromTypeIndex(text, text.length, -1).item;
 
+// What Yjs had before a change, and what that deleted.
+type Since = { state: ReadonlyMap<number, number>; isDeleted(id: Y.ID): boolean };
+
+// Several changes may come at once, and what is asked is asked of all of them.
+function sinceBefore(before: Since | undefined, transaction: Y.Transaction): Since {
+  const isDeleted = (id: Y.ID) => Y.isDeleted(transaction.deleteSet, id);
+  return before
+    ? { state: before.state, isDeleted: (id) => before.isDeleted(id) || isDeleted(id) }
+    : { state: transaction.beforeState, isDeleted };
+}
+
 // A page's elements for `holdSelection`, as in packages/plume-yjs/src/tree.ts; `since` is what there was before the change.
 function treeOf(
   page: Pick<Y.XmlFragment, "toArray"> & { doc: Y.Doc | null },
-  since?: ReadonlyMap<number, number>,
+  since?: Since,
 ): Tree<Y.XmlElement> {
   const { store } = page.doc!;
   const isDeleted = ({ client, clock }: Y.ID) => {
@@ -369,7 +381,7 @@ function treeOf(
             ? texts(child)
             : [],
       );
-  const isAfter = ({ client, clock }: Y.ID) => clock >= (since?.get(client) ?? 0);
+  const isAfter = ({ client, clock }: Y.ID) => clock >= (since?.state.get(client) ?? 0);
   const elementOf = ({ content }: Y.Item) =>
     content instanceof Y.ContentType && content.type instanceof Y.XmlElement ? content.type : null;
   return {
@@ -404,6 +416,15 @@ function treeOf(
         parent: parent === page ? null : (parent as Y.XmlElement),
         element: left && elementOf(left),
       };
+    },
+    isChanged(of) {
+      const isTouched = (text: Y.XmlText) => {
+        for (let item = text._start; item; item = item.right)
+          if (isAfter(item.id) || (item.deleted && since?.isDeleted(item.id))) return true;
+        return false;
+      };
+      const words = (of.toArray() as unknown[]).filter((child) => child instanceof Y.XmlText);
+      return isAfter(of._item!.id) || words.some(isTouched);
     },
     isNew(of) {
       const last = texts(of).at(-1);
@@ -508,8 +529,9 @@ function placeInLine(line: Y.XmlElement, node: Node, offset: number): Y.Relative
 type End = { place: Y.RelativePosition; line: Y.XmlElement; node: Node; offset: number };
 
 // The lines the ends of a selection in text are in as a change begins, and what Yjs had then.
-const ends = new WeakMap<Binding, { anchor: End | null; head: End | null }>();
-const changing = new WeakMap<Binding, ReadonlyMap<number, number>>();
+type Ends = { page: Node; anchor: End | null; head: End | null };
+const ends = new WeakMap<Binding, Ends>();
+const changing = new WeakMap<Binding, Since>();
 
 // A caret in an empty line stays before what someone else writes in it, as one in a text does: y-tiptap takes the
 // line's end for it. And y-tiptap looks for a line that says what the caret's did, and takes another that says the same:
@@ -518,7 +540,7 @@ function keepCaret(binding: Binding, state: EditorState) {
   const selection = binding.beforeTransactionSelection;
   ends.delete(binding);
   if (!selection) return;
-  const noted: { anchor: End | null; head: End | null } = { anchor: null, head: null };
+  const noted: Ends = { page: state.doc, anchor: null, head: null };
   for (const [end, was] of [
     ["anchor", "absAnchor"],
     ["head", "absHead"],
@@ -551,11 +573,14 @@ function lineEnds(binding: Binding, { doc, selection }: EditorState) {
   const since = changing.get(binding);
   if (!noted || !since) return null;
   const tree = treeOf(binding.type as Y.XmlFragment, since);
-  const now = (end: End | null) =>
-    end && !besideOf(binding.doc, end.place)
-      ? caretWhereLineWas(tree, doc, end.line, end.node, end.offset)
-      : null;
-  const [anchor, head] = [now(noted.anchor), now(noted.head)];
+  const now = (end: End | null, at: number) => {
+    if (!end) return null;
+    const isRight =
+      besideOf(binding.doc, end.place) &&
+      !saysAnothers(noted.page, end.node, doc.resolve(at).parent);
+    return isRight ? null : caretWhereLineWas(tree, doc, end.line, end.node, end.offset);
+  };
+  const [anchor, head] = [now(noted.anchor, selection.anchor), now(noted.head, selection.head)];
   if (anchor === null && head === null) return null;
   return TextSelection.between(
     doc.resolve(anchor ?? selection.anchor),
@@ -618,8 +643,7 @@ function surviveErrors(binding: Binding) {
   };
   binding._observeFunction = (events, transaction) => {
     const isShown = safely("a change from elsewhere, shown again from the page", () => {
-      // Several changes may come at once, and the caret's place is from before the first.
-      if (!changing.has(binding)) changing.set(binding, transaction.beforeState);
+      changing.set(binding, sinceBefore(changing.get(binding), transaction));
       show(events, transaction);
       return true;
     });

@@ -17,6 +17,7 @@ import { BlockSelection, selectsBlocks } from "./block-selection";
 import { topLevelChanges } from "./changes";
 import type { Changes } from "./changes";
 import { caretOutOf } from "./commands/folds";
+import { REREAD } from "./decorations";
 import type { DecorationSpec } from "./decorations";
 import { own } from "./define";
 import type { Definitions } from "./define";
@@ -580,7 +581,8 @@ export class Session {
       const asked = requestsOf(applied);
       if (asked.length) this.requests.push(...asked);
       if (!applied.docChanged) continue;
-      const mapping = mappingOf(applied, applied === this.outside);
+      const isReread = applied === this.outside || applied.getMeta(REREAD) === true;
+      const mapping = mappingOf(applied, isReread);
       if (this.composing) this.composing = composedAfter(this.composing, caret, applied, mapping);
       this.model.mapDecorations(mapping);
       caret = applied.selection.head;
@@ -1126,14 +1128,14 @@ function linesAtOnce($at: ResolvedPos, lines: readonly string[], marks: readonly
 // A binding replaces a whole block, or the whole document, for a letter in it, which would map every
 // position into the replaced range. Mapping through what actually differs keeps the composition and the
 // decorations on their text.
-function mappingOf(tr: Transaction, outside: boolean): Mapping {
+function mappingOf(tr: Transaction, isReread: boolean): Mapping {
   const mapping = new Mapping();
   tr.steps.forEach((step, index) => {
     const before = tr.docs[index]!;
     const replaces = step instanceof ReplaceStep && step.to > step.from && step.slice.size > 0;
     const whole = replaces && step.from === 0 && step.to === before.content.size;
     mapping.appendMap(
-      replaces && (whole || outside)
+      replaces && (whole || isReread)
         ? differing(before, tr.docs[index + 1] ?? tr.doc)
         : step.getMap(),
     );

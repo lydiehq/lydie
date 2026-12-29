@@ -10,6 +10,7 @@ import {
   childStart,
   holdSelection,
   lineAt,
+  saysAnothers,
   selectHeld,
 } from "@lydie/plume";
 import type { Held } from "@lydie/plume";
@@ -19,6 +20,7 @@ import { TextSelection } from "prosemirror-state";
 import * as Y from "yjs";
 
 import { treeOf } from "./tree";
+import type { Since } from "./tree";
 import { absolutePositionToRelativePosition } from "./y-tiptap/lib/utils/positions/absolutePositionToRelativePosition";
 import { createRelativePosition } from "./y-tiptap/lib/utils/positions/createRelativePosition";
 import { getRelativeSelection } from "./y-tiptap/lib/utils/positions/getRelativeSelection";
@@ -182,7 +184,7 @@ export function restoreSelection(
   tr: Transaction,
   rel: RelativeSelection | null,
   binding: Positions,
-  since?: ReadonlyMap<number, number>,
+  since?: Since,
 ) {
   if (!restoreHeld(tr, rel, binding)) restoreEnds(tr, rel, binding, since);
   keepToText(tr, rel);
@@ -215,7 +217,7 @@ function restoreEnds(
   tr: Transaction,
   rel: RelativeSelection | null,
   binding: Positions,
-  since?: ReadonlyMap<number, number>,
+  since?: Since,
 ) {
   // Text the schema has no place for is in the fragment and not in the page: a position in it may
   // be past the page's end.
@@ -234,11 +236,15 @@ function restoreEnds(
   };
   const now = (position: Y.RelativePosition, was: number | null | undefined) => {
     const at = inPage(position);
-    if (!since || !rel.page || typeof was !== "number" || isThere(binding, tr.doc, position, at))
-      return at;
-    const line = lineOf(binding.doc, position);
+    if (!since || !rel.page || typeof was !== "number") return at;
     const $was = rel.page.resolve(was);
-    if (!line || !$was.parent.isTextblock) return at;
+    if (!$was.parent.isTextblock) return at;
+    const isRight =
+      at !== null &&
+      isThere(binding, tr.doc, position, at) &&
+      !saysAnothers(rel.page, $was.parent, tr.doc.resolve(at).parent);
+    const line = isRight ? null : lineOf(binding.doc, position);
+    if (!line) return at;
     const tree = treeOf(binding.type, since);
     return caretWhereLineWas(tree, tr.doc, line, $was.parent, $was.parentOffset) ?? at;
   };

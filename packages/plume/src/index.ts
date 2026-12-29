@@ -9,6 +9,7 @@ export { TextModel } from "./model";
 export { topLevelChanges } from "./changes";
 export type { Changes, Replacement } from "./changes";
 export { changeBetween, childStart } from "./fast-index";
+export { REREAD } from "./decorations";
 export type { DecorationSpec } from "./decorations";
 export { editNatively } from "./patch";
 export { highlightCode, standardPreset } from "./preset";
@@ -35,6 +36,7 @@ export {
   elementsGone,
   holdSelection,
   lineAt,
+  saysAnothers,
   selectHeld,
 } from "./held-selection";
 export type { Held, Tree } from "./held-selection";
