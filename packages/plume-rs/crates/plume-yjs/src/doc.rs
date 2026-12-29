@@ -415,6 +415,20 @@ impl Doc {
         found.ok_or_else(|| Error::missing("a struct"))
     }
 
+    /// The type an id stands for.
+    pub fn type_with(&self, id: Id) -> Result<Option<TypeId>> {
+        let item = self.s(self.struct_at(id)?).item();
+        Ok(item.and_then(|item| match item.content {
+            Content::Type(id) => Some(id),
+            _ => None,
+        }))
+    }
+
+    /// Whether there is something under this id that is not deleted.
+    pub fn has_item(&self, id: Id) -> Result<bool> {
+        Ok(self.state_of(id.client) > id.clock && !self.s(self.struct_at(id)?).is_deleted())
+    }
+
     pub(crate) fn struct_at(&self, id: Id) -> Result<Ref> {
         let index = self.index_at(id.client, id.clock)?;
         Ok(self.of(id.client)[index])

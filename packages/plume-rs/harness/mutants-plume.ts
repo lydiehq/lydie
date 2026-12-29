@@ -717,5 +717,11 @@ export const working: { [step: string]: Mutant[] } = {
       "if (selectionSet && selection.empty && caret >= from",
       "if (false && caret >= from",
     ),
+    edit(
+      "list: made another kind, selected blocks are text",
+      "commands/insert.ts",
+      "Selection.fromJSON(tr.doc, selection.toJSON())",
+      "TextSelection.create(tr.doc, selection.anchor, selection.head)",
+    ),
   ],
 };

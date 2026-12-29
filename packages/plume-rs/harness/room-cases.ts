@@ -2,7 +2,7 @@
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import type { Room, Verdict } from "./rooms";
+import type { Room, RoomEnd, Verdict } from "./rooms";
 
 export type RoomCase = { about: string; fault: string; room: Room };
 
@@ -16,6 +16,8 @@ export type Known = {
   cases: readonly string[];
   why: string;
   takes?: (turn: Turn) => boolean;
+  // Whose copies alone show something else than the page.
+  who?: Room["kinds"][number];
   as?: (document: string) => string;
 };
 
@@ -26,16 +28,7 @@ export const KNOWN: readonly Known[] = [
     cases: ["held-back-in-the-web-editor"],
     why: "yjs#851 in released web editors: two updates that came out of order wait for each other until the next one comes",
     takes: (turn) => "from" in turn && turn.seed !== undefined,
-  },
-  {
-    cases: ["emptied-while-updates-were-missing"],
-    why: "a container that is empty when a missing update comes stays hidden in that copy until the page is opened again",
-    takes: (turn) => "from" in turn && turn.seed !== undefined,
-  },
-  {
-    cases: ["caret-put-back-in-an-emoji", "caret-put-back-in-an-emoji-2"],
-    why: "a caret the binding puts back where the page did not change (an undo, someone else's update) stays inside a character",
-    takes: (turn) => "from" in turn || says(turn, /z"|"undo"|"redo"/i),
+    who: "old web",
   },
   {
     cases: ["undo-between-others", "undo-between-others-2"],
@@ -46,7 +39,15 @@ export const KNOWN: readonly Known[] = [
 
 const dir = join(import.meta.dir, "../room-cases");
 
-export function writeRoomCase(name: string, made: RoomCase): string {
+type Thrown = { error: string; stack?: string; at?: RoomEnd["at"]; room: Room };
+
+// In a folder of its own, as these have no end to hold the engines to: they are for whoever looks into them.
+export const writeThrown = (name: string, made: Thrown & { about: string; whole: Thrown }) =>
+  write(join(dir, "threw"), name, made);
+
+export const writeRoomCase = (name: string, made: RoomCase) => write(dir, name, made);
+
+function write(dir: string, name: string, made: object): string {
   mkdirSync(dir, { recursive: true });
   const path = join(dir, `${name}.json`);
   writeFileSync(path, `${JSON.stringify(made, null, 1)}\n`);
@@ -67,8 +68,10 @@ type Judge = (room: Room) => Verdict;
 
 export function knownFor(room: Room, { fault, own }: Verdict, judge: Judge): Known | undefined {
   const cases = readRoomCases();
-  return KNOWN.find(({ cases: names, takes, as }) => {
+  return KNOWN.find(({ cases: names, takes, who, as }) => {
     if (!cases.some((each) => names.includes(each.name) && each.fault === fault)) return false;
+    if (who && own.documents.some((text, i) => text !== own.page && room.kinds[i] !== who))
+      return false;
     if (as && !(own.page && own.documents.every((text) => as(text) === as(own.page!))))
       return false;
     if (!takes) return true;

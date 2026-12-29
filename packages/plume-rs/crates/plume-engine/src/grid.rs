@@ -319,6 +319,11 @@ impl CustomSelection for Cells {
         ])
     }
 
+    fn placed_in(&self, _own: &Selection, doc: &Node) -> Result<Selection> {
+        let (anchor, head) = (doc.resolve(self.anchor.pos())?, doc.resolve(self.head.pos())?);
+        select_cells(&self.cx, anchor, head)
+    }
+
     fn bookmark(&self, _own: &Selection) -> Result<Bookmark> {
         let (cx, anchor, head) = (self.cx.clone(), self.anchor.pos(), self.head.pos());
         Ok(Bookmark::Custom(Arc::new(CellBookmark { cx, anchor, head })))

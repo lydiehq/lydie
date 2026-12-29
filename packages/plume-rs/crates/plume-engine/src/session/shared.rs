@@ -183,11 +183,11 @@ impl Session {
         result.and(self.settle_fit())
     }
 
-    /// After a change, for a page that did not fit, and also when nothing here changed: the update that was
+    /// After a change, for a page that did not fit or lacked updates, and also when nothing here changed: the update that was
     /// missing may have come. Once it fits the session shows all of it.
     fn settle_fit(&mut self) -> Result<()> {
         let own = self.own()?;
-        if own.binding.fits {
+        if !own.binding.read_bare() && own.binding.fits {
             return Ok(());
         }
         own.binding.judge();
@@ -511,6 +511,10 @@ impl Session {
                 let json = cursor.get(name);
                 if nullish(json) {
                     return Err(Error::missing("a position"));
+                }
+                // y-tiptap counts below zero for a caret in a line that is not on the page.
+                if json.get("item").get("clock").as_int().is_some_and(|clock| clock < 0) {
+                    return Ok(None);
                 }
                 binding.to_absolute(&doc, &plume_yjs::RelativePosition::from_json(json))
             };

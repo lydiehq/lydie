@@ -1,9 +1,9 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { edited } from "./edits";
 import type { Modules } from "./runner";
+import { temporary } from "./temporary";
 
 type Package = "model" | "transform" | "state" | "history" | "commands" | "schema-list";
 
@@ -49,11 +49,7 @@ let copies = 0;
 
 // ProseMirror's packages as a copy of their own, with edits.
 export function copyModules(edits: readonly Edit[]): string {
-  if (!root) {
-    const made = mkdtempSync(join(tmpdir(), "plume-rs-"));
-    process.on("exit", () => rmSync(made, { recursive: true, force: true }));
-    root = made;
-  }
+  root ??= temporary("rs");
   const dir = join(root, String(copies++));
   mkdirSync(dir);
   const sources = {} as Record<Package, string>;

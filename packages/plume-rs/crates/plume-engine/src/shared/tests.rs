@@ -1207,7 +1207,7 @@ mod compatibility {
         (own, read, updates)
     }
 
-    /// Not as y-tiptap, which joins them (`write_line`).
+    /// Not as y-tiptap, which joins them (`write_seam`).
     #[test]
     fn never_merges_texts() {
         for content in [doc(vec![line("Hello"), hidden()]), doc(vec![p("Hello")])] {

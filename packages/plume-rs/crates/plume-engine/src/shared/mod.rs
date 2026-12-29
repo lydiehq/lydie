@@ -126,6 +126,8 @@ pub struct Binding {
     supported: HashSet<TypeId>,
     /// What the schema lacks for a top-level element, as of its last change.
     verdicts: HashMap<TypeId, Option<String>>,
+    /// Empty containers shown without a line while updates were missing (`filler_of`).
+    bare: HashSet<TypeId>,
     pub undo: UndoManager<RelativeSelection>,
     pub awareness: Awareness,
     pub has_content: bool,
@@ -162,6 +164,7 @@ impl Binding {
             misfit: None,
             supported: HashSet::new(),
             verdicts: HashMap::new(),
+            bare: HashSet::new(),
             undo,
             has_content: false,
         })
@@ -296,6 +299,35 @@ impl Binding {
             return Ok(Vec::new());
         }
         empty_line_of(node_type)
+    }
+
+    /// `filler_of`, for an element whose node is kept.
+    fn fill(&mut self, id: TypeId) -> Result<Vec<Node>> {
+        if let TypeKind::XmlElement(name) = self.doc.kind(id)
+            && self.guard
+            && self.doc.len(id) == 0
+            && self.doc.has_gap()
+            && self.schema.node_type_units(name).is_ok()
+        {
+            self.bare.insert(id);
+        }
+        self.filler_of(id)
+    }
+
+    /// Once no update is missing, what was shown bare is read again: the one that came may have been about
+    /// another part of the page, and only what changed is read. Whether there was any.
+    pub fn read_bare(&mut self) -> bool {
+        if self.bare.is_empty() || self.doc.has_gap() {
+            return false;
+        }
+        for id in std::mem::take(&mut self.bare) {
+            let mut at = Some(id);
+            while let Some(own) = at.filter(|own| self.is_element(*own)) {
+                self.mapping.delete(own);
+                at = self.doc.parent(own);
+            }
+        }
+        true
     }
 
     /// The top-level elements a transaction changed inside; none when it changed the fragment's own

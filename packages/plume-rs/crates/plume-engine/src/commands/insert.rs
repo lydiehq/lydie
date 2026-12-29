@@ -136,7 +136,7 @@ pub fn toggle_list(
             let made = list.create(&NO_ATTRS, Some(items.into()), None)?;
             tr.replace_with(pos, pos + node.node_size(), made)?;
             // The new list has the same shape, so every position inside it still holds.
-            let same = Selection::text_at(&tr.doc, selection.anchor(), selection.head())?;
+            let same = selection.placed_in(&tr.doc)?;
             tr.set_selection(same)
         });
     }

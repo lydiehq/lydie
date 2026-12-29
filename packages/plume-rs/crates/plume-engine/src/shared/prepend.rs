@@ -154,7 +154,11 @@ impl Binding {
     pub fn write_prepended(&mut self, tr: &Transaction) -> Result<bool> {
         let Some((before, after)) = retained(tr)? else { return Ok(false) };
         let Some((original, plans)) = self.plans(&before, &after)? else { return Ok(false) };
-        if !self.equal(Some(original), &Mapped::Node(before.parent().clone()), true) {
+        let own = before.parent();
+        // `plans` found its node to be the one it has.
+        if !self.equal(Some(original), &Mapped::Node(own.clone()), true)
+            && !self.write_seam(original, Some(own), own)?
+        {
             return Ok(false);
         }
         let index = after.index(after.depth() - 1)?;

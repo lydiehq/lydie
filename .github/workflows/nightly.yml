@@ -92,7 +92,8 @@ jobs:
           bun run ${{ matrix.run }} --seed "$SEED" --minutes "$MINUTES" 2>&1 | tee fuzz.log
 
       - name: Keep what differed
-        if: failure()
+        # Always: a room in which something throws does not fail the run.
+        if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: rust-cases-${{ strategy.job-index }}
@@ -100,6 +101,7 @@ jobs:
             packages/plume-rs/cases/*-[0-9]*.json
             packages/plume-rs/plume-cases/*-[0-9]*.json
             packages/plume-rs/room-cases/*-[0-9]*.json
+            packages/plume-rs/room-cases/threw/*.json
             packages/plume-rs/fuzz.log
           if-no-files-found: ignore
           retention-days: 30

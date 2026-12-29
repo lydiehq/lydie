@@ -389,7 +389,10 @@ export class Peer {
       const { _length: length } = type as unknown as { _length: number };
       const assoc = random.pick([0, -1]);
       const own = Y.createRelativePositionFromTypeIndex(type, random.int(length + 1), assoc);
-      return Y.relativePositionToJSON(own) as Json;
+      const json = Y.relativePositionToJSON(own) as { [name: string]: Json };
+      // As web editors up to 05806b55 have it for a caret in a line that is not on the page.
+      if (random.chance(0.05)) json.item = { client: 900, clock: -1 - random.int(9) };
+      return json;
     };
     const parts = Array.from({ length: 1 + random.int(2) }, () => {
       const client = random.chance(0.06) ? this.test.shared!.client : random.pick(CLIENTS);

@@ -99,6 +99,10 @@ impl CustomSelection for Blocks {
         ])
     }
 
+    fn placed_in(&self, _own: &Selection, doc: &Node) -> Result<Selection> {
+        block_selection(&self.cx, doc, self.anchor, self.head)
+    }
+
     fn bookmark(&self, own: &Selection) -> Result<Bookmark> {
         let backward = self.head < self.anchor;
         let (from, to) = (own.from(), own.to());

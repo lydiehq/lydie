@@ -44,25 +44,23 @@ is shown by comparing, not proven. Where both engines are wrong, comparing shows
 
 **What was run.**
 
-- On the port of 0808fc83, all of CI's steps: 950 Rust tests, 379 recordings (2,630 steps), plume-yjs's own suite (85)
-  and ten runs of the fuzzers, with no difference; nor in 147,498 rooms.
-- The bugs planted in ProseMirror (69), Plume (119) and the binding (90) were all found on that port, and 59 of the 60 in
-  Yjs: the run was cut off while it may still have looked for the last one.
+- On the port of 05806b55, all of CI's steps: 956 Rust tests, 381 recordings (2,642 steps), plume-yjs's own suite (97)
+  and three minutes of random cases, over a million, with no difference; nor in 123,070 rooms.
+- The bugs planted in ProseMirror (69), Plume (120), Yjs (60) and the binding (96) were all found on that port.
 - The 24-hour gates have **never run to their end**: both were stopped after 49 of 288 rounds, without a difference.
   The nightly job, an hour of each fuzzer with a new seed, is there in their place.
-- Bugs made by `cargo-mutants`: none goes unnoticed in `diff.rs`. In `children.rs` 18 did, in finding a match in a long
-  list. There is a test for them that has **not been run against them**, and that run ended before its last ones.
-  Two in `crates/plume-state/src/state.rs` do still.
+- Bugs made by `cargo-mutants`: none goes unnoticed in `diff.rs`; 6 do in `children.rs` and 4 in `state.rs`, of 203 in
+  the two. At least one of these changes nothing.
 
-**Known faults of shared pages, in both engines.** A room of each is in `room-cases/`.
+**Known faults of shared pages.** They are in both engines or in the web editor. A room of the first two is in
+`room-cases/`.
 
 - An undo can put a line back in another order for the others (yjs#857).
-- A list or quote that is empty on a copy that lacks an update stays hidden there when the update comes, until the
-  page is opened again. The page in Yjs is right. None in 68,956 rooms of real actions.
-- A caret that is put back inside an emoji, by an undo or someone else's change that left the page as it was, stays
-  there, and the next letter cuts the emoji in two. 1 in 68,956 rooms of real actions.
 - A web editor released before the remedy for yjs#851 can stay behind, until the next change, when updates come out of
   order.
+- The web editor can throw when it looks for its caret at the start of a change (`mid.id`, in Yjs), and then sends
+  nothing until the page is opened again: 9 in 160,921 rooms of real actions.
+- Enter on text selected from one item of a list into another is refused with an error: 2 in 160,921 such rooms.
 - A cell of a table can be left without what it needs by odd input, and the engine then refuses the edit: 1 in 100 rooms
   of made-up actions, none of real ones.
 
@@ -166,6 +164,9 @@ The fuzzer judges that by itself: it does not need a second engine that does it 
 - `--real` has people do only what a person can do in an editor; `--ordered` delivers in order; `--javascript`
   leaves this engine out; `--rooms <n>` ends after so many.
 - The order of the marks on a text is not part of the page, as y-tiptap does not keep it.
+- A room in which something throws has no end to judge, and does not fail the run. It is saved in `room-cases/threw/`,
+  with the stack, the turn and the clock: every one that is not a refusal in an engine's own words, and three of each
+  of those.
 
 What is compared less strictly:
 

@@ -22,6 +22,8 @@ pub trait CustomSelection: Send + Sync {
     fn eq(&self, own: &Selection, other: &Selection) -> bool;
     fn map(&self, own: &Selection, doc: &Node, mapping: &dyn Mappable) -> Result<Selection>;
     fn to_json(&self, own: &Selection) -> Value;
+    /// The same places in another document, as its JSON read there.
+    fn placed_in(&self, own: &Selection, doc: &Node) -> Result<Selection>;
     fn bookmark(&self, own: &Selection) -> Result<Bookmark>;
 
     fn content(&self, _own: &Selection) -> Option<Result<Slice>> {
@@ -408,6 +410,14 @@ impl Selection {
     }
 
     /// A text, node or whole selection. Kinds of one's own are read by whoever has them.
+    /// `Selection.fromJSON(doc, this.toJSON())`
+    pub fn placed_in(&self, doc: &Node) -> Result<Selection> {
+        match &self.0.kind {
+            Kind::Custom(kind) => kind.placed_in(self, doc),
+            _ => Selection::from_json(doc, &self.to_json()),
+        }
+    }
+
     pub fn from_json(doc: &Node, json: &Value) -> Result<Selection> {
         let kind = json.get("type");
         if !kind.truthy() {

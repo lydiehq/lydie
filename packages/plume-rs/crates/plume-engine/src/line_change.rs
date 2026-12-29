@@ -5,49 +5,31 @@ use crate::grapheme::character_end;
 use crate::util::OBJECT;
 use crate::util::missing;
 
-/// Text changed inside one line, and nothing else in the document.
-pub struct LineChange {
-    pub before: Node,
+/// What changed in a line, where that is only text.
+pub struct TextChange {
     /// The range of its content that went, and what came for it.
     pub from: i64,
     pub to: i64,
     pub text: Vec<Node>,
-    /// The line and what it is in, as they are after, the outermost first.
-    pub path: Vec<Node>,
 }
 
-pub fn line_change(before: &Node, after: &Node) -> Result<Option<LineChange>> {
-    let Some(start) = before.content().find_diff_start(after.content())? else { return Ok(None) };
+/// None when more than text changed, or nothing.
+pub fn text_change(before: &Node, after: &Node) -> Result<Option<TextChange>> {
+    let Some(from) = before.content().find_diff_start(after.content())? else { return Ok(None) };
+    if !before.is_textblock() || !after.is_textblock() {
+        return Ok(None);
+    }
     let end = before.content().find_diff_end(after.content())?;
     let (mut a, mut b) = end.ok_or_else(|| missing("a difference"))?;
-    let overlap = start - a.min(b);
+    let overlap = from - a.min(b);
     if overlap > 0 {
         a += overlap;
         b += overlap;
     }
-    let (old, new) = (before.resolve(start)?, after.resolve(start)?);
-    let (line, made) = (old.parent(), new.parent());
-    if !line.is_textblock() || !line.same_markup(made) || old.depth() != new.depth() {
-        return Ok(None);
-    }
-    let (old_start, new_start) = (old.start(old.depth())?, new.start(new.depth())?);
-    if a > old.end(old.depth())? || b > new.end(new.depth())? {
-        return Ok(None);
-    }
-    let from = start - old_start;
-    let gone = line.slice(from, a - old_start)?.content;
-    let text = made.slice(from, b - new_start)?.content;
-    if !gone.children().chain(text.children()).all(Node::is_text) {
-        return Ok(None);
-    }
-    let path = (1..=new.depth()).map(|depth| new.node(depth).cloned());
-    Ok(Some(LineChange {
-        before: line.clone(),
-        from,
-        to: a - old_start,
-        text: text.children().cloned().collect(),
-        path: path.collect::<Result<_>>()?,
-    }))
+    let (gone, text) = (before.slice(from, a)?.content, after.slice(from, b)?.content);
+    let is_text = gone.children().chain(text.children()).all(Node::is_text);
+    let text = text.children().cloned().collect();
+    Ok(is_text.then_some(TextChange { from, to: a, text }))
 }
 
 /// The place, or the end of the character it is in: what someone else put in beside a caret, or took away, may
@@ -92,7 +74,7 @@ pub fn line_units(line: &Node) -> Vec<u16> {
 /// Puts the caret, or both ends of the selection, between characters.
 pub fn select_characters(tr: &mut Transaction) -> Result<()> {
     let selection = tr.selection()?;
-    if !tr.doc_changed() || !selection.is_text() {
+    if !(tr.doc_changed() || tr.selection_set()) || !selection.is_text() {
         return Ok(());
     }
     let anchor = between_characters(selection.anchor_pos());

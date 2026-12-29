@@ -1,14 +1,14 @@
 // `bun harness/bench-plume.ts [--rounds 3] [--memory]`: Plume's host in Rust and in JavaScript as a phone runs it,
 // without a JIT: the time of single calls, JSON in and out included, and the memory a long page
 // takes.
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 
 import { createHost } from "../../plume/src/index";
 import type { Call, Measure } from "./bench-plume-js";
 import type { Json } from "./runner";
+import { temporary } from "./temporary";
 
 const JSC = "/System/Library/Frameworks/JavaScriptCore.framework/Versions/A/Helpers/jsc";
 const { values } = parseArgs({
@@ -72,7 +72,7 @@ for (const count of [1500, 10_000]) {
 }
 
 const median = (times: number[]) => times.sort((a, b) => a - b)[times.length >> 1]!;
-const dir = mkdtempSync(join(tmpdir(), "plume-rs-bench-"));
+const dir = temporary("rs");
 const root = join(import.meta.dir, "..");
 const run = (command: string[]) => {
   const { stdout, stderr, exitCode } = Bun.spawnSync(command, { cwd: root });

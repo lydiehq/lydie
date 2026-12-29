@@ -1,16 +1,17 @@
 // `bun harness/fuzz-rooms.ts [--minutes 2] [--seed s] [--real] [--ordered]`: made-up rooms of the web editor,
 // the JavaScript engine and the native one, which all have to end with one page (`judgeRoom`). One that does
-// not is made smaller and written to room-cases/. `--real`: only what people do; `--ordered`: what each sends
-// arrives in order; `--javascript`: with that engine in the native one's place, for what is not ported.
+// not is made smaller and written to room-cases/, and one in which something throws to room-cases/threw/, with
+// the stack. `--real`: only what people do; `--ordered`: what each sends arrives in order; `--javascript`: with
+// that engine in the native one's place, for what is not ported.
 import { parseArgs } from "node:util";
 
 import { jsPlume, nativePlume } from "./intents";
 import { nativeEngine, requireLibrary } from "./native";
 import { loadPlume } from "./plume";
 import { mixSeed } from "./random";
-import { KNOWN, knownFor, writeRoomCase, wrongCases } from "./room-cases";
+import { KNOWN, knownFor, writeRoomCase, writeThrown, wrongCases } from "./room-cases";
 import { DISAGREE, judgeRoom, orderedRoom, realRoom, roomOf, shrinkRoom } from "./rooms";
-import type { Room } from "./rooms";
+import type { Room, RoomEnd, Verdict } from "./rooms";
 
 const { values } = parseArgs({
   options: {
@@ -47,6 +48,7 @@ const count = {
 const faults = new Map<string, number>();
 const known = new Map<string, number>();
 const errors = new Map<string, { times: number; seed: number }>();
+const kindOf = (end: RoomEnd) => end.about!.replace(/\d+|<.*/g, "#").slice(0, 110);
 const more = (map: Map<string, number>, name: string) => map.set(name, (map.get(name) ?? 0) + 1);
 for (let i = 0; performance.now() < end && i < Number(values.rooms); i++) {
   const seed = mixSeed(Number(values.seed), i);
@@ -60,9 +62,26 @@ for (let i = 0; performance.now() < end && i < Number(values.rooms); i++) {
   count.updates += own.sent;
   if (own.end !== "apart") count[own.end] += 1;
   if (own.end === "threw") {
-    const kind = own.about!.replace(/\d+|<.*/g, "#").slice(0, 110);
+    const kind = kindOf(own);
     const { times, seed: first } = errors.get(kind) ?? { times: 0, seed };
     errors.set(kind, { times: times + 1, seed: first });
+    // What an engine refuses in words of its own is known by a few; anything else is kept each time.
+    const isAnswer = own.about!.startsWith("Error: ");
+    if (!isAnswer || times < Number(values.keep)) {
+      const isSame = (verdict: Verdict) =>
+        verdict.own.end === "threw" && kindOf(verdict.own) === kind;
+      const small = shrinkRoom(engines, room, isSame);
+      const end = judge(small).own;
+      const path = writeThrown(`${kind.replace(/\W+/g, "-").slice(0, 60)}-${seed}`, {
+        about: `Found by the fuzzer, seed ${seed}.`,
+        error: end.about!,
+        stack: end.stack,
+        at: end.at,
+        room: small,
+        whole: { error: own.about!, stack: own.stack, at: own.at, room },
+      });
+      if (!isAnswer) console.error(`${path}\n${own.stack}`);
+    }
   }
   if (!fault) continue;
   const filed = fault === DISAGREE ? undefined : knownFor(room, verdict, judge);
@@ -72,7 +91,7 @@ for (let i = 0; performance.now() < end && i < Number(values.rooms); i++) {
   }
   more(faults, fault);
   if (faults.get(fault)! > Number(values.keep)) continue;
-  const small = shrinkRoom(engines, room, fault);
+  const small = shrinkRoom(engines, room, (now) => now.fault === fault);
   const name = `${fault.replace(/\W+/g, "-")}-${seed}`;
   const path = writeRoomCase(name, {
     about: `Found by the fuzzer, seed ${seed}.`,

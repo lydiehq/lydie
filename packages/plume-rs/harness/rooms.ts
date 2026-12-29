@@ -35,6 +35,9 @@ export type RoomEnd = {
   // (`about`), so there is no end to judge. Apart: what must not be, by the name in `about`.
   end: "bytes" | "content" | "read-only" | "threw" | "apart";
   about?: string;
+  // Of what was thrown, and when: the index of the turn, none for one after the last, and the room's clock.
+  stack?: string;
+  at?: { turn: number | null; clock: number };
   reason?: string;
   sent: number;
   documents: string[];
@@ -292,6 +295,7 @@ export function runRoom(engines: Engines, room: Room): RoomEnd {
   const state = encode(Y.encodeStateAsUpdate(first));
   const replicas: Replica[] = [];
   let sent = 0;
+  let turnNow: number | null = null;
   const all: string[] = [state];
   const spread = () => {
     let any = false;
@@ -323,11 +327,13 @@ export function runRoom(engines: Engines, room: Room): RoomEnd {
       replicas.push(made);
     }
     spread();
-    for (const turn of room.turns) {
+    for (const [index, turn] of room.turns.entries()) {
+      turnNow = index;
       if ("who" in turn) replicas[turn.who]!.act(turn);
       else hand(replicas[turn.to]!, turn.from, turn.seed);
       spread();
     }
+    turnNow = null;
     // Everything that is under way, and what is written on seeing it.
     for (
       let round = 0;
@@ -394,7 +400,9 @@ export function runRoom(engines: Engines, room: Room): RoomEnd {
     }
     return ended(same ? "bytes" : "content");
   } catch (error) {
-    return { end: "threw", about: String(error), sent, documents: [] };
+    const stack = error instanceof Error ? error.stack : undefined;
+    const at = { turn: turnNow, clock: now };
+    return { end: "threw", about: String(error), stack, at, sent, documents: [] };
   } finally {
     for (const replica of replicas) replica.close();
   }
@@ -420,6 +428,8 @@ export function realRoom(room: Room): Room {
     if (!("who" in turn)) return true;
     if ("edit" in turn) return turn.edit !== "steps";
     if (turn.op.do === "intent") return !("fragment" in turn.op.intent);
+    // Made up, it may begin in the middle of a character, where a menu's own never does.
+    if (turn.op.do === "command") return !JSON.stringify(turn.op).includes('"range"');
     return !["remote", "remoteText", "comment", "prepend"].includes(turn.op.do);
   };
   return { ...room, turns: room.turns.filter(isReal) };
@@ -487,7 +497,12 @@ function* lessRoom(room: Room, valid: (doc: Json) => boolean): Generator<Room> {
 }
 
 // The smallest room found that ends with the same fault.
-export function shrinkRoom(engines: Engines, room: Room, fault: string, ms = 12_000): Room {
+export function shrinkRoom(
+  engines: Engines,
+  room: Room,
+  isSame: (verdict: Verdict) => boolean,
+  ms = 12_000,
+): Room {
   const { model } = engines.plume.plume;
   const end = performance.now() + ms;
   const schema = engines.plume.schema(room.definition, true);
@@ -504,7 +519,7 @@ export function shrinkRoom(engines: Engines, room: Room, fault: string, ms = 12_
     found = false;
     for (const next of lessRoom(best, valid)) {
       if (performance.now() > end) return best;
-      if (judgeRoom(engines, next).fault !== fault) continue;
+      if (!isSame(judgeRoom(engines, next))) continue;
       best = next;
       found = true;
       break;

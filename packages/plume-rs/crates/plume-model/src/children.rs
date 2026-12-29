@@ -540,4 +540,100 @@ mod tests {
             }
         }
     }
+
+    /// Nodes that are not equal, `texts` of them at places that are no chunk's edge.
+    fn numbered(count: usize, texts: &[usize]) -> Vec<Node> {
+        let spec = r#"{"nodes": {"doc": {"content": "(leaf | text)*"}, "text": {},
+            "leaf": {"inline": true, "attrs": {"n": {"default": 0}}}}}"#;
+        let schema = Schema::new(&Value::parse(spec).unwrap()).unwrap();
+        let leaf = |n: usize| {
+            let attrs = Value::parse(&format!(r#"{{"n": {n}}}"#)).unwrap();
+            schema.node("leaf", &attrs, None, None).unwrap()
+        };
+        let text = |n: usize| schema.text(&*format!("t{n}"), None).unwrap();
+        (0..count).map(|n| if texts.contains(&n) { text(n) } else { leaf(n) }).collect()
+    }
+
+    #[test]
+    fn a_long_list_is_walked_as_a_short_one() {
+        let nodes = numbered(4 * CHUNK - 1, &[5, CHUNK + 2]);
+        let long = Children::new(nodes.clone());
+        let mut iter = long.iter();
+        for (n, node) in nodes.iter().enumerate() {
+            assert_eq!(iter.len(), nodes.len() - n);
+            assert!(iter.next().unwrap() == node);
+        }
+        assert_eq!((iter.len(), iter.next().is_none()), (0, true));
+        let mut iter = long.iter();
+        for n in (0..nodes.len()).rev() {
+            assert_eq!(iter.len(), n + 1);
+            assert!(iter.next_back().unwrap() == &nodes[n]);
+        }
+        assert_eq!((iter.len(), iter.next_back().is_none()), (0, true));
+
+        let size: i64 = nodes.iter().map(Node::node_size).sum();
+        for pos in 0..=size {
+            let (index, start, rest) = long.before(pos);
+            assert_eq!(start, nodes[..index].iter().map(Node::node_size).sum::<i64>());
+            assert_eq!(
+                index,
+                CHUNK * (index / CHUNK).min(3) + if pos == size { CHUNK - 1 } else { 0 }
+            );
+            assert!(start <= pos);
+            assert_eq!(rest.len(), nodes.len() - index);
+            assert!(rest.eq(&nodes[index..]));
+        }
+    }
+
+    #[test]
+    fn a_list_built_from_ranges_has_them_all_in_chunks_that_are_not_small() {
+        let nodes = numbered(4 * CHUNK + 5, &[CHUNK + 1, CHUNK + 3]);
+        let long = Children::new(nodes.clone());
+        let few = Children::new(nodes[..CHUNK / 2].to_vec());
+        let edges = [0, 1, CHUNK / 2, CHUNK, CHUNK + 2, 2 * CHUNK, 3 * CHUNK - 1, nodes.len()];
+        for from in edges {
+            for to in edges.into_iter().filter(|to| *to >= from) {
+                for before in [0, 1, CHUNK / 2, CHUNK - 1, CHUNK] {
+                    let mut builder = Builder::default();
+                    builder.extend(&long, nodes.len() - before, nodes.len());
+                    builder.add_range(&long, from, to).unwrap();
+                    builder.add_range(&few, 1, CHUNK / 2).unwrap();
+                    let (built, size) = builder.finish();
+                    let parts = [&nodes[nodes.len() - before..], &nodes[from..to]];
+                    let own = parts.concat().into_iter().chain(nodes[1..CHUNK / 2].to_vec());
+                    let own: Vec<Node> = own.collect();
+                    assert_eq!(built.len(), own.len(), "{before} {from} {to}");
+                    assert!(built.iter().eq(&own), "{before} {from} {to}");
+                    assert_eq!(size, own.iter().map(Node::node_size).sum::<i64>());
+                    assert_eq!(matches!(built, Children::Few(_)), own.len() <= CHUNK);
+                    let lengths: Vec<usize> = built.parts().iter().map(Part::len).collect();
+                    assert!(lengths.iter().all(|length| (1..=CHUNK).contains(length)));
+                    let pairs = lengths.windows(2);
+                    assert!(pairs.filter(|two| two[0] + two[1] <= CHUNK / 2).count() == 0);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_whole_chunk_is_shared_unless_it_is_small() {
+        let nodes = numbered(3 * CHUNK, &[]);
+        let long = Children::new(nodes.clone());
+        let mut builder = Builder::default();
+        builder.push(nodes[0].clone());
+        builder.extend(&long, CHUNK, 3 * CHUNK);
+        let (built, _) = builder.finish();
+        assert_eq!(built.parts().len(), 3);
+        assert!((1..3).all(|part| built.parts()[part].same(&long.parts()[part])));
+
+        let ends = Children::new(numbered(CHUNK + 1, &[]));
+        let mut builder = Builder::default();
+        builder.push(nodes[0].clone());
+        builder.extend(&ends, CHUNK, CHUNK + 1);
+        let small = if 2 <= CHUNK / 2 { (0, 2) } else { (2, 0) };
+        assert_eq!((builder.parts.len(), builder.tail.len()), small);
+        assert!(Builder::default().add_range(&long, 0, 3 * CHUNK).is_ok());
+        assert!(Builder::default().add_range(&long, 0, 3 * CHUNK + 1).is_err());
+        assert!(Builder::default().add_range(&long, 3 * CHUNK + 1, 3 * CHUNK + 1).is_ok());
+    }
 }

@@ -2,7 +2,7 @@
 
 use plume_model::{Attrs, Node, Result, Value};
 use plume_state::{Selection, Transaction};
-use plume_yjs::RelativePosition;
+use plume_yjs::{Id, RelativePosition};
 
 use super::Binding;
 use crate::util::strict_eq;
@@ -21,6 +21,8 @@ pub struct RelativeSelection {
     kind: Kind,
     pub anchor: RelativePosition,
     pub head: RelativePosition,
+    /// The letter after each, at the start of a line (`first_letter`).
+    letters: (Option<Id>, Option<Id>),
     /// Where they were in the document of then.
     at: (i64, i64),
 }
@@ -72,10 +74,12 @@ impl Binding {
     ) -> Result<RelativeSelection> {
         let at = (selection.anchor(), selection.head());
         let (kind, anchor, head);
+        let mut letters = (None, None);
         if selection.is_text() {
             kind = Kind::Text;
             anchor = self.to_relative(doc, at.0)?;
             head = if at.0 == at.1 { anchor.clone() } else { self.to_relative(doc, at.1)? };
+            letters = (self.first_letter(&anchor)?, self.first_letter(&head)?);
         } else {
             kind = if selection.is_all() {
                 Kind::All
@@ -88,7 +92,15 @@ impl Binding {
             anchor = self.doc.from_editor(at.0, self.root, &size)?;
             head = self.doc.from_editor(at.1, self.root, &size)?;
         }
-        Ok(RelativeSelection { kind, anchor, head, at })
+        Ok(RelativeSelection { kind, anchor, head, letters, at })
+    }
+
+    /// The letter after a position at the start of a line. A line moved past another is written as new text in
+    /// the old places, so that the line is still there does not say that its words are.
+    fn first_letter(&self, place: &RelativePosition) -> Result<Option<Id>> {
+        let Some(of) = place.of.filter(|_| place.item.is_none()) else { return Ok(None) };
+        let text = self.doc.type_with(of)?.filter(|text| self.is_xml_text(*text));
+        text.map_or(Ok(None), |text| Ok(self.doc.relative_position(text, 0, 0)?.item))
     }
 
     /// Puts a selection back in the document a transaction made. `old`: what it was in, when its own
@@ -134,21 +146,32 @@ impl Binding {
             return tr.set_selection(selection);
         }
         let head = within(place(self, &selection.head)?);
-        let recover = |at: i64, found: Option<i64>| match old {
-            Some(old) => recovered(&doc, old, at, found),
-            None => Ok(found),
+        let recover = |place: &RelativePosition, letter, at, found| match old {
+            Some(old) if !self.is_there(&doc, place.item.or(letter).or(place.of), found)? => {
+                recovered(&doc, old, at, found)
+            }
+            _ => Ok(found),
         };
-        let anchor = recover(selection.at.0, anchor)?;
-        let head = recover(selection.at.1, head)?;
+        let anchor = recover(&selection.anchor, selection.letters.0, selection.at.0, anchor)?;
+        let head = recover(&selection.head, selection.letters.1, selection.at.1, head)?;
         if let (Some(anchor), Some(head)) = (anchor.or(head), head.or(anchor)) {
             let (anchor, head) = (doc.resolve(anchor)?, doc.resolve(head)?);
             tr.set_selection(Selection::between(&anchor, &head, 0)?)?;
         }
         Ok(())
     }
+
+    /// Whether what the position is beside is still in the page, in a line: then it is right as it is. y-tiptap
+    /// also looks for a line that says what the caret's did, and takes one further down for a line someone typed
+    /// in.
+    fn is_there(&self, page: &Node, beside: Option<Id>, at: Option<i64>) -> Result<bool> {
+        let Some(at) = at else { return Ok(false) };
+        let is_line = page.resolve(at)?.parent().is_textblock();
+        beside.filter(|_| is_line).map_or(Ok(false), |id| self.doc.has_item(id))
+    }
 }
 
-/// `recoverSelectionEndpoint`
+/// `recoverSelectionEndpoint`, for an end that is not there (`is_there`).
 fn recovered(doc: &Node, old: &Node, at: i64, found: Option<i64>) -> Result<Option<i64>> {
     if at < 0 || at > old.content().size() {
         return Ok(found);

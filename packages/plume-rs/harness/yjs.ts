@@ -1,7 +1,6 @@
 // Yjs documents compared: the same calls on the JavaScript ones and on the library's, as
 // crates/plume-ffi/src/yjs.rs has them.
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { convertUpdateFormatV1ToV2 } from "yjs";
@@ -9,6 +8,7 @@ import { convertUpdateFormatV1ToV2 } from "yjs";
 import { edited } from "./edits";
 import type { Native } from "./native";
 import type { Json } from "./runner";
+import { temporary } from "./temporary";
 
 type Yjs = typeof import("yjs");
 // oxlint-disable-next-line typescript/no-explicit-any -- a type of any events: they are not told apart here
@@ -141,11 +141,7 @@ function byHalves(items, compare) {
 
 // Yjs as a copy of its own, for planted bugs.
 export async function loadYjs(edits: readonly YjsEdit[] = []): Promise<Yjs> {
-  if (!root) {
-    const made = mkdtempSync(join(tmpdir(), "plume-yjs-"));
-    process.on("exit", () => rmSync(made, { recursive: true, force: true }));
-    root = made;
-  }
+  root ??= temporary("yjs");
   mkdirSync(root, { recursive: true });
   const file = join(root, `${copies++}.mjs`);
   writeFileSync(file, yjsSource(edits));

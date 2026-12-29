@@ -397,8 +397,8 @@ export const sharedMutants: Mutant[] = [
 
   binding(
     "line: an emptied container has none",
-    "options.onFit ? (type) => fillerOf(this.doc, type) : undefined",
-    "undefined",
+    "this.fillEmpty = options.onFit\n",
+    "this.fillEmpty = (undefined as typeof options.onFit)\n",
   ),
   binding("line: shown while updates are missing", "updatesMissing(doc) ? [] :", "false ? [] :"),
   places(
@@ -413,19 +413,9 @@ export const sharedMutants: Mutant[] = [
     '"does-not-fit" : "does-not-fit"',
   ),
   binding(
-    "texts: two in one line become one",
-    "const line = this.writeLine(tr.before, state.doc);",
-    "const line = null as Y.XmlElement | null;",
-  ),
-  binding(
     "texts: on the seam goes to the one after",
     "run.from <= from && from <= run.to",
     "run.from <= from && (from < run.to || run.to === end)",
-  ),
-  binding(
-    "texts: what a line is in keeps the old line",
-    "      holder = holder.parent;\n",
-    "      break;\n",
   ),
   own("caret: put into a character", "binding.ts", "    selectingCharacters(tr);\n", ""),
   places(
@@ -433,5 +423,45 @@ export const sharedMutants: Mutant[] = [
     "absolutePositionToRelativePosition",
     "Y.createRelativePositionFromTypeIndex(type, 0, -1)",
     "Y.createRelativePositionFromTypeIndex(type, 0, type._length === 0 ? 0 : -1)",
+  ),
+  reconciliation(
+    "texts: two in one line become one",
+    "updateYFragment",
+    "if (meta.writeSeam?.(yDomFragment, before, pNode)) {",
+    "if (false) {",
+  ),
+  reconciliation(
+    "texts: a line put before two joins them",
+    "preservePrependedTextblock",
+    "meta.writeSeam?.(plan.original, before.parent, before.parent)",
+    "false",
+  ),
+  binding(
+    "texts: two that did not change become one",
+    "if (before === after || before.content.eq(after.content)) return true;",
+    "",
+  ),
+  own(
+    "caret: goes to a line that says the same",
+    "positions.ts",
+    "if (at === null || !page.resolve(at).parent.isTextblock) return false;",
+    "return false;",
+  ),
+  binding("line: shown bare, it stays so", "if (isWaiting) this.readAgain();", ""),
+  binding(
+    "line: what a bare one is in is not read again",
+    "        type = type.parent;\n",
+    "        break;\n",
+  ),
+  own(
+    "caret: at a line's start it stays when the words go",
+    "positions.ts",
+    "position.item ?? firstLetters.get(position) ?? position.type",
+    "position.item ?? position.type",
+  ),
+  binding(
+    "carets: a place below zero is looked up",
+    "if (position.item && position.item.clock < 0) return null;",
+    "",
   ),
 ];

@@ -162,7 +162,7 @@ impl Binding {
                 }
             }
         }
-        children.extend(self.filler_of(id)?);
+        children.extend(self.fill(id)?);
         let made = self.make_node(id, children);
         let mut node = match made {
             Ok(node) => node,

@@ -1,14 +1,14 @@
 // `bun harness/bench.ts [blocks]`: the same changes to the same long document in Rust and in
 // JavaScript, each run by a program of its own. Phones run JavaScript without a JIT, so the last
 // column is the one that counts.
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
 import { prosemirror } from "./engine";
 import { readSchema } from "./runner";
 import type { Json, Op } from "./runner";
 import { namedSchemas } from "./schemas";
+import { temporary } from "./temporary";
 
 const JSC = "/System/Library/Frameworks/JavaScriptCore.framework/Versions/A/Helpers/jsc";
 
@@ -56,7 +56,7 @@ const operations: { [name: string]: Op } = {
 };
 
 const input = { schema: test, doc, ops: Object.values(operations) };
-const dir = mkdtempSync(join(tmpdir(), "plume-rs-bench-"));
+const dir = temporary("rs");
 const output = (command: string[]): number[] => {
   const { stdout, stderr, exitCode } = Bun.spawnSync(command, { cwd: join(import.meta.dir, "..") });
   if (exitCode !== 0) throw new Error(`${command[0]} failed: ${stderr.toString()}`);
