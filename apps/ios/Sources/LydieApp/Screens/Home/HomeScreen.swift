@@ -37,7 +37,7 @@ struct HomeScreen: View {
                 shell.ask(ask.message, detail: ask.detail, confirm: ask.confirm, isDestructive: ask.destructive) {
                     dispatch(.answer(.init(ask: ask.ask, yes: $0)))
                 }
-            case .toast(let toast): shell.say(toast.style, toast.message, detail: toast.detail)
+            case .toast(let toast): shell.say(toast.style, toast.message, detail: toast.detail, button: toast.undo?.label, lasts: toast.durationMs, key: toast.key) { if let undo = toast.undo { dispatch(.undoStep(.init(step: undo.step))) } }
             case .haptic(let haptic): shell.feel(haptic.style)
             case .unknown: break
             }
@@ -152,22 +152,31 @@ private struct JumpBackIn: View {
         ScrollView(.horizontal) {
             HStack(spacing: 10) {
                 ForEach(pages, id: \.id) { page in
-                    Button { dispatch(.openPage(.init(page: page.id))) } label: {
-                        VStack(alignment: .leading, spacing: 8) {
-                            PageMark(icon: page.icon, isCollection: page.page == .collection, size: 22)
-                            Spacer(minLength: 0)
-                            Text(page.title).font(.subheadline.weight(.medium)).foregroundStyle(Ink.text).lineLimit(2).multilineTextAlignment(.leading)
-                        }
-                        .padding(12).frame(width: min(width, 238), alignment: .leading).frame(minHeight: 92)
-                        .background(Ink.surface, in: .rect(cornerRadius: Row.radius, style: .continuous))
-                        .overlay { RoundedRectangle(cornerRadius: Row.radius, style: .continuous).strokeBorder(Ink.outline, lineWidth: 0.5) }
-                    }
-                    .buttonStyle(PressStyle(onPress: { dispatch(.pressPage(.init(page: page.id))) }))
-                    .accessibilityLabel(page.title).accessibilityIdentifier("jump:\(page.id)")
+                    Button { dispatch(.openPage(.init(page: page.id))) } label: { JumpCard(icon: page.icon, isCollection: page.page == .collection, title: page.title, width: min(width, 238)) }
+                        .buttonStyle(PressStyle(radius: Row.radius, onPress: { dispatch(.pressPage(.init(page: page.id))) }))
+                        .accessibilityLabel(page.title).accessibilityIdentifier("jump:\(page.id)").pageMenu(page.id)
                 }
             }
             .padding(.horizontal, Row.pad).padding(.bottom, 4)
         }
         .scrollIndicators(.hidden)
+    }
+}
+
+struct JumpCard: View {
+    let icon: String?
+    let isCollection: Bool
+    let title: String
+    let width: CGFloat
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            PageMark(icon: icon, isCollection: isCollection, size: 22)
+            Spacer(minLength: 0)
+            Text(title).font(.subheadline.weight(.medium)).foregroundStyle(Ink.text).lineLimit(2).multilineTextAlignment(.leading)
+        }
+        .padding(12).frame(width: width, alignment: .leading).frame(minHeight: 92)
+        .background(Ink.surface, in: .rect(cornerRadius: Row.radius, style: .continuous))
+        .overlay { RoundedRectangle(cornerRadius: Row.radius, style: .continuous).strokeBorder(Ink.outline, lineWidth: 0.5) }
     }
 }

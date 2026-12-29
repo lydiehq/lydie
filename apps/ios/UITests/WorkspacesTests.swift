@@ -72,8 +72,14 @@ private struct WorkspacesReading: Reading {
             ("loading", state.loading ? "Loading" : nil),
         ]
         // Last, so below the screen when there is much above it.
-        if seen.byId["captures"] != nil { seen.says("captures", "Sharing and widgets, What other apps send to Lydie, and what its widgets show") }
-        for (id, text) in texts { seen.says(id, text) }
+        if seen.byId["sharing"] != nil {
+            seen.says("sharing", state.sharing)
+            seen.says("captures", state.waiting)
+            seen.want((seen.byId["diagnostics"] != nil) == !state.diagnostics.isEmpty, "whether there are diagnostics")
+        }
+        // What is under the edge of the screen is not there to read.
+        let isCut = seen.byId["sharing"] == nil
+        for (id, text) in texts where !(isCut && ["account", "signOut", "deleteAccount"].contains(id) && seen.byId[id] == nil) { seen.says(id, text) }
         seen.piece((state.refused?.reasons ?? []).indices.map { "refused:\($0)" }, ["refused:"])
         for (at, reason) in (state.refused?.reasons ?? []).enumerated() { seen.says("refused:\(at)", reason) }
         seen.piece(state.kept.map { "kept:\($0.id)" }, ["kept:"])

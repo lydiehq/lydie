@@ -12,10 +12,12 @@ final class CollectionTests: XCTestCase {
     func testList() throws { try play("collection-list", CollectionReading()) }
     func testListGroups() throws { try play("collection-list-groups", CollectionReading()) }
     func testListLong() throws { try play("collection-list-long", CollectionReading()) }
+    func testListShrinks() throws { try play("collection-list-shrinks", CollectionReading()) }
     func testLoading() throws { try play("collection-loading", CollectionReading()) }
     func testOwnView() throws { try play("collection-own-view", CollectionReading()) }
     func testReadOnly() throws { try play("collection-read-only", CollectionReading()) }
     func testTable() throws { try play("collection-table", CollectionReading()) }
+    func testTableFills() throws { try play("collection-table-fills", CollectionReading()) }
     func testTemplates() throws { try play("collection-templates", CollectionReading()) }
     func testTicks() throws { try play("collection-ticks", CollectionReading()) }
 }
@@ -227,6 +229,8 @@ private struct CollectionReading: Reading {
             rows(list.rows, check: list.check)
         case .table(let table):
             said(table.phase, table.message)
+            // Read for a place that no finger has scrolled to.
+            if let first = table.rows.first, first.position > 20, with("row:").isEmpty { break }
             piece(order(table.grouped, table.sections, table.rows.map { ($0.position, $0.id) }), ["section:", "row:"])
             sections(table.sections, canAdd: table.canAddToSection)
             want(byId["column:title"]?.label == table.titleName, "the title's column: \(byId["column:title"]?.label ?? "none")")

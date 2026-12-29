@@ -228,6 +228,9 @@ public struct Block: Equatable {
     public var label: String?
     public var decorations: [Decoration]
 
+    // Has an object that can be higher than a line of text.
+    var isTall: Bool { kind == "atom" || atoms.contains { $0.view["kind"]?.string == "image" } }
+
     init(_ object: Object) {
         key = object["key"] as? String ?? ""
         kind = object["kind"] as? String ?? "text"

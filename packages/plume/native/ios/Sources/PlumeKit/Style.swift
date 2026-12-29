@@ -24,6 +24,10 @@ struct Shape: Hashable {
     var after: CGFloat = 0
     // A grid cell's block: drawn by the grid's own text views, kept here invisible and flat.
     var hidden = false
+    // In a grid cell.
+    var cell = false
+    // Something in it can be taller than a line of text, as an image: no line is held to its height.
+    var tall = false
     var align = NSTextAlignment.natural
 }
 
@@ -33,6 +37,15 @@ struct Geometry {
     var ends: [CGFloat] = []
     var indent: CGFloat = 0
     var tail: CGFloat = 0
+}
+
+// The height of a line, of its font's size. The web has 1.8 for a paragraph and 1.6 in lists and quotes, for wide
+// lines read further away; these are nearer to what note apps have on a phone (24 to 26 pt for text of 17 pt).
+enum LineHeight {
+    static let text: CGFloat = 1.5
+    static let heading: CGFloat = 1.25
+    static let code: CGFloat = 1.45
+    static let cell: CGFloat = 1.35
 }
 
 // Fonts and paragraph styles at the current Dynamic Type size. Building fonts for every block is
@@ -84,6 +97,17 @@ final class Styles {
         return body
     }
 
+    // From one baseline to the next in a block, whatever marks its text has.
+    func lineHeight(_ shape: Shape) -> CGFloat {
+        let font = font(shape.font)
+        let times = switch shape.font {
+        case Self.code: LineHeight.code
+        case 1...6: LineHeight.heading
+        default: shape.cell ? LineHeight.cell : LineHeight.text
+        }
+        return max((font.pointSize * times).rounded(), font.lineHeight)
+    }
+
     // A decoration's colour: its `color` attr ("#rrggbb"), else one for its group.
     static func color(_ decoration: Decoration, alpha: CGFloat = 0.3) -> UIColor {
         if let hex = decoration.attrs["color"]?.string, let color = UIColor(hex: hex) {
@@ -105,11 +129,11 @@ final class Styles {
         case "keyword", "tag", "operator": return .systemPink
         case "string", "regexp", "char": return .systemRed
         case "number", "constant", "literal", "boolean": return .systemBlue
-        case "comment", "meta", "punctuation": return .secondaryLabel
+        case "comment", "meta", "punctuation": return PlumeColors.current.secondary
         case "function", "title", "method": return .systemPurple
         case "type", "class", "built_in", "builtin", "namespace": return .systemTeal
         case "attr", "attribute", "property", "variable": return .systemIndigo
-        default: return .label
+        default: return PlumeColors.current.text
         }
     }
 
@@ -158,6 +182,7 @@ final class Styles {
             shape.font = min(max(block.attrs["level"]?.int ?? 1, 1), 6)
             shape.before = (10 * scale).rounded()
         }
+        shape.tall = block.isTall
         let geometry = geometry(block)
         shape.indent = geometry.indent
         shape.tail = geometry.tail
@@ -182,6 +207,13 @@ final class Styles {
         if shape.hidden {
             style.minimumLineHeight = Self.hiddenLine
             style.maximumLineHeight = Self.hiddenLine
+        } else {
+            // Beside the line and not in it: a caret, a marker, a bar and what is drawn behind text are as high as
+            // the line is. (A `baselineOffset`, to centre text in a higher line, TextKit takes off the line again.)
+            let height = font(shape.font).lineHeight
+            style.lineSpacing = lineHeight(shape) - height
+            // One height also where a letter comes from another font, as Japanese and emoji do.
+            if !shape.tall { (style.minimumLineHeight, style.maximumLineHeight) = (height, height) }
         }
         return style
     }
@@ -190,7 +222,7 @@ final class Styles {
         let key = Key(shape: shape, marks: marks)
         if let cached = cache[key] { return cached }
         var attributes: [NSAttributedString.Key: Any] = [
-            .paragraphStyle: paragraph(shape), .foregroundColor: UIColor.label,
+            .paragraphStyle: paragraph(shape), .foregroundColor: PlumeColors.current.text,
         ]
         if shape.hidden {
             attributes[.font] = Self.hiddenFont
@@ -199,7 +231,7 @@ final class Styles {
             return attributes
         }
         var font = self.font(shape.font)
-        if shape.font == Self.code { attributes[.backgroundColor] = UIColor.secondarySystemBackground }
+        if shape.font == Self.code { attributes[.backgroundColor] = PlumeColors.current.fill }
         if shape.font >= 1 && shape.font <= 6 { attributes[.accessibilityTextHeadingLevel] = shape.font }
         var traits = font.fontDescriptor.symbolicTraits
         for mark in marks {
@@ -212,7 +244,7 @@ final class Styles {
                 font = UIFontMetrics(forTextStyle: .body).scaledFont(
                     for: .monospacedSystemFont(ofSize: font.pointSize * 0.9 / scale, weight: .regular),
                     compatibleWith: self.traits)
-                attributes[.backgroundColor] = UIColor.secondarySystemBackground
+                attributes[.backgroundColor] = PlumeColors.current.fill
             case "link":
                 attributes[.foregroundColor] = UIColor.link
                 attributes[.underlineStyle] = NSUnderlineStyle.single.rawValue

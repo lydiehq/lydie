@@ -64,13 +64,17 @@ export function createPush(options: {
     return made;
   }
 
+  // Said by the server once: it is not asked again before the next launch.
+  let hasNone = false;
   // A server without the endpoint answers "No such route"; one that has it, the person's devices.
   async function isSupported(): Promise<boolean | null> {
+    if (hasNone) return false;
     try {
       const answer = await api.get<{ devices?: unknown }>(DEVICES, { timeoutMs: TIMEOUT_MS });
       return Array.isArray(answer?.devices);
     } catch (error) {
-      return isApiError(error) && error.status === 404 ? false : null;
+      hasNone = isApiError(error) && error.status === 404;
+      return hasNone ? false : null;
     }
   }
 

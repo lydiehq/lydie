@@ -6,6 +6,8 @@ import { $ } from "bun";
 
 import { serveAccounts } from "../../packages/host/test/account-server.ts";
 import { serveHostSuite } from "../../packages/runtime/conformance/host/server.ts";
+import { differing } from "./pictures.ts";
+import { symbolsIn } from "./symbols.ts";
 
 const here = import.meta.dir;
 const root = join(here, "../..");
@@ -28,9 +30,11 @@ const HOST_CHECKS = [
   "comments",
   "saving",
   "kill",
+  "drawn",
+  "pictures",
 ];
 for (const flag of flags)
-  if (!["core", "host", ...HOST_CHECKS].includes(flag.slice(2)))
+  if (!["core", "host", "accept", ...HOST_CHECKS].includes(flag.slice(2)))
     throw new Error(`There is no ${flag}`);
 
 const recordings = readdirSync(RECORDINGS)
@@ -166,6 +170,25 @@ async function check(udid: string, args: string[], isQuiet = false): Promise<str
   return names;
 }
 
+// A server's log must tell this app from the others, and its floor for old versions reads `Lydie-Client`.
+function says(callers: Awaited<ReturnType<typeof serveAccounts>>["callers"]) {
+  const calls = callers.filter(({ path }) => /^\/(v1|auth|sync)\//.test(path));
+  const silent = calls.filter(
+    ({ path, agent, client }) =>
+      !/(^| )lydie-ios\/[\d.]+ \(\d+\)$/.test(agent ?? "") ||
+      (!path.startsWith("/sync/") && !/^mobile\/[\d.]+$/.test(client ?? "")),
+  );
+  const seen = new Set(calls.map(({ path }) => path.split("/").slice(0, 3).join("/")));
+  const isFine =
+    silent.length === 0 && ["/v1/sync", "/sync/stream"].every((path) => seen.has(path));
+  say(
+    isFine,
+    `${calls.length} requests say which app they are from`,
+    isFine ? "" : `${JSON.stringify(silent.slice(0, 3))} of ${[...seen].join(" ")}`,
+  );
+  writeFileSync(join(LOGS, "callers.json"), JSON.stringify(calls, null, 1));
+}
+
 // The app is left while somebody types, and ended a moment later: 15 times, each on a new folder.
 async function kill(udid: string) {
   const documents = join(await dataOf(udid), "Documents");
@@ -217,6 +240,31 @@ async function kill(udid: string) {
   );
 }
 
+// One picture of each of these, light and dark, against the ones in pictures/. `--accept` takes new ones.
+async function pictures(udid: string) {
+  const [taken, kept] = [join(LOGS, "pictures"), join(here, "pictures")];
+  rmSync(taken, { recursive: true, force: true });
+  mkdirSync(taken, { recursive: true });
+  mkdirSync(kept, { recursive: true });
+  await $`xcrun simctl status_bar ${udid} override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 --cellularBars 4`.quiet();
+  for (const what of ["home", "page", "pageTitle", "pageEnd", "collection"]) {
+    await $`xcrun simctl ui ${udid} appearance light`.quiet();
+    await check(udid, ["-pictures", what], true);
+    for (const mode of ["light", "dark"]) {
+      await $`xcrun simctl ui ${udid} appearance ${mode}`.quiet();
+      if (mode === "dark") await Bun.sleep(1500);
+      const name = `${what}-${mode}.png`;
+      await $`xcrun simctl io ${udid} screenshot ${join(taken, name)}`.quiet();
+      // A pixel for a point is enough to tell one icon from another.
+      await $`sips -Z 874 ${join(taken, name)}`.quiet();
+      if (flags.includes("--accept")) await $`cp ${join(taken, name)} ${join(kept, name)}`;
+      const other = await differing(join(taken, name), join(kept, name));
+      say(other === null, `picture ${name}`, other ?? "");
+    }
+  }
+  await $`xcrun simctl ui ${udid} appearance light`.quiet();
+}
+
 const since = Date.now();
 const seconds = (from: number) => `${Math.round((Date.now() - from) / 1000)} s`;
 mkdirSync(LOGS, { recursive: true });
@@ -245,8 +293,11 @@ try {
     } else if (["leaving", "comments", "saving"].includes(name)) {
       const accounts = await serveAccounts();
       await check(udid, [`-${name}`, accounts.address]);
+      if (name === "leaving") says(accounts.callers);
       await accounts.stop();
     } else if (name === "kill") await kill(udid);
+    else if (name === "pictures") await pictures(udid);
+    else if (name === "drawn") await check(udid, ["-drawn", symbolsIn(root).join(",")]);
     else await check(udid, [`-${name}`]);
   }
   if (wanted.length > 0) await replay(udid, ID);

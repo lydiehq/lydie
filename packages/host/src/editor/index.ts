@@ -24,5 +24,5 @@ export {
   threadAccess,
 } from "./threads.ts";
 export type { CommentDecoration, PageThreads, ThreadAccess } from "./threads.ts";
-export { SLASH_ITEMS, filterSlashItems, wikiLinkTo } from "./typeahead.ts";
-export type { SlashItem, Typeahead } from "./typeahead.ts";
+export { INSERT_ITEMS, wikiLinkTo } from "./typeahead.ts";
+export type { InsertItem, Typeahead } from "./typeahead.ts";

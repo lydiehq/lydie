@@ -78,6 +78,8 @@ test("a server that sends none is found out, and the person is never asked", asy
   await push.check();
   expect(push.state.get()).toBe("unsupported");
   await push.turnOn();
+  // Again as the app comes to the front.
+  await push.check();
   expect(questions()).toBe(0);
   expect(calls.map(({ method }) => method)).toEqual(["GET"]);
   const offline = setup("down").launch();

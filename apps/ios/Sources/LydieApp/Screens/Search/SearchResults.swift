@@ -40,7 +40,7 @@ struct SearchResults: View {
             switch effect {
             case .openPage(let open): shell.open(page: open.page, isNew: open.isNew)
             case .preparePage: break
-            case .toast(let toast): shell.say(toast.style, toast.message, detail: toast.detail)
+            case .toast(let toast): shell.say(toast.style, toast.message, detail: toast.detail, lasts: toast.durationMs, key: toast.key)
             case .haptic(let haptic): shell.feel(haptic.style)
             case .unknown: break
             }

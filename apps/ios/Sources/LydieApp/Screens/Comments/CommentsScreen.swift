@@ -25,7 +25,7 @@ struct CommentsScreen: View {
         } perform: { effect, dispatch in
             switch effect {
             case .deleted(let deleted): shell.say(.info, deleted.message, button: deleted.undo) { dispatch(.undoDelete(.init(comment: deleted.comment))) }
-            case .toast(let toast): shell.say(toast.style, toast.message, detail: toast.detail)
+            case .toast(let toast): shell.say(toast.style, toast.message, detail: toast.detail, lasts: toast.durationMs, key: toast.key)
             case .unknown: break
             }
         }

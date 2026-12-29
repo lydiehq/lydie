@@ -105,7 +105,8 @@ final class PlumeAttachment: NSTextAttachment {
         let wide = max(40, floor(width) - 2)
         switch content {
         case .pill(let text, _), .text(let text, _):
-            let label = PillView.measure(text, font: font)
+            let isMono = if case .text(_, mono: true) = content { true } else { false }
+            let label = PillView.measure(text, font: isMono ? mono : font, mono: isMono)
             return CGRect(x: 0, y: font.descender, width: min(label.width, wide), height: ceil(font.lineHeight))
         case .rule:
             return CGRect(x: 0, y: 0, width: wide, height: (20 * scale).rounded())
@@ -125,12 +126,13 @@ final class PlumeAttachment: NSTextAttachment {
         }
     }
 
+    private var mono: UIFont { .monospacedSystemFont(ofSize: font.pointSize * 0.9, weight: .regular) }
+
     func view() -> UIView {
         let view: UIView
         switch content {
         case .pill(let text, let tone): view = PillView(text: text, tone: tone, font: font, mono: false)
-        case .text(let text, let mono):
-            view = PillView(text: text, tone: "neutral", font: mono ? .monospacedSystemFont(ofSize: font.pointSize * 0.9, weight: .regular) : font, mono: mono)
+        case .text(let text, let isMono): view = PillView(text: text, tone: "neutral", font: isMono ? mono : font, mono: isMono)
         case .rule: view = RuleView()
         case .card(let label, let icon): view = CardView(label: label, icon: icon, scale: scale)
         case .table(let rows): view = TableView(rows: rows, scale: scale)
@@ -142,7 +144,7 @@ final class PlumeAttachment: NSTextAttachment {
             configuration.image = UIImage(systemName: "chevron.right")
             configuration.imagePadding = 6
             configuration.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0)
-            configuration.baseForegroundColor = .secondaryLabel
+            configuration.baseForegroundColor = PlumeColors.current.secondary
             button.configuration = configuration
             button.contentHorizontalAlignment = .leading
             button.accessibilityLabel = label
@@ -187,8 +189,8 @@ final class PlumeAttachment: NSTextAttachment {
 final class PillView: UIView {
     private let label = UILabel()
 
-    static func measure(_ text: String, font: UIFont) -> CGSize {
-        let size = (text as NSString).size(withAttributes: [.font: font.withSize(font.pointSize * 0.92)])
+    static func measure(_ text: String, font: UIFont, mono: Bool = false) -> CGSize {
+        let size = (text as NSString).size(withAttributes: [.font: mono ? font : font.withSize(font.pointSize * 0.92)])
         return CGSize(width: ceil(size.width) + 14, height: ceil(size.height))
     }
 
@@ -201,9 +203,9 @@ final class PillView: UIView {
         switch tone {
         case "link": label.textColor = .link
         case "missing": label.textColor = .systemRed
-        default: label.textColor = .secondaryLabel
+        default: label.textColor = PlumeColors.current.secondary
         }
-        backgroundColor = mono ? .clear : .secondarySystemFill
+        backgroundColor = mono ? .clear : PlumeColors.current.fill
         addSubview(label)
     }
 
@@ -221,7 +223,7 @@ final class RuleView: UIView {
 
     init() {
         super.init(frame: .zero)
-        line.backgroundColor = .separator
+        line.backgroundColor = PlumeColors.current.line
         addSubview(line)
     }
 
@@ -243,16 +245,16 @@ final class CardView: UIView {
     init(label text: String, icon name: String, scale: CGFloat) {
         self.scale = scale
         super.init(frame: .zero)
-        backgroundColor = .secondarySystemBackground
+        backgroundColor = PlumeColors.current.card
         layer.cornerRadius = 10
         layer.borderWidth = 1 / UIScreen.main.scale
-        layer.borderColor = UIColor.separator.cgColor
+        layer.borderColor = PlumeColors.current.line.cgColor
         icon.image = UIImage(systemName: name)
-        icon.tintColor = .secondaryLabel
+        icon.tintColor = PlumeColors.current.secondary
         icon.contentMode = .scaleAspectFit
         label.text = text
         label.font = Self.font(scale)
-        label.textColor = .label
+        label.textColor = PlumeColors.current.text
         label.lineBreakMode = .byTruncatingTail
         addSubview(icon)
         addSubview(label)
@@ -269,7 +271,7 @@ final class CardView: UIView {
 
     override func traitCollectionDidChange(_ previous: UITraitCollection?) {
         super.traitCollectionDidChange(previous)
-        layer.borderColor = UIColor.separator.resolvedColor(with: traitCollection).cgColor
+        layer.borderColor = PlumeColors.current.line.resolvedColor(with: traitCollection).cgColor
     }
 }
 
@@ -356,7 +358,7 @@ final class TableView: UIView {
         for (index, row) in rows.enumerated() {
             let height = heights[index]
             if index == 0 {
-                UIColor.tertiarySystemFill.setFill()
+                PlumeColors.current.header.setFill()
                 UIBezierPath(rect: CGRect(x: 0, y: 0, width: bounds.width, height: height + 0.5)).fill()
             }
             let font = Self.font(scale, header: index == 0)
@@ -364,19 +366,19 @@ final class TableView: UIView {
                 (text as NSString).draw(
                     with: CGRect(x: CGFloat(column) * width + padding + 0.5, y: y + padding, width: width - 2 * padding, height: height - 2 * padding),
                     options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine],
-                    attributes: [.font: font, .foregroundColor: UIColor.label], context: nil)
+                    attributes: [.font: font, .foregroundColor: PlumeColors.current.text], context: nil)
             }
             y += height
             if index < rows.count - 1 {
-                UIColor.separator.setFill()
+                PlumeColors.current.line.setFill()
                 UIRectFill(CGRect(x: 0, y: y, width: bounds.width, height: 1 / UIScreen.main.scale))
             }
         }
-        UIColor.separator.setFill()
+        PlumeColors.current.line.setFill()
         for column in 1..<max(columns, 1) {
             UIRectFill(CGRect(x: CGFloat(column) * width, y: 0, width: 1 / UIScreen.main.scale, height: bounds.height))
         }
-        UIColor.separator.setStroke()
+        PlumeColors.current.line.setStroke()
         frame.lineWidth = 1
         frame.stroke()
     }
@@ -399,11 +401,11 @@ final class ImageObjectView: UIView {
         layer.cornerRadius = 8
         image.contentMode = .scaleAspectFit
         placeholder.text = alt.isEmpty ? "Image" : alt
-        placeholder.textColor = .secondaryLabel
+        placeholder.textColor = PlumeColors.current.secondary
         placeholder.font = .preferredFont(forTextStyle: .footnote)
         placeholder.textAlignment = .center
         placeholder.numberOfLines = 2
-        symbol.tintColor = .tertiaryLabel
+        symbol.tintColor = PlumeColors.current.tertiary
         symbol.contentMode = .scaleAspectFit
         for view in [image, symbol, placeholder] { addSubview(view) }
         attachment.changed = { [weak self, weak attachment] in
@@ -429,7 +431,7 @@ final class ImageObjectView: UIView {
         placeholder.isHidden = false
         symbol.isHidden = false
         symbol.image = UIImage(systemName: failed ? "photo.badge.exclamationmark" : "photo")
-        backgroundColor = .secondarySystemBackground
+        backgroundColor = PlumeColors.current.fill
     }
 
     override func layoutSubviews() {
@@ -583,10 +585,10 @@ final class CellEditor: UIViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = .systemBackground
+        view.backgroundColor = PlumeColors.current.sheet
         text.font = .preferredFont(forTextStyle: .body)
         text.adjustsFontForContentSizeCategory = true
-        text.backgroundColor = .secondarySystemBackground
+        text.backgroundColor = PlumeColors.current.fill
         text.layer.cornerRadius = 10
         text.textContainerInset = UIEdgeInsets(top: 10, left: 8, bottom: 10, right: 8)
         if url {

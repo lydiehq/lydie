@@ -62,7 +62,7 @@ struct PropertyLineRow: View {
         case .type: PropertyField(line: line, shown: words) { actions.write(line.id, $0) }
         case .open:
             Button { actions.press(line.id) } label: { shown.frame(maxWidth: .infinity, minHeight: 44, alignment: .leading) }
-                .buttonStyle(PressStyle()).accessibilityElement(children: .ignore)
+                .buttonStyle(PressStyle(radius: WebTheme.Radius.lg)).accessibilityElement(children: .ignore)
                 .accessibilityLabel("\(line.name): \(words.isEmpty ? "Empty" : words)").accessibilityAddTraits(.isButton).accessibilityIdentifier("property:\(line.id)")
         case .none, .unknown:
             shown.accessibilityElement(children: .ignore).accessibilityLabel("\(line.name): \(words.isEmpty ? "Empty" : words)").accessibilityIdentifier("property:\(line.id)")
@@ -139,7 +139,7 @@ struct PagePropertiesSheet: View {
             switch effect {
             case .editProperty(let edit): shell.present(.editProperty(page: edit.page, property: edit.property))
             case .openAddress(let open): shell.open(address: open.address, failed: open.failed)
-            case .toast(let toast): shell.say(toast.style, toast.message, detail: toast.detail)
+            case .toast(let toast): shell.say(toast.style, toast.message, detail: toast.detail, lasts: toast.durationMs, key: toast.key)
             case .unknown: break
             }
         }

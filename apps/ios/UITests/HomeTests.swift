@@ -18,6 +18,8 @@ final class HomeTests: XCTestCase {
     func testReadOnly() throws { try play("home-read-only", HomeReading()) }
     func testSections() throws { try play("home-sections", HomeReading()) }
     func testStatus() throws { try play("home-status", HomeReading()) }
+    func testUndo() throws { try play("home-undo", HomeReading()) }
+    func testUndoRefused() throws { try play("home-undo-refused", HomeReading()) }
 }
 
 @MainActor
@@ -34,6 +36,7 @@ private struct HomeReading: Reading {
             guard let of = state.sections.first(where: { $0.id == section }), of.canAdd, let title = of.title else { return nil }
             return hand.tap(app.buttons["New page in \(title)"]) ? [] : nil
         case .dropPage(let drop): return drag(drop, state, hand) ? [] : nil
+        case .undoStep: return hand.app.buttons["Undo"].exists && hand.tap(hand.app.buttons["Undo"]) ? [] : nil
         case .answer(let answer):
             let button = app.alerts.buttons.element(boundBy: answer.yes ? 1 : 0)
             guard button.waitForExistence(timeout: 3) else { return nil }

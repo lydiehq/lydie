@@ -35,6 +35,12 @@ final class Network: NSObject, URLSessionDataDelegate, URLSessionWebSocketDelega
         return run()
     }
 
+    // After what a library says of itself, so that a server's log tells this app from the others.
+    static let agent: String = {
+        func value(_ key: String) -> String { Bundle.main.object(forInfoDictionaryKey: key) as? String ?? "0" }
+        return "lydie-ios/\(value("CFBundleShortVersionString")) (\(value("CFBundleVersion")))"
+    }()
+
     func fetch(_ id: Int, _ method: String, _ url: String, _ headers: [String], _ body: Data?, follows: Bool) {
         guard let url = URL(string: url) else { return answer(.fail(id, "Not an address: \(url)")) }
         var request = URLRequest(url: url)
@@ -43,6 +49,7 @@ final class Network: NSObject, URLSessionDataDelegate, URLSessionWebSocketDelega
         for at in stride(from: 0, to: headers.count - 1, by: 2) {
             request.setValue(headers[at + 1], forHTTPHeaderField: headers[at])
         }
+        request.setValue([request.value(forHTTPHeaderField: "User-Agent"), Self.agent].compactMap(\.self).joined(separator: " "), forHTTPHeaderField: "User-Agent")
         let task = session.dataTask(with: request)
         task.taskDescription = "\(id)"
         locked {

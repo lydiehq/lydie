@@ -30,10 +30,10 @@ struct MoveCardScreen: View {
             }
             .plainList()
             .navigationTitle("Move to").navigationBarTitleDisplayMode(.inline)
-        } perform: { effect, _ in
+        } perform: { effect, dispatch in
             switch effect {
             case .close: close()
-            case .toast(let toast): shell.say(toast.style, toast.message, detail: toast.detail)
+            case .toast(let toast): shell.say(toast.style, toast.message, detail: toast.detail, button: toast.undo?.label, lasts: toast.durationMs, key: toast.key) { if let undo = toast.undo { dispatch(.undoStep(.init(step: undo.step))) } }
             case .unknown: break
             }
         }

@@ -28,7 +28,7 @@ struct WorkspacesScreen: View {
                 shell.ask(ask.message, detail: ask.detail, confirm: ask.confirm, isDestructive: ask.destructive) {
                     dispatch(.answer(.init(ask: ask.ask, yes: $0)))
                 }
-            case .toast(let toast): shell.say(toast.style, toast.message, detail: toast.detail)
+            case .toast(let toast): shell.say(toast.style, toast.message, detail: toast.detail, lasts: toast.durationMs, key: toast.key)
             case .unknown: break
             }
         }
@@ -78,15 +78,14 @@ private struct WorkspacesList: View {
                     }
                 }
                 account
-                Section {
-                    Button { dispatch(.openCaptures) } label: {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Sharing and widgets").foregroundStyle(Ink.text)
-                            Text("What other apps send to Lydie, and what its widgets show").font(.subheadline).foregroundStyle(Ink.secondary)
-                        }
+                if !state.diagnostics.isEmpty {
+                    Section {
+                        NavigationLink("Diagnostics") { Diagnostics(lines: state.diagnostics) }.accessibilityIdentifier("diagnostics")
                     }
-                    .accessibilityIdentifier("captures")
                 }
+                Section {
+                    if let waiting = state.waiting { Button(waiting) { dispatch(.openCaptures) }.accessibilityIdentifier("captures") }
+                } footer: { Text(state.sharing).foregroundStyle(Ink.secondary).accessibilityIdentifier("sharing") }
             }
             .listRowBackground(Ink.pressed)
         }
@@ -163,4 +162,30 @@ private struct ShareSheet: UIViewControllerRepresentable {
     let text: String
     func makeUIViewController(context _: Context) -> UIActivityViewController { UIActivityViewController(activityItems: [text], applicationActivities: nil) }
     func updateUIViewController(_: UIActivityViewController, context _: Context) {}
+}
+
+// What a person can send to someone who helps when sync does not work.
+private struct Diagnostics: View {
+    let lines: [String]
+    @Environment(Shell.self) private var shell
+
+    private var all: String {
+        let info = Bundle.main.infoDictionary ?? [:]
+        let app = "Lydie \(info["CFBundleShortVersionString"] ?? "") (\(info["CFBundleVersion"] ?? "")), iOS \(UIDevice.current.systemVersion)"
+        return ([app] + lines).joined(separator: "\n")
+    }
+
+    var body: some View {
+        List {
+            Section {
+                ForEach(Array(lines.enumerated()), id: \.offset) { at, line in
+                    Text(line).font(.footnote.monospaced()).foregroundStyle(Ink.text).accessibilityIdentifier("diagnostic:\(at)")
+                }
+            } footer: { Text("What went wrong with sync, the newest first. It says nothing of what your pages contain.").foregroundStyle(Ink.secondary) }
+                .listRowBackground(Ink.pressed)
+        }
+        .listStyle(.insetGrouped).scrollContentBackground(.hidden).background(Ink.surface)
+        .navigationTitle("Diagnostics").navigationBarTitleDisplayMode(.inline)
+        .toolbar { ToolbarItem(placement: .primaryAction) { Button("Copy") { shell.copy(all, copied: "Copied") }.accessibilityIdentifier("copy diagnostics") } }
+    }
 }

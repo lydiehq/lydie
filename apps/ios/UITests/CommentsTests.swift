@@ -7,6 +7,7 @@ final class CommentsTests: XCTestCase {
     func testResolved() throws { try play("comments-resolved", CommentsReading()) }
     func testThreads() throws { try play("comments-threads", CommentsReading()) }
     func testYours() throws { try play("comments-yours", CommentsReading()) }
+    func testUndoRefused() throws { try play("comments-undo-refused", CommentsReading()) }
 }
 
 @MainActor

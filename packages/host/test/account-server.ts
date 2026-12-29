@@ -32,10 +32,17 @@ export async function serveAccounts() {
   collab.stored.get = (page) => kept(page) ?? body;
 
   const images: string[] = [];
+  // What each request says of the app it is from.
+  const callers: { path: string; agent: string | null; client: string | null }[] = [];
   const server = Bun.serve({
     port: 0,
     async fetch(request) {
       const { pathname, origin } = new URL(request.url);
+      callers.push({
+        path: pathname,
+        agent: request.headers.get("user-agent"),
+        client: request.headers.get("lydie-client"),
+      });
       if (pathname.startsWith("/images/")) {
         images.push(pathname);
         return new Response(PIXEL, {
@@ -73,6 +80,9 @@ export async function serveAccounts() {
           token: email,
           expiresAt,
         });
+      // The stream it leads to is not here.
+      if (pathname === "/v1/sync/token")
+        return Response.json({ endpoint: origin, token: email, expiresAt });
       if (pathname === `/v1/attachments/${IMAGE_ID}/download-url`)
         return Response.json({ url: `${origin}/images/${userOf(email).id}.png`, expiresAt });
       if (pathname === "/v1/sync/upload") {
@@ -90,6 +100,7 @@ export async function serveAccounts() {
     address: `http://localhost:${server.port}`,
     // The images that were asked for.
     images,
+    callers,
     async stop() {
       await server.stop(true);
       await collab.stop();

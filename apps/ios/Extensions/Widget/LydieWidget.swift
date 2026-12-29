@@ -8,11 +8,10 @@ struct Snapshot: Decodable {
         var title: String
     }
 
-    var titles: Bool
     var hosted: Bool
     var pages: [Page]
 
-    static let none = Snapshot(titles: true, hosted: false, pages: [])
+    static let none = Snapshot(hosted: false, pages: [])
 
     // co.lydie.app.widget belongs to co.lydie.app, the development build to its own.
     private static let app = (Bundle.main.bundleIdentifier ?? "").split(separator: ".").dropLast().joined(separator: ".")
@@ -41,7 +40,7 @@ struct Entry: TimelineEntry {
 // The app reloads the widgets when the pages change.
 struct Provider: TimelineProvider {
     func placeholder(in context: Context) -> Entry {
-        Entry(snapshot: Snapshot(titles: true, hosted: false, pages: ["Groceries", "Ideas", "Trip to Lisbon"].map {
+        Entry(snapshot: Snapshot(hosted: false, pages: ["Groceries", "Ideas", "Trip to Lisbon"].map {
             Snapshot.Page(id: $0, title: $0)
         }))
     }
@@ -115,7 +114,7 @@ struct RecentPagesView: View {
 
     @ViewBuilder private var content: some View {
         if pages.isEmpty {
-            Text(snapshot.titles ? "Pages you open in Lydie show here." : "Page titles are turned off in Lydie.")
+            Text("Pages you open in Lydie show here.")
                 .font(.subheadline).foregroundStyle(.secondary)
         } else if family == .systemSmall {
             title(pages.first!).font(.headline).lineLimit(4)

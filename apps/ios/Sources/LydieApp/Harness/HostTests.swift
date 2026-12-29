@@ -94,6 +94,21 @@ enum HostTests {
         var checks: [(name: String, detail: String?)] = []
         func check(_ name: String, _ ok: Bool, _ detail: String) { checks.append((name, ok ? nil : detail)) }
         func wait(_ seconds: Double = 6, _ until: () -> Bool) async { for _ in 0..<Int(seconds * 50) where !until() { try? await Task.sleep(for: .milliseconds(20)) } }
+        // A phone keeps the App Group under /private/var, which a path to something that exists is said without.
+        do {
+            let place = URL(filePath: "/private/var/tmp/lydie-\(UUID().uuidString)")
+            defer { try? FileManager.default.removeItem(at: place) }
+            let core = Core(script: Scripts.bench, folders: try Folders.inside(place), secrets: MemorySecrets())
+            for (name, root) in [("the App Group", "Shared"), ("Documents", "Documents")] {
+                let answer = try await core.call("touch", ["root": place.path() + "/" + root], as: Bool.self)
+                check("a new file, a move and a removal in \(name), said as a phone says it", answer, "it is not gone")
+            }
+            let out = (try? await core.call("touch", ["root": "/private/var/tmp"], as: Bool.self)) != nil
+            check("and nothing beside them", !out, "it was written")
+            let other = (try? await core.call("touch", ["root": place.path() + "/Shared/../../out"], as: Bool.self)) != nil
+            check("nor by a way around", !other, "it was written")
+            await core.stop()
+        } catch { check("files in the App Group", false, "\(error)") }
         check("the App Group's folder is there", Folders.app.shared != nil, "no container")
         let root = URL.temporaryDirectory.appending(path: "wiring-\(UUID().uuidString)")
         do {

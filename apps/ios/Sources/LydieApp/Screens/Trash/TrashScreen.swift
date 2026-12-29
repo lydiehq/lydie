@@ -20,7 +20,7 @@ struct TrashScreen: View {
                 shell.ask(ask.message, detail: ask.detail, confirm: ask.confirm, isDestructive: ask.destructive) {
                     dispatch(.answer(.init(ask: ask.ask, yes: $0)))
                 }
-            case .toast(let toast): shell.say(toast.style, toast.message, detail: toast.detail)
+            case .toast(let toast): shell.say(toast.style, toast.message, detail: toast.detail, lasts: toast.durationMs, key: toast.key)
             // The app stays in the trash, where more can be brought back.
             case .openPage, .unknown: break
             }

@@ -8,7 +8,7 @@ enum Captures: Contract {
     static let name = "captures"
 }
 
-// What other apps shared that is not saved yet, and what the widgets show.
+// What other apps shared that is not saved yet.
 struct CapturesScreen: View {
     @Environment(Shell.self) private var shell
 
@@ -45,12 +45,6 @@ struct CapturesScreen: View {
                     if let message = state.message {
                         Section { Text(message).font(.subheadline).foregroundStyle(Ink.secondary).accessibilityIdentifier("message") }
                     }
-                    if let widgets = state.widgets {
-                        Section {
-                            Toggle(widgets.label, isOn: Binding(get: { widgets.on }, set: { dispatch(.setWidgetTitles(.init(on: $0))) }))
-                                .tint(Ink.success).disabled(!widgets.enabled).accessibilityIdentifier("widgets")
-                        } footer: { Text(widgets.note).foregroundStyle(Ink.secondary).accessibilityIdentifier("note") }
-                    }
                 }
                 .listRowBackground(Ink.pressed)
             }
@@ -62,10 +56,10 @@ struct CapturesScreen: View {
                 shell.ask(ask.message, detail: ask.detail, confirm: ask.confirm, isDestructive: ask.destructive) {
                     dispatch(.answer(.init(ask: ask.ask, yes: $0)))
                 }
-            case .toast(let toast): shell.say(toast.style, toast.message, detail: toast.detail)
+            case .toast(let toast): shell.say(toast.style, toast.message, detail: toast.detail, lasts: toast.durationMs, key: toast.key)
             case .unknown: break
             }
         }
-        .navigationTitle("Sharing and widgets").navigationBarTitleDisplayMode(.inline)
+        .navigationTitle("Shared to Lydie").navigationBarTitleDisplayMode(.inline)
     }
 }

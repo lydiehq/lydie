@@ -17,6 +17,42 @@ import { here as theApp, openedCore, phoneCalls } from "./phone/calls.ts";
 import { files } from "./phone/native.ts";
 import { openStore } from "./store.ts";
 
+// A page with each kind of text there is.
+const PICTURED = `Great way to explore the sights and culture of the country, from the bustling streets of **Paris** to the *stunning* countryside of Provence, with \`inline code\` and a ==highlighted== word in it.
+
+A second paragraph, which has a [link](https://lydie.co) and goes on for more than one line of the phone.
+
+## Before we leave
+
+- Book the hotel near the station, since the first train goes at six in the morning
+- Passports
+  - And the copies of them
+- [ ] Ask about the garden
+- [x] Rent a car
+
+> The world is a book, and those who do not travel read only one page of it.
+
+| Day | Activity |
+| --- | --- |
+| 1 | Arrive in Paris and explore the city |
+| 2 | Montmartre |
+
+### Notes
+
+> [!note] Good to know
+> Shops close early on Sundays, and many of the museums are closed on Mondays.
+
+1. First
+2. Second
+
+\`\`\`js
+const days = 12;
+console.log(days / 2);
+\`\`\`
+
+The last line.
+`;
+
 // Home's first level, as `LEVEL_FIRST` of the phone's page tree.
 const HOME = 30;
 
@@ -216,7 +252,7 @@ addCalls({
   // A page with a text, in a collection with a property to write in.
   async pageToType() {
     const { runtime, workspaceId } = openedCore();
-    const { database } = await runtime.execute("database.create", {
+    const { database, views } = await runtime.execute("database.create", {
       workspaceId,
     });
     const property = await runtime.execute("database.addProperty", {
@@ -282,6 +318,80 @@ addCalls({
       markdown: `${shown.join("\n\n")}\n`,
     });
     return id;
+  },
+  // As the queue of shared things does with a file.
+  async touch({ root }: { root: string }) {
+    const [there, moved] = [`${root}/capture/queue/new.json`, `${root}/capture/queue/.gone`];
+    await files.write(there, new TextEncoder().encode("{}"));
+    await files.excludeFromBackup([there]);
+    await files.move(there, moved);
+    const has = await files.exists(moved);
+    await files.remove(moved);
+    return has && !(await files.exists(moved));
+  },
+  // What the pictures are of (Harness/Pictures.swift): nothing in it depends on the day or the machine.
+  async pictured({ view = "table" }: { view?: string } = {}) {
+    const { store, runtime, workspaceId } = openedCore();
+    const found = await store.query(queries.children(workspaceId, null));
+    for (const { id } of found) await runtime.execute("doc.delete", { id });
+    const create = (title: string, icon: string | null, markdown = "", parentId?: string) =>
+      runtime.execute("doc.create", {
+        workspaceId,
+        title,
+        markdown,
+        ...(icon ? { properties: { icon } } : {}),
+        ...(parentId ? { parentId } : {}),
+      });
+    const { database, views } = await runtime.execute("database.create", {
+      workspaceId,
+      title: "Books",
+    });
+    for (const property of [
+      {
+        name: "Status",
+        type: "select",
+        config: {
+          options: [
+            { name: "To read", color: "gray" },
+            { name: "Done", color: "green" },
+          ],
+        },
+      },
+      { name: "Pages", type: "number" },
+    ])
+      await runtime.execute("database.addProperty", {
+        databaseId: database.id,
+        ...property,
+      } as never);
+    if (view === "board")
+      await runtime.execute("database.updateView", { id: views[0]!.id, type: "board" } as never);
+    await runtime.execute("doc.setProperties", {
+      id: database.id,
+      set: { icon: "mingcute:book-2:blue" },
+    } as never);
+    const books: [string, string, number][] = [
+      ["The Design of Everyday Things", "Done", 368],
+      ["Thinking in Systems", "To read", 240],
+      ["A Pattern Language", "Done", 1171],
+    ];
+    await runtime.execute("database.writeRows", {
+      databaseId: database.id,
+      rows: books.map(([title, status, pages]) => ({
+        title,
+        values: { Status: status, Pages: pages },
+      })),
+    } as never);
+    const { id: page } = await create("Trip to France", "doodle:star:orange", PICTURED);
+    await create("Packing", "mingcute:suitcase:brown", "Socks\n");
+    const { id: home } = await create("House", "🏡");
+    const { id: long } = await create(
+      "Open source Mac apps and their GitHub growth: playbook",
+      null,
+      PICTURED,
+      home,
+    );
+    await create("Paint", null, "", home);
+    return { page, long, collection: database.id };
   },
   // The page the editor's tests write on, made once in each folder.
   async onePage() {

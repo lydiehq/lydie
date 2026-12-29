@@ -3,6 +3,8 @@ import XCTest
 @MainActor
 final class MoveCardTests: XCTestCase {
     func testMove() throws { try play("moveCard-move", MoveCardReading()) }
+    func testUndo() throws { try play("moveCard-undo", MoveCardReading()) }
+    func testUndoRefused() throws { try play("moveCard-undo-refused", MoveCardReading()) }
 }
 
 @MainActor
@@ -13,6 +15,7 @@ private struct MoveCardReading: Reading {
     func perform(_ action: MoveCardAction, _: MoveCardState, _ hand: Hand) -> [String]? {
         switch action {
         case .pickGroup(let pick): return hand.tap(hand.find("group:\(pick.group)")) ? [] : nil
+        case .undoStep: return hand.app.buttons["Undo"].exists && hand.tap(hand.app.buttons["Undo"]) ? [] : nil
         case .unknown: return nil
         }
     }

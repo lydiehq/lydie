@@ -30,7 +30,7 @@ struct PageHeadView: View {
                                 }
                                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                             }
-                            .buttonStyle(PressStyle()).accessibilityIdentifier("more properties")
+                            .buttonStyle(PressStyle(radius: WebTheme.Radius.lg)).accessibilityIdentifier("more properties")
                         }
                     }
                 }
@@ -56,7 +56,7 @@ private struct PageTitleField: View {
     var body: some View {
         TextField(state.placeholder, text: Binding(get: { text }, set: type), axis: .vertical)
             .font(.system(size: titleSize, weight: .bold)).foregroundStyle(Ink.text).submitLabel(.next).focused($isFocused)
-            .accessibilityLabel("Title").accessibilityIdentifier("title")
+            .accessibilityLabel("Title").accessibilityIdentifier("title").stillText()
             .onAppear {
                 text = state.titleText
                 if isNew { isFocused = true }

@@ -12,6 +12,7 @@ import {
   createPassages,
   createPush,
   createSecrets,
+  createSyncLog,
   createVisits,
   forgetEarlierInstall,
   leaveForeground,
@@ -180,6 +181,14 @@ export function createApp(setup: Setup) {
       newId: () => crypto.randomUUID(),
     });
   const passages = createPassages();
+  const logPath = `${folders.library}/sync-log.json`;
+  const syncLog = createSyncLog({
+    async read() {
+      const data = await files.read(logPath);
+      return data && new TextDecoder().decode(data);
+    },
+    write: (json) => files.write(logPath, new TextEncoder().encode(json)),
+  });
 
   async function openHosted(workspaceId: string): Promise<Core> {
     if (!cloud) throw new Error("This build has no hosted workspaces");
@@ -204,6 +213,7 @@ export function createApp(setup: Setup) {
         show: "workspaces",
       }),
     );
+    const offLog = syncLog.follow(hosted);
     push?.check().catch((error: unknown) => console.warn("Notifications", error));
     // The pages on the phone show without waiting for the network.
     hosted.start().catch((error: unknown) => console.warn("Sync did not start", error));
@@ -213,6 +223,7 @@ export function createApp(setup: Setup) {
         offReopen();
         offKept();
         offRefusal();
+        offLog();
         return core.close();
       },
     };
@@ -286,6 +297,7 @@ export function createApp(setup: Setup) {
     openWorkspace,
     passages,
     captures,
+    syncLog,
     shown,
     push,
     // What a notification that was tapped carries.

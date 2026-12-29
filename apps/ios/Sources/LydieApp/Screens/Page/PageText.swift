@@ -77,6 +77,8 @@ final class PageText {
     @ObservationIgnored var addPhoto: ((Photos.Source) -> Void)?
     @ObservationIgnored var pasteImages: (([URL]) -> Void)?
     // The sheet of comments, with this thread, or for a new one about what is selected.
+    // Nil where no page can be made inside this one.
+    var newPageInside: (() -> Void)?
     @ObservationIgnored var openComments: ((_ thread: String?) -> Void)?
     @ObservationIgnored let core: Core
     @ObservationIgnored let number: Int
@@ -176,6 +178,8 @@ final class PageText {
             openLink?(type, value)
         }
         editor.onRequest = { [weak editor] name, payload in if name == "editLink" { editor?.openLinkEditor(href: payload["href"]?.string) } }
+        // "/" is only a slash: the bar over the keyboard has what a menu would offer.
+        editor.typeaheadTriggers = ["[["]
         editor.onTypeahead = { [weak self] in self?.typing($0) }
         editor.onFind = { [weak self] in self?.find.told($0) }
         editor.onFindAsked = { [weak self] in self?.find.show() }
@@ -236,6 +240,7 @@ final class PageText {
     // MARK: What the tools do
 
     func focus() { editor.focus() }
+    func scrollToTop() { editor.textView.setContentOffset(CGPoint(x: 0, y: -editor.textView.adjustedContentInset.top), animated: true) }
     func run(_ command: String, _ args: JSONValue? = nil) {
         switch command {
         case "blur": editor.blur()
@@ -247,6 +252,9 @@ final class PageText {
             }
         }
     }
+    func insert(_ words: String) { editor.insert(words) }
+    // Links are found by typing only in the text around tables.
+    var takesLinks: Bool { !editor.isInCell }
     func retry() { send("retryText") }
     func words() async -> String { (try? await core.call("textWords", ["text": number], as: String.self)) ?? "" }
 
@@ -443,7 +451,23 @@ enum Engines {
         let url = Bundle.main.url(forResource: isHosted ? "editor-hosted" : "editor-local", withExtension: "js")!
         return Engine(script: (try? String(contentsOf: url, encoding: .utf8)) ?? "", name: isHosted ? "PlumeHosted" : "Plume")
     }
+    // The theme's own greys behind and beside the text.
+    private static let colors: Void = {
+        var colors = PlumeColors()
+        colors.text = UIColor(Ink.text)
+        colors.secondary = UIColor(Ink.secondary)
+        colors.tertiary = UIColor(Ink.tertiary)
+        colors.line = UIColor(Ink.border)
+        colors.bar = UIColor(WebTheme.Colors.gray300)
+        colors.fill = UIColor(Ink.pressed)
+        colors.header = UIColor(Ink.sunken)
+        colors.card = UIColor(Ink.elevated)
+        colors.sheet = UIColor(Ink.surface)
+        colors.checked = UIColor(Ink.text)
+        PlumeColors.current = colors
+    }()
     static func take(isHosted: Bool) -> Engine {
+        _ = colors
         defer { prepare(isHosted: isHosted) }
         return spare.removeValue(forKey: isHosted) ?? make(isHosted)
     }

@@ -20,7 +20,14 @@ struct RowStyle: ButtonStyle {
     }
 }
 
+private struct Prose: ViewModifier {
+    @ScaledMetric(relativeTo: .body) private var spacing = 4
+    func body(content: Content) -> some View { content.lineSpacing(spacing) }
+}
+
 extension View {
+    // Words to read, not a label: lines about 1.4 of the text's size apart, where the system has 1.2.
+    func prose() -> some View { modifier(Prose()) }
     // In a List, on the page's own ground and as wide as the rows' shape wants.
     func listed() -> some View {
         listRowInsets(EdgeInsets(top: 1, leading: Row.inset, bottom: 1, trailing: Row.inset))

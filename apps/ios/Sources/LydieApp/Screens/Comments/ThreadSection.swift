@@ -82,7 +82,7 @@ private struct MessageFace: View {
                 Text(by).font(.subheadline.weight(.semibold)).foregroundStyle(Ink.text).lineLimit(1)
                 Text(when).font(.footnote).foregroundStyle(Ink.secondary).layoutPriority(1)
             }
-            Text(text).font(.body).foregroundStyle(Ink.text).lineLimit(lines).multilineTextAlignment(.leading)
+            Text(text).font(.body).foregroundStyle(Ink.text).prose().lineLimit(lines).multilineTextAlignment(.leading)
         }
     }
 }

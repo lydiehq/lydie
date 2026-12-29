@@ -131,7 +131,10 @@ final class Hand {
         guard element.exists else { return false }
         let (frame, screen) = (element.frame, app.frame)
         let keyboard = app.keyboards.firstMatch
-        let bottom = keyboard.exists ? keyboard.frame.minY : screen.maxY - 40
+        // The search field floats over the end of a list, and its glass takes touches beside it.
+        let search = app.searchFields.firstMatch
+        let floats = search.exists && search.frame.minY > screen.midY
+        let bottom = keyboard.exists ? keyboard.frame.minY : floats ? search.frame.minY - 44 : screen.maxY - 40
         return !frame.isEmpty && frame.midX > left(of: element) && frame.midX < screen.maxX - 12 && frame.midY > 70 && frame.midY < bottom
     }
     func left(of element: XCUIElement) -> CGFloat {

@@ -103,6 +103,8 @@ export type {
 } from "./capture-queue.ts";
 export { CaptureHeld, saveHosted, saveLocal } from "./capture-save.ts";
 export type { CaptureFiles, LoadedFile } from "./capture-save.ts";
+export { createSyncLog } from "./sync-log.ts";
+export type { SyncLog } from "./sync-log.ts";
 export { WIDGET_PAGES, shareDestinations, widgetPages } from "./capture-widget.ts";
 export type { ShareDestinations, WidgetSnapshot } from "./capture-widget.ts";
 export { createQueueFiles } from "./capture-files.ts";

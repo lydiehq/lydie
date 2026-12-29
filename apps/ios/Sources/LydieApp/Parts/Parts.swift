@@ -3,15 +3,22 @@ import SwiftUI
 
 // A button that looks pressed, and says when a finger comes down on it (`pressPage`).
 struct PressStyle: ButtonStyle {
-    var ground = Color.clear
+    // Of what is pressed: a card's own corners.
+    var radius: CGFloat = 0
     var onPress: () -> Void = {}
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .background(configuration.isPressed ? Ink.pressed : .clear)
-            .background(ground)
-            .contentShape(.rect)
+            .pressed(configuration.isPressed, radius: radius)
             .onChange(of: configuration.isPressed) { _, isPressed in if isPressed { onPress() } }
+    }
+}
+
+extension View {
+    // Over it: a card has a ground of its own, which would hide what is behind.
+    func pressed(_ isPressed: Bool, radius: CGFloat) -> some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        return overlay { if isPressed { shape.fill(Ink.pressed).allowsHitTesting(false) } }.contentShape(shape)
     }
 }
 
@@ -145,7 +152,7 @@ struct Message: View {
 
     var body: some View {
         if let text {
-            Text(text).font(.subheadline).foregroundStyle(Ink.secondary).multilineTextAlignment(.center)
+            Text(text).font(.subheadline).foregroundStyle(Ink.secondary).multilineTextAlignment(.center).prose()
                 .frame(maxWidth: .infinity).padding(.horizontal, 20).padding(.top, 40).accessibilityIdentifier("message")
         }
     }

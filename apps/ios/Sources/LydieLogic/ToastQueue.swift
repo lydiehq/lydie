@@ -13,12 +13,18 @@ public struct ToastInput<Action> {
     // What its button is called, and what that does.
     public var button: String?
     public var action: Action?
-    public init(message: String, detail: String? = nil, kind: ToastKind = .info, button: String? = nil, action: Action? = nil) {
+    // How long it shows without a screen reader; nil: as its kind does.
+    public var lasts: Double?
+    // One that shows and has the same key is replaced in its place.
+    public var key: String?
+    public init(message: String, detail: String? = nil, kind: ToastKind = .info, button: String? = nil, action: Action? = nil, lasts: Double? = nil, key: String? = nil) {
         self.message = message
         self.detail = detail
         self.kind = kind
         self.button = button
         self.action = action
+        self.lasts = lasts
+        self.key = key
     }
 }
 
@@ -144,7 +150,7 @@ public struct ToastQueue<Action> {
     private mutating func restart(_ now: Double) {
         runsFrom = nil
         guard let said = shown?.said else { return }
-        left = toastShowsFor(kind: said.kind, hasButton: said.button != nil, reader: reader)
+        left = reader ? toastShowsFor(kind: said.kind, hasButton: said.button != nil, reader: true) : said.lasts ?? toastShowsFor(kind: said.kind, hasButton: said.button != nil, reader: false)
         run(now)
     }
 
@@ -160,5 +166,6 @@ public struct ToastQueue<Action> {
 }
 
 private func isSame<Action>(_ a: ToastInput<Action>, _ b: ToastInput<Action>) -> Bool {
-    a.message == b.message && a.detail == b.detail && a.kind == b.kind && a.button == b.button
+    if let key = a.key, key == b.key { return true }
+    return a.message == b.message && a.detail == b.detail && a.kind == b.kind && a.button == b.button
 }

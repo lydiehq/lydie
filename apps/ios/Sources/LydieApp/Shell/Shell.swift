@@ -101,13 +101,13 @@ final class Shell {
         }
     }
 
-    func say(_ style: LydieToastStyle, _ message: String, detail: String? = nil, button: String? = nil, action: (() -> Void)? = nil) {
+    func say(_ style: LydieToastStyle, _ message: String, detail: String? = nil, button: String? = nil, lasts: Int? = nil, key: String? = nil, action: (() -> Void)? = nil) {
         let kind: ToastKind = switch style {
         case .error: .error
         case .success: .success
         default: .info
         }
-        changeToasts { $0.show(ToastInput(message: message, detail: detail, kind: kind, button: button, action: action), $1) }
+        changeToasts { $0.show(ToastInput(message: message, detail: detail, kind: kind, button: button, action: action, lasts: lasts.map(Double.init), key: key), $1) }
         UIAccessibility.post(notification: .announcement, argument: [message, detail].compactMap { $0 }.joined(separator: ". "))
     }
     var toast: Toast<() -> Void>? { toasts.shown }

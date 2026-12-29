@@ -145,7 +145,7 @@ private struct BoardColumn: View {
 
     @ViewBuilder private func card(_ card: CollectionCard) -> some View {
         let view = Button { dispatch(.openPage(.init(page: card.id))) } label: { CardFace(card: card, cover: board.cover) }
-            .buttonStyle(PressStyle(onPress: { dispatch(.pressPage(.init(page: card.id))) }))
+            .buttonStyle(PressStyle(radius: WebTheme.Radius.lg, onPress: { dispatch(.pressPage(.init(page: card.id))) }))
             .accessibilityLabel(([card.title] + card.lines.flatMap { $0.values.map(\.text) }).joined(separator: ", "))
             .accessibilityIdentifier("card:\(card.id)")
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(column.id)) } action: {
@@ -153,8 +153,9 @@ private struct BoardColumn: View {
                 onPlaced(card.id, $0)
             }
         if board.canMove {
-            view.contextMenu {
+            view.pageMenuAtRest(card.id, radius: WebTheme.Radius.lg) {
                 Button("Change \(board.groupName)…", systemImage: "rectangle.split.3x1") { dispatch(.chooseColumn(.init(card: card.id, from: column.id))) }
+                Divider()
             }
             .onDrag {
                 let lift = LiftedCard(card: card.id, from: column.id)
@@ -165,7 +166,7 @@ private struct BoardColumn: View {
                     if lifts.held == 0, lifted != nil { lifted = nil }
                 })
             }
-        } else { view }
+        } else { view.pageMenuAtRest(card.id, radius: WebTheme.Radius.lg) }
     }
 
     private var others: [CGRect] { column.cards.filter { $0.id != lifted?.card }.compactMap { frames[$0.id] } }

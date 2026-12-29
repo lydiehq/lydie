@@ -42,7 +42,7 @@ struct CollectionScreen: View {
             case .chooseColumn(let choose): shell.present(.moveCard(collection: id, view: choose.view, card: choose.card, from: choose.from))
             case .scrollToPeriod(let scroll): goal = scroll.period
             case .haptic(let haptic): shell.feel(haptic.style)
-            case .toast(let toast): shell.say(toast.style, toast.message, detail: toast.detail)
+            case .toast(let toast): shell.say(toast.style, toast.message, detail: toast.detail, lasts: toast.durationMs, key: toast.key)
             case .unknown: break
             }
         }

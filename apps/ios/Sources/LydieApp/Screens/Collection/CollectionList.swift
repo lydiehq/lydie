@@ -123,7 +123,7 @@ struct CollectionRowView: View {
                 }
                 .buttonStyle(PressStyle(onPress: { dispatch(.pressPage(.init(page: row.id))) }))
                 .accessibilityLabel(([row.title] + row.values.map(\.text)).joined(separator: ", "))
-                .accessibilityIdentifier("row:\(row.id)")
+                .accessibilityIdentifier("row:\(row.id)").pageMenuAtRest(row.id)
             }
         } else { WaitingRow(hasValues: hasValues) }
     }

@@ -296,7 +296,7 @@ final class GridView: UIScrollView {
                     let beside = markers[block.key] ?? UILabel()
                     markers[block.key] = beside
                     beside.font = styles.body
-                    beside.textColor = .secondaryLabel
+                    beside.textColor = PlumeColors.current.secondary
                     beside.textAlignment = .right
                     beside.adjustsFontSizeToFitWidth = true
                     switch marker.kind {
@@ -338,8 +338,8 @@ final class GridView: UIScrollView {
             let bottom = tops[bottomRow] + heights[bottomRow]
             let frame = CGRect(x: lefts[placed.column], y: tops[placed.row], width: right - lefts[placed.column], height: bottom - tops[placed.row])
             if box.frame != frame { box.frame = frame }
-            box.layer.borderColor = UIColor.separator.resolvedColor(with: traitCollection).cgColor
-            box.backgroundColor = placed.cell.header ? .tertiarySystemFill : .clear
+            box.layer.borderColor = PlumeColors.current.line.resolvedColor(with: traitCollection).cgColor
+            box.backgroundColor = placed.cell.header ? PlumeColors.current.header : .clear
             places[placed.key] = (placed.row, placed.column, bottomRow - placed.row + 1, last - placed.column + 1)
             for index in placed.blocks {
                 let key = blocks[index].key
@@ -422,7 +422,7 @@ final class GridView: UIScrollView {
 
     override func traitCollectionDidChange(_ previous: UITraitCollection?) {
         super.traitCollectionDidChange(previous)
-        for box in boxes.values { box.layer.borderColor = UIColor.separator.resolvedColor(with: traitCollection).cgColor }
+        for box in boxes.values { box.layer.borderColor = PlumeColors.current.line.resolvedColor(with: traitCollection).cgColor }
     }
 }
 

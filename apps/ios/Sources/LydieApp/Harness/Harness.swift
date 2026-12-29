@@ -13,6 +13,8 @@ import SwiftUI
 //   -leaving <address>   nothing of an account stays (SafetyTests.swift, as the next two)
 //   -saving <address>    no page takes typing it cannot save
 //   -comments <address>  a page's text and its sheet of comments
+//   -pictures <home|page|pageTitle|pageEnd|collection|board|diagnostics>   what verify.ts takes a picture of (Pictures.swift)
+//   -drawn <symbols>     what is drawn by a name is there under that name (Pictures.swift)
 //   -kill write <folder>, -kill read <folder> <ms>   what is typed outlives the app's end; verify.ts ends it
 //   -kill now <folder> <ms> [scroll], -kill lost <folder>   the same where the app ends itself in the middle of a word
 //   -photos              a page of 40 photos of 12 megapixels
@@ -71,6 +73,14 @@ enum Harness {
                 default: await SafetyTests.readLost(in: folder, app)
                 }
             })
+        }
+        if let at = arguments.firstIndex(of: "-pictures") {
+            let what = arguments[at + 1]
+            return AnyView(TestedApp { await Pictures.show(what, show: $0) })
+        }
+        if let at = arguments.firstIndex(of: "-drawn") {
+            let symbols = arguments[at + 1].split(separator: ",").map(String.init)
+            return AnyView(Text("Drawing").task { await Pictures.drawn(symbols) })
         }
         if arguments.contains("-photos") { return AnyView(TestedApp { await SafetyTests.photos(show: $0) }) }
         if arguments.contains("-selftest") { return AnyView(Text("Measuring").onAppear { SelfTest.start() }) }

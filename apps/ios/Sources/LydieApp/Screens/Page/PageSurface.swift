@@ -1,8 +1,9 @@
 import PlumeKit
 import SwiftUI
 
-// A page around its text: the head over the top of it and what is under it scroll with the text, which scrolls
-// itself, since only then TextKit lays out no more than is seen.
+// A page around its text: the head at the top of it and what is under it scroll with the text, which scrolls
+// itself, since only then TextKit lays out no more than is seen. They lie behind the text, so that the bar's blur,
+// which is the scroll view's, covers them as it covers the text.
 final class PageSurface: UIView {
     private unowned let text: PageText
     private var editor: PlumeEditor?
@@ -70,7 +71,8 @@ final class PageSurface: UIView {
         next.textView.alwaysBounceVertical = true
         next.textView.keyboardDismissMode = .interactive
         next.textView.accessibilityIdentifier = "text"
-        insertSubview(next.textView, at: 0)
+        next.textView.backgroundColor = .clear
+        insertSubview(next.textView, belowSubview: suggestions.view)
         next.scrolls(from: self, isHead: { [weak self] in
             guard let self else { return false }
             return $0.isDescendant(of: head.view) || $0.isDescendant(of: foot.view)
@@ -85,6 +87,15 @@ final class PageSurface: UIView {
             return [head.view!, editor.textView] + editor.accessibleObjects + around
         }
         set {}
+    }
+
+    // A finger on the head or the foot is theirs, though the text lies over them.
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        for beside in [head.view!, foot.view!] where !beside.isHidden && beside.frame.contains(point) {
+            if let suggested = suggestions.view.hitTest(convert(point, to: suggestions.view), with: event) { return suggested }
+            return beside.hitTest(convert(point, to: beside), with: event)
+        }
+        return super.hitTest(point, with: event)
     }
 
     // How far, from the top of the page.

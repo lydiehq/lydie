@@ -46,7 +46,7 @@ private struct InboxList: View {
         List {
             if let offer = state.offer {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text(offer.text).font(.subheadline).foregroundStyle(Ink.secondary).accessibilityIdentifier("offer")
+                    Text(offer.text).font(.subheadline).foregroundStyle(Ink.secondary).prose().accessibilityIdentifier("offer")
                     Button(offer.button) { dispatch(.pressOffer) }.buttonStyle(.bordered).accessibilityIdentifier("pressOffer")
                 }
                 .padding(.horizontal, Row.pad).padding(.vertical, 8).frame(maxWidth: .infinity, alignment: .leading).listed()
@@ -83,7 +83,7 @@ private struct InboxFace: View {
             layout {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(item.title).font(.body).fontWeight(item.read ? .regular : .semibold).foregroundStyle(Ink.text).lineLimit(textSize.isAccessibilitySize ? nil : 2)
-                    if let text = item.text { Text(text).font(.subheadline).foregroundStyle(Ink.secondary).lineLimit(2) }
+                    if let text = item.text { Text(text).font(.subheadline).foregroundStyle(Ink.secondary).lineLimit(2).prose() }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 Text(item.when).font(.footnote).foregroundStyle(Ink.secondary)

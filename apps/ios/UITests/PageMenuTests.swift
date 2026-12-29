@@ -9,6 +9,7 @@ final class PageMenuTests: XCTestCase {
     func testRow() throws { try play("pageMenu-row", PageMenuReading()) }
     func testTrash() throws { try play("pageMenu-trash", PageMenuReading()) }
     func testUnsent() throws { try play("pageMenu-unsent", PageMenuReading()) }
+    func testTrashLate() throws { try play("pageMenu-trash-late", PageMenuReading()) }
 }
 
 @MainActor
@@ -34,6 +35,7 @@ private struct PageMenuReading: Reading {
             button.tap()
             return []
         case .undo: return hand.app.buttons["Undo"].exists && hand.tap(hand.app.buttons["Undo"]) ? [] : nil
+        case .undoStep: return hand.app.buttons["Undo"].exists && hand.tap(hand.app.buttons["Undo"]) ? [] : nil
         case .rename, .goUp, .unknown: return nil
         }
     }

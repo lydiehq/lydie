@@ -1,8 +1,8 @@
 // What the "+" and block buttons over the keyboard offer, as engine commands.
 import type { TurnIntoType } from "@lydie/plume-lydie";
 
-import { SLASH_ITEMS } from "./typeahead.ts";
-import type { SlashItem } from "./typeahead.ts";
+import { INSERT_ITEMS } from "./typeahead.ts";
+import type { InsertItem } from "./typeahead.ts";
 
 // The web's groups of the `/` list, by the item each starts with.
 const GROUPS: Record<string, string> = {
@@ -11,11 +11,11 @@ const GROUPS: Record<string, string> = {
   blockquote: "Blocks",
 };
 
-export type InsertSection = { title: string; items: SlashItem[] };
+export type InsertSection = { title: string; items: InsertItem[] };
 
 export function insertSections(): InsertSection[] {
   const sections: InsertSection[] = [];
-  for (const item of SLASH_ITEMS) {
+  for (const item of INSERT_ITEMS) {
     const title = GROUPS[item.id];
     if (title) sections.push({ title, items: [item] });
     else sections.at(-1)!.items.push(item);

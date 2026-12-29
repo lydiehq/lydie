@@ -62,6 +62,7 @@ final class SelfTest {
             firstBlockSteps()
             leftCompositionSteps()
             foldSteps()
+            lineSteps()
             openingSteps()
             imageSteps { [self] in
                 sharedSteps()
@@ -254,6 +255,39 @@ final class SelfTest {
         view.layoutIfNeeded()
         check("the empty line being typed in has the placeholder until there is text", placed && editor.overlays["p"] == nil,
             "label \(label?.frame ?? .zero) caret \(line)")
+    }
+
+    // Lines are apart as Styles says, and what is beside and behind them is as high as the text.
+    private func lineSteps() {
+        let paragraph = { (text: String) -> [String: Any] in ["type": "paragraph", "content": [["type": "text", "text": text]]] }
+        let long = String(repeating: "Great way to explore the sights and かな漢字 🏡 ", count: 6)
+        editor = controller.install(lydie: true, doc: ["type": "doc", "content": [
+            paragraph(long), ["type": "bulletList", "content": [["type": "listItem", "content": [paragraph(long)]]]], paragraph("last"),
+        ]])
+        let view = editor.textView
+        view.layoutIfNeeded()
+        let caret = { (offset: Int) -> CGRect in view.caretRect(for: view.position(from: view.beginningOfDocument, offset: offset)!) }
+        func tops(_ block: Int) -> [CGFloat] {
+            var tops: [CGFloat] = []
+            for offset in 0..<editor.blocks[block].text.utf16.count {
+                let y = caret(editor.start(block) + offset).midY
+                if tops.last.map({ abs($0 - y) > 4 }) ?? true { tops.append(y) }
+            }
+            return tops
+        }
+        let wanted = (editor.styles.body.pointSize * LineHeight.text).rounded()
+        for (block, name) in [(0, "a paragraph's"), (1, "a list item's")] {
+            let lines = tops(block)
+            let apart = zip(lines, lines.dropFirst()).map { $1 - $0 }
+            check("\(name) lines are all \(Int(wanted)) pt apart, in any script", apart.count > 2 && apart.allSatisfy { abs($0 - wanted) < 0.6 }, "\(apart)")
+        }
+        let first = caret(0)
+        check("the caret is as high as the text, on each line", abs(first.height - editor.styles.body.lineHeight) < 2 && abs(caret(60).height - first.height) < 1, "\(first) \(caret(60))")
+        let bullet = editor.overlays.first { $0.key.hasPrefix("m") }?.value
+        check("a bullet is beside its first line", bullet.map { abs($0.frame.midY - caret(editor.start(1)).midY) < 1.5 } ?? false, "\(bullet?.frame ?? .null) \(caret(editor.start(1)))")
+        let all = view.textRange(from: view.beginningOfDocument, to: view.position(from: view.beginningOfDocument, offset: 120)!)!
+        let rects = view.selectionRects(for: all).map(\.rect).filter { $0.width > 1 }.sorted { $0.minY < $1.minY }
+        check("a selection has no gaps between its lines", rects.count > 1 && zip(rects, rects.dropFirst()).allSatisfy { $1.minY - $0.maxY < 1 }, "\(rects)")
     }
 
     // A long page shows its first blocks and gets the rest in turns; a key before that has all of it.
@@ -597,6 +631,13 @@ final class SelfTest {
             picking?.trigger == "[[" && picking?.query == "Road" && editor.typeahead == nil
                 && linked.text == "Before the fold. \u{FFFC}" && linked.atoms.first?.attrs["target"]?.string == "Roadmap",
             "\(String(describing: picking)) → \(linked.text) \(linked.atoms.map(\.type))")
+        editor.typeaheadTriggers = ["[["]
+        editor.press("\n/head")
+        let offered = editor.typeahead
+        check("a slash is only a slash where the embedder asks for no menu", offered == nil && editor.selection.flatMap { editor.blockIndex($0.head.block) }.map { editor.blocks[$0].text } == "/head",
+            "\(String(describing: offered))")
+        for _ in 0..<6 { editor.backspace() }
+        editor.typeaheadTriggers = ["[[", "/"]
         editor.press("\n/head")
         let slash = editor.typeahead
         if let slash { editor.complete(slash, command: "heading", args: ["level": 2]) }

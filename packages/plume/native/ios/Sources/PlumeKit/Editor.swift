@@ -98,6 +98,8 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
     // Images pasted, as files that are the app's from then on. Without it images are not pasted.
     public var onPasteImages: (([URL]) -> Void)?
     public private(set) var typeahead: Typeahead?
+    // What offers something while it is typed. An embedder leaves out what it has another way for.
+    public var typeaheadTriggers: Set<String> = ["[[", "/"]
     // Shown on an empty page, in its first line, and on the empty line being typed in. The engine is told
     // as a page opens.
     public var placeholder: String? {
@@ -1503,6 +1505,8 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
 
     private func cellShape(_ block: Block) -> Shape {
         var shape = Shape()
+        shape.cell = true
+        shape.tall = block.isTall
         if block.code { shape.font = Styles.code }
         if block.type == "heading" { shape.font = min(max(block.attrs["level"]?.int ?? 1, 1), 6) }
         switch block.gridCell?.cell.align {
@@ -1799,14 +1803,14 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
         let start = max(0, caret - 80)
         let before = text.substring(with: NSRange(location: start, length: caret - start)) as NSString
         let open = before.range(of: "[[", options: .backwards)
-        if open.location != NSNotFound {
+        if typeaheadTriggers.contains("[["), open.location != NSNotFound {
             let query = before.substring(from: NSMaxRange(open))
             if query.rangeOfCharacter(from: Self.wikiStop) == nil, query.count <= 60 {
                 return typeahead("[[", query, block: index, from: start + open.location, to: caret)
             }
         }
         let slash = before.range(of: "/", options: .backwards)
-        guard slash.location != NSNotFound else { return nil }
+        guard typeaheadTriggers.contains("/"), slash.location != NSNotFound else { return nil }
         let at = start + slash.location
         let atStart = at == 0 || (text.substring(with: NSRange(location: at - 1, length: 1)).rangeOfCharacter(from: .whitespaces) != nil)
         let query = before.substring(from: NSMaxRange(slash))
@@ -1842,6 +1846,10 @@ public final class PlumeEditor: NSObject, UITextViewDelegate, NSTextStorageDeleg
         }
         command(name, args: args)
     }
+
+    // As typed, where the caret is.
+    public func insert(_ text: String) { (activeCellView() ?? textView).insertText(text) }
+    public var isInCell: Bool { activeCellView() != nil }
 
     // MARK: Comments
 

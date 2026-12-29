@@ -28,9 +28,9 @@ struct CommentField: View {
                     }), axis: .vertical
             )
             .lineLimit(1...8)
-            .font(.body).foregroundStyle(Ink.text)
+            .font(.body).foregroundStyle(Ink.text).prose()
             .focused(focus, equals: thread.map { .reply($0) } ?? .new)
-            .accessibilityLabel(field.label).accessibilityIdentifier("field:\(thread ?? "new")")
+            .accessibilityLabel(field.label).accessibilityIdentifier("field:\(thread ?? "new")").stillText()
             if field.canSend || field.busy {
                 Button(field.button) {
                     sent = text

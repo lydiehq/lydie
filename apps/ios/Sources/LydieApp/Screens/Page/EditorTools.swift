@@ -118,6 +118,20 @@ struct EditorPanel: View {
                             }
                         }
                     }
+                    tiles("Page") {
+                        if let newPage = text.newPageInside { tile("page", "New page inside", symbol: "doc.badge.plus") { newPage() } }
+                        if text.takesLinks {
+                            tile("linkPage", "Link to page", symbol: "link") {
+                                text.panel = nil
+                                text.insert("[[")
+                            }
+                        }
+                        tile("date", "Today's date", symbol: "calendar") {
+                            text.panel = nil
+                            let today = Calendar(identifier: .gregorian).dateComponents([.year, .month, .day], from: .now)
+                            text.insert(String(format: "%04d-%02d-%02d", today.year!, today.month!, today.day!))
+                        }
+                    }
                     ForEach(tools?.insert ?? []) { section in
                         tiles(section.title) {
                             ForEach(section.items) { item in
@@ -176,7 +190,7 @@ struct EditorPanel: View {
     }
 }
 
-// Over the bar while `[[` or `/` is being typed.
+// Over the bar while `[[` is being typed.
 struct SuggestionList: View {
     let text: PageText
 

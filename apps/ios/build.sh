@@ -35,9 +35,11 @@ RIGHTS=$PWD/$BUILD/simulator.entitlements
 expand Lydie.entitlements >"$RIGHTS"
 plutil -insert application-identifier -string "73GQN42S3K.$ID" "$RIGHTS"
 xcrun derq query -f xml -i "$RIGHTS" -o "$RIGHTS.der" --raw
+# The SDK is said to the linker: Swift says 18.0, and iOS gives such an app the look and the bars it had then.
 nice swift build --scratch-path "$BUILD/swift" --triple arm64-apple-ios18.0-simulator \
   --sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)" -c $CONF ${RELEASE:+-Xswiftc -DHARNESS} \
   -Xlinker -rpath -Xlinker @executable_path/Frameworks \
+  -Xlinker -platform_version -Xlinker ios-simulator -Xlinker 18.0 -Xlinker "$(xcrun --sdk iphonesimulator --show-sdk-version)" \
   -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __entitlements -Xlinker "$RIGHTS" \
   -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __ents_der -Xlinker "$RIGHTS.der" >"$BUILD/swift.log" 2>&1 || {
   perl -pe 's/\e\[[0-9;]*m//g; s/\e\]8;;[^\\]*\\//g' "$BUILD/swift.log" | grep -E '^/.*error:|^error:' | sort -u | cut -c1-300 | head -40
@@ -50,6 +52,7 @@ if [ ! -f "$SCRIPTS/core.js" ] || [ -n "$(find js bundle.ts ../../packages/*/src
   bun bundle.ts "$SCRIPTS" >"$BUILD/bundle.log" 2>&1 || { rm -f "$SCRIPTS/core.js"; grep -E "error|would not" "$BUILD/bundle.log" | head -10; exit 1; }
 fi
 [ "$1" != "-compile" ] || exit 0
+vtool -show-build $BUILD/swift/out/Products/$PRODUCTS-iphonesimulator/LydieMain | grep -q "sdk $(xcrun --sdk iphonesimulator --show-sdk-version)" || { echo "error: the app would run with the look of an older iOS"; exit 1; }
 rm -rf "$APP" && mkdir -p "$APP/Frameworks"
 cp $BUILD/swift/out/Products/$PRODUCTS-iphonesimulator/LydieMain "$APP/Lydie"
 cp "$SCRIPTS"/*.js "$APP/"

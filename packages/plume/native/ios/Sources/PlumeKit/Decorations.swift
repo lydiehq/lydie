@@ -331,14 +331,14 @@ final class Decorations {
         if marker.kind == "checkbox" {
             let button = views[id] as? UIButton ?? {
                 let button = UIButton(primaryAction: UIAction { [weak editor] _ in editor?.toggle(container: key) })
-                button.tintColor = .secondaryLabel
+                button.tintColor = PlumeColors.current.secondary
                 add(button, id: id)
                 return button
             }()
             let checked = marker.checked == true
             let symbol = UIImage.SymbolConfiguration(font: styles.body)
             button.setImage(UIImage(systemName: checked ? "checkmark.square.fill" : "square", withConfiguration: symbol), for: .normal)
-            button.tintColor = checked ? .systemBlue : .secondaryLabel
+            button.tintColor = checked ? PlumeColors.current.checked : PlumeColors.current.secondary
             button.accessibilityLabel = checked ? "checked" : "not checked"
             button.accessibilityTraits = .button
             if button.frame != frame { button.frame = frame }
@@ -347,7 +347,7 @@ final class Decorations {
         let label = views[id] as? UILabel ?? {
             let label = UILabel()
             label.textAlignment = .right
-            label.textColor = .secondaryLabel
+            label.textColor = PlumeColors.current.secondary
             label.adjustsFontSizeToFitWidth = true
             add(label, id: id)
             return label
@@ -363,7 +363,7 @@ final class Decorations {
         used.insert("p")
         let label = views["p"] as? UILabel ?? {
             let label = UILabel()
-            label.textColor = .placeholderText
+            label.textColor = PlumeColors.current.tertiary
             label.isUserInteractionEnabled = false
             label.isAccessibilityElement = false
             add(label, id: "p")
@@ -378,7 +378,7 @@ final class Decorations {
         let button = views[id] as? UIButton ?? {
             let button = UIButton(primaryAction: UIAction { [weak editor] _ in editor?.toggle(container: key) })
             button.contentHorizontalAlignment = .trailing
-            button.tintColor = .secondaryLabel
+            button.tintColor = PlumeColors.current.secondary
             var configuration = UIButton.Configuration.plain()
             configuration.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 0, bottom: 0, trailing: editor.styles.fillPadding)
             button.configuration = configuration
@@ -427,7 +427,7 @@ final class Decorations {
     private func place(bar id: String, frame: CGRect) {
         let bar = views[id] ?? {
             let bar = UIView()
-            bar.backgroundColor = .separator
+            bar.backgroundColor = PlumeColors.current.bar
             bar.layer.cornerRadius = 1.5
             bar.isUserInteractionEnabled = false
             add(bar, id: id)
@@ -465,7 +465,7 @@ final class Decorations {
             label.isHidden = title == nil
             label.text = title
             label.font = editor.styles.titleFont
-            label.textColor = fill == "neutral" ? .secondaryLabel : tint
+            label.textColor = fill == "neutral" ? PlumeColors.current.secondary : tint
             let padding = editor.styles.fillPadding
             label.frame = CGRect(
                 x: editor.styles.fillInset, y: padding, width: frame.width - 2 * editor.styles.fillInset,

@@ -91,6 +91,21 @@ kept by its page until it is sent, the account leaves or the app ends.
 A link or a widget (`Arrival`) closes every sheet. A comment is kept; a property, a date and a time are written as
 their field goes; choices are written as they are picked. What is typed in a sign-in, a search or a view's filter goes.
 
+The lines of the text are 1.5 times its size apart (`LineHeight` in PlumeKit's `Style.swift`, with why). It is
+`lineSpacing`, beside the line and not in it, so a caret, a bullet and what is drawn behind text are as high as the text.
+The page's head lies behind the text view (`PageSurface`), so that the bar's blur covers both; a finger on it is still
+its own. A field of several lines takes `.stillText()`: it is a scroll view to the system, with a blur and insets of its own.
+
+`/` is only a slash: `editor.typeaheadTriggers` leaves it out, and the "+" over the keyboard has the web's list
+(`INSERT_ITEMS` in `@lydie/host/editor`) but for columns. `[[` finds a page.
+
+## When sync does not work
+
+`packages/host/src/sync-log.ts` keeps the last twenty errors in `Library/sync-log.json`: when, what kind, the server's
+code, never its words. They show under Workspaces, "Diagnostics", with a button that copies them. The app says who it is
+in `User-Agent` after what a library says (`Network.agent`, `lydie-ios/0.2.0 (8)`), and to the API in `Lydie-Client`
+(`mobile/0.2.0`), which is what the server's client floor reads. `-leaving` reads both on its requests.
+
 ## Checks
 
 What no recording shows: `./verify.sh --host`. Each is a launch argument (`Harness/HostTests.swift`,
@@ -125,11 +140,24 @@ What no recording shows: `./verify.sh --host`. Each is a launch argument (`Harne
 - `-photos`: a page of 40 JPEGs of 4032 x 3024, scrolled to its end and back. `phys_footprint` is never over 200 MB,
   and under 120 MB five seconds after the page closed. A simulator ends no app for its memory, so the number is the
   check.
+- `-drawn`: what is drawn by a name is there under it. The icon font is compared, pixel by pixel, with the glyphs of its
+  own file; every icon has its glyph; every system symbol the Swift names (`symbols.ts`) and the launch screen's image
+  and colour exist; a pressed card shows it in all of its shape and not beside it.
+- `-pictures`, driven by `verify.ts`: Home, a page (its top, its title under the bar, its end) and a collection, light and
+  dark, against `pictures/`. A replay reads what VoiceOver is told, so a wrong font, colour or height passes there. When
+  a change of the look is meant: `./verify.sh --pictures --accept`, and look at the new ones. They are of one iOS version
+  and one simulator (iPhone 17); 25 pixels may differ.
 - `-keychain`: an account in the real keychain is signed in at the next start, and a new install forgets it.
 
 By hand, on a phone: Japanese and Chinese input and autocorrection while someone else types on the page, and
 VoiceOver's order through a page with images and tables, and whether an image flickers when it scrolls back. `Resources/PrivacyInfo.xcprivacy` names one reason, file
 timestamps (C617.1), for `Files.swift` and SQLite's `stat`; compare its data types with the App Store answers.
+
+Paths: compare them after `Files.real`, never by `standardizedFileURL`. A phone has the App Group under `/private/var`, and
+that call leaves `/private` out only of a path to something that exists (`-wiring` writes in such a place).
+
+The simulator's app must be linked against the SDK it runs on (`build.sh`, `-platform_version`). Swift says 18.0, and
+iOS gives such an app the look and the bars of iOS 18, which nobody with a phone sees.
 
 ## Known
 

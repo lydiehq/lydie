@@ -64,18 +64,27 @@ final class PageTextTests: XCTestCase {
         app.typeText("\n")
         bar("Insert").tap()
         let task = app.buttons["Task List"]
-        XCTAssert(task.waitForExistence(timeout: 5), "the panel stands in the keyboard's place")
+        XCTAssert(app.buttons["New page inside"].firstMatch.waitForExistence(timeout: 5) && app.buttons["Link to page"].waitForExistence(timeout: 5), "the panel stands in the keyboard's place")
+        reach(task)
         task.tap()
         XCTAssert(app.keyboards.firstMatch.waitForExistence(timeout: 5), "the keyboard comes back")
         app.typeText("Tent")
         XCTAssert(bar("To-do list").isSelected)
 
-        app.typeText("\n\n/quo")
-        let quote = app.buttons["suggestion:blockquote"]
-        XCTAssert(quote.waitForExistence(timeout: 5))
+        // A slash is a slash. The bar has the blocks.
+        app.typeText("\n\n/quote and/or")
+        XCTAssert(holds("/quote and/or"), words)
+        XCTAssertFalse(suggestion.waitForExistence(timeout: 2), "nothing is offered for a slash")
+        app.typeText("\n")
+        bar("Insert").tap()
+        let quote = app.buttons["Blockquote"]
+        XCTAssert(app.buttons["Link to page"].waitForExistence(timeout: 5))
+        reach(quote)
         quote.tap()
-        app.typeText("Said")
-        XCTAssert(holds("Said") && !words.contains("/quo"), words)
+        app.typeText("Said ")
+        bar("Insert").tap()
+        app.buttons["Today's date"].tap()
+        XCTAssert(holds("Said 20"), words)
 
         bar("Block actions").tap()
         let up = app.buttons["Move up"]
@@ -88,12 +97,32 @@ final class PageTextTests: XCTestCase {
         XCTAssert(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
     }
 
+    // Further down in the panel, which stands where the keyboard was.
+    private func reach(_ button: XCUIElement) {
+        for _ in 0..<5 where !button.isHittable {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.9)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.72)))
+        }
+        XCTAssert(button.isHittable, button.label)
+    }
+    private var suggestion: XCUIElement { app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'suggestion:'")).firstMatch }
+
     func testALinkIsWrittenAndFollowed() {
         write()
-        app.typeText(" [[Pack")
-        let row = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'suggestion:'")).firstMatch
+        app.typeText(" ")
+        bar("Insert").tap()
+        app.buttons["Link to page"].tap()
+        app.typeText("Pack")
+        let row = suggestion
         XCTAssert(row.waitForExistence(timeout: 5))
         XCTAssert(row.label.contains("Packing"), row.label)
+        XCTAssertGreaterThanOrEqual(row.frame.height, 44, "a thumb hits it")
+        let last = NSPredicate(format: "value CONTAINS '[[Pack'")
+        XCTAssert(text.waitForExistence(timeout: 2) && last.evaluate(with: text))
+        // Gone as the caret goes elsewhere, and back with it.
+        app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.218)).tap()
+        XCTAssert(row.waitForNonExistence(timeout: 3), "the list goes with the caret")
+        write()
+        XCTAssert(row.waitForExistence(timeout: 5))
         row.tap()
         XCTAssert(!words.contains("[[Pack"), words)
         bar("Hide keyboard").tap()

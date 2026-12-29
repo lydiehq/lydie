@@ -40,7 +40,7 @@ struct EditPropertyScreen: View {
             case .close: close()
             case .toast(let toast):
                 if toast.style == .error { refused += 1 }
-                shell.say(toast.style, toast.message, detail: toast.detail)
+                shell.say(toast.style, toast.message, detail: toast.detail, lasts: toast.durationMs, key: toast.key)
             case .unknown: break
             }
         }
@@ -162,12 +162,12 @@ private struct TextValueEditor: View {
                 name, text: Binding(get: { text }, set: { if $0 != text { (text, isTyped) = ($0, true) } }), prompt: Text("Empty"), axis: isLong ? .vertical : .horizontal
             )
             .focused($isFocused)
-            .font(.body).foregroundStyle(Ink.text)
+            .font(.body).foregroundStyle(Ink.text).prose()
             .keyboardType(keyboard)
             .textInputAutocapitalization(isLong ? .sentences : .never).autocorrectionDisabled(!isLong)
             .submitLabel(isLong ? .return : .done)
             .padding(12).background(Ink.pressed, in: .rect(cornerRadius: Row.radius)).padding(16)
-            .accessibilityLabel(name).accessibilityIdentifier("field")
+            .accessibilityLabel(name).accessibilityIdentifier("field").stillText()
         }
         .scrollDismissesKeyboard(.interactively)
         // A text of several lines has no key that ends it, nor has the phone's pad.

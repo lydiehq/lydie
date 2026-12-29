@@ -6,6 +6,10 @@ final class MovePageTests: XCTestCase {
     func testSearch() throws { try play("movePage-search", MovePageReading()) }
     func testSections() throws { try play("movePage-sections", MovePageReading()) }
     func testSlow() throws { try play("movePage-slow", MovePageReading()) }
+    func testSectionsRefused() throws { try play("movePage-sections-refused", MovePageReading()) }
+    func testSectionsUndo() throws { try play("movePage-sections-undo", MovePageReading()) }
+    func testUndo() throws { try play("movePage-undo", MovePageReading()) }
+    func testUndoRefused() throws { try play("movePage-undo-refused", MovePageReading()) }
 }
 
 @MainActor
@@ -36,6 +40,7 @@ private struct MovePageReading: Reading {
             guard button.waitForExistence(timeout: 3) else { return nil }
             button.tap()
             return []
+        case .undoStep: return hand.app.buttons["Undo"].exists && hand.tap(hand.app.buttons["Undo"]) ? [] : nil
         case .unknown: return nil
         }
     }

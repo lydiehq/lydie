@@ -7,7 +7,6 @@ import type { Core, Leaving, Passages, PhotoSource } from "@lydie/host";
 import {
   BLOCK_ACTIONS,
   commentDecorations,
-  filterSlashItems,
   followPassages,
   insertSections,
   pageThreads,
@@ -256,19 +255,16 @@ export const leaveTexts = (how: Leaving) =>
 const ROWS = 5;
 type Row = { id: string; title: string; place: string | null; command: string; args: unknown };
 
-// What to offer while `[[query` or `/query` is being typed.
+// The pages to offer while `[[query` is being typed.
 async function suggest(
   { store, workspaceId }: Core,
-  { trigger, query }: Typeahead,
+  { query }: Typeahead,
+  on: string,
 ): Promise<{ rows: Row[]; hint: string | null }> {
-  if (trigger === "/") {
-    const rows = filterSlashItems(query)
-      .slice(0, ROWS)
-      .map(({ id, title, command, args }) => ({ id, title, place: null, command, args }));
-    return { rows, hint: rows.length === 0 ? `No blocks match “${query}”` : null };
-  }
   if (!query.trim()) return { rows: [], hint: "Type to find a page" };
-  const hits = await store.search(workspaceId, query, { limit: ROWS });
+  // Not the page it is typed on.
+  const found = await store.search(workspaceId, query, { limit: ROWS + 1 });
+  const hits = found.filter(({ id }) => id !== on).slice(0, ROWS);
   const page = async (id: string) =>
     (await store.query(queries.getDoc(id, { includeBody: false })))[0]?.document;
   const rows = await Promise.all(
@@ -317,7 +313,8 @@ export const textCalls = {
     return openAt(text).words?.() ?? "";
   },
   async suggest({ text, ...typeahead }: { text: number } & Typeahead) {
-    return suggest(openAt(text).core, typeahead);
+    const { core, page } = openAt(text);
+    return suggest(core, typeahead, page);
   },
   // Where what was tapped in the text leads.
   async followLink(input: { text: number; type: string; attrs: Record<string, unknown> }) {

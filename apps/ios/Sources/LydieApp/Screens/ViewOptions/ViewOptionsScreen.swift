@@ -25,7 +25,7 @@ struct ViewOptionsScreen: View {
             Levels(state: state, dispatch: dispatch)
         } perform: { effect, _ in
             switch effect {
-            case .toast(let toast): shell.say(toast.style, toast.message, detail: toast.detail)
+            case .toast(let toast): shell.say(toast.style, toast.message, detail: toast.detail, lasts: toast.durationMs, key: toast.key)
             case .unknown: break
             }
         }

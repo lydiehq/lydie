@@ -83,8 +83,8 @@ export const checkDay = day.check;
 // Without what changes with every byte sent.
 function syncOf(status: SyncStatus | null | undefined): SyncState | null {
   if (!status) return null;
-  const { state, pendingOperations, rejected, outdated, awaitingFirstSync } = status;
-  return { state, pendingOperations, rejected, outdated, awaitingFirstSync };
+  const { state, reason, pendingOperations, rejected, outdated, awaitingFirstSync } = status;
+  return { state, reason, pendingOperations, rejected, outdated, awaitingFirstSync };
 }
 
 export function openScreen(app: App, core: Core, name: string, open: unknown) {
@@ -239,7 +239,14 @@ export function openScreen(app: App, core: Core, name: string, open: unknown) {
       case "workspaces":
         return workspacesScreen({
           context: following(
-            [session, hosted?.status, hosted?.rejected, cloud?.session.outdated],
+            [
+              session,
+              hosted?.status,
+              hosted?.rejected,
+              cloud?.session.outdated,
+              app.captures.queue,
+              app.syncLog.lines,
+            ],
             () => {
               const now = account();
               return {
@@ -251,6 +258,8 @@ export function openScreen(app: App, core: Core, name: string, open: unknown) {
                 sync: syncOf(hosted?.status.get()),
                 outdated: outdated.getSnapshot(),
                 refused: (hosted?.rejected.get() ?? []).map((change) => change.reason.message),
+                waiting: app.captures.queue.getSnapshot().held.length,
+                diagnostics: app.syncLog.lines.get(),
               };
             },
           ),
@@ -314,7 +323,7 @@ export function openScreen(app: App, core: Core, name: string, open: unknown) {
           failure: deletionFailure,
         });
       case "captures":
-        return capturesScreen(app.captures.ports(core));
+        return capturesScreen(app.captures.ports());
       default:
         throw new Error(`There is no screen ${name}`);
     }

@@ -24,7 +24,7 @@ struct PageScreen: View {
             case .openAddress(let open): shell.open(address: open.address, failed: open.failed)
             case .showProperties(let show): shell.present(.pageProperties(id: show.page))
             case .openPage(let open): shell.open(page: open.page, isNew: open.isNew)
-            case .toast(let toast): shell.say(toast.style, toast.message, detail: toast.detail)
+            case .toast(let toast): shell.say(toast.style, toast.message, detail: toast.detail, lasts: toast.durationMs, key: toast.key)
             case .haptic(let haptic): shell.feel(haptic.style)
             // The menu opens where it is pressed.
             case .openMenu, .unknown: break
@@ -53,11 +53,14 @@ private struct OpenPage: View {
             .toolbar {
                 if let inside = state.inside {
                     ToolbarItem(placement: .principal) {
-                        PageTitleMenu(page: id, title: open?.text.isTitleGone ?? isTitleGone ? state.title : nil, inside: inside, find: (open?.text).flatMap { text in text.state.shown ? { text.find.show() } : nil })
+                        PageBarTitle(title: open?.text.isTitleGone ?? isTitleGone ? state.title : nil, inside: inside) { open?.text.scrollToTop() }
                     }
                 }
-                if state.canAddInside, state.content != .collection {
-                    ToolbarItem(placement: .primaryAction) { Button("New page inside", systemImage: "plus") { dispatch(.newPageInside) } }
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    if state.inside != nil {
+                        PageBarMenu(page: id, find: (open?.text).flatMap { text in text.state.shown ? { text.find.show() } : nil })
+                    }
+                    if state.canAddInside, state.content != .collection { Button("New page inside", systemImage: "plus") { dispatch(.newPageInside) } }
                 }
             }
     }
@@ -93,6 +96,7 @@ private struct OpenPage: View {
             text.titleGoneAt = titleGoneAt
             text.failed = { [weak shell] in shell?.say(.error, "Could not save", detail: $0) }
             text.addPhoto = { [weak shell, weak text] in if let shell, let text { Photos.add($0, to: text, shell) } }
+            text.newPageInside = state.canAddInside ? { dispatch(.newPageInside) } : nil
             text.pasteImages = { [weak shell, weak text] in if let shell, let text { Photos.paste($0, to: text, shell) } }
             text.openComments = { [weak shell] thread in shell?.present(.comments(page: id, thread: thread)) }
             text.openLink = { [weak shell, weak text] type, attrs in
@@ -100,6 +104,7 @@ private struct OpenPage: View {
                 Task { await shell.follow(text, type, attrs) }
             }
         }
+        .onChange(of: state.canAddInside) { open?.text.newPageInside = state.canAddInside ? { dispatch(.newPageInside) } : nil }
         .onChange(of: titleGoneAt) { open?.text.titleGoneAt = titleGoneAt }
     }
 }
@@ -152,11 +157,22 @@ private struct PagesInside: View {
     }
 }
 
-// In the bar: what the page is in, then its title. Pressed, the way up and what can be done with the page.
-private struct PageTitleMenu: View {
-    let page: String
+// In the bar: what the page is in, then its title. Pressed, back to the top.
+private struct PageBarTitle: View {
     let title: String?
     let inside: String
+    let toTop: () -> Void
+
+    var body: some View {
+        Text(title ?? inside).font(title == nil ? .subheadline : .headline).foregroundStyle(title == nil ? Ink.secondary : Ink.text).lineLimit(1)
+            .frame(maxWidth: 220, minHeight: 44).contentShape(.rect).onTapGesture(perform: toTop)
+            .accessibilityLabel(title ?? "In \(inside)").accessibilityIdentifier("bar title")
+    }
+}
+
+// The way up, and what can be done with the page.
+private struct PageBarMenu: View {
+    let page: String
     let find: (() -> Void)?
     @Environment(Shell.self) private var shell
     @State private var menu: Opened<PageMenu>?
@@ -177,13 +193,9 @@ private struct PageTitleMenu: View {
                 }
             }
         } label: {
-            HStack(spacing: 5) {
-                Text(title ?? inside).font(title == nil ? .subheadline : .headline).foregroundStyle(title == nil ? Ink.secondary : Ink.text).lineLimit(1)
-                Image(systemName: "chevron.down").font(.caption2.weight(.semibold)).foregroundStyle(Ink.secondary)
-            }
-            .frame(maxWidth: 220, minHeight: 44).contentShape(.rect)
+            Image(systemName: "ellipsis")
         }
-        .accessibilityLabel(title ?? "In \(inside)").accessibilityHint("Shows where the page is and what you can do with it").accessibilityIdentifier("page menu")
+        .accessibilityLabel("Page menu").accessibilityHint("Shows where the page is and what you can do with it").accessibilityIdentifier("page menu")
         .onAppear { menu = menu ?? shell.menus.open(page, shell) }
         .onDisappear {
             if menu != nil { shell.menus.close(page) }
