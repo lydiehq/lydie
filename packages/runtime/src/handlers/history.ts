@@ -4,7 +4,7 @@ import type { Operations } from "@lydie/contract";
 import { touchesOverlap } from "../history.ts";
 import type { HistoryRead } from "../ports.ts";
 import type { Handlers } from "../runtime.ts";
-import { checkRest, checkTaken } from "../undo-guard.ts";
+import { checkTaken, guardIn } from "../undo-guard.ts";
 import { unsupported } from "./doc.ts";
 
 type Skipped = {
@@ -86,8 +86,9 @@ export const historyHandlers: Handlers<Operations> = {
       }
       try {
         await savepoint(async () => {
-          await checkRest(ctx.tx, entry.inverse!, 0, new Set());
+          guardIn.get(ctx.tx)?.begin(entry.inverse!, entry.id);
           for (const step of entry.inverse!) {
+            guardIn.get(ctx.tx)?.expect(step);
             await checkTaken(ctx.tx, entry.inverse!, step, ctx.actorRef, [], entry.id);
             await ctx.exec(step.op, step.input, {
               ...(step.rewrite ? { rewrite: step.rewrite } : {}),
@@ -101,6 +102,7 @@ export const historyHandlers: Handlers<Operations> = {
         skip(entry, changedSince ? "conflict" : "failed", error.message);
         continue;
       }
+      guardIn.get(ctx.tx)?.begin([]);
       await history.markUndone([entry.id], ctx.now);
       undoneIds.push(entry.id);
     }

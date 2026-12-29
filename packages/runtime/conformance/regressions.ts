@@ -1152,7 +1152,7 @@ export function regressions(s: SeedIds): Regression[] {
         run("doc.setProperties", { id: s.roadmap, set: { icon: "🗺️", cover: "a.png" } }),
         theirs("doc.setProperties", { id: s.roadmap, set: { cover: "b.png" } }),
         undo(
-          refused("a property", { documents: { [s.roadmap]: { properties: { cover: "b.png" } } } }),
+          refused("a value", { documents: { [s.roadmap]: { properties: { cover: "b.png" } } } }),
         ),
         run("doc.updateBody", { id: s.roadmap, markdown: "Mine" }),
         theirs("doc.updateBody", { id: s.roadmap, markdown: "Mine and theirs" }),

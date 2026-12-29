@@ -25,7 +25,9 @@ Licence: AGPL-3.0-only.
   restore exactly what it changed (the previous value, not a recomputation). `undo.test.ts` has one
   round-trip scenario per such operation and fails when one is missing.
 - An undo takes back its own change or is refused (`src/undo-guard.ts`); it never replaces what was written
-  since. **A value** (a title, a place, a cell, a setting) must be the one the change left, whoever wrote the
+  since. The transaction notes each place that is written (`src/places.ts`: a title, a cell, one setting) and
+  the journal what was left there. An undo is looked at where it writes: a place has to hold what was left, and
+  one the change did not write is refused, so an operation needs nothing of its own for this. **A value** (a title, a place, a cell, a setting) must be the one the change left, whoever wrote the
   newer one: the same person in another window counts too. **Something made or trashed** has no value to
   compare, so whoever wrote there since counts, also where one has written over it oneself: the same person, in
   any window or session, is never someone else, nor is a later step of the same operation. Another person is.

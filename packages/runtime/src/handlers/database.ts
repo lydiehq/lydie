@@ -56,13 +56,13 @@ import { queryContext, queryRelated, viewQueryOf } from "../database/related.ts"
 import { reconcileTwoWay } from "../database/two-way.ts";
 import { bucketOf, runView, templatesOf } from "../database/view.ts";
 import type { ViewContext } from "../database/view.ts";
+import { plain } from "../places.ts";
 import type { DatabasesRead, DatabasesWrite, DbRead, DbTx } from "../ports.ts";
 import { placeKey } from "../position.ts";
 import { relationKeysIn } from "../property-links.ts";
 import { relinkRelations, renameLinkProperty } from "../relation-links.ts";
 import type { Handlers, MutationContext, QueryContext } from "../runtime.ts";
 import { linkKey } from "../text.ts";
-import { plain } from "../undo-guard.ts";
 import { relinkProperties, requireDoc, requireLive, unsupported, withTargets } from "./doc.ts";
 
 type Tx = DbRead | DbTx;
@@ -1160,6 +1160,10 @@ async function changePropertyType(
       });
       return JSON.stringify(next) === JSON.stringify(value ?? null) ? null : { value: next };
     });
+  }
+  if (converted === 0 && !saysMore(p, { type: input.type, key, config: normalised })) {
+    ctx.pin({ config: normalised });
+    return { property: p, converted };
   }
   const relink = await watchRelations(ctx, [p.databaseId]);
   await store.updateProperty(p.id, { type: input.type, key, config: normalised, ...stamp(ctx) });

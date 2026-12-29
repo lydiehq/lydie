@@ -8,40 +8,39 @@ import {
 import type { InverseStep, SchemaRewrite } from "@lydie/contract";
 
 import { automationMarkOf } from "./database/automations.ts";
-import { touchesOf, touchesOverlap } from "./history.ts";
+import { touchesOf } from "./history.ts";
+import {
+  GIVEN,
+  hash,
+  isNumber,
+  isWhole,
+  markIn,
+  markOf,
+  noted,
+  own,
+  placeOf,
+  placesIn,
+  placesMarked,
+  plain,
+  rowsOf,
+  WHOLE,
+} from "./places.ts";
+import type { Marked, Notes, Table, Written } from "./places.ts";
 import type { DbRead, DbTx, HistoryRow } from "./ports.ts";
 import { bodyVersion } from "./text.ts";
 
 // An undo puts back a value it knows to be older. What it overwrites has to be what the change it undoes
 // left there: anything else was written since, by someone else, and is not this undo's to take away.
 
-// What documents were written as in this transaction, so that recording it reads nothing again.
-export type Written = {
-  docs: Map<string, Record<string, unknown>>;
-  bodies: Map<string, string>;
-};
-
 type Input = Record<string, unknown>;
 type Row = Record<string, unknown> | null | undefined;
 
 const pick = (row: Row, keys: readonly string[]) =>
-  Object.fromEntries(keys.map((key) => [key, row?.[key]]));
+  Object.fromEntries(keys.map((key) => [key, own(row, key)]));
 
 // undefined for a row that is gone: whatever would write it says so.
 const from = (row: object | null | undefined, keys: readonly string[]) =>
   row ? pick(row as Input, keys) : undefined;
-
-// The same for the same value, whatever the order of its keys, and with null as good as nothing.
-export function plain(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(plain);
-  if (!value || typeof value !== "object") return value;
-  return Object.fromEntries(
-    Object.entries(value)
-      .filter(([, item]) => item !== null && item !== undefined)
-      .sort(([a], [b]) => (a < b ? -1 : 1))
-      .map(([key, item]) => [key, plain(item)]),
-  );
-}
 
 type Settings = { safeParse(value: unknown): { success: boolean; data?: unknown } };
 
@@ -80,13 +79,13 @@ const parts = (kind: Kind, rows: readonly { id: string }[] = [], keys: readonly 
 const SETTINGS = ["type", "key", "config"];
 const DEFINITION = ["id", "name", "sortKey", ...SETTINGS];
 
+const partOf = (table: Table, row: object | null | undefined) =>
+  pick(read(table === "views" ? "view" : "property", row), DEFINITION);
+
 // The present value of all that running `op` would write; undefined: it writes no value over another.
-async function present(tx: DbRead, op: string, input: Input, written?: Written): Promise<unknown> {
+async function present(tx: DbRead, op: string, input: Input): Promise<unknown> {
   const id = input.id as string;
-  const doc = async (keys: readonly string[]) => {
-    const noted = written?.docs.get(id);
-    return from(noted && keys.every((key) => key in noted) ? noted : await tx.docs.get(id), keys);
-  };
+  const doc = async (keys: readonly string[]) => from(await tx.docs.get(id), keys);
   const property = async (keys: readonly string[]) =>
     from(read("property", await tx.databases?.property(id)), keys);
   const view = async (keys: readonly string[]) =>
@@ -98,7 +97,7 @@ async function present(tx: DbRead, op: string, input: Input, written?: Written):
       return doc(["parentId", "sortKey"]);
     case "doc.updateBody":
     case "doc.restoreVersion":
-      return written?.bodies.get(id) ?? bodyVersion((await tx.bodies.get(id))?.markdown ?? "");
+      return bodyVersion((await tx.bodies.get(id))?.markdown ?? "");
     case "doc.setProperties": {
       const page = await doc(["properties"]);
       if (!page) return undefined;
@@ -106,7 +105,7 @@ async function present(tx: DbRead, op: string, input: Input, written?: Written):
       return pick(page.properties as Row, [...new Set(keys)].sort());
     }
     case "database.setValues":
-      return rowValues(tx, input, written);
+      return rowValues(tx, input);
     case "database.update": {
       const database = read("database", await tx.databases?.get(id));
       return from(
@@ -156,24 +155,19 @@ async function present(tx: DbRead, op: string, input: Input, written?: Written):
   }
 }
 
-async function rowValues(tx: DbRead, input: Input, written?: Written): Promise<RowValues> {
+async function rowValues(tx: DbRead, input: Input): Promise<RowValues> {
   type Update = { rowId: string; set?: Input; unset?: string[] };
   const updates = (input.updates as Update[] | undefined) ?? [];
   const properties =
     (await tx.databases?.properties(input.databaseId as string, { includeDeleted: true })) ?? [];
   const keys = new Map(properties.map((p) => [p.id, p.key]));
   const known = new Map<string, unknown>();
-  for (const { rowId } of updates) {
-    const noted = written?.docs.get(rowId);
-    if (noted && "properties" in noted) known.set(rowId, noted.properties);
-  }
-  const others = updates.map((u) => u.rowId).filter((rowId) => !known.has(rowId));
-  if (others.length > 0)
-    for (const row of await tx.docs.getMany(others)) known.set(row.id, row.properties);
+  for (const row of await tx.docs.getMany(updates.map((u) => u.rowId)))
+    known.set(row.id, row.properties);
   return updates.map(({ rowId, set = {}, unset = [] }) => {
     const ids = [...new Set([...Object.keys(set), ...unset])].sort();
     const values = known.get(rowId) as Row;
-    return [rowId, Object.fromEntries(ids.map((id) => [id, values?.[keys.get(id) ?? ""]]))];
+    return [rowId, Object.fromEntries(ids.map((id) => [id, own(values, keys.get(id) ?? "")]))];
   });
 }
 
@@ -181,10 +175,9 @@ async function fingerprint(
   tx: DbRead,
   op: string,
   input: unknown,
-  written?: Written,
   rewrite?: SchemaRewrite,
 ): Promise<string | null> {
-  let value = await present(tx, op, input as Input, written);
+  let value = await present(tx, op, input as Input);
   if (isNumbering(op, rewrite)) value = withoutNumbers(value as RowValues, rewrite!.propertyId);
   return value === undefined ? null : hash(value);
 }
@@ -195,22 +188,19 @@ async function fingerprint(
 type RowValues = [string, Input][];
 const isNumbering = (op: string, rewrite?: SchemaRewrite) =>
   op === "database.setValues" && rewrite?.reason === "uniqueId";
-const isNumber = (value: unknown) => typeof value === "number" && Number.isInteger(value);
 const withoutNumbers = (rows: RowValues, propertyId: string): RowValues =>
   rows.map(([id, values]) => [
     id,
     isNumber(values[propertyId]) ? { ...values, [propertyId]: "a number" } : values,
   ]);
 
-const hash = (value: unknown) => bodyVersion(JSON.stringify(plain(value)) ?? "");
-
 // Operations whose inverse takes away what did not exist before: nobody else has written there yet.
 // (database.create may bring back an earlier schema.)
 const MAKES =
   /^(?!database\.create$).*\.(create|createView|reply|addProperty|duplicateView|updateProperty)$/;
 
-// For the journal: what an operation left that its inverse overwrites. On the first step, for all of
-// them, since each may change what the next one finds.
+// For the journal, on the first step: what the operation left. `taken`: for each step that takes something
+// away or brings it back, what others had written there.
 export async function withLeft(
   tx: DbRead,
   operation: string,
@@ -220,36 +210,59 @@ export async function withLeft(
 ): Promise<InverseStep[]> {
   const [first, ...rest] = steps;
   if (!first) return [];
-  const values: (string | null)[] = [];
-  for (const { op, input, rewrite } of steps)
-    values.push(
-      op in TAKEN && !MAKES.test(operation)
-        ? hash(await ofOthers(tx, op, input, [by]))
-        : await fingerprint(tx, op, input, written, rewrite),
+  const given = new Set<string>();
+  for (const { op, input, rewrite } of steps) {
+    if (!isNumbering(op, rewrite)) continue;
+    const key = (await tx.databases?.property(rewrite!.propertyId))?.key;
+    for (const { rowId } of (input as { updates: { rowId: string }[] }).updates)
+      given.add(`${rowId} ${key}`);
+  }
+  // `checkTaken` looks at what the others take away.
+  if (steps.some(({ op }) => !(op in TAKEN)))
+    for (const table of ["properties", "views"] as const)
+      for (const [id, isThere] of written.get(table)?.get("there") ?? []) {
+        const row = table === "views" ? tx.databases?.view(id) : tx.databases?.property(id);
+        if (isThere) noted(written, table, id, WHOLE, partOf(table, await row));
+      }
+  const at = placesIn(
+    written,
+    steps,
+    (table, id, field) => table === "cells" && given.has(`${id} ${field}`),
+  );
+  const taken: (string | null)[] = [];
+  for (const { op, input } of steps)
+    taken.push(
+      op in TAKEN && !MAKES.test(operation) ? hash(await ofOthers(tx, op, input, [by])) : null,
     );
-  return [{ ...first, left: { by, values } }, ...rest];
+  return [
+    {
+      ...first,
+      left: { by, at, ...(steps.some(({ op }) => op in TAKEN) ? { taken } : {}) },
+    },
+    ...rest,
+  ];
 }
 
-const WHAT: Record<string, string> = {
-  "doc.rename": "the title was",
-  "doc.move": "its place was",
-  "doc.updateBody": "the text was",
-  "doc.restoreVersion": "the text was",
-  "doc.setProperties": "a property was",
-  "database.setValues": "a value was",
-  "workspace.rename": "the name was",
-};
-const newer = (op: string) =>
-  new LydieError("conflict", `${WHAT[op] ?? "it was"} changed again since`, {
-    details: { changedSince: true },
-  });
+const WHAT: [RegExp, string][] = [
+  [/^documents \S+ title$/, "the title was"],
+  [/^documents \S+ (parentId|sortKey)$/, "its place was"],
+  [/^cells /, "a value was"],
+  [/^bodies /, "the text was"],
+  [/^workspaces /, "the name was"],
+];
+const newer = (place: string) =>
+  new LydieError(
+    "conflict",
+    `${WHAT.find(([places]) => places.test(place))?.[1] ?? "it was"} changed again since`,
+    { details: { changedSince: true } },
+  );
 
 type Steps = readonly InverseStep[];
 
 // Each step with what its change left there, as the first step of each operation's says it.
 const recorded = (steps: Steps) =>
   steps.flatMap(({ left }, at) =>
-    (left?.values ?? []).flatMap((value, i) => {
+    (left?.taken ?? []).flatMap((value, i) => {
       const step = steps[at + i];
       return step ? [{ step, value, by: left!.by }] : [];
     }),
@@ -289,195 +302,197 @@ export async function checkTaken(
 // Who else had signed a row when it was written over, and in which operation: a row names only its last
 // writer, so a write of one's own hides what someone else wrote before it. Kept while the app runs, as the
 // undo stacks are.
-type Table = "documents" | "databases" | "properties" | "views" | "attachments" | "threads";
-type Signed = { id: string; updatedBy?: string | null; updatedAt?: string };
+export type Signed = { updatedBy?: string | null; updatedAt?: string };
 export type Authors = Map<string, Map<string, { at: string; coveredIn: string }>>;
 const AUTHORS_MAX = 20_000;
-const authorsIn = new WeakMap<DbRead, Authors>();
+export const authorsIn = new WeakMap<DbRead, Authors>();
 // Which operation an inverse undoes: a step can be of several, with someone else's write between them.
 export const madeIn = new WeakMap<InverseStep, string>();
 
-export function rememberAuthors(tx: DbTx, authors: Authors, operationId: () => string): void {
-  authorsIn.set(tx, authors);
-  // Who had signed the rows this transaction has seen. What an operation writes to it has read before.
-  const seen = new Map<string, Omit<Signed, "id">>();
-  const see = (table: Table, row: Signed) => void seen.set(`${table} ${row.id}`, row);
-  const noting =
-    <A extends unknown[], R extends Signed | null | readonly Signed[]>(
-      table: Table,
-      read: (...args: A) => Promise<R>,
-    ) =>
-    async (...args: A): Promise<R> => {
-      const found = await read(...args);
-      for (const row of [found].flat() as (Signed | null)[]) if (row) see(table, row);
-      return found;
-    };
-  async function signed(
-    table: Table,
-    writes: readonly { id: string; patch: Omit<Signed, "id"> }[],
-    read: (ids: readonly string[]) => Promise<readonly (Signed | null)[]>,
-  ) {
-    const signing = writes.filter(({ patch }) => patch.updatedBy);
-    const unseen = signing.map(({ id }) => id).filter((id) => !seen.has(`${table} ${id}`));
-    if (unseen.length > 0) for (const row of await read(unseen)) if (row) see(table, row);
-    for (const { id, patch } of signing) {
-      const key = `${table} ${id}`;
-      const { updatedBy, updatedAt = "" } = seen.get(key) ?? {};
-      seen.set(key, patch);
-      if (!updatedBy || updatedBy === patch.updatedBy) continue;
-      const others: NonNullable<ReturnType<Authors["get"]>> = authors.get(key) ?? new Map();
-      others.set(updatedBy, { at: updatedAt, coveredIn: operationId() });
-      authors.set(key, others);
-      if (authors.size > AUTHORS_MAX) authors.delete(authors.keys().next().value!);
-    }
-  }
-  const { docs, databases, attachments, threads } = tx;
-  tx.docs = {
-    ...docs,
-    get: noting("documents", docs.get),
-    getMany: noting("documents", docs.getMany),
-    children: noting("documents", docs.children),
-    descendants: noting("documents", docs.descendants),
-    async update(id, patch) {
-      await signed("documents", [{ id, patch }], docs.getMany);
-      return docs.update(id, patch);
-    },
-    async updateMany(updates) {
-      await signed("documents", updates, docs.getMany);
-      return docs.updateMany(updates);
+export function createAuthors(): {
+  // Before a row that `was` is signed by someone in an operation.
+  signed(row: string, was: Signed, by: unknown, operationId: string): void;
+  covered: Authors;
+} {
+  const covered: Authors = new Map();
+  return {
+    covered,
+    signed(row, { updatedBy, updatedAt = "" }, by, operationId) {
+      if (!by || !updatedBy || updatedBy === by) return;
+      const others = covered.get(row) ?? new Map<string, { at: string; coveredIn: string }>();
+      covered.set(row, others.set(updatedBy, { at: updatedAt, coveredIn: operationId }));
+      if (covered.size > AUTHORS_MAX) covered.delete(covered.keys().next().value!);
     },
   };
-  if (databases)
-    tx.databases = {
-      ...databases,
-      get: noting("databases", databases.get),
-      properties: noting("properties", databases.properties),
-      property: noting("properties", databases.property),
-      views: noting("views", databases.views),
-      view: noting("views", databases.view),
-      async update(id, patch) {
-        await signed("databases", [{ id, patch }], async () => [await databases.get(id)]);
-        return databases.update(id, patch);
-      },
-      async updateProperty(id, patch) {
-        await signed("properties", [{ id, patch }], async () => [await databases.property(id)]);
-        return databases.updateProperty(id, patch);
-      },
-      async updateView(id, patch) {
-        await signed("views", [{ id, patch }], async () => [await databases.view(id)]);
-        return databases.updateView(id, patch);
-      },
-    };
-  if (attachments)
-    tx.attachments = {
-      ...attachments,
-      get: noting("attachments", attachments.get),
-      async update(id, patch) {
-        await signed("attachments", [{ id, patch }], async () => [await attachments.get(id)]);
-        return attachments.update(id, patch);
-      },
-    };
-  if (threads)
-    tx.threads = {
-      ...threads,
-      get: noting("threads", threads.get),
-      list: noting("threads", threads.list),
-      async update(id, patch) {
-        await signed("threads", [{ id, patch }], async () => [await threads.get(id)]);
-        return threads.update(id, patch);
-      },
-    };
 }
 
-// Refuses an undo that would overwrite another value than its change left. Pages also before the first
-// step runs, since one may change more than its own (a relation brought back fills in both ends).
-// Returns the steps that were looked at. A value an earlier step writes too is there only once that has
-// run, and a definition holds all of its parts, so a schema is looked at in its turn (`checkRest`).
-export async function checkValues(tx: DbTx, steps: Steps): Promise<Set<InverseStep>> {
-  const seen = new Set<InverseStep>();
-  const written: string[] = [];
-  // Properties an operation before this one gives another key: until then theirs may be the values of
-  // another property.
-  const changed = new Set<string>();
-  let before = new Set<string>();
-  for (const { step, value } of recorded(steps)) {
-    if (step.left) before = new Set(changed);
-    if (step.op in TAKEN || (/^database\./.test(step.op) && step.op !== "database.setValues")) {
-      const { id, key } = step.input as { id: string; key?: string };
-      if (key !== undefined || step.op === "database.setDefinition") changed.add(id);
-      continue;
-    }
-    const touches = touchesOf(step.op, step.input, [step]);
-    const isLater = step.op === "database.setValues" && writes(step.input as Input, before);
-    if (!isLater && !touchesOverlap(written, touches)) {
-      seen.add(step);
-      await checkValue(tx, step, value);
-    }
-    written.push(...touches);
-  }
-  return seen;
-}
-
-// A definition is known by its collection's id, and may change any property of it.
-const writes = (input: Input, ids: ReadonlySet<string>) =>
-  ids.has(input.databaseId as string) ||
-  ((input.updates as { set?: Input; unset?: string[] }[] | undefined) ?? []).some(
-    ({ set = {}, unset = [] }) => [...Object.keys(set), ...unset].some((id) => ids.has(id)),
-  );
-
-// The rest, as each operation's inverse begins at `steps[at]`: what all its steps overwrite.
-export async function checkRest(
-  tx: DbTx,
-  steps: Steps,
-  at: number,
-  seen: ReadonlySet<InverseStep>,
-): Promise<void> {
-  const left = steps[at]?.left;
-  if (!left) return;
-  for (const { step, value } of recorded(steps.slice(at, at + left.values.length)))
-    if (!seen.has(step)) await checkValue(tx, step, value);
-}
-
-async function checkValue(tx: DbTx, step: InverseStep, value: string | null) {
-  if (step.op in TAKEN || value === null) return;
-  const now = await asWritten(tx, step);
-  if (now === null || now === value) return;
-  const tidied = tidiedIn.get(tx);
-  // It may have been put in order more than once.
-  for (let left: string | undefined = value, i = 0; left !== undefined && i < 5; i++) {
-    left = tidied?.get(placeOf(step.op, step.input, left));
-    if (left === now) return;
-  }
-  throw newer(step.op);
-}
-
-// What the host made of a value just written (`ExecuteOptions.tidies`), by the value it was. Kept while
-// the app runs: the undo stacks live no longer.
-export type Tidied = Map<string, string>;
+// What the host made of a value just written (`ExecuteOptions.tidies`), by the place and the value it was, and in
+// which operation. Kept while the app runs: the undo stacks live no longer.
+export type Tidied = Map<string, { now: string; in: string }[]>;
 const TIDIED_MAX = 1000;
-const tidiedIn = new WeakMap<DbTx, Tidied>();
-export const knowTidied = (tx: DbTx, tidied: Tidied) => void tidiedIn.set(tx, tidied);
 
-const placeOf = (op: string, input: unknown, value: string) =>
-  `${op} ${String((input as Input).id)} ${value}`;
+// Places that hold what one's own change had left there once, and someone else has put back: an undo found
+// nothing to do, or was refused. The undos after it must not take that for one's own. Until one writes there.
+export type Theirs = Set<string>;
+const THEIRS_MAX = 10_000;
+function addTheirs(theirs: Theirs, places: Iterable<string>) {
+  for (const place of places) theirs.add(place);
+  for (const place of theirs) {
+    if (theirs.size <= THEIRS_MAX) break;
+    theirs.delete(place);
+  }
+}
+const nameOf = ({ table, id, field }: Marked) => `${table} ${id} ${field}`;
 
-// Before such an operation runs; what it returns is called after it.
-export async function tidying(tx: DbTx, op: string, input: unknown): Promise<() => Promise<void>> {
-  const was = await fingerprint(tx, op, input);
-  return async () => {
-    const now = await fingerprint(tx, op, input);
-    const tidied = tidiedIn.get(tx);
-    if (!tidied || was === null || now === null || was === now) return;
-    if (tidied.size >= TIDIED_MAX) tidied.delete(tidied.keys().next().value!);
-    tidied.set(placeOf(op, input, was), now);
+type Left = {
+  left: NonNullable<InverseStep["left"]>;
+  rows: Map<string, number>;
+  // The operation that left it; undefined: from before the app started.
+  since: string | undefined;
+};
+function leftsOf(steps: Steps, since?: string): Left[] {
+  const firsts = steps.flatMap(({ left }, i) => (left ? [i] : []));
+  return firsts.map((first, i) => ({
+    left: steps[first]!.left!,
+    rows: rowsOf(steps.slice(first, firsts[i + 1])),
+    since: since ?? madeIn.get(steps[first]!),
+  }));
+}
+
+// Looks at each place an undo writes, right before it is written, and refuses one that does not hold what the
+// change left there, or that the change did not write.
+export function createGuard(tidied: Tidied, theirs: Theirs, isOwn: boolean, holds: Notes["holds"]) {
+  // What is undone, operation by operation, and which one it is at.
+  let lefts: Left[] = [];
+  let at = 0;
+  let step: InverseStep | undefined;
+  let tidying: [string, { now: string; in: string }][] = [];
+  // Its places that need no other look: after a first write they hold what the undo itself put there.
+  let looked = new Set<string>();
+  // Of operations whose turn comes: one before them may fill in what is theirs, as a relation brought back
+  // fills in both ends. By operation.
+  let ahead = new Map<number, Set<string>>();
+  // Of operations undone by now, what they had written and their undo did not have to: someone else had put
+  // the older value there already, and it is theirs.
+  let taken = new Set<string>();
+  const isLeft = (known: string, place: string, was: unknown, since = "") => {
+    if (known === GIVEN && isNumber(was)) return true;
+    // It may have been put in order more than once. What it was before is not what is left there: someone who
+    // wrote that again means it.
+    let [value, at] = [known, since];
+    for (let i = 0; i < 5; i++) {
+      const next = tidied.get(`${place} ${value}`)?.find((each) => each.in > at);
+      if (!next) break;
+      [value, at] = [next.now, next.in];
+    }
+    return value === markOf(was);
+  };
+  // Those the operation undone last had written, that its undo did not have to write, and that hold something
+  // else by now. One that holds what was left there went to the trash with its page.
+  const passOver = () => {
+    const last = lefts[at];
+    if (!last?.left.at) return;
+    for (const marked of placesMarked(last.left.at, last.rows)) {
+      const place = nameOf(marked);
+      if (looked.has(place) || marked.field === WHOLE) continue;
+      const held = holds(marked.table, marked.id, marked.field);
+      if (held && !isLeft(marked.mark, place, held.value, last.since)) taken.add(place);
+    }
+  };
+  // Of all that is undone in this transaction, and what is one's own again.
+  let found = new Set<string>();
+  let rewritten: string[] = [];
+  const knownAt = (i: number, table: Table, id: string, field: string) => {
+    const { left, rows } = lefts[i]!;
+    return left.at && markIn(left.at, rows, table, id, field);
+  };
+  return {
+    // The inverse that is about to run; none: nothing is undone any more.
+    begin(steps: Steps, since?: string) {
+      passOver();
+      for (const place of taken) found.add(place);
+      lefts = leftsOf(steps, since);
+      at = 0;
+      looked = new Set();
+      ahead = new Map();
+      taken = new Set();
+    },
+    // Before each of its steps.
+    expect(next: InverseStep) {
+      const { left } = next;
+      step = next;
+      if (!left || left === lefts[at]?.left) return;
+      do {
+        passOver();
+        looked = ahead.get(++at) ?? new Set();
+      } while (at < lefts.length && lefts[at]!.left !== left);
+    },
+    wrote(table: Table, id: string, field: string, was: unknown) {
+      if (lefts.length === 0) {
+        if (isOwn && theirs.size > 0) rewritten.push(placeOf(table, id, field));
+        return;
+      }
+      // From before places were noted.
+      if (!lefts[at]?.left.at) return;
+      if (isWhole(table, field)) {
+        if (step && step.op in TAKEN) return void looked.add(placeOf(table, id, field));
+        was = partOf(table, was as object);
+        // Also one thing about it that someone else has put back.
+        for (const place of [...taken, ...theirs])
+          if (place.startsWith(`${table} ${id} `)) throw newer(place);
+      }
+      const place = placeOf(table, id, field);
+      if (looked.has(place)) return;
+      looked.add(place);
+      let known = knownAt(at, table, id, field);
+      let { since } = lefts[at]!;
+      for (let i = at + 1; known === undefined && i < lefts.length; i++) {
+        known = knownAt(i, table, id, field);
+        ({ since } = lefts[i]!);
+        if (known !== undefined) ahead.set(i, (ahead.get(i) ?? new Set()).add(place));
+      }
+      const refuse = () => {
+        found.add(place);
+        throw newer(place);
+      };
+      if (taken.has(place) || theirs.has(place)) refuse();
+      // Where a page goes that comes back to a place that is gone: nobody could move it in the trash.
+      const isBack = step?.op === "doc.restore" && id === (step.input as { id: string }).id;
+      if (known === undefined && isBack && (field === "parentId" || field === "sortKey")) return;
+      if (known === undefined || !isLeft(known, place, was, since)) refuse();
+    },
+    tidied(
+      table: Table,
+      id: string,
+      field: string,
+      was: unknown,
+      now: unknown,
+      operationId: string,
+    ) {
+      const key = `${placeOf(table, id, field)} ${markOf(was)}`;
+      tidying.push([key, { now: markOf(now), in: operationId }]);
+    },
+    // The undo was refused, and is off the stack.
+    refused() {
+      passOver();
+      addTheirs(theirs, [...found, ...taken]);
+    },
+    committed() {
+      for (const place of rewritten) theirs.delete(place);
+      addTheirs(theirs, found);
+      [found, rewritten] = [new Set(), []];
+      for (const [key, to] of tidying) {
+        const known = tidied.get(key) ?? [];
+        if (known.length === 0 && tidied.size >= TIDIED_MAX)
+          tidied.delete(tidied.keys().next().value!);
+        tidied.set(key, [...known.slice(-20), to]);
+      }
+      tidying = [];
+    },
   };
 }
-
-// Rows the caller cannot see were written by a rewrite, and are read by one.
-function asWritten(tx: DbTx, { op, input, rewrite }: InverseStep): Promise<string | null> {
-  const read = () => fingerprint(tx, op, input, undefined, rewrite);
-  return rewrite && tx.databases?.rewrite ? tx.databases.rewrite(rewrite, read) : read();
-}
+export type Guard = ReturnType<typeof createGuard>;
+export const guardIn = new WeakMap<DbTx, Guard>();
 
 // Taking away what was made, or bringing back what was trashed, overwrites no value: what counts is
 // what others wrote there. `true`: among what is in the trash.
@@ -507,29 +522,36 @@ async function partsOf(tx: DbRead, op: string, id: string): Promise<(Part & { ta
   const store = tx.databases;
   const written = (table: Table, rows: readonly (Part | null | undefined)[] = []) =>
     rows.flatMap((row) => (row ? [{ ...row, table }] : []));
-  const databaseParts = async () => {
-    const database = await store?.get(id);
+  const partsOfDatabase = async (at = id) => {
+    const database = await store?.get(at);
     if (!store || !database || database.deletedAt) return [];
     return [
       ...written("databases", [database]),
-      ...written("properties", await store.properties(id)),
-      ...written("views", await store.views(id)),
+      ...written("properties", await store.properties(at)),
+      ...written("views", await store.views(at)),
     ];
   };
   switch (op) {
     case "doc.delete": {
       const doc = await tx.docs.get(id);
       if (!doc || doc.deletedAt) return [];
-      return [
-        ...written("documents", [doc, ...(await tx.docs.descendants(id))]),
-        ...written("threads", await tx.threads?.list(id)),
-        ...(await databaseParts()),
-      ];
+      const docs = [doc, ...(await tx.docs.descendants(id))];
+      const parts = written("documents", docs);
+      for (const { id: documentId, workspaceId, deletedAt } of docs) {
+        if (deletedAt) continue;
+        const files = await tx.attachments?.list(workspaceId, { documentId });
+        parts.push(
+          ...written("attachments", files),
+          ...written("threads", await tx.threads?.list(documentId)),
+          ...(await partsOfDatabase(documentId)),
+        );
+      }
+      return parts;
     }
     case "doc.restore":
       return written("documents", [await tx.docs.get(id)]);
     case "database.delete":
-      return databaseParts();
+      return partsOfDatabase();
     case "database.restore":
       return written("databases", [await store?.get(id)]);
     case "database.deleteProperty":
@@ -604,9 +626,16 @@ export async function foundBy(
   return fingerprint(tx, op, input);
 }
 
+const PLACE: Record<string, string> = {
+  "doc.rename": "documents - title",
+  "doc.move": "documents - parentId",
+  "doc.setProperties": "cells ",
+  "database.setValues": "cells ",
+  "workspace.rename": "workspaces ",
+};
 export async function checkFound(tx: DbRead, op: string, rawInput: unknown, input: unknown) {
   const mark = (rawInput as Input | null)?.[UNDO_KEY] as { found?: unknown } | null | undefined;
   if (typeof mark?.found !== "string") return;
   const now = await foundBy(tx, op, input);
-  if (now !== null && now !== mark.found) throw newer(op);
+  if (now !== null && now !== mark.found) throw newer(PLACE[op] ?? op);
 }

@@ -1,6 +1,37 @@
 import { LydieError } from "@lydie/contract";
 import type { LinkKind, LinkSyntax, Warning } from "@lydie/contract";
 
+function mixed(h1: number, h2: number): Sums {
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return [h1, h2];
+}
+
+const DIGITS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-";
+export const MARK_LENGTH = 9;
+
+// The same sums, always as long, for marks written one after the other.
+export function markOfText(text: string): string {
+  let [h1, h2] = [0xdeadbeef, 0x41c6ce57];
+  for (let i = 0; i < text.length; i++) {
+    const ch = text.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 2654435761);
+    h2 = Math.imul(h2 ^ ch, 1597334677);
+  }
+  [h1, h2] = mixed(h1, h2);
+  return (
+    DIGITS[(h2 >>> 15) & 63]! +
+    DIGITS[(h2 >>> 9) & 63]! +
+    DIGITS[(h2 >>> 3) & 63]! +
+    DIGITS[((h2 & 7) << 3) | (h1 >>> 29)]! +
+    DIGITS[(h1 >>> 23) & 63]! +
+    DIGITS[(h1 >>> 17) & 63]! +
+    DIGITS[(h1 >>> 11) & 63]! +
+    DIGITS[(h1 >>> 5) & 63]! +
+    DIGITS[(h1 & 31) << 1]!
+  );
+}
+
 // Opaque body version for optimistic concurrency (`expectedVersion`). cyrb53, not cryptographic. Versions are
 // stored and sent, so a text must always have the one it had.
 //
@@ -21,8 +52,7 @@ export function bodyVersion(markdown: string): string {
     }
     if (i % SUM_EVERY === 0) sums.push([h1, h2]);
   }
-  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
-  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  [h1, h2] = mixed(h1, h2);
   const hash = (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36);
   const version = `${length.toString(36)}-${hash}`;
   if (length >= SUM_EVERY) hashed = [{ text: markdown, version, sums }, ...hashed.slice(0, 2)];

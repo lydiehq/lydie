@@ -113,6 +113,195 @@ test("a server refuses an undo made without knowing of a newer title, and takes 
   expect(server.ports.state.docs.get(id)?.title).toBe("First");
 });
 
+test("a property or view someone else has changed stays with the template that made it", async () => {
+  type Ops = ReturnType<ReturnType<typeof workspace>["runtime"]["as"]>["database"];
+  const writes: Record<
+    string,
+    (ops: Ops, made: { property: string; view: string }) => Promise<unknown>
+  > = {
+    nothing: async () => {},
+    property: (ops, { property }) => ops.renameProperty({ id: property, name: "Ben's" }),
+    view: (ops, { view }) => ops.renameView({ id: view, name: "Ben's" }),
+  };
+  for (const [what, write] of Object.entries(writes)) {
+    const { ports, runtime } = workspace();
+    await runtime.ops.template.install({ workspaceId: "ws1", template: "reading-list" });
+    const live = <T extends { deletedAt: string | null }>(rows: Iterable<T>) =>
+      [...rows].filter(({ deletedAt }) => !deletedAt);
+    const [property, view] = [
+      live(ports.state.properties.values()).find(({ type }) => type !== "title")!.id,
+      live(ports.state.views.values())[0]!.id,
+    ];
+    await write(runtime.as(ben, "*", later).database, { property, view });
+    const said = await failure(runtime.history.undo());
+    expect({ what, isRefused: said !== null }).toEqual({ what, isRefused: what !== "nothing" });
+    expect(live(ports.state.docs.values()).length > 0).toBe(what !== "nothing");
+  }
+});
+
+test("a property may be called as anything the guard looks at", async () => {
+  const { ports, runtime } = workspace();
+  const { id } = await runtime.ops.doc.create({ workspaceId: "ws1", title: "Mine" });
+  const names = ["whole", "there", "title", "parentId", "a b", "a|b", "a number ", `${id} title`];
+  await runtime.ops.doc.setProperties({
+    id,
+    set: Object.fromEntries(names.map((name) => [name, 1])),
+  });
+  await runtime.history.undo();
+  expect(ports.state.docs.get(id)?.properties).toEqual({});
+  const bens = runtime.as(ben, "*", later).doc;
+  for (const name of names)
+    for (const theirs of [{ set: { [name]: 2 } }, { set: { [name]: null } }]) {
+      await runtime.ops.doc.setProperties({ id, set: { [name]: 1 } });
+      await bens.setProperties({ id, ...theirs });
+      expect(await failure(runtime.history.undo())).toContain("a value was changed again since");
+    }
+});
+
+test("an undo of several changes stops at one that someone else has taken back already", async () => {
+  const { ports, runtime } = workspace();
+  const [page, other] = [
+    await runtime.ops.doc.create({ workspaceId: "ws1", title: "First" }),
+    await runtime.ops.doc.create({ workspaceId: "ws1", title: "Other" }),
+  ];
+  await runtime.transaction("Rename twice", async ({ doc }) => {
+    await doc.rename({ id: page.id, title: "Second" });
+    await doc.rename({ id: page.id, title: "Third" });
+    await doc.setProperties({ id: other.id, set: { Points: 1, Status: "Todo" } });
+    await doc.setProperties({ id: other.id, set: { Points: 2 } });
+  });
+  const bens = runtime.as(ben, "*", later).doc;
+  await bens.rename({ id: page.id, title: "Second" });
+  expect(await failure(runtime.history.undo())).toContain("the title was changed again since");
+  expect(ports.state.docs.get(page.id)?.title).toBe("Second");
+  expect(ports.state.docs.get(other.id)?.properties).toEqual({ Points: 2, Status: "Todo" });
+});
+
+test("a page comes back from the trash also when what it was in is there by now", async () => {
+  const { ports, runtime } = workspace();
+  const around = await runtime.ops.doc.create({ workspaceId: "ws1", title: "Around" });
+  const { id } = await runtime.ops.doc.create({
+    workspaceId: "ws1",
+    title: "Mine",
+    parentId: around.id,
+  });
+  await runtime.ops.doc.delete({ id });
+  await runtime.as(ben, "*", later).doc.delete({ id: around.id });
+  await runtime.history.undo();
+  expect(ports.state.docs.get(id)).toMatchObject({ deletedAt: null, parentId: null });
+});
+
+test("a title its folder could not keep is someone else's when they put it back", async () => {
+  const folder = { type: "system", id: "file-bridge" } as const;
+  for (const isPutBack of [false, true]) {
+    const { ports, runtime } = workspace();
+    const { id } = await runtime.ops.doc.create({ workspaceId: "ws1", title: "First" });
+    // Twice, so that what was tidied before says nothing of the last one.
+    for (const title of ["a/b", "Second", "a/b"]) {
+      await runtime.ops.doc.rename({ id, title });
+      if (title === "a/b")
+        await runtime.as(folder, "*", { ...later, tidies: true }).doc.rename({ id, title: "a b" });
+    }
+    if (isPutBack) await runtime.as(ben, "*", later).doc.rename({ id, title: "a/b" });
+    const said = await failure(runtime.history.undo());
+    expect(said !== null).toBe(isPutBack);
+    expect(ports.state.docs.get(id)?.title).toBe(isPutBack ? "a/b" : "Second");
+  }
+});
+
+test("a title that was tidied once is one's own again when it was not", async () => {
+  const { ports, runtime } = workspace();
+  const { id } = await runtime.ops.doc.create({ workspaceId: "ws1", title: "First" });
+  await runtime.ops.doc.rename({ id, title: "a/b" });
+  await runtime
+    .as({ type: "system", id: "file-bridge" }, "*", { ...later, tidies: true })
+    .doc.rename({ id, title: "a b" });
+  await runtime.ops.doc.rename({ id, title: "a/b" });
+  await runtime.history.undo();
+  expect(ports.state.docs.get(id)?.title).toBe("a b");
+  await runtime.history.undo();
+  expect(ports.state.docs.get(id)?.title).toBe("First");
+});
+
+test("what someone else has put back is theirs for every undo that follows", async () => {
+  const { ports, runtime } = workspace();
+  const { id } = await runtime.ops.doc.create({ workspaceId: "ws1", title: "First" });
+  const state = () => ports.state.docs.get(id)!;
+  const bens = runtime.as(ben, "*", later).doc;
+  for (const title of ["Second", "Third"]) await runtime.ops.doc.rename({ id, title });
+  await bens.rename({ id, title: "Second" });
+  // Nothing is left to undo of the last one.
+  await runtime.history.undo();
+  expect(await failure(runtime.history.undo())).toContain("the title was changed again since");
+  expect(state().title).toBe("Second");
+  // One that was refused leaves the others no more.
+  for (const Points of [1, 2])
+    await runtime.ops.doc.setProperties({ id, set: { Points, Status: `${Points}` } });
+  await bens.setProperties({ id, set: { Points: 1, Status: "Ben's" } });
+  for (let i = 0; i < 2; i++)
+    expect(await failure(runtime.history.undo())).toContain("a value was changed again since");
+  expect(state().properties).toEqual({ Points: 1, Status: "Ben's" });
+  // Until I write there again.
+  for (const title of ["Mine", "Mine again"]) await runtime.ops.doc.rename({ id, title });
+  await runtime.history.undo();
+  await runtime.history.undo();
+  expect(state().title).toBe("Second");
+});
+
+test("an undo that was refused is not in the way of the rest", async () => {
+  const { ports, runtime } = workspace();
+  const { id } = await runtime.ops.doc.create({
+    id: "01970000-0000-7000-8000-0000000000b1",
+    workspaceId: "ws1",
+    title: "A",
+    markdown: "One",
+  });
+  await runtime.ops.doc.updateBody({ id, markdown: "Two" });
+  await runtime.as(ben, "*", later).doc.setProperties({ id, set: { Status: "Ben's" } });
+  await runtime.history.undo();
+  expect(await failure(runtime.history.undo())).toContain("it was changed again since");
+  await runtime.history.redo();
+  expect(ports.state.bodies.get(id)?.markdown).toBe("Two");
+});
+
+test("all that was undone alone is done again, also what went with its page", async () => {
+  const { ports, runtime } = workspace();
+  const { id } = await runtime.ops.doc.create({ workspaceId: "ws1", title: "A", markdown: "One" });
+  await runtime.ops.doc.updateBody({ id, markdown: "Two" });
+  const { database, views } = await runtime.ops.database.create({ workspaceId: "ws1", title: "B" });
+  await runtime.ops.database.createView({ databaseId: database.id, name: "New", type: "list" });
+  await runtime.ops.database.deleteView({ id: views[0]!.id });
+  const { undoLabel } = runtime.history.state();
+  for (let round = 0; round < 2; round++) {
+    while (runtime.history.canUndo()) await runtime.history.undo();
+    while (runtime.history.canRedo()) await runtime.history.redo();
+  }
+  expect(runtime.history.state().undoLabel).toBe(undoLabel);
+  expect((await runtime.ops.doc.get({ id })).body?.markdown).toBe("Two");
+  expect(ports.state.views.get(views[0]!.id)?.deletedAt).not.toBeNull();
+});
+
+test("a value someone else has cleared is not the one that was left", async () => {
+  const { runtime } = workspace();
+  const { id } = await runtime.ops.doc.create({ workspaceId: "ws1", title: "Mine" });
+  await runtime.ops.doc.setProperties({ id, set: { Points: 3 } });
+  await runtime.as(ben, "*", later).doc.setProperties({ id, set: { Points: null } });
+  expect(await failure(runtime.history.undo())).toContain("a value was changed again since");
+});
+
+test("an undo writes nothing its change did not write", async () => {
+  const { ports, runtime } = workspace();
+  const { id } = await runtime.ops.doc.create({ workspaceId: "ws1", title: "First" });
+  await runtime.ops.doc.rename({ id, title: "Second" });
+  // As of an operation whose inverse says more than it did.
+  const step = ports.state.history.at(-1)!.inverse![0]!;
+  expect(step.left!.at).toHaveProperty("documents.title");
+  const inverse = [{ ...step, left: { ...step.left!, at: {} } }];
+  runtime.history.record({ id: "x", label: "Rename", scope: "x", inverse, entryIds: [], at: 0 });
+  expect(await failure(runtime.history.undo("x"))).toContain("the title was changed again since");
+  expect(ports.state.docs.get(id)?.title).toBe("Second");
+});
+
 test("a step from a journal without what it left is undone as before", async () => {
   const { ports, runtime } = workspace();
   const agent = runtime.as({ type: "agent", id: "a", app: "x", onBehalfOf: "ada" }, "*", {

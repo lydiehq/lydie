@@ -68,8 +68,8 @@ export const mutants: Record<string, Mutant> = {
   "an undo puts a value over a newer one": {
     fact: "undo",
     file: "runtime/src/undo-guard.ts",
-    find: "if (now === null || now === value) return;",
-    replace: "return;",
+    find: "if (known === undefined || !isLeft(known, place, was, since)) refuse();",
+    replace: "",
   },
   "a database that could not open keeps its timer": {
     fact: "closed",

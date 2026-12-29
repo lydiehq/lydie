@@ -3,12 +3,13 @@
 import { operations } from "@lydie/contract";
 import type { AnyOperation, OperationId } from "@lydie/contract";
 
-import { plain } from "../../src/undo-guard.ts";
+import { plain } from "../../src/places.ts";
 import { sameJson } from "../recording.ts";
 import type { Action, Row, State } from "../recording.ts";
 import { OTHER_USER } from "../seeds.ts";
 import { nameOf, start } from "./compare.ts";
 import type { Case, Failure, Run, Side, Source } from "./compare.ts";
+import { createLeft } from "./left.ts";
 
 // Every value people can write, by what it is a value of.
 function cells(state: Required<State>): Map<string, unknown> {
@@ -83,6 +84,32 @@ function isKept(cell: string, value: unknown, after: ReadonlyMap<string, unknown
   return [...after].some(([name, v]) => name.startsWith(`${id} value `) && sameJson(v, value));
 }
 
+// What a property or a view says, whoever wrote it when.
+function partIn(row: string, state: Required<State>): string | null {
+  const [table, id] = row.split(" ");
+  if (table !== "properties" && table !== "views") return null;
+  const part = state[table].find((each) => each.id === id);
+  if (!part) return null;
+  const { updatedAt: _, updatedBy: __, ...said } = part;
+  return JSON.stringify(plain(said));
+}
+
+// What is in a page: its files, comments, properties and views.
+function inside(row: string, state: Required<State>): string[] {
+  const [table, id] = row.split(" ");
+  if (table !== "documents") return [];
+  // Those of a collection that is in the trash itself are there already.
+  const isGone = state.databases.some((database) => database.id === id && database.deletedAt);
+  return ROWS.flatMap((each) =>
+    (state[each] as Row[])
+      .filter(
+        (part) =>
+          !part.deletedAt && (part.documentId === id || (part.databaseId === id && !isGone)),
+      )
+      .map((part) => `${each} ${String(part.id)}`),
+  );
+}
+
 // A number typed over one that a new ID property gave out goes with the property: the two cannot be told apart.
 function isNumbered(cell: string, value: unknown, world: Required<State>): boolean {
   const [, kind, ...key] = cell.split(" ");
@@ -118,6 +145,10 @@ export async function runInterleaved(
     void mine.set(cell, (mine.get(cell) ?? new Set()).add(JSON.stringify(plain(value))));
   // Rows the other one has written to. Trashing one, or bringing it back, is to have seen that.
   const touched = new Set<string>();
+  // What the other one had written, where the folder has made something else of it.
+  const untidied = new Map<string, unknown>();
+  const asMine = new Map<string, string | null>();
+  const left = createLeft();
   let alone = true;
   for (let step = 0; ; step++) {
     const action = source(world, step);
@@ -134,16 +165,24 @@ export async function runInterleaved(
       (cell) => !sameJson(now.get(cell), after.get(cell)),
     );
     const rows = rowsChanged(world, next);
+    const isNew = (cell: string, value: unknown) =>
+      isNumbered(cell, value, world) ||
+      // Of a page that goes with it: whether it may is asked below.
+      rows.trashed.includes(`documents ${cell.split(" ")[0]!}`) ||
+      // A page whose parent is in the trash comes back at the top level.
+      (rows.back.has(cell.split(" ")[0]!) && /(parentId|sortKey)$/.test(cell));
+    const replaced = left.note({ isUndo: undoing, isTidying }, [world, now], [next, after], isNew);
     if (undoing) {
       const lost = changed.find(
         (cell) =>
           theirs.has(cell) &&
+          !(untidied.has(cell) && sameJson(untidied.get(cell), after.get(cell))) &&
           !isKept(cell, now.get(cell), after) &&
-          !isNumbered(cell, now.get(cell), world) &&
-          // A page whose parent is in the trash comes back at the top level.
-          !(rows.back.has(cell.split(" ")[0]!) && /(parentId|sortKey)$/.test(cell)),
+          !isNew(cell, now.get(cell)),
       );
-      const trashed = rows.trashed.find((row) => touched.has(row));
+      const trashed = rows.trashed.find((row) =>
+        [row, ...inside(row, next)].some((each) => touched.has(each)),
+      );
       const what =
         error && alone
           ? `refused: ${error.message ?? error.code}`
@@ -151,21 +190,35 @@ export async function runInterleaved(
             ? `${lost.replace(/^\S+ /, "")}: was ${JSON.stringify(now.get(lost))}, by the other, now ${JSON.stringify(after.get(lost))}`
             : trashed
               ? `trashed: ${trashed}`
-              : null;
+              : replaced;
       if (what) {
         const failure: Failure = { kind: "taken", step, operation: nameOf(action), what };
         if (!isKnown(failure)) return { actions, failure };
       }
     }
     if (isTidying) {
-      for (const cell of changed) if (!theirs.has(cell)) wrote(cell, after.get(cell));
+      for (const cell of changed)
+        if (theirs.has(cell)) untidied.set(cell, now.get(cell));
+        else wrote(cell, after.get(cell));
       world = next;
       now = after;
       continue;
     }
     // The workspace's own things made anew (a purge) are nobody's to undo.
     if (rows.changed.length + changed.length > 0 && (other || !undoable(action))) alone = false;
-    if (other) for (const row of rows.changed) touched.add(row);
+    if (!other) for (const row of rows.changed) asMine.delete(row);
+    if (!other)
+      for (const row of rows.changed)
+        if (rows.trashed.includes(row) || rows.back.has(row.split(" ")[1]!))
+          for (const each of inside(row, next)) touched.delete(each);
+    if (other)
+      for (const row of rows.changed) {
+        // A property or view that is as it was before the other one came is nobody's work.
+        if (!asMine.has(row)) asMine.set(row, partIn(row, world));
+        const part = asMine.get(row);
+        if (part && part === partIn(row, next)) touched.delete(row);
+        else touched.add(row);
+      }
     else if (!undoing)
       for (const row of rows.changed)
         if (rows.trashed.includes(row) || rows.back.has(row.split(" ")[1]!)) touched.delete(row);

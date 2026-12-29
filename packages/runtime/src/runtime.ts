@@ -44,6 +44,8 @@ import { docPrepares } from "./handlers/doc.ts";
 import { coreHandlers } from "./handlers/index.ts";
 import { createHistory, touchesOf } from "./history.ts";
 import type { History, HistoryStep } from "./history.ts";
+import { isWhole, noted, noteWrites } from "./places.ts";
+import type { Notes, Written } from "./places.ts";
 import type {
   Blob,
   Clock,
@@ -61,21 +63,20 @@ import { forgetRelationKeys } from "./property-links.ts";
 import { extract as defaultExtract } from "./text.ts";
 import type { Extract, ExtractedLink } from "./text.ts";
 import {
+  authorsIn,
   checkFound,
-  checkRest,
   checkTaken,
-  checkValues,
+  createAuthors,
+  createGuard,
   foundBy,
+  guardIn,
   isUndone,
-  knowTidied,
   madeIn,
-  rememberAuthors,
   takesAway,
-  tidying,
   UNDO_KEY,
   withLeft,
 } from "./undo-guard.ts";
-import type { Authors, Tidied, Written } from "./undo-guard.ts";
+import type { Guard, Theirs, Tidied } from "./undo-guard.ts";
 import { uuid } from "./uuid.ts";
 
 type BaseContext = {
@@ -300,7 +301,10 @@ type Frame = {
   afterCommit: (() => void | Promise<void>)[];
   replay: boolean;
   automations: AutomationState;
+  // By the operation that is running.
   written: Written;
+  guard: Guard;
+  notes?: Notes;
   tidies: boolean;
   // Of the operation that is running.
   operationId: string;
@@ -546,9 +550,12 @@ export function createRuntime<R extends Registry = Operations>(
         return runAutomated(frame, { by, depth: 0, chain: [] }, source, actions);
       },
     };
-    const settle = frame.tidies ? await tidying(frame.tx, id, input) : null;
-    const result = parseOutput(op, await handler(ctx, input));
-    await settle?.();
+    const around = frame.written;
+    const written: Written = new Map();
+    frame.written = written;
+    const result = await handler(ctx, input)
+      .then((output) => parseOutput(op, output))
+      .finally(() => (frame.written = around));
     // A step an automation or a button took is labelled so, in the activity log and the journal.
     const by = frame.automations.current?.by ?? replayed?.by;
     // Only this operation's own events: a composite's steps record theirs in their own `apply`.
@@ -591,7 +598,7 @@ export function createRuntime<R extends Registry = Operations>(
     }
     const inverse =
       op.undo === "inverse"
-        ? await withLeft(frame.tx, op.id, steps.reverse(), actorRef(frame.actor), frame.written)
+        ? await withLeft(frame.tx, op.id, steps.reverse(), actorRef(frame.actor), written)
         : null;
     for (const undoing of inverse ?? []) madeIn.set(undoing, operationId);
     const entry: HistoryRow = {
@@ -727,7 +734,8 @@ export function createRuntime<R extends Registry = Operations>(
   }
 
   const tidied: Tidied = new Map();
-  const authors: Authors = new Map();
+  const theirs: Theirs = new Set();
+  const authors = createAuthors();
 
   function newFrame(tx: DbTx, options: ExecuteOptions | undefined): Frame {
     const actor = options?.actor ?? config.actor;
@@ -746,13 +754,19 @@ export function createRuntime<R extends Registry = Operations>(
       afterCommit: [],
       replay: options?.replay ?? false,
       automations: { queue: [], current: null, draining: false, done: new Set() },
-      written: { docs: new Map(), bodies: new Map() },
+      written: new Map(),
+      guard: createGuard(
+        tidied,
+        theirs,
+        !options?.tidies && actorRef(actor) === actorRef(config.actor),
+        (...place) => frame.notes?.holds(...place),
+      ),
       tidies: options?.tidies ?? false,
       operationId: "",
     };
-    frame.tx = frameTx(tx, frame);
-    knowTidied(frame.tx, tidied);
-    rememberAuthors(frame.tx, authors, () => frame.operationId);
+    frame.tx = frameTx(tx, frame, authors);
+    guardIn.set(frame.tx, frame.guard);
+    authorsIn.set(frame.tx, authors.covered);
     return frame;
   }
 
@@ -775,6 +789,7 @@ export function createRuntime<R extends Registry = Operations>(
       return value;
     });
     const done = frame!;
+    done.guard.committed();
     if (done.events.length > 0 && config.events) {
       try {
         await config.events.publish(done.events);
@@ -820,14 +835,21 @@ export function createRuntime<R extends Registry = Operations>(
         const { op } = lookup(s.op);
         prepared.push(await prepareBefore(op, s.input, config.scopes ?? "*"));
       }
-      const { frame } = await inTransaction({ scope }, async (f) => {
-        const seen = await checkValues(f.tx, step.inverse);
+      let guard: Guard | undefined;
+      const undoing = inTransaction({ scope }, async (f) => {
+        ({ guard } = f);
+        f.guard.begin(step.inverse);
         for (const [i, s] of step.inverse.entries()) {
-          await checkRest(f.tx, step.inverse, i, seen);
+          f.guard.expect(s);
           await checkTaken(f.tx, step.inverse, s, actorRef(f.actor), later);
           await apply(f, s.op, s.input, { rewrite: s.rewrite, undo: true, prepared: prepared[i] });
         }
+        f.guard.begin([]);
         await f.tx.history?.markUndone(step.entryIds, f.now);
+      });
+      const { frame } = await undoing.catch((error) => {
+        guard?.refused();
+        throw error;
       });
       return stepOf(frame, step.label);
     },
@@ -928,10 +950,9 @@ export function createRuntime<R extends Registry = Operations>(
 // The transaction as one frame's handlers see it (a new object per transaction, which per-
 // transaction caches key on). A savepoint that rolls back drops the activity its operations
 // queued, and writes that can change a database's schema forget the cached relation keys.
-function frameTx(tx: DbTx, frame: Frame): DbTx {
+function frameTx(tx: DbTx, frame: Frame, authors: ReturnType<typeof createAuthors>): DbTx {
   const wrapped: DbTx = { ...tx };
   const forget = () => forgetRelationKeys(wrapped);
-  const { written } = frame;
   if (tx.savepoint) {
     wrapped.savepoint = async <T>(fn: () => Promise<T>): Promise<T> => {
       const queued = frame.drafts.length;
@@ -939,36 +960,19 @@ function frameTx(tx: DbTx, frame: Frame): DbTx {
         return await tx.savepoint!(fn);
       } catch (error) {
         frame.drafts.length = queued;
-        written.docs.clear();
-        written.bodies.clear();
+        notes.forget();
         forget();
         throw error;
       }
     };
   }
-  const { docs, bodies } = tx;
-  const note = (id: string, patch: object) =>
-    void written.docs.set(id, { ...written.docs.get(id), ...patch });
+  const { docs } = tx;
   wrapped.docs = {
     ...docs,
     purge: (ids) => (forget(), docs.purge(ids)),
-    insert: (doc) => (note(doc.id, doc), docs.insert(doc)),
     update(id, patch) {
       const { updatedBy: _, updatedAt: __, ...rest } = patch;
-      const kept = frame.tidies ? rest : patch;
-      note(id, kept);
-      return docs.update(id, kept);
-    },
-    updateMany(updates) {
-      for (const { id, patch } of updates) note(id, patch);
-      return docs.updateMany(updates);
-    },
-  };
-  wrapped.bodies = {
-    ...bodies,
-    put(id, workspaceId, body, updatedAt, options) {
-      written.bodies.set(id, body.version);
-      return bodies.put(id, workspaceId, body, updatedAt, options);
+      return docs.update(id, frame.tidies ? rest : patch);
     },
   };
   const store = tx.databases;
@@ -981,6 +985,19 @@ function frameTx(tx: DbTx, frame: Frame): DbTx {
       updateProperty: (id, patch) => (forget(), store.updateProperty(id, patch)),
     };
   }
+  const notes = noteWrites(
+    wrapped,
+    (table, id, field, was, now) => {
+      frame.guard.wrote(table, id, field, was);
+      if (isWhole(table, field)) return;
+      if (frame.tidies) frame.guard.tidied(table, id, field, was, now, frame.operationId);
+      noted(frame.written, table, id, field, now);
+    },
+    (row, was, { updatedBy }) => {
+      if (!frame.tidies) authors.signed(row, was, updatedBy, frame.operationId);
+    },
+  );
+  frame.notes = notes;
   return wrapped;
 }
 
