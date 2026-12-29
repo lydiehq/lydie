@@ -15,6 +15,7 @@ export const FACTS = {
   undo: "An undo never replaces what someone else wrote later.",
   closed: "No timer, socket, request or write outlives close, and the app does close.",
   heard: "No error goes unheard.",
+  calm: "An expired token alone, or a download that broke once, is never told to the person.",
 } as const;
 
 export const KINDS = {
@@ -43,6 +44,7 @@ export const KINDS = {
   "a write outlives the app": "closed",
   "the app does not close": "closed",
   "an error nobody waited for": "heard",
+  "a passing fault is told": "calm",
 } as const satisfies Record<string, keyof typeof FACTS>;
 
 export type Kind = keyof typeof KINDS;

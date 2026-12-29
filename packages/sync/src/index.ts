@@ -99,6 +99,7 @@ export type {
   HostedSync,
   HostedSyncOptions,
   SyncPhase,
+  SyncReason,
   SyncStatus,
 } from "./sync.ts";
 export type {

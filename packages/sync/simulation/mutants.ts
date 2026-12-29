@@ -89,6 +89,18 @@ export const mutants: Record<string, Mutant> = {
     find: "closing = stopParts().finally(() => store.close());",
     replace: "closing = stopParts();",
   },
+  "an expired token is used until it is refused, and that is told": {
+    fact: "calm",
+    file: "sync/src/sync.ts",
+    find: 'if (facts.session === "signed-in") download.see(store.db.currentStatus);',
+    replace: "",
+  },
+  "a refused token waits for PowerSync's next try": {
+    fact: "calm",
+    file: "sync/src/download.ts",
+    find: "const TRIES = 2;",
+    replace: "const TRIES = 1;",
+  },
   "a failed push is nobody's": {
     fact: "heard",
     file: "sync/src/hosted.ts",

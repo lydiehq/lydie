@@ -4,7 +4,7 @@ import * as Y from "yjs";
 import { Device, LEAK_MS } from "./device.ts";
 import { QUIET_MS, SURVIVES_MS } from "./facts.ts";
 import type { Kind, Violation } from "./facts.ts";
-import type { Plan, Step } from "./plan.ts";
+import type { Act, Plan, Step } from "./plan.ts";
 import { USERS } from "./plan.ts";
 import { SimulatedServer } from "./server.ts";
 import { inWorld, World } from "./world.ts";
@@ -26,6 +26,21 @@ const STAYING_ERROR = "an error that stays with nothing to send";
 // Everything is well again: how long until it must have come together.
 const HEALED_MS = 15 * 60_000;
 
+// After one of these the person may be told that something is wrong.
+const TOLD = new Set<Act["do"]>([
+  "sign out",
+  "sign in",
+  "offline",
+  "cut",
+  "http fault",
+  "hold",
+  "disk full",
+  "slow disk",
+  "slow network",
+  "end session",
+  "server restart",
+]);
+
 export type RunOptions = { log?: boolean; traceTimers?: boolean };
 
 export async function play(plan: Plan, options: RunOptions = {}): Promise<Report> {
@@ -34,8 +49,12 @@ export async function play(plan: Plan, options: RunOptions = {}): Promise<Report
   world.traceOrigins = options.traceTimers ?? false;
   return inWorld(world, async () => {
     const server = new SimulatedServer(world, USERS);
+    const isCalm = !plan.steps.some(
+      ({ act }) => TOLD.has(act.do) || (act.do === "attach" && act.type === "x/refused-by-storage"),
+    );
     const devices = plan.devices.map(
-      ({ user, skew, phone }, n) => new Device(world, server, `d${n + 1}`, user, skew, phone),
+      ({ user, skew, phone }, n) =>
+        new Device(world, server, `d${n + 1}`, user, skew, phone, isCalm),
     );
     for (const device of devices) {
       void device.launch().then(() => {
@@ -65,7 +84,13 @@ export async function play(plan: Plan, options: RunOptions = {}): Promise<Report
 }
 
 function apply(server: SimulatedServer, device: Device, { act }: Step): void {
+  // Nobody can do anything in it, and only the system ends or resumes it.
+  if (device.app?.process.asleep && (act.do === "quit" || act.do === "sign in")) return;
   switch (act.do) {
+    case "suspend":
+      return device.suspend();
+    case "resume":
+      return device.resume();
     case "launch":
       void device.launch().catch(() => {});
       return;
@@ -135,6 +160,7 @@ async function checkHealed(
       link.holds.length = 0;
       link.latency = [5, 60];
       link.setOnline(true);
+      device.resume();
       for (const file of device.files.values()) {
         file.failing = 0;
         file.slow = 0;

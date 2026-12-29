@@ -8,6 +8,8 @@ import { AbortedError, backoffDelay, createMutex } from "./backoff.ts";
 import type { BackoffOptions } from "./backoff.ts";
 import { createConnector } from "./connector.ts";
 import type { LydieConnector } from "./connector.ts";
+import { createDownloadWatch } from "./download.ts";
+import type { DownloadState } from "./download.ts";
 import { isApiError, messageOf } from "./http.ts";
 import type { ApiClient } from "./http.ts";
 import type { SessionState } from "./session.ts";
@@ -28,8 +30,26 @@ export type SyncPhase =
   | "synced"
   | "error";
 
+// Why the state is "error", or "auth-expired" with a session that is good; null in every other.
+export type SyncReason =
+  // The core refuses this build as too old.
+  | "outdated"
+  // PowerSync did not start: most often another tab of this browser is in the way.
+  | "stalled"
+  // This device has no room left for what comes down.
+  | "storage-full"
+  // The service refuses also a token made just now.
+  | "token-refused"
+  // Changes or files could not be sent, though the server was reached.
+  | "upload"
+  // The download failed again and again, though the server can be reached.
+  | "download"
+  // The changes were sent, and the server was not told what this device waits for.
+  | "checkpoint";
+
 export type SyncStatus = {
   state: SyncPhase;
+  reason: SyncReason | null;
   // Operations applied on this device and not yet confirmed by the server.
   pendingOperations: number;
   // Attachments whose bytes have not reached the server.
@@ -97,6 +117,9 @@ type EngineFacts = {
   // Whether the core answered since PowerSync reported an error. PowerSync reports a device
   // with no connection the same way as a refusal, so the engine asks the core itself.
   reach?: Reach;
+  download?: DownloadState;
+  // Whether that error is of the download, and not of the write checkpoint after an upload.
+  isDownloadError?: boolean;
 };
 
 type Reach = "reachable" | "unreachable";
@@ -114,19 +137,33 @@ export function deriveStatus(facts: EngineFacts): SyncStatus {
   const { store } = facts;
   let state: SyncPhase;
   let error: string | null = null;
+  let reason: SyncReason | null = null;
   let stalled = false;
   if (facts.session === "signed-out") state = "signed-out";
   else if (facts.session === "expired") state = "auth-expired";
   else if (!facts.started) state = "offline";
   else if (facts.outdated) {
     state = "error";
+    reason = "outdated";
     error = OUTDATED_MESSAGE;
   } else if (facts.uploadError) {
     state = facts.uploadError.offline ? "offline" : "error";
+    if (state === "error") reason = "upload";
     error = facts.uploadError.message;
+  } else if (facts.download === "refused") {
+    state = "auth-expired";
+    reason = "token-refused";
+    error = store.error;
+  } else if (facts.download === "retrying" && facts.reach !== "unreachable") {
+    state = "connecting";
   } else if (store.sync === "error") {
     if (facts.reach === "reachable") {
       state = "error";
+      reason = isStorageFull(store.error)
+        ? "storage-full"
+        : facts.isDownloadError === false
+          ? "checkpoint"
+          : "download";
       error = store.error;
     } else if (facts.reach === "unreachable") {
       state = "offline";
@@ -145,12 +182,14 @@ export function deriveStatus(facts: EngineFacts): SyncStatus {
     // of "offline" for good.
     if (facts.stalled && state !== "synced" && state !== "syncing") {
       state = "error";
+      reason = "stalled";
       error = STALLED_MESSAGE;
       stalled = true;
     }
   }
   return {
     state,
+    reason,
     pendingOperations: store.pendingOperations,
     pendingUploads: store.pendingUploads,
     uploading: facts.uploading,
@@ -172,6 +211,9 @@ export function deriveStatus(facts: EngineFacts): SyncStatus {
     outdated: facts.session === "signed-in" && facts.started && facts.outdated === true,
   };
 }
+
+const isStorageFull = (error: string | null) =>
+  error !== null && /database or disk is full|SQLITE_FULL/i.test(error);
 
 // PowerSync's timestamps can be whole seconds, so the comparison is too.
 function syncedSince(lastSyncedAt: string | null, since: number): boolean {
@@ -376,11 +418,13 @@ export function createHostedSync(options: HostedSyncOptions): HostedSync {
     });
   }
 
+  let tokenEndsAt: number | null = null;
   const connector = createConnector({
     api,
     uploader,
     oplog: store.oplog,
     mutex,
+    onToken: (endsAt) => (tokenEndsAt = Number.isNaN(endsAt) ? null : endsAt),
     onUploadError: noteError,
     onUploaded: () => update({ uploadError: null, retryAt: null }),
   });
@@ -404,6 +448,21 @@ export function createHostedSync(options: HostedSyncOptions): HostedSync {
     | { kind: "stopped" };
   let lifecycle: Lifecycle = { kind: "idle" };
   const isCurrent = (run: Run) => lifecycle.kind === "running" && lifecycle.run === run;
+
+  const download = createDownloadWatch({
+    tokenEndsAt: () => tokenEndsAt,
+    renew() {
+      if (lifecycle.kind !== "running" || facts.session !== "signed-in") return;
+      const { run } = lifecycle;
+      void connect(run).catch((error: unknown) => {
+        if (isCurrent(run)) noteError(error);
+      });
+    },
+    onChange() {
+      if (!isHearing) update({ download: download.state });
+    },
+  });
+  let isHearing = false;
 
   async function pumpOnce(signal: AbortSignal) {
     await connector.drain(signal);
@@ -502,6 +561,20 @@ export function createHostedSync(options: HostedSyncOptions): HostedSync {
       });
   }
 
+  // In one update: a stream that ended to be taken up again would be "offline" between two.
+  function hear(run: Run) {
+    if (!isCurrent(run)) return;
+    isHearing = true;
+    if (facts.session === "signed-in") download.see(store.db.currentStatus);
+    isHearing = false;
+    update({
+      store: storeStatus(),
+      download: download.state,
+      isDownloadError: Boolean(store.db.currentStatus.dataFlowStatus.downloadError),
+    });
+    checkReach(run);
+  }
+
   // Which connect call is current: a stuck one that returns after a later one must not clear
   // that one's watchdog.
   let connecting = 0;
@@ -553,8 +626,7 @@ export function createHostedSync(options: HostedSyncOptions): HostedSync {
     run.offs.push(
       store.status.subscribe((next) => {
         if (!isCurrent(run)) return;
-        update({ store: storeStatus() });
-        checkReach(run);
+        hear(run);
         // Both, not their sum: one file more and one operation less is news.
         const pending = `${next.pendingOperations} ${next.pendingUploads}`;
         const isWaiting = next.pendingOperations + next.pendingUploads > 0;
@@ -567,12 +639,7 @@ export function createHostedSync(options: HostedSyncOptions): HostedSync {
         { tables: ["operation_log", "attachment_uploads"], throttleMs: LOG_THROTTLE_MS },
       ),
       store.db.registerListener({
-        statusChanged: () => {
-          const next = storeStatus();
-          if (!failed || !isCurrent(run)) return;
-          update({ store: next });
-          checkReach(run);
-        },
+        statusChanged: () => hear(run),
       }),
       options.session.subscribe((session) => {
         if (!isCurrent(run)) return;
@@ -581,12 +648,14 @@ export function createHostedSync(options: HostedSyncOptions): HostedSync {
         update({ session: is });
         checkReach(run);
         if (is === "signed-in" && was !== "signed-in") {
+          download.reset();
           // Signed in again: PowerSync needs fresh credentials, and the queue can move.
           void connect(run).catch((error: unknown) => {
             if (isCurrent(run)) noteError(error);
           });
           pump(run);
         } else if (is !== "signed-in" && was === "signed-in") {
+          download.reset();
           if (options.powersync !== false) void store.db.disconnect();
         }
       }),
@@ -617,6 +686,7 @@ export function createHostedSync(options: HostedSyncOptions): HostedSync {
     for (const off of run.offs.splice(0)) off();
     await run.pumping?.catch(() => {});
     connecting++;
+    download.reset();
     if (options.powersync !== false) await store.db.disconnect();
     update({ started: false, retryAt: null, stalled: false, reach: undefined });
   }
@@ -662,6 +732,7 @@ export function createHostedSync(options: HostedSyncOptions): HostedSync {
         if (run.reach.timer) clearTimeout(run.reach.timer);
         run.reach.timer = null;
         checkReach(run);
+        download.look();
       }
       await connector.drain(signal);
       if (attachments) await mutex.run(() => attachments.run(signal));

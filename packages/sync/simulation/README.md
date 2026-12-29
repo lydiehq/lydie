@@ -17,6 +17,8 @@ Once everyone is back, signed in, online and quiet (`facts.ts`, with the kinds o
 - **undo**: an undo never replaces what someone else wrote later.
 - **closed**: no timer, socket, request or write outlives close, and the app does close.
 - **heard**: no error goes unheard.
+- **calm**: an expired token alone, or a download that broke once, is never told to the person. An expired
+  token is looked for in every plan, the rest only in those where nothing else goes wrong (`TOLD` in `run.ts`).
 
 ## Run it
 
@@ -69,7 +71,9 @@ process while someone types in one.
   confirmed once the changes before it are in the bucket.
 - Page text is a Hocuspocus that refuses with `unauthenticated` or `forbidden`, tells of changed access,
   and keeps all text through a restart.
-- A download stream ends after 2 to 15 minutes. Session tokens last until they are revoked.
+- A sync token is good for five minutes. A download stream ends after two minutes or more, at the latest with its token, and one
+  asked for later is refused with a 401. Session tokens last until they are revoked.
+- An app that is suspended does nothing, and finds its connections gone when it goes on.
 
 ## Not covered
 

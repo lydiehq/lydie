@@ -32,6 +32,8 @@ export type ConnectorOptions = {
   endpoint?: (endpoint: string) => string;
   onUploadError?: (error: unknown) => void;
   onUploaded?: () => void;
+  // PowerSync was given a token, which ends then (milliseconds; NaN when the server does not say).
+  onToken?: (endsAt: number) => void;
 };
 
 export type LydieConnector = PowerSyncBackendConnector & {
@@ -56,17 +58,15 @@ export function createConnector(options: ConnectorOptions): LydieConnector {
 
   return {
     async fetchCredentials(): Promise<PowerSyncCredentials | null> {
-      // Credentials are short-lived (15 min); PowerSync calls this again when they expire or the
-      // service rejects them, so nothing is cached here.
+      // Good for a few minutes. PowerSync keeps it, also past its end: download.ts.
       const token = await options.api.get<SyncToken>("/v1/sync/token");
-      return {
-        endpoint: requireSecure(
-          options.endpoint ? options.endpoint(token.endpoint) : token.endpoint,
-          options.api,
-        ),
-        token: token.token,
-        expiresAt: new Date(token.expiresAt),
-      };
+      const expiresAt = new Date(token.expiresAt);
+      const endpoint = requireSecure(
+        options.endpoint ? options.endpoint(token.endpoint) : token.endpoint,
+        options.api,
+      );
+      options.onToken?.(expiresAt.getTime());
+      return { endpoint, token: token.token, expiresAt };
     },
 
     async uploadData(database: CommonPowerSyncDatabase) {

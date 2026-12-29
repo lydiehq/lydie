@@ -34,6 +34,9 @@ export type Act =
   // The app.
   | { do: "background" }
   | { do: "foreground" }
+  // The system stops the app where it is, and its connections are gone when it goes on.
+  | { do: "suspend" }
+  | { do: "resume" }
   | { do: "kill" }
   | { do: "quit" }
   | { do: "launch" }
@@ -113,6 +116,8 @@ export function makePlan(seed: number, shape: Shape = {}): Plan {
     [6, () => ({ do: "close", page: share() })],
     [2, () => ({ do: "background" })],
     [2, () => ({ do: "foreground" })],
+    [1.5, () => ({ do: "suspend" })],
+    [2, () => ({ do: "resume" })],
     [2, () => ({ do: "kill" })],
     [1, () => ({ do: "quit" })],
     [3, () => ({ do: "launch" })],
@@ -178,6 +183,8 @@ export function makePlan(seed: number, shape: Shape = {}): Plan {
             [4, random.between(30, 700)],
             [2, random.between(700, 5000)],
             [0.6, random.between(5000, 60_000)],
+            // Longer than a sync token lives.
+            [0.1, random.between(300_000, 900_000)],
           ]),
         ),
         device: random.int(count),

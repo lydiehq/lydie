@@ -37,6 +37,8 @@ type App = {
   isLeaving: boolean;
   isOpening: boolean;
   isSigningIn: boolean;
+  // Since when it is suspended: it writes nothing down from then on.
+  asleepAt: number | null;
   // Things a person did that are not done yet.
   busy: number;
 };
@@ -89,6 +91,8 @@ export class Device {
     public user: string,
     private readonly skew: number,
     private readonly isPhone = false,
+    // Nothing goes wrong around it but what no one need hear of.
+    private readonly isCalm = false,
   ) {
     this.link = new Link(world, name, server);
   }
@@ -139,6 +143,7 @@ export class Device {
         isLeaving: false,
         isOpening: false,
         isSigningIn: false,
+        asleepAt: null,
         busy: 0,
       };
       this.app = app;
@@ -191,7 +196,34 @@ export class Device {
     });
     if (this.app !== app) return;
     app.parts = parts;
+    let hasSynced = false;
+    parts.status.subscribe(({ state, error }) => {
+      // Killed: nobody sees what its last requests came to.
+      if (app.isLeaving || !app.process.alive) return;
+      hasSynced ||= state === "synced";
+      const isTold = state === "error" || state === "offline" || state === "auth-expired";
+      const isExpiry = state === "error" && /PSYNC_S21/.test(error ?? "");
+      if (isExpiry || (this.isCalm && hasSynced && isTold))
+        this.violations.push({
+          kind: "a passing fault is told",
+          detail: `${app.process.name} at ${Math.round(this.world.now)}: ${state}, ${error}`,
+        });
+    });
     await parts.start();
+  }
+
+  suspend(): void {
+    const { app } = this;
+    if (!app || app.isLeaving || app.process.asleep) return;
+    app.process.asleep = [];
+    app.asleepAt = this.world.now;
+  }
+  resume(): void {
+    const { app } = this;
+    if (!app?.process.asleep) return;
+    this.world.as(app.process, () => this.link.cut());
+    app.asleepAt = null;
+    this.world.wake(app.process);
   }
 
   // The process is ended: nothing it had under way comes to its end.
@@ -200,7 +232,8 @@ export class Device {
     if (!app) return;
     this.app = null;
     const refusedAt = Math.max(...[...this.files.values()].map((file) => file.refusedAt));
-    this.kills.set(app.process.name, { at: this.world.now, refusedAt });
+    const { asleepAt } = app;
+    this.kills.set(app.process.name, { at: asleepAt ?? this.world.now, refusedAt });
     this.world.kill(app.process);
     this.link.cut();
     for (const file of this.files.values()) file.crash();
@@ -319,7 +352,7 @@ export class Device {
   // what matters is what it leaves.
   act(act: Act): void {
     const { app } = this;
-    if (!app) return;
+    if (!app || app.process.asleep) return;
     app.busy++;
     this.doing = this.doing.then(async () => {
       const said = await this.world

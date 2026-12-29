@@ -55,7 +55,7 @@ describe("status model", () => {
     ).toBe("offline");
     expect(
       deriveStatus({ ...facts, uploadError: { message: "502", offline: false } }),
-    ).toMatchObject({ state: "error", error: "502" });
+    ).toMatchObject({ state: "error", error: "502", reason: "upload" });
     expect(deriveStatus({ ...facts, store: { ...storeStatus, sync: "connecting" } }).state).toBe(
       "connecting",
     );
@@ -99,6 +99,26 @@ describe("status model", () => {
     expect(deriveStatus({ ...facts, stalled: true, session: "expired" }).state).toBe(
       "auth-expired",
     );
+  });
+
+  test("an error has a reason, and a download that is being taken up again is none", () => {
+    const failing = (error: string) => ({
+      ...facts,
+      store: { ...storeStatus, sync: "error" as const, error },
+      reach: "reachable" as const,
+    });
+    const told = (more: object, error = "terminated") => {
+      const { state, reason } = deriveStatus({ ...failing(error), ...more });
+      return [state, reason];
+    };
+    expect(told({ download: "failed" })).toEqual(["error", "download"]);
+    expect(told({ isDownloadError: false })).toEqual(["error", "checkpoint"]);
+    expect(told({}, "database or disk is full")).toEqual(["error", "storage-full"]);
+    expect(told({ outdated: true })).toEqual(["error", "outdated"]);
+    expect(told({ download: "refused" })).toEqual(["auth-expired", "token-refused"]);
+    expect(told({ download: "retrying" })).toEqual(["connecting", null]);
+    expect(told({ download: "retrying", reach: "unreachable" })).toEqual(["offline", null]);
+    expect(deriveStatus(facts).reason).toBeNull();
   });
 
   test("maps onto the plugin API's BackendStatus", () => {
@@ -607,8 +627,9 @@ test("an error PowerSync keeps after it asked again and synced is over", async (
   expect(engine.status.get().state).toBe("error");
   say({ dataFlowStatus: lost, lastSyncedAt: at(5) });
   expect(engine.status.get()).toMatchObject({ state: "synced", error: null });
+  // PowerSync takes a stream that ended up again.
   say({ connected: false });
-  expect(engine.status.get().state).toBe("offline");
+  expect(engine.status.get().state).toBe("connecting");
   say({ connected: true, dataFlowStatus: { uploadError: new Error("network down") } });
   await waitFor(() => engine.status.get().state === "error", { what: "the core to answer" });
 });

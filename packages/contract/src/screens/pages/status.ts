@@ -4,6 +4,16 @@ export type SyncState = {
   pendingOperations: number;
   rejected: number;
   outdated: boolean;
+  // Why, as `SyncStatus` of @lydie/sync has it.
+  reason?:
+    | "outdated"
+    | "stalled"
+    | "storage-full"
+    | "token-refused"
+    | "upload"
+    | "download"
+    | "checkpoint"
+    | null;
   // The first download is not done: a workspace without pages may only not have arrived.
   awaitingFirstSync: boolean;
 };
@@ -21,7 +31,10 @@ export function syncLine(status: SyncState): string {
         ? `Offline, ${plural(status.pendingOperations, "change")} waiting`
         : "Offline";
     case "error":
-      return status.outdated ? "Update Lydie to sync" : "Could not sync";
+      if (status.outdated) return "Update Lydie to sync";
+      if (status.reason === "storage-full") return "Free up space to sync";
+      if (status.reason === "stalled") return "Close other Lydie tabs to sync";
+      return "Could not sync";
     case "connecting":
     case "syncing":
       return "Syncing";

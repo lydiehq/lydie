@@ -61,6 +61,9 @@ class Refused extends Error {
   }
 }
 
+// `POWERSYNC_TOKEN_TTL_SECONDS` of the core.
+const SYNC_TOKEN_MS = 5 * 60_000;
+
 export class SimulatedServer implements Service {
   readonly process: Process = { name: "server", alive: true, skew: 0 };
   readonly ports = createMemoryPorts();
@@ -80,6 +83,8 @@ export class SimulatedServer implements Service {
   private changes = 0;
   private published = 0;
   private tokens = 0;
+  // Until when each token for the download is good.
+  private readonly syncTokens = new Map<string, number>();
   private publishing = false;
   isUp = true;
 
@@ -440,17 +445,21 @@ export class SimulatedServer implements Service {
       };
     if (!user) return fail(401, "unauthenticated", "Sign in");
     const session = request.headers.authorization!.replace("Bearer ", "");
+    const left = this.syncTokens.get(session.replace("Token ", "")) ?? Infinity;
+    const isOfPowerSync = path === "/sync/stream" || path === "/write-checkpoint2.json";
+    if (isOfPowerSync && left <= Date.now()) {
+      this.world.note("server refused an expired token");
+      return fail(401, "PSYNC_S2103", "JWT has expired");
+    }
 
     switch (path) {
-      case "/v1/sync/token":
-        return {
-          status: 200,
-          body: {
-            endpoint: url.origin,
-            token: `ps-${++this.tokens}-${session}`,
-            expiresAt: later(),
-          },
-        };
+      case "/v1/sync/token": {
+        const token = `ps-${++this.tokens}-${session}`;
+        const until = Date.now() + SYNC_TOKEN_MS;
+        this.syncTokens.set(token, until);
+        const expiresAt = new Date(until).toISOString();
+        return { status: 200, body: { endpoint: url.origin, token, expiresAt } };
+      }
       case "/v1/collab/token":
         return {
           status: 200,
@@ -520,12 +529,13 @@ export class SimulatedServer implements Service {
             const stream: Download = { peer, client: client_id, after, told: "" };
             bucket.streams.add(stream);
             const alive = this.world.random("streams").between(120_000, 900_000);
-            // As the service does when a token runs out.
-            const over = setTimeout(() => peer.end(), alive);
-            const beat = setInterval(
-              () => peer.line(JSON.stringify({ token_expires_in: 900 })),
-              20_000,
-            );
+            const good = left - Date.now();
+            const over = setTimeout(() => peer.end(), Math.min(alive, good));
+            const opened = Date.now();
+            const beat = setInterval(() => {
+              const seconds = Math.floor((good - (Date.now() - opened)) / 1000);
+              peer.line(JSON.stringify({ token_expires_in: Math.max(0, seconds) }));
+            }, 20_000);
             peer.onClosed(() => {
               bucket.streams.delete(stream);
               clearTimeout(over);

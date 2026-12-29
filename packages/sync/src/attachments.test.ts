@@ -62,7 +62,7 @@ async function setup() {
   });
   const sync = createAttachmentSync({ api, store, blob, fetch: core.fetch });
   const doc = await createDoc(store, { workspaceId: "ws-1", title: "Doc" });
-  return { store, core, blob, sync, doc };
+  return { store, core, blob, sync, doc, api };
 }
 
 describe("attachment uploads", () => {
@@ -206,5 +206,24 @@ describe("attachment uploads", () => {
     const one = await sync.downloadUrl("att-1");
     expect(await sync.downloadUrl("att-1")).toBe(one);
     expect(core.requests.filter((r) => r.path.endsWith("/download-url"))).toHaveLength(1);
+  });
+
+  test("a download URL the storage calls expired is asked for anew, once", async () => {
+    const { store, blob, doc, core, api } = await setup();
+    const { id, data } = await addAttachment(store, blob, doc.id, "x");
+    let refusals = 1;
+    const sync = createAttachmentSync({
+      api,
+      store,
+      blob,
+      fetch: async () =>
+        refusals-- > 0 ? new Response("expired", { status: 403 }) : new Response(data),
+    });
+    expect(await sync.download(id)).toEqual(data);
+    expect(core.requests.filter((r) => r.path.endsWith("/download-url"))).toHaveLength(2);
+    refusals = 5;
+    const failure = await sync.download(id).catch((error: Error) => error.message);
+    expect(failure).toBe(`Download of ${id} failed: 403`);
+    expect(refusals).toBe(3);
   });
 });

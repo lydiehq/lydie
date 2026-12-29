@@ -112,6 +112,9 @@ createHostedSync({ store, api, session, outdated?, blob?, put?, backoff?, powers
   // wait for the network): the status is "error" with STALLED_MESSAGE and `stalled: true`
   // unless PowerSync syncs anyway, so the window shows what it has instead of "offline" and
   // skeletons for good, and the web app can offer to reload its tabs.
+  // download.ts: PowerSync keeps a token past its end. One that is refused, or that ended with the
+  // stream, is renewed at once by connecting anew. The status says "connecting" until a second try
+  // in a row fails; also a fresh token refused is "auth-expired".
   // An upload error PowerSync keeps after a later sync completed (a write checkpoint it asked for
   // again) is not one: storeStatus() in sync.ts.
   // PowerSync reports a connection it could not make as an error, offline or not. While it
@@ -125,7 +128,8 @@ createHostedSync({ store, api, session, outdated?, blob?, put?, backoff?, powers
   // account's by then) and when not signed in.
   // rejected changes are saved in store.meta ("sync_rejected") and come back after a restart
   // until dismissed (LYD-188)
-SyncStatus { state: signed-out|auth-expired|offline|connecting|syncing|synced|error, pendingOperations,
+SyncStatus { state: signed-out|auth-expired|offline|connecting|syncing|synced|error,
+  reason: SyncReason | null /* why "error"; "token-refused" goes with "auth-expired" */, pendingOperations,
   pendingUploads, uploading, conflicts, rejected, lastSyncedAt, error, retryAt, stalled,
   outdated /* the core refuses this build: "error" with OUTDATED_MESSAGE, nothing is dropped */,
   awaitingFirstSync /* signed in, not "error", and no full sync since the engine was created

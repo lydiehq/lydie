@@ -222,8 +222,13 @@ export function createAttachmentSync(options: AttachmentSyncOptions): Attachment
     },
     async download(id) {
       const row = await rowOf(id);
-      const url = await this.downloadUrl(id);
-      const response = await (options.fetch ?? fetch)(url);
+      const get = async () => (options.fetch ?? fetch)(await this.downloadUrl(id));
+      let response = await get();
+      if (response.status === 401 || response.status === 403) {
+        // Expired by the storage's clock, which need not be this device's.
+        urls.delete(id);
+        response = await get();
+      }
       if (!response.ok) throw new Error(`Download of ${id} failed: ${response.status}`);
       const data = new Uint8Array(await response.arrayBuffer());
       if (row) {

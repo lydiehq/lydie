@@ -17,6 +17,8 @@ export type Process = {
   skew: number;
   // The app said it was closed: whatever it still does is a leak.
   isClosed?: boolean;
+  // The system has suspended the app: what came for it since. It has it all once it goes on.
+  asleep?: Event[] | undefined;
   // The network of its device.
   fetch?: (address: string, init?: RequestInit) => Promise<Response>;
 };
@@ -109,6 +111,8 @@ export class World {
     return event;
   }
   cancel(event: Event): void {
+    const missed = event.owner?.asleep?.indexOf(event) ?? -1;
+    if (missed >= 0) event.owner!.asleep!.splice(missed, 1);
     const at = this.queue.indexOf(event);
     if (at >= 0) this.queue.splice(at, 1);
   }
@@ -123,6 +127,17 @@ export class World {
     this.queue = this.queue.filter((event) => event.owner !== owner);
   }
 
+  wake(owner: Process): void {
+    const missed = owner.asleep ?? [];
+    owner.asleep = undefined;
+    // The same events, which a timer may still have to cancel.
+    for (const event of missed) {
+      event.at = this.now;
+      event.order = ++this.order;
+    }
+    this.queue = this.queue.concat(missed).sort((a, b) => a.at - b.at || a.order - b.order);
+  }
+
   // Everything that can go on without time passing has gone on.
   settle(): Promise<void> {
     return new Promise((resolve) => real.setImmediate(resolve));
@@ -135,6 +150,10 @@ export class World {
     this.now = Math.max(this.now, event.at);
     this.events++;
     if (event.owner && !event.owner.alive) return true;
+    if (event.owner?.asleep) {
+      event.owner.asleep.push(event);
+      return true;
+    }
     if (event.owner) owners.run(event.owner, event.run);
     else event.run();
     return true;
