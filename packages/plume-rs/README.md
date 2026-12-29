@@ -86,7 +86,8 @@ cargo clippy --all-targets
 cargo build --release               # the library the harness loads
 bun run test:cargo                  # cargo test, and that nothing in it was skipped or lost
 bun run test:native                 # kept cases, 5,000 new cases, the JSON codec, Plume; needs the library
-bun run test:gate                   # every planted bug is found; minutes
+bun run test:gate                   # every planted bug is found, told one by one; most of an hour
+PLUME_GATE_PART=1/2 bun run test:gate -t "Yjs binding"   # half of those in the binding, as CI does
 bun run mutants --shard 0/8         # cargo-mutants on the ports
 bun harness/fuzz.ts --minutes 10 --workers 4   # prints its seed; what differs goes to cases/
 bun harness/gate.ts 1               # how many cases each planted bug takes to find

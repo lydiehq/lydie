@@ -89,9 +89,21 @@ jobs:
           retention-days: 30
 
   planted-bugs:
-    name: Planted bugs are found
+    name: Planted bugs are found (${{ matrix.set }})
+    strategy:
+      fail-fast: false
+      matrix:
+        # The limits are at least twice what a set should take on this runner. A few bugs of the binding take most
+        # of its time and may be in one half, so each half has time for all of it.
+        include:
+          - { set: ProseMirror, tests: "every planted bug$", minutes: 10 }
+          - { set: Plume, tests: "planted in Plume$", minutes: 25 }
+          - { set: Yjs, tests: "planted in Yjs$", minutes: 10 }
+          - { set: "binding, 1/2", tests: "Yjs binding$|not one page$", part: 1/2, minutes: 35 }
+          - { set: "binding, 2/2", tests: "Yjs binding$", part: 2/2, minutes: 35 }
+          - { set: core, minutes: 30 }
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: ${{ matrix.minutes }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -109,10 +121,15 @@ jobs:
 
       - run: bun install --frozen-lockfile
 
-      - name: In ProseMirror and Plume
+      - name: In the engine
+        if: matrix.tests
         working-directory: packages/plume-rs
-        run: bun run test:gate
+        env:
+          TESTS: ${{ matrix.tests }}
+          PLUME_GATE_PART: ${{ matrix.part }}
+        run: bun run test:gate -t "$TESTS"
       - name: In the core
+        if: matrix.set == 'core'
         working-directory: packages/runtime
         run: bun run test:gate
 

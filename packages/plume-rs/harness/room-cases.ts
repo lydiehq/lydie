@@ -2,6 +2,7 @@
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { withoutPaths } from "./paths";
 import type { Room, RoomEnd, Verdict } from "./rooms";
 
 export type RoomCase = { about: string; fault: string; room: Room };
@@ -58,9 +59,16 @@ type Thrown = { error: string; stack?: string; at?: RoomEnd["at"]; room: Room };
 
 // In a folder of its own, as these have no end to hold the engines to: they are for whoever looks into them.
 export const writeThrown = (name: string, made: Thrown & { about: string; whole: Thrown }) =>
-  write(join(dir, "threw"), name, made);
+  write(join(dir, "threw"), name, { ...clean(made), whole: clean(made.whole) });
 
-export const writeRoomCase = (name: string, made: RoomCase) => write(dir, name, made);
+export const writeRoomCase = (name: string, made: RoomCase) =>
+  write(dir, name, { ...made, fault: withoutPaths(made.fault) });
+
+const clean = <T extends Thrown>(made: T): T => ({
+  ...made,
+  error: withoutPaths(made.error),
+  stack: made.stack && withoutPaths(made.stack),
+});
 
 function write(dir: string, name: string, made: object): string {
   mkdirSync(dir, { recursive: true });

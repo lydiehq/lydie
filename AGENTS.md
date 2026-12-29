@@ -107,7 +107,7 @@ version used locally (`BUN_VERSION`; bump it with Bun). No secrets.
   entry in `scripts/checks/ledger.ts` (`swipe.e2e.ts`: macOS only).
 
 `.github/workflows/engines.yml` runs beside it, for the iOS app and the engines: `rust` (the port with its
-library built and required), `planted-bugs` (the slow gate), `recordings-browser` (Chromium and WebKit; also the web app's own editor, `packages/editor/e2e`),
+library built and required), `planted-bugs` (the slow gate, a job for each set), `recordings-browser` (Chromium and WebKit; also the web app's own editor, `packages/editor/e2e`),
 `conformance` (the core on both stores, the screens, `scripts/`), `android` (the Android app and its suites on the JVM), `comments`, `corpus`, and `swift` (macOS, pull
 requests only, not a required check). `nightly.yml` runs at night or when asked
 (`gh workflow run nightly.yml --ref <branch> -f minutes=2`), never for a pull request: it fuzzes the engines and the

@@ -9,6 +9,28 @@ import { mutants } from "./mutants";
 import { clipboard, loading, working } from "./mutants-plume";
 import { sharedMutants } from "./mutants-shared";
 import { yjsMutants } from "./mutants-yjs";
+import { withoutPaths } from "./paths";
+
+test("what is saved of an error does not say whose machine it was", () => {
+  const temporary = "/var/folders/cd/2chc0000gn/T/plume-rs-36019-MCpHFM/3";
+  const checkout = "/Users/maya/work/plume-rs-verify/tree";
+  const stack = [
+    "RangeError: Position 6 out of <p>1/2</p></li>",
+    `at resolve (${temporary}/model.mjs:1044:23)`,
+    `at restoreEnds (/private${temporary}/plume-yjs/positions.ts:186:5)`,
+    `at judge (${checkout}/packages/plume-rs/harness/rooms.ts:9:1)`,
+    `at file://${checkout}/node_modules/yjs/dist/yjs.mjs:3:4`,
+    "at /home/maya/other.ts:1:2",
+  ];
+  expect(withoutPaths(stack.join("\n")).split("\n")).toEqual([
+    stack[0]!,
+    "at resolve (model.mjs:1044:23)",
+    "at restoreEnds (plume-yjs/positions.ts:186:5)",
+    "at judge (packages/plume-rs/harness/rooms.ts:9:1)",
+    "at node_modules/yjs/dist/yjs.mjs:3:4",
+    "at other.ts:1:2",
+  ]);
+});
 
 test("ProseMirror still answers the kept cases as it did", () => {
   const cases = readCases();
