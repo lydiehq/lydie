@@ -3,6 +3,8 @@ package co.lydie.ui
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import kotlinx.serialization.json.jsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Rule as JUnitRule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -15,9 +17,17 @@ class RecordingsTest(private val name: String) {
     @get:JUnitRule val rule = createAndroidComposeRule<ComponentActivity>()
 
     @Test
-    fun `plays as recorded`() = play(name, readings.getValue(name.substringBefore("-"))(recording(name).getValue("open").jsonPrimitive.content), rule)
+    fun `plays as recorded`() {
+        val reading = readings.getValue(name.substringBefore("-"))(recording(name).getValue("open").jsonPrimitive.content)
+        if (name !in unformatted) return play(name, reading, rule)
+        val wrong = assertThrows(AssertionError::class.java) { play(name, reading, rule) }.message.orEmpty()
+        assertEquals("", wrong.lines().filter { ".000000" !in it }.joinToString("\n"))
+    }
 
     companion object {
+        // Hermes for Linux writes 3 as 3.000000 (HostSuiteTest).
+        private val unformatted = if (System.getProperty("os.name") == "Linux") setOf("collection-chart") else emptySet()
+
         // By the contract's name, with what the recording opens it with: a page's id.
         private val readings = listOf(TrashReading, HomeReading, SignInReading, RowActionsReading, WorkspacesReading, SearchReading, InboxReading)
             .associate { reading -> reading.contract.name to { _: String -> reading } } +

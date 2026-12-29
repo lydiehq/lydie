@@ -38,7 +38,7 @@ asks for more than 24. arm64, and x86_64 for the emulator.
 
 Hermes 260318099.0.9, behind `ScriptEngine`. For Android it is `com.facebook.hermes:hermes-android` of Maven Central. For the
 tests `hermes.ts` takes the same release, checked by SHA-256: on a Mac Meta's build (`hermes-ios` of Maven Central has one for
-macOS), on Linux one it makes from the source, which has not been run yet. JSI's source and headers are of that source
+macOS), on Linux one it makes from the source. JSI's source and headers are of that source
 too. The app ships its scripts as bytecode only.
 
 The host asks little of an engine: functions of ours that a script calls and that answer at once (`sha256`, `encodeUtf8`), and
@@ -78,7 +78,7 @@ What the core uses, and what Hermes for Android has for it (Java over `android.i
 platform alike: an export leaves out the order of a folder whose names are in the collator's order already
 (`contract/src/folder/plan.ts`), and whoever takes it in sorts by its own.
 
-Hermes for Linux has no format for numbers (`NumberFormatDummy`), so one case of the host suite is known to fail there
+Hermes for Linux has no format for numbers (`NumberFormatDummy`), so one case of the host suite and the recording `collection-chart` are known to fail there
 (`HostSuiteTest`).
 
 ## Testing the screens
