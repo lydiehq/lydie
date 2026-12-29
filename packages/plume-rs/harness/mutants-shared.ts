@@ -307,8 +307,8 @@ export const sharedMutants: Mutant[] = [
   binding("caret: nobody is nameless", "user.name ??= `User: ${clientId}`;", ""),
   binding(
     "caret: does not follow what others write",
-    "    this.notifyCarets();\n  };\n\n  // y-prosemirror's cursor",
-    "  };\n\n  // y-prosemirror's cursor",
+    "    this.notifyCarets();\n  };\n\n  private isInStep",
+    "  };\n\n  private isInStep",
   ),
 
   reasons(
@@ -381,8 +381,8 @@ export const sharedMutants: Mutant[] = [
   ),
   binding(
     "lock: for good",
-    "    this.beforeSelection = null;\n    this.settle();",
-    "    this.beforeSelection = null;",
+    'safely("whether the page fits is not known", () => this.settle());',
+    "",
   ),
   binding(
     "lock: a verdict stays when its block changes",
@@ -461,7 +461,7 @@ export const sharedMutants: Mutant[] = [
   ),
   binding(
     "carets: a place below zero is looked up",
-    "if (position.item && position.item.clock < 0) return null;",
-    "",
+    "    } catch {\n      return null;\n    }\n  }\n\n  // The top-level Yjs element",
+    "    } catch (error) {\n      throw error;\n    }\n  }\n\n  // The top-level Yjs element",
   ),
 ];

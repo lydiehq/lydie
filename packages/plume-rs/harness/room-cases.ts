@@ -25,6 +25,16 @@ const says = (turn: Turn, what: RegExp) => "who" in turn && what.test(JSON.strin
 
 export const KNOWN: readonly Known[] = [
   {
+    cases: ["locked-by-their-own-undo"],
+    why: "an undo that would leave a page no schema holds, after someone else changed what it takes back: that copy is locked and does not send it",
+    takes: (turn) => says(turn, /z"|"undo"|"redo"/i),
+  },
+  {
+    cases: ["turned-into-from-inside-a-word"],
+    why: "turnInto over a range that starts inside a word, which no menu gives",
+    takes: (turn) => says(turn, /"turnInto".*"range"/),
+  },
+  {
     cases: ["held-back-in-the-web-editor"],
     why: "yjs#851 in released web editors: two updates that came out of order wait for each other until the next one comes",
     takes: (turn) => "from" in turn && turn.seed !== undefined,

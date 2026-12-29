@@ -320,8 +320,26 @@ export const working: { [step: string]: Mutant[] } = {
     edit(
       "split: nothing left to split throws",
       "commands/basics.ts",
-      "if (!selection.empty && !(selection instanceof NodeSelection)) {",
-      "if (false) {",
+      "if (tr.selection.$from.parent.inlineContent) return splitBlock(state, dispatch, view);",
+      "return splitBlock(state, dispatch, view);",
+    ),
+    edit(
+      "split: a line goes in the innermost container alone",
+      "commands/basics.ts",
+      "line?.isTextblock && depth >= 0; depth--",
+      "line?.isTextblock && depth >= $at.depth; depth--",
+    ),
+    edit(
+      "table: the caret is counted from where the selection began",
+      "commands/insert.ts",
+      "if (node === made) offset = pos + 1;",
+      "offset = Math.min(state.selection.from + 1, tr.doc.content.size);",
+    ),
+    edit(
+      "grid: what is pasted beside a cell over rows is always cells",
+      "grid.ts",
+      "const areCells = pointsAtCell($first) && pointsAtCell($last);",
+      "const areCells = true;",
     ),
     edit(
       "positions: any whole number is one",

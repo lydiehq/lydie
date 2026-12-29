@@ -189,7 +189,7 @@ impl Binding {
     }
 
     /// Before anything can be written: what is wrong is said once the change is over (`judge`).
-    fn unfit(&mut self) {
+    pub fn unfit(&mut self) {
         self.fits = false;
         self.misfit = None;
     }

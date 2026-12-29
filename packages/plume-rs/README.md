@@ -44,23 +44,24 @@ is shown by comparing, not proven. Where both engines are wrong, comparing shows
 
 **What was run.**
 
-- On the port of 05806b55, all of CI's steps: 956 Rust tests, 381 recordings (2,642 steps), plume-yjs's own suite (97)
-  and three minutes of random cases, over a million, with no difference; nor in 123,070 rooms.
-- The bugs planted in ProseMirror (69), Plume (120), Yjs (60) and the binding (96) were all found on that port.
+- On the port of 2af1f68b, all of CI's steps: 957 Rust tests, 385 recordings (2,654 steps), plume-yjs's own suite (97)
+  and eighteen runs of the fuzzers, with no difference; nor in 116,272 rooms.
+- The bugs planted in ProseMirror (69), Plume (123), Yjs (60) and the binding (96) were all found on that port.
 - The 24-hour gates have **never run to their end**: both were stopped after 49 of 288 rounds, without a difference.
   The nightly job, an hour of each fuzzer with a new seed, is there in their place.
 - Bugs made by `cargo-mutants`: none goes unnoticed in `diff.rs`; 6 do in `children.rs` and 4 in `state.rs`, of 203 in
   the two. At least one of these changes nothing.
 
-**Known faults of shared pages.** They are in both engines or in the web editor. A room of the first two is in
+**Known faults of shared pages.** They are in both engines or in the web editor. A room of the first three is in
 `room-cases/`.
 
 - An undo can put a line back in another order for the others (yjs#857).
 - A web editor released before the remedy for yjs#851 can stay behind, until the next change, when updates come out of
   order.
-- The web editor can throw when it looks for its caret at the start of a change (`mid.id`, in Yjs), and then sends
-  nothing until the page is opened again: 9 in 160,921 rooms of real actions.
-- Enter on text selected from one item of a list into another is refused with an error: 2 in 160,921 such rooms.
+- An undo that would leave a page no schema holds, after someone else changed what it takes back, locks that copy and
+  is not sent.
+- When a change from elsewhere cannot be shown at any reading, the page is to be locked and is not: the next letter
+  takes that change back for everyone. It needs another fault that fails each time, and no room has had one.
 - A cell of a table can be left without what it needs by odd input, and the engine then refuses the edit: 1 in 100 rooms
   of made-up actions, none of real ones.
 
@@ -164,9 +165,10 @@ The fuzzer judges that by itself: it does not need a second engine that does it 
 - `--real` has people do only what a person can do in an editor; `--ordered` delivers in order; `--javascript`
   leaves this engine out; `--rooms <n>` ends after so many.
 - The order of the marks on a text is not part of the page, as y-tiptap does not keep it.
-- A room in which something throws has no end to judge, and does not fail the run. It is saved in `room-cases/threw/`,
-  with the stack, the turn and the clock: every one that is not a refusal in an engine's own words, and three of each
-  of those.
+- A room in which something throws has no end to judge. It is saved in `room-cases/threw/`, with the stack, the turn
+  and the clock, and fails the run. So does an error that a peer caught in the middle of a change and only told of, on a
+  line that starts with `plume: ` (`harness/caught.ts`). Two requests no page can hold are refused, and are counted
+  apart, by what asked for them (`isRefusal`).
 
 What is compared less strictly:
 
@@ -221,6 +223,7 @@ makes them three nodes long; fuzz that build as well when that file changes.
   here it stays beside it.
 - Attributes in a document that are no object count as given without any names.
 - `ReplaceStep.MAP_BIAS` and custom step classes are not here.
+- An error kept inside a change (`safely`) goes to standard error as a line that starts with `plume: `, not to a console.
 - A definition's names (roles, folds) belong to the loaded definition. JavaScript keeps them by schema, so
   a second definition loaded on one schema changes the first.
 - `load` takes a definition and gives a number for `open`'s `definition`; without one it is the standard

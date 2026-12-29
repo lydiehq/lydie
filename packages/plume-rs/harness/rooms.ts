@@ -1,10 +1,11 @@
+import type { Node } from "prosemirror-model";
+
+import { ReferenceView } from "../../plume/test/view";
 // Two to four people on one page, each with an engine of their own: the web editor's real binding, the
 // JavaScript engine and the native one. What they send comes late, twice and out of order, and when all
 // of it has arrived everyone has the same page. That is asked of every room by itself, whatever the engines
 // are: two that are wrong in the same way are no less wrong.
-import type { Node } from "prosemirror-model";
-
-import { ReferenceView } from "../../plume/test/view";
+import { listening } from "./caught";
 import { Content, documentOf, operation, scene, schemaOf } from "./generate-intents";
 import { isError, Work } from "./intents";
 import type { PlumeEngine, PlumeOp, PlumeReference } from "./intents";
@@ -32,7 +33,7 @@ export type Room = {
 export type RoomEnd = {
   // Bytes: every encoded state is the same. Content: the states are, read into a new document. Read-only:
   // they are, and the page does not fit the definition. Threw: an engine refused something with an error
-  // (`about`), so there is no end to judge. Apart: what must not be, by the name in `about`.
+  // (`about`), or caught one of its own and said so, so there is no end to judge. Apart: what must not be, by the name in `about`.
   end: "bytes" | "content" | "read-only" | "threw" | "apart";
   about?: string;
   // Of what was thrown, and when: the index of the turn, none for one after the last, and the room's clock.
@@ -296,6 +297,11 @@ export function runRoom(engines: Engines, room: Room): RoomEnd {
   const replicas: Replica[] = [];
   let sent = 0;
   let turnNow: number | null = null;
+  let caught: Pick<RoomEnd, "about" | "stack" | "at"> | undefined;
+  const stop = listening(({ line, cause }) => {
+    const at = { turn: turnNow, clock: now };
+    caught ??= { about: `caught: ${line}: ${String(cause)}`, stack: cause?.stack, at };
+  });
   const all: string[] = [state];
   const spread = () => {
     let any = false;
@@ -310,8 +316,9 @@ export function runRoom(engines: Engines, room: Room): RoomEnd {
     return any;
   };
   const ended = (end: RoomEnd["end"], about?: string): RoomEnd => ({
-    end,
+    end: caught ? "threw" : end,
     ...(about ? { about } : {}),
+    ...caught,
     sent,
     documents: end === "threw" ? [] : replicas.map((own) => kept(own.doc())),
   });
@@ -404,8 +411,29 @@ export function runRoom(engines: Engines, room: Room): RoomEnd {
     const at = { turn: turnNow, clock: now };
     return { end: "threw", about: String(error), stack, at, sent, documents: [] };
   } finally {
+    stop();
     for (const replica of replicas) replica.close();
   }
+}
+
+// The generator has the app ask for two things no page can hold, and an engine has to refuse them: a second line
+// in a table cell of a folder's page, which holds one, and a node of no known type for an answer. Told by the turn
+// that asked, not by the words alone.
+export function isRefusal({ definition, turns }: Room, { end, at, about = "" }: RoomEnd): boolean {
+  const turn = end === "threw" ? turns[at?.turn ?? -1] : undefined;
+  if (!turn || !("op" in turn)) return false;
+  const { op } = turn;
+  if (op.do === "prepend")
+    return (
+      definition === "lydie" &&
+      /^Error: transact: .*Invalid content for node table(?:Cell|Header)/.test(about)
+    );
+  const asked = JSON.stringify(op);
+  return (
+    asked.includes('"respond"') &&
+    asked.includes('"value":{"type":"nothing"') &&
+    about.includes("Unknown node type: nothing")
+  );
 }
 
 export type Verdict = { own: RoomEnd; theirs?: RoomEnd; fault: string | null };

@@ -372,9 +372,16 @@ pub fn insert_table(
             line(head.unwrap_or(cell))
         });
         let lines: Fragment = lines.collect::<Result<Vec<Node>>>()?.into();
-        let offset = state.selection().from() + 1;
         let made = table.create_checked(&NO_ATTRS, Some(lines), None)?;
         tr.replace_selection_with(&made, true)?;
+        // In the place of selected cells the others are emptied too, and those before it move it.
+        let mut offset = state.selection().from().min(tr.doc.content().size());
+        tr.doc.descendants(|node, pos, _, _| {
+            if node.ptr_eq(&made) {
+                offset = pos + 1;
+            }
+            true
+        });
         let caret = Selection::near(&tr.doc.resolve(offset)?, 1)?;
         tr.set_selection(caret)
     })

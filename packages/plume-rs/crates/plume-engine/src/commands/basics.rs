@@ -34,30 +34,39 @@ pub fn keeping_marks(
     )
 }
 
-/// prosemirror-commands' splitBlock, but for a selection whose deletion leaves no line to split: all of
-/// a container, say, with a divider after it. A line then takes its place.
+/// prosemirror-commands' splitBlock, but for a selection whose deletion leaves no line to split: the last items
+/// of a list, say, with a divider after it. A line then takes its place, or the nearest after it that can hold
+/// one.
 pub fn split_block_or_line(state: &EditorState, dispatch: Dispatch) -> Result<bool> {
     let selection = state.selection();
-    if !selection.is_empty() && selection.selected_node().is_none() {
-        let mut tr = state.tr();
-        tr.delete_selection()?;
-        let line = state.schema().top_node_type().content_match().default_type();
-        let at = tr.doc.resolve(tr.mapping.map(selection.from(), 1))?;
-        let index = at.parent_index();
-        if let Some(line) = line.filter(|line| line.is_textblock())
-            && !tr.selection()?.from_pos().parent().inline_content()
-            && at.parent().can_replace_with(index, index, line, None)?
-        {
-            tr.insert(at.pos(), line.create(&Value::Null, None, None)?)?;
-            caret_at(&mut tr, at.pos() + 1)?;
-            tr.scroll_into_view();
-            if let Some(dispatch) = dispatch {
-                dispatch(tr)?;
-            }
-            return Ok(true);
-        }
+    let split = |dispatch| super::pm(state, dispatch, &plume_commands::split_block);
+    if selection.is_empty() || selection.selected_node().is_some() {
+        return split(dispatch);
     }
-    super::pm(state, dispatch, &plume_commands::split_block)
+    let mut tr = state.tr();
+    tr.delete_selection()?;
+    if tr.selection()?.from_pos().parent().inline_content() {
+        return split(dispatch);
+    }
+    let line = state.schema().top_node_type().content_match().default_type();
+    let Some(line) = line.filter(|line| line.is_textblock()) else { return Ok(false) };
+    let at = tr.doc.resolve(tr.mapping.map(selection.from(), 1))?;
+    for depth in (0..=at.depth()).rev() {
+        let inside = depth == at.depth();
+        let index = if inside { at.index(depth)? } else { at.index_after(depth)? };
+        if !at.node(depth)?.can_replace_with(index, index, line, None)? {
+            continue;
+        }
+        let pos = if inside { at.pos() } else { at.after(depth + 1)? };
+        tr.insert(pos, line.create(&Value::Null, None, None)?)?;
+        caret_at(&mut tr, pos + 1)?;
+        tr.scroll_into_view();
+        if let Some(dispatch) = dispatch {
+            dispatch(tr)?;
+        }
+        return Ok(true);
+    }
+    Ok(false)
 }
 
 /// TipTap's deleteCurrentNode, in its Delete: an empty block goes as a whole.

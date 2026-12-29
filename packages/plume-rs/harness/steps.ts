@@ -45,7 +45,10 @@ export function randomSteps(
           const node = tr.doc.nodeAt(a);
           const name = random.pick(Object.keys(node!.attrs));
           if (!name) throw new RangeError("No attributes");
-          return tr.setNodeAttribute(a, name, attributeValue(random, name));
+          const value = attributeValue(random, name);
+          // Nobody takes an image's address away, and web editors show another page than they write then.
+          if (name === "src" && value === null) throw new RangeError("An image without an address");
+          return tr.setNodeAttribute(a, name, value);
         },
         () => tr.split(a),
         () => tr.join(a),
@@ -111,7 +114,8 @@ export function prependSteps(random: Random, doc: Node): Json[] {
   const name = random.pick(Object.keys(node.attrs));
   if (name && random.chance(0.4)) {
     const value = attributeValue(random, name);
-    steps.push({ stepType: "attr", pos: pos + sizeOf(first), attr: name, value });
+    if (!(name === "src" && value === null))
+      steps.push({ stepType: "attr", pos: pos + sizeOf(first), attr: name, value });
   }
   return steps;
 }

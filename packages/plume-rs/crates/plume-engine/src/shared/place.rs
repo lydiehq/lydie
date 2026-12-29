@@ -32,6 +32,8 @@ impl Binding {
     /// more than all else a keystroke does. This one starts in the top-level child it is in, where the
     /// walk arrives with the same rest.
     fn to_relative(&self, doc: &Node, pos: i64) -> Result<RelativePosition> {
+        #[cfg(test)]
+        super::tests::planted()?;
         let place = doc.resolve(pos)?;
         let top = if place.depth() > 0 { self.type_at(doc, place.index(0)?) } else { None };
         let size = |id| self.mapping.size(id);
@@ -48,6 +50,8 @@ impl Binding {
     }
 
     pub fn to_absolute(&mut self, doc: &Node, place: &RelativePosition) -> Result<Option<i64>> {
+        #[cfg(test)]
+        super::tests::planted()?;
         let mut top = self.doc.absolute_position(place, true)?.map(|(id, _)| id);
         while let Some(parent) = top.and_then(|top| self.doc.parent(top)) {
             if parent == self.root {

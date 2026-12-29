@@ -221,6 +221,21 @@ fn ids(page: &Doc, of: TypeId) -> Vec<plume_yjs::Id> {
     page.child_types(of).into_iter().map(|id| page.id_of(id).unwrap()).collect()
 }
 
+thread_local! {
+    /// How many times more what the binding does in a change goes well, and whether it fails once or from there on.
+    static PLANTED: std::cell::Cell<(i64, bool)> = const { std::cell::Cell::new((i64::MAX, true)) };
+}
+
+/// The error of `an_error_in_the_middle_of_a_change_loses_nothing`.
+pub(super) fn planted() -> Result<()> {
+    let (left, once) = PLANTED.get();
+    if left == i64::MAX {
+        return Ok(());
+    }
+    PLANTED.set((left - 1, once));
+    if left == 0 || (left < 0 && !once) { Err(crate::util::other("planted")) } else { Ok(()) }
+}
+
 fn insert_in(page: &mut Doc, id: TypeId, at: u64, own: &str) -> Result<()> {
     page.text_insert(id, at, Insert::Text(own.into()), None)
 }
@@ -1485,4 +1500,85 @@ fn an_undefined_mapping_is_none() {
     assert_eq!(mapping.type_of(&line), Some(b));
     mapping.set(b, Mapped::Node(p("y")));
     assert_eq!(mapping.type_of(&line), None);
+}
+
+/// As packages/plume-yjs/src/errors.test.ts: an error at the first place, the second, ... until a change is
+/// through without it.
+#[test]
+fn an_error_in_the_middle_of_a_change_loses_nothing() {
+    type Act = fn(&mut Writer) -> Result<()>;
+    fn typed(writer: &mut Writer, own: &str) -> Result<()> {
+        let at = writer.selection().head();
+        let mut tr = writer.session.state().tr();
+        tr.insert_text_at(own, at, at)?;
+        writer.session.transact(tr).map(drop)
+    }
+    fn elsewhere(
+        writer: &mut Writer,
+        edit: impl FnOnce(&mut Doc, TypeId) -> Result<()>,
+    ) -> Result<()> {
+        let kept = PLANTED.replace((i64::MAX, true));
+        let mut page = Doc::new(999);
+        page.apply_update(&writer.state())?;
+        let root = page.get_xml_fragment(FIELD)?;
+        page.transact(|page| edit(page, root))?;
+        PLANTED.set(kept);
+        writer.session.apply_updates(&[page.encode_state(None)?]).map(drop)
+    }
+    fn last_line(page: &Doc, root: TypeId) -> TypeId {
+        let line = page.child_types(root).pop().unwrap();
+        page.child_types(line)[0]
+    }
+    let acts: [(&str, Act); 4] = [
+        ("a letter", |writer| typed(writer, "M")),
+        ("Return", |writer| {
+            let intent = Value::object([("type", "split".into())]);
+            writer.session.dispatch(&intent).map(drop)
+        }),
+        ("someone's change", |writer| {
+            elsewhere(writer, |page, root| {
+                let text = last_line(page, root);
+                insert_in(page, text, 3, "T")
+            })
+        }),
+        ("undo", |writer| {
+            let intent = Value::object([("type", "command".into()), ("name", "undo".into())]);
+            writer.session.dispatch(&intent).map(drop)
+        }),
+    ];
+    let page = page_of(&doc(vec![quote(vec![p("onetwo"), p("b")]), p("end")]), |_, _| {});
+    for (name, act) in acts {
+        for once in [true, false] {
+            for nth in 0.. {
+                let mut writer = Writer::open(1, *BASIC, Some(&page), true);
+                writer.select(4, 4);
+                typed(&mut writer, "m").unwrap();
+                PLANTED.set((nth, once));
+                // A command may say so to whoever gave it.
+                let done = act(&mut writer);
+                let (left, _) = PLANTED.replace((i64::MAX, true));
+                let what = format!("{name}, {nth}, once: {once}");
+                let is_in_step = shown(&writer.doc()) == shown(&writer.read());
+                if once && done.is_ok() {
+                    assert!(is_in_step, "{what}: shown and written are not the same");
+                }
+                elsewhere(&mut writer, |page, root| {
+                    let text = last_line(page, root);
+                    insert_in(page, text, 0, "U")
+                })
+                .unwrap();
+                typed(&mut writer, "N").unwrap();
+                let all = String::from_utf16(&writer.read().text_content().unwrap()).unwrap();
+                assert!(all.contains('N'), "{what}: {all}");
+                let last = if name == "someone's change" { "UendT" } else { "Uend" };
+                assert!(all.contains(last), "{what}: {all}");
+                assert_eq!(shown(&writer.doc()), shown(&writer.read()), "{what}");
+                if left >= 0 {
+                    assert!(nth > 0, "{what}: nothing was planted");
+                    break;
+                }
+            }
+        }
+    }
+    assert!(!crate::take_caught().is_empty());
 }

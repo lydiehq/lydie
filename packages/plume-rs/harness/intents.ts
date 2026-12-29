@@ -1,6 +1,7 @@
 // A document opened in two engines and a person's work on it: a view on what the first answers, and
 // every answer of the second held to it.
 import { ReferenceView } from "../../plume/test/view";
+import { listening } from "./caught";
 import type { Native } from "./native";
 import { peerFor } from "./peer";
 import type { Peer, PeerEdit } from "./peer";
@@ -188,6 +189,13 @@ export function nativePlume(native: Native): PlumeEngine {
     }
     return id;
   };
+  const saying = (answer: string) => {
+    for (const line of JSON.parse(native.call("caught", "null")) as string[]) {
+      const [, what, why] = /^(plume: [^:]*): (.*)$/s.exec(line)!;
+      console.error(what, new Error(why));
+    }
+    return answer;
+  };
   return {
     name: "native",
     clock: (now) => void native.call("clock", String(now)),
@@ -199,10 +207,10 @@ export function nativePlume(native: Native): PlumeEngine {
       // A host may send JSON or JSON's text.
       const asText = ++opens % 2 === 0;
       const method = shared ? "openYjs" : "open";
-      return native.call(method, JSON.stringify([asText ? JSON.stringify(own) : own]));
+      return saying(native.call(method, JSON.stringify([asText ? JSON.stringify(own) : own])));
     },
     call(method, id, ...args) {
-      const answer = native.call(method, JSON.stringify([id, ...args]));
+      const answer = saying(native.call(method, JSON.stringify([id, ...args])));
       // Text the JavaScript host gives as it is, and the native one as JSON.
       return method.startsWith("state") && answer.startsWith('"')
         ? (JSON.parse(answer) as string)
@@ -249,6 +257,8 @@ export type Ran = {
   // The JavaScript engine threw (the native one too), or sent what its own view cannot take.
   threw?: string;
   misfit?: string;
+  // Both caught an error of their own in the middle of a change, the first of them.
+  caught?: string;
   // The document breaks its schema.
   invalid?: boolean;
 };
@@ -303,12 +313,30 @@ export function runPair(reference: PlumeReference, other: PlumeEngine, test: Plu
     });
     const opened = same("open", answers[0]!, answers[1]!);
     const [mine, theirs] = ids as [number, number];
+    const asked = (engine: PlumeEngine, id: number, method: string, args: Json[]) => {
+      const lines: string[] = [];
+      const stop = listening(({ line, cause }) => {
+        lines.push(line);
+        ran.caught ??= `${line}: ${String(cause)}`;
+      });
+      try {
+        return { answer: engine.call(method, id, ...args), said: lines };
+      } finally {
+        stop();
+      }
+    };
     const call = (method: string, ...args: Json[]) => {
-      const answer = same(
-        method,
-        reference.call(method, mine, ...args),
-        other.call(method, theirs, ...args),
-      );
+      const [want, got] = [
+        asked(reference, mine, method, args),
+        asked(other, theirs, method, args),
+      ];
+      const answer = same(method, want.answer, got.answer);
+      if (want.said.join() !== got.said.join())
+        throw new Differs({
+          method: `${method}: caught`,
+          want: want.said.join(),
+          got: got.said.join(),
+        });
       peer?.took(answer);
       return answer;
     };

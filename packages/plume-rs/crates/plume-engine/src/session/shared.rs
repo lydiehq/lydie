@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use plume_model::{Error, Fragment, Node, Object, Result, Slice, Str, Value};
+use plume_model::{Fragment, Node, Object, Result, Slice, Str, Value};
 use plume_state::{Selection, Transaction};
 use plume_transform::replace_step;
 use plume_yjs::{Doc, TypeId};
@@ -15,7 +15,8 @@ use crate::keys::normalize_key;
 use crate::line_change::select_characters;
 use crate::names::Names;
 use crate::rules::INPUT_RULE;
-use crate::shared::{BINDING, Binding, MISSING, REMOTE, RelativeSelection, UNDO, base64};
+use crate::safely::safely;
+use crate::shared::{BINDING, Binding, MISSING, Mapping, REMOTE, RelativeSelection, UNDO, base64};
 use crate::types::Update;
 use crate::util::{missing, nullish};
 
@@ -141,7 +142,8 @@ impl Session {
         let first = !own.binding.doc.is_busy();
         if first && own.before.is_none() && !own.muted {
             let (doc, selection) = (self.state.doc(), self.state.selection());
-            own.before = Some(own.binding.relative_selection(doc, selection)?);
+            let place = own.binding.relative_selection(doc, selection);
+            own.before = safely("the caret's place is not known", place);
         }
         let result = run(&mut own.binding);
         if first {
@@ -180,11 +182,13 @@ impl Session {
             result = result.and(told).and(step).and(finished);
         }
         self.own()?.before = None;
-        result.and(self.settle_fit())
+        let settled = self.settle_fit();
+        safely("whether the page fits is not known", settled);
+        result
     }
 
-    /// After a change, for a page that did not fit or lacked updates, and also when nothing here changed: the update that was
-    /// missing may have come. Once it fits the session shows all of it.
+    /// After a change, for a page that did not fit or lacked updates, and also when nothing here changed: the
+    /// update that was missing may have come. Once it fits the session shows all of it.
     fn settle_fit(&mut self) -> Result<()> {
         let own = self.own()?;
         if !own.binding.read_bare() && own.binding.fits {
@@ -193,9 +197,11 @@ impl Session {
         own.binding.judge();
         let fits = own.binding.fits;
         self.lock_or_open();
-        if !fits {
-            return Ok(());
-        }
+        if fits { self.show_page() } else { Ok(()) }
+    }
+
+    /// Shows what the page has and the session has not.
+    fn show_page(&mut self) -> Result<()> {
         let mut tr = self.state.tr();
         let content = self.own()?.binding.content()?;
         self.lock_or_open();
@@ -216,22 +222,45 @@ impl Session {
         shown
     }
 
-    /// y-prosemirror's `_typeChanged`.
+    /// An error costs the caret its place: the page is read once more, from its start.
     fn page_changed(&mut self, tx: usize) -> Result<()> {
-        let state = self.state.clone();
-        let own = self.own()?;
-        let binding = &mut own.binding;
+        let binding = &mut self.own()?.binding;
         let targets = binding.doc.deep_events(tx, binding.root);
         if targets.is_empty() {
             return Ok(());
         }
+        let shown = self.show_changed(tx, &targets);
+        if safely("a change from elsewhere, shown again from the page", shown).is_none() {
+            self.own()?.binding.mapping = Mapping::default();
+            let shown = self.show_page();
+            safely("the page was not shown", shown);
+            let is_in_step = self.is_in_step();
+            // What is shown is behind the page then, and writing it would take the others' changes back.
+            if safely("the page cannot be read", is_in_step) != Some(true) {
+                self.own()?.binding.unfit();
+            }
+        }
+        self.show_carets();
+        Ok(())
+    }
+
+    fn is_in_step(&mut self) -> Result<bool> {
+        let content = self.own()?.binding.content()?;
+        Ok(*self.state.doc().content() == content)
+    }
+
+    /// y-prosemirror's `_typeChanged`.
+    fn show_changed(&mut self, tx: usize, targets: &[TypeId]) -> Result<()> {
+        let state = self.state.clone();
+        let own = self.own()?;
+        let binding = &mut own.binding;
         let is_undo = binding.doc.origin(tx) == UNDO;
         let undone = binding.undo.current.as_ref().filter(|_| is_undo);
         let undone = undone.and_then(|step| step.meta.clone());
         // Where a step's selection was in the document says nothing in this one.
         let old = if undone.is_some() { None } else { Some(state.doc()) };
         let selection = undone.or_else(|| own.before.clone());
-        let elements = binding.changed_elements(&targets);
+        let elements = binding.changed_elements(targets);
         let before = elements.as_ref().and_then(|elements| {
             let nodes = elements.iter().map(|id| binding.mapping.node(*id).cloned());
             nodes.collect::<Option<Vec<Node>>>()
@@ -264,8 +293,7 @@ impl Session {
         self.lock_or_open();
         let shown = self.show_change(tr);
         self.own()?.muted = false;
-        shown?;
-        self.show_carets()
+        shown
     }
 
     fn show_change(&mut self, mut tr: Transaction) -> Result<()> {
@@ -332,7 +360,8 @@ impl Session {
                 if !undoable {
                     binding.doc.keep_from_history();
                 }
-                binding.write(tr)
+                binding.write(tr);
+                Ok(())
             })
         });
         self.own()?.muted = false;
@@ -407,7 +436,7 @@ impl Session {
         self.batch(|session| {
             let now = session.state.now();
             if session.own()?.binding.awareness.apply(update, now)? {
-                session.show_carets()?;
+                session.show_carets();
             }
             Ok(())
         })
@@ -418,7 +447,7 @@ impl Session {
         self.batch(|session| {
             let now = now.unwrap_or_else(|| session.state.now());
             if session.own()?.binding.awareness.tick(now) {
-                session.show_carets()?;
+                session.show_carets();
             }
             Ok(())
         })
@@ -478,7 +507,12 @@ impl Session {
         Ok(())
     }
 
-    fn show_carets(&mut self) -> Result<()> {
+    fn show_carets(&mut self) {
+        let shown = self.draw_carets();
+        safely("the others' carets", shown);
+    }
+
+    fn draw_carets(&mut self) -> Result<()> {
         let specs = self.carets()?;
         let shown = Value::array(specs.iter().map(shown_caret).collect()).to_json();
         let own = self.own()?;
@@ -507,18 +541,15 @@ impl Session {
             .collect();
         let mut specs = Vec::new();
         for (client, cursor, user) in states {
+            // Web editors have told of places that are none.
             let mut place = |name: &str| {
                 let json = cursor.get(name);
-                if nullish(json) {
-                    return Err(Error::missing("a position"));
-                }
-                // y-tiptap counts below zero for a caret in a line that is not on the page.
-                if json.get("item").get("clock").as_int().is_some_and(|clock| clock < 0) {
-                    return Ok(None);
-                }
-                binding.to_absolute(&doc, &plume_yjs::RelativePosition::from_json(json))
+                let is_none = nullish(json)
+                    || json.get("item").get("clock").as_int().is_some_and(|at| at < 0);
+                let position = plume_yjs::RelativePosition::from_json(json);
+                if is_none { None } else { binding.to_absolute(&doc, &position).ok().flatten() }
             };
-            let (Some(anchor), Some(head)) = (place("anchor")?, place("head")?) else { continue };
+            let (Some(anchor), Some(head)) = (place("anchor"), place("head")) else { continue };
             let (anchor, head) = (anchor.min(max), head.min(max));
             let mut attrs = Object::new();
             attrs.set("clientId".into(), (client as f64).into());

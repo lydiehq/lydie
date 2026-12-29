@@ -35,6 +35,7 @@ type Stats = {
   mismatches: number;
   threw: number;
   misfits: number;
+  caught: number;
 };
 const none = (): Stats => ({
   cases: 0,
@@ -43,6 +44,7 @@ const none = (): Stats => ({
   mismatches: 0,
   threw: 0,
   misfits: 0,
+  caught: 0,
 });
 
 const brief = (value: string) => (value.length > 1500 ? `${value.slice(0, 1500)}…` : value);
@@ -71,11 +73,12 @@ async function work(worker: number): Promise<Stats> {
     if (process.env.PLUME_TRACE) writeFileSync(process.env.PLUME_TRACE, String(current));
     stats.cases++;
     stats.operations += test.ops.length;
-    const { difference, calls, threw, misfit } = runPair(reference, native, test);
+    const { difference, calls, threw, misfit, caught } = runPair(reference, native, test);
     stats.calls += calls;
     if (threw) stats.threw++;
     if (misfit) stats.misfits++;
-    for (const odd of [threw, misfit]) {
+    if (caught) stats.caught++;
+    for (const odd of [threw, misfit, caught]) {
       const kind = odd?.replace(/\d+|"[^"]*"$/g, "#").slice(0, 60);
       if (!kind || told.has(kind) || told.size > 25) continue;
       told.add(kind);
@@ -143,8 +146,8 @@ if (values.worker !== undefined) {
   console.log(
     `seed ${values.seed}: ${total.cases} cases, ${total.operations} operations, ${total.calls} answers ` +
       `compared, ${total.mismatches} mismatches; ${total.threw} cases where both threw, ` +
-      `${total.misfits} where JavaScript's patches do not fit its view`,
+      `${total.misfits} where JavaScript's patches do not fit its view, ${total.caught} where both caught an error`,
   );
   if (!total.cases) console.error("Nothing was run");
-  process.exit(total.crashed || total.mismatches || !total.cases ? 1 : 0);
+  process.exit(total.crashed || total.caught || total.mismatches || !total.cases ? 1 : 0);
 }

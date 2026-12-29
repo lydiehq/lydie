@@ -938,7 +938,11 @@ fn insert_cells(
     let after = table_at(&tr.doc)?;
     let anchor = tr.doc.resolve(start + position_at(&after, top, left)?)?;
     let head = tr.doc.resolve(start + position_at(&after, bottom - 1, right - 1)?)?;
-    tr.set_selection(select_cells(cx, anchor, head)?)?;
+    // Beside a cell over several rows or columns the pasted ones may have ended up elsewhere.
+    let are_cells = points_at_cell(cx, &anchor)? && points_at_cell(cx, &head)?;
+    let selection =
+        if are_cells { select_cells(cx, anchor, head)? } else { Selection::near(&anchor, 1)? };
+    tr.set_selection(selection)?;
     Ok(tr)
 }
 

@@ -6,7 +6,7 @@ import { Generator } from "./generate";
 import { randomHTML } from "./generate-html";
 import type { At, PlumeCase, PlumeOp } from "./intents";
 import { definitionTexts } from "./plume";
-import { Random } from "./random";
+import { mixSeed, Random } from "./random";
 import { readSchema } from "./runner";
 import type { Json } from "./runner";
 import { namedSchemas } from "./schemas";
@@ -631,6 +631,39 @@ export function scene(random: Random, content: Content): PlumeOp[] {
   ])();
 }
 
+// The last items of a list go, or all of them, and what comes after holds no line.
+function listEndCase(random: Random, definition: string): PlumeCase {
+  const line = (): Json => ({ type: "paragraph", content: [{ type: "text", text: "ab" }] });
+  const { nodes } = schemaOf(definition);
+  const kinds = ["bulletList", "orderedList", "taskList"].filter((name) => nodes[name]);
+  const list = (deep: boolean): Json => {
+    const type = random.pick(kinds);
+    const item = (): Json => ({
+      type: type === "taskList" ? "taskItem" : "listItem",
+      content: deep && random.chance(0.4) ? [line(), list(false)] : [line()],
+    });
+    return { type, content: Array.from({ length: 1 + random.int(3) }, item) };
+  };
+  const own = list(true);
+  const held: Json = random.chance(0.3) ? { type: "blockquote", content: [own] } : own;
+  const after = random.pick(["horizontalRule", "image"].filter((name) => nodes[name]));
+  const first = random.int(4);
+  return {
+    definition,
+    doc: { type: "doc", content: [held, { type: after }] },
+    open: { mac: true },
+    ops: [
+      { do: "select", anchor: [first, 0], head: [first + random.int(4), -1] },
+      random.pick<PlumeOp>([
+        { do: "intent", intent: { type: "split" } },
+        { do: "intent", intent: { type: "key", key: "Enter" } },
+      ]),
+      { do: "type", text: "x" },
+      { do: "intent", intent: { type: "key", key: "Mod-z" } },
+    ],
+  };
+}
+
 export function intentCase(seed: number, most = 16): PlumeCase {
   const random = new Random(seed);
   const definition = random.weighted([
@@ -640,6 +673,9 @@ export function intentCase(seed: number, most = 16): PlumeCase {
     [2, "hosted objects"],
     [1, "lydie linked"],
   ]);
+  // By a source of its own, so that every other seed gives what it gave.
+  const rare = new Random(mixSeed(seed, 1));
+  if (rare.chance(0.015)) return listEndCase(rare, definition);
   const content = new Content(random, schemaOf(definition));
   const doc = random.chance(0.03) ? content.brokenDoc() : (documentOf(content).toJSON() as Json);
   const ops: PlumeOp[] = [];

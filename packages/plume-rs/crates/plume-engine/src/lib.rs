@@ -27,6 +27,7 @@ pub mod names;
 mod patch;
 mod quote;
 mod rules;
+mod safely;
 mod session;
 mod shared;
 mod text;
@@ -35,5 +36,6 @@ mod util;
 
 pub use host::Host;
 pub use patch::{edit_natively, marks_at};
+pub use safely::take_caught;
 pub use session::{Session, SessionConfig};
 pub use shared::mark_name;

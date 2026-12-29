@@ -9,7 +9,8 @@ use plume_model::{Mark, Node, Object, Result, Str, Value, compare_deep};
 use plume_yjs::{Delta, DeltaOp, Held, Insert, TypeId, TypeKind};
 
 use super::convert::{attributes_of, normalized, plain_name};
-use super::{Binding, Mapped};
+use super::{Binding, Mapped, Mapping};
+use crate::safely::safely;
 use crate::util::{other, strict_eq};
 
 /// What an object has, or a list by its indexes.
@@ -384,6 +385,8 @@ impl Binding {
 
     /// `updateYFragment`, inside a transaction.
     pub fn update_fragment(&mut self, id: TypeId, node: &Node) -> Result<()> {
+        #[cfg(test)]
+        super::tests::planted()?;
         if self.is_element(id) && !self.has_name(id, node) {
             return Err(other("node name mismatch!"));
         }
@@ -496,9 +499,22 @@ impl Binding {
         Some((id, now.clone()))
     }
 
-    /// Writes a transaction, as `updateYFragment` does, without its walk over every child where only one
-    /// changed.
-    pub fn write(&mut self, tr: &Transaction) -> Result<()> {
+    /// Writes a transaction. After an error all of the page is compared, without the notes that a block is
+    /// written, which come before it is.
+    pub fn write(&mut self, tr: &Transaction) {
+        let written = self.write_change(tr);
+        if safely("what was typed is written again", written).is_some() {
+            return;
+        }
+        self.mapping = Mapping::default();
+        let written = self.update_fragment(self.root, &tr.doc);
+        if safely("what was typed is not written", written).is_none() {
+            self.mapping = Mapping::default();
+        }
+    }
+
+    /// As `updateYFragment` does, without its walk over every child where only one changed.
+    fn write_change(&mut self, tr: &Transaction) -> Result<()> {
         let only = self.only_changed(tr.before(), &tr.doc);
         if self.write_prepended(tr)? {
             return Ok(());

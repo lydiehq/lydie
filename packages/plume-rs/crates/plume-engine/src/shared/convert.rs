@@ -138,6 +138,8 @@ impl Binding {
     /// `createNodeFromYElement`: none for what does not fit, which is reported, or without the guard
     /// deleted for everyone.
     pub fn node_from(&mut self, id: TypeId) -> Result<Option<Node>> {
+        #[cfg(test)]
+        super::tests::planted()?;
         let cached = self.mapping.node(id).cloned();
         if let (Some(cached), Some(own)) = (&cached, self.mapping.projected.get(&id))
             && own.ptr_eq(cached)
