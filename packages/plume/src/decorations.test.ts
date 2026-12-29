@@ -107,3 +107,36 @@ test("marked words stay on their text whether a replaced page shares its nodes o
     }
   }
 });
+
+test("a decoration between two lines moves with the edge it is drawn at, however deep the lists are", () => {
+  const text = "- one\n  - two\n    - three\n\n  > four\n- five\n\n---\n\n- six\n";
+  const { size } = open(text).session.state.doc.content;
+  const shown = ({ blocks }: ReturnType<typeof open>["view"]) =>
+    blocks.map((block) => [
+      block.text,
+      (block.decorations ?? []).map(({ id, from, to }) => [id, from, to]),
+    ]);
+  for (const word of ["one", "two", "three", "four", "five", "six"]) {
+    const { session, view } = open(text);
+    const all = Array.from({ length: size + 1 }, (_, at) => ({
+      id: `${at}`,
+      type: "caret",
+      from: at,
+      to: at,
+    }));
+    session.setDecorations("carets", all);
+    const { to } = find(session, word)[0]!;
+    session.transact(session.state.tr.delete(to - 1, to));
+    expectInStep(session, view);
+    const fresh = open(text);
+    fresh.session.transact(fresh.session.state.tr.delete(to - 1, to));
+    fresh.session.setDecorations(
+      "carets",
+      all.map((spec) => {
+        const at = spec.from < to ? spec.from : spec.from - 1;
+        return { ...spec, from: at, to: at };
+      }),
+    );
+    expect(shown(view)).toEqual(shown(fresh.view));
+  }
+});

@@ -22,7 +22,13 @@ function unknownAttribute(values: Values, known: Values | undefined): string | n
 // What in a Yjs element the schema has no place for, in words, or null. Writing the converted
 // node back would drop it. Conversion itself reports the rest (an unknown node or mark, content
 // that does not fit): this finds what it passes over in silence, attributes above all.
-export function unsupportedIn(element: Y.XmlElement, schema: Schema): string | null {
+// `known`: elements found to hold nothing of the kind, passed over and added to.
+export function unsupportedIn(
+  element: Y.XmlElement,
+  schema: Schema,
+  known?: WeakSet<object>,
+): string | null {
+  if (known?.has(element)) return null;
   const name = element.nodeName;
   const type = schema.nodes[name];
   if (!type) return `the schema has no node "${name}"`;
@@ -33,12 +39,13 @@ export function unsupportedIn(element: Y.XmlElement, schema: Schema): string | n
     const child = item.content instanceof Y.ContentType ? item.content.type : null;
     const found =
       child instanceof Y.XmlElement
-        ? unsupportedIn(child, schema)
+        ? unsupportedIn(child, schema, known)
         : child instanceof Y.XmlText
           ? unsupportedInText(child, schema)
           : `"${name}" holds something that is neither an element nor text`;
     if (found) return found;
   }
+  known?.add(element);
   return null;
 }
 

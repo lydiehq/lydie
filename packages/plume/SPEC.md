@@ -683,6 +683,18 @@ For engines that follow this one: what changed, newest first, with the recording
 `packages/plume-lydie`) that show it. New ones are marked `+`. The Rust engine has everything up to the
 entry "a page that cannot be read again is locked" (485613ba); whoever ports a later one says so here.
 
+**2026-12-29, the engine on long pages**
+
+No recording changed, and no page, answer or caret but where it says so. An engine that is fast enough already has nothing to port but the first two.
+
+- **Bold over many lines is one step** (`src/mark-steps.ts`), with a range for each line, which its undo keeps apart: what someone puts between two of them is not made bold by an undo. An
+  engine may keep a step for each line; the page and the undo are the same. A formula keeps its marks, as in ProseMirror.
+- **A caret whose line someone deletes inside a list or a quote may land in a nearer line** (`packages/plume-yjs/src/positions.ts` looks in the innermost node that is still there). Some
+  updates from a shared page have fewer patches, as the binding no longer keeps outdated nodes. The page is the same.
+- Same answers, found without going over the page: comments' quotes (`src/quote.ts`), the toolbar (`src/format.ts`), find (`src/find.ts`, `src/decorations.ts`), a letter in one long list
+  (`src/model.ts`), attribute defaults (`src/commands/behaviours.ts`), many lines put in at once (`src/session.ts`), and what is written to and read from a shared page: only the innermost
+  node that changed (`changedIn`, `changedElements` in `packages/plume-yjs/src/binding.ts`).
+
 **2026-12-29, a caret in a formula**
 
 No recording changed. To port: **no caret stays inside a character in a formula either** (`betweenCharacters` in `packages/plume/src/line-change.ts`): it looked only at lines, and a formula is text in a line. The next

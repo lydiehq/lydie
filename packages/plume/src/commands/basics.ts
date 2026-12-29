@@ -1,5 +1,5 @@
 import { splitBlock } from "prosemirror-commands";
-import type { Attrs, MarkType, NodeType } from "prosemirror-model";
+import type { Attrs, MarkType, Node as PMNode, NodeType } from "prosemirror-model";
 import { splitListItem } from "prosemirror-schema-list";
 import { NodeSelection, Selection, TextSelection } from "prosemirror-state";
 import type { Command, EditorState, Transaction } from "prosemirror-state";
@@ -92,20 +92,11 @@ export function sameAttrs(attrs: Record<string, unknown>, wanted: Record<string,
 }
 
 // ProseMirror's mark and block-type checks walk the document's top level from the start
-// (`nodesBetween`), and resolve the position before the block afresh. For a selection inside
-// one textblock the answer follows from the selection alone; `check` gives it, or null when it
-// cannot. Running the command is ProseMirror's.
-export function checkedLocally(
-  command: Command,
-  check: (state: EditorState) => boolean | null,
-): Command {
-  return (state, dispatch, view) => {
-    if (!dispatch) {
-      const answer = check(state);
-      if (answer !== null) return answer;
-    }
-    return command(state, dispatch, view);
-  };
+// (`nodesBetween`), and resolve the position before the block afresh. `check` gives the same answer from
+// the selection where that is inside one textblock, and else as soon as it is known. Running the command
+// is ProseMirror's.
+export function checkedLocally(command: Command, check: (state: EditorState) => boolean): Command {
+  return (state, dispatch, view) => (dispatch ? command(state, dispatch, view) : check(state));
 }
 
 function inOneTextblock(state: EditorState) {
@@ -148,32 +139,61 @@ export function caretInLineAt(tr: Transaction, end: number): Transaction {
   return tr.setSelection(TextSelection.create(tr.doc, end + 1));
 }
 
+// Whether `test` holds for a node between two positions. `nodesBetween` goes on to the last node however
+// soon the answer is there, and a toolbar asks for each of its buttons while a selection is dragged.
+export function someBetween(
+  parent: PMNode,
+  from: number,
+  to: number,
+  test: (node: PMNode, pos: number, parent: PMNode) => boolean,
+  start = 0,
+): boolean {
+  for (let index = 0, pos = start; index < parent.childCount && pos < to; index++) {
+    const child = parent.child(index);
+    const end = pos + child.nodeSize;
+    if (end > from) {
+      if (test(child, pos, parent)) return true;
+      if (child.content.size && someBetween(child, from, to, test, pos + 1)) return true;
+    }
+    pos = end;
+  }
+  return false;
+}
+
 // prosemirror-commands' `markApplies`, as `toggleMark` calls it.
-export function markApplies(state: EditorState, type: MarkType): boolean | null {
-  const { selection } = state;
+export function markApplies(state: EditorState, type: MarkType): boolean {
+  const { selection, doc } = state;
   if (selection.empty && !(selection as TextSelection).$cursor) return false;
-  if (!inOneTextblock(state)) return null;
-  const { $from, $to } = selection;
-  if ($from.parent.type.allowsMarkType(type)) return true;
-  let can = false;
-  $from.parent.nodesBetween($from.parentOffset, $to.parentOffset, (node) => {
-    if (can) return false;
-    can = node.inlineContent && node.type.allowsMarkType(type);
-  });
-  return can;
+  const takes = (node: PMNode) => node.inlineContent && node.type.allowsMarkType(type);
+  if (inOneTextblock(state)) {
+    const { $from, $to } = selection;
+    if (takes($from.parent)) return true;
+    return someBetween($from.parent, $from.parentOffset, $to.parentOffset, takes);
+  }
+  return selection.ranges.some(
+    ({ $from, $to }) =>
+      ($from.depth === 0 && takes(doc)) || someBetween(doc, $from.pos, $to.pos, takes),
+  );
 }
 
 // prosemirror-commands' `setBlockType` check.
-export function blockTypeApplies(
-  state: EditorState,
-  type: NodeType,
-  attrs?: Attrs,
-): boolean | null {
-  if (!inOneTextblock(state)) return null;
-  const { $from } = state.selection;
-  const node = $from.parent;
-  if (node.hasMarkup(type, attrs)) return false;
-  if (node.type === type) return true;
-  const index = $from.index($from.depth - 1);
-  return $from.node($from.depth - 1).canReplaceWith(index, index + 1, type);
+export function blockTypeApplies(state: EditorState, type: NodeType, attrs?: Attrs): boolean {
+  if (inOneTextblock(state)) {
+    const { $from } = state.selection;
+    const node = $from.parent;
+    if (node.hasMarkup(type, attrs)) return false;
+    if (node.type === type) return true;
+    const index = $from.index($from.depth - 1);
+    return $from.node($from.depth - 1).canReplaceWith(index, index + 1, type);
+  }
+  const { doc, selection } = state;
+  return selection.ranges.some(({ $from, $to }) =>
+    someBetween(doc, $from.pos, $to.pos, (node, pos) => {
+      if (!node.isTextblock || node.hasMarkup(type, attrs)) return false;
+      if (node.type === type) return true;
+      const $pos = doc.resolve(pos);
+      const index = $pos.index();
+      return $pos.parent.canReplaceWith(index, index + 1, type);
+    }),
+  );
 }

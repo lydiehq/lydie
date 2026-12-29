@@ -92,36 +92,67 @@ function isAttrs(value: unknown) {
 }
 
 // TipTap's isMarkActive, so the toolbar shows a mark as on only where toggling it would take it
-// off: when it covers the whole selection (marks that exclude it count as covering). Inside one
-// block only that block and the nodes around it are looked at, as the walk from the top level
-// would find nothing else.
+// off: when it covers the whole selection (marks that exclude it count as covering).
 function markActive(state: EditorState, type: MarkType): boolean {
   let total = 0;
   let matched = 0;
   let excluded = 0;
+  // Text without the mark ends the matter, but where two marks that exclude it could make up for that.
+  const excluding = Object.values(state.schema.marks).filter(
+    (other) => other !== type && other.excludes(type),
+  );
+  const canStop = excluding.length < 2;
+  // False: it is not on, whatever follows.
+  const visit = (node: PMNode, pos: number, from: number, to: number): boolean => {
+    if (node.inlineContent && !node.type.allowsMarkType(type)) return true;
+    if (node.isText || node.marks.length) {
+      const length = Math.min(to, pos + node.nodeSize) - Math.max(from, pos);
+      let covered = 0;
+      total += length;
+      for (const mark of node.marks) {
+        if (mark.type === type) matched += length;
+        else if (mark.type.excludes(type)) excluded += length;
+        else continue;
+        covered += length;
+      }
+      if (canStop && covered < length) return false;
+    }
+    return node.content.size === 0 || within(node, pos + 1, from, to);
+  };
+  // `nodesBetween`, which has no end but the last node.
+  const within = (parent: PMNode, start: number, from: number, to: number): boolean => {
+    const { childCount } = parent;
+    for (let index = 0, pos = start; index < childCount && pos < to; index++) {
+      const child = parent.child(index);
+      const end = pos + child.nodeSize;
+      if (end > from && !visit(child, pos, from, to)) return false;
+      pos = end;
+    }
+    return true;
+  };
   for (const { $from, $to } of state.selection.ranges) {
     const from = $from.pos;
     const to = $to.pos;
-    const visit = (node: PMNode, pos: number): boolean | void => {
-      if (node.inlineContent && !node.type.allowsMarkType(type)) return false;
-      if (!node.isText && !node.marks.length) return;
+    // Inside one block only that block and the nodes around it are looked at, as the walk from the top
+    // level would find nothing else.
+    if ($from.depth === 0 || !$from.sameParent($to) || !$from.parent.isTextblock) {
+      if (!within(state.doc, 0, from, to)) return false;
+      continue;
+    }
+    let skipped = false;
+    for (let depth = 1; depth <= $from.depth && !skipped; depth++) {
+      const node = $from.node(depth);
+      skipped = node.inlineContent && !node.type.allowsMarkType(type);
+      if (skipped || !node.marks.length) continue;
+      const pos = $from.before(depth);
       const length = Math.min(to, pos + node.nodeSize) - Math.max(from, pos);
       total += length;
       for (const mark of node.marks) {
         if (mark.type === type) matched += length;
         else if (mark.type.excludes(type)) excluded += length;
       }
-    };
-    if ($from.depth === 0 || !$from.sameParent($to) || !$from.parent.isTextblock) {
-      state.doc.nodesBetween(from, to, visit);
-      continue;
     }
-    let skipped = false;
-    for (let depth = 1; depth <= $from.depth && !skipped; depth++) {
-      skipped = visit($from.node(depth), $from.before(depth)) === false;
-    }
-    if (!skipped)
-      $from.parent.nodesBetween($from.parentOffset, $to.parentOffset, visit, $from.start());
+    if (!skipped && !within($from.parent, $from.start(), from, to)) return false;
   }
   if (total === 0) return false;
   return (matched > 0 ? matched + excluded : 0) >= total;

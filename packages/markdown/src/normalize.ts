@@ -39,6 +39,60 @@ export function importDoc(input: DocInput): Node {
   return importNode(json);
 }
 
+// The node `json` stands for, with the items of `before` that are as they were: what is known of those
+// is kept. Null for anything but a list.
+export function importedOver(before: Node, json: unknown): Node | null {
+  const { type, attrs, content, marks } = json as JsonNode;
+  if (before.type.name !== type || !LISTS.has(type) || !content || marks?.length) return null;
+  const old = before.content.content;
+  const isSame = (a: number, b: number) =>
+    a >= 0 && a < old.length && isImportOf(old[a]!, content[b]!);
+  const by = old.length - content.length;
+  let start = 0;
+  while (start < content.length && isSame(start, start)) start++;
+  let end = content.length;
+  while (end > start && end - 1 + by >= start && isSame(end - 1 + by, end - 1)) end--;
+  const items = old
+    .slice(0, start)
+    .concat(content.slice(start, end).map(importNode), old.slice(end + by));
+  return before.type.create(
+    pickAttrs(before.type.spec.attrs ?? {}, attrs),
+    Fragment.fromArray(items),
+  );
+}
+
+// Whether importing `json` would give `node` again. False also where that is not told at a glance.
+function isImportOf(node: Node, json: JsonNode): boolean {
+  if (node.type.name !== json.type || node.type === schema.nodes.callout) return false;
+  if (node.isText) {
+    if (node.text !== json.text) return false;
+  } else {
+    const content = json.content ?? [];
+    if (content.length !== node.childCount) return false;
+    for (let index = 0; index < content.length; index++)
+      if (!isImportOf(node.child(index), content[index]!)) return false;
+  }
+  const marks = json.marks ?? [];
+  if (marks.length !== node.marks.length) return false;
+  if (
+    !marks.every(
+      ({ type, attrs }, at) =>
+        type === node.marks[at]!.type.name && hasAttrs(node.marks[at]!, attrs),
+    )
+  )
+    return false;
+  return hasAttrs(node, json.attrs);
+}
+
+function hasAttrs({ attrs, type }: Node | Mark, given: Record<string, unknown> | undefined) {
+  const specs = (type.spec.attrs ?? {}) as Record<string, { default?: unknown }>;
+  for (const name in attrs) {
+    const value = given?.[name];
+    if (attrs[name] !== (value === undefined ? specs[name]!.default : value)) return false;
+  }
+  return true;
+}
+
 // An editor's document shares the blocks an edit left alone with the one before it, so only the
 // changed ones are converted again.
 const importedBlocks = new WeakMap<Node, Node>();
@@ -111,7 +165,16 @@ export function normalizeForMarkdown(doc: Node): Node {
 // and fingerprints, only what changed.
 const normalizedBlocks = new WeakMap<Node, Node>();
 
+// Of an item too, whatever list it is in: a page may be one long list.
 function normalizeNode(node: Node, parent: Node | null): Node {
+  const isItem = node.type === schema.nodes.listItem || node.type === schema.nodes.taskItem;
+  if (!isItem) return normalForm(node, parent);
+  let normal = normalizedBlocks.get(node);
+  if (!normal) normalizedBlocks.set(node, (normal = normalForm(node, parent)));
+  return normal;
+}
+
+function normalForm(node: Node, parent: Node | null): Node {
   if (node.isTextblock) return normalizeTextblock(node, parent);
   if (node.isLeaf) return node;
   if (node.type === schema.nodes.tableCell || node.type === schema.nodes.tableHeader) {
@@ -288,12 +351,20 @@ function trimMarkEdges(input: Piece[]): Piece[] {
 
 const fpCache = new WeakMap<Node, string>();
 
-// A content fingerprint: equal for nodes that serialise to the same Markdown.
+// A content fingerprint: equal for nodes that serialise to the same Markdown. A list's is made of its
+// items', which most saves have already.
 export function fingerprint(node: Node): string {
   let fp = fpCache.get(node);
   if (fp === undefined) {
-    fp = JSON.stringify(node.toJSON());
+    fp = LISTS.has(node.type.name) ? listFingerprint(node) : JSON.stringify(node.toJSON());
     fpCache.set(node, fp);
   }
   return fp;
+}
+
+const LISTS = new Set(["bulletList", "orderedList", "taskList"]);
+
+function listFingerprint(list: Node): string {
+  const items = list.content.content.map(fingerprint);
+  return `${JSON.stringify(list.type.create(list.attrs, null, list.marks).toJSON())}[${items.join(",")}]`;
 }

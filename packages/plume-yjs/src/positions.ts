@@ -1,7 +1,8 @@
 // y-prosemirror's position conversions walk the fragment from its first child to the position,
 // which on a long document costs as much as the rest of a keystroke together. These run the
-// same walks (`y-tiptap`'s own functions, unchanged) inside the top-level child that holds the
-// position, and take where that child starts from the ProseMirror document instead.
+// same walks (`y-tiptap`'s own functions, unchanged) inside the innermost node that holds the
+// position, and take where that one starts from the ProseMirror document instead: a page may be one
+// long list.
 import {
   caretWhereHeld,
   CellSelection,
@@ -33,19 +34,48 @@ export type RelativeSelection = Ends & { held?: Held<Y.XmlElement> | null };
 export type Positions = {
   doc: Y.Doc;
   type: Y.XmlFragment;
-  mapping: ProsemirrorMapping;
+  mapping: ProsemirrorMapping & { types: WeakMap<PMNode, unknown> };
   yTypeAt(doc: PMNode, index: number): Y.XmlElement | null;
   indexOf(doc: PMNode, element: Y.XmlElement, node: PMNode): number;
 };
 
-// y-tiptap's absolutePositionToRelativePosition. Arriving at a top-level child its walk carries
+// Where a node stands in its parent when it is there once, or -1.
+export function placeIn({ content }: PMNode, node: PMNode): number {
+  const index = content.content.indexOf(node);
+  return index >= 0 && content.content.indexOf(node, index + 1) < 0 ? index : -1;
+}
+
+// The element of the child of `parent` at `index`, when the mapping has the two for each other.
+export function elementAt(
+  { mapping }: Pick<Positions, "mapping">,
+  type: Y.XmlElement,
+  parent: PMNode,
+  index: number,
+): Y.XmlElement | null {
+  const node = parent.child(index);
+  const element = mapping.types.get(node);
+  if (!(element instanceof Y.XmlElement) || mapping.get(element) !== node) return null;
+  const item = element._item;
+  return item && !item.deleted && item.parent === type && placeIn(parent, node) === index
+    ? element
+    : null;
+}
+
+// y-tiptap's absolutePositionToRelativePosition. Arriving at a child its walk carries
 // the position less where the child starts; it gives the same answer started there. At the
 // child's first position it answers from the step before (entering the child), done here.
 export function toRelative(binding: Positions, doc: PMNode, pos: number): Y.RelativePosition {
   const $pos = doc.resolve(pos);
-  const top = $pos.depth > 0 ? binding.yTypeAt(doc, $pos.index(0)) : null;
+  let top = $pos.depth > 0 ? binding.yTypeAt(doc, $pos.index(0)) : null;
   if (!top) return absolutePositionToRelativePosition(pos, binding.type, binding.mapping);
-  const local = pos - $pos.before(1) - 1;
+  let depth = 1;
+  while (depth < $pos.depth) {
+    const inner = elementAt(binding, top, $pos.node(depth), $pos.index(depth));
+    if (!inner) break;
+    top = inner;
+    depth++;
+  }
+  const local = pos - $pos.before(depth) - 1;
   if (local > 0) return absolutePositionToRelativePosition(local, top, binding.mapping);
   const first = top._first === null ? null : (top._first.content as Y.ContentType).type;
   if (first instanceof Y.XmlText) return Y.createRelativePositionFromTypeIndex(first, 0, -1);
@@ -54,29 +84,38 @@ export function toRelative(binding: Positions, doc: PMNode, pos: number): Y.Rela
   return new Y.RelativePosition(top._item!.id, null, null, -1);
 }
 
-// y-tiptap's relativePositionToAbsolutePosition. Its last step adds up the top-level children
-// before the one holding the position; the document says where that one starts.
+// y-tiptap's relativePositionToAbsolutePosition. It adds up the children before the one holding the
+// position, at each level; the document says where that one starts.
 export function toAbsolute(
   binding: Positions,
   doc: PMNode,
   rel: Y.RelativePosition,
 ): number | null {
+  const { mapping } = binding;
   const decoded = Y.createAbsolutePositionFromRelativePosition(rel, binding.doc);
-  let top: Y.AbstractType<unknown> | null = decoded?.type ?? null;
-  while (top && top._item && top._item.parent !== binding.type) {
-    top = top._item.parent as Y.AbstractType<unknown>;
+  // What the position is in, the innermost first.
+  const around: Y.XmlElement[] = [];
+  let type: Y.AbstractType<unknown> | null = decoded?.type ?? null;
+  while (type && type !== binding.type) {
+    if (type instanceof Y.XmlElement) around.push(type);
+    type = (type._item?.parent as Y.AbstractType<unknown> | undefined) ?? null;
   }
-  const node =
-    top instanceof Y.XmlElement && top._item && !top._item.deleted
-      ? binding.mapping.get(top)
-      : undefined;
-  const index =
-    node instanceof PMNode && top instanceof Y.XmlElement ? binding.indexOf(doc, top, node) : -1;
-  if (index < 0 || !(top instanceof Y.XmlElement)) {
-    return relativePositionToAbsolutePosition(binding.doc, binding.type, rel, binding.mapping);
+  let top = type ? around.pop() : undefined;
+  let node = top && !top._item!.deleted ? mapping.get(top) : undefined;
+  const index = top && node instanceof PMNode ? binding.indexOf(doc, top, node) : -1;
+  if (index < 0 || !top)
+    return relativePositionToAbsolutePosition(binding.doc, binding.type, rel, mapping);
+  let start = childStart(doc.content, index) + 1;
+  while (around.length) {
+    const next = around.pop()!;
+    const child = next._item!.deleted ? undefined : mapping.get(next);
+    const at = child instanceof PMNode ? placeIn(node as PMNode, child) : -1;
+    if (at < 0) break;
+    start += childStart((node as PMNode).content, at) + 1;
+    [top, node] = [next, child];
   }
-  const inner = relativePositionToAbsolutePosition(binding.doc, top, rel, binding.mapping);
-  return inner === null ? null : childStart(doc.content, index) + 1 + inner;
+  const inner = relativePositionToAbsolutePosition(binding.doc, top, rel, mapping);
+  return inner === null ? null : start + inner;
 }
 
 // y-tiptap's getRelativeSelection.
@@ -143,14 +182,15 @@ export function restoreSelection(
     const at = toAbsolute(binding, tr.doc, position);
     return isPast(at) ? null : at;
   };
-  let anchor = inPage(rel.anchor);
-  let head = inPage(rel.head);
-  if (oldDoc) {
-    if (!isThere(binding, tr.doc, rel.anchor, anchor))
-      anchor = recover(tr.doc, oldDoc, rel.absAnchor, anchor);
-    if (!isThere(binding, tr.doc, rel.head, head))
-      head = recover(tr.doc, oldDoc, rel.absHead, head);
-  }
+  const now = (position: Y.RelativePosition, was: number | null | undefined) => {
+    const at = inPage(position);
+    return oldDoc && !isThere(binding, tr.doc, position, at)
+      ? recover(tr.doc, oldDoc, was, at)
+      : at;
+  };
+  const isCaret = rel.head === rel.anchor && rel.absHead === rel.absAnchor;
+  let anchor = now(rel.anchor, rel.absAnchor);
+  let head = isCaret ? anchor : now(rel.head, rel.absHead);
   anchor ??= head;
   head ??= anchor;
   if (anchor !== null && head !== null) {

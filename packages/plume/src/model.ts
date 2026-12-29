@@ -1,11 +1,11 @@
 import type { Mark, Node as PMNode } from "prosemirror-model";
-import type { Mappable } from "prosemirror-transform";
+import type { Mapping } from "prosemirror-transform";
 
 import { Decorations, order } from "./decorations";
 import type { DecorationSpec } from "./decorations";
 import { tierOf } from "./define";
 import type { Definitions } from "./define";
-import { changeBetween } from "./fast-index";
+import { changeBetween, childStart, forgetChanges } from "./fast-index";
 import type { Change } from "./fast-index";
 import { characterEnd, characterStart } from "./grapheme";
 import { lineUnits } from "./line-change";
@@ -32,6 +32,8 @@ type Keyed = {
   // A folded container's children are the ones it leaves in view, then its `fold`.
   children: Keyed[];
   fold: Keyed | null;
+  // The one child that changed the last time it did, by its index, when nothing else in it did; or -1.
+  only: number;
   // Each cache holds what it was computed from, and is reused while that is unchanged.
   container: {
     node: PMNode;
@@ -57,6 +59,8 @@ const NO_CONTAINERS: readonly Container[] = [];
 const NO_ATTRS: Attrs = {};
 const NO_MARKS: readonly Mark[] = [];
 const NO_TOKENS: readonly Decoration[] = [];
+// From so many children on it is asked which of them changed.
+const LONG = 256;
 
 export type Unchanged = {
   start: number;
@@ -76,6 +80,9 @@ export class TextModel {
   private measured = 0;
   // How many blocks at each end are the same objects as when `takeUnchanged` was last called.
   private unchanged = { start: Infinity, end: Infinity };
+  // The same, of top-level nodes: the view is told of the blocks in one in their order, those that only got
+  // other decorations among them.
+  private around = { start: Infinity, end: Infinity };
   private decorations = new Decorations();
   // Blocks given new decorations outside the changed range, with the object they replaced.
   private redecorated = new Map<string, Block>();
@@ -127,12 +134,15 @@ export class TextModel {
     root.node = doc;
     const old = root.children;
     const changed = this.reconcile(root, change);
+    forgetChanges();
     if (!changed) {
       if (!this.decorations.idle) this.redecorate(this.decorations.sync(null, this.cut));
       return;
     }
     const { start, oldEnd, newEnd } = changed;
     this.measured = Math.min(this.measured, start);
+    const isOne = oldEnd === start + 1 && newEnd === start + 1;
+    if (isOne && old[start] === root.children[start] && this.replaceWithin(start)) return;
     let removed = 0;
     let first: Block | undefined;
     for (let index = start; index < oldEnd; index++) {
@@ -141,6 +151,72 @@ export class TextModel {
       removed += held.length;
     }
     this.replaceBlocks(start, newEnd, first, removed);
+  }
+
+  // A change deep in the top-level node at `index`, with all it is in as it was: only the blocks of the
+  // innermost node that has all of it are made again. False when there is no such node.
+  private replaceWithin(index: number): boolean {
+    const { root } = this;
+    let keyed = root.children[index]!;
+    let outer = NO_CONTAINERS;
+    let parent = root.node;
+    const path: Keyed[] = [];
+    while (keyed.only >= 0) {
+      const chain = this.chainOf(keyed, outer, index, parent);
+      if (chain !== keyed.flat!.chain) break;
+      path.push(keyed);
+      outer = chain;
+      parent = keyed.node;
+      index = keyed.only;
+      keyed = keyed.children[index]!;
+    }
+    const { blocks: old, lead } = keyed.flat!;
+    const first = old[0];
+    const removed = old.length;
+    if (!path.length || !first) return false;
+    const at = this.blocks.indexOf(first);
+    const redecorate = this.decorations.idle
+      ? null
+      : this.decorations.sync(this.between(at - 1, at + removed), this.cut);
+    const inserted: Block[] = [];
+    this.collect(keyed, outer, lead, index, parent, inserted);
+    for (const around of path) {
+      const { chain, lead, blocks } = around.flat!;
+      const at = blocks.indexOf(first);
+      around.flat = { node: around.node, chain, lead, blocks: put(blocks, at, removed, inserted) };
+    }
+    const { blocks } = this;
+    const all = path[0]!.flat!.blocks;
+    const start = blocks.indexOf(all[0] === inserted[0] ? first : all[0]!);
+    const end = blocks.length - start - (all.length - inserted.length + removed);
+    this.around.start = Math.min(this.around.start, start);
+    this.around.end = Math.min(this.around.end, end);
+    this.putBlocks(at, removed, inserted, redecorate);
+    return true;
+  }
+
+  // From the block at one index to the one at another. A decoration that is in no block is drawn at the edge of
+  // the nearest, which may be a few levels of list away.
+  private between(before: number, after: number) {
+    const place = (block: Block | undefined) => block && this.before(this.byKey.get(block.key)!);
+    const to = place(this.blocks[after]);
+    return {
+      from: place(this.blocks[before]) ?? 0,
+      to: to === undefined ? this.root.node.content.size : to + 1,
+    };
+  }
+
+  private putBlocks(
+    at: number,
+    removed: number,
+    inserted: Block[],
+    redecorate: readonly string[] | null,
+  ) {
+    const { length } = this.blocks;
+    this.blocks = put(this.blocks, at, removed, inserted);
+    this.unchanged.start = Math.min(this.unchanged.start, at);
+    this.unchanged.end = Math.min(this.unchanged.end, length - at - removed);
+    if (redecorate?.length) this.redecorate(redecorate);
   }
 
   // Puts the blocks of the top-level nodes `start` to `newEnd` where `removed` blocks from `first`
@@ -166,10 +242,7 @@ export class TextModel {
     for (let index = start; index < newEnd; index++) {
       this.collect(root.children[index]!, NO_CONTAINERS, 0, 0, root.node, inserted);
     }
-    this.blocks = blocks.slice(0, at).concat(inserted, blocks.slice(at + removed));
-    this.unchanged.start = Math.min(this.unchanged.start, at);
-    this.unchanged.end = Math.min(this.unchanged.end, blocks.length - at - removed);
-    if (redecorate?.length) this.redecorate(redecorate);
+    this.putBlocks(at, removed, inserted, redecorate);
   }
 
   // How many blocks at each end are the objects they were at the last call, and the blocks
@@ -180,8 +253,16 @@ export class TextModel {
       const block = this.byKey.get(key)?.flat?.blocks[0];
       if (block) redecorated.push({ old, block });
     }
-    const taken = { ...this.unchanged, redecorated };
+    const { unchanged, around } = this;
+    const taken = redecorated.length
+      ? {
+          start: Math.min(unchanged.start, around.start),
+          end: Math.min(unchanged.end, around.end),
+          redecorated,
+        }
+      : { ...unchanged, redecorated };
     this.unchanged = { start: Infinity, end: Infinity };
+    this.around = { start: Infinity, end: Infinity };
     this.redecorated = new Map();
     return taken;
   }
@@ -190,16 +271,25 @@ export class TextModel {
   decorate(group: string, specs: readonly DecorationSpec[]) {
     const size = this.root.node.content.size;
     const clamp = (pos: number) => Math.max(0, Math.min(size, pos));
+    const isInside = ({ from, to }: DecorationSpec) =>
+      from >= 0 && to >= 0 && from <= size && to <= size;
     this.decorations.set(
       group,
-      specs.map((spec) => ({ ...spec, from: clamp(spec.from), to: clamp(spec.to) })),
+      specs.map((spec) =>
+        isInside(spec) ? spec : { ...spec, from: clamp(spec.from), to: clamp(spec.to) },
+      ),
     );
     this.redecorate(this.decorations.sync(null, this.cut));
   }
 
   // Every transaction's mapping goes through here, before `update` sees its document.
-  mapDecorations(mapping: Mappable) {
+  mapDecorations(mapping: Mapping) {
     if (!this.decorations.idle) this.decorations.map(mapping);
+  }
+
+  // Where a group's decorations are now, without a copy of them.
+  decorationsIn(group: string) {
+    return this.decorations.of(group);
   }
 
   decorationSpecs(): Map<string, DecorationSpec[]> {
@@ -236,6 +326,15 @@ export class TextModel {
 
   private redecorate(keys: readonly string[]) {
     let copied = false;
+    // They come mostly in the page's order, and are looked for from the last one on.
+    const reached = new Map<Block[], number>();
+    const replace = (blocks: Block[], old: Block, block: Block) => {
+      let index = blocks.indexOf(old, reached.get(blocks) ?? 0);
+      if (index < 0) index = blocks.indexOf(old);
+      if (index < 0) return;
+      blocks[index] = block;
+      reached.set(blocks, index);
+    };
     for (const key of keys) {
       const keyed = this.byKey.get(key);
       const old = keyed?.flat?.blocks[0];
@@ -415,11 +514,9 @@ export class TextModel {
     for (;;) {
       const parent: Keyed = current.parent!;
       if (parent.kind === "root") break;
-      for (const sibling of parent.children) {
-        if (sibling === current) break;
-        pos += sibling.node.nodeSize;
-      }
-      pos += 1;
+      const { children } = parent;
+      const index = current === parent.fold ? children.length : children.indexOf(current);
+      pos += childStart(parent.node.content, index) + 1;
       current = parent;
     }
     return pos + this.startOf(this.root.children.indexOf(current));
@@ -444,6 +541,7 @@ export class TextModel {
       kind: kind ?? tierOf(node, this.definitions),
       children: [],
       fold: null,
+      only: -1,
       container: null,
       flat: null,
       syntax: null,
@@ -502,6 +600,7 @@ export class TextModel {
   private reconcile(parent: Keyed, change: Change | null = null): Change | null {
     const all = parent.node.content.content;
     const shown = parent.kind === "root" ? all.length : this.shown(parent);
+    if (shown < all.length) change = null;
     const nodes = shown === all.length ? all : all.slice(0, shown);
     const old = parent.children;
     const count = nodes.length;
@@ -547,12 +646,59 @@ export class TextModel {
     // The document's own fold changed: the view follows it again.
     if (this.folds.size && this.foldedInDoc(keyed.node) !== this.foldedInDoc(node))
       this.folds.delete(keyed.key);
+    const { node: before, children: old, fold } = keyed;
     keyed.node = node;
     if (keyed.kind === "container") {
-      this.reconcile(keyed);
+      const isWhole = old.length === before.childCount && old.length >= LONG;
+      const change = this.reconcile(
+        keyed,
+        isWhole ? changeBetween(before.content, node.content) : null,
+      );
       this.refold(keyed);
+      keyed.only = -1;
+      if (!change || fold || keyed.fold) return keyed;
+      const { start, oldEnd, newEnd } = change;
+      const isOne = oldEnd === start + 1 && newEnd === start + 1;
+      if (isOne && old[start] === keyed.children[start]) keyed.only = start;
     }
     return keyed;
+  }
+
+  // The containers around what is in `keyed`, itself the last.
+  private chainOf(
+    keyed: Keyed,
+    outer: readonly Container[],
+    index: number,
+    parent: PMNode,
+  ): readonly Container[] {
+    const node = keyed.node;
+    const cached = keyed.container;
+    if (cached && cached.node === node && cached.outer === outer && cached.index === index)
+      return cached.chain;
+    const definition = this.definitions.blocks[node.type.name];
+    let style: ContainerStyle = {};
+    if (definition?.tier === "container") {
+      if (definition.style) style = definition.style(node, { parent, index, outer });
+      if (definition.folded) {
+        if (this.isFolded(keyed)) style = { ...style, fold: "closed" };
+        else if (this.folds.has(keyed.key) || definition.foldable?.(node))
+          style = { ...style, fold: "open" };
+      }
+    }
+    // A container whose type, attributes and style are unchanged keeps its chain, so the
+    // blocks under it are not sent again because a sibling changed. Attributes are
+    // compared by value: a Yjs change builds new attribute objects.
+    const isSame =
+      cached &&
+      cached.outer === outer &&
+      cached.node.type === node.type &&
+      (cached.node.attrs === node.attrs || sameJSON(cached.node.attrs, node.attrs)) &&
+      sameJSON(cached.chain[cached.chain.length - 1]!.style, style);
+    const chain = isSame
+      ? cached.chain
+      : [...outer, { key: keyed.key, type: node.type.name, attrs: node.attrs, style }];
+    keyed.container = { node, outer, index, chain };
+    return chain;
   }
 
   private collect(
@@ -564,39 +710,7 @@ export class TextModel {
     out: Block[],
   ) {
     const node = keyed.node;
-    let chain = outer;
-    if (keyed.kind === "container") {
-      const cached = keyed.container;
-      if (cached && cached.node === node && cached.outer === outer && cached.index === index) {
-        chain = cached.chain;
-      } else {
-        const definition = this.definitions.blocks[node.type.name];
-        let style: ContainerStyle = {};
-        if (definition?.tier === "container") {
-          if (definition.style) style = definition.style(node, { parent, index, outer });
-          if (definition.folded) {
-            if (this.isFolded(keyed)) style = { ...style, fold: "closed" };
-            else if (this.folds.has(keyed.key) || definition.foldable?.(node))
-              style = { ...style, fold: "open" };
-          }
-        }
-        // A container whose type, attributes and style are unchanged keeps its chain, so the
-        // blocks under it are not sent again because a sibling changed. Attributes are
-        // compared by value: a Yjs change builds new attribute objects.
-        if (
-          cached &&
-          cached.outer === outer &&
-          cached.node.type === node.type &&
-          (cached.node.attrs === node.attrs || sameJSON(cached.node.attrs, node.attrs)) &&
-          sameJSON(cached.chain[cached.chain.length - 1]!.style, style)
-        ) {
-          chain = cached.chain;
-        } else {
-          chain = [...outer, { key: keyed.key, type: node.type.name, attrs: node.attrs, style }];
-        }
-        keyed.container = { node, outer, index, chain: chain as Container[] };
-      }
-    }
+    const chain = keyed.kind === "container" ? this.chainOf(keyed, outer, index, parent) : outer;
 
     const flat = keyed.flat;
     if (flat && flat.node === node && flat.chain === chain && flat.lead === lead) {
@@ -751,13 +865,11 @@ export class TextModel {
   }
 }
 
+const put = (blocks: Block[], at: number, removed: number, inserted: Block[]): Block[] =>
+  blocks.slice(0, at).concat(inserted, blocks.slice(at + removed));
+
 function append(out: Block[], blocks: readonly Block[]) {
   for (let index = 0; index < blocks.length; index++) out.push(blocks[index]!);
-}
-
-function replace(blocks: Block[], old: Block, block: Block) {
-  const index = blocks.indexOf(old);
-  if (index >= 0) blocks[index] = block;
 }
 
 function lengthOf(keyed: Keyed) {

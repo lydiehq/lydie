@@ -14,6 +14,7 @@ export type FindRequest =
   | { close: true; select?: boolean };
 
 type Match = { id: string; from: number; to: number };
+type Held = { spec: DecorationSpec; from: number; to: number };
 
 const CURRENT = { current: true };
 
@@ -29,15 +30,41 @@ function fold(text: string): string {
   return out;
 }
 
+// Which of `places`, in the page's order and none over another, are not wholly before `from` nor after `to`:
+// the first, and the one past the last.
+function within(places: readonly { from: number; to: number }[], from: number, to: number) {
+  const until = (isPast: (place: { from: number; to: number }) => boolean) => {
+    let low = 0;
+    let high = places.length;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (isPast(places[middle]!)) high = middle;
+      else low = middle + 1;
+    }
+    return low;
+  };
+  const first = until((place) => place.to > from);
+  return [
+    first,
+    Math.max(
+      first,
+      until((place) => place.from >= to),
+    ),
+  ] as const;
+}
+
 // A find in the page, in textblocks one at a time: a match may run through marks, not from one
 // block into the next. It looks in what folds hide too.
 export class Finder {
   query = "";
   matches: Match[] = [];
+  private doc: PMNode;
   private needle = "";
   private id: string | null = null;
-  private doc: PMNode;
   private next = 1;
+  // Where the current match was found last.
+  private at = -1;
+  private folded = new WeakMap<PMNode, string>();
 
   constructor(
     doc: PMNode,
@@ -49,7 +76,9 @@ export class Finder {
   }
 
   get current(): number {
-    return this.matches.findIndex((match) => match.id === this.id);
+    if (this.matches[this.at]?.id !== this.id)
+      this.at = this.matches.findIndex((match) => match.id === this.id);
+    return this.at;
   }
 
   search(query: string) {
@@ -64,9 +93,9 @@ export class Finder {
     if (length) this.id = this.matches[(this.current + direction + length) % length]!.id;
   }
 
-  // Follows an edit: `held` is where the matches' decorations were moved to. Only the top-level
-  // nodes that changed are searched again.
-  update(doc: PMNode, held: readonly DecorationSpec[]) {
+  // Follows an edit: `held` is where the matches' decorations were moved to, in the page's order. Only the
+  // top-level nodes that changed are searched again.
+  update(doc: PMNode, held: readonly Held[]) {
     const old = this.doc.content.content;
     const now = doc.content.content;
     if (doc === this.doc) return;
@@ -86,16 +115,32 @@ export class Finder {
     this.doc = doc;
     const found = this.within(start, newEnd, from);
     // A match that is still there keeps its id, and with it its block's decorations.
-    const ids = new Map(held.map((spec) => [`${spec.from} ${spec.to}`, spec.id]));
+    const ids = new Map<string, string>();
+    for (const { spec, ...place } of held.slice(...within(held, from, to)))
+      ids.set(`${place.from} ${place.to}`, spec.id);
     for (const match of found) match.id = ids.get(`${match.from} ${match.to}`) ?? match.id;
-    const before = this.matches.filter((match) => match.to <= from);
-    const after = this.matches.filter((match) => match.from >= to - shift);
+    const [first, last] = within(this.matches, from, to - shift);
+    const before = this.matches.slice(0, first);
+    const after = this.matches.slice(last);
     for (const match of after) {
       match.from += shift;
       match.to += shift;
     }
-    this.matches = [...before, ...found, ...after];
+    this.matches = before.concat(found, after);
     if (this.current < 0) this.goTo(was ? was.from : this.origin);
+  }
+
+  // Whether these are the matches' decorations as they should be.
+  isShown(held: readonly Held[]): boolean {
+    const { matches, id } = this;
+    if (held.length !== matches.length) return false;
+    for (let index = 0; index < matches.length; index++) {
+      const match = matches[index]!;
+      const { spec, from, to } = held[index]!;
+      if (spec.id !== match.id || from !== match.from || to !== match.to) return false;
+      if (spec.attrs !== (match.id === id ? CURRENT : undefined)) return false;
+    }
+    return true;
   }
 
   decorations(): DecorationSpec[] {
@@ -132,10 +177,14 @@ export class Finder {
 
   private block(block: PMNode, pos: number, found: Match[]) {
     const read = new ReadText(this.definitions, true);
-    read.block(block, pos);
-    const hay = fold(read.text);
+    let hay = this.folded.get(block);
+    if (hay === undefined) this.folded.set(block, (hay = fold(read.textOf(block))));
     const { length } = this.needle;
-    for (let at = hay.indexOf(this.needle); at >= 0; at = hay.indexOf(this.needle, at + length)) {
+    let at = hay.indexOf(this.needle);
+    if (at < 0) return;
+    // Where each character is, only for a block that has a match.
+    read.block(block, pos);
+    for (; at >= 0; at = hay.indexOf(this.needle, at + length)) {
       // Part of a character is none: replacing it would leave the rest.
       if (isInsideCharacter(read.text, at) || isInsideCharacter(read.text, at + length)) continue;
       const from = read.starts[at]!;

@@ -1,4 +1,4 @@
-import type { Mappable } from "prosemirror-transform";
+import type { Mapping, StepMap } from "prosemirror-transform";
 
 import type { Attrs, Decoration } from "./types";
 
@@ -20,6 +20,7 @@ type Entry = {
 };
 
 const NO_ATTRS: Attrs = {};
+const NONE: Entry[] = [];
 
 // Decorations kept in document positions, mapped through every transaction, and cut into
 // the pieces each block holds. Only the entries a change can have moved within their blocks
@@ -50,29 +51,72 @@ export class Decorations {
     return out;
   }
 
+  // Where a group's are now. Not to be changed.
+  of(group: string): readonly Readonly<Entry>[] {
+    return this.groups.get(group) ?? NONE;
+  }
+
+  // One that is in the list where it was, and as it was, stays: a step to the next match changes two.
   set(group: string, specs: readonly DecorationSpec[]) {
-    for (const entry of this.groups.get(group) ?? []) this.drop(entry);
-    const entries = specs.map((spec): Entry => ({
-      uid: `${group}\n${spec.id}`,
-      group,
-      spec,
-      from: Math.min(spec.from, spec.to),
-      to: Math.max(spec.from, spec.to),
-      keys: [],
-      dead: false,
-    }));
+    const old = this.groups.get(group) ?? NONE;
+    const isUnique = old.length > 0 && new Set(specs.map(({ id }) => id)).size === specs.length;
+    const entries: Entry[] = [];
+    const fresh: Entry[] = [];
+    for (let index = 0; index < specs.length; index++) {
+      const spec = specs[index]!;
+      const from = Math.min(spec.from, spec.to);
+      const to = Math.max(spec.from, spec.to);
+      const held = old[index];
+      const isKept =
+        isUnique &&
+        held !== undefined &&
+        held.spec.id === spec.id &&
+        held.from === from &&
+        held.to === to &&
+        held.spec.type === spec.type &&
+        held.spec.attrs === spec.attrs;
+      if (isKept) entries.push(held);
+      else {
+        if (held) this.drop(held);
+        const uid = `${group}\n${spec.id}`;
+        const entry: Entry = { uid, group, spec, from, to, keys: [], dead: false };
+        entries.push(entry);
+        fresh.push(entry);
+      }
+    }
+    for (let index = specs.length; index < old.length; index++) this.drop(old[index]!);
     if (entries.length) this.groups.set(group, entries);
     else this.groups.delete(group);
-    for (const entry of entries) this.pending.add(entry);
+    // After those that go: a new one may have the name of one of them.
+    for (const entry of fresh) this.pending.add(entry);
   }
 
   // Text typed at either edge stays outside a range; a caret stays before it.
-  map(mapping: Mappable) {
+  map(mapping: Mapping) {
+    for (const map of mapping.maps) this.mapThrough(map);
+  }
+
+  private mapThrough(mapping: StepMap) {
+    // What the change lies between, to move all that is before or after it without asking.
+    let first = Infinity;
+    let last = -Infinity;
+    let moved = 0;
+    mapping.forEach((from, to, start, end) => {
+      first = Math.min(first, from);
+      last = Math.max(last, to);
+      moved += end - start - (to - from);
+    });
+    if (first > last) return;
     for (const [group, entries] of this.groups) {
       let kept: Entry[] | null = null;
       for (let index = 0; index < entries.length; index++) {
         const entry = entries[index]!;
-        if (entry.from === entry.to) {
+        if (entry.from > last) {
+          entry.from += moved;
+          entry.to += moved;
+        } else if (entry.to < first) {
+          // Where it was.
+        } else if (entry.from === entry.to) {
           entry.from = entry.to = mapping.map(entry.from, -1);
         } else {
           const from = mapping.map(entry.from, 1);
@@ -125,7 +169,7 @@ export class Decorations {
     if (region) {
       for (const entries of this.groups.values()) {
         for (const entry of entries) {
-          if (!pending.has(entry) && entry.from <= region.to && entry.to >= region.from) {
+          if (entry.from <= region.to && entry.to >= region.from && !pending.has(entry)) {
             place(entry);
           }
         }

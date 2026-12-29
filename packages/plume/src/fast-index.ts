@@ -163,7 +163,11 @@ export function uninstallFastIndex() {
 // else by adding up the children before it.
 export function childStart(fragment: Fragment, index: number): number {
   if (index >= fragment.childCount) return fragment.size;
-  const table = tables.get(fragment);
+  let table = tables.get(fragment);
+  if (!table && fragment.childCount >= MIN_CHILDREN) {
+    if (seen.has(fragment)) tables.set(fragment, (table = build(fragment)));
+    else seen.add(fragment);
+  }
   if (table) {
     const chunk = chunkOf(table.firsts, index);
     return table.heads[chunk]! + table.chunks[chunk]!.offsets[index - table.firsts[chunk]!]!;
@@ -175,10 +179,9 @@ export function childStart(fragment: Fragment, index: number): number {
 }
 
 // What differs between two fragments, when `to` came from `from` by changes made here lately; null
-// when that is not known. Asking lets go of them.
+// when that is not known.
 export function changeBetween(from: Fragment, to: Fragment): Change | null {
   const known = made;
-  made = [];
   let at = to;
   let change: Change | null = null;
   for (let index = known.length - 1; index >= 0 && at !== from; index--) {
@@ -200,6 +203,11 @@ export function changeBetween(from: Fragment, to: Fragment): Change | null {
     };
   }
   return at === from ? change : null;
+}
+
+// Lets go of the documents the last changes were made to.
+export function forgetChanges() {
+  if (made.length) made = [];
 }
 
 function remember(from: Fragment, to: Fragment, start: number, oldEnd: number, newEnd: number) {

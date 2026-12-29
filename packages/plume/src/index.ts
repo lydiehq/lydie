@@ -8,7 +8,7 @@ export type { Quote } from "./quote";
 export { TextModel } from "./model";
 export { topLevelChanges } from "./changes";
 export type { Changes, Replacement } from "./changes";
-export { childStart } from "./fast-index";
+export { changeBetween, childStart } from "./fast-index";
 export type { DecorationSpec } from "./decorations";
 export { editNatively } from "./patch";
 export { highlightCode, standardPreset } from "./preset";

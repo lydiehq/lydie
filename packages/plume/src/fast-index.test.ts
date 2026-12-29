@@ -3,7 +3,13 @@ import { afterEach, expect, test } from "bun:test";
 import { Fragment, Schema, Slice } from "prosemirror-model";
 import type { ContentMatch, Node as PMNode } from "prosemirror-model";
 
-import { changeBetween, childStart, installFastIndex, uninstallFastIndex } from "./fast-index";
+import {
+  changeBetween,
+  childStart,
+  forgetChanges,
+  installFastIndex,
+  uninstallFastIndex,
+} from "./fast-index";
 
 // A content expression with several states, so a memo kept for the wrong state or chunk shows.
 const schema = new Schema({
@@ -218,7 +224,7 @@ test("replace makes the documents ProseMirror makes, and refuses what it refuses
   expect(known).toBeGreaterThan(400);
 });
 
-test("changes made one after another are told as one, and only once", () => {
+test("changes made one after another are told as one, until they are let go of", () => {
   installFastIndex();
   const { doc, para } = blocks.nodes;
   const line = () => para!.create(null, blocks.text("line"));
@@ -239,6 +245,7 @@ test("changes made one after another are told as one, and only once", () => {
     expect(old.length - change.oldEnd).toBe(now.length - change.newEnd);
     for (let at = 1; at <= old.length - change.oldEnd; at++)
       if (old.at(-at) !== now.at(-at)) throw new Error("end");
+    forgetChanges();
     expect(changeBetween(first.content, last.content)).toBeNull();
   }
 });

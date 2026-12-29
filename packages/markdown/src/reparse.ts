@@ -8,17 +8,28 @@ import type { Frontmatter } from "./frontmatter";
 import {
   bodyLinksOf,
   cached,
+  definitionsOf,
   detectEol,
+  mayDefine,
   parseAll,
   parseFragment,
   recentTexts,
   rememberParse,
+  sameDefinitions,
   shiftSpan,
 } from "./parse";
 import type { Fallback, ParseResult, Span } from "./parse";
 
-// A block of the earlier parse, moved by `by`, or a run of blocks parsed from the text at `at`.
-export type Part = { block: number; by: number } | { run: ParseResult; at: number };
+// A block of the earlier parse, moved by `by`, or a run of blocks parsed from the text at `at`; or `block`
+// with other items, each of its own moved or from a run.
+export type Part =
+  | { block: number; by: number }
+  | { run: ParseResult; at: number }
+  | { block: number; items: ItemPart[] };
+// `item` of the block, moved by `by`, or items `from` to `to` of block `list` of a run.
+export type ItemPart =
+  | { item: number; by: number }
+  | { run: ParseResult; at: number; list: number; from: number; to: number };
 
 // Null when one of the earlier parse's fallbacks is in no block.
 export function assemble(
@@ -48,6 +59,20 @@ export function assemble(
       for (const f of run.fallbacks) fallbacks.push({ ...f, from: f.from + at, to: f.to + at });
       continue;
     }
+    if ("items" in part) {
+      const own = withItems(
+        original,
+        part,
+        origLinks?.[part.block] ?? [],
+        byBlock[part.block] ?? [],
+      );
+      if (links && !own.links) links = null;
+      if (links) for (const l of own.links!) moved(l, 0, blocks.length);
+      blocks.push(own.node);
+      spans.push(own.span);
+      for (const f of own.fallbacks) fallbacks.push(f);
+      continue;
+    }
     const { block, by } = part;
     if (links) for (const l of origLinks![block] ?? []) moved(l, by, blocks.length);
     blocks.push(original.doc.child(block));
@@ -65,7 +90,65 @@ export function assemble(
     fallbacks,
   };
   if (links) bodyLinksOf.set(result, links);
+  sameDefinitions(result, original);
   return result;
+}
+
+type Placed = { from: number; to: number };
+
+// A list of the original with some of its items read again.
+function withItems(
+  original: ParseResult,
+  { block, items }: { block: number; items: readonly ItemPart[] },
+  origLinks: readonly LinkRef[],
+  origFallbacks: readonly Fallback[],
+) {
+  const list = original.doc.child(block);
+  const span = original.body.children![block]!;
+  const nodes: Node[] = [];
+  const spans: Span[] = [];
+  const fallbacks: Fallback[] = [];
+  let links: LinkRef[] | null = [];
+  const move = <T extends Placed>(some: readonly T[], by: number) =>
+    some.map((one) => ({ ...one, from: one.from + by, to: one.to + by }));
+  const linksOf = within(origLinks);
+  const fallbacksOf = within(origFallbacks);
+  for (const part of items) {
+    if ("item" in part) {
+      const was = span.children![part.item]!;
+      nodes.push(list.child(part.item));
+      spans.push(shiftSpan(was, part.by));
+      links?.push(...move(linksOf(was), part.by));
+      fallbacks.push(...move(fallbacksOf(was), part.by));
+      continue;
+    }
+    const { run, at } = part;
+    const read = run.body.children![part.list]!;
+    const runLinks = bodyLinksOf.get(run)!;
+    if (runLinks.some((link) => link.block < 0)) links = null;
+    const linksIn = within(runLinks);
+    const fallbacksIn = within(run.fallbacks);
+    for (let index = part.from; index < part.to; index++) {
+      const item = read.children![index]!;
+      nodes.push(run.doc.child(part.list).child(index));
+      spans.push(shiftSpan(item, at));
+      links?.push(...move(linksIn(item), at));
+      fallbacks.push(...move(fallbacksIn(item), at));
+    }
+  }
+  const whole: Span = { ...span, from: spans[0]!.from, to: spans.at(-1)!.to, children: spans };
+  return { node: list.type.create(list.attrs, nodes, list.marks), span: whole, fallbacks, links };
+}
+
+// Of what is in the text's order, those in a span; asked for one span after another.
+function within<T extends Placed>(all: readonly T[]): (span: Placed) => T[] {
+  let next = 0;
+  return ({ from, to }) => {
+    while (next < all.length && all[next]!.from < from) next++;
+    const first = next;
+    while (next < all.length && all[next]!.from < to) next++;
+    return all.slice(first, next);
+  };
 }
 
 // A parse's body links by top-level block; null when they are not known or one is in no block.
@@ -119,13 +202,14 @@ const isEol = (c: string | undefined) => c === "\n" || c === "\r";
 // Why that run can be parsed alone is `verifyRegions`' reasoning (save.ts): the block before the
 // change starts as it did, so parsing from it starts in the state the whole parse has there, and
 // the block after the change, read as the same block, closes the run off from what follows. Both
-// must read as they did. Link reference and footnote definitions are document-wide: any `]:`, in
-// either text, and the whole text is parsed.
+// must read as they did. Link reference and footnote definitions are document-wide: the run is read with
+// all there are, and where the change may be to one the whole text is parsed.
 function respliced(previous: ParseResult, source: string): ParseResult | null {
   const old = previous.source;
   const kids = previous.body.children;
   const bodyStart = previous.body.from;
-  if (!kids || old.includes("]:", bodyStart) || source.includes("]:", bodyStart)) return null;
+  const defined = definitionsOf(previous);
+  if (!kids || !defined) return null;
   const { start, end } = shared(old, source);
   if (start < bodyStart) return null;
   const frontmatter = splitFrontmatter(source);
@@ -144,7 +228,18 @@ function respliced(previous: ParseResult, source: string): ParseResult | null {
   if (from > bodyStart && !isEol(source[from - 1])) return null;
   if (to < source.length && !isEol(source[to])) return null;
 
-  const run = parseFragment(source.slice(from, to));
+  // What was or is defined there counts for the rest of the text.
+  const was = old.slice(
+    before < 0 ? bodyStart : kids[before]!.to,
+    after === n ? old.length : kids[after]!.from,
+  );
+  const is = source.slice(
+    before < 0 ? bodyStart : kids[before]!.to,
+    after === n ? source.length : kids[after]!.from + by,
+  );
+  if (mayDefine(was) || mayDefine(is)) return null;
+
+  const run = parseFragment(source.slice(from, to), defined);
   const spans = run.body.children;
   if (!spans) return null;
   const same = (at: number, block: number) => {

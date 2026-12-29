@@ -1,5 +1,5 @@
 import { closeHistory, history } from "prosemirror-history";
-import { Mark, Slice } from "prosemirror-model";
+import { Fragment, Mark, Slice } from "prosemirror-model";
 import type { Node as PMNode, ResolvedPos, Schema } from "prosemirror-model";
 import {
   AllSelection,
@@ -421,19 +421,9 @@ export class Session {
   private follow() {
     const { finder, model } = this;
     if (finder) {
-      const held = model.decorationSpecs().get("find") ?? [];
+      const held = model.decorationsIn("find");
       finder.update(this.state.doc, held);
-      const wanted = finder.decorations();
-      const same = (spec: DecorationSpec, index: number) => {
-        const other = held[index]!;
-        return (
-          spec.id === other.id &&
-          spec.from === other.from &&
-          spec.to === other.to &&
-          spec.attrs === other.attrs
-        );
-      };
-      if (wanted.length !== held.length || !wanted.every(same)) model.decorate("find", wanted);
+      if (!finder.isShown(held)) model.decorate("find", finder.decorations());
     }
     const placeholder = this.placeholderNow();
     if (
@@ -807,7 +797,14 @@ export class Session {
       const lines = code ? [text] : text.split("\n");
       if (b > a) tr.delete(a, b);
       end = a;
-      for (let index = 0; index < lines.length; index++) {
+      // The last is put in like one alone: the history goes by the last step, to tell what is typed next to it.
+      const before = lines.length > 3 ? lines.slice(0, -1) : [];
+      const many = before.length ? linesAtOnce(tr.doc.resolve(end), before, marks) : null;
+      if (many) {
+        tr.step(new ReplaceStep(end, end, many));
+        end += many.size;
+      }
+      for (let index = many ? before.length : 0; index < lines.length; index++) {
         const line = lines[index]!;
         if (index > 0 && canSplit(tr.doc, end)) {
           tr.split(end);
@@ -1112,10 +1109,24 @@ export class Session {
   }
 }
 
+// What splitting the block at `$at` for each line and typing it would put there, or null where the block
+// may not be split as often as it takes. Each split makes the page's list of blocks again.
+function linesAtOnce($at: ResolvedPos, lines: readonly string[], marks: readonly Mark[]) {
+  const { parent, doc } = $at;
+  if ($at.depth === 0 || !canSplit(doc, $at.pos)) return null;
+  const after = $at.node(-1).contentMatchAt($at.indexAfter(-1));
+  if (after.matchType(parent.type) !== after) return null;
+  const { schema } = parent.type;
+  const blocks = lines.map((line) =>
+    parent.copy(line ? Fragment.from(schema.text(line, marks)) : Fragment.empty),
+  );
+  return new Slice(Fragment.fromArray(blocks), 1, 1);
+}
+
 // A binding replaces a whole block, or the whole document, for a letter in it, which would map every
 // position into the replaced range. Mapping through what actually differs keeps the composition and the
 // decorations on their text.
-function mappingOf(tr: Transaction, outside: boolean): Mappable {
+function mappingOf(tr: Transaction, outside: boolean): Mapping {
   const mapping = new Mapping();
   tr.steps.forEach((step, index) => {
     const before = tr.docs[index]!;

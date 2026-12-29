@@ -23,17 +23,49 @@ export function readDocument(doc: PMNode, definitions: Definitions): ReadText {
   return read;
 }
 
+type Squashed = {
+  text: string;
+  // Where in `text` each stretch starts that was moved as one, and where it was.
+  heads: number[];
+  from: number[];
+};
+
+const RUN = /\s+/g;
+
 // Runs of whitespace as one space, and where each character was.
-function squash(text: string): { text: string; at: number[] } {
-  const at: number[] = [];
-  let out = "";
-  for (let index = 0; index < text.length; index++) {
-    const space = /\s/.test(text[index]!);
-    if (space && out.endsWith(" ")) continue;
-    out += space ? " " : text[index]!;
-    at.push(index);
+function squash(text: string): Squashed {
+  const squashed: Squashed = { text: text.replace(RUN, " "), heads: [0], from: [0] };
+  let gone = 0;
+  RUN.lastIndex = 0;
+  for (let run = RUN.exec(text); run; run = RUN.exec(text)) {
+    const { length } = run[0];
+    if (length === 1) continue;
+    const after = run.index + length;
+    gone += length - 1;
+    squashed.heads.push(after - gone);
+    squashed.from.push(after);
   }
-  return { text: out, at };
+  return squashed;
+}
+
+function placeOf({ heads, from }: Squashed, at: number): number {
+  let low = 0;
+  let high = heads.length - 1;
+  while (low < high) {
+    const middle = (low + high + 1) >> 1;
+    if (heads[middle]! <= at) low = middle;
+    else high = middle - 1;
+  }
+  return from[low]! + at - heads[low]!;
+}
+
+// A page is read once for all the passages that are looked for in it.
+const squashedPages = new WeakMap<ReadText, Squashed>();
+
+function squashedOf(page: ReadText): Squashed {
+  let squashed = squashedPages.get(page);
+  if (!squashed) squashedPages.set(page, (squashed = squash(page.text)));
+  return squashed;
 }
 
 // Where the passage is. Of several, the one whose surroundings agree best, the first of equals.
@@ -41,7 +73,7 @@ export function findQuote(
   read: ReadText,
   { quote, prefix = "", suffix = "" }: Quote,
 ): { from: number; to: number } | null {
-  const hay = squash(read.text);
+  const hay = squashedOf(read);
   const needle = squash(quote).text.trim();
   if (!needle) return null;
   const before = squash(prefix).text;
@@ -61,8 +93,8 @@ export function findQuote(
     }
   }
   if (best < 0) return null;
-  const from = read.starts[hay.at[best]!]!;
-  const to = read.ends[hay.at[best + needle.length - 1]!]!;
+  const from = read.starts[placeOf(hay, best)]!;
+  const to = read.ends[placeOf(hay, best + needle.length - 1)]!;
   return from < to ? { from, to } : null;
 }
 

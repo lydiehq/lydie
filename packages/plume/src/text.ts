@@ -31,6 +31,14 @@ export class ReadText {
     }
   }
 
+  // The text `block` would add.
+  textOf(block: PMNode): string {
+    let text = "";
+    for (const child of block.content.content)
+      text += child.isText ? child.text! : this.said(child);
+    return text;
+  }
+
   add(value: string, from: number, to: number) {
     this.text += value;
     for (let at = 0; at < value.length; at++) {

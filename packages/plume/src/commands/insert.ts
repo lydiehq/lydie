@@ -7,6 +7,7 @@ import type { Command, EditorState } from "prosemirror-state";
 
 import { orAfterClearing } from "../clear-nodes";
 import { takesBlock } from "../grid";
+import { setMark } from "../mark-steps";
 import type { Names } from "../names";
 import {
   blockTypeApplies,
@@ -15,6 +16,7 @@ import {
   checkedLocally,
   markApplies,
   sameAttrs,
+  someBetween,
 } from "./basics";
 import { parseReference } from "./references";
 
@@ -24,11 +26,35 @@ export const argsOf = (args: unknown): Args =>
   typeof args === "object" && args !== null ? (args as Args) : {};
 
 // TipTap's toggle: a selection only partly marked gets the mark all over, spaces included.
-export const switchMark = (type: MarkType): Command =>
-  checkedLocally(
-    toggleMark(type, null, { removeWhenPresent: false, includeWhitespace: true }),
+export const switchMark = (type: MarkType): Command => {
+  const atCaret = toggleMark(type, null, { removeWhenPresent: false, includeWhitespace: true });
+  const onRange: Command = (state, dispatch) => {
+    if (!markApplies(state, type)) return false;
+    const { doc, selection, tr } = state;
+    const isMissing = selection.ranges.some(({ $from, $to }) =>
+      someBetween(doc, $from.pos, $to.pos, (node, pos, parent) => {
+        if (type.isInSet(node.marks) || !parent.type.allowsMarkType(type)) return false;
+        const [start, end] = [$from.pos - pos, $to.pos - pos];
+        const text = node.isText ? node.text!.slice(Math.max(0, start), end) : null;
+        return text === null || text.trim() !== "";
+      }),
+    );
+    // Selected cells come with the head's first.
+    const ranges = selection.ranges.map(({ $from, $to }) => ({ from: $from.pos, to: $to.pos }));
+    setMark(
+      tr,
+      ranges.sort((a, b) => a.from - b.from),
+      type,
+      isMissing,
+    );
+    dispatch!(tr.scrollIntoView());
+    return true;
+  };
+  return checkedLocally(
+    (state, dispatch, view) => (state.selection.empty ? atCaret : onRange)(state, dispatch, view),
     (state) => markApplies(state, type),
   );
+};
 
 export const setBlock = (type: NodeType, attrs?: Attrs): Command =>
   checkedLocally(setBlockType(type, attrs), (state) => blockTypeApplies(state, type, attrs));
@@ -40,7 +66,7 @@ export const setBlockClearing =
   (state, dispatch) => {
     const { $anchor, $head } = state.selection;
     const own = $anchor.sameParent($head) ? $anchor.parent.attrs : {};
-    return orAfterClearing(setBlockType(type, { ...own, ...attrs }))(state, dispatch);
+    return orAfterClearing(setBlock(type, { ...own, ...attrs }))(state, dispatch);
   };
 
 export const toggleBlock =

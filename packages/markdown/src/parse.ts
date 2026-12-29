@@ -103,6 +103,48 @@ const recent = new Map<string, ParseResult | (() => ParseResult)>();
 // told apart by block.
 export const bodyLinksOf = new WeakMap<ParseResult, LinkRef[]>();
 
+// The labels a parse's definitions give a meaning, for reading a part of its text as it reads there; null
+// where that takes the whole text.
+const definedIn = new WeakMap<ParseResult, Defined | null>();
+const NOTHING_DEFINED: Defined = { links: [], footnotes: [] };
+
+export function definitionsOf(parse: ParseResult): Defined | null {
+  const known = definedIn.get(parse);
+  if (known !== undefined) return known;
+  return mayDefine(parse.source, parse.body.from) ? null : NOTHING_DEFINED;
+}
+export const sameDefinitions = (parse: ParseResult, from: ParseResult) =>
+  void definedIn.set(parse, definitionsOf(from));
+
+// Whether a link or footnote definition may start in the text from `from` on: `[label]:` with nothing but
+// containers' markers before it on its line. A wiki link before a colon is none.
+export function mayDefine(source: string, from = 0): boolean {
+  for (let end = source.indexOf("]:", from); end >= 0; end = source.indexOf("]:", end + 1)) {
+    if (isEscaped(source, end)) continue;
+    // A label is at most 999 characters.
+    const least = Math.max(from, end - 1001);
+    let at = end - 1;
+    while (at >= least && !((source[at] === "[" || source[at] === "]") && !isEscaped(source, at)))
+      at--;
+    if (at < least || source[at] !== "[" || at === end - 1) continue;
+    let line = at;
+    while (
+      line > from &&
+      /[\s>*+\-\d.):]/.test(source[line - 1]!) &&
+      !/[\r\n]/.test(source[line - 1]!)
+    )
+      line--;
+    if (line === from || /[\r\n]/.test(source[line - 1]!)) return true;
+  }
+  return false;
+}
+
+function isEscaped(source: string, at: number): boolean {
+  let start = at;
+  while (start > 0 && source[start - 1] === "\\") start--;
+  return (at - start) % 2 === 1;
+}
+
 // For benchmarks, which time parsing itself.
 export function clearParseCache(): void {
   recent.clear();
@@ -151,7 +193,7 @@ function* parsing(source: string, size: number): Generator<void, ParseResult> {
   const bodyStart = frontmatter ? frontmatter.to : source.startsWith("\uFEFF") ? 1 : 0;
   const result =
     (yield* parsePieces(source, frontmatter, bodyStart, size)) ??
-    fromTree(source, frontmatter, bodyStart, parseMdast(source.slice(bodyStart)));
+    readWhole(source, frontmatter, bodyStart);
   recent.delete(source);
   rememberParse(result);
   return result;
@@ -178,11 +220,15 @@ function* parsePieces(
   frontmatter: Frontmatter | null,
   bodyStart: number,
   size: number,
+  elsewhere: Defined = NOTHING_DEFINED,
 ): Generator<void, ParseResult | null> {
   if (source.length - bodyStart < size * 2) return null;
   const pieces: Piece[] = [];
-  const defined: Defined = { links: [], footnotes: [] };
-  const mayDefine = source.includes("]:", bodyStart);
+  const defined: Defined = {
+    links: [...elsewhere.links],
+    footnotes: [...elsewhere.footnotes],
+  };
+  const hasSome = source.includes("]:", bodyStart);
   let from = bodyStart;
   let length = size;
   while (from < source.length) {
@@ -203,7 +249,7 @@ function* parsePieces(
       }
       tree.children.length = next;
     }
-    if (mayDefine && !collectDefinitions(tree, defined)) return null;
+    if (hasSome && !collectDefinitions(tree, defined)) return null;
     pieces.push({ from, to, probe, next, run: fromTree(source.slice(from, to), null, 0, tree) });
     from = to;
     length = size;
@@ -219,7 +265,9 @@ function* parsePieces(
     tree.children.length = piece.next;
     piece.run = fromTree(text, null, 0, tree);
   }
-  return joined(source, frontmatter, bodyStart, pieces);
+  const result = joined(source, frontmatter, bodyStart, pieces);
+  if (result) definedIn.set(result, defined);
+  return result;
 }
 
 // False when one is in a directive: micromark reads those last, and text outside does not see them.
@@ -336,6 +384,7 @@ export function rememberParse(result: ParseResult): void {
           to: f.to - bodyStart,
         })),
       };
+      sameDefinitions(alone, result);
       const links = bodyLinksOf.get(result);
       if (links) {
         bodyLinksOf.set(
@@ -357,14 +406,27 @@ export function shiftSpan(span: Span, by: number): Span {
 }
 
 // A body on its own, as `parse` would read it after frontmatter: nothing at its start is taken
-// for a BOM or frontmatter. Not cached (a part of a document, to verify it).
-export function parseFragment(text: string): ParseResult {
-  return finished(parsePieces(text, null, 0, PIECE_LENGTH)) ?? parseWhole(text);
+// for a BOM or frontmatter. Not cached (a part of a document, to verify it). `defined`: what the rest of
+// the document defines.
+export function parseFragment(text: string, defined?: Defined): ParseResult {
+  return (
+    finished(parsePieces(text, null, 0, PIECE_LENGTH, defined)) ??
+    fromTree(text, null, 0, parseMdast(text, undefined, defined))
+  );
 }
 
 // The same in one go, which `parsePieces` must agree with.
 export function parseWhole(text: string): ParseResult {
-  return fromTree(text, null, 0, parseMdast(text));
+  return readWhole(text, null, 0);
+}
+
+function readWhole(source: string, frontmatter: Frontmatter | null, bodyStart: number) {
+  const tree = parseMdast(source.slice(bodyStart));
+  const defined: Defined = { links: [], footnotes: [] };
+  const isKnown = collectDefinitions(tree, defined);
+  const result = fromTree(source, frontmatter, bodyStart, tree);
+  definedIn.set(result, isKnown ? defined : null);
+  return result;
 }
 
 function remember(source: string, parsed: ParseResult | (() => ParseResult)) {

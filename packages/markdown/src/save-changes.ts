@@ -2,7 +2,7 @@ import { Fragment } from "prosemirror-model";
 import type { Node } from "prosemirror-model";
 
 import type { Properties } from "./frontmatter";
-import { importDoc } from "./normalize";
+import { importDoc, importedOver } from "./normalize";
 import type { ParseResult } from "./parse";
 import { save } from "./save";
 import type { SaveResult } from "./save";
@@ -27,7 +27,9 @@ export function applyChanges(doc: Node, replacements: readonly BlockReplacement[
   const only = replacements.length === 1 ? replacements[0]! : null;
   if (only && only.to === only.from + 1 && only.nodes.length === 1) {
     check(only, 0);
-    return previous.copy(previous.content.replaceChild(only.from, block(only.nodes[0])));
+    const json = only.nodes[0];
+    const made = importedOver(previous.child(only.from), json) ?? block(json);
+    return previous.copy(previous.content.replaceChild(only.from, made));
   }
   const children: Node[] = [];
   let at = 0;

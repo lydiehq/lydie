@@ -1,4 +1,5 @@
 import {
+  changeBetween,
   childStart,
   emptyLineOf,
   INPUT_RULE,
@@ -14,7 +15,7 @@ import { Plugin, PluginKey } from "prosemirror-state";
 import type { Command, EditorState, Transaction } from "prosemirror-state";
 import * as Y from "yjs";
 
-import { relativeSelection, restoreSelection, toAbsolute } from "./positions";
+import { elementAt, placeIn, relativeSelection, restoreSelection, toAbsolute } from "./positions";
 import type { RelativeSelection } from "./positions";
 import { unsupportedIn } from "./unsupported";
 import { deleteMapping } from "./y-tiptap/lib/utils/binding/deleteMapping";
@@ -22,7 +23,10 @@ import { projectedMappings } from "./y-tiptap/lib/utils/binding/projectedMapping
 import { replaceChangedChildren } from "./y-tiptap/lib/utils/binding/replaceChangedChildren";
 import { createNodeFromYElement } from "./y-tiptap/lib/utils/conversion/createNodeFromYElement";
 import { marksToAttributes } from "./y-tiptap/lib/utils/conversion/marksToAttributes";
+import { deleteYChildren } from "./y-tiptap/lib/utils/reconciliation/deleteYChildren";
+import { insertPChildren } from "./y-tiptap/lib/utils/reconciliation/insertPChildren";
 import { preservePrependedTextblock } from "./y-tiptap/lib/utils/reconciliation/preservePrependedTextblock";
+import { updateMatchingYChild } from "./y-tiptap/lib/utils/reconciliation/updateMatchingYChild";
 import { updateYFragment } from "./y-tiptap/lib/utils/reconciliation/updateYFragment";
 import type { YType } from "./y-tiptap/types/YType";
 
@@ -144,7 +148,7 @@ export class YBinding {
   private bare = new Set<Y.XmlElement>();
   private readonly onFit: ((fit: Fit) => void) | undefined;
   private fits = true;
-  // Top-level elements found to hold nothing unsupported since they last changed.
+  // Elements found to hold nothing unsupported since they last changed.
   private supported = new WeakSet<object>();
   // What the schema lacks for a top-level element, or null, as of its last change (`misfit`).
   private verdicts = new WeakMap<object, string | null>();
@@ -372,8 +376,7 @@ export class YBinding {
   private check(type: unknown, schema: Schema) {
     if (!(type instanceof Y.XmlElement)) return this.unfit();
     if (this.supported.has(type)) return;
-    if (unsupportedIn(type, schema) === null) this.supported.add(type);
-    else this.unfit();
+    if (unsupportedIn(type, schema, this.supported) !== null) this.unfit();
   }
 
   // Before anything can be written: what is wrong is said once the change is over (`judge`).
@@ -512,19 +515,11 @@ export class YBinding {
     if (!addToHistory) this.undoManager.stopCapturing();
     this.muted = true;
     try {
-      const only = this.exhaustive ? null : this.onlyChanged(tr.before, state.doc);
+      const changed = this.exhaustive ? null : this.changedIn(tr.before, state.doc);
       this.doc.transact((ytr) => {
         ytr.meta.set("addToHistory", addToHistory);
         const isWritten = safely("what was typed is written again", () => {
-          if (preservePrependedTextblock(this.type, state.doc, [tr], this)) return true;
-          if (only) {
-            // What updateYFragment ends in when one child changed in place, without its passes
-            // over every child.
-            this.mapping.set(this.type, state.doc);
-            updateYFragment(this.doc, only.type, only.node, this);
-          } else {
-            updateYFragment(this.doc, this.type, state.doc, this);
-          }
+          this.writeChange(tr, state, changed);
           return true;
         });
         if (isWritten) return;
@@ -542,14 +537,36 @@ export class YBinding {
     }
   }
 
+  private writeChange(tr: Transaction, state: EditorState, changed: Changed | null) {
+    if (preservePrependedTextblock(this.type, state.doc, [tr], this)) return;
+    if (!changed) {
+      updateYFragment(this.doc, this.type, state.doc, this);
+      if (!this.exhaustive) this.follow(this.type, tr.before, state.doc);
+      return;
+    }
+    // What updateYFragment ends in, without its passes over the children of all that the change is in.
+    this.mapping.set(this.type, state.doc);
+    const { around, type, old, node, instead } = changed;
+    for (const outer of around) this.mapping.set(outer.type, outer.node);
+    if (!instead) {
+      updateYFragment(this.doc, type as Y.XmlElement, node, this);
+      this.follow(type, old, node);
+      return;
+    }
+    this.replaceSome(changed, instead);
+    instead.elements.forEach((element, index) => {
+      const now = instead.nodes[index];
+      if (element.nodeName === now?.type.name)
+        this.follow(element, old.child(instead.start + index), now);
+    });
+  }
+
   // A line that has two texts side by side, each letter in the text it is in: updateYFragment makes one of
   // them, also of a line that did not change, which takes away what someone else is writing in the other. Text
   // on the seam belongs to the one before it. False for any other line, and where more than text changed.
   readonly writeSeam = (line: Y.XmlElement, before: PMNode | undefined, after: PMNode): boolean => {
     const children = line.toArray();
-    const isSeam = (child: unknown, index: number) =>
-      child instanceof Y.XmlText && children[index + 1] instanceof Y.XmlText;
-    if (!before || !children.some(isSeam)) return false;
+    if (!before || !hasSeam(children)) return false;
     if (before === after || before.content.eq(after.content)) return true;
     const change = textChange(before, after);
     if (!change) return false;
@@ -580,56 +597,163 @@ export class YBinding {
     return true;
   };
 
-  // The one top-level child a change replaced with a node of its own type, and its Yjs element.
-  private onlyChanged(before: PMNode, after: PMNode): { type: Y.XmlElement; node: PMNode } | null {
-    const old = before.content.content;
-    const now = after.content.content;
-    if (old.length !== now.length) return null;
-    let start = 0;
-    while (start < old.length && old[start] === now[start]) start++;
-    let end = old.length - 1;
-    while (end > start && old[end] === now[end]) end--;
-    if (start !== end) return null;
-    const node = now[start]!;
-    const type = node.type === old[start]!.type ? this.yTypeAt(before, start) : null;
-    return type ? { type, node } : null;
+  // The innermost node that holds all a change did, each node around it being as it was but for
+  // that one child; null where only y-prosemirror's passes over the whole fragment will do.
+  private changedIn(before: PMNode, after: PMNode): Changed | null {
+    const around: Changed["around"] = [];
+    let type: Y.XmlFragment = this.type;
+    let [old, node] = [before, after];
+    for (;;) {
+      const elementOf = (index: number) =>
+        type instanceof Y.XmlElement
+          ? elementAt(this, type, old, index)
+          : this.yTypeAt(before, index);
+      const range = old.isTextblock ? null : differing(old, node);
+      if (range) {
+        const { start, oldEnd, newEnd } = range;
+        const isOne = oldEnd === start + 1 && newEnd === start + 1;
+        const [was, is] = [old.maybeChild(start), node.maybeChild(start)];
+        const element = isOne && was!.type === is!.type ? elementOf(start) : null;
+        if (element) {
+          if (type instanceof Y.XmlElement) around.push({ type, node });
+          [type, old, node] = [element, was!, is!];
+          if (was!.sameMarkup(is!)) continue;
+        } else {
+          const instead = this.instead(range, old, node, elementOf);
+          if (instead) {
+            if (type instanceof Y.XmlElement) around.push({ type, node });
+            return { around, type, old, node, instead };
+          }
+        }
+      }
+      return type instanceof Y.XmlElement ? { around, type, old, node } : null;
+    }
   }
 
-  // The top-level elements a Yjs transaction changed inside, or null when it changed the
+  // The elements of the children that others took the place of, when updateYFragment pairs those
+  // children, and no others, in order: it does where what stands around them stays and has moved.
+  private instead(
+    { start, oldEnd, newEnd }: Range,
+    old: PMNode,
+    node: PMNode,
+    elementOf: (index: number) => Y.XmlElement | null,
+  ): Instead | null {
+    const kept = old.childCount - (oldEnd - start);
+    if (oldEnd === newEnd || oldEnd === old.childCount || kept < 2) return null;
+    // Few enough to look at each.
+    if (oldEnd - start > 64) return null;
+    const elements: Y.XmlElement[] = [];
+    for (let index = start; index < oldEnd; index++) {
+      const element = elementOf(index);
+      if (!element || placeIn(node, old.child(index)) >= 0) return null;
+      if (node.content.content.includes(old.child(index))) return null;
+      elements.push(element);
+    }
+    return elementOf(oldEnd) && (start === 0 || elementOf(start - 1))
+      ? { start, elements, nodes: node.content.content.slice(start, newEnd) }
+      : null;
+  }
+
+  // Has the mapping hold the page's own nodes. y-tiptap leaves the old ones in it below a node that has
+  // new objects that say the same, and only its passes over everything ever put that right.
+  private follow(type: Y.XmlFragment, old: PMNode | null, node: PMNode) {
+    this.mapping.set(type, node);
+    const range = node.isTextblock || node.isLeaf ? null : old ? differing(old, node) : ALL;
+    if (!range) return;
+    const children = type.toArray();
+    if (children.length !== node.childCount) return;
+    for (let index = range.start; index < Math.min(range.newEnd, node.childCount); index++) {
+      const [element, child] = [children[index], node.child(index)];
+      if (!(element instanceof Y.XmlElement) || element.nodeName !== child.type.name) continue;
+      const was = index < range.oldEnd ? (old?.maybeChild(index) ?? null) : null;
+      if (was !== child) this.follow(element, was, child);
+    }
+  }
+
+  // y-tiptap's `reconcileUnanchoredChildren`.
+  private replaceSome({ type }: Changed, { start, elements, nodes }: Instead) {
+    const put = (index: number, some: PMNode[]) =>
+      insertPChildren(type, index, some, 0, some.length, this);
+    const paired = Math.min(elements.length, nodes.length);
+    for (let index = 0; index < paired; index++) {
+      const node = nodes[index]!;
+      if (updateMatchingYChild(this.doc, elements[index]!, node, this, updateYFragment)) continue;
+      deleteYChildren(type, start + index, 1, this);
+      put(start + index, [node]);
+    }
+    deleteYChildren(type, start + paired, elements.length - paired, this);
+    put(start + paired, nodes.slice(paired));
+  }
+
+  // The innermost elements a Yjs transaction changed, with what each is in, or null when it changed the
   // fragment's own children (or anything not an element).
-  private changedElements(events: Y.YEvent<Y.XmlFragment>[]): Y.XmlElement[] | null {
-    const found = new Set<Y.XmlElement>();
+  private changedElements(events: Y.YEvent<Y.XmlFragment>[], doc: PMNode): Place[] | null {
+    const found = new Map<Y.XmlElement, Y.XmlElement[]>();
     for (const event of events) {
+      const path: Y.XmlElement[] = [];
       let target = event.target as Y.AbstractType<unknown>;
-      if (target === this.type) return null;
-      while (target._item && target._item.parent !== this.type) {
+      while (target !== this.type) {
+        if (!target._item || target._item.deleted) return null;
+        if (target instanceof Y.XmlElement) path.unshift(target);
+        else if (path.length) return null;
         target = target._item.parent as Y.AbstractType<unknown>;
       }
-      if (!(target instanceof Y.XmlElement) || !target._item || target._item.deleted) return null;
-      found.add(target);
+      if (!path.length) return null;
+      found.set(path.at(-1)!, path);
     }
-    return [...found];
+    const places: Place[] = [];
+    for (const path of found.values()) {
+      // With what it is in, when that has changed too.
+      const last = path.findIndex((element) => found.has(element));
+      if (last < path.length - 1) continue;
+      places.push(this.placeOf(path, doc));
+    }
+    // One that is read again from further out may have others in it.
+    const isRead = (place: Place) => (other: Place) =>
+      other !== place &&
+      place.steps.slice(0, -1).some(({ element }) => element === other.steps.at(-1)?.element);
+    const outermost = places.filter((place) => !places.some(isRead(place)));
+    const lasts = outermost.map(({ steps }) => steps.at(-1)?.element);
+    return outermost.filter((_, index) => lasts.indexOf(lasts[index]) === index);
+  }
+
+  // Down to the last element that the mapping and the page agree on.
+  private placeOf(path: readonly Y.XmlElement[], doc: PMNode): Place {
+    const steps: Place["steps"] = [];
+    let parent = doc;
+    for (const element of path) {
+      const node = this.mapping.get(element);
+      if (!(node instanceof PMNode)) break;
+      const index = steps.length ? placeIn(parent, node) : this.indexOf(doc, element, node);
+      if (index < 0) break;
+      const isProjected = projectedMappings.get(this.mapping)?.get(element) === node;
+      steps.push({ element, node, index, isProjected });
+      parent = node;
+    }
+    return { top: path[0]!, steps };
   }
 
   // The nodes of the elements that changed, each in place of the one it was: every other
-  // top-level node stays the same object, as `replaceChangedChildren` keeps them.
-  private replaceElements(
-    tr: Transaction,
-    elements: readonly Y.XmlElement[],
-    before: readonly PMNode[],
-  ): boolean {
+  // node stays the same object, as `replaceChangedChildren` keeps them.
+  private replaceElements(tr: Transaction, places: readonly Place[]): boolean {
     const { schema } = tr.doc.type;
-    const changes: { index: number; old: PMNode; node: PMNode; element: Y.XmlElement }[] = [];
-    for (let at = 0; at < elements.length; at++) {
-      const element = elements[at]!;
-      const index = this.indexOf(tr.doc, element, before[at]!);
-      const node = createNodeFromYElement(element, schema, this);
-      if (index < 0 || !node) return false;
-      if (node !== before[at]) changes.push({ index, old: before[at]!, node, element });
+    const changes: { pos: number; old: PMNode; node: PMNode; element: Y.XmlElement }[] = [];
+    for (const { steps } of places) {
+      const last = steps.at(-1);
+      const node = last && createNodeFromYElement(last.element, schema, this);
+      if (!last || !node) return false;
+      let pos = 0;
+      let parent = tr.doc;
+      for (const step of steps) {
+        pos += childStart(parent.content, step.index) + (step === last ? 0 : 1);
+        parent = step.node;
+      }
+      changes.push({ pos, old: last.node, node, element: last.element });
     }
-    changes.sort((a, b) => b.index - a.index);
-    for (const { index, old, node, element } of changes) {
-      const pos = childStart(tr.doc.content, index);
+    changes.sort((a, b) => b.pos - a.pos);
+    const inside = new Set<Y.XmlElement>();
+    for (const { pos, old, node, element } of changes) {
+      if (node === old) continue;
       if (!node.sameMarkup(old) || node.isLeaf) {
         tr.replaceWith(pos, pos + old.nodeSize, node);
         continue;
@@ -637,9 +761,18 @@ export class YBinding {
       // Replacing the content, not the node, keeps ProseMirror from rebuilding the top level
       // (and its index). The document then holds a copy of the node: the mapping follows it.
       tr.replace(pos + 1, pos + old.nodeSize - 1, new Slice(node.content, 0, 0));
-      const held = tr.doc.child(index);
-      this.mapping.set(element, held);
-      projectedMappings.get(this.mapping)?.set(element, held);
+      inside.add(element);
+    }
+    for (const { steps } of places) {
+      let parent = tr.doc;
+      for (const { element, index, isProjected } of steps) {
+        const node = parent.child(index);
+        const isLast = element === steps.at(-1)!.element;
+        parent = node;
+        if (isLast && !inside.has(element)) continue;
+        this.mapping.set(element, node);
+        if (isLast || isProjected) projectedMappings.get(this.mapping)?.set(element, node);
+      }
     }
     return true;
   }
@@ -698,8 +831,9 @@ export class YBinding {
     const state = session.state;
     // Historical absolute positions belong to the saved document.
     const oldDoc = undoSelection ? undefined : state.doc;
-    const elements = this.exhaustive ? null : this.changedElements(events);
-    const before = elements?.map((element) => this.mapping.get(element));
+    const found = this.exhaustive ? null : this.changedElements(events, state.doc);
+    // One that has no place in the page is left out of it: then all of it is read again.
+    const places = found?.every(({ steps }) => steps.length > 0) ? found : null;
 
     Y.iterateDeletedStructs(transaction, transaction.deleteSet, (struct) => {
       if (struct instanceof Y.Item && struct.content instanceof Y.ContentType) {
@@ -713,12 +847,9 @@ export class YBinding {
       this.verdicts.delete(type);
     });
 
-    if (this.onFit) {
-      for (const element of elements ?? []) this.check(element, state.schema);
-    }
+    if (this.onFit) for (const { top } of found ?? []) this.check(top, state.schema);
     let tr = state.tr.setMeta("addToHistory", false);
-    const nodes = before?.every((node) => node instanceof PMNode) ? (before as PMNode[]) : null;
-    if (!elements || !nodes || !this.replaceElements(tr, elements, nodes)) {
+    if (!places || !this.replaceElements(tr, places)) {
       tr = replaceChangedChildren(
         state.tr.setMeta("addToHistory", false),
         this.content(state.schema),
@@ -792,6 +923,46 @@ export class YBinding {
       },
     });
   }
+}
+
+// Children `start` to `oldEnd` gave way to `start` to `newEnd`.
+type Range = { start: number; oldEnd: number; newEnd: number };
+type Instead = { start: number; elements: Y.XmlElement[]; nodes: PMNode[] };
+type Changed = {
+  // What the change is in, with the nodes they are now, but for an element all of which is to be written.
+  around: { type: Y.XmlElement; node: PMNode }[];
+  type: Y.XmlFragment;
+  old: PMNode;
+  node: PMNode;
+  // Set when some of its children gave way to others.
+  instead?: Instead;
+};
+
+// An element in the page, with all it is in, the outermost first, as they were before a change.
+type Place = {
+  top: Y.XmlElement;
+  steps: { element: Y.XmlElement; node: PMNode; index: number; isProjected: boolean }[];
+};
+
+const ALL: Range = { start: 0, oldEnd: 0, newEnd: Infinity };
+
+function differing({ content: before }: PMNode, { content: after }: PMNode): Range | null {
+  const [old, now] = [before.content, after.content];
+  const known = changeBetween(before, after);
+  let { start, oldEnd, newEnd } = known ?? { start: 0, oldEnd: old.length, newEnd: now.length };
+  while (start < oldEnd && start < newEnd && old[start] === now[start]) start++;
+  while (oldEnd > start && newEnd > start && old[oldEnd - 1] === now[newEnd - 1]) {
+    oldEnd--;
+    newEnd--;
+  }
+  return start === oldEnd && start === newEnd ? null : { start, oldEnd, newEnd };
+}
+
+// Whether two texts are side by side in a line.
+function hasSeam(children: readonly unknown[]): boolean {
+  return children.some(
+    (child, index) => child instanceof Y.XmlText && children[index + 1] instanceof Y.XmlText,
+  );
 }
 
 // Not while updates are missing: its line may be among them.

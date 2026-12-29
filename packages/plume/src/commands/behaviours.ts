@@ -2,6 +2,7 @@
 import type { Node as PMNode, ResolvedPos, Schema } from "prosemirror-model";
 import { Plugin, PluginKey, TextSelection } from "prosemirror-state";
 
+import { changeBetween, childStart } from "../fast-index";
 import type { Names } from "../names";
 
 // TipTap's TrailingNode as StarterKit sets it up: the document ends in an empty paragraph (the
@@ -95,9 +96,11 @@ function eachChanged(
   visit: (node: PMNode, pos: number) => void,
 ) {
   const [before, after] = [old?.content.content ?? [], now.content.content];
-  let first = 0;
+  const known = old && changeBetween(old.content, now.content);
+  let first = known?.start ?? 0;
+  if (first > 0) start += childStart(now.content, first);
   while (first < after.length && after[first] === before[first]) start += after[first++]!.nodeSize;
-  let end = 0;
+  let end = known ? after.length - known.newEnd : 0;
   while (end < after.length - first && after.at(-1 - end) === before.at(-1 - end)) end++;
   const alone = after.length - end - first === 1 && before.length === after.length;
   for (let index = first; index < after.length - end; index++) {
