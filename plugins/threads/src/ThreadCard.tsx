@@ -7,34 +7,10 @@ import type {
 } from "@lydie/plugin-api/screens";
 import { Button, CheckRegular, DeleteRegular, TextArea } from "@lydie/plugin-api/ui";
 import { useEffect, useRef } from "react";
-import type { KeyboardEvent, ReactNode, RefObject } from "react";
+import type { KeyboardEvent, ReactNode } from "react";
 
 import { avatarOf } from "./people.ts";
-
-// Focuses the field once it is on screen. The selection toolbar's button that opened it still
-// has focus as it goes away, which leaves focus on the page: take it again a moment later
-// unless the person has moved on to something else.
-function useFocusWhenShown(ref: RefObject<HTMLTextAreaElement | null>, enabled: boolean) {
-  useEffect(() => {
-    if (!enabled) return;
-    const focus = () => {
-      const field = ref.current;
-      const current = document.activeElement;
-      if (!field || current === field) return;
-      // Nowhere, or still the editor or its toolbar, where the press came from.
-      if (!current || current === document.body || current.closest("[data-lydie-editor]")) {
-        field.focus({ preventScroll: true });
-      }
-    };
-    ref.current?.focus({ preventScroll: true });
-    const frame = requestAnimationFrame(focus);
-    const timers = [50, 200].map((ms) => setTimeout(focus, ms));
-    return () => {
-      cancelAnimationFrame(frame);
-      for (const timer of timers) clearTimeout(timer);
-    };
-  }, [ref, enabled]);
-}
+import { takeFocus } from "./take-focus.ts";
 
 // A text field that sends on Mod+Enter; Escape cancels.
 export function Composer({
@@ -57,7 +33,7 @@ export function Composer({
   onCancel?: () => void;
 }) {
   const ref = useRef<HTMLTextAreaElement>(null);
-  useFocusWhenShown(ref, !!autoFocus);
+  useEffect(() => (autoFocus && ref.current ? takeFocus(ref.current) : undefined), [autoFocus]);
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
       event.preventDefault();
