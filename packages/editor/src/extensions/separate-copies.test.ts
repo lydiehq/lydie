@@ -4,6 +4,7 @@ import { twinsIn } from "@lydie/plume/testing";
 import { Editor } from "@tiptap/core";
 import type { JSONContent } from "@tiptap/core";
 import { NodeSelection, TextSelection } from "@tiptap/pm/state";
+import { CellSelection } from "@tiptap/pm/tables";
 import * as Y from "yjs";
 
 import { blockMenuFor } from "../react/block-menu";
@@ -32,16 +33,15 @@ const line = (text: string): JSONContent => ({
   content: text ? [{ type: "text", text }] : [],
 });
 const callout: JSONContent = { type: "callout", content: [line("same"), line("two")] };
-const table: JSONContent = {
+const tableOf = (...rows: string[][]): JSONContent => ({
   type: "table",
-  content: [
-    ["a", "b"],
-    ["c", "d"],
-  ].map((cells) => ({
+  content: rows.map((cells) => ({
     type: "tableRow",
     content: cells.map((text) => ({ type: "tableCell", content: [line(text)] })),
   })),
-};
+});
+const table = tableOf(["a", "b"], ["c", "d"]);
+const wide = tableOf(["x", "y", "p", "q"]);
 
 function page(...content: JSONContent[]) {
   const doc = new Y.Doc();
@@ -82,6 +82,24 @@ const inTable =
   ({ state, view }: Editor) =>
     view.dispatch(editTable(state, { tablePos: 0, axis, index: 1 }, kind as never)!);
 
+// Two cells pasted over the four of `wide`, which repeats them.
+function pasteCellsTwice(editor: Editor) {
+  const select = (from: number, to: number) => {
+    const cells: number[] = [];
+    editor.state.doc.descendants((node, pos) => {
+      if (node.type.name === "tableCell") cells.push(pos);
+    });
+    const selection = CellSelection.create(editor.state.doc, cells[from]!, cells[to]!);
+    editor.view.dispatch(editor.state.tr.setSelection(selection));
+  };
+  select(0, 1);
+  const slice = editor.state.selection.content();
+  select(0, 3);
+  const event = new Event("paste") as ClipboardEvent;
+  editor.view.someProp("handlePaste", (paste) => paste(editor.view, event, slice));
+  expect((editor.state.selection as CellSelection).ranges).toHaveLength(4);
+}
+
 const PATHS: [name: string, content: JSONContent[], act: (editor: Editor) => void][] = [
   ["Mod-d", [callout], (editor) => editor.chain().setTextSelection(3).duplicateBlock().run()],
   ["the block menu's Duplicate", [callout], duplicateByMenu],
@@ -115,6 +133,7 @@ const PATHS: [name: string, content: JSONContent[], act: (editor: Editor) => voi
   ["a table's column duplicated", [table], inTable("column", { kind: "duplicate" })],
   ["a table's row added", [table], inTable("row", { kind: "insert", side: "after" })],
   ["a table's column added", [table], inTable("column", { kind: "insert", side: "after" })],
+  ["two cells pasted into four", [wide], pasteCellsTwice],
   [
     "a template put in twice",
     [line("x")],
@@ -181,18 +200,38 @@ describe("two people who type at once in a block and its copy", () => {
   const type = (editor: Editor, index: number, text: string) =>
     editor.view.dispatch(editor.state.tr.insertText(text, lines(editor)[index]!.end));
 
-  it.each([
-    ["the block menu's Duplicate", duplicateByMenu],
-    ["a drag with Alt", (editor: Editor) => drop(editor, 0, 13, false)],
-  ])("both keep their words after %s", (_name, copy) => {
-    for (let i = 0; i < 4; i++)
-      for (let j = 0; j < 4; j++) {
+  const COPIES: [
+    name: string,
+    content: JSONContent,
+    copy: (editor: Editor) => void,
+    after: string,
+  ][] = [
+    ["the block menu's Duplicate", callout, duplicateByMenu, "same two same two end"],
+    [
+      "a drag with Alt",
+      callout,
+      (editor) => drop(editor, 0, editor.state.doc.firstChild!.nodeSize, false),
+      "same two same two end",
+    ],
+    ["a table's row duplicated", table, inTable("row", { kind: "duplicate" }), "a b c d c d end"],
+    [
+      "a table's column duplicated",
+      table,
+      inTable("column", { kind: "duplicate" }),
+      "a b b c d d end",
+    ],
+    ["two cells pasted into four", wide, pasteCellsTwice, "x y x y end"],
+  ];
+
+  it.each(COPIES)("both keep their words after %s", (_name, content, copy, after) => {
+    const count = after.split(" ").length;
+    for (let i = 0; i < count; i++)
+      for (let j = 0; j < count; j++) {
         if (i === j) continue;
-        const { doc: mine, editor: me } = page(callout);
-        expect(me.state.doc.firstChild!.nodeSize).toBe(13);
+        const { doc: mine, editor: me } = page(content);
         copy(me);
         const wanted = lines(me).map(({ text }) => text);
-        expect(wanted.slice(0, 4)).toEqual(["same", "two", "same", "two"]);
+        expect(wanted.join(" ")).toBe(after);
         const theirs = new Y.Doc();
         Y.applyUpdate(theirs, Y.encodeStateAsUpdate(mine));
         const them = open(theirs);

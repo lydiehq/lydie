@@ -133,3 +133,23 @@ test("opens with one editor, on the collaborative body, where it was scrolled to
   expect(page.editors()).toBe(1);
   expect(scrolled[0]).toEqual([240, true]);
 }, 30_000);
+
+test("a page with something the editor cannot show says so, and keeps it", async () => {
+  const page = await openWindow();
+  const Y = await import("yjs");
+  const { markdownToYjs } = await import("./to-yjs.ts");
+  const doc = await page.backend.ops.doc.create({ workspaceId: WS, title: "Plan", markdown: "" });
+  const theirs = new Y.Doc();
+  Y.applyUpdate(theirs, markdownToYjs("The part that shows"));
+  const body = theirs.getXmlFragment("default");
+  body.insert(1, [new Y.XmlElement("kanban")]);
+  await page.persistence.append(doc.id, Y.encodeStateAsUpdate(theirs));
+  await page.act(async () => page.host.app.openDoc(doc.id));
+  await page.until(() => page.container.textContent!.includes("The part that shows"));
+  await page.until(() => page.container.textContent!.includes("cannot show"));
+  const text = page.container.querySelector(".ProseMirror")!;
+  expect(text.getAttribute("contenteditable")).toBe("false");
+  const kept = new Y.Doc();
+  for (const update of await page.persistence.load(doc.id)) Y.applyUpdate(kept, update);
+  expect(kept.getXmlFragment("default").toString()).toContain("<kanban>");
+}, 30_000);

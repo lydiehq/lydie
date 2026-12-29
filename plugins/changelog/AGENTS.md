@@ -37,3 +37,8 @@ the build cannot install it itself (an unsigned macOS build, `installable: false
 the build can install shows nothing until it is downloaded. `update-offer.ts` (unit-tested)
 turns the updater's state into the offer and keeps it while a later background check runs or
 fails, so the pill does not blink every few hours.
+
+Command `changelog.update` ("Check for updates"; "Restart to update" in the palette once an update
+is downloaded, which it then does). Otherwise it checks, downloads what it finds and says how it
+went in a toast: ready with a "Restart" button, up to date, the release to download for a build
+that cannot install it, or the error (`update-command.ts`, unit-tested).

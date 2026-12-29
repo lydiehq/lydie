@@ -203,6 +203,7 @@ export function createLydieExtensions(options: LydieExtensionsOptions = {}): Any
   });
 
   const behaviour: AnyExtension[] = [
+    // First: TipTap asks the last extension first, so this comes right before the tables.
     SeparateCopies,
     PlumeTableTab,
     KeyboardShortcuts.configure({ onOpenLink: options.onOpenLink ?? null }),
