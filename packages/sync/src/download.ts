@@ -58,11 +58,12 @@ export function createDownloadWatch(options: {
   let seen: unknown;
   let quiet: ReturnType<typeof setTimeout> | undefined;
 
+  const stopQuiet = () => {
+    clearTimeout(quiet);
+    quiet = undefined;
+  };
   function become(next: DownloadState) {
-    if (next !== "retrying") {
-      clearTimeout(quiet);
-      quiet = undefined;
-    }
+    if (next !== "retrying") stopQuiet();
     if (state === next) return;
     state = next;
     options.onChange();
@@ -103,6 +104,8 @@ export function createDownloadWatch(options: {
         failures = 0;
         return become("well");
       }
+      // It tries: whatever comes of that is told below.
+      if (error || connecting) stopQuiet();
       // PowerSync tells the error first and that the stream is gone after it.
       const isOver = isTrying && !connected && !connecting;
       const isRefused = isTokenRefused(error);

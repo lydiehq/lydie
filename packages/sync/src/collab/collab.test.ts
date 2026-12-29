@@ -216,6 +216,24 @@ describe("collab provider", () => {
     expect(await disk.dirty()).toEqual(["page"]);
   });
 
+  test("unsent text does not wait for its mark to be written again", async () => {
+    const s = await startTestCollabServer(0, { messageDelayMs: 700 });
+    cleanups.push(() => s.stop());
+    const disk = createMemoryYjsPersistence();
+    const order: string[] = [];
+    const heard: YjsPersistence = {
+      ...disk,
+      setDirty: (id, dirty) => (order.push(`mark ${dirty}`), disk.setDirty(id, dirty)),
+      append: (id, update) => (order.push("text"), disk.append(id, update)),
+    };
+    const doc = client(s, "alice", heard).open("page");
+    await waitFor(() => status(doc) === "synced", { what: "the page to sync" });
+    order.length = 0;
+    doc.ydoc.getText("body").insert(0, "one ");
+    await waitFor(() => order.length >= 3, { what: "both to be written" });
+    expect(order.slice(0, 3)).toEqual(["mark true", "text", "mark true"]);
+  });
+
   test("a mark the disk refused to write again still goes once all was sent", async () => {
     // Slower than what is typed takes to be written down.
     const s = await startTestCollabServer(0, { messageDelayMs: 700 });

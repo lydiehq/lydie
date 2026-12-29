@@ -280,6 +280,36 @@ describe("hosted sync engine", () => {
     expect(sync.status.get().state).toBe("synced");
   });
 
+  test("one question to the core that is cut off does not make the device offline", async () => {
+    const opened = await openTestStore();
+    const { store, status } = withStatus(opened.store);
+    const core = createFakeCore();
+    let asked = 0;
+    core.hook = ({ path }) => (path === "/health" && ++asked === 1 ? "network" : undefined);
+    const sync = createHostedSync({
+      store,
+      api: createApiClient({
+        baseUrl: "http://core.test",
+        token: () => "token-1",
+        fetch: core.fetch,
+      }),
+      session: createObservable<SessionState>({
+        status: "signed-in",
+        user: { id: "user-1", email: "", name: "", image: null },
+        token: "token-1",
+      }),
+      backoff: { baseMs: 5, maxMs: 20, jitter: false },
+      powersync: false,
+    });
+    stops.push(() => sync.stop());
+    await sync.start();
+    const said = new Set<string>();
+    sync.status.subscribe(({ state }) => said.add(state));
+    status.set({ ...status.get(), sync: "error", error: "terminated" });
+    await waitFor(() => sync.status.get().state === "error", { what: "the second answer" });
+    expect(said).not.toContain("offline");
+  });
+
   test("uploads while PowerSync's connect is stuck, and says sync is not starting", async () => {
     const { store } = await openTestStore();
     const core = createFakeCore();

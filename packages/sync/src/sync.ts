@@ -550,7 +550,8 @@ export function createHostedSync(options: HostedSyncOptions): HostedSync {
         reach.asking = false;
         if (!isCurrent(run) || run.abort.signal.aborted) return;
         if (facts.store.sync !== "error" || facts.session !== "signed-in") return checkReach(run);
-        update({ reach: answer });
+        // One question that got no answer may have been cut off with the rest, as the app was suspended.
+        if (answer === "reachable" || reach.attempt > 0) update({ reach: answer });
         reach.timer = setTimeout(
           () => {
             reach.timer = null;

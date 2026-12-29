@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, setSystemTime, test } from "bun:test";
+import { afterEach, beforeEach, expect, jest, setSystemTime, test } from "bun:test";
 
 import { createDownloadWatch } from "./download.ts";
 import type { DownloadWatch } from "./download.ts";
@@ -169,4 +169,20 @@ test("a new connection that is never heard to begin is judged all the same", () 
   setSystemTime(NOW + 10_000);
   fail("connecting", REFUSED);
   expect(watch.state).toBe("refused");
+});
+
+test("a stream that ended well is forgotten once the next try has begun", () => {
+  jest.useFakeTimers({ now: NOW });
+  try {
+    say("connected");
+    say("gone");
+    expect(watch.state).toBe("retrying");
+    jest.advanceTimersByTime(14_000);
+    say("connecting");
+    say("connecting", { downloadError: new Error("terminated") });
+    jest.advanceTimersByTime(2_000);
+    expect(watch.state).toBe("retrying");
+  } finally {
+    jest.useRealTimers();
+  }
 });

@@ -1,0 +1,77 @@
+{
+  "expect": "typed text is lost",
+  "seed": 70001952,
+  "devices": [
+    {
+      "user": "ada",
+      "skew": 0,
+      "phone": true
+    }
+  ],
+  "steps": [
+    {
+      "after": 0,
+      "device": 0,
+      "act": {
+        "do": "create",
+        "under": null,
+        "isPrivate": false
+      }
+    },
+    {
+      "after": 29,
+      "device": 0,
+      "act": {
+        "do": "create",
+        "under": null,
+        "isPrivate": false
+      }
+    },
+    {
+      "after": 0,
+      "device": 0,
+      "act": {
+        "do": "type",
+        "page": 0,
+        "at": 0.065,
+        "onNewLine": false
+      }
+    },
+    {
+      "after": 445,
+      "device": 0,
+      "act": {
+        "do": "suspend"
+      }
+    },
+    {
+      "after": 0,
+      "device": 0,
+      "act": {
+        "do": "slow disk",
+        "ms": 40
+      }
+    },
+    {
+      "after": 700,
+      "device": 0,
+      "act": {
+        "do": "resume"
+      }
+    },
+    {
+      "after": 0,
+      "device": 0,
+      "act": {
+        "do": "undo"
+      }
+    },
+    {
+      "after": 482,
+      "device": 0,
+      "act": {
+        "do": "kill"
+      }
+    }
+  ]
+}

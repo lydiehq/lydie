@@ -439,9 +439,9 @@ export function createCollab(options: CollabOptions): Collab {
       entry.appended++;
       try {
         // The stored mark may be gone: another window sent all of its own, or the page was purged and the
-        // server gave it back. Unsent text is never written without one.
-        if (entry.dirty) entry.marked = null;
-        if (!leavesMark || entry.dirty) await mark(entry);
+        // server gave it back. So it is written again, but after the text, which must not wait for it.
+        const isBelieved = entry.dirty && entry.marked === true;
+        if (!isBelieved && (!leavesMark || entry.dirty)) await mark(entry);
         if (entry.behind && !entry.isRead) {
           // `ydoc` lacks what is stored, which may have been sent to nobody: that must stay.
           await options.persistence.append(entry.id, Y.encodeStateAsUpdate(entry.ydoc));
@@ -456,6 +456,10 @@ export function createCollab(options: CollabOptions): Collab {
             entry.id,
             updates.length === 1 ? updates[0]! : Y.mergeUpdates(updates),
           );
+        }
+        if (isBelieved && entry.dirty) {
+          entry.marked = null;
+          await mark(entry);
         }
         entry.failedWrites = 0;
       } catch {
