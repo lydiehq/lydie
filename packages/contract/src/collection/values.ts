@@ -1,4 +1,3 @@
-// Reading, formatting and parsing property values for display and editing.
 import { convertValue, formatsNumbers, formatUniqueId, isStoredType } from "../database/index.ts";
 import type {
   PropertyConfig,
@@ -7,6 +6,8 @@ import type {
   SelectOption,
   ViewRow,
 } from "../database/index.ts";
+// Reading, formatting and parsing property values for display and editing.
+import { ownValue } from "../own-value.ts";
 import { parseNumberText } from "./parse.ts";
 
 // What the editors need of a property: a database property, or one inferred from a page's values.
@@ -143,7 +144,7 @@ export function rowValue(property: PropertyLike, row: ViewRow): unknown {
     case "button":
       return null;
     default:
-      return row.properties[property.key] ?? null;
+      return ownValue(row.properties, property.key) ?? null;
   }
 }
 

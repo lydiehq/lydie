@@ -62,7 +62,7 @@ export type {
   Attachment,
 } from "@lydie/contract";
 // Ids, in either spelling.
-export { createUnsavedText, cutText, normalizeId } from "@lydie/contract";
+export { createUnsavedText, cutText, normalizeId, ownValue } from "@lydie/contract";
 // The attachment an image or link points at by id (`attachment:<id>`, an API attachment URL).
 export { attachmentIdIn } from "@lydie/contract";
 // Pages by path.

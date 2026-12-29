@@ -11,6 +11,7 @@ import {
   FilterNode,
   GroupKey,
   MAX_AUTOMATIONS,
+  NewPropertyKey,
   PageLayouts,
   PropertyConfigAgentInput,
   PropertyConfigInput,
@@ -286,7 +287,7 @@ export const databaseAddProperty = defineOperation({
     id: Uuid.optional(),
     name: z.string().trim().min(1).max(200),
     type: PropertyType,
-    key: PropertyKeyName.optional(),
+    key: NewPropertyKey.optional(),
     config: PropertyConfigInput.default({}),
     reverseName: z.string().trim().min(1).max(200).optional().describe("Two-way relations."),
     ...placement,
@@ -327,7 +328,7 @@ export const databaseUpdateProperty = defineOperation({
     "database to this one) as it, and fills both sides with every link either side holds.",
   input: z.object({
     id: Uuid,
-    key: PropertyKeyName.optional(),
+    key: NewPropertyKey.optional(),
     config: PropertyConfigInput.optional(),
     exact,
   }),
@@ -869,7 +870,7 @@ export const databaseChangeSchema = defineOperation({
         z.object({
           name: z.string().trim().min(1).max(200),
           type: PropertyType,
-          key: PropertyKeyName.optional(),
+          key: NewPropertyKey.optional(),
           config: PropertyConfigAgentInput.optional(),
         }),
       )
@@ -880,7 +881,7 @@ export const databaseChangeSchema = defineOperation({
           property: PropertyRef,
           name: z.string().trim().min(1).max(200).optional(),
           type: PropertyType.optional(),
-          key: PropertyKeyName.optional(),
+          key: NewPropertyKey.optional(),
           config: PropertyConfigAgentInput.optional(),
         }),
       )

@@ -1,4 +1,4 @@
-import { isUuid } from "@lydie/contract";
+import { isUuid, ownValue } from "@lydie/contract";
 import type { Document } from "@lydie/contract";
 
 import { resolveLinks, targetKey } from "./links.ts";
@@ -38,14 +38,14 @@ export async function relinkRelations(
 ): Promise<void> {
   if (!ctx.tx.links.from && !ctx.tx.links.fromMany) return;
   const holding = rows.filter((row) =>
-    [...on, ...off].some((key) => idsIn(row.properties[key]).length > 0),
+    [...on, ...off].some((key) => idsIn(ownValue(row.properties, key)).length > 0),
   );
   if (holding.length === 0) return;
   const existing = await linksOf(
     ctx,
     holding.map((row) => row.id),
   );
-  const named = holding.flatMap((row) => on.flatMap((key) => idsIn(row.properties[key])));
+  const named = holding.flatMap((row) => on.flatMap((key) => idsIn(ownValue(row.properties, key))));
   const pages = new Map(
     (named.length > 0 ? await ctx.tx.docs.getMany([...new Set(named)]) : []).map((d) => [d.id, d]),
   );
@@ -56,7 +56,7 @@ export async function relinkRelations(
       (link) => !(off.includes(link.sourceProperty ?? "") && isUuid(link.targetRef)),
     );
     for (const key of on)
-      for (const id of new Set(idsIn(row.properties[key]))) {
+      for (const id of new Set(idsIn(ownValue(row.properties, key)))) {
         if (after.some((link) => link.sourceProperty === key && link.targetRef === id)) continue;
         after.push({
           id: ctx.ids.uuid(),

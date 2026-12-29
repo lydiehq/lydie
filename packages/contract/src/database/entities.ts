@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { ActorRef, PropertyValue, SortKey, Timestamp, Uuid, WorkspaceId } from "../entities.ts";
+import { NO_KEY } from "../own-value.ts";
 
 // Notion-style databases. A database is a document whose children are its rows; every row is an
 // ordinary document whose `properties` hold the row's values (its frontmatter in a folder). The
@@ -397,6 +398,11 @@ export const PropertyKeyName = z
   .min(1)
   .max(128)
   .refine((k) => !/^(file|formula|note|this)\./.test(k), "Reserved prefix");
+// Of a property to be: one there already is read whatever it is called.
+export const NewPropertyKey = PropertyKeyName.refine(
+  (key) => key !== NO_KEY,
+  `A property cannot have the key "${NO_KEY}"`,
+);
 
 export const DatabaseProperty = z
   .object({

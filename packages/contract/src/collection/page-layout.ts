@@ -1,7 +1,8 @@
-// Which of a collection's properties one of its pages pins, shows and hides (LYD-488).
 import { pageLayoutOf } from "../database/index.ts";
 import type { DatabaseDefinition, DatabaseProperty, PageLayout } from "../database/index.ts";
 import type { Document } from "../entities.ts";
+// Which of a collection's properties one of its pages pins, shows and hides (LYD-488).
+import { ownValue } from "../own-value.ts";
 
 export type Placement = "pinned" | "shown" | "hidden";
 
@@ -17,7 +18,7 @@ export function layoutOfPage(definition: DatabaseDefinition, doc: Pick<Document,
   const layouts = definition.database.config.pageLayouts;
   return pageLayoutOf(
     layouts && { ...layouts, by: by?.id ?? null },
-    by ? doc.properties[by.key] : null,
+    by ? ownValue(doc.properties, by.key) : null,
   );
 }
 

@@ -1,3 +1,11 @@
+import { stringify } from "yaml";
+
+import { attachmentForPage } from "../attachment-names.ts";
+import { toBase } from "../database/base-file.ts";
+import type { DatabaseDefinition, DatabaseProperty } from "../database/entities.ts";
+import { toFileValue } from "../database/values.ts";
+import type { Attachment, Document, Properties } from "../entities.ts";
+import { normalizeId } from "../ids.ts";
 // The folder format (plan §1, "export guarantee"): a workspace as a folder of Markdown files that
 // Lydie's local mode and Obsidian open as a vault. The file bridge (@lydie/bridge-fs) keeps such a
 // folder in step with a database; this module lays a whole workspace out at once, for exports and
@@ -15,14 +23,7 @@
 // Pure: no I/O. Bodies and bytes are read by the caller, one at a time, while it writes.
 // It loads `yaml`, so it is reached through the `@lydie/contract/files` entry point; the names and
 // helpers that do not need it are in `./format.ts`.
-import { stringify } from "yaml";
-
-import { attachmentForPage } from "../attachment-names.ts";
-import { toBase } from "../database/base-file.ts";
-import type { DatabaseDefinition, DatabaseProperty } from "../database/entities.ts";
-import { toFileValue } from "../database/values.ts";
-import type { Attachment, Document, Properties } from "../entities.ts";
-import { normalizeId } from "../ids.ts";
+import { ownValue } from "../own-value.ts";
 import {
   attachmentIdIn,
   baseDefinitionOf,
@@ -237,7 +238,7 @@ export function planFolder(snapshot: FolderSnapshot): FolderPlan {
         const properties: Properties = { ...doc.properties };
         for (const p of (doc.parentId && databases.get(doc.parentId)?.properties) || []) {
           if (p.deletedAt || (p.type !== "relation" && p.type !== "files")) continue;
-          const value = properties[p.key];
+          const value = ownValue(properties, p.key);
           if (value === undefined || value === null) continue;
           properties[p.key] = toFileValue(p, value, { linkFor });
         }

@@ -7,7 +7,9 @@ import {
   isStoredType,
   isUuid,
   LydieError,
+  NO_KEY,
   optionIndex,
+  ownValue,
   parseExpression,
   renameOptionInFilter,
   renameOptionInView,
@@ -117,7 +119,7 @@ const stamp = (ctx: MutationContext) => ({ updatedAt: ctx.now, updatedBy: ctx.ac
 
 function changedKeys(before: Document["properties"], after: Document["properties"]): string[] {
   return [...new Set([...Object.keys(before), ...Object.keys(after)])].filter(
-    (key) => JSON.stringify(before[key]) !== JSON.stringify(after[key]),
+    (key) => JSON.stringify(ownValue(before, key)) !== JSON.stringify(ownValue(after, key)),
   );
 }
 
@@ -319,7 +321,7 @@ function uniqueKey(wanted: string, taken: ReadonlySet<string>): string {
       .slice(0, 120)
       .replace(/[\uD800-\uDBFF]$/, "")
       .trim() || "property";
-  if (!taken.has(base)) return base;
+  if (!taken.has(base) && base !== NO_KEY) return base;
   for (let n = 2; ; n++) if (!taken.has(`${base} ${n}`)) return `${base} ${n}`;
 }
 
@@ -472,8 +474,9 @@ function recordValuesInverse(
     const set: Record<string, PropertyValue> = {};
     const unset: string[] = [];
     for (const { propertyId, key } of changes.values()) {
-      if (JSON.stringify(doc.properties[key]) === JSON.stringify(next[key])) continue;
-      if (key in doc.properties) set[propertyId] = doc.properties[key]!;
+      if (JSON.stringify(ownValue(doc.properties, key)) === JSON.stringify(ownValue(next, key)))
+        continue;
+      if (Object.hasOwn(doc.properties, key)) set[propertyId] = ownValue(doc.properties, key)!;
       else unset.push(propertyId);
     }
     if (Object.keys(set).length === 0 && unset.length === 0) continue;
@@ -573,7 +576,7 @@ async function adoptRelation(ctx: MutationContext, p: DatabaseProperty): Promise
   const values = new Map<string, Document>();
   const resolve = (list: readonly Document[], q: DatabaseProperty, by: Map<string, string>) => {
     for (const row of list) {
-      const value = row.properties[q.key];
+      const value = ownValue(row.properties, q.key);
       if (value === undefined) continue;
       const next = resolveRelationValue(value, by);
       if (next === value) continue;
@@ -647,7 +650,7 @@ async function numberRows(
     let next = 1;
     if (keep) {
       for (const row of rows) {
-        const v = row.properties[p.key];
+        const v = ownValue(row.properties, p.key);
         if (!wholeNumber(v) || used.has(v)) continue;
         used.add(v);
         kept.add(row.id);
@@ -658,7 +661,7 @@ async function numberRows(
     for (const row of rows) {
       if (kept.has(row.id)) continue;
       const value = next++;
-      if (row.properties[p.key] !== value) track(pending, row, p)[p.key] = value;
+      if (ownValue(row.properties, p.key) !== value) track(pending, row, p)[p.key] = value;
     }
     const written = await writeRows(ctx, pending);
     recordValuesInverse(ctx, pending, () => info);
@@ -829,7 +832,7 @@ async function setValues(
         relationChanges.push({
           row,
           p,
-          before: listOf(row.properties[p.key]).filter(isUuid),
+          before: listOf(ownValue(row.properties, p.key)).filter(isUuid),
           after: listOf(value),
         });
       }
@@ -844,7 +847,7 @@ async function setValues(
         relationChanges.push({
           row,
           p,
-          before: listOf(row.properties[p.key]).filter(isUuid),
+          before: listOf(ownValue(row.properties, p.key)).filter(isUuid),
           after: [],
         });
       }
@@ -923,7 +926,7 @@ async function syncTwoWay(
       const target = docOf(id);
       if (!target || target.deletedAt || target.parentId !== reverse.databaseId) continue;
       const adding = change.after.includes(id);
-      const current = listOf((pending.get(id)?.next ?? target.properties)[reverse.key]);
+      const current = listOf(ownValue(pending.get(id)?.next ?? target.properties, reverse.key));
       if (current.includes(rowId) === adding) continue;
       const next = track(pending, target, reverse);
       let list = adding ? [...current, rowId] : current.filter((x) => x !== rowId);
@@ -941,14 +944,16 @@ async function syncTwoWay(
           if (!other || other.deletedAt || other.parentId !== change.p.databaseId) continue;
           if (!seen) reassigned.set(other.id, reassign);
           const otherNext = track(pending, other, change.p);
-          const remaining = listOf(otherNext[change.p.key]).filter((x) => x !== target.id);
+          const remaining = listOf(ownValue(otherNext, change.p.key)).filter(
+            (x) => x !== target.id,
+          );
           if (remaining.length > 0) otherNext[change.p.key] = remaining;
           else delete otherNext[change.p.key];
         }
         list = [rowId];
         // An earlier change of these may have taken it from this row: the last one has it.
         const own = track(pending, change.row, change.p);
-        const has = listOf(own[change.p.key]);
+        const has = listOf(ownValue(own, change.p.key));
         if (!has.includes(id))
           own[change.p.key] = change.after.filter((x) => x === id || has.includes(x));
       }
@@ -1012,8 +1017,8 @@ export async function syncRowRelations(
   const was = before?.properties ?? {};
   const keys = [...new Set([...Object.keys(was), ...Object.keys(after.properties)])].filter(
     (k) =>
-      JSON.stringify(was[k]) !== JSON.stringify(after.properties[k]) &&
-      (listOf(was[k]).some(isUuid) || listOf(after.properties[k]).some(isUuid)),
+      JSON.stringify(ownValue(was, k)) !== JSON.stringify(ownValue(after.properties, k)) &&
+      (listOf(ownValue(was, k)).some(isUuid) || listOf(ownValue(after.properties, k)).some(isUuid)),
   );
   if (keys.length === 0) return covered;
   const database = await dbs(ctx.tx).get(after.parentId);
@@ -1034,8 +1039,8 @@ export async function syncRowRelations(
     changes.push({
       row: after,
       p,
-      before: listOf(was[p.key]).filter(isUuid),
-      after: listOf(after.properties[p.key]).filter(isUuid),
+      before: listOf(ownValue(was, p.key)).filter(isUuid),
+      after: listOf(ownValue(after.properties, p.key)).filter(isUuid),
     });
   }
   const reassigned = await syncTwoWay(ctx, pending, changes, new Map([[after.id, after]]));
@@ -1063,8 +1068,8 @@ async function rewriteRows(
     const rows = await ctx.tx.docs.children(dbDoc.workspaceId, p.databaseId);
     const pending: Pending = new Map();
     for (const row of rows) {
-      if (!(p.key in row.properties) && key === p.key) continue;
-      const result = rewrite(row.properties[p.key], row);
+      if (!Object.hasOwn(row.properties, p.key) && key === p.key) continue;
+      const result = rewrite(ownValue(row.properties, p.key), row);
       if (!result) continue;
       const next = track(pending, row, { id: p.id, key: p.key });
       delete next[p.key];
@@ -1104,7 +1109,7 @@ async function changePropertyType(
     const names: string[] = [];
     if (convert) {
       for (const row of rows) {
-        const v = convertValue(source(row.properties[p.key]), from, input.type);
+        const v = convertValue(source(ownValue(row.properties, p.key)), from, input.type);
         for (const n of listOf(v)) if (!names.includes(n)) names.push(n);
       }
     }
@@ -1144,7 +1149,7 @@ async function changePropertyType(
       ? rowsByTitle(await ctx.tx.docs.children(doc.workspaceId, target))
       : new Map<string, string>();
     if (p.type === "relation") {
-      const ids = rows.flatMap((r) => listOf(r.properties[p.key]));
+      const ids = rows.flatMap((r) => listOf(ownValue(r.properties, p.key)));
       for (const d of (await loadDocs(ctx.tx, ids)).values()) titles.set(d.id, d.title);
     }
     // Record the exact values first so undo restores them after the type is back.
@@ -1769,12 +1774,12 @@ export const databaseHandlers: Handlers<Operations> = {
       await rewriting(ctx, info, async () => {
         const { doc } = await anyDatabase(ctx.tx, p.databaseId);
         const rows = await ctx.tx.docs.children(doc.workspaceId, p.databaseId);
-        if (rows.some((r) => newKey in r.properties)) {
+        if (rows.some((r) => Object.hasOwn(r.properties, newKey))) {
           throw new LydieError("conflict", `Rows already have values under "${newKey}"`);
         }
-        const moved = rows.filter((r) => p.key in r.properties);
+        const moved = rows.filter((r) => Object.hasOwn(r.properties, p.key));
         const updates = moved.map((r) => {
-          const next = { ...r.properties, [newKey]: r.properties[p.key]! };
+          const next = { ...r.properties, [newKey]: ownValue(r.properties, p.key)! };
           delete next[p.key];
           return { id: r.id, patch: { properties: next, ...stamp(ctx) } };
         });
@@ -2200,7 +2205,7 @@ export const databaseHandlers: Handlers<Operations> = {
           );
         }
         if (p.type === "multiSelect" || p.type === "person" || p.type === "relation") {
-          const current = listOf(row.properties[p.key]).filter((x) => x !== from);
+          const current = listOf(ownValue(row.properties, p.key)).filter((x) => x !== from);
           const next =
             key === null
               ? from === undefined
@@ -2252,7 +2257,8 @@ export const databaseHandlers: Handlers<Operations> = {
       })) as Document;
       const set: Record<string, PropertyValue> = {};
       for (const p of relations)
-        if (Array.isArray(row.properties[p.key])) set[p.id] = row.properties[p.key]!;
+        if (Array.isArray(ownValue(row.properties, p.key)))
+          set[p.id] = ownValue(row.properties, p.key)!;
       for (const p of uniqueIds) set[p.id] = await nextUniqueId(ctx, database.id, p.key);
       if (Object.keys(set).length > 0) {
         await ctx.exec("database.setValues", { databaseId: database.id, rowIds: [copy.id], set });
@@ -2354,7 +2360,7 @@ export const databaseHandlers: Handlers<Operations> = {
     const rows: WrittenRow[] = [];
     for (const { id, action } of written) {
       const doc = await requireDoc(ctx.tx, id);
-      const n = unique ? doc.properties[unique.key] : undefined;
+      const n = unique ? ownValue(doc.properties, unique.key) : undefined;
       rows.push({
         id,
         title: doc.title,

@@ -1,8 +1,9 @@
-// What a new page or a group move must set to show up in a view. `database.createRow` and
-// `database.moveRow` use it for the saved view; an app, for a view with personal changes on top.
 import { isStoredType } from "../database/index.ts";
 import type { DatabaseProperty, FilterNode, GroupBy, GroupKey } from "../database/index.ts";
 import type { PropertyValue } from "../entities.ts";
+// What a new page or a group move must set to show up in a view. `database.createRow` and
+// `database.moveRow` use it for the saved view; an app, for a view with personal changes on top.
+import { ownValue } from "../own-value.ts";
 
 const LISTED = new Set(["multiSelect", "person", "relation"]);
 
@@ -110,7 +111,7 @@ export function groupMoveValues(
     const p = properties.find((x) => x.id === g.propertyId);
     if (!p || !isStoredType(p.type)) return null;
     if (LISTED.has(p.type)) {
-      const current = listOf(rowProperties[p.key]).filter((x) => x !== from);
+      const current = listOf(ownValue(rowProperties, p.key)).filter((x) => x !== from);
       const next =
         key === null
           ? from === undefined

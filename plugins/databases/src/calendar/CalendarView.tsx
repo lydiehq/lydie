@@ -1,7 +1,7 @@
 /* oxlint-disable jsx-a11y/prefer-tag-over-role, jsx-a11y/interactive-supports-focus, jsx-a11y/no-static-element-interactions, jsx-a11y/no-noninteractive-element-interactions -- the month grid is an ARIA grid of positioned days; days are reached through their buttons */
 // The calendar: month or week, rows placed by a date property. Drag an event to another day to
 // move it, drag its edges to change a range, click a day to create a row on it.
-import { docPath, PageLink, useApp, useBackend, useOps, useTab } from "@lydie/plugin-api";
+import { docPath, ownValue, PageLink, useApp, useBackend, useOps, useTab } from "@lydie/plugin-api";
 import {
   addDays,
   calendarColumns,
@@ -90,7 +90,7 @@ export function CalendarView() {
 
   const byDay = new Map<string, { row: ViewRow; start: string; end: string }[]>();
   for (const row of result.rows) {
-    const s = span(row.properties[property.key]);
+    const s = span(ownValue(row.properties, property.key));
     if (!s) continue;
     for (
       let d = s.start < days[0]! ? days[0]! : s.start;
@@ -156,7 +156,7 @@ export function CalendarView() {
     }
     event.dataTransfer.setData(
       EVENT_MIME,
-      JSON.stringify({ id: row.id, mode, from, value: row.properties[property.key] }),
+      JSON.stringify({ id: row.id, mode, from, value: ownValue(row.properties, property.key) }),
     );
     event.dataTransfer.effectAllowed = "move";
   };

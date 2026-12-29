@@ -1,3 +1,4 @@
+import { ownValue } from "@lydie/contract";
 import type { Document } from "@lydie/contract";
 
 import type { Runtime } from "./runtime.ts";
@@ -43,7 +44,7 @@ export async function repairUniqueIds(runtime: Runtime, workspaceId: string): Pr
         });
         const rows = [...entries].sort((a, b) => (madeAt(a) < madeAt(b) ? -1 : 1));
         const updates = misread.flatMap((p) =>
-          renumbered(rows.map((row) => ({ id: row.id, n: row.properties[p.key] }))).map(
+          renumbered(rows.map((row) => ({ id: row.id, n: ownValue(row.properties, p.key) }))).map(
             ({ id, n }) => ({ rowId: id, set: { [p.id]: n } }),
           ),
         );

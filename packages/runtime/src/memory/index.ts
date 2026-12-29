@@ -1,6 +1,6 @@
 // In-memory implementations of every port, for tests and for code that needs a runtime without a
 // database. Not optimised; fine for a few thousand documents.
-import { actorRef, splitUniqueId } from "@lydie/contract";
+import { actorRef, ownValue, splitUniqueId } from "@lydie/contract";
 import type {
   Activity,
   AppliedOperation,
@@ -202,7 +202,7 @@ export function createMemoryPorts(): MemoryPorts {
         return [...state.docs.values()]
           .filter((d) => {
             if (d.workspaceId !== workspaceId || d.deletedAt) return false;
-            const current = d.properties[key];
+            const current = ownValue(d.properties, key);
             return Array.isArray(current) ? current.includes(value) : current === value;
           })
           .map(clone);
@@ -575,7 +575,7 @@ export function createMemoryPorts(): MemoryPorts {
       async nextUniqueId(databaseId, key) {
         let max = 0;
         for (const doc of state.docs.values()) {
-          const v = doc.parentId === databaseId ? doc.properties[key] : undefined;
+          const v = doc.parentId === databaseId ? ownValue(doc.properties, key) : undefined;
           if (typeof v === "number" && Number.isSafeInteger(v) && v > max) max = v;
         }
         return max + 1;
@@ -685,7 +685,11 @@ export function createMemoryPorts(): MemoryPorts {
           if (!prefix || prefix.toLowerCase() !== id.prefix.toLowerCase()) continue;
           if (state.databases.get(p.databaseId)?.deletedAt !== null) continue;
           for (const doc of state.docs.values()) {
-            if (doc.parentId !== p.databaseId || doc.deletedAt || doc.properties[p.key] !== id.n)
+            if (
+              doc.parentId !== p.databaseId ||
+              doc.deletedAt ||
+              ownValue(doc.properties, p.key) !== id.n
+            )
               continue;
             const i = hits.findIndex((h) => h.id === doc.id);
             if (i !== -1) hits.splice(i, 1);

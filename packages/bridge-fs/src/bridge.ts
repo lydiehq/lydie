@@ -11,7 +11,7 @@
 //   write   handleEvents(): for every document an operation touched, make the file match the
 //           database (create, write, rename/move with link rewriting, trash, restore, purge).
 //   merge   open documents (S2): external edits are reconciled with the editor's state.
-import { fromFileValue, isLydieError, isUuid, toFileValue } from "@lydie/contract";
+import { fromFileValue, isLydieError, isUuid, ownValue, toFileValue } from "@lydie/contract";
 import type {
   Actor,
   Attachment,
@@ -991,7 +991,7 @@ export class Bridge {
   }
 
   private canonicalOrder<T extends { key: string }>(folder: string, children: T[]): T[] {
-    const listed = this.meta.files.order[folder] ?? [];
+    const listed = ownValue(this.meta.files.order, folder) ?? [];
     const byName = new Map(children.map((c) => [baseName(c.key), c]));
     const out: T[] = [];
     for (const name of listed) {
@@ -1107,7 +1107,8 @@ export class Bridge {
       pair(best, obs, false);
     }
     for (const obs of [...remaining]) {
-      const id = idFor?.(obs.key) ?? this.meta.files.ids[obs.key] ?? obs.read?.content.id ?? null;
+      const id =
+        idFor?.(obs.key) ?? ownValue(this.meta.files.ids, obs.key) ?? obs.read?.content.id ?? null;
       const entry = id ? gone.get(id) : undefined;
       if (entry) pair(entry, obs, true);
     }
@@ -1726,7 +1727,7 @@ export class Bridge {
     for (const p of linked) {
       if (!Object.hasOwn(content.frontmatter, p.key)) continue;
       const written = content.frontmatter[p.key];
-      const had = known?.[p.key];
+      const had = ownValue(known, p.key);
       if (had !== undefined && had !== null && sameFileValue(written, this.fileValue(p, had))) {
         out[p.key] = had;
         continue;
@@ -2035,7 +2036,7 @@ export class Bridge {
     for (const { obs } of plan.created) {
       if (!obs.read) continue;
       hashes.add(obs.read.hash);
-      const id = this.meta.files.ids[obs.key] ?? obs.read.content.id;
+      const id = ownValue(this.meta.files.ids, obs.key) ?? obs.read.content.id;
       if (id) ids.add(id);
       else if (obs.read.fileId) fileIds.add(obs.read.fileId);
     }

@@ -1,4 +1,4 @@
-import { isUuid, LydieError, normalizeId } from "@lydie/contract";
+import { isUuid, LydieError, normalizeId, ownValue } from "@lydie/contract";
 import type {
   Attachment,
   Document,
@@ -110,7 +110,7 @@ export async function indexLinks(
       sourceProperty: property,
     });
     written.add(as);
-    const before = previous.get(as) ?? targets?.[link.target] ?? "";
+    const before = previous.get(as) ?? ownValue(targets, link.target) ?? "";
     wanted.push({
       link,
       property,
@@ -216,7 +216,7 @@ export async function relinkProperties(
   // must not cost any reads.
   const changed = new Set(
     [...Object.keys(before), ...Object.keys(doc.properties)].filter(
-      (k) => JSON.stringify(before[k]) !== JSON.stringify(doc.properties[k]),
+      (k) => JSON.stringify(ownValue(before, k)) !== JSON.stringify(ownValue(doc.properties, k)),
     ),
   );
   const pick = (p: Properties) =>
@@ -616,7 +616,8 @@ export const docHandlers: Handlers<Operations> = {
     const properties: Properties = { ...doc.properties, ...input.set };
     for (const key of input.unset) delete properties[key];
     const changed = [...new Set([...Object.keys(input.set), ...input.unset])].filter(
-      (key) => JSON.stringify(doc.properties[key]) !== JSON.stringify(properties[key]),
+      (key) =>
+        JSON.stringify(ownValue(doc.properties, key)) !== JSON.stringify(ownValue(properties, key)),
     );
     if (changed.length === 0) return doc;
     const patch = { properties, updatedAt: ctx.now, updatedBy: ctx.actorRef };
@@ -640,7 +641,7 @@ export const docHandlers: Handlers<Operations> = {
     const unset: string[] = [];
     for (const key of changed) {
       if (covered.has(key)) continue;
-      if (key in doc.properties) set[key] = doc.properties[key]!;
+      if (Object.hasOwn(doc.properties, key)) set[key] = ownValue(doc.properties, key)!;
       else unset.push(key);
     }
     if (Object.keys(set).length > 0 || unset.length > 0) {
@@ -671,7 +672,7 @@ export const docHandlers: Handlers<Operations> = {
     const updated: string[] = [];
     for (const doc of [...candidates].sort((a, b) => a.id.localeCompare(b.id))) {
       if (doc.workspaceId !== workspaceId || doc.deletedAt) continue;
-      const current = doc.properties[key];
+      const current = ownValue(doc.properties, key);
       const list = Array.isArray(current) ? current : null;
       if (list ? !list.includes(value) : current !== value) continue;
       if (doc.parentId && (await isGoverned(doc.parentId))) continue;

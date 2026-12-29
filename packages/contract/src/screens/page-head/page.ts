@@ -1,8 +1,9 @@
-// A page of a collection as the head and its sheets read it: its values, with those written here ahead of
-// the store, so that they answer the finger.
 import { pageRowViewParams, rowValue } from "../../collection/index.ts";
 import type { DatabaseDefinition, DatabaseProperty, ViewRow } from "../../database/index.ts";
 import type { Document, PropertyValue } from "../../entities.ts";
+// A page of a collection as the head and its sheets read it: its values, with those written here ahead of
+// the store, so that they answer the finger.
+import { ownValue } from "../../own-value.ts";
 import { createViewReader } from "../collection/list.ts";
 import type { LiveViews } from "../collection/list.ts";
 import type { Asking } from "../collection/query.ts";
@@ -98,7 +99,8 @@ export function createPageValues(id: string, ports: PageValuesPorts, changed: ()
       for (const property of definition.properties) {
         const own = ahead.get(property.id);
         if (!own) continue;
-        if (said(document.properties[property.key]) !== own.was) ahead.delete(property.id);
+        if (said(ownValue(document.properties, property.key)) !== own.was)
+          ahead.delete(property.id);
         else if (own.value === null) delete properties[property.key];
         else properties[property.key] = own.value;
       }

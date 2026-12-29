@@ -20,7 +20,13 @@
 // - Grouping explodes list values (a row with two tags is in both groups). Groups are ordered like
 //   sorts with "no value" last; select/status show every option (unless hideEmpty); dates group
 //   by bucket (default month; weeks start on Monday).
-import { engineSummarizes, parseExpression, parseUniqueId, summaryValue } from "@lydie/contract";
+import {
+  engineSummarizes,
+  ownValue,
+  parseExpression,
+  parseUniqueId,
+  summaryValue,
+} from "@lydie/contract";
 import type {
   DatabaseConfig,
   DatabaseProperty,
@@ -124,7 +130,7 @@ export function cellValue(row: RowDoc, p: PropertyLike): unknown {
     case "button":
       return null;
   }
-  const raw = row.properties[p.key];
+  const raw = ownValue(row.properties, p.key);
   if (raw === undefined || raw === null) return null;
   if (LIST.has(p.type)) {
     const items = Array.isArray(raw) ? raw : [raw];
@@ -424,7 +430,7 @@ export function rowScope(row: RowDoc, ctx: ViewContext): Scope {
     today: ctx.today,
     note(name) {
       const p = byKey.get(name);
-      if (!p) return (row.properties[name] ?? null) as Value;
+      if (!p) return (ownValue(row.properties, name) ?? null) as Value;
       return noteValue(row, p, ctx);
     },
     file(name) {
@@ -805,7 +811,7 @@ function summaryInput(row: RowDoc, p: PropertyLike): unknown {
     case "button":
       return null;
     default:
-      return row.properties[p.key] ?? null;
+      return ownValue(row.properties, p.key) ?? null;
   }
 }
 
