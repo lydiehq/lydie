@@ -683,6 +683,19 @@ For engines that follow this one: what changed, newest first, with the recording
 `packages/plume-lydie`) that show it. New ones are marked `+`. The Rust engine has everything up to the
 entry "a page that cannot be read again is locked" (485613ba); whoever ports a later one says so here.
 
+**2026-12-29, what someone adds inside a selection is not selected**
+
+No recording changed. To port, for the rule of the entry below (`whatIsLeft` in `src/held-selection.ts`):
+
+- **Blocks**: when someone adds a block between selected ones, only the run of selected blocks that holds the anchor's stays selected. Backspace took what they had just written.
+- **Cells**: when someone adds a row or a column inside them, the selection goes from the anchor's cell to the one that takes in the most cells with none that was not selected (`headOfOwn` in `src/grid.ts`).
+- Where the anchor's own is gone, the selected one nearest to it stands for it.
+- **Which block it is goes by its Yjs item, not by what it says** (`find`). Only where all its first and last letters are gone, and it says something else now, are its words looked for in another's place: a web editor may write
+  a moved block so. One beside it that said the same before the change is not taken for it: it was there, and not selected.
+- **An object in a line is held by its element too** (an image, a link to a page, a formula): when someone deleted it, or put one before it, the one beside it became selected. Where it is gone there is a caret in its place.
+
+Tests: `packages/plume-yjs/src/selected-blocks.test.ts`, from "a block someone adds between selected ones" on.
+
 **2026-12-29, what is selected after someone else's change**
 
 No recording changed. The rule: **after any change from elsewhere, what is selected is the same blocks or cells as before, fewer if some are gone, or a caret; never another block.** `selectHeld` in `src/held-selection.ts` owns it. To port:
@@ -692,7 +705,6 @@ No recording changed. The rule: **after any change from elsewhere, what is selec
 - **A caret does not become an object** either, where its line is gone (`caretNear`).
 - **On a page with no line of text there is no place for a caret, so the first object is selected**, as when such a page is opened. It stands in: what was selected before is remembered, and the next change is judged by that. Else
   the object stayed selected once the page had lines again.
-- **A block someone adds between selected ones is selected with them**: blocks are selected as one stretch.
 - **Blocks are found by the elements that are shown** (`shownBy`). A page that does not fit may have text beside its blocks, or a block the schema does not know. Counted, another block became the selected one.
 
 Tests: `packages/plume-yjs/src/selected-blocks.test.ts`, from "selected blocks beside what is not shown" on. The rooms make such pages with `--stray`.

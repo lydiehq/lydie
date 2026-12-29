@@ -434,8 +434,12 @@ function selectedNow(
     isUndo && yUndoPluginKey.getState(state)?.undoManager.currStackItem?.meta.get(binding);
   const held = undone ? undone.held : holding.get(binding);
   if (held)
-    return selectHeld(treeOf(binding.type as Y.XmlFragment), state.doc, held, (doc, anchor, head) =>
-      Selection.fromJSON(doc, { type: "cell", anchor, head }),
+    return selectHeld(
+      treeOf(binding.type as Y.XmlFragment),
+      state.doc,
+      held,
+      (doc, anchor, head) => Selection.fromJSON(doc, { type: "cell", anchor, head }),
+      state.selection.from,
     );
   // Where the line a caret was in is gone, ProseMirror may select the object that is next.
   const wasText = undone ? undone.type === "text" : before.selection instanceof TextSelection;

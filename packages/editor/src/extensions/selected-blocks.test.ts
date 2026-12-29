@@ -112,10 +112,25 @@ function shared(...blocks: Y.XmlElement[]) {
     });
     return isIn && !selection.empty;
   };
+  // The block at a position.
+  const selectAt = (pos: number) => {
+    const { doc, tr } = editor.state;
+    editor.view.dispatch(
+      tr.setSelection(BlockSelection.create(doc, pos, pos + doc.nodeAt(pos)!.nodeSize)),
+    );
+  };
+  const selectedAt = () => editor.state.selection.from;
+  const selectNode = (pos: number) =>
+    editor.view.dispatch(editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, pos)));
+  const isObjectSelected = () => editor.state.selection instanceof NodeSelection;
   return {
     page,
     editor,
     select,
+    selectAt,
+    selectedAt,
+    selectNode,
+    isObjectSelected,
     caret,
     late,
     isDividerSelected,
@@ -405,5 +420,153 @@ test("undo selects no other block when the ones it had are gone", () => {
     page.delete(0, 1);
     key("Mod-z");
     expect(isDividerSelected(), which).toBe(false);
+  }
+});
+
+// Backspace would take what they have just written.
+test("a block someone adds between selected ones is not selected, nor what is past it", () => {
+  for (const [anchor, head, kept] of [
+    ["B", "D", ["B", "C"]],
+    ["D", "B", ["D", "D"]],
+  ] as const) {
+    const { page, select, key, texts, selected } = shared(...lines("A", "B", "C", "D", "E"));
+    select(anchor, head);
+    page.insert(3, [line("new")]);
+    expect(selected(), anchor).toEqual(["blocks", ...kept]);
+    key("Backspace");
+    expect(texts().filter(Boolean)).toEqual(
+      anchor === "B" ? ["A", "new", "D", "E"] : ["A", "B", "C", "new", "E"],
+    );
+  }
+});
+
+test("a row or a column someone adds inside selected cells is not selected, nor what is past it", () => {
+  const cell = (text: string) => element("tableCell", line(text));
+  const addRow = (page: Y.XmlFragment) =>
+    at(page, 0).insert(1, [element("tableRow", ...["x", "y", "z"].map(cell))]);
+  const addColumn = (page: Y.XmlFragment) =>
+    ["x", "y", "z"].forEach((text, row) => at(page, 0, row).insert(1, [cell(text)]));
+  for (const [add, anchor, head, now, left] of [
+    [addRow, "a", "h", ["a", "b"], "cxyzdefghi"],
+    [addRow, "h", "a", ["h", "d"], "abcxyzfi"],
+    [addRow, "b", "g", ["b", "a"], "cxyzdefghi"],
+    [addColumn, "a", "h", ["a", "g"], "xbcyefzhi"],
+    [addColumn, "h", "a", ["h", "b"], "axcdyfgzi"],
+  ] as const) {
+    const { page, selectCells, key, texts, selected } = shared(table(), line("end"));
+    selectCells(anchor, head);
+    page.doc!.transact(() => add(page));
+    const what = `${add.name}, ${anchor} to ${head}`;
+    expect(selected(), what).toEqual(["cells", ...now]);
+    key("Backspace");
+    expect(texts().join(""), what).toBe(`${left}end`);
+  }
+});
+
+// Which of two that say the same is selected goes by the element, never by what it says.
+test("of two blocks that say the same, the one that was selected stays so when its words are written again", () => {
+  const image = () => {
+    const made = element("image");
+    made.setAttribute("src", "https://a.b/c.png");
+    return made;
+  };
+  const KINDS: Record<string, () => Y.XmlElement[]> = {
+    paragraphs: () => [line("same"), line("same")],
+    quotes: () => [element("blockquote", line("same")), element("blockquote", line("same"))],
+    items: () => [element("bulletList", ...[0, 1].map(() => element("listItem", line("same"))))],
+    images: () => [image(), image()],
+  };
+  for (const [kind, blocks] of Object.entries(KINDS))
+    for (const index of [0, 1]) {
+      const { page, selectAt, selectedAt, key } = shared(...blocks(), line("end"));
+      const holder = kind === "items" ? at(page, 0) : page;
+      const own = holder.get(index) as Y.XmlElement;
+      const other = holder.get(1 - index) as Y.XmlElement;
+      const start = kind === "items" ? 1 : 0;
+      const sizes = { paragraphs: 6, quotes: 8, items: 8, images: 1 }[kind]!;
+      const places = [start, start + sizes];
+      selectAt(places[index]!);
+      page.doc!.transact(() => {
+        if (kind === "images") return own.setAttribute("alt", "new");
+        let text: unknown = own;
+        while (!(text instanceof Y.XmlText)) text = (text as Y.XmlElement).get(0);
+        text.delete(0, text.length);
+        text.insert(0, "else");
+      });
+      const what = `${kind}, ${index}`;
+      expect(selectedAt(), what).toBe(index ? start + sizes : start);
+      key("Backspace");
+      expect(other._item!.deleted, what).toBe(false);
+      expect(own._item!.deleted, what).toBe(true);
+    }
+});
+
+test("a moved block is found where its words are now, though another said the same all along", () => {
+  const { page, select, selected, selectedAt } = shared(...lines("same", "B", "C", "same"));
+  select("B");
+  page.doc!.transact(() => {
+    for (const [index, text] of [
+      [1, "C"],
+      [2, "B"],
+    ] as const) {
+      const own = at(page, index).get(0) as unknown as Y.XmlText;
+      own.delete(0, own.length);
+      own.insert(0, text);
+    }
+  });
+  expect(selected()).toEqual(["blocks", "B", "B"]);
+  expect(selectedAt()).toBe(9);
+});
+
+test("a selected object is no obstacle to text beside blocks, however long", () => {
+  const said = spyOn(console, "error").mockImplementation(() => {});
+  cleanups.push(() => said.mockRestore());
+  const words = "more words than there are on all of the page";
+  for (const pos of [1, 3])
+    for (const inQuote of [false, true])
+      for (const index of [0, 1, 2]) {
+        const { page, selectNode, selectedAt, isObjectSelected } = shared(
+          element("blockquote", element("horizontalRule")),
+          element("horizontalRule"),
+          line("end"),
+        );
+        selectNode(pos);
+        const holder = inQuote ? at(page, 0) : page;
+        const place = Math.min(index, holder.length);
+        holder.insert(place, [new Y.XmlText(words)]);
+        holder.insert(place, [new Y.XmlText(words)]);
+        holder.delete(place, 2);
+        const what = `${pos}, ${inQuote ? "in the quote" : "on the page"}, ${place}`;
+        expect(isObjectSelected() && selectedAt() !== pos, what).toBe(false);
+      }
+  expect(said.mock.calls.map(([what]) => what)).toEqual([]);
+});
+
+test("an object selected in a line is never the one beside it that says the same", () => {
+  const object = () => {
+    const made = element("wikiLink");
+    made.setAttribute("target", "same");
+    return made;
+  };
+  for (const index of [0, 1]) {
+    const { page, selectNode, selectedAt, isObjectSelected } = shared(
+      element("paragraph", "ab", object(), object(), "cd"),
+      line("end"),
+    );
+    const words = at(page, 0);
+    const [own, other] = [words.get(1 + index), words.get(2 - index)] as [
+      Y.XmlElement,
+      Y.XmlElement,
+    ];
+    selectNode(3 + index);
+    words.insert(1 + index, [object()]);
+    expect(selectedAt(), String(index)).toBe(4 + index);
+    write(words, 0, "zz");
+    expect(selectedAt(), String(index)).toBe(6 + index);
+    expect(isObjectSelected()).toBe(true);
+    words.delete(2 + index, 1);
+    expect(isObjectSelected()).toBe(false);
+    expect(selectedAt(), String(index)).toBe(6 + index);
+    expect([own._item!.deleted, other._item!.deleted]).toEqual([true, false]);
   }
 });

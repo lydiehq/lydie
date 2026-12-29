@@ -147,16 +147,19 @@ export function restoreSelection(
   keepToText(tr, rel);
 }
 
-// For blocks, cells and nodes: whether there were any.
+// For blocks, cells and objects: whether there were any.
 export function restoreHeld(
   tr: Transaction,
   rel: RelativeSelection | null,
-  { type }: Pick<Positions, "type">,
+  binding: Positions,
 ): boolean {
   if (!rel?.held) return false;
+  const at = rel.anchor && toAbsolute(binding, tr.doc, rel.anchor);
+  // Text beside blocks is on the page and not shown: a position may be past what is.
+  const near = at !== null && at <= tr.doc.content.size ? at : tr.selection.from;
   const cellsAt = (doc: PMNode, anchor: number, head: number) =>
     CellSelection.fromJSON(doc, { anchor, head });
-  tr.setSelection(selectHeld(treeOf(type), tr.doc, rel.held, cellsAt));
+  tr.setSelection(selectHeld(treeOf(binding.type), tr.doc, rel.held, cellsAt, near));
   return true;
 }
 

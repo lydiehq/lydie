@@ -3,6 +3,7 @@ import { NodeSelection, Selection } from "prosemirror-state";
 
 import { BlockSelection } from "./block-selection";
 import { childStart } from "./fast-index";
+import { headOfOwn } from "./grid";
 import { safely } from "./safely";
 
 // What a page is stored in, as far as finding a block again takes. `null` is the page itself.
@@ -22,6 +23,9 @@ export type Tree<E> = {
 type Block<E> = {
   element: E;
   node: PMNode;
+  // All that were beside it, and what they were in.
+  siblings: Shown<E>;
+  parent: PMNode;
   letters: readonly unknown[];
   // The line shown in a container that holds none.
   isShown: boolean;
@@ -46,7 +50,12 @@ const standIns = new WeakMap<Selection, unknown>();
 
 export type Cells = { anchor: number; head: number };
 
-type Shown<E> = { children: readonly E[]; indexOf(child: E): number };
+// By the index of a node in its parent, where text has no element.
+type Shown<E> = {
+  children: readonly E[];
+  at(index: number): E | undefined;
+  indexOf(child: E): number;
+};
 
 // The elements the children of a node are of, by what the node is stored in; null when that cannot be told. What a
 // page that does not fit has, and the schema does not know, is not shown.
@@ -57,11 +66,20 @@ function shownBy<E>(tree: Tree<E>) {
     if (known !== undefined) return known;
     const { nodes } = node.type.schema;
     const children = tree.children(holder).filter((child) => nodes[tree.name(child)]);
+    const indexes: number[] = [];
+    node.forEach((child, _offset, index) => void (child.isText || indexes.push(index)));
     const isEach = children.every(
-      (child, index) => tree.name(child) === node.maybeChild(index)?.type.name,
+      (child, index) => tree.name(child) === node.maybeChild(indexes[index] ?? -1)?.type.name,
     );
-    const places = new Map(children.map((child, index) => [child, index]));
-    const shown = isEach ? { children, indexOf: (child: E) => places.get(child) ?? -1 } : null;
+    const places = new Map(children.map((child, index) => [child, indexes[index]!]));
+    const elements = new Map(children.map((child, index) => [indexes[index]!, child]));
+    const shown = isEach
+      ? {
+          children,
+          at: (index: number) => elements.get(index),
+          indexOf: (child: E) => places.get(child) ?? -1,
+        }
+      : null;
     read.set(holder, shown);
     return shown;
   };
@@ -85,8 +103,7 @@ export function holdSelection<E extends object>(
       starts.push(pos);
       pos += parent.child(index).nodeSize;
     }
-  } else if (selection instanceof NodeSelection && !$from.parent.inlineContent)
-    starts = [selection.from];
+  } else if (selection instanceof NodeSelection) starts = [selection.from];
   if (!starts.length) return null;
   const kind = cells ? "cells" : selection instanceof BlockSelection ? "blocks" : "node";
   const { from } = selection;
@@ -120,23 +137,25 @@ function holdBlocks<E extends object>(
       for (let depth = 0; depth < $pos.depth; depth++) {
         const shown: Shown<E> | null = shownIn(holder, $pos.node(depth));
         const index = $pos.index(depth);
-        const child: E | undefined = shown?.children[index];
+        const child: E | undefined = shown?.at(index);
         if (!shown || !child) return null;
         levels.unshift({ parent: holder, before: shown.children.slice(0, index) });
         holder = child;
       }
-      const siblings = shownIn(holder, $pos.parent)?.children;
-      if (!siblings) return null;
-      levels.unshift({ parent: holder, before: siblings.slice(0, $pos.index()) });
+      const beside = shownIn(holder, $pos.parent);
+      if (!beside) return null;
+      const before = beside.children.filter((child) => beside.indexOf(child) < $pos.index());
+      levels.unshift({ parent: holder, before });
       if (!held.length) around = levels;
       parents.set($pos.parent, holder);
     }
-    const children = shownIn(holder, $pos.parent)!.children;
-    const isShown = holder !== null && children.length === 0;
-    const element = isShown ? holder : children[$pos.index()];
+    const siblings = shownIn(holder, $pos.parent)!;
+    const isShown = holder !== null && siblings.children.length === 0;
+    const element = isShown ? holder : siblings.at($pos.index());
     if (!element) return null;
     const node = $pos.nodeAfter!;
-    held.push({ element, node, letters: tree.letters(element), isShown });
+    const letters = tree.letters(element);
+    held.push({ element, node, siblings, parent: $pos.parent, letters, isShown });
   }
   return { blocks: held, around };
 }
@@ -180,9 +199,19 @@ function find<E>(
   }
   const { letters, node } = block;
   if (!letters.length || !letters.every((letter) => tree.isGone(letter))) return place;
-  // Its words were written into another's place, when someone moved it.
+  if (place.parent.child(place.index).eq(node)) return place;
+  // Its words were written into another's place, when someone moved it. One that said the same before is another block.
+  const others = new Set<E>();
+  block.parent.forEach((child, _offset, index) => {
+    const sibling = block.siblings.at(index);
+    if (sibling && child.eq(node)) others.add(tree.latest(sibling));
+  });
+  const holder = tree.parent(tree.latest(block.element)) ?? null;
+  const shown = shownIn(holder, place.parent);
   const same: number[] = [];
-  place.parent.forEach((child, _offset, index) => void (child.eq(node) && same.push(index)));
+  place.parent.forEach((child, _offset, index) => {
+    if (child.eq(node) && !others.has(shown!.at(index)!)) same.push(index);
+  });
   if (same.length !== 1) return place;
   const parentStart = place.pos - childStart(place.parent.content, place.index);
   const index = same[0]!;
@@ -196,18 +225,21 @@ function find<E>(
 type CellsAt = (doc: PMNode, anchor: number, head: number) => Selection | null;
 
 // After any change from elsewhere, what is selected is the same blocks or cells as before, fewer if some are gone, or a
-// caret; never another block. Only on a page with no line is there no place for a caret: its first object is selected
-// until there is one.
+// caret; never another block. Of blocks someone added one between, those on the anchor's side of it stay. Only on a page
+// with no line is there no place for a caret: its first object is selected until there is one. `near` is where the
+// change left the selection, for the caret after an object in a line.
 export function selectHeld<E>(
   tree: Tree<E>,
   doc: PMNode,
   held: Held<E>,
   cells: CellsAt,
+  near: number,
 ): Selection {
   const find = () => {
     const left = whatIsLeft(tree, doc, held, cells);
     if (left) return left;
-    const caret = caretWhereHeld(tree, doc, held);
+    const isInLine = held.blocks[0]?.parent.inlineContent;
+    const caret = isInLine ? caretNear(doc, near) : caretWhereHeld(tree, doc, held);
     if (standIns.has(caret)) standIns.set(caret, held);
     return caret;
   };
@@ -232,22 +264,30 @@ function whatIsLeft<E>(
 ): Selection | null {
   const shownIn = shownBy(tree);
   const places = held.blocks.map((block) => find(tree, shownIn, doc, block));
-  const first = places.find((place) => place !== null);
+  const isBackward = held.kind === "cells" ? held.ends[0] > held.ends[1] : held.backward;
+  const left = places.filter((place) => place !== null);
+  const first = isBackward ? left.at(-1) : left[0];
   if (!first) return null;
-  const left = places
-    .filter((place) => place !== null)
-    .filter(({ parent }) => held.kind === "cells" || parent === first.parent)
-    .map(({ pos }) => pos)
-    .sort((a, b) => a - b);
   if (held.kind === "node") return NodeSelection.create(doc, first.pos);
   if (held.kind === "cells") {
+    const own = new Set(left.map(({ pos }) => pos));
     const [anchor, head] = held.ends.map((end) => places[end]?.pos);
-    const isBackward = held.ends[0] > held.ends[1];
-    const [one, other] = isBackward ? [left.at(-1)!, left[0]!] : [left[0]!, left.at(-1)!];
-    return cells(doc, anchor ?? one, head ?? other);
+    const from = anchor ?? first.pos;
+    // Merged cells may reach further than the two at the ends.
+    for (const to of [head, headOfOwn(doc, from, own)]) {
+      const selection = to === undefined ? null : cells(doc, from, to);
+      if (selection?.ranges.every(({ $from }) => own.has($from.pos - 1))) return selection;
+    }
+    return cells(doc, from, from);
   }
-  const last = left.at(-1)!;
-  return BlockSelection.create(doc, left[0]!, last + doc.nodeAt(last)!.nodeSize, held.backward);
+  const { parent } = first;
+  const own = new Set(left.filter((place) => place.parent === parent).map(({ index }) => index));
+  let [from, to] = [first.index, first.index + 1];
+  while (own.has(from - 1)) from--;
+  while (own.has(to)) to++;
+  const start = first.pos - childStart(parent.content, first.index);
+  const [begin, end] = [from, to].map((index) => start + childStart(parent.content, index));
+  return BlockSelection.create(doc, begin!, end!, held.backward);
 }
 
 // A caret where they were, when none of them is left.

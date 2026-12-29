@@ -87,6 +87,33 @@ function cellsIn(grid: Grid, rect: Rect): number[] {
   return cells;
 }
 
+// The cell to select to from `anchor`, for the most cells with none but `own` among them. All are the positions of
+// cells in one table.
+export function headOfOwn(doc: PMNode, anchor: number, own: ReadonlySet<number>): number {
+  const start = doc.resolve(anchor).start(-1);
+  const { width, height, map } = gridOf(doc.resolve(anchor).node(-1));
+  const { left, top, right, bottom } = rectOf({ width, height, map }, anchor - start);
+  let best = { count: 0, cell: anchor };
+  for (const down of [1, -1])
+    for (const across of [1, -1]) {
+      let columns = width;
+      for (let row = down > 0 ? top : bottom - 1; row >= 0 && row < height; row += down) {
+        const first = across > 0 ? left : right - 1;
+        const cellAt = (index: number) => {
+          const column = first + index * across;
+          return column < 0 || column >= width ? -1 : start + map[row * width + column]!;
+        };
+        let reach = 0;
+        while (reach < columns && own.has(cellAt(reach))) reach++;
+        columns = reach;
+        if (!columns) break;
+        const count = columns * (Math.abs(row - (down > 0 ? top : bottom - 1)) + 1);
+        if (count > best.count) best = { count, cell: cellAt(columns - 1) };
+      }
+    }
+  return best.cell;
+}
+
 // The cell `$pos` is in, resolved before it.
 export function cellAround($pos: ResolvedPos): ResolvedPos | null {
   for (let depth = $pos.depth; depth > 0; depth--) {
