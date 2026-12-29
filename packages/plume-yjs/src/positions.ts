@@ -109,8 +109,10 @@ export function restoreSelection(
   let anchor = inPage(rel.anchor);
   let head = inPage(rel.head);
   if (oldDoc) {
-    anchor = recover(tr.doc, oldDoc, rel.absAnchor, anchor);
-    head = recover(tr.doc, oldDoc, rel.absHead, head);
+    if (!isThere(binding, tr.doc, rel.anchor, anchor))
+      anchor = recover(tr.doc, oldDoc, rel.absAnchor, anchor);
+    if (!isThere(binding, tr.doc, rel.head, head))
+      head = recover(tr.doc, oldDoc, rel.absHead, head);
   }
   anchor ??= head;
   head ??= anchor;
@@ -119,7 +121,22 @@ export function restoreSelection(
   }
 }
 
-// y-tiptap's recoverSelectionEndpoint (not exported there).
+// Whether what the position is beside is still in the page, in a line: then it is right as it is. y-tiptap also looks
+// for a line that says what the caret's did, and takes one further down for a line someone typed in.
+function isThere(
+  { doc }: Positions,
+  page: PMNode,
+  { item, type }: Y.RelativePosition,
+  at: number | null,
+): boolean {
+  if (at === null || !page.resolve(at).parent.isTextblock) return false;
+  const id = item ?? type;
+  if (!id || Y.getState(doc.store, id.client) <= id.clock) return false;
+  const beside = Y.getItem(doc.store, id);
+  return beside instanceof Y.Item && !beside.deleted;
+}
+
+// y-tiptap's recoverSelectionEndpoint (not exported there), for one that is not.
 function recover(
   newDoc: PMNode,
   oldDoc: PMNode,

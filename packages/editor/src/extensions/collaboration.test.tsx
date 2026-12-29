@@ -331,3 +331,92 @@ it("shows all the letters that arrived, in whatever order they came", () => {
   expect(lines(server)[0]).toHaveLength(7);
   expect(editor.state.doc.firstChild!.textContent).toBe(lines(server)[0]!);
 });
+
+// One line holds two texts, theirs and mine, and a change of mine to the page crosses what they type next.
+it.each([
+  ["Return in a line below", 2, 1, "split"],
+  ["Return in the line above", 0, 2, "split"],
+  ["Return at the end of the line", 1, -1, "split"],
+  ["Return at its start", 1, 0, "split"],
+  ["Return in a list below", 4, 1, "split"],
+  ["a line below deleted", 2, 0, "delete"],
+  ["a line below made a list", 2, 0, "list"],
+  ["a line below made bold", 2, 0, "bold"],
+] as const)(
+  "%s: what the other types in a line of two texts is kept",
+  (_what, line, offset, act) => {
+    for (const clients of [
+      [1, 2],
+      [2, 1],
+    ]) {
+      const start = sharedPage("above", "", "one", "two", "three");
+      const docs = clients.map((client) => {
+        const doc = new Y.Doc();
+        Y.applyUpdate(doc, Y.encodeStateAsUpdate(start));
+        doc.clientID = client;
+        return doc;
+      }) as [Y.Doc, Y.Doc];
+      const [me, them] = docs.map(open) as [Editor, Editor];
+      const settle = () => {
+        const all = docs.map((doc) => Y.encodeStateAsUpdate(doc));
+        Y.applyUpdate(docs[0], all[1]!, "other");
+        Y.applyUpdate(docs[1], all[0]!, "other");
+      };
+      const caret = (editor: Editor, index: number, at: number) => {
+        let pos = 1;
+        for (let before = 0; before < index; before++)
+          pos += editor.state.doc.child(before).nodeSize;
+        const { size } = editor.state.doc.child(index).content;
+        editor.commands.setTextSelection(pos + (at < 0 ? size : at));
+      };
+      if (_what.includes("in a list")) {
+        caret(me, 4, 0);
+        me.commands.toggleBulletList();
+        settle();
+      }
+      for (const [editor, typed] of [
+        [me, "mine"],
+        [them, "theirs"],
+      ] as const) {
+        caret(editor, 1, 0);
+        editor.view.dispatch(editor.state.tr.insertText(typed));
+      }
+      settle();
+      caret(me, line, offset);
+      if (_what.includes("in a list")) me.commands.setTextSelection(me.state.doc.content.size - 4);
+      if (act === "split") me.commands.keyboardShortcut("Enter");
+      if (act === "delete") {
+        const { $from } = me.state.selection;
+        me.view.dispatch(me.state.tr.delete($from.before(), $from.after()));
+      }
+      if (act === "list") me.commands.toggleBulletList();
+      if (act === "bold") me.chain().selectParentNode().toggleBold().run();
+      them.view.dispatch(them.state.tr.insertText(" more"));
+      settle();
+      expect(me.state.doc.textContent).toContain("theirs more");
+      expect(me.state.doc.textContent).toContain("mine");
+      expect(them.state.doc.toJSON()).toEqual(me.state.doc.toJSON());
+      // And the page is what a new copy makes of it.
+      const again = new Y.Doc();
+      Y.applyUpdate(again, Y.encodeStateAsUpdate(docs[0]));
+      expect(open(again).state.doc.toJSON()).toEqual(me.state.doc.toJSON());
+    }
+  },
+);
+
+it("keeps the caret in its line when someone types in it and another line says the same", () => {
+  for (const [said, at] of [
+    ["same", 2],
+    ["same", 0],
+    ["same", 4],
+    ["", 0],
+  ] as const) {
+    const { server, editor } = opened(said, "x", said, "y");
+    editor.commands.setTextSelection(1 + at);
+    const line = fragment(server).get(0) as Y.XmlElement;
+    if (said) (line.get(0) as Y.XmlText).insert(said.length, "!");
+    else line.insert(0, [new Y.XmlText("!")]);
+    expect(editor.state.doc.firstChild!.textContent).toBe(`${said}!`);
+    expect(editor.state.selection.head).toBe(1 + at);
+  }
+});

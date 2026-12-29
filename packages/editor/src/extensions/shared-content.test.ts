@@ -258,6 +258,36 @@ describe("a container two edits emptied", () => {
     },
   );
 
+  it.each(EMPTIED)(
+    "%s: has its line once an update that was missing elsewhere has come",
+    (_name, make) => {
+      const { theirs, mine, editor } = shared(line("before"), line("after"));
+      // Someone types two letters, someone else empties a container, and the first letter comes last.
+      const [typist, other] = [new Y.Doc(), new Y.Doc()];
+      for (const doc of [typist, other]) Y.applyUpdate(doc, Y.encodeStateAsUpdate(theirs));
+      const letters: Uint8Array[] = [];
+      typist.on("update", (update: Uint8Array) => letters.push(update));
+      const first = (fragment(typist).get(0) as Y.XmlElement).get(0) as Y.XmlText;
+      first.insert(0, "x");
+      first.insert(0, "y");
+      fragment(other).insert(1, [make()]);
+      Y.applyUpdate(mine, letters[1]!, "theirs");
+      expect(mine.store.pendingStructs).not.toBeNull();
+      Y.applyUpdate(mine, Y.encodeStateAsUpdate(other), "theirs");
+      Y.applyUpdate(mine, letters[0]!, "theirs");
+      expect(mine.store.pendingStructs).toBeNull();
+      const page = new Y.Doc();
+      Y.applyUpdate(page, Y.encodeStateAsUpdate(mine));
+      const fresh = new Editor({
+        element: globalThis.document.createElement("div"),
+        extensions: createLydieExtensions({ collaboration: { document: page } }),
+      });
+      cleanups.push(() => fresh.destroy());
+      expect(editor.isEditable).toBe(true);
+      expect(editor.state.doc.toJSON()).toEqual(fresh.state.doc.toJSON());
+    },
+  );
+
   it("two people who each delete one of a quote's two lines: nobody's page locks", () => {
     const { theirs, editor, told } = shared(
       element("blockquote", {}, line("one"), line("two")),

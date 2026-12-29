@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test";
 
+import { TextSelection } from "prosemirror-state";
+
 import { open } from "../test/open";
 import { characterEnd, characterStart, isInsideCharacter } from "./grapheme";
 
@@ -70,4 +72,15 @@ test("a caret or a selection a view gives inside an emoji is behind it, and a fi
   session.find({ query: "👧" });
   const found = view.blocks[0]!.decorations!.map(({ from }) => from);
   expect(found).toEqual([1, 13]);
+});
+
+// As the binding does after an undo whose text was there already: the page stays, and the caret is put back.
+test("a caret put inside an emoji from elsewhere is behind it, also when the page did not change", () => {
+  const family = "👩‍👧";
+  for (let within = 1; within < family.length; within++) {
+    const { session } = open(`a${family}b\n`);
+    const { state } = session;
+    session.transact(state.tr.setSelection(TextSelection.create(state.doc, 2 + within)));
+    expect(session.state.selection.head).toBe(2 + family.length);
+  }
 });

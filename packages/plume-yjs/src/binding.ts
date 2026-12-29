@@ -2,9 +2,9 @@ import {
   childStart,
   emptyLineOf,
   INPUT_RULE,
-  lineChange,
   selectingCharacters,
   Session,
+  textChange,
 } from "@lydie/plume";
 import type { CommandFactory, DecorationSpec, SessionConfig, UndoState } from "@lydie/plume";
 import { Fragment, Node as PMNode, Slice } from "prosemirror-model";
@@ -136,9 +136,11 @@ export class YBinding {
   readonly reportInvalidContent: ((error: Error) => void) | undefined;
   // Two people who begin to type in one empty line leave two texts in it. y-tiptap has the one who wrote the
   // second join them: their caret, and what the others write in it at that moment, are in a text that is gone
-  // then, or in the line twice. They stay apart here (`writeLine`).
+  // then, or in the line twice. They stay apart here (`writeSeam`).
   readonly deferTextMerge = () => {};
-  readonly fillEmpty: ((type: NodeType) => readonly PMNode[]) | undefined;
+  readonly fillEmpty: ((type: NodeType, element: Y.XmlElement) => readonly PMNode[]) | undefined;
+  // Empty containers shown without a line while updates were missing (`fillerOf`).
+  private bare = new Set<Y.XmlElement>();
   private readonly onFit: ((fit: Fit) => void) | undefined;
   private fits = true;
   // Top-level elements found to hold nothing unsupported since they last changed.
@@ -156,7 +158,12 @@ export class YBinding {
     this.focused = options.focused !== false;
     this.onFit = options.onFit;
     this.reportInvalidContent = options.onFit ? () => this.unfit() : undefined;
-    this.fillEmpty = options.onFit ? (type) => fillerOf(this.doc, type) : undefined;
+    this.fillEmpty = options.onFit
+      ? (type, element) => {
+          if (updatesMissing(this.doc)) this.bare.add(element);
+          return fillerOf(this.doc, type);
+        }
+      : undefined;
     const protectedNodes = options.protectedNodes ?? new Set(["paragraph"]);
     this.undoManager = new Y.UndoManager(fragment, {
       trackedOrigins: new Set([this]),
@@ -398,11 +405,26 @@ export class YBinding {
   // After a change, for a page that did not fit. Once it does the session shows all of it.
   private settle() {
     const session = this.session;
-    if (this.fits || !session) return;
-    this.judge(session.state.schema);
+    if (!session) return;
+    const isWaiting = this.bare.size > 0 && !updatesMissing(this.doc);
+    if (this.fits && !isWaiting) return;
+    if (isWaiting) this.readAgain();
+    if (!this.fits) this.judge(session.state.schema);
     if (!this.fits) return;
     const tr = replaceChangedChildren(session.state.tr, this.content(session.state.schema));
     this.show(session, tr);
+  }
+
+  // The update that came may have been about another part of the page, and only what changed is read.
+  private readAgain() {
+    for (const element of this.bare) {
+      let type: unknown = element;
+      while (type instanceof Y.XmlElement) {
+        deleteMapping(this.mapping, type);
+        type = type.parent;
+      }
+    }
+    this.bare.clear();
   }
 
   private rerender(session: Session) {
@@ -472,13 +494,12 @@ export class YBinding {
       const only = this.exhaustive ? null : this.onlyChanged(tr.before, state.doc);
       this.doc.transact((ytr) => {
         ytr.meta.set("addToHistory", addToHistory);
-        const line = this.writeLine(tr.before, state.doc);
-        if (!line && preservePrependedTextblock(this.type, state.doc, [tr], this)) return;
+        if (preservePrependedTextblock(this.type, state.doc, [tr], this)) return;
         if (only) {
           // What updateYFragment ends in when one child changed in place, without its passes
           // over every child.
           this.mapping.set(this.type, state.doc);
-          if (line !== only.type) updateYFragment(this.doc, only.type, only.node, this);
+          updateYFragment(this.doc, only.type, only.node, this);
         } else {
           updateYFragment(this.doc, this.type, state.doc, this);
         }
@@ -488,18 +509,18 @@ export class YBinding {
     }
   }
 
-  // Text changed in a line that has two texts side by side, each letter in the text it is in: updateYFragment
-  // makes one of them, which takes away what someone else is writing in the other. Text on the seam belongs to
-  // the one before it. The line's element, or null when there is nothing of the kind.
-  private writeLine(before: PMNode, after: PMNode): Y.XmlElement | null {
-    const change = lineChange(before, after);
-    const type = change && this.mapping.types.get(change.before);
-    if (!(type instanceof Y.XmlElement) || this.mapping.get(type) !== change!.before) return null;
-    const children = type.toArray();
+  // A line that has two texts side by side, each letter in the text it is in: updateYFragment makes one of
+  // them, also of a line that did not change, which takes away what someone else is writing in the other. Text
+  // on the seam belongs to the one before it. False for any other line, and where more than text changed.
+  readonly writeSeam = (line: Y.XmlElement, before: PMNode | undefined, after: PMNode): boolean => {
+    const children = line.toArray();
     const isSeam = (child: unknown, index: number) =>
       child instanceof Y.XmlText && children[index + 1] instanceof Y.XmlText;
-    if (!children.some(isSeam)) return null;
-    const { from, to, text } = change!;
+    if (!before || !children.some(isSeam)) return false;
+    if (before === after || before.content.eq(after.content)) return true;
+    const change = textChange(before, after);
+    if (!change) return false;
+    const { from, to, text } = change;
     const runs: { type: Y.XmlText; from: number; to: number }[] = [];
     let end = 0;
     for (const child of children) {
@@ -512,7 +533,7 @@ export class YBinding {
       }
     }
     const into = runs.find((run) => run.from <= from && from <= run.to);
-    if (end !== change!.before.content.size || !into) return null;
+    if (end !== before.content.size || !into) return false;
     for (const run of runs) {
       const [start, stop] = [Math.max(from, run.from), Math.min(to, run.to)];
       if (stop > start) run.type.delete(start - run.from, stop - start);
@@ -523,15 +544,8 @@ export class YBinding {
       at += node.nodeSize;
     }
     for (const run of runs) this.mapping.delete(run.type);
-    // What the line is in too: a container that has its old node would show the old line again.
-    let holder: unknown = type;
-    for (const node of [...change!.path].reverse()) {
-      if (!(holder instanceof Y.XmlElement)) break;
-      this.mapping.set(holder, node);
-      holder = holder.parent;
-    }
-    return type;
-  }
+    return true;
+  };
 
   // The one top-level child a change replaced with a node of its own type, and its Yjs element.
   private onlyChanged(before: PMNode, after: PMNode): { type: Y.XmlElement; node: PMNode } | null {

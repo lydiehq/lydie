@@ -25,7 +25,7 @@ export { REQUEST, request } from "./requests";
 export type { TurnIntoType } from "./commands/turn-into";
 export { copiesOf, copyOf } from "./copy-of";
 export { emptyLineOf } from "./empty-line";
-export { betweenCharacters, lineChange, selectingCharacters } from "./line-change";
+export { betweenCharacters, lineChange, textChange, selectingCharacters } from "./line-change";
 export type { LineChange } from "./line-change";
 export { BlockSelection, blocksBetween, selectsBlocks } from "./block-selection";
 export type { SelectedBlocks } from "./commands/keys";

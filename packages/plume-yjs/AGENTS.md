@@ -45,7 +45,7 @@ in tests only. Nothing of Lydie's, tests included.
   else they cannot place, for everyone as soon as they show it; the phone then follows.
 - **What the writer holds is what a reader builds.** Yjs stores no null, so a null in an attribute with another default
   becomes that default (Plume's `nullsAsDefaults`). A property test over the schema holds every value to it.
-- **Two texts side by side in a line stay two** (`writeLine`). Two people who begin to type in one empty line leave one each. y-prosemirror has the
+- **Two texts side by side in a line stay two** (`writeSeam`), whatever else changes on the page. Two people who begin to type in one empty line leave one each. y-prosemirror has the
   second one's writer join them and joins them itself with the next letter: their caret is in a text that is gone, and what is typed meanwhile is
   lost or there twice. A letter goes into the text it is in, on the seam into the one before. The containers' nodes in the mapping are set with it.
 - **Where a caret goes when someone else writes at it: it stays, and their text comes after it.** Before it, it moves along; so it is too in an empty

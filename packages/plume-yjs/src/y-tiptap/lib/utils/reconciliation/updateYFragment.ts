@@ -34,7 +34,11 @@ export const updateYFragment = (
   meta.mapping.set(yDomFragment, pNode);
 
   if (yDomFragment instanceof Y.XmlElement) {
-    updateYElementAttributes(yDomFragment, pNode, Array.isArray(mapped) ? undefined : mapped);
+    const before = Array.isArray(mapped) ? undefined : mapped;
+    updateYElementAttributes(yDomFragment, pNode, before);
+    if (meta.writeSeam?.(yDomFragment, before, pNode)) {
+      return;
+    }
   }
 
   const pChildren = normalizePNodeContent(pNode);

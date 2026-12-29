@@ -196,7 +196,11 @@ export const preservePrependedTextblock = (
   const plan = planInsertions(root, before, after, meta);
   if (
     !plan?.original ||
-    !equalYTypePNode(plan.original, before.parent, undefined, { allowMissingDefaults: true })
+    !(
+      equalYTypePNode(plan.original, before.parent, undefined, { allowMissingDefaults: true }) ||
+      // `planInsertions` found its node to be the one it has.
+      meta.writeSeam?.(plan.original, before.parent, before.parent)
+    )
   ) {
     return false;
   }

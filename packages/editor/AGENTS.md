@@ -336,7 +336,7 @@ query)` (replaces the default `/` filter). Renderers get `SuggestionMenuProps`
   conversion calls `mergeNextYText`, which joins two texts side by side in a line; with an element embedded in the second it fails halfway, after the
   first has changed, which starts it again, for ever (the tab hangs).
 - **Two texts in one line stay two.** Two people who begin to type in the same empty line leave one each. y-tiptap joins them, and everyone's
-  letters end up in the wrong place, or there twice. The guard turns the joining off and writes each letter into the text it is in (`writeLine`, as the
+  letters end up in the wrong place, or there twice. The guard turns the joining off and writes each letter into the text it is in (`writeLine`, also when the change is elsewhere on the page, as the
   phone's). A caret in an empty line stays before what someone else writes in it, as one in a text does.
 - No node may be in the page twice as one object: y-tiptap takes one for the other, and what someone else types there at the same time is lost.
   A command that repeats content inserts Plume's `copyOf` it, and so does what is dragged or pasted (`extensions/separate-copies.ts`, for a drag

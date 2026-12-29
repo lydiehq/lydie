@@ -814,6 +814,104 @@ export function hostSuite({ schema, grid, parse, docs, edited }: Setup) {
       },
     );
 
+    // One line holds two texts, theirs and mine, and a change of mine to the page crosses what they type next.
+    test.each([
+      ["Return in a line below", 2, 3, (engine: Embedder) => engine.view.send({ type: "split" })],
+      ["Return in the line above", 0, 5, (engine: Embedder) => engine.view.send({ type: "split" })],
+      [
+        "Return at the end of the line",
+        1,
+        -1,
+        (engine: Embedder) => engine.view.send({ type: "split" }),
+      ],
+      ["Return at its start", 1, 0, (engine: Embedder) => engine.view.send({ type: "split" })],
+      [
+        "a line below deleted",
+        2,
+        0,
+        (engine: Embedder) => {
+          const at = (index: number, offset: number) => ({
+            block: engine.view.blocks[index]!.key,
+            offset,
+          });
+          engine.view.send({ type: "select", anchor: at(2, 0), head: at(3, 0) });
+          engine.view.send({ type: "delete", direction: "backward", unit: "character" });
+        },
+      ],
+      ["a list made of a line below", 2, 0, (engine: Embedder) => engine.view.type("- ")],
+    ] as const)("%s: what the other types in it meanwhile is kept", (_what, line, offset, act) => {
+      for (let time = 0; time < 6; time++) {
+        const app = markdown("above\n\nx\n\none\n\ntwo\n");
+        const empty = app.getXmlFragment("default").get(1) as Y.XmlElement;
+        empty.delete(0, empty.length);
+        const [a, b] = ["mine", "theirs"].map((typed) => {
+          const doc = new Y.Doc();
+          Y.applyUpdate(doc, Y.encodeStateAsUpdate(app));
+          const engine = open(doc, { focused: true });
+          const at = { block: engine.view.blocks[1]!.key, offset: 0 };
+          engine.view.send({ type: "select", anchor: at, head: at });
+          engine.view.type(typed);
+          return engine;
+        }) as [Embedder, Embedder];
+        settle(a, b);
+        const block = a.view.blocks[line]!;
+        const at = { block: block.key, offset: offset < 0 ? block.text.length : offset };
+        a.view.send({ type: "select", anchor: at, head: at });
+        act(a);
+        b.view.type(" more");
+        settle(a, b);
+        expect(texts(a).join("|")).toContain("theirs more");
+        expect(texts(a).join("|")).toContain("mine");
+        expect(texts(b)).toEqual(texts(a));
+      }
+    });
+
+    test("a caret stays in its line when someone types in it and another line says the same", () => {
+      for (const [said, at, then] of [
+        ["same", 2, "same!"],
+        ["same", 0, "same!"],
+        ["same", 4, "same!"],
+        ["", 0, "!"],
+      ] as const) {
+        const app = markdown("a\n\nx\n\na\n\ny\n");
+        const page = app.getXmlFragment("default");
+        for (const index of [0, 2]) {
+          const line = page.get(index) as Y.XmlElement;
+          line.delete(0, line.length);
+          if (said) line.insert(0, [new Y.XmlText(said)]);
+        }
+        const engine = open(app, { focused: true });
+        const { key } = engine.view.blocks[0]!;
+        const caret = { block: key, offset: at };
+        engine.view.send({ type: "select", anchor: caret, head: caret });
+        const line = page.get(0) as Y.XmlElement;
+        if (said) (line.get(0) as Y.XmlText).insert(said.length, "!");
+        else line.insert(0, [new Y.XmlText("!")]);
+        expect(texts(engine)[0]).toBe(then);
+        expect(engine.view.selection!.head).toEqual(caret);
+      }
+    });
+
+    // A Yjs element keeps the name it was made with, so another kind of block, or one in a list, is a new element
+    // with a copy of the text, and what crosses the change goes into the old one.
+    test.failing.each([["# "], ["- "], ["> "]])(
+      "%j typed at the start of a line: what someone else types in it at that moment is kept",
+      (sign) => {
+        const app = markdown("line\n\nend\n");
+        const [a, b] = [0, 1].map(() => {
+          const doc = new Y.Doc();
+          Y.applyUpdate(doc, Y.encodeStateAsUpdate(app));
+          return open(doc, { focused: true });
+        }) as [Embedder, Embedder];
+        caretIn(a, "line", 0);
+        caretIn(b, "line", 4);
+        a.view.type(sign);
+        b.view.type(" more");
+        settle(a, b);
+        expect(texts(a)[0]).toBe("line more");
+      },
+    );
+
     test("letters that all arrived are all shown, in whatever order they came", () => {
       const app = markdown("-x\n\nend\n");
       const updates = stuckUpdates(app);
@@ -1296,6 +1394,32 @@ export function hostSuite({ schema, grid, parse, docs, edited }: Setup) {
         engine.view.send({ type: "command", name: "undo" });
         expect(engine.last.editable).toBe(true);
         expect(engine.differences()).toBeNull();
+      });
+
+      test("shows its line once an update that was missing elsewhere has come", () => {
+        for (const source of ["> quote\n", "- quote\n", "> - quote\n", "- one\n  - two\n"]) {
+          const app = markdown(`before\n\n${source}\nend\n`);
+          const mine = copy(app);
+          const engine = open(mine);
+          const updates: Uint8Array[] = [];
+          app.on("update", (update: Uint8Array) => updates.push(update));
+          const first = (app.getXmlFragment("default").get(0) as Y.XmlElement).get(0) as Y.XmlText;
+          first.insert(6, "!");
+          first.insert(7, "?");
+          const holder = app.getXmlFragment("default").get(1) as Y.XmlElement;
+          const item = holder.get(0) as Y.XmlElement;
+          const inner = { "> -": item, "- o": item.get(1) as Y.XmlElement }[source.slice(0, 3)];
+          (inner ?? holder).delete(0, 1);
+          // The first letter comes last.
+          const [letter, ...rest] = updates;
+          for (const update of rest)
+            engine.receive(engine.host.applyUpdate(engine.id, encodeBase64(update)));
+          expect(engine.last.gap).toBe(true);
+          engine.receive(engine.host.applyUpdate(engine.id, encodeBase64(letter!)));
+          expect(engine.last.gap).toBe(false);
+          expect(engine.last.editable).toBe(true);
+          expect(texts(engine)).toEqual(texts(open(copy(app))));
+        }
       });
 
       test("keeps the words of two people who type in it at once", () => {

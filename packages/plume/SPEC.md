@@ -681,7 +681,30 @@ was opened to be read. New codes may come: treat one you do not know as `does-no
 
 For engines that follow this one: what changed, newest first, with the recordings (in `conformance/` here and in
 `packages/plume-lydie`) that show it. New ones are marked `+`. The Rust engine has everything up to the
-entry "input methods, corrections and other people's changes" (0808fc83); whoever ports a later one says so here.
+entry "copies that stay the same" (09a832a8); whoever ports a later one says so here.
+
+**2026-12-29, shared pages: a line of two texts, a caret's own line, an emptied list**
+
+No recording changed. All three are in `packages/plume-yjs`, with tests in its `test/host-suite.ts`. To port:
+
+- **A line of two texts is left alone, and written text by text, whatever else changes on the page** (`writeSeam` in `src/binding.ts`, which
+  replaces `writeLine`; `textChange` in `packages/plume/src/line-change.ts`). A change in the number of blocks went through `updateYFragment` for the
+  whole page, which compared the line with its node, found two texts where the node has one, and joined them: what someone else typed in the second
+  meanwhile was lost. `updateYFragment` now asks `writeSeam` first for each element it is to write, and `preservePrependedTextblock` takes such a line for equal
+  to its node. Tests: "what the other types in it meanwhile is kept" (Return below, above, at the end and at the start of the line; a line deleted; a list made).
+- **A caret whose line is still there stays in it** (`isThere` in `src/positions.ts`). y-prosemirror also looks for a line that says what the caret's line did,
+  and went to one further down when someone typed in the caret's. That search is now only for a caret beside what is gone. Test: "a caret stays in its line when
+  someone types in it and another line says the same".
+- **An emptied container shown while updates were missing is read again once none is** (`bare` and `readAgain` in `src/binding.ts`): it was shown without a line
+  and stayed so until the page was opened again. Test: "shows its line once an update that was missing elsewhere has come"; the room
+  `emptied-while-updates-were-missing.json`.
+
+- **No caret inside a character, also when only the selection was set** (`selectingCharacters` in `packages/plume/src/line-change.ts`): it passed over a transaction that
+  did not change the page, and the binding puts carets back with such ones after an undo or someone else's update. What was typed then cut an emoji in two. Test: "a caret
+  put inside an emoji from elsewhere is behind it, also when the page did not change" in `src/grapheme.test.ts`; the rooms `caret-put-back-in-an-emoji.json` and `-2.json`.
+
+Not solved, in either engine: a line made another kind of block, or put in a list or a quote, is a new Yjs element with a copy of the text (an element keeps the name and
+the place it was made with), so what someone else types in it at that moment is lost. `test.failing` "typed at the start of a line" in `host-suite.ts`.
 
 **2026-12-30, input methods, corrections and other people's changes**
 

@@ -13,6 +13,8 @@ Changes from upstream:
   (`types/PositionBinding.ts`) instead of the view-bound `ProsemirrorBinding`.
 - `BindingMetadata.fillEmpty`, which `createNodeFromYElement` shows an element without children with, and
   `absolutePositionToRelativePosition` takes any position in such an element for the element's own, at its start (`assoc` -1; upstream's is its end).
+- `updateYFragment` and `preservePrependedTextblock` ask `BindingMetadata.writeSeam` about a line of two texts,
+  which upstream joins; `fillEmpty` also gets the element.
 - `mergeNextYText` is never reached: `deferTextMerge` is always set (`binding.ts`).
 - Files that do not type-check under `noUncheckedIndexedAccess` start with `// @ts-nocheck`.
 - Formatted with `bun fmt`.

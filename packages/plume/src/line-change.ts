@@ -19,24 +19,36 @@ export type LineChange = {
 export function lineChange(before: PMNode, after: PMNode): LineChange | null {
   const start = before.content.findDiffStart(after.content);
   if (start === null) return null;
+  const [$old, $new] = [before.resolve(start), after.resolve(start)];
+  const [line, made] = [$old.parent, $new.parent];
+  if (!line.isTextblock || !line.sameMarkup(made) || $old.depth !== $new.depth) return null;
+  const { a, b } = before.content.findDiffEnd(after.content)!;
+  const overlap = Math.max(0, start - Math.min(a, b));
+  if (a + overlap > $old.end() || b + overlap > $new.end()) return null;
+  const change = textChange(line, made);
+  if (!change) return null;
+  const path = Array.from({ length: $new.depth }, (_, depth) => $new.node(depth + 1));
+  return { before: line, after: made, ...change, path };
+}
+
+// The range of a line's content that went and what came for it; null when that is more than text, or nothing.
+export function textChange(
+  before: PMNode,
+  after: PMNode,
+): Pick<LineChange, "from" | "to" | "text"> | null {
+  const from = before.content.findDiffStart(after.content);
+  if (from === null || !before.isTextblock || !after.isTextblock) return null;
   let { a, b } = before.content.findDiffEnd(after.content)!;
-  const overlap = start - Math.min(a, b);
+  const overlap = from - Math.min(a, b);
   if (overlap > 0) {
     a += overlap;
     b += overlap;
   }
-  const [$old, $new] = [before.resolve(start), after.resolve(start)];
-  const [line, made] = [$old.parent, $new.parent];
-  if (!line.isTextblock || !line.sameMarkup(made) || $old.depth !== $new.depth) return null;
-  if (a > $old.end() || b > $new.end()) return null;
-  const from = start - $old.start();
   const [gone, text] = [
-    line.slice(from, a - $old.start()).content.content,
-    made.slice(from, b - $new.start()).content.content,
+    before.slice(from, a).content.content,
+    after.slice(from, b).content.content,
   ];
-  if (![...gone, ...text].every((node) => node.isText)) return null;
-  const path = Array.from({ length: $new.depth }, (_, depth) => $new.node(depth + 1));
-  return { before: line, after: made, from, to: a - $old.start(), text, path };
+  return [...gone, ...text].every((node) => node.isText) ? { from, to: a, text } : null;
 }
 
 // The place, or the end of the character it is in: what someone else put in beside a caret, or took away, may
@@ -68,7 +80,8 @@ export function lineUnits(line: PMNode): string {
 // The transaction with its caret, or both ends of its selection, between characters.
 export function selectingCharacters(tr: Transaction): Transaction {
   const { selection } = tr;
-  if (!tr.docChanged || !(selection instanceof TextSelection)) return tr;
+  if (!tr.docChanged && !tr.selectionSet) return tr;
+  if (!(selection instanceof TextSelection)) return tr;
   const [anchor, head] = [betweenCharacters(selection.$anchor), betweenCharacters(selection.$head)];
   if (anchor === selection.anchor && head === selection.head) return tr;
   return tr.setSelection(TextSelection.create(tr.doc, anchor, head));

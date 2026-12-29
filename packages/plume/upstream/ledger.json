@@ -229,6 +229,12 @@
       "version": "3.3.3",
       "difference": "nothing is different",
       "reason": "may move with the others"
+    },
+    {
+      "library": "prosemirror-view",
+      "version": "1.46.0",
+      "difference": "plume-lydie: test \"lydie: a callout folded around the caret: nothing it hides is typed in or deleted\"",
+      "reason": "in the simulated page only: Chromium and WebKit replay the recording the same on both versions"
     }
   ],
   "toFix": [
@@ -243,12 +249,6 @@
       "version": "1.7.3",
       "difference": "plume-rs: plume-cases: intent answers otherwise",
       "reason": "carry \"Make textblockAt not enter isolating nodes\" over to plume-commands when the pin moves, and see that it is all of it"
-    },
-    {
-      "library": "prosemirror-view",
-      "version": "1.46.0",
-      "difference": "plume-lydie: test \"lydie: a callout folded around the caret: nothing it hides is typed in or deleted\"",
-      "reason": "the text across a folded callout is selected, not its block; seen in a simulated page only, being repeated in browsers"
     }
   ]
 }
