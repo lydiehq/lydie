@@ -83,6 +83,16 @@ function isKept(cell: string, value: unknown, after: ReadonlyMap<string, unknown
   return [...after].some(([name, v]) => name.startsWith(`${id} value `) && sameJson(v, value));
 }
 
+// A number typed over one that a new ID property gave out goes with the property: the two cannot be told apart.
+function isNumbered(cell: string, value: unknown, world: Required<State>): boolean {
+  const [, kind, ...key] = cell.split(" ");
+  return (
+    kind === "value" &&
+    Number.isInteger(value) &&
+    world.properties.some((p) => p.type === "uniqueId" && p.key === key.join(" "))
+  );
+}
+
 const undoable = (action: Action) =>
   (action.do === "execute" ? [action] : action.do === "transaction" ? action.operations : []).every(
     (call) => (operations[call.operation as OperationId] as AnyOperation).undo === "inverse",
@@ -106,7 +116,7 @@ export async function runInterleaved(
     mine.get(cell)?.has(JSON.stringify(plain(value))) === true;
   const wrote = (cell: string, value: unknown) =>
     void mine.set(cell, (mine.get(cell) ?? new Set()).add(JSON.stringify(plain(value))));
-  // Rows the other one was the last to write to.
+  // Rows the other one has written to. Trashing one, or bringing it back, is to have seen that.
   const touched = new Set<string>();
   let alone = true;
   for (let step = 0; ; step++) {
@@ -129,6 +139,7 @@ export async function runInterleaved(
         (cell) =>
           theirs.has(cell) &&
           !isKept(cell, now.get(cell), after) &&
+          !isNumbered(cell, now.get(cell), world) &&
           // A page whose parent is in the trash comes back at the top level.
           !(rows.back.has(cell.split(" ")[0]!) && /(parentId|sortKey)$/.test(cell)),
       );
@@ -154,7 +165,10 @@ export async function runInterleaved(
     }
     // The workspace's own things made anew (a purge) are nobody's to undo.
     if (rows.changed.length + changed.length > 0 && (other || !undoable(action))) alone = false;
-    for (const row of rows.changed) other ? touched.add(row) : touched.delete(row);
+    if (other) for (const row of rows.changed) touched.add(row);
+    else if (!undoing)
+      for (const row of rows.changed)
+        if (rows.trashed.includes(row) || rows.back.has(row.split(" ")[1]!)) touched.delete(row);
     // A key the other one renamed takes my value along, and it stays mine.
     const moved = new Map(
       changed.flatMap((cell) =>

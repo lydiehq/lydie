@@ -45,6 +45,51 @@ test("a page someone else wrote in stays, also when an earlier step of the undo 
   expect(ports.state.docs.get(id)).toMatchObject({ title: "Second", deletedAt: null });
 });
 
+test("what someone else wrote on my page stays, also when I have written there since", async () => {
+  type Write = (id: string, runtime: ReturnType<typeof workspace>["runtime"]) => Promise<unknown>;
+  const since: Record<string, Write> = {
+    "moved it": async (id, { ops }) => {
+      const around = await ops.doc.create({ workspaceId: "ws1", title: "Around" });
+      return ops.doc.move({ id, parentId: around.id });
+    },
+    "typed in it": (id, { execute }) =>
+      execute("doc.updateBody", { id, markdown: "Mine" }, { history: false }),
+  };
+  for (const [what, write] of Object.entries(since)) {
+    const { ports, runtime } = workspace();
+    const { id } = await runtime.ops.doc.create({ workspaceId: "ws1", title: "Mine" });
+    await runtime.as(ben, "*", later).doc.setProperties({ id, set: { Status: "Ben's" } });
+    await write(id, runtime);
+    while (runtime.history.state().undoLabel !== "Create a document") await runtime.history.undo();
+    // The page around it was made since, and goes first.
+    if (what === "moved it") await runtime.history.undo();
+    const said = await failure(runtime.history.undo());
+    expect({ what, said }).toEqual({
+      what,
+      said: 'Cannot undo "Create a document": it was changed again since',
+    });
+    expect(ports.state.docs.get(id)).toMatchObject({
+      deletedAt: null,
+      properties: { Status: "Ben's" },
+    });
+  }
+});
+
+test("a page someone else wrote on can still be trashed, brought back and trashed again", async () => {
+  const { ports, runtime } = workspace();
+  const { id } = await runtime
+    .as(ben, "*", later)
+    .doc.create({ workspaceId: "ws1", title: "Ben's" });
+  await runtime.ops.doc.rename({ id, title: "Mine" });
+  await runtime.ops.doc.delete({ id });
+  for (const isTrashed of [false, true, false]) {
+    await runtime.history[isTrashed ? "redo" : "undo"]();
+    expect(ports.state.docs.get(id)!.deletedAt !== null).toBe(isTrashed);
+  }
+  await runtime.history.undo();
+  expect(ports.state.docs.get(id)?.title).toBe("Ben's");
+});
+
 test("a server refuses an undo made without knowing of a newer title, and takes it from an older app", async () => {
   const client = workspace();
   const server = workspace();

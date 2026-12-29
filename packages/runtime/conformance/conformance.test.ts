@@ -82,6 +82,8 @@ const bare = (message: string) => message.replace(/^Automation "[^"]*": /, "");
 // Refusals no workspace and input lead to, and why.
 const OUT_OF_REACH: Record<string, string> = {
   "attachments.ts invalid_input ^Empty attachment$": "addAttachment, before it runs an operation",
+  "runtime.ts invalid_input ^A step that makes or restores something cannot be undone by name$":
+    "recordings name no steps: src/named-step.test.ts",
   "database/automations.ts invalid_input ^At most [^]* automations$": "the schema's limit is first",
   "handlers/doc.ts internal ^[^]* is not supported by this backend$": "both stores have every port",
   "handlers/history.ts internal ^Empty history id$": "an invariant",

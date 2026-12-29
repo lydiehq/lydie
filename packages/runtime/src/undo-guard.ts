@@ -7,8 +7,9 @@ import {
 } from "@lydie/contract";
 import type { InverseStep, SchemaRewrite } from "@lydie/contract";
 
+import { automationMarkOf } from "./database/automations.ts";
 import { touchesOf, touchesOverlap } from "./history.ts";
-import type { DbRead, DbTx } from "./ports.ts";
+import type { DbRead, DbTx, HistoryRow } from "./ports.ts";
 import { bodyVersion } from "./text.ts";
 
 // An undo puts back a value it knows to be older. What it overwrites has to be what the change it undoes
@@ -261,76 +262,128 @@ export async function checkTaken(
   steps: Steps,
   step: InverseStep,
   actor: string,
+  // Steps done since, when this one is not the last: what they wrote to is in use, also by oneself.
+  later: readonly { inverse: Steps }[] = [],
+  // The journal entry `step` undoes; known for one made since the app started.
+  since: string | undefined = madeIn.get(step),
 ): Promise<void> {
   if (!(step.op in TAKEN)) return;
   const left = recorded(steps).find((known) => known.step === step);
   if (!left) return;
   const { value, by } = left;
-  const others = await ofOthers(tx, step.op, step.input, [by, actor], authorsIn.get(tx));
+  if (later.length > 0) {
+    const used = new Set(
+      later
+        .flatMap(({ inverse }) => touchesOf("", null, inverse))
+        .map((touch) => touch.split("|")[0]!),
+    );
+    const taken = await partsOf(tx, step.op, (step.input as { id: string }).id);
+    if (taken.some(({ id }) => used.has(id))) throw newer(step.op);
+  }
+  const others = await ofOthers(tx, step.op, step.input, [by, actor], since);
   // What was there already counts only as far as it can be told: for one's own change.
   const same = value !== null && (actor !== by || value === hash(others));
   if (others.length > 0 && !same) throw newer(step.op);
 }
 
-// Who wrote a row before this undo did: each of its steps marks what it changes as the undoer's.
+// Who else had signed a row when it was written over, and in which operation: a row names only its last
+// writer, so a write of one's own hides what someone else wrote before it. Kept while the app runs, as the
+// undo stacks are.
 type Table = "documents" | "databases" | "properties" | "views" | "attachments" | "threads";
-type Authors = Map<string, Pick<Part, "updatedBy" | "updatedAt">>;
-const authorsIn = new WeakMap<DbTx, Authors>();
+type Signed = { id: string; updatedBy?: string | null; updatedAt?: string };
+export type Authors = Map<string, Map<string, { at: string; coveredIn: string }>>;
+const AUTHORS_MAX = 20_000;
+const authorsIn = new WeakMap<DbRead, Authors>();
+// Which operation an inverse undoes: a step can be of several, with someone else's write between them.
+export const madeIn = new WeakMap<InverseStep, string>();
 
-export function rememberAuthors(tx: DbTx, isUndoing: () => boolean): void {
-  const authors: Authors = new Map();
+export function rememberAuthors(tx: DbTx, authors: Authors, operationId: () => string): void {
   authorsIn.set(tx, authors);
-  const { docs, databases, attachments, threads } = tx;
-  async function remember(
+  // Who had signed the rows this transaction has seen. What an operation writes to it has read before.
+  const seen = new Map<string, Omit<Signed, "id">>();
+  const see = (table: Table, row: Signed) => void seen.set(`${table} ${row.id}`, row);
+  const noting =
+    <A extends unknown[], R extends Signed | null | readonly Signed[]>(
+      table: Table,
+      read: (...args: A) => Promise<R>,
+    ) =>
+    async (...args: A): Promise<R> => {
+      const found = await read(...args);
+      for (const row of [found].flat() as (Signed | null)[]) if (row) see(table, row);
+      return found;
+    };
+  async function signed(
     table: Table,
-    ids: readonly string[],
-    read: (ids: readonly string[]) => Promise<readonly (Part | null)[]>,
+    writes: readonly { id: string; patch: Omit<Signed, "id"> }[],
+    read: (ids: readonly string[]) => Promise<readonly (Signed | null)[]>,
   ) {
-    const unknown = isUndoing() ? ids.filter((id) => !authors.has(`${table} ${id}`)) : [];
-    if (unknown.length === 0) return;
-    for (const row of await read(unknown)) if (row) authors.set(`${table} ${row.id}`, row);
+    const signing = writes.filter(({ patch }) => patch.updatedBy);
+    const unseen = signing.map(({ id }) => id).filter((id) => !seen.has(`${table} ${id}`));
+    if (unseen.length > 0) for (const row of await read(unseen)) if (row) see(table, row);
+    for (const { id, patch } of signing) {
+      const key = `${table} ${id}`;
+      const { updatedBy, updatedAt = "" } = seen.get(key) ?? {};
+      seen.set(key, patch);
+      if (!updatedBy || updatedBy === patch.updatedBy) continue;
+      const others: NonNullable<ReturnType<Authors["get"]>> = authors.get(key) ?? new Map();
+      others.set(updatedBy, { at: updatedAt, coveredIn: operationId() });
+      authors.set(key, others);
+      if (authors.size > AUTHORS_MAX) authors.delete(authors.keys().next().value!);
+    }
   }
+  const { docs, databases, attachments, threads } = tx;
   tx.docs = {
     ...docs,
+    get: noting("documents", docs.get),
+    getMany: noting("documents", docs.getMany),
+    children: noting("documents", docs.children),
+    descendants: noting("documents", docs.descendants),
     async update(id, patch) {
-      await remember("documents", [id], docs.getMany);
+      await signed("documents", [{ id, patch }], docs.getMany);
       return docs.update(id, patch);
     },
     async updateMany(updates) {
-      const ids = updates.map(({ id }) => id);
-      await remember("documents", ids, docs.getMany);
+      await signed("documents", updates, docs.getMany);
       return docs.updateMany(updates);
     },
   };
   if (databases)
     tx.databases = {
       ...databases,
+      get: noting("databases", databases.get),
+      properties: noting("properties", databases.properties),
+      property: noting("properties", databases.property),
+      views: noting("views", databases.views),
+      view: noting("views", databases.view),
       async update(id, patch) {
-        await remember("databases", [id], async () => [await databases.get(id)]);
+        await signed("databases", [{ id, patch }], async () => [await databases.get(id)]);
         return databases.update(id, patch);
       },
       async updateProperty(id, patch) {
-        await remember("properties", [id], async () => [await databases.property(id)]);
+        await signed("properties", [{ id, patch }], async () => [await databases.property(id)]);
         return databases.updateProperty(id, patch);
       },
       async updateView(id, patch) {
-        await remember("views", [id], async () => [await databases.view(id)]);
+        await signed("views", [{ id, patch }], async () => [await databases.view(id)]);
         return databases.updateView(id, patch);
       },
     };
   if (attachments)
     tx.attachments = {
       ...attachments,
+      get: noting("attachments", attachments.get),
       async update(id, patch) {
-        await remember("attachments", [id], async () => [await attachments.get(id)]);
+        await signed("attachments", [{ id, patch }], async () => [await attachments.get(id)]);
         return attachments.update(id, patch);
       },
     };
   if (threads)
     tx.threads = {
       ...threads,
+      get: noting("threads", threads.get),
+      list: noting("threads", threads.list),
       async update(id, patch) {
-        await remember("threads", [id], async () => [await threads.get(id)]);
+        await signed("threads", [{ id, patch }], async () => [await threads.get(id)]);
         return threads.update(id, patch);
       },
     };
@@ -443,21 +496,17 @@ const TAKEN: Record<string, boolean> = {
   "thread.restore": true,
 };
 
+// Whether undoing it puts something in the trash. What a rule made of a change does not count: whoever made the
+// change cannot know.
+export const takesAway = ({ input, inverse }: Pick<HistoryRow, "input" | "inverse">) =>
+  !automationMarkOf(input)?.by && (inverse ?? []).some(({ op }) => TAKEN[op] === false);
+
 type Part = { id: string; updatedBy?: string | null; updatedAt: string; deletedAt: string | null };
 
-async function partsOf(
-  tx: DbRead,
-  op: string,
-  id: string,
-  authors: Authors | undefined,
-): Promise<(Part | null | undefined)[]> {
+async function partsOf(tx: DbRead, op: string, id: string): Promise<(Part & { table: Table })[]> {
   const store = tx.databases;
   const written = (table: Table, rows: readonly (Part | null | undefined)[] = []) =>
-    rows.map((row) => {
-      const author = row && authors?.get(`${table} ${row.id}`);
-      if (!author) return row;
-      return { ...row, updatedBy: author.updatedBy, updatedAt: author.updatedAt };
-    });
+    rows.flatMap((row) => (row ? [{ ...row, table }] : []));
   const databaseParts = async () => {
     const database = await store?.get(id);
     if (!store || !database || database.deletedAt) return [];
@@ -513,18 +562,24 @@ async function ofOthers(
   op: string,
   input: unknown,
   own: readonly string[],
-  authors?: Authors,
+  // Also those whose names were covered after this operation.
+  since?: string,
 ): Promise<string[]> {
-  const parts = await partsOf(tx, op, (input as { id: string }).id, authors);
+  const parts = await partsOf(tx, op, (input as { id: string }).id);
   return parts
-    .flatMap((part) =>
-      part &&
-      Boolean(part.deletedAt) === TAKEN[op] &&
-      part.updatedBy &&
-      !own.includes(part.updatedBy)
-        ? [`${part.id} ${part.updatedBy} ${moment(part.updatedAt)}`]
-        : [],
-    )
+    .filter((part) => Boolean(part.deletedAt) === TAKEN[op])
+    .flatMap(({ table, id, updatedBy, updatedAt }) => {
+      const covered = since ? (authorsIn.get(tx)?.get(`${table} ${id}`) ?? []) : [];
+      const authors = new Map(
+        [...covered].flatMap(([author, { at, coveredIn }]) =>
+          coveredIn > since! ? [[author, at] as const] : [],
+        ),
+      );
+      if (updatedBy) authors.set(updatedBy, updatedAt);
+      return [...authors]
+        .filter(([author]) => !own.includes(author))
+        .map(([author, at]) => `${id} ${author} ${moment(at)}`);
+    })
     .sort();
 }
 

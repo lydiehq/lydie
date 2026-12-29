@@ -55,7 +55,8 @@ export function createHistory(options: {
   limit: number;
   coalesceMs: number;
   // Runs a step's inverse in one transaction; returns the step that reverses it (for redo/undo).
-  run(step: HistoryStep, scope: string): Promise<HistoryStep | null>;
+  // `later`: the steps done since, when it is not the last one.
+  run(step: HistoryStep, scope: string, later: readonly HistoryStep[]): Promise<HistoryStep | null>;
 }): History {
   const scopes = new Map<string, Stacks>();
   const listeners = new Set<(scope: string) => void>();
@@ -91,10 +92,11 @@ export function createHistory(options: {
       const at = name === undefined ? from.length - 1 : from.map((x) => x.name).lastIndexOf(name);
       const [step] = at < 0 ? [] : from.splice(at, 1);
       if (!step) return false;
+      const later = from.slice(at);
       const changes = s.changes;
       let reverse: HistoryStep | null;
       try {
-        reverse = await options.run(step, scope);
+        reverse = await options.run(step, scope, later);
       } catch (error) {
         changed(scope);
         const details = isLydieError(error) ? (error.details as { changedSince?: true }) : null;
@@ -143,6 +145,9 @@ export function createHistory(options: {
       if (
         step.coalesce &&
         top?.coalesce === step.coalesce &&
+        // Its name takes back that change and no other.
+        !step.name &&
+        !top.name &&
         step.at - top.at <= options.coalesceMs
       ) {
         // Run the newer inverse first, then the older one: the result is the state before both.

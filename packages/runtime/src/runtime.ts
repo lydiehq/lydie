@@ -68,12 +68,14 @@ import {
   foundBy,
   isUndone,
   knowTidied,
+  madeIn,
   rememberAuthors,
+  takesAway,
   tidying,
   UNDO_KEY,
   withLeft,
 } from "./undo-guard.ts";
-import type { Tidied, Written } from "./undo-guard.ts";
+import type { Authors, Tidied, Written } from "./undo-guard.ts";
 import { uuid } from "./uuid.ts";
 
 type BaseContext = {
@@ -213,7 +215,8 @@ export type ExecuteOptions = {
   activity?: boolean;
   // Merge into the previous undo step if it has the same key and is recent (typing in a title).
   coalesce?: string;
-  // A name to undo this step by (`history.undo(scope, step)`), whatever was done since.
+  // A name to undo this step by (`history.undo(scope, step)`), whatever was done since. Not for one that
+  // makes or restores something: undoing that takes along whatever was put there since.
   step?: string;
   // Undo step label; defaults to the operation summary.
   label?: string;
@@ -299,8 +302,8 @@ type Frame = {
   automations: AutomationState;
   written: Written;
   tidies: boolean;
-  // Something was undone in it.
-  undoes: boolean;
+  // Of the operation that is running.
+  operationId: string;
 };
 
 // Automations set off during a transaction (database/automations.ts). Each top-level operation
@@ -453,13 +456,13 @@ export function createRuntime<R extends Registry = Operations>(
     }
     if (!step) checkScopes(op, frame.scopes);
     const input = parseInput(op, rawInput);
-    if (applyOptions.undo) frame.undoes = true;
     if (frame.replay) await checkFound(frame.tx, id, rawInput, input);
     const found =
       applyOptions.undo && !op.composite
         ? await foundBy(frame.tx, id, input, applyOptions.rewrite)
         : null;
     const operationId = ids.uuid();
+    frame.operationId = operationId;
     const steps: InverseStep[] = [];
     let pinned: Record<string, unknown> = {};
     let firstWorkspace: string | null = null;
@@ -590,6 +593,7 @@ export function createRuntime<R extends Registry = Operations>(
       op.undo === "inverse"
         ? await withLeft(frame.tx, op.id, steps.reverse(), actorRef(frame.actor), frame.written)
         : null;
+    for (const undoing of inverse ?? []) madeIn.set(undoing, operationId);
     const entry: HistoryRow = {
       id: operationId,
       operation: op.id,
@@ -723,6 +727,7 @@ export function createRuntime<R extends Registry = Operations>(
   }
 
   const tidied: Tidied = new Map();
+  const authors: Authors = new Map();
 
   function newFrame(tx: DbTx, options: ExecuteOptions | undefined): Frame {
     const actor = options?.actor ?? config.actor;
@@ -743,10 +748,11 @@ export function createRuntime<R extends Registry = Operations>(
       automations: { queue: [], current: null, draining: false, done: new Set() },
       written: { docs: new Map(), bodies: new Map() },
       tidies: options?.tidies ?? false,
-      undoes: false,
+      operationId: "",
     };
     frame.tx = frameTx(tx, frame);
     knowTidied(frame.tx, tidied);
+    rememberAuthors(frame.tx, authors, () => frame.operationId);
     return frame;
   }
 
@@ -760,6 +766,11 @@ export function createRuntime<R extends Registry = Operations>(
       const f = newFrame(tx, options);
       frame = f;
       const value = await body(f);
+      if (options?.step && f.entries.some(takesAway))
+        throw new LydieError(
+          "invalid_input",
+          "A step that makes or restores something cannot be undone by name",
+        );
       await writeActivity(f.tx, f.drafts, () => ids.uuid());
       return value;
     });
@@ -802,7 +813,7 @@ export function createRuntime<R extends Registry = Operations>(
   const history = createHistory({
     limit: config.historyLimit ?? 200,
     coalesceMs: config.coalesceMs ?? 1500,
-    async run(step, scope) {
+    async run(step, scope, later) {
       // Inverses with a prepare step (a hosted restore) do it before the transaction, in order.
       const prepared: Prepared[] = [];
       for (const s of step.inverse) {
@@ -813,7 +824,7 @@ export function createRuntime<R extends Registry = Operations>(
         const seen = await checkValues(f.tx, step.inverse);
         for (const [i, s] of step.inverse.entries()) {
           await checkRest(f.tx, step.inverse, i, seen);
-          await checkTaken(f.tx, step.inverse, s, actorRef(f.actor));
+          await checkTaken(f.tx, step.inverse, s, actorRef(f.actor), later);
           await apply(f, s.op, s.input, { rewrite: s.rewrite, undo: true, prepared: prepared[i] });
         }
         await f.tx.history?.markUndone(step.entryIds, f.now);
@@ -970,7 +981,6 @@ function frameTx(tx: DbTx, frame: Frame): DbTx {
       updateProperty: (id, patch) => (forget(), store.updateProperty(id, patch)),
     };
   }
-  rememberAuthors(wrapped, () => frame.undoes);
   return wrapped;
 }
 
