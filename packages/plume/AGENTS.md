@@ -121,3 +121,4 @@ Lydie's, tests included (`bun run check:boundaries`, rule e): tests write docume
   `bun run upstream:try` runs our tests on each in a copy, and what differs must be in `upstream/ledger.json`.
 - `bun run demo` (port 4320): a browser stand-in for a native view, no prosemirror-view.
 - The bench and the bundle shell out (`jsc`, `Bun.build`) and are never run by the tests.
+- `KNOWN.md`: what is known to be wrong, loses nobody's text and is left for later.

@@ -893,8 +893,8 @@ export function hostSuite({ schema, grid, parse, docs, edited }: Setup) {
     });
 
     // A Yjs element keeps the name it was made with, so another kind of block, or one in a list, is a new element
-    // with a copy of the text, and what crosses the change goes into the old one.
-    test.failing.each([["# "], ["- "], ["> "]])(
+    // with a copy of the text. What crosses the change goes into the old one, and is carried over.
+    test.each([["# "], ["- "], ["> "]])(
       "%j typed at the start of a line: what someone else types in it at that moment is kept",
       (sign) => {
         const app = markdown("line\n\nend\n");
@@ -911,6 +911,57 @@ export function hostSuite({ schema, grid, parse, docs, edited }: Setup) {
         expect(texts(a)[0]).toBe("line more");
       },
     );
+
+    test("a line of two texts made bold keeps what its writers type meanwhile", () => {
+      const app = markdown("line\n\nend\n");
+      const line = app.getXmlFragment("default").get(0) as Y.XmlElement;
+      line.delete(0, line.length);
+      line.insert(0, [new Y.XmlText("mine"), new Y.XmlText("theirs")]);
+      const [me, them] = [0, 1].map(() => {
+        const doc = new Y.Doc();
+        Y.applyUpdate(doc, Y.encodeStateAsUpdate(app));
+        return open(doc, { focused: true });
+      }) as [Embedder, Embedder];
+      const bold = () => {
+        const [first] = me.view.blocks;
+        const at = (offset: number) => ({ block: first!.key, offset });
+        me.view.send({ type: "select", anchor: at(0), head: at(first!.text.length) });
+        me.view.send({ type: "command", name: "bold" });
+      };
+      bold();
+      caretIn(them, "minetheirs", 7);
+      them.view.type("X");
+      settle(me, them);
+      expect([texts(me)[0], texts(them)[0]]).toEqual(["minetheXirs", "minetheXirs"]);
+      const marked = ({ view }: Embedder) => JSON.stringify(view.blocks[0]!.runs);
+      expect(marked(me)).toContain("bold");
+      expect(marked(them)).toBe(marked(me));
+      bold();
+      settle(me, them);
+      expect(marked(them)).not.toContain("bold");
+      expect(texts(them)[0]).toBe("minetheXirs");
+    });
+
+    test("undo and redo asked of a block are written once", () => {
+      const app = markdown("one\n\ntwo\n\nthree\n");
+      const engine = open(app, { focused: true });
+      caretIn(engine, "two", 3);
+      engine.view.send({ type: "key", key: "Enter" });
+      const [first] = engine.view.blocks;
+      const written = () => app.getXmlFragment("default").toArray();
+      const split = written();
+      expect(split).toHaveLength(4);
+      for (const [name, blocks] of [
+        ["undo", 3],
+        ["redo", 4],
+        ["undo", 3],
+      ] as const) {
+        engine.view.send({ type: "command", name, block: first!.key });
+        settle(engine, engine);
+        expect(written(), name).toHaveLength(blocks);
+        expect(engine.view.blocks, name).toHaveLength(blocks);
+      }
+    });
 
     test("a caret goes with its line when someone moves that up, also from its very start", () => {
       for (const offset of [0, 2, 5]) {

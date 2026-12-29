@@ -247,47 +247,6 @@ export function lineAt<E>(tree: Tree<E>, doc: PMNode, pos: number): E | null {
   return holder;
 }
 
-// The elements that are to go when a change did nothing but take some of a node's children away, by where they stand on
-// the page as it was before; null for any other change. Of two that say the same y-tiptap may take the other.
-export function elementsGone<E>(tree: Tree<E>, before: PMNode, after: PMNode): readonly E[] | null {
-  const path: number[] = [];
-  let [old, now] = [before, after];
-  while (!old.isTextblock) {
-    let start = 0;
-    let [oldEnd, newEnd] = [old.childCount, now.childCount];
-    while (start < oldEnd && start < newEnd && old.child(start) === now.child(start)) start++;
-    while (oldEnd > start && newEnd > start && old.child(oldEnd - 1) === now.child(newEnd - 1)) {
-      oldEnd--;
-      newEnd--;
-    }
-    if (start === oldEnd) return null;
-    if (start === newEnd)
-      return now.childCount ? elementsAt(tree, before, path, start, oldEnd) : null;
-    if (oldEnd !== start + 1 || newEnd !== start + 1) return null;
-    path.push(start);
-    [old, now] = [old.child(start), now.child(start)];
-  }
-  return null;
-}
-
-function elementsAt<E>(
-  tree: Tree<E>,
-  doc: PMNode,
-  path: readonly number[],
-  from: number,
-  to: number,
-): readonly E[] | null {
-  const shownIn = shownBy(tree);
-  let [holder, node]: [E | null, PMNode] = [null, doc];
-  for (const index of [...path, null]) {
-    const shown = shownIn(holder, node);
-    if (shown?.children.length !== node.childCount) return null;
-    if (index === null) return shown.children.slice(from, to);
-    [holder, node] = [shown.children[index]!, node.child(index)];
-  }
-  return null;
-}
-
 // Whether a line says now what another said before. Lines that change places are written so, each in the other's words.
 export function saysAnothers(page: PMNode, was: PMNode, now: PMNode): boolean {
   if (now === was || !now.content.size || now.content.eq(was.content)) return false;

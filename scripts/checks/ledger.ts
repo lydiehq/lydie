@@ -156,12 +156,6 @@ export const SKIPS: readonly Skip[] = [
     why: "goes when TEAMSPACES_UI is on: the feature is hidden until then",
   },
   {
-    file: "packages/plume-yjs/test/host-suite.ts",
-    count: 1,
-    kind: "known",
-    why: "a line made another kind of block is a new Yjs element: what someone else types in it then is lost",
-  },
-  {
     file: "packages/plume-yjs/test/y-tiptap/upstream.ts",
     count: 1,
     kind: "known",

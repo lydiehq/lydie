@@ -674,6 +674,11 @@ export class Session {
     const ran = command(stateAfter(state, state.tr.setSelection(on)), (tr) => (made = tr));
     if (!made) return ran;
     const done = made as Transaction;
+    // An undo on a shared page is no block's, and is on the page already: as steps of its own it is written again.
+    if (done.getMeta(REREAD)) {
+      this.apply(done);
+      return ran;
+    }
     const tr = state.tr;
     for (const step of done.steps) tr.step(step);
     request(tr, ...requestsOf(done));

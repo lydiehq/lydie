@@ -5,7 +5,6 @@ import {
   betweenCharacters,
   caretNear,
   caretWhereLineWas,
-  elementsGone,
   emptyLineOf,
   holdSelection,
   lineAt,
@@ -18,10 +17,13 @@ import type { Held, Tree } from "@lydie/plume";
 import type { Fragment, Node, Schema } from "@tiptap/pm/model";
 import { Plugin, Selection, TextSelection } from "@tiptap/pm/state";
 import type { EditorState, Transaction } from "@tiptap/pm/state";
+import { Mapping } from "@tiptap/pm/transform";
 import type { EditorView } from "@tiptap/pm/view";
 import { ySyncPluginKey, yUndoPluginKey } from "@tiptap/y-tiptap";
 import type { ProsemirrorBinding } from "@tiptap/y-tiptap";
 import * as Y from "yjs";
+
+import { keepBlocks, LateLetters } from "./kept-blocks";
 
 // Whether the editor can show all the page holds. It cannot be edited while it does not. `reason` is null while
 // updates the page builds on are missing, which may put it right.
@@ -231,6 +233,25 @@ function writeLine({ mapping }: Binding, line: Y.XmlElement, before: Node, after
   const { from, to, text } = change;
   const into = runs.find((run) => run.from <= from && from <= run.to);
   if (end !== before.content.size || !into) return false;
+  const gone = before.slice(from, to).content.content;
+  const letters = (nodes: readonly Node[]) => nodes.map((node) => node.text).join("");
+  if (letters(gone) === letters(text)) {
+    // Only marks changed. Letters written again would be others' letters deleted.
+    const none = Object.fromEntries(
+      gone.flatMap(({ marks }) => marks.map(({ type }) => [type.name, null])),
+    );
+    let start = from;
+    for (const node of text) {
+      const stop = start + node.nodeSize;
+      const marks = Object.fromEntries(node.marks.map(({ type, attrs }) => [type.name, attrs]));
+      for (const run of runs) {
+        const [first, last] = [Math.max(start, run.from), Math.min(stop, run.to)];
+        if (last > first) run.type.format(first - run.from, last - first, { ...none, ...marks });
+      }
+      start = stop;
+    }
+    return true;
+  }
   for (const run of runs) {
     const [start, stop] = [Math.max(from, run.from), Math.min(to, run.to)];
     if (stop > start) run.type.delete(start - run.from, stop - start);
@@ -660,15 +681,21 @@ function surviveErrors(binding: Binding) {
     const isWritten = (again: readonly Transaction[] | undefined) =>
       safely("what was typed is written again", () => {
         binding.doc.transact(() => {
-          const tree = treeOf(binding.type as Y.XmlFragment);
-          for (const element of (before && elementsGone(tree, before, doc)) ?? []) {
-            const parent = element.parent as Y.XmlFragment;
-            // y-tiptap finds what it is in equal now, and would keep the old notes of what is inside.
-            for (let type: unknown = element; type instanceof Y.XmlElement; type = type.parent)
-              binding.mapping.delete(type);
-            parent.delete(parent.toArray().indexOf(element), 1);
-          }
+          const change = before && {
+            before,
+            after: doc,
+            mapping: mappingOf(changes!),
+            selection: selected.get(changes![0]!) ?? { from: 0, to: 0 },
+          };
+          const page = binding.type as Y.XmlFragment;
+          const kept = change && keepBlocks(page, change, (element) => forget(binding, element));
+          // y-tiptap may find what they are in equal now, and would keep its old notes of what is inside.
+          for (const { element } of kept?.around ?? []) binding.mapping.delete(element);
           write(doc, again);
+          // It does not look into what it finds equal.
+          for (const { element, node } of kept ? [...kept.around, ...kept.changed] : [])
+            if (!binding.mapping.has(element)) binding.mapping.set(element, node);
+          if (kept) lateIn(binding).note(kept.lost, change!);
         }, ySyncPluginKey);
         return true;
       });
@@ -677,6 +704,31 @@ function surviveErrors(binding: Binding) {
     binding.mapping.clear();
     if (!isWritten(undefined)) binding.mapping.clear();
   };
+}
+
+// What was selected as a transaction was made.
+const selected = new WeakMap<Transaction, Selection>();
+
+function mappingOf(changes: readonly Transaction[]): Mapping {
+  const mapping = new Mapping();
+  for (const { mapping: own } of changes) mapping.appendMapping(own);
+  return mapping;
+}
+
+function forget(binding: Binding, type: Y.XmlElement | Y.XmlText) {
+  binding.mapping.delete(type);
+  if (type instanceof Y.XmlElement)
+    for (const child of type.toArray()) forget(binding, child as Y.XmlElement | Y.XmlText);
+}
+
+const late = new WeakMap<Binding, LateLetters>();
+function lateIn(binding: Binding): LateLetters {
+  const known = late.get(binding);
+  if (known) return known;
+  const carry = (run: () => void) => void safely("what came late is not carried over", run);
+  const made = new LateLetters(binding.doc, binding.type as Y.XmlFragment, carry);
+  late.set(binding, made);
+  return made;
 }
 
 const guarded = new WeakSet<Binding>();
@@ -689,7 +741,8 @@ export const keepingContent = () =>
   new Plugin({
     // TipTap clears a page that was all selected and is empty now of its quotes and lists. When someone else
     // emptied it, that would be on this screen alone, and on the page with the next letter typed here.
-    filterTransaction(tr) {
+    filterTransaction(tr, { selection }) {
+      selected.set(tr, selection);
       if (tr.getMeta(ySyncPluginKey)?.isChangeOrigin) tr.setMeta("preventClearDocument", true);
       return true;
     },
@@ -702,8 +755,12 @@ export const keepingContent = () =>
         keepTextsApart(binding);
         surviveErrors(binding);
       }
-      const stop = binding && takeWaiting(binding.doc);
-      return { destroy: () => stop?.() };
+      const stops = binding ? [takeWaiting(binding.doc), lateIn(binding).listen()] : [];
+      return {
+        destroy() {
+          for (const stop of stops) stop();
+        },
+      };
     },
   });
 

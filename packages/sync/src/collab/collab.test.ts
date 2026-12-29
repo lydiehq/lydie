@@ -432,6 +432,43 @@ describe("collab provider", () => {
   });
 
   // simulation/found/text-lost-when-the-disk-is-full-at-quit.json
+  test("what arrives in a line that was just deleted is passed on, and not kept for good", async () => {
+    const s = await server();
+    const persistence = createMemoryYjsPersistence();
+    const gate = () => new Promise<void>(() => {});
+    const page = client(s, "alice", persistence, undefined, gate).open("page");
+    await page.loaded;
+    const { ydoc } = page;
+    const words = (update: Uint8Array) =>
+      Y.decodeUpdate(update).structs.flatMap((struct) =>
+        "content" in struct && struct.content instanceof Y.ContentString
+          ? [struct.content.str]
+          : [],
+      );
+    const line = new Y.XmlElement("paragraph");
+    line.insert(0, [new Y.XmlText("line")]);
+    const lines = ydoc.getXmlFragment("default");
+    lines.insert(0, [line]);
+    const other = new Y.Doc();
+    Y.applyUpdate(other, Y.encodeStateAsUpdate(ydoc));
+    const before = Y.encodeStateVector(other);
+    const same = other.getXmlFragment("default").get(0) as Y.XmlElement;
+    (same.get(0) as Y.XmlText).insert(4, " late");
+    const late = Y.encodeStateAsUpdate(other, before);
+
+    lines.delete(0, 1);
+    const passed: Uint8Array[] = [];
+    ydoc.on("update", (update: Uint8Array) => passed.push(update));
+    Y.applyUpdate(ydoc, late, "from elsewhere");
+    expect(passed.flatMap(words)).toEqual([" late"]);
+
+    page.release();
+    const again = client(s, "alice", persistence, undefined, gate).open("page");
+    await waitFor(async () => (await persistence.load("page")).length > 0, { what: "the page" });
+    await again.loaded;
+    expect(words(Y.encodeStateAsUpdate(again.ydoc))).toEqual([]);
+  });
+
   test("closing everything waits for a full disk to take the text", async () => {
     const { persistence, full, disk, stored } = fullDisk();
     const collab = createCollab({ token: () => new Promise(() => {}), persistence: full });

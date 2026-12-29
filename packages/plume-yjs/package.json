@@ -11,6 +11,7 @@
     ".": "./src/index.ts",
     "./host": "./src/host.ts",
     "./testing": "./test/index.ts",
+    "./testing/kept-text": "./test/kept-text.ts",
     "./testing/y-tiptap/*": "./test/y-tiptap/*.ts"
   },
   "scripts": {

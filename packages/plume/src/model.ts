@@ -180,6 +180,8 @@ export class TextModel {
     const redecorate = this.decorations.idle
       ? null
       : this.decorations.sync(this.between(at - 1, at + removed), this.cut, old);
+    // Of the outermost, as they are before any go.
+    const start = this.blocks.indexOf(path[0]!.flat!.blocks[0]!);
     const inserted: Block[] = [];
     this.collect(keyed, outer, lead, index, parent, inserted);
     for (const around of path) {
@@ -189,7 +191,6 @@ export class TextModel {
     }
     const { blocks } = this;
     const all = path[0]!.flat!.blocks;
-    const start = blocks.indexOf(all[0] === inserted[0] ? first : all[0]!);
     const end = blocks.length - start - (all.length - inserted.length + removed);
     this.around.start = Math.min(this.around.start, start);
     this.around.end = Math.min(this.around.end, end);

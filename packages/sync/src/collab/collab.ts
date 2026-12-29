@@ -225,6 +225,11 @@ type Entry = {
   gone: { tried: Promise<void>; done: Promise<void>; writes: boolean } | null;
 };
 
+// What of the deleted a page that is open forgets: not its lines, nor what is in one. What someone typed in a line
+// before they had it deleted arrives in that, and the editor that wrote the line again carries it over.
+const isForgotten = ({ content, parent }: Y.Item) =>
+  !(content instanceof Y.ContentType) && !(parent as Y.AbstractType<unknown>)._item?.deleted;
+
 class Socket extends HocuspocusProviderWebsocket {
   // Takes the connection for dead, as the socket does itself after half a minute of silence, and
   // connects again.
@@ -761,6 +766,8 @@ export function createCollab(options: CollabOptions): Collab {
         const { clients, pendingStructs } = ydoc.store;
         if (clients.size > 0 || pendingStructs === null) entry.gotBody();
       }
+      // From here on: what was stored is cleared of its deleted lines each time it is read.
+      ydoc.gcFilter = isForgotten;
       entry.isRead = true;
       entry.lifecycle = "open";
       refresh(entry);

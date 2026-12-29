@@ -1,7 +1,6 @@
 import {
   changeBetween,
   childStart,
-  elementsGone,
   emptyLineOf,
   INPUT_RULE,
   REREAD,
@@ -14,9 +13,10 @@ import type { CommandFactory, DecorationSpec, SessionConfig, UndoState } from "@
 import { Fragment, Node as PMNode, Slice } from "prosemirror-model";
 import type { ContentMatch, NodeType, Schema } from "prosemirror-model";
 import { Plugin, PluginKey } from "prosemirror-state";
-import type { Command, EditorState, Transaction } from "prosemirror-state";
+import type { Command, EditorState, Selection, Transaction } from "prosemirror-state";
 import * as Y from "yjs";
 
+import { keepBlocks, LateLetters } from "./kept-blocks";
 import {
   elementAt,
   keepToText,
@@ -131,6 +131,7 @@ export class YBinding {
   readonly keymap: Record<string, Command>;
   // For `SessionConfig.undo`: the session runs without prosemirror-history.
   readonly undo: UndoState;
+  private readonly late: LateLetters;
 
   private session: Session | null = null;
   // The state a transaction is producing, before the session holds it.
@@ -172,6 +173,11 @@ export class YBinding {
     if (!fragment.doc) throw new Error("The Yjs fragment must belong to a document");
     this.type = fragment;
     this.doc = fragment.doc;
+    this.late = new LateLetters(
+      this.doc,
+      fragment,
+      (run) => void safely("what came late is not carried over", run),
+    );
     this.awareness = options.awareness;
     this.user = options.user;
     this.exhaustive = options.exhaustive === true;
@@ -252,6 +258,7 @@ export class YBinding {
     this.doc.on("beforeAllTransactions", this.beforeAllTransactions);
     this.doc.on("afterAllTransactions", this.afterAllTransactions);
     this.type.observeDeep(this.typeChanged);
+    this.detach.push(this.late.listen());
     if (this.awareness) {
       this.awareness.on("change", this.awarenessChanged);
       if (this.user) this.awareness.setLocalStateField("user", this.user);
@@ -514,7 +521,7 @@ export class YBinding {
         // An input rule is its own undo step, as TipTap's Collaboration extension makes it.
         if (tr.getMeta(INPUT_RULE)) this.undoManager.stopCapturing();
         this.previousSelection = this.startsUndoStep() ? this.relativeSelection(oldState) : null;
-        this.write(tr, newState);
+        this.write(tr, newState, oldState.selection);
       }
     } finally {
       this.pending = null;
@@ -522,7 +529,7 @@ export class YBinding {
   }
 
   // y-prosemirror's sync plugin view update and `_prosemirrorChanged`, for one transaction.
-  private write(tr: Transaction, state: EditorState) {
+  private write(tr: Transaction, state: EditorState, selection: Selection) {
     // The schema's placeholder document is not written before shared content arrives. Once there is
     // some, this page showed it, and an empty one is what the person made of it: y-prosemirror
     // skips that too, and the page is back the next time.
@@ -539,7 +546,7 @@ export class YBinding {
       this.doc.transact((ytr) => {
         ytr.meta.set("addToHistory", addToHistory);
         const isWritten = safely("what was typed is written again", () => {
-          this.writeChange(tr, state, changed);
+          this.writeChange(tr, state, changed, selection);
           return true;
         });
         if (isWritten) return;
@@ -547,7 +554,6 @@ export class YBinding {
         this.mapping.clear();
         projectedMappings.delete(this.mapping);
         const isWrittenNow = safely("what was typed is not written", () => {
-          this.removeGone(tr.before, state.doc);
           updateYFragment(this.doc, this.type, state.doc, this);
           return true;
         });
@@ -558,10 +564,16 @@ export class YBinding {
     }
   }
 
-  private writeChange(tr: Transaction, state: EditorState, changed: Changed | null) {
+  private writeChange(
+    tr: Transaction,
+    state: EditorState,
+    changed: Changed | null,
+    selection: Selection,
+  ) {
+    const isLine = changed?.old.isTextblock && !changed.instead;
+    if (!isLine && this.keepBlocks(tr, state.doc, selection)) return;
     if (preservePrependedTextblock(this.type, state.doc, [tr], this)) return;
     if (!changed) {
-      if (!this.exhaustive) this.removeGone(tr.before, state.doc);
       updateYFragment(this.doc, this.type, state.doc, this);
       if (!this.exhaustive) this.follow(this.type, tr.before, state.doc);
       return;
@@ -583,11 +595,25 @@ export class YBinding {
     });
   }
 
-  private removeGone(before: PMNode, after: PMNode) {
-    for (const element of elementsGone(treeOf(this.type), before, after) ?? []) {
-      const parent = element.parent as Y.XmlFragment;
-      deleteYChildren(parent, parent.toArray().indexOf(element), 1, this);
+  // What the blocks of the page are after a change that moved, joined, split or took away some; what they say is left
+  // to updateYFragment. False where only words changed.
+  private keepBlocks(tr: Transaction, after: PMNode, selection: Selection): boolean {
+    const change = { before: tr.before, after, mapping: tr.mapping, selection };
+    const kept = keepBlocks(this.type, change, (type) => deleteMapping(this.mapping, type));
+    if (!kept) return false;
+    if (this.exhaustive) {
+      for (const { element } of kept.around) this.mapping.delete(element);
+      updateYFragment(this.doc, this.type, after, this);
+      this.follow(this.type, tr.before, after);
+      this.late.note(kept.lost, change);
+      return true;
     }
+    this.mapping.set(this.type, after);
+    for (const { element, node } of kept.around) this.mapping.set(element, node);
+    for (const { element, node } of kept.changed) updateYFragment(this.doc, element, node, this);
+    for (const { element, old, node } of kept.changed) this.follow(element, old, node);
+    this.late.note(kept.lost, change);
+    return true;
   }
 
   // A line that has two texts side by side, each letter in the text it is in: updateYFragment makes one of
@@ -613,6 +639,25 @@ export class YBinding {
     }
     const into = runs.find((run) => run.from <= from && from <= run.to);
     if (end !== before.content.size || !into) return false;
+    const gone = before.slice(from, to).content.content;
+    const letters = (nodes: readonly PMNode[]) => nodes.map((node) => node.text).join("");
+    if (letters(gone) === letters(text)) {
+      // Only marks changed. Letters written again would be others' letters deleted.
+      const names = gone.flatMap(({ marks }) => Object.keys(marksToAttributes(marks, this)));
+      const none = Object.fromEntries(names.map((name) => [name, null]));
+      let start = from;
+      for (const node of text) {
+        const stop = start + node.nodeSize;
+        const marks = { ...none, ...marksToAttributes(node.marks, this) };
+        for (const run of runs) {
+          const [first, last] = [Math.max(start, run.from), Math.min(stop, run.to)];
+          if (last > first) run.type.format(first - run.from, last - first, marks);
+        }
+        start = stop;
+      }
+      for (const run of runs) this.mapping.delete(run.type);
+      return true;
+    }
     for (const run of runs) {
       const [start, stop] = [Math.max(from, run.from), Math.min(to, run.to)];
       if (stop > start) run.type.delete(start - run.from, stop - start);

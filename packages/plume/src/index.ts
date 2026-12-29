@@ -33,7 +33,6 @@ export type { SelectedBlocks } from "./commands/keys";
 export {
   caretNear,
   caretWhereLineWas,
-  elementsGone,
   holdSelection,
   lineAt,
   saysAnothers,

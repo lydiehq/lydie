@@ -92,15 +92,6 @@
       "steps": {
         "Tab past the last cell of a table whose last row is short": [0, 1, 2]
       }
-    },
-    {
-      "reason": "As in any editor (packages/plume-web/e2e/ledger.json): someone else changes what the line of a composition is in, and the browser drops the composition.",
-      "browser": "chromium",
-      "steps": {
-        "someone else takes away the callout an input method composes in, and leaves its lines": [
-          3, 4
-        ]
-      }
     }
   ],
   "toFix": []

@@ -683,6 +683,28 @@ For engines that follow this one: what changed, newest first, with the recording
 `packages/plume-lydie`) that show it. New ones are marked `+`. The Rust engine has everything up to the
 entry "a caret goes with its line when lines change places" (4813bb00); whoever ports a later one says so here.
 
+**2026-12-29, blocks that stay keep their text**
+
+No recording changed. To port, for a shared page (`packages/plume-yjs/src/kept-blocks.ts`):
+
+- **A block that is still on the page after a change keeps its Yjs item**, whatever it says and wherever it now stands (`keepBlocks`). What someone else is typing in it is in that item. Which block is which goes by the node itself,
+  then by where the change's steps take its first and last place, and only then, among what this change took out and put in, by what it says. y-tiptap compares what blocks say: a list was written again when an item left it, and of
+  two empty lines the other one went.
+- **Of what cannot all stay, the most lines do**: Yjs can neither move an item nor put it into another. A list that is split in two goes on in the longer half. Of two lines that are joined or change places, the one the person is
+  not in keeps its item.
+- A line split by Return goes on in its first half, unless that is empty.
+- **What arrives late in a line that was written again is carried over** by the engine that wrote it (`LateLetters`), while the page is open there: also after "# ", "- " and "> ". Its old line is kept from being collected. An empty line
+  that was taken away was not deleted with what someone begins to type in it: that goes to the line in its place.
+- **Marks put on a line of two texts are put on the letters there are** (`writeSeam`); the letters were written again, and what someone typed among them was moved to the end.
+- **A change is shown also when a container inside another is left without any line** and something drawn moves out of it (`replaceWithin` in `src/model.ts`): where the outer one starts is to be looked up before its blocks go. It threw, and the update was not shown.
+- **An undo asked of a block is applied as it is** (`onBlock` in `src/session.ts`): its steps were done again as the person's own, and the page had all of it twice.
+
+**What is still lost**, and when: letters that reach the server after your change, in a line that had to be written again, if the server collects deleted lines at once: it then has nothing to pass on. That is 5 in 100 of the letters in
+the test below, 9 in 100 before. None are, if it keeps the deleted lines of a page while that is open (`isForgotten` in `packages/sync/src/collab/collab.ts` is that rule for the app's own copy). A whole new line or item someone adds
+to a list at the moment you convert that list is lost in any case.
+
+Tests: `packages/plume-yjs/test/kept-text.ts`, a random change of blocks while someone types a letter in every other line, in every order the two can meet.
+
 **2026-12-29, a caret goes with its line when lines change places**
 
 No recording changed. To port, a correction of "a caret whose line someone deletes" below (`caretWhereLineWas`, `saysAnothers` in `src/held-selection.ts`). Lines that change places are written by the words that differ, each in the

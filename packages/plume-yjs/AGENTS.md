@@ -51,7 +51,8 @@ in tests only. Nothing of Lydie's, tests included.
 - **Where a caret goes when someone else writes at it: it stays, and their text comes after it.** Before it, it moves along; so it is too in an empty
   line (`RelativePosition` with `assoc` -1 on the element). Never inside a character: then to its end (Plume's `selectingCharacters`).
 - **A caret whose line is gone stays where the line was** (Plume's `caretWhereLineWas`): never in another line that says the same, unless that line came with the very change. Deleted items keep their neighbours in Yjs, which say where it was.
-- **What is deleted is the element that was selected** (`instead`, `removeGone`): `updateYFragment` goes by content for the last two children and after an error, and of two that say the same it deleted the last.
+- **A block that is still on the page keeps its Yjs item** (`src/kept-blocks.ts`, before `updateYFragment` writes what blocks say): never by what they say. What had to be written again is noted, and what someone types in the old line
+  is carried over (`LateLetters`). The web editor has the same file. `test/kept-text.ts` is the test to run after any change to how the page is saved.
 - **Selected blocks, cells and nodes are held by their elements** (Plume's `holdSelection`, `src/tree.ts`): y-tiptap knows only its own kinds of selection, makes text of the others, and
   selects the next node when a selected one was deleted. Whatever shows the page again (`showChange`, and `show` for `settle` and `rerender`) selects through `restoreHeld`; a new path does too.
 - **An error in the middle of a change stays there** (Plume's `safely`): Yjs would leave the change open or half done, and what is typed is not sent from then on. It costs the

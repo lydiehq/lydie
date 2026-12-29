@@ -140,6 +140,8 @@ export async function copyShared(dir: string, edits: SharedEdits): Promise<Share
     .replaceAll("@tiptap/pm/", "prosemirror-")
     .replaceAll("@tiptap/y-tiptap", "./web.mjs");
   writeFileSync(join(dir, "shared-content.ts"), guard);
+  const blocks = readFileSync(join(dirname(kept), "kept-blocks.ts"), "utf8");
+  writeFileSync(join(dir, "kept-blocks.ts"), blocks.replaceAll("@tiptap/pm/", "prosemirror-"));
 
   const source = join(dir, "plume-yjs");
   cpSync(join(yjsPackage, "src"), source, {
