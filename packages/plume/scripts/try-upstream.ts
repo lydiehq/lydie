@@ -20,6 +20,7 @@ import { parseArgs } from "node:util";
 
 import { newest, pinned, registryOf } from "./releases";
 import type { Registry } from "./releases";
+import { refresh } from "./y-tiptap-tests";
 
 type Entry = { library: string; version: string; difference: string; reason: string };
 type Hold = { library: string; through: string; reason: string };
@@ -179,6 +180,13 @@ const tryOut = async (label: string, version: string, bumped: string[]) => {
     }
     for (const name of all)
       await put(root, name, registries.get(name)!, newest(registries.get(name)!)!);
+    // Its own tests go with its source.
+    const own = "@tiptap/y-tiptap";
+    if (all.has(own)) {
+      const latest = newest(registries.get(own)!)!;
+      const { taken } = await refresh(root, latest);
+      console.log(`${taken.length} files of ${own}'s own tests, at ${latest}`);
+    }
     const extra = [...all].filter((name) => !bumped.includes(name));
     const found = differences(root);
     console.log(

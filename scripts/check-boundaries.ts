@@ -37,7 +37,14 @@ export const ALLOWED_INTERNAL: Record<string, readonly string[]> = {
   "@lydie/runtime": ["@lydie/contract"],
   "@lydie/store": ["@lydie/contract", "@lydie/runtime"],
   "@lydie/markdown": [],
-  "@lydie/editor": ["@lydie/markdown", "@lydie/plume", "@lydie/plume-lydie", "@lydie/plume-web"],
+  // plume-yjs has y-tiptap's own tests (TESTS_ONLY).
+  "@lydie/editor": [
+    "@lydie/markdown",
+    "@lydie/plume",
+    "@lydie/plume-lydie",
+    "@lydie/plume-web",
+    "@lydie/plume-yjs",
+  ],
   "@lydie/plume": [],
   "@lydie/plume-web": ["@lydie/plume"],
   "@lydie/plume-yjs": ["@lydie/plume"],
@@ -107,6 +114,7 @@ export const ALLOWED_INTERNAL: Record<string, readonly string[]> = {
 
 // Allowed above, but not in what the package ships.
 const TESTS_ONLY: Record<string, readonly string[]> = {
+  "@lydie/editor": ["@lydie/plume-yjs"],
   "@lydie/host": ["@lydie/editor"],
   "@lydie/sync": ["@lydie/editor", "@lydie/plume", "@lydie/plume-yjs"],
 };
