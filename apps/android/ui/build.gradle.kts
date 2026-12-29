@@ -25,6 +25,7 @@ composeCompiler { stabilityConfigurationFiles.add(layout.projectDirectory.file("
 dependencies {
     api(project(":contracts"))
     api(project(":core-host"))
+    api(project(":plume"))
     implementation(platform(libs.compose.bom))
     api(libs.compose.foundation)
     implementation(libs.compose.material3)

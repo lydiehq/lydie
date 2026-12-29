@@ -10,8 +10,10 @@ import co.lydie.screens.LydieHapticStyle
 import co.lydie.screens.LydieToastStyle
 import co.lydie.screens.PageMenuActionId
 import co.lydie.screens.RowActionsAction
+import co.lydie.ui.parts.Pictures
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
 
 // What screens ask of the phone, done one way: where to go, what to put over it, what to say. A screen's `when` over its
 // Effects is all that calls these.
@@ -71,11 +73,14 @@ class Shell(val source: ScreenSource) {
         private set
     var device: Device? = null
 
-    private val screens = HashMap<Place, HashMap<String, Opened<*, *, *>>>()
+    val pictures = Pictures(source)
+
+    // By the name of their contract, and a page's text.
+    private val screens = HashMap<Place, HashMap<String, AutoCloseable>>()
 
     // Of places that are gone, while a question or a toast may still be theirs: its Undo is answered.
     // Nor before it has left the display: a field writes what was typed as it goes.
-    private val closing = mutableMapOf<Place, Collection<Opened<*, *, *>>>()
+    private val closing = mutableMapOf<Place, Collection<AutoCloseable>>()
 
     // What was chosen from a row, whichever list shows it: one screen for all of them, open from the first choice until
     // the workspace closes. The row, its list and its sheet can go; a question about it, or its Undo, is still answered.
@@ -185,6 +190,17 @@ class Shell(val source: ScreenSource) {
     @Suppress("UNCHECKED_CAST")
     fun <State : Any, Action : Any, Effect : Any> opened(place: Place, contract: Contract<State, Action, Effect>, open: JsonElement) =
         screens.getOrPut(place) { HashMap() }.getOrPut(contract.name) { Opened(contract, source, open) } as Opened<State, Action, Effect>
+
+    fun text(place: Place, page: String): PageText? {
+        val open = screens.getOrPut(place) { HashMap() }
+        return open["text"] as PageText? ?: source.openText(page)?.also { open["text"] = it }
+    }
+    fun follow(text: PageText, type: String, attrs: JsonObject) = text.follow(type, attrs) { goes ->
+        val (url, page) = goes?.url to goes?.id
+        if (url != null) open(url, failed = "Could not open the link")
+        else if (page != null) open(page)
+        else say(Said(LydieToastStyle.Info, "This link leads to no page"))
+    }
 
     private fun leave(place: Place) {
         closing[place] = screens.remove(place)?.values.orEmpty()

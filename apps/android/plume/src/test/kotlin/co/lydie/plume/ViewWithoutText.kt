@@ -67,20 +67,6 @@ class ViewWithoutText(private val engine: PlumeEngine, snapshot: Snapshot) {
         last = update
         requests += update.requests
         selection = update.selection
-        val held = (update.reset ?: blocks).toMutableList()
-        fun at(key: String) = held.indexOfFirst { it.key == key }.also { check(it >= 0) { "a patch is for $key, which the view has not" } }
-        for (patch in update.patches) when (patch) {
-            is Patch.Splice -> {
-                for (key in patch.remove) held.removeAt(at(key))
-                held.addAll(patch.after?.let { at(it) + 1 } ?: 0, patch.insert)
-            }
-            is Patch.Update -> {
-                val index = at(patch.block.key)
-                val shown = patch.text?.let { held[index].text.replaceRange(it.from, it.to, it.insert) } ?: held[index].text
-                check(patch.whole || shown == patch.block.text) { "a patch leaves \"$shown\" where the engine has \"${patch.block.text}\"" }
-                held[index] = patch.block
-            }
-        }
-        blocks = held
+        blocks = blocks.applied(update)
     }
 }

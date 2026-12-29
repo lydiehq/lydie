@@ -32,15 +32,17 @@ class PlumeEngine(private val host: PlumeHost) {
     private var lock: Pair<String?, String?>? = null
 
     // `doc` is the document as ProseMirror JSON, passed on unread. `first`: about so many blocks, and `more` gives the rest.
-    fun open(doc: String?, first: Int? = null, placeholder: String? = null, mac: Boolean = false): Snapshot {
+    // `editable = false`: to be read, and what is asked of it changes the view alone.
+    fun open(doc: String?, first: Int? = null, placeholder: String? = null, mac: Boolean = false, editable: Boolean = true): Snapshot {
         isShared = false
         val options = buildJsonObject {
             put("mac", mac)
+            if (!editable) put("editable", false)
             first?.let { put("first", it) }
             placeholder?.let { put("placeholder", it) }
         }.toString()
         val answer = answer("open", if (doc == null) options else "${options.dropLast(1)},\"doc\":$doc}")
-        return opened(answer ?: JsonObject(emptyMap()))
+        return opened(answer ?: JsonObject(emptyMap()), editable)
     }
 
     // `config`: { state, user: { name, color }, editable, focused }.
@@ -52,11 +54,11 @@ class PlumeEngine(private val host: PlumeHost) {
         return opened(answer) to outputOf(answer)
     }
 
-    private fun opened(answer: JsonObject): Snapshot {
+    private fun opened(answer: JsonObject, editable: Boolean = true): Snapshot {
         val snapshot = PlumeJson.decodeFromJsonElement(Snapshot.serializer(), answer)
         session = snapshot.id
         isOpen = snapshot.id != 0
-        if (!isShared) takesEdits = isOpen
+        if (!isShared) takesEdits = isOpen && editable
         rev = snapshot.rev
         return snapshot
     }

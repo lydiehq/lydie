@@ -1,9 +1,11 @@
-@file:OptIn(ExperimentalTestApi::class)
+@file:OptIn(ExperimentalTestApi::class, InternalComposeTracingApi::class)
 
 package co.lydie.ui
 
 import android.content.Intent
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.Composer
+import androidx.compose.runtime.InternalComposeTracingApi
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -25,9 +27,13 @@ import co.lydie.ui.shell.AppModel
 import co.lydie.ui.shell.Lydie
 import co.lydie.ui.shell.Setup
 import co.lydie.ui.shell.Workspace
+import co.lydie.screens.ScreenJson
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -45,8 +51,8 @@ class AppTest {
 
     private var shown by mutableStateOf<AppModel?>(null)
 
-    private fun withApp(apiUrl: String? = null, root: File = newFolder(), secrets: MemorySecrets = MemorySecrets(), run: (AppModel) -> Unit) {
-        val app = AppModel(core("core", root, secrets), Setup(apiUrl, null, "0.1.0", "Android", isDevelopment = true))
+    private fun withApp(apiUrl: String? = null, root: File = newFolder(), secrets: MemorySecrets = MemorySecrets(), script: String = "core", run: (AppModel) -> Unit) {
+        val app = AppModel(core(script, root, secrets), Setup(apiUrl, null, "0.1.0", "Android", isDevelopment = true), ::readerEngine)
         val isFirst = shown == null
         try {
             shown = app
@@ -193,6 +199,57 @@ class AppTest {
                 app.webSignIn.resumed()
             }
             enter(app, "gwen@example.com")
+        }
+    }
+
+    // The page is the server's, with an image and a line under it.
+    private fun withSharedPage(address: String, run: (page: String) -> Unit) = withApp(address, script = "bench") { app ->
+        openSignIn()
+        assertTrue(hand.type("ann@example.com", "email") && hand.type("correct horse 7391", "password") && hand.tap("signIn"))
+        enter(app, "ann@example.com")
+        val made = hand.await { app.core.call("firstHosted", """{"title":"Shared"}""") }
+        val page = ScreenJson.parseToJsonElement(made).jsonObject.getValue("page").jsonPrimitive.content
+        hand.waitFor("the account's Home") { app.workspace?.hosted == true && hand.has("trash") }
+        rule.runOnUiThread { app.shell.open(page) }
+        run(page)
+    }
+    private fun asks(address: String) = hand.await { URL(address).readText() }
+
+    @Test
+    fun `a shared page is read, what someone else writes comes in, and nothing goes out`() = withAccounts { address ->
+        withSharedPage(address) { page ->
+            fun line() = hand.tree().all.map { it.label }.filter { "Under the image" in it }
+            hand.waitFor("the text") { line() == listOf("Under the image") }
+            assertTrue("it says that it is only to be read", hand.has("read only"))
+            assertTrue("the image has its place", hand.tree().all.any { it.label == "Beach" })
+            val counts = Counts()
+            Composer.setTracer(counts)
+            val before = try {
+                asks("$address/test/write?page=$page&text=A").also { hand.waitFor("the letter") { line() == listOf("AUnder the image") } }
+            } finally {
+                Composer.setTracer(NoCounts)
+            }
+            assertEquals("a letter draws its block", 1, counts.take()["PartView"])
+            asks("$address/test/write?page=$page&text=B")
+            hand.waitFor("the next") { line() == listOf("BAUnder the image") }
+            hand.goBack()
+            hand.waitFor("Home") { hand.has("trash") }
+            val writers = ScreenJson.parseToJsonElement(asks("$address/test/write?page=$page&text=C")).jsonArray
+            val first = ScreenJson.parseToJsonElement(before).jsonArray
+            assertEquals("only the other has written since", first.size + 2, writers.size)
+            assertTrue("what was there is as it was", writers.containsAll(first))
+        }
+    }
+
+    @Test
+    fun `a page whose text has not arrived shows none, and does not say that it is empty`() = withAccounts { address ->
+        asks("$address/test/away")
+        withSharedPage(address) {
+            assertTrue(hand.appears("title"))
+            hand.waitFor("why") { hand.has("text loading") || hand.has("line") }
+            rule.mainClock.advanceTimeBy(5_000)
+            val seen = hand.tree().all.map { it.id }
+            assertFalse("a text is shown", seen.any { it.startsWith("block:") || it == "read only" })
         }
     }
 

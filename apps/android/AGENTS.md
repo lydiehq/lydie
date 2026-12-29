@@ -12,13 +12,14 @@ contracts/                  the Kotlin generated from packages/contract, compile
 core-host/                  the host (`src/testFixtures`: a core for the tests of others too): the core's thread, SQLite, network, files, and Hermes by a binding in C++
                             (`src/main/cpp`). No Android in it, so that its tests run on a computer
 plume/                      the editor's engine from Kotlin: `PlumeEngine` (a page, as the iPhone's Engine.swift), the protocol's
-                            types, and what a view holds after its own edit (`edited`). No view yet: what one must do is in
-                            packages/plume/native/ANDROID.md
+                            types, and what a view holds after its own edit (`edited`) and an update (`applied`). No view that
+                            edits yet: what one must do is in packages/plume/native/ANDROID.md
 ui/                         the app but for the system: `shell/` (the core's screens, places, sheets, questions, the toast, what a
                             row offers), `screens/`, `parts/`, and `design/Tokens.kt` with the icon font, which
                             `bun run design` writes
 hermes.ts                   fetches Hermes for this computer, builds the binding for it, compiles scripts to bytecode
 app/                        what only a phone has: the activity, the Keystore, the app's folders
+internal.ts                 signs a build for one's own phone (README.md)
 check-shipped.ts            whether an APK is fit to ship: its addresses, scripts, permissions, and no path of the machine it was built on
 cases.ts                    the recordings with the State after each step, for the test in contracts/
 ```
@@ -30,7 +31,8 @@ JavaScript of its own; what it lacks is made in Kotlin, or in `globals.ts` for b
 
 - No Android type in `core-host`. What it needs of the system is an argument (`SecretStore`, `Folders`, `Core.provide`).
 - What each function of `__host` must do is in `apps/ios/js/host.ts`. Where Android does it otherwise is in "Differences".
-- The editor has a Hermes of its own on the main thread, and shares only messages with the core's, as on the iPhone.
+- The editor has a Hermes of its own, and shares only messages with the core's, as on the iPhone. Today it only reads, on a thread
+  of its own (`PageTexts`); the text view that will edit needs its answers on the main thread.
 - The host knows only `ScriptEngine`; `Hermes` is the one place that knows the engine. Its version is in
   `gradle/libs.versions.toml` and in `hermes.ts`, and is the same in both: bytecode runs only on the release it was made for.
 - The binding holds no value of a script after a call, and lets no C++ exception into Java nor a Java one into the script but
@@ -65,6 +67,19 @@ list are State: if State lacks it, change the contract.
 - A sheet is raised over the page, so a row has no ground of its own but where it slides over something (`Swipes`).
 - `stable.conf` tells Compose that the generated types are compared by what they say. Without it every row is drawn with every patch.
 
+## A page's text
+
+It is only to be read yet. Rules 1 to 3 of `apps/ios/AGENTS.md`, "The page's text", hold for a reader too:
+
+- `PageText` is the relay's replica and opens it with `editable: false`, whatever the person may do with the page. Its answers carry
+  no Yjs and no awareness update: reading alone can change the engine's copy, and that must reach nobody.
+- No text is shown, nor that there is none, before the core says `shown`.
+- `partsOf` makes the entries of the lazy list from the engine's blocks: a block each, and of a table each row. A callout or a quote
+  is drawn in pieces, by where each begins and ends (`Frame`).
+- A block is selected by itself: a selection over a lazy list loses what has scrolled away, and a copy would lack it unsaid.
+- The document has no sizes of images. They are read some blocks ahead (`LoadsAhead`), and the place of one that is on screen
+  already keeps its size while the image comes, so nothing below it moves.
+
 ## Differences from the iPhone's host
 
 - **Secrets**: the Keystore keeps keys and no values, so each secret is a file encrypted with one of them.
@@ -90,6 +105,8 @@ list are State: if State lacks it, change the contract.
   `-Plydie.pictures` names, and fails when something the tree has is not drawn. `-Plydie.only=home` plays only those recordings.
   `LongListTest` says what each step in a long collection draws; `-Plydie.rows=9999` makes it that long. Boards, calendars and charts
   have no screen yet: `RecordingsTest` names the recordings that wait for one (`UNBUILT`).
+  `PageTextTest` draws the last document of each of the editor's recordings and holds what is read of it against the blocks, and
+  scrolls through 5,000 of them.
 - `:core-host:speed`: from nothing to a first answer, and the core's own measures.
 
 The tests run Hermes' own build of the same release for this computer. What only a phone shows is still open: Android's build,

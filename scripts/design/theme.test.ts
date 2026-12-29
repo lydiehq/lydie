@@ -3,11 +3,15 @@ import { expect, test } from "bun:test";
 import { hex, parseColor, toP3, toSrgb } from "./color.ts";
 import { themeKotlin } from "./kotlin.ts";
 import { literalsIn } from "./literals.ts";
+import { buildPageCovers } from "./page-covers.ts";
+import { buildPageIcons } from "./page-icons.ts";
 import { notInSwift, textStyle, themeSwift } from "./swift.ts";
 import { identifier, readTheme, SKIPPED, themeFiles } from "./theme.ts";
 
 const files = await themeFiles();
 const theme = readTheme(files);
+const [{ glyphs }, covers] = await Promise.all([buildPageIcons(), buildPageCovers()]);
+const kotlin = themeKotlin(theme, glyphs, covers);
 const near = (have: readonly number[], want: readonly number[], digits = 3) => {
   for (const [i, value] of want.entries()) expect(have[i]).toBeCloseTo(value, digits);
 };
@@ -83,7 +87,7 @@ test("every token of the theme is in Swift and in Kotlin, or skipped for a reaso
     (name) => name !== split && !theme.tokens.has(name) && !theme.skipped.has(name),
   );
   expect(missing).toEqual([]);
-  const [swift, kotlin] = [themeSwift(theme), themeKotlin(theme)];
+  const swift = themeSwift(theme);
   for (const [name, token] of theme.tokens) {
     const said = new RegExp(`(?:let|func|val) \`?${identifier(name)}\`?\\b`);
     expect(kotlin).toMatch(said);
@@ -120,10 +124,8 @@ test("text sizes are the nearest style that grows with the reader's setting", ()
   ]);
 });
 
-test("the Kotlin, which nothing compiles yet, reads as it should", () => {
-  const kotlin = themeKotlin(theme);
+test("the Kotlin reads as it should", () => {
   for (const line of [
-    "// NOT COMPILED",
     "    val pressed = ThemeColor(Color(0x0D0A0A0A), Color(0x12F0F0F0))",
     "        val gray950 = ThemeColor(Color(0.0394f, 0.0394f, 0.0394f, 1f, ColorSpaces.DisplayP3), ",
     "        val `in` = CubicBezierEasing(0.4f, 0f, 1f, 1f)",

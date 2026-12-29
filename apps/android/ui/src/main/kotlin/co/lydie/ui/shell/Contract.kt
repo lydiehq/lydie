@@ -60,13 +60,17 @@ interface ScreenSource {
     fun shown(page: String?) {}
 
     // Where an image of a page loads from; null: not now, or it is gone.
-    suspend fun image(page: String, src: String): String? = null
+    // `fresh`: the last address did not load.
+    suspend fun image(page: String, src: String, fresh: Boolean = false): String? = null
+
+    // The text of a page, until it is closed. Null: a recording has only the head.
+    fun openText(page: String): PageText? = null
 }
 
 class Connection(val send: (String) -> Unit, val close: () -> Unit)
 
 // A screen that is open, until `close`.
-class Opened<State : Any, Action : Any, Effect : Any>(private val contract: Contract<State, Action, Effect>, source: ScreenSource, open: JsonElement) {
+class Opened<State : Any, Action : Any, Effect : Any>(private val contract: Contract<State, Action, Effect>, source: ScreenSource, open: JsonElement) : AutoCloseable {
     var state by mutableStateOf<State?>(null)
         private set
 
@@ -97,7 +101,7 @@ class Opened<State : Any, Action : Any, Effect : Any>(private val contract: Cont
         }
     }
 
-    fun close() {
+    override fun close() {
         connection.close()
         reader.close()
     }

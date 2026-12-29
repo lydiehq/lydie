@@ -42,6 +42,8 @@ android {
         }
         release {
             uses("Release")
+            // After a plus: with a dash it would be older than the version it is of.
+            if (providers.gradleProperty("lydie.internal").isPresent) versionNameSuffix = "+internal"
             resValue("string", "app_name", "Lydie")
         }
     }

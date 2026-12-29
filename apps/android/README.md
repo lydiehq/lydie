@@ -99,6 +99,15 @@ A release talks to the servers the iPhone's does, a debug build (`co.lydie.app.d
 (`adb reverse tcp:4100 tcp:4100`). Gradle reads both from `apps/ios/project.yml`, so no file here has an address. `bun check-shipped.ts
 <apk>` after `:app:assembleRelease` says whether the build has the right ones, and connects to none without TLS.
 
+## A build for one's own phone
+
+`./gradlew :app:assembleRelease -Plydie.internal`, then `bun internal.ts app/build/outputs/apk/release/app-release-unsigned.apk <signed.apk>`:
+the release, called `…+internal`, signed with a key that was made on one Mac for only this
+(`~/Library/Application Support/lydie-android/internal.jks`; its password is in the keychain, "Lydie Android internal key").
+
+Android updates an app only with a build signed by the same key. Going over to the key of the Play Store means to uninstall this
+one first, and with it goes what is only on the phone: the notes of the workspace without an account, and what was not sent yet.
+
 ## The editor's engine
 
 Plume's JavaScript in a Hermes of its own, behind `PlumeHost`. The engine in Rust (`packages/plume-rs`) answers the same calls and has

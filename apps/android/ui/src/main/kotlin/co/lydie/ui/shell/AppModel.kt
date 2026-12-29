@@ -21,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import co.lydie.core.Core
+import co.lydie.plume.PlumeHost
 import co.lydie.screens.LydieToastStyle
 import co.lydie.screens.ScreenJson
 import co.lydie.ui.parts.LydieTheme
@@ -66,18 +67,22 @@ private data class News(
 )
 
 // The core of the app: which workspace is open, and its screens. It lives as long as the process.
-class AppModel(val core: Core, setup: Setup) : ScreenSource {
+class AppModel(val core: Core, setup: Setup, engine: (isHosted: Boolean) -> PlumeHost) : ScreenSource {
     var workspace by mutableStateOf<Workspace?>(null)
         private set
     val shell = Shell(this)
     val webSignIn = WebSignIn()
+    private val texts = PageTexts(core, engine)
     private val main = Handler(Looper.getMainLooper())
     private var screens = 0
     private var isAway = false
 
     init {
         // OkHttp keeps nothing here: Network has no cache.
-        core.provide("network.forget") { "null" }
+        core.provide("network.forget") {
+            shell.pictures.clear()
+            "null"
+        }
         core.provide("auth.web") { json ->
             val address = ScreenJson.parseToJsonElement(json).jsonObject.getValue("url").jsonPrimitive.content
             val back = webSignIn.run(address) { shell.device?.openTab(it) == true }
@@ -134,10 +139,13 @@ class AppModel(val core: Core, setup: Setup) : ScreenSource {
     // The core counts a visit, and fetches ahead what is inside.
     override fun shown(page: String?) = core.send("shown", buildJsonObject { put("page", page) }.toString())
 
-    override suspend fun image(page: String, src: String): String? {
+    override fun openText(page: String) = texts.open(page, isHosted = workspace?.hosted == true)
+
+    override suspend fun image(page: String, src: String, fresh: Boolean): String? {
         val asked = buildJsonObject {
             put("documentId", page)
             put("src", src)
+            put("fresh", fresh)
         }
         val answer = runCatching { core.call("resolveImage", asked.toString()) }.getOrNull() ?: return null
         return ScreenJson.parseToJsonElement(answer).jsonObject["url"]?.jsonPrimitive?.contentOrNull

@@ -4,7 +4,6 @@ package co.lydie.ui
 
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composer
-import androidx.compose.runtime.CompositionTracer
 import androidx.compose.runtime.InternalComposeTracingApi
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.performScrollToIndex
@@ -30,16 +29,6 @@ import org.robolectric.RobolectricTestRunner
 @RunWith(RobolectricTestRunner::class)
 class LongListTest {
     @get:JUnitRule val rule = createAndroidComposeRule<ComponentActivity>()
-
-    private class Counts : CompositionTracer {
-        val all = HashMap<String, Int>()
-        override fun isTraceInProgress() = true
-        override fun traceEventStart(key: Int, dirty1: Int, dirty2: Int, info: String) {
-            if (info.startsWith("co.lydie.")) all.merge(info.substringBefore(" ").substringAfterLast("."), 1, Int::plus)
-        }
-        override fun traceEventEnd() = Unit
-        fun take() = all.toSortedMap().toMap().also { all.clear() }
-    }
 
     @Test fun `a list`() = measure("list")
     @Test fun `a table`() = measure("table")
@@ -83,15 +72,9 @@ class LongListTest {
             step("to the end") { hand.find("list").performScrollToIndex(rows - 1) }
             assertTrue("one tick composed $ticked", (ticked[row] ?: 0) in 1..2)
         } finally {
-            Composer.setTracer(None)
+            Composer.setTracer(NoCounts)
             hand.await { replay.stop() }
         }
-    }
-
-    private object None : CompositionTracer {
-        override fun isTraceInProgress() = false
-        override fun traceEventStart(key: Int, dirty1: Int, dirty2: Int, info: String) = Unit
-        override fun traceEventEnd() = Unit
     }
 
     private companion object {

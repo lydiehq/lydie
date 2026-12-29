@@ -5,7 +5,15 @@ import android.util.Log
 import co.lydie.core.Core
 import co.lydie.core.Folders
 import co.lydie.core.Hermes
+import co.lydie.plume.PlumeHost
+import co.lydie.plume.ScriptHost
 import java.io.File
+
+// The editor's engine with the schema of the pages it reads, apart from the core.
+fun readerEngine(context: Context, isHosted: Boolean): PlumeHost {
+    val script = context.assets.open(if (isHosted) "editor-hosted.hbc" else "editor-local.hbc").use { it.readBytes() }
+    return ScriptHost(Hermes(), script, if (isHosted) "PlumeHosted" else "Plume")
+}
 
 // The core with what this system has for it.
 fun phoneCore(context: Context): Core {

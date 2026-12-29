@@ -3,6 +3,8 @@ package co.lydie.ui
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
 import android.view.Gravity
 import android.view.WindowManager
 import android.view.inspector.WindowInspector
@@ -20,10 +22,13 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTouchInput
 import androidx.core.graphics.withTranslation
-import co.lydie.ui.parts.LydieTheme
+import co.lydie.core.core
+import co.lydie.core.newFolder
 import co.lydie.screens.ScreenJson
+import co.lydie.ui.parts.LydieTheme
 import co.lydie.ui.parts.Page
 import co.lydie.ui.screens.collection.CollectionScreen
 import co.lydie.ui.screens.home.HomeScreen
@@ -32,11 +37,16 @@ import co.lydie.ui.screens.page.PageBarMenu
 import co.lydie.ui.screens.page.PageScreen
 import co.lydie.ui.screens.search.SearchScreen
 import co.lydie.ui.screens.trash.TrashScreen
+import co.lydie.ui.shell.AppModel
 import co.lydie.ui.shell.Root
 import co.lydie.ui.shell.Route
 import co.lydie.ui.shell.ScreenSource
+import co.lydie.ui.shell.Setup
 import co.lydie.ui.shell.Shell
+import co.lydie.ui.shell.Workspace
 import java.io.File
+import kotlin.math.sin
+import kotlinx.coroutines.delay
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -46,6 +56,7 @@ import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
@@ -115,6 +126,50 @@ class PicturesTest(private val look: String) {
         val pixels = IntArray(frame.width.toInt() * frame.height.toInt())
         picture.getPixels(pixels, 0, frame.width.toInt(), frame.left.toInt(), frame.top.toInt(), frame.width.toInt(), frame.height.toInt())
         return pixels.distinct().size < 2
+    }
+
+    // A long page over the core of the app: its top, and further down by the blocks to scroll to.
+    @Test
+    fun `a page's text`() {
+        assumeTrue("no folder for pictures", folder != null)
+        val root = newFolder()
+        val app = AppModel(core("bench", root), Setup(null, null, "0.1.0", "Android", isDevelopment = true), ::readerEngine)
+        val hand = Hand(rule)
+        rule.setContent { LydieTheme(isDark = look == "dark") { Surface { Root(app.shell) } } }
+        try {
+            hand.waitFor("Home") { app.workspace?.kind == Workspace.Kind.Open && hand.has("trash") }
+            fun ask(name: String, input: JsonObject) = ScreenJson.parseToJsonElement(hand.await { app.core.call(name, input.toString()) })
+            val photo = File(root, "tmp/photo.png").apply { outputStream().use { landscape().compress(Bitmap.CompressFormat.PNG, 100, it) } }
+            ask("photoPage", JsonObject(mapOf("photo" to JsonPrimitive(photo.path), "count" to JsonPrimitive(1)))).jsonPrimitive.content.let { photos ->
+                val image = ask("readBody", JsonObject(mapOf("page" to JsonPrimitive(photos)))).jsonObject.getValue("markdown").jsonPrimitive.content.trim()
+                ask("writeElsewhere", JsonObject(mapOf("page" to JsonPrimitive(photos), "markdown" to JsonPrimitive(LONG_PAGE.replace("IMAGE", image)))))
+                rule.runOnUiThread { app.shell.open(photos) }
+            }
+            hand.waitFor("the text") { hand.has("read only") && !hand.has("text loading") }
+            for ((at, index) in listOf(0, 13, 26).withIndex()) {
+                hand.find("list").performScrollToIndex(index)
+                rule.mainClock.advanceTimeBy(1_000)
+                hand.await { delay(500) }
+                rule.waitForIdle()
+                keep("text-${at + 1}-$look")
+            }
+        } finally {
+            hand.await { app.core.stop() }
+            root.deleteRecursively()
+        }
+    }
+    private fun landscape() = Bitmap.createBitmap(1200, 700, Bitmap.Config.ARGB_8888).also { picture ->
+        val canvas = Canvas(picture)
+        canvas.drawColor(Color.rgb(150, 190, 225))
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        for ((color, high) in listOf(Color.rgb(110, 140, 170) to 320f, Color.rgb(60, 100, 95) to 460f, Color.rgb(35, 65, 55) to 590f)) {
+            paint.color = color
+            canvas.drawPath(Path().apply {
+                moveTo(0f, 700f)
+                for (x in 0..1200 step 20) lineTo(x.toFloat(), high + 70 * sin(x / (900f - high) * 3) )
+                lineTo(1200f, 700f)
+            }, paint)
+        }
     }
 
     @Test fun home() = picture("home", script("home", PAGES), { HomeScreen() })
@@ -212,6 +267,58 @@ class PicturesTest(private val look: String) {
              ]}
             """,
         ).jsonObject
+        private const val LONG_PAGE = """We take the night train north and walk the last part. This page has *what to bring*, **what is booked**, and what is ~~decided~~ still open, with `code` and a ==marked== word. See [[Packing]] and [the timetable](https://example.com).
+
+## Before we leave
+
+- [x] Book the cabin
+- [ ] Ask Ben about the tent, which he borrowed last summer and may still have
+  - [ ] And the pegs
+- [ ] Buy a map
+
+1. Train to Myrdal
+2. The Flåm line, best on the left side
+   - Sit by a window
+3. Ferry at noon
+
+> The mountains are calling and I must go.
+
+IMAGE
+
+> [!warning] Weather
+> Snow lies above 1,000 metres until June. Turn around when you cannot see the next cairn.
+
+> [!tip]- What fits in a small bag
+> Less than you think.
+
+### What it costs
+
+| What | Who pays | Cost | Booked | Notes |
+| --- | --- | ---: | --- | --- |
+| Night train | Ann | 1,240 | yes | Two beds, the lower ones |
+| Cabin | Ben | 2,100 | yes | Bring sheets |
+| Ferry | Ann | 410 | no | Pay on board |
+
+---
+
+```
+Day 1  Myrdal - Finse     21 km
+Day 2  Finse - Geiteryggen 16 km
+```
+
+The height is ${'$'}h = d \\sin a${'$'} by the map.[^1]
+
+<details>raw</details>
+
+#### After
+
+![[Photos of last year]]
+
+Everything else can wait until we are back. The boat is in the shed, the key is with Maya, and the neighbours water the plants.
+
+[^1]: Measured on the old one.
+"""
+
         private fun edit(property: Int) = JsonObject(
             page("editProperty") + ("open" to JsonPrimitive("""{"page":"$TASK","property":"${id(property)}"}""")),
         )

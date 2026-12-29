@@ -1,8 +1,6 @@
 package co.lydie.ui.screens.page
 
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.net.Uri
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -36,11 +34,8 @@ import co.lydie.design.coverColors
 import co.lydie.design.coverGradients
 import co.lydie.screens.PageHeadCover
 import co.lydie.ui.parts.now
+import co.lydie.ui.parts.picture
 import co.lydie.ui.shell.LocalShell
-import java.io.ByteArrayOutputStream
-import java.io.File
-import java.io.InputStream
-import java.net.URL
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -113,36 +108,5 @@ private fun DrawScope.drawLayer(layer: CoverGradient) = when (layer) {
                 Offset(-middle.x, -middle.y * across / down), Size(size.width, size.height * across / down),
             )
         }
-    }
-}
-
-// More than any cover needs, so that an address cannot fill the memory.
-private const val MOST_BYTES = 30 shl 20
-
-// Read no larger than twice what it is drawn at.
-private fun picture(address: String, width: Int): Bitmap? {
-    val uri = Uri.parse(address)
-    val bytes = if (uri.scheme == "file") File(uri.path!!).inputStream().use { it.most() } else {
-        val connection = URL(address).openConnection().apply {
-            connectTimeout = 15_000
-            readTimeout = 15_000
-        }
-        connection.getInputStream().use { it.most() }
-    }
-    val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
-    options.inSampleSize = Integer.highestOneBit((options.outWidth / width).coerceAtLeast(1))
-    options.inJustDecodeBounds = false
-    return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
-}
-
-private fun InputStream.most(): ByteArray {
-    val all = ByteArrayOutputStream()
-    val buffer = ByteArray(64 shl 10)
-    while (true) {
-        val count = read(buffer)
-        if (count < 0) return all.toByteArray()
-        all.write(buffer, 0, count)
-        check(all.size() <= MOST_BYTES) { "The picture is too large" }
     }
 }

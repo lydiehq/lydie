@@ -14,7 +14,7 @@ import co.lydie.ui.shell.Setup
 class LydieApplication : Application() {
     val model by lazy {
         val setup = Setup(BuildConfig.LYDIE_API_URL, BuildConfig.LYDIE_WEB_URL, BuildConfig.VERSION_NAME, system = "Android", isDevelopment = BuildConfig.DEBUG)
-        AppModel(phoneCore(this), setup)
+        AppModel(phoneCore(this), setup) { isHosted -> readerEngine(this, isHosted) }
     }
 }
 
