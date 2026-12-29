@@ -40,6 +40,7 @@ replaySuite(join(import.meta.dir, "../conformance"), runsOf, [
   "autocorrections: a word before the caret, in an item, a heading and a quote",
   "blocks moved to where their item cannot have them stay, and stay selected",
   "blocks selected by their handles, and typing over them",
+  "blocks selected in a list stay selected when it is made another kind, and Enter leaves them",
   "cells pasted into a table with short rows, which get their missing cells",
   "changes from elsewhere during a composition: another block, before it, after it",
   "changes from elsewhere in the table a composition is in, and with cells selected",

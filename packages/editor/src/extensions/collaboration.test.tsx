@@ -420,3 +420,21 @@ it("keeps the caret in its line when someone types in it and another line says t
     expect(editor.state.selection.head).toBe(1 + at);
   }
 });
+
+it("a caret goes with its line when someone moves that up, also from its very start", () => {
+  for (const offset of [0, 2, 5]) {
+    const { server, editor } = opened("top", "one", "words", "end");
+    const other = new Y.Doc();
+    Y.applyUpdate(other, Y.encodeStateAsUpdate(server));
+    const theirs = open(other);
+    editor.commands.setTextSelection(10 + 1 + offset);
+    expect(editor.state.selection.$head.parent.textContent).toBe("words");
+    const { doc, tr } = theirs.state;
+    const [one, words] = [doc.child(1), doc.child(2)];
+    theirs.view.dispatch(tr.replaceWith(5, 5 + one.nodeSize + words.nodeSize, [words, one]));
+    Y.applyUpdate(server, Y.encodeStateAsUpdate(other));
+    expect(lines(server)).toEqual(["top", "words", "one", "end"]);
+    const { $head } = editor.state.selection;
+    expect([$head.parent.textContent, $head.parentOffset]).toEqual(["words", offset]);
+  }
+});

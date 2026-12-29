@@ -326,7 +326,10 @@ export class YBinding {
 
   private toAbsolute(json: unknown) {
     const state = this.pending ?? this.session!.state;
-    return toAbsolute(this, state.doc, Y.createRelativePositionFromJSON(json));
+    const position = Y.createRelativePositionFromJSON(json);
+    // y-tiptap counts below zero for a caret in a line that is not on the page, and Yjs throws for it.
+    if (position.item && position.item.clock < 0) return null;
+    return toAbsolute(this, state.doc, position);
   }
 
   // The top-level Yjs element the top-level node at `index` was made from or written to.

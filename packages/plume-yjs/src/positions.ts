@@ -73,12 +73,13 @@ export function relativeSelection(binding: Positions, state: EditorState): Relat
   const json: Record<string, unknown> = selection.toJSON();
   const type = typeof json.type === "string" ? json.type : "text";
   if (type !== "text") return getRelativeSelection(binding, state);
-  const anchor = toRelative(binding, state.doc, selection.anchor);
+  const placeOf = (pos: number) => notingFirstLetter(binding, toRelative(binding, state.doc, pos));
+  const anchor = placeOf(selection.anchor);
   return {
     type,
     depth: undefined,
     anchor,
-    head: selection.empty ? anchor : toRelative(binding, state.doc, selection.head),
+    head: selection.empty ? anchor : placeOf(selection.head),
     absAnchor: selection.anchor,
     absHead: selection.head,
   };
@@ -121,16 +122,29 @@ export function restoreSelection(
   }
 }
 
+// The letter after a position at the start of a line. A line moved past another is written as new text in the
+// old places, so that the line is still there does not say that its words are.
+const firstLetters = new WeakMap<Y.RelativePosition, Y.ID>();
+function notingFirstLetter({ doc }: Positions, position: Y.RelativePosition): Y.RelativePosition {
+  if (position.item || !position.type) return position;
+  const { content } = Y.getItem(doc.store, position.type) as Y.Item;
+  const text = content instanceof Y.ContentType ? content.type : null;
+  const letter =
+    text instanceof Y.XmlText ? Y.createRelativePositionFromTypeIndex(text, 0).item : null;
+  if (letter) firstLetters.set(position, letter);
+  return position;
+}
+
 // Whether what the position is beside is still in the page, in a line: then it is right as it is. y-tiptap also looks
 // for a line that says what the caret's did, and takes one further down for a line someone typed in.
 function isThere(
   { doc }: Positions,
   page: PMNode,
-  { item, type }: Y.RelativePosition,
+  position: Y.RelativePosition,
   at: number | null,
 ): boolean {
   if (at === null || !page.resolve(at).parent.isTextblock) return false;
-  const id = item ?? type;
+  const id = position.item ?? firstLetters.get(position) ?? position.type;
   if (!id || Y.getState(doc.store, id.client) <= id.clock) return false;
   const beside = Y.getItem(doc.store, id);
   return beside instanceof Y.Item && !beside.deleted;

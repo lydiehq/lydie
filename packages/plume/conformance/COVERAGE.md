@@ -17,7 +17,7 @@ named: the first three, and how many there are.
 
 - `blockquote`: `standard--a-quote-and-list-levels-by-command-and-out-again`
 - `bold`: `standard--marks-and-a-link-by-command-on-a-selection-and-with-only-a-caret`
-- `bulletList`: `standard--block-types-by-command`
+- `bulletList`: `standard--block-types-by-command`, `standard--blocks-selected-in-a-list-stay-selected-when-it-is-made-another-kind-a`
 - `code`: `standard--marks-and-a-link-by-command-on-a-selection-and-with-only-a-caret`, `standard--code-before-the-caret-stops-a-rule-code-after-it-does-not`
 - `codeBlock`: `standard--headings-and-code-by-command-toggled-set-and-a-level-out-of-range`
 - `heading`: `standard--headings-and-code-by-command-toggled-set-and-a-level-out-of-range`
@@ -27,7 +27,7 @@ named: the first three, and how many there are.
 - `insertImage`: `standard--an-image-by-command-and-none-without-an-address`
 - `italic`: `standard--a-mark-toggled-on-a-partly-marked-selection-marks-all-of-it`
 - `link`: `standard--marks-and-a-link-by-command-on-a-selection-and-with-only-a-caret`
-- `orderedList`: `standard--block-types-by-command`
+- `orderedList`: `standard--block-types-by-command`, `standard--blocks-selected-in-a-list-stay-selected-when-it-is-made-another-kind-a`
 - `outdent`: `standard--a-quote-and-list-levels-by-command-and-out-again`, `standard--tasks-nested-and-lifted-by-command-and-by-shift-tab`
 - `paragraph`: `standard--headings-and-code-by-command-toggled-set-and-a-level-out-of-range`
 - `redo`: `standard--undo-and-redo-by-key-and-command-across-an-input-rule`
@@ -45,7 +45,7 @@ named: the first three, and how many there are.
 - `deleteBlocks`: `standard--blocks-selected-by-keys-grown-shrunk-moved-along-left-with-return-remo`, `standard--blocks-selected-while-someone-else-types-in-them-and-adds-one`, `standard--mod-backspace-and-mod-delete-after-escape-delete-the-block-and-undo-br` and 1 more
 - `deleteEmptyBlock`: `standard--delete-at-the-end-of-an-item-in-an-empty-item-and-in-an-empty-line`
 - `deleteSelection`: `standard--a-divider-return-on-it-makes-a-line-backspace-after-it-and-delete-befo`, `standard--backspace-and-delete-with-text-selected-in-one-block-and-across-two`, `standard--changes-from-elsewhere-between-the-ends-of-a-selection-over-blocks`
-- `enterBlocks`: `standard--blocks-selected-by-keys-grown-shrunk-moved-along-left-with-return-remo`, `standard--a-composition-ends-where-it-is-when-blocks-are-selected-or-the-caret-g`, `standard--return-after-escape-the-caret-at-the-block-s-end-in-a-list-code-and-a` and 2 more
+- `enterBlocks`: `standard--blocks-selected-by-keys-grown-shrunk-moved-along-left-with-return-remo`, `standard--a-composition-ends-where-it-is-when-blocks-are-selected-or-the-caret-g`, `standard--blocks-selected-in-a-list-stay-selected-when-it-is-made-another-kind-a` and 3 more
 - `event toggleAttribute`: `standard--a-task-s-checkbox-tapped-ticks-it-tapped-again-clears-it`
 - `exitCode`: `standard--shift-return-in-a-code-block-leaves-it`
 - `extendBlocks`: `standard--blocks-selected-by-keys-grown-shrunk-moved-along-left-with-return-remo`, `standard--blocks-selected-while-someone-else-types-in-them-and-adds-one`, `standard--mod-backspace-and-mod-delete-after-escape-delete-the-block-and-undo-br`
@@ -73,7 +73,7 @@ named: the first three, and how many there are.
 - `splitBlock`: `standard--headings-from-and-and-stays-text`, `standard--a-quote-from-and-a-code-block-from-ts-where-return-is-a-newline`, `standard--backspace-in-an-empty-item-and-at-the-start-of-the-first-item` and 14 more
 - `splitItem`: `standard--a-bullet-list-from-return-to-the-next-item-return-twice-to-leave-it`, `standard--a-numbered-list-from-1-and-one-that-goes-on-from-2`, `standard--tasks-from-and` and 6 more
 - `toggleBlock`: `standard--block-types-by-key-option-shortcuts-and-shift-digits`, `standard--headings-and-code-by-command-toggled-set-and-a-level-out-of-range`, `standard--option-with-3-to-6`
-- `toggleList`: `standard--block-types-by-key-option-shortcuts-and-shift-digits`, `standard--block-types-by-command`
+- `toggleList`: `standard--block-types-by-key-option-shortcuts-and-shift-digits`, `standard--block-types-by-command`, `standard--blocks-selected-in-a-list-stay-selected-when-it-is-made-another-kind-a`
 - `toggleMark`: `standard--marks-toggled-by-key-on-a-selection-and-switched-on-before-typing`, `standard--a-mark-toggled-on-a-partly-marked-selection-marks-all-of-it`, `standard--marks-and-a-link-by-command-on-a-selection-and-with-only-a-caret` and 2 more
 - `toggleWrap`: `standard--block-types-by-key-option-shortcuts-and-shift-digits`, `standard--a-quote-and-list-levels-by-command-and-out-again`
 - `undo`: `standard--undo-and-redo-by-key-and-command-across-an-input-rule`, `standard--undo-right-after-a-rule-takes-back-only-the-rule`, `standard--undo-by-pauses-what-is-typed-within-half-a-second-is-one-step` and 17 more
@@ -90,7 +90,7 @@ named: the first three, and how many there are.
 - `Delete › joinForward`: `standard--shift-return-delete-at-a-block-s-end-select-all-and-type`, `standard--delete-at-the-end-of-an-item-in-an-empty-item-and-in-an-empty-line`
 - `Delete › selectNodeForward`: none
 - `Enter › createParagraphNear`: `standard--a-divider-return-on-it-makes-a-line-backspace-after-it-and-delete-befo`
-- `Enter › enterBlocks`: `standard--blocks-selected-by-keys-grown-shrunk-moved-along-left-with-return-remo`, `standard--a-composition-ends-where-it-is-when-blocks-are-selected-or-the-caret-g`, `standard--return-after-escape-the-caret-at-the-block-s-end-in-a-list-code-and-a` and 1 more
+- `Enter › enterBlocks`: `standard--blocks-selected-by-keys-grown-shrunk-moved-along-left-with-return-remo`, `standard--a-composition-ends-where-it-is-when-blocks-are-selected-or-the-caret-g`, `standard--blocks-selected-in-a-list-stay-selected-when-it-is-made-another-kind-a` and 2 more
 - `Enter › liftEmptyBlock`: `standard--a-bullet-list-from-return-to-the-next-item-return-twice-to-leave-it`, `standard--a-numbered-list-from-1-and-one-that-goes-on-from-2`, `standard--tasks-from-and` and 4 more
 - `Enter › newlineInCode`: `standard--a-quote-from-and-a-code-block-from-ts-where-return-is-a-newline`, `standard--an-input-method-in-a-code-block-and-at-its-end-and-return-after-it`
 - `Enter › splitBlock`: `standard--headings-from-and-and-stays-text`, `standard--a-quote-from-and-a-code-block-from-ts-where-return-is-a-newline`, `standard--backspace-in-an-empty-item-and-at-the-start-of-the-first-item` and 14 more
@@ -114,7 +114,7 @@ named: the first three, and how many there are.
 - `ArrowUp`: `standard--blocks-selected-by-keys-grown-shrunk-moved-along-left-with-return-remo`, `standard--up-and-down-after-escape-the-block-beside-is-selected-and-none-past-th`
 - `Backspace`: `standard--return-in-the-middle-of-an-item-splits-it-backspace-joins-it-back`, `standard--backspace-in-an-empty-item-and-at-the-start-of-the-first-item`, `standard--blocks-selected-by-keys-grown-shrunk-moved-along-left-with-return-remo` and 5 more
 - `Delete`: `standard--shift-return-delete-at-a-block-s-end-select-all-and-type`, `standard--delete-at-the-end-of-an-item-in-an-empty-item-and-in-an-empty-line`, `standard--blocks-selected-by-keys-grown-shrunk-moved-along-left-with-return-remo` and 2 more
-- `Enter`: `standard--a-bullet-list-from-return-to-the-next-item-return-twice-to-leave-it`, `standard--a-numbered-list-from-1-and-one-that-goes-on-from-2`, `standard--tasks-from-and` and 29 more
+- `Enter`: `standard--a-bullet-list-from-return-to-the-next-item-return-twice-to-leave-it`, `standard--a-numbered-list-from-1-and-one-that-goes-on-from-2`, `standard--tasks-from-and` and 30 more
 - `Escape`: `standard--blocks-selected-by-keys-grown-shrunk-moved-along-left-with-return-remo`, `standard--blocks-selected-while-someone-else-types-in-them-and-adds-one`, `standard--a-composition-ends-where-it-is-when-blocks-are-selected-or-the-caret-g` and 4 more
 - `Mod-Alt-0`: `standard--block-types-by-key-option-shortcuts-and-shift-digits`
 - `Mod-Alt-1`: `standard--block-types-by-key-option-shortcuts-and-shift-digits`
@@ -166,11 +166,11 @@ named: the first three, and how many there are.
 ## Blocks
 
 - `blockquote`: `standard--a-quote-from-and-a-code-block-from-ts-where-return-is-a-newline`, `standard--block-types-by-key-option-shortcuts-and-shift-digits`, `standard--a-quote-and-list-levels-by-command-and-out-again` and 5 more
-- `bulletList`: `standard--a-bullet-list-from-return-to-the-next-item-return-twice-to-leave-it`, `standard--return-in-the-middle-of-an-item-splits-it-backspace-joins-it-back`, `standard--backspace-in-an-empty-item-and-at-the-start-of-the-first-item` and 32 more
+- `bulletList`: `standard--a-bullet-list-from-return-to-the-next-item-return-twice-to-leave-it`, `standard--return-in-the-middle-of-an-item-splits-it-backspace-joins-it-back`, `standard--backspace-in-an-empty-item-and-at-the-start-of-the-first-item` and 33 more
 - `heading`: `standard--headings-from-and-and-stays-text`, `standard--block-types-by-key-option-shortcuts-and-shift-digits`, `standard--typing-over-a-selection-across-blocks` and 14 more
 - `horizontalRule`: `standard--block-types-by-command`, `standard--a-divider-return-on-it-makes-a-line-backspace-after-it-and-delete-befo`, `standard--return-over-all-of-a-quote-with-a-divider-after-it-leaves-a-line-in-it`
 - `image`: `standard--an-image-by-command-and-none-without-an-address`, `standard--pasted-attributes-that-say-nothing-have-the-schema-s-default`
-- `listItem`: `standard--a-bullet-list-from-return-to-the-next-item-return-twice-to-leave-it`, `standard--a-numbered-list-from-1-and-one-that-goes-on-from-2`, `standard--return-in-the-middle-of-an-item-splits-it-backspace-joins-it-back` and 35 more
-- `orderedList`: `standard--a-numbered-list-from-1-and-one-that-goes-on-from-2`, `standard--block-types-by-key-option-shortcuts-and-shift-digits`, `standard--block-types-by-command` and 2 more
-- `taskItem`: `standard--tasks-from-and`, `standard--tab-nests-an-item-shift-tab-lifts-it-also-in-tasks`, `standard--block-types-by-key-option-shortcuts-and-shift-digits` and 4 more
-- `taskList`: `standard--tasks-from-and`, `standard--tab-nests-an-item-shift-tab-lifts-it-also-in-tasks`, `standard--block-types-by-key-option-shortcuts-and-shift-digits` and 4 more
+- `listItem`: `standard--a-bullet-list-from-return-to-the-next-item-return-twice-to-leave-it`, `standard--a-numbered-list-from-1-and-one-that-goes-on-from-2`, `standard--return-in-the-middle-of-an-item-splits-it-backspace-joins-it-back` and 36 more
+- `orderedList`: `standard--a-numbered-list-from-1-and-one-that-goes-on-from-2`, `standard--block-types-by-key-option-shortcuts-and-shift-digits`, `standard--block-types-by-command` and 3 more
+- `taskItem`: `standard--tasks-from-and`, `standard--tab-nests-an-item-shift-tab-lifts-it-also-in-tasks`, `standard--block-types-by-key-option-shortcuts-and-shift-digits` and 5 more
+- `taskList`: `standard--tasks-from-and`, `standard--tab-nests-an-item-shift-tab-lifts-it-also-in-tasks`, `standard--block-types-by-key-option-shortcuts-and-shift-digits` and 5 more

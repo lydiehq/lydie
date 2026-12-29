@@ -2,7 +2,7 @@
 import { lift, setBlockType, toggleMark, wrapIn } from "prosemirror-commands";
 import type { Attrs, MarkType, Node as PMNode, NodeType } from "prosemirror-model";
 import { liftListItem, wrapInList } from "prosemirror-schema-list";
-import { NodeSelection, TextSelection } from "prosemirror-state";
+import { NodeSelection, Selection, TextSelection } from "prosemirror-state";
 import type { Command, EditorState } from "prosemirror-state";
 
 import { orAfterClearing } from "../clear-nodes";
@@ -56,7 +56,8 @@ export const toggleBlock =
 export const toggleList =
   (names: Names, list: NodeType, item: NodeType): Command =>
   (state, dispatch) => {
-    const { $from, anchor, head } = state.selection;
+    const { selection } = state;
+    const { $from } = selection;
     for (let depth = $from.depth; depth > 0; depth--) {
       const node = $from.node(depth);
       if (!names.isList(node)) continue;
@@ -67,7 +68,7 @@ export const toggleList =
       const pos = $from.before(depth);
       const tr = state.tr.replaceWith(pos, pos + node.nodeSize, list.create(null, children));
       // The new list has the same shape, so every position inside it still holds.
-      dispatch(tr.setSelection(TextSelection.create(tr.doc, anchor, head)));
+      dispatch(tr.setSelection(Selection.fromJSON(tr.doc, selection.toJSON())));
       return true;
     }
     return orAfterClearing(wrapInList(list))(state, dispatch);

@@ -34,6 +34,7 @@ replaySuite(join(import.meta.dir, "../../plume/conformance"), runIn(STANDARD), [
   "an input method over selected blocks",
   "autocorrections keep the marks of the word they replace",
   "autocorrections: a word before the caret, in an item, a heading and a quote",
+  "blocks selected in a list stay selected when it is made another kind, and Enter leaves them",
   "changes from elsewhere during a composition: another block, before it, after it",
   "corrections in a code block, in inline code and in a link's text are taken as any other",
   "dictation: words that grow and are put right, a full stop, and undo",

@@ -912,6 +912,27 @@ export function hostSuite({ schema, grid, parse, docs, edited }: Setup) {
       },
     );
 
+    test("a caret goes with its line when someone moves that up, also from its very start", () => {
+      for (const offset of [0, 2, 5]) {
+        const app = markdown("top\n\n> one\n>\n> words\n\nend\n");
+        const engine = open(app, { focused: true });
+        caretIn(engine, "words", offset);
+        // As y-prosemirror writes it: the two lines stay, and each has the other's text.
+        const quote = app.getXmlFragment("default").get(1) as Y.XmlElement;
+        app.transact(() => {
+          for (const [index, text] of ["words", "one"].entries()) {
+            const line = (quote.get(index) as Y.XmlElement).get(0) as Y.XmlText;
+            line.delete(0, line.length);
+            line.insert(0, text);
+          }
+        });
+        expect(texts(engine).slice(0, 3)).toEqual(["top", "words", "one"]);
+        const { head } = engine.view.selection!;
+        expect(engine.view.blocks.find((block) => block.key === head.block)!.text).toBe("words");
+        expect(head.offset).toBe(offset);
+      }
+    });
+
     test("letters that all arrived are all shown, in whatever order they came", () => {
       const app = markdown("-x\n\nend\n");
       const updates = stuckUpdates(app);

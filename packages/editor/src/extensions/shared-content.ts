@@ -1,10 +1,10 @@
 // Nothing is ever deleted from a shared page to make it fit: the rule of the phone's binding
 // (packages/plume-yjs/AGENTS.md), for y-tiptap's. With `onInvalidContent` y-tiptap leaves out what it cannot
 // place, keeps it in the document and stops editing until the page fits. Here is what it does not cover.
-import { betweenCharacters, emptyLineOf, lineChange, textChange } from "@lydie/plume";
+import { betweenCharacters, emptyLineOf, textChange } from "@lydie/plume";
 import type { Fragment, Node, Schema } from "@tiptap/pm/model";
 import { Plugin, TextSelection } from "@tiptap/pm/state";
-import type { Transaction } from "@tiptap/pm/state";
+import type { EditorState, Transaction } from "@tiptap/pm/state";
 import { ySyncPluginKey } from "@tiptap/y-tiptap";
 import type { ProsemirrorBinding } from "@tiptap/y-tiptap";
 import * as Y from "yjs";
@@ -118,29 +118,45 @@ function keepContent(binding: Binding, schema: Schema) {
 // join them, and joins them itself with the next letter, or with any change of blocks elsewhere on the page: carets
 // end up in the wrong words, and what is typed meanwhile is lost or there twice. Here they stay apart, and each
 // letter goes into the text it is in.
-function keepTextsApart(binding: Binding, shown: () => Node) {
+function keepTextsApart(binding: Binding) {
   const seams = new Set<Y.XmlElement>();
   binding.deferTextMerge = (text) => {
     if (text.nextSibling instanceof Y.XmlText && text.parent instanceof Y.XmlElement)
       seams.add(text.parent);
   };
+  const { mapping } = binding;
   const write = binding._prosemirrorChanged.bind(binding);
   binding._prosemirrorChanged = (doc, changes) => {
+    for (const line of seams) if (!hasSeam(line)) seams.delete(line);
     if (!seams.size || binding.invalidContentError !== null) return write(doc, changes);
-    const undo: (() => void)[] = [];
+    // Lines that look to y-tiptap as if their texts were one, with the nodes that say what is in them.
+    const whole = new Map<Y.XmlElement, { node: Node; apart: () => void }>();
+    for (const line of seams) {
+      const node = mapping.get(line);
+      if (node && !Array.isArray(node) && says(line, node))
+        whole.set(line, { node, apart: readAsOne(line) });
+    }
+    // The first y-tiptap does with a line that differs from the node it is to have is to note the node. It is
+    // written here then, and y-tiptap finds nothing left to write.
+    mapping.set = (type, node) => {
+      const line = whole.get(type as Y.XmlElement);
+      if (line && !Array.isArray(node)) {
+        const element = type as Y.XmlElement;
+        line.apart();
+        if (says(element, line.node) && writeLine(binding, element, line.node, node))
+          whole.set(element, { node, apart: readAsOne(element) });
+        else whole.delete(element);
+      }
+      return Map.prototype.set.call(mapping, type, node) as typeof mapping;
+    };
     try {
-      binding.doc.transact(() => {
-        const lines = [...seams].filter((line) => (hasSeam(line) ? true : void seams.delete(line)));
-        for (const { line, before, after } of linesNow(binding, lines, shown(), doc, changes))
-          if (writeLine(binding, line, before, after)) undo.push(readAsOne(line));
-        write(doc, changes);
-      }, ySyncPluginKey);
+      write(doc, changes);
     } finally {
-      for (const again of undo) again();
+      delete (mapping as { set?: unknown }).set;
+      for (const { apart } of whole.values()) apart();
     }
     // Each text is read from the page again: y-tiptap took the first for all of them.
-    for (const line of seams)
-      for (const text of line.toArray()) binding.mapping.delete(text as Y.XmlText);
+    for (const line of seams) for (const text of line.toArray()) mapping.delete(text as Y.XmlText);
   };
 }
 
@@ -150,35 +166,18 @@ const hasSeam = (line: Y.XmlElement) =>
     .toArray()
     .some((child) => child instanceof Y.XmlText && child.nextSibling instanceof Y.XmlText);
 
-// These lines as the page had them, and as it has them now.
-function linesNow(
-  { mapping }: Binding,
-  lines: readonly Y.XmlElement[],
-  old: Node,
-  doc: Node,
-  changes: readonly Transaction[] = [],
-) {
-  const found: { line: Y.XmlElement; before: Node; after: Node }[] = [];
-  const of = new Map(lines.map((line) => [mapping.get(line) as Node | undefined, line]));
-  // `changes` may have begun before what the page showed last.
-  const known = changes.length > 0 && changes[0]!.before === old;
-  old.descendants((before, pos) => {
-    const line = of.get(before);
-    if (!line) return !before.isTextblock;
-    let after: Node | undefined;
-    if (known) {
-      let at = pos + 1;
-      for (const { mapping: map } of changes) at = map.map(at, 1);
-      after = doc.resolve(at).parent;
-    } else {
-      const change = lineChange(old, doc);
-      after =
-        change?.before === before ? change.after : doc.nodeAt(pos)?.eq(before) ? before : undefined;
-    }
-    if (after?.type === before.type) found.push({ line, before, after });
-    return false;
-  });
-  return found;
+type Delta = { insert: unknown; attributes?: Record<string, unknown> }[];
+
+// Whether the line's texts are what its node says.
+function says(line: Y.XmlElement, node: Node): boolean {
+  let text = "";
+  for (const child of line.toArray())
+    if (child instanceof Y.XmlText)
+      for (const { insert } of child.toDelta() as Delta) text += String(insert);
+    else text += "\uFFFC";
+  let wanted = "";
+  node.forEach((child) => void (wanted += child.isText ? child.text! : "\uFFFC"));
+  return text === wanted;
 }
 
 // As the phone's (`writeSeam` in packages/plume-yjs/src/binding.ts). False where more than text changed.
@@ -218,7 +217,6 @@ function writeLine({ mapping }: Binding, line: Y.XmlElement, before: Node, after
 // Has a line look to y-tiptap as if texts side by side were one, as its node has them: it then finds nothing to
 // write. Returns what ends that.
 function readAsOne(line: Y.XmlElement): () => void {
-  type Delta = { insert: unknown; attributes?: Record<string, unknown> }[];
   const own = line as unknown as { _length: number; toArray?: () => unknown[] };
   const { _length } = own;
   const [children, first]: [unknown[], Y.XmlText[]] = [[], []];
@@ -268,9 +266,43 @@ function takeWaiting(doc: Y.Doc) {
   return () => doc.off("afterTransaction", take);
 }
 
+// The element without children around a position in the line that is shown in it, which is not on the page, and
+// where that element starts; null for any other. y-tiptap counts below zero for one, and Yjs throws when it looks
+// that place up.
+export function bareAround(
+  page: { toArray(): unknown[] },
+  { doc }: EditorState,
+  pos: number | null | undefined,
+): { element: Y.XmlElement; before: number } | null {
+  if (pos === null || pos === undefined || pos > doc.content.size) return null;
+  const $pos = doc.resolve(pos);
+  if ($pos.parent.content.size > 0) return null;
+  let holder: Y.XmlElement | null = null;
+  for (let depth = 0; depth < $pos.depth; depth++) {
+    const children: unknown[] = (holder ?? page).toArray();
+    const child = children[$pos.index(depth)];
+    if (child instanceof Y.XmlElement) holder = child;
+    else return holder && !children.length ? { element: holder, before: $pos.before(depth) } : null;
+  }
+  return null;
+}
+
+// The letter after a position at the start of a line, as in packages/plume-yjs/src/positions.ts: a line moved past
+// another is written as new text in the old places.
+const firstLetters = new WeakMap<Y.RelativePosition, Y.ID>();
+function noteFirstLetter({ store }: Y.Doc, place: Y.RelativePosition) {
+  if (place.item || !place.type || Y.getState(store, place.type.client) <= place.type.clock) return;
+  const { content } = Y.getItem(store, place.type) as Y.Item;
+  const text = content instanceof Y.ContentType ? content.type : null;
+  if (!(text instanceof Y.XmlText)) return;
+  const { item } = Y.createRelativePositionFromTypeIndex(text, 0);
+  if (item) firstLetters.set(place, item);
+}
+
 // What a position is beside, and the line that is in.
-function besideOf({ store }: Y.Doc, { item, type }: Y.RelativePosition) {
-  const id = item ?? type;
+function besideOf({ store }: Y.Doc, position: Y.RelativePosition) {
+  const item = position.item ?? firstLetters.get(position);
+  const id = item ?? position.type;
   if (!id || Y.getState(store, id.client) <= id.clock) return null;
   const beside = Y.getItem(store, id);
   if (!(beside instanceof Y.Item) || beside.deleted) return null;
@@ -285,18 +317,20 @@ const bindingIn = (state: Parameters<typeof ySyncPluginKey.getState>[0]) =>
 // Before y-tiptap's own plugin, whose view reads the page as it is made.
 export const keepingContent = () =>
   new Plugin({
+    // TipTap clears a page that was all selected and is empty now of its quotes and lists. When someone else
+    // emptied it, that would be on this screen alone, and on the page with the next letter typed here.
+    filterTransaction(tr) {
+      if (tr.getMeta(ySyncPluginKey)?.isChangeOrigin) tr.setMeta("preventClearDocument", true);
+      return true;
+    },
     view(view) {
       const binding = bindingIn(view.state);
-      let shown = view.state.doc;
       if (binding) {
         keepContent(binding, view.state.schema);
-        keepTextsApart(binding, () => shown);
+        keepTextsApart(binding);
       }
       const stop = binding && takeWaiting(binding.doc);
-      return {
-        update: (_view, previous) => void (shown = previous.doc),
-        destroy: () => stop?.(),
-      };
+      return { destroy: () => stop?.() };
     },
   });
 
@@ -351,9 +385,13 @@ export const tellingFit = (onFit: ((fit: Fit) => void) | undefined) =>
           ["anchor", "absAnchor"],
           ["head", "absHead"],
         ] as const) {
-          const place = selection[end];
+          let place = selection[end];
           if (!place) continue;
+          const bare = bareAround(binding.type, view.state, selection[was]);
+          if (bare)
+            place = selection[end] = new Y.RelativePosition(bare.element._item!.id, null, null, -1);
           if (place.type && !place.item && !place.tname) place.assoc = -1;
+          noteFirstLetter(binding.doc, place);
           const at = selection[was];
           const found = at === null || at === undefined ? null : besideOf(binding.doc, place);
           // A line shown in an empty container is not on the page: its place is beside something else.

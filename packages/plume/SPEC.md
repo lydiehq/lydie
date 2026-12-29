@@ -683,6 +683,18 @@ For engines that follow this one: what changed, newest first, with the recording
 `packages/plume-lydie`) that show it. New ones are marked `+`. The Rust engine has everything up to the
 entry "copies that stay the same" (09a832a8); whoever ports a later one says so here.
 
+**2026-12-29, later: a caret at the start of a line, a place that is none, Enter on selected blocks in a list**
+
+Recordings: + "blocks selected in a list stay selected when it is made another kind, and Enter leaves them". To port:
+
+- **A list made another kind keeps the selection it had, whatever its kind** (`toggleList` in `packages/plume/src/commands/insert.ts`): selected blocks became a text
+  selection with ends between the items, and the next Enter threw.
+- **A caret at the very start of a line goes with the line's first letter** (`firstLetters` in `packages/plume-yjs/src/positions.ts`; refines "a caret whose line is still there
+  stays in it", below). A line moved past another is written as new text in the old places, so the old line is still there, with other words. A caret further in went with its
+  words already. Test: "a caret goes with its line when someone moves that up, also from its very start".
+- **Another editor's caret at a place below zero is no caret** (`toAbsolute` in `packages/plume-yjs/src/binding.ts`). Web editors until now told of such places for a caret in
+  the line shown in an emptied container, and looking one up throws.
+
 **2026-12-29, shared pages: a line of two texts, a caret's own line, an emptied list**
 
 No recording changed. All three are in `packages/plume-yjs`, with tests in its `test/host-suite.ts`. To port:

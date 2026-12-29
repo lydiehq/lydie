@@ -1006,6 +1006,18 @@ BASE.push(
     ],
   },
   {
+    name: "blocks selected in a list stay selected when it is made another kind, and Enter leaves them",
+    doc: "- [ ] a\n- [ ] b\n- [ ] c\n\nend\n",
+    steps: [
+      { select: [2, 0], to: [2, 0], blocks: true },
+      { command: "orderedList" },
+      { key: "Enter" },
+      { select: [0, 0], to: [1, 0], blocks: true },
+      { command: "bulletList" },
+      { key: "Enter" },
+    ],
+  },
+  {
     name: "an input method over selected blocks",
     doc: "one\n\ntwo\n\nthree\n",
     steps: [

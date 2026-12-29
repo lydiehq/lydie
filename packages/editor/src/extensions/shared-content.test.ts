@@ -1,6 +1,7 @@
 import { afterEach, beforeAll, describe, expect, it } from "bun:test";
 
 import { Editor } from "@tiptap/core";
+import { Awareness } from "y-protocols/awareness";
 import * as Y from "yjs";
 
 import { createLydieExtensions, loadCollaboration } from "./index";
@@ -348,5 +349,79 @@ describe("a page some updates are missing for", () => {
     expect(editor.isEditable).toBe(true);
     expect(told.at(-1)).toEqual({ fits: true });
     expect(sent).toEqual([]);
+  });
+});
+
+describe("a caret in the line shown in an emptied container", () => {
+  const caretIn = (make: () => Made) => {
+    const made = shared(line("before"), make(), line("after"));
+    let at = -1;
+    made.editor.state.doc.descendants((node, pos) => {
+      if (at < 0 && node.isTextblock && node.childCount === 0) at = pos + 1;
+    });
+    made.editor.commands.setTextSelection(at);
+    return made;
+  };
+
+  it.each(EMPTIED)("%s: someone else's change comes, and the caret stays in it", (_name, make) => {
+    const { theirs, editor } = caretIn(make);
+    const { from } = editor.state.selection;
+    const [first, , last] = fragment(theirs).toArray() as Y.XmlElement[];
+    (last!.get(0) as Y.XmlText).insert(0, "z");
+    expect(editor.state.doc.textContent).toEndWith("zafter");
+    expect(editor.state.selection.from).toBe(from);
+    (first!.get(0) as Y.XmlText).insert(0, "y");
+    expect(editor.state.doc.textContent).toStartWith("ybefore");
+    expect(editor.state.selection.from).toBe(from + 1);
+  });
+
+  it.each(EMPTIED)("%s: it is shown to others before it, and is a place", async (_name, make) => {
+    const mine = new Y.Doc();
+    fragment(mine).insert(0, [line("before"), make(), line("after")]);
+    const awareness = new Awareness(mine);
+    const element = globalThis.document.body.appendChild(globalThis.document.createElement("div"));
+    const editor = new Editor({
+      element,
+      extensions: createLydieExtensions({
+        collaboration: { document: mine, awareness, user: { name: "A", color: "#112233" } },
+      }),
+    });
+    cleanups.push(() => {
+      editor.destroy();
+      awareness.destroy();
+      element.remove();
+    });
+    editor.view.hasFocus = () => true;
+    let at = -1;
+    editor.state.doc.descendants((node, pos) => {
+      if (at < 0 && node.isTextblock && node.childCount === 0) at = pos + 1;
+    });
+    editor.commands.setTextSelection(at);
+    const { cursor } = awareness.getLocalState() as { cursor: { anchor: unknown } };
+    const place = Y.createRelativePositionFromJSON(cursor.anchor);
+    expect(place.item?.clock ?? 0).toBeGreaterThanOrEqual(0);
+    expect(Y.createAbsolutePositionFromRelativePosition(place, mine)).not.toBeNull();
+  });
+
+  it("another editor that tells of a place that is none is not shown, and stops nothing", () => {
+    const mine = new Y.Doc();
+    fragment(mine).insert(0, [line("one"), line("two")]);
+    const awareness = new Awareness(mine);
+    const editor = new Editor({
+      element: globalThis.document.createElement("div"),
+      extensions: createLydieExtensions({ collaboration: { document: mine, awareness } }),
+    });
+    cleanups.push(() => {
+      editor.destroy();
+      awareness.destroy();
+    });
+    const none = { type: null, tname: "default", item: { client: mine.clientID, clock: -4 } };
+    awareness.states.set(7, {
+      user: { name: "B", color: "#112233" },
+      cursor: { anchor: none, head: none },
+    });
+    awareness.emit("change", [{ added: [7], updated: [], removed: [] }, "remote"]);
+    ((fragment(mine).get(0) as Y.XmlElement).get(0) as Y.XmlText).insert(3, "!");
+    expect(editor.state.doc.textContent).toBe("one!two");
   });
 });

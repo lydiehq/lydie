@@ -336,8 +336,13 @@ query)` (replaces the default `/` filter). Renderers get `SuggestionMenuProps`
   conversion calls `mergeNextYText`, which joins two texts side by side in a line; with an element embedded in the second it fails halfway, after the
   first has changed, which starts it again, for ever (the tab hangs).
 - **Two texts in one line stay two.** Two people who begin to type in the same empty line leave one each. y-tiptap joins them, and everyone's
-  letters end up in the wrong place, or there twice. The guard turns the joining off and writes each letter into the text it is in (`writeLine`, also when the change is elsewhere on the page, as the
-  phone's). A caret in an empty line stays before what someone else writes in it, as one in a text does.
+  letters end up in the wrong place, or there twice; it does so too when blocks change elsewhere on the page. The guard turns the joining off. To y-tiptap such a
+  line reads as if its texts were one, and at the moment it is to be written each letter goes into the text it is in (`keepTextsApart`; the phone's is `writeSeam`).
+  What it writes has to go through y-tiptap's own walk, so that all the line is in gets its new node: one with its old node takes the letter away again.
+  `shared-lines.test.ts` has three people at it in everything a line can be in (`ROUNDS`, `SEED`).
+- **A caret in the line shown in an emptied container is not on the page** (`bareAround`): y-tiptap counts below zero for it, and Yjs throws when that is looked up, here
+  and for everyone who is told of the caret. It is given the container's own place, and shown to others before it. A caret in an empty line stays before what
+  someone else writes in it, as one in a text does.
 - No node may be in the page twice as one object: y-tiptap takes one for the other, and what someone else types there at the same time is lost.
   A command that repeats content inserts Plume's `copyOf` it, and so does what is dragged or pasted (`extensions/separate-copies.ts`, for a drag
   with Alt). `separate-copies.test.ts` has every way there is; add one there with a new command that puts in something the page or a constant holds.
