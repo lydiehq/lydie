@@ -3,7 +3,7 @@
 // place, keeps it in the document and stops editing until the page fits. Here is what it does not cover.
 import {
   betweenCharacters,
-  caretWhereHeld,
+  caretNear,
   emptyLineOf,
   holdSelection,
   safely,
@@ -364,7 +364,8 @@ function treeOf(page: Pick<Y.XmlFragment, "toArray"> & { doc: Y.Doc | null }): T
             : [],
       );
   return {
-    children: (of) => (of ?? page).toArray(),
+    children: (of) => (of ?? page).toArray().filter((child) => child instanceof Y.XmlElement),
+    name: (of) => of.nodeName,
     parent(of) {
       const item = of._item;
       if (!item || item.deleted) return undefined;
@@ -390,8 +391,12 @@ function treeOf(page: Pick<Y.XmlFragment, "toArray"> & { doc: Y.Doc | null }): T
 
 // What y-tiptap notes of a selection, and what of it that does not say: blocks, cells or a node.
 type Noted = Partial<Record<"anchor" | "head", Y.RelativePosition>> & {
+  type?: string;
   held?: Held<Y.XmlElement> | null;
 };
+
+// What is selected as a change begins. y-tiptap notes nothing of a page that is locked.
+const holding = new WeakMap<Binding, Held<Y.XmlElement> | null>();
 
 function hold(binding: Binding, { doc, selection }: EditorState) {
   // prosemirror-tables' own.
@@ -415,20 +420,28 @@ function bareEnds(before: EditorState): Noted | null {
   return { ...(anchor && { anchor: placeOf(anchor) }), ...(head && { head: placeOf(head) }) };
 }
 
-// What was selected before a change that came from the page, as it is after it.
-function heldNow(transactions: readonly Transaction[], state: EditorState) {
+// What a change that came from the page is to leave selected (the rule is `selectHeld`'s), or null where that is a
+// caret that is right already.
+function selectedNow(
+  transactions: readonly Transaction[],
+  before: EditorState,
+  state: EditorState,
+) {
   const binding = bindingIn(state);
   if (!binding) return null;
   const isUndo = transactions.some((tr) => tr.getMeta(ySyncPluginKey)?.isUndoRedoOperation);
-  const undone =
+  const undone: Noted | undefined =
     isUndo && yUndoPluginKey.getState(state)?.undoManager.currStackItem?.meta.get(binding);
-  const { held } = (undone || binding.beforeTransactionSelection || {}) as Noted;
-  if (!held) return null;
-  const tree = treeOf(binding.type as Y.XmlFragment);
-  const found = selectHeld(tree, state.doc, held, (doc, anchor, head) =>
-    Selection.fromJSON(doc, { type: "cell", anchor, head }),
-  );
-  return found ?? (undone ? null : caretWhereHeld(tree, state.doc, held));
+  const held = undone ? undone.held : holding.get(binding);
+  if (held)
+    return selectHeld(treeOf(binding.type as Y.XmlFragment), state.doc, held, (doc, anchor, head) =>
+      Selection.fromJSON(doc, { type: "cell", anchor, head }),
+    );
+  // Where the line a caret was in is gone, ProseMirror may select the object that is next.
+  const wasText = undone ? undone.type === "text" : before.selection instanceof TextSelection;
+  return wasText && !(state.selection instanceof TextSelection)
+    ? caretNear(state.doc, state.selection.from)
+    : null;
 }
 
 function correctUndoCaret(view: EditorView, binding: Binding, endsIn: () => Noted | null) {
@@ -518,13 +531,17 @@ function surviveErrors(binding: Binding) {
       noteCaret();
       if (!binding.prosemirrorView) return true;
       const { state } = binding.prosemirrorView;
-      const selection = binding.beforeTransactionSelection as Noted | null;
-      if (selection && !(state.selection instanceof TextSelection))
-        selection.held = hold(binding, state);
+      const held = state.selection instanceof TextSelection ? null : hold(binding, state);
+      holding.set(binding, held);
+      // An undo keeps this for its redo, and a redo for the next undo.
+      const noted = binding.beforeTransactionSelection as Noted | null;
+      if (noted && held) noted.held = held;
       keepCaret(binding, state);
       return true;
     });
-    if (!isNoted) binding.beforeTransactionSelection = null;
+    if (isNoted) return;
+    binding.beforeTransactionSelection = null;
+    holding.delete(binding);
   };
   binding._observeFunction = (events, transaction) => {
     const isShown = safely("a change from elsewhere, shown again from the page", () => {
@@ -589,12 +606,15 @@ export function tellingFit(onFit: ((fit: Fit) => void) | undefined) {
         null,
     },
     // Someone else may have made one character of the two at the caret.
-    appendTransaction(transactions, _old, state) {
+    appendTransaction(transactions, before, state) {
       if (!transactions.some((tr) => tr.getMeta(ySyncPluginKey)?.isChangeOrigin)) return null;
       const { selection } = state;
-      const held = safely("what was selected is not found", () => heldNow(transactions, state));
-      if (held && !held.eq(selection)) return state.tr.setSelection(held);
-      if (held || !(selection instanceof TextSelection)) return null;
+      const now = safely("what was selected is not found", () =>
+        selectedNow(transactions, before, state),
+      );
+      // Also when it is the same: it may stand in for what was selected.
+      if (now) return state.tr.setSelection(now);
+      if (!(selection instanceof TextSelection)) return null;
       const between = () => {
         const [anchor, head] = [selection.$anchor, selection.$head].map(betweenCharacters) as [
           number,
@@ -626,6 +646,7 @@ export function tellingFit(onFit: ((fit: Fit) => void) | undefined) {
         if (waiting !== waited && binding.invalidContentError && binding.prosemirrorView)
           showAgain(binding);
         waited = waiting;
+        holding.delete(binding);
         tell();
       };
       binding.doc.on("afterAllTransactions", settle);

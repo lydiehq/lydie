@@ -683,6 +683,20 @@ For engines that follow this one: what changed, newest first, with the recording
 `packages/plume-lydie`) that show it. New ones are marked `+`. The Rust engine has everything up to the
 entry "a page that cannot be read again is locked" (485613ba); whoever ports a later one says so here.
 
+**2026-12-29, what is selected after someone else's change**
+
+No recording changed. The rule: **after any change from elsewhere, what is selected is the same blocks or cells as before, fewer if some are gone, or a caret; never another block.** `selectHeld` in `src/held-selection.ts` owns it. To port:
+
+- **Everything that shows the page again goes through it**: a change that is read, a page read once more when a missing update came or it fits again (`settle`), one read from its start after an error (`rerender`), and an undo.
+  The last two let the change move the selection before, and it moved to the object that was next.
+- **A caret does not become an object** either, where its line is gone (`caretNear`).
+- **On a page with no line of text there is no place for a caret, so the first object is selected**, as when such a page is opened. It stands in: what was selected before is remembered, and the next change is judged by that. Else
+  the object stayed selected once the page had lines again.
+- **A block someone adds between selected ones is selected with them**: blocks are selected as one stretch.
+- **Blocks are found by the elements that are shown** (`shownBy`). A page that does not fit may have text beside its blocks, or a block the schema does not know. Counted, another block became the selected one.
+
+Tests: `packages/plume-yjs/src/selected-blocks.test.ts`, from "selected blocks beside what is not shown" on. The rooms make such pages with `--stray`.
+
 **2026-12-29, the engine on long pages**
 
 No recording changed, and no page, answer or caret but where it says so. An engine that is fast enough already has nothing to port but the first two.

@@ -3,17 +3,10 @@
 // same walks (`y-tiptap`'s own functions, unchanged) inside the innermost node that holds the
 // position, and take where that one starts from the ProseMirror document instead: a page may be one
 // long list.
-import {
-  caretWhereHeld,
-  CellSelection,
-  childStart,
-  holdSelection,
-  safely,
-  selectHeld,
-} from "@lydie/plume";
+import { caretNear, CellSelection, childStart, holdSelection, selectHeld } from "@lydie/plume";
 import type { Held } from "@lydie/plume";
 import { Node as PMNode } from "prosemirror-model";
-import type { EditorState, Selection, Transaction } from "prosemirror-state";
+import type { EditorState, Transaction } from "prosemirror-state";
 import { TextSelection } from "prosemirror-state";
 import * as Y from "yjs";
 
@@ -128,9 +121,7 @@ export function relativeSelection(binding: Positions, state: EditorState): Relat
       selection instanceof CellSelection
         ? { anchor: selection.$anchorCell.pos, head: selection.$headCell.pos }
         : undefined;
-    const held = safely("what is selected is not known", () =>
-      holdSelection(treeOf(binding.type), state.doc, selection, cells),
-    );
+    const held = holdSelection(treeOf(binding.type), state.doc, selection, cells);
     return { ...getRelativeSelection(binding, state), held };
   }
   const placeOf = (pos: number) => notingFirstLetter(binding, toRelative(binding, state.doc, pos));
@@ -145,28 +136,43 @@ export function relativeSelection(binding: Positions, state: EditorState): Relat
   };
 }
 
-// y-tiptap's restoreRelativeSelection, for a text selection.
+// Whatever shows the page again selects by this (the rule is `selectHeld`'s).
 export function restoreSelection(
   tr: Transaction,
   rel: RelativeSelection | null,
   binding: Positions,
   oldDoc?: PMNode,
 ) {
-  const held = rel?.held;
-  if (held) {
-    const tree = treeOf(binding.type);
-    const selection = safely(
-      "what was selected is not found",
-      (): Selection | null =>
-        selectHeld(tree, tr.doc, held, (doc, anchor, head) =>
-          CellSelection.fromJSON(doc, { anchor, head }),
-        ) ?? (oldDoc ? caretWhereHeld(tree, tr.doc, held) : null),
-    );
-    if (selection) {
-      tr.setSelection(selection);
-      return;
-    }
-  }
+  if (!restoreHeld(tr, rel, binding)) restoreEnds(tr, rel, binding, oldDoc);
+  keepToText(tr, rel);
+}
+
+// For blocks, cells and nodes: whether there were any.
+export function restoreHeld(
+  tr: Transaction,
+  rel: RelativeSelection | null,
+  { type }: Pick<Positions, "type">,
+): boolean {
+  if (!rel?.held) return false;
+  const cellsAt = (doc: PMNode, anchor: number, head: number) =>
+    CellSelection.fromJSON(doc, { anchor, head });
+  tr.setSelection(selectHeld(treeOf(type), tr.doc, rel.held, cellsAt));
+  return true;
+}
+
+// Where the line a caret was in is gone, ProseMirror may select the object that is next.
+export function keepToText(tr: Transaction, rel: RelativeSelection | null) {
+  if (rel?.type === "text" && !(tr.selection instanceof TextSelection))
+    tr.setSelection(caretNear(tr.doc, tr.selection.from));
+}
+
+// y-tiptap's restoreRelativeSelection, for a text selection.
+function restoreEnds(
+  tr: Transaction,
+  rel: RelativeSelection | null,
+  binding: Positions,
+  oldDoc?: PMNode,
+) {
   // Text the schema has no place for is in the fragment and not in the page: a position in it may
   // be past the page's end.
   const { size } = tr.doc.content;

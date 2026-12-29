@@ -26,7 +26,8 @@ export function treeOf(
             : [],
       );
   return {
-    children: (of) => (of ?? page).toArray(),
+    children: (of) => (of ?? page).toArray().filter((child) => child instanceof Y.XmlElement),
+    name: (of) => of.nodeName,
     parent(of) {
       const item = of._item;
       if (!item || item.deleted) return undefined;

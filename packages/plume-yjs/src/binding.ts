@@ -15,7 +15,15 @@ import { Plugin, PluginKey } from "prosemirror-state";
 import type { Command, EditorState, Transaction } from "prosemirror-state";
 import * as Y from "yjs";
 
-import { elementAt, placeIn, relativeSelection, restoreSelection, toAbsolute } from "./positions";
+import {
+  elementAt,
+  keepToText,
+  placeIn,
+  relativeSelection,
+  restoreHeld,
+  restoreSelection,
+  toAbsolute,
+} from "./positions";
 import type { RelativeSelection } from "./positions";
 import { unsupportedIn } from "./unsupported";
 import { deleteMapping } from "./y-tiptap/lib/utils/binding/deleteMapping";
@@ -127,6 +135,8 @@ export class YBinding {
   private undoDispatch: ((tr: Transaction) => void) | null = null;
   private beforeSelection: RelativeSelection | null = null;
   private previousSelection: RelativeSelection | null = null;
+  // What an undo under way selects.
+  private undoneSelection: RelativeSelection | null = null;
   private initial: PMNode | null = null;
   private initialContentChanged = false;
   private focused = true;
@@ -414,7 +424,7 @@ export class YBinding {
   }
 
   // After a change, for a page that did not fit. Once it does the session shows all of it.
-  private settle() {
+  private settle(selection: RelativeSelection | null = null) {
     const session = this.session;
     if (!session) return;
     const isWaiting = this.bare.size > 0 && !updatesMissing(this.doc);
@@ -426,7 +436,7 @@ export class YBinding {
       // Read before it can be edited again: what is shown until then may lack what others wrote.
       const tr = replaceChangedChildren(session.state.tr, this.content(schema));
       this.judge(schema);
-      this.show(session, tr);
+      this.show(session, tr, selection);
       return true;
     });
     if (!isShown) this.lock();
@@ -450,17 +460,20 @@ export class YBinding {
     this.bare.clear();
   }
 
-  private rerender(session: Session) {
+  private rerender(session: Session, selection: RelativeSelection | null = null) {
     this.mapping.clear();
     projectedMappings.delete(this.mapping);
     this.show(
       session,
       replaceChangedChildren(session.state.tr, this.content(session.state.schema)),
+      selection,
     );
   }
 
-  private show(session: Session, tr: Transaction) {
+  // The whole page once more. A caret goes where the change takes it.
+  private show(session: Session, tr: Transaction, selection: RelativeSelection | null) {
     if (!tr.docChanged) return;
+    if (!restoreHeld(tr, selection, this)) keepToText(tr, selection);
     this.muted = true;
     try {
       session.transact(tr.setMeta(bindingKey, { remote: true }).setMeta("addToHistory", false));
@@ -481,8 +494,10 @@ export class YBinding {
 
   // Also when nothing here changed: the update that was missing may have come.
   private afterAllTransactions = () => {
+    const selection = this.undoneSelection ?? this.beforeSelection;
     this.beforeSelection = null;
-    safely("whether the page fits is not known", () => this.settle());
+    this.undoneSelection = null;
+    safely("whether the page fits is not known", () => this.settle(selection));
   };
 
   private applied(tr: Transaction, oldState: EditorState, newState: EditorState) {
@@ -805,7 +820,8 @@ export class YBinding {
       // What was found of its blocks may be from before the change.
       this.supported = new WeakSet();
       this.verdicts = new WeakMap();
-      safely("the page was not shown", () => this.rerender(session));
+      const selection = this.undoneSelection ?? this.beforeSelection;
+      safely("the page was not shown", () => this.rerender(session, selection));
     }
     // What is shown is behind the page then, and writing it would take the others' changes back.
     const isInStep = isShown || safely("the page cannot be read", () => this.isInStep(session));
@@ -827,6 +843,7 @@ export class YBinding {
     const undoSelection: RelativeSelection | undefined = undoing
       ? (transaction.origin as Y.UndoManager).currStackItem?.meta.get(this)
       : undefined;
+    this.undoneSelection = undoSelection ?? null;
     const selection = undoSelection ?? this.beforeSelection;
     const state = session.state;
     // Historical absolute positions belong to the saved document.

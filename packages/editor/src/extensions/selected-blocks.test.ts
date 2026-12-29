@@ -1,6 +1,6 @@
 // Whole blocks and cells selected while someone else changes the page, as in
 // packages/plume-yjs/src/selected-blocks.test.ts.
-import { afterEach, beforeAll, expect, test } from "bun:test";
+import { afterEach, beforeAll, expect, spyOn, test } from "bun:test";
 
 import { BlockSelection } from "@lydie/plume";
 import { Editor } from "@tiptap/core";
@@ -37,9 +37,19 @@ function shared(...blocks: Y.XmlElement[]) {
   mine.on("update", (update: Uint8Array, origin: unknown) => {
     if (origin !== "theirs") Y.applyUpdate(theirs, update, "mine");
   });
+  let kept: Uint8Array[] | null = null;
   theirs.on("update", (update: Uint8Array, origin: unknown) => {
-    if (origin !== "mine") Y.applyUpdate(mine, update, "theirs");
+    if (kept) kept.push(update);
+    else if (origin !== "mine") Y.applyUpdate(mine, update, "theirs");
   });
+  // What they write from here on comes when it is told to.
+  const late = () => {
+    const updates: Uint8Array[] = (kept = []);
+    return (index: number) => {
+      kept = null;
+      Y.applyUpdate(mine, updates[index]!, "theirs");
+    };
+  };
   const editor = new Editor({
     element: document.createElement("div"),
     extensions: createLydieExtensions({ collaboration: { document: mine } }),
@@ -63,6 +73,10 @@ function shared(...blocks: Y.XmlElement[]) {
     const { doc, tr } = editor.state;
     const cell = (text: string) => doc.resolve(lineAt(text)).before(-1);
     editor.view.dispatch(tr.setSelection(CellSelection.create(doc, cell(anchor), cell(head))));
+  };
+  const caret = (text: string) => {
+    const { doc, tr } = editor.state;
+    editor.view.dispatch(tr.setSelection(TextSelection.create(doc, lineAt(text))));
   };
   // As the browser gives it: TipTap's `keyboardShortcut` makes the steps again, each moved by the ones before.
   const key = (name: string) => {
@@ -90,7 +104,26 @@ function shared(...blocks: Y.XmlElement[]) {
     const kind = selection instanceof NodeSelection ? "node" : "text";
     return [kind, selection.$anchor.parent.textContent, selection.$head.parent.textContent];
   };
-  return { page, editor, select, selectCells, key, texts, selected };
+  const isDividerSelected = () => {
+    const { doc, selection } = editor.state;
+    let isIn = false;
+    doc.nodesBetween(selection.from, selection.to, ({ type }) => {
+      isIn ||= type.name === "horizontalRule";
+    });
+    return isIn && !selection.empty;
+  };
+  return {
+    page,
+    editor,
+    select,
+    caret,
+    late,
+    isDividerSelected,
+    selectCells,
+    key,
+    texts,
+    selected,
+  };
 }
 
 const at = (page: Y.XmlFragment, ...path: number[]) =>
@@ -234,7 +267,7 @@ test("a selected object or block someone deletes does not leave the next one sel
   expect(editor.state.selection).toBeInstanceOf(TextSelection);
 });
 
-test("undo selects again the blocks it brings back", () => {
+test("undo selects again the blocks it brings back, also after a redo", () => {
   const { select, key, texts, selected } = shared(...lines("A", "B", "C", "D"));
   select("B", "C");
   key("Backspace");
@@ -242,4 +275,135 @@ test("undo selects again the blocks it brings back", () => {
   key("Mod-z");
   expect(texts()).toEqual(["A", "B", "C", "D"]);
   expect(selected()).toEqual(["blocks", "B", "C"]);
+  key("Mod-y");
+  expect(texts()).not.toContain("B");
+  key("Mod-z");
+  expect(selected()).toEqual(["blocks", "B", "C"]);
+});
+
+// Text beside blocks, or a block nobody here knows: the page does not fit, and shows the rest.
+test("selected blocks beside what is not shown stay the ones that are, and nothing is caught", () => {
+  const said = spyOn(console, "error").mockImplementation(() => {});
+  cleanups.push(() => said.mockRestore());
+  const STRAYS: Record<string, () => Y.XmlElement | Y.XmlText> = {
+    "loose text": () => new Y.XmlText("loose"),
+    "an unknown block": () => element("kanban", line("card")),
+  };
+  const items = () =>
+    element("bulletList", ...lines("A", "B", "C").map((own) => element("listItem", own)));
+  for (const [name, stray] of Object.entries(STRAYS))
+    for (const inList of [false, true])
+      for (const [anchor, head] of [
+        ["A", "A"],
+        ["B", "C"],
+        ["C", "C"],
+      ] as const) {
+        const what = `${name}, ${inList ? "in a list" : "on the page"}, ${anchor} to ${head}`;
+        const { page, select, selected, key, texts } = shared(
+          ...(inList ? [items()] : lines("A", "B", "C")),
+          line("end"),
+        );
+        select(anchor, head);
+        const holder = inList ? at(page, 0) : page;
+        holder.insert(1, [stray()]);
+        write(at(page, page.length - 1), 0, "1");
+        // Where the list is not shown there is nothing to select.
+        const isShown = texts().includes("A");
+        if (isShown) expect(selected(), what).toEqual(["blocks", anchor, head]);
+        holder.delete(1, 1);
+        write(at(page, page.length - 1), 0, "2");
+        expect(texts(), what).toContain("21end");
+        if (!isShown) continue;
+        expect(selected(), what).toEqual(["blocks", anchor, head]);
+        key("Backspace");
+        for (const text of ["A", "B", "C"])
+          expect(texts().includes(text), `${what}: ${text}`).toBe(text < anchor || text > head);
+      }
+  expect(said.mock.calls).toEqual([]);
+});
+
+// In whatever order the updates come, and what is shown while some are missing.
+test.each([
+  [
+    // The list item is shown without a line until the update that was missing comes.
+    "a line that was missing is shown",
+    () => [
+      element("bulletList", element("listItem", line("A"))),
+      element("horizontalRule"),
+      line("end"),
+    ],
+    [
+      (page: Y.XmlFragment) => write(at(page, 2), 0, "x"),
+      (page: Y.XmlFragment) => (at(page, 2, 0) as unknown as Y.XmlText).delete(0, 1),
+      (page: Y.XmlFragment) => at(page, 0, 0).delete(0, 1),
+    ],
+    [1, 2, 0],
+  ],
+  [
+    // Only the divider is there for a moment.
+    "a page had no line for a while",
+    () => [element("bulletList", element("listItem", line("A"))), element("horizontalRule")],
+    [
+      (page: Y.XmlFragment) => page.insert(2, [element("horizontalRule")]),
+      (page: Y.XmlFragment) => {
+        page.delete(0, 1);
+        page.insert(0, [line("B")]);
+      },
+    ],
+    [1, 0],
+  ],
+] as const)("no other block is selected when %s", (_name, blocks, edits, order) => {
+  for (const isCaret of [false, true]) {
+    const { page, select, caret, late, isDividerSelected } = shared(...blocks());
+    if (isCaret) caret("A");
+    else select("A");
+    const deliver = late();
+    for (const edit of edits) page.doc!.transact(() => edit(page));
+    for (const index of order) deliver(index);
+    expect(isDividerSelected(), isCaret ? "from a caret" : "from a block").toBe(false);
+  }
+});
+
+// An empty block is read once more when the update that was missing comes, though that was about another.
+test("a block someone put there stays selected when a missing update comes", () => {
+  const { page, select, late, selected, isDividerSelected } = shared(
+    line("A"),
+    element("horizontalRule"),
+    line("end"),
+  );
+  const third = new Y.Doc();
+  Y.applyUpdate(third, Y.encodeStateAsUpdate(page.doc!));
+  third.on("update", (update: Uint8Array) => Y.applyUpdate(page.doc!, update));
+  const deliver = late();
+  const words = at(page, 2, 0) as unknown as Y.XmlText;
+  words.insert(0, "x");
+  words.delete(0, 1);
+  third.transact(() => {
+    const theirs = third.getXmlFragment("default");
+    theirs.delete(0, 1);
+    theirs.insert(0, [element("bulletList", element("listItem", line()))]);
+  });
+  deliver(1);
+  deliver(2);
+  select("");
+  expect(selected()).toEqual(["blocks", "", ""]);
+  deliver(0);
+  expect(selected()).toEqual(["blocks", "", ""]);
+  expect(isDividerSelected()).toBe(false);
+});
+
+test("undo selects no other block when the ones it had are gone", () => {
+  for (const which of ["A", "B"]) {
+    const { page, select, caret, key, isDividerSelected } = shared(
+      element("blockquote", ...lines("A", "B")),
+      element("horizontalRule"),
+      line("end"),
+    );
+    select(which);
+    key("Backspace");
+    caret("end");
+    page.delete(0, 1);
+    key("Mod-z");
+    expect(isDividerSelected(), which).toBe(false);
+  }
 });
