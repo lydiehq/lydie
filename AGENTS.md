@@ -34,6 +34,7 @@ Licence: AGPL-3.0; the packages marked MIT below are MIT.
 | `apps/web`, `apps/desktop`       | Thin shells implementing `@lydie/platform`.                                                                | every package above except cli (mcp-local: desktop only), plus `plugins/*` |
 | `apps/clipper`                   | Web clipper browser extension: saves a page to an inbox (`inbox.capture`), cloud or folder.                | contract, markdown, editor, ui                                             |
 | `apps/ios`                       | The iPhone app: SwiftUI over the shared core in JavaScriptCore, and PlumeKit for the text.                 | contract, runtime, store, markdown, sync, host, plume*                     |
+| `apps/android`                   | The Android app, begun: the same core in Hermes, from Kotlin. No screens yet.                              | as `apps/ios`                                                              |
 
 The "May depend on" column is enforced by `scripts/check-boundaries.ts` (`bun run check:boundaries`),
 which is authoritative: change the table there first, then here.

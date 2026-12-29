@@ -1,0 +1,123 @@
+# The Android app
+
+Lydie's TypeScript core in Hermes, from Kotlin, and one empty activity in Jetpack Compose. No screens yet. How it
+is made: `AGENTS.md`.
+
+## The tools
+
+No Android Studio and no emulator. Needs Bun (`bun install` at the repository's root), a C++ compiler, a JDK 21 (`JAVA_HOME`)
+and five parts of the Android SDK:
+
+- JDK 21 (Temurin): the newest long-term release that Gradle 9.9 and the Android plugin both run on. From Adoptium's
+  archive unpacked into `~/Library/Java/JavaVirtualMachines`, where macOS finds it, rather than Homebrew's cask, which is
+  an installer that asks for an administrator.
+- `platform-tools`, `platforms/android-37.2`, `build-tools/37.0.0`, `ndk/30.0.16248370` and `cmake/4.1.2` in
+  `~/Library/Android/sdk`. `sdkmanager` of today's
+  command-line tools downloads another tool before it does anything; the archives named in
+  `https://dl.google.com/android/repository/repository2-3.xml` with their checksums do without it.
+
+`local.properties` says where the SDK is: `sdk.dir=…`. Gradle comes by itself, checked against
+`gradle/wrapper/gradle-wrapper.properties`; the wrapper's jar is the one of 9.9.4, SHA-256
+`621008afc4f5d59357fcf06ffa644dd5aade5e091bdc363742710445f73cdaf8`, as gradle.org publishes it.
+
+```sh
+export GRADLE_USER_HOME=~/Library/Caches/lydie-android/gradle   # everything it downloads, to delete at once
+../../scripts/heavy.sh ./gradlew --no-daemon test                # the contracts, the host, the core
+../../scripts/heavy.sh ./gradlew --no-daemon :app:assembleDebug
+../../scripts/heavy.sh ./gradlew --no-daemon :core-host:speed
+```
+
+## Devices
+
+Android 9 (API 28) and later: 97.0% of devices in Google's numbers of October 2026
+(`dl.google.com/android/studio/metadata/distributions.json`). API 26 would add 2.0%, 29 would lose 3.1%. No library here
+asks for more than 24. arm64, and x86_64 for the emulator.
+
+## The engine
+
+Hermes 260318099.0.9, behind `ScriptEngine`. For Android it is `com.facebook.hermes:hermes-android` of Maven Central. For the
+tests `hermes.ts` takes the same release, checked by SHA-256: on a Mac Meta's build (`hermes-ios` of Maven Central has one for
+macOS), on Linux one it makes from the source, which has not been run yet. JSI's source and headers are of that source
+too. The app ships its scripts as bytecode only.
+
+The host asks little of an engine: functions of ours that a script calls and that answer at once (`sha256`, `encodeUtf8`), and
+a start that nobody waits for. SQL is asked for and answered later, so a statement is two crossings: an operation with what
+it sets off is 12 to 40 statements, opening a workspace 81. Compared in December 2026:
+
+|                            | Hermes 260318099.0.9                         | QuickJS (`quickjs-kt` 1.1.5)          | JavaScriptCore (`jsc-android-intl` 2026004.0.1) |
+| -------------------------- | -------------------------------------------- | ------------------------------------- | ----------------------------------------------- |
+| Runs the core, on the JVM  | Host suite 66 of 66, core 254 of 254         | 64 of 66 (no `Intl`), core 254 of 254 | Not run. It is WebKitGTK 2.26, of 2019          |
+| In the APK, arm64          | 4.6 MB with our binding, release libraries   | 1.0 MB (0.4)                          | 21.5 MB (7.5)                                   |
+| The core as bytecode       | 3.5 MB (1.5)                                 | 5.7 MB (2.0)                          | None: 1.4 MB of source (0.4)                    |
+| Ours to write and maintain | The binding in C++ (`src/main/cpp`), the NDK | 70 lines, and `Intl`                  | 225 lines over JNA                              |
+| Pages of 16 KB             | Yes                                          | Yes                                   | Yes                                             |
+| Licence                    | MIT                                          | Apache 2.0                            | BSD, and WebKit's own                           |
+| Last release, and by whom  | 30 November 2026, Meta, for React Native     | 29 December 2026, mostly one person   | 29 November 2024, volunteers                    |
+
+- JavaScriptCore for Android has no class fields, which the core uses; look-behind in regular expressions, which it also uses,
+  came to WebKit years later. V8 (Javet) is 26 MB compressed and does not take `\p{L}` without ICU.
+- `androidx.javascriptengine` runs in another process, gives every answer as a future and cannot call a function of ours at
+  once.
+- Hermes has to be told to take async generators and to give each turn of a loop its own `let`: `LANGUAGE` in `hermes.ts` for
+  bytecode, `RuntimeConfig` in `hermes.cpp` for source.
+
+### `Intl`
+
+What the core uses, and what Hermes for Android has for it (Java over `android.icu`; read in its code, not yet run on a phone):
+
+| The core                                                                                            | Where                           | Hermes for Android               |
+| --------------------------------------------------------------------------------------------------- | ------------------------------- | -------------------------------- |
+| `Collator("en", { numeric, sensitivity: "base" })`                                                  | order of names in a folder      | `PlatformCollatorICU`            |
+| `Number.toLocaleString("en-US")`, plain, with fraction digits, with currency                        | numbers of a collection, charts | `PlatformNumberFormatterICU`     |
+| `Date.toLocaleDateString`, "en-US" or the phone's own, day, month, year, weekday, `timeZone: "UTC"` | calendars, "4 Jan"              | `PlatformDateTimeFormatterICU`   |
+| `String.normalize`, `toLowerCase`                                                                   | file names, links by title      | `java.text.Normalizer`, `String` |
+
+`Intl.Segmenter` is in neither: where a character ends must be the same on every device, so the core has rules of its own
+(`contract/src/cut-text.ts`, `plume/src/grapheme.ts`), on the iPhone too. One use does reach another device, on every
+platform alike: an export leaves out the order of a folder whose names are in the collator's order already
+(`contract/src/folder/plan.ts`), and whoever takes it in sorts by its own.
+
+Hermes for Linux has no format for numbers (`NumberFormatDummy`), so one case of the host suite is known to fail there
+(`HostSuiteTest`).
+
+## SQLite
+
+`androidx.sqlite`'s bundled driver 2.8.0-rc01, which has SQLite 3.53.4, the iPhone app's. It is a release candidate on
+purpose: 2.7.1, the newest stable one, has 3.50.1, and SQLite before 3.51.3 can corrupt a file in WAL mode when two
+connections write or checkpoint at the same instant (sqlite.org/wal.html, "The WAL-Reset Bug"; also fixed in 3.50.7 and
+3.44.6). The core has four to a file. Move to the first stable driver with 3.51.3 or later; `SqliteTest` fails below that.
+
+Android's own is no way out: 3.22 on Android 9, inside the range of that bug, without the trigram tokenizer, `RETURNING` and
+`->>`, which the store needs, and an app cannot load PowerSync's extension into it. The extension is 0.5.4, as on iOS.
+
+## Speed
+
+On the JVM of an M3 Mac, 29 December 2026, Hermes without compiled JavaScript as on a phone. The iPhone app's numbers are
+from its simulator on the same Mac a day before, also without compiled JavaScript. Other work ran on the Mac both times (a load
+of 27 to 133 here), so this says "not slower" and no more. **To be taken again on a quiet machine, and on a phone, which is
+slower.**
+
+|                                                      | Here (two runs)               | iPhone app (two runs) |
+| ---------------------------------------------------- | ----------------------------- | --------------------- |
+| From nothing to the first answer, 7,000 pages        | 46 and 55 ms                  | 95 and 132 ms         |
+| of it, making the engine and running the scripts     | 33 and 39 ms                  | not measured apart    |
+| of it, opening the database                          | 12 and 14 ms                  | 17 and 26 ms          |
+| The same, first in the process                       | 49 and 90 ms                  |                       |
+| 97 measures of the core (`:core-host:speed`), median | 0.74 of the iPhone's, one run | 1                     |
+
+The start counts everything from the first line of Kotlin, the scripts too. A new process adds loading the libraries, which is
+not in it. The budgets are `packages/host/test/speed/budgets.ts`; opening a workspace has no number here yet, since the run
+that counted it also copied its database.
+
+## Dependencies
+
+Every version is exact, and `gradle/verification-metadata.xml` has the SHA-256 of all that Gradle downloads: a build stops at
+one that differs. After a change of versions, look at the difference of what this writes:
+
+```sh
+./gradlew --no-daemon --write-verification-metadata sha256 help
+./gradlew --no-daemon --write-verification-metadata sha256 :app:assembleDebug test
+```
+
+`aapt2` for Linux is in it by hand, since a Mac asks only for its own. A build of the app needs about 1 GB beside the 1.2 GB of
+downloads: Hermes comes with its symbols, for four kinds of processor.
