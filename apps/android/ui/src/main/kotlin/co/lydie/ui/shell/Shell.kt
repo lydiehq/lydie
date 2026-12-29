@@ -17,7 +17,10 @@ import kotlinx.serialization.json.JsonNull
 // Effects is all that calls these.
 class Shell(val source: ScreenSource) {
     // Something a person has gone to. Its screens are open until it goes, whether they are drawn or not.
-    class Place(val id: Int, val route: Route)
+    class Place(val id: Int, val route: Route) {
+        // How many times it is on the display: a place that has gone still slides away.
+        internal var drawn = 0
+    }
 
     class Question(val message: String, val detail: String?, val confirm: String, val isDestructive: Boolean, val answer: (Boolean) -> Unit)
     class NameQuestion(val title: String, val answer: (String) -> Unit)
@@ -45,6 +48,9 @@ class Shell(val source: ScreenSource) {
 
         // In the browser, but over this app and as part of it.
         fun openTab(address: String): Boolean
+
+        // What the system lets this app notify of.
+        fun openSettings(): Boolean
         fun share(text: String)
     }
 
@@ -68,7 +74,8 @@ class Shell(val source: ScreenSource) {
     private val screens = HashMap<Place, HashMap<String, Opened<*, *, *>>>()
 
     // Of places that are gone, while a question or a toast may still be theirs: its Undo is answered.
-    private val closing = mutableListOf<Opened<*, *, *>>()
+    // Nor before it has left the display: a field writes what was typed as it goes.
+    private val closing = mutableMapOf<Place, Collection<Opened<*, *, *>>>()
 
     // What was chosen from a row, whichever list shows it: one screen for all of them, open from the first choice until
     // the workspace closes. The row, its list and its sheet can go; a question about it, or its Undo, is still answered.
@@ -168,6 +175,9 @@ class Shell(val source: ScreenSource) {
         if (!source.isRecording && device?.open(address) != true) say(Said(LydieToastStyle.Error, failed))
     }
 
+    fun openSettings(failed: String) {
+        if (!source.isRecording && device?.openSettings() != true) say(Said(LydieToastStyle.Error, failed))
+    }
     fun share(text: String) {
         device?.share(text)
     }
@@ -177,13 +187,19 @@ class Shell(val source: ScreenSource) {
         screens.getOrPut(place) { HashMap() }.getOrPut(contract.name) { Opened(contract, source, open) } as Opened<State, Action, Effect>
 
     private fun leave(place: Place) {
-        closing += screens.remove(place)?.values.orEmpty()
+        closing[place] = screens.remove(place)?.values.orEmpty()
+        closeWhatIsOver()
+    }
+    internal fun comes(place: Place) {
+        place.drawn++
+    }
+    internal fun goes(place: Place) {
+        place.drawn--
         closeWhatIsOver()
     }
     private fun closeWhatIsOver() {
         if (toast != null || question != null) return
-        closing.forEach { it.close() }
-        closing.clear()
+        for (place in closing.keys.filter { it.drawn == 0 }) closing.remove(place)?.forEach { it.close() }
     }
 }
 

@@ -14,15 +14,20 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import co.lydie.ui.R
-import co.lydie.ui.parts.Page
 import co.lydie.ui.screens.home.HomeScreen
+import co.lydie.ui.screens.inbox.InboxScreen
+import co.lydie.ui.screens.move.MoveCardSheet
+import co.lydie.ui.screens.move.MovePageSheet
 import co.lydie.ui.screens.page.PagePropertiesSheet
 import co.lydie.ui.screens.page.PageScreen
+import co.lydie.ui.screens.property.EditPropertySheet
 import co.lydie.ui.screens.search.SearchScreen
 import co.lydie.ui.screens.signin.SignInScreen
 import co.lydie.ui.screens.trash.TrashScreen
 import co.lydie.ui.screens.workspaces.DiagnosticsSheet
 import co.lydie.ui.screens.workspaces.WorkspacesScreen
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 // Every place there is to go, on the path or as a sheet over it, and what draws it. A new screen changes its own line in
 // `View` and nothing else of the shell.
@@ -45,6 +50,10 @@ sealed interface Route {
     data class MovePage(val id: String) : Route { override val place = "Move" }
     data class PageProperties(val id: String) : Route { override val place = "Properties" }
     data class EditProperty(val page: String, val property: String) : Route { override val place = "A property" }
+    data class Comments(val page: String, val thread: String) : Route { override val place = "Comments" }
+    data class CollectionViews(val id: String) : Route { override val place = "Views" }
+    data class ViewOptions(val collection: String, val view: String, val property: String?) : Route { override val place = "View options" }
+    data class MoveCard(val collection: String, val view: String, val card: String, val from: String) : Route { override val place = "Move a card" }
 }
 
 @Composable
@@ -57,8 +66,23 @@ fun View(route: Route) = when (route) {
     Route.Workspaces -> WorkspacesScreen()
     is Route.Diagnostics -> DiagnosticsSheet(route.lines)
     is Route.PageProperties -> PagePropertiesSheet(route.id)
-    Route.Inbox -> Page("Inbox") { Unbuilt("Inbox", Modifier.padding(it)) }
-    Route.DeleteAccount, Route.Captures, is Route.MovePage, is Route.EditProperty -> Unbuilt(route.place)
+    is Route.EditProperty -> EditPropertySheet(
+        buildJsonObject {
+            put("page", route.page)
+            put("property", route.property)
+        },
+    )
+    Route.Inbox -> InboxScreen()
+    is Route.MovePage -> MovePageSheet(route.id)
+    is Route.MoveCard -> MoveCardSheet(
+        buildJsonObject {
+            put("collection", route.collection)
+            put("view", route.view)
+            put("card", route.card)
+            put("from", route.from)
+        },
+    )
+    Route.DeleteAccount, Route.Captures, is Route.Comments, is Route.CollectionViews, is Route.ViewOptions -> Unbuilt(route.place)
 }
 
 @Composable

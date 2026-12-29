@@ -9,6 +9,7 @@ import android.view.inspector.WindowInspector
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -24,7 +25,9 @@ import androidx.core.graphics.withTranslation
 import co.lydie.ui.parts.LydieTheme
 import co.lydie.screens.ScreenJson
 import co.lydie.ui.parts.Page
+import co.lydie.ui.screens.collection.CollectionScreen
 import co.lydie.ui.screens.home.HomeScreen
+import co.lydie.ui.screens.inbox.InboxScreen
 import co.lydie.ui.screens.page.PageBarMenu
 import co.lydie.ui.screens.page.PageScreen
 import co.lydie.ui.screens.search.SearchScreen
@@ -34,11 +37,14 @@ import co.lydie.ui.shell.Route
 import co.lydie.ui.shell.ScreenSource
 import co.lydie.ui.shell.Shell
 import java.io.File
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
@@ -59,7 +65,7 @@ class PicturesTest(private val look: String) {
     @get:JUnitRule val rule = createAndroidComposeRule<ComponentActivity>()
     private val folder = System.getProperty("lydie.pictures")?.let(::File)
 
-    private fun picture(name: String, script: JsonObject, screen: @Composable () -> Unit, sheet: Route? = null, before: (Hand) -> Unit = {}) {
+    private fun picture(name: String, script: JsonObject, screen: @Composable () -> Unit, sheet: Route? = null, steps: Int = 0, before: (Hand) -> Unit = {}) {
         assumeTrue("no folder for pictures", folder != null)
         val replay = Replay(script)
         // As in the app, where a sheet is what it is and no placeholder.
@@ -72,6 +78,7 @@ class PicturesTest(private val look: String) {
             hand.await {
                 replay.start()
                 replay.ask(-1, null)
+                script["steps"]?.jsonArray?.take(steps)?.forEach { replay.act(it.jsonObject) }
             }
             rule.mainClock.advanceTimeBy(1_000)
             before(hand)
@@ -123,6 +130,12 @@ class PicturesTest(private val look: String) {
     @Test fun `a page with properties`() = picture("page-properties", page("pageHead"), { PageScreen(TASK, isNew = false) })
     @Test fun `a page's menu`() = picture("page-menu", page("pageMenu"), { Page("", bar = { Text("In Flat") }, actions = { PageBarMenu(TASK) }) {} }) { it.tap("page menu") }
     @Test fun properties() = picture("properties", page("pageProperties"), { Box(Modifier.fillMaxSize()) }, sheet = Route.PageProperties(TASK))
+    @Test fun inbox() = picture("inbox", recording("inbox-news"), { InboxScreen() }, steps = 2)
+    @Test fun `moving a page`() = picture("move", script("movePage", PAGES, open = id(2)), { Box(Modifier.fillMaxSize()) }, sheet = Route.MovePage(id(2)))
+    @Test fun `picking an option`() = picture("edit-option", edit(-79), { Box(Modifier.fillMaxSize()) }, sheet = Route.EditProperty(TASK, id(-79)))
+    @Test fun `picking a day`() = picture("edit-day", edit(-78), { Box(Modifier.fillMaxSize()) }, sheet = Route.EditProperty(TASK, id(-78)))
+    @Test fun `a table`() = picture("table", tasks("table"), { Page("", bar = { Text("Flat") }) { Box(Modifier.padding(top = it.calculateTopPadding())) { CollectionScreen(id(-90)) } } })
+    @Test fun `a list in groups`() = picture("list", tasks("list"), { Page("", bar = { Text("Flat") }) { Box(Modifier.padding(top = it.calculateTopPadding())) { CollectionScreen(id(-90)) } } })
     @Test @Config(fontScale = 2f) fun `the largest text`() = picture("home-large-text", script("home", PAGES), { HomeScreen() })
     @Test @Config(fontScale = 2f) fun `the largest text in the trash`() = picture("trash-large-text", script("trash", PAGES, DELETED), { TrashScreen() })
 
@@ -199,6 +212,32 @@ class PicturesTest(private val look: String) {
              ]}
             """,
         ).jsonObject
+        private fun edit(property: Int) = JsonObject(
+            page("editProperty") + ("open" to JsonPrimitive("""{"page":"$TASK","property":"${id(property)}"}""")),
+        )
+
+        // The same database with a week's work in it.
+        private fun tasks(view: String): JsonObject {
+            val whole = page("collection")
+            val rows = listOf(
+                listOf("Paint the hall", "This week", "2027-01-11", "31"), listOf("Order a new sink", "This week", "2027-01-12", "240"),
+                listOf("Measure the windows", "Done", "2027-01-02", "0"), listOf("Fix the door", "Done", "2027-01-03", "12"), listOf("Shelves for the study", "This week", "2027-01-14", "85"),
+            ).mapIndexed { at, (title, status, due, cost) ->
+                ScreenJson.parseToJsonElement(
+                    """{"operation": "database.createRow", "input": {"databaseId": "${id(-90)}", "id": "${id(300 + at)}", "title": "$title",
+                       "values": {"${id(-79)}": "$status", "${id(-78)}": "$due", "${id(-77)}": $cost, "${id(-75)}": ${status == "Done"}}}}""",
+                )
+            }
+            val made = whole.getValue("seed").jsonArray.mapIndexed { at, step ->
+                if (at > 0) return@mapIndexed step
+                val input = step.jsonObject.getValue("input").jsonObject + mapOf("viewId" to JsonPrimitive(id(-70)), "viewType" to JsonPrimitive(view))
+                JsonObject(step.jsonObject + ("input" to JsonObject(input)))
+            }
+            val grouped = """{"operation": "database.updateView", "input": {"id": "${id(-70)}", "config": {"groupBy": {"propertyId": "${id(-79)}"}}}}"""
+            val seed = made + rows + if (view == "list") listOf(ScreenJson.parseToJsonElement(grouped)) else emptyList()
+            val context = JsonObject(whole.getValue("context").jsonObject + ("canEdit" to JsonPrimitive(true)))
+            return JsonObject(whole + mapOf("open" to JsonPrimitive(id(-90)), "seed" to JsonArray(seed), "context" to context))
+        }
         private val accounts = ScreenJson.parseToJsonElement(
             """
             {"screen": "workspaces", "open": "", "seed": [],

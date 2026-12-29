@@ -35,8 +35,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -56,10 +56,8 @@ import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -80,13 +78,14 @@ import co.lydie.screens.LydieRowMenu
 import co.lydie.screens.LydieStep
 import co.lydie.screens.PageMenuItem
 import co.lydie.ui.R
-import co.lydie.ui.parts.Chevron
+import co.lydie.ui.parts.Heading
+import co.lydie.ui.parts.MoreRow
 import co.lydie.ui.parts.Page
 import co.lydie.ui.parts.PageMark
 import co.lydie.ui.parts.PressRow
 import co.lydie.ui.parts.Quiet
-import co.lydie.ui.parts.RowButton
 import co.lydie.ui.parts.Swipes
+import co.lydie.ui.parts.Toggle
 import co.lydie.ui.parts.markWidth
 import co.lydie.ui.parts.now
 import co.lydie.ui.parts.rememberPresses
@@ -176,7 +175,9 @@ private fun HomeList(state: HomeState, dispatch: Dispatch<HomeAction>, padding: 
             // a key twice.
             val drawn = HashSet<String>()
             for (section in state.sections) {
-                section.title?.let { title -> item("section:${section.id}") { SectionHeading(section, title, dispatch, Modifier.line(drag, "section:${section.id}")) } }
+                section.title?.let { title -> item("section:${section.id}") { Heading(
+                        section.id, title, section.collapsed, Modifier.line(drag, "section:${section.id}"), { dispatch(HomeAction.NewPage(section.id)) }.takeIf { section.canAdd },
+                    ) { dispatch(HomeAction.ToggleSection(section.id)) } } }
                 section.message?.let { message ->
                     item("empty:${section.id}") {
                         Quiet(message, Modifier.line(drag, "empty:${section.id}").padding(horizontal = RowSize.inset + RowSize.pad, vertical = 12.dp).testTag("empty:${section.id}"))
@@ -192,11 +193,7 @@ private fun HomeList(state: HomeState, dispatch: Dispatch<HomeAction>, padding: 
                     is HomeEntry.Page -> if (drawn.add("$kind:${entry.id}")) item("$kind:${entry.id}") {
                         TreeRow(entry, "$kind:${entry.id}", menus[entry.menu]?.actions.orEmpty(), dispatch, drag, Modifier.line(drag, "$kind:${entry.id}"))
                     }
-                    is HomeEntry.More -> item("more:${entry.id}") {
-                        PressRow(Modifier.line(drag, "more:${entry.id}").testTag("more:${entry.id}"), entry.depth, onClick = { dispatch(HomeAction.ShowMore(entry.id)) }) {
-                            Quiet("Show more", Modifier.padding(start = markWidth() + RowSize.gap))
-                        }
-                    }
+                    is HomeEntry.More -> item("more:${entry.id}") { MoreRow(entry.id, entry.depth, Modifier.line(drag, "more:${entry.id}")) { dispatch(HomeAction.ShowMore(entry.id)) } }
                     HomeEntry.Unknown -> Unit
                 }
             }
@@ -214,28 +211,6 @@ private fun HomeList(state: HomeState, dispatch: Dispatch<HomeAction>, padding: 
         Carried(state.sections, drag, list)
     }
 }
-
-// The heading of a part of the list, which closes it.
-@Composable
-private fun SectionHeading(section: HomeSection, title: String, dispatch: Dispatch<HomeAction>, modifier: Modifier) =
-    Row(modifier.fillMaxWidth().padding(start = RowSize.inset, end = RowSize.inset, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Row(
-            Modifier.weight(1f).clip(RoundedCornerShape(RowSize.radius)).testTag("section:${section.id}")
-                .semantics {
-                    heading()
-                    stateDescription = if (section.collapsed) "collapsed" else "expanded"
-                }
-                .clickable { dispatch(HomeAction.ToggleSection(section.id)) }.heightIn(min = RowSize.height).padding(start = RowSize.pad),
-            Arrangement.spacedBy(2.dp),
-            Alignment.CenterVertically,
-        ) {
-            Text(title, Modifier.weight(1f, fill = false), Ink.secondary.now, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
-            Chevron(!section.collapsed, 18.dp)
-        }
-        if (section.canAdd) RowButton("New page in $title", { dispatch(HomeAction.NewPage(section.id)) }) {
-            Icon(painterResource(R.drawable.add), null, Modifier.size(20.dp), Ink.secondary.now)
-        }
-    }
 
 @Composable
 private fun TreeRow(page: HomeEntry.Page, key: String, actions: List<PageMenuItem>, dispatch: Dispatch<HomeAction>, drag: TreeDrag, modifier: Modifier) {
@@ -263,6 +238,7 @@ private fun TreeRow(page: HomeEntry.Page, key: String, actions: List<PageMenuIte
                     },
                     page.depth,
                     isSelected = drag.target?.mark == Mark.Into(key),
+                    ground = Ink.surface.now,
                     onPress = { dispatch(HomeAction.PressPage(page.id)) },
                     onClick = { dispatch(HomeAction.OpenPage(page.id)) },
                 ) {
@@ -271,12 +247,7 @@ private fun TreeRow(page: HomeEntry.Page, key: String, actions: List<PageMenuIte
                     Text(page.title, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (expanded != null) Spacer(Modifier.width(RowSize.height - RowSize.pad))
                 }
-                if (expanded != null) RowButton(
-                    if (expanded) "Close ${page.title}" else "Show pages in ${page.title}",
-                    { dispatch(HomeAction.TogglePage(page.id)) },
-                    Modifier.align(Alignment.CenterEnd).padding(end = RowSize.inset).testTag("toggle:${page.id}")
-                        .semantics { stateDescription = if (expanded) "expanded" else "collapsed" },
-                ) { Chevron(expanded, 20.dp) }
+                if (expanded != null) Toggle(page.id, page.title, expanded, Modifier.align(Alignment.CenterEnd)) { dispatch(HomeAction.TogglePage(page.id)) }
             }
         }
         PageMenu(page.id, actions, drag.menu == key) { drag.menu = null }

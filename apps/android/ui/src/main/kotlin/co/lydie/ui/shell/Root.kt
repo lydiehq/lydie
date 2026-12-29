@@ -7,10 +7,12 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.view.HapticFeedbackConstants
 import android.view.View
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.AlertDialog
@@ -37,6 +39,7 @@ import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
 import co.lydie.screens.LydieHapticStyle
+import co.lydie.ui.parts.Page
 import co.lydie.ui.parts.ToastHost
 
 // The stack of pages, and over it the sheets and the questions of the shell. `first` is what stands in Home's place in a
@@ -55,7 +58,13 @@ fun Root(shell: Shell, first: (@Composable () -> Unit)? = null) {
 
     @Composable
     fun Drawn(place: Shell.Place) = CompositionLocalProvider(LocalPlace provides place) {
-        if (place.route == Route.Home && first != null) first() else if (shell.source.isRecording) Unbuilt(place.route.place) else View(place.route)
+        // Before what it draws, so that it is the last to go.
+        DisposableEffect(shell, place) {
+            shell.comes(place)
+            onDispose { shell.goes(place) }
+        }
+        if (place.route == Route.Home && first != null) first() else if (!shell.source.isRecording) View(place.route)
+        else if (place in shell.sheets) Unbuilt(place.route.place) else Page("") { Unbuilt(place.route.place, Modifier.padding(it)) }
     }
 
     CompositionLocalProvider(LocalShell provides shell) {
@@ -130,6 +139,8 @@ private class PhoneDevice(private val view: View) : Shell.Device {
     // What makes a browser show it as a Custom Tab (developer.android.com, "Custom Tabs"): the key of a session, without one.
     override fun openTab(address: String) =
         start(Intent(Intent.ACTION_VIEW, Uri.parse(address)).putExtras(Bundle().apply { putBinder("android.support.customtabs.extra.SESSION", null) }))
+
+    override fun openSettings() = start(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
 
     override fun share(text: String) {
         start(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null))

@@ -80,11 +80,12 @@ class Replay(private val recording: JsonObject) : ScreenSource {
     class Answer(val state: JsonElement, val wrong: List<String>)
 
     // The step is done here, or was done on the screen (`did`, with the Effects of getting there besides the step's own).
-    suspend fun ask(step: Int, did: List<String>?): Answer {
+    // `isOwn`: what the screen said is its own, as which rows are near it.
+    suspend fun ask(step: Int, did: List<String>?, isOwn: Boolean = false): Answer {
         val wrong = mutableListOf<String>()
         val now = steps.getOrNull(step)
         val wanted = now?.get("action")?.bare
-        if (did != null && wanted != null && !hears(wanted)) {
+        if (did != null && wanted != null && !isOwn && !hears(wanted)) {
             wrong += "the screen did not say $wanted"
             act(now)
         }
@@ -93,13 +94,32 @@ class Replay(private val recording: JsonObject) : ScreenSource {
         settle()
         val expect = now?.get("expect")?.jsonObject ?: recording["start"]?.jsonObject
         now?.let { expected = expected.apply(ScreenJson.decodeFromJsonElement(ListSerializer(ScreenPatch.serializer()), expect!!.getValue("patches"))) }
-        if (expected.bare != state.bare) wrong += "the State: want ${expected.bare} have ${state.bare}"
+        compare(expected.bare, state.bare, emptyList(), wrong)
         val recorded = expect?.get("effects")?.jsonArray?.map { it.bare }.orEmpty()
         val besides = did.orEmpty() + "preparePage"
         val heard = generateSequence { effects.poll() }.toList().filter { it in recorded || it.type !in besides }
         if (heard != recorded) wrong += "effects: want $recorded have $heard"
         said.clear()
         return Answer(state, wrong)
+    }
+
+    // The core's State now: a screen can have said more since, as which rows it shows of a list that has become short.
+    suspend fun now(): JsonElement = ScreenJson.parseToJsonElement(core.call("replayQuiet", "{}")).also { settle() }
+
+    // Against the recording. A long list has the rows near its own screen, so there only those in both.
+    private fun compare(want: JsonElement?, have: JsonElement?, path: List<String>, wrong: MutableList<String>) {
+        if (want == have) return
+        val isRows = path == listOf("body", "rows") && want is JsonArray && have is JsonArray
+        when {
+            want is JsonObject && have is JsonObject -> for (key in (want.keys + have.keys).sorted()) compare(want[key], have[key], path + key, wrong)
+            // Of a list that has become short: the real one has read what it shows by now.
+            isRows && (want as JsonArray).isEmpty() -> Unit
+            isRows && maxOf((want as JsonArray).size, (have as JsonArray).size) >= 50 -> {
+                val known = have.associateBy { it.jsonObject["id"] }
+                for (row in want) known[row.jsonObject["id"]]?.let { compare(row, it, path + "row", wrong) }
+            }
+            else -> wrong += "${path.joinToString("/")}: want ${want.toString().take(300)} have ${have.toString().take(300)}"
+        }
     }
 
     private suspend fun hears(wanted: JsonElement): Boolean {
@@ -109,7 +129,7 @@ class Replay(private val recording: JsonObject) : ScreenSource {
         }
         return false
     }
-    private suspend fun act(step: JsonObject) = core.call("replayAct", JsonObject(mapOf("step" to JsonObject(step - "expect"))).toString())
+    suspend fun act(step: JsonObject) = core.call("replayAct", JsonObject(mapOf("step" to JsonObject(step - "expect"))).toString())
 
     suspend fun stop() {
         core.stop()

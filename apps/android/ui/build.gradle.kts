@@ -64,6 +64,9 @@ val core = rootDir.resolve("core-host/build")
 val natives = layout.buildDirectory.dir("natives")
 val pictures = providers.gradleProperty("lydie.pictures").orNull
 
+// How many pages the long list has: `-Plydie.rows=9999`, which takes a minute more.
+val rows = providers.gradleProperty("lydie.rows").orNull
+
 // The recordings whose names start so: `-Plydie.only=home`.
 val only = providers.gradleProperty("lydie.only").orNull
 tasks.withType<Test>().configureEach {
@@ -77,6 +80,7 @@ tasks.withType<Test>().configureEach {
     systemProperty("lydie.bytecode", core.resolve("bytecode").path)
     systemProperty("lydie.repository", repository.canonicalPath)
     if (pictures != null) systemProperty("lydie.pictures", pictures)
+    if (rows != null) systemProperty("lydie.rows", rows)
     if (only != null) systemProperty("lydie.only", only)
     maxHeapSize = "1536m"
     testLogging.showStandardStreams = true

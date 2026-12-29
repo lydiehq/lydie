@@ -39,22 +39,26 @@ fun <State : Any, Action : Any, Effect : Any> play(name: String, reading: Readin
     val contract = reading.contract
     fun typed(state: JsonElement) = ScreenJson.decodeFromJsonElement(contract.state, state)
     fun ask(step: Int, did: List<String>?): State {
-        val answer = hand.await { replay.ask(step, did) }
+        val isOwn = replay.steps.getOrNull(step)?.get("action")?.type == "showItems"
+        val answer = hand.await { replay.ask(step, did, isOwn) }
         answer.wrong.forEach(hand::note)
         return typed(answer.state)
     }
-    // Motion has to end first: another look when the first finds something.
-    fun look(state: State) {
+    // Motion has to end first: another look when the first finds something. Answers the State it was held against.
+    fun look(): State {
         var found = emptyList<String>()
         for (wait in listOf(0L, 500L, 1_500L)) {
             rule.mainClock.advanceTimeBy(wait)
+            rule.waitForIdle()
+            val state = typed(hand.await { replay.now() })
             val seen = hand.tree()
             reading.differences(state, seen)
             hand.compared += seen.compared
             found = seen.wrong
-            if (found.isEmpty()) return
+            if (found.isEmpty()) return state
         }
         found.take(4).forEach(hand::note)
+        return typed(hand.await { replay.now() })
     }
 
     rule.setContent { LydieTheme(isDark = false) { Surface { Root(shell) { reading.Screen(shell) } } } }
@@ -63,8 +67,8 @@ fun <State : Any, Action : Any, Effect : Any> play(name: String, reading: Readin
     try {
         hand.at = "start"
         hand.await { replay.start() }
-        var now = ask(-1, null)
-        look(now)
+        ask(-1, null)
+        var now = look()
         replay.steps.forEachIndexed { index, step ->
             val action = step["action"]
             hand.at = "step ${index + 1} ${action?.type ?: step["do"]?.jsonPrimitive?.content}"
@@ -74,7 +78,7 @@ fun <State : Any, Action : Any, Effect : Any> play(name: String, reading: Readin
             // A toast goes by itself, so before what opens a place and has to come back.
             val effects = step.getValue("expect").jsonObject.getValue("effects").jsonArray.sortedBy { it.type != "toast" }
             for (effect in effects) reading.performed(ScreenJson.decodeFromJsonElement(contract.effect, effect), now, hand)
-            look(now)
+            now = look()
         }
     } finally {
         hand.await { replay.stop() }

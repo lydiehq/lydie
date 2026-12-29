@@ -60,6 +60,9 @@ list are State: if State lacks it, change the contract.
   is in it is worth nothing without the PKCE verifier, which stays in the core. One that nobody waits for opens nothing.
 - A list has no `animateItem` until a phone shows that its rows are drawn: in Robolectric they often are not.
 - Compose ends an app that uses a key twice in a list, and State can have a page twice for a moment, while it is being moved.
+- A long list has only the rows near the screen in State. `ListItems` finds a place without an object for each row, and `RowSlots`
+  lets each row watch itself, so that a tick draws one row. `LongListTest` holds that.
+- A sheet is raised over the page, so a row has no ground of its own but where it slides over something (`Swipes`).
 - `stable.conf` tells Compose that the generated types are compared by what they say. Without it every row is drawn with every patch.
 
 ## Differences from the iPhone's host
@@ -85,6 +88,8 @@ list are State: if State lacks it, change the contract.
   of the contracts that have a screen, by touches and by what a screen reader does; `AppTest` is the app over the core that ships,
   also signing in; `TreeDropTest` and `PageIconTest` need no Android. `PicturesTest` draws the screens into the folder
   `-Plydie.pictures` names, and fails when something the tree has is not drawn. `-Plydie.only=home` plays only those recordings.
+  `LongListTest` says what each step in a long collection draws; `-Plydie.rows=9999` makes it that long. Boards, calendars and charts
+  have no screen yet: `RecordingsTest` names the recordings that wait for one (`UNBUILT`).
 - `:core-host:speed`: from nothing to a first answer, and the core's own measures.
 
 The tests run Hermes' own build of the same release for this computer. What only a phone shows is still open: Android's build,

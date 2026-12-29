@@ -24,11 +24,16 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -49,6 +54,19 @@ import co.lydie.ui.shell.LocalPlace
 import co.lydie.ui.shell.LocalShell
 import kotlinx.coroutines.delay
 
+// The button that floats over a page, from what stands inside it: there it makes room for a toast.
+private val LocalFloating = compositionLocalOf<MutableState<(@Composable () -> Unit)?>?> { null }
+
+@Composable
+fun Floating(button: @Composable () -> Unit) {
+    val slot = LocalFloating.current ?: return
+    val now by rememberUpdatedState(button)
+    DisposableEffect(slot) {
+        slot.value = { now() }
+        onDispose { slot.value = null }
+    }
+}
+
 // A place on the path: its bar, with the way back to the one before, and the toast at its foot.
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -63,6 +81,7 @@ fun Page(
     content: @Composable (PaddingValues) -> Unit,
 ) {
     val scrolling = if (isLarge) TopAppBarDefaults.exitUntilCollapsedScrollBehavior() else TopAppBarDefaults.pinnedScrollBehavior()
+    val inside = remember { mutableStateOf<(@Composable () -> Unit)?>(null) }
     Scaffold(
         Modifier.nestedScroll(scrolling.nestedScrollConnection),
         topBar = {
@@ -73,8 +92,8 @@ fun Page(
             ) else TopAppBar(bar ?: { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) }, navigationIcon = leading, actions = actions, scrollBehavior = scrolling)
         },
         snackbarHost = { ToastHost() },
-        floatingActionButton = floating,
-        content = content,
+        floatingActionButton = { inside.value?.invoke() ?: floating() },
+        content = { CompositionLocalProvider(LocalFloating provides inside) { content(it) } },
     )
 }
 

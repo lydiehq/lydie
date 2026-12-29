@@ -4,7 +4,10 @@ package co.lydie.ui
 
 import android.content.ClipboardManager
 import android.content.Intent
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextReplacement
@@ -44,7 +47,7 @@ import co.lydie.ui.shell.Shell
 import org.robolectric.Shadows.shadowOf
 
 object WorkspacesReading : Reading<WorkspacesState, WorkspacesAction, WorkspacesEffect>(Workspaces) {
-    @Composable override fun Screen(shell: Shell) = Page("") { WorkspacesScreen() }
+    @Composable override fun Screen(shell: Shell) = Page("") { Box(Modifier.padding(it)) { WorkspacesScreen() } }
 
     override fun perform(action: WorkspacesAction, state: WorkspacesState, hand: Hand) = ifSo(
         when (action) {
@@ -212,7 +215,7 @@ class PageHeadReading(private val page: String) : Reading<PageHeadState, PageHea
 }
 
 class PagePropertiesReading(private val page: String) : Reading<PagePropertiesState, PagePropertiesAction, PagePropertiesEffect>(PageProperties) {
-    @Composable override fun Screen(shell: Shell) = Page("") { PagePropertiesSheet(page) }
+    @Composable override fun Screen(shell: Shell) = Page("") { Box(Modifier.padding(it)) { PagePropertiesSheet(page) } }
 
     override fun perform(action: PagePropertiesAction, state: PagePropertiesState, hand: Hand) = ifSo(
         when (action) {

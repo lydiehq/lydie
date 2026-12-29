@@ -1,11 +1,9 @@
 package co.lydie.ui.screens.page
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -14,7 +12,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -35,7 +32,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -57,9 +53,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import co.lydie.design.Ink
 import co.lydie.design.RowSize
-import co.lydie.design.WebTheme
-import co.lydie.design.optionColors
-import co.lydie.screens.CollectionValue
 import co.lydie.screens.LydiePropertyEdit
 import co.lydie.screens.LydiePropertyLine
 import co.lydie.screens.LydiePropertyType
@@ -69,6 +62,7 @@ import co.lydie.screens.PagePropertiesState
 import co.lydie.ui.R
 import co.lydie.ui.parts.Quiet
 import co.lydie.ui.parts.RowButton
+import co.lydie.ui.parts.Words
 import co.lydie.ui.parts.now
 import co.lydie.ui.shell.Contract
 import co.lydie.ui.shell.LocalShell
@@ -146,30 +140,13 @@ private fun Value(line: LydiePropertyLine, press: () -> Unit, write: (String) ->
         LydiePropertyEdit.Open -> Box(
             Modifier.fillMaxWidth().heightIn(min = RowSize.height).then(id).saidAs(said).clickable(role = Role.Button, onClick = press),
             Alignment.CenterStart,
-        ) { Shown(line.values) }
-        LydiePropertyEdit.None, LydiePropertyEdit.Unknown -> Box(id.saidAs(said)) { Shown(line.values) }
+        ) { Words(line.values, wraps = true, isStrong = true) }
+        LydiePropertyEdit.None, LydiePropertyEdit.Unknown -> Box(id.saidAs(said)) { Words(line.values, wraps = true, isStrong = true) }
     }
 }
 
 // Said as one thing, not chip by chip.
 private fun Modifier.saidAs(said: String) = semantics(mergeDescendants = true) { contentDescription = said }
-
-@Composable
-private fun Shown(values: List<CollectionValue>) {
-    if (values.isEmpty()) return Text("Empty", Modifier.clearAndSetSemantics {}, Ink.tertiary.now, style = MaterialTheme.typography.bodyMedium)
-    FlowRow(Modifier.padding(vertical = 6.dp).clearAndSetSemantics {}, Arrangement.spacedBy(6.dp), Arrangement.spacedBy(6.dp)) {
-        for (value in values) {
-            val option = value.color?.let { optionColors[it.name.lowercase()] ?: optionColors.getValue("default") }
-            val isChip = option != null || value.page
-            Text(
-                value.text,
-                Modifier.background(option?.fill?.now ?: if (value.page) Ink.pressed.now else Color.Transparent, RoundedCornerShape(WebTheme.Radius.sm))
-                    .padding(horizontal = if (isChip) 7.dp else 0.dp, vertical = 1.dp),
-                option?.letters?.now ?: Ink.text.now, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium,
-            )
-        }
-    }
-}
 
 // Text, numbers and addresses, edited where they stand. One line until then.
 @Composable
@@ -207,7 +184,7 @@ private fun PropertyField(line: LydiePropertyLine, shown: String, write: (String
 }
 
 // Not a number pad: "-", "%" and "1e3" are numbers too.
-private val LydiePropertyType.keyboard
+val LydiePropertyType.keyboard
     get() = when (this) {
         LydiePropertyType.Url -> KeyboardType.Uri
         LydiePropertyType.Email -> KeyboardType.Email
@@ -215,7 +192,7 @@ private val LydiePropertyType.keyboard
         else -> KeyboardType.Text
     }
 
-private val LydiePropertyType.icon
+val LydiePropertyType.icon
     get() = when (this) {
         LydiePropertyType.Title -> R.drawable.title
         LydiePropertyType.Text, LydiePropertyType.Unknown -> R.drawable.notes

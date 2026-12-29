@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
@@ -37,6 +38,7 @@ import co.lydie.ui.parts.Page
 import co.lydie.ui.parts.Quiet
 import co.lydie.ui.parts.Waiting
 import co.lydie.ui.parts.now
+import co.lydie.ui.screens.collection.CollectionScreen
 import co.lydie.ui.shell.Contract
 import co.lydie.ui.shell.LocalShell
 import co.lydie.ui.shell.Route
@@ -46,7 +48,7 @@ import kotlinx.serialization.json.JsonPrimitive
 
 val PageHead = Contract("pageHead", PageHeadState.serializer(), PageHeadAction.serializer(), PageHeadEffect.serializer())
 
-// A page: its head, and under it its text or the collection it is, neither of which is here yet.
+// A page: its head, and under it the collection it is, or its text, which is not here yet.
 @Composable
 fun PageScreen(id: String, isNew: Boolean) {
     val shell = LocalShell.current
@@ -67,8 +69,9 @@ fun PageScreen(id: String, isNew: Boolean) {
         },
     ) { state, dispatch ->
         val scroll = rememberScrollState()
+        val rows = rememberLazyListState()
         val goneAt = with(LocalDensity.current) { (48.dp + if (state.cover == null) 0.dp else coverHeight).toPx() }
-        val isTitleGone by remember(goneAt) { derivedStateOf { scroll.value > goneAt } }
+        val isTitleGone by remember(goneAt) { derivedStateOf { scroll.value > goneAt || rows.firstVisibleItemIndex > 0 || rows.firstVisibleItemScrollOffset > goneAt } }
         Page(
             state.title,
             bar = { state.inside?.let { BarTitle(it, state.title.takeIf { isTitleGone }) } },
@@ -82,9 +85,10 @@ fun PageScreen(id: String, isNew: Boolean) {
             Box(Modifier.fillMaxSize().padding(top = padding.calculateTopPadding()).imePadding()) {
                 when (state.phase) {
                     PageHeadPhase.Loading -> Waiting(Modifier.align(Alignment.Center))
-                    PageHeadPhase.Ready -> Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(bottom = padding.calculateBottomPadding() + 24.dp)) {
+                    PageHeadPhase.Ready -> if (state.content == PageHeadContent.Collection) CollectionScreen(id, rows) { PageHeadView(id, isNew, state, dispatch) }
+                    else Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(bottom = padding.calculateBottomPadding() + 24.dp)) {
                         PageHeadView(id, isNew, state, dispatch)
-                        Quiet(if (state.content == PageHeadContent.Collection) "Collections are not here yet" else "The text of pages is not here yet", Modifier.padding(horizontal = 20.dp))
+                        Quiet("The text of pages is not here yet", Modifier.padding(horizontal = 20.dp))
                     }
                     PageHeadPhase.Gone, PageHeadPhase.Failed, PageHeadPhase.Unknown ->
                         state.message?.let { Quiet(it, Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 40.dp).testTag("message"), TextAlign.Center) }
