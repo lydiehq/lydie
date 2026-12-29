@@ -59,6 +59,7 @@ import {
   documentColumns,
   FAVORITE_COLUMNS,
   HISTORY_COLUMNS,
+  keyPath,
   PROPERTY_COLUMNS,
   THREAD_COLUMNS,
   toActivity,
@@ -942,6 +943,13 @@ function databases(tx: LockContext): DatabasesRead & DatabasesWrite {
       );
     },
     updateView: (id, patch) => patchRow(tx, "database_views", VIEW_PATCH, id, patch),
+    column: (databaseId, key, limit = -1) =>
+      tx.getAll<{ id: string; value: string }>(
+        `SELECT id, props -> ? AS value FROM doc_props
+         WHERE parent_id = ? AND deleted_at IS NULL AND props -> ? NOT IN ('null', '""', '[]')
+         ORDER BY id LIMIT ?`,
+        [keyPath(key), databaseId, keyPath(key), limit],
+      ),
     nextUniqueId: (databaseId, key) => nextUniqueNumber(tx, databaseId, key),
   };
 }

@@ -1,7 +1,7 @@
 // Two people at one workspace, one of whom undoes. An undo takes back what its own change did, or is
 // refused: it never replaces a value the other one wrote after that change.
-import { operations } from "@lydie/contract";
-import type { AnyOperation, OperationId } from "@lydie/contract";
+import { isStoredType, operations } from "@lydie/contract";
+import type { AnyOperation, OperationId, PropertyType } from "@lydie/contract";
 
 import { plain } from "../../src/places.ts";
 import { sameJson } from "../recording.ts";
@@ -110,6 +110,20 @@ function inside(row: string, state: Required<State>): string[] {
   );
 }
 
+// The cells of a property's column that hold something, by the property.
+function columnOf(row: string, state: Required<State>): (readonly [string, string])[] {
+  const property = state.properties.find((p) => row === `properties ${String(p.id)}`);
+  if (!property || property.type === "uniqueId" || !isStoredType(property.type as PropertyType))
+    return [];
+  return state.documents.flatMap((doc) => {
+    const value = (doc.properties as Row)[String(property.key)];
+    const isEmpty = value === undefined || value === null || value === "" || sameJson(value, []);
+    return doc.parentId === property.databaseId && !doc.deletedAt && !isEmpty
+      ? [[String(property.id), `${String(doc.id)} value ${String(property.key)}`] as const]
+      : [];
+  });
+}
+
 // A number typed over one that a new ID property gave out goes with the property: the two cannot be told apart.
 function isNumbered(cell: string, value: unknown, world: Required<State>): boolean {
   const [, kind, ...key] = cell.split(" ");
@@ -138,6 +152,9 @@ export async function runInterleaved(
   // Cells whose value is the other person's, and all those the one who undoes has written there: one put
   // back by the other is what that one's undo may take.
   const theirs = new Set<string>();
+  // When each cell was last written by the other one, and when a property last came to be.
+  const writtenAt = new Map<string, number>();
+  const madeAt = new Map<string, number>();
   const mine = new Map<string, Set<string>>();
   const isMyValue = (cell: string, value: unknown) =>
     mine.get(cell)?.has(JSON.stringify(plain(value))) === true;
@@ -183,6 +200,13 @@ export async function runInterleaved(
       const trashed = rows.trashed.find((row) =>
         [row, ...inside(row, next)].some((each) => touched.has(each)),
       );
+      const emptied = rows.trashed
+        .filter((row) => row.startsWith("properties "))
+        .flatMap((row) => columnOf(row, next))
+        .find(
+          ([property, name]) =>
+            theirs.has(name) && writtenAt.get(name)! > (madeAt.get(property) ?? 0),
+        );
       const what =
         error && alone
           ? `refused: ${error.message ?? error.code}`
@@ -190,12 +214,17 @@ export async function runInterleaved(
             ? `${lost.replace(/^\S+ /, "")}: was ${JSON.stringify(now.get(lost))}, by the other, now ${JSON.stringify(after.get(lost))}`
             : trashed
               ? `trashed: ${trashed}`
-              : replaced;
+              : emptied
+                ? `a property with a value in it: ${emptied[1].replace(/^\S+ /, "")}`
+                : replaced;
       if (what) {
         const failure: Failure = { kind: "taken", step, operation: nameOf(action), what };
         if (!isKnown(failure)) return { actions, failure };
       }
     }
+    for (const { id, deletedAt } of next.properties as Row[])
+      if (!deletedAt && !world.properties.some((p) => p.id === id && !p.deletedAt))
+        madeAt.set(String(id), step);
     if (isTidying) {
       for (const cell of changed)
         if (theirs.has(cell)) untidied.set(cell, now.get(cell));
@@ -233,8 +262,10 @@ export async function runInterleaved(
     for (const cell of changed) {
       const value = after.get(cell);
       const isMine = moved.has(`${cell.split(" ")[0]!} ${JSON.stringify(value)}`);
-      if (other && !isMine && !isMyValue(cell, value)) theirs.add(cell);
-      else {
+      if (other && !isMine && !isMyValue(cell, value)) {
+        theirs.add(cell);
+        writtenAt.set(cell, step);
+      } else {
         theirs.delete(cell);
         wrote(cell, value);
       }

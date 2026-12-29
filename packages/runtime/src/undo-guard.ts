@@ -1,6 +1,7 @@
 import {
   actorRef,
   DatabaseConfig,
+  isStoredType,
   LydieError,
   PropertyConfig,
   ViewConfig,
@@ -235,10 +236,16 @@ export async function withLeft(
     taken.push(
       op in TAKEN && !MAKES.test(operation) ? hash(await ofOthers(tx, op, input, [by])) : null,
     );
+  const columns = await columnsOf(tx, steps, written);
   return [
     {
       ...first,
-      left: { by, at, ...(steps.some(({ op }) => op in TAKEN) ? { taken } : {}) },
+      left: {
+        by,
+        at,
+        ...(steps.some(({ op }) => op in TAKEN) ? { taken } : {}),
+        ...(Object.keys(columns).length > 0 ? { columns } : {}),
+      },
     },
     ...rest,
   ];
@@ -269,6 +276,47 @@ const recorded = (steps: Steps) =>
     }),
   );
 
+// Properties the step takes away.
+const takesColumn = ({ op, input }: InverseStep, id: string) =>
+  op === "database.deleteProperty"
+    ? (input as { id: string }).id === id
+    : op === "database.setDefinition" &&
+      !(input as { definition: { properties: { id: string }[] } }).definition.properties.some(
+        (property) => property.id === id,
+      );
+
+// What the rows hold under each property an operation made or brought back. Numbers given out are not looked at
+// (`isNumbering`), nor is what is worked out.
+async function columnsOf(
+  tx: DbRead,
+  steps: Steps,
+  written: Written,
+): Promise<Record<string, string | null>> {
+  const columns: Record<string, string | null> = {};
+  for (const [id, isThere] of written.get("properties")?.get("there") ?? [])
+    if (isThere && steps.some((step) => takesColumn(step, id))) {
+      const held = await heldIn(tx, id);
+      if (held) columns[id] = held.length > 0 ? hash(held) : null;
+    }
+  return columns;
+}
+
+async function heldIn(tx: DbRead, propertyId: string, limit?: number) {
+  const property = await tx.databases?.property(propertyId);
+  if (!property || !isStoredType(property.type) || property.type === "uniqueId") return null;
+  return (await tx.databases!.column?.(property.databaseId, property.key, limit)) ?? null;
+}
+
+// Refuses to take a property away from under what was filled in since. One's own values have been undone by then:
+// what is left is someone else's, or from another window. Before the first step of the change's inverse, as the
+// others may put values back.
+async function checkColumns(tx: DbRead, { left }: InverseStep) {
+  for (const [id, had] of Object.entries(left?.columns ?? {})) {
+    const held = await heldIn(tx, id, had === null ? 1 : undefined);
+    if (held && held.length > 0 && hash(held) !== had) throw newer("cells ");
+  }
+}
+
 // Refuses the step of an undo that would take away, or bring back, what someone else wrote to since.
 // Right before it runs: what is inside a page by then is what goes with it.
 export async function checkTaken(
@@ -281,6 +329,7 @@ export async function checkTaken(
   // The journal entry `step` undoes; known for one made since the app started.
   since: string | undefined = madeIn.get(step),
 ): Promise<void> {
+  await checkColumns(tx, step);
   if (!(step.op in TAKEN)) return;
   const left = recorded(steps).find((known) => known.step === step);
   if (!left) return;

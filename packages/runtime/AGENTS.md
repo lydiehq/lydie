@@ -36,6 +36,8 @@ Licence: AGPL-3.0-only.
   Not a write by anyone: a comment's anchor that follows its passage (`thread.setAnchor` keeps the author), a
   definition saved as it was, and the numbers a new ID property gives out, which the server may give otherwise
   (its clock and its rows are not the device's; no fingerprint may depend on either).
+  A property that is taken away again (`columns`) has to hold what it held when it was made, usually nothing:
+  one's own values have been undone by then. ID properties are left out, and so is a store without `column`.
   An entry without such notes, from an app before them, can only be undone with its session, and is refused
   when someone else was the last to write to a row it writes (`writtenByOthers`).
   A step with a name (`ExecuteOptions.step`) is undone out of its turn, so it may not be one that makes or

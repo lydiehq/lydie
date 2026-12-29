@@ -384,6 +384,14 @@ export type DatabasesRead = {
   property(id: string): Promise<DatabaseProperty | null>;
   views(databaseId: string, options?: { includeDeleted?: boolean }): Promise<DatabaseView[]>;
   view(id: string): Promise<DatabaseView | null>;
+  // What live rows hold under a key, by id, as text that is the same for the same value; not null, an empty
+  // text or an empty list. With `limit`, that many of them. Without it, an undo that takes a property away does
+  // not see what others filled in.
+  column?(
+    databaseId: string,
+    key: string,
+    limit?: number,
+  ): Promise<{ id: string; value: string }[]>;
   // Runs a view natively. Without it, the runtime evaluates views in JavaScript over the rows.
   query?(query: ViewQuery): Promise<ViewResult>;
 };

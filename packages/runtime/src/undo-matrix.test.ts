@@ -357,6 +357,15 @@ const CASES: Record<string, [mine: Do, theirs: Record<string, [Do, "refused" | "
           (o) => o.database.renameProperty({ id: NEW_PROPERTY, name: "Ben's" }),
           "refused",
         ],
+        "contents: a value in the property it made": [
+          (o, { db, row }) =>
+            o.database.setValues({
+              databaseId: db,
+              rowIds: [row],
+              set: { [NEW_PROPERTY]: "2027-01-05" },
+            }),
+          "refused",
+        ],
         "contents: the view it made": [
           (o, { points }) =>
             o.database.updateView({
@@ -393,10 +402,19 @@ const CASES: Record<string, [mine: Do, theirs: Record<string, [Do, "refused" | "
           (o) => o.database.renameProperty({ id: NEW_PROPERTY, name: "Ben's" }),
           "refused",
         ],
-        // It stays in the page, as a value without a property.
         "contents: a value in it": [
           (o, { db, row }) =>
             o.database.setValues({ databaseId: db, rowIds: [row], set: { [NEW_PROPERTY]: "B" } }),
+          "refused",
+        ],
+        "contents: a row with a value in it": [
+          (o, { db }) =>
+            o.database.createRow({ databaseId: db, title: "B", values: { [NEW_PROPERTY]: "B" } }),
+          "refused",
+        ],
+        "contents: another cell of a row": [
+          (o, { db, row, points }) =>
+            o.database.setValues({ databaseId: db, rowIds: [row], set: { [points]: 9 } }),
           "undone",
         ],
         "existence: trashes it": [(o) => o.database.deleteProperty({ id: NEW_PROPERTY }), "undone"],
@@ -733,4 +751,62 @@ test("a property given the type it has is not someone's work", async () => {
   await bens.changePropertyType({ id, type: "text", config: {} });
   expect(await w.runtime.history.undo()).toBe(true);
   expect(w.ports.state.properties.get(id)?.deletedAt).not.toBeNull();
+});
+
+test("what a property held when it was made is not in the way, and what came since is", async () => {
+  for (const isFilled of [false, true]) {
+    const w = await world();
+    // As in a folder of notes: the values are there before the property is.
+    await w.runtime
+      .as(ada, "*", { history: false })
+      .doc.setProperties({ id: w.row, set: { Client: "Acme" } });
+    await w.ops.database.addProperty({ databaseId: w.db, name: "Client", type: "text" });
+    const bens = w.runtime.as(ben, "*", { history: false });
+    if (isFilled) await bens.doc.setProperties({ id: w.other, set: { Client: "Ben's" } });
+    const undone = w.runtime.history.undo().then(
+      () => true,
+      () => false,
+    );
+    expect(await undone).toBe(!isFilled);
+    expect(w.ports.state.docs.get(w.row)?.properties.Client).toBe("Acme");
+  }
+});
+
+test("my own values in a new property go with it, and so do the numbers it gave out", async () => {
+  const w = await world();
+  const { id } = await w.ops.database.addProperty({ databaseId: w.db, name: "Mine", type: "text" });
+  await w.ops.database.setValues({ databaseId: w.db, rowIds: [w.row], set: { [id]: "Mine" } });
+  await w.ops.database.addProperty({ databaseId: w.db, name: "ID", type: "uniqueId" });
+  await w.runtime
+    .as(ben, "*", { history: false })
+    .database.createRow({ databaseId: w.db, title: "Ben's, with a number" });
+  for (let i = 0; i < 3; i++) expect(await w.runtime.history.undo()).toBe(true);
+  expect(w.ports.state.properties.get(id)?.deletedAt).not.toBeNull();
+});
+
+test("a property brought back is not taken away again from under a new value", async () => {
+  const w = await world();
+  await w.ops.database.deleteProperty({ id: w.points });
+  await w.runtime.history.undo();
+  await w.runtime.history.redo();
+  await w.runtime.history.undo();
+  await w.runtime
+    .as(ben, "*", { history: false })
+    .database.setValues({ databaseId: w.db, rowIds: [w.row], set: { [w.points]: 9 } });
+  await expect(w.runtime.history.redo()).rejects.toThrow("a value was changed again since");
+  expect(w.ports.state.properties.get(w.points)?.deletedAt).toBeNull();
+});
+
+test("an agent's session does not take a property away that a person has filled in", async () => {
+  const w = await world();
+  const agent = { type: "agent", id: "a", app: "x", onBehalfOf: "ada" } as const;
+  const { id } = await w.runtime
+    .as(agent, "*", { sessionId: "s" })
+    .database.addProperty({ databaseId: w.db, name: "Agent's", type: "text" });
+  await w.ops.database.setValues({ databaseId: w.db, rowIds: [w.row], set: { [id]: "Mine" } });
+  const { skipped } = await w.ops.history.undoSession({ sessionId: "s" });
+  expect(skipped.map(({ operation, reason }) => [operation, reason])).toEqual([
+    ["database.addProperty", "conflict"],
+  ]);
+  expect(w.ports.state.properties.get(id)?.deletedAt).toBeNull();
 });

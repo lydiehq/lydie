@@ -572,6 +572,17 @@ export function createMemoryPorts(): MemoryPorts {
         const row = state.views.get(id);
         if (row) state.views.set(id, { ...row, ...clone(patch) });
       },
+      async column(databaseId, key, limit) {
+        return [...state.docs.values()]
+          .filter((doc) => doc.parentId === databaseId && !doc.deletedAt)
+          .map((doc) => ({
+            id: doc.id,
+            value: JSON.stringify(ownValue(doc.properties, key) ?? ""),
+          }))
+          .filter(({ value }) => value !== '""' && value !== "[]")
+          .sort((a, b) => (a.id < b.id ? -1 : 1))
+          .slice(0, limit);
+      },
       async nextUniqueId(databaseId, key) {
         let max = 0;
         for (const doc of state.docs.values()) {
