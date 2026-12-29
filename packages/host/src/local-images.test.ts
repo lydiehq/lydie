@@ -89,6 +89,34 @@ test("an image is found by name on its own page first, by path, by encoded name 
   expect(await shown(mine, `attachment:${theirs.id}`)).toBeNull();
 });
 
+test("an image added or deleted after its name was looked for is found as it is now", async () => {
+  const { images, page, shown, rows, runtime } = await setup();
+  const id = await page("Trip");
+  expect(await shown(id, "image.png")).toBeNull();
+  await images.add({ documentId: id, name: "image.png", data: bytes("one") });
+  expect(await shown(id, "image.png")).toBe("one");
+  await runtime.execute("attachment.delete", { id: (await rows())[0]!.id });
+  const deadline = Date.now() + 5_000;
+  while ((await shown(id, "image.png")) !== null) {
+    if (Date.now() > deadline) throw new Error("A deleted image is still found");
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+});
+
+test("a picture just added to a page is shown instead of another page's of that name", async () => {
+  const { page, shown, runtime, workspaceId, blob } = await setup();
+  const [mine, other] = [await page("Mine"), await page("Other")];
+  const add = async (documentId: string, text: string, key: string) => {
+    await blob.put(key, bytes(text));
+    const file = { filename: "image.png", contentType: "image/png", size: text.length };
+    await runtime.execute("attachment.create", { workspaceId, documentId, ...file, sha256: key });
+  };
+  await add(other, "other", "b".repeat(64));
+  expect(await shown(mine, "image.png")).toBe("other");
+  await add(mine, "mine", "a".repeat(64));
+  expect(await shown(mine, "image.png")).toBe("mine");
+});
+
 test("a page cannot show a file of the phone", async () => {
   const { images, page } = await setup();
   const documentId = await page("Note");

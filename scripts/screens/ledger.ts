@@ -9,19 +9,20 @@ import type { Ui } from "./uis.ts";
 
 const CLIENT = join(import.meta.dir, "../..");
 
+const FILES = { ts: /(?<!\.test)\.tsx?$/, swift: /\.swift$/, kotlin: /\.kt$/ };
+
 function sources(path: string, ui: Ui): string[] {
   const at = join(CLIENT, path);
   if (!existsSync(at)) return [];
   if (statSync(at).isFile()) return [readFileSync(at, "utf8")];
   return readdirSync(at, { recursive: true, encoding: "utf8" })
-    .filter((name) =>
-      ui.language === "swift" ? name.endsWith(".swift") : /(?<!\.test)\.tsx?$/.test(name),
-    )
+    .filter((name) => FILES[ui.language].test(name))
     .filter((name) => !name.includes("node_modules"))
     .map((name) => readFileSync(join(at, name), "utf8"));
 }
 
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+const small = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
 const all = (text: string, pattern: RegExp) =>
   [...text.matchAll(pattern)].map((match) => match[1]!);
 
@@ -69,6 +70,29 @@ const languages = {
     isExhaustive: (text: string) =>
       [...text.matchAll(/switch effect\b/g)].some(
         (found) => !/\bdefault:/.test(block(text, found.index)),
+      ),
+  },
+  kotlin: {
+    has: (text: string, screen: string) => new RegExp(`\\b${capital(screen)}State\\b`).test(text),
+    // Made and sent, not only named: `dispatch(HomeAction.OpenPage(…))`.
+    actions: (text: string) =>
+      all(text, /\bdispatch\(\s*\w+Action\.(\w+)/g).map((name) => small(name)),
+    effects: (text: string) =>
+      [...text.matchAll(/when \(effect\)/g)].flatMap((found) =>
+        [
+          ...block(text, found.index).matchAll(
+            /^\s*((?:is )?\w+Effect\.\w+(?:, .*?)?) ->\s*(Unit\b)?/gm,
+          ),
+        ].flatMap(([, cases, passes]) =>
+          all(cases!, /Effect\.(\w+)/g).map(
+            (name) => [small(name), passes ? "passes over" : "does"] as const,
+          ),
+        ),
+      ),
+    // Kotlin takes no other `when` over a sealed type, unless it has an else.
+    isExhaustive: (text: string) =>
+      [...text.matchAll(/when \(effect\)/g)].some(
+        (found) => !/\belse ->/.test(block(text, found.index)),
       ),
   },
 } satisfies Record<

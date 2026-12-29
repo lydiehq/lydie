@@ -10,7 +10,7 @@ settings:
     DEVELOPMENT_TEAM: 73GQN42S3K
     MARKETING_VERSION: "0.2.0"
     # Goes up with each upload.
-    CURRENT_PROJECT_VERSION: "9"
+    CURRENT_PROJECT_VERSION: "10"
     SWIFT_VERSION: "5.0"
     # The iPhone: nobody has looked at it on an iPad yet ("1,2").
     TARGETED_DEVICE_FAMILY: "1"

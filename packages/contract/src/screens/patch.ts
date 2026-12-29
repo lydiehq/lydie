@@ -90,9 +90,9 @@ export function diff<T>(before: T, next: T): Patch[] {
     }
     const was = keyed(a);
     const is = was && keyed(b);
+    const byId = is && new Map(was.map((entry) => [entry.id, entry]));
     // A list that is all new is shorter said whole.
-    if (was && is && is.some((entry) => was.some(({ id }) => id === entry.id))) {
-      const byId = new Map(was.map((entry) => [entry.id, entry]));
+    if (byId && is.some(({ id }) => byId.has(id))) {
       if (was.length !== is.length || is.some((entry, i) => entry.id !== was[i]!.id))
         patches.push({
           op: "list",

@@ -141,20 +141,20 @@ final class PageSurface: UIView {
 
     // MARK: Over and in place of the keyboard
 
-    private(set) lazy var bar: UIView = input(height: 44, EditorBar(text: text))
+    private(set) lazy var bar: UIView = input(height: EditorBar.height, style: .default, EditorBar(text: text))
     private var inputs: [UIViewController] = []
 
     func panel(_ panel: PageText.Panel) -> UIView {
         inputs.removeAll { !($0 is UIHostingController<EditorBar>) }
         // As tall as the keyboard it stands for, without the bar.
-        return input(height: max(260, keyboard.height - 44), EditorPanel(text: text, panel: panel))
+        return input(height: max(260, keyboard.height - EditorBar.height), EditorPanel(text: text, panel: panel))
     }
-    private func input(height: CGFloat, _ content: some View) -> UIView {
+    private func input(height: CGFloat, style: UIInputView.Style = .keyboard, _ content: some View) -> UIView {
         let host = UIHostingController(rootView: content)
         host.safeAreaRegions = []
         host.view.backgroundColor = .clear
         inputs.append(host)
-        let view = UIInputView(frame: CGRect(x: 0, y: 0, width: 320, height: height), inputViewStyle: .keyboard)
+        let view = UIInputView(frame: CGRect(x: 0, y: 0, width: 320, height: height), inputViewStyle: style)
         host.view.frame = view.bounds
         host.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         view.addSubview(host.view)

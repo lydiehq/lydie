@@ -24,7 +24,7 @@ struct SearchResults: View {
                     Button { dispatch(.openPage(.init(page: hit.id))) } label: { HitFace(hit: hit) }
                         .buttonStyle(RowStyle(onPress: { dispatch(.pressPage(.init(page: hit.id))) }))
                         .accessibilityLabel([hit.title, hit.where].compactMap { $0 }.joined(separator: ", ")).accessibilityIdentifier("hit:\(hit.id)")
-                        .pageMenu(hit.id).listed()
+                        .pageMenu(hit.id, hit.menu).listed()
                 }
                 if let message = state.message {
                     Text(message).font(.subheadline).foregroundStyle(Ink.secondary).frame(maxWidth: .infinity).padding(.top, 32).listed().accessibilityIdentifier("message")
@@ -35,6 +35,7 @@ struct SearchResults: View {
                 }
             }
             .plainList()
+            .environment(\.rowMenus, state.menus)
             .onChange(of: text) { dispatch(.search(.init(text: text))) }
         } perform: { effect, _ in
             switch effect {

@@ -88,7 +88,7 @@ struct TreeRow: View {
         }
         .opacity(drag.page == page.id && drag.target != nil ? 0.4 : 1)
         .treeSpot(isInTree ? page.id : "favorite:\(page.id)", drag)
-        .pageMenu(page.id)
+        .pageMenu(page.id, page.menu)
         .modifier(Draggable(isOn: isInTree, page: page.id, drag: drag))
     }
 

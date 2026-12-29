@@ -48,7 +48,8 @@ private struct OpenPage: View {
 
     var body: some View {
         content
-            .background(Ink.surface)
+            // Also behind the keyboard, whose corners and bar let it through.
+            .background { Ink.surface.ignoresSafeArea() }
             .navigationTitle(state.title)
             .toolbar {
                 if let inside = state.inside {
@@ -83,8 +84,9 @@ private struct OpenPage: View {
                 PageTextView(text: text) {
                     PageHeadView(page: id, isNew: isNew, state: state, dispatch: dispatch, onReturn: { text.focus() })
                     TextNotes(text: text)
-                } foot: { PagesInside(pages: text.state.pages) }
+                } foot: { PagesInside(pages: text.state.pages).environment(\.rowMenus, text.state.menus) }
                     .ignoresSafeArea()
+                    .onChange(of: shell.sheets.isEmpty, initial: true) { text.isCovered = !$1 }
             } else {
                 // Without a core there is no text to show: a recording has only the head.
                 ScrollView { PageHeadView(page: id, isNew: isNew, state: state, dispatch: dispatch) }
@@ -149,7 +151,7 @@ private struct PagesInside: View {
                             Text(page.title).font(.body).foregroundStyle(Ink.text).lineLimit(1)
                         }
                     }
-                    .buttonStyle(RowStyle()).accessibilityIdentifier("inside:\(page.id)").pageMenu(page.id)
+                    .buttonStyle(RowStyle()).accessibilityIdentifier("inside:\(page.id)").pageMenu(page.id, page.menu)
                 }
             }
             .padding(.horizontal, Row.inset).padding(.bottom, 24)
@@ -167,40 +169,5 @@ private struct PageBarTitle: View {
         Text(title ?? inside).font(title == nil ? .subheadline : .headline).foregroundStyle(title == nil ? Ink.secondary : Ink.text).lineLimit(1)
             .frame(maxWidth: 220, minHeight: 44).contentShape(.rect).onTapGesture(perform: toTop)
             .accessibilityLabel(title ?? "In \(inside)").accessibilityIdentifier("bar title")
-    }
-}
-
-// The way up, and what can be done with the page.
-private struct PageBarMenu: View {
-    let page: String
-    let find: (() -> Void)?
-    @Environment(Shell.self) private var shell
-    @State private var menu: Opened<PageMenu>?
-    // The page went by this menu: nothing is left to look at.
-    @State private var isLeaving = false
-
-    var body: some View {
-        let state = menu?.state
-        Menu {
-            Section(state?.section ?? "") {
-                ForEach(state?.above ?? []) { crumb in Button(crumb.title, systemImage: crumb.collection ? "square.grid.2x2" : "doc.text") { menu?.dispatch(.goUp(.init(page: crumb.id))) } }
-            }
-            if let find { Button("Find in page", systemImage: "magnifyingglass", action: find) }
-            ForEach((state?.actions ?? []).filter { $0.id != .open }, id: \.id) { action in
-                Button(action.title, systemImage: action.id == .favorite && state?.favorite == true ? "star.slash" : action.id.symbol, role: action.id == .trash ? .destructive : nil) {
-                    if action.id == .trash { isLeaving = true }
-                    menu?.dispatch(.choose(.init(action: action.id)))
-                }
-            }
-        } label: {
-            Image(systemName: "ellipsis")
-        }
-        .accessibilityLabel("Page menu").accessibilityHint("Shows where the page is and what you can do with it").accessibilityIdentifier("page menu")
-        .onAppear { menu = menu ?? shell.menus.open(page, shell) }
-        .onDisappear {
-            if menu != nil { shell.menus.close(page) }
-            menu = nil
-        }
-        .onChange(of: state?.phase) { if isLeaving, state?.phase == .gone { shell.close(page: page) } }
     }
 }

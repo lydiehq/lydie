@@ -170,7 +170,7 @@ test("an image of a hosted page is found by its name as Markdown writes it, and 
   const asked: string[] = [];
   const resolve = createImageResolver({
     workspaceId,
-    store: { query: async () => [sent] } as unknown as Store,
+    store: { query: async () => [sent], db: { onChange: () => () => {} } } as unknown as Store,
     api: {
       get: async (path: string) => {
         asked.push(path);

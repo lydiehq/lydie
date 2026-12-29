@@ -20,13 +20,22 @@ enum Pictures {
             let app = AppModel(core: Core(script: Scripts.bench, folders: folders, secrets: MemorySecrets()), setup: .init())
             for _ in 0..<600 where app.workspace?.kind != .open { try await Task.sleep(for: .milliseconds(20)) }
             let shown = try await app.core.call("pictured", ["view": what == "board" ? "board" : "table"], as: Shown.self)
-            if what == "diagnostics" { app.shell.present(.workspaces) } else if what != "home" { app.shell.path = [.page(id: ["collection", "board"].contains(what) ? shown.collection : what == "pageTitle" ? shown.long : shown.page, isNew: false)] }
+            if what == "diagnostics" { app.shell.present(.workspaces) } else if what != "home" { app.shell.path = [.page(id: ["collection", "board"].contains(what) ? shown.collection : what == "pageTitle" || what.hasPrefix("pageBar") ? shown.long : shown.page, isNew: false)] }
             show(app)
             try await Task.sleep(for: .seconds(2))
             // Its title halfway under the bar.
             if what == "pageTitle", let text = text() {
                 text.setContentOffset(CGPoint(x: 0, y: text.contentOffset.y + 90), animated: false)
                 try await Task.sleep(for: .milliseconds(600))
+            }
+            // The keyboard over long text, with a word that is bold; "Panel": what the "+" shows.
+            if what.hasPrefix("pageBar"), let text = text(), let shown = PageText.shown(shown.long) {
+                text.becomeFirstResponder()
+                text.setContentOffset(CGPoint(x: 0, y: text.contentOffset.y + 160), animated: false)
+                try await Task.sleep(for: .seconds(1))
+                shown.run("bold")
+                if what == "pageBarPanel" { shown.panel = .insert }
+                try await Task.sleep(for: .seconds(1))
             }
             if what == "pageEnd", let text = text() {
                 // Twice: the first makes the layout that says how far it is.

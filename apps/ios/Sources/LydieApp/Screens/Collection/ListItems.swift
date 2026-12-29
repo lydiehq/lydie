@@ -43,7 +43,13 @@ struct ListItems: RandomAccessCollection, Equatable {
     }
 
     subscript(index: Int) -> Item {
-        let part = parts.last { $0.first <= index }!
+        // A search by halves: SwiftUI asks for every item of a list it makes, and there can be a thousand groups.
+        var (low, high) = (0, parts.count - 1)
+        while low < high {
+            let middle = (low + high + 1) / 2
+            if parts[middle].first <= index { low = middle } else { high = middle - 1 }
+        }
+        let part = parts[low]
         guard let section = part.section else { return .row(part.start + index) }
         return index == part.first ? .section(section) : .row(part.start + index - part.first - 1)
     }

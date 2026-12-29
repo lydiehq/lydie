@@ -20,8 +20,12 @@ archive)
   bun prepare.ts
   xcodegen --quiet
   rm -rf "$OUT" && mkdir -p "$OUT"
+  # Paths in the binaries and their symbols start at the repository, not at this Mac's folders. Given here, as
+  # the settings of the project do not reach its packages.
+  ROOT=$(cd ../.. && pwd -P)
   nice xcodebuild archive -project Lydie.xcodeproj -scheme Lydie -configuration Release \
     -destination generic/platform=iOS -archivePath "$ARCHIVE" -derivedDataPath build/xcode \
+    OTHER_SWIFT_FLAGS="\$(inherited) -file-prefix-map $ROOT=." OTHER_CFLAGS="\$(inherited) -ffile-prefix-map=$ROOT=." \
     CODE_SIGNING_ALLOWED=NO >"$OUT/archive.log" 2>&1 || { grep -E "error:" "$OUT/archive.log" | sort -u | head -30; exit 1; }
   sign() {
     if [ -z "$2" ]; then codesign --force --sign - "$1"; return; fi

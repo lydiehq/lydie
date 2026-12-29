@@ -153,7 +153,7 @@ private struct BoardColumn: View {
                 onPlaced(card.id, $0)
             }
         if board.canMove {
-            view.pageMenuAtRest(card.id, radius: WebTheme.Radius.lg) {
+            view.cardMenu(card.id, card.menu, radius: WebTheme.Radius.lg) {
                 Button("Change \(board.groupName)…", systemImage: "rectangle.split.3x1") { dispatch(.chooseColumn(.init(card: card.id, from: column.id))) }
                 Divider()
             }
@@ -166,7 +166,7 @@ private struct BoardColumn: View {
                     if lifts.held == 0, lifted != nil { lifted = nil }
                 })
             }
-        } else { view.pageMenuAtRest(card.id, radius: WebTheme.Radius.lg) }
+        } else { view.cardMenu(card.id, card.menu, radius: WebTheme.Radius.lg) }
     }
 
     private var others: [CGRect] { column.cards.filter { $0.id != lifted?.card }.compactMap { frames[$0.id] } }

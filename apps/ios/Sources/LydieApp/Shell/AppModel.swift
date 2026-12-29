@@ -77,6 +77,8 @@ final class AppModel: ScreenSource {
             shell.path = []
             shell.sheets = []
             shell.clearToasts()
+            shell.choices.close()
+            shell.leaving = nil
         }
         workspace = next
         goThere()
@@ -164,6 +166,8 @@ final class AppModel: ScreenSource {
 
     // What was typed is stored before the system suspends the app: it gives some seconds for that.
     func enterBackground() {
+        // Before the core stores what there is and goes quiet.
+        PageText.isAway = true
         let application = UIApplication.shared
         var task = UIBackgroundTaskIdentifier.invalid
         let end = {
@@ -177,5 +181,8 @@ final class AppModel: ScreenSource {
             end()
         }
     }
-    func enterForeground() { core.send("foreground", "null") }
+    func enterForeground() {
+        core.send("foreground", "null")
+        PageText.isAway = false
+    }
 }

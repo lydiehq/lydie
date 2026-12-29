@@ -51,7 +51,7 @@ struct CollectionScreen: View {
     @ViewBuilder private func content(_ state: CollectionState, _ dispatch: Dispatch<CollectionAction>) -> some View {
         switch state.phase {
         case .loading: VStack(spacing: 0) { head; Waiting { WaitingRow(hasValues: false).frame(height: 60) } }.frame(maxHeight: .infinity, alignment: .top)
-        case .ready: view(state, dispatch).id(state.view)
+        case .ready: view(state, dispatch).id(state.view).environment(\.rowMenus, state.menus)
         case .gone, .failed, .unknown: ScrollView { Message(text: state.message ?? "This collection is no longer here") }
         }
     }

@@ -43,8 +43,10 @@ final class Shell {
     private var toasts = ToastQueue<() -> Void>()
     @ObservationIgnored private var toastTimer: Task<Void, Never>?
     @ObservationIgnored private var readerObserver: (any NSObjectProtocol)?
-    // The menu of each row on screen (Shell/RowMenus.swift).
-    @ObservationIgnored let menus = RowMenus()
+    // What was chosen from rows (Shell/RowMenus.swift).
+    @ObservationIgnored let choices = RowChoices()
+    // The menu a page was last trashed from: the page closes before it has said so, and before a refused Undo has.
+    @ObservationIgnored var leaving: Opened<PageMenu>?
 
     init(source: ScreenSource) {
         self.source = source

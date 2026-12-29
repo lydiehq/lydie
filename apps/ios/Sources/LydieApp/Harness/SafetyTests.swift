@@ -126,6 +126,8 @@ enum SafetyTests {
             guard let shown = PageText.shown(page) else { throw CoreError(message: "the page has no text") }
             func marks() -> [String] { shown.editor.blocks.flatMap(\.decorations).filter { $0.group == "comments" }.map(\.id) }
 
+            await carets(app, shown, check)
+
             struct Made: Decodable { let here: String, gone: String }
             let made = try await app.core.call("commentOn", ["page": page, "here": "Under the", "gone": "no such passage"], as: Made.self)
             let isMarked = await wait { marks() == [made.here] }
@@ -171,6 +173,43 @@ enum SafetyTests {
         } catch { check("the test ran to its end", false, "\(error)") }
         try? FileManager.default.removeItem(at: root)
         HostTests.finish(checks)
+    }
+
+    // What the others are told of this person's caret. Nothing is typed: a letter would tell of it by itself.
+    private static func carets(_ app: AppModel, _ shown: PageText, _ check: (String, Bool, @autoclosure () -> String) -> Void) async {
+        let (engine, view) = (shown.editor.engine, shown.editor.textView)
+        let pass = engine.onShared
+        // The last thing said of it, as the web's editors read it: a place, or null.
+        var told: Bool?
+        engine.onShared = { output in
+            for update in output.awareness {
+                let said = String(decoding: Data(base64Encoded: update) ?? Data(), as: UTF8.self)
+                if said.contains(#""cursor":{"#) { told = true } else if said.contains(#""cursor":null"#) { told = false }
+            }
+            pass?(output)
+        }
+        defer { engine.onShared = pass }
+        // As a finger does it: the text takes the keyboard, and the caret goes to the letter in the same turn.
+        func tap() {
+            view.becomeFirstResponder()
+            view.selectedRange = NSRange(location: (view.text as NSString).range(of: "the image").location + 4, length: 0)
+        }
+        tap()
+        check("a tap into a line tells the others of the caret", await wait(5) { told == true }, "\(String(describing: told))")
+        view.resignFirstResponder()
+        check("it goes with the keyboard", await wait(5) { told == false }, "\(String(describing: told))")
+        tap()
+        _ = await wait(5) { told == true }
+        app.enterBackground()
+        check("and as the app is left", await wait(5) { told == false }, "\(String(describing: told))")
+        app.enterForeground()
+        check("and is back with the app", await wait(5) { told == true }, "\(String(describing: told))")
+        app.shell.present(.comments(page: shown.page, thread: nil))
+        check("a sheet over the text takes it away", await wait(5) { told == false }, "\(String(describing: told)), editing \(shown.editor.isEditing)")
+        app.shell.sheets = []
+        check("and it is back when the sheet closes, if the text still has it", await wait(5) { told == shown.editor.isEditing }, "\(String(describing: told)), editing \(shown.editor.isEditing)")
+        view.resignFirstResponder()
+        _ = await wait(5) { told == false }
     }
 
     // MARK: -saving <address of packages/host/test/account-server.ts>

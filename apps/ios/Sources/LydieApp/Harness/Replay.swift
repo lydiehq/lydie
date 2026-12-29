@@ -147,8 +147,8 @@ final class Replay: ScreenSource {
         switch (want, have) {
         case (.object(let a), .object(let b)):
             for key in Set(a.keys).union(b.keys).sorted() { compare(a[key] ?? .null, b[key] ?? .null, path + [key], &wrong) }
-        // Of a list that has become short: the real one scrolls back by itself and has read what it shows by now.
-        case (.array(let a), .array) where path == ["body", "rows"] && a.isEmpty: break
+        // Of a list that has become short: the real one scrolls back by itself and has read what it shows by now, with its menus.
+        case (.array(let a), .array) where (path == ["body", "rows"] || path == ["menus"]) && a.isEmpty: break
         case (.array(let a), .array(let b)) where path == ["body", "rows"] && max(a.count, b.count) >= 50:
             let known = Dictionary(b.compactMap { row in row.key.map { ($0, row) } }) { first, _ in first }
             for row in a { if let id = row.key, let other = known[id] { compare(row, other, path + [id], &wrong) } }

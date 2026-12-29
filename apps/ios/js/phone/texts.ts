@@ -1,9 +1,10 @@
 // The text of each page that is open. Its view is Swift's (Screens/Page/PageText.swift): this asks it by the
 // text's number (`native("text.…")`), and it answers until it is told to close, also when its screen is gone.
 import type { ThreadAnchor } from "@lydie/contract";
-import { indexCollections, UNTITLED } from "@lydie/contract/screens";
+import { createRowMenus, indexCollections, kindIn, UNTITLED } from "@lydie/contract/screens";
+import type { MenuRow, RowMenu } from "@lydie/contract/screens";
 import { addPhotos, bodyLine, openText, photoName, PHOTOS_ON, photosOf } from "@lydie/host";
-import type { Core, Leaving, Passages, PhotoSource } from "@lydie/host";
+import type { Core, Leaving, PhotoSource } from "@lydie/host";
 import {
   BLOCK_ACTIONS,
   commentDecorations,
@@ -18,10 +19,11 @@ import {
 import type { Typeahead } from "@lydie/host/editor";
 import { openLocalText } from "@lydie/host/editor/local-text";
 import { toEditorLink } from "@lydie/host/editor/plume-session";
-import { queries } from "@lydie/store";
+import { cachedPageReads, queries } from "@lydie/store";
 import type { AttachedView, Replica, ReplicaAnswer } from "@lydie/sync/pages";
 
 import { host } from "../host.ts";
+import type { App } from "./app.ts";
 import { files, native } from "./native.ts";
 
 export type TextState = {
@@ -35,7 +37,15 @@ export type TextState = {
   // It has words that were not sent, to copy from here.
   unsent: boolean;
   // The pages in the page, under its text.
-  pages: { id: string; title: string; icon: string | null; collection: boolean }[];
+  pages: {
+    id: string;
+    title: string;
+    icon: string | null;
+    collection: boolean;
+    menu: string | null;
+  }[];
+  // What those offer, as the lists of the contracts say it (`createRowMenus`).
+  menus: RowMenu[];
   takesPhotos: boolean;
   // How many are open.
   comments: number;
@@ -68,6 +78,7 @@ const NOTHING: TextState = {
   canRetry: false,
   unsent: false,
   pages: [],
+  menus: [],
   takesPhotos: false,
   comments: 0,
   canComment: false,
@@ -118,7 +129,7 @@ function openLocal(text: number, core: Core, page: string): Open {
   return { page, core, leaves: local.leaves, changed: local.changed };
 }
 
-function openHosted(text: number, core: Core, page: string, passages: Passages): Open {
+function openHosted(text: number, core: Core, page: string, { passages, setup }: App): Open {
   const { body, leaves } = openText(core.hosted!, page);
   const tell = teller(text);
   const children = core.live.get(queries.children(core.workspaceId, page));
@@ -127,6 +138,14 @@ function openHosted(text: number, core: Core, page: string, passages: Passages):
   const access = core.live.get(queries.myAccess(page));
   const document = core.live.get(queries.getDoc(page, { includeBody: false }));
   const sheet = passages.of(page);
+  const rowMenus = createRowMenus(
+    {
+      hosted: true,
+      reads: cachedPageReads(core.store, core.live, core.workspaceId),
+      webUrl: setup.webUrl,
+    },
+    () => follow(),
+  );
   let marked = "[]";
   let attached: { view: AttachedView; replica: number } | null = null;
   let isAttaching = false;
@@ -168,6 +187,11 @@ function openHosted(text: number, core: Core, page: string, passages: Passages):
     const found = document.getSnapshot().data[0]?.document;
     const level = access.getSnapshot();
     const collections = indexCollections(databases.getSnapshot().data);
+    const pages = children.getSnapshot().data.map((child): MenuRow & typeof child => ({
+      ...child,
+      kind: kindIn(collections, child),
+    }));
+    const offered = rowMenus.read(pages);
     tell({
       shown,
       isLoading: status.kind === "loading",
@@ -175,12 +199,14 @@ function openHosted(text: number, core: Core, page: string, passages: Passages):
       line: bodyLine(status),
       canRetry: status.kind === "error",
       unsent: status.kind === "read-only" && "unsent" in status && status.unsent === true,
-      pages: children.getSnapshot().data.map(({ id, title, properties }) => ({
-        id,
-        title: title || UNTITLED,
-        icon: typeof properties.icon === "string" ? properties.icon : null,
-        collection: collections.has(id),
+      pages: pages.map((child) => ({
+        id: child.id,
+        title: child.title || UNTITLED,
+        icon: typeof child.properties.icon === "string" ? child.properties.icon : null,
+        collection: child.kind === "collection",
+        menu: offered.of(child),
       })),
+      menus: offered.menus(),
       takesPhotos: PHOTOS_ON && photosOf(core) !== null,
       comments: comments.open.length,
       canComment:
@@ -190,7 +216,9 @@ function openHosted(text: number, core: Core, page: string, passages: Passages):
         threadAccess(level.data[0]?.level).comment,
     });
   }
+  rowMenus.follow();
   const offs = [
+    () => rowMenus.leave(),
     threads.subscribe(follow),
     access.subscribe(follow),
     document.subscribe(follow),
@@ -229,12 +257,9 @@ function openHosted(text: number, core: Core, page: string, passages: Passages):
 
 const warn = (error: unknown) => console.warn("Storing a page's text", error);
 
-export function openPageText(text: number, core: Core, page: string, passages: Passages) {
+export function openPageText(text: number, core: Core, page: string, app: App) {
   try {
-    texts.set(
-      text,
-      core.hosted ? openHosted(text, core, page, passages) : openLocal(text, core, page),
-    );
+    texts.set(text, core.hosted ? openHosted(text, core, page, app) : openLocal(text, core, page));
   } catch (error) {
     teller(text)({ ...NOTHING, isLoading: false, line: "This page's text could not be opened." });
     // Its view is held until it is told to close.

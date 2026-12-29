@@ -14,6 +14,8 @@ final class CollectionTests: XCTestCase {
     func testListLong() throws { try play("collection-list-long", CollectionReading()) }
     func testListShrinks() throws { try play("collection-list-shrinks", CollectionReading()) }
     func testLoading() throws { try play("collection-loading", CollectionReading()) }
+    func testMenus() throws { try play("collection-menus", CollectionReading()) }
+    func testMenusLocal() throws { try play("collection-menus-local", CollectionReading()) }
     func testOwnView() throws { try play("collection-own-view", CollectionReading()) }
     func testReadOnly() throws { try play("collection-read-only", CollectionReading()) }
     func testTable() throws { try play("collection-table", CollectionReading()) }

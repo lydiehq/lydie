@@ -13,6 +13,7 @@ final class HomeTests: XCTestCase {
     func testLoading() throws { try play("home-loading", HomeReading()) }
     func testLocal() throws { try play("home-local", HomeReading()) }
     func testLong() throws { try play("home-long", HomeReading()) }
+    func testMenus() throws { try play("home-menus", HomeReading()) }
     func testOneTeamspace() throws { try play("home-one-teamspace", HomeReading()) }
     func testOtherPeople() throws { try play("home-other-people", HomeReading()) }
     func testReadOnly() throws { try play("home-read-only", HomeReading()) }
@@ -71,7 +72,7 @@ private struct HomeReading: Reading {
         let (row, to) = (hand.find("page:\(drop.page)"), hand.find("page:\(target)"))
         guard hand.reach(row), to.exists else { return false }
         row.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.5)).press(
-            forDuration: 1, thenDragTo: to.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: edge)), withVelocity: .slow, thenHoldForDuration: 0.5)
+            forDuration: 0.5, thenDragTo: to.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: edge)), withVelocity: .slow, thenHoldForDuration: 0.5)
         // The system takes no other drag until the dropped row has flown to its place.
         return hand.find("dragging").waitForNonExistence(timeout: 10)
     }

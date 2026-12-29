@@ -1283,6 +1283,32 @@ final class SelfTest {
                 maya.blocks[0].text.hasPrefix("Oh. ") && maya.blocks[1].text != "World!", "\(maya.blocks.map(\.text))")
             maya.command("redo")
 
+            // A block Maya selected stays selected whatever Ben does elsewhere or in it, and Backspace takes it whole.
+            for (what, at) in [("another block", 0), ("the selected one", 1)] {
+                let (keeper, chosen) = try selecting(maya, hear)
+                bens = []
+                ben.caret(block: at == 0 ? 0 : ben.blocks.count - 2, offset: 0)
+                ben.press("z")
+                for output in bens { _ = try tell(maya, output) }
+                let stays = maya.selection?.blocks == true && maya.selection?.head.block == chosen
+                maya.backspace()
+                check("selected blocks stay so while the other types in \(what), and go whole",
+                    stays && !maya.blocks.contains { $0.key == chosen } && maya.blocks.last?.key == keeper && maya.mismatch() == nil,
+                    "stays \(stays) \(maya.blocks.map(\.text))")
+                try hear()
+            }
+            // Ben deletes what Maya has selected.
+            let (keeper, chosen) = try selecting(maya, hear)
+            bens = []
+            ben.caret(block: ben.blocks.count - 2, offset: 0)
+            ben.deleteBlock()
+            for output in bens { _ = try tell(maya, output) }
+            let left = maya.selection
+            check("a selected block the other deletes leaves a caret and selects nothing else",
+                !maya.blocks.contains { $0.key == chosen } && maya.blocks.last?.key == keeper && left?.blocks != true && left?.anchor.json as NSDictionary? == left?.head.json as NSDictionary?,
+                "\(maya.blocks.map(\.text)) \(String(describing: left))")
+            try hear()
+
             // One update lost: the next says so, and the whole difference fills it.
             said = []
             maya.press("?")
@@ -1310,6 +1336,17 @@ final class SelfTest {
         } catch {
             check("a hosted page in two views", false, error.localizedDescription)
         }
+    }
+
+    // Two more lines at the end, and the first of them selected as a block. The keys of the last and the selected one.
+    private func selecting(_ maya: PlumeEditor, _ hear: () throws -> Void) throws -> (String, String) {
+        maya.caretAtEnd(of: maya.blocks.count - 1)
+        maya.press("\nChosen")
+        maya.press("\nKept")
+        try hear()
+        let (keeper, chosen) = (maya.blocks[maya.blocks.count - 1].key, maya.blocks[maya.blocks.count - 2].key)
+        maya.send(["type": "select", "anchor": ["block": chosen, "offset": 0], "head": ["block": chosen, "offset": 0], "blocks": true])
+        return (keeper, chosen)
     }
 
     // What HAND-TEST.md asks of a person, as far as a headless simulator reaches: an input method's

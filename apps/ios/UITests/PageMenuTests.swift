@@ -15,15 +15,17 @@ final class PageMenuTests: XCTestCase {
 @MainActor
 private struct PageMenuReading: Reading {
     private func openMenu(_ hand: Hand) -> Bool {
-        let row = hand.app.buttons["The page"]
-        guard row.waitForExistence(timeout: 3) else { return false }
-        row.press(forDuration: 0.8)
+        let menu = hand.app.buttons["page menu"]
+        guard menu.waitForExistence(timeout: 3) else { return false }
+        menu.tap()
         return true
     }
 
     func perform(_ action: PageMenuAction, _ state: PageMenuState, _ hand: Hand) -> [String]? {
         switch action {
         case .choose(let choose):
+            // The page is open: its menu does not offer that.
+            if choose.action == .open { return nil }
             guard let item = state.actions.first(where: { $0.id == choose.action }), openMenu(hand) else { return nil }
             let button = hand.app.buttons[item.title]
             guard button.waitForExistence(timeout: 3) else { return nil }
@@ -36,7 +38,13 @@ private struct PageMenuReading: Reading {
             return []
         case .undo: return hand.app.buttons["Undo"].exists && hand.tap(hand.app.buttons["Undo"]) ? [] : nil
         case .undoStep: return hand.app.buttons["Undo"].exists && hand.tap(hand.app.buttons["Undo"]) ? [] : nil
-        case .rename, .goUp, .unknown: return nil
+        case .goUp(let up):
+            guard let crumb = state.above.first(where: { $0.id == up.page }), openMenu(hand) else { return nil }
+            let button = hand.app.buttons[crumb.title]
+            guard button.waitForExistence(timeout: 3) else { return nil }
+            button.tap()
+            return []
+        case .rename, .unknown: return nil
         }
     }
 
@@ -64,6 +72,6 @@ private struct PageMenuReading: Reading {
     // What it offers shows only while it is held open, which `perform` finds.
     func differences(_ state: PageMenuState, _ seen: Tree) {
         if seen.all.contains(where: { $0.label == "Cancel" }) { return }
-        seen.want(seen.has("The page"), "the page's row")
+        seen.want(seen.has("The page"), "the page")
     }
 }

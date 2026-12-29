@@ -221,7 +221,7 @@ private struct TableRow: View {
                 .padding(.leading, 20).padding(.trailing, 10).frame(maxHeight: .infinity)
             }
             .buttonStyle(PressStyle(onPress: { dispatch(.pressPage(.init(page: row.id))) }))
-            .accessibilityLabel(row.title).accessibilityIdentifier("row:\(row.id)").pageMenuAtRest(row.id)
+            .accessibilityLabel(row.title).accessibilityIdentifier("row:\(row.id)").cardMenu(row.id, row.menu)
         } else { WaitingBar(width: widths.title * 0.6).padding(.leading, 20) }
     }
 }

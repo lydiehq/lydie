@@ -51,12 +51,13 @@ or copy of the scripts of your own. A build has everyone's screens in it; an err
 somebody writing, so wait and try again.
 
 The system's control comes first: `List`, `swipeActions`, `contextMenu`, sheets with detents, `searchable`,
-`refreshable`. Views find their colours in `Ink` and their sizes in `Row`. A listed row takes `.pageMenu(id)`.
+`refreshable`. Views find their colours in `Ink` and their sizes in `Row`. A listed row takes `.pageMenu(id, menu)`, and its
+list says `\.rowMenus`.
 
 ## Screens
 
 `packages/contract/generated/screens/parity.md` has which of them are here and what they leave out. Each is in
-`Screens/<Name>`, but for `pageMenu` of a row (`Shell/RowMenus.swift`), and `pageHead` and `pageProperties`, which
+`Screens/<Name>`, but for `rowActions` (`Shell/RowMenus.swift`), and `pageMenu`, `pageHead` and `pageProperties`, which
 are in `Screens/Page` with the text.
 
 ## The page's text
@@ -125,7 +126,8 @@ What no recording shows: `./verify.sh --host`. Each is a launch argument (`Harne
   session but Ben's in the secrets.
 - `-comments`: a page's text and its sheet of comments tell each other what they must: a comment is marked where its
   quote is, a tap opens its thread, the sheet says which passage is gone, "Comment" begins one about what is selected,
-  and the Undo of a deleted one works after the sheet has closed.
+  and the Undo of a deleted one works after the sheet has closed. And what the others are told of this person's caret: it is
+  there after a tap with nothing typed, and gone with the keyboard, under a sheet and while the app is left.
 - `-saving`: no page takes typing it cannot save. An editor that cannot say what changed is saved whole; one that can
   say nothing keeps its text on screen, takes no more and says why; a workspace opens though the keychain takes
   nothing, and the page of the one before takes no more; a property that is being typed is written when a link closes

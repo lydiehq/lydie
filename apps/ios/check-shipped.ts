@@ -1,5 +1,6 @@
 // bun check-shipped.ts <Lydie.app or Lydie.xcarchive>: whether a build is fit to ship. After `./ship.sh archive`.
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { homedir } from "node:os";
 import { basename, extname, join } from "node:path";
 
 import { $ } from "bun";
@@ -41,14 +42,17 @@ const REASONS: Record<string, string> = {
   NSPrivacyAccessedAPICategoryFileTimestamp: "C617.1",
 };
 
+// Where a build machine keeps its files. The one with dashes: a folder named after the path of another.
+const MACHINE =
+  /(?:\/Users\/|-Users-|\/home\/|\/root\/|\/private\/tmp\/|\/var\/folders\/|\/Volumes\/|\/opt\/homebrew\/)[\w.@+/-]*/g;
+
 const given = process.argv[2];
 if (!given || !existsSync(given)) {
   console.error("bun check-shipped.ts <Lydie.app or Lydie.xcarchive>");
   process.exit(2);
 }
-const app = given.replace(/\/+$/, "").endsWith(".xcarchive")
-  ? join(given, "Products/Applications/Lydie.app")
-  : given;
+const isArchive = given.replace(/\/+$/, "").endsWith(".xcarchive");
+const app = isArchive ? join(given, "Products/Applications/Lydie.app") : given;
 
 const wrong: string[] = [];
 const expect = (ok: boolean, why: string) => void (ok || wrong.push(why));
@@ -71,9 +75,11 @@ for (const [type, reason] of Object.entries(REASONS)) {
   );
 }
 
-const files = readdirSync(app, { recursive: true, encoding: "utf8" }).filter((path) =>
-  statSync(join(app, path)).isFile(),
-);
+const filesIn = (folder: string) =>
+  readdirSync(folder, { recursive: true, encoding: "utf8" }).filter((path) =>
+    statSync(join(folder, path)).isFile(),
+  );
+const files = filesIn(app);
 const scripts = files.filter((path) => extname(path) === ".js").sort();
 expect(
   scripts.join() === SCRIPTS.join(),
@@ -83,6 +89,19 @@ for (const path of files)
   expect(!/\.(map|ts|tsx|swift)$|\.xctest\//.test(path), `${path} is not for shipping`);
 for (const path of scripts)
   expect(!readFileSync(join(app, path)).includes("sourceMappingURL="), `${path} has a source map`);
+
+// The symbols go to Apple with the upload.
+const symbols = isArchive ? join(given, "dSYMs") : "";
+for (const folder of [app, ...(existsSync(symbols) ? [symbols] : [])])
+  for (const path of filesIn(folder)) {
+    const text = readFileSync(join(folder, path)).toString("latin1");
+    const found = [...new Set(text.match(MACHINE))];
+    if (found.length === 0 && text.includes(homedir())) found.push(homedir());
+    expect(
+      found.length === 0,
+      `${path} has ${found.length} paths of the build machine, as ${found[0]}`,
+    );
+  }
 
 const main = await plist(join(app, "Info.plist"));
 const version = (info: Plist | null) =>

@@ -14,6 +14,7 @@ import {
   pageHeadScreen,
   pageMenuScreen,
   pagePropertiesScreen,
+  rowActionsScreen,
   searchScreen,
   signInScreen,
   trashScreen,
@@ -118,6 +119,8 @@ export function openScreen(app: App, core: Core, name: string, open: unknown) {
   const me = () => (hosted ? signedIn() : null);
 
   const ports = pagePorts(core, () => ({ me: me(), api: cloud?.session.api ?? null }));
+  const webUrl = hosted ? app.setup.webUrl : null;
+  const menus = { hosted: ports.hosted, reads: ports.reads, webUrl };
   const looks = (level: () => boolean) =>
     following([session, members, day, ...levels], () => ({
       me: me() ?? ON_THIS_PHONE,
@@ -174,6 +177,7 @@ export function openScreen(app: App, core: Core, name: string, open: unknown) {
       case "home":
         return homeScreen({
           ...ports,
+          menus,
           context: following([session, hosted?.status, hosted?.inbox], () => ({
             me: me(),
             canSwitch: cloud !== null,
@@ -183,7 +187,7 @@ export function openScreen(app: App, core: Core, name: string, open: unknown) {
         });
       case "search":
         return searchScreen(
-          { ...ports, ...searchPorts(core), prefetch: (ids) => hosted?.prefetch(ids) },
+          { ...ports, ...searchPorts(core), menus, prefetch: (ids) => hosted?.prefetch(ids) },
           (open as string | null) ?? "",
         );
       case "trash":
@@ -193,7 +197,9 @@ export function openScreen(app: App, core: Core, name: string, open: unknown) {
             new Date(timestamp).toLocaleDateString(undefined, { month: "short", day: "numeric" }),
         });
       case "pageMenu":
-        return pageMenuScreen(page, { ...ports, webUrl: hosted ? app.setup.webUrl : null });
+        return pageMenuScreen(page, { ...ports, webUrl });
+      case "rowActions":
+        return rowActionsScreen({ ...ports, webUrl });
       case "movePage":
         return movePageScreen(page, { ...ports, ...searchPorts(core) });
       case "pageHead":
@@ -203,7 +209,7 @@ export function openScreen(app: App, core: Core, name: string, open: unknown) {
       case "editProperty":
         return editPropertyScreen(open as EditPropertyOpen, values());
       case "collection":
-        return openCollection(core, page, looks(mayEdit(page)));
+        return openCollection(core, page, looks(mayEdit(page)), menus);
       case "collectionViews":
         return collectionViewsScreen(page, sheet(page));
       case "viewOptions": {

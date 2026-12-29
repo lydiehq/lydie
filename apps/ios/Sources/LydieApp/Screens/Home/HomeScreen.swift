@@ -119,6 +119,7 @@ private struct HomeList: View {
             }
         }
         .plainList()
+        .environment(\.rowMenus, state.menus)
         .onChange(of: state.sections, initial: true) { drag.items = treeItems(state.sections.map(\.listed)) }
         .overlay { TreeDropLayer(drag: drag, dispatch: dispatch) }
         .animation(.snappy(duration: 0.25), value: state.sections)
@@ -154,7 +155,7 @@ private struct JumpBackIn: View {
                 ForEach(pages, id: \.id) { page in
                     Button { dispatch(.openPage(.init(page: page.id))) } label: { JumpCard(icon: page.icon, isCollection: page.page == .collection, title: page.title, width: min(width, 238)) }
                         .buttonStyle(PressStyle(radius: Row.radius, onPress: { dispatch(.pressPage(.init(page: page.id))) }))
-                        .accessibilityLabel(page.title).accessibilityIdentifier("jump:\(page.id)").pageMenu(page.id)
+                        .accessibilityLabel(page.title).accessibilityIdentifier("jump:\(page.id)").pageMenu(page.id, page.menu)
                 }
             }
             .padding(.horizontal, Row.pad).padding(.bottom, 4)

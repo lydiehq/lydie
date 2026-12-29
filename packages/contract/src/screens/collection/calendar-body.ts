@@ -40,8 +40,15 @@ export function calendarBody(ports: BodyPorts, first: Shown): CalendarBody {
   const property = () => placingDate(shown.definition, shown.view);
   const anchor = () => shiftAnchor(base, calendarMode(shown.view), period);
   const selected = () => selectedDay(shown.view, anchor(), picked, shown.asking.today);
-  const byDay = (of: DatabaseProperty) =>
-    rowsByDay(of, reader.getSnapshot().rows, shownDays(shown.view, anchor()));
+  // Of the same pages, days and settings the same: a tap on a day asks three times.
+  let sorted: { by: readonly unknown[]; days: Map<string, ViewRow[]> } | null = null;
+  const byDay = (of: DatabaseProperty) => {
+    const { rows } = reader.getSnapshot();
+    const by = [of, rows, shown.view, period];
+    if (!sorted || by.some((each, i) => each !== sorted!.by[i]))
+      sorted = { by, days: rowsByDay(of, rows, shownDays(shown.view, anchor())) };
+    return sorted.days;
+  };
   const canAdd = (of: DatabaseProperty | undefined): of is DatabaseProperty =>
     shown.canEdit && of !== undefined && isStoredType(of.type);
 

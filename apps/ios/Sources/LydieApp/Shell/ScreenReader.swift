@@ -60,7 +60,7 @@ final class ScreenReader<State: Decodable & Sendable, Effect: Decodable & Sendab
     }
 
     private func read(_ text: String) throws {
-        switch try timed(\.read, { try JSONDecoder().decode(CoreMessage.self, from: Data(text.utf8)) }) {
+        switch try timed(\.read, { try CoreMessage(json: text) }) {
         case .state(let whole):
             (tree, rev, isBehind) = (whole.state, whole.rev, false)
             deliver?(.state(try timed(\.typed) { try tree.decoded(as: State.self) }))

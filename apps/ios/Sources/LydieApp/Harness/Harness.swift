@@ -99,6 +99,7 @@ enum Harness {
         case "collection": CollectionScreen(id: open.string)
         case "search": SearchHost()
         case "pageMenu": PageMenuHost(page: open.string)
+        case "rowActions": RowActionsHost()
         case "pageHead": PageScreen(id: open.string, isNew: false)
         case "pageProperties": PagePropertiesSheet(id: open.string)
         case "movePage": ClosingHost { MovePageScreen(id: open.string, close: $0) }
@@ -129,8 +130,13 @@ private struct SearchHost: View {
 private struct PageMenuHost: View {
     let page: String
     var body: some View {
-        List { Button("The page") {}.buttonStyle(RowStyle()).pageMenu(page).listed().accessibilityIdentifier("page:\(page)") }.plainList()
+        Text("The page").accessibilityIdentifier("page:\(page)").toolbar { PageBarMenu(page: page, find: nil) }
     }
+}
+// It draws nothing: rows choose, and here the recording does.
+private struct RowActionsHost: View {
+    @Environment(Shell.self) private var shell
+    var body: some View { Text("The rows").onAppear { shell.choices.open(shell) } }
 }
 
 struct SeededPages: Codable {

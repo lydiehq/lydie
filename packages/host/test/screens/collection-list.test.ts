@@ -85,9 +85,11 @@ const addView = (config: Partial<ViewConfigInput>) =>
 // The list as someone reads it: a group as "# name", a row by its title, "…" until it is read.
 const lines = (list: CollectionList) => {
   const { items, rowAt } = list.getSnapshot();
-  return items.map((item) =>
-    item.kind === "group" ? `# ${item.group.key}` : (rowAt(item.position)?.title ?? "…"),
-  );
+  return items
+    .slice()
+    .map((item) =>
+      item.kind === "group" ? `# ${item.group.key}` : (rowAt(item.position)?.title ?? "…"),
+    );
 };
 
 const asking = { me: "local", today: "2027-01-05" };

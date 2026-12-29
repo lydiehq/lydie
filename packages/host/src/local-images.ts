@@ -107,19 +107,63 @@ export async function findAttachment(
   return findNamed(store, workspaceId, documentId, src);
 }
 
+type NamedStore = Pick<Store, "query" | "db">;
+
+// The files of a workspace by name. A page asks for each of its images by itself, and reading every
+// attachment for each took a second where there are ten thousand.
+type Names = { at: number; byName: Promise<Map<string, Attachment[]>> };
+const namesOf = new WeakMap<NamedStore, Map<string, Names>>();
+let moment = 0;
+
+function readNames(store: NamedStore, workspaceId: string): Names {
+  let known = namesOf.get(store);
+  if (!known) {
+    const made = (known = new Map());
+    namesOf.set(store, made);
+    store.db.onChange({ onChange: () => made.clear() }, { tables: ["attachments"], throttleMs: 0 });
+  }
+  const names: Names = {
+    at: ++moment,
+    byName: store.query(queries.attachments(workspaceId)).then((all) => {
+      const byName = new Map<string, Attachment[]>();
+      for (const attachment of all) {
+        const name = keyOf(attachment.filename);
+        const same = byName.get(name);
+        if (same) same.push(attachment);
+        else byName.set(name, [attachment]);
+      }
+      return byName;
+    }),
+  };
+  known.set(workspaceId, names);
+  names.byName.catch(() => {
+    if (known.get(workspaceId) === names) known.delete(workspaceId);
+  });
+  return names;
+}
+
 export async function findNamed(
-  store: Pick<Store, "query">,
+  store: NamedStore,
   workspaceId: string,
   documentId: string,
   src: string,
 ): Promise<Attachment | null> {
-  const all = await store.query(queries.attachments(workspaceId));
-  for (const name of fileNames(src)) {
-    const named = all.filter((attachment) => keyOf(attachment.filename) === name);
-    const found = attachmentForPage(named, documentId);
-    if (found) return found;
-  }
-  return null;
+  const asked = ++moment;
+  const known = () => namesOf.get(store)?.get(workspaceId);
+  const find = async ({ byName }: Names) => {
+    const all = await byName;
+    for (const name of fileNames(src)) {
+      const found = attachmentForPage(all.get(name) ?? [], documentId);
+      if (found) return found;
+    }
+    return null;
+  };
+  const names = known() ?? readNames(store, workspaceId);
+  const found = await find(names);
+  if (found?.documentId === documentId || names.at > asked) return found;
+  // The page's own may have been stored a moment ago, and comes before another page's of that name.
+  const later = known();
+  return find(later && later.at > asked ? later : readNames(store, workspaceId));
 }
 
 export function createPhotoStore(

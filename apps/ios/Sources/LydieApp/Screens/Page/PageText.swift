@@ -5,7 +5,7 @@ import SwiftUI
 
 // What the core says of a page's text (js/phone/texts.ts).
 struct TextState: Decodable, Equatable {
-    struct Inside: Decodable, Equatable, Identifiable { let id: String, title: String, icon: String?, collection: Bool }
+    struct Inside: Decodable, Equatable, Identifiable { let id: String, title: String, icon: String?, collection: Bool, menu: String? }
     var shown = false
     var isLoading = true
     var editable = false
@@ -13,6 +13,7 @@ struct TextState: Decodable, Equatable {
     var canRetry = false
     var unsent = false
     var pages: [Inside] = []
+    var menus: [LydieRowMenu] = []
     var takesPhotos = false
     // Open ones, said over the text.
     var comments = 0
@@ -95,11 +96,18 @@ final class PageText {
     // A hosted page's editors, by the core's number of the replica in each.
     @ObservationIgnored private var replicas: [Int: PlumeEditor] = [:]
     @ObservationIgnored private var hasBeenUsed = false
+    // What the engine was last told of the caret being here. Not `isEditing`, which the bar follows and which
+    // changes first; and each opening of a hosted page begins anew, without one.
+    @ObservationIgnored private var hasToldCaret = false
+    // By a sheet, under which the text keeps its caret.
+    @ObservationIgnored var isCovered = false { didSet { tellCaret() } }
 
     @ObservationIgnored private var observers: [any NSObjectProtocol] = []
 
     private static var open: [Int: PageText] = [:]
     private static var last = 0
+    // The app is not in front: nobody is at any caret.
+    static var isAway = false { didSet { open.values.forEach { $0.tellCaret() } } }
     #if DEBUG || HARNESS
     static func shown(_ page: String) -> PageText? { open.values.first { $0.page == page } }
     #endif
@@ -163,6 +171,7 @@ final class PageText {
 
     private func use(_ editor: PlumeEditor) {
         self.editor = editor
+        hasToldCaret = false
         editor.opensInSteps = true
         editor.imageScope = page
         editor.placeholder = Self.placeholder
@@ -222,14 +231,20 @@ final class PageText {
         guard editor.owns(view) else { return }
         // From the text into one of its cells is no end.
         DispatchQueue.main.async { [self] in
-            guard editor.isEditing != isEditing else { return }
             follow()
-            editor.setFocused(isEditing)
+            tellCaret()
             if !isEditing {
                 panel = nil
                 report()
             }
         }
+    }
+    // The others see this person's caret while it is in the text, and that is what they look at.
+    private func tellCaret() {
+        let isHere = editor.isEditing && !isCovered && !Self.isAway
+        guard isHere != hasToldCaret else { return }
+        hasToldCaret = isHere
+        editor.setFocused(isHere)
     }
     func scrolled() {
         surface.follow()
@@ -419,6 +434,9 @@ final class PageText {
             let opened = try editor.openShared(input["config"] as? [String: Any] ?? [:]).json
             unplaced = nil
             placeComments()
+            // The caret can be in the text already; after the core has this answer, and knows the replica.
+            hasToldCaret = false
+            DispatchQueue.main.async { [weak self] in self?.tellCaret() }
             return opened
         }
         guard let editor = replicas[replica] else { throw CoreError(message: "no replica \(replica) is open") }

@@ -55,8 +55,8 @@ bun check-shipped.ts build/ship/Lydie.xcarchive     # is it fit to ship? Stop wh
 
 `export` and `upload` need `ASC_KEY_ID`, `ASC_ISSUER_ID` and `ASC_KEY_PATH` in the environment: the team key. Load them
 from a file outside the repository. `ship.sh` does not run `check-shipped.ts` itself. It fails on a missing or an extra
-entitlement (a keychain group would sign everyone out), the test harness, a source map, a wrong server address, and
-parts of different versions.
+entitlement (a keychain group would sign everyone out), the test harness, a source map, a path of this Mac, a wrong
+server address, and parts of different versions.
 
 ## Sign in with Apple, once
 

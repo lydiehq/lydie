@@ -2,7 +2,7 @@
 // Actions or Effects is left out.
 export type Ui = {
   name: string;
-  language: "ts" | "swift";
+  language: "ts" | "swift" | "kotlin";
   root: string;
   // By screen: the files and folders that draw it, dispatch its Actions and do its Effects.
   screens: Record<string, readonly string[]>;
@@ -13,6 +13,7 @@ export type Ui = {
 };
 
 const IOS = "apps/ios/Sources/LydieApp";
+const ANDROID = "apps/android/ui/src/main/kotlin/co/lydie/ui";
 const SHARED = "packages/plugin-api/src/screens/effects.ts";
 const ACCOUNT = "plugins/account/src";
 const NEWEST =
@@ -26,7 +27,8 @@ export const uis: readonly Ui[] = [
     screens: {
       collection: [`${IOS}/Screens/Collection`],
       home: [`${IOS}/Screens/Home`],
-      pageMenu: [`${IOS}/Shell/RowMenus.swift`, `${IOS}/Screens/Page/PageScreen.swift`],
+      pageMenu: [`${IOS}/Screens/Page/PageBarMenu.swift`],
+      rowActions: [`${IOS}/Shell/RowMenus.swift`],
       search: [`${IOS}/Screens/Search`],
       pageHead: ["PageScreen", "PageHeadView", "PropertyLineRow"].map(
         (name) => `${IOS}/Screens/Page/${name}.swift`,
@@ -50,6 +52,17 @@ export const uis: readonly Ui[] = [
       pageHead: {
         openMenu: "The system's menu opens where the title is pressed, without the core.",
       },
+    },
+  },
+  {
+    name: "Android (Compose)",
+    language: "kotlin",
+    root: ANDROID,
+    screens: {
+      home: [`${ANDROID}/screens/home`],
+      trash: [`${ANDROID}/screens/trash`],
+      signIn: [`${ANDROID}/screens/signin`],
+      rowActions: [`${ANDROID}/shell/RowMenus.kt`, `${ANDROID}/shell/Shell.kt`],
     },
   },
   {

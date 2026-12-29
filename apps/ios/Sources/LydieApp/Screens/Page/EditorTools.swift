@@ -43,8 +43,18 @@ struct EditorTools: Decodable {
 }
 
 // Over the keyboard: what to add, what to do with the block, then the formatting. The caret stays.
+// A capsule that floats over the page, whose text fades out before it reaches the tools.
 struct EditorBar: View {
+    static let height = capsule + above + below
+    private static let capsule: CGFloat = 48, above: CGFloat = 6, below: CGFloat = 8
+    // How far over the bar the page begins to fade.
+    private static let fade: CGFloat = 28
+
     let text: PageText
+    @Environment(\.colorSchemeContrast) private var contrast
+    // Whether tools have gone out of sight there: they fade towards it.
+    @State private var hasLeft = false
+    @State private var hasRight = false
 
     private struct Item { let command: String, label: String, symbol: String }
     private static let marks = [
@@ -66,34 +76,65 @@ struct EditorBar: View {
                 HStack(spacing: 0) {
                     button("Undo", "arrow.uturn.backward", isOff: !format.canUndo) { text.run("undo") }
                     button("Redo", "arrow.uturn.forward", isOff: !format.canRedo) { text.run("redo") }
-                    line
                     ForEach(Self.marks, id: \.command) { item in button(item.label, item.symbol, isOn: format.marks.contains(item.command)) { text.run(item.command) } }
-                    line
                     ForEach(Self.blocks, id: \.command) { item in button(item.label, item.symbol, isOn: format.block == item.command) { text.run(item.command) } }
-                    line
                     button("Outdent", "decrease.indent", isOff: !format.canOutdent) { text.run("outdent") }
                     button("Indent", "increase.indent", isOff: !format.canIndent) { text.run("indent") }
                 }
             }
             .scrollIndicators(.hidden)
-            button("Hide keyboard", "keyboard.chevron.compact.down") { text.run("blur") }
+            .onScrollGeometryChange(for: [Bool].self) { [$0.contentOffset.x > 1, $0.contentOffset.x + $0.containerSize.width < $0.contentSize.width - 1] } action: { (hasLeft, hasRight) = ($1[0], $1[1]) }
+            .mask {
+                HStack(spacing: 0) {
+                    LinearGradient(colors: [hasLeft ? .clear : .black, .black], startPoint: .leading, endPoint: .trailing).frame(width: 28)
+                    Color.black
+                    LinearGradient(colors: [.black, hasRight ? .clear : .black], startPoint: .leading, endPoint: .trailing).frame(width: 28)
+                }
+            }
+            .padding(.trailing, 6)
+            if text.panel == nil { button("Hide keyboard", "keyboard.chevron.compact.down") { text.run("blur") } } else {
+                button("Show the keyboard", "xmark") { text.panel = nil }
+            }
         }
-        .padding(.horizontal, 4).frame(height: 44)
+        .padding(.horizontal, 4).frame(height: Self.capsule)
+        .clipShape(.capsule).modifier(BarGlass())
+        .padding(.horizontal, 8).padding(.top, Self.above).padding(.bottom, Self.below)
+        .background { scrim }
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
         .accessibilityElement(children: .contain).accessibilityIdentifier("editor bar")
     }
 
-    private var line: some View { Rectangle().fill(Ink.border).frame(width: 1, height: 20).padding(.horizontal, 6) }
+    // The page's own colour. The list of pages to link to ends where the bar begins, and does not fade.
+    private var scrim: some View {
+        let isUnderList = text.suggestions != nil
+        return LinearGradient(
+            stops: [.init(color: Ink.surface.opacity(isUnderList ? 1 : 0), location: 0), .init(color: Ink.surface.opacity(isUnderList ? 1 : 0.85), location: 0.4), .init(color: Ink.surface, location: 0.75)],
+            startPoint: .top, endPoint: .bottom
+        )
+        .padding(.top, isUnderList ? 0 : -Self.fade).allowsHitTesting(false).accessibilityHidden(true)
+    }
     private func panelButton(_ label: String, _ symbol: String, _ panel: PageText.Panel) -> some View {
-        button(text.panel == panel ? "Show the keyboard" : label, text.panel == panel ? "keyboard" : symbol) { text.panel = text.panel == panel ? nil : panel }
+        button(label, symbol, isOn: text.panel == panel) { text.panel = text.panel == panel ? nil : panel }
     }
     private func button(_ label: String, _ symbol: String, isOn: Bool = false, isOff: Bool = false, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol).font(.body).foregroundStyle(isOff ? Ink.tertiary : Ink.text)
-                .frame(width: 40, height: 36).background(isOn ? Ink.rowSelected : .clear, in: .rect(cornerRadius: WebTheme.Radius.lg)).contentShape(.rect)
+        let isStrong = isOn && contrast == .increased
+        return Button(action: action) {
+            Image(systemName: symbol).font(.body).foregroundStyle(isStrong ? Ink.surface : isOff ? Ink.tertiary : Ink.text)
+                .frame(width: 38, height: 36).background(isOn ? Ink.text.opacity(isStrong ? 1 : 0.14) : .clear, in: .rect(cornerRadius: 10, style: .continuous))
+                .frame(width: 44, height: 44).contentShape(.rect)
         }
         .buttonStyle(.plain).disabled(isOff)
         .accessibilityLabel(label).accessibilityAddTraits(isOn ? .isSelected : [])
+        .accessibilityShowsLargeContentViewer { Label(label, systemImage: symbol) }
+    }
+}
+
+// The system's glass, which answers to its settings for transparency and contrast; before it, a material.
+private struct BarGlass: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26, *) { content.glassEffect(.regular, in: .capsule) } else {
+            content.background(.regularMaterial, in: .capsule).overlay { Capsule().strokeBorder(Ink.border) }.shadow(color: .black.opacity(0.12), radius: 10, y: 3)
+        }
     }
 }
 

@@ -5,6 +5,7 @@ final class SearchTests: XCTestCase {
     func testFailed() throws { try play("search-failed", SearchReading()) }
     func testHosted() throws { try play("search-hosted", SearchReading()) }
     func testLocal() throws { try play("search-local", SearchReading()) }
+    func testMenus() throws { try play("search-menus", SearchReading()) }
     func testOffline() throws { try play("search-offline", SearchReading()) }
     func testSlow() throws { try play("search-slow", SearchReading()) }
 }

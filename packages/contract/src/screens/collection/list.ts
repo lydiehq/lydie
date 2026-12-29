@@ -5,7 +5,6 @@ import {
   FIRST_WINDOW,
   PENDING_SHAPE,
   shapeOf,
-  tableItems,
 } from "../../collection/index.ts";
 import type {
   TableItem,
@@ -23,12 +22,78 @@ export type LiveViews = { view(params: ViewParams): LiveEntry<ViewItemsState> };
 
 export type ListItem = Exclude<TableItem, { kind: "add" }>;
 
+// The headings and rows as one list, worked out where it is looked at: a view can have 50,000 pages, and
+// an object for each took longer than reading and drawing those on screen.
+export type ListItems = {
+  length: number;
+  slice(start?: number, end?: number): ListItem[];
+  // Whether the row at this place in the view is among them, and not in a closed group.
+  hasRow(position: number): boolean;
+};
+
+type Part = { group: ViewGroup | null; first: number; start: number; rows: number };
+
+function listItems(shape: ViewShape, collapsed: ReadonlySet<GroupKey>): ListItems {
+  const parts: Part[] = [];
+  let length = 0;
+  if (shape.groups.length === 0) {
+    parts.push({ group: null, first: 0, start: 0, rows: shape.total });
+    length = shape.total;
+  }
+  for (const group of shape.groups) {
+    if (group.subKey !== null || group.count === 0) continue;
+    const rows = collapsed.has(group.key) ? 0 : group.count;
+    parts.push({ group, first: length, start: group.start, rows });
+    length += rows + 1;
+  }
+  // The last part that begins at `index` or before it.
+  const partAt = (index: number) => {
+    let low = 0;
+    let high = parts.length - 1;
+    while (low < high) {
+      const middle = Math.ceil((low + high) / 2);
+      if (parts[middle]!.first <= index) low = middle;
+      else high = middle - 1;
+    }
+    return low;
+  };
+  return {
+    length,
+    slice(start = 0, end = length) {
+      const items: ListItem[] = [];
+      const last = Math.min(end, length);
+      let index = Math.max(0, start);
+      for (let at = partAt(index); index < last; at++) {
+        const { group, first, start: from, rows } = parts[at]!;
+        if (group && index === first) {
+          items.push({ kind: "group", group, collapsed: collapsed.has(group.key) });
+          index++;
+        }
+        const top = first + (group ? 1 : 0);
+        for (; index < last && index < top + rows; index++)
+          items.push({
+            kind: "row",
+            position: from + index - top,
+            group: group ? group.key : null,
+          });
+      }
+      return items;
+    },
+    hasRow: (position) =>
+      parts.some(({ start, rows }) => position >= start && position < start + rows),
+  };
+}
+
 export type CollectionListState = {
-  items: readonly ListItem[];
+  items: ListItems;
+  // The groups that are closed.
+  closed: ReadonlySet<GroupKey>;
   // Every group that has pages, also a closed one.
   groups: readonly ViewGroup[];
   // By position in the view; only those near the screen are here.
   rowAt: (position: number) => ViewRow | undefined;
+  // Of the rows that are here, one that is listed.
+  find: (id: string) => ViewRow | undefined;
   isLoading: boolean;
   error: Error | undefined;
 };
@@ -106,7 +171,8 @@ export function createCollectionList(live: LiveViews, wait: Wait = timeout): Col
   let params: ViewParams | null = null;
   let collapsed = new Set<GroupKey>();
   let shape: ViewShape = PENDING_SHAPE;
-  let items: ListItem[] = [];
+  let closed: ReadonlySet<GroupKey> = new Set();
+  let items = listItems({ ...PENDING_SHAPE, groups: [] }, closed);
   let range = { start: 0, end: 0 };
   let asked = FIRST_WINDOW;
   let moves = 0;
@@ -115,22 +181,23 @@ export function createCollectionList(live: LiveViews, wait: Wait = timeout): Col
   let window: ViewWindowState | null = null;
   let state: CollectionListState = {
     items,
+    closed,
     groups: [],
     rowAt: () => undefined,
+    find: () => undefined,
     isLoading: true,
     error: undefined,
   };
 
   const layOut = () => {
-    items = tableItems(shape.total, shape.groups, shape.groups.length > 0, [...collapsed]).filter(
-      (item): item is ListItem =>
-        item.kind !== "add" && !(item.kind === "group" && item.group.count === 0),
-    );
+    closed = new Set(collapsed);
+    items = listItems(shape, closed);
   };
 
   const ask = () => {
     if (!params) return;
-    asked = dataWindow(asked, items, range.start, range.end);
+    const seen = items.slice(range.start, range.end);
+    asked = dataWindow(asked, seen, 0, seen.length);
     reader.ask({ ...params, window: asked });
   };
 
@@ -162,10 +229,13 @@ export function createCollectionList(live: LiveViews, wait: Wait = timeout): Col
     if (result === window && items === state.items) return false;
     window = result;
     const { rows, offset, isLoading, error } = result;
+    const now = items;
     state = {
       items,
+      closed,
       groups: shape.groups,
       rowAt: (position) => rows[position - offset],
+      find: (id) => rows.find((row, i) => row.id === id && now.hasRow(offset + i)),
       isLoading,
       error,
     };

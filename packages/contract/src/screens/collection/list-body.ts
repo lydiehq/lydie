@@ -1,4 +1,4 @@
-import { buttonLabel, groupLabel, optionFor, visibleColumns } from "../../collection/index.ts";
+import { buttonLabel, groupLabel, visibleColumns } from "../../collection/index.ts";
 import type { DatabaseProperty, ViewRow } from "../../database/index.ts";
 import {
   createTicks,
@@ -13,7 +13,7 @@ import {
 import type { Body, BodyPorts, Shown } from "./body.ts";
 import type { BodyOf, CollectionSection } from "./contract.ts";
 import { createCollectionList } from "./list.ts";
-import type { ListItem } from "./list.ts";
+import type { CollectionListState, ListItem } from "./list.ts";
 import { listParams, listProperties, takesPages } from "./query.ts";
 import { cellPress, tableColumns } from "./table.ts";
 import { leadingCheck, valueParts } from "./values.ts";
@@ -109,8 +109,34 @@ export function listBody(ports: BodyPorts, kind: "list" | "table", first: Shown)
     const seen = list.getSnapshot().items.slice(screen.start, screen.end);
     onScreen(rowsIn(seen).map(({ row }) => row.id));
   };
-  const find = (id: string): ViewRow | undefined =>
-    rowsIn(list.getSnapshot().items).find(({ row }) => row.id === id)?.row;
+  const find = (id: string) => list.getSnapshot().find(id);
+
+  // The same ones while the groups are: a view can have a thousand.
+  let made: Pick<CollectionListState, "groups" | "closed"> & {
+    grouping: DatabaseProperty | undefined;
+    sections: CollectionSection[];
+  } = { groups: [], closed: new Set(), grouping: undefined, sections: [] };
+  function sectionsNow() {
+    const { groups, closed } = list.getSnapshot();
+    const { grouping } = drawn;
+    if (made.groups === groups && made.closed === closed && made.grouping === grouping)
+      return made.sections;
+    const colors = new Map(
+      grouping?.config.options?.map(({ name, color }) => [name, color] as const).reverse(),
+    );
+    const sections = groups
+      .filter((group) => group.count > 0)
+      .map(({ key, count, start }): CollectionSection => ({
+        id: sectionId(key),
+        label: groupLabel(key, grouping),
+        color: key === null ? null : (colors.get(key) ?? null),
+        count,
+        start,
+        collapsed: closed.has(key),
+      }));
+    made = { groups, closed, grouping, sections };
+    return sections;
+  }
 
   function run(property: DatabaseProperty, row: ViewRow) {
     const key = `${row.id}:${property.id}`;
@@ -138,24 +164,12 @@ export function listBody(ports: BodyPorts, kind: "list" | "table", first: Shown)
       list.ask(params, closed);
     },
     state() {
-      const { shown, grouping } = drawn;
-      const { items, groups, ...read } = list.getSnapshot();
+      const { shown } = drawn;
+      const { items, ...read } = list.getSnapshot();
       const { groupBy } = shown.view.config;
       const { first: from, last } = near();
       const rows = rowsIn(items.slice(from, last));
-      const closed = new Set(
-        items.flatMap((item) => (item.kind === "group" && item.collapsed ? [item.group.key] : [])),
-      );
-      const sections = groups
-        .filter((group) => group.count > 0)
-        .map(({ key, count, start }): CollectionSection => ({
-          id: sectionId(key),
-          label: groupLabel(key, grouping),
-          color: grouping && key !== null ? (optionFor(grouping, key)?.color ?? null) : null,
-          count,
-          start,
-          collapsed: closed.has(key),
-        }));
+      const sections = sectionsNow();
       const status = statusOf(shown, items.length > 0, read);
       const shared = {
         ...status,
@@ -165,7 +179,7 @@ export function listBody(ports: BodyPorts, kind: "list" | "table", first: Shown)
             ? sections.reduce((sum, section) => sum + section.count, 0)
             : items.length,
         sections,
-        canAddToSection: shown.canEdit && takesPages(grouping),
+        canAddToSection: shown.canEdit && takesPages(drawn.grouping),
         canAdd: shown.canEdit && !groupBy && status.phase !== "loading",
       };
       return kind === "list"

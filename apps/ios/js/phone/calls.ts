@@ -105,7 +105,7 @@ export const phoneCalls = {
 
   ...textCalls,
   async openText({ text, page }: { text: number; page: string }) {
-    openPageText(text, openedCore(), page, here().passages);
+    openPageText(text, openedCore(), page, here());
   },
   // Where an image of a page loads from.
   async resolveImage(request: ImageRequest): Promise<ImageAnswer> {
