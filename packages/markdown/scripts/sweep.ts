@@ -1,16 +1,16 @@
 // Whether parsing takes time in proportion to the text for every shape in test/shapes.ts: each is read
-// at three sizes, a quarter apart, and may take two or three times its share. Ratios, not times, and
-// processor time, so a slow or busy machine says the same. BUN_JSC_useJIT=0 for the phone's case.
-//   bun scripts/sweep.ts [--max 2048] [--few] [--only <part of a name>]
+// at three sizes, a quarter apart, and may take two or three times its share. For large sizes, where
+// time also shows what native code does; linear.test.ts counts the parser's loops instead, which small
+// sizes are enough for. BUN_JSC_useJIT=0 for the phone's case.
+//   bun scripts/sweep.ts [--max 2048] [--only <part of a name>]
 import { parseArgs } from "node:util";
 
 import { parseMdast } from "../src/syntax";
-import { DEFINED, FEW, NOT_LINEAR, SHAPES } from "../test/shapes";
+import { DEFINED, NOT_LINEAR, SHAPES } from "../test/shapes";
 
 const { values } = parseArgs({
   options: {
     max: { type: "string", default: "2048" },
-    few: { type: "boolean", default: false },
     only: { type: "string", default: "" },
   },
 });
@@ -35,12 +35,8 @@ function growth(shape: (n: number) => string, end: string) {
   return { small, large, ratio: large / Math.max(LEAST_MS, small) };
 }
 
-const chosen = SHAPES.filter(
-  ([name]) => (!values.few || FEW.has(name)) && name.includes(values.only) && !NOT_LINEAR.has(name),
-);
-if (chosen.length === 0 || (values.few && !values.only && chosen.length !== FEW.size)) {
-  throw new Error(`Only ${chosen.length} shapes have such a name`);
-}
+const chosen = SHAPES.filter(([name]) => name.includes(values.only) && !NOT_LINEAR.has(name));
+if (chosen.length === 0) throw new Error("No shape has such a name");
 let found = 0;
 for (const [name, shape] of chosen) {
   measure(shape(Math.round(max / 16)));

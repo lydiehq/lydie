@@ -111,7 +111,8 @@ bun --filter=@lydie/markdown run bench         # parse/save/reconcile timings
   refused by; finished spans are folded into one event), code, unclosed HTML, labels, link titles,
   footnotes, GFM autolinks, setext headings, and math in `syntax.ts`. They find micromark's by name in
   `parser.constructs`, disabled there. `linear.test.ts` compares the trees with micromark's own and
-  runs a short sweep without a JIT; a new inline construct gets its delimiter in `test/shapes.ts`.
+  counts the turns of the parser's loops (`test/counting.ts`), and the nightly `scripts/sweep.ts` times
+  large texts, which also shows native code; a new inline construct gets its delimiter in `test/shapes.ts`.
   Images nested in images stay quadratic, in native code (mdast-util-from-markdown), and above some
   20,000 delimiters in one paragraph so does joining pieces of text (an array `splice` in micromark).
 - **Definitions and pieces**: which labels are defined matters only within lines, so a long text is

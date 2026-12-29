@@ -97,7 +97,6 @@ function shapes(): Shape[] {
     "a**b c* ",
     "*a **a ",
     "a***b**c* ",
-    "*a_ ",
     "**x [a*b**c*](d)",
     "[ (](",
     "![[]()",
@@ -118,7 +117,8 @@ function shapes(): Shape[] {
 
 export const SHAPES = shapes();
 
-// One of each kind that once took the square of its length or more, for the package's normal run.
+// One of each kind that takes micromark's own constructs, or once took ours, the square of its length
+// or nearly.
 export const FEW = new Set([
   '"a*"',
   '"a** "',
@@ -142,7 +142,7 @@ export const FEW = new Set([
   "[ (a@a )ⁿ",
   "http://a.ⁿb",
   '"=\\n"',
-  "` in many growing runs",
+  "` in growing runs",
 ]);
 
 // Images in images in images: mdast-util-from-markdown reads each one's label whole. That is native

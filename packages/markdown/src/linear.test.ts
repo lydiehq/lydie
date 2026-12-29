@@ -7,7 +7,9 @@ import { fromMarkdown } from "mdast-util-from-markdown";
 import { gfmFromMarkdown } from "mdast-util-gfm";
 import { gfm } from "micromark-extension-gfm";
 
-import { DEFINED, SHAPES } from "../test/shapes";
+import { countingParsers } from "../test/counting";
+import type { Parser } from "../test/counting";
+import { DEFINED, FEW, SHAPES } from "../test/shapes";
 import { linearCore, linearGfm } from "./linear";
 import { parseMdast } from "./syntax";
 
@@ -43,6 +45,9 @@ const PARTS = [
   ...["<!A", "<![CDATA[", "]]>", '<a b="', "<a>", "<http://a.b>", "www.a", "http://a.b", "a@b.c"],
   ...["&amp;", "&#64;", "  \n", "\n", "\\\n", "\n> ", "\t", "é", "\u0000", " ", " ", "word"],
 ];
+
+// For four times the text. The square is 16 times, and backticks in growing runs 6.
+const MOST_GROWTH = 5;
 
 const SEEDS = Number(process.env.SEEDS ?? 3000);
 
@@ -82,19 +87,27 @@ describe("constructs in proportional time", () => {
     expect(math("$a \\$b $c$")).toEqual(["a \\$b $c"]);
   });
 
-  test("take time in proportion, without a JIT as on the phone", async () => {
-    const sweep = Bun.spawn([process.execPath, "scripts/sweep.ts", "--few", "--max", "1024"], {
-      cwd: root,
-      env: { ...process.env, BUN_JSC_useJIT: "0" },
-      stdout: "pipe",
-      stderr: "pipe",
-    });
-    const [said, error, code] = await Promise.all([
-      new Response(sweep.stdout).text(),
-      new Response(sweep.stderr).text(),
-      sweep.exited,
-    ]);
-    expect(said + error).toContain(": 0 not in proportion");
-    expect(code).toBe(0);
-  }, 120_000);
+  // Turns of loops, not time: the same on every machine.
+  test("take work in proportion", async () => {
+    const { parseMdast, parseAsMicromark, turnsOf } = await countingParsers();
+    const growth = (parser: Parser, text: (n: number) => string) =>
+      turnsOf(parser, text(1024)) / turnsOf(parser, text(256));
+    const few = SHAPES.filter(([name]) => FEW.has(name));
+    expect(few).toHaveLength(FEW.size);
+
+    const over: string[] = [];
+    for (const [name, shape] of few)
+      for (const end of ["", DEFINED]) {
+        const times = growth(parseMdast, (n) => shape(n) + end);
+        if (times > MOST_GROWTH) over.push(`${name}${end && ", with definitions"}: ${times}`);
+      }
+    expect(over).toEqual([]);
+
+    // That the count tells: micromark's own constructs are not in proportion. It has no `$` or `==`.
+    const missed = few
+      .filter(([name]) => !/\$|==/.test(name))
+      .filter(([, shape]) => growth(parseAsMicromark, shape) <= MOST_GROWTH)
+      .map(([name]) => name);
+    expect(missed).toEqual([]);
+  }, 60_000);
 });
