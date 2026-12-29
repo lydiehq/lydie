@@ -178,6 +178,8 @@ impl Session {
                     step.meta = if is_undo { own.before.clone() } else { own.previous.clone() };
                 }
             });
+            let carried = own.binding.carry_late(tx);
+            safely("what came late is not carried over", carried);
             let finished = own.binding.doc.finish_transaction(tx);
             for (update, _) in own.binding.doc.take_updates() {
                 if origin != REMOTE {
@@ -396,7 +398,7 @@ impl Session {
                 if !undoable {
                     binding.doc.keep_from_history();
                 }
-                binding.write(tr);
+                binding.write(tr, before.1);
                 Ok(())
             })
         });

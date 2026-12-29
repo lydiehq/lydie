@@ -44,11 +44,12 @@ is shown by comparing, not proven. Where both engines are wrong, comparing shows
 
 **What was run.**
 
-- On the port of 4813bb00, all of CI's steps: 960 Rust tests, 389 recordings (2,694 steps), plume-yjs's own suite (97),
-  and the rooms that were saved. Its fuzzers, rooms and planted bugs are left to the nightly run.
-- On the one before it JavaScript threw in one of 94,581 rooms, and it takes `code` over a formula, which the Rust
-  refuses. A run of rooms with text beside blocks went over its time, and it is not known why. The bugs planted in Plume
-  (125) were found on the port of 754221cf; those in the binding have not been run to the end since 2af1f68b.
+- On the port of 77fdcdfd, all of CI's steps: 960 Rust tests, 389 recordings (2,694 steps), plume-yjs's own suite (99),
+  its random changes of blocks while someone else types (both engines), and the rooms that were saved. Long fuzzers and
+  rooms are left to the nightly run.
+- The 122 bugs planted in the binding are all found, as of 77fdcdfd; those in Plume (125), Yjs (60) and ProseMirror (69)
+  were on 61d4a4c8, by CI.
+- On an earlier port a run of rooms with text beside blocks went over its time, and it is not known why.
 - The 24-hour gates have **never run to their end**: both were stopped after 49 of 288 rounds, without a difference.
   The nightly job, an hour of each fuzzer with a new seed, is there in their place.
 - Bugs made by `cargo-mutants`: none goes unnoticed in `diff.rs`; 6 do in `children.rs` and 4 in `state.rs`, of 203 in
@@ -57,10 +58,11 @@ is shown by comparing, not proven. Where both engines are wrong, comparing shows
 **Known faults of shared pages.** They are in both engines or in the web editor, and `KNOWN` in
 `harness/room-cases.ts` has a room of each that is in it.
 
-- Undo as a command on a block writes what it brings back twice: it is on the page two times, and shown once.
 - An undo can put a line back in another order for the others (yjs#857).
 - A web editor released before the remedy for yjs#851 can stay behind, until the next change, when updates come out of
   order.
+- Letters that reach the server after a change of blocks, in a line that had to be written again, are lost if the server
+  forgets deleted lines at once (`packages/plume/SPEC.md`, "What is still lost").
 - An undo that would leave a page no schema holds, after someone else changed what it takes back, locks that copy and
   is not sent.
 - A cell of a table can be left without what it needs by odd input, and the engine then refuses the edit: 1 in 100 rooms
@@ -86,7 +88,7 @@ cargo clippy --all-targets
 cargo build --release               # the library the harness loads
 bun run test:cargo                  # cargo test, and that nothing in it was skipped or lost
 bun run test:native                 # kept cases, 5,000 new cases, the JSON codec, Plume; needs the library
-bun run test:gate                   # every planted bug is found, told one by one; most of an hour
+bun run test:gate                   # every planted bug is found, told one by one; twenty minutes
 PLUME_GATE_PART=1/2 bun run test:gate -t "Yjs binding"   # half of those in the binding, as CI does
 bun run mutants --shard 0/8         # cargo-mutants on the ports
 bun harness/fuzz.ts --minutes 10 --workers 4   # prints its seed; what differs goes to cases/

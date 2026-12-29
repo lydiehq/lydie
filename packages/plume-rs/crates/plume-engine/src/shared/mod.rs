@@ -6,6 +6,8 @@ mod awareness;
 pub mod base64;
 mod convert;
 mod held;
+mod kept;
+mod late;
 mod place;
 mod prepend;
 mod reconcile;
@@ -60,6 +62,8 @@ pub const BINDING: Origin = Origin(2);
 pub const UNDO: Origin = Origin(3);
 /// Content that does not fit, taken out.
 const SYNC: Origin = Origin(4);
+/// What someone typed in a line that was written again, carried over to the new one.
+const LATE: Origin = Origin(5);
 
 pub const MISSING: &str = "updates the page builds on are missing";
 const NOT_SHOWN: &str = "the page could not be shown";
@@ -157,6 +161,7 @@ pub struct Binding {
     /// Empty containers shown without a line while updates were missing (`filler_of`).
     bare: HashSet<TypeId>,
     stand_ins: held::StandIns,
+    late: late::LateLetters,
     pub undo: UndoManager<RelativeSelection>,
     pub awareness: Awareness,
     pub has_content: bool,
@@ -195,6 +200,7 @@ impl Binding {
             verdicts: HashMap::new(),
             bare: HashSet::new(),
             stand_ins: held::StandIns::default(),
+            late: late::LateLetters::default(),
             undo,
             has_content: false,
         })

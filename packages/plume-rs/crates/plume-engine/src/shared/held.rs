@@ -503,47 +503,6 @@ impl Binding {
         Ok(Some(holder))
     }
 
-    /// The elements that are to go when a change did nothing but take some of a node's children away, by where they
-    /// stand on the page as it was before; none for any other change. Of two that say the same `update_fragment` may
-    /// take the other.
-    pub(super) fn elements_gone(&self, before: &Node, after: &Node) -> Result<Vec<TypeId>> {
-        let none = Vec::new();
-        let (mut old, mut now) = (before.clone(), after.clone());
-        let mut shown_in = self.shown_by();
-        let mut path = Vec::new();
-        while !old.is_textblock() {
-            let change = old.content().change_to(now.content());
-            let Some((start, old_end, new_end)) =
-                change.filter(|(start, old_end, _)| start != old_end)
-            else {
-                return Ok(none);
-            };
-            if start == new_end {
-                if now.child_count() == 0 {
-                    return Ok(none);
-                }
-                let (mut holder, mut node) = (self.root, before.clone());
-                for index in path {
-                    let shown = shown_in.of(holder, &node);
-                    let Some(shown) = shown.filter(|own| own.children.len() == node.child_count())
-                    else {
-                        return Ok(none);
-                    };
-                    (holder, node) = (shown.children[index], node.child(index)?.clone());
-                }
-                let shown = shown_in.of(holder, &node);
-                let shown = shown.filter(|own| own.children.len() == node.child_count());
-                return Ok(shown.map_or(none, |shown| shown.children[start..old_end].to_vec()));
-            }
-            if old_end != start + 1 || new_end != start + 1 {
-                return Ok(none);
-            }
-            path.push(start);
-            (old, now) = (old.child(start)?.clone(), now.child(start)?.clone());
-        }
-        Ok(none)
-    }
-
     /// Whether the change brought it, or its last word.
     fn is_new(&self, element: TypeId, since: &Since) -> Result<bool> {
         let mut texts = Vec::new();

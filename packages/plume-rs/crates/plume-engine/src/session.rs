@@ -810,6 +810,12 @@ impl Session {
             }
         };
         let Some(done) = made else { return Ok(ran) };
+        // An undo on a shared page is no block's, and is on the page already: as steps of its own it is written
+        // again.
+        if done.meta_value(REREAD).truthy() {
+            self.apply(done)?;
+            return Ok(ran);
+        }
         let mut tr = state.tr();
         for step in &done.steps {
             tr.step(step.clone())?;

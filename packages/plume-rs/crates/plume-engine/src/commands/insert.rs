@@ -1,6 +1,6 @@
 //! Commands that set, toggle and insert, for whatever nodes and marks a definition names.
 
-use plume_commands::{self as commands, ToggleMarkOptions};
+use plume_commands::{self as commands, Outcome, ToggleMarkOptions};
 use plume_model::{Fragment, MarkType, Node, NodeType, Object, ResolvedPos, Result, Value};
 use plume_state::{EditorState, Selection};
 use plume_transform::MarkSelector;
@@ -36,7 +36,16 @@ pub fn switch_mark(mark_type: MarkType, state: &EditorState, dispatch: Dispatch)
         ..ToggleMarkOptions::default()
     };
     pm(state, dispatch, &|state, run| {
-        commands::toggle_mark(state, run, mark_type, &NO_ATTRS, options)
+        let outcome = commands::toggle_mark(state, run, mark_type, &NO_ATTRS, options)?;
+        // A formula keeps its own marks, and its step would be a change that changes nothing.
+        match outcome {
+            Outcome::Done(made) if made.doc_changed() && made.doc == *state.doc() => {
+                let mut tr = state.tr();
+                tr.scroll_into_view();
+                Ok(Outcome::Done(Box::new(tr)))
+            }
+            outcome => Ok(outcome),
+        }
     })
 }
 

@@ -1,6 +1,7 @@
 //! A find in the page, in textblocks one at a time: a match may run through marks, not from one block
 //! into the next. It looks in what folds hide too.
 
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock};
 
@@ -48,6 +49,8 @@ pub struct Finder {
     pub matches: Vec<Match>,
     needle: Vec<u16>,
     id: Option<Str>,
+    /// Where the current match was found last: several in one inline object can share an id.
+    at: Cell<Option<usize>>,
     doc: Node,
     next: usize,
     preset: Arc<Preset>,
@@ -59,13 +62,26 @@ impl Finder {
     pub fn new(doc: Node, preset: Arc<Preset>, origin: i64) -> Finder {
         let query: Str = "".into();
         let (matches, needle) = (Vec::new(), Vec::new());
-        Finder { query, matches, needle, id: None, doc, next: 1, preset, origin }
+        Finder {
+            query,
+            matches,
+            needle,
+            id: None,
+            at: Cell::new(None),
+            doc,
+            next: 1,
+            preset,
+            origin,
+        }
     }
 
     /// The index of the match it is at.
     pub fn current(&self) -> Option<usize> {
         let id = self.id.as_ref()?;
-        self.matches.iter().position(|own| own.id == *id)
+        let is_it = |at: &usize| self.matches.get(*at).is_some_and(|own| own.id == *id);
+        let at = self.at.get().filter(is_it);
+        self.at.set(at.or_else(|| self.matches.iter().position(|own| own.id == *id)));
+        self.at.get()
     }
 
     pub fn search(&mut self, query: Str) -> Result<()> {

@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
-import type * as Yjs from "yjs";
+import * as Yjs from "yjs";
 
+import { keptTextSuite } from "../../plume-yjs/test/kept-text";
 import type { Block, SelectionRange } from "../../plume/src/index";
 import { anyJson, attributeValue } from "./attributes";
 import { listening } from "./caught";
@@ -135,6 +136,59 @@ describe("a page in Yjs, in the native engine", async () => {
     }
     for (const state of ["*", "abc", "====", "AAA"])
       expect(own.open("standard", { state, client: 5 }, { client: 5 })).toContain("not base64");
+  });
+
+  // What of the letters is to be there does not depend on what the engines agree on.
+  describe.each([reference, own])("blocks changed while someone types in others", (engine) => {
+    const schema = reference.schema("lydie", true);
+    keptTextSuite((doc) => {
+      const state = encode(Yjs.encodeStateAsUpdate(doc));
+      const opened = engine.open("lydie", { state, client: 5, mac: true }, { client: 5 });
+      const { id } = JSON.parse(opened) as { id: number };
+      const ask = (method: string, ...args: Json[]) => {
+        const answer = engine.call(method, id, ...args);
+        if (answer.startsWith('{"error"')) throw new Error(answer);
+        const { yjs = [] } = JSON.parse(answer) as { yjs?: string[] };
+        for (const update of yjs)
+          Yjs.applyUpdate(doc, new Uint8Array(Buffer.from(update, "base64")), engine);
+        return answer;
+      };
+      const receive = (update: Uint8Array, origin: unknown) => {
+        if (origin !== engine) ask("applyUpdate", encode(update));
+      };
+      doc.on("update", receive);
+      // As the app's copy (packages/sync/src/collab/collab.ts): what it forgets the engine is not told.
+      doc.gcFilter = ({ content, parent }) =>
+        !(content instanceof Yjs.ContentType) && !(parent as Yjs.XmlText)._item?.deleted;
+      const now = () => schema.nodeFromJSON(JSON.parse(engine.call("document", id)));
+      const shown = () =>
+        JSON.parse(ask("snapshot")) as { blocks: Block[]; selection: SelectionRange };
+      const select = (anchor: number, head: number, blocks = false) => {
+        const all = shown().blocks;
+        const lines: number[] = [];
+        now().descendants((node, pos) => void (node.isTextblock && lines.push(pos + 1)));
+        expect(lines).toHaveLength(all.length);
+        const [from, to] = [anchor, head].map((pos) => {
+          const index = lines.filter((start) => start <= pos).length - 1;
+          return { block: all[index]!.key, offset: pos - lines[index]! };
+        });
+        ask("dispatch", { type: "select", anchor: from!, head: to!, ...(blocks && { blocks }) });
+      };
+      return {
+        state: () => ({ doc: now() }) as never,
+        select,
+        press: (key) => void ask("dispatch", { type: "key", key }),
+        type(text) {
+          const { anchor, head } = shown().selection;
+          ask("dispatch", { type: "edit", from: anchor, to: head, text, applied: false } as never);
+        },
+        paste: (text) => void ask("dispatch", { type: "paste", text }),
+        destroy() {
+          doc.off("update", receive);
+          engine.close(id);
+        },
+      };
+    }, 20);
   });
 
   // As packages/plume-yjs/src/selected-blocks.test.ts says it should be, whatever the engines agree on.

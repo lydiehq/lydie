@@ -26,11 +26,6 @@ const says = (turn: Turn, what: RegExp) => "who" in turn && what.test(JSON.strin
 
 export const KNOWN: readonly Known[] = [
   {
-    cases: ["undone-on-a-block"],
-    why: "undo as a command on a block writes what it brings back twice",
-    takes: (turn) => says(turn, /"name":"(?:undo|redo)".*"block"/),
-  },
-  {
     cases: ["locked-by-their-own-undo"],
     why: "an undo that would leave a page no schema holds, after someone else changed what it takes back: that copy is locked and does not send it",
     takes: (turn) => says(turn, /z"|"undo"|"redo"/i),
@@ -47,7 +42,7 @@ export const KNOWN: readonly Known[] = [
     who: "old web",
   },
   {
-    cases: ["undo-between-others", "undo-between-others-2"],
+    cases: ["undo-between-others"],
     why: "yjs#857: an undo puts a line back in another order for everyone else",
     takes: (turn) => says(turn, /z"|"undo"|"redo"/i),
   },

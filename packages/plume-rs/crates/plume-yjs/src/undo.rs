@@ -358,7 +358,7 @@ impl Doc {
     }
 
     /// `keepItem`, up to the root.
-    fn keep(&mut self, at: Ref, keep: bool) {
+    pub(crate) fn keep(&mut self, at: Ref, keep: bool) {
         let mut next = Some(at);
         while let Some(at) = next.filter(|at| self.item(*at).keep != keep) {
             self.item_mut(at).keep = keep;

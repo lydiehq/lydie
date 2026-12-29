@@ -1,7 +1,7 @@
 //! A fragment made to match a node, keeping the types of what is still there.
 
 use crate::line_change::text_change;
-use plume_state::Transaction;
+use plume_state::{Selection, Transaction};
 use std::borrow::Cow;
 use std::collections::HashMap;
 
@@ -9,6 +9,7 @@ use plume_model::{Mark, Node, Object, Result, Str, Value, compare_deep};
 use plume_yjs::{Delta, DeltaOp, Held, Insert, TypeId, TypeKind};
 
 use super::convert::{attributes_of, normalized, plain_name};
+use super::kept::Written;
 use super::{Binding, Mapped, Mapping};
 use crate::safely::safely;
 use crate::util::{other, strict_eq};
@@ -616,15 +617,22 @@ impl Binding {
         }
     }
 
-    fn remove_gone(&mut self, before: &Node, after: &Node) -> Result<()> {
-        for element in self.elements_gone(before, after)? {
-            let Some(parent) = self.doc.parent(element) else { continue };
-            let index = self.children(parent).iter().position(|own| *own == Some(element));
-            if let Some(index) = index {
-                self.delete_children(parent, index, 1)?;
-            }
+    /// What the blocks of the page are after a change that moved, joined, split or took away some; what they say is
+    /// left to `update_fragment`. False where only words changed.
+    fn write_blocks(&mut self, tr: &Transaction, selection: &Selection) -> Result<bool> {
+        let Some(kept) = self.keep_blocks(tr, selection)? else { return Ok(false) };
+        self.mapping.set(self.root, Mapped::Node(tr.doc.clone()));
+        for (element, node) in kept.around {
+            self.mapping.set(element, Mapped::Node(node));
         }
-        Ok(())
+        for Written { element, node, .. } in &kept.changed {
+            self.update_fragment(*element, node)?;
+        }
+        for Written { element, old, node, .. } in &kept.changed {
+            self.follow(*element, old.as_ref(), node);
+        }
+        self.note_lost(kept.lost, tr)?;
+        Ok(true)
     }
 
     /// `reconcileUnanchoredChildren`
@@ -648,27 +656,29 @@ impl Binding {
 
     /// Writes a transaction. After an error all of the page is compared, without the notes that a block is
     /// written, which come before it is.
-    pub fn write(&mut self, tr: &Transaction) {
-        let written = self.write_change(tr);
+    pub fn write(&mut self, tr: &Transaction, selection: &Selection) {
+        let written = self.write_change(tr, selection);
         if safely("what was typed is written again", written).is_some() {
             return;
         }
         self.mapping = Mapping::default();
-        let removed = self.remove_gone(tr.before(), &tr.doc);
-        let written = removed.and_then(|()| self.update_fragment(self.root, &tr.doc));
+        let written = self.update_fragment(self.root, &tr.doc);
         if safely("what was typed is not written", written).is_none() {
             self.mapping = Mapping::default();
         }
     }
 
     /// As `updateYFragment` does, without its passes over the children of all that the change is in.
-    fn write_change(&mut self, tr: &Transaction) -> Result<()> {
+    fn write_change(&mut self, tr: &Transaction, selection: &Selection) -> Result<()> {
         let changed = self.changed_in(tr.before(), &tr.doc);
+        let is_line = |own: &Changed| own.old.is_textblock() && own.instead.is_none();
+        if !changed.as_ref().is_some_and(is_line) && self.write_blocks(tr, selection)? {
+            return Ok(());
+        }
         if self.write_prepended(tr)? {
             return Ok(());
         }
         let Some(changed) = changed else {
-            self.remove_gone(tr.before(), &tr.doc)?;
             self.update_fragment(self.root, &tr.doc)?;
             self.follow(self.root, Some(tr.before()), &tr.doc);
             return Ok(());
@@ -726,6 +736,39 @@ impl Binding {
         let into = runs.iter().find(|(_, start, end)| *start <= from && from <= *end).copied();
         let into = into.filter(|_| end == before.content().size());
         let Some((into, into_start, _)) = into else { return Ok(false) };
+        let gone = before.slice(from, to)?.content;
+        let letters = |nodes: &mut dyn Iterator<Item = &Node>| -> Vec<u16> {
+            nodes.filter_map(Node::text).flat_map(|text| text.to_vec()).collect()
+        };
+        if letters(&mut gone.children()) == letters(&mut change.text.iter()) {
+            // Only marks changed. Letters written again would be others' letters deleted.
+            let mut none = Object::new();
+            for node in gone.children() {
+                for (name, _) in attributes_of(node.marks()).iter() {
+                    none.set(name.clone(), Value::Null);
+                }
+            }
+            let mut start = from;
+            for node in &change.text {
+                let stop = start + node.node_size();
+                let mut marks = none.clone();
+                for (name, value) in attributes_of(node.marks()).iter() {
+                    marks.set(name.clone(), value.clone());
+                }
+                for (text, run_start, run_end) in &runs {
+                    let (first, last) = (start.max(*run_start), stop.min(*run_end));
+                    if last > first {
+                        let at = (first - run_start) as u64;
+                        self.doc.text_format(*text, at, (last - first) as u64, marks.clone())?;
+                    }
+                }
+                start = stop;
+            }
+            for (text, ..) in runs {
+                self.mapping.delete(text);
+            }
+            return Ok(true);
+        }
         for (text, start, end) in &runs {
             let (first, last) = (from.max(*start), to.min(*end));
             if last > first {
