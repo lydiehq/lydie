@@ -7,10 +7,14 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use plume_model::{Attrs, Result, Str};
-use plume_transform::Mappable;
+use plume_transform::{Mappable, Mapping, StepMap};
 
 use crate::types::{Decorated, Decoration, Key};
 use crate::util::no_attrs;
+
+/// On a transaction that puts in again what it did not change, as an undo on a shared page does with all of a list:
+/// what is drawn over that stays where it is.
+pub const REREAD: &str = "reread";
 
 /// What a host sets, in ProseMirror positions. `from == to` is a caret.
 #[derive(Clone, Debug)]
@@ -49,7 +53,7 @@ pub struct Decorations {
     groups: Vec<(Str, Vec<Id>)>,
     pieces: HashMap<Key, Vec<(Id, Decoration)>>,
     lists: HashMap<Key, Arc<Vec<Decoration>>>,
-    /// Added or dropped since the last sync.
+    /// Added, dropped, or moved otherwise than the text around, since the last sync.
     pending: Vec<Id>,
 }
 
@@ -106,22 +110,36 @@ impl Decorations {
     }
 
     /// Text typed at either edge stays outside a range; a caret stays before it.
-    pub fn map(&mut self, mapping: &dyn Mappable) {
+    pub fn map(&mut self, mapping: &Mapping) {
+        mapping.maps().iter().for_each(|map| self.map_through(map));
+    }
+
+    fn map_through(&mut self, map: &StepMap) {
+        let (mut first, mut last) = (i64::MAX, i64::MIN);
+        map.for_each(|from, to, _, _| (first, last) = (first.min(from), last.max(to)));
+        if first > last {
+            return;
+        }
         let mut dropped = Vec::new();
         for (_, ids) in &mut self.groups {
             ids.retain(|id| {
                 let Some(entry) = self.entries.get_mut(id) else { return false };
+                let near = entry.from <= last && entry.to >= first;
                 if entry.from == entry.to {
-                    entry.from = mapping.map(entry.from, -1);
+                    entry.from = map.map(entry.from, -1);
                     entry.to = entry.from;
-                    return true;
+                } else {
+                    let (from, to) = (map.map(entry.from, 1), map.map(entry.to, -1));
+                    if from >= to {
+                        dropped.push(*id);
+                        return false;
+                    }
+                    (entry.from, entry.to) = (from, to);
                 }
-                let (from, to) = (mapping.map(entry.from, 1), mapping.map(entry.to, -1));
-                if from >= to {
-                    dropped.push(*id);
-                    return false;
+                // Its line may be put in again as it was, and it is not in it any more.
+                if near && !std::mem::replace(&mut entry.pending, true) {
+                    self.pending.push(*id);
                 }
-                (entry.from, entry.to) = (from, to);
                 true
             });
         }

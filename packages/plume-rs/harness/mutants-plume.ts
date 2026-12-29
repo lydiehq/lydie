@@ -721,7 +721,7 @@ export const working: { [step: string]: Mutant[] } = {
     edit(
       "positions: a block replaced from outside takes all in it",
       "session.ts",
-      "replaces && (whole || outside)",
+      "replaces && (whole || isReread)",
       "replaces && whole",
     ),
     edit(

@@ -542,8 +542,8 @@ export const sharedMutants: Mutant[] = [
   ),
   held(
     "a caret goes to any line that says the same",
-    " || !tree.isNew(element)) return;",
-    ") return;",
+    "if (past ? tree.isNew(element) : tree.isChanged(element))",
+    "if (past || true)",
   ),
   held(
     "a caret whose line is gone goes to the start of what it was in",

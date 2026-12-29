@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use plume_model::{Node, ResolvedPos, Result};
 use plume_state::Selection;
-use plume_yjs::{Id, OrderedMap, TypeId, TypeKind, is_after};
+use plume_yjs::{Id, Since, TypeId, TypeKind};
 
 use super::Binding;
 use crate::block_selection::{as_blocks, select_range};
@@ -14,9 +14,6 @@ use crate::grid::{as_cells, head_of_own, select_cells};
 use crate::names::Cx;
 use crate::safely::safely;
 use crate::util::missing;
-
-/// What there was of each client as a change began.
-pub(super) type Since = OrderedMap<u64, u64>;
 
 #[derive(Clone, Debug)]
 struct Block {
@@ -100,6 +97,31 @@ fn caret_near(doc: &Node, pos: i64) -> Result<Caret> {
         return Ok(Caret { selection, stands_in: false });
     }
     Ok(Caret { selection: Selection::at_start(doc)?, stands_in: true })
+}
+
+/// Where the words of a line start in the lines that say all of them since a change: those that say no more, and
+/// those that end in them.
+#[derive(Default)]
+struct Brought {
+    whole: Vec<i64>,
+    joined: Vec<i64>,
+}
+
+/// Whether a line says now what another said before. Lines that change places are written so, each in the other's
+/// words.
+pub(super) fn says_anothers(page: &Node, was: &Node, now: &Node) -> bool {
+    if now.ptr_eq(was) || now.content().size() == 0 || now.content() == was.content() {
+        return false;
+    }
+    let mut is_anothers = false;
+    page.descendants(|node, _, _, _| {
+        if is_anothers {
+            return false;
+        }
+        is_anothers = node.is_textblock() && node.content() == now.content();
+        !node.is_textblock()
+    });
+    is_anothers
 }
 
 struct Place {
@@ -530,12 +552,22 @@ impl Binding {
             Some(last) => self.doc.relative_position(*last, self.doc.len(*last) as i64, -1)?.item,
             None => None,
         };
-        Ok(last.or_else(|| self.doc.id_of(element)).is_some_and(|id| is_after(id, since)))
+        Ok(last.or_else(|| self.doc.id_of(element)).is_some_and(|id| since.is_after(id)))
     }
 
-    /// Where a caret goes whose line is gone, or none for one whose line is still there with its words. Another line
-    /// that says the same is another line: only one the change brought is the caret's own, moved or made into
-    /// something else.
+    /// Whether the change did anything to its words.
+    fn is_changed(&self, element: TypeId, since: &Since) -> bool {
+        self.doc.id_of(element).is_some_and(|id| since.is_after(id))
+            || self
+                .children(element)
+                .into_iter()
+                .flatten()
+                .any(|child| self.is_xml_text(child) && self.doc.is_touched(child, since))
+    }
+
+    /// Where a caret goes whose line is gone or says something else, or none for one that is right where it is.
+    /// Another line that says the same is another line: only one that did not before the change is the caret's own,
+    /// moved or made into something else.
     pub(super) fn caret_where_line_was(
         &self,
         doc: &Node,
@@ -547,9 +579,10 @@ impl Binding {
         let mut shown_in = self.shown_by();
         let size = was.content().size();
         if size > 0 {
-            let mut moved = Vec::new();
+            let mut moved = Brought::default();
             self.lines_brought(&mut shown_in, (self.root, doc, 0), since, was, &mut moved)?;
-            if let [start] = moved[..] {
+            let own = if moved.whole.is_empty() { moved.joined } else { moved.whole };
+            if let [start] = own[..] {
                 return Ok(Some(start + offset));
             }
         }
@@ -600,7 +633,7 @@ impl Binding {
         (holder, node, start): (TypeId, &Node, i64),
         since: &Since,
         was: &Node,
-        moved: &mut Vec<i64>,
+        moved: &mut Brought,
     ) -> Result<()> {
         let Some(shown) = shown_in.of(holder, node) else { return Ok(()) };
         let mut inside = start + 1;
@@ -614,11 +647,13 @@ impl Binding {
             }
             // At the end of another's too: two lines were made one.
             let past = child.content().size() - was.content().size();
-            if past >= 0
-                && child.content().cut(past, child.content().size())? == *was.content()
-                && self.is_new(element, since)?
-            {
-                moved.push(at + past);
+            if past < 0 || child.content().cut(past, child.content().size())? != *was.content() {
+                continue;
+            }
+            if past == 0 && self.is_changed(element, since) {
+                moved.whole.push(at);
+            } else if past > 0 && self.is_new(element, since)? {
+                moved.joined.push(at + past);
             }
         }
         Ok(())

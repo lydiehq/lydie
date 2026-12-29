@@ -2,9 +2,9 @@
 
 use plume_model::{Node, Result};
 use plume_state::{Selection, Transaction};
-use plume_yjs::{Id, RelativePosition, TypeId};
+use plume_yjs::{Id, RelativePosition, Since, TypeId};
 
-use super::held::{Held, Since};
+use super::held::{Held, says_anothers};
 use super::{Binding, place_in};
 use crate::names::Cx;
 
@@ -299,12 +299,17 @@ impl Binding {
         let head = within(place(self, &selection.head)?);
         let recover = |place: &RelativePosition, letter, at, found| {
             let (Some(since), Some(page)) = (since, &selection.page) else { return Ok(found) };
-            if self.is_there(&doc, place.item.or(letter).or(place.of), found)? {
+            let was = page.resolve(at)?;
+            if !was.parent().is_textblock() {
                 return Ok(found);
             }
-            let was = page.resolve(at)?;
-            let line = self.line_of(place)?.filter(|_| was.parent().is_textblock());
-            let Some(line) = line else { return Ok(found) };
+            if let Some(at) = found
+                && self.is_there(&doc, place.item.or(letter).or(place.of), found)?
+                && !says_anothers(page, was.parent(), doc.resolve(at)?.parent())
+            {
+                return Ok(found);
+            }
+            let Some(line) = self.line_of(place)? else { return Ok(found) };
             let offset = was.parent_offset();
             let now = self.caret_where_line_was(&doc, since, line, was.parent(), offset)?;
             Ok(now.or(found))

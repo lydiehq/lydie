@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use std::sync::{Arc, LazyLock};
 
 use plume_model::{Attrs, Marks, Node, NodeType, Object, Result, Str, Value};
-use plume_transform::Mappable;
+use plume_transform::Mapping;
 
 use crate::decorations::{DecorationSpec, Decorations, Piece};
 use crate::definition::values::{image_text, is_image_target, referenced, text_of};
@@ -301,7 +301,7 @@ impl TextModel {
     }
 
     /// Every transaction's mapping goes through here, before `update` sees its document.
-    pub fn map_decorations(&mut self, mapping: &dyn Mappable) {
+    pub fn map_decorations(&mut self, mapping: &Mapping) {
         if !self.decorations.idle() {
             self.decorations.map(mapping);
         }

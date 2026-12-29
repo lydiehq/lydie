@@ -7,10 +7,10 @@ use std::sync::Arc;
 use plume_model::{Fragment, Node, Object, Result, Slice, Str, Value};
 use plume_state::{Selection, Transaction};
 use plume_transform::replace_step;
-use plume_yjs::{Doc, OrderedMap, TypeId};
+use plume_yjs::{Doc, Since, TypeId};
 
 use super::{Session, SessionConfig};
-use crate::decorations::DecorationSpec;
+use crate::decorations::{DecorationSpec, REREAD};
 use crate::keys::normalize_key;
 use crate::line_change::select_characters;
 use crate::names::Names;
@@ -53,10 +53,9 @@ pub(super) struct Shared {
     /// What an undo under way selects.
     undone: Option<RelativeSelection>,
     /// What there was as the first of the changes under way began, which `before` is from.
-    since: Option<OrderedMap<u64, u64>>,
+    since: Option<Since>,
     focused: bool,
     published: Option<RelativeSelection>,
-    carets: String,
     keys: [(String, bool); 3],
     /// This side's changes since the last answer.
     updates: Vec<String>,
@@ -101,7 +100,6 @@ impl Session {
             since: None,
             focused,
             published: None,
-            carets: "[]".into(),
             keys,
             updates: Vec::new(),
             withheld: Vec::new(),
@@ -291,9 +289,7 @@ impl Session {
         let undone = undone.and_then(|step| step.meta.clone());
         own.undone = undone.clone();
         // Where a step's selection was in the document says nothing in this one.
-        if own.since.is_none() {
-            own.since = Some(binding.doc.before(tx));
-        }
+        own.since = Some(binding.doc.since(tx, own.since.take()));
         let since = if undone.is_some() { None } else { own.since.clone() };
         let selection = undone.or_else(|| own.before.clone());
         let found = binding.changed_elements(targets, state.doc());
@@ -323,6 +319,7 @@ impl Session {
         }
         select_characters(&mut tr)?;
         tr.set_meta(FROM_PAGE, true);
+        tr.set_meta(REREAD, true);
         own.muted = true;
         self.lock_or_open();
         let shown = self.show_change(tr);
@@ -553,12 +550,14 @@ impl Session {
 
     fn draw_carets(&mut self) -> Result<()> {
         let specs = self.carets()?;
-        let shown = Value::array(specs.iter().map(shown_caret).collect()).to_json();
-        let own = self.own()?;
-        if own.carets == shown {
+        // Where they are now: a change may have moved them otherwise than the people.
+        let now = self.model.decoration_specs("presence").unwrap_or_default();
+        let text = |specs: &[DecorationSpec]| {
+            Value::array(specs.iter().map(shown_caret).collect()).to_json()
+        };
+        if text(&specs) == text(&now) {
             return Ok(());
         }
-        own.carets = shown;
         self.update_model()?;
         self.unplaced.clear();
         self.model.decorate(&"presence".into(), specs)?;

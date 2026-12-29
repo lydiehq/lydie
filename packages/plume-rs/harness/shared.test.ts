@@ -217,6 +217,13 @@ describe("a page in Yjs, in the native engine", async () => {
             blocks: true,
           }),
         key: (key: string) => ask("dispatch", { type: "key", key }),
+        decorate: (group: string, specs: Json[]) => ask("decorate", group, specs),
+        drawn: () =>
+          shown()
+            .blocks.flatMap(({ text, decorations }) =>
+              (decorations ?? []).map(({ group, from, to }) => `${group} ${text}|${from}-${to}`),
+            )
+            .sort(),
         selected() {
           const { blocks, selection } = shown();
           const text = (key: string) => blocks.find((block) => block.key === key)!.text;
@@ -542,6 +549,84 @@ describe("a page in Yjs, in the native engine", async () => {
         return [name, caret];
       });
       expect(now).toEqual(cases.map(([name, , , , wanted]) => [name, wanted]));
+    });
+
+    // Lines that change places are written by the words that differ, each in the line that was there.
+    test("are no matter for a caret whose line changes places with another, whatever they have in common", () => {
+      const cases: Record<string, string[]> = {
+        "the same end": ["First item", "Second item"],
+        "the same start": ["Item one", "Item two"],
+        "all but one word the same": ["Buy red apples today", "Buy green apples today"],
+        "one is the end of the other": ["one two", "two"],
+        "one is the start of the other": ["one", "one two"],
+        "three, turned round": ["First item", "Second item", "Third item"],
+        "three, the last one first": ["Buy red apples", "Buy ripe apples", "Buy apples"],
+      };
+      const say = (text: Yjs.XmlText, words: string) => {
+        const old = text.toString();
+        let start = 0;
+        while (start < Math.min(old.length, words.length) && old[start] === words[start]) start++;
+        let end = 0;
+        const most = Math.min(old.length, words.length) - start;
+        while (end < most && old.at(-1 - end) === words.at(-1 - end)) end++;
+        text.delete(start, old.length - start - end);
+        text.insert(start, words.slice(start, words.length - end));
+      };
+      const lost: string[] = [];
+      for (const [name, words] of Object.entries(cases))
+        for (const inList of [false, true])
+          for (const by of name.startsWith("three") ? [1, 2] : [1])
+            for (const [index, own] of words.entries())
+              for (let offset = 0; offset <= own.length; offset++) {
+                const at = open(
+                  line("top"),
+                  ...(inList ? [items(...words)] : lines(...words)),
+                  line("end"),
+                );
+                at.putCaret(1 + index, offset);
+                at.doc.transact(() =>
+                  words.forEach((_, place) => {
+                    const path = inList ? [1, place, 0, 0] : [1 + place, 0];
+                    say(textIn(at.page, ...path), words[(place + by) % words.length]!);
+                  }),
+                );
+                const want = `${own}|${offset}, ${1 + ((index - by + words.length) % words.length)}`;
+                const now = at.caretNow();
+                if (now !== want) lost.push(`${name}, ${inList}: ${now}, not ${want}`);
+                at.close();
+              }
+      expect(lost).toEqual([]);
+    });
+
+    test("leave what is drawn on the lines it was on, after an undo and a redo", () => {
+      const words = ["one", "two", "three", "four"];
+      for (const caretIn of words)
+        for (const keyed of ["Enter", "Backspace", "Tab"]) {
+          // What lies in the very line that goes into another is moved by that; a person's caret is set again.
+          if (keyed === "Tab" && caretIn === "two") continue;
+          const at = open(items(...words), line("end"));
+          // Each item starts one and its line another further, after the list's own start.
+          const start = (word: string) =>
+            words.slice(0, words.indexOf(word)).reduce((sum, { length }) => sum + length + 4, 3);
+          const comment = (word: string) => ({
+            id: word,
+            type: "comment",
+            from: start(word),
+            to: start(word) + word.length,
+          });
+          const caret = start(caretIn) + 2;
+          at.decorate("comments", [comment("one"), comment("four")]);
+          at.decorate("carets", [{ id: "ana", type: "caret", from: caret, to: caret }]);
+          const before = at.drawn();
+          expect(before).toEqual(
+            ["carets " + caretIn + "|2-2", "comments four|0-4", "comments one|0-3"].sort(),
+          );
+          at.putCaret(1, 3);
+          at.key(keyed);
+          for (const key of ["Mod-z", "Mod-Shift-z", "Mod-z"]) at.key(key);
+          expect({ caretIn, keyed, drawn: at.drawn() }).toEqual({ caretIn, keyed, drawn: before });
+          at.close();
+        }
     });
   });
 });

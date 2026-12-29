@@ -681,7 +681,7 @@ was opened to be read. New codes may come: treat one you do not know as `does-no
 
 For engines that follow this one: what changed, newest first, with the recordings (in `conformance/` here and in
 `packages/plume-lydie`) that show it. New ones are marked `+`. The Rust engine has everything up to the
-entry "what is drawn over the text moves with it" (037244a3); whoever ports a later one says so here.
+entry "a caret goes with its line when lines change places" (4813bb00); whoever ports a later one says so here.
 
 **2026-12-29, a caret goes with its line when lines change places**
 

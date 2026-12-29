@@ -533,8 +533,7 @@ mod nested_selection {
 
     fn with_nested_move(nested: bool, selected: usize, offset: i64) {
         let (mut writer, mut reader) = (Writer::new(1), Writer::new(2));
-        // With endings of their own: a line is found again by its last word.
-        let lines = vec![p("First nested paragraph"), p("Second nested line")];
+        let lines = vec![p("First nested paragraph"), p("Second nested paragraph")];
         let size = lines[0].node_size();
         let inner = quote(lines);
         let outer = if nested { quote(vec![inner]) } else { inner };

@@ -6,6 +6,7 @@ use std::sync::LazyLock;
 use plume_model::{Error, Result, Str};
 
 use crate::content::{Content, TypeKind};
+use crate::delete_set::DeleteSet;
 use crate::list::Marker;
 use crate::ordered::OrderedMap;
 use crate::text::Pending;
@@ -156,9 +157,22 @@ impl Default for Doc {
     }
 }
 
-/// Whether there was nothing under this id yet.
-pub fn is_after(id: Id, since: &OrderedMap<u64, u64>) -> bool {
-    id.clock >= since.get(&id.client).copied().unwrap_or(0)
+/// What there was before a change, and what that deleted.
+#[derive(Clone, Debug, Default)]
+pub struct Since {
+    state: OrderedMap<u64, u64>,
+    deleted: Vec<DeleteSet>,
+}
+
+impl Since {
+    /// Whether there was nothing under this id yet.
+    pub fn is_after(&self, id: Id) -> bool {
+        id.clock >= self.state.get(&id.client).copied().unwrap_or(0)
+    }
+
+    fn is_deleted(&self, id: Id) -> bool {
+        self.deleted.iter().any(|set| set.is_deleted(id.client, id.clock))
+    }
 }
 
 impl Doc {
@@ -429,9 +443,26 @@ impl Doc {
         }))
     }
 
-    /// What there was of each client as a transaction began.
-    pub fn before(&self, tx: usize) -> OrderedMap<u64, u64> {
-        self.transactions[tx].before.clone()
+    /// Several changes may come at once, and what is asked is asked of all of them.
+    pub fn since(&self, tx: usize, before: Option<Since>) -> Since {
+        let own = &self.transactions[tx];
+        let mut since =
+            before.unwrap_or_else(|| Since { state: own.before.clone(), deleted: Vec::new() });
+        since.deleted.push(own.delete_set.clone());
+        since
+    }
+
+    /// Whether a change put something in a type or took something out of it.
+    pub fn is_touched(&self, id: TypeId, since: &Since) -> bool {
+        let mut next = self.t(id).start;
+        while let Some(at) = next {
+            let own = self.s(at);
+            if since.is_after(own.id) || (own.is_deleted() && since.is_deleted(own.id)) {
+                return true;
+            }
+            next = self.item(at).right;
+        }
+        false
     }
 
     /// The type that holds the item with this id, also when it is deleted; none once it is collected.
@@ -446,7 +477,7 @@ impl Doc {
     }
 
     /// The element before this one that is left and was there `since`.
-    pub fn element_before(&self, id: TypeId, since: &OrderedMap<u64, u64>) -> Option<TypeId> {
+    pub fn element_before(&self, id: TypeId, since: &Since) -> Option<TypeId> {
         let mut left = self.item(self.t(id).item?).left;
         while let Some(at) = left {
             let own = self.s(at);
@@ -454,7 +485,7 @@ impl Doc {
                 Content::Type(id) if matches!(self.kind(id), TypeKind::XmlElement(_)) => Some(id),
                 _ => None,
             });
-            if element.is_some() && !own.is_deleted() && !is_after(own.id, since) {
+            if element.is_some() && !own.is_deleted() && !since.is_after(own.id) {
                 return element;
             }
             left = self.item(at).left;

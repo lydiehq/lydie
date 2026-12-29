@@ -21,7 +21,7 @@ use crate::commands::{
     self, Dispatch, caret_out_of, change, heading_into_line, link_over_selection, paste_and_mark,
     paste_text, request, requests_of, state_after,
 };
-use crate::decorations::DecorationSpec;
+use crate::decorations::{DecorationSpec, REREAD};
 use crate::definition::values::text_of;
 use crate::definition::{BlockDef, BlockKind, Chain, Preset};
 use crate::find::Finder;
@@ -126,7 +126,7 @@ pub fn selection_range(value: &Value) -> Result<(Point, Point)> {
 /// The mapping of a transaction. A binding replaces a whole block, or the whole document, for a letter in it,
 /// which would map every position into the replaced range; mapping through what differs keeps the composition
 /// and the decorations on their text.
-fn mapping_of(tr: &Transaction, outside: bool) -> Result<Mapping> {
+fn mapping_of(tr: &Transaction, is_reread: bool) -> Result<Mapping> {
     let mut mapping = Mapping::default();
     for (index, step) in tr.steps.iter().enumerate() {
         let before = &tr.docs[index];
@@ -134,7 +134,7 @@ fn mapping_of(tr: &Transaction, outside: bool) -> Result<Mapping> {
             Step::Replace(own) if own.to > own.from && own.slice.size() > 0 => {
                 let whole = own.from == 0 && own.to == before.content().size();
                 let after = tr.docs.get(index + 1).unwrap_or(&tr.doc);
-                if whole || outside { differing(before, after)? } else { step.get_map() }
+                if whole || is_reread { differing(before, after)? } else { step.get_map() }
             }
             _ => step.get_map(),
         };
@@ -657,7 +657,10 @@ impl Session {
             if !applied.doc_changed() {
                 continue;
             }
-            let mapping = mapping_of(applied, applied.meta_value(OUTSIDE).truthy())?;
+            let mapping = mapping_of(
+                applied,
+                applied.meta_value(OUTSIDE).truthy() || applied.meta_value(REREAD).truthy(),
+            )?;
             if let Some(composing) = self.composing {
                 self.composing = composed_after(composing, caret, applied, &mapping)?;
             }
