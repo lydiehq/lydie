@@ -683,6 +683,13 @@ For engines that follow this one: what changed, newest first, with the recording
 `packages/plume-lydie`) that show it. New ones are marked `+`. The Rust engine has everything up to the
 entry "last: Return over the end of a list, a paste beside a cell that spans, errors in the middle of a change" (2af1f68b); whoever ports a later one says so here.
 
+**2026-12-29, Return in a ticked task**
+
+Recordings: + "Return at the start, in the middle and at the end of a ticked task: the tick stays with the first words", + "Return at the start, in the middle and at the end of a task that is
+not ticked". To port: **`splitItem` with `attributes` gives them to the new item, and the old item's stay with the first of its words** (`splitItem` in `packages/plume/src/commands/basics.ts`). In the
+middle and at the end the second item gets `attributes`; at the start, where the first is left empty, the first does. prosemirror-schema-list 1.6.0 copied them into both at the start and
+in the middle, and 1.6.1 gives them to the second everywhere, which takes the tick off the task and leaves it on an empty line.
+
 **2026-12-29, blocks and cells stay selected when someone else changes the page**
 
 No recording changed: a shared page has none. To port (`packages/plume/src/held-selection.ts`, called from `packages/plume-yjs/src/positions.ts`; tests in

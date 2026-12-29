@@ -1028,6 +1028,38 @@ BASE.push(
     steps: [{ select: [0, 0], to: [1, 3] }, { key: "Enter" }, { type: "x" }],
   },
   {
+    name: "Return at the start, in the middle and at the end of a ticked task: the tick stays with the first words",
+    doc: "- [x] abcd\n- [x] efgh\n  - [x] below\n\nend\n",
+    steps: [
+      { select: [0, 0] },
+      { key: "Enter" },
+      { key: "Mod-z" },
+      { select: [0, 2] },
+      { key: "Enter" },
+      { key: "Mod-z" },
+      { select: [0, 4] },
+      { key: "Enter" },
+      { type: "x" },
+      { select: [2, 0] },
+      { key: "Enter" },
+    ],
+  },
+  {
+    name: "Return at the start, in the middle and at the end of a task that is not ticked",
+    doc: "- [ ] abcd\n\nend\n",
+    steps: [
+      { select: [0, 0] },
+      { key: "Enter" },
+      { key: "Mod-z" },
+      { select: [0, 2] },
+      { key: "Enter" },
+      { key: "Mod-z" },
+      { select: [0, 4] },
+      { key: "Enter" },
+      { type: "x" },
+    ],
+  },
+  {
     name: "an input method over selected blocks",
     doc: "one\n\ntwo\n\nthree\n",
     steps: [

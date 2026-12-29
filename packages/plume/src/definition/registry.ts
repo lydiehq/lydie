@@ -16,11 +16,11 @@ import {
 } from "prosemirror-commands";
 import { redo, undo } from "prosemirror-history";
 import type { MarkType, Node as PMNode, NodeType, Schema } from "prosemirror-model";
-import { liftListItem, sinkListItem, splitListItem } from "prosemirror-schema-list";
+import { liftListItem, sinkListItem } from "prosemirror-schema-list";
 import type { Command, EditorState, Plugin, Transaction } from "prosemirror-state";
 
 import { blockKeys, extendBlocks, selectBlock } from "../block-selection";
-import { deleteCurrentNode, keepingMarks, splitBlockOrLine } from "../commands/basics";
+import { deleteCurrentNode, keepingMarks, splitBlockOrLine, splitItem } from "../commands/basics";
 import { caretOutOfFolds, trailingParagraph } from "../commands/behaviours";
 import { insertAtLine, switchList, toggleQuote, toggleTextblock } from "../commands/blocks";
 import { lineAt, lineBelow, unusedLineBelow } from "../commands/caret-below";
@@ -319,7 +319,7 @@ export const STEPS = {
   splitItem: step(
     { item: "node", "attributes?": "attributes" },
     ({ names }, { item, attributes }) =>
-      keepingMarks(splitListItem(item, attributes), names.roles.link),
+      keepingMarks(splitItem(item, attributes), names.roles.link),
   ),
   sinkItem: step({ item: "node" }, (_, { item }) => sinkListItem(item)),
   liftItem: step({ item: "node" }, (_, { item }) => liftListItem(item)),

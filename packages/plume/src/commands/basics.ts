@@ -1,5 +1,6 @@
 import { splitBlock } from "prosemirror-commands";
 import type { Attrs, MarkType, NodeType } from "prosemirror-model";
+import { splitListItem } from "prosemirror-schema-list";
 import { NodeSelection, Selection, TextSelection } from "prosemirror-state";
 import type { Command, EditorState, Transaction } from "prosemirror-state";
 
@@ -37,6 +38,40 @@ export const splitBlockOrLine: Command = (state, dispatch, view) => {
   }
   return false;
 };
+
+// prosemirror-schema-list's splitListItem, whose releases differ in which of the two items keeps the attributes: the
+// one with the words, or with the first of them. The other gets its own, so a task's tick is never on a new line.
+export const splitItem =
+  (type: NodeType, attributes?: Attrs): Command =>
+  (state, dispatch, view) => {
+    const split = splitListItem(type, attributes ?? undefined);
+    if (!attributes || !dispatch) return split(state, dispatch, view);
+    const { $from } = state.selection;
+    const old = $from.depth > 1 ? $from.node(-1) : null;
+    return split(
+      state,
+      (tr) => {
+        const { $from: $now } = tr.selection;
+        const item = $now.depth > 1 && $now.node(-1).type === type ? $now.node(-1) : null;
+        const $item = item && tr.doc.resolve($now.before(-1));
+        const before = $item?.nodeBefore;
+        // An empty item that left its list was not divided.
+        if (!old || !item || !$item || before?.type !== type || !old.content.size)
+          return dispatch(tr);
+        if ($from.parent.content.size === 0 && $from.indexAfter(-1) === old.childCount)
+          return dispatch(tr);
+        const own = { ...old.attrs, ...attributes };
+        const isAtStart =
+          before.textContent === "" && before.childCount === 1 && item.textContent !== "";
+        const [first, second] = isAtStart ? [own, old.attrs] : [old.attrs, own];
+        if (!sameAttrs(before.attrs, first))
+          tr.setNodeMarkup($item.pos - before.nodeSize, null, first, before.marks);
+        if (!sameAttrs(item.attrs, second)) tr.setNodeMarkup($item.pos, null, second, item.marks);
+        dispatch(tr);
+      },
+      view,
+    );
+  };
 
 // TipTap's deleteCurrentNode, in its Delete: an empty block goes as a whole.
 export const deleteCurrentNode: Command = (state, dispatch) => {
