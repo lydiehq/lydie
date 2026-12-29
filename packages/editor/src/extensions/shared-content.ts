@@ -1,11 +1,12 @@
 // Nothing is ever deleted from a shared page to make it fit: the rule of the phone's binding
 // (packages/plume-yjs/AGENTS.md), for y-tiptap's. With `onInvalidContent` y-tiptap leaves out what it cannot
 // place, keeps it in the document and stops editing until the page fits. Here is what it does not cover.
-import { betweenCharacters, emptyLineOf, textChange } from "@lydie/plume";
+import { betweenCharacters, emptyLineOf, safely, textChange } from "@lydie/plume";
 import type { Fragment, Node, Schema } from "@tiptap/pm/model";
 import { Plugin, TextSelection } from "@tiptap/pm/state";
 import type { EditorState, Transaction } from "@tiptap/pm/state";
-import { ySyncPluginKey } from "@tiptap/y-tiptap";
+import type { EditorView } from "@tiptap/pm/view";
+import { ySyncPluginKey, yUndoPluginKey } from "@tiptap/y-tiptap";
 import type { ProsemirrorBinding } from "@tiptap/y-tiptap";
 import * as Y from "yjs";
 
@@ -16,12 +17,24 @@ export type Fit = { fits: true } | { fits: false; reason: string | null };
 type Values = Record<string, unknown>;
 
 // What y-tiptap's binding has and does not declare.
-type Binding = Omit<ProsemirrorBinding, "type" | "deferTextMerge" | "_prosemirrorChanged"> & {
+type Own =
+  | "type"
+  | "deferTextMerge"
+  | "_prosemirrorChanged"
+  | "_observeFunction"
+  | "_invalidContentError"
+  | "beforeAllTransactions"
+  | "mux";
+type Binding = Omit<ProsemirrorBinding, Own> & {
   type: Pick<Y.XmlFragment, "length" | "toArray">;
   hasSharedContent: boolean;
   createDocumentContent(): Fragment;
   deferTextMerge?: (text: Y.XmlText) => void;
   _prosemirrorChanged(doc: Node, changes?: readonly Transaction[]): void;
+  _observeFunction: (events: Y.YEvent<Y.XmlFragment>[], transaction: Y.Transaction) => void;
+  _invalidContentError: Error | null;
+  beforeAllTransactions: () => void;
+  mux: (run: () => void, otherwise?: () => void) => void;
 };
 
 const updatesMissing = ({ store }: Y.Doc) =>
@@ -143,9 +156,12 @@ function keepTextsApart(binding: Binding) {
       if (line && !Array.isArray(node)) {
         const element = type as Y.XmlElement;
         line.apart();
-        if (says(element, line.node) && writeLine(binding, element, line.node, node))
-          whole.set(element, { node, apart: readAsOne(element) });
-        else whole.delete(element);
+        whole.delete(element);
+        // y-tiptap writes the line itself where this does not.
+        safely("a line of two texts was not written", () => {
+          if (says(element, line.node) && writeLine(binding, element, line.node, node))
+            whole.set(element, { node, apart: readAsOne(element) });
+        });
       }
       return Map.prototype.set.call(mapping, type, node) as typeof mapping;
     };
@@ -156,7 +172,8 @@ function keepTextsApart(binding: Binding) {
       for (const { apart } of whole.values()) apart();
     }
     // Each text is read from the page again: y-tiptap took the first for all of them.
-    for (const line of seams) for (const text of line.toArray()) mapping.delete(text as Y.XmlText);
+    for (const line of seams)
+      for (const child of line.toArray()) if (child instanceof Y.XmlText) mapping.delete(child);
   };
 }
 
@@ -219,16 +236,15 @@ function writeLine({ mapping }: Binding, line: Y.XmlElement, before: Node, after
 function readAsOne(line: Y.XmlElement): () => void {
   const own = line as unknown as { _length: number; toArray?: () => unknown[] };
   const { _length } = own;
-  const [children, first]: [unknown[], Y.XmlText[]] = [[], []];
+  const children: unknown[] = [];
+  const first = new Map<Y.XmlText, Delta>();
   let delta: Delta = [];
   for (const child of line.toArray()) {
     if (!(child instanceof Y.XmlText) || !(child.prevSibling instanceof Y.XmlText))
       children.push(child);
     if (!(child instanceof Y.XmlText)) continue;
     if (!(child.prevSibling instanceof Y.XmlText)) {
-      const all: Delta = (delta = []);
-      first.push(child);
-      Object.assign(child, { toDelta: () => all });
+      first.set(child, (delta = []));
     }
     for (const part of Y.XmlText.prototype.toDelta.call(child) as Delta) {
       const last = delta.at(-1);
@@ -241,12 +257,13 @@ function readAsOne(line: Y.XmlElement): () => void {
       else delta.push({ ...part });
     }
   }
+  for (const [text, all] of first) Object.assign(text, { toDelta: () => all });
   own._length = children.length;
   own.toArray = () => children;
   return () => {
     own._length = _length;
     delete own.toArray;
-    for (const text of first) delete (text as { toDelta?: unknown }).toDelta;
+    for (const text of first.keys()) delete (text as { toDelta?: unknown }).toDelta;
   };
 }
 
@@ -260,14 +277,14 @@ function takeWaiting(doc: Y.Doc) {
       transaction.meta.set(takeWaiting, true);
       Y.applyUpdateV2(doc, pendingStructs.update, origin);
     };
-    Y.transact(doc, again, origin, false);
+    safely("updates kept back stay so", () => Y.transact(doc, again, origin, false));
   };
   doc.on("afterTransaction", take);
   return () => doc.off("afterTransaction", take);
 }
 
-// The element without children around a position in the line that is shown in it, which is not on the page, and
-// where that element starts; null for any other. y-tiptap counts below zero for one, and Yjs throws when it looks
+// The element without children around a position in or beside the line that is shown in it, which is not on the page,
+// and where that element starts; null for any other. y-tiptap counts below zero for one, and Yjs throws when it looks
 // that place up.
 export function bareAround(
   page: { toArray(): unknown[] },
@@ -276,9 +293,9 @@ export function bareAround(
 ): { element: Y.XmlElement; before: number } | null {
   if (pos === null || pos === undefined || pos > doc.content.size) return null;
   const $pos = doc.resolve(pos);
-  if ($pos.parent.content.size > 0) return null;
+  if ($pos.parent.isTextblock && $pos.parent.content.size > 0) return null;
   let holder: Y.XmlElement | null = null;
-  for (let depth = 0; depth < $pos.depth; depth++) {
+  for (let depth = 0; depth <= $pos.depth && $pos.node(depth).content.size > 0; depth++) {
     const children: unknown[] = (holder ?? page).toArray();
     const child = children[$pos.index(depth)];
     if (child instanceof Y.XmlElement) holder = child;
@@ -311,6 +328,120 @@ function besideOf({ store }: Y.Doc, position: Y.RelativePosition) {
   return line instanceof Y.XmlElement ? { beside, line } : null;
 }
 
+// The container's own place, for a position in the line shown in it.
+const placeOf = ({ element }: { element: Y.XmlElement }) =>
+  new Y.RelativePosition(element._item!.id, null, null, -1);
+
+type Ends = Partial<Record<"anchor" | "head", Y.RelativePosition>>;
+
+// Undo brings back the caret from before the change, which y-tiptap notes as the change is made: its ends that are
+// in a line shown in an emptied container (`bareAround`).
+function bareEnds(before: EditorState): Ends | null {
+  const binding = bindingIn(before);
+  if (!binding) return null;
+  const { selection } = before;
+  const [anchor, head] = [selection.anchor, selection.head].map((pos) =>
+    bareAround(binding.type, before, pos),
+  );
+  if (!anchor && !head) return null;
+  return { ...(anchor && { anchor: placeOf(anchor) }), ...(head && { head: placeOf(head) }) };
+}
+
+function correctUndoCaret(view: EditorView, binding: Binding, endsIn: () => Ends | null) {
+  const { undoManager } = yUndoPluginKey.getState(view.state) ?? {};
+  if (!undoManager) return () => {};
+  const added = ({ stackItem }: { stackItem: { meta: Map<unknown, unknown> } }) => {
+    const [ends, selection] = [endsIn(), stackItem.meta.get(binding)];
+    if (ends && selection && !undoManager.undoing && !undoManager.redoing)
+      stackItem.meta.set(binding, { ...selection, ...ends });
+  };
+  undoManager.on("stack-item-added", added);
+  return () => undoManager.off("stack-item-added", added);
+}
+
+// A caret in an empty line stays before what someone else writes in it, as one in a text does: y-tiptap takes the
+// line's end for it. And one whose line is still there stays in it: y-tiptap also looks for a line that says what
+// the caret's did, and takes one further down for a line someone typed in.
+function keepCaret(binding: Binding, state: EditorState) {
+  const selection = binding.beforeTransactionSelection;
+  if (!selection) return;
+  for (const [end, was] of [
+    ["anchor", "absAnchor"],
+    ["head", "absHead"],
+  ] as const) {
+    let place = selection[end];
+    if (!place) continue;
+    const bare = bareAround(binding.type, state, selection[was]);
+    if (bare) place = selection[end] = placeOf(bare);
+    if (place.type && !place.item && !place.tname) place.assoc = -1;
+    noteFirstLetter(binding.doc, place);
+    const at = selection[was];
+    const found = at === null || at === undefined ? null : besideOf(binding.doc, place);
+    // A line shown in an empty container is not on the page: its place is beside something else.
+    if (found && binding.mapping.get(found.line) === state.doc.resolve(at!).parent)
+      Object.defineProperty(selection, was, {
+        get: () => (safely("the caret's line", () => besideOf(binding.doc, place)) ? null : at),
+      });
+  }
+}
+
+// The binding's own part in a change, none of which may end it (`safely`). An error costs the caret its place, or
+// the page being read or written once more, from its start.
+function surviveErrors(binding: Binding) {
+  const { mux, beforeAllTransactions: noteCaret, _observeFunction: show } = binding;
+  let isWriting = false;
+  binding.mux = (run, otherwise) =>
+    mux(() => {
+      isWriting = true;
+      try {
+        run();
+      } finally {
+        isWriting = false;
+      }
+    }, otherwise);
+  binding.beforeAllTransactions = () => {
+    // What was typed is in the editor by then and not on the page: a caret read from the two is in neither.
+    if (isWriting || binding.beforeTransactionSelection) return;
+    const isNoted = safely("the caret's place is not known", () => {
+      noteCaret();
+      if (binding.prosemirrorView) keepCaret(binding, binding.prosemirrorView.state);
+      return true;
+    });
+    if (!isNoted) binding.beforeTransactionSelection = null;
+  };
+  binding._observeFunction = (events, transaction) => {
+    const isShown = safely("a change from elsewhere, shown again from the page", () => {
+      show(events, transaction);
+      return true;
+    });
+    if (isShown) return;
+    binding.beforeTransactionSelection = null;
+    safely("the page was not shown", () => binding._forceRerender());
+    const isInStep = safely("the page cannot be read", () => {
+      const { prosemirrorView } = binding;
+      return (
+        !prosemirrorView || prosemirrorView.state.doc.content.eq(binding.createDocumentContent())
+      );
+    });
+    // What is shown is behind the page then, and writing it would take the others' changes back.
+    if (!isInStep) binding._invalidContentError ??= new Error("the page could not be shown");
+  };
+  const write = binding._prosemirrorChanged.bind(binding);
+  binding._prosemirrorChanged = (doc, changes) => {
+    const isWritten = (again: readonly Transaction[] | undefined) =>
+      safely("what was typed is written again", () => {
+        write(doc, again);
+        return true;
+      });
+    // y-tiptap notes that a block is written before it is. Without its notes it compares the whole page.
+    if (isWritten(changes)) return;
+    binding.mapping.clear();
+    if (!isWritten(undefined)) binding.mapping.clear();
+  };
+}
+
+const guarded = new WeakSet<Binding>();
+
 const bindingIn = (state: Parameters<typeof ySyncPluginKey.getState>[0]) =>
   ySyncPluginKey.getState(state)?.binding as unknown as Binding | undefined;
 
@@ -325,9 +456,12 @@ export const keepingContent = () =>
     },
     view(view) {
       const binding = bindingIn(view.state);
-      if (binding) {
+      // The view is made again when the editor's plugins change, and the binding is not.
+      if (binding && !guarded.has(binding)) {
+        guarded.add(binding);
         keepContent(binding, view.state.schema);
         keepTextsApart(binding);
+        surviveErrors(binding);
       }
       const stop = binding && takeWaiting(binding.doc);
       return { destroy: () => stop?.() };
@@ -335,19 +469,27 @@ export const keepingContent = () =>
   });
 
 // After it. Says when the page stops fitting and when it fits again.
-export const tellingFit = (onFit: ((fit: Fit) => void) | undefined) =>
-  new Plugin({
+export function tellingFit(onFit: ((fit: Fit) => void) | undefined) {
+  const plugin: Plugin<Ends | null> = new Plugin<Ends | null>({
+    state: {
+      init: () => null,
+      apply: (tr, _ends, before) =>
+        (tr.docChanged && safely("the caret undo brings back", () => bareEnds(before))) || null,
+    },
     // Someone else may have made one character of the two at the caret.
     appendTransaction(transactions, _old, state) {
       if (!transactions.some((tr) => tr.getMeta(ySyncPluginKey)?.isChangeOrigin)) return null;
       const { selection } = state;
       if (!(selection instanceof TextSelection)) return null;
-      const [anchor, head] = [selection.$anchor, selection.$head].map(betweenCharacters) as [
-        number,
-        number,
-      ];
-      if (anchor === selection.anchor && head === selection.head) return null;
-      return state.tr.setSelection(TextSelection.create(state.doc, anchor, head));
+      const between = () => {
+        const [anchor, head] = [selection.$anchor, selection.$head].map(betweenCharacters) as [
+          number,
+          number,
+        ];
+        if (anchor === selection.anchor && head === selection.head) return null;
+        return state.tr.setSelection(TextSelection.create(state.doc, anchor, head));
+      };
+      return safely("the caret may be inside a character", between);
     },
     view(view) {
       const binding = bindingIn(view.state);
@@ -362,54 +504,28 @@ export const tellingFit = (onFit: ((fit: Fit) => void) | undefined) =>
         const now = error ? JSON.stringify(fit) : "";
         if (now === told) return;
         told = now;
-        onFit?.(fit);
+        safely("nobody was told whether the page fits", () => onFit?.(fit));
       };
       // The missing update may have been about something else, and nothing here changed.
       const settle = () => {
         const waiting = updatesMissing(binding.doc);
         if (waiting === waited) return;
         waited = waiting;
-        if (binding.invalidContentError && binding.prosemirrorView) binding._forceRerender();
+        if (binding.invalidContentError && binding.prosemirrorView)
+          safely("the page was not shown", () => binding._forceRerender());
         tell();
       };
-      // A caret in an empty line stays before what someone else writes in it, as one in a text does: y-tiptap
-      // takes the line's end for it.
-      // And one whose line is still there stays in it: y-tiptap also looks for a line that says what the caret's
-      // did, and takes one further down for a line someone typed in.
-      const kept = new WeakSet<object>();
-      const keepCaret = () => {
-        const selection = binding.beforeTransactionSelection;
-        if (!selection || kept.has(selection)) return;
-        kept.add(selection);
-        for (const [end, was] of [
-          ["anchor", "absAnchor"],
-          ["head", "absHead"],
-        ] as const) {
-          let place = selection[end];
-          if (!place) continue;
-          const bare = bareAround(binding.type, view.state, selection[was]);
-          if (bare)
-            place = selection[end] = new Y.RelativePosition(bare.element._item!.id, null, null, -1);
-          if (place.type && !place.item && !place.tname) place.assoc = -1;
-          noteFirstLetter(binding.doc, place);
-          const at = selection[was];
-          const found = at === null || at === undefined ? null : besideOf(binding.doc, place);
-          // A line shown in an empty container is not on the page: its place is beside something else.
-          if (found && binding.mapping.get(found.line) === view.state.doc.resolve(at!).parent)
-            Object.defineProperty(selection, was, {
-              get: () => (besideOf(binding.doc, place) ? null : at),
-            });
-        }
-      };
-      binding.doc.on("beforeAllTransactions", keepCaret);
       binding.doc.on("afterAllTransactions", settle);
+      const stop = correctUndoCaret(view, binding, () => plugin.getState(view.state) ?? null);
       tell();
       return {
         update: tell,
         destroy() {
-          binding.doc.off("beforeAllTransactions", keepCaret);
+          stop();
           binding.doc.off("afterAllTransactions", settle);
         },
       };
     },
   });
+  return plugin;
+}

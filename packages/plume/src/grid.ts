@@ -720,13 +720,11 @@ function insertCells(
     tr.replace(from, to, new Slice(cells.rows[row - top]!, 0, 0));
   }
   const after = tr.doc.nodeAt(tablePos)!;
-  tr.setSelection(
-    new CellSelection(
-      tr.doc.resolve(start + positionAt(after, top, left)),
-      tr.doc.resolve(start + positionAt(after, bottom - 1, right - 1)),
-    ),
-  );
-  return tr;
+  const $first = tr.doc.resolve(start + positionAt(after, top, left));
+  const $last = tr.doc.resolve(start + positionAt(after, bottom - 1, right - 1));
+  // Beside a cell over several rows or columns the pasted ones may have ended up elsewhere.
+  const areCells = pointsAtCell($first) && pointsAtCell($last);
+  return tr.setSelection(areCells ? new CellSelection($first, $last) : Selection.near($first));
 }
 
 function rowsWithoutCells({ content }: Slice): boolean {

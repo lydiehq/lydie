@@ -681,7 +681,25 @@ was opened to be read. New codes may come: treat one you do not know as `does-no
 
 For engines that follow this one: what changed, newest first, with the recordings (in `conformance/` here and in
 `packages/plume-lydie`) that show it. New ones are marked `+`. The Rust engine has everything up to the
-entry "copies that stay the same" (09a832a8); whoever ports a later one says so here.
+entry "later: a caret at the start of a line, a place that is none, Enter on selected blocks in a list" (05806b55); whoever ports a later one says so here.
+
+**2026-12-29, last: Return over the end of a list, a paste beside a cell that spans, errors in the middle of a change**
+
+Recordings: + "Return over the last items of a list with no line after them leaves a line there", + "Return over all the items of a list with no line after them leaves a line there". To
+port:
+
+- **Return over a selection that takes the last line with it puts a line in the nearest place that can hold one** (`splitBlockOrLine` in
+  `packages/plume/src/commands/basics.ts`): from where the selection was, outward, before what follows there, else after the container. It was only asked of the innermost container, and
+  a list's last items with a divider or an image after the list threw. With no place at all Return does nothing. `packages/plume-lydie/src/any-selection.test.ts` has every
+  key over every selection of six pages.
+- **Pasted cells are selected afterwards only where both corners are cells** (`insertCells` in `packages/plume/src/grid.ts`): beside a cell over several rows or columns a row may
+  be short, and the selection threw. The caret goes near the first instead.
+- **A table put in has the caret in its first cell, also in the place of selected cells** (`insertTable` in `packages/plume/src/commands/insert.ts`): the caret was counted from
+  where the selection began, and with cells emptied before it that place was elsewhere, or past the end of the page, where it threw.
+- **An error while a change goes to or from Yjs stays there** (`safely`, in `packages/plume-yjs/src/binding.ts`). One while the caret is noted costs the caret. One while a change is
+  shown has the page read again from its start; if that fails too the page is locked, since writing what is shown would take the others' changes back. One while the
+  page is written has all of it compared and written once more. It is logged with "plume: " before it, and a test that sees that has found a fault.
+  `packages/plume-yjs/src/errors.test.ts` plants one at every place there is.
 
 **2026-12-29, later: a caret at the start of a line, a place that is none, Enter on selected blocks in a list**
 

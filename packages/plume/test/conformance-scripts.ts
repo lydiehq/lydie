@@ -1018,6 +1018,16 @@ BASE.push(
     ],
   },
   {
+    name: "Return over the last items of a list with no line after them leaves a line there",
+    doc: "- one\n- two\n  - three\n\n---\n",
+    steps: [{ select: [1, 0], to: [2, 5] }, { key: "Enter" }, { type: "x" }],
+  },
+  {
+    name: "Return over all the items of a list with no line after them leaves a line there",
+    doc: "- [ ] one\n- [ ] two\n\n---\n",
+    steps: [{ select: [0, 0], to: [1, 3] }, { key: "Enter" }, { type: "x" }],
+  },
+  {
     name: "an input method over selected blocks",
     doc: "one\n\ntwo\n\nthree\n",
     steps: [

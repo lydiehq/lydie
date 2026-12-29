@@ -17,25 +17,25 @@ export function keepingMarks(command: Command, link: string | undefined): Comman
   };
 }
 
-// prosemirror-commands' splitBlock, but for a selection whose deletion leaves no line to split: all of
-// a container, say, with a divider after it. A line then takes its place.
+// prosemirror-commands' splitBlock, but for a selection whose deletion leaves no line to split: the last items of
+// a list, say, with a divider after it. A line then takes its place, or the nearest after it that can hold one.
 export const splitBlockOrLine: Command = (state, dispatch, view) => {
   const { selection, schema } = state;
-  if (!selection.empty && !(selection instanceof NodeSelection)) {
-    const tr = state.tr.deleteSelection();
-    const line = schema.topNodeType.contentMatch.defaultType;
-    const $at = tr.doc.resolve(tr.mapping.map(selection.from));
-    if (
-      line?.isTextblock &&
-      !tr.selection.$from.parent.inlineContent &&
-      $at.parent.canReplaceWith($at.index(), $at.index(), line)
-    ) {
-      tr.insert($at.pos, line.create());
-      dispatch?.(tr.setSelection(TextSelection.create(tr.doc, $at.pos + 1)).scrollIntoView());
-      return true;
-    }
+  if (selection.empty || selection instanceof NodeSelection)
+    return splitBlock(state, dispatch, view);
+  const tr = state.tr.deleteSelection();
+  if (tr.selection.$from.parent.inlineContent) return splitBlock(state, dispatch, view);
+  const line = schema.topNodeType.contentMatch.defaultType;
+  const $at = tr.doc.resolve(tr.mapping.map(selection.from));
+  for (let depth = $at.depth; line?.isTextblock && depth >= 0; depth--) {
+    const index = depth === $at.depth ? $at.index() : $at.indexAfter(depth);
+    if (!$at.node(depth).canReplaceWith(index, index, line)) continue;
+    const pos = depth === $at.depth ? $at.pos : $at.after(depth + 1);
+    tr.insert(pos, line.create());
+    dispatch?.(tr.setSelection(TextSelection.create(tr.doc, pos + 1)).scrollIntoView());
+    return true;
   }
-  return splitBlock(state, dispatch, view);
+  return false;
 };
 
 // TipTap's deleteCurrentNode, in its Delete: an empty block goes as a whole.

@@ -187,8 +187,13 @@ export function insertTable(names: Names, args: unknown): Command {
     const lines = Array.from({ length: rows }, (_, index) =>
       line(header && index === 0 && head ? head : cell),
     );
-    const offset = state.selection.from + 1;
-    const tr = state.tr.replaceSelectionWith(table.createChecked(null, lines));
+    const made = table.createChecked(null, lines);
+    const tr = state.tr.replaceSelectionWith(made);
+    // In the place of selected cells the others are emptied too, and those before it move it.
+    let offset = Math.min(state.selection.from, tr.doc.content.size);
+    tr.doc.descendants((node, pos) => {
+      if (node === made) offset = pos + 1;
+    });
     dispatch(tr.setSelection(TextSelection.near(tr.doc.resolve(offset))));
     return true;
   };

@@ -2,6 +2,7 @@ import {
   childStart,
   emptyLineOf,
   INPUT_RULE,
+  safely,
   selectingCharacters,
   Session,
   textChange,
@@ -156,7 +157,9 @@ export class YBinding {
     this.user = options.user;
     this.exhaustive = options.exhaustive === true;
     this.focused = options.focused !== false;
-    this.onFit = options.onFit;
+    const { onFit } = options;
+    this.onFit =
+      onFit && ((fit) => void safely("nobody was told whether the page fits", () => onFit(fit)));
     this.reportInvalidContent = options.onFit ? () => this.unfit() : undefined;
     this.fillEmpty = options.onFit
       ? (type, element) => {
@@ -321,15 +324,17 @@ export class YBinding {
   };
 
   private notifyCarets = () => {
-    for (const listener of this.caretListeners) listener();
+    for (const listener of this.caretListeners) safely("the others' carets", listener);
   };
 
   private toAbsolute(json: unknown) {
     const state = this.pending ?? this.session!.state;
-    const position = Y.createRelativePositionFromJSON(json);
-    // y-tiptap counts below zero for a caret in a line that is not on the page, and Yjs throws for it.
-    if (position.item && position.item.clock < 0) return null;
-    return toAbsolute(this, state.doc, position);
+    // Web editors have told of places that are none, and asking for one throws.
+    try {
+      return toAbsolute(this, state.doc, Y.createRelativePositionFromJSON(json));
+    } catch {
+      return null;
+    }
   }
 
   // The top-level Yjs element the top-level node at `index` was made from or written to.
@@ -454,14 +459,15 @@ export class YBinding {
   private beforeAllTransactions = () => {
     const state = this.pending ?? this.session?.state;
     if (this.beforeSelection === null && !this.muted && state) {
-      this.beforeSelection = this.relativeSelection(state);
+      this.beforeSelection =
+        safely("the caret's place is not known", () => this.relativeSelection(state)) ?? null;
     }
   };
 
   // Also when nothing here changed: the update that was missing may have come.
   private afterAllTransactions = () => {
     this.beforeSelection = null;
-    this.settle();
+    safely("whether the page fits is not known", () => this.settle());
   };
 
   private applied(tr: Transaction, oldState: EditorState, newState: EditorState) {
@@ -497,15 +503,27 @@ export class YBinding {
       const only = this.exhaustive ? null : this.onlyChanged(tr.before, state.doc);
       this.doc.transact((ytr) => {
         ytr.meta.set("addToHistory", addToHistory);
-        if (preservePrependedTextblock(this.type, state.doc, [tr], this)) return;
-        if (only) {
-          // What updateYFragment ends in when one child changed in place, without its passes
-          // over every child.
-          this.mapping.set(this.type, state.doc);
-          updateYFragment(this.doc, only.type, only.node, this);
-        } else {
+        const isWritten = safely("what was typed is written again", () => {
+          if (preservePrependedTextblock(this.type, state.doc, [tr], this)) return true;
+          if (only) {
+            // What updateYFragment ends in when one child changed in place, without its passes
+            // over every child.
+            this.mapping.set(this.type, state.doc);
+            updateYFragment(this.doc, only.type, only.node, this);
+          } else {
+            updateYFragment(this.doc, this.type, state.doc, this);
+          }
+          return true;
+        });
+        if (isWritten) return;
+        // It notes that a block is written before it is. Without its notes it compares the whole page.
+        this.mapping.clear();
+        projectedMappings.delete(this.mapping);
+        const isWrittenNow = safely("what was typed is not written", () => {
           updateYFragment(this.doc, this.type, state.doc, this);
-        }
+          return true;
+        });
+        if (!isWrittenNow) this.mapping.clear();
       }, this);
     } finally {
       this.muted = false;
@@ -630,10 +648,31 @@ export class YBinding {
     return relativeSelection(this, state);
   }
 
-  // y-prosemirror's `_typeChanged`.
+  // An error costs the caret its place: the page is read once more, from its start.
   private typeChanged = (events: Y.YEvent<Y.XmlFragment>[], transaction: Y.Transaction) => {
     const session = this.session;
     if (this.muted || !session || events.length === 0) return;
+    const isShown = safely("a change from elsewhere, shown again from the page", () => {
+      this.showChange(session, events, transaction);
+      return true;
+    });
+    if (!isShown) safely("the page was not shown", () => this.rerender(session));
+    // What is shown is behind the page then, and writing it would take the others' changes back.
+    const isInStep = isShown || safely("the page cannot be read", () => this.isInStep(session));
+    if (!isInStep) this.unfit();
+    this.notifyCarets();
+  };
+
+  private isInStep({ state }: Session) {
+    return state.doc.content.eq(this.content(state.schema));
+  }
+
+  // y-prosemirror's `_typeChanged`.
+  private showChange(
+    session: Session,
+    events: Y.YEvent<Y.XmlFragment>[],
+    transaction: Y.Transaction,
+  ) {
     const undoing = transaction.origin instanceof Y.UndoManager;
     const undoSelection: RelativeSelection | undefined = undoing
       ? (transaction.origin as Y.UndoManager).currStackItem?.meta.get(this)
@@ -678,8 +717,7 @@ export class YBinding {
     } finally {
       this.muted = false;
     }
-    this.notifyCarets();
-  };
+  }
 
   // y-prosemirror's cursor plugin: the selection as relative positions in the field "cursor",
   // and the latest selection per root field in "lastSelection".

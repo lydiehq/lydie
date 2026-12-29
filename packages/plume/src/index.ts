@@ -43,6 +43,7 @@ export {
 } from "./input-rules";
 export type { AppliedRule, InputRule } from "./input-rules";
 export { pasteText } from "./paste";
+export { safely } from "./safely";
 export { formatState } from "./format";
 export { normalizeKey } from "./keys";
 export { own } from "./define";

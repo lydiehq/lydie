@@ -259,3 +259,36 @@ test("selected blocks and cells are read back from their JSON", () => {
     ]);
   }
 });
+
+test("over any cells of a table with a cell over several rows and columns, no edit throws", () => {
+  const THREE = "| a | b | c |\n| --- | --- | --- |\n| d | e | f |\n| g | h | i |\n\nafter\n";
+  const names = "abcdefghi".split("");
+  const wrong: string[] = [];
+  for (const spanning of names)
+    for (const anchor of names)
+      for (const head of names)
+        for (const act of [
+          { type: "paste", text: "x\ny" },
+          { type: "paste", html: "<table><tr><td>1<td>2<tr><td>3<td>4</table>" },
+          { type: "split" },
+          { type: "delete", direction: "backward", unit: "character" },
+        ] as const) {
+          const { session, view, at, index } = table(THREE);
+          let cell = -1;
+          session.state.doc.descendants((node, pos) => {
+            if (node.type.name.startsWith("table") && node.textContent === spanning) cell = pos;
+          });
+          const { attrs } = session.state.doc.nodeAt(cell)!;
+          const { tr } = session.state;
+          session.transact(tr.setNodeMarkup(cell, null, { ...attrs, colspan: 2, rowspan: 2 }));
+          try {
+            view.send({ type: "select", anchor: at(index(anchor), 0), head: at(index(head), 0) });
+            view.send(act);
+            view.type("!");
+            session.state.doc.check();
+          } catch (error) {
+            wrong.push(`${spanning} spans, ${anchor} to ${head}, ${JSON.stringify(act)}: ${error}`);
+          }
+        }
+  expect(wrong.slice(0, 5)).toEqual([]);
+});

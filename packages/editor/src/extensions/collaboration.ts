@@ -1,12 +1,15 @@
 // TipTap's Yjs binding and remote carets, in a chunk of their own: only collaborative documents
 // (hosted mode) need them, so local windows never load Yjs. `loadCollaboration()` first; the
 // React editor waits for it before it builds an editor over a Y.Doc.
+import { safely } from "@lydie/plume";
 import { Collaboration as TiptapCollaboration } from "@tiptap/extension-collaboration";
 import type { CollaborationOptions } from "@tiptap/extension-collaboration";
 import { CollaborationCaret as TiptapCaret } from "@tiptap/extension-collaboration-caret";
 import { Plugin } from "@tiptap/pm/state";
 import type { EditorState, Selection } from "@tiptap/pm/state";
 import { yCursorPlugin, yCursorPluginKey, ySyncPluginKey } from "@tiptap/y-tiptap";
+import type { Awareness } from "y-protocols/awareness";
+import * as Y from "yjs";
 
 import { bareAround, keepingContent, tellingFit } from "./shared-content";
 import type { Fit } from "./shared-content";
@@ -28,23 +31,40 @@ const ofKnownColor = (user: Record<string, unknown>) => ({
   color: /^#[0-9a-f]{6}$/i.test(String(user.color)) ? user.color : "transparent",
 });
 
-type Cursor = { anchor?: { item?: { clock: number } }; head?: { item?: { clock: number } } } | null;
-// An editor without the rule above tells of places that are none, and looking one up throws.
-const isPlace = (cursor: Cursor | undefined) =>
-  ![cursor?.anchor, cursor?.head].some((end) => (end?.item?.clock ?? 0) < 0);
+type Cursor = { anchor?: unknown; head?: unknown } | null | undefined;
+// Whether the page can be asked for the ends of someone's selection. An editor without the rule above tells of
+// places that are none, and asking for one throws, in the middle of whatever change is being shown.
+const isPlace = (cursor: Cursor, doc: Y.Doc) => {
+  try {
+    for (const end of [cursor?.anchor, cursor?.head])
+      if (end)
+        Y.createAbsolutePositionFromRelativePosition(Y.createRelativePositionFromJSON(end), doc);
+    return true;
+  } catch {
+    return false;
+  }
+};
 
 export const CollaborationCaret = TiptapCaret.extend({
   addProseMirrorPlugins() {
     const { options } = this;
     const own = this.parent?.() ?? [];
+    const { awareness } = options.provider as { awareness: Awareness };
     return own.map((plugin) =>
       plugin.spec.key === yCursorPluginKey
-        ? yCursorPlugin(options.provider.awareness, {
+        ? yCursorPlugin(awareness, {
             awarenessStateFilter: (mine, theirs, state) =>
-              mine !== theirs && isPlace(state.cursor as Cursor | undefined),
-            cursorBuilder: (user) => options.render(ofKnownColor(user)),
-            selectionBuilder: (user) => options.selectionRender(ofKnownColor(user)),
-            getSelection: selectionOnPage,
+              mine !== theirs && isPlace(state.cursor as Cursor, awareness.doc),
+            cursorBuilder: (user) =>
+              safely("a caret is not drawn", () => options.render(ofKnownColor(user))) ??
+              document.createElement("span"),
+            selectionBuilder: (user) =>
+              safely("a selection is not drawn", () =>
+                options.selectionRender(ofKnownColor(user)),
+              ) ?? {},
+            getSelection: (state) =>
+              safely("the caret's place on the page", () => selectionOnPage(state)) ??
+              state.selection,
           })
         : plugin,
     );

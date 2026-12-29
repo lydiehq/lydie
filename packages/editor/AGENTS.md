@@ -343,6 +343,11 @@ query)` (replaces the default `/` filter). Renderers get `SuggestionMenuProps`
 - **A caret in the line shown in an emptied container is not on the page** (`bareAround`): y-tiptap counts below zero for it, and Yjs throws when that is looked up, here
   and for everyone who is told of the caret. It is given the container's own place, and shown to others before it. A caret in an empty line stays before what
   someone else writes in it, as one in a text does.
+  The caret undo brings back is noted by y-tiptap as the change is made, and corrected the same way (`correctUndoCaret`).
+- **Nothing of ours throws in the middle of a Yjs change** (`safely` in Plume; `surviveErrors`). Yjs calls `beforeAllTransactions` outside its own `try`: an error there leaves
+  the change open, and nothing typed is sent from then on, with nothing on screen to say so. An error costs the caret its place, or has the page read or written once more; a
+  page that still cannot be shown is locked. A new hook, observer or callback goes in `safely`. What it catches is logged as "plume: ...", which is a fault: the random
+  checks fail on it, and `shared-lines.test.ts` plants an error at every place there is.
 - No node may be in the page twice as one object: y-tiptap takes one for the other, and what someone else types there at the same time is lost.
   A command that repeats content inserts Plume's `copyOf` it, and so does what is dragged or pasted (`extensions/separate-copies.ts`, for a drag
   with Alt). `separate-copies.test.ts` has every way there is; add one there with a new command that puts in something the page or a constant holds.

@@ -110,3 +110,24 @@ test("a pasted image ends the line it is in, whatever holds the line", () => {
     "listItem>image",
   ]);
 });
+
+test("a table put in the place of selected cells has the caret in its first cell", () => {
+  const cell = (value: string) => ({
+    type: "tableCell",
+    content: [{ type: "paragraph", content: [text(value)] }],
+  });
+  const row = (...cells: string[]) => ({ type: "tableRow", content: cells.map(cell) });
+  const page = [{ type: "table", content: [row("a long text", "b"), row("c", "d")] }];
+  for (let anchor = 0; anchor < 4; anchor++)
+    for (let head = 0; head < 4; head++) {
+      const { session, view } = open(hostedSchema, page, { tables: "grid" });
+      const at = (index: number) => ({ block: view.blocks[index]!.key, offset: 0 });
+      view.send({ type: "select", anchor: at(anchor), head: at(head) });
+      const args = { rows: 2, columns: 2 };
+      view.send({ type: "command", name: "insertTable", args });
+      // Page, table, row, cell, and the same of the new one.
+      const { $head } = session.state.selection;
+      expect([$head.node(4).type.name, $head.index(4), $head.index(5)]).toEqual(["table", 0, 0]);
+      expectInStep(session, view);
+    }
+});
