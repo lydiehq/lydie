@@ -54,7 +54,7 @@ export function textChange(
 // The place, or the end of the character it is in: what someone else put in beside a caret, or took away, may
 // have made one character of what was two.
 export function betweenCharacters({ parent, parentOffset, pos }: ResolvedPos): number {
-  if (!parent.isTextblock) return pos;
+  if (!parent.inlineContent) return pos;
   // Only the text the place is in, or between: an object is no part of a character.
   let start = 0;
   let text = "";

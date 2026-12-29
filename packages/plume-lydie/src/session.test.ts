@@ -4,6 +4,7 @@ import { join } from "node:path";
 
 import { schema } from "@lydie/markdown";
 import type { Preset } from "@lydie/plume";
+import { TextSelection } from "prosemirror-state";
 
 import { expectInStep, find, open } from "../test/open";
 import { lydiePreset } from "./index";
@@ -176,4 +177,18 @@ test("the line a page gets at its end at the first tap is nothing to undo", () =
   expect(view.last?.format.canUndo).toBe(false);
   view.type("x");
   expect(view.last?.format.canUndo).toBe(true);
+});
+
+test("no caret stays inside an emoji in a formula", () => {
+  const thumb = "👍🏽";
+  for (let within = 1; within < thumb.length; within++) {
+    const { session } = open(`a $x${thumb}$ b\n`);
+    let start = 0;
+    session.state.doc.descendants((node, pos) => {
+      if (node.type.name === "mathInline") start = pos + 2;
+    });
+    const { doc, tr } = session.state;
+    session.transact(tr.setSelection(TextSelection.create(doc, start + within)));
+    expect(session.state.selection.head).toBe(start + thumb.length);
+  }
 });

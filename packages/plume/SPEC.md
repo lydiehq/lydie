@@ -683,6 +683,11 @@ For engines that follow this one: what changed, newest first, with the recording
 `packages/plume-lydie`) that show it. New ones are marked `+`. The Rust engine has everything up to the
 entry "a page that cannot be read again is locked" (485613ba); whoever ports a later one says so here.
 
+**2026-12-29, a caret in a formula**
+
+No recording changed. To port: **no caret stays inside a character in a formula either** (`betweenCharacters` in `packages/plume/src/line-change.ts`): it looked only at lines, and a formula is text in a line. The next
+letter cut an emoji in two. Test: "no caret stays inside an emoji in a formula" in `packages/plume-lydie/src/session.test.ts`; the room `caret-in-an-emoji-in-a-formula.json`.
+
 **2026-12-29, Return in a ticked task**
 
 Recordings: + "Return at the start, in the middle and at the end of a ticked task: the tick stays with the first words", + "Return at the start, in the middle and at the end of a task that is
