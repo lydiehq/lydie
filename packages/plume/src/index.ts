@@ -29,7 +29,14 @@ export { betweenCharacters, lineChange, textChange, selectingCharacters } from "
 export type { LineChange } from "./line-change";
 export { BlockSelection, blocksBetween, selectsBlocks } from "./block-selection";
 export type { SelectedBlocks } from "./commands/keys";
-export { caretNear, holdSelection, selectHeld } from "./held-selection";
+export {
+  caretNear,
+  caretWhereLineWas,
+  elementsGone,
+  holdSelection,
+  lineAt,
+  selectHeld,
+} from "./held-selection";
 export type { Held, Tree } from "./held-selection";
 export {
   firesOnReturn,

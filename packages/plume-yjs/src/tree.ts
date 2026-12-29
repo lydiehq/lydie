@@ -4,9 +4,10 @@ import * as Y from "yjs";
 const lastWord = (text: Y.XmlText) =>
   Y.createRelativePositionFromTypeIndex(text, text.length, -1).item;
 
-// A page's elements for `holdSelection`. packages/editor/src/extensions/shared-content.ts has the web editor's.
+// A page's elements for `holdSelection`; `since` is what there was before the change. packages/editor/src/extensions/shared-content.ts has the web editor's.
 export function treeOf(
   page: Pick<Y.XmlFragment, "toArray"> & { doc: Y.Doc | null },
+  since?: ReadonlyMap<number, number>,
 ): Tree<Y.XmlElement> {
   const { store } = page.doc!;
   const isDeleted = ({ client, clock }: Y.ID) => {
@@ -25,6 +26,9 @@ export function treeOf(
             ? texts(child)
             : [],
       );
+  const isAfter = ({ client, clock }: Y.ID) => clock >= (since?.get(client) ?? 0);
+  const elementOf = ({ content }: Y.Item) =>
+    content instanceof Y.ContentType && content.type instanceof Y.XmlElement ? content.type : null;
   return {
     children: (of) => (of ?? page).toArray().filter((child) => child instanceof Y.XmlElement),
     name: (of) => of.nodeName,
@@ -48,5 +52,20 @@ export function treeOf(
       return [start, lastWord(last)].filter((id) => id !== null);
     },
     isGone: (letter) => isDeleted(letter as Y.ID),
+    before(of) {
+      const item = of._item!;
+      let left = item.left;
+      while (left && (left.deleted || isAfter(left.id) || !elementOf(left))) left = left.left;
+      const parent = item.parent as unknown;
+      return {
+        parent: parent === page ? null : (parent as Y.XmlElement),
+        element: left && elementOf(left),
+      };
+    },
+    isNew(of) {
+      const last = texts(of).at(-1);
+      const id = (last && lastWord(last)) ?? of._item?.id;
+      return id ? isAfter(id) : false;
+    },
   };
 }

@@ -4,8 +4,11 @@
 import {
   betweenCharacters,
   caretNear,
+  caretWhereLineWas,
+  elementsGone,
   emptyLineOf,
   holdSelection,
+  lineAt,
   safely,
   selectHeld,
   textChange,
@@ -344,8 +347,11 @@ const placeOf = ({ element }: { element: Y.XmlElement }) =>
 const lastWord = (text: Y.XmlText) =>
   Y.createRelativePositionFromTypeIndex(text, text.length, -1).item;
 
-// A page's elements for `holdSelection`, as in packages/plume-yjs/src/tree.ts.
-function treeOf(page: Pick<Y.XmlFragment, "toArray"> & { doc: Y.Doc | null }): Tree<Y.XmlElement> {
+// A page's elements for `holdSelection`, as in packages/plume-yjs/src/tree.ts; `since` is what there was before the change.
+function treeOf(
+  page: Pick<Y.XmlFragment, "toArray"> & { doc: Y.Doc | null },
+  since?: ReadonlyMap<number, number>,
+): Tree<Y.XmlElement> {
   const { store } = page.doc!;
   const isDeleted = ({ client, clock }: Y.ID) => {
     const item = Y.getItem(store, Y.createID(client, clock));
@@ -363,6 +369,9 @@ function treeOf(page: Pick<Y.XmlFragment, "toArray"> & { doc: Y.Doc | null }): T
             ? texts(child)
             : [],
       );
+  const isAfter = ({ client, clock }: Y.ID) => clock >= (since?.get(client) ?? 0);
+  const elementOf = ({ content }: Y.Item) =>
+    content instanceof Y.ContentType && content.type instanceof Y.XmlElement ? content.type : null;
   return {
     children: (of) => (of ?? page).toArray().filter((child) => child instanceof Y.XmlElement),
     name: (of) => of.nodeName,
@@ -386,6 +395,21 @@ function treeOf(page: Pick<Y.XmlFragment, "toArray"> & { doc: Y.Doc | null }): T
       return [start, lastWord(last)].filter((id) => id !== null);
     },
     isGone: (letter) => isDeleted(letter as Y.ID),
+    before(of) {
+      const item = of._item!;
+      let left = item.left;
+      while (left && (left.deleted || isAfter(left.id) || !elementOf(left))) left = left.left;
+      const parent = item.parent as unknown;
+      return {
+        parent: parent === page ? null : (parent as Y.XmlElement),
+        element: left && elementOf(left),
+      };
+    },
+    isNew(of) {
+      const last = texts(of).at(-1);
+      const id = (last && lastWord(last)) ?? of._item?.id;
+      return id ? isAfter(id) : false;
+    },
   };
 }
 
@@ -441,6 +465,8 @@ function selectedNow(
       (doc, anchor, head) => Selection.fromJSON(doc, { type: "cell", anchor, head }),
       state.selection.from,
     );
+  const inLines = undone ? null : lineEnds(binding, state);
+  if (inLines) return inLines;
   // Where the line a caret was in is gone, ProseMirror may select the object that is next.
   const wasText = undone ? undone.type === "text" : before.selection instanceof TextSelection;
   return wasText && !(state.selection instanceof TextSelection)
@@ -460,38 +486,81 @@ function correctUndoCaret(view: EditorView, binding: Binding, endsIn: () => Note
   return () => undoManager.off("stack-item-added", added);
 }
 
-// Four levels of list.
-const MAX_SOUGHT = 9;
+// A position in a line by the words and objects in it, without what y-tiptap notes of them. Null for a line that says
+// something else.
+function placeInLine(line: Y.XmlElement, node: Node, offset: number): Y.RelativePosition | null {
+  const objects = node.children.filter((child) => !child.isText);
+  const children: unknown[] = line.toArray();
+  const words = children.filter((child) => child instanceof Y.XmlText);
+  const size = words.reduce((sum, { length }) => sum + length, 0);
+  if (size !== node.children.reduce((sum, { text }) => sum + (text?.length ?? 0), 0)) return null;
+  let left = offset;
+  for (const child of children) {
+    if (child instanceof Y.XmlText) {
+      if (left <= child.length) return Y.createRelativePositionFromTypeIndex(child, left, -1);
+      left -= child.length;
+    } else left -= objects.shift()?.nodeSize ?? 1;
+    if (left < 0) return null;
+  }
+  return null;
+}
+
+type End = { place: Y.RelativePosition; line: Y.XmlElement; node: Node; offset: number };
+
+// The lines the ends of a selection in text are in as a change begins, and what Yjs had then.
+const ends = new WeakMap<Binding, { anchor: End | null; head: End | null }>();
+const changing = new WeakMap<Binding, ReadonlyMap<number, number>>();
 
 // A caret in an empty line stays before what someone else writes in it, as one in a text does: y-tiptap takes the
-// line's end for it. And one whose line is still there stays in it: y-tiptap also looks for a line that says what
-// the caret's did, and takes one further down for a line someone typed in.
+// line's end for it. And y-tiptap looks for a line that says what the caret's did, and takes another that says the same:
+// without the old place it does not, and `lineEnds` answers.
 function keepCaret(binding: Binding, state: EditorState) {
   const selection = binding.beforeTransactionSelection;
+  ends.delete(binding);
   if (!selection) return;
+  const noted: { anchor: End | null; head: End | null } = { anchor: null, head: null };
   for (const [end, was] of [
     ["anchor", "absAnchor"],
     ["head", "absHead"],
   ] as const) {
     let place = selection[end];
     if (!place) continue;
-    const bare = bareAround(binding.type, state, selection[was]);
+    const at = selection[was];
+    const bare = bareAround(binding.type, state, at);
     if (bare) place = selection[end] = placeOf(bare);
     if (place.type && !place.item && !place.tname) place.assoc = -1;
-    noteFirstLetter(binding.doc, place);
-    const at = selection[was];
-    // Where the line went is then not looked for: it takes y-tiptap four times as long with each level.
-    if (at !== null && at !== undefined && state.doc.resolve(at).depth > MAX_SOUGHT) {
-      Object.defineProperty(selection, was, { value: null });
-      continue;
+    const $at = state.selection[end === "anchor" ? "$anchor" : "$head"];
+    // Where y-tiptap has lost the line, to an error, it is found by where it stands.
+    const known = besideOf(binding.doc, place)?.line;
+    if (!bare && $at.parent.isTextblock && !(known && binding.mapping.get(known) === $at.parent)) {
+      const own = lineAt(treeOf(binding.type as Y.XmlFragment), state.doc, $at.pos);
+      place = selection[end] = (own && placeInLine(own, $at.parent, $at.parentOffset)) ?? place;
     }
-    const found = at === null || at === undefined ? null : besideOf(binding.doc, place);
-    // A line shown in an empty container is not on the page: its place is beside something else.
-    if (found && binding.mapping.get(found.line) === state.doc.resolve(at!).parent)
-      Object.defineProperty(selection, was, {
-        get: () => (safely("the caret's line", () => besideOf(binding.doc, place)) ? null : at),
-      });
+    noteFirstLetter(binding.doc, place);
+    Object.defineProperty(selection, was, { value: null });
+    if (!(state.selection instanceof TextSelection)) continue;
+    const line = besideOf(binding.doc, place)?.line;
+    if (line) noted[end] = { place, line, node: $at.parent, offset: $at.parentOffset };
   }
+  ends.set(binding, noted);
+}
+
+// The selection in text after a change, or null where y-tiptap has it right: each end is beside what it was.
+function lineEnds(binding: Binding, { doc, selection }: EditorState) {
+  const noted = ends.get(binding);
+  const since = changing.get(binding);
+  if (!noted || !since) return null;
+  const tree = treeOf(binding.type as Y.XmlFragment, since);
+  const now = (end: End | null) =>
+    end && !besideOf(binding.doc, end.place)
+      ? caretWhereLineWas(tree, doc, end.line, end.node, end.offset)
+      : null;
+  const [anchor, head] = [now(noted.anchor), now(noted.head)];
+  if (anchor === null && head === null) return null;
+  return TextSelection.between(
+    doc.resolve(anchor ?? selection.anchor),
+    doc.resolve(head ?? selection.head),
+  );
 }
 
 // The whole page from its start. Where that fails what is shown is behind the page, and writing it would take the
@@ -549,6 +618,8 @@ function surviveErrors(binding: Binding) {
   };
   binding._observeFunction = (events, transaction) => {
     const isShown = safely("a change from elsewhere, shown again from the page", () => {
+      // Several changes may come at once, and the caret's place is from before the first.
+      if (!changing.has(binding)) changing.set(binding, transaction.beforeState);
       show(events, transaction);
       return true;
     });
@@ -558,9 +629,23 @@ function surviveErrors(binding: Binding) {
   };
   const write = binding._prosemirrorChanged.bind(binding);
   binding._prosemirrorChanged = (doc, changes) => {
+    const shown = binding.prosemirrorView && ySyncPluginKey.getState(binding.prosemirrorView.state);
+    // y-tiptap writes nothing then either.
+    const isOther = binding._invalidContentError || shown?.snapshot || shown?.prevSnapshot;
+    const before = isOther ? undefined : changes?.[0]?.before;
     const isWritten = (again: readonly Transaction[] | undefined) =>
       safely("what was typed is written again", () => {
-        write(doc, again);
+        binding.doc.transact(() => {
+          const tree = treeOf(binding.type as Y.XmlFragment);
+          for (const element of (before && elementsGone(tree, before, doc)) ?? []) {
+            const parent = element.parent as Y.XmlFragment;
+            // y-tiptap finds what it is in equal now, and would keep the old notes of what is inside.
+            for (let type: unknown = element; type instanceof Y.XmlElement; type = type.parent)
+              binding.mapping.delete(type);
+            parent.delete(parent.toArray().indexOf(element), 1);
+          }
+          write(doc, again);
+        }, ySyncPluginKey);
         return true;
       });
     // y-tiptap notes that a block is written before it is. Without its notes it compares the whole page.
@@ -651,6 +736,8 @@ export function tellingFit(onFit: ((fit: Fit) => void) | undefined) {
           showAgain(binding);
         waited = waiting;
         holding.delete(binding);
+        ends.delete(binding);
+        changing.delete(binding);
         tell();
       };
       binding.doc.on("afterAllTransactions", settle);

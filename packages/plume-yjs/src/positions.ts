@@ -3,7 +3,15 @@
 // same walks (`y-tiptap`'s own functions, unchanged) inside the innermost node that holds the
 // position, and take where that one starts from the ProseMirror document instead: a page may be one
 // long list.
-import { caretNear, CellSelection, childStart, holdSelection, selectHeld } from "@lydie/plume";
+import {
+  caretNear,
+  caretWhereLineWas,
+  CellSelection,
+  childStart,
+  holdSelection,
+  lineAt,
+  selectHeld,
+} from "@lydie/plume";
 import type { Held } from "@lydie/plume";
 import { Node as PMNode } from "prosemirror-model";
 import type { EditorState, Transaction } from "prosemirror-state";
@@ -13,16 +21,18 @@ import * as Y from "yjs";
 import { treeOf } from "./tree";
 import { absolutePositionToRelativePosition } from "./y-tiptap/lib/utils/positions/absolutePositionToRelativePosition";
 import { createRelativePosition } from "./y-tiptap/lib/utils/positions/createRelativePosition";
-import { findAbsolutePositionAfterStructuralChange } from "./y-tiptap/lib/utils/positions/findAbsolutePositionAfterStructuralChange";
 import { getRelativeSelection } from "./y-tiptap/lib/utils/positions/getRelativeSelection";
-import { isMisresolvedAfterStructuralChange } from "./y-tiptap/lib/utils/positions/isMisresolvedAfterStructuralChange";
 import { relativePositionToAbsolutePosition } from "./y-tiptap/lib/utils/positions/relativePositionToAbsolutePosition";
 import { restoreRelativeSelection } from "./y-tiptap/lib/utils/positions/restoreRelativeSelection";
 import type { ProsemirrorMapping } from "./y-tiptap/types/ProsemirrorMapping";
 import type { RelativeSelection as Ends } from "./y-tiptap/types/RelativeSelection";
 
 // With the blocks or cells that are selected, or the node: y-tiptap knows none of them as such.
-export type RelativeSelection = Ends & { held?: Held<Y.XmlElement> | null };
+export type RelativeSelection = Ends & {
+  held?: Held<Y.XmlElement> | null;
+  // The page `absAnchor` and `absHead` are in.
+  page?: PMNode;
+};
 
 export type Positions = {
   doc: Y.Doc;
@@ -111,6 +121,36 @@ export function toAbsolute(
   return inner === null ? null : start + inner;
 }
 
+// Where the mapping has lost the line, to an error, it is found by where it stands.
+function placeAt(binding: Positions, doc: PMNode, pos: number): Y.RelativePosition {
+  const place = toRelative(binding, doc, pos);
+  const { parent, parentOffset } = doc.resolve(pos);
+  if (!parent.isTextblock || !parent.content.size) return place;
+  const line = lineOf(binding.doc, place);
+  if (line && binding.mapping.get(line) === parent) return place;
+  const own = lineAt(treeOf(binding.type), doc, pos);
+  return (own && placeInLine(own, parent, parentOffset)) ?? place;
+}
+
+// A position in a line by the words and objects in it, without what y-tiptap notes of them. Null for a line that says
+// something else.
+function placeInLine(line: Y.XmlElement, node: PMNode, offset: number): Y.RelativePosition | null {
+  const objects = node.children.filter((child) => !child.isText);
+  const children: unknown[] = line.toArray();
+  const words = children.filter((child) => child instanceof Y.XmlText);
+  const size = words.reduce((sum, { length }) => sum + length, 0);
+  if (size !== node.children.reduce((sum, { text }) => sum + (text?.length ?? 0), 0)) return null;
+  let left = offset;
+  for (const child of children) {
+    if (child instanceof Y.XmlText) {
+      if (left <= child.length) return Y.createRelativePositionFromTypeIndex(child, left, -1);
+      left -= child.length;
+    } else left -= objects.shift()?.nodeSize ?? 1;
+    if (left < 0) return null;
+  }
+  return null;
+}
+
 // y-tiptap's getRelativeSelection.
 export function relativeSelection(binding: Positions, state: EditorState): RelativeSelection {
   const { selection } = state;
@@ -124,7 +164,7 @@ export function relativeSelection(binding: Positions, state: EditorState): Relat
     const held = holdSelection(treeOf(binding.type), state.doc, selection, cells);
     return { ...getRelativeSelection(binding, state), held };
   }
-  const placeOf = (pos: number) => notingFirstLetter(binding, toRelative(binding, state.doc, pos));
+  const placeOf = (pos: number) => notingFirstLetter(binding, placeAt(binding, state.doc, pos));
   const anchor = placeOf(selection.anchor);
   return {
     type,
@@ -133,17 +173,18 @@ export function relativeSelection(binding: Positions, state: EditorState): Relat
     head: selection.empty ? anchor : placeOf(selection.head),
     absAnchor: selection.anchor,
     absHead: selection.head,
+    page: state.doc,
   };
 }
 
-// Whatever shows the page again selects by this (the rule is `selectHeld`'s).
+// `since` is what Yjs had as the change began. Whatever shows the page again selects by this (the rule is `selectHeld`'s).
 export function restoreSelection(
   tr: Transaction,
   rel: RelativeSelection | null,
   binding: Positions,
-  oldDoc?: PMNode,
+  since?: ReadonlyMap<number, number>,
 ) {
-  if (!restoreHeld(tr, rel, binding)) restoreEnds(tr, rel, binding, oldDoc);
+  if (!restoreHeld(tr, rel, binding)) restoreEnds(tr, rel, binding, since);
   keepToText(tr, rel);
 }
 
@@ -174,7 +215,7 @@ function restoreEnds(
   tr: Transaction,
   rel: RelativeSelection | null,
   binding: Positions,
-  oldDoc?: PMNode,
+  since?: ReadonlyMap<number, number>,
 ) {
   // Text the schema has no place for is in the fragment and not in the page: a position in it may
   // be past the page's end.
@@ -184,7 +225,7 @@ function restoreEnds(
     const ends = rel && rel.type !== "all" ? [rel.anchor, rel.head] : [];
     // Then the selection stays where the change itself left it.
     if (ends.some((end) => end !== null && isPast(toAbsolute(binding, tr.doc, end)))) return;
-    restoreRelativeSelection(tr, rel, binding, oldDoc);
+    restoreRelativeSelection(tr, rel, binding);
     return;
   }
   const inPage = (position: Y.RelativePosition) => {
@@ -193,9 +234,13 @@ function restoreEnds(
   };
   const now = (position: Y.RelativePosition, was: number | null | undefined) => {
     const at = inPage(position);
-    return oldDoc && !isThere(binding, tr.doc, position, at)
-      ? recover(tr.doc, oldDoc, was, at)
-      : at;
+    if (!since || !rel.page || typeof was !== "number" || isThere(binding, tr.doc, position, at))
+      return at;
+    const line = lineOf(binding.doc, position);
+    const $was = rel.page.resolve(was);
+    if (!line || !$was.parent.isTextblock) return at;
+    const tree = treeOf(binding.type, since);
+    return caretWhereLineWas(tree, tr.doc, line, $was.parent, $was.parentOffset) ?? at;
   };
   const isCaret = rel.head === rel.anchor && rel.absHead === rel.absAnchor;
   let anchor = now(rel.anchor, rel.absAnchor);
@@ -220,8 +265,7 @@ function notingFirstLetter({ doc }: Positions, position: Y.RelativePosition): Y.
   return position;
 }
 
-// Whether what the position is beside is still in the page, in a line: then it is right as it is. y-tiptap also looks
-// for a line that says what the caret's did, and takes one further down for a line someone typed in.
+// Whether what the position is beside is still in the page, in a line: then it is right as it is.
 function isThere(
   { doc }: Positions,
   page: PMNode,
@@ -235,19 +279,13 @@ function isThere(
   return beside instanceof Y.Item && !beside.deleted;
 }
 
-// y-tiptap's recoverSelectionEndpoint (not exported there), for one that is not.
-function recover(
-  newDoc: PMNode,
-  oldDoc: PMNode,
-  oldAbs: number | null | undefined,
-  resolved: number | null,
-) {
-  if (oldAbs == null || oldAbs < 0 || oldAbs > oldDoc.content.size) return resolved;
-  const misresolved =
-    resolved === null ||
-    (oldAbs > 1 && resolved <= 1) ||
-    isMisresolvedAfterStructuralChange(oldDoc, newDoc, oldAbs, resolved);
-  if (!misresolved) return resolved;
-  const recovered = findAbsolutePositionAfterStructuralChange(oldDoc, newDoc, oldAbs);
-  return recovered !== null ? recovered : resolved;
+// The line a position is in, also when it is gone. Null once Yjs has thrown away what it was beside.
+function lineOf({ store }: Y.Doc, { item, type }: Y.RelativePosition): Y.XmlElement | null {
+  const id = item ?? type;
+  if (!id || Y.getState(store, id.client) <= id.clock) return null;
+  const beside = Y.getItem(store, id);
+  if (!(beside instanceof Y.Item)) return null;
+  let line: unknown = item ? beside.parent : (beside.content as Y.ContentType).type;
+  if (line instanceof Y.XmlText) line = line.parent;
+  return line instanceof Y.XmlElement ? line : null;
 }

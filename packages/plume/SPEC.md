@@ -683,6 +683,26 @@ For engines that follow this one: what changed, newest first, with the recording
 `packages/plume-lydie`) that show it. New ones are marked `+`. The Rust engine has everything up to the
 entry "a page that cannot be read again is locked" (485613ba); whoever ports a later one says so here.
 
+**2026-12-29, what is drawn over the text moves with it**
+
+No recording changed. Nothing to port for an engine that cuts every decoration again. One that does so only near what changed (`Decorations.sync`) has to do it for **what was drawn in the changed blocks before**, too: a change that
+puts all of a list in again takes a caret in it to the list's start, though one line is new. Highlights stayed on lines they had left, and other people's carets were not drawn. Test: "what is drawn after any change" in
+`src/decorations.test.ts`.
+
+**2026-12-29, a caret whose line someone deletes, and which of two equal blocks is deleted**
+
+No recording changed. To port, all in `src/held-selection.ts`:
+
+- **The caret stays where its line was** (`caretWhereLineWas`): after the nearest element before it that is left and was there before the change, in what it was in, or further out. It went to the next line that said the same, or to the
+  end of the page.
+- **It goes with its words only where the change brought them**: one line, and no more, whose last word is new and that says, or ends in, all the caret's line said. So a moved line keeps its caret, one made a heading, and one joined to
+  the line before. Where the line in its place starts with what stood before the caret, the caret keeps its place in it.
+- **What is deleted is what was selected** (`elementsGone`): a change that only takes children away takes those elements, by where they stood. By content the last of the equal ones went, with what someone else was writing in it. Without
+  any error too: for the first of two equal items of a list.
+- **A caret is found by where its line stands** when the mapping has lost it to an error (`lineAt`).
+
+Tests: `packages/plume-yjs/src/selected-blocks.test.ts`, from "a caret whose line someone deletes" on.
+
 **2026-12-29, what someone adds inside a selection is not selected**
 
 No recording changed. To port, for the rule of the entry below (`whatIsLeft` in `src/held-selection.ts`):
@@ -711,7 +731,7 @@ Tests: `packages/plume-yjs/src/selected-blocks.test.ts`, from "selected blocks b
 
 **2026-12-29, the engine on long pages**
 
-No recording changed, and no page, answer or caret but where it says so. An engine that is fast enough already has nothing to port but the first two.
+No recording changed, and no page, answer or caret but where it says so and in one more: where comments overlap, a comment is "on" in the toolbar only when all of the selection has it, where it was before when a part had none. An engine that is fast enough already has nothing to port but the first two.
 
 - **Bold over many lines is one step** (`src/mark-steps.ts`), with a range for each line, which its undo keeps apart: what someone puts between two of them is not made bold by an undo. An
   engine may keep a step for each line; the page and the undo are the same. A formula keeps its marks, as in ProseMirror.

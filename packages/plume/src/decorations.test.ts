@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { Fragment } from "prosemirror-model";
+import { Fragment, Slice } from "prosemirror-model";
 import type { Node as PMNode } from "prosemirror-model";
 
 import { expectInStep, find, open } from "../test/open";
@@ -138,5 +138,84 @@ test("a decoration between two lines moves with the edge it is drawn at, however
       }),
     );
     expect(shown(view)).toEqual(shown(fresh.view));
+  }
+});
+
+// Drawn again only where something may have moved, it must be what drawing all of it from the start gives.
+test("what is drawn after any change, of many steps too, is what is drawn anew", () => {
+  let seed = 11;
+  const any = (below: number) => {
+    seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+    return (seed >> 8) % below;
+  };
+  const pick = (doc: PMNode) => {
+    const holders: { node: PMNode; pos: number }[] = [];
+    doc.descendants((node, pos) => {
+      if (!node.isTextblock && node.childCount) holders.push({ node, pos });
+    });
+    return holders[any(holders.length)]!;
+  };
+  // Its last line in other words, and every other node the object it was.
+  const again = (node: PMNode): PMNode => {
+    if (node.isTextblock) return node.copy(Fragment.from(node.type.schema.text(`new ${any(9)}`)));
+    const { lastChild } = node;
+    return lastChild
+      ? node.copy(node.content.replaceChild(node.childCount - 1, again(lastChild)))
+      : node;
+  };
+  const texts = [
+    "- one\n  - two\n    - three\n    - four\n  - five\n- six\n",
+    "one\n\n- two\n- three\n\n> four\n>\n> five\n\nsix\n",
+    "> - one two\n> - three\n>   - four\n\nfive\n",
+  ];
+  const shown = ({ session }: ReturnType<typeof open>) =>
+    session.blocks.map(({ text, decorations }) => [
+      text,
+      (decorations ?? []).map(({ id, from, to }) => `${id} ${from}-${to}`).sort(),
+    ]);
+  for (let round = 0; round < 1500; round++) {
+    const made = open(texts[round % texts.length]!);
+    const { session, view } = made;
+    for (let change = 0; change < 3; change++) {
+      const { size } = session.state.doc.content;
+      session.setDecorations(
+        "some",
+        Array.from({ length: 5 }, (_, id) => {
+          const from = any(size + 1);
+          const to = any(2) ? from : any(size + 1);
+          return { id: `${id}`, type: "some", from: Math.min(from, to), to: Math.max(from, to) };
+        }),
+      );
+      const { tr } = session.state;
+      for (let step = 1 + any(4); step > 0; step--) {
+        const from = any(tr.doc.content.size + 1);
+        const to = Math.min(tr.doc.content.size, from + any(6));
+        try {
+          if (any(3) === 0) tr.insertText("xy", from);
+          else if (any(2)) tr.delete(from, to);
+          else {
+            // As a shared page shows someone else's change: all that is in a list, with one line of it new.
+            const { node, pos } = pick(tr.doc);
+            const line = any(node.childCount);
+            const same = node.content.content.map((child, index) =>
+              index === line ? again(child) : child,
+            );
+            tr.replace(pos + 1, pos + node.nodeSize - 1, new Slice(Fragment.from(same), 0, 0));
+          }
+        } catch {
+          // No place for it there.
+        }
+      }
+      session.transact(tr);
+      expectInStep(session, view);
+      const now = session.decorations.get("some") ?? [];
+      const drawn = shown(made);
+      session.setDecorations("some", []);
+      session.setDecorations(
+        "some",
+        now.map((spec) => ({ ...spec })),
+      );
+      expect(drawn, `round ${round}, change ${change}`).toEqual(shown(made));
+    }
   }
 });

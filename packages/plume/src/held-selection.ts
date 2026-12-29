@@ -18,6 +18,10 @@ export type Tree<E> = {
   // Its first and last letter; a store that writes a moved line into another's place leaves neither.
   letters(of: E): readonly unknown[];
   isGone(letter: unknown): boolean;
+  // The one before it that is left and was there before the change, and what they are in: also of one that is gone.
+  before(of: E): { parent: E | null; element: E | null };
+  // Whether the change brought it, or its last word.
+  isNew(of: E): boolean;
 };
 
 type Block<E> = {
@@ -220,6 +224,116 @@ function find<E>(
     parent: place.parent,
     index,
   };
+}
+
+// The element of the line a position is in, by where that stands on the page. What is after it may not be shown yet.
+export function lineAt<E>(tree: Tree<E>, doc: PMNode, pos: number): E | null {
+  const $pos = doc.resolve(pos);
+  if (!$pos.parent.isTextblock) return null;
+  const { nodes } = doc.type.schema;
+  let holder: E | null = null;
+  for (let depth = 0; depth < $pos.depth; depth++) {
+    const node = $pos.node(depth);
+    const index = $pos.index(depth);
+    const children: E[] = tree.children(holder).filter((child) => nodes[tree.name(child)]);
+    for (let before = 0; before <= index; before++) {
+      const child = children[before];
+      if (!child || tree.name(child) !== node.child(before).type.name) return null;
+    }
+    holder = children[index]!;
+  }
+  return holder;
+}
+
+// The elements that are to go when a change did nothing but take some of a node's children away, by where they stand on
+// the page as it was before; null for any other change. Of two that say the same y-tiptap may take the other.
+export function elementsGone<E>(tree: Tree<E>, before: PMNode, after: PMNode): readonly E[] | null {
+  const path: number[] = [];
+  let [old, now] = [before, after];
+  while (!old.isTextblock) {
+    let start = 0;
+    let [oldEnd, newEnd] = [old.childCount, now.childCount];
+    while (start < oldEnd && start < newEnd && old.child(start) === now.child(start)) start++;
+    while (oldEnd > start && newEnd > start && old.child(oldEnd - 1) === now.child(newEnd - 1)) {
+      oldEnd--;
+      newEnd--;
+    }
+    if (start === oldEnd) return null;
+    if (start === newEnd)
+      return now.childCount ? elementsAt(tree, before, path, start, oldEnd) : null;
+    if (oldEnd !== start + 1 || newEnd !== start + 1) return null;
+    path.push(start);
+    [old, now] = [old.child(start), now.child(start)];
+  }
+  return null;
+}
+
+function elementsAt<E>(
+  tree: Tree<E>,
+  doc: PMNode,
+  path: readonly number[],
+  from: number,
+  to: number,
+): readonly E[] | null {
+  const shownIn = shownBy(tree);
+  let [holder, node]: [E | null, PMNode] = [null, doc];
+  for (const index of [...path, null]) {
+    const shown = shownIn(holder, node);
+    if (shown?.children.length !== node.childCount) return null;
+    if (index === null) return shown.children.slice(from, to);
+    [holder, node] = [shown.children[index]!, node.child(index)];
+  }
+  return null;
+}
+
+// Where a caret goes whose line is gone, or null for one whose line is still there with its words. Another line that says
+// the same is another line: only one the change brought is the caret's own, moved or made into something else.
+export function caretWhereLineWas<E>(
+  tree: Tree<E>,
+  doc: PMNode,
+  line: E,
+  was: PMNode,
+  offset: number,
+): number | null {
+  const shownIn = shownBy(tree);
+  const { size } = was.content;
+  const moved: number[] = [];
+  const visit = (holder: E | null, node: PMNode, start: number) => {
+    const shown = shownIn(holder, node);
+    node.forEach((child, childOffset, index) => {
+      const element = shown?.at(index);
+      if (!element) return;
+      const inside = start + childOffset + 1;
+      if (!child.isTextblock) return visit(element, child, inside);
+      const past = child.content.size - size;
+      // At the end of another's too: two lines were made one.
+      if (past < 0 || !child.content.cut(past).eq(was.content) || !tree.isNew(element)) return;
+      moved.push(inside + past + offset);
+    });
+  };
+  if (size) visit(null, doc, 0);
+  if (moved.length === 1) return moved[0]!;
+  if (tree.parent(line) !== undefined) return null;
+
+  for (let gone: E | null = line; gone !== null;) {
+    const { parent, element }: { parent: E | null; element: E | null } = tree.before(gone);
+    const holder = parent === null ? null : placeOf(tree, shownIn, doc, parent);
+    const beside = element === null ? null : placeOf(tree, shownIn, doc, element);
+    gone = parent;
+    if ((parent !== null && !holder) || (element !== null && !beside)) continue;
+    const pos = beside
+      ? beside.pos + beside.parent.child(beside.index).nodeSize
+      : holder
+        ? holder.pos + 1
+        : 0;
+    const caret = caretNear(doc, pos);
+    const now = caret.$from.parent;
+    // Made into something else, and typed in.
+    const isSame = now.inlineContent && now.content.size >= offset && caret.from >= pos;
+    const isStill = isSame && now.content.cut(0, offset).eq(was.content.cut(0, offset));
+    return isStill && size ? caret.from + offset : caret.from;
+  }
+  return null;
 }
 
 type CellsAt = (doc: PMNode, anchor: number, head: number) => Selection | null;

@@ -1,6 +1,7 @@
 import {
   changeBetween,
   childStart,
+  elementsGone,
   emptyLineOf,
   INPUT_RULE,
   safely,
@@ -25,6 +26,7 @@ import {
   toAbsolute,
 } from "./positions";
 import type { RelativeSelection } from "./positions";
+import { treeOf } from "./tree";
 import { unsupportedIn } from "./unsupported";
 import { deleteMapping } from "./y-tiptap/lib/utils/binding/deleteMapping";
 import { projectedMappings } from "./y-tiptap/lib/utils/binding/projectedMappings";
@@ -135,6 +137,7 @@ export class YBinding {
   private undoDispatch: ((tr: Transaction) => void) | null = null;
   private beforeSelection: RelativeSelection | null = null;
   private previousSelection: RelativeSelection | null = null;
+  private since: ReadonlyMap<number, number> | null = null;
   // What an undo under way selects.
   private undoneSelection: RelativeSelection | null = null;
   private initial: PMNode | null = null;
@@ -497,6 +500,7 @@ export class YBinding {
     const selection = this.undoneSelection ?? this.beforeSelection;
     this.beforeSelection = null;
     this.undoneSelection = null;
+    this.since = null;
     safely("whether the page fits is not known", () => this.settle(selection));
   };
 
@@ -542,6 +546,7 @@ export class YBinding {
         this.mapping.clear();
         projectedMappings.delete(this.mapping);
         const isWrittenNow = safely("what was typed is not written", () => {
+          this.removeGone(tr.before, state.doc);
           updateYFragment(this.doc, this.type, state.doc, this);
           return true;
         });
@@ -555,6 +560,7 @@ export class YBinding {
   private writeChange(tr: Transaction, state: EditorState, changed: Changed | null) {
     if (preservePrependedTextblock(this.type, state.doc, [tr], this)) return;
     if (!changed) {
+      if (!this.exhaustive) this.removeGone(tr.before, state.doc);
       updateYFragment(this.doc, this.type, state.doc, this);
       if (!this.exhaustive) this.follow(this.type, tr.before, state.doc);
       return;
@@ -574,6 +580,13 @@ export class YBinding {
       if (element.nodeName === now?.type.name)
         this.follow(element, old.child(instead.start + index), now);
     });
+  }
+
+  private removeGone(before: PMNode, after: PMNode) {
+    for (const element of elementsGone(treeOf(this.type), before, after) ?? []) {
+      const parent = element.parent as Y.XmlFragment;
+      deleteYChildren(parent, parent.toArray().indexOf(element), 1, this);
+    }
   }
 
   // A line that has two texts side by side, each letter in the text it is in: updateYFragment makes one of
@@ -654,7 +667,8 @@ export class YBinding {
     elementOf: (index: number) => Y.XmlElement | null,
   ): Instead | null {
     const kept = old.childCount - (oldEnd - start);
-    if (oldEnd === newEnd || oldEnd === old.childCount || kept < 2) return null;
+    const isRemoval = newEnd === start && kept > 0;
+    if (oldEnd === newEnd || (!isRemoval && (oldEnd === old.childCount || kept < 2))) return null;
     // Few enough to look at each.
     if (oldEnd - start > 64) return null;
     const elements: Y.XmlElement[] = [];
@@ -664,7 +678,7 @@ export class YBinding {
       if (node.content.content.includes(old.child(index))) return null;
       elements.push(element);
     }
-    return elementOf(oldEnd) && (start === 0 || elementOf(start - 1))
+    return (oldEnd === old.childCount || elementOf(oldEnd)) && (start === 0 || elementOf(start - 1))
       ? { start, elements, nodes: node.content.content.slice(start, newEnd) }
       : null;
   }
@@ -847,7 +861,9 @@ export class YBinding {
     const selection = undoSelection ?? this.beforeSelection;
     const state = session.state;
     // Historical absolute positions belong to the saved document.
-    const oldDoc = undoSelection ? undefined : state.doc;
+    // Several changes may come at once, and the caret's place is from before the first.
+    this.since ??= transaction.beforeState;
+    const since = undoSelection ? undefined : this.since;
     const found = this.exhaustive ? null : this.changedElements(events, state.doc);
     // One that has no place in the page is left out of it: then all of it is read again.
     const places = found?.every(({ steps }) => steps.length > 0) ? found : null;
@@ -872,7 +888,7 @@ export class YBinding {
         this.content(state.schema),
       );
     }
-    restoreSelection(tr, selection, this, oldDoc);
+    restoreSelection(tr, selection, this, since);
     selectingCharacters(tr);
     tr.setMeta(bindingKey, { remote: true });
     this.muted = true;

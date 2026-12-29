@@ -9,7 +9,6 @@ export type DecorationSpec = { id: string; type: string; from: number; to: numbe
 export type Cut = (from: number, to: number) => { key: string; from: number; to: number }[];
 
 type Entry = {
-  uid: string;
   group: string;
   spec: DecorationSpec;
   from: number;
@@ -27,7 +26,7 @@ const NONE: Entry[] = [];
 // are cut again, so a block without a changed decoration keeps its list (and its object).
 export class Decorations {
   private groups = new Map<string, Entry[]>();
-  private pieces = new Map<string, Map<string, Decoration>>();
+  private pieces = new Map<string, Map<Entry, Decoration>>();
   private lists = new Map<string, readonly Decoration[]>();
   // Added or dropped since the last sync.
   private pending = new Set<Entry>();
@@ -78,8 +77,7 @@ export class Decorations {
       if (isKept) entries.push(held);
       else {
         if (held) this.drop(held);
-        const uid = `${group}\n${spec.id}`;
-        const entry: Entry = { uid, group, spec, from, to, keys: [], dead: false };
+        const entry: Entry = { group, spec, from, to, keys: [], dead: false };
         entries.push(entry);
         fresh.push(entry);
       }
@@ -136,13 +134,18 @@ export class Decorations {
     }
   }
 
-  // Cuts again what was added or dropped, and what lies in `region` (the part of the document
-  // that changed). Returns the keys whose list changed.
-  sync(region: { from: number; to: number } | null, cut: Cut): string[] {
+  // Cuts again what was added or dropped, what lies in `region` (the part of the document that changed), and what was
+  // drawn in the blocks that were there (`was`): a change may have moved that out of them. Returns the keys whose list
+  // changed.
+  sync(
+    region: { from: number; to: number } | null,
+    cut: Cut,
+    was: Iterable<{ key: string }> = [],
+  ): string[] {
     const dirty = new Set<string>();
     const place = (entry: Entry) => {
       for (const key of entry.keys) {
-        this.pieces.get(key)?.delete(entry.uid);
+        this.pieces.get(key)?.delete(entry);
         dirty.add(key);
       }
       entry.keys = [];
@@ -151,7 +154,7 @@ export class Decorations {
       for (const piece of cut(entry.from, entry.to)) {
         let held = this.pieces.get(piece.key);
         if (!held) this.pieces.set(piece.key, (held = new Map()));
-        held.set(entry.uid, {
+        held.set(entry, {
           id: spec.id,
           group,
           type: spec.type,
@@ -165,16 +168,16 @@ export class Decorations {
     };
     const pending = this.pending;
     this.pending = new Set();
-    for (const entry of pending) place(entry);
+    const again = new Set(pending);
+    for (const { key } of was)
+      for (const entry of this.pieces.get(key)?.keys() ?? []) again.add(entry);
     if (region) {
       for (const entries of this.groups.values()) {
-        for (const entry of entries) {
-          if (entry.from <= region.to && entry.to >= region.from && !pending.has(entry)) {
-            place(entry);
-          }
-        }
+        for (const entry of entries)
+          if (entry.from <= region.to && entry.to >= region.from) again.add(entry);
       }
     }
+    for (const entry of again) place(entry);
     const changed: string[] = [];
     for (const key of dirty) {
       const held = this.pieces.get(key);

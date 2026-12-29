@@ -6,6 +6,7 @@ import { BlockSelection } from "@lydie/plume";
 import { Editor } from "@tiptap/core";
 import { NodeSelection, TextSelection } from "@tiptap/pm/state";
 import { CellSelection } from "@tiptap/pm/tables";
+import { ySyncPluginKey } from "@tiptap/y-tiptap";
 import * as Y from "yjs";
 
 import { createLydieExtensions, loadCollaboration } from "./index";
@@ -123,8 +124,36 @@ function shared(...blocks: Y.XmlElement[]) {
   const selectNode = (pos: number) =>
     editor.view.dispatch(editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, pos)));
   const isObjectSelected = () => editor.state.selection instanceof NodeSelection;
+  // By the number of a line on the page.
+  const linesNow = () => {
+    const all: { text: string; start: number }[] = [];
+    editor.state.doc.descendants((node, pos) => {
+      if (node.isTextblock) all.push({ text: node.textContent, start: pos + 1 });
+    });
+    return all;
+  };
+  const putCaret = (index: number, offset: number, headIndex = index, headOffset = offset) => {
+    const all = linesNow();
+    const [anchor, head] = [
+      [index, offset],
+      [headIndex, headOffset],
+    ].map(([own, by]) => all[own!]!.start + Math.min(by!, all[own!]!.text.length));
+    const { doc, tr } = editor.state;
+    editor.view.dispatch(tr.setSelection(TextSelection.create(doc, anchor!, head!)));
+  };
+  const caretNow = () => {
+    const { $anchor, $head, empty } = editor.state.selection;
+    const all = linesNow();
+    const [anchor, head] = [$anchor, $head].map(
+      ($end) =>
+        `${$end.parent.textContent}|${$end.parentOffset}, ${all.findIndex(({ start }) => start === $end.start())}`,
+    );
+    return empty ? head! : `${anchor} to ${head}`;
+  };
+  const { binding } = ySyncPluginKey.getState(editor.state)!;
   return {
     page,
+    binding,
     editor,
     select,
     selectAt,
@@ -133,6 +162,8 @@ function shared(...blocks: Y.XmlElement[]) {
     isObjectSelected,
     caret,
     late,
+    putCaret,
+    caretNow,
     isDividerSelected,
     selectCells,
     key,
@@ -569,4 +600,199 @@ test("an object selected in a line is never the one beside it that says the same
     expect(selectedAt(), String(index)).toBe(6 + index);
     expect([own._item!.deleted, other._item!.deleted]).toEqual([true, false]);
   }
+});
+
+// Where the caret is, as "line text|offset, line n".
+test("a caret whose line someone deletes stays where the line was", () => {
+  const list = (...texts: string[]) =>
+    element("bulletList", ...texts.map((text) => element("listItem", line(text))));
+  const remove = (index: number) => (page: Y.XmlFragment) => page.delete(index, 1);
+  const cases: [string, () => Y.XmlElement[], number, (page: Y.XmlFragment) => void, string][] = [
+    ["another says the same", () => lines("same", "X", "same", "end"), 0, remove(0), "X|0, 0"],
+    [
+      "the one before says the same",
+      () => lines("same", "X", "same", "end"),
+      2,
+      remove(2),
+      "end|0, 2",
+    ],
+    ["none does", () => lines("same", "X", "Y", "end"), 0, remove(0), "X|0, 0"],
+    ["the last", () => lines("X", "same"), 1, remove(1), "X|1, 0"],
+    [
+      "in a list",
+      () => [list("same", "X", "same"), line("same")],
+      1,
+      (page) => at(page, 0).delete(1, 1),
+      "same|0, 1",
+    ],
+    [
+      "with all it was in",
+      () => [line("X"), list("same"), line("Y"), list("same")],
+      1,
+      remove(1),
+      "Y|0, 1",
+    ],
+    [
+      "a new one that says the same comes elsewhere: moved",
+      () => lines("same", "X", "Y"),
+      0,
+      (page) => {
+        page.delete(0, 1);
+        page.insert(2, [line("same")]);
+      },
+      "same|2, 2",
+    ],
+    [
+      "moved, and one said the same all along",
+      () => lines("same", "X", "same", "Y"),
+      0,
+      (page) => {
+        page.delete(0, 1);
+        page.insert(3, [line("same")]);
+      },
+      "same|2, 3",
+    ],
+    [
+      "made a heading",
+      () => lines("X", "same", "same"),
+      1,
+      (page) => {
+        page.delete(1, 1);
+        page.insert(1, [element("heading", "same")]);
+      },
+      "same|2, 1",
+    ],
+    [
+      "made a heading and typed in",
+      () => lines("X", "same", "same"),
+      1,
+      (page) => {
+        page.delete(1, 1);
+        page.insert(1, [element("heading", "same!")]);
+      },
+      "same!|2, 1",
+    ],
+    [
+      "empty, made a list",
+      () => [line("X"), line(), line("Y")],
+      1,
+      (page) => {
+        page.delete(1, 1);
+        page.insert(1, [element("bulletList", element("listItem", line()))]);
+      },
+      "|0, 1",
+    ],
+    [
+      "joined to the line before",
+      () => lines("X", "same", "same"),
+      1,
+      (page) => {
+        page.delete(1, 1);
+        (at(page, 0).get(0) as unknown as Y.XmlText).insert(1, "same");
+      },
+      "Xsame|3, 0",
+    ],
+  ];
+  for (const [name, blocks, index, change, expected] of cases) {
+    const { page, putCaret, caretNow } = shared(...blocks());
+    putCaret(index, 2);
+    page.doc!.transact(() => change(page));
+    expect(caretNow(), name).toBe(expected);
+  }
+});
+
+test("both ends of a selection stay so, each where its line was", () => {
+  const { page, putCaret, caretNow } = shared(...lines("same", "X", "same", "Y", "same"));
+  putCaret(0, 2, 2, 3);
+  page.delete(2, 1);
+  expect(caretNow()).toBe("same|2, 0 to Y|0, 2");
+});
+
+// y-tiptap compares what they say where it has no notes of them, as after an error, and for the last two of a list.
+test.each([false, true])(
+  "of blocks that say the same, the one that is changed is written (notes lost: %p)",
+  (isLost) => {
+    const KINDS: Record<string, (count: number) => Y.XmlElement[]> = {
+      lines: (count) => Array.from({ length: count }, () => line("same")),
+      quotes: (count) => Array.from({ length: count }, () => element("blockquote", line("same"))),
+      items: (count) => [
+        element(
+          "bulletList",
+          ...Array.from({ length: count }, () => element("listItem", line("same"))),
+        ),
+      ],
+    };
+    const wordsOf = (element: Y.XmlFragment): string => {
+      const child = element.get(0) as unknown;
+      return child instanceof Y.XmlText ? child.toString() : wordsOf(child as Y.XmlFragment);
+    };
+    for (const [kind, blocks] of Object.entries(KINDS))
+      for (const count of [2, 3])
+        for (let index = 0; index < count; index++)
+          for (const edit of ["type", "split", "delete"]) {
+            const { page, binding, editor, putCaret, key } = shared(
+              line("top"),
+              ...blocks(count),
+              line("end"),
+            );
+            const all = Array.from({ length: count }, (_, own) =>
+              kind === "items" ? at(page, 1, own) : at(page, 1 + own),
+            );
+            putCaret(1 + index, 2);
+            if (isLost) binding.mapping.clear();
+            const { tr, selection } = editor.state;
+            const depth = selection.$from.depth - (kind === "lines" ? 0 : 1);
+            if (edit === "type") editor.view.dispatch(tr.insertText("!"));
+            else if (edit === "split") key("Enter");
+            else
+              editor.view.dispatch(
+                tr.delete(selection.$from.before(depth), selection.$from.after(depth)),
+              );
+            const what = `${edit} ${index} of ${count} ${kind}`;
+            for (const [own, element] of all.entries()) {
+              expect(element._item!.deleted, what).toBe(own === index && edit === "delete");
+              if (own !== index) expect(wordsOf(element), what).toBe("same");
+              else if (edit === "type") expect(wordsOf(element), what).toBe("sa!me");
+            }
+          }
+  },
+);
+
+test("nothing is deleted from a page that is locked", () => {
+  const { page, editor } = shared(...lines("A", "B", "C"));
+  page.insert(3, [element("kanban")]);
+  const locked = page.toString();
+  const { tr, doc } = editor.state;
+  editor.view.dispatch(
+    tr.delete(doc.child(0).nodeSize, doc.child(0).nodeSize + doc.child(1).nodeSize),
+  );
+  expect(page.toString()).toBe(locked);
+});
+
+test("a line deleted deep in the page does not come back when someone writes beside it", () => {
+  const { page, editor, texts } = shared(
+    element("blockquote", element("bulletList", element("listItem", ...lines("one", "two")))),
+    line("end"),
+  );
+  editor.view.dispatch(editor.state.tr.delete(8, 13));
+  expect(texts()).toEqual(["one", "end"]);
+  // The quote is read again then, and what is in it as it was noted.
+  at(page, 0).insert(1, [line("new")]);
+  expect(texts()).toEqual(["one", "new", "end"]);
+  expect(page.toString()).not.toContain("two");
+});
+
+test("a caret is found again after several changes that come at once", () => {
+  const said = spyOn(console, "error").mockImplementation(() => {});
+  cleanups.push(() => said.mockRestore());
+  const { page, binding, putCaret, caretNow } = shared(...lines("A", "B", "C", "last"));
+  putCaret(3, 4);
+  const second = () => {
+    binding.doc.off("afterTransaction", second);
+    page.delete(1, 1);
+  };
+  binding.doc.on("afterTransaction", second);
+  page.delete(0, 2);
+  expect(caretNow()).toBe("C|1, 0");
+  expect(said.mock.calls.map(([what]) => what)).toEqual([]);
 });

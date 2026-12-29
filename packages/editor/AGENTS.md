@@ -344,7 +344,8 @@ query)` (replaces the default `/` filter). Renderers get `SuggestionMenuProps`
   and for everyone who is told of the caret. It is given the container's own place, and shown to others before it. A caret in an empty line stays before what
   someone else writes in it, as one in a text does.
   The caret undo brings back is noted by y-tiptap as the change is made, and corrected the same way (`correctUndoCaret`).
-  Where a line that is gone went is not looked for in a list more than four levels deep (`MAX_SOUGHT`): y-tiptap takes four times as long with each level, and the tab stood still.
+  A caret whose line is gone stays where the line was (`lineEnds`, Plume's `caretWhereLineWas`). y-tiptap would look for a line that says the same: it is not given the old place (`absAnchor`), without which it does not look.
+- **What is deleted is the element that was selected** (`elementsGone`): where y-tiptap has no notes of a block it goes by what blocks say, and of two that say the same it deleted the last. They are gone before it compares.
 - **Selected blocks, cells and nodes stay so when someone else changes the page** (`hold`, `selectedNow`; the phone's is `packages/plume-yjs/src/tree.ts`): y-tiptap makes text of blocks and cells, and
   selects the next node when a selected one was deleted. In a test, press keys as the browser does: TipTap's `keyboardShortcut` makes each step again, moved by the ones before.
 - **Nothing of ours throws in the middle of a Yjs change** (`safely` in Plume; `surviveErrors`). Yjs calls `beforeAllTransactions` outside its own `try`: an error there leaves

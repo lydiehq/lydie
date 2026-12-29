@@ -136,7 +136,9 @@ export class TextModel {
     const changed = this.reconcile(root, change);
     forgetChanges();
     if (!changed) {
-      if (!this.decorations.idle) this.redecorate(this.decorations.sync(null, this.cut));
+      // The same nodes were put in again: what lay in them has moved all the same.
+      const all = { from: 0, to: doc.content.size };
+      if (!this.decorations.idle) this.redecorate(this.decorations.sync(all, this.cut));
       return;
     }
     const { start, oldEnd, newEnd } = changed;
@@ -177,7 +179,7 @@ export class TextModel {
     const at = this.blocks.indexOf(first);
     const redecorate = this.decorations.idle
       ? null
-      : this.decorations.sync(this.between(at - 1, at + removed), this.cut);
+      : this.decorations.sync(this.between(at - 1, at + removed), this.cut, old);
     const inserted: Block[] = [];
     this.collect(keyed, outer, lead, index, parent, inserted);
     for (const around of path) {
@@ -223,9 +225,6 @@ export class TextModel {
   // on were.
   private replaceBlocks(start: number, newEnd: number, first: Block | undefined, removed: number) {
     const { root, blocks } = this;
-    const redecorate = this.decorations.idle
-      ? null
-      : this.decorations.sync({ from: this.startOf(start), to: this.startOf(newEnd) }, this.cut);
     let at = 0;
     if (first) {
       at = blocks.indexOf(first);
@@ -238,6 +237,10 @@ export class TextModel {
         }
       }
     }
+    const region = { from: this.startOf(start), to: this.startOf(newEnd) };
+    const redecorate = this.decorations.idle
+      ? null
+      : this.decorations.sync(region, this.cut, blocks.slice(at, at + removed));
     const inserted: Block[] = [];
     for (let index = start; index < newEnd; index++) {
       this.collect(root.children[index]!, NO_CONTAINERS, 0, 0, root.node, inserted);
