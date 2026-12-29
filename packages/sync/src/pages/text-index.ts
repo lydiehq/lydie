@@ -2,8 +2,9 @@
 // indexed as its copy is stored, whether it was opened or fetched ahead.
 import { cutText } from "@lydie/contract";
 import type { PageTexts, Store } from "@lydie/store";
+import type * as Y from "yjs";
 
-import { plainText } from "./text.ts";
+import { plainText, wordsOf } from "./text.ts";
 
 type YjsStore = Store["yjs"];
 
@@ -26,6 +27,8 @@ export type TextIndex = {
 export function createTextIndex(options: {
   yjs: YjsStore;
   texts: PageTexts;
+  // The page's document when it is open: it has all that is stored, and need not be made again.
+  inMemory?: (documentId: string) => Y.Doc | null;
   // Someone waits for a page they opened.
   isBusy?: () => boolean;
   settledMs?: number;
@@ -63,6 +66,8 @@ export function createTextIndex(options: {
   }
 
   async function read(id: string) {
+    const open = options.inMemory?.(id);
+    if (open) return texts.put(id, cutText(wordsOf(open), MAX_CHARS));
     const updates = await yjs.load(id);
     if (updates.length === 0) await texts.remove(id);
     else await texts.put(id, cutText(plainText(updates), MAX_CHARS));

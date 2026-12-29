@@ -317,6 +317,8 @@ export class Device {
     if (!discard) {
       await app.parts.collab?.flush();
       if (await hasUnsyncedChanges(app.parts.store, app.parts.store.yjs)) return;
+      // The app was quit meanwhile.
+      if (app.isLeaving) return;
     }
     app.isLeaving = true;
     await this.closePages(app);
@@ -394,9 +396,15 @@ export class Device {
     if (!parts || app.isLeaving) return;
     const { runtime, sync, collab } = parts;
     const run = async (id: string, input: object, step: Step = { undo: null }) => {
-      const answer = await runtime.execute(id as "doc.create", input as never);
-      this.undoable.push(step);
-      return answer as { id: string };
+      // What changes nothing, as a move to where the page is, leaves nothing to undo.
+      let isStep = false;
+      const stop = runtime.history.subscribe(() => (isStep = true));
+      try {
+        return (await runtime.execute(id as "doc.create", input as never)) as { id: string };
+      } finally {
+        stop();
+        if (isStep) this.undoable.push(step);
+      }
     };
     switch (act.do) {
       case "create": {

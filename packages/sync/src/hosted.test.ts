@@ -114,7 +114,7 @@ describe("forgetUnreadableWhenSynced", () => {
       },
     } as unknown as Collab;
     const synced = createObservable(true);
-    const off = forgetUnreadableWhenSynced(collab, synced, async () => true);
+    const off = forgetUnreadableWhenSynced(collab, synced, async (ids) => new Set(ids));
     expect(passes).toBe(1);
     synced.set(false);
     synced.set(true);

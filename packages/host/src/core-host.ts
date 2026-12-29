@@ -40,10 +40,9 @@ const openedPages = (saved: unknown): Opened[] =>
 
 // The teamspaces of pages made here that the server does not have yet: only what will be sent says
 // where they go.
-async function unsentPlaces(store: Store): Promise<Map<string, string>> {
+export async function unsentPlaces(store: Store): Promise<Map<string, string>> {
   const places = new Map<string, string>();
-  for (const { operation, input } of await store.oplog.list()) {
-    if (operation !== "doc.create") continue;
+  for (const { input } of await store.oplog.list({ operation: "doc.create" })) {
     const { id, teamspaceId } = input as { id?: string; teamspaceId?: string | null };
     if (id && teamspaceId) places.set(id, teamspaceId);
   }

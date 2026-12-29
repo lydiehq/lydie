@@ -132,7 +132,8 @@ export type Store = {
 
   oplog: {
     // Oldest first.
-    list(options?: { limit?: number }): Promise<AppliedOperation[]>;
+    // `operation`: only those of this kind.
+    list(options?: { limit?: number; operation?: string }): Promise<AppliedOperation[]>;
     remove(ids: readonly string[]): Promise<void>;
     // Whether the queue is empty, without reading an entry (the sync connector asks between
     // batches).
@@ -150,7 +151,8 @@ export type Store = {
   // peer moves them along.
   uploads: {
     get(id: string): Promise<AttachmentUpload | null>;
-    list(options?: { state?: UploadState }): Promise<AttachmentUpload[]>;
+    // "pending": those still to be sent.
+    list(options?: { state?: UploadState | "pending" }): Promise<AttachmentUpload[]>;
     set(id: string, state: UploadState, error?: string | null): Promise<void>;
     remove(id: string): Promise<void>;
   };
@@ -526,8 +528,9 @@ export async function createStore(
       async list(listOptions) {
         const rows = await db.getAll<Record<string, unknown>>(
           `SELECT id, operation, input, actor, session_id, workspace_id, created_at, version
-           FROM operation_log ORDER BY id LIMIT ?`,
-          [listOptions?.limit ?? -1],
+           FROM operation_log ${listOptions?.operation ? "WHERE operation = ?" : ""}
+           ORDER BY id LIMIT ?`,
+          [...(listOptions?.operation ? [listOptions.operation] : []), listOptions?.limit ?? -1],
         );
         return rows.map(toAppliedOperation);
       },
@@ -555,11 +558,13 @@ export async function createStore(
         const where =
           state === undefined
             ? ""
-            : state === "rejected"
-              ? `WHERE ${IS_REJECTED}`
-              : state === "failed"
-                ? `WHERE state = 'failed' AND NOT ${IS_REJECTED}`
-                : "WHERE state = ?";
+            : state === "pending"
+              ? `WHERE state != 'uploaded' AND NOT ${IS_REJECTED}`
+              : state === "rejected"
+                ? `WHERE ${IS_REJECTED}`
+                : state === "failed"
+                  ? `WHERE state = 'failed' AND NOT ${IS_REJECTED}`
+                  : "WHERE state = ?";
         const rows = await db.getAll<Record<string, unknown>>(
           `SELECT id, state, error, attempts, updated_at FROM attachment_uploads
            ${where} ORDER BY updated_at, id`,

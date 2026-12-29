@@ -13,7 +13,14 @@ import {
   forgetSignedOutUsers,
   hasUnsyncedChanges,
 } from "@lydie/sync";
-import type { KeyValueStorage, Observable, RejectedChange, Session, SyncStatus } from "@lydie/sync";
+import type {
+  Collab,
+  KeyValueStorage,
+  Observable,
+  RejectedChange,
+  Session,
+  SyncStatus,
+} from "@lydie/sync";
 import { createPrefetch, createTextIndex, openHostedBody, plainText } from "@lydie/sync/pages";
 import type { HostedBody, TextIndex } from "@lydie/sync/pages";
 
@@ -104,6 +111,7 @@ export async function openHostedWorkspace(options: {
   const isBusy = () => [...bodies].some((body) => body.status.get().kind === "loading");
   let texts: PageTexts | undefined;
   let index: TextIndex | undefined;
+  let pool: Collab | null = null;
   const parts = await createHostedBackendParts({
     scope: { kind: "hosted", workspaceId },
     baseUrl: session.baseUrl,
@@ -115,7 +123,12 @@ export async function openHostedWorkspace(options: {
     ...(options.files ? { blob: options.files } : {}),
     yjs(_user, store) {
       texts = createPageTexts(store.db);
-      index = createTextIndex({ yjs: store.yjs, texts, isBusy });
+      index = createTextIndex({
+        yjs: store.yjs,
+        texts,
+        inMemory: (id) => pool?.peek(id) ?? null,
+        isBusy,
+      });
       return index.storage;
     },
     ...(options.webSocket ? { WebSocketPolyfill: options.webSocket } : {}),
@@ -130,6 +143,7 @@ export async function openHostedWorkspace(options: {
   });
   const { user, store } = parts;
   const collab = parts.collab!;
+  pool = collab;
   const remoteImage = createImageResolver({ api: session.api, store, workspaceId });
   const photos = options.files
     ? createHostedPhotos({ store, runtime: parts.runtime, workspaceId }, options.files)

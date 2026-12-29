@@ -1,0 +1,172 @@
+{
+  "expect": "a timer outlives the app",
+  "seed": 10002148,
+  "devices": [
+    {
+      "user": "ada",
+      "skew": 0
+    },
+    {
+      "user": "ben",
+      "skew": 0,
+      "phone": true
+    }
+  ],
+  "steps": [
+    {
+      "after": 0,
+      "device": 1,
+      "act": {
+        "do": "create",
+        "under": null,
+        "isPrivate": false
+      }
+    },
+    {
+      "after": 10,
+      "device": 1,
+      "act": {
+        "do": "create",
+        "under": null,
+        "isPrivate": false
+      }
+    },
+    {
+      "after": 0,
+      "device": 0,
+      "act": {
+        "do": "create",
+        "under": null,
+        "isPrivate": false
+      }
+    },
+    {
+      "after": 437,
+      "device": 1,
+      "act": {
+        "do": "server restart",
+        "ms": 20000
+      }
+    },
+    {
+      "after": 0,
+      "device": 1,
+      "act": {
+        "do": "rename",
+        "page": 0
+      }
+    },
+    {
+      "after": 406,
+      "device": 1,
+      "act": {
+        "do": "comment",
+        "page": 0
+      }
+    },
+    {
+      "after": 3109,
+      "device": 0,
+      "act": {
+        "do": "type",
+        "page": 0,
+        "at": 0.674,
+        "onNewLine": false
+      }
+    },
+    {
+      "after": 3565,
+      "device": 1,
+      "act": {
+        "do": "foreground"
+      }
+    },
+    {
+      "after": 0,
+      "device": 1,
+      "act": {
+        "do": "type",
+        "page": 0.843,
+        "at": 0.644,
+        "onNewLine": true
+      }
+    },
+    {
+      "after": 50885,
+      "device": 1,
+      "act": {
+        "do": "type",
+        "page": 0.845,
+        "at": 0.771,
+        "onNewLine": true
+      }
+    },
+    {
+      "after": 0,
+      "device": 1,
+      "act": {
+        "do": "foreground"
+      }
+    },
+    {
+      "after": 0,
+      "device": 1,
+      "act": {
+        "do": "type",
+        "page": 0,
+        "at": 0.258,
+        "onNewLine": false
+      }
+    },
+    {
+      "after": 0,
+      "device": 1,
+      "act": {
+        "do": "undo"
+      }
+    },
+    {
+      "after": 1000,
+      "device": 1,
+      "act": {
+        "do": "close",
+        "page": 0
+      }
+    },
+    {
+      "after": 10,
+      "device": 1,
+      "act": {
+        "do": "type",
+        "page": 0.959,
+        "at": 0.403,
+        "onNewLine": true
+      }
+    },
+    {
+      "after": 1811,
+      "device": 1,
+      "act": {
+        "do": "erase",
+        "which": 0.686
+      }
+    },
+    {
+      "after": 12,
+      "device": 1,
+      "act": {
+        "do": "type",
+        "page": 0.666,
+        "at": 0.688,
+        "onNewLine": true
+      }
+    },
+    {
+      "after": 23,
+      "device": 1,
+      "act": {
+        "do": "quit"
+      }
+    }
+  ]
+}

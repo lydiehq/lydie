@@ -79,6 +79,7 @@ export function openHostedBody(options: {
   // and must not go from under the person writing on it.
   let here = false;
   let closed = false;
+  let closing: Promise<void> | null = null;
   let status: HostedBodyStatus = { kind: "loading" };
   const listeners = new Set<(status: HostedBodyStatus) => void>();
 
@@ -204,16 +205,19 @@ export function openHostedBody(options: {
     },
     text: () => plainText([Y.encodeStateAsUpdate(doc.ydoc)]),
     flush,
-    async close() {
-      if (closed) return;
-      await relay?.close();
-      await collab.flush();
+    close() {
+      // From here on nobody hears that it can be shown: a view attached meanwhile would never be closed.
       closed = true;
-      relay = null;
-      for (const off of offs) off();
-      listeners.clear();
-      void access.close();
-      doc.release();
+      closing ??= (async () => {
+        await relay?.close();
+        await collab.flush();
+        relay = null;
+        for (const off of offs) off();
+        listeners.clear();
+        void access.close();
+        doc.release();
+      })();
+      return closing;
     },
   };
 }

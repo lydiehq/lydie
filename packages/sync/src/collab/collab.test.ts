@@ -50,6 +50,41 @@ const text = (doc: CollabDocument) => doc.ydoc.getText("body").toJSON();
 const status = (doc: CollabDocument) => doc.state.get().status;
 
 describe("collab provider", () => {
+  test("a page opened as the idle connection closes connects", async () => {
+    const s = await server();
+    let onClosing = () => {};
+    const polyfill = class extends WebSocket {
+      override close(code?: number, reason?: string) {
+        super.close(code, reason);
+        onClosing();
+      }
+    };
+    const collab = createCollab({
+      token: async () => ({
+        url: s.url,
+        token: "alice",
+        expiresAt: new Date(Date.now() + 900_000).toISOString(),
+      }),
+      persistence: createMemoryYjsPersistence(),
+      idleDisconnectMs: 0,
+      WebSocketPolyfill: polyfill,
+    });
+    cleanups.push(() => collab.close());
+    const first = collab.open("page");
+    await first.whenSynced();
+    const again = new Promise<CollabDocument>((resolve) => {
+      onClosing = () => {
+        onClosing = () => {};
+        resolve(collab.open("page"));
+      };
+    });
+    first.release();
+    const page = await again;
+    await page.whenSynced(3_000);
+    page.ydoc.getText("body").insert(0, "typed");
+    await waitFor(() => !page.state.get().unsent, { what: "it to be sent" });
+  });
+
   test("a gated document is edited and kept locally, and connects once the gate opens", async () => {
     const s = await server();
     const persistence = createMemoryYjsPersistence();
@@ -84,7 +119,7 @@ describe("collab provider", () => {
     cleanups.push(() => collab.close());
     const open = collab.open("revoked-open");
     await open.loaded;
-    const forgotten = await collab.forgetUnreadable(async (id) => id === "readable");
+    const forgotten = await collab.forgetUnreadable(async () => new Set(["readable"]));
     expect(forgotten).toEqual(["revoked"]);
     expect((await persistence.stored()).sort()).toEqual([
       "readable",
@@ -92,6 +127,168 @@ describe("collab provider", () => {
       "revoked-open",
     ]);
     open.release();
+  });
+
+  test("typing over a good connection marks the copy once, and closing says that all was sent", async () => {
+    const s = await server();
+    const persistence = createMemoryYjsPersistence();
+    const marks: boolean[] = [];
+    const heard: YjsPersistence = {
+      ...persistence,
+      setDirty: (id, dirty) => (marks.push(dirty), persistence.setDirty(id, dirty)),
+    };
+    const doc = client(s, "alice", heard).open("page");
+    await waitFor(() => status(doc) === "synced", { what: "the page to sync" });
+    for (const letter of "word") {
+      doc.ydoc.getText("body").insert(0, letter);
+      await waitFor(() => !doc.state.get().unsent, { what: "the letter to be sent" });
+    }
+    expect(marks).toEqual([true]);
+    doc.release();
+    await waitFor(() => marks.length > 1, { what: "the mark to go" });
+    expect(marks).toEqual([true, false]);
+    expect(await persistence.dirty()).toEqual([]);
+  });
+
+  test("a mark the disk refused to take off goes later, and never that of text typed since", async () => {
+    const s = await server();
+    const persistence = createMemoryYjsPersistence();
+    let refusals = 0;
+    const flaky: YjsPersistence = {
+      ...persistence,
+      setDirty: async (id, dirty) => {
+        if (!dirty && refusals-- > 0) throw new Error("disk is full");
+        await persistence.setDirty(id, dirty);
+      },
+    };
+    let gate = Promise.resolve();
+    const collab = client(s, "alice", flaky, undefined, () => gate);
+    // Keeps the connection.
+    const beside = collab.open("beside");
+    await waitFor(() => status(beside) === "synced", { what: "the page beside to sync" });
+    const write = async (words: string) => {
+      const doc = collab.open("page");
+      await waitFor(() => status(doc) === "synced", { what: "the page to sync" });
+      doc.ydoc.getText("body").insert(0, words);
+      await waitFor(() => !doc.state.get().unsent, { what: "the words to be sent" });
+      return doc;
+    };
+    refusals = 1;
+    (await write("one")).release();
+    await waitFor(async () => (await persistence.dirty()).length === 0, { what: "the mark to go" });
+
+    refusals = 1;
+    (await write("two")).release();
+    gate = new Promise(() => {});
+    const again = collab.open("page");
+    await again.loaded;
+    again.ydoc.getText("body").insert(0, "three");
+    // Longer than the closed page waits before it tries again.
+    await new Promise((r) => setTimeout(r, 300));
+    expect(await persistence.dirty()).toEqual(["page"]);
+    again.release();
+  });
+
+  test("another window that says all was sent does not take the mark off what is typed here", async () => {
+    const s = await server();
+    const disk = createMemoryYjsPersistence();
+    const here = client(s, "alice", disk).open("page");
+    await waitFor(() => status(here) === "synced", { what: "the page to sync" });
+    here.ydoc.getText("body").insert(0, "sent ");
+    await waitFor(() => !here.state.get().unsent, { what: "it to be sent" });
+    // Within the two seconds in which this window leaves its own mark.
+    await disk.setDirty("page", false);
+    await s.stop();
+    await waitFor(() => status(here) !== "synced", { what: "the connection to go" });
+    here.ydoc.getText("body").insert(0, "not sent ");
+    await waitFor(async () => (await disk.dirty()).length === 1, { what: "the mark" });
+  });
+
+  test("what is typed in an open page after its copy was purged is marked unsent again", async () => {
+    const disk = createMemoryYjsPersistence();
+    const doc = client({ url: "ws://127.0.0.1:9" }, "alice", disk).open("page");
+    await doc.loaded;
+    doc.ydoc.getText("body").insert(0, "before ");
+    await waitFor(async () => (await disk.load("page")).length > 0, { what: "it to be stored" });
+    await disk.clear("page");
+    doc.ydoc.getText("body").insert(0, "after ");
+    await waitFor(async () => (await disk.load("page")).length > 0, { what: "it to be stored" });
+    expect(await disk.dirty()).toEqual(["page"]);
+  });
+
+  test("a mark the disk refused to write again still goes once all was sent", async () => {
+    // Slower than what is typed takes to be written down.
+    const s = await startTestCollabServer(0, { messageDelayMs: 700 });
+    cleanups.push(() => s.stop());
+    const disk = createMemoryYjsPersistence();
+    let isFull = false;
+    let refused = 0;
+    const flaky: YjsPersistence = {
+      ...disk,
+      setDirty: async (id, dirty) => {
+        if (isFull && ++refused) throw new Error("disk is full");
+        await disk.setDirty(id, dirty);
+      },
+    };
+    const doc = client(s, "alice", flaky).open("page");
+    await waitFor(() => status(doc) === "synced", { what: "the page to sync" });
+    doc.ydoc.getText("body").insert(0, "one ");
+    await waitFor(() => !doc.state.get().unsent, { what: "it to be sent" });
+    isFull = true;
+    doc.ydoc.getText("body").insert(0, "two ");
+    await waitFor(() => refused > 0 && !doc.state.get().unsent, { what: "it to be sent too" });
+    isFull = false;
+    await waitFor(async () => (await disk.dirty()).length === 0, { what: "the mark to go" });
+  });
+
+  test("a page closed twice does not unmark, late, what is typed in it the third time", async () => {
+    const s = await server();
+    const disk = createMemoryYjsPersistence();
+    let finish = () => {};
+    const slow: YjsPersistence = {
+      ...disk,
+      setDirty: async (id, dirty) => {
+        if (!dirty) await new Promise<void>((resolve) => (finish = resolve));
+        await disk.setDirty(id, dirty);
+      },
+    };
+    let gate = Promise.resolve();
+    const collab = client(s, "alice", slow, undefined, () => gate);
+    const first = collab.open("page");
+    await waitFor(() => status(first) === "synced", { what: "the page to sync" });
+    first.ydoc.getText("body").insert(0, "one ");
+    await waitFor(() => !first.state.get().unsent, { what: "it to be sent" });
+    first.release();
+    gate = new Promise(() => {});
+    collab.open("page").release();
+    const third = collab.open("page");
+    let isLoaded = false;
+    void third.loaded.then(() => (isLoaded = true));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(isLoaded).toBe(false);
+    finish();
+    await third.loaded;
+    third.ydoc.getText("body").insert(0, "three ");
+    await waitFor(async () => (await disk.dirty()).length === 1, { what: "the mark" });
+    third.release();
+  });
+
+  test("a page written in and closed while it is asked about keeps its copy", async () => {
+    const persistence = createMemoryYjsPersistence();
+    await persistence.append("page", Y.encodeStateAsUpdate(new Y.Doc()));
+    const collab = createCollab({ token: () => new Promise(() => {}), persistence });
+    cleanups.push(() => collab.close());
+    const forgotten = await collab.forgetUnreadable(async () => {
+      const doc = collab.open("page");
+      await doc.loaded;
+      doc.ydoc.getText("body").insert(0, "typed meanwhile");
+      doc.release();
+      await waitFor(() => !("page" in collab.status.get().documents), { what: "it to be closed" });
+      return new Set();
+    });
+    expect(forgotten).toEqual([]);
+    expect(await persistence.dirty()).toEqual(["page"]);
+    expect((await persistence.load("page")).length).toBeGreaterThan(0);
   });
 
   test("stores a burst of updates as one merged write, and what is left when it closes", async () => {

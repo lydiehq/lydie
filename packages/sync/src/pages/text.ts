@@ -7,6 +7,13 @@ const SAYS = ["target", "latex", "source", "src", "label"];
 export function plainText(updates: readonly Uint8Array[]): string {
   const doc = new Y.Doc();
   for (const update of updates) Y.applyUpdate(doc, update);
+  const text = wordsOf(doc);
+  doc.destroy();
+  return text;
+}
+
+// The same of a page that is in memory, which takes a small part of the time.
+export function wordsOf(doc: Y.Doc): string {
   const blocks: string[] = [];
   const words = (type: Y.XmlElement | Y.XmlText): string => {
     if (type instanceof Y.XmlText) {
@@ -30,7 +37,6 @@ export function plainText(updates: readonly Uint8Array[]): string {
     }
   };
   visit(doc.getXmlFragment("default"));
-  doc.destroy();
   return blocks
     .map((block) => block.trim())
     .filter(Boolean)

@@ -158,12 +158,20 @@ function eachTimeSynced(synced: Observable<boolean>, pass: () => Promise<unknown
   };
 }
 
+// Which of these documents this user may read.
+export const readableDocuments =
+  (store: Pick<Store, "query">) =>
+  async (docIds: readonly string[]): Promise<ReadonlySet<string>> => {
+    const rows = await store.query(queries.accessOf(docIds));
+    return new Set(rows.filter(({ level }) => level).map(({ documentId }) => documentId));
+  };
+
 // Each time sync catches up, forgets the stored bodies of documents this user can no longer read
 // (`Collab.forgetUnreadable`): a page whose access went while it was closed leaves no copy here.
 export function forgetUnreadableWhenSynced(
   collab: Collab,
   synced: Observable<boolean>,
-  readable: (docId: string) => Promise<boolean>,
+  readable: (docIds: readonly string[]) => Promise<ReadonlySet<string>>,
 ): () => void {
   return eachTimeSynced(synced, () => collab.forgetUnreadable(readable)).stop;
 }
@@ -255,9 +263,7 @@ export async function createHostedBackendParts<R>(
   };
   const offSynced = collab
     ? [
-        forgetUnreadableWhenSynced(collab, synced, async (docId) =>
-          Boolean((await store.query(queries.myAccess(docId)))[0]?.level),
-        ),
+        forgetUnreadableWhenSynced(collab, synced, readableDocuments(store)),
         pushPendingWhenSynced(collab, synced),
       ]
     : [];

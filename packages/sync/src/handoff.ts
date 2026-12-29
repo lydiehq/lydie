@@ -31,6 +31,7 @@ import type { Collab } from "./collab/collab.ts";
 import { createMemoryYjsPersistence } from "./collab/persistence.ts";
 import type { ApiClient } from "./http.ts";
 import type { WindowScope } from "./session.ts";
+import { sideBySide } from "./side-by-side.ts";
 import type { AppliedOperation, BlobPort, FetchLike, KeyValueStorage } from "./types.ts";
 import { createUploader, MAX_BATCH } from "./upload.ts";
 import type { RejectedChange } from "./upload.ts";
@@ -337,6 +338,10 @@ export async function planHandoff(
     copies,
   };
 }
+
+// Each page's text takes a few answers of the server, one after another; so does each file.
+const BODIES_AT_ONCE = 8;
+const FILES_AT_ONCE = 4;
 
 // Rows per database.setValues of relation values.
 const RELATION_BATCH = 1000;
@@ -711,6 +716,7 @@ export async function runHandoff(
 
   // 3. Bodies through collab, before anything goes to the trash (trashed pages are read-only).
   if (!finished.has("bodies") && options.bodies) {
+    const { toYjs } = options.bodies;
     const collab =
       options.bodies.collab ??
       createCollab({
@@ -728,7 +734,7 @@ export async function runHandoff(
     progress("bodies", 0, withBodies.length);
     let done = 0;
     try {
-      for (const { id, markdown } of withBodies) {
+      await sideBySide(withBodies, BODIES_AT_ONCE, async ({ id, markdown }) => {
         options.signal?.throwIfAborted();
         const handle = collab.open(idOf(id));
         try {
@@ -739,7 +745,7 @@ export async function runHandoff(
           if (handle.ydoc.store.clients.size > 0) {
             result.bodies.skipped++;
           } else {
-            Y.applyUpdate(handle.ydoc, await options.bodies.toYjs(markdown, id));
+            Y.applyUpdate(handle.ydoc, await toYjs(markdown, id));
             await handle.whenSynced(options.bodyTimeoutMs ?? 30_000);
             result.bodies.pushed++;
           }
@@ -749,7 +755,7 @@ export async function runHandoff(
           handle.release();
         }
         progress("bodies", ++done, withBodies.length);
-      }
+      });
     } finally {
       if (!options.bodies.collab) await collab.close();
     }
@@ -759,13 +765,13 @@ export async function runHandoff(
   // 4. Attachments: bytes first (content-addressed, so a re-run uploads nothing twice), then the
   //    record with its original id.
   if (!finished.has("attachments")) {
-    const creates: AppliedOperation[] = [];
+    const creates: (AppliedOperation | undefined)[] = [];
     const docIds = new Set(docs.map((d) => d.id));
     let done = 0;
     progress("attachments", 0, plan.attachments.length);
-    for (const a of plan.attachments) {
+    await sideBySide(plan.attachments, FILES_AT_ONCE, async (a, index) => {
       options.signal?.throwIfAborted();
-      if (a.documentId && !docIds.has(a.documentId)) continue;
+      if (a.documentId && !docIds.has(a.documentId)) return;
       const data = source.blob ? await source.blob.get(a.sha256) : null;
       if (!data) {
         result.attachments.missing.push(a.id);
@@ -792,24 +798,26 @@ export async function runHandoff(
           result.attachments.uploaded++;
         } catch {
           result.attachments.failed.push(a.id);
-          continue;
+          return;
         }
       }
-      creates.push(
-        await op(`${a.id}:attach`, a.createdAt, "attachment.create", {
-          workspaceId: target.workspaceId,
-          id: idOf(a.id),
-          documentId: a.documentId && idOf(a.documentId),
-          filename: a.filename,
-          contentType: a.contentType,
-          size: a.size,
-          sha256: a.sha256,
-        }),
-      );
+      creates[index] = await op(`${a.id}:attach`, a.createdAt, "attachment.create", {
+        workspaceId: target.workspaceId,
+        id: idOf(a.id),
+        documentId: a.documentId && idOf(a.documentId),
+        filename: a.filename,
+        contentType: a.contentType,
+        size: a.size,
+        sha256: a.sha256,
+      });
       progress("attachments", ++done, plan.attachments.length);
-    }
+    });
     const rejectedBefore = result.rejected.length;
-    await send("attachments", creates);
+    // Oldest first, whichever was sent first.
+    await send(
+      "attachments",
+      creates.filter((entry) => entry !== undefined),
+    );
     if (result.attachments.failed.length === 0) await finishIfTaken("attachments", rejectedBefore);
   }
 

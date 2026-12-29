@@ -2,6 +2,7 @@ import type { Store } from "@lydie/store";
 
 import { isApiError } from "./http.ts";
 import type { ApiClient } from "./http.ts";
+import { sideBySide } from "./side-by-side.ts";
 import { createObservable, jsonEqual } from "./types.ts";
 import type { BlobPort, ErrorBody, FetchLike, Observable } from "./types.ts";
 
@@ -61,6 +62,8 @@ export class StorageError extends Error {
 
 // A refusal can be a signed address that ran out on a slow connection: each try has a new one.
 const REFUSALS = 3;
+// Their bytes are in memory while they are sent.
+const FILES_AT_ONCE = 3;
 const isRefusal = (error: unknown) =>
   error instanceof StorageError &&
   error.status >= 400 &&
@@ -196,18 +199,19 @@ export function createAttachmentSync(options: AttachmentSyncOptions): Attachment
   return {
     progress,
     async run(signal) {
-      const pending = (await options.store.uploads.list()).filter(
-        (u) => u.state !== "uploaded" && u.state !== "rejected",
-      );
+      const pending = await options.store.uploads.list({ state: "pending" });
       const result = { uploaded: 0, waiting: 0, failed: 0, rejected: 0 };
-      let failure: Error | null = null;
-      for (const upload of pending) {
+      const failures: Error[] = [];
+      const send = async ({ id }: { id: string }) => {
         signal?.throwIfAborted();
-        const outcome = await uploadOne(upload.id, signal);
-        if (outcome instanceof Error) failure ??= outcome;
+        const outcome = await uploadOne(id, signal);
+        if (outcome instanceof Error) failures.push(outcome);
         else result[outcome]++;
-      }
-      if (failure) throw failure;
+      };
+      // The first says whether there is a connection at all.
+      if (pending[0]) await send(pending[0]);
+      await sideBySide(pending.slice(1), FILES_AT_ONCE, send);
+      if (failures[0]) throw failures[0];
       result.failed = (await options.store.uploads.list({ state: "failed" })).length;
       return result;
     },

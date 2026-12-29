@@ -357,9 +357,10 @@ export async function desktopCollab(
     subscribe: (listener: (synced: boolean) => void) =>
       backend.status.subscribe(() => listener(backend.status.get().sync === "synced")),
   };
-  forgetUnreadableWhenSynced(collab, synced, async (docId) =>
-    Boolean((await backend.query("doc.access", { id: docId }))[0]?.level),
-  );
+  forgetUnreadableWhenSynced(collab, synced, async (docIds) => {
+    const rows = await backend.query("doc.accessOf", { ids: docIds });
+    return new Set(rows.filter(({ level }) => level).map(({ documentId }) => documentId));
+  });
   pushPendingWhenSynced(collab, synced);
   return collab;
 }
