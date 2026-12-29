@@ -24,7 +24,9 @@ export async function designFiles(): Promise<Record<string, Uint8Array<ArrayBuff
     "apps/ios/Sources/LydieApp/Design/WebTheme.swift": text(themeSwift(theme)),
     "packages/ui/generated/tokens.json": json(themeTokens(theme)),
     "apps/android/ui/src/main/res/font/page_icons.otf": font,
-    "apps/android/ui/src/main/kotlin/co/lydie/design/Tokens.kt": text(themeKotlin(theme, glyphs)),
+    "apps/android/ui/src/main/kotlin/co/lydie/design/Tokens.kt": text(
+      themeKotlin(theme, glyphs, covers),
+    ),
   };
 }
 

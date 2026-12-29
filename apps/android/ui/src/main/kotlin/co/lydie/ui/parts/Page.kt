@@ -8,10 +8,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LargeTopAppBar
+import androidx.compose.material3.MediumTopAppBar
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Snackbar
@@ -24,7 +25,11 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -32,8 +37,10 @@ import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import co.lydie.screens.LydieToastStyle
@@ -48,6 +55,8 @@ import kotlinx.coroutines.delay
 fun Page(
     title: String,
     isLarge: Boolean = false,
+    // In place of the title in the bar.
+    bar: (@Composable () -> Unit)? = null,
     leading: @Composable () -> Unit = { BackButton() },
     actions: @Composable RowScope.() -> Unit = {},
     floating: @Composable () -> Unit = {},
@@ -57,9 +66,11 @@ fun Page(
     Scaffold(
         Modifier.nestedScroll(scrolling.nestedScrollConnection),
         topBar = {
-            val said = @Composable { Text(title, if (isLarge) Modifier.padding(start = 4.dp) else Modifier, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-            if (isLarge) LargeTopAppBar(said, navigationIcon = leading, actions = actions, scrollBehavior = scrolling)
-            else TopAppBar(said, navigationIcon = leading, actions = actions, scrollBehavior = scrolling)
+            // The large title right under the buttons, as the iPhone's, and beside them once the page is scrolled.
+            if (isLarge) MediumTopAppBar(
+                { Text(title, Modifier.padding(start = 4.dp), fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                navigationIcon = leading, actions = actions, expandedHeight = 104.dp, scrollBehavior = scrolling,
+            ) else TopAppBar(bar ?: { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) }, navigationIcon = leading, actions = actions, scrollBehavior = scrolling)
         },
         snackbarHost = { ToastHost() },
         floatingActionButton = floating,
@@ -68,7 +79,7 @@ fun Page(
 }
 
 @Composable
-private fun BackButton() {
+fun BackButton() {
     val shell = LocalShell.current
     if (shell.path.size > 1) IconButton(onClick = shell::goBack) { Icon(painterResource(R.drawable.arrow_back), "Back") }
 }
@@ -116,4 +127,15 @@ fun ToastHost(modifier: Modifier = Modifier) {
             }
         }
     }
+}
+
+// Once it takes a while: a shorter wait would flicker.
+@Composable
+fun Waiting(modifier: Modifier = Modifier) {
+    var isLate by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay(150)
+        isLate = true
+    }
+    if (isLate) CircularProgressIndicator(modifier.semantics { contentDescription = "Loading" })
 }

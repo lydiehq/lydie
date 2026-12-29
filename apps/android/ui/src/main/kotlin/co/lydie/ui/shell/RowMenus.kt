@@ -1,7 +1,6 @@
 package co.lydie.ui.shell
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -22,7 +21,6 @@ import co.lydie.screens.RowActionsAction
 import co.lydie.screens.RowActionsEffect
 import co.lydie.screens.RowActionsState
 import co.lydie.ui.R
-import co.lydie.ui.parts.touchTarget
 
 val RowActions = Contract("rowActions", RowActionsState.serializer(), RowActionsAction.serializer(), RowActionsEffect.serializer())
 
@@ -47,20 +45,23 @@ fun PageMenu(page: String, actions: List<PageMenuItem>, isOpen: Boolean, onClose
     val shell = LocalShell.current
     // In light its ground is the page's: the line is what sets it apart.
     DropdownMenu(isOpen, onClose, offset = DpOffset(RowSize.inset + RowSize.pad, 0.dp), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
-        for (action in actions) {
-            val ink = if (action.id == PageMenuActionId.Trash) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
-            DropdownMenuItem(
-                text = { Text(action.title) },
-                onClick = {
-                    onClose()
-                    shell.choose(action.id, page)
-                },
-                modifier = Modifier.heightIn(min = touchTarget).testTag("menu:${action.title}"),
-                leadingIcon = { Icon(painterResource(action.id.icon), null) },
-                colors = MenuDefaults.itemColors(textColor = ink, leadingIconColor = ink),
-            )
+        for (action in actions) ActionItem(action) {
+            onClose()
+            shell.choose(action.id, page)
         }
     }
+}
+
+@Composable
+fun ActionItem(action: PageMenuItem, onClick: () -> Unit) {
+    val ink = if (action.id == PageMenuActionId.Trash) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+    DropdownMenuItem(
+        text = { Text(action.title) },
+        onClick = onClick,
+        modifier = Modifier.testTag("menu:${action.title}"),
+        leadingIcon = { Icon(painterResource(action.id.icon), null) },
+        colors = MenuDefaults.itemColors(textColor = ink, leadingIconColor = ink),
+    )
 }
 
 // The same for a screen reader, without the menu.

@@ -10,6 +10,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.hasContentDescriptionExactly
@@ -19,6 +20,8 @@ import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
@@ -36,17 +39,22 @@ typealias Rule = AndroidComposeTestRule<ActivityScenarioRule<ComponentActivity>,
 
 // What the accessibility tree has: the merged one, which TalkBack is told.
 class Tree(roots: List<SemanticsNode>) {
-    class Seen(val id: String, val label: String, val value: String, val frame: Rect, val isEnabled: Boolean, val isSelected: Boolean, val actions: List<String>)
+    // `frame` is what shows of it, `y` where it is, also when that is scrolled out of sight.
+    class Seen(
+        val id: String, val label: String, val value: String, val frame: Rect, val y: Float, val isEnabled: Boolean, val isSelected: Boolean, val actions: List<String>,
+    )
 
     val all = buildList {
         fun walk(node: SemanticsNode) {
             val config = node.config
-            if (!node.boundsInWindow.isEmpty) add(
+            if (node.size.width > 0 && node.size.height > 0) add(
                 Seen(
                     config.getOrNull(SemanticsProperties.TestTag).orEmpty(),
                     (config.getOrNull(SemanticsProperties.ContentDescription) ?: config.getOrNull(SemanticsProperties.Text)?.map { it.text }).orEmpty().joinToString(),
-                    config.getOrNull(SemanticsProperties.StateDescription) ?: config.getOrNull(SemanticsProperties.EditableText)?.text.orEmpty(),
+                    config.getOrNull(SemanticsProperties.StateDescription) ?: config.getOrNull(SemanticsProperties.EditableText)?.text
+                        ?: config.getOrNull(SemanticsProperties.ToggleableState)?.let { if (it == ToggleableState.On) "checked" else "not checked" }.orEmpty(),
                     node.boundsInWindow,
+                    node.positionInWindow.y,
                     SemanticsProperties.Disabled !in config,
                     config.getOrNull(SemanticsProperties.Selected) == true,
                     config.getOrNull(SemanticsActions.CustomActions).orEmpty().map { it.label },
@@ -70,7 +78,7 @@ class Tree(roots: List<SemanticsNode>) {
 
     // What is on screen of a list is a piece of it, without a hole.
     fun piece(wanted: List<String>, vararg prefixes: String) {
-        val shown = all.filter { seen -> prefixes.any { seen.id.startsWith(it) } }.distinctBy { it.id }.sortedBy { it.frame.top }.map { it.id }
+        val shown = all.filter { seen -> prefixes.any { seen.id.startsWith(it) } }.distinctBy { it.id }.sortedBy { it.y }.map { it.id }
         val start = shown.firstOrNull()?.let(wanted::indexOf) ?: return want(wanted.isEmpty()) { "nothing is shown of ${wanted.size}" }
         want(start >= 0 && wanted.drop(start).take(shown.size) == shown) { "in order: want ${wanted.take(14)} have ${shown.take(14)}" }
         want(wanted.size > 8 || shown.size == wanted.size) { "only ${shown.size} of ${wanted.size} are shown" }
@@ -124,7 +132,12 @@ class Hand(val rule: Rule) {
         }
     }
 
-    fun find(matcher: SemanticsMatcher): SemanticsNodeInteraction = rule.onAllNodes(matcher).onFirst()
+    // The first in the window on top that has it: a sheet can lie over another with the same.
+    fun find(matcher: SemanticsMatcher): SemanticsNodeInteraction {
+        val all = rule.onAllNodes(matcher)
+        val windows = all.fetchSemanticsNodes().map { node -> generateSequence(node) { it.parent }.last().id }
+        return if (windows.isEmpty()) all.onFirst() else all[windows.indexOf(windows.last())]
+    }
     fun find(id: String) = find(hasTestTag(id))
     fun has(matcher: SemanticsMatcher) = rule.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty()
     fun has(id: String) = has(hasTestTag(id))
@@ -139,6 +152,7 @@ class Hand(val rule: Rule) {
     }
     fun tap(matcher: SemanticsMatcher): Boolean {
         if (!reach(matcher) || !isEnabled(matcher)) return false
+        runCatching { find(matcher).performScrollTo() }
         find(matcher).performClick()
         return true
     }
@@ -147,6 +161,24 @@ class Hand(val rule: Rule) {
     fun type(text: String, into: String): Boolean {
         if (!has(into)) return false
         find(into).performTextReplacement(text)
+        return true
+    }
+
+    // A finger that comes down and goes off again without having pressed.
+    fun press(id: String): List<String>? {
+        if (!reach(hasTestTag(id))) return null
+        find(id).performTouchInput {
+            down(center)
+            advanceEventTime(200)
+            cancel()
+        }
+        return emptyList()
+    }
+    fun isFocused(id: String) = has(id) && find(id).fetchSemanticsNode().config.getOrNull(SemanticsProperties.Focused) == true
+
+    // The keyboard's key that ends a field.
+    fun end(id: String): Boolean {
+        find(id).performImeAction()
         return true
     }
 

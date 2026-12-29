@@ -10,7 +10,9 @@ import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.unit.dp
+import androidx.compose.material3.Typography
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.sp
 import co.lydie.design.Ink
 import co.lydie.design.ThemeColor
 
@@ -20,8 +22,14 @@ val ThemeColor.now: Color
     @Composable @ReadOnlyComposable
     get() = on(LocalDark.current)
 
-// The least Android asks of what is touched, a little more than a row of the iPhone's (`RowSize.height`).
-val touchTarget = 48.dp
+// Material's sizes without the space it puts between the letters of small text, which the web and the iPhone do not have.
+private val letters = Typography().run {
+    fun TextStyle.plain() = copy(letterSpacing = 0.sp)
+    copy(
+        titleMedium = titleMedium.plain(), titleSmall = titleSmall.plain(), bodyLarge = bodyLarge.plain(), bodyMedium = bodyMedium.plain(),
+        bodySmall = bodySmall.plain(), labelLarge = labelLarge.plain(), labelMedium = labelMedium.plain(), labelSmall = labelSmall.plain(),
+    )
+}
 
 // Material's controls in the web's colours.
 @Composable
@@ -40,5 +48,5 @@ fun LydieTheme(isDark: Boolean = isSystemInDarkTheme(), content: @Composable () 
             error = ink(Ink.danger), onError = surface, outline = ink(Ink.outline), outlineVariant = ink(Ink.border),
         )
     }
-    CompositionLocalProvider(LocalDark provides isDark) { MaterialTheme(colors, content = content) }
+    CompositionLocalProvider(LocalDark provides isDark) { MaterialTheme(colors, typography = letters, content = content) }
 }

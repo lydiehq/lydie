@@ -2,7 +2,12 @@
 
 package co.lydie.ui
 
+import android.content.Intent
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -11,22 +16,18 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeRight
 import co.lydie.core.MemorySecrets
 import co.lydie.core.core
 import co.lydie.core.newFolder
-import co.lydie.screens.WorkspacesAction
-import co.lydie.screens.WorkspacesEffect
-import co.lydie.screens.WorkspacesState
 import co.lydie.ui.shell.AppModel
-import co.lydie.ui.shell.Contract
 import co.lydie.ui.shell.Lydie
-import co.lydie.ui.shell.Opened
-import co.lydie.ui.shell.Route
 import co.lydie.ui.shell.Setup
 import co.lydie.ui.shell.Workspace
 import java.io.File
-import kotlinx.serialization.json.JsonNull
-import kotlinx.serialization.json.JsonPrimitive
+import java.net.HttpURLConnection
+import java.net.URL
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -34,6 +35,7 @@ import org.junit.Rule as JUnitRule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 
 // The app itself: the core that ships, over a database of its own, and every screen reached as a person does.
 @RunWith(RobolectricTestRunner::class)
@@ -41,17 +43,19 @@ class AppTest {
     @get:JUnitRule val rule = createAndroidComposeRule<ComponentActivity>()
     private val hand by lazy { Hand(rule) }
 
-    private fun withApp(apiUrl: String? = null, run: (AppModel) -> Unit) {
-        val root = newFolder()
-        val app = AppModel(core("core", root, MemorySecrets()), Setup(apiUrl, null, "0.1.0", "Android", isDevelopment = true))
+    private var shown by mutableStateOf<AppModel?>(null)
+
+    private fun withApp(apiUrl: String? = null, root: File = newFolder(), secrets: MemorySecrets = MemorySecrets(), run: (AppModel) -> Unit) {
+        val app = AppModel(core("core", root, secrets), Setup(apiUrl, null, "0.1.0", "Android", isDevelopment = true))
+        val isFirst = shown == null
         try {
-            rule.setContent { Lydie(app) }
+            shown = app
+            if (isFirst) rule.setContent { shown?.let { key(it) { Lydie(it) } } }
             hand.waitFor("Home") { app.workspace?.kind == Workspace.Kind.Open && hand.has("trash") }
             run(app)
             assertEquals(emptyList<String>(), hand.wrong)
         } finally {
             hand.await { app.core.stop() }
-            root.deleteRecursively()
         }
     }
 
@@ -63,7 +67,7 @@ class AppTest {
 
     private fun newPage() {
         assertTrue(hand.tapNamed("New page"))
-        assertTrue("the new page opens", hand.appears("unbuilt:This page"))
+        assertTrue("the new page opens", hand.appears("title"))
         hand.goBack()
         assertTrue(hand.appears(row("Untitled")))
     }
@@ -108,44 +112,111 @@ class AppTest {
         choose("Move to trash", "Untitled")
         assertTrue(hand.appears(named("Undo")))
         assertTrue(hand.tap(row("Trip")))
-        assertTrue(hand.appears("unbuilt:This page"))
+        assertTrue(hand.appears("title"))
         assertTrue("the toast is still there", hand.tapNamed("Undo"))
         hand.goBack()
         assertTrue(hand.appears(row("Untitled")))
     }
 
     @Test
-    fun `signing in leads to Home of the account's workspace`() = withAccounts { address ->
-        withApp(address) { app ->
-            assertTrue("Home leads to the workspaces", hand.tapNamed("Workspaces"))
-            // That screen is not built: what its button and its rows would say is said here.
-            rule.runOnUiThread { app.shell.present(Route.SignIn) }
-            assertTrue(hand.appears("email"))
-            assertTrue(hand.type("ann@example.com", "email") && hand.type("correct horse 7391", "password"))
-            val told = hand.told() + hand.tree().all.map { it.label + it.value }
-            assertTrue("a service is told that it is a password", told.any { it.endsWith("(password)") })
-            assertFalse("the password can be read", told.any { "horse" in it })
-            assertTrue(hand.tap("signIn"))
-            hand.waitFor("the sheet to close") { !hand.has("email") }
+    fun `a page is named and found, a finger that goes sideways makes it a favorite and puts it in the trash`() = withApp {
+        assertTrue(hand.tapNamed("New page"))
+        assertTrue(hand.appears("title") && hand.type("Ferries", "title") && hand.end("title"))
+        hand.goBack()
+        assertTrue("Home has its name", hand.appears(row("Ferries")))
+        assertTrue(hand.tapNamed("Search") && hand.appears("search field") && hand.type("ferr", "search field"))
+        val hit = SemanticsMatcher("the hit") { node -> hasTestTagThatStartsWith("hit:").matches(node) }
+        assertTrue("it is found", hand.appears(hit))
+        assertTrue(hand.tap(hit) && hand.appears("title"))
+        assertEquals("Ferries", hand.tree().byId["title"]?.value)
+        hand.goBack()
+        assertTrue("the search is as it was", hand.appears(hit))
+        hand.goBack()
 
-            val workspaces = rule.runOnUiThread { Opened(Workspaces, app, JsonNull) }
-            hand.waitFor("the account's workspace") { workspaces.state?.workspaces.orEmpty().any { it.id != null } }
-            workspaces.dispatch(WorkspacesAction.PickWorkspace(workspaces.state!!.workspaces.first { it.id != null }.id))
-            hand.waitFor("Home of the account") { app.workspace?.hosted == true && app.workspace?.kind == Workspace.Kind.Open && hand.has("trash") }
-            assertTrue("an account has an inbox", hand.has(named("Inbox")))
+        hand.find(row("Ferries")).performTouchInput { swipeRight() }
+        assertTrue("a favorite", hand.appears("section:favorites"))
+        hand.find(row("Ferries")).performTouchInput { swipeLeft() }
+        assertTrue("the toast has an Undo", hand.appears(named("Undo")))
+        hand.waitFor("the row to go") { !hand.has(row("Ferries")) }
+        assertTrue(hand.tapNamed("Undo"))
+        assertTrue("it is back", hand.appears(row("Ferries")))
+    }
+
+    @Test
+    fun `a person signs in with a password, picks the workspace, and finds it at the next start`() = withAccounts { address ->
+        val (root, secrets) = newFolder() to MemorySecrets()
+        try {
+            withApp(address, root, secrets) { app ->
+                openSignIn()
+                assertTrue(hand.type("ann@example.com", "email") && hand.type("correct horse 7391", "password"))
+                val told = hand.told() + hand.tree().all.map { it.label + it.value }
+                assertTrue("a service is told that it is a password", told.any { it.endsWith("(password)") })
+                assertFalse("the password can be read", told.any { "horse" in it })
+                assertTrue(hand.tap("signIn"))
+                enter(app, "ann@example.com")
+            }
+            withApp(address, root, secrets) { app ->
+                hand.waitFor("the account's workspace at the start") { app.workspace?.hosted == true && hand.has(named("Inbox")) }
+                assertTrue(hand.tapNamed("Workspaces") && hand.appears("signOut") && hand.tap("signOut"))
+                if (hand.appears("confirm")) hand.tap("confirm")
+                hand.waitFor("the notes on this phone") { app.workspace?.hosted == false && app.workspace?.kind == Workspace.Kind.Open }
+            }
+        } finally {
+            root.deleteRecursively()
         }
     }
 
-    private companion object {
-        val Workspaces = Contract("workspaces", WorkspacesState.serializer(), WorkspacesAction.serializer(), WorkspacesEffect.serializer())
+    @Test
+    fun `Google signs in through a browser over the app, and closing it signs nobody in`() = withAccounts { address ->
+        withApp(address) { app ->
+            openSignIn()
+            fun browser(): String {
+                assertTrue(hand.tap("google"))
+                var asked: Intent? = null
+                hand.waitFor("the browser") { shadowOf(rule.activity).nextStartedActivity?.also { asked = it } != null }
+                assertTrue("a tab over the app", asked!!.extras!!.containsKey("android.support.customtabs.extra.SESSION"))
+                return asked!!.dataString!!
+            }
+            assertTrue(browser().startsWith("$address/v1/auth/social/google?"))
+            rule.runOnUiThread { app.webSignIn.resumed() }
+            hand.waitFor("the buttons again") { hand.tree().byId["google"]?.isEnabled == true }
+            assertEquals("closing it is no error", null, hand.tree().byId["error"]?.label)
+
+            val begun = browser()
+            val back = hand.await {
+                val connection = (URL(begun).openConnection() as HttpURLConnection).apply { instanceFollowRedirects = false }
+                connection.getHeaderField("location")
+            }
+            rule.runOnUiThread {
+                app.webSignIn.returned("lydie://somewhere/else?login=stolen")
+                app.webSignIn.returned(back)
+                app.webSignIn.resumed()
+            }
+            enter(app, "gwen@example.com")
+        }
+    }
+
+    private fun openSignIn() {
+        assertTrue("Home leads to the workspaces", hand.tapNamed("Workspaces"))
+        assertTrue(hand.appears("signIn") && hand.tap("signIn"))
+        assertTrue(hand.appears("email"))
+    }
+    private fun enter(app: AppModel, email: String) {
+        hand.waitFor("the sheet to close") { !hand.has("email") }
+        val theirs = SemanticsMatcher("the workspace of $email") { node ->
+            hasTestTagThatStartsWith("workspace:").matches(node) && node.config.getOrNull(SemanticsProperties.ContentDescription)?.any { email in it } == true
+        }
+        hand.waitFor("the workspace of $email") { hand.has(theirs) }
+        assertTrue(hand.tap(theirs))
+        hand.waitFor("Home of $email") { app.workspace?.hosted == true && app.workspace?.kind == Workspace.Kind.Open && hand.has("trash") }
+        assertTrue("an account has an inbox", hand.has(named("Inbox")))
     }
 }
 
 // The server of packages/host/test, on this computer, for as long as `run` takes.
 private fun withAccounts(run: (String) -> Unit) {
-    val file = File(System.getProperty("lydie.repository"), "packages/host/test/account-server.ts")
-    val serve = "const { serveAccounts } = await import(${JsonPrimitive(file.path)}); console.log((await serveAccounts()).address)"
-    val server = ProcessBuilder("bun", "-e", serve).directory(file.parentFile).redirectError(ProcessBuilder.Redirect.INHERIT).start()
+    val file = File(System.getProperty("lydie.repository"), "apps/android/ui/src/test/js/accounts.ts")
+    val server = ProcessBuilder("bun", file.path).directory(file.parentFile).redirectError(ProcessBuilder.Redirect.INHERIT).start()
     try {
         run(server.inputStream.bufferedReader().readLine() ?: error("The server did not start"))
     } finally {

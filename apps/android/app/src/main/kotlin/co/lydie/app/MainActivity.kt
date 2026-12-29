@@ -1,6 +1,7 @@
 package co.lydie.app
 
 import android.app.Application
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -11,9 +12,9 @@ import co.lydie.ui.shell.Setup
 
 // It holds the core, which outlives every activity.
 class LydieApplication : Application() {
-    // This build has no accounts yet: nothing leaves the phone.
     val model by lazy {
-        AppModel(phoneCore(this), Setup(apiUrl = null, webUrl = null, version = BuildConfig.VERSION_NAME, system = "Android", isDevelopment = BuildConfig.DEBUG))
+        val setup = Setup(BuildConfig.LYDIE_API_URL, BuildConfig.LYDIE_WEB_URL, BuildConfig.VERSION_NAME, system = "Android", isDevelopment = BuildConfig.DEBUG)
+        AppModel(phoneCore(this), setup)
     }
 }
 
@@ -24,6 +25,17 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         setContent { Lydie(model) }
+    }
+
+    // The browser comes back with a link, just before the app is in front again.
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        intent.dataString?.let(model.webSignIn::returned)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        model.webSignIn.resumed()
     }
 
     override fun onStart() {

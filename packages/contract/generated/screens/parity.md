@@ -12,17 +12,17 @@ done. –: the app does not use the screen's driver.
 | viewOptions | all | – | – |
 | moveCard | all | – | – |
 | home | 21 of 22 | 21 of 22 | – |
-| pageMenu | 15 of 16 | – | – |
+| pageMenu | 15 of 16 | 15 of 16 | – |
 | rowActions | all | all | – |
-| pageHead | 13 of 15 | – | – |
-| pageProperties | all | – | – |
+| pageHead | 13 of 15 | 13 of 15 | – |
+| pageProperties | all | all | – |
 | editProperty | all | – | – |
 | movePage | all | – | – |
 | trash | 7 of 8 | 7 of 8 | all |
-| search | 8 of 9 | – | 8 of 9 |
+| search | 8 of 9 | 8 of 9 | 8 of 9 |
 | inbox | 7 of 8 | – | – |
 | comments | all | – | all |
-| workspaces | all | – | – |
+| workspaces | all | all | – |
 | signIn | all | all | 6 of 8 |
 | deleteAccount | all | – | 5 of 8 |
 | captures | all | – | – |
@@ -143,22 +143,22 @@ done. –: the app does not use the screen's driver.
 
 |  |  | iOS (SwiftUI) | Android (Compose) | Web |
 | --- | --- | --- | --- | --- |
-| Action | `choose` | ✓ |  |  |
-| Action | `rename` | ✓ |  |  |
-| Action | `answer` | ✓ |  |  |
-| Action | `undo` | ✓ |  |  |
-| Action | `undoStep` | ✓ |  |  |
-| Action | `goUp` | ✓ |  |  |
-| Effect | `openPage` | ✓ |  |  |
-| Effect | `goUp` | ✓ |  |  |
-| Effect | `movePage` | ✓ |  |  |
-| Effect | `askName` | ✓ |  |  |
-| Effect | `copy` | ✓ |  |  |
-| Effect | `done` | passes over |  |  |
-| Effect | `trashed` | ✓ |  |  |
-| Effect | `confirm` | ✓ |  |  |
-| Effect | `toast` | ✓ |  |  |
-| Effect | `haptic` | ✓ |  |  |
+| Action | `choose` | ✓ | ✓ |  |
+| Action | `rename` | ✓ | ✓ |  |
+| Action | `answer` | ✓ | ✓ |  |
+| Action | `undo` | ✓ | ✓ |  |
+| Action | `undoStep` | ✓ | ✓ |  |
+| Action | `goUp` | ✓ | ✓ |  |
+| Effect | `openPage` | ✓ | ✓ |  |
+| Effect | `goUp` | ✓ | ✓ |  |
+| Effect | `movePage` | ✓ | ✓ |  |
+| Effect | `askName` | ✓ | ✓ |  |
+| Effect | `copy` | ✓ | ✓ |  |
+| Effect | `done` | passes over | passes over |  |
+| Effect | `trashed` | ✓ | ✓ |  |
+| Effect | `confirm` | ✓ | ✓ |  |
+| Effect | `toast` | ✓ | ✓ |  |
+| Effect | `haptic` | ✓ | ✓ |  |
 
 ## rowActions (version 1)
 
@@ -180,32 +180,32 @@ done. –: the app does not use the screen's driver.
 
 |  |  | iOS (SwiftUI) | Android (Compose) | Web |
 | --- | --- | --- | --- | --- |
-| Action | `typeTitle` | ✓ |  |  |
-| Action | `leaveTitle` | ✓ |  |  |
-| Action | `pressProperty` | ✓ |  |  |
-| Action | `writeProperty` | ✓ |  |  |
-| Action | `openAddress` | ✓ |  |  |
-| Action | `showProperties` | ✓ |  |  |
-| Action | `openMenu` | no (1) |  |  |
-| Action | `newPageInside` | ✓ |  |  |
-| Effect | `editProperty` | ✓ |  |  |
-| Effect | `openAddress` | ✓ |  |  |
-| Effect | `toast` | ✓ |  |  |
-| Effect | `showProperties` | ✓ |  |  |
-| Effect | `openMenu` | passes over |  |  |
-| Effect | `openPage` | ✓ |  |  |
-| Effect | `haptic` | ✓ |  |  |
+| Action | `typeTitle` | ✓ | ✓ |  |
+| Action | `leaveTitle` | ✓ | ✓ |  |
+| Action | `pressProperty` | ✓ | ✓ |  |
+| Action | `writeProperty` | ✓ | ✓ |  |
+| Action | `openAddress` | ✓ | ✓ |  |
+| Action | `showProperties` | ✓ | ✓ |  |
+| Action | `openMenu` | no (1) | no (1) |  |
+| Action | `newPageInside` | ✓ | ✓ |  |
+| Effect | `editProperty` | ✓ | ✓ |  |
+| Effect | `openAddress` | ✓ | ✓ |  |
+| Effect | `toast` | ✓ | ✓ |  |
+| Effect | `showProperties` | ✓ | ✓ |  |
+| Effect | `openMenu` | passes over | passes over |  |
+| Effect | `openPage` | ✓ | ✓ |  |
+| Effect | `haptic` | ✓ | ✓ |  |
 
 ## pageProperties (version 1)
 
 |  |  | iOS (SwiftUI) | Android (Compose) | Web |
 | --- | --- | --- | --- | --- |
-| Action | `pressProperty` | ✓ |  |  |
-| Action | `writeProperty` | ✓ |  |  |
-| Action | `openAddress` | ✓ |  |  |
-| Effect | `editProperty` | ✓ |  |  |
-| Effect | `openAddress` | ✓ |  |  |
-| Effect | `toast` | ✓ |  |  |
+| Action | `pressProperty` | ✓ | ✓ |  |
+| Action | `writeProperty` | ✓ | ✓ |  |
+| Action | `openAddress` | ✓ | ✓ |  |
+| Effect | `editProperty` | ✓ | ✓ |  |
+| Effect | `openAddress` | ✓ | ✓ |  |
+| Effect | `toast` | ✓ | ✓ |  |
 
 ## editProperty (version 1)
 
@@ -259,15 +259,15 @@ done. –: the app does not use the screen's driver.
 
 |  |  | iOS (SwiftUI) | Android (Compose) | Web |
 | --- | --- | --- | --- | --- |
-| Action | `search` | ✓ |  | ✓ |
-| Action | `pressPage` | ✓ |  | ✓ |
-| Action | `openPage` | ✓ |  | ✓ |
-| Action | `retry` | ✓ |  | ✓ |
-| Action | `createPage` | ✓ |  | ✓ |
-| Effect | `openPage` | ✓ |  | ✓ |
-| Effect | `preparePage` | passes over |  | ✓ |
-| Effect | `toast` | ✓ |  | ✓ |
-| Effect | `haptic` | ✓ |  | passes over |
+| Action | `search` | ✓ | ✓ | ✓ |
+| Action | `pressPage` | ✓ | ✓ | ✓ |
+| Action | `openPage` | ✓ | ✓ | ✓ |
+| Action | `retry` | ✓ | ✓ | ✓ |
+| Action | `createPage` | ✓ | ✓ | ✓ |
+| Effect | `openPage` | ✓ | ✓ | ✓ |
+| Effect | `preparePage` | passes over | passes over | ✓ |
+| Effect | `toast` | ✓ | ✓ | ✓ |
+| Effect | `haptic` | ✓ | ✓ | passes over |
 
 ## inbox (version 1)
 
@@ -300,25 +300,25 @@ done. –: the app does not use the screen's driver.
 
 |  |  | iOS (SwiftUI) | Android (Compose) | Web |
 | --- | --- | --- | --- | --- |
-| Action | `pickWorkspace` | ✓ |  |  |
-| Action | `retry` | ✓ |  |  |
-| Action | `update` | ✓ |  |  |
-| Action | `dismissRefused` | ✓ |  |  |
-| Action | `shareText` | ✓ |  |  |
-| Action | `deleteText` | ✓ |  |  |
-| Action | `signIn` | ✓ |  |  |
-| Action | `signOut` | ✓ |  |  |
-| Action | `deleteAccount` | ✓ |  |  |
-| Action | `openCaptures` | ✓ |  |  |
-| Action | `answer` | ✓ |  |  |
-| Effect | `goHome` | ✓ |  |  |
-| Effect | `signIn` | ✓ |  |  |
-| Effect | `deleteAccount` | ✓ |  |  |
-| Effect | `openCaptures` | ✓ |  |  |
-| Effect | `openStore` | ✓ |  |  |
-| Effect | `share` | ✓ |  |  |
-| Effect | `confirm` | ✓ |  |  |
-| Effect | `toast` | ✓ |  |  |
+| Action | `pickWorkspace` | ✓ | ✓ |  |
+| Action | `retry` | ✓ | ✓ |  |
+| Action | `update` | ✓ | ✓ |  |
+| Action | `dismissRefused` | ✓ | ✓ |  |
+| Action | `shareText` | ✓ | ✓ |  |
+| Action | `deleteText` | ✓ | ✓ |  |
+| Action | `signIn` | ✓ | ✓ |  |
+| Action | `signOut` | ✓ | ✓ |  |
+| Action | `deleteAccount` | ✓ | ✓ |  |
+| Action | `openCaptures` | ✓ | ✓ |  |
+| Action | `answer` | ✓ | ✓ |  |
+| Effect | `goHome` | ✓ | ✓ |  |
+| Effect | `signIn` | ✓ | ✓ |  |
+| Effect | `deleteAccount` | ✓ | ✓ |  |
+| Effect | `openCaptures` | ✓ | ✓ |  |
+| Effect | `openStore` | ✓ | ✓ |  |
+| Effect | `share` | ✓ | ✓ |  |
+| Effect | `confirm` | ✓ | ✓ |  |
+| Effect | `toast` | ✓ | ✓ |  |
 
 ## signIn (version 1)
 

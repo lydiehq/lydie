@@ -1,7 +1,14 @@
+import com.android.build.api.dsl.ApplicationBuildType
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
 }
+
+// The addresses of a build are the iPhone's, in the one tracked file that has them.
+val iphone = providers.fileContents(rootProject.layout.projectDirectory.file("../ios/project.yml")).asText.get()
+fun address(build: String, name: String) =
+    Regex("""\n    $build:\n(?: {6}.*\n)*? {6}$name: (\S+)\n""").find(iphone)?.groupValues?.get(1) ?: error("apps/ios/project.yml has no $name for $build")
 
 android {
     namespace = "co.lydie.app"
@@ -23,8 +30,24 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+    buildTypes {
+        fun ApplicationBuildType.uses(build: String) {
+            for (name in listOf("LYDIE_API_URL", "LYDIE_WEB_URL")) buildConfigField("String", name, "\"${address(build, name)}\"")
+        }
+        // Beside the real one on a phone, and against a server on the computer: `adb reverse tcp:4100 tcp:4100`.
+        debug {
+            uses("Debug")
+            applicationIdSuffix = ".dev"
+            resValue("string", "app_name", "Lydie Dev")
+        }
+        release {
+            uses("Release")
+            resValue("string", "app_name", "Lydie")
+        }
+    }
     buildFeatures {
         buildConfig = true
+        resValues = true
         compose = true
         prefab = true
     }

@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -22,7 +21,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -49,12 +47,12 @@ import co.lydie.screens.TrashPhase
 import co.lydie.screens.TrashState
 import co.lydie.ui.R
 import co.lydie.ui.parts.Page
+import co.lydie.ui.parts.Waiting
 import co.lydie.ui.shell.Contract
 import co.lydie.ui.shell.Dispatch
 import co.lydie.ui.shell.LocalShell
 import co.lydie.ui.shell.ScreenView
 import co.lydie.ui.shell.Shell
-import kotlinx.coroutines.delay
 
 val Trash = Contract("trash", TrashState.serializer(), TrashAction.serializer(), TrashEffect.serializer())
 
@@ -104,17 +102,6 @@ private fun TrashList(state: TrashState, dispatch: Dispatch<TrashAction>, paddin
             state.message?.let { message -> item("message") { Message(state, message, dispatch, Modifier.fillParentMaxSize()) } }
         }
     }
-
-// Once it takes a while: a shorter wait would flicker.
-@Composable
-private fun Waiting() {
-    var isLate by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        delay(150)
-        isLate = true
-    }
-    if (isLate) CircularProgressIndicator(Modifier.semantics { contentDescription = "Loading" })
-}
 
 @Composable
 private fun Message(state: TrashState, message: String, dispatch: Dispatch<TrashAction>, modifier: Modifier) =

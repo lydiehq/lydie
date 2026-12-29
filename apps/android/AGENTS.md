@@ -19,6 +19,7 @@ ui/                         the app but for the system: `shell/` (the core's scr
                             `bun run design` writes
 hermes.ts                   fetches Hermes for this computer, builds the binding for it, compiles scripts to bytecode
 app/                        what only a phone has: the activity, the Keystore, the app's folders
+check-shipped.ts            whether an APK is fit to ship: its addresses, scripts, permissions, and no path of the machine it was built on
 cases.ts                    the recordings with the State after each step, for the test in contracts/
 ```
 
@@ -44,17 +45,19 @@ list are State: if State lacks it, change the contract.
 
 1. `ui/…/screens/<name>/`: a `Contract` with the generated types, and a `ScreenView` with the composables and a
    `when (effect)` without an `else`, which the compiler then holds complete.
-2. Its line in `View` in `shell/Routes.kt`, in place of `Unbuilt`.
+2. Its line in `View` in `shell/Routes.kt`, in place of `Unbuilt`. A listed page is in `Swipes`, with a `PageMenu` under a hold.
 3. A `Reading` in `ui/src/test/…/Readings.kt`: what a finger does for each Action, what each Effect opens, what the
    accessibility tree must show. `RecordingsTest` then plays every recording of the contract.
 4. `scripts/screens/uis.ts`: the ledger must have no gap without a reason.
 
-- Android's own control comes first: Material 3, the system's back, a menu under a hold. Nothing a person touches is lower than
-  48 dp (`touchTarget`). Colours are `Ink` and `MaterialTheme`, sizes `RowSize`. No capitals, no settings of its own.
+- Android's own control comes first: Material 3, the system's back, a menu under a hold. Colours are `Ink` and `MaterialTheme`,
+  sizes `RowSize`, also where Material's own are larger. No capitals, no settings of its own.
 - `testTag` is the id the iPhone's screen has for the same thing.
 - A screen is open for as long as its place is in the shell, drawn or not. A place that goes while a toast or a question shows
   keeps its screens until that has gone, so that its Undo is answered.
 - What is typed in a sign-in is `remember`ed and never saved: Android writes to its disk what is saved.
+- A sign-in in the browser (`WebSignIn`) is a Custom Tab that comes back by `lydie://auth/callback`, a link any app can ask for. What
+  is in it is worth nothing without the PKCE verifier, which stays in the core. One that nobody waits for opens nothing.
 - A list has no `animateItem` until a phone shows that its rows are drawn: in Robolectric they often are not.
 - Compose ends an app that uses a key twice in a list, and State can have a page twice for a moment, while it is being moved.
 - `stable.conf` tells Compose that the generated types are compared by what they say. Without it every row is drawn with every patch.

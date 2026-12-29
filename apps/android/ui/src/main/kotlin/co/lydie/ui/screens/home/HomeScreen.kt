@@ -1,18 +1,14 @@
 package co.lydie.ui.screens.home
 
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -26,6 +22,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -37,19 +34,16 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -86,11 +80,17 @@ import co.lydie.screens.LydieRowMenu
 import co.lydie.screens.LydieStep
 import co.lydie.screens.PageMenuItem
 import co.lydie.ui.R
+import co.lydie.ui.parts.Chevron
 import co.lydie.ui.parts.Page
 import co.lydie.ui.parts.PageMark
+import co.lydie.ui.parts.PressRow
+import co.lydie.ui.parts.Quiet
+import co.lydie.ui.parts.RowButton
+import co.lydie.ui.parts.Swipes
 import co.lydie.ui.parts.markWidth
 import co.lydie.ui.parts.now
-import co.lydie.ui.parts.touchTarget
+import co.lydie.ui.parts.rememberPresses
+import co.lydie.ui.parts.startOf
 import co.lydie.ui.shell.Contract
 import co.lydie.ui.shell.Dispatch
 import co.lydie.ui.shell.LocalShell
@@ -130,9 +130,7 @@ fun HomeScreen() {
         Page(
             state.title,
             isLarge = true,
-            leading = {
-                if (state.canSwitch) IconButton(onClick = { dispatch(HomeAction.OpenWorkspaces) }) { Icon(painterResource(R.drawable.account_circle), "Workspaces") }
-            },
+            leading = {},
             actions = {
                 state.inbox?.let { inbox ->
                     val label = if (inbox.badge == null) "Inbox" else "Inbox, ${inbox.unread} unread"
@@ -140,6 +138,7 @@ fun HomeScreen() {
                         BadgedBox(badge = { inbox.badge?.let { Badge { Text(it) } } }) { Icon(painterResource(R.drawable.inbox), null) }
                     }
                 }
+                if (state.canSwitch) IconButton(onClick = { dispatch(HomeAction.OpenWorkspaces) }) { Icon(painterResource(R.drawable.account_circle), "Workspaces") }
             },
             floating = { FloatingActionButton(onClick = { dispatch(HomeAction.NewPage()) }) { Icon(painterResource(R.drawable.edit_square), "New page") } },
         ) { HomeList(state, dispatch, it) }
@@ -167,6 +166,7 @@ private fun HomeList(state: HomeState, dispatch: Dispatch<HomeAction>, padding: 
             // The last row clear of the button that floats.
             PaddingValues(bottom = padding.calculateBottomPadding() + 88.dp),
         ) {
+            item("search") { SearchField() }
             state.notice?.let { notice ->
                 item("notice") {
                     PressRow(Modifier.testTag("notice"), isEnabled = notice.pressable, onClick = { dispatch(HomeAction.OpenNotice) }) { Quiet(notice.text) }
@@ -215,45 +215,6 @@ private fun HomeList(state: HomeState, dispatch: Dispatch<HomeAction>, padding: 
     }
 }
 
-@Composable
-private fun Quiet(text: String, modifier: Modifier = Modifier, align: TextAlign? = null) =
-    Text(text, modifier, Ink.secondary.now, style = MaterialTheme.typography.bodyMedium, textAlign = align)
-
-private fun startOf(depth: Int): Dp = RowSize.pad + RowSize.indent * depth.coerceAtMost(RowSize.deepest)
-
-// A row to press: an inset, rounded ground, and what is said as a finger comes down on it.
-@Composable
-private fun PressRow(
-    modifier: Modifier = Modifier,
-    depth: Int = 0,
-    isSelected: Boolean = false,
-    isEnabled: Boolean = true,
-    onPress: () -> Unit = {},
-    onClick: () -> Unit,
-    content: @Composable RowScope.() -> Unit,
-) = Row(
-    Modifier.fillMaxWidth().padding(horizontal = RowSize.inset, vertical = 1.dp).clip(RoundedCornerShape(RowSize.radius))
-        .background(if (isSelected) Ink.rowSelected.now else Ink.surface.now).then(modifier)
-        .clickable(rememberPresses(onPress), ripple(), isEnabled, role = Role.Button, onClick = onClick)
-        .heightIn(min = touchTarget).padding(start = startOf(depth), end = RowSize.pad),
-    verticalAlignment = Alignment.CenterVertically,
-    content = content,
-)
-
-@Composable
-private fun rememberPresses(onPress: () -> Unit): MutableInteractionSource {
-    val presses = remember { MutableInteractionSource() }
-    val says by rememberUpdatedState(onPress)
-    LaunchedEffect(presses) { presses.interactions.collect { if (it is PressInteraction.Press) says() } }
-    return presses
-}
-
-@Composable
-private fun Chevron(isOpen: Boolean, size: Dp) {
-    val turn by animateFloatAsState(if (isOpen) 90f else 0f, label = "chevron")
-    Icon(painterResource(R.drawable.chevron_right), null, Modifier.size(size).rotate(turn), Ink.tertiary.now)
-}
-
 // The heading of a part of the list, which closes it.
 @Composable
 private fun SectionHeading(section: HomeSection, title: String, dispatch: Dispatch<HomeAction>, modifier: Modifier) =
@@ -264,15 +225,15 @@ private fun SectionHeading(section: HomeSection, title: String, dispatch: Dispat
                     heading()
                     stateDescription = if (section.collapsed) "collapsed" else "expanded"
                 }
-                .clickable { dispatch(HomeAction.ToggleSection(section.id)) }.heightIn(min = touchTarget).padding(start = RowSize.pad),
+                .clickable { dispatch(HomeAction.ToggleSection(section.id)) }.heightIn(min = RowSize.height).padding(start = RowSize.pad),
             Arrangement.spacedBy(2.dp),
             Alignment.CenterVertically,
         ) {
             Text(title, Modifier.weight(1f, fill = false), Ink.secondary.now, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
             Chevron(!section.collapsed, 18.dp)
         }
-        if (section.canAdd) IconButton(onClick = { dispatch(HomeAction.NewPage(section.id)) }) {
-            Icon(painterResource(R.drawable.add), "New page in $title", Modifier.size(20.dp), Ink.secondary.now)
+        if (section.canAdd) RowButton("New page in $title", { dispatch(HomeAction.NewPage(section.id)) }) {
+            Icon(painterResource(R.drawable.add), null, Modifier.size(20.dp), Ink.secondary.now)
         }
     }
 
@@ -290,32 +251,50 @@ private fun TreeRow(page: HomeEntry.Page, key: String, actions: List<PageMenuIte
         menuActions(page.id, actions, shell) + if (isInTree) listOf(step("Move up", LydieStep.Up), step("Move down", LydieStep.Down)) else emptyList()
     }
     Box(modifier.alpha(if (isInTree && drag.dragged?.id == page.id) 0.4f else 1f)) {
-        PressRow(
-            Modifier.testTag(key).semantics {
-                customActions = spoken
-                onLongClick("Show menu") {
-                    drag.menu = key
-                    true
+        Swipes(page.id, actions) {
+            Box {
+                PressRow(
+                    Modifier.testTag(key).semantics {
+                        customActions = spoken
+                        onLongClick("Show menu") {
+                            drag.menu = key
+                            true
+                        }
+                    },
+                    page.depth,
+                    isSelected = drag.target?.mark == Mark.Into(key),
+                    onPress = { dispatch(HomeAction.PressPage(page.id)) },
+                    onClick = { dispatch(HomeAction.OpenPage(page.id)) },
+                ) {
+                    PageMark(page.icon, page.page == LydiePageKind.Collection)
+                    Spacer(Modifier.width(RowSize.gap))
+                    Text(page.title, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (expanded != null) Spacer(Modifier.width(RowSize.height - RowSize.pad))
                 }
-            },
-            page.depth,
-            isSelected = drag.target?.mark == Mark.Into(key),
-            onPress = { dispatch(HomeAction.PressPage(page.id)) },
-            onClick = { dispatch(HomeAction.OpenPage(page.id)) },
-        ) {
-            PageMark(page.icon, page.page == LydiePageKind.Collection)
-            Spacer(Modifier.width(RowSize.gap))
-            Text(page.title, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (expanded != null) Spacer(Modifier.width(touchTarget - RowSize.pad))
+                if (expanded != null) RowButton(
+                    if (expanded) "Close ${page.title}" else "Show pages in ${page.title}",
+                    { dispatch(HomeAction.TogglePage(page.id)) },
+                    Modifier.align(Alignment.CenterEnd).padding(end = RowSize.inset).testTag("toggle:${page.id}")
+                        .semantics { stateDescription = if (expanded) "expanded" else "collapsed" },
+                ) { Chevron(expanded, 20.dp) }
+            }
         }
-        if (expanded != null) IconButton(
-            onClick = { dispatch(HomeAction.TogglePage(page.id)) },
-            Modifier.align(Alignment.CenterEnd).padding(end = RowSize.inset).testTag("toggle:${page.id}").semantics {
-                contentDescription = if (expanded) "Close ${page.title}" else "Show pages in ${page.title}"
-                stateDescription = if (expanded) "expanded" else "collapsed"
-            },
-        ) { Chevron(expanded, 20.dp) }
         PageMenu(page.id, actions, drag.menu == key) { drag.menu = null }
+    }
+}
+
+// It leads to the search, whose own field is at the top there.
+@Composable
+private fun SearchField() {
+    val shell = LocalShell.current
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = RowSize.inset + RowSize.pad - 4.dp).clip(CircleShape).background(Ink.pressed.now)
+            .clickable(role = Role.Button) { shell.go(Route.Search) }.heightIn(min = RowSize.height).padding(horizontal = RowSize.pad),
+        Arrangement.spacedBy(RowSize.gap),
+        Alignment.CenterVertically,
+    ) {
+        Icon(painterResource(R.drawable.search), null, Modifier.size(20.dp))
+        Text("Search", color = Ink.secondary.now)
     }
 }
 
@@ -338,7 +317,7 @@ private fun Modifier.line(drag: TreeDrag, key: String): Modifier {
 private fun Carried(sections: List<HomeSection>, drag: TreeDrag, list: LazyListState) {
     val id = drag.dragged?.id ?: return
     val page = sections.firstNotNullOfOrNull { section -> section.entries.firstOrNull { it is HomeEntry.Page && it.id == id } } as? HomeEntry.Page ?: return
-    val above = with(LocalDensity.current) { touchTarget.toPx() }
+    val above = with(LocalDensity.current) { RowSize.height.toPx() }
     Surface(
         Modifier.offset { IntOffset(RowSize.inset.roundToPx() * 3, (drag.y - list.layoutInfo.viewportStartOffset - above).roundToInt()) }.testTag("dragging"),
         RoundedCornerShape(RowSize.radius), Ink.raised.now, shadowElevation = 6.dp,

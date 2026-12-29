@@ -51,7 +51,6 @@ import co.lydie.screens.SignInEffect
 import co.lydie.screens.SignInPending
 import co.lydie.screens.SignInState
 import co.lydie.screens.SignInStep
-import co.lydie.ui.parts.touchTarget
 import co.lydie.ui.shell.Contract
 import co.lydie.ui.shell.Dispatch
 import co.lydie.ui.shell.LocalPlace
@@ -163,7 +162,7 @@ private fun Code(state: SignInState, dispatch: Dispatch<SignInAction>, code: Tex
     state.other?.let { TextButton(onClick = { dispatch(SignInAction.UseOther) }, Modifier.wide("other"), enabled = !isBusy) { Text(it) } }
 }
 
-private fun Modifier.wide(id: String) = fillMaxWidth().heightIn(min = touchTarget).testTag(id)
+private fun Modifier.wide(id: String) = fillMaxWidth().heightIn(min = 48.dp).testTag(id)
 
 @Composable
 private fun Label(text: String, isPending: Boolean) {

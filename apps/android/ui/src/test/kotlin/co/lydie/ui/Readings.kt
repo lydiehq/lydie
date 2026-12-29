@@ -90,7 +90,7 @@ object HomeReading : Reading<HomeState, HomeAction, HomeEffect>(Home) {
         is HomeAction.ToggleSection -> ifSo(hand.tap("section:${action.section}"))
         is HomeAction.TogglePage -> ifSo(hand.tap("toggle:${action.page}"))
         is HomeAction.ShowMore -> ifSo(hand.tap("more:${action.entry}"))
-        is HomeAction.PressPage -> press(action.page, hand)
+        is HomeAction.PressPage -> hand.press("page:${action.page}")
         is HomeAction.OpenPage -> ifSo(hand.tap("page:${action.page}"))
         is HomeAction.NewPage -> {
             val of = state.sections.firstOrNull { it.id == action.section }
@@ -109,17 +109,6 @@ object HomeReading : Reading<HomeState, HomeAction, HomeEffect>(Home) {
         HomeAction.OpenTrash -> ifSo(hand.tap("trash"))
         HomeAction.OpenWorkspaces -> ifSo(hand.tapNamed("Workspaces"))
         HomeAction.Unknown -> null
-    }
-
-    // A finger that comes down and goes off again without having pressed.
-    private fun press(page: String, hand: Hand): List<String>? {
-        if (!hand.reach(hasTestTag("page:$page"))) return null
-        hand.find("page:$page").performTouchInput {
-            down(center)
-            advanceEventTime(200)
-            cancel()
-        }
-        return emptyList()
     }
 
     // Onto the edge of a page it should stand beside, or the middle of the one it goes into. Only where the screen would say

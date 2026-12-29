@@ -58,6 +58,9 @@ interface ScreenSource {
 
     // The page on screen, or null for a screen that is none.
     fun shown(page: String?) {}
+
+    // Where an image of a page loads from; null: not now, or it is gone.
+    suspend fun image(page: String, src: String): String? = null
 }
 
 class Connection(val send: (String) -> Unit, val close: () -> Unit)

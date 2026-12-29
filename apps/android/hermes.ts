@@ -27,8 +27,8 @@ const at = (...parts: string[]) => join(folder, ...parts);
 
 async function unpack({ url, sha256 }: typeof SOURCE, to: string) {
   const file = `${to}.tgz`;
-  // A connection that has stopped is begun anew.
-  await $`curl -sfL --speed-limit 10000 --speed-time 15 --retry 20 --retry-all-errors --retry-delay 1 -o ${file} ${url}`;
+  // Twice more at most, and not for long: a server that is asked too much refuses everybody here for a day.
+  await $`curl -sfL --speed-limit 10000 --speed-time 15 --retry 2 --retry-max-time 300 -o ${file} ${url}`;
   const sum = new Bun.CryptoHasher("sha256")
     .update(await Bun.file(file).arrayBuffer())
     .digest("hex");

@@ -93,6 +93,12 @@ fetching is off.
 What it cannot show, so a phone must: TalkBack itself, the keyboards and a password manager, the picture of a page under a back gesture,
 whether a menu that opens under a finger leaves the finger to the list (`TreeDrag.kt`), haptics, and how fast any of it is.
 
+## Addresses
+
+A release talks to the servers the iPhone's does, a debug build (`co.lydie.app.dev`, "Lydie Dev") to one on the computer
+(`adb reverse tcp:4100 tcp:4100`). Gradle reads both from `apps/ios/project.yml`, so no file here has an address. `bun check-shipped.ts
+<apk>` after `:app:assembleRelease` says whether the build has the right ones, and connects to none without TLS.
+
 ## The editor's engine
 
 Plume's JavaScript in a Hermes of its own, behind `PlumeHost`. The engine in Rust (`packages/plume-rs`) answers the same calls and has

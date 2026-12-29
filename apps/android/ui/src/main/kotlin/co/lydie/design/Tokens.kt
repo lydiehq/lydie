@@ -323,6 +323,48 @@ object PageIcons {
         "wechat wechat-miniprogram wechat-pay weibo whatsapp windows xbox yahoo youtube"
 }
 
+// Where from 0 to 1 each colour is; degrees, sizes and places as CSS has them, the last two as parts of the box.
+sealed interface CoverGradient {
+    class Linear(val degrees: Float, val stops: List<Pair<Float, Color>>) : CoverGradient
+    class Radial(val width: Float, val height: Float, val x: Float, val y: Float, val stops: List<Pair<Float, Color>>) : CoverGradient
+}
+class CoverFill(val color: Color, val layers: List<CoverGradient>)
+
+val coverColors = mapOf(
+    "gray" to Color(0xFF737373),
+    "brown" to Color(0xFF966543),
+    "red" to Color(0xFFFB2C36),
+    "orange" to Color(0xFFFF6900),
+    "yellow" to Color(0xFFFDC700),
+    "green" to Color(0xFF00C950),
+    "teal" to Color(0xFF00BBA7),
+    "blue" to Color(0xFF2B7FFF),
+    "indigo" to Color(0xFF615FFF),
+    "purple" to Color(0xFFAD46FF),
+    "pink" to Color(0xFFF6339A),
+    "black" to Color(0xFF222222),
+    "sand" to Color(0xFFEADCC5),
+    "blush" to Color(0xFFFAC9CC),
+    "mint" to Color(0xFFBCEBD1),
+    "sky" to Color(0xFFB5DEF7),
+    "lavender" to Color(0xFFD7C9F3),
+)
+
+val coverGradients = mapOf(
+    "dawn" to CoverFill(Color(0xFFFFC6A5), listOf(CoverGradient.Linear(100f, listOf(0f to Color(0xFFF0DCB1), 0.1f to Color(0xFFF5D5AC), 0.2f to Color(0xFFFACEA7), 0.3f to Color(0xFFFEC7A2), 0.4f to Color(0xFFFFC09C), 0.5f to Color(0xFFFFB997), 0.6f to Color(0xFFFFB69E), 0.7f to Color(0xFFFFB3A4), 0.8f to Color(0xFFFFB0AA), 0.9f to Color(0xFFFFACB0), 1f to Color(0xFFFDA9B5))))),
+    "peach" to CoverFill(Color(0xFFFF9868), listOf(CoverGradient.Linear(100f, listOf(0f to Color(0xFFFEC766), 0.1f to Color(0xFFFFBF67), 0.2f to Color(0xFFFFB767), 0.3f to Color(0xFFFFAE68), 0.4f to Color(0xFFFFA668), 0.5f to Color(0xFFFF9D69), 0.6f to Color(0xFFFF9569), 0.7f to Color(0xFFFF8C69), 0.8f to Color(0xFFFF8269), 0.9f to Color(0xFFFF7969), 1f to Color(0xFFFF6F69))))),
+    "sunset" to CoverFill(Color(0xFFE94E5A), listOf(CoverGradient.Linear(100f, listOf(0f to Color(0xFFFA8F19), 0.1f to Color(0xFFF9812E), 0.2f to Color(0xFFF9723B), 0.3f to Color(0xFFF86244), 0.4f to Color(0xFFF6504B), 0.5f to Color(0xFFF53A51), 0.6f to Color(0xFFE23A64), 0.7f to Color(0xFFD03774), 0.8f to Color(0xFFBE3381), 0.9f to Color(0xFFAD2D8D), 1f to Color(0xFF9D2398))))),
+    "berry" to CoverFill(Color(0xFFCC2997), listOf(CoverGradient.Linear(100f, listOf(0f to Color(0xFFFB4F87), 0.1f to Color(0xFFEE4D8D), 0.2f to Color(0xFFE14B93), 0.3f to Color(0xFFD44899), 0.4f to Color(0xFFC8459E), 0.5f to Color(0xFFBC41A3), 0.6f to Color(0xFFB03DA7), 0.7f to Color(0xFFA437AB), 0.8f to Color(0xFF9931AF), 0.9f to Color(0xFF8E29B3), 1f to Color(0xFF831EB7))))),
+    "dusk" to CoverFill(Color(0xFF9A66BE), listOf(CoverGradient.Linear(100f, listOf(0f to Color(0xFF4D57B7), 0.1f to Color(0xFF605AB9), 0.2f to Color(0xFF735DBB), 0.3f to Color(0xFF845FBD), 0.4f to Color(0xFF9660BE), 0.5f to Color(0xFFA761C0), 0.55f to Color(0xFFAF62C1), 0.6f to Color(0xFFB76ABB), 0.7f to Color(0xFFC678AD), 0.8f to Color(0xFFD6869D), 0.9f to Color(0xFFE6928B), 1f to Color(0xFFF79E75))))),
+    "iris" to CoverFill(Color(0xFF7361E4), listOf(CoverGradient.Linear(100f, listOf(0f to Color(0xFF337AEF), 0.1f to Color(0xFF4777EE), 0.2f to Color(0xFF5674ED), 0.3f to Color(0xFF6270ED), 0.4f to Color(0xFF6D6CEC), 0.5f to Color(0xFF7768EB), 0.6f to Color(0xFF8064EA), 0.7f to Color(0xFF8960E9), 0.8f to Color(0xFF915BE8), 0.9f to Color(0xFF9856E7), 1f to Color(0xFFA050E6))))),
+    "ocean" to CoverFill(Color(0xFF0091CE), listOf(CoverGradient.Linear(100f, listOf(0f to Color(0xFF1F58B6), 0.1f to Color(0xFF1F64B9), 0.2f to Color(0xFF1F6FBD), 0.3f to Color(0xFF1F7AC1), 0.4f to Color(0xFF2185C4), 0.5f to Color(0xFF2290C7), 0.6f to Color(0xFF249BCA), 0.7f to Color(0xFF27A6CD), 0.8f to Color(0xFF2AB1D0), 0.9f to Color(0xFF2DBCD3), 1f to Color(0xFF31C7D5))))),
+    "lagoon" to CoverFill(Color(0xFF51CEC7), listOf(CoverGradient.Linear(100f, listOf(0f to Color(0xFF30ADD6), 0.1f to Color(0xFF3AB4D4), 0.2f to Color(0xFF43BAD1), 0.3f to Color(0xFF4CC0CE), 0.4f to Color(0xFF55C6CC), 0.5f to Color(0xFF5DCCC8), 0.6f to Color(0xFF65D2C5), 0.7f to Color(0xFF6DD8C2), 0.8f to Color(0xFF75DEBE), 0.9f to Color(0xFF7DE4BA), 1f to Color(0xFF85E9B6))))),
+    "meadow" to CoverFill(Color(0xFF87D576), listOf(CoverGradient.Linear(100f, listOf(0f to Color(0xFF37B880), 0.1f to Color(0xFF4FBD7F), 0.2f to Color(0xFF63C27D), 0.3f to Color(0xFF74C77C), 0.4f to Color(0xFF84CB7A), 0.5f to Color(0xFF93D078), 0.6f to Color(0xFFA1D476), 0.7f to Color(0xFFAFD973), 0.8f to Color(0xFFBDDD70), 0.9f to Color(0xFFCAE26D), 1f to Color(0xFFD8E669))))),
+    "haze" to CoverFill(Color(0xFFCEDAFD), listOf(CoverGradient.Linear(100f, listOf(0f to Color(0xFFBAE7F5), 0.1f to Color(0xFFC1E2F6), 0.2f to Color(0xFFC8DEF7), 0.3f to Color(0xFFCEDAF8), 0.4f to Color(0xFFD5D6F9), 0.5f to Color(0xFFDAD1FA), 0.55f to Color(0xFFDDCFFA), 0.6f to Color(0xFFE1D0F6), 0.7f to Color(0xFFE9D1EE), 0.8f to Color(0xFFF1D3E5), 0.9f to Color(0xFFF9D4DD), 1f to Color(0xFFFFD5D4))))),
+    "aurora" to CoverFill(Color(0xFF00465A), listOf(CoverGradient.Radial(0.6f, 1.2f, 0.25f, 0f, listOf(0f to Color(0xD90BC18D), 0.1f to Color(0xC30BC18D), 0.2f to Color(0xAD0BC18D), 0.3f to Color(0x980BC18D), 0.4f to Color(0x820BC18D), 0.5f to Color(0x6C0BC18D), 0.6f to Color(0x570BC18D), 0.7f to Color(0x410BC18D), 0.8f to Color(0x2B0BC18D), 0.9f to Color(0x160BC18D), 1f to Color(0x000BC18D))), CoverGradient.Radial(0.55f, 1.3f, 0.8f, 0.1f, listOf(0f to Color(0xD98F54DC), 0.1f to Color(0xC38F54DC), 0.2f to Color(0xAD8F54DC), 0.3f to Color(0x988F54DC), 0.4f to Color(0x828F54DC), 0.5f to Color(0x6C8F54DC), 0.6f to Color(0x578F54DC), 0.7f to Color(0x418F54DC), 0.8f to Color(0x2B8F54DC), 0.9f to Color(0x168F54DC), 1f to Color(0x008F54DC))), CoverGradient.Linear(142643f, listOf(0.1f to Color(0xFF142542), 0.2f to Color(0xFF142340), 0.3f to Color(0xFF14223E), 0.4f to Color(0xFF13213C), 0.5f to Color(0xFF131F3A), 0.6f to Color(0xFF131E39), 0.7f to Color(0xFF131D37), 0.8f to Color(0xFF121B35), 0.9f to Color(0xFF121A33), 1f to Color(0xFF121932))))),
+    "night" to CoverFill(Color(0xFF232849), listOf(CoverGradient.Linear(100f, listOf(0f to Color(0xFF0F1624), 0.1f to Color(0xFF14192C), 0.2f to Color(0xFF191D35), 0.3f to Color(0xFF1E213D), 0.4f to Color(0xFF232546), 0.5f to Color(0xFF28294F), 0.6f to Color(0xFF2D2C59), 0.7f to Color(0xFF333062), 0.8f to Color(0xFF38346C), 0.9f to Color(0xFF3E3876), 1f to Color(0xFF433C80))))),
+)
+
 // The web's theme (packages/ui/src/styles).
 object WebTheme {
     object Colors {

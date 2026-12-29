@@ -10,6 +10,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
@@ -21,7 +22,12 @@ import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.core.graphics.withTranslation
 import co.lydie.ui.parts.LydieTheme
+import co.lydie.screens.ScreenJson
+import co.lydie.ui.parts.Page
 import co.lydie.ui.screens.home.HomeScreen
+import co.lydie.ui.screens.page.PageBarMenu
+import co.lydie.ui.screens.page.PageScreen
+import co.lydie.ui.screens.search.SearchScreen
 import co.lydie.ui.screens.trash.TrashScreen
 import co.lydie.ui.shell.Root
 import co.lydie.ui.shell.Route
@@ -33,6 +39,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
@@ -93,7 +100,7 @@ class PicturesTest(private val look: String) {
         folder!!.mkdirs()
         File(folder, "$name.png").outputStream().use { whole.compress(Bitmap.CompressFormat.PNG, 100, it) }
         if (windows.size > 1) return
-        val blank = Hand(rule).tree().all.filter { it.label.isNotEmpty() && it.frame.bottom <= whole.height && isBlank(whole, it.frame) }.map { it.label }
+        val blank = Hand(rule).tree().all.filter { it.label.isNotEmpty() && !it.frame.isEmpty && it.frame.bottom <= whole.height && isBlank(whole, it.frame) }.map { it.label }
         assertEquals("$name: in the tree and not drawn", emptyList<String>(), blank)
     }
 
@@ -110,16 +117,22 @@ class PicturesTest(private val look: String) {
     @Test fun trash() = picture("trash", script("trash", PAGES, DELETED), { TrashScreen() })
     @Test fun `emptying the trash`() = picture("trash-question", script("trash", PAGES, DELETED), { TrashScreen() }) { it.tapNamed("Empty trash") }
     @Test fun `sign-in`() = picture("sign-in", signIn, { Box(Modifier.fillMaxSize()) }, sheet = Route.SignIn)
+    @Test fun workspaces() = picture("workspaces", accounts, { Box(Modifier.fillMaxSize()) }, sheet = Route.Workspaces)
+    @Test fun search() = picture("search", script("search", PAGES), { SearchScreen() }) { it.type("r", "search field") }
+    @Test fun `a page`() = picture("page", script("pageHead", PAGES, open = id(3)), { PageScreen(id(3), isNew = false) })
+    @Test fun `a page with properties`() = picture("page-properties", page("pageHead"), { PageScreen(TASK, isNew = false) })
+    @Test fun `a page's menu`() = picture("page-menu", page("pageMenu"), { Page("", bar = { Text("In Flat") }, actions = { PageBarMenu(TASK) }) {} }) { it.tap("page menu") }
+    @Test fun properties() = picture("properties", page("pageProperties"), { Box(Modifier.fillMaxSize()) }, sheet = Route.PageProperties(TASK))
     @Test @Config(fontScale = 2f) fun `the largest text`() = picture("home-large-text", script("home", PAGES), { HomeScreen() })
     @Test @Config(fontScale = 2f) fun `the largest text in the trash`() = picture("trash-large-text", script("trash", PAGES, DELETED), { TrashScreen() })
 
     companion object {
         @JvmStatic @Parameters(name = "{0}") fun looks() = listOf(arrayOf("light"), arrayOf("dark"))
 
-        private class Made(val number: Int, val title: String, val icon: String?, val parent: Int? = null, val isFavorite: Boolean = false)
+        private class Made(val number: Int, val title: String, val icon: String?, val parent: Int? = null, val isFavorite: Boolean = false, val cover: String? = null)
 
         private val PAGES = listOf(
-            Made(1, "Trip to Norway", "⛰️"), Made(2, "Packing list", null, 1), Made(3, "Ferries and huts", "mingcute:map:blue", 1),
+            Made(1, "Trip to Norway", "⛰️"), Made(2, "Packing list", null, 1), Made(3, "Ferries and huts", "mingcute:map:blue", 1, cover = "gradient:ocean"),
             Made(4, "Reading", "doodle:book:orange", isFavorite = true), Made(5, "Recipes", "🍋", isFavorite = true),
             Made(6, "Sourdough", null, 5), Made(7, "Garden", "doodle:leaf:green"), Made(8, "Ideas for the flat", "doodle:bulb:yellow"),
             Made(9, "Letters", "doodle:mail:pink"), Made(10, "Running", null),
@@ -127,11 +140,11 @@ class PicturesTest(private val look: String) {
         )
         private val DELETED = listOf(11, 12, 13)
         private const val WORKSPACE = "00000000-0000-7000-8000-000000000001"
-        private fun id(number: Int) = "00000000-0000-7000-8000-000000000${100 + number}"
+        private fun id(number: Int) = "00000000-0000-7000-8000-" + (100 + number).toString().padStart(12, '0')
 
-        private fun script(screen: String, pages: List<Made>, deleted: List<Int> = emptyList()) = buildJsonObject {
+        private fun script(screen: String, pages: List<Made>, deleted: List<Int> = emptyList(), open: String = "") = buildJsonObject {
             put("screen", screen)
-            put("open", "")
+            put("open", open)
             putJsonObject("context") {
                 put("me", JsonNull)
                 put("hosted", false)
@@ -139,6 +152,8 @@ class PicturesTest(private val look: String) {
                 put("canSwitch", true)
                 put("unread", JsonNull)
                 put("sync", JsonNull)
+                put("today", "2027-01-05")
+                putJsonObject("names") { put("local", "Me") }
             }
             putJsonArray("seed") {
                 for (page in pages) if (page.number in deleted || page.number <= 10) addJsonObject {
@@ -148,7 +163,10 @@ class PicturesTest(private val look: String) {
                         put("id", id(page.number))
                         put("title", page.title)
                         put("parentId", page.parent?.let(::id))
-                        putJsonObject("properties") { page.icon?.let { put("icon", it) } }
+                        putJsonObject("properties") {
+                            page.icon?.let { put("icon", it) }
+                            page.cover?.let { put("cover", it) }
+                        }
                     }
                 }
                 for (page in pages) if (page.isFavorite) addJsonObject {
@@ -161,6 +179,33 @@ class PicturesTest(private val look: String) {
                 }
             }
         }
+        private const val TASK = "00000000-0000-7000-8000-000000000040"
+
+        // A row of a database, which has properties.
+        private fun page(screen: String) = ScreenJson.parseToJsonElement(
+            """
+            {"screen": "$screen", "open": "$TASK",
+             "context": {"me": null, "hosted": false, "webUrl": null, "today": "2027-01-05", "names": {"local": "Me"}},
+             "seed": [
+              {"operation": "database.create", "input": {"workspaceId": "$WORKSPACE", "id": "${id(-90)}", "title": "Flat", "titlePropertyId": "${id(-80)}"}},
+              {"operation": "database.addProperty", "input": {"databaseId": "${id(-90)}", "id": "${id(-79)}", "name": "Status", "type": "status",
+               "config": {"options": [{"name": "Done", "color": "green", "group": "complete"}, {"name": "This week", "color": "blue", "group": "todo"}]}}},
+              {"operation": "database.addProperty", "input": {"databaseId": "${id(-90)}", "id": "${id(-78)}", "name": "Due", "type": "date", "config": {}}},
+              {"operation": "database.addProperty", "input": {"databaseId": "${id(-90)}", "id": "${id(-77)}", "name": "Cost", "type": "number", "config": {}}},
+              {"operation": "database.addProperty", "input": {"databaseId": "${id(-90)}", "id": "${id(-76)}", "name": "Shop", "type": "url", "config": {}}},
+              {"operation": "database.addProperty", "input": {"databaseId": "${id(-90)}", "id": "${id(-75)}", "name": "Paid", "type": "checkbox", "config": {}}},
+              {"operation": "database.createRow", "input": {"databaseId": "${id(-90)}", "id": "$TASK", "title": "Paint the kitchen",
+               "values": {"${id(-79)}": "This week", "${id(-78)}": "2027-01-09", "${id(-77)}": 48, "${id(-76)}": "https://paint.example"}}}
+             ]}
+            """,
+        ).jsonObject
+        private val accounts = ScreenJson.parseToJsonElement(
+            """
+            {"screen": "workspaces", "open": "", "seed": [],
+             "context": {"account": {"status": "signed-in", "id": "u1", "email": "ada@example.com"}, "open": null, "sync": null, "outdated": false,
+              "refused": [], "kept": [], "waiting": 0, "diagnostics": []}}
+            """,
+        ).jsonObject
         private val signIn = buildJsonObject {
             put("screen", "signIn")
             put("open", "")

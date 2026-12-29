@@ -42,6 +42,10 @@ class Shell(val source: ScreenSource) {
         fun copy(text: String)
         fun feel(style: LydieHapticStyle)
         fun open(address: String): Boolean
+
+        // In the browser, but over this app and as part of it.
+        fun openTab(address: String): Boolean
+        fun share(text: String)
     }
 
     private var lastId = 0
@@ -77,6 +81,20 @@ class Shell(val source: ScreenSource) {
     }
     fun goBack() {
         if (path.size > 1) leave(path.removeAt(path.lastIndex))
+    }
+    // Back to a page that is open below, else to it from here.
+    fun goUp(page: String) {
+        closeSheets()
+        val at = path.indexOfLast { (it.route as? Route.Page)?.id == page }
+        if (at < 0) open(page) else while (path.lastIndex > at) goBack()
+    }
+    fun goHome() {
+        closeSheets()
+        while (path.size > 1) goBack()
+    }
+    // The page is no more, by something that was done here.
+    fun close(page: String) {
+        if ((path.last().route as? Route.Page)?.id == page) goBack()
     }
     fun present(route: Route) {
         sheets += place(route)
@@ -148,6 +166,10 @@ class Shell(val source: ScreenSource) {
     fun open(address: String, failed: String) {
         // A recording ends in this app.
         if (!source.isRecording && device?.open(address) != true) say(Said(LydieToastStyle.Error, failed))
+    }
+
+    fun share(text: String) {
+        device?.share(text)
     }
 
     @Suppress("UNCHECKED_CAST")

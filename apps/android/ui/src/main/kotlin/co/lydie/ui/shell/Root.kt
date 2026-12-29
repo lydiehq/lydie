@@ -6,6 +6,7 @@ import android.content.ClipboardManager
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.view.HapticFeedbackConstants
 import android.view.View
 import androidx.compose.foundation.layout.Box
@@ -124,8 +125,18 @@ private class PhoneDevice(private val view: View) : Shell.Device {
         )
     }
 
-    override fun open(address: String) = try {
-        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(address)))
+    override fun open(address: String) = start(Intent(Intent.ACTION_VIEW, Uri.parse(address)))
+
+    // What makes a browser show it as a Custom Tab (developer.android.com, "Custom Tabs"): the key of a session, without one.
+    override fun openTab(address: String) =
+        start(Intent(Intent.ACTION_VIEW, Uri.parse(address)).putExtras(Bundle().apply { putBinder("android.support.customtabs.extra.SESSION", null) }))
+
+    override fun share(text: String) {
+        start(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null))
+    }
+
+    private fun start(intent: Intent) = try {
+        context.startActivity(intent)
         true
     } catch (_: ActivityNotFoundException) {
         false

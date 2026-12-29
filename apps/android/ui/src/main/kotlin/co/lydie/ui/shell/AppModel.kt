@@ -29,6 +29,9 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
 // As `Setup` in apps/ios/js/phone/app.ts. Without an address nothing leaves the phone.
@@ -67,6 +70,7 @@ class AppModel(val core: Core, setup: Setup) : ScreenSource {
     var workspace by mutableStateOf<Workspace?>(null)
         private set
     val shell = Shell(this)
+    val webSignIn = WebSignIn()
     private val main = Handler(Looper.getMainLooper())
     private var screens = 0
     private var isAway = false
@@ -74,6 +78,14 @@ class AppModel(val core: Core, setup: Setup) : ScreenSource {
     init {
         // OkHttp keeps nothing here: Network has no cache.
         core.provide("network.forget") { "null" }
+        core.provide("auth.web") { json ->
+            val address = ScreenJson.parseToJsonElement(json).jsonObject.getValue("url").jsonPrimitive.content
+            val back = webSignIn.run(address) { shell.device?.openTab(it) == true }
+            buildJsonObject {
+                put("type", if (back == null) "cancel" else "success")
+                put("url", back)
+            }.toString()
+        }
         core.listen("workspace") { json ->
             val next = ScreenJson.decodeFromString(Workspace.serializer(), json)
             main.post { take(next) }
@@ -95,8 +107,11 @@ class AppModel(val core: Core, setup: Setup) : ScreenSource {
 
     private fun hear(news: News) = when (news.type) {
         "toast" -> {
-            // What another app shared has no screen here yet.
-            val sheet = Route.Workspaces.takeIf { news.show == "workspaces" }
+            val sheet = when (news.show) {
+                "workspaces" -> Route.Workspaces
+                "captures" -> Route.Captures
+                else -> null
+            }
             shell.say(Shell.Said(news.style, news.message, news.detail, button = sheet?.let { "Show" }) { sheet?.let(shell::present) })
         }
         "open" -> news.page?.let { shell.open(it) } ?: Unit
@@ -118,6 +133,15 @@ class AppModel(val core: Core, setup: Setup) : ScreenSource {
 
     // The core counts a visit, and fetches ahead what is inside.
     override fun shown(page: String?) = core.send("shown", buildJsonObject { put("page", page) }.toString())
+
+    override suspend fun image(page: String, src: String): String? {
+        val asked = buildJsonObject {
+            put("documentId", page)
+            put("src", src)
+        }
+        val answer = runCatching { core.call("resolveImage", asked.toString()) }.getOrNull() ?: return null
+        return ScreenJson.parseToJsonElement(answer).jsonObject["url"]?.jsonPrimitive?.contentOrNull
+    }
 
     override fun connect(name: String, open: JsonElement, receive: (String) -> Unit): Connection {
         val number = ++screens

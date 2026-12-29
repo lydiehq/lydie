@@ -63,6 +63,16 @@ export const uis: readonly Ui[] = [
       trash: [`${ANDROID}/screens/trash`],
       signIn: [`${ANDROID}/screens/signin`],
       rowActions: [`${ANDROID}/shell/RowMenus.kt`, `${ANDROID}/shell/Shell.kt`],
+      search: [`${ANDROID}/screens/search`],
+      workspaces: [`${ANDROID}/screens/workspaces`],
+      pageHead: ["PageScreen", "PageHeadView"].map((name) => `${ANDROID}/screens/page/${name}.kt`),
+      pageProperties: [`${ANDROID}/screens/page/Properties.kt`],
+      pageMenu: [`${ANDROID}/screens/page/PageBarMenu.kt`],
+    },
+    except: {
+      pageHead: {
+        openMenu: "The system's menu opens where the title is pressed, without the core.",
+      },
     },
   },
   {
