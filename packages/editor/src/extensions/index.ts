@@ -10,6 +10,7 @@ import { lazyChunk } from "../lazy-chunk";
 import { BlockSelect } from "./block-selection";
 import { Callout } from "./callout";
 import { CaretBelow } from "./caret-below";
+import { CellDrag } from "./cell-drag";
 import { Column, ColumnList } from "./columns";
 import { Code, CodeBlock, Image, Link, OrderedList } from "./core-overrides";
 import { Directive } from "./directive";
@@ -206,6 +207,7 @@ export function createLydieExtensions(options: LydieExtensionsOptions = {}): Any
     // First: TipTap asks the last extension first, so this comes right before the tables.
     SeparateCopies,
     PlumeTableTab,
+    CellDrag,
     KeyboardShortcuts.configure({ onOpenLink: options.onOpenLink ?? null }),
     NotionShortcuts.configure({ createSubPage: options.createSubPage ?? null }),
     Toggle,

@@ -204,6 +204,8 @@ stacked)`, `STACK_BELOW_REM` (40).
   CellSelection), `tableSize`, `columnAlign`. A column inserted into a table with widths takes its
   neighbour's (`setTableColumnWidths(tr, tablePos, widths)`, internal, sets every cell's
   `colwidth`).
+- Cells selected with the mouse stay selected after the release (`cell-drag.ts`): WebKit tells of its own selection
+  late when the page is busy.
 - Table column widths (`table-resize.ts`, the `TableResize` extension; Notion's): hovering a column
   border (5 px either side) shows `.lydie-table-resize` along it, which a drag moves: that column
   grows or shrinks (`resizeTableColumn(widths, index, dx)`, whole pixels,

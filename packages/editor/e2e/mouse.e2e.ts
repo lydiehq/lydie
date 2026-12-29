@@ -132,6 +132,25 @@ test("a drag from cell to cell selects the cells between, also upward", async ()
   expect(await selected()).toBe("cell B2 cell B3 cell C2 cell C3");
 });
 
+test("cells stay selected when the page was busy during the drag", async () => {
+  await page.evaluate(() =>
+    document.addEventListener(
+      "mousemove",
+      ({ buttons }) => {
+        const end = performance.now() + (buttons ? 60 : 0);
+        while (performance.now() < end);
+      },
+      true,
+    ),
+  );
+  await drag(await at("cell A1"), await at("cell B2"));
+  // What the browser says late comes after the release.
+  await page.waitForTimeout(150);
+  expect(await selected()).toBe("cell A1 cell A2 cell B1 cell B2");
+  await click(await at("cell C3", 0));
+  expect(await selected()).toBe("");
+});
+
 test("someone else's change in the middle of a drag moves the selection with its words", async () => {
   await move(await at("line", 0));
   await page.mouse.down();
