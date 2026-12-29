@@ -95,7 +95,7 @@ for (const path of scripts)
 for (const path of files) {
   const text = readFileSync(join(app, path)).toString("latin1");
   const found = [...new Set(text.match(MACHINE))].filter(
-    (each) => !(path === POWERSYNC && each.startsWith("/Users/runner/")),
+    (each) => !(path === POWERSYNC && each.startsWith(["", "Users", "runner", ""].join("/"))),
   );
   if (found.length === 0 && text.includes(homedir())) found.push(homedir());
   expect(

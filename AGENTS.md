@@ -34,7 +34,7 @@ Licence: AGPL-3.0; the packages marked MIT below are MIT.
 | `apps/web`, `apps/desktop`       | Thin shells implementing `@lydie/platform`.                                                                | every package above except cli (mcp-local: desktop only), plus `plugins/*` |
 | `apps/clipper`                   | Web clipper browser extension: saves a page to an inbox (`inbox.capture`), cloud or folder.                | contract, markdown, editor, ui                                             |
 | `apps/ios`                       | The iPhone app: SwiftUI over the shared core in JavaScriptCore, and PlumeKit for the text.                 | contract, runtime, store, markdown, sync, host, plume*                     |
-| `apps/android`                   | The Android app, begun: the same core in Hermes, from Kotlin. No screens yet.                              | as `apps/ios`                                                              |
+| `apps/android`                   | The Android app: Compose over the same core in Hermes. It reads pages and cannot edit their text yet.      | as `apps/ios`                                                              |
 
 The "May depend on" column is enforced by `scripts/check-boundaries.ts` (`bun run check:boundaries`),
 which is authoritative: change the table there first, then here.
@@ -108,7 +108,7 @@ version used locally (`BUN_VERSION`; bump it with Bun). No secrets.
 
 `.github/workflows/engines.yml` runs beside it, for the iOS app and the engines: `rust` (the port with its
 library built and required), `planted-bugs` (the slow gate), `recordings-browser` (Chromium and WebKit; also the web app's own editor, `packages/editor/e2e`),
-`conformance` (the core on both stores, the screens, `scripts/`), `comments`, `corpus`, and `swift` (macOS, pull
+`conformance` (the core on both stores, the screens, `scripts/`), `android` (the Android app and its suites on the JVM), `comments`, `corpus`, and `swift` (macOS, pull
 requests only, not a required check). `nightly.yml` runs at night or when asked
 (`gh workflow run nightly.yml --ref <branch> -f minutes=2`), never for a pull request: it fuzzes the engines and the
 core for an hour with a new seed, simulates sync, holds the core to its speed budgets, mutates the Rust ports and
