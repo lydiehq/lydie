@@ -290,6 +290,7 @@ async function checkHealed(
   for (const device of devices) violations.push(...device.violations);
   for (const { owner, error } of world.unhandled)
     say("an error nobody waited for", `${owner}: ${(error as Error)?.stack ?? String(error)}`);
+  for (const { owner, said } of world.caught) say("an error was caught", `${owner}: ${said}`);
   return violations;
 }
 

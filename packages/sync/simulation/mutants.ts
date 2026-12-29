@@ -101,6 +101,18 @@ export const mutants: Record<string, Mutant> = {
     find: "const TRIES = 2;",
     replace: "const TRIES = 1;",
   },
+  "a change is not stored for an error": {
+    fact: "heard",
+    file: "sync/src/collab/collab.ts",
+    find: "entry.unwritten.push(update);",
+    replace: 'if (local) throw new Error("planted"); entry.unwritten.push(update);',
+  },
+  "a change does not reach the native view for an error": {
+    fact: "heard",
+    file: "sync/src/pages/relay.ts",
+    find: "      updates.push(update);",
+    replace: '      throw new Error("planted");',
+  },
   "a failed push is nobody's": {
     fact: "heard",
     file: "sync/src/hosted.ts",

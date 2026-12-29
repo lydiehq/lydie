@@ -11,6 +11,7 @@ import type { Awareness } from "y-protocols/awareness";
 import * as Y from "yjs";
 
 import type { CollabUser } from "../collab/collab.ts";
+import { yjsListener } from "../yjs-listener.ts";
 
 export type ReplicaConfig = {
   // The page's whole state, a base64 Yjs update; or the updates it was stored as, which may be behind.
@@ -274,14 +275,22 @@ export function createRelay(options: RelayOptions): Relay {
     options.onChange();
   }
 
-  function onUpdate(update: Uint8Array, origin: unknown) {
-    version++;
-    if (origin === FROM_REPLICA) return;
-    updates.push(update);
-    work();
-  }
+  const onUpdate = yjsListener(
+    "passing on a change",
+    (update: Uint8Array, origin: unknown) => {
+      version++;
+      if (origin === FROM_REPLICA) return;
+      updates.push(update);
+      work();
+    },
+    () => {
+      // Whatever the replica lacks, this update too.
+      difference = true;
+      setTimeout(work, 0);
+    },
+  );
 
-  function onAwareness(
+  function handleAwareness(
     { added, updated, removed }: { added: number[]; updated: number[]; removed: number[] },
     origin: unknown,
   ) {
@@ -295,6 +304,8 @@ export function createRelay(options: RelayOptions): Relay {
     }
     if (presence.size > 0) work();
   }
+  // The next one says it again.
+  const onAwareness = yjsListener("passing on who is here", handleAwareness, () => {});
 
   ydoc.on("update", onUpdate);
   awareness.on("update", onAwareness);

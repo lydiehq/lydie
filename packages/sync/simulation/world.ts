@@ -48,6 +48,8 @@ export class World {
   events = 0;
   // Errors nobody waited for.
   readonly unhandled: { owner: string; error: unknown }[] = [];
+  // Errors that were caught and only logged.
+  readonly caught: { owner: string; said: string }[] = [];
   // What an app did after it had closed.
   readonly late: { owner: Process; what: "write" | "request" | "socket"; detail: string }[] = [];
   traceOrigins = false;
@@ -259,8 +261,11 @@ export function installWorld(): void {
   for (const level of ["log", "info", "debug", "warn", "error"] as const) {
     const print = console[level].bind(console);
     console[level] = (...args: unknown[]) => {
-      if (!current) print(...args);
-      else if (current.isLogging)
+      if (!current) return print(...args);
+      // Caught by a guard (src/yjs-listener.ts), and a fault all the same.
+      if (level === "error" && String(args[0]).startsWith("sync: "))
+        current.caught.push({ owner: current.owner?.name ?? "?", said: args.map(words).join(" ") });
+      if (current.isLogging)
         current.note(`${current.owner?.name ?? "-"} ${level}: ${args.map(words).join(" ")}`);
     };
   }

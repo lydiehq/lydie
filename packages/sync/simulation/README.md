@@ -16,7 +16,7 @@ Once everyone is back, signed in, online and quiet (`facts.ts`, with the kinds o
 - **once**: what a person did happens once, and a refusal is told once.
 - **undo**: an undo never replaces what someone else wrote later.
 - **closed**: no timer, socket, request or write outlives close, and the app does close.
-- **heard**: no error goes unheard.
+- **heard**: no error goes unheard, nor is one only caught and logged (`sync: `).
 - **calm**: an expired token alone, or a download that broke once, is never told to the person. An expired
   token is looked for in every plan, the rest only in those where nothing else goes wrong (`TOLD` in `run.ts`).
 

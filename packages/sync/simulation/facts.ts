@@ -44,6 +44,7 @@ export const KINDS = {
   "a write outlives the app": "closed",
   "the app does not close": "closed",
   "an error nobody waited for": "heard",
+  "an error was caught": "heard",
   "a passing fault is told": "calm",
 } as const satisfies Record<string, keyof typeof FACTS>;
 

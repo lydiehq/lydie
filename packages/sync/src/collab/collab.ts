@@ -9,6 +9,7 @@ import { isApiError, messageOf } from "../http.ts";
 import type { ApiClient } from "../http.ts";
 import { createObservable, jsonEqual } from "../types.ts";
 import type { AppLifecycle, Observable } from "../types.ts";
+import { yjsListener } from "../yjs-listener.ts";
 import type { YjsPersistence } from "./persistence.ts";
 
 // Close code (and close reasons) the collab server uses when access is revoked or the document is
@@ -183,6 +184,8 @@ type Entry = {
   loaded: Promise<void>;
   // The body is here: this device had a copy, or the server's has arrived. `gotBody` says so;
   // `stopWaiting` resolves `body` without it (the entry is going away).
+  // What was stored is in `ydoc`. Before that, nothing may take its place.
+  isRead: boolean;
   hasBody: boolean;
   body: Promise<void>;
   gotBody: () => void;
@@ -439,7 +442,11 @@ export function createCollab(options: CollabOptions): Collab {
         // server gave it back. Unsent text is never written without one.
         if (entry.dirty) entry.marked = null;
         if (!leavesMark || entry.dirty) await mark(entry);
-        if (entry.behind || entry.appended >= compactEvery) {
+        if (entry.behind && !entry.isRead) {
+          // `ydoc` lacks what is stored, which may have been sent to nobody: that must stay.
+          await options.persistence.append(entry.id, Y.encodeStateAsUpdate(entry.ydoc));
+          entry.behind = false;
+        } else if (entry.behind || entry.appended >= compactEvery) {
           // The whole state, which holds these updates (and any still unwritten).
           await options.persistence.replace(entry.id, Y.encodeStateAsUpdate(entry.ydoc));
           entry.appended = 0;
@@ -469,6 +476,13 @@ export function createCollab(options: CollabOptions): Collab {
   function stopSentTimer(entry: Entry) {
     if (entry.sentTimer) clearTimeout(entry.sentTimer);
     entry.sentTimer = null;
+  }
+
+  // Something that Yjs told of was not dealt with: the whole text is written once more, with its mark.
+  function writeAnew(entry: Entry) {
+    entry.marked = null;
+    entry.behind = true;
+    entry.flushTimer ??= setTimeout(() => flush(entry), flushMs);
   }
 
   // `isText`: what is stored lacks something, and not only the mark that it was sent.
@@ -559,7 +573,7 @@ export function createCollab(options: CollabOptions): Collab {
       refresh(entry);
       entry.gotBody();
     });
-    provider.on("unsyncedChanges", ({ number }: { number: number }) => {
+    const onUnsynced = ({ number }: { number: number }) => {
       if (number === 0 && provider.isSynced) {
         if (entry.dirty) {
           entry.dirty = false;
@@ -572,7 +586,11 @@ export function createCollab(options: CollabOptions): Collab {
       } else {
         refresh(entry, { unsyncedChanges: number });
       }
-    });
+    };
+    provider.on(
+      "unsyncedChanges",
+      yjsListener("counting unsent changes", onUnsynced, () => writeAnew(entry)),
+    );
     provider.on("stateless", ({ payload }: { payload: string }) => {
       let message: { type?: string; level?: string; readOnly?: boolean };
       try {
@@ -633,6 +651,7 @@ export function createCollab(options: CollabOptions): Collab {
       refs: 0,
       loaded: Promise.resolve(),
       hasBody: false,
+      isRead: false,
       body: new Promise<void>((resolve) => (resolveBody = resolve)),
       gotBody: () => {
         entry.hasBody = true;
@@ -661,7 +680,7 @@ export function createCollab(options: CollabOptions): Collab {
       abort: new AbortController(),
       gone: null,
     };
-    const onUpdate = (update: Uint8Array, origin: unknown) => {
+    const handleUpdate = (update: Uint8Array, origin: unknown) => {
       if (origin === FROM_DISK) return;
       if (entry.lifecycle === "loadFailed") return;
       const local = !(origin instanceof HocuspocusProvider);
@@ -685,6 +704,15 @@ export function createCollab(options: CollabOptions): Collab {
       entry.unwritten.push(update);
       entry.flushTimer ??= setTimeout(() => flush(entry, true), flushMs);
     };
+    const onUpdate = yjsListener("storing a change", handleUpdate, (_update, origin) => {
+      if (origin === FROM_DISK || entry.lifecycle === "loadFailed") return;
+      if (!(origin instanceof HocuspocusProvider)) {
+        stopSentTimer(entry);
+        entry.dirty = true;
+        entry.dropped = false;
+      } else if (entry.lifecycle === "unavailable") return;
+      writeAnew(entry);
+    });
     ydoc.on("update", onUpdate);
     entry.offUpdate = () => ydoc.off("update", onUpdate);
     entry.loaded = (async () => {
@@ -729,6 +757,7 @@ export function createCollab(options: CollabOptions): Collab {
         const { clients, pendingStructs } = ydoc.store;
         if (clients.size > 0 || pendingStructs === null) entry.gotBody();
       }
+      entry.isRead = true;
       entry.lifecycle = "open";
       refresh(entry);
       const gate = options.gate?.(docId, entry.abort.signal) ?? Promise.resolve();
