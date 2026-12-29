@@ -61,6 +61,7 @@ test("no planted bug is stale", () => {
     inPackage(name, "plume/src", edit);
   for (const [name, edits] of sharedMutants) {
     for (const edit of edits.binding ?? []) inPackage(name, "plume-yjs/src", edit);
+    for (const edit of edits.plume ?? []) inPackage(name, "plume/src", edit);
     for (const edit of edits.yjs ?? []) plant(name, () => yjs, edit, "Yjs");
   }
   for (const [name, edit] of yjsMutants) plant(name, () => yjs, edit, "Yjs");

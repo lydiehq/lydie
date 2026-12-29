@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use plume_model::{Schema, Str, Value};
 use plume_yjs::{Held, OrderedMap, Out, TypeId, TypeKind};
 
@@ -17,7 +19,11 @@ fn unknown<'a>(values: impl Iterator<Item = (&'a Str, bool)>, spec: &Value) -> O
 impl Binding {
     /// What in an element the schema has no place for, in words. Conversion says the rest (content that
     /// does not fit): this finds what it passes over in silence, attributes above all.
-    pub(super) fn unsupported_in(&self, id: TypeId) -> Option<String> {
+    /// `known`: elements found to hold nothing of the kind, passed over and added to.
+    pub(super) fn unsupported_in(&self, id: TypeId, known: &mut HashSet<TypeId>) -> Option<String> {
+        if known.contains(&id) {
+            return None;
+        }
         let TypeKind::XmlElement(own) = self.doc.kind(id) else { return None };
         let name = own.to_string_lossy();
         let Ok(node_type) = self.schema.node_type_units(own) else {
@@ -35,13 +41,17 @@ impl Binding {
         if let Some(attribute) = unknown(attributes, node_type.spec()) {
             return Some(format!("the schema's \"{name}\" has no attribute \"{attribute}\""));
         }
-        self.doc.held(id).iter().find_map(|held| match held {
-            Held::Type(id) if self.is_element(*id) => self.unsupported_in(*id),
+        let found = self.doc.held(id).iter().find_map(|held| match held {
+            Held::Type(id) if self.is_element(*id) => self.unsupported_in(*id, known),
             Held::Type(id) if self.is_xml_text(*id) => {
                 unsupported_in_text(&self.doc.held(*id), self.schema)
             }
             _ => Some(format!("\"{name}\" holds something that is neither an element nor text")),
-        })
+        });
+        if found.is_none() {
+            known.insert(id);
+        }
+        found
     }
 }
 

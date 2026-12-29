@@ -1,305 +1,263 @@
 {
- "about": "A caret in a deep list whose line goes: the search for it took four times as long with each level.",
- "fault": "never ends",
- "room": {
-  "definition": "hosted commented",
-  "doc": {
-   "type": "doc",
-   "content": [
-    {
-     "type": "callout",
-     "attrs": {
-      "kind": "toggle",
-      "title": null,
-      "fold": "-"
-     },
-     "content": [
-      {
-       "type": "rawBlock",
-       "attrs": {
-        "source": ""
-       }
-      },
-      {
-       "type": "heading",
-       "attrs": {
-        "level": 1
-       },
-       "content": [
+  "about": "A caret in a deep list whose line goes: the search for it took four times as long with each level.",
+  "fault": "never ends",
+  "room": {
+    "definition": "hosted commented",
+    "doc": {
+      "type": "doc",
+      "content": [
         {
-         "type": "hardBreak",
-         "marks": [
-          {
-           "type": "code"
+          "type": "callout",
+          "attrs": {
+            "kind": "toggle",
+            "title": null,
+            "fold": "-"
+          },
+          "content": [
+            {
+              "type": "rawBlock",
+              "attrs": {
+                "source": ""
+              }
+            },
+            {
+              "type": "heading",
+              "attrs": {
+                "level": 1
+              },
+              "content": [
+                {
+                  "type": "hardBreak",
+                  "marks": [
+                    {
+                      "type": "code"
+                    }
+                  ]
+                },
+                {
+                  "type": "text",
+                  "text": "‍👧"
+                },
+                {
+                  "type": "footnoteReference",
+                  "attrs": {
+                    "label": "1"
+                  }
+                },
+                {
+                  "type": "rawInline",
+                  "attrs": {
+                    "source": ""
+                  }
+                },
+                {
+                  "type": "hardBreak",
+                  "marks": [
+                    {
+                      "type": "highlight"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "rawBlock",
+              "attrs": {
+                "source": ""
+              }
+            }
+          ]
+        },
+        {
+          "type": "columnList",
+          "content": [
+            {
+              "type": "column",
+              "attrs": {
+                "width": 0.5
+              },
+              "content": [
+                {
+                  "type": "paragraph"
+                }
+              ]
+            },
+            {
+              "type": "column",
+              "attrs": {
+                "width": null
+              },
+              "content": [
+                {
+                  "type": "paragraph"
+                }
+              ]
+            },
+            {
+              "type": "column",
+              "attrs": {
+                "width": null
+              },
+              "content": [
+                {
+                  "type": "paragraph"
+                }
+              ]
+            },
+            {
+              "type": "column",
+              "attrs": {
+                "width": null
+              },
+              "content": [
+                {
+                  "type": "paragraph"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "rawBlock",
+          "attrs": {
+            "source": ""
           }
-         ]
-        },
-        {
-         "type": "text",
-         "text": "‍👧"
-        },
-        {
-         "type": "footnoteReference",
-         "attrs": {
-          "label": "1"
-         }
-        },
-        {
-         "type": "rawInline",
-         "attrs": {
-          "source": ""
-         }
-        },
-        {
-         "type": "hardBreak",
-         "marks": [
-          {
-           "type": "highlight"
+        }
+      ]
+    },
+    "kinds": ["native", "native"],
+    "turns": [
+      {
+        "who": 1,
+        "op": {
+          "do": "type",
+          "text": "![alt](src)"
+        }
+      },
+      {
+        "who": 0,
+        "op": {
+          "do": "intent",
+          "intent": {
+            "type": "split"
           }
-         ]
         }
-       ]
       },
       {
-       "type": "rawBlock",
-       "attrs": {
-        "source": ""
-       }
+        "who": 0,
+        "op": {
+          "do": "intent",
+          "intent": {
+            "type": "split"
+          }
+        }
+      },
+      {
+        "from": 0,
+        "to": 1
+      },
+      {
+        "who": 1,
+        "op": {
+          "do": "select",
+          "anchor": [13, -1],
+          "head": [13, -1],
+          "blocks": true
+        }
+      },
+      {
+        "who": 1,
+        "op": {
+          "do": "intent",
+          "intent": {
+            "type": "split"
+          }
+        }
+      },
+      {
+        "who": 1,
+        "op": {
+          "do": "type",
+          "text": "https://a.bc x"
+        }
+      },
+      {
+        "who": 1,
+        "op": {
+          "do": "intent",
+          "intent": {
+            "type": "paste",
+            "text": "a\n\nb\n\n\nc",
+            "html": "<h1\ntitle=Title\nclass=MsoNormal><[ ] \r\n<title title=\"Title\"\nstyle=\"font-weight:normal\"><p>in</title></h1>\n<OL style=\"white-space:normal\"><ol><li class=\"contains-task-list\"><b style='text-decoration:none'></b><p data-type=\"\"></p>İİİ</li><ol\nstart='-2' STYLE=\"color:red\"><li data-source></li><ol><li data-name=\"box\">ſK&eacute;&Eacute;&eacute;&Eacute;</li>< </ol><li DATA-TYPE='embed' aria-checked=false class = \"lang-c++\"><div style='mso-list: level; level3'\nCLASS=\"lang-c++\"></div><em style=text-align:center;;font-weight:700;;color:red class='highlight-source-shell x'>😀﻿[link] not[X] two words&lt;b&gt;</em><FIGURE></FIGURE></li></ol><ol start='-2'><li data-type=\"math-inline\" style=\"text-align:justify; font-weight:599.5\"><br style='font-weight:normal; font-weight:400; mso-list:l0 level10 lfo1; x' /><u style=\"text-decoration-line:underline line-through\">a\r\nb\rc&nope;</u></li></ol></ol><ol start=\"0\" START=0 class=\"emoji\"><span style=\"font-weight:400; mso-list:l0 level10 lfo1; x; mso-list:Ignore\">\n&#150;&nope;trailing </span><li><input\ntype=\"text\" style='white-space:pre-wrap; mso-list:l0 level2 lfo1'><th style=\"mso-list:Ignore; text-decoration:none; FONT-STYLE: Italic\">﻿  a\r\nb\rctwo words[link] not[x]  done</th></li><br /></ol><meta /></OL>\n<html><head><style>p{}</STYLE></head><body><!--StartFragment--><p class=MsoListParagraph style='mso-list:l0 level2 lfo1'><![if !supportLists]><span style='mso-list:Ignore'>·<span>&nbsp; </span></span><![endif]>& \t\n   <o:p></o:p></p><p class=MsoListParagraph style='mso-list:l0 level1 lfo1'><![if !supportLists]><span style='mso-list:Ignore'>(a)<span>&nbsp; </span></span><![endif]> \n<o:p></o:p></p><p class=MsoListParagraph style='mso-list:l0 level3 lfo1'><![if !supportLists]><span style='mso-list:Ignore'>(a)<span>&nbsp; </span></span><![endif]>&nbsp;&NBSP;<o:p></o:p></p><!--EndFragment--></body></html>"
+          }
+        }
+      },
+      {
+        "from": 1,
+        "to": 0
+      },
+      {
+        "who": 0,
+        "op": {
+          "do": "select",
+          "anchor": [7, -1],
+          "head": [7, -1]
+        }
+      },
+      {
+        "who": 0,
+        "op": {
+          "do": "copyPaste",
+          "anchor": [-1, 0],
+          "head": [3, 19],
+          "html": true
+        }
+      },
+      {
+        "from": 0,
+        "to": 1,
+        "seed": 196131344
+      },
+      {
+        "who": 1,
+        "op": {
+          "do": "select",
+          "anchor": [11, -1],
+          "head": [12, 1]
+        }
+      },
+      {
+        "who": 1,
+        "op": {
+          "do": "copyPaste",
+          "anchor": [3, -1],
+          "head": [-1, 11],
+          "into": [7, 1]
+        }
+      },
+      {
+        "from": 1,
+        "to": 0,
+        "seed": 783518337
+      },
+      {
+        "who": 0,
+        "op": {
+          "do": "select",
+          "anchor": [15, 7],
+          "head": [15, 7]
+        }
+      },
+      {
+        "who": 0,
+        "op": {
+          "do": "intent",
+          "intent": {
+            "type": "key",
+            "key": "Delete"
+          }
+        }
       }
-     ]
-    },
-    {
-     "type": "columnList",
-     "content": [
-      {
-       "type": "column",
-       "attrs": {
-        "width": 0.5
-       },
-       "content": [
-        {
-         "type": "paragraph"
-        }
-       ]
-      },
-      {
-       "type": "column",
-       "attrs": {
-        "width": null
-       },
-       "content": [
-        {
-         "type": "paragraph"
-        }
-       ]
-      },
-      {
-       "type": "column",
-       "attrs": {
-        "width": null
-       },
-       "content": [
-        {
-         "type": "paragraph"
-        }
-       ]
-      },
-      {
-       "type": "column",
-       "attrs": {
-        "width": null
-       },
-       "content": [
-        {
-         "type": "paragraph"
-        }
-       ]
-      }
-     ]
-    },
-    {
-     "type": "rawBlock",
-     "attrs": {
-      "source": ""
-     }
-    }
-   ]
-  },
-  "kinds": [
-   "native",
-   "native"
-  ],
-  "turns": [
-   {
-    "who": 1,
-    "op": {
-     "do": "type",
-     "text": "![alt](src)"
-    }
-   },
-   {
-    "who": 0,
-    "op": {
-     "do": "intent",
-     "intent": {
-      "type": "split"
-     }
-    }
-   },
-   {
-    "who": 0,
-    "op": {
-     "do": "intent",
-     "intent": {
-      "type": "split"
-     }
-    }
-   },
-   {
-    "from": 0,
-    "to": 1
-   },
-   {
-    "who": 1,
-    "op": {
-     "do": "select",
-     "anchor": [
-      13,
-      -1
-     ],
-     "head": [
-      13,
-      -1
-     ],
-     "blocks": true
-    }
-   },
-   {
-    "who": 1,
-    "op": {
-     "do": "intent",
-     "intent": {
-      "type": "split"
-     }
-    }
-   },
-   {
-    "who": 1,
-    "op": {
-     "do": "type",
-     "text": "https://a.bc x"
-    }
-   },
-   {
-    "who": 1,
-    "op": {
-     "do": "intent",
-     "intent": {
-      "type": "paste",
-      "text": "a\n\nb\n\n\nc",
-      "html": "<h1\ntitle=Title\nclass=MsoNormal><[ ] \r\n<title title=\"Title\"\nstyle=\"font-weight:normal\"><p>in</title></h1>\n<OL style=\"white-space:normal\"><ol><li class=\"contains-task-list\"><b style='text-decoration:none'></b><p data-type=\"\"></p>İİİ</li><ol\nstart='-2' STYLE=\"color:red\"><li data-source></li><ol><li data-name=\"box\">ſK&eacute;&Eacute;&eacute;&Eacute;</li>< </ol><li DATA-TYPE='embed' aria-checked=false class = \"lang-c++\"><div style='mso-list: level; level3'\nCLASS=\"lang-c++\"></div><em style=text-align:center;;font-weight:700;;color:red class='highlight-source-shell x'>😀﻿[link] not[X] two words&lt;b&gt;</em><FIGURE></FIGURE></li></ol><ol start='-2'><li data-type=\"math-inline\" style=\"text-align:justify; font-weight:599.5\"><br style='font-weight:normal; font-weight:400; mso-list:l0 level10 lfo1; x' /><u style=\"text-decoration-line:underline line-through\">a\r\nb\rc&nope;</u></li></ol></ol><ol start=\"0\" START=0 class=\"emoji\"><span style=\"font-weight:400; mso-list:l0 level10 lfo1; x; mso-list:Ignore\">\n&#150;&nope;trailing </span><li><input\ntype=\"text\" style='white-space:pre-wrap; mso-list:l0 level2 lfo1'><th style=\"mso-list:Ignore; text-decoration:none; FONT-STYLE: Italic\">﻿  a\r\nb\rctwo words[link] not[x]  done</th></li><br /></ol><meta /></OL>\n<html><head><style>p{}</STYLE></head><body><!--StartFragment--><p class=MsoListParagraph style='mso-list:l0 level2 lfo1'><![if !supportLists]><span style='mso-list:Ignore'>·<span>&nbsp; </span></span><![endif]>& \t\n   <o:p></o:p></p><p class=MsoListParagraph style='mso-list:l0 level1 lfo1'><![if !supportLists]><span style='mso-list:Ignore'>(a)<span>&nbsp; </span></span><![endif]> \n<o:p></o:p></p><p class=MsoListParagraph style='mso-list:l0 level3 lfo1'><![if !supportLists]><span style='mso-list:Ignore'>(a)<span>&nbsp; </span></span><![endif]>&nbsp;&NBSP;<o:p></o:p></p><!--EndFragment--></body></html>"
-     }
-    }
-   },
-   {
-    "from": 1,
-    "to": 0
-   },
-   {
-    "who": 0,
-    "op": {
-     "do": "select",
-     "anchor": [
-      7,
-      -1
-     ],
-     "head": [
-      7,
-      -1
-     ]
-    }
-   },
-   {
-    "who": 0,
-    "op": {
-     "do": "copyPaste",
-     "anchor": [
-      -1,
-      0
-     ],
-     "head": [
-      3,
-      19
-     ],
-     "html": true
-    }
-   },
-   {
-    "from": 0,
-    "to": 1,
-    "seed": 196131344
-   },
-   {
-    "who": 1,
-    "op": {
-     "do": "select",
-     "anchor": [
-      11,
-      -1
-     ],
-     "head": [
-      12,
-      1
-     ]
-    }
-   },
-   {
-    "who": 1,
-    "op": {
-     "do": "copyPaste",
-     "anchor": [
-      3,
-      -1
-     ],
-     "head": [
-      -1,
-      11
-     ],
-     "into": [
-      7,
-      1
-     ]
-    }
-   },
-   {
-    "from": 1,
-    "to": 0,
-    "seed": 783518337
-   },
-   {
-    "who": 0,
-    "op": {
-     "do": "select",
-     "anchor": [
-      15,
-      7
-     ],
-     "head": [
-      15,
-      7
-     ]
-    }
-   },
-   {
-    "who": 0,
-    "op": {
-     "do": "intent",
-     "intent": {
-      "type": "key",
-      "key": "Delete"
-     }
-    }
-   }
-  ]
- }
+    ]
+  }
 }

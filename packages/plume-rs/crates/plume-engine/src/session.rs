@@ -248,7 +248,7 @@ impl Session {
         self.editable.load(Ordering::Relaxed)
     }
 
-    fn cx(&self) -> Cx {
+    pub(crate) fn cx(&self) -> Cx {
         self.preset.names.clone()
     }
 

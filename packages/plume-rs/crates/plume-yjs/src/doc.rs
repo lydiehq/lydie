@@ -424,6 +424,20 @@ impl Doc {
         }))
     }
 
+    /// The type that stands for this one now that undos put things back.
+    pub fn latest_type(&self, id: TypeId) -> Result<TypeId> {
+        let Some(own) = self.id_of(id) else { return Ok(id) };
+        let (at, _) = self.follow_redone(own)?;
+        Ok(self
+            .s(at)
+            .item()
+            .and_then(|item| match item.content {
+                Content::Type(latest) => Some(latest),
+                _ => None,
+            })
+            .unwrap_or(id))
+    }
+
     /// Whether there is something under this id that is not deleted.
     pub fn has_item(&self, id: Id) -> Result<bool> {
         Ok(self.state_of(id.client) > id.clock && !self.s(self.struct_at(id)?).is_deleted())

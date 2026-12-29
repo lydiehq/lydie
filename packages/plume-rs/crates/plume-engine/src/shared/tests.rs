@@ -1640,3 +1640,64 @@ fn a_caret_in_a_deep_quote_is_looked_for_once_in_each_block() {
     });
     assert_eq!(super::place::moved_place(&old, &new, at).unwrap(), None);
 }
+
+/// As packages/plume-yjs/src/selected-blocks.test.ts.
+mod selected_blocks {
+    use super::*;
+    use crate::block_selection::as_blocks;
+
+    fn selected(names: &[&str]) -> Writer {
+        let page = page_of(&doc(names.iter().map(|name| p(name)).collect()), |_, _| {});
+        Writer::open(1, *BASIC, Some(&page), true)
+    }
+
+    fn select(writer: &mut Writer, anchor: i64, head: i64) {
+        let cx = writer.session.cx();
+        writer.dispatch(|tr| {
+            let blocks = crate::block_selection::select_blocks(&cx, &tr.doc.clone(), anchor, head)?;
+            tr.set_selection(blocks)
+        });
+    }
+
+    fn ends(writer: &Writer) -> Option<(i64, i64)> {
+        as_blocks(&writer.selection()).map(|own| (own.anchor, own.head))
+    }
+
+    #[test]
+    fn stay_so_when_someone_types() {
+        for (anchor, head) in [(3, 6), (6, 3)] {
+            let mut writer = selected(&["A", "B", "C", "D"]);
+            select(&mut writer, anchor, head);
+            writer.raw(|page, root| {
+                let line = page.child_types(root)[0];
+                let text = page.child_types(line)[0];
+                insert_in(page, text, 1, "!")
+            });
+            assert_eq!(ends(&writer), Some((anchor + 1, head + 1)));
+        }
+    }
+
+    #[test]
+    fn are_what_is_left_of_them_or_a_caret_where_they_were() {
+        let mut writer = selected(&["A", "B", "C", "D", "E"]);
+        select(&mut writer, 3, 9);
+        writer.raw(|page, root| page.list_delete(root, 1, 1));
+        assert_eq!(ends(&writer), Some((3, 6)));
+        writer.raw(|page, root| page.list_delete(root, 2, 1));
+        assert_eq!(ends(&writer), Some((3, 3)));
+        writer.raw(|page, root| page.list_delete(root, 1, 1));
+        let selection = writer.selection();
+        assert!(selection.is_text());
+        assert_eq!((selection.anchor(), selection.head()), (4, 4));
+    }
+
+    #[test]
+    fn come_back_selected_with_an_undo() {
+        let mut writer = selected(&["A", "B", "C", "D"]);
+        select(&mut writer, 3, 6);
+        writer.dispatch(|tr| tr.delete(3, 9));
+        assert_eq!(ends(&writer), None);
+        assert!(writer.undo());
+        assert_eq!(ends(&writer), Some((3, 6)));
+    }
+}

@@ -134,8 +134,55 @@ struct Sides<'a> {
     p: &'a [Mapped],
 }
 
+/// Children that gave way to others.
+struct Instead {
+    start: usize,
+    elements: Vec<TypeId>,
+    nodes: Vec<Node>,
+}
+
+struct Changed {
+    /// What the change is in, with the nodes they are now, but for an element all of which is to be written.
+    around: Vec<(TypeId, Node)>,
+    id: TypeId,
+    old: Node,
+    node: Node,
+    /// Set when some of its children gave way to others.
+    instead: Option<Instead>,
+}
+
+/// The elements of the children that others took the place of, when `update_fragment` pairs those children, and
+/// no others, in order: it does where what stands around them stays and has moved.
+fn instead(
+    (start, old_end, new_end): (usize, usize, usize),
+    old: &Node,
+    node: &Node,
+    element_of: &dyn Fn(usize) -> Option<TypeId>,
+) -> Option<Instead> {
+    let kept = old.child_count() - (old_end - start);
+    // Few enough to look at each.
+    if old_end == new_end || old_end == old.child_count() || kept < 2 || old_end - start > 64 {
+        return None;
+    }
+    let mut elements = Vec::new();
+    for index in start..old_end {
+        let own = old.maybe_child(index)?;
+        let element = element_of(index)?;
+        if node.children().any(|other| other.ptr_eq(own)) {
+            return None;
+        }
+        elements.push(element);
+    }
+    element_of(old_end)?;
+    if start != 0 {
+        element_of(start - 1)?;
+    }
+    let nodes = node.children().take(new_end).skip(start).cloned().collect();
+    Some(Instead { start, elements, nodes })
+}
+
 impl Binding {
-    fn has_name(&self, id: TypeId, node: &Node) -> bool {
+    pub(super) fn has_name(&self, id: TypeId, node: &Node) -> bool {
         matches!(self.doc.kind(id), TypeKind::XmlElement(name) if name == node.node_type().name())
     }
 
@@ -487,16 +534,101 @@ impl Binding {
         equal
     }
 
-    /// The one top-level child a change put a node of the same type in place of, with its element.
-    pub fn only_changed(&self, before: &Node, after: &Node) -> Option<(TypeId, Node)> {
-        let (old, now) = (before.content(), after.content());
-        let (start, old_end, new_end) = old.change_to(now)?;
-        if old.child_count() != now.child_count() || start + 1 != old_end || old_end != new_end {
-            return None;
+    /// The innermost node that holds all a change did, each node around it being as it was but for that one
+    /// child; none where only `update_fragment`'s passes over the whole fragment will do.
+    fn changed_in(&self, before: &Node, after: &Node) -> Option<Changed> {
+        let mut changed = Changed {
+            around: Vec::new(),
+            id: self.root,
+            old: before.clone(),
+            node: after.clone(),
+            instead: None,
+        };
+        loop {
+            let Changed { id, old, node, .. } = &changed;
+            let element_of = |index: usize| {
+                if *id == self.root {
+                    self.type_at(before, index)
+                } else {
+                    self.element_at(*id, old, index)
+                }
+            };
+            let range =
+                if old.is_textblock() { None } else { old.content().change_to(node.content()) };
+            if let Some((start, old_end, new_end)) = range {
+                let is_one = old_end == start + 1 && new_end == start + 1;
+                let both = old.maybe_child(start).zip(node.maybe_child(start));
+                let both = both.filter(|(was, is)| is_one && was.node_type() == is.node_type());
+                let inner = both.and_then(|both| Some((element_of(start)?, both)));
+                if let Some((element, (was, is))) = inner {
+                    let (was, is) = (was.clone(), is.clone());
+                    let goes_on = was.same_markup(&is);
+                    if *id != self.root {
+                        changed.around.push((changed.id, changed.node));
+                    }
+                    (changed.id, changed.old, changed.node) = (element, was, is);
+                    if goes_on {
+                        continue;
+                    }
+                } else if let Some(instead) =
+                    instead((start, old_end, new_end), old, node, &element_of)
+                {
+                    if *id != self.root {
+                        changed.around.push((changed.id, changed.node.clone()));
+                    }
+                    changed.instead = Some(instead);
+                    return Some(changed);
+                }
+            }
+            return (changed.id != self.root).then_some(changed);
         }
-        let (old, now) = (old.maybe_child(start)?, now.maybe_child(start)?);
-        let id = self.type_at(before, start).filter(|_| old.node_type() == now.node_type())?;
-        Some((id, now.clone()))
+    }
+
+    /// Has the mapping hold the page's own nodes. `update_fragment` leaves the old ones in it below a node that
+    /// has new ones that say the same.
+    fn follow(&mut self, id: TypeId, old: Option<&Node>, node: &Node) {
+        self.mapping.set(id, Mapped::Node(node.clone()));
+        if node.is_textblock() || node.is_leaf() {
+            return;
+        }
+        let range = match old {
+            Some(old) => old.content().change_to(node.content()),
+            None => Some((0, 0, usize::MAX)),
+        };
+        let Some((start, old_end, new_end)) = range else { return };
+        let children = self.children(id);
+        if children.len() != node.child_count() {
+            return;
+        }
+        let here = children.into_iter().zip(node.children()).enumerate();
+        for (index, (element, child)) in here.take(new_end).skip(start) {
+            let Some(element) = element.filter(|element| self.has_name(*element, child)) else {
+                continue;
+            };
+            let was = old.filter(|_| index < old_end).and_then(|old| old.maybe_child(index));
+            if !was.is_some_and(|was| was.ptr_eq(child)) {
+                self.follow(element, was, child);
+            }
+        }
+    }
+
+    /// `reconcileUnanchoredChildren`
+    fn replace_some(&mut self, id: TypeId, instead: &Instead) -> Result<()> {
+        let Instead { start, elements, nodes } = instead;
+        let nodes: Vec<Mapped> = nodes.iter().cloned().map(Mapped::Node).collect();
+        let paired = elements.len().min(nodes.len());
+        for index in 0..paired {
+            if self.update_matching(Some(elements[index]), &nodes[index])? {
+                continue;
+            }
+            self.delete_children(id, start + index, 1)?;
+            self.insert(id, start + index, &nodes[index..=index])?;
+        }
+        self.delete_children(id, start + paired, elements.len() - paired)?;
+        if paired < nodes.len() {
+            self.insert(id, start + paired, &nodes[paired..])?;
+        }
+        Ok(())
     }
 
     /// Writes a transaction. After an error all of the page is compared, without the notes that a block is
@@ -513,15 +645,34 @@ impl Binding {
         }
     }
 
-    /// As `updateYFragment` does, without its walk over every child where only one changed.
+    /// As `updateYFragment` does, without its passes over the children of all that the change is in.
     fn write_change(&mut self, tr: &Transaction) -> Result<()> {
-        let only = self.only_changed(tr.before(), &tr.doc);
+        let changed = self.changed_in(tr.before(), &tr.doc);
         if self.write_prepended(tr)? {
             return Ok(());
         }
-        let Some((id, node)) = only else { return self.update_fragment(self.root, &tr.doc) };
+        let Some(changed) = changed else {
+            self.update_fragment(self.root, &tr.doc)?;
+            self.follow(self.root, Some(tr.before()), &tr.doc);
+            return Ok(());
+        };
         self.mapping.set(self.root, Mapped::Node(tr.doc.clone()));
-        self.update_fragment(id, &node)
+        let Changed { around, id, old, node, instead } = changed;
+        for (outer, node) in around {
+            self.mapping.set(outer, Mapped::Node(node));
+        }
+        let Some(instead) = instead else {
+            self.update_fragment(id, &node)?;
+            self.follow(id, Some(&old), &node);
+            return Ok(());
+        };
+        self.replace_some(id, &instead)?;
+        for (index, (element, now)) in instead.elements.iter().zip(&instead.nodes).enumerate() {
+            if self.has_name(*element, now) {
+                self.follow(*element, old.maybe_child(instead.start + index), now);
+            }
+        }
+        Ok(())
     }
 
     /// A line that has two texts side by side, as two people who begin to type in one empty line leave them,

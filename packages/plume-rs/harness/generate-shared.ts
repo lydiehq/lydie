@@ -4,6 +4,20 @@ import { intentCase } from "./generate-intents";
 import type { PlumeCase, PlumeOp } from "./intents";
 import { mixSeed, Random } from "./random";
 
+// Someone empties a container, and the line it is shown with is selected while they write on.
+function emptiedContainer(random: Random): PlumeOp[] {
+  const block = random.int(40);
+  const seed = () => random.int(2 ** 31);
+  return [
+    { do: "peer", edit: "empty", seed: seed() },
+    { do: "deliver", to: "both" },
+    { do: "select", anchor: [block, 0], head: [block, 0], blocks: true },
+    { do: "peer", edit: random.pick(["type", "raw"] as const), seed: seed() },
+    { do: "deliver", to: "both" },
+    { do: "intent", intent: { type: "key", key: "Backspace" } },
+  ];
+}
+
 export function sharedCase(seed: number, most = 24): PlumeCase {
   const random = new Random(seed ^ 0x5bd1e995);
   const made = intentCase(seed, most);
@@ -42,6 +56,9 @@ export function sharedCase(seed: number, most = 24): PlumeCase {
       [1, () => ({ do: "peer", edit: "old", seed: 0 })],
     ])();
   const ops = made.ops.flatMap((op) => (random.chance(0.6) ? [op, own()] : [op]));
+  // By a source of its own, so that every other seed gives what it gave.
+  const rare = new Random(mixSeed(seed, 4));
+  if (rare.chance(0.03)) ops.splice(rare.int(ops.length + 1), 0, ...emptiedContainer(rare));
   const definition =
     made.definition.startsWith("hosted") && random.chance(0.6)
       ? "hosted commented"

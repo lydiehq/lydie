@@ -318,6 +318,18 @@ export const working: { [step: string]: Mutant[] } = {
       "      this.apply(tr);",
     ),
     edit(
+      "task: split at its start, the tick goes to the new line",
+      "commands/basics.ts",
+      "const [first, second] = isAtStart ? [own, old.attrs] : [old.attrs, own];",
+      "const [first, second] = [old.attrs, own];",
+    ),
+    edit(
+      "task: split in the middle, both are ticked",
+      "commands/basics.ts",
+      "if (!sameAttrs(item.attrs, second)) tr.setNodeMarkup($item.pos, null, second, item.marks);",
+      "",
+    ),
+    edit(
       "split: nothing left to split throws",
       "commands/basics.ts",
       "if (tr.selection.$from.parent.inlineContent) return splitBlock(state, dispatch, view);",
@@ -568,12 +580,7 @@ export const working: { [step: string]: Mutant[] } = {
       "      match.to += shift;\n",
       "",
     ),
-    edit(
-      "quote: spaces are not squeezed",
-      "quote.ts",
-      'if (space && out.endsWith(" ")) continue;',
-      "",
-    ),
+    edit("quote: spaces are not squeezed", "quote.ts", 'text.replace(RUN, " ")', "text"),
     edit(
       "quote: what follows is not weighed",
       "quote.ts",

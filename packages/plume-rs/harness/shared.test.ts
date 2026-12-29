@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
 
+import type * as Yjs from "yjs";
+
+import type { Block, SelectionRange } from "../../plume/src/index";
 import { anyJson, attributeValue } from "./attributes";
+import { listening } from "./caught";
 import { sharedPlume } from "./gate-shared";
 import { sharedCase } from "./generate-shared";
 import { nativePlume, runPair } from "./intents";
@@ -11,6 +15,7 @@ import { mixSeed, Random } from "./random";
 import { knownFor, wrongCases } from "./room-cases";
 import { DISAGREE, judgeRoom, roomOf } from "./rooms";
 import type { Room } from "./rooms";
+import type { Json } from "./runner";
 
 console.warn = () => {};
 
@@ -130,5 +135,231 @@ describe("a page in Yjs, in the native engine", async () => {
     }
     for (const state of ["*", "abc", "====", "AAA"])
       expect(own.open("standard", { state, client: 5 }, { client: 5 })).toContain("not base64");
+  });
+
+  // As packages/plume-yjs/src/selected-blocks.test.ts says it should be, whatever the engines agree on.
+  describe.each([reference, own])("selected blocks", (engine) => {
+    type Shown = { blocks: Block[]; selection: SelectionRange | null };
+    const element = (name: string, ...children: Yjs.XmlElement[]) => {
+      const made = new Y.XmlElement(name);
+      made.insert(0, children);
+      return made;
+    };
+    const open = (...blocks: Yjs.XmlElement[]) => {
+      const { doc, state } = page((doc) => doc.getXmlFragment("default").insert(0, blocks));
+      const config = { state, client: 5, mac: true };
+      const { id } = JSON.parse(engine.open("standard", config, { client: 5 })) as { id: number };
+      const ask = (method: string, ...args: Json[]) => {
+        const answer = engine.call(method, id, ...args);
+        expect(answer).not.toContain('"error"');
+        for (const update of (JSON.parse(answer) as { yjs?: string[] }).yjs ?? [])
+          Y.applyUpdate(doc, new Uint8Array(Buffer.from(update, "base64")), "own");
+        return JSON.parse(answer) as Shown;
+      };
+      let kept: string[] | null = null;
+      doc.on("update", (update: Uint8Array, origin: unknown) => {
+        if (origin === "own") return;
+        if (kept) kept.push(encode(update));
+        else ask("applyUpdate", encode(update));
+      });
+      // What they write from here on comes when it is told to.
+      const late = () => {
+        const updates: string[] = (kept = []);
+        return (index: number) => {
+          kept = null;
+          ask("applyUpdate", updates[index]!);
+        };
+      };
+      const shown = () => ask("snapshot");
+      const texts = () => shown().blocks.map(({ text }) => text);
+      const point = (text: string) => ({
+        block: shown().blocks.find((block) => block.text === text)!.key,
+        offset: 0,
+      });
+      return {
+        doc,
+        page: doc.getXmlFragment("default"),
+        texts,
+        late,
+        caret: (text: string) =>
+          ask("dispatch", { type: "select", anchor: point(text), head: point(text) }),
+        isDividerSelected() {
+          const { blocks, selection } = shown();
+          const { anchor, head } = selection!;
+          const isRange = selection!.blocks || anchor.offset !== head.offset;
+          const ends = [anchor, head].map(({ block }) => blocks.find(({ key }) => key === block)!);
+          return isRange && ends.some(({ type }) => type === "horizontalRule");
+        },
+        select: (anchor: string, head: string) =>
+          ask("dispatch", {
+            type: "select",
+            anchor: point(anchor),
+            head: point(head),
+            blocks: true,
+          }),
+        key: (key: string) => ask("dispatch", { type: "key", key }),
+        selected() {
+          const { blocks, selection } = shown();
+          const text = (key: string) => blocks.find((block) => block.key === key)!.text;
+          const { anchor, head } = selection!;
+          return [selection!.blocks ? "blocks" : "text", text(anchor.block), text(head.block)];
+        },
+        close: () => engine.close(id),
+      };
+    };
+
+    test("stay the ones that are, beside what is not shown", () => {
+      const said: string[] = [];
+      const stop = listening(({ line }) => said.push(line));
+      const strays = {
+        "loose text": () => new Y.XmlText("loose"),
+        "an unknown block": () => element("kanban", line("card")),
+      };
+      const wrong: object[] = [];
+      let shown = 0;
+      for (const [name, stray] of Object.entries(strays))
+        for (const inList of [false, true])
+          for (const [anchor, head] of [
+            ["A", "A"],
+            ["B", "C"],
+            ["C", "C"],
+          ] as const) {
+            const lines = ["A", "B", "C"].map((text) => line(text));
+            const items = () =>
+              element("bulletList", ...lines.map((own) => element("listItem", own)));
+            const at = open(...(inList ? [items()] : lines), line("end"));
+            const { page } = at;
+            const write = (text: string) =>
+              ((page.get(page.length - 1) as Yjs.XmlElement).get(0) as Yjs.XmlText).insert(0, text);
+            at.select(anchor, head);
+            const holder = inList ? (page.get(0) as Yjs.XmlElement) : page;
+            const before = ["blocks", anchor, head];
+            const look = (when: string) => {
+              const now = at.selected();
+              if (!Bun.deepEquals(now, before)) wrong.push({ name, inList, before, when, now });
+            };
+            holder.insert(1, [stray()]);
+            write("1");
+            // Where the list is not shown there is nothing to select.
+            const isShown = at.texts().includes("A");
+            if (isShown) look("beside it");
+            holder.delete(1, 1);
+            write("2");
+            expect(at.texts()).toContain("21end");
+            if (isShown) {
+              shown++;
+              look("once it is gone");
+              at.key("Backspace");
+              const left = at.texts().filter((text) => /^[ABC]$/.test(text));
+              const wanted = ["A", "B", "C"].filter((text) => text < anchor || text > head);
+              if (!Bun.deepEquals(left, wanted)) wrong.push({ name, inList, before, left, wanted });
+            }
+            at.close();
+          }
+      stop();
+      expect(wrong).toEqual([]);
+      expect(said).toEqual([]);
+      expect(shown).toBeGreaterThan(5);
+    });
+
+    test("come back with an undo, also after a redo", () => {
+      const at = open(...["A", "B", "C", "D"].map((text) => line(text)));
+      at.select("B", "C");
+      at.key("Backspace");
+      for (let again = 0; again < 3; again++) {
+        at.key("Mod-z");
+        expect(at.texts()).toEqual(["A", "B", "C", "D"]);
+        expect(at.selected()).toEqual(["blocks", "B", "C"]);
+        at.key("Mod-Shift-z");
+        expect(at.texts()).not.toContain("B");
+      }
+      at.close();
+    });
+
+    const textIn = (holder: Yjs.XmlFragment, ...path: number[]) =>
+      path.reduce((at, index) => at.get(index) as never, holder) as unknown as Yjs.XmlText;
+    test.each([
+      [
+        "a line that was missing is shown",
+        () => [
+          element("bulletList", element("listItem", line("A"))),
+          element("horizontalRule"),
+          line("end"),
+        ],
+        [
+          (page: Yjs.XmlFragment) => textIn(page, 2, 0).insert(0, "x"),
+          (page: Yjs.XmlFragment) => textIn(page, 2, 0).delete(0, 1),
+          (page: Yjs.XmlFragment) => (textIn(page, 0, 0) as unknown as Yjs.XmlElement).delete(0, 1),
+        ],
+        [1, 2, 0],
+      ],
+      [
+        "a page had no line for a while",
+        () => [element("bulletList", element("listItem", line("A"))), element("horizontalRule")],
+        [
+          (page: Yjs.XmlFragment) => page.insert(2, [element("horizontalRule")]),
+          (page: Yjs.XmlFragment) => {
+            page.delete(0, 1);
+            page.insert(0, [line("B")]);
+          },
+        ],
+        [1, 0],
+      ],
+    ] as const)("become no other block when %s", (_name, blocks, edits, order) => {
+      for (const isCaret of [false, true]) {
+        const at = open(...blocks());
+        if (isCaret) at.caret("A");
+        else at.select("A", "A");
+        const deliver = at.late();
+        for (const edit of edits) at.doc.transact(() => edit(at.page));
+        for (const index of order) deliver(index);
+        expect({ isCaret, isDivider: at.isDividerSelected() }).toEqual({
+          isCaret,
+          isDivider: false,
+        });
+        at.close();
+      }
+    });
+
+    test("stay so when a missing update comes, one that someone put there too", () => {
+      const at = open(line("A"), element("horizontalRule"), line("end"));
+      const third = new Y.Doc();
+      third.clientID = 11;
+      Y.applyUpdate(third, Y.encodeStateAsUpdate(at.doc));
+      third.on("update", (update: Uint8Array) => Y.applyUpdate(at.doc, update));
+      const deliver = at.late();
+      textIn(at.page, 2, 0).insert(0, "x");
+      textIn(at.page, 2, 0).delete(0, 1);
+      third.transact(() => {
+        const theirs = third.getXmlFragment("default");
+        theirs.delete(0, 1);
+        theirs.insert(0, [element("bulletList", element("listItem", line("")))]);
+      });
+      deliver(1);
+      deliver(2);
+      at.select("", "");
+      expect(at.selected()).toEqual(["blocks", "", ""]);
+      deliver(0);
+      expect(at.selected()).toEqual(["blocks", "", ""]);
+      expect(at.isDividerSelected()).toBe(false);
+      at.close();
+    });
+
+    test("are a caret after an undo when they are gone", () => {
+      for (const which of ["A", "B"]) {
+        const at = open(
+          element("blockquote", line("A"), line("B")),
+          element("horizontalRule"),
+          line("end"),
+        );
+        at.select(which, which);
+        at.key("Backspace");
+        at.caret("end");
+        at.page.delete(0, 1);
+        at.key("Mod-z");
+        expect({ which, isDivider: at.isDividerSelected() }).toEqual({ which, isDivider: false });
+        at.close();
+      }
+    });
   });
 });

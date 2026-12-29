@@ -69,6 +69,74 @@ pub fn split_block_or_line(state: &EditorState, dispatch: Dispatch) -> Result<bo
     Ok(false)
 }
 
+/// prosemirror-schema-list's splitListItem, whose releases differ in which of the two items keeps the attributes:
+/// the one with the words, or with the first of them. The other gets its own, so a task's tick is never on a new
+/// line.
+pub fn split_item(
+    item_type: NodeType,
+    attributes: &Value,
+    state: &EditorState,
+    dispatch: Dispatch,
+) -> Result<bool> {
+    let split = |dispatch: Dispatch| {
+        super::pm(state, dispatch, &|state, run| {
+            plume_commands::split_list_item(state, run, &[item_type], attributes)
+        })
+    };
+    let Some(own) = attributes.as_object() else { return split(dispatch) };
+    let Some(dispatch) = dispatch else { return split(None) };
+    split(Some(&mut |mut tr| {
+        tick_first_words(item_type, own, state, &mut tr)?;
+        dispatch(tr)
+    }))
+}
+
+fn tick_first_words(
+    item_type: NodeType,
+    attributes: &Object,
+    state: &EditorState,
+    tr: &mut Transaction,
+) -> Result<()> {
+    let from = state.selection().from_pos();
+    if from.depth() < 2 {
+        return Ok(());
+    }
+    let old = from.node(-1)?;
+    let now = tr.selection()?.from_pos().clone();
+    if now.depth() < 2 || now.node(-1)?.node_type() != item_type {
+        return Ok(());
+    }
+    let item = now.node(-1)?;
+    let at = now.before(-1)?;
+    let before = tr.doc.resolve(at)?.node_before()?;
+    // An empty item that left its list was not divided.
+    let Some(before) = before.filter(|before| before.node_type() == item_type) else {
+        return Ok(());
+    };
+    if old.content().size() == 0
+        || (from.parent().content().size() == 0 && from.index_after(-1)? == old.child_count())
+    {
+        return Ok(());
+    }
+    let mut own = (**old.attrs()).clone();
+    for (name, value) in attributes.iter() {
+        own.set(name.clone(), value.clone());
+    }
+    let own: Attrs = own.into();
+    let is_at_start = before.text_content()?.is_empty()
+        && before.child_count() == 1
+        && !item.text_content()?.is_empty();
+    let (first, second) = if is_at_start { (&own, old.attrs()) } else { (old.attrs(), &own) };
+    if !has_attrs(before.attrs(), first) {
+        let attrs = Value::Object(first.clone());
+        tr.set_node_markup(at - before.node_size(), None, &attrs, Some(before.marks()))?;
+    }
+    if !has_attrs(item.attrs(), second) {
+        tr.set_node_markup(at, None, &Value::Object(second.clone()), Some(item.marks()))?;
+    }
+    Ok(())
+}
+
 /// TipTap's deleteCurrentNode, in its Delete: an empty block goes as a whole.
 pub fn delete_current_node(state: &EditorState, dispatch: Dispatch) -> Result<bool> {
     let anchor = state.selection().anchor_pos();

@@ -12,7 +12,7 @@ import type { Json } from "./runner";
 import type { SharedModules } from "./shared-modules";
 import { commentSteps, randomSteps, wholePlace } from "./steps";
 
-export type PeerEdit = "steps" | "type" | "undo" | "redo" | "raw" | "wild" | "old";
+export type PeerEdit = "steps" | "type" | "undo" | "redo" | "raw" | "wild" | "old" | "empty";
 
 export const encode = (bytes: Uint8Array) => Buffer.from(bytes).toString("base64");
 export const decode = (text: string) => new Uint8Array(Buffer.from(text, "base64"));
@@ -92,6 +92,7 @@ export class WebEditor {
     if (this.locked) return;
     const { web, Y } = plume.shared!;
     if (edit === "undo" || edit === "redo") return void web[edit](state);
+    if (edit === "empty") return this.doc.transact(() => emptied(this.doc, Y, random));
     if (edit === "old") return this.doc.transact(() => withoutDefaults(this.doc, state.schema, Y));
     if (edit === "raw" || edit === "wild") {
       this.doc.transact(() => rawEdit(this.doc, Y, random, edit === "wild"));
@@ -130,6 +131,22 @@ export class WebEditor {
 }
 
 type Type = Yjs.XmlElement | Yjs.XmlText;
+
+// All that is in one of the page's containers goes.
+function emptied(doc: Yjs.Doc, Y: SharedModules["Y"], random: Random) {
+  const found: Yjs.XmlElement[] = [];
+  const visit = (parent: Yjs.XmlFragment) => {
+    for (const child of parent.toArray()) {
+      if (!(child instanceof Y.XmlElement)) continue;
+      if (child.get(0) instanceof Y.XmlElement) found.push(child);
+      visit(child);
+    }
+  };
+  visit(doc.getXmlFragment("default"));
+  if (!found.length) return;
+  const container = random.pick(found);
+  container.delete(0, container.length);
+}
 
 // The page as an app before the attributes that have a default left it.
 function withoutDefaults(doc: Yjs.Doc, schema: Schema, Y: SharedModules["Y"]) {

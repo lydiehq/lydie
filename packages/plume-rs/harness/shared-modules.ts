@@ -13,6 +13,7 @@ type SourceEdit = { file: string; find: string; replace: string; count?: number 
 export type SharedEdits = {
   binding?: readonly SourceEdit[];
   yjs?: readonly YjsEdit[];
+  plume?: readonly SourceEdit[];
   // As y-prosemirror has it: what does not fit the schema is deleted for everyone.
   unguarded?: boolean;
 };

@@ -5,6 +5,7 @@
 mod awareness;
 pub mod base64;
 mod convert;
+mod held;
 mod place;
 mod prepend;
 mod reconcile;
@@ -28,6 +29,28 @@ pub use place::RelativeSelection;
 /// Whether two top-level blocks are one node, as a block and its copy may be until one changes.
 fn is_twin(doc: &Node, node: &Node) -> bool {
     doc.children().filter(|own| own.ptr_eq(node)).nth(1).is_some()
+}
+
+/// Where a node is in its parent, when it is there once.
+fn place_in(parent: &Node, node: &Node) -> Option<usize> {
+    let mut found = parent.children().enumerate().filter(|(_, own)| own.ptr_eq(node));
+    let (index, _) = found.next()?;
+    found.next().is_none().then_some(index)
+}
+
+#[derive(Clone)]
+pub struct Down {
+    pub element: TypeId,
+    pub node: Node,
+    pub index: usize,
+    pub is_projected: bool,
+}
+
+/// An element in the page, with all it is in, the outermost first, as they were before a change.
+#[derive(Clone)]
+pub struct Place {
+    pub top: TypeId,
+    pub steps: Vec<Down>,
 }
 
 /// What came from the embedder.
@@ -79,6 +102,10 @@ impl Mapping {
         self.nodes.insert(id, mapped);
     }
 
+    pub fn follow(&mut self, id: TypeId, node: Node) {
+        self.set(id, Mapped::Node(node));
+    }
+
     /// The type a node is mapped from, while the mapping still says so.
     fn type_of(&self, node: &Node) -> Option<TypeId> {
         let id = *self.types.get(&node.id())?;
@@ -123,12 +150,13 @@ pub struct Binding {
     pub fits: bool,
     /// What it has none for; none while updates the page builds on are missing.
     misfit: Option<String>,
-    /// Top-level elements that held nothing unsupported since they last changed.
+    /// Elements that held nothing unsupported since they last changed.
     supported: HashSet<TypeId>,
     /// What the schema lacks for a top-level element, as of its last change.
     verdicts: HashMap<TypeId, Option<String>>,
     /// Empty containers shown without a line while updates were missing (`filler_of`).
     bare: HashSet<TypeId>,
+    stand_ins: held::StandIns,
     pub undo: UndoManager<RelativeSelection>,
     pub awareness: Awareness,
     pub has_content: bool,
@@ -166,6 +194,7 @@ impl Binding {
             supported: HashSet::new(),
             verdicts: HashMap::new(),
             bare: HashSet::new(),
+            stand_ins: held::StandIns::default(),
             undo,
             has_content: false,
         })
@@ -347,29 +376,78 @@ impl Binding {
         true
     }
 
-    /// The top-level elements a transaction changed inside; none when it changed the fragment's own
-    /// children, or anything that is not an element.
-    pub fn changed_elements(&self, targets: &[TypeId]) -> Option<Vec<TypeId>> {
-        let mut found = Vec::new();
+    /// The child of `parent` at `index` has this element, when the mapping has the two for each other.
+    pub(super) fn element_at(&self, id: TypeId, parent: &Node, index: usize) -> Option<TypeId> {
+        let node = parent.maybe_child(index)?;
+        let own = self.mapping.type_of(node).filter(|own| self.is_element(*own))?;
+        let there = !self.doc.is_gone(own)
+            && self.doc.parent(own) == Some(id)
+            && place_in(parent, node) == Some(index);
+        there.then_some(own)
+    }
+
+    /// The innermost elements a transaction changed, with what each is in; none when it changed the
+    /// fragment's own children, or anything that is not an element.
+    pub fn changed_elements(&self, targets: &[TypeId], doc: &Node) -> Option<Vec<Place>> {
+        let mut found: Vec<Vec<TypeId>> = Vec::new();
         for target in targets {
-            if *target == self.root {
-                return None;
-            }
+            let mut path = Vec::new();
             let mut target = *target;
-            while let Some(parent) = self.doc.parent(target).filter(|parent| *parent != self.root) {
-                target = parent;
+            while target != self.root {
+                if self.doc.id_of(target).is_none() || self.doc.is_gone(target) {
+                    return None;
+                }
+                if self.is_element(target) {
+                    path.push(target);
+                } else if !path.is_empty() {
+                    return None;
+                }
+                target = self.doc.parent(target)?;
             }
-            if !self.is_element(target)
-                || self.doc.id_of(target).is_none()
-                || self.doc.is_gone(target)
-            {
-                return None;
-            }
-            if !found.contains(&target) {
-                found.push(target);
+            path.reverse();
+            let last = *path.last()?;
+            if !found.iter().any(|own| own.last() == Some(&last)) {
+                found.push(path);
             }
         }
-        Some(found)
+        let changed: HashSet<TypeId> =
+            found.iter().filter_map(|path| path.last().copied()).collect();
+        // One in another that has changed too goes with that one.
+        let innermost = |path: &&Vec<TypeId>| {
+            !path[..path.len() - 1].iter().any(|element| changed.contains(element))
+        };
+        let places = found.iter().filter(innermost).map(|path| self.place_down(path, doc));
+        let places: Vec<Place> = places.collect();
+        // One that is read again from further out may have others in it.
+        let last = |place: &Place| place.steps.last().map(|step| step.element);
+        let read: Vec<TypeId> = places.iter().filter_map(last).collect();
+        let mut kept: Vec<Place> = Vec::new();
+        for (index, place) in places.iter().enumerate() {
+            let inner = place.steps.split_last().map_or(&[][..], |(_, outer)| outer);
+            let is_read = inner.iter().any(|step| read.contains(&step.element));
+            let again = places[..index].iter().any(|other| last(other) == last(place));
+            if !is_read && !again {
+                kept.push(place.clone());
+            }
+        }
+        Some(kept)
+    }
+
+    /// Down to the last element that the mapping and the page agree on.
+    fn place_down(&self, path: &[TypeId], doc: &Node) -> Place {
+        let mut steps: Vec<Down> = Vec::new();
+        for element in path {
+            let Some(node) = self.mapping.node(*element) else { break };
+            let index = match steps.last() {
+                Some(step) => place_in(&step.node, node),
+                None => self.index_of(doc, *element, node),
+            };
+            let Some(index) = index else { break };
+            let is_projected =
+                self.mapping.projected.get(element).is_some_and(|own| own.ptr_eq(node));
+            steps.push(Down { element: *element, node: node.clone(), index, is_projected });
+        }
+        Place { top: path[0], steps }
     }
 
     /// What a transaction changed is read again.

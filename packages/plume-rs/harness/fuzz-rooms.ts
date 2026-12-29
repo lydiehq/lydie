@@ -20,6 +20,7 @@ import {
   realRoom,
   roomOf,
   shrinkRoom,
+  strayRoom,
 } from "./rooms";
 import type { Room, RoomEnd, Verdict } from "./rooms";
 
@@ -33,6 +34,7 @@ const { values } = parseArgs({
     real: { type: "boolean", default: false },
     ordered: { type: "boolean", default: false },
     failing: { type: "boolean", default: false },
+    stray: { type: "boolean", default: false },
     javascript: { type: "boolean", default: false },
   },
 });
@@ -59,6 +61,7 @@ const count = {
 const faults = new Map<string, number>();
 const known = new Map<string, number>();
 let broken = 0;
+let watched = 0;
 let refused = 0;
 const errors = new Map<string, { times: number; seed: number }>();
 const kindOf = (end: RoomEnd) => end.about!.replace(/\d+|<.*/g, "#").slice(0, 110);
@@ -69,11 +72,13 @@ for (let i = 0; performance.now() < end && i < Number(values.rooms); i++) {
   if (values.real) room = realRoom(room);
   if (values.ordered) room = orderedRoom(room);
   if (values.failing) room = failingRoom(room, seed);
+  if (values.stray) room = strayRoom(room, seed);
   const verdict = judge(room);
   const { own, theirs, fault } = verdict;
   count.rooms++;
   count.turns += room.turns.length;
   count.updates += own.sent;
+  watched += own.watched ?? 0;
   if (own.end !== "apart") count[own.end] += 1;
   if (isRefusal(room, own)) refused++;
   else if (own.end === "threw") {
@@ -122,6 +127,7 @@ const how = [
   values.real ? "real" : "any",
   values.ordered ? "in order" : "shuffled",
   ...(values.failing ? ["failing"] : []),
+  ...(values.stray ? ["stray"] : []),
 ].join(", ");
 console.log(
   `seed ${values.seed}, ${how}: ${count.rooms} rooms, ${count.turns} turns, ${count.updates} updates`,
@@ -130,6 +136,7 @@ console.log(`  one page: ${rate(count.bytes + count.content)}, to the byte ${cou
 console.log(`  read-only, as the page does not fit: ${rate(count["read-only"])}`);
 console.log(`  not judged, as an engine threw: ${rate(count.threw)}`);
 console.log(`  refused, as the app asked for what no page can hold: ${rate(refused)}`);
+console.log(`  blocks stayed selected through someone else's change: ${watched} times`);
 for (const [kind, { times, seed }] of errors)
   console.log(`    ${times} × ${kind}, first in ${seed}`);
 for (const { why } of KNOWN) console.log(`  KNOWN ${why}: ${rate(known.get(why) ?? 0)}`);

@@ -152,10 +152,17 @@ fn shape(node: Option<&Node>, context: &mut Vec<Part>) {
 /// and the nodes around it are looked at.
 fn mark_active(state: &EditorState, mark_type: MarkType) -> Result<bool> {
     let (mut total, mut matched, mut excluded) = (0, 0, 0);
+    // Text without the mark ends the matter, but where two marks that exclude it could make up for that.
+    let excludes = |other: &&MarkType| **other != mark_type && other.excludes(mark_type);
+    let can_stop = state.schema().marks().iter().filter(excludes).count() < 2;
+    let mut is_off = false;
     for range in state.selection().ranges() {
         let (start, end) = (&range.from, &range.to);
         let (from, to) = (start.pos(), end.pos());
-        let mut visit = |node: &Node, pos: i64| {
+        let mut visit = |node: &Node, pos: i64, is_around: bool| {
+            if is_off {
+                return false;
+            }
             if node.inline_content() && !node.node_type().allows_mark_type(mark_type) {
                 return false;
             }
@@ -164,22 +171,27 @@ fn mark_active(state: &EditorState, mark_type: MarkType) -> Result<bool> {
             }
             let length = to.min(pos + node.node_size()) - from.max(pos);
             total += length;
+            let mut covered = 0;
             for mark in node.marks().iter() {
                 if mark.mark_type() == mark_type {
                     matched += length;
                 } else if mark.mark_type().excludes(mark_type) {
                     excluded += length;
+                } else {
+                    continue;
                 }
+                covered += length;
             }
-            true
+            is_off = can_stop && !is_around && covered < length;
+            !is_off
         };
         if start.depth() == 0 || !start.same_parent(end) || !start.parent().is_textblock() {
-            state.doc().nodes_between(from, to, |node, pos, _, _| visit(node, pos))?;
+            state.doc().nodes_between(from, to, |node, pos, _, _| visit(node, pos, false))?;
             continue;
         }
         let mut skipped = false;
         for depth in 1..=start.depth() {
-            if !visit(start.node(depth)?, start.before(depth)?) {
+            if !visit(start.node(depth)?, start.before(depth)?, true) {
                 skipped = true;
                 break;
             }
@@ -187,10 +199,12 @@ fn mark_active(state: &EditorState, mark_type: MarkType) -> Result<bool> {
         if !skipped {
             let first = start.start(start.depth())?;
             let (from, to) = (start.parent_offset(), end.parent_offset());
-            start.parent().nodes_between(from, to, |node, pos, _, _| visit(node, first + pos))?;
+            start
+                .parent()
+                .nodes_between(from, to, |node, pos, _, _| visit(node, first + pos, false))?;
         }
     }
-    Ok(total > 0 && matched > 0 && matched + excluded >= total)
+    Ok(!is_off && total > 0 && matched > 0 && matched + excluded >= total)
 }
 
 fn undo_state(state: &EditorState) -> (bool, bool) {

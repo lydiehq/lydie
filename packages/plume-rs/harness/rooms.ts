@@ -1,4 +1,5 @@
 import type { Node } from "prosemirror-model";
+import type * as Yjs from "yjs";
 
 import { ReferenceView } from "../../plume/test/view";
 // Two to four people on one page, each with an engine of their own: the web editor's real binding, the
@@ -14,6 +15,7 @@ import type { PeerEdit } from "./peer";
 import type { Plume } from "./plume";
 import { mixSeed, Random } from "./random";
 import type { Json } from "./runner";
+import type { SharedModules } from "./shared-modules";
 
 // "old web": an app from before the web kept what it cannot show.
 export type Kind = "web" | "old web" | "plume" | "native";
@@ -22,6 +24,8 @@ type Turn =
   | { who: number; edit: PeerEdit; seed: number }
   // What fails for them from then on.
   | { who: number; fails: Failing }
+  // Another app with the page open leaves something in it that no editor here shows, or takes all of that away.
+  | { who: number; stray: Stray; seed: number }
   // What `from` sent and `to` has not: some of it, by `seed`, or all.
   | { from: number; to: number; seed?: number };
 
@@ -43,10 +47,27 @@ export type RoomEnd = {
   at?: { turn: number | null; clock: number };
   reason?: string;
   sent: number;
+  // How often blocks were selected while someone else's change came, and still were.
+  watched?: number;
   documents: string[];
   // What a reader who comes now sees.
   page?: string;
 };
+
+type Selected = {
+  lines: number;
+  from: number;
+  to: number;
+  // Neither of the first three: text, a stretch of it or a caret.
+  blocks: boolean;
+  cells: boolean;
+  object: boolean;
+  range: boolean;
+};
+// `path`: the elements it is in.
+type Line = { id: string; words: string; path: string[] };
+// `own`: the lines in the selected blocks, none for text.
+type Chosen = { own: Line[]; lines: Line[] };
 
 type Replica = {
   sent: string[];
@@ -55,12 +76,19 @@ type Replica = {
   // While they do something. The web editor only fails to read.
   fails?: Failing;
   hasFailed?: boolean;
+  // Which of the lines the view shows are in the selected blocks, when blocks are selected; and whether that is
+  // a stretch of text.
+  selected?(): Selected | null;
+  // What they had selected themselves, while an object stands in for it on a page without a line.
+  chosen?: Chosen;
   apply(updates: string[]): void;
   act(turn: Turn): void;
   state(): string;
   doc(): Node;
   // Whether an update builds on one it never got, and what an app does then: asks the server for the rest.
   hasGap(): boolean;
+  // The same for one that does not ask.
+  isWaiting?(): boolean;
   fetch(from: (vector: string) => string): void;
   // Whether the page can only be read now, and why.
   locked(): boolean;
@@ -94,12 +122,14 @@ function webReplica(
       doc.transact(() => updates.forEach((update) => Y.applyUpdate(doc, decode(update))), "room"),
     act(turn) {
       if ("edit" in turn) editor.edit(turn.edit, new Random(turn.seed), true);
+      if ("stray" in turn) doc.transact(() => strayEdit(doc, Y, turn.stray, new Random(turn.seed)));
     },
     state: () => encode(Y.encodeStateAsUpdate(doc)),
     doc: () => editor.state.doc,
     locked: () => editor.locked,
     reason: () => null,
     hasGap: () => false,
+    isWaiting: () => doc.store.pendingStructs !== null || doc.store.pendingDs !== null,
     fetch() {},
     close() {
       editor.destroy();
@@ -160,8 +190,79 @@ function hostReplica(
       view.apply(update("applyUpdates", [from(vector)]));
     },
     reason: () => page.reason,
+    selected() {
+      const { blocks, selection, partial } = view;
+      // A fold stands for lines that are not shown.
+      if (partial || !selection || blocks.some(({ type }) => type === "fold")) return null;
+      const { anchor, head } = selection;
+      const at = [anchor, head].map((end) => blocks.findIndex(({ key }) => key === end.block));
+      const [from, to] = [Math.min(...at), Math.max(...at)];
+      const range = anchor.block !== head.block || anchor.offset !== head.offset;
+      const kinds = { blocks: selection.blocks === true, cells: selection.cells === true };
+      const object = from === to && range && blocks[from]?.kind === "atom" && !kinds.blocks;
+      return { lines: blocks.length, from, to, ...kinds, object, range };
+    },
     close: () => void engine.close(id),
   };
+}
+
+type Stray = "text" | "block" | "none";
+
+// Text beside blocks or a block nobody knows, on the page or in what holds blocks.
+function strayEdit(doc: Yjs.Doc, Y: SharedModules["Y"], stray: Stray, random: Random) {
+  const page = doc.getXmlFragment("default");
+  const elementsIn = (holder: Yjs.XmlFragment) =>
+    (holder.toArray() as unknown[]).filter(
+      (child): child is Yjs.XmlElement => child instanceof Y.XmlElement,
+    );
+  const holders: Yjs.XmlFragment[] = [page];
+  for (const holder of holders)
+    holders.push(...elementsIn(holder).filter((child) => elementsIn(child).length > 0));
+  // A line may hold elements too: a break, a link to a page.
+  const inline = /^(?:paragraph|heading|codeBlock)$/;
+  const own = holders.filter(
+    (each) => !(each instanceof Y.XmlElement && inline.test(each.nodeName)),
+  );
+  if (stray === "none") {
+    for (const holder of own)
+      for (let index = holder.length - 1; index >= 0; index--) {
+        const child = holder.get(index);
+        if (child instanceof Y.XmlText || (child as Yjs.XmlElement).nodeName === "kanban")
+          holder.delete(index, 1);
+      }
+    return;
+  }
+  const holder = random.chance(0.4) ? page : random.pick(own);
+  const made = stray === "text" ? new Y.XmlText("loose") : new Y.XmlElement("kanban");
+  holder.insert(random.int(holder.length + 1), [made]);
+}
+
+// The lines of a page as the schema has them, each with the element it is in, by the page's own elements: what an
+// engine makes of them is not asked. Null when what is shown is something else.
+function linesOf(doc: Yjs.Doc, Y: SharedModules["Y"], shown: Node) {
+  const lines: Line[] = [];
+  const { nodes } = shown.type.schema;
+  const visit = (holder: Yjs.XmlFragment, node: Node, path: string[]): boolean => {
+    const children = (holder.toArray() as unknown[]).filter(
+      (child): child is Yjs.XmlElement => child instanceof Y.XmlElement && !!nodes[child.nodeName],
+    );
+    const idOf = (element: Yjs.XmlFragment) => JSON.stringify(element._item?.id ?? null);
+    // The line an empty container is shown with.
+    if (!children.length && node.childCount === 1 && node.child(0).isTextblock) {
+      lines.push({ id: idOf(holder), words: "", path });
+      return true;
+    }
+    if (children.length !== node.childCount) return false;
+    return children.every((element, index) => {
+      const child = node.child(index);
+      if (element.nodeName !== child.type.name) return false;
+      if (!child.isTextblock && !child.isAtom)
+        return visit(element, child, [...path, idOf(element)]);
+      lines.push({ id: idOf(element), words: JSON.stringify(child.toJSON()), path });
+      return true;
+    });
+  };
+  return visit(doc.getXmlFragment("default"), shown, []) ? lines : null;
 }
 
 // Without a caret of its own, which could be in the middle of a character.
@@ -246,6 +347,7 @@ type Engines = { plume: PlumeReference; native: PlumeEngine };
 
 const HALF = "\ufffd";
 export const BEHIND = "it can be written on, and is behind the page";
+export const OTHERS = "others' blocks are selected than were";
 export const CUT = "a character is cut in two";
 export const LOCKED = "read-only, and the page fits";
 export const DISAGREE = "with the JavaScript engine it ends otherwise";
@@ -303,6 +405,7 @@ export function runRoom(engines: Engines, room: Room): RoomEnd {
   const replicas: Replica[] = [];
   const isFailing = room.turns.some((turn) => "fails" in turn);
   let sent = 0;
+  let watched = 0;
   let turnNow: number | null = null;
   let caught: Pick<RoomEnd, "about" | "stack" | "at"> | undefined;
   const stop = listening(({ line, cause }) => {
@@ -329,6 +432,68 @@ export function runRoom(engines: Engines, room: Room): RoomEnd {
     (globalThis as { plumeWebFails?: Failing }).plumeWebFails = what;
   };
   let isBehind = false;
+  let isOther = false;
+  const pageOf = (replica: Replica): Line[] | null => {
+    const doc = new Y.Doc();
+    Y.applyUpdate(doc, decode(replica.state()));
+    return linesOf(doc, Y, replica.doc());
+  };
+  const hasLine = (replica: Replica) => {
+    let has = false;
+    replica.doc().descendants((node) => void (has ||= node.isTextblock));
+    return has;
+  };
+  // What someone has selected before a change of another's; null where the view does not tell.
+  const chosenIn = (replica: Replica): Chosen | null => {
+    const now = replica.selected?.();
+    if (!now || now.cells) return null;
+    if (!now.blocks && !now.object) return { own: [], lines: [] };
+    const lines = pageOf(replica);
+    // With folds the view has fewer lines than the page, and with one object there all is selected as it is.
+    if (lines?.length !== now.lines || (now.object && lines.length === 1)) return null;
+    return { own: lines.slice(now.from, now.to + 1), lines };
+  };
+  // After it the same blocks are selected, fewer, or a caret, and never another block. On a page without a line
+  // there is no place for a caret and an object stands in: then it is asked again after the next change.
+  const keeping = (replica: Replica, run: () => void) => {
+    const chosen = replica.chosen ?? chosenIn(replica);
+    run();
+    replica.chosen = undefined;
+    const after = replica.selected?.();
+    if (!chosen || !after) return;
+    if (!hasLine(replica)) {
+      replica.chosen = chosen;
+      return;
+    }
+    const { own, lines } = chosen;
+    if (!after.blocks && !after.object) {
+      // Someone who has a whole callout selected has it still, though the view shows a stretch of what is in it.
+      const isIn = ({ path }: Line) => path.some((id) => own[0]!.path.includes(id));
+      const isInside = () =>
+        pageOf(replica)
+          ?.slice(after.from, after.to + 1)
+          .every(isIn) ?? true;
+      if (after.cells || (own.length && after.range && !isInside())) isOther = true;
+      return;
+    }
+    const now = pageOf(replica);
+    if (now?.length !== after.lines) return;
+    watched++;
+    // One that has come since may be between them.
+    const isOwn = ({ id, words }: Line) =>
+      own.some((line) => line.id === id || line.words === words) ||
+      !lines.some((line) => line.id === id);
+    if (!own.length || !now.slice(after.from, after.to + 1).every(isOwn)) isOther = true;
+  };
+  // What they do themselves is their own choice.
+  const choosing = (replica: Replica, turn: Turn) => {
+    const selected = () => JSON.stringify(replica.selected?.());
+    const [before, sent] = [selected(), replica.sent.length];
+    replica.act(turn);
+    const isSelect = "op" in turn && JSON.stringify(turn.op).includes('"select');
+    if (isSelect || before !== selected() || replica.sent.length !== sent)
+      replica.chosen = undefined;
+  };
   // What they do, with what is to fail for them; one who can write on the page then has all of it before them.
   const during = (replica: Replica, run: () => void) => {
     if (!replica.hasFailed) return run();
@@ -338,7 +503,7 @@ export function runRoom(engines: Engines, room: Room): RoomEnd {
     } finally {
       failing("");
     }
-    if (replica.locked() || replica.hasGap()) return;
+    if (replica.locked() || replica.hasGap() || replica.isWaiting?.()) return;
     if (kept(replica.doc()) !== readingOf(replica.state())) isBehind = true;
   };
   const spread = () => {
@@ -358,12 +523,13 @@ export function runRoom(engines: Engines, room: Room): RoomEnd {
     ...(about ? { about } : {}),
     ...caught,
     sent,
+    watched,
     documents: end === "threw" ? [] : replicas.map((own) => kept(own.doc())),
   });
   try {
     for (const [index, kind] of room.kinds.entries()) {
       // Neither the order they came in nor that of the one before.
-      const client = [50, 7, 3_000_000_000, 1200][index]!;
+      const client = [50, 7, 3_000_000_000, 1200, 640][index]!;
       const made =
         kind === "web" || kind === "old web"
           ? webReplica(plume, room, reference, state, client, kind === "old web")
@@ -378,8 +544,12 @@ export function runRoom(engines: Engines, room: Room): RoomEnd {
         const replica = replicas[turn.who]!;
         replica.fails = turn.fails;
         replica.hasFailed = true;
-      } else if ("who" in turn) during(replicas[turn.who]!, () => replicas[turn.who]!.act(turn));
-      else during(replicas[turn.to]!, () => hand(replicas[turn.to]!, turn.from, turn.seed));
+      } else if ("who" in turn)
+        during(replicas[turn.who]!, () => choosing(replicas[turn.who]!, turn));
+      else
+        during(replicas[turn.to]!, () =>
+          keeping(replicas[turn.to]!, () => hand(replicas[turn.to]!, turn.from, turn.seed)),
+        );
       spread();
     }
     turnNow = null;
@@ -456,6 +626,7 @@ export function runRoom(engines: Engines, room: Room): RoomEnd {
       return { ...ended("apart", about), page };
     }
     if (isBehind) return ended("apart", BEHIND);
+    if (isOther) return ended("apart", OTHERS);
     return ended(same ? "bytes" : "content");
   } catch (error) {
     const stack = error instanceof Error ? error.stack : undefined;
@@ -506,7 +677,7 @@ export function realRoom(room: Room): Room {
   const isReal = (turn: Turn) => {
     if (!("who" in turn)) return true;
     if ("edit" in turn) return turn.edit !== "steps";
-    if ("fails" in turn) return true;
+    if ("fails" in turn || "stray" in turn) return true;
     if (turn.op.do === "intent") return !("fragment" in turn.op.intent);
     // Made up, it may begin in the middle of a character, where a menu's own never does.
     if (turn.op.do === "command") return !JSON.stringify(turn.op).includes('"range"');
@@ -529,6 +700,44 @@ export function failingRoom(room: Room, seed: number): Room {
     turns.splice(from, 0, { who, fails: isWeb ? "reads" : random.pick(["reads", "shows"]) });
     if (to <= turns.length) turns.splice(to, 0, { who, fails: "" });
   }
+  return { ...room, kinds, turns };
+}
+
+// Someone has blocks selected while the page holds what does not fit, and goes on once that is gone.
+export function strayRoom(room: Room, seed: number): Room {
+  const random = new Random(mixSeed(seed, 5));
+  const seeded = () => random.int(2 ** 31);
+  // An app from before deletes what it cannot show.
+  const kinds = room.kinds.map((kind) => (kind === "old web" ? "web" : kind));
+  let app = kinds.indexOf("web");
+  if (app < 0) app = kinds.push("web") - 1;
+  const others = [...kinds.keys()].filter((who) => who !== app && kinds[who] !== "web");
+  const who = random.pick(others);
+  const turns = [...room.turns];
+  const leave = (stray: Stray): Turn[] => [
+    { who: app, stray, seed: seeded() },
+    { from: app, to: who },
+  ];
+  const press = (key: string): Turn => ({
+    who,
+    op: { do: "intent", intent: { type: "key", key } },
+  });
+  const first = random.int(12);
+  for (let left = 1 + random.int(2); left > 0; left--)
+    turns.splice(
+      random.int(turns.length + 1),
+      0,
+      {
+        who,
+        op: { do: "select", anchor: [first, 0], head: [first + random.int(3), 0], blocks: true },
+      },
+      ...Array.from({ length: 1 + random.int(3) }, () =>
+        leave(random.pick<Stray>(["text", "text", "block"])),
+      ).flat(),
+      ...leave("none"),
+      ...(random.chance(0.5) ? [press("Backspace")] : []),
+    );
+  turns.push({ who: app, stray: "none", seed: 0 });
   return { ...room, kinds, turns };
 }
 

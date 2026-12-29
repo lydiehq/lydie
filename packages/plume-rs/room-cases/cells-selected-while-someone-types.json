@@ -1,0 +1,132 @@
+{
+  "about": "Cells selected while someone else types in the page: Backspace empties the cells.",
+  "fault": "a selection of blocks or cells becomes one of text",
+  "room": {
+    "definition": "hosted",
+    "doc": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "table",
+          "content": [
+            {
+              "type": "tableRow",
+              "content": [
+                {
+                  "type": "tableCell",
+                  "content": [
+                    {
+                      "type": "paragraph",
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "a"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "tableCell",
+                  "content": [
+                    {
+                      "type": "paragraph",
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "b"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "tableRow",
+              "content": [
+                {
+                  "type": "tableCell",
+                  "content": [
+                    {
+                      "type": "paragraph",
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "c"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "tableCell",
+                  "content": [
+                    {
+                      "type": "paragraph",
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "d"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "end"
+            }
+          ]
+        }
+      ]
+    },
+    "kinds": ["native", "native"],
+    "turns": [
+      {
+        "who": 0,
+        "op": {
+          "do": "select",
+          "anchor": [0, 0],
+          "head": [2, 0]
+        }
+      },
+      {
+        "who": 1,
+        "op": {
+          "do": "select",
+          "anchor": [4, 1],
+          "head": [4, 1]
+        }
+      },
+      {
+        "who": 1,
+        "op": {
+          "do": "type",
+          "text": "x"
+        }
+      },
+      {
+        "from": 1,
+        "to": 0
+      },
+      {
+        "who": 0,
+        "op": {
+          "do": "intent",
+          "intent": {
+            "type": "key",
+            "key": "Backspace"
+          }
+        }
+      }
+    ]
+  }
+}

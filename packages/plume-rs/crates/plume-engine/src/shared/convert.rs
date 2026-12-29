@@ -1,5 +1,6 @@
 //! Nodes from Yjs types and types from nodes.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use plume_model::{Error, Fragment, Mark, Node, Object, Result, Str, Value};
@@ -125,10 +126,11 @@ impl Binding {
         if self.supported.contains(&id) {
             return;
         }
-        match self.unsupported_in(id) {
-            Some(_) => self.unfit(),
-            None => drop(self.supported.insert(id)),
+        let mut known = std::mem::take(&mut self.supported);
+        if self.unsupported_in(id, &mut known).is_some() {
+            self.unfit();
         }
+        self.supported = known;
     }
 
     pub fn checks(&self) -> bool {
@@ -207,7 +209,7 @@ impl Binding {
 
     /// `unsupported_in`, or what the conversion says of the rest.
     pub(super) fn misfit_in(&self, id: TypeId) -> Option<String> {
-        self.unsupported_in(id).or_else(|| {
+        self.unsupported_in(id, &mut HashSet::new()).or_else(|| {
             let mut reason = None;
             self.try_node(id, &mut reason);
             reason

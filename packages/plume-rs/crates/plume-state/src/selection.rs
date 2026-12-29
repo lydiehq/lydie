@@ -122,6 +122,11 @@ impl Selection {
         !node.is_text() && !matches!(node.node_type().spec().get("selectable"), Value::Bool(false))
     }
 
+    /// Whether the two are one, not only alike.
+    pub fn ptr_eq(&self, other: &Selection) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+
     pub fn anchor_pos(&self) -> &ResolvedPos {
         &self.0.anchor
     }

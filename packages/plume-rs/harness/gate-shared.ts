@@ -12,8 +12,8 @@ export type Found = { name: string; cases: number | null };
 export const sharedPlume = async (name: string, edits: SharedEdits = {}): Promise<PlumeReference> =>
   jsPlume(
     name,
-    await loadPlume([], [], edits),
-    await loadPlume([], [], { ...edits, unguarded: true }),
+    await loadPlume(edits.plume, [], edits),
+    await loadPlume(edits.plume, [], { ...edits, unguarded: true }),
   );
 
 export async function findSharedMutants(

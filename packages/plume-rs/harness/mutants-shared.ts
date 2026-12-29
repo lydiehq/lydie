@@ -20,6 +20,10 @@ const binding = (name: string, find: string, replace: string, count?: number) =>
   own(name, "binding.ts", find, replace, count);
 const host = (name: string, find: string, replace: string, count?: number) =>
   own(name, "collab-host.ts", find, replace, count);
+const held = (name: string, find: string, replace: string): Mutant => [
+  `held: ${name}`,
+  { plume: [{ file: "held-selection.ts", find, replace }] },
+];
 const awareness = (name: string, find: string, replace: string, count?: number) =>
   own(name, "awareness.ts", find, replace, count);
 const reasons = (name: string, find: string, replace: string) =>
@@ -274,8 +278,8 @@ export const sharedMutants: Mutant[] = [
   ),
   binding(
     "page: a changed element's copy is not mapped",
-    "      this.mapping.set(element, held);\n",
-    "",
+    "        this.mapping.set(element, node);\n        if (isLast",
+    "        if (isLast",
   ),
   binding(
     "page: a change inside is a new block",
@@ -382,7 +386,7 @@ export const sharedMutants: Mutant[] = [
   ),
   binding(
     "lock: for good",
-    'safely("whether the page fits is not known", () => this.settle());',
+    'safely("whether the page fits is not known", () => this.settle(selection));',
     "",
   ),
   binding(
@@ -477,4 +481,66 @@ export const sharedMutants: Mutant[] = [
     "const reason = null;",
   ),
   binding("error: behind the page, it is not locked", "    if (!isInStep) this.lock();\n", ""),
+  own(
+    "held: blocks someone writes beside become text",
+    "positions.ts",
+    "if (!rel?.held) return false;",
+    "if (!rel?.held || rel) return false;",
+  ),
+  held(
+    "the next node is selected when all of it is gone",
+    "const caret = caretWhereHeld(tree, doc, held);",
+    "const caret = Selection.near(doc.resolve(Math.min(held.from, doc.content.size)));",
+  ),
+  binding(
+    "held: what is selected moves with a page that is read once more",
+    "    if (!restoreHeld(tr, selection, this)) keepToText(tr, selection);\n",
+    "",
+  ),
+  held("an object that stands in is the person's own", "if (before) return before as Held<E>;", ""),
+  own(
+    "held: a caret becomes the object that is next",
+    "positions.ts",
+    "  if (!restoreHeld(tr, rel, binding)) restoreEnds(tr, rel, binding, oldDoc);\n  keepToText(tr, rel);",
+    "  if (!restoreHeld(tr, rel, binding)) restoreEnds(tr, rel, binding, oldDoc);",
+  ),
+  own(
+    "held: what an undo brings back is not known",
+    "tree.ts",
+    "while (item?.redone)",
+    "while (false && item?.redone)",
+  ),
+  held(
+    "a moved block is looked for in its old place",
+    "if (!letters.length || !letters.every((letter) => tree.isGone(letter))) return place;",
+    "return place;",
+  ),
+  held("blocks are selected forward", "nodeSize, held.backward)", "nodeSize, false)"),
+  held(
+    "cells whose anchor is gone start from the other end",
+    "[left.at(-1)!, left[0]!] : [left[0]!, left.at(-1)!]",
+    "[left[0]!, left.at(-1)!] : [left.at(-1)!, left[0]!]",
+  ),
+  held(
+    "the line shown in an empty container is not on the page",
+    "const isShown = holder !== null && children.length === 0;",
+    "const isShown = false;",
+  ),
+  held("the caret goes to the start of what they were in", "if (now >= 0) index = now + 1;", ""),
+  own(
+    "held: text beside blocks is counted",
+    "tree.ts",
+    ".filter((child) => child instanceof Y.XmlElement)",
+    ".filter((child): child is Y.XmlElement => true)",
+  ),
+  held(
+    "a block nobody knows is counted",
+    "tree.children(holder).filter((child) => nodes[tree.name(child)])",
+    "tree.children(holder).filter(() => nodes)",
+  ),
+  held(
+    "blocks that are not the page's one by one are held",
+    "const shown = isEach ?",
+    "const shown = isEach || true ?",
+  ),
 ];

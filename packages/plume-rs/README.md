@@ -44,18 +44,22 @@ is shown by comparing, not proven. Where both engines are wrong, comparing shows
 
 **What was run.**
 
-- On the port of 485613ba, all of CI's steps: 959 Rust tests, 385 recordings (2,654 steps), plume-yjs's own suite (97)
-  and nine runs of the fuzzers, three of them with failures, with no difference; nor in 73,531 rooms.
-- The bugs planted in the binding for that port (4) were all found on it, and those in ProseMirror (69), Plume (123),
-  Yjs (60) and the rest of the binding (96) on the one before.
+- On the port of 754221cf, all of CI's steps: 962 Rust tests, 389 recordings (2,694 steps), plume-yjs's own suite (97)
+  and 34,707 rooms. Six runs of the fuzzers found one difference, in 3 of 28,900 cases: after an undo on a shared page
+  JavaScript draws a decoration in the line it was in. Drawn again from nothing it is where the Rust has it.
+- The bugs planted for that port have still to be run on it; those before it were found on theirs.
 - The 24-hour gates have **never run to their end**: both were stopped after 49 of 288 rounds, without a difference.
   The nightly job, an hour of each fuzzer with a new seed, is there in their place.
 - Bugs made by `cargo-mutants`: none goes unnoticed in `diff.rs`; 6 do in `children.rs` and 4 in `state.rs`, of 203 in
   the two. At least one of these changes nothing.
 
-**Known faults of shared pages.** They are in both engines or in the web editor. A room of the first three is in
-`room-cases/`.
+**Known faults of shared pages.** They are in both engines or in the web editor, and `KNOWN` in
+`harness/room-cases.ts` has a room of each that is in it.
 
+- Undo as a command on a block writes what it brings back twice: it is on the page two times, and shown once.
+- Of two list items that say the same and are all there is in the list, the wrong one is deleted: what someone else
+  is writing in the other is lost.
+- Where a selected block's words are written anew, a block beside it that says what it did is selected instead.
 - An undo can put a line back in another order for the others (yjs#857).
 - A web editor released before the remedy for yjs#851 can stay behind, until the next change, when updates come out of
   order.
@@ -164,6 +168,9 @@ The fuzzer judges that by itself: it does not need a second engine that does it 
 - `--real` has people do only what a person can do in an editor; `--ordered` delivers in order; `--javascript`
   leaves this engine out; `--rooms <n>` ends after so many.
 - The order of the marks on a text is not part of the page, as y-tiptap does not keep it.
+- After someone else's change the same blocks are selected, fewer, or a caret, and never another block. That is asked
+  of the page's own elements, not of an engine (`keeping`), and one that is wrong in both is found. `--stray` has blocks
+  selected while the page holds text beside blocks or a block nobody knows. Not judged where a fold hides lines.
 - A room in which something throws has no end to judge. It is saved in `room-cases/threw/`, with the stack, the turn
   and the clock, and fails the run. So does an error that a peer caught in the middle of a change and only told of, on a
   line that starts with `plume: ` (`harness/caught.ts`). Two requests no page can hold are refused, and are counted

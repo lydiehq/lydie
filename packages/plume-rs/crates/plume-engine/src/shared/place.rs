@@ -5,9 +5,11 @@ use std::collections::HashMap;
 
 use plume_model::{Attrs, Node, Result, Value};
 use plume_state::{Selection, Transaction};
-use plume_yjs::{Id, RelativePosition};
+use plume_yjs::{Id, RelativePosition, TypeId};
 
-use super::Binding;
+use super::held::Held;
+use super::{Binding, place_in};
+use crate::names::Cx;
 use crate::util::strict_eq;
 
 type Known = RefCell<HashMap<(usize, usize), Option<i64>>>;
@@ -30,11 +32,13 @@ pub struct RelativeSelection {
     letters: (Option<Id>, Option<Id>),
     /// Where they were in the document of then.
     at: (i64, i64),
+    /// The blocks or cells that are selected, or the node.
+    held: Option<Held>,
 }
 
 impl Binding {
     /// y-prosemirror's walk to a position starts at the fragment's first child, which on a long page costs
-    /// more than all else a keystroke does. This one starts in the top-level child it is in, where the
+    /// more than all else a keystroke does. This one starts in the innermost node it is in, where the
     /// walk arrives with the same rest.
     fn to_relative(&self, doc: &Node, pos: i64) -> Result<RelativePosition> {
         #[cfg(test)]
@@ -42,8 +46,15 @@ impl Binding {
         let place = doc.resolve(pos)?;
         let top = if place.depth() > 0 { self.type_at(doc, place.index(0)?) } else { None };
         let size = |id| self.mapping.size(id);
-        let Some(top) = top else { return self.doc.from_editor(pos, self.root, &size) };
-        let local = pos - place.before(1)? - 1;
+        let Some(mut top) = top else { return self.doc.from_editor(pos, self.root, &size) };
+        let mut depth = 1;
+        while depth < place.depth() {
+            let inner = self.element_at(top, place.node(depth)?, place.index(depth)?);
+            let Some(inner) = inner else { break };
+            top = inner;
+            depth += 1;
+        }
+        let local = pos - place.before(depth)? - 1;
         if local > 0 {
             return self.doc.from_editor(local, top, &size);
         }
@@ -57,23 +68,31 @@ impl Binding {
     pub fn to_absolute(&mut self, doc: &Node, place: &RelativePosition) -> Result<Option<i64>> {
         #[cfg(test)]
         super::tests::planted()?;
-        let mut top = self.doc.absolute_position(place, true)?.map(|(id, _)| id);
-        while let Some(parent) = top.and_then(|top| self.doc.parent(top)) {
-            if parent == self.root {
-                break;
+        // What the position is in, the innermost first.
+        let mut around = Vec::new();
+        let mut at = self.doc.absolute_position(place, true)?.map(|(id, _)| id);
+        while let Some(id) = at.filter(|id| *id != self.root) {
+            if self.is_element(id) {
+                around.push(id);
             }
-            top = Some(parent);
+            at = self.doc.parent(id);
         }
-        let top = top.filter(|top| self.is_element(*top) && !self.doc.is_gone(*top));
-        let node = top.and_then(|top| self.mapping.node(top));
-        let index = node.zip(top).and_then(|(node, top)| self.index_of(doc, top, node)).zip(top);
-        let mapping = &self.mapping;
-        let size = |id| mapping.size(id);
-        let Some((index, top)) = index else {
+        let node_of = |id: TypeId| self.mapping.node(id).filter(|_| !self.doc.is_gone(id));
+        let top = at.and_then(|_| around.pop());
+        let node = top.and_then(node_of);
+        let index = node.zip(top).and_then(|(node, top)| self.index_of(doc, top, node));
+        let size = |id| self.mapping.size(id);
+        let (Some(index), Some(mut top), Some(mut node)) = (index, top, node) else {
             return self.doc.to_editor(place, self.root, &size);
         };
-        let start = doc.content().offset_of(index)?;
-        Ok(self.doc.to_editor(place, top, &size)?.map(|inner| start + 1 + inner))
+        let mut start = doc.content().offset_of(index)? + 1;
+        while let Some(next) = around.pop() {
+            let Some(child) = node_of(next) else { break };
+            let Some(at) = place_in(node, child) else { break };
+            start += node.content().offset_of(at)? + 1;
+            (top, node) = (next, child);
+        }
+        Ok(self.doc.to_editor(place, top, &size)?.map(|inner| start + inner))
     }
 
     pub fn relative_selection(
@@ -84,6 +103,7 @@ impl Binding {
         let at = (selection.anchor(), selection.head());
         let (kind, anchor, head);
         let mut letters = (None, None);
+        let mut held = None;
         if selection.is_text() {
             kind = Kind::Text;
             anchor = self.to_relative(doc, at.0)?;
@@ -97,11 +117,12 @@ impl Binding {
             } else {
                 Kind::Other
             };
+            held = self.hold(doc, selection);
             let size = |id| self.mapping.size(id);
             anchor = self.doc.from_editor(at.0, self.root, &size)?;
             head = self.doc.from_editor(at.1, self.root, &size)?;
         }
-        Ok(RelativeSelection { kind, anchor, head, letters, at })
+        Ok(RelativeSelection { kind, anchor, head, letters, at, held })
     }
 
     /// The letter after a position at the start of a line. A line moved past another is written as new text in
@@ -112,9 +133,59 @@ impl Binding {
         text.map_or(Ok(None), |text| Ok(self.doc.relative_position(text, 0, 0)?.item))
     }
 
-    /// Puts a selection back in the document a transaction made. `old`: what it was in, when its own
-    /// positions still say something.
+    /// Whatever shows the page again selects by this (the rule is `select_held`'s). `old`: what it was in, when
+    /// its own positions still say something.
     pub fn restore_selection(
+        &mut self,
+        tr: &mut Transaction,
+        selection: &RelativeSelection,
+        old: Option<&Node>,
+        cx: &Cx,
+    ) -> Result<()> {
+        if !self.restore_held(tr, selection, cx)? {
+            self.restore_ends(tr, selection, old)?;
+        }
+        self.keep_to_text(tr, selection)
+    }
+
+    /// The page was read once more: a caret goes where the change takes it.
+    pub fn restore_after(
+        &mut self,
+        tr: &mut Transaction,
+        selection: &RelativeSelection,
+        cx: &Cx,
+    ) -> Result<()> {
+        if self.restore_held(tr, selection, cx)? {
+            Ok(())
+        } else {
+            self.keep_to_text(tr, selection)
+        }
+    }
+
+    /// For blocks, cells and nodes: whether there were any.
+    fn restore_held(
+        &mut self,
+        tr: &mut Transaction,
+        selection: &RelativeSelection,
+        cx: &Cx,
+    ) -> Result<bool> {
+        let Some(held) = &selection.held else { return Ok(false) };
+        let found = self.select_held(cx, &tr.doc, held)?;
+        tr.set_selection(found)?;
+        Ok(true)
+    }
+
+    /// Where the line a caret was in is gone, ProseMirror may select the object that is next.
+    fn keep_to_text(&mut self, tr: &mut Transaction, selection: &RelativeSelection) -> Result<()> {
+        let now = tr.selection()?;
+        if selection.kind != Kind::Text || now.is_text() {
+            return Ok(());
+        }
+        let near = self.select_near(&tr.doc, now.from())?;
+        tr.set_selection(near)
+    }
+
+    fn restore_ends(
         &mut self,
         tr: &mut Transaction,
         selection: &RelativeSelection,

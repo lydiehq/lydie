@@ -16,7 +16,9 @@ use crate::line_change::select_characters;
 use crate::names::Names;
 use crate::rules::INPUT_RULE;
 use crate::safely::safely;
-use crate::shared::{BINDING, Binding, MISSING, Mapping, REMOTE, RelativeSelection, UNDO, base64};
+use crate::shared::{
+    BINDING, Binding, Down, MISSING, Mapping, Place, REMOTE, RelativeSelection, UNDO, base64,
+};
 use crate::types::Update;
 use crate::util::{missing, nullish};
 
@@ -48,6 +50,8 @@ pub(super) struct Shared {
     undoing: Option<Undoing>,
     before: Option<RelativeSelection>,
     previous: Option<RelativeSelection>,
+    /// What an undo under way selects.
+    undone: Option<RelativeSelection>,
     focused: bool,
     published: Option<RelativeSelection>,
     carets: String,
@@ -91,6 +95,7 @@ impl Session {
             undoing: None,
             before: None,
             previous: None,
+            undone: None,
             focused,
             published: None,
             carets: "[]".into(),
@@ -181,15 +186,17 @@ impl Session {
             }
             result = result.and(told).and(step).and(finished);
         }
-        self.own()?.before = None;
-        let settled = self.settle_fit();
+        let own = self.own()?;
+        let before = own.before.take();
+        let selection = own.undone.take().or(before);
+        let settled = self.settle_fit(selection);
         safely("whether the page fits is not known", settled);
         result
     }
 
     /// After a change, for a page that did not fit or lacked updates, and also when nothing here changed: the
     /// update that was missing may have come. Once it fits the session shows all of it.
-    fn settle_fit(&mut self) -> Result<()> {
+    fn settle_fit(&mut self, selection: Option<RelativeSelection>) -> Result<()> {
         let own = self.own()?;
         if !own.binding.read_bare() && own.binding.fits {
             return Ok(());
@@ -199,7 +206,7 @@ impl Session {
             self.lock_or_open();
             return Ok(());
         }
-        let shown = self.show_page(true);
+        let shown = self.show_page(true, selection);
         if safely("the page was not shown", shown).is_none() {
             self.own()?.binding.lock();
             self.lock_or_open();
@@ -209,7 +216,7 @@ impl Session {
 
     /// Shows what the page has and the session has not. With `opens`, a page that fits can be edited again once
     /// it is read: what is shown until then may lack what others wrote.
-    fn show_page(&mut self, opens: bool) -> Result<()> {
+    fn show_page(&mut self, opens: bool, selection: Option<RelativeSelection>) -> Result<()> {
         let mut tr = self.state.tr();
         let content = self.own()?.binding.content()?;
         self.lock_or_open();
@@ -218,9 +225,13 @@ impl Session {
             self.own()?.binding.judge();
             self.lock_or_open();
         }
-        let own = self.own()?;
         if !tr.doc_changed() {
             return Ok(());
+        }
+        let cx = self.cx();
+        let own = self.own()?;
+        if let Some(selection) = &selection {
+            own.binding.restore_after(&mut tr, selection, &cx)?;
         }
         tr.set_meta(FROM_PAGE, true);
         tr.set_meta("addToHistory", false);
@@ -246,7 +257,9 @@ impl Session {
             let binding = &mut self.own()?.binding;
             binding.mapping = Mapping::default();
             binding.forget_verdicts();
-            let shown = self.show_page(false);
+            let own = self.own()?;
+            let selection = own.undone.clone().or_else(|| own.before.clone());
+            let shown = self.show_page(false, selection);
             safely("the page was not shown", shown);
             let is_in_step = self.is_in_step();
             // What is shown is behind the page then, and writing it would take the others' changes back.
@@ -266,23 +279,20 @@ impl Session {
 
     /// y-prosemirror's `_typeChanged`.
     fn show_changed(&mut self, tx: usize, targets: &[TypeId]) -> Result<()> {
-        let state = self.state.clone();
+        let (cx, state) = (self.cx(), self.state.clone());
         let own = self.own()?;
         let binding = &mut own.binding;
         let is_undo = binding.doc.origin(tx) == UNDO;
         let undone = binding.undo.current.as_ref().filter(|_| is_undo);
         let undone = undone.and_then(|step| step.meta.clone());
+        own.undone = undone.clone();
         // Where a step's selection was in the document says nothing in this one.
         let old = if undone.is_some() { None } else { Some(state.doc()) };
         let selection = undone.or_else(|| own.before.clone());
-        let elements = binding.changed_elements(targets);
-        let before = elements.as_ref().and_then(|elements| {
-            let nodes = elements.iter().map(|id| binding.mapping.node(*id).cloned());
-            nodes.collect::<Option<Vec<Node>>>()
-        });
+        let found = binding.changed_elements(targets, state.doc());
         binding.forget_changed(tx)?;
         if binding.checks() {
-            elements.iter().flatten().for_each(|id| binding.check(*id));
+            found.iter().flatten().for_each(|place| binding.check(place.top));
         }
         let fresh = || {
             let mut tr = state.tr();
@@ -290,8 +300,10 @@ impl Session {
             tr
         };
         let mut tr = fresh();
-        let replaced = match elements.zip(before) {
-            Some((elements, before)) => replace_elements(binding, &mut tr, &elements, &before)?,
+        // One that has no place in the page is left out of it: then all of it is read again.
+        let places = found.filter(|found| found.iter().all(|place| !place.steps.is_empty()));
+        let replaced = match places {
+            Some(places) => replace_elements(binding, &mut tr, &places)?,
             None => false,
         };
         if !replaced {
@@ -300,7 +312,7 @@ impl Session {
             replace_changed_children(&mut tr, &content)?;
         }
         if let Some(selection) = &selection {
-            binding.restore_selection(&mut tr, selection, old)?;
+            binding.restore_selection(&mut tr, selection, old, &cx)?;
         }
         select_characters(&mut tr)?;
         tr.set_meta(FROM_PAGE, true);
@@ -628,37 +640,53 @@ impl Shared {
     }
 }
 
-/// The nodes of the elements that changed, each in place of the one it was: every other top-level node
-/// stays the same one. False when one of them is not where it should be.
-fn replace_elements(
-    binding: &mut Binding,
-    tr: &mut Transaction,
-    elements: &[TypeId],
-    before: &[Node],
-) -> Result<bool> {
-    let children = tr.doc.clone();
+/// The nodes of the elements that changed, each in place of the one it was: every other node stays the same
+/// one. False when one of them has none.
+fn replace_elements(binding: &mut Binding, tr: &mut Transaction, places: &[Place]) -> Result<bool> {
     let mut changes = Vec::new();
-    for (id, old) in elements.iter().zip(before) {
-        let index = binding.index_of(&children, *id, old);
-        let node = binding.node_from(*id)?;
-        let Some((index, node)) = index.zip(node) else { return Ok(false) };
-        if !node.ptr_eq(old) {
-            changes.push((index, *id, old, node));
+    for place in places {
+        let Some((last, outer)) = place.steps.split_last() else { return Ok(false) };
+        let Some(node) = binding.node_from(last.element)? else { return Ok(false) };
+        let mut pos = 0;
+        let mut parent = &tr.doc;
+        for step in outer {
+            pos += parent.content().offset_of(step.index)? + 1;
+            parent = &step.node;
         }
+        pos += parent.content().offset_of(last.index)?;
+        changes.push((pos, last, node));
     }
-    changes.sort_by_key(|(index, ..)| std::cmp::Reverse(*index));
-    for (index, id, old, node) in changes {
-        let pos = tr.doc.content().offset_of(index)?;
+    changes.sort_by_key(|(pos, ..)| std::cmp::Reverse(*pos));
+    let mut inside = Vec::new();
+    for (pos, Down { element, node: old, .. }, node) in changes {
+        if node.ptr_eq(old) {
+            continue;
+        }
         let end = pos + old.node_size();
         if !node.same_markup(old) || node.is_leaf() {
             tr.replace_with(pos, end, node)?;
             continue;
         }
-        // Its content alone, which leaves the top level as it is. The document then holds a copy of
+        // Its content alone, which leaves what it is in as it is. The document then holds a copy of
         // the node, and the mapping follows it.
         tr.replace(pos + 1, end - 1, &Slice::new(node.content().clone(), 0, 0))?;
-        let held = tr.doc.child(index)?.clone();
-        binding.project(id, held);
+        inside.push(*element);
+    }
+    for Place { steps, .. } in places {
+        let mut parent = tr.doc.clone();
+        for (at, step) in steps.iter().enumerate() {
+            let node = parent.child(step.index)?.clone();
+            parent = node.clone();
+            let is_last = at + 1 == steps.len();
+            if is_last && !inside.contains(&step.element) {
+                continue;
+            }
+            if is_last || step.is_projected {
+                binding.project(step.element, node);
+            } else {
+                binding.mapping.follow(step.element, node);
+            }
+        }
     }
     Ok(true)
 }

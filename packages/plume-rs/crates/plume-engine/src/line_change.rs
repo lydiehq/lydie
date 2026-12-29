@@ -36,7 +36,7 @@ pub fn text_change(before: &Node, after: &Node) -> Result<Option<TextChange>> {
 /// have made one character of what was two.
 pub fn between_characters(place: &ResolvedPos) -> i64 {
     let (parent, offset, pos) = (place.parent(), place.parent_offset(), place.pos());
-    if !parent.is_textblock() {
+    if !parent.inline_content() {
         return pos;
     }
     // Only the text the place is in, or between: an object is no part of a character.

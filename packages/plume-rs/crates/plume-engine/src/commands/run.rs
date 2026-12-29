@@ -160,9 +160,7 @@ fn run_step(
             let item = params.node("item")?;
             let attrs = value_of(&attrs);
             basics::keeping_marks(state, dispatch, link, |state, dispatch| {
-                pm(state, dispatch, &|state, run| {
-                    pm_commands::split_list_item(state, run, &[item], &attrs)
-                })
+                basics::split_item(item, &attrs, state, dispatch)
             })
         }
         "sinkItem" => {
