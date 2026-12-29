@@ -131,7 +131,14 @@ type Group = {
 };
 
 // A live query whose question changes: the last answer stands until the next one is there.
-type Slot = { asked: string; live: OpenQuery<unknown>; before: OpenQuery<unknown> | null };
+type Slot = {
+  asked: string;
+  live: OpenQuery<unknown>;
+  before: OpenQuery<unknown> | null;
+  // The answer that shows, and its place among all answers: a later one knows more.
+  data: readonly unknown[] | null;
+  at: number;
+};
 
 const joinedTeamspaces = (
   teamspaces: readonly TeamspaceRow[],
@@ -176,6 +183,7 @@ export function createPageTree(
   const arriving = new Map<string, Destination & { page: Document }>();
   const timers = new Set<ReturnType<typeof setTimeout>>();
   let jumped = "";
+  let answers = 0;
 
   // Only pages with a text of their own to fetch.
   const likely = (rows: readonly TreeRow[]) => {
@@ -229,19 +237,29 @@ export function createPageTree(
         const loaded = slot && !slot.live.state.isLoading ? slot.live : slot?.before;
         if (slot && slot.live !== loaded) letGo(slot.live);
         if (slot?.before && slot.before !== loaded) letGo(slot.before);
-        slot = { asked: question, live: reads.live(name, of), before: loaded ?? null };
+        slot = {
+          asked: question,
+          live: reads.live(name, of),
+          before: loaded ?? null,
+          data: slot?.data ?? null,
+          at: slot?.at ?? 0,
+        };
         slots.set(key, slot);
         following.set(slot.live, slot.live.subscribe(update));
       }
       error ??= slot.live.state.error;
-      if (slot.live.state.isLoading && !slot.live.state.error) {
-        if (slot.before) return slot.before.state.data as readonly T[];
-        waiting = true;
-      } else if (slot.before) {
+      const isWaiting = slot.live.state.isLoading && !slot.live.state.error;
+      if (isWaiting && !slot.before) waiting = true;
+      else if (!isWaiting && slot.before) {
         letGo(slot.before);
         slot.before = null;
       }
-      return slot.live.state.data as readonly T[];
+      const { data } = (slot.before ?? slot.live).state;
+      if (slot.data !== data) {
+        slot.data = data;
+        slot.at = ++answers;
+      }
+      return data as readonly T[];
     };
 
     const collections = indexCollections(ask("collections", "collections", {}));
@@ -311,10 +329,31 @@ export function createPageTree(
       return shown;
     };
 
+    const canExpand = (page: ChildEntry) => !collections.has(page.id) && page.childCount > 0;
+
+    // The levels answer one after the other, so a page that moved can still be in the one it left. It is
+    // drawn once: in the level that answered last, which has looked since the move.
+    const levelOf = new Map<string, string>();
+    const looked = new Set<string>();
+    const answeredAt = (level: string) => slots.get(level)?.at ?? 0;
+    const place = (level: string, pages: readonly ChildEntry[], above: readonly string[]) => {
+      looked.add(level);
+      for (const page of pages.slice(0, limitOf(level))) {
+        // It moved out of a page that went into it: what stands over it is the older answer's.
+        if (above.includes(page.id)) continue;
+        const other = levelOf.get(page.id);
+        if (other === undefined || answeredAt(level) > answeredAt(other))
+          levelOf.set(page.id, level);
+        if (canExpand(page) && expanded.has(page.id) && !looked.has(page.id))
+          place(page.id, askLevel(page.id, page.id), [...above, page.id]);
+      }
+    };
+
     const walk = (level: string, pages: readonly ChildEntry[], depth: number) => {
       const limit = limitOf(level);
       for (const page of pages.slice(0, limit)) {
-        const expandable = !collections.has(page.id) && page.childCount > 0;
+        if (levelOf.get(page.id) !== level) continue;
+        const expandable = canExpand(page);
         const row = rowOf(page.id, page, depth, {
           expandable,
           expanded: expandable && expanded.has(page.id),
@@ -365,7 +404,8 @@ export function createPageTree(
     }
 
     if (options.favorites !== false) {
-      const ids = ask("favorites", "favorites", {}).map((f) => f.documentId);
+      // Two devices can each have made it one.
+      const ids = [...new Set(ask("favorites", "favorites", {}).map((f) => f.documentId))];
       const found = new Map(
         ids.length > 0 ? ask("favorite pages", "pages", { ids }).map((d) => [d.id, d]) : [],
       );
@@ -393,7 +433,10 @@ export function createPageTree(
       const level = rootLevel(DOCUMENTS);
       const pages = askLevel(level, null);
       // One list alone needs no heading.
-      if (!headed || head({ key: DOCUMENTS, title: "Documents" })) walk(level, pages, 0);
+      if (!headed || head({ key: DOCUMENTS, title: "Documents" })) {
+        place(level, pages, []);
+        walk(level, pages, 0);
+      }
     } else {
       const unsent = askLevel(rootLevel(PRIVATE), null, { privateOf: me });
       const shared = askLevel(rootLevel(SHARED), null, { sharedWith: me });
@@ -406,20 +449,28 @@ export function createPageTree(
         { key: PRIVATE, title: "Private", teamspaceId: null },
         ...(shared.length > 0 ? [{ key: SHARED, title: "Shared with you" }] : []),
       ];
+      const pagesOf = (group: Group): readonly ChildEntry[] => {
+        if (group.key === SHARED) return shared;
+        if (!group.space) return unsent.filter((page) => placeOf(page) === undefined);
+        const own = askLevel(rootLevel(group.key), null, group.space);
+        const here = new Set(own.map((page) => page.id));
+        // Made here a moment ago, and new pages go first.
+        const made = unsent.filter((page) => placeOf(page) === group.key && !here.has(page.id));
+        return [...made, ...own];
+      };
+      const tops = new Map<Group, readonly ChildEntry[]>();
+      for (const group of groups) {
+        if (collapsed.has(group.key)) continue;
+        const found = pagesOf(group);
+        const pages = arriving.size > 0 ? withArriving(group.teamspaceId, found) : found;
+        tops.set(group, pages);
+      }
+      for (const [group, pages] of tops) place(rootLevel(group.key), pages, []);
       for (const group of groups) {
         const level = rootLevel(group.key);
-        if (!head(group)) continue;
-        const found =
-          group.key === SHARED
-            ? shared
-            : group.space
-              ? [
-                  // Made here a moment ago, and new pages go first.
-                  ...unsent.filter((page) => placeOf(page) === group.key),
-                  ...askLevel(level, null, group.space),
-                ]
-              : unsent.filter((page) => placeOf(page) === undefined);
-        const pages = arriving.size > 0 ? withArriving(group.teamspaceId, found) : found;
+        head(group);
+        const pages = tops.get(group);
+        if (!pages) continue;
         if (pages.length === 0)
           items.push({
             kind: "empty",

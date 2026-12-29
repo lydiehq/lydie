@@ -7,7 +7,7 @@ import type { z } from "zod";
 import { contracts } from "../contracts.ts";
 import { openHarness } from "../harness.ts";
 import type { Watch } from "../harness.ts";
-import { saidOften } from "../recordings.ts";
+import { listedTwice, saidOften } from "../recordings.ts";
 import { offers, SECRETS } from "./offers.ts";
 import type { Offer, Shell } from "./offers.ts";
 import { settled } from "./settled.ts";
@@ -122,6 +122,9 @@ export async function play(
       } catch (error) {
         problems.push({ rule: "patches", detail: (error as Error).message });
       }
+    // Of each as it is posted: a shell draws those on the way too.
+    if (message.type === "state" || message.type === "patch")
+      for (const detail of listedTwice(replica)) problems.push({ rule: "lists once", detail });
     if (message.type === "refused") problems.push({ rule: "throws", detail: message.message });
   });
 

@@ -1,7 +1,7 @@
 import { join } from "node:path";
 
 import { record } from "@lydie/contract/screens";
-import type { Script } from "@lydie/contract/screens";
+import type { OpenHarness, Script } from "@lydie/contract/screens";
 
 import {
   capturesScripts,
@@ -126,6 +126,19 @@ export function saidOften(state: unknown): string[] {
   return [...counts].filter(([, count]) => count > MOST).map(([id, count]) => `${id} ×${count}`);
 }
 
+// An entry of a list is known by its id: to the patches, and to a native list, which may end the app over a second one.
+export function listedTwice(state: unknown, path: string[] = []): string[] {
+  if (typeof state !== "object" || state === null) return [];
+  if (!Array.isArray(state))
+    return Object.entries(state).flatMap(([key, each]) => listedTwice(each, [...path, key]));
+  const ids = state.map((each: { id?: unknown } | null) => each?.id);
+  const again = ids.filter((id, at) => typeof id === "string" && ids.indexOf(id) !== at);
+  return [
+    ...again.map((id) => `${path.join("/")}: ${String(id)}`),
+    ...state.flatMap((each, at) => listedTwice(each, [...path, String(ids[at] ?? at)])),
+  ];
+}
+
 // What is typed to prove who someone is goes in and is never said again.
 const SECRETS = ["password", "code"];
 function secretsSaid(steps: Script["steps"], said: unknown): string[] {
@@ -145,7 +158,16 @@ export async function recordOne(
 ): Promise<{ text: string; wrong: string[] }> {
   const { state, effect, version } = contractOf(script);
   const states: unknown[] = [];
-  const recording = await record(inFull(script), version, openHarness, (now) => states.push(now));
+  // A recording has the State once all is quiet; an app draws those on the way there too.
+  const twice = new Set<string>();
+  const watched: OpenHarness = async (each) => {
+    const harness = await openHarness(each);
+    harness.screen.subscribe(() => {
+      for (const found of listedTwice(harness.screen.state)) twice.add(found);
+    });
+    return harness;
+  };
+  const recording = await record(inFull(script), version, watched, (now) => states.push(now));
   const effects = [recording.start, ...recording.steps.map(({ expect }) => expect)].map(
     (each) => each.effects,
   );
@@ -166,6 +188,7 @@ export async function recordOne(
         (name) => `${script.screen} says the ${name} that was typed`,
       ),
       ...[...often].map((id) => `${script.screen} says an id over and over: ${id}`),
+      ...[...twice].map((where) => `${script.screen} lists an id twice at ${where}`),
     ],
   };
 }

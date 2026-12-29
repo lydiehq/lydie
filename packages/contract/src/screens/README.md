@@ -79,6 +79,10 @@ toast, a haptic, a question (`confirm`, answered by the action `answer`).
   (views, templates, a month's days) goes whole, and so does the tree, which is cut off level by level.
 - **Ids are stable.** An entry of a list that changes has an `id` that is its own, never its index, and
   the same in every State. A list whose entries have none is replaced whole.
+- **A list has an id once**, in every State that is posted, also one that is replaced a moment later: patches and native
+  lists go by it, and a second one can end the app. Two lists may have the same page (a favorite is in the tree too). A
+  driver that joins the answers of several queries has to settle this, since they come one after the other: the tree
+  draws a page in the level that answered last. Recording and random play look at every State on the way.
 - **An id is said once**, by the thing itself. Entries of a list that refer to something else over and
   over (the cells of a table to their columns) say its short `key`, which `createKeys` gives and the
   thing says beside its id. A key is the same for as long as the screen is open and means nothing
