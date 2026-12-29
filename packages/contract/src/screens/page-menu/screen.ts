@@ -1,18 +1,6 @@
-import { trashQuestion } from "../../trash-rule.ts";
-import {
-  asksBeforeTrash,
-  duplicateRow,
-  isFavorite,
-  newPageInside,
-  pageActions,
-  pageLink,
-  renamePage,
-  restorePage,
-  setFavorite,
-  trashPage,
-  UNTITLED,
-} from "../pages/actions.ts";
-import type { PagePorts } from "../pages/actions.ts";
+import { isFavorite, pageActions, pageLink, renamePage, restorePage } from "../pages/actions.ts";
+import { createPageDoer } from "../pages/doer.ts";
+import type { PageMenuPorts } from "../pages/doer.ts";
 import { pageKind } from "../pages/kind.ts";
 import { crumbOf, placesOf } from "../pages/places.ts";
 import { createQuestions, failed } from "../pages/questions.ts";
@@ -20,13 +8,8 @@ import { createAsker } from "../pages/reads.ts";
 import type { PageKind } from "../schema.ts";
 import { createScreen } from "../screen.ts";
 import type { Screen } from "../screen.ts";
-import { buttonTiming, notBack, toastOf, UNDO, WITHOUT_TEXT } from "../toast.ts";
+import { buttonTiming, notBack, UNDO } from "../toast.ts";
 import type { PageActionId, PageMenuAction, PageMenuEffect, PageMenuState } from "./contract.ts";
-
-export type PageMenuPorts = PagePorts & {
-  // The web app, where a page has an address; null for a build that names none.
-  webUrl: string | null;
-};
 
 export type PageMenuOptions = {
   // Where the list knows it already.
@@ -85,9 +68,9 @@ export function pageMenuScreen(
       now().isLoading || offered().some(({ id: each }) => each === action);
     // An undo was offered.
     let trashed = false;
-
-    const toTrash = () => {
-      trashPage(ports, id).then(() => {
+    const run = createPageDoer(ports, send, questions, {
+      askName: (_, title) => send({ type: "askName", title }),
+      trashed() {
         trashed = true;
         send({
           type: "trashed",
@@ -95,68 +78,9 @@ export function pageMenuScreen(
           undo: UNDO,
           ...buttonTiming(`trashed ${id}`),
         });
-      }, fails("Could not move the page to the trash"));
-    };
-
-    const choose = (action: PageActionId) => {
-      const { title, favorite, link } = now();
-      if (!may(action)) return;
-      switch (action) {
-        case "open":
-          send({ type: "openPage", page: id, isNew: false });
-          return;
-        case "new-inside":
-          newPageInside(ports, id).then((made) => {
-            send({ type: "openPage", page: made.id, isNew: true });
-            if (made.withoutText) send(WITHOUT_TEXT);
-          }, fails("Could not make a page"));
-          return;
-        case "rename":
-          send({ type: "askName", title: title === UNTITLED ? "" : title });
-          return;
-        case "duplicate": {
-          duplicateRow(ports, id).then(() => {
-            send({ type: "done" });
-            send(toastOf("success", "Duplicated", { key: `duplicated ${id}` }));
-          }, fails("Could not duplicate the page"));
-          return;
-        }
-        case "favorite":
-          setFavorite(ports, id, !favorite).catch(fails("Could not change your favorites"));
-          return;
-        case "move":
-          send({ type: "movePage", page: id });
-          return;
-        case "copy-link":
-          if (!link) return;
-          send({
-            type: "copy",
-            text: link,
-            copied: "Link copied",
-            failed: "Could not copy the link",
-          });
-          send({ type: "haptic", style: "success" });
-          send({ type: "done" });
-          return;
-        case "trash":
-          asksBeforeTrash(ports, id)
-            .then((asks) => {
-              if (!asks) return toTrash();
-              const { message, confirmLabel } = trashQuestion(title);
-              questions.ask(
-                {
-                  message,
-                  detail: "You can restore it from the trash.",
-                  confirm: confirmLabel,
-                  destructive: true,
-                },
-                toTrash,
-              );
-              return undefined;
-            })
-            .catch(fails("Could not move the page to the trash"));
-      }
-    };
+      },
+      done: () => send({ type: "done" }),
+    });
 
     return {
       state() {
@@ -174,7 +98,7 @@ export function pageMenuScreen(
       dispatch(action) {
         switch (action.type) {
           case "choose":
-            choose(action.action);
+            if (may(action.action)) run(id, action.action, now());
             return;
           case "rename": {
             const title = action.title.trim();

@@ -8,7 +8,12 @@ export type Written = {
   // What it asks for, in order. Left out: nothing.
   asks?: string[];
 };
-export type WrittenScript = Script & { written: Written[]; names: Record<string, string> };
+export type WrittenScript = Script & {
+  written: Written[];
+  names: Record<string, string>;
+  // Where it is about something the screen's own reader leaves out.
+  read?: (state: never) => string[];
+};
 
 export const WORKSPACE = "00000000-0000-7000-8000-000000000001";
 
@@ -77,6 +82,7 @@ type Line = [Step, string[]?, string[]?];
 type Rest = Pick<Script, "seed" | "context"> &
   Partial<Pick<Script, "before" | "kept" | "server" | "open">> & {
     names?: Record<string, string>;
+    read?: (state: never) => string[];
     start: string[];
     steps: Line[];
   };

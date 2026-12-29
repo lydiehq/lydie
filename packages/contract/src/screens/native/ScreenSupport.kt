@@ -1,5 +1,4 @@
 // What the generated types need besides themselves. Copied into a shell as it is.
-// Not compiled yet: there is no Kotlin compiler where it was written.
 package co.lydie.screens
 
 import kotlinx.serialization.json.Json
@@ -7,7 +6,6 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.modules.plus
 
 /** Reads and writes the generated types. Say the sealed type when writing one, or it has no tag. */
 val ScreenJson = Json {
@@ -15,8 +13,7 @@ val ScreenJson = Json {
     coerceInputValues = true
     explicitNulls = false
     encodeDefaults = true
-    serializersModule = screenSharedModule + collectionScreenModule + homeScreenModule +
-        pageMenuScreenModule + movePageScreenModule + trashScreenModule + searchScreenModule
+    serializersModule = screenModules
 }
 
 /** The State is not the one the patch was made for: ask for a whole one (`resync`). */

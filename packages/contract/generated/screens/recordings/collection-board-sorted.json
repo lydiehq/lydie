@@ -230,6 +230,7 @@
       "id": "00000000-0000-7000-8000-000000000040",
       "title": "Paint",
       "icon": null,
+      "menu": "b",
       "position": 0,
       "cells": [
        {
@@ -283,6 +284,7 @@
       "id": "00000000-0000-7000-8000-000000000041",
       "title": "Plan",
       "icon": null,
+      "menu": "b",
       "position": 1,
       "cells": [
        {
@@ -336,6 +338,7 @@
       "id": "00000000-0000-7000-8000-000000000042",
       "title": "Buy",
       "icon": null,
+      "menu": "b",
       "position": 2,
       "cells": [
        {
@@ -387,6 +390,41 @@
      }
     ]
    },
+   "menus": [
+    {
+     "id": "b",
+     "actions": [
+      {
+       "id": "open",
+       "title": "Open"
+      },
+      {
+       "id": "new-inside",
+       "title": "New page inside"
+      },
+      {
+       "id": "rename",
+       "title": "Rename"
+      },
+      {
+       "id": "duplicate",
+       "title": "Duplicate"
+      },
+      {
+       "id": "favorite",
+       "title": "Add to favorites"
+      },
+      {
+       "id": "move",
+       "title": "Move to…"
+      },
+      {
+       "id": "trash",
+       "title": "Move to trash"
+      }
+     ]
+    }
+   ],
    "phase": "ready"
   },
   "effects": []
@@ -443,6 +481,7 @@
            "id": "00000000-0000-7000-8000-000000000040",
            "title": "Paint",
            "icon": null,
+           "menu": "b",
            "lines": [
             {
              "id": "b",
@@ -484,6 +523,7 @@
            "id": "00000000-0000-7000-8000-000000000042",
            "title": "Buy",
            "icon": null,
+           "menu": "b",
            "lines": [
             {
              "id": "b",
@@ -525,6 +565,7 @@
            "id": "00000000-0000-7000-8000-000000000041",
            "title": "Plan",
            "icon": null,
+           "menu": "b",
            "lines": [
             {
              "id": "b",
@@ -646,6 +687,7 @@
         "id": "00000000-0000-7000-8000-000000000040",
         "title": "Paint",
         "icon": null,
+        "menu": "b",
         "lines": [
          {
           "id": "b",
@@ -764,6 +806,7 @@
           "id": "00000000-0000-7000-8000-000000000042",
           "title": "Buy",
           "icon": null,
+          "menu": "b",
           "lines": [
            {
             "id": "a",
@@ -805,6 +848,7 @@
           "id": "00000000-0000-7000-8000-000000000041",
           "title": "Plan",
           "icon": null,
+          "menu": "b",
           "lines": [
            {
             "id": "a",
@@ -857,6 +901,7 @@
           "id": "00000000-0000-7000-8000-000000000040",
           "title": "Paint",
           "icon": null,
+          "menu": "b",
           "lines": [
            {
             "id": "a",
@@ -964,6 +1009,7 @@
         "id": "00000000-0000-7000-8000-000000000041",
         "title": "Plan",
         "icon": null,
+        "menu": "b",
         "lines": [
          {
           "id": "a",
@@ -1047,6 +1093,7 @@
          "id": "00000000-0000-7000-8000-000000000040",
          "title": "Paint",
          "icon": null,
+         "menu": "b",
          "values": [
           {
            "key": "0",
@@ -1074,6 +1121,7 @@
          "id": "00000000-0000-7000-8000-000000000042",
          "title": "Buy",
          "icon": null,
+         "menu": "b",
          "values": [
           {
            "key": "0",
@@ -1101,6 +1149,7 @@
          "id": "00000000-0000-7000-8000-000000000041",
          "title": "Plan",
          "icon": null,
+         "menu": "b",
          "values": [
           {
            "key": "0",

@@ -78,6 +78,13 @@
         },
         "body": {
           "$ref": "#/$defs/CollectionBody"
+        },
+        "menus": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RowMenu"
+          },
+          "description": "What the rows offer, each menu once."
         }
       },
       "required": [
@@ -91,7 +98,8 @@
         "search",
         "canAdd",
         "templates",
-        "body"
+        "body",
+        "menus"
       ],
       "additionalProperties": false
     },
@@ -635,6 +643,14 @@
             "null"
           ]
         },
+        "menu": {
+          "default": null,
+          "description": "Which of the State's `menus` a hold and a swipe offer; what is chosen goes to the screen `rowActions`. Null: none, or not known yet.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "position": {
           "type": "integer",
           "minimum": -9007199254740991,
@@ -656,6 +672,7 @@
         "id",
         "title",
         "icon",
+        "menu",
         "position",
         "checked",
         "values"
@@ -823,6 +840,14 @@
             "null"
           ]
         },
+        "menu": {
+          "default": null,
+          "description": "Which of the State's `menus` a hold and a swipe offer; what is chosen goes to the screen `rowActions`. Null: none, or not known yet.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "position": {
           "type": "integer",
           "minimum": -9007199254740991,
@@ -840,6 +865,7 @@
         "id",
         "title",
         "icon",
+        "menu",
         "position",
         "cells"
       ],
@@ -979,6 +1005,14 @@
             "null"
           ]
         },
+        "menu": {
+          "default": null,
+          "description": "Which of the State's `menus` a hold and a swipe offer; what is chosen goes to the screen `rowActions`. Null: none, or not known yet.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "lines": {
           "type": "array",
           "items": {
@@ -998,6 +1032,7 @@
         "id",
         "title",
         "icon",
+        "menu",
         "lines",
         "image"
       ],
@@ -1309,6 +1344,55 @@
         "value"
       ],
       "additionalProperties": false
+    },
+    "RowMenu": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "The `menu` of the rows that offer this."
+        },
+        "actions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PageMenuItem"
+          }
+        }
+      },
+      "required": [
+        "id",
+        "actions"
+      ],
+      "additionalProperties": false
+    },
+    "PageMenuItem": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/PageMenuActionId"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "title"
+      ],
+      "additionalProperties": false
+    },
+    "PageMenuActionId": {
+      "type": "string",
+      "enum": [
+        "open",
+        "new-inside",
+        "rename",
+        "duplicate",
+        "favorite",
+        "move",
+        "copy-link",
+        "trash"
+      ]
     },
     "CollectionAction": {
       "oneOf": [

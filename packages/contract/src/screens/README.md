@@ -32,15 +32,29 @@ Each screen has a folder: `contract.ts` has the schemas, `screen.ts` the driver.
 | collection                             | the views of a collection; a `*-body.ts` is the state of each way to draw one                                  |
 | collectionViews, viewOptions, moveCard | the sheets over it (`collection-sheets/`): its views, what one shows, a card's column                          |
 | home                                   | the page tree in its sections                                                                                  |
-| pageMenu                               | what can be done with a page: a row's menu and swipes, and the sheet over a page                               |
+| pageMenu                               | what can be done with the page that is open, and where it is                                                   |
+| rowActions                             | what is chosen from the menu or a swipe of a row, whichever list shows it                                      |
 | pageHead, pageProperties, editProperty | what stands over a page's text, every property, and the editor of one (`page-head/`). The text is the editor's |
 | movePage, trash, search                | picking where a page goes, what was deleted, the pages to go back to and what is found                         |
 | inbox, comments                        | what others said to the person, and the comments of a page                                                     |
 | workspaces, signIn, deleteAccount      | the account on a phone (`account/`)                                                                            |
 | captures                               | what other apps sent and is not saved yet                                                                      |
 
-A sheet is a screen of its own. So is a row's menu: whatever list shows a page opens `pageMenu` for it
-when it is pressed, so that Home, search and a collection need not each say what a page offers.
+A sheet is a screen of its own. A row's menu is not.
+
+## The menus of rows
+
+A system menu and a swipe need to know what they offer before a finger is down, so the list says it (`home`, `search`,
+`collection`): a row's `menu` is a short key, and the State's `menus` says once what each key offers, since nearly all
+rows offer one of two or three menus. No row opens a screen, and one question to the store covers all rows in State.
+`menu` is null until it is known what the person may do, for a page that is gone or not on this device, and where the app
+gives the driver no `menus` port. Any other list can say the same with `createRowMenus` (`pages/menus.ts`).
+
+What is chosen goes to `rowActions`, as `choose` with the page and the action. A shell opens that screen once, with the
+workspace, and closes it with the workspace. It holds the questions that stand and the ways back that were offered, so
+Undo works after the row, its list or the sheet is gone, and two pages trashed one after the other each have their own.
+It looks at the page again when something is chosen: what is no longer offered does nothing. A choice with a second step
+asks for it by an Effect: `movePage` opens the screen of that name, `askName` is answered by `rename`.
 
 `pages/` is what those over the page tree share: the tree, where pages are, moving them, finding them,
 who wrote something and when. `pages/move-rule.ts` says when a move is refused and when it asks first; the
@@ -133,7 +147,9 @@ this is for updates that bring only one of them.
   are types every screen shares and get the prefix `Lydie`.
 - `bun run screens:swift` compiles the Swift with Xcode's compiler and has it read every recording,
   apply its patches and write everything again. It is not in `check`, which also runs without Xcode.
-- The Kotlin has not been compiled: there was no compiler. Do that before building on it.
+- `./gradlew :contracts:test` in `apps/android` does the same for the Kotlin.
+- Both give every union a case it does not know, which has to be read as `unknown`. Without a compiler,
+  `screens.test.ts` checks that `ScreenJson` has the module of every union.
 
 ## Which app does what
 
@@ -228,7 +244,7 @@ Held by these recordings. To change one is a decision and not a fix:
 - A move that changes who sees a page asks first, and one that would be refused is refused before that:
   `home-other-people`, `movePage-sections`, `movePage-slow`.
 - What goes out of sight has Undo, and a refusal says why: `movePage-undo`, `movePage-sections-undo`, `home-undo`,
-  `moveCard-undo`, `pageMenu-trash-late`, and their `-refused`. A duplicate is said without it: `pageMenu-row`.
+  `moveCard-undo`, `pageMenu-trash-late`, `rowActions-trash`, and their `-refused`. A duplicate is said without it: `pageMenu-row`, `rowActions-row`.
 - New pages go first where they are made: `home-local`, `home-sections`. No State shows it of a page made inside
   another; `pages/actions.test.ts` does.
 - A restored page is asked to be opened (`trash-local`, the Effect `openPage`). The web goes there, a phone stays.

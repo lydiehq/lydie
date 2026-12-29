@@ -2,6 +2,8 @@ import { newPageInSection, newPageSpace, openInTree } from "../pages/actions.ts"
 import type { PagePorts } from "../pages/actions.ts";
 import { rowIn, stepMove } from "../pages/arrange.ts";
 import { faceOf } from "../pages/kind.ts";
+import { createRowMenus, withMenu } from "../pages/menus.ts";
+import type { MenuPorts } from "../pages/menus.ts";
 import { onlyReads } from "../pages/move-rule.ts";
 import { createMover, createQuestions, failed } from "../pages/questions.ts";
 import { createAsker } from "../pages/reads.ts";
@@ -11,7 +13,14 @@ import type { TreeItem, TreeRow } from "../pages/tree.ts";
 import { createScreen } from "../screen.ts";
 import type { LiveEntry, Screen } from "../screen.ts";
 import { createUndo } from "../toast.ts";
-import type { HomeAction, HomeEffect, HomeEntry, HomeSection, HomeState } from "./contract.ts";
+import type {
+  HomeAction,
+  HomeEffect,
+  HomeEntry,
+  HomePage,
+  HomeSection,
+  HomeState,
+} from "./contract.ts";
 
 export type HomeContext = {
   me: string | null;
@@ -23,7 +32,11 @@ export type HomeContext = {
   sync: SyncState | null;
 };
 
-export type HomePorts = PagePorts & { context: LiveEntry<HomeContext> };
+export type HomePorts = PagePorts & {
+  context: LiveEntry<HomeContext>;
+  // Left out where the app draws no menus on rows.
+  menus?: MenuPorts;
+};
 export type HomeScreen = Screen<HomeState, HomeAction, HomeEffect>;
 
 // A connection that drops and is back says nothing.
@@ -47,13 +60,14 @@ const sectionOf = (key: string, more: Partial<HomeSection>): HomeSection => ({
   ...more,
 });
 
-function entryOf(row: TreeRow): HomeEntry {
+function entryOf(row: TreeRow): HomePage {
   return {
     kind: "page",
     ...faceOf(row.page),
     page: row.kind,
     depth: row.depth,
     expanded: row.expandable ? row.expanded : null,
+    menu: null,
   };
 }
 
@@ -77,6 +91,9 @@ function sectionsOf(items: readonly TreeItem[], entry: (row: TreeRow) => HomeEnt
   return sections;
 }
 
+const rowsOf = (item: TreeItem): readonly TreeRow[] =>
+  item.kind === "page" ? [item.row] : item.kind === "jump" ? item.rows : [];
+
 export function homeScreen(ports: HomePorts): HomeScreen {
   const { tree, context, hosted, reads, wait } = ports;
   // Before the first State, or the pages would show as one list first.
@@ -88,12 +105,15 @@ export function homeScreen(ports: HomePorts): HomeScreen {
     const undo = createUndo(ports.writer, send);
     const move = createMover(ports, send, questions, undo);
     // The tree keeps the row of a page while nothing about it changed.
-    const entries = new WeakMap<TreeRow, HomeEntry>();
+    const entries = new WeakMap<TreeRow, HomePage>();
     const entry = (row: TreeRow) => {
       let known = entries.get(row);
       if (!known) entries.set(row, (known = entryOf(row)));
       return known;
     };
+
+    const menus = createRowMenus(ports.menus, changed);
+    const dressed = withMenu<HomePage>();
 
     let notice: string | null = null;
     let coming: string | null = null;
@@ -188,7 +208,9 @@ export function homeScreen(ports: HomePorts): HomeScreen {
         const { items, isLoading, error } = tree.getSnapshot();
         const { canSwitch, unread, sync } = context.getSnapshot();
         const isSyncing = sync?.awaitingFirstSync ?? false;
-        const sections = isBare() ? [] : sectionsOf(items, entry);
+        const drawn = isBare() ? [] : items;
+        const offered = menus.read(drawn.flatMap(rowsOf));
+        const sections = sectionsOf(drawn, (row) => dressed(entry(row), offered.of(row)));
         const bare = sections.length === 0;
         const phase = isLoading
           ? "loading"
@@ -226,6 +248,7 @@ export function homeScreen(ports: HomePorts): HomeScreen {
               : { unread, badge: unread > 99 ? "99+" : unread > 0 ? String(unread) : null },
           canSwitch,
           sections,
+          menus: offered.menus(),
         };
       },
       dispatch(action) {
@@ -289,6 +312,7 @@ export function homeScreen(ports: HomePorts): HomeScreen {
       },
       connect() {
         asker.follow();
+        menus.follow();
         const offs = [tree.subscribe(changed), context.subscribe(follow)];
         follow();
         return () => {
@@ -297,6 +321,7 @@ export function homeScreen(ports: HomePorts): HomeScreen {
           // Asked again by whoever comes back.
           coming = notice;
           asker.leave();
+          menus.leave();
         };
       },
     };

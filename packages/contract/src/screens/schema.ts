@@ -53,6 +53,10 @@ export const pageFace = {
   icon: maybe(z.string()).describe("As the page has it: an emoji, or `set:name:color`."),
 };
 
+export const rowMenu = maybe(z.string()).describe(
+  "Which of the State's `menus` a hold and a swipe offer; what is chosen goes to the screen `rowActions`. Null: none, or not known yet.",
+);
+
 export const Crumb = named("Crumb", z.object({ ...pageFace, collection: z.boolean() }));
 export type Crumb = z.output<typeof Crumb>;
 
@@ -70,6 +74,7 @@ export const PageHit = named(
         ),
       )
       .describe("Of its text; empty where only the title matched."),
+    menu: rowMenu,
   }),
 );
 export type PageHit = z.output<typeof PageHit>;

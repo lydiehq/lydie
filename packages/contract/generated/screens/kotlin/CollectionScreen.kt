@@ -28,6 +28,8 @@ data class CollectionState(
     /** What a new page can start from, the empty page (`blank`) with them. */
     val templates: kotlin.collections.List<CollectionTemplate>,
     val body: CollectionBody,
+    /** What the rows offer, each menu once. */
+    val menus: kotlin.collections.List<LydieRowMenu>,
 )
 
 @Serializable
@@ -194,6 +196,8 @@ data class CollectionRow(
     val title: String,
     /** As the page has it: an emoji, or `set:name:color`. */
     val icon: String? = null,
+    /** Which of the State's `menus` a hold and a swipe offer; what is chosen goes to the screen `rowActions`. Null: none, or not known yet. */
+    val menu: String? = null,
     /** Its place among all pages of the view, from 0. */
     val position: Int,
     /** Its box, when the view has one in front (`check`). */
@@ -255,6 +259,8 @@ data class CollectionTableRow(
     val title: String,
     /** As the page has it: an emoji, or `set:name:color`. */
     val icon: String? = null,
+    /** Which of the State's `menus` a hold and a swipe offer; what is chosen goes to the screen `rowActions`. Null: none, or not known yet. */
+    val menu: String? = null,
     val position: Int,
     /** One per column, in their order. */
     val cells: kotlin.collections.List<CollectionCell>,
@@ -309,6 +315,8 @@ data class CollectionCard(
     val title: String,
     /** As the page has it: an emoji, or `set:name:color`. */
     val icon: String? = null,
+    /** Which of the State's `menus` a hold and a swipe offer; what is chosen goes to the screen `rowActions`. Null: none, or not known yet. */
+    val menu: String? = null,
     val lines: kotlin.collections.List<CollectionLine>,
     /** An attachment's id or an address, from a property. */
     val image: String? = null,

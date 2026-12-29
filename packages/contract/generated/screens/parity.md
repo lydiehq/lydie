@@ -13,6 +13,7 @@ done. –: the app does not use the screen's driver.
 | moveCard | all | – |
 | home | 21 of 22 | – |
 | pageMenu | 15 of 16 | – |
+| rowActions | – | – |
 | pageHead | 13 of 15 | – |
 | pageProperties | all | – |
 | editProperty | all | – |
@@ -158,6 +159,22 @@ done. –: the app does not use the screen's driver.
 | Effect | `confirm` | ✓ |  |
 | Effect | `toast` | ✓ |  |
 | Effect | `haptic` | ✓ |  |
+
+## rowActions (version 1)
+
+|  |  | iOS (SwiftUI) | Web |
+| --- | --- | --- | --- |
+| Action | `choose` |  |  |
+| Action | `rename` |  |  |
+| Action | `answer` |  |  |
+| Action | `undoStep` |  |  |
+| Effect | `openPage` |  |  |
+| Effect | `movePage` |  |  |
+| Effect | `askName` |  |  |
+| Effect | `copy` |  |  |
+| Effect | `confirm` |  |  |
+| Effect | `toast` |  |  |
+| Effect | `haptic` |  |  |
 
 ## pageHead (version 1)
 

@@ -1,0 +1,182 @@
+{
+ "name": "trash",
+ "about": "one page after the other, and the first of them brought back",
+ "screen": "rowActions",
+ "open": "",
+ "context": {
+  "me": null,
+  "hosted": false,
+  "webUrl": null
+ },
+ "seed": [
+  {
+   "operation": "doc.create",
+   "input": {
+    "workspaceId": "00000000-0000-7000-8000-000000000001",
+    "id": "00000000-0000-7000-8000-000000000100",
+    "title": "Trip",
+    "parentId": null
+   }
+  },
+  {
+   "operation": "doc.create",
+   "input": {
+    "workspaceId": "00000000-0000-7000-8000-000000000001",
+    "id": "00000000-0000-7000-8000-000000000101",
+    "title": "Packing",
+    "parentId": "00000000-0000-7000-8000-000000000100"
+   }
+  },
+  {
+   "operation": "doc.create",
+   "input": {
+    "workspaceId": "00000000-0000-7000-8000-000000000001",
+    "id": "00000000-0000-7000-8000-000000000102",
+    "title": "Tent",
+    "parentId": null
+   }
+  }
+ ],
+ "version": 1,
+ "start": {
+  "state": {},
+  "effects": []
+ },
+ "steps": [
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "choose",
+    "page": "00000000-0000-7000-8000-000000000102",
+    "action": "trash"
+   },
+   "expect": {
+    "patches": [],
+    "effects": [
+     {
+      "type": "toast",
+      "style": "success",
+      "message": "Moved to trash",
+      "detail": null,
+      "undo": {
+       "step": "1",
+       "label": "Undo"
+      },
+      "durationMs": 6000,
+      "key": "trashed 00000000-0000-7000-8000-000000000102"
+     }
+    ]
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "choose",
+    "page": "00000000-0000-7000-8000-000000000100",
+    "action": "trash"
+   },
+   "expect": {
+    "patches": [],
+    "effects": [
+     {
+      "type": "confirm",
+      "ask": "1",
+      "message": "Move “Trip” to the trash?",
+      "detail": "You can restore it from the trash.",
+      "confirm": "Move to trash",
+      "destructive": true
+     }
+    ]
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "answer",
+    "ask": "1",
+    "yes": true
+   },
+   "expect": {
+    "patches": [],
+    "effects": [
+     {
+      "type": "toast",
+      "style": "success",
+      "message": "Moved to trash",
+      "detail": null,
+      "undo": {
+       "step": "2",
+       "label": "Undo"
+      },
+      "durationMs": 6000,
+      "key": "trashed 00000000-0000-7000-8000-000000000100"
+     }
+    ]
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "choose",
+    "page": "00000000-0000-7000-8000-000000000102",
+    "action": "open"
+   },
+   "expect": {
+    "patches": [],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "undoStep",
+    "step": "1"
+   },
+   "expect": {
+    "patches": [],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "choose",
+    "page": "00000000-0000-7000-8000-000000000102",
+    "action": "open"
+   },
+   "expect": {
+    "patches": [],
+    "effects": [
+     {
+      "type": "openPage",
+      "page": "00000000-0000-7000-8000-000000000102",
+      "isNew": false
+     }
+    ]
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "undoStep",
+    "step": "1"
+   },
+   "expect": {
+    "patches": [],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "choose",
+    "page": "00000000-0000-7000-8000-000000000100",
+    "action": "open"
+   },
+   "expect": {
+    "patches": [],
+    "effects": []
+   }
+  }
+ ]
+}

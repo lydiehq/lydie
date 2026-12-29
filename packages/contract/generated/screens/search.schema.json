@@ -46,6 +46,13 @@
           },
           "description": "Of the text before, until something is known of this one, so nothing blinks."
         },
+        "menus": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RowMenu"
+          },
+          "description": "What the rows offer, each menu once."
+        },
         "message": {
           "default": null,
           "description": "Under the hits, or in place of them.",
@@ -76,6 +83,7 @@
         "phase",
         "heading",
         "hits",
+        "menus",
         "message",
         "retry",
         "create"
@@ -125,6 +133,14 @@
             "$ref": "#/$defs/SnippetPart"
           },
           "description": "Of its text; empty where only the title matched."
+        },
+        "menu": {
+          "default": null,
+          "description": "Which of the State's `menus` a hold and a swipe offer; what is chosen goes to the screen `rowActions`. Null: none, or not known yet.",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [
@@ -133,7 +149,8 @@
         "icon",
         "collection",
         "where",
-        "snippet"
+        "snippet",
+        "menu"
       ],
       "additionalProperties": false
     },
@@ -153,6 +170,55 @@
         "marked"
       ],
       "additionalProperties": false
+    },
+    "RowMenu": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "The `menu` of the rows that offer this."
+        },
+        "actions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PageMenuItem"
+          }
+        }
+      },
+      "required": [
+        "id",
+        "actions"
+      ],
+      "additionalProperties": false
+    },
+    "PageMenuItem": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/PageMenuActionId"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "title"
+      ],
+      "additionalProperties": false
+    },
+    "PageMenuActionId": {
+      "type": "string",
+      "enum": [
+        "open",
+        "new-inside",
+        "rename",
+        "duplicate",
+        "favorite",
+        "move",
+        "copy-link",
+        "trash"
+      ]
     },
     "SearchAction": {
       "oneOf": [

@@ -26,6 +26,7 @@ const questions = (workspaceId: string): Omit<Asked, "definition"> => ({
   teamspaces: () => queries.teamspaces(workspaceId),
   memberships: ({ of }) => queries.teamspaceMemberships(workspaceId, of),
   access: ({ id }) => queries.myAccess(id),
+  levels: ({ ids }) => queries.accessOf(ids),
   workspace: () => queries.workspace(workspaceId),
   threads: ({ page }) => queries.threads(page),
 });

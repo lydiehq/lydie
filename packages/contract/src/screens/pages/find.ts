@@ -166,4 +166,5 @@ export const hitOf = (page: FoundPage): PageHit => ({
   collection: page.collection,
   where: (page.place && placeLine(page.place)) || null,
   snippet: snippetOf(page),
+  menu: null,
 });

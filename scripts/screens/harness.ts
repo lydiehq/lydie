@@ -23,6 +23,7 @@ import {
   pageMenuScreen,
   pagePropertiesScreen,
   rememberedView,
+  rowActionsScreen,
   searchScreen,
   trashScreen,
   viewOptionsScreen,
@@ -342,6 +343,8 @@ export async function openHarness(
     for (const listener of [...contextListeners, ...followingView]) listener();
   };
 
+  const menus = { hosted: about.hosted, reads, webUrl: about.webUrl ?? null };
+
   // One for the screen and the sheets over it (`arrange`).
   const choices = createViewChoices(layoutsHere);
 
@@ -371,6 +374,7 @@ export async function openHarness(
         prefetch() {},
         newId,
         wait,
+        menus,
       });
 
     const sheet = () => ({
@@ -516,9 +520,12 @@ export async function openHarness(
         return homeScreen({
           ...ports,
           context: contextAs((from) => from as unknown as HomeContext),
+          menus,
         });
       case "pageMenu":
-        return pageMenuScreen(open, { ...ports, webUrl: about.webUrl ?? null });
+        return pageMenuScreen(open, { ...ports, webUrl: menus.webUrl });
+      case "rowActions":
+        return rowActionsScreen({ ...ports, webUrl: menus.webUrl });
       case "pageHead":
         return pageHeadScreen(open, values());
       case "pageProperties":
@@ -530,7 +537,7 @@ export async function openHarness(
       case "trash":
         return trashScreen({ ...ports, dayText: monthDay });
       case "search":
-        return searchScreen({ ...ports, ...find, prefetch() {} });
+        return searchScreen({ ...ports, ...find, prefetch() {}, menus });
       default:
         throw new Error(`There is no screen ${name}`);
     }

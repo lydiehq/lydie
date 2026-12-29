@@ -9,6 +9,8 @@ public struct SearchState: Codable, Equatable, Sendable {
     public var heading: String?
     /// Of the text before, until something is known of this one, so nothing blinks.
     public var hits: [LydiePageHit]
+    /// What the rows offer, each menu once.
+    public var menus: [LydieRowMenu]
     /// Under the hits, or in place of them.
     public var message: String?
     /// What the button says that searches again.
@@ -16,11 +18,12 @@ public struct SearchState: Codable, Equatable, Sendable {
     /// What the button says that makes a page of the text.
     public var create: String?
 
-    public init(text: String, phase: SearchPhase, heading: String? = nil, hits: [LydiePageHit], message: String? = nil, retry: String? = nil, create: String? = nil) {
+    public init(text: String, phase: SearchPhase, heading: String? = nil, hits: [LydiePageHit], menus: [LydieRowMenu], message: String? = nil, retry: String? = nil, create: String? = nil) {
         self.text = text
         self.phase = phase
         self.heading = heading
         self.hits = hits
+        self.menus = menus
         self.message = message
         self.retry = retry
         self.create = create

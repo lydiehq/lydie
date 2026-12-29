@@ -1,7 +1,13 @@
 // A collection on the phone: the screens' shared core (@lydie/contract/screens) over what is open here.
 import type { DatabaseDefinition } from "@lydie/contract";
 import * as screens from "@lydie/contract/screens";
-import type { CollectionScreen, LiveEntry, NewRow, Writer } from "@lydie/contract/screens";
+import type {
+  CollectionScreen,
+  LiveEntry,
+  MenuPorts,
+  NewRow,
+  Writer,
+} from "@lydie/contract/screens";
 import { uuid } from "@lydie/runtime";
 import { queries } from "@lydie/store";
 
@@ -86,6 +92,7 @@ export function openCollection(
   { store, runtime, live, hosted }: Pick<Core, "store" | "runtime" | "live" | "hosted">,
   id: string,
   context: LiveEntry<Context>,
+  menus?: MenuPorts,
 ): CollectionScreen {
   return screens.collectionScreen(id, {
     definition: live.definition,
@@ -97,5 +104,6 @@ export function openCollection(
     prefetch: (ids) => hosted?.prefetch(ids),
     newId: uuid,
     wait: screens.timeout,
+    ...(menus ? { menus } : {}),
   });
 }

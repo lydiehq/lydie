@@ -1,5 +1,5 @@
-// What can be done with a page: its menu under a hold, its swipes, a screen reader's actions, and the
-// sheet over the page, which also says where the page is. Opened with the page's id.
+// What can be done with the page that is open, and where it is. Opened with the page's id. A row of a list
+// says what it offers itself (`RowMenu`), and what is chosen there goes to the screen `rowActions`.
 import { z } from "zod";
 
 import {
@@ -24,6 +24,17 @@ export type PageActionId = z.output<typeof PageActionId>;
 
 export const PageAction = named("PageMenuItem", z.object({ id: PageActionId, title: z.string() }));
 export type PageAction = z.output<typeof PageAction>;
+
+export const RowMenu = named(
+  "RowMenu",
+  z.object({
+    id: z.string().describe("The `menu` of the rows that offer this."),
+    actions: z.array(PageAction),
+  }),
+);
+export type RowMenu = z.output<typeof RowMenu>;
+
+export const rowMenus = z.array(RowMenu).describe("What the rows offer, each menu once.");
 
 export const PageMenuState = named(
   "PageMenuState",

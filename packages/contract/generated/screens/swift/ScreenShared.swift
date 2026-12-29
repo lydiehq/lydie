@@ -242,6 +242,17 @@ public enum LydiePropertyType: String, Codable, Equatable, Sendable {
     }
 }
 
+public struct LydieRowMenu: Codable, Equatable, Sendable, Identifiable {
+    /// The `menu` of the rows that offer this.
+    public var id: String
+    public var actions: [PageMenuItem]
+
+    public init(id: String, actions: [PageMenuItem]) {
+        self.id = id
+        self.actions = actions
+    }
+}
+
 public enum LydieHapticStyle: String, Codable, Equatable, Sendable {
     case selection
     case light
@@ -392,14 +403,17 @@ public struct LydiePageHit: Codable, Equatable, Sendable, Identifiable {
     public var `where`: String?
     /// Of its text; empty where only the title matched.
     public var snippet: [LydieSnippetPart]
+    /// Which of the State's `menus` a hold and a swipe offer; what is chosen goes to the screen `rowActions`. Null: none, or not known yet.
+    public var menu: String?
 
-    public init(id: String, title: String, icon: String? = nil, collection: Bool, `where`: String? = nil, snippet: [LydieSnippetPart]) {
+    public init(id: String, title: String, icon: String? = nil, collection: Bool, `where`: String? = nil, snippet: [LydieSnippetPart], menu: String? = nil) {
         self.id = id
         self.title = title
         self.icon = icon
         self.collection = collection
         self.where = `where`
         self.snippet = snippet
+        self.menu = menu
     }
 }
 

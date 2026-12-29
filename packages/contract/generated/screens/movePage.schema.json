@@ -261,6 +261,14 @@
             "$ref": "#/$defs/SnippetPart"
           },
           "description": "Of its text; empty where only the title matched."
+        },
+        "menu": {
+          "default": null,
+          "description": "Which of the State's `menus` a hold and a swipe offer; what is chosen goes to the screen `rowActions`. Null: none, or not known yet.",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [
@@ -269,7 +277,8 @@
         "icon",
         "collection",
         "where",
-        "snippet"
+        "snippet",
+        "menu"
       ],
       "additionalProperties": false
     },

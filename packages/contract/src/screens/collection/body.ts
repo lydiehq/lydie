@@ -99,7 +99,7 @@ export const lineOfOne = (property: DatabaseProperty, row: ViewRow, names: Names
 export function pageOf({ id, title, properties }: ViewRow) {
   const icon =
     typeof properties.icon === "string" && properties.icon.trim() ? properties.icon : null;
-  return { id, title: title || "Untitled", icon };
+  return { id, title: title || "Untitled", icon, menu: null };
 }
 
 // What is made of a row is kept while the row is the same object, and `also` says the same.

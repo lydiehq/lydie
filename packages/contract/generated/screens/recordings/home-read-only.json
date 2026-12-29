@@ -226,7 +226,8 @@
        "icon": null,
        "page": "page",
        "depth": 0,
-       "expanded": null
+       "expanded": null,
+       "menu": "c"
       },
       {
        "kind": "page",
@@ -235,7 +236,8 @@
        "icon": null,
        "page": "page",
        "depth": 0,
-       "expanded": null
+       "expanded": null,
+       "menu": "c"
       }
      ]
     },
@@ -248,6 +250,21 @@
      "canArrange": true,
      "message": "No pages yet",
      "entries": []
+    }
+   ],
+   "menus": [
+    {
+     "id": "c",
+     "actions": [
+      {
+       "id": "open",
+       "title": "Open"
+      },
+      {
+       "id": "favorite",
+       "title": "Add to favorites"
+      }
+     ]
     }
    ]
   },

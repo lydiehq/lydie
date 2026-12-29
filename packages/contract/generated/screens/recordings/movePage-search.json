@@ -144,7 +144,8 @@
         "icon": null,
         "collection": false,
         "where": "List of ideas",
-        "snippet": []
+        "snippet": [],
+        "menu": null
        },
        {
         "id": "00000000-0000-7000-8000-000000000107",
@@ -152,7 +153,8 @@
         "icon": null,
         "collection": true,
         "where": null,
-        "snippet": []
+        "snippet": [],
+        "menu": null
        },
        {
         "id": "00000000-0000-7000-8000-000000000103",
@@ -160,7 +162,8 @@
         "icon": null,
         "collection": false,
         "where": null,
-        "snippet": []
+        "snippet": [],
+        "menu": null
        }
       ]
      }
@@ -310,7 +313,8 @@
         "icon": null,
         "collection": false,
         "where": "List of ideas",
-        "snippet": []
+        "snippet": [],
+        "menu": null
        }
       ]
      }
@@ -436,7 +440,8 @@
         "icon": null,
         "collection": false,
         "where": null,
-        "snippet": []
+        "snippet": [],
+        "menu": null
        }
       ]
      },

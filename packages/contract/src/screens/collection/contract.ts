@@ -4,7 +4,8 @@
 import { z } from "zod";
 
 import { Color, PropertyType, ViewType } from "../../database/index.ts";
-import { act, haptic, maybe, named, toast } from "../schema.ts";
+import { rowMenus } from "../page-menu/contract.ts";
+import { act, haptic, maybe, named, rowMenu, toast } from "../schema.ts";
 import type { ScreenContract } from "../screen.ts";
 
 // Loading and Empty say that there is nothing to draw; a view that has pages is Ready, also while it
@@ -30,6 +31,7 @@ const page = {
   id: z.string(),
   title: z.string(),
   icon: maybe(z.string()).describe("As the page has it: an emoji, or `set:name:color`."),
+  menu: rowMenu,
 };
 
 export const CollectionRow = named(
@@ -281,6 +283,7 @@ export const CollectionState = named(
       )
       .describe("What a new page can start from, the empty page (`blank`) with them."),
     body: CollectionBody,
+    menus: rowMenus,
   }),
 );
 export type CollectionState = z.output<typeof CollectionState>;

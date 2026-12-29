@@ -14,8 +14,10 @@ public struct HomeState: Codable, Equatable, Sendable {
     /// Whether there are workspaces to go to.
     public var canSwitch: Bool
     public var sections: [HomeSection]
+    /// What the rows offer, each menu once.
+    public var menus: [LydieRowMenu]
 
-    public init(phase: HomePhase, message: String? = nil, title: String, notice: HomeNotice? = nil, inbox: HomeInbox? = nil, canSwitch: Bool, sections: [HomeSection]) {
+    public init(phase: HomePhase, message: String? = nil, title: String, notice: HomeNotice? = nil, inbox: HomeInbox? = nil, canSwitch: Bool, sections: [HomeSection], menus: [LydieRowMenu]) {
         self.phase = phase
         self.message = message
         self.title = title
@@ -23,6 +25,7 @@ public struct HomeState: Codable, Equatable, Sendable {
         self.inbox = inbox
         self.canSwitch = canSwitch
         self.sections = sections
+        self.menus = menus
     }
 }
 
@@ -126,14 +129,17 @@ public enum HomeEntry: Codable, Equatable, Sendable, Identifiable {
         public var depth: Int
         /// Null: there is nothing in it to show.
         public var expanded: Bool?
+        /// Which of the State's `menus` a hold and a swipe offer; what is chosen goes to the screen `rowActions`. Null: none, or not known yet.
+        public var menu: String?
 
-        public init(id: String, title: String, icon: String? = nil, page: LydiePageKind, depth: Int, expanded: Bool? = nil) {
+        public init(id: String, title: String, icon: String? = nil, page: LydiePageKind, depth: Int, expanded: Bool? = nil, menu: String? = nil) {
             self.id = id
             self.title = title
             self.icon = icon
             self.page = page
             self.depth = depth
             self.expanded = expanded
+            self.menu = menu
         }
     }
 

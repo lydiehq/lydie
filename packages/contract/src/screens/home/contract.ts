@@ -1,7 +1,7 @@
-// Home: the page tree in its sections. A page's menu and swipes are the screen `pageMenu`, wherever
-// the page is listed, and what is found the screen `search`.
+// Home: the page tree in its sections. What is found is the screen `search`.
 import { z } from "zod";
 
+import { rowMenus } from "../page-menu/contract.ts";
 import {
   act,
   answer,
@@ -11,6 +11,7 @@ import {
   named,
   pageFace,
   PageKind,
+  rowMenu,
   StepBy,
   toast,
   undoStep,
@@ -26,6 +27,7 @@ export const HomeEntry = named(
       page: PageKind,
       depth: z.int().describe("How many pages above it are in the same section."),
       expanded: maybe(z.boolean()).describe("Null: there is nothing in it to show."),
+      menu: rowMenu,
     }),
     z.object({
       kind: z.literal("more"),
@@ -79,6 +81,7 @@ export const HomeState = named(
     ).describe("Null where nobody else is."),
     canSwitch: z.boolean().describe("Whether there are workspaces to go to."),
     sections: z.array(HomeSection),
+    menus: rowMenus,
   }),
 );
 export type HomeState = z.output<typeof HomeState>;

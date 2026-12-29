@@ -148,6 +148,13 @@ enum class LydiePropertyType {
 }
 
 @Serializable
+data class LydieRowMenu(
+    /** The `menu` of the rows that offer this. */
+    val id: String,
+    val actions: kotlin.collections.List<PageMenuItem>,
+)
+
+@Serializable
 enum class LydieHapticStyle {
     @SerialName("selection") Selection,
     @SerialName("light") Light,
@@ -251,6 +258,8 @@ data class LydiePageHit(
     val where: String? = null,
     /** Of its text; empty where only the title matched. */
     val snippet: kotlin.collections.List<LydieSnippetPart>,
+    /** Which of the State's `menus` a hold and a swipe offer; what is chosen goes to the screen `rowActions`. Null: none, or not known yet. */
+    val menu: String? = null,
 )
 
 @Serializable

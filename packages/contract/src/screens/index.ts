@@ -13,6 +13,8 @@ export * from "./home/screen.ts";
 export * from "./page-head/index.ts";
 export * from "./page-menu/contract.ts";
 export * from "./page-menu/screen.ts";
+export * from "./row-actions/contract.ts";
+export * from "./row-actions/screen.ts";
 export * from "./move-page/contract.ts";
 export * from "./move-page/screen.ts";
 export * from "./trash/contract.ts";

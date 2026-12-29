@@ -2,6 +2,7 @@
 // as the server finds them. What is there stays where it is: a later answer adds below it.
 import { z } from "zod";
 
+import { rowMenus } from "../page-menu/contract.ts";
 import { act, haptic, maybe, named, PageHit, toast } from "../schema.ts";
 import type { ScreenContract } from "../screen.ts";
 
@@ -16,6 +17,7 @@ export const SearchState = named(
     hits: z
       .array(PageHit)
       .describe("Of the text before, until something is known of this one, so nothing blinks."),
+    menus: rowMenus,
     message: maybe(z.string()).describe("Under the hits, or in place of them."),
     retry: maybe(z.string()).describe("What the button says that searches again."),
     create: maybe(z.string()).describe("What the button says that makes a page of the text."),

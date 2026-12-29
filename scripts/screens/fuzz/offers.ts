@@ -1,5 +1,6 @@
 // What each screen's State offers: the Actions a shell that draws it could let someone take. Read from the
 // contracts' words and not from the drivers, or it would say of a driver what the driver says.
+import { PageActionId } from "@lydie/contract/screens";
 import type {
   CapturesState,
   CollectionBody,
@@ -17,6 +18,7 @@ import type {
   PageMenuState,
   PagePropertiesState,
   PropertyLine,
+  RowActionsState,
   SearchState,
   SignInState,
   TrashState,
@@ -35,10 +37,14 @@ export type Shell = {
   undo: Set<string>;
   // Those of any screen, by the step they take back.
   steps: Set<string>;
+  // The pages in lists elsewhere, for the screen that takes what is chosen there.
+  pages: readonly string[];
 };
 
 const TEXTS = ["", " trip ", "Zebra", "tent", "Ünï", "3", "soon", "a\nb", "x".repeat(300)];
 export const SECRETS = { password: "correct-horse-battery", code: "731946" };
+
+const CHOICES = PageActionId.options;
 
 const does = (type: string, more: Record<string, unknown> = {}): Offer => ({
   action: { type, ...more },
@@ -297,6 +303,15 @@ export const offers: Tables = {
       ? TEXTS.map((title) => may("rename", { title }))
       : []),
     ...[...shell.undo].map(() => may("undo")),
+    ...waysBack(shell),
+    ...answers(shell),
+  ],
+  // Its State says nothing: what a page offers is said by the list, and may have changed since.
+  rowActions: (_: RowActionsState, shell) => [
+    ...shell.pages.flatMap((page) => [
+      ...CHOICES.map((action) => may("choose", { page, action })),
+      ...TEXTS.map((title) => may("rename", { page, title })),
+    ]),
     ...waysBack(shell),
     ...answers(shell),
   ],

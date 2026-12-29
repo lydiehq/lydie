@@ -1,9 +1,13 @@
 import type { PagePorts } from "../pages/actions.ts";
 import { newPageInSection, newPageSpace } from "../pages/actions.ts";
 import { findPages, hitOf, pagesToJumpTo, RETRY, searchFailed } from "../pages/find.ts";
-import type { FindPorts, Found } from "../pages/find.ts";
+import type { FindPorts, Found, FoundPage } from "../pages/find.ts";
+import { createRowMenus, withMenu } from "../pages/menus.ts";
+import type { MenuPorts } from "../pages/menus.ts";
 import { failed } from "../pages/questions.ts";
+import { createIdsAsker } from "../pages/reads.ts";
 import type { PageTree, TreeState } from "../pages/tree.ts";
+import type { PageHit } from "../schema.ts";
 import { createScreen } from "../screen.ts";
 import type { Screen } from "../screen.ts";
 import type { SearchAction, SearchEffect, SearchState } from "./contract.ts";
@@ -16,6 +20,8 @@ export type SearchPorts = Omit<PagePorts, "sendToSection" | "keptView" | "tree" 
     };
     // Has the text of these pages fetched, before one is opened.
     prefetch(ids: readonly string[]): void;
+    // Left out where the app draws no menus on rows.
+    menus?: MenuPorts;
   };
 
 export type SearchScreen = Screen<SearchState, SearchAction, SearchEffect>;
@@ -23,6 +29,9 @@ export type SearchScreen = Screen<SearchState, SearchAction, SearchEffect>;
 // What stands above a phone's keyboard, once the person has stopped typing.
 const ON_SCREEN = 5;
 const SETTLED_MS = 500;
+
+const kindOf = ({ collection, place }: FoundPage) =>
+  collection ? "collection" : place?.above.at(-1)?.collection ? "row" : "page";
 
 // `text`: what is searched for from the start.
 export function searchScreen(ports: SearchPorts, first = ""): SearchScreen {
@@ -33,6 +42,18 @@ export function searchScreen(ports: SearchPorts, first = ""): SearchScreen {
     let searching = new AbortController();
     let cancel = () => {};
     let making = false;
+    const menus = createRowMenus(ports.menus, changed);
+    const dressed = withMenu<PageHit>();
+    const pages =
+      ports.menus && createIdsAsker(ports.menus.reads, "pages", (page) => page.id, changed);
+    // What was found stands when its page goes, and offers nothing then. One that only the server has offers nothing.
+    const offering = (found: readonly FoundPage[]) => {
+      const here = found.filter((page) => page.place !== null);
+      const find = pages?.ask(here.map((page) => page.id));
+      return here.flatMap((page) =>
+        find?.(page.id)?.deletedAt === null ? [{ id: page.id, kind: kindOf(page) } as const] : [],
+      );
+    };
 
     const find = () => {
       searching.abort();
@@ -85,13 +106,20 @@ export function searchScreen(ports: SearchPorts, first = ""): SearchScreen {
       state() {
         const isDone = found?.text === text && found.isDone;
         const hits = found?.pages ?? [];
+        const rows = new Map(offering(hits).map((row) => [row.id, row]));
+        const offered = menus.read([...rows.values()]);
+        const menuOf = (id: string) => {
+          const row = rows.get(id);
+          return row ? offered.of(row) : null;
+        };
         const failed = isDone ? found!.failed : null;
         const isNone = isDone && hits.length === 0;
         return {
           text,
           phase: !isDone ? "loading" : failed ? "failed" : isNone ? "empty" : "ready",
           heading: found?.text === "" && hits.length > 0 ? "Jump back in" : null,
-          hits: hits.map(hitOf),
+          hits: hits.map((page) => dressed(hitOf(page), menuOf(page.id))),
+          menus: offered.menus(),
           message: failed
             ? failed
             : !text
@@ -130,6 +158,8 @@ export function searchScreen(ports: SearchPorts, first = ""): SearchScreen {
         }
       },
       connect() {
+        menus.follow();
+        pages?.follow();
         find();
         // Until the tree is read it cannot say which section a page is in.
         let isPlaced = !tree.getSnapshot().isLoading;
@@ -142,6 +172,8 @@ export function searchScreen(ports: SearchPorts, first = ""): SearchScreen {
           off();
           searching.abort();
           cancel();
+          menus.leave();
+          pages?.leave();
         };
       },
     };

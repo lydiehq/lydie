@@ -8,7 +8,7 @@ import { applyPatches } from "@lydie/contract/screens";
 import type { Recording } from "@lydie/contract/screens";
 
 import { contracts } from "./contracts.ts";
-import { GENERATED } from "./generate.ts";
+import { describeTypes, GENERATED } from "./generate.ts";
 import { RECORDINGS } from "./recordings.ts";
 import { capital } from "./types.ts";
 
@@ -44,7 +44,26 @@ try {
     const types = ["State", "Action", "Effect"].map((part) => `${capital(name)}${part}.self`);
     return `  "${name}": Types(${types.join(", ")}),`;
   });
-  writeFileSync(list, `let screens: [String: Types] = [\n${typesOf.join("\n")}\n]\n`);
+  // Every union there is, each given a case that a newer core may say.
+  const unions = describeTypes().all.flatMap((each) =>
+    each.is === "union"
+      ? [
+          `  ("${each.name}", { if case .unknown("fromTheFuture") = try JSONDecoder().decode(${each.name}.self, from: newer("${each.tag}")) { true } else { false } }),`,
+        ]
+      : [],
+  );
+  writeFileSync(
+    list,
+    `import Foundation
+let screens: [String: Types] = [
+${typesOf.join("\n")}
+]
+private func newer(_ tag: String) -> Data { Data("{\\"\\(tag)\\":\\"fromTheFuture\\",\\"more\\":[1]}".utf8) }
+let unions: [(name: String, passes: () throws -> Bool)] = [
+${unions.join("\n")}
+]
+`,
+  );
   const main = join(import.meta.dir, "swift-check/main.swift");
   run(["swiftc", "-O", "-o", program, ...sources, list, main]);
   run([program, input]);

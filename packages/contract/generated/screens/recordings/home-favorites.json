@@ -65,7 +65,8 @@
        "icon": null,
        "page": "page",
        "depth": 0,
-       "expanded": false
+       "expanded": false,
+       "menu": "a"
       },
       {
        "kind": "page",
@@ -74,7 +75,39 @@
        "icon": null,
        "page": "page",
        "depth": 0,
-       "expanded": null
+       "expanded": null,
+       "menu": "a"
+      }
+     ]
+    }
+   ],
+   "menus": [
+    {
+     "id": "a",
+     "actions": [
+      {
+       "id": "open",
+       "title": "Open"
+      },
+      {
+       "id": "new-inside",
+       "title": "New page inside"
+      },
+      {
+       "id": "rename",
+       "title": "Rename"
+      },
+      {
+       "id": "favorite",
+       "title": "Add to favorites"
+      },
+      {
+       "id": "move",
+       "title": "Move to…"
+      },
+      {
+       "id": "trash",
+       "title": "Move to trash"
       }
      ]
     }
@@ -117,7 +150,8 @@
           "icon": null,
           "page": "page",
           "depth": 0,
-          "expanded": null
+          "expanded": null,
+          "menu": "e"
          }
         ]
        }
@@ -131,6 +165,47 @@
        "title"
       ],
       "value": "Documents"
+     },
+     {
+      "op": "list",
+      "path": [
+       "menus"
+      ],
+      "ids": [
+       "a",
+       "e"
+      ],
+      "added": [
+       {
+        "id": "e",
+        "actions": [
+         {
+          "id": "open",
+          "title": "Open"
+         },
+         {
+          "id": "new-inside",
+          "title": "New page inside"
+         },
+         {
+          "id": "rename",
+          "title": "Rename"
+         },
+         {
+          "id": "favorite",
+          "title": "Remove from favorites"
+         },
+         {
+          "id": "move",
+          "title": "Move to…"
+         },
+         {
+          "id": "trash",
+          "title": "Move to trash"
+         }
+        ]
+       }
+      ]
      }
     ],
     "effects": []
@@ -163,9 +238,21 @@
         "icon": null,
         "page": "page",
         "depth": 0,
-        "expanded": null
+        "expanded": null,
+        "menu": "e"
        }
       ]
+     },
+     {
+      "op": "set",
+      "path": [
+       "sections",
+       "documents",
+       "entries",
+       "00000000-0000-7000-8000-000000000100",
+       "menu"
+      ],
+      "value": "e"
      }
     ],
     "effects": []
@@ -233,7 +320,8 @@
         "icon": null,
         "page": "page",
         "depth": 0,
-        "expanded": null
+        "expanded": null,
+        "menu": "e"
        }
       ]
      },
@@ -307,6 +395,13 @@
        "entries"
       ],
       "value": []
+     },
+     {
+      "op": "set",
+      "path": [
+       "menus"
+      ],
+      "value": []
      }
     ],
     "effects": []
@@ -374,7 +469,8 @@
         "icon": null,
         "page": "page",
         "depth": 0,
-        "expanded": false
+        "expanded": false,
+        "menu": "a"
        },
        {
         "kind": "page",
@@ -383,7 +479,45 @@
         "icon": null,
         "page": "page",
         "depth": 0,
-        "expanded": null
+        "expanded": null,
+        "menu": "a"
+       }
+      ]
+     },
+     {
+      "op": "set",
+      "path": [
+       "menus"
+      ],
+      "value": [
+       {
+        "id": "a",
+        "actions": [
+         {
+          "id": "open",
+          "title": "Open"
+         },
+         {
+          "id": "new-inside",
+          "title": "New page inside"
+         },
+         {
+          "id": "rename",
+          "title": "Rename"
+         },
+         {
+          "id": "favorite",
+          "title": "Add to favorites"
+         },
+         {
+          "id": "move",
+          "title": "Move to…"
+         },
+         {
+          "id": "trash",
+          "title": "Move to trash"
+         }
+        ]
        }
       ]
      }

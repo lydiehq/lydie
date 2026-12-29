@@ -45,6 +45,7 @@ const ANSWERS: { [K in PageQuery]: Answer<K> } = {
     params: ({ of }, workspaceId) => ({ workspaceId, userId: of }),
   },
   access: { name: "doc.access", params: ({ id }) => ({ id }) },
+  levels: { name: "doc.accessOf", params: ({ ids }) => ({ ids }) },
   workspace: { name: "workspace.get", params: (_, workspaceId) => ({ workspaceId }) },
   threads: { name: "thread.list", params: ({ page }) => ({ documentId: page }) },
 };

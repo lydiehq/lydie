@@ -24,6 +24,8 @@ data class HomeState(
     /** Whether there are workspaces to go to. */
     val canSwitch: Boolean,
     val sections: kotlin.collections.List<HomeSection>,
+    /** What the rows offer, each menu once. */
+    val menus: kotlin.collections.List<LydieRowMenu>,
 )
 
 @Serializable
@@ -91,6 +93,8 @@ sealed interface HomeEntry {
         val depth: Int,
         /** Null: there is nothing in it to show. */
         val expanded: Boolean? = null,
+        /** Which of the State's `menus` a hold and a swipe offer; what is chosen goes to the screen `rowActions`. Null: none, or not known yet. */
+        val menu: String? = null,
     ) : HomeEntry
 
     @Serializable

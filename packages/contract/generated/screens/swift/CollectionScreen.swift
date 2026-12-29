@@ -18,8 +18,10 @@ public struct CollectionState: Codable, Equatable, Sendable {
     /// What a new page can start from, the empty page (`blank`) with them.
     public var templates: [CollectionTemplate]
     public var body: CollectionBody
+    /// What the rows offer, each menu once.
+    public var menus: [LydieRowMenu]
 
-    public init(phase: CollectionScreenPhase, message: String? = nil, views: [CollectionViewName], view: String? = nil, edited: Bool, canSave: Bool, narrowing: [String], search: String, canAdd: Bool, templates: [CollectionTemplate], body: CollectionBody) {
+    public init(phase: CollectionScreenPhase, message: String? = nil, views: [CollectionViewName], view: String? = nil, edited: Bool, canSave: Bool, narrowing: [String], search: String, canAdd: Bool, templates: [CollectionTemplate], body: CollectionBody, menus: [LydieRowMenu]) {
         self.phase = phase
         self.message = message
         self.views = views
@@ -31,6 +33,7 @@ public struct CollectionState: Codable, Equatable, Sendable {
         self.canAdd = canAdd
         self.templates = templates
         self.body = body
+        self.menus = menus
     }
 }
 
@@ -317,16 +320,19 @@ public struct CollectionRow: Codable, Equatable, Sendable, Identifiable {
     public var title: String
     /// As the page has it: an emoji, or `set:name:color`.
     public var icon: String?
+    /// Which of the State's `menus` a hold and a swipe offer; what is chosen goes to the screen `rowActions`. Null: none, or not known yet.
+    public var menu: String?
     /// Its place among all pages of the view, from 0.
     public var position: Int
     /// Its box, when the view has one in front (`check`).
     public var checked: Bool
     public var values: [CollectionValue]
 
-    public init(id: String, title: String, icon: String? = nil, position: Int, checked: Bool, values: [CollectionValue]) {
+    public init(id: String, title: String, icon: String? = nil, menu: String? = nil, position: Int, checked: Bool, values: [CollectionValue]) {
         self.id = id
         self.title = title
         self.icon = icon
+        self.menu = menu
         self.position = position
         self.checked = checked
         self.values = values
@@ -411,14 +417,17 @@ public struct CollectionTableRow: Codable, Equatable, Sendable, Identifiable {
     public var title: String
     /// As the page has it: an emoji, or `set:name:color`.
     public var icon: String?
+    /// Which of the State's `menus` a hold and a swipe offer; what is chosen goes to the screen `rowActions`. Null: none, or not known yet.
+    public var menu: String?
     public var position: Int
     /// One per column, in their order.
     public var cells: [CollectionCell]
 
-    public init(id: String, title: String, icon: String? = nil, position: Int, cells: [CollectionCell]) {
+    public init(id: String, title: String, icon: String? = nil, menu: String? = nil, position: Int, cells: [CollectionCell]) {
         self.id = id
         self.title = title
         self.icon = icon
+        self.menu = menu
         self.position = position
         self.cells = cells
     }
@@ -497,14 +506,17 @@ public struct CollectionCard: Codable, Equatable, Sendable, Identifiable {
     public var title: String
     /// As the page has it: an emoji, or `set:name:color`.
     public var icon: String?
+    /// Which of the State's `menus` a hold and a swipe offer; what is chosen goes to the screen `rowActions`. Null: none, or not known yet.
+    public var menu: String?
     public var lines: [CollectionLine]
     /// An attachment's id or an address, from a property.
     public var image: String?
 
-    public init(id: String, title: String, icon: String? = nil, lines: [CollectionLine], image: String? = nil) {
+    public init(id: String, title: String, icon: String? = nil, menu: String? = nil, lines: [CollectionLine], image: String? = nil) {
         self.id = id
         self.title = title
         self.icon = icon
+        self.menu = menu
         self.lines = lines
         self.image = image
     }

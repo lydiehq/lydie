@@ -59,7 +59,8 @@
      "icon": null,
      "collection": false,
      "where": "Trip",
-     "snippet": []
+     "snippet": [],
+     "menu": "a"
     },
     {
      "id": "00000000-0000-7000-8000-000000000102",
@@ -67,7 +68,8 @@
      "icon": null,
      "collection": false,
      "where": null,
-     "snippet": []
+     "snippet": [],
+     "menu": "a"
     },
     {
      "id": "00000000-0000-7000-8000-000000000100",
@@ -75,7 +77,39 @@
      "icon": null,
      "collection": false,
      "where": null,
-     "snippet": []
+     "snippet": [],
+     "menu": "a"
+    }
+   ],
+   "menus": [
+    {
+     "id": "a",
+     "actions": [
+      {
+       "id": "open",
+       "title": "Open"
+      },
+      {
+       "id": "new-inside",
+       "title": "New page inside"
+      },
+      {
+       "id": "rename",
+       "title": "Rename"
+      },
+      {
+       "id": "favorite",
+       "title": "Add to favorites"
+      },
+      {
+       "id": "move",
+       "title": "Move to…"
+      },
+      {
+       "id": "trash",
+       "title": "Move to trash"
+      }
+     ]
     }
    ],
    "message": null,
@@ -199,6 +233,13 @@
       "op": "set",
       "path": [
        "hits"
+      ],
+      "value": []
+     },
+     {
+      "op": "set",
+      "path": [
+       "menus"
       ],
       "value": []
      },

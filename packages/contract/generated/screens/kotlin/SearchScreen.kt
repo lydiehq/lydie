@@ -19,6 +19,8 @@ data class SearchState(
     val heading: String? = null,
     /** Of the text before, until something is known of this one, so nothing blinks. */
     val hits: kotlin.collections.List<LydiePageHit>,
+    /** What the rows offer, each menu once. */
+    val menus: kotlin.collections.List<LydieRowMenu>,
     /** Under the hits, or in place of them. */
     val message: String? = null,
     /** What the button says that searches again. */

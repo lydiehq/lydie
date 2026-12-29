@@ -2,6 +2,8 @@ import { effectiveDefault, newMenuItems } from "../../collection/index.ts";
 import type { TemplateRef } from "../../collection/index.ts";
 import type { DatabaseDefinition, GroupKey } from "../../database/index.ts";
 import { createKeys } from "../keys.ts";
+import { createRowMenus, withMenu } from "../pages/menus.ts";
+import type { MenuPorts } from "../pages/menus.ts";
 import { shared } from "../patch.ts";
 import { createOutbox } from "../screen.ts";
 import type { LiveEntry, LiveRows, Screen, Wait, Writer } from "../screen.ts";
@@ -49,6 +51,8 @@ export type CollectionPorts = {
   prefetch(ids: readonly string[]): void;
   newId(): string;
   wait: Wait;
+  // Left out where the app draws no menus on rows.
+  menus?: MenuPorts;
 };
 
 export type CollectionScreen = Screen<CollectionState, CollectionAction, CollectionEffect>;
@@ -57,6 +61,30 @@ type Kind = CollectionBody["kind"];
 type Held = { viewId: string; kind: Kind; body: Body };
 
 const NONE: CollectionBody = { kind: "none" };
+
+type Row = { id: string; menu: string | null };
+const rowsOf = (body: CollectionBody): readonly Row[] =>
+  body.kind === "board"
+    ? body.columns.flatMap((column) => column.cards)
+    : "rows" in body
+      ? body.rows
+      : [];
+function eachRow(body: CollectionBody, make: <R extends Row>(row: R) => R): CollectionBody {
+  switch (body.kind) {
+    case "board":
+      return {
+        ...body,
+        columns: body.columns.map((column) => ({ ...column, cards: column.cards.map(make) })),
+      };
+    case "table":
+      return { ...body, rows: body.rows.map(make) };
+    case "list":
+    case "calendar":
+      return { ...body, rows: body.rows.map(make) };
+    default:
+      return body;
+  }
+}
 
 // Reads nothing live until someone subscribes; its State is there at once all the same.
 export function collectionScreen(id: string, ports: CollectionPorts): CollectionScreen {
@@ -112,6 +140,15 @@ export function collectionScreen(id: string, ports: CollectionPorts): Collection
     return definition && chosen ? openView(definition, chosen.viewId) : null;
   };
 
+  const menus = createRowMenus(ports.menus, changed);
+  const dressed = withMenu<Row>();
+  const kind = "row" as const;
+  function withMenus(body: CollectionBody): Pick<CollectionState, "body" | "menus"> {
+    const offered = menus.read(rowsOf(body).map(({ id: page }) => ({ id: page, kind })));
+    const dress = <R extends Row>(row: R) => dressed(row, offered.of({ id: row.id, kind })) as R;
+    return { body: eachRow(body, dress), menus: offered.menus() };
+  }
+
   // The view, its settings or whom it is for may be others.
   function refresh() {
     const definition = definitionNow().data[0];
@@ -161,6 +198,7 @@ export function collectionScreen(id: string, ports: CollectionPorts): Collection
       ports.choices.subscribe(follow),
       ports.templates(id).subscribe(changed),
     ];
+    menus.follow();
     if (held) offBody = held.body.connect();
     void ports.choices.load(id);
     follow();
@@ -171,6 +209,7 @@ export function collectionScreen(id: string, ports: CollectionPorts): Collection
     offBody();
     offBody = () => {};
     prefetch.close();
+    menus.leave();
   }
 
   function work(): CollectionState {
@@ -187,6 +226,7 @@ export function collectionScreen(id: string, ports: CollectionPorts): Collection
       canAdd: false,
       templates: [],
       body: NONE,
+      menus: [],
     };
     if (!definition) {
       if (isLoading) return { ...none, phase: "loading" };
@@ -222,7 +262,7 @@ export function collectionScreen(id: string, ports: CollectionPorts): Collection
                 ? [{ id: item.id, name: item.name, isDefault: item.isDefault }]
                 : [];
             }),
-      body: held.body.state(),
+      ...withMenus(held.body.state()),
     };
   }
 

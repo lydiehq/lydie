@@ -1,0 +1,489 @@
+{
+ "name": "menus",
+ "about": "what each row offers, said once for all that offer the same",
+ "screen": "home",
+ "open": "",
+ "context": {
+  "me": "u1",
+  "hosted": true,
+  "webUrl": "https://notes.example",
+  "canSwitch": true,
+  "unread": 0,
+  "sync": null
+ },
+ "seed": [
+  {
+   "operation": "sync",
+   "input": {
+    "table": "workspaces",
+    "id": "00000000-0000-7000-8000-000000000001",
+    "set": {
+     "name": "Acme",
+     "slug": "acme"
+    }
+   }
+  },
+  {
+   "operation": "sync",
+   "input": {
+    "table": "teamspaces",
+    "id": "t-general",
+    "set": {
+     "workspace_id": "00000000-0000-7000-8000-000000000001",
+     "name": "General",
+     "visibility": "open",
+     "is_default": 1,
+     "created_at": "2027-01-01",
+     "updated_at": "2027-01-01"
+    }
+   }
+  },
+  {
+   "operation": "sync",
+   "input": {
+    "table": "teamspace_members",
+    "id": "t-general-u1",
+    "set": {
+     "workspace_id": "00000000-0000-7000-8000-000000000001",
+     "teamspace_id": "t-general",
+     "user_id": "u1",
+     "role": "member",
+     "created_at": "2027-01-01"
+    }
+   }
+  },
+  {
+   "operation": "doc.create",
+   "input": {
+    "workspaceId": "00000000-0000-7000-8000-000000000001",
+    "id": "00000000-0000-7000-8000-000000000100",
+    "title": "Trip",
+    "parentId": null
+   }
+  },
+  {
+   "operation": "sync",
+   "input": {
+    "table": "documents",
+    "id": "00000000-0000-7000-8000-000000000100",
+    "set": {
+     "teamspace_id": "t-general",
+     "private_owner_id": null,
+     "scope_id": "scope-00000000-0000-7000-8000-000000000100"
+    }
+   }
+  },
+  {
+   "operation": "sync",
+   "input": {
+    "table": "access_scope_members",
+    "id": "scope-00000000-0000-7000-8000-000000000100",
+    "set": {
+     "workspace_id": "00000000-0000-7000-8000-000000000001",
+     "scope_id": "scope-00000000-0000-7000-8000-000000000100",
+     "level": "full"
+    }
+   }
+  },
+  {
+   "operation": "doc.create",
+   "input": {
+    "workspaceId": "00000000-0000-7000-8000-000000000001",
+    "id": "00000000-0000-7000-8000-000000000101",
+    "title": "Packing",
+    "parentId": null
+   }
+  },
+  {
+   "operation": "sync",
+   "input": {
+    "table": "documents",
+    "id": "00000000-0000-7000-8000-000000000101",
+    "set": {
+     "teamspace_id": "t-general",
+     "private_owner_id": null,
+     "scope_id": "scope-00000000-0000-7000-8000-000000000101"
+    }
+   }
+  },
+  {
+   "operation": "sync",
+   "input": {
+    "table": "access_scope_members",
+    "id": "scope-00000000-0000-7000-8000-000000000101",
+    "set": {
+     "workspace_id": "00000000-0000-7000-8000-000000000001",
+     "scope_id": "scope-00000000-0000-7000-8000-000000000101",
+     "level": "view"
+    }
+   }
+  },
+  {
+   "operation": "doc.create",
+   "input": {
+    "workspaceId": "00000000-0000-7000-8000-000000000001",
+    "id": "00000000-0000-7000-8000-000000000102",
+    "title": "Tent",
+    "parentId": null
+   }
+  },
+  {
+   "operation": "sync",
+   "input": {
+    "table": "documents",
+    "id": "00000000-0000-7000-8000-000000000102",
+    "set": {
+     "teamspace_id": "t-general",
+     "private_owner_id": null,
+     "scope_id": "scope-00000000-0000-7000-8000-000000000102"
+    }
+   }
+  },
+  {
+   "operation": "sync",
+   "input": {
+    "table": "access_scope_members",
+    "id": "scope-00000000-0000-7000-8000-000000000102",
+    "set": {
+     "workspace_id": "00000000-0000-7000-8000-000000000001",
+     "scope_id": "scope-00000000-0000-7000-8000-000000000102",
+     "level": "full"
+    }
+   }
+  }
+ ],
+ "version": 1,
+ "start": {
+  "state": {
+   "phase": "ready",
+   "message": null,
+   "title": "Acme",
+   "notice": null,
+   "inbox": {
+    "unread": 0,
+    "badge": null
+   },
+   "canSwitch": true,
+   "sections": [
+    {
+     "id": "t-general",
+     "kind": "pages",
+     "title": "Workspace",
+     "collapsed": false,
+     "canAdd": true,
+     "canArrange": true,
+     "message": null,
+     "entries": [
+      {
+       "kind": "page",
+       "id": "00000000-0000-7000-8000-000000000100",
+       "title": "Trip",
+       "icon": null,
+       "page": "page",
+       "depth": 0,
+       "expanded": null,
+       "menu": "i"
+      },
+      {
+       "kind": "page",
+       "id": "00000000-0000-7000-8000-000000000101",
+       "title": "Packing",
+       "icon": null,
+       "page": "page",
+       "depth": 0,
+       "expanded": null,
+       "menu": "k"
+      },
+      {
+       "kind": "page",
+       "id": "00000000-0000-7000-8000-000000000102",
+       "title": "Tent",
+       "icon": null,
+       "page": "page",
+       "depth": 0,
+       "expanded": null,
+       "menu": "i"
+      }
+     ]
+    },
+    {
+     "id": "private",
+     "kind": "pages",
+     "title": "Private",
+     "collapsed": false,
+     "canAdd": true,
+     "canArrange": true,
+     "message": "No pages yet",
+     "entries": []
+    }
+   ],
+   "menus": [
+    {
+     "id": "i",
+     "actions": [
+      {
+       "id": "open",
+       "title": "Open"
+      },
+      {
+       "id": "new-inside",
+       "title": "New page inside"
+      },
+      {
+       "id": "rename",
+       "title": "Rename"
+      },
+      {
+       "id": "favorite",
+       "title": "Add to favorites"
+      },
+      {
+       "id": "move",
+       "title": "Move to…"
+      },
+      {
+       "id": "copy-link",
+       "title": "Copy link"
+      },
+      {
+       "id": "trash",
+       "title": "Move to trash"
+      }
+     ]
+    },
+    {
+     "id": "k",
+     "actions": [
+      {
+       "id": "open",
+       "title": "Open"
+      },
+      {
+       "id": "favorite",
+       "title": "Add to favorites"
+      },
+      {
+       "id": "copy-link",
+       "title": "Copy link"
+      }
+     ]
+    }
+   ]
+  },
+  "effects": []
+ },
+ "steps": [
+  {
+   "do": "change",
+   "operation": "favorite.add",
+   "input": {
+    "documentId": "00000000-0000-7000-8000-000000000102"
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "list",
+      "path": [
+       "sections"
+      ],
+      "ids": [
+       "favorites",
+       "t-general",
+       "private"
+      ],
+      "added": [
+       {
+        "id": "favorites",
+        "kind": "favorites",
+        "title": "Favorites",
+        "collapsed": false,
+        "canAdd": false,
+        "canArrange": false,
+        "message": null,
+        "entries": [
+         {
+          "kind": "page",
+          "id": "00000000-0000-7000-8000-000000000102",
+          "title": "Tent",
+          "icon": null,
+          "page": "page",
+          "depth": 0,
+          "expanded": null,
+          "menu": "m"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "op": "set",
+      "path": [
+       "sections",
+       "t-general",
+       "entries",
+       "00000000-0000-7000-8000-000000000102",
+       "menu"
+      ],
+      "value": "m"
+     },
+     {
+      "op": "list",
+      "path": [
+       "menus"
+      ],
+      "ids": [
+       "i",
+       "k",
+       "m"
+      ],
+      "added": [
+       {
+        "id": "m",
+        "actions": [
+         {
+          "id": "open",
+          "title": "Open"
+         },
+         {
+          "id": "new-inside",
+          "title": "New page inside"
+         },
+         {
+          "id": "rename",
+          "title": "Rename"
+         },
+         {
+          "id": "favorite",
+          "title": "Remove from favorites"
+         },
+         {
+          "id": "move",
+          "title": "Move to…"
+         },
+         {
+          "id": "copy-link",
+          "title": "Copy link"
+         },
+         {
+          "id": "trash",
+          "title": "Move to trash"
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "effects": []
+   }
+  },
+  {
+   "do": "change",
+   "operation": "favorite.remove",
+   "input": {
+    "documentId": "00000000-0000-7000-8000-000000000102"
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "list",
+      "path": [
+       "sections"
+      ],
+      "ids": [
+       "t-general",
+       "private"
+      ],
+      "added": []
+     },
+     {
+      "op": "set",
+      "path": [
+       "sections",
+       "t-general",
+       "entries",
+       "00000000-0000-7000-8000-000000000102",
+       "menu"
+      ],
+      "value": "i"
+     },
+     {
+      "op": "list",
+      "path": [
+       "menus"
+      ],
+      "ids": [
+       "i",
+       "k"
+      ],
+      "added": []
+     }
+    ],
+    "effects": []
+   }
+  },
+  {
+   "do": "change",
+   "operation": "sync",
+   "input": {
+    "table": "access_scope_members",
+    "id": "scope-00000000-0000-7000-8000-000000000101",
+    "set": {
+     "workspace_id": "00000000-0000-7000-8000-000000000001",
+     "scope_id": "scope-00000000-0000-7000-8000-000000000101",
+     "level": "edit"
+    }
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "sections",
+       "t-general",
+       "entries",
+       "00000000-0000-7000-8000-000000000101",
+       "menu"
+      ],
+      "value": "i"
+     },
+     {
+      "op": "list",
+      "path": [
+       "menus"
+      ],
+      "ids": [
+       "i"
+      ],
+      "added": []
+     }
+    ],
+    "effects": []
+   }
+  },
+  {
+   "do": "change",
+   "operation": "doc.delete",
+   "input": {
+    "id": "00000000-0000-7000-8000-000000000100"
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "list",
+      "path": [
+       "sections",
+       "t-general",
+       "entries"
+      ],
+      "ids": [
+       "00000000-0000-7000-8000-000000000101",
+       "00000000-0000-7000-8000-000000000102"
+      ],
+      "added": []
+     }
+    ],
+    "effects": []
+   }
+  }
+ ]
+}

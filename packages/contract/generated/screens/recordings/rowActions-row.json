@@ -1,0 +1,58 @@
+{
+ "name": "row",
+ "about": "a row of a collection is duplicated, without a way back",
+ "screen": "rowActions",
+ "open": "",
+ "context": {
+  "me": null,
+  "hosted": false,
+  "webUrl": null
+ },
+ "seed": [
+  {
+   "operation": "database.create",
+   "input": {
+    "workspaceId": "00000000-0000-7000-8000-000000000001",
+    "id": "00000000-0000-7000-8000-000000000103",
+    "title": "Tasks"
+   }
+  },
+  {
+   "operation": "database.createRow",
+   "input": {
+    "databaseId": "00000000-0000-7000-8000-000000000103",
+    "id": "00000000-0000-7000-8000-000000000104",
+    "title": "Paint"
+   }
+  }
+ ],
+ "version": 1,
+ "start": {
+  "state": {},
+  "effects": []
+ },
+ "steps": [
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "choose",
+    "page": "00000000-0000-7000-8000-000000000104",
+    "action": "duplicate"
+   },
+   "expect": {
+    "patches": [],
+    "effects": [
+     {
+      "type": "toast",
+      "style": "success",
+      "message": "Duplicated",
+      "detail": null,
+      "undo": null,
+      "durationMs": 4000,
+      "key": "duplicated 00000000-0000-7000-8000-000000000104"
+     }
+    ]
+   }
+  }
+ ]
+}

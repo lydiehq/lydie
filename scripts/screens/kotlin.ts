@@ -48,16 +48,20 @@ export function kotlin(
       : type.is === "named" && enums.has(type.name)
         ? ` = ${type.name}.Unknown`
         : "";
-  const data = (name: string, fields: Field[], parent = ""): string[] => [
-    `data class ${name}(`,
-    ...indent(
-      fields.flatMap((field) => [
-        ...(field.about ? [`/** ${field.about} */`] : []),
-        `val ${word(field.name)}: ${kotlinType(field.type)}${standard(field)},`,
-      ]),
-    ),
-    `)${parent}`,
-  ];
+  // A data class has to have a field.
+  const data = (name: string, fields: Field[], parent = ""): string[] =>
+    fields.length === 0
+      ? [`data object ${name}${parent}`]
+      : [
+          `data class ${name}(`,
+          ...indent(
+            fields.flatMap((field) => [
+              ...(field.about ? [`/** ${field.about} */`] : []),
+              `val ${word(field.name)}: ${kotlinType(field.type)}${standard(field)},`,
+            ]),
+          ),
+          `)${parent}`,
+        ];
   const declaration = (each: Declared): string[] => {
     const { name } = each;
     if (each.is === "struct") return ["@Serializable", ...data(name, each.fields)];
@@ -80,9 +84,7 @@ export function kotlin(
         ...each.cases.flatMap(({ value, fields }) => [
           "@Serializable",
           `@SerialName("${value}")`,
-          ...(fields.length > 0
-            ? data(capital(value), fields, ` : ${name}`)
-            : [`data object ${capital(value)} : ${name}`]),
+          ...data(capital(value), fields, ` : ${name}`),
           "",
         ]),
         "/** One this build does not know. */",
@@ -118,3 +120,16 @@ export function kotlin(
     "}",
   ].join("\n")}\n`;
 }
+
+// All of them, for `ScreenJson`: a union whose module it lacks throws at a case it does not know.
+export const kotlinModules = (modules: readonly string[], header: string): string =>
+  [
+    `// ${header}`,
+    "package co.lydie.screens",
+    "",
+    "import kotlinx.serialization.modules.plus",
+    "",
+    "val screenModules =",
+    `    ${modules.join(" +\n        ")}`,
+    "",
+  ].join("\n");

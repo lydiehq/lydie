@@ -137,7 +137,43 @@
      "icon": null,
      "collection": false,
      "where": "Private",
-     "snippet": []
+     "snippet": [],
+     "menu": "i"
+    }
+   ],
+   "menus": [
+    {
+     "id": "i",
+     "actions": [
+      {
+       "id": "open",
+       "title": "Open"
+      },
+      {
+       "id": "new-inside",
+       "title": "New page inside"
+      },
+      {
+       "id": "rename",
+       "title": "Rename"
+      },
+      {
+       "id": "favorite",
+       "title": "Add to favorites"
+      },
+      {
+       "id": "move",
+       "title": "Move to…"
+      },
+      {
+       "id": "copy-link",
+       "title": "Copy link"
+      },
+      {
+       "id": "trash",
+       "title": "Move to trash"
+      }
+     ]
     }
    ],
    "message": null,
@@ -258,6 +294,13 @@
      {
       "op": "set",
       "path": [
+       "menus"
+      ],
+      "value": []
+     },
+     {
+      "op": "set",
+      "path": [
        "message"
       ],
       "value": "Searching text…"
@@ -344,7 +387,49 @@
         "icon": null,
         "collection": false,
         "where": "Private",
-        "snippet": []
+        "snippet": [],
+        "menu": "i"
+       }
+      ]
+     },
+     {
+      "op": "set",
+      "path": [
+       "menus"
+      ],
+      "value": [
+       {
+        "id": "i",
+        "actions": [
+         {
+          "id": "open",
+          "title": "Open"
+         },
+         {
+          "id": "new-inside",
+          "title": "New page inside"
+         },
+         {
+          "id": "rename",
+          "title": "Rename"
+         },
+         {
+          "id": "favorite",
+          "title": "Add to favorites"
+         },
+         {
+          "id": "move",
+          "title": "Move to…"
+         },
+         {
+          "id": "copy-link",
+          "title": "Copy link"
+         },
+         {
+          "id": "trash",
+          "title": "Move to trash"
+         }
+        ]
        }
       ]
      },
@@ -479,7 +564,8 @@
           "text": "trip",
           "marked": true
          }
-        ]
+        ],
+        "menu": null
        }
       ]
      },

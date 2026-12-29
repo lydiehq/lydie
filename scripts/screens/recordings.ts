@@ -36,6 +36,7 @@ import {
   trashScripts,
 } from "./page-scripts.ts";
 import { commentsScripts, inboxScripts, readComments, readInbox } from "./people-scripts.ts";
+import { listMenuScripts, readRowActions, rowActionsScripts } from "./row-scripts.ts";
 import {
   collectionViewsScripts,
   moveCardScripts,
@@ -58,6 +59,7 @@ const readers: Record<string, (state: never) => string[]> = {
   moveCard: readMoveCard,
   home: readHome,
   pageMenu: readPageMenu,
+  rowActions: readRowActions,
   pageHead: readPageHead,
   pageProperties: readPageProperties,
   editProperty: readEditProperty,
@@ -79,6 +81,8 @@ export const scripts: readonly (Script | WrittenScript)[] = [
   ...moveCardScripts,
   ...homeScripts,
   ...pageMenuScripts,
+  ...rowActionsScripts,
+  ...listMenuScripts,
   ...pageHeadScripts,
   ...pagePropertiesScripts,
   ...editPropertyScripts,
@@ -103,7 +107,7 @@ const contractOf = ({ screen }: Pick<Script, "screen">) =>
 // written of it by hand.
 function inFull(script: Script | WrittenScript): Script {
   const { action } = contractOf(script);
-  const { written: _, names: __, ...rest } = script as WrittenScript;
+  const { written: _, names: __, read: ___, ...rest } = script as WrittenScript;
   return {
     ...rest,
     steps: script.steps.map((step) =>
@@ -155,7 +159,7 @@ export async function recordOne(
         ? unlike(
             script,
             states.map((each, i) => ({ state: each, effects: effects[i]! })),
-            readers[script.screen]!,
+            script.read ?? readers[script.screen]!,
           )
         : []),
       ...secretsSaid(script.steps, [states, effects]).map(

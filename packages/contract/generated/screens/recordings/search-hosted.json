@@ -177,7 +177,8 @@
      "icon": null,
      "collection": false,
      "where": "General",
-     "snippet": []
+     "snippet": [],
+     "menu": "i"
     },
     {
      "id": "00000000-0000-7000-8000-000000000104",
@@ -185,7 +186,43 @@
      "icon": null,
      "collection": false,
      "where": "Recipes",
-     "snippet": []
+     "snippet": [],
+     "menu": "i"
+    }
+   ],
+   "menus": [
+    {
+     "id": "i",
+     "actions": [
+      {
+       "id": "open",
+       "title": "Open"
+      },
+      {
+       "id": "new-inside",
+       "title": "New page inside"
+      },
+      {
+       "id": "rename",
+       "title": "Rename"
+      },
+      {
+       "id": "favorite",
+       "title": "Add to favorites"
+      },
+      {
+       "id": "move",
+       "title": "Move to…"
+      },
+      {
+       "id": "copy-link",
+       "title": "Copy link"
+      },
+      {
+       "id": "trash",
+       "title": "Move to trash"
+      }
+     ]
     }
    ],
    "message": null,
@@ -286,7 +323,8 @@
           "text": " and oats",
           "marked": false
          }
-        ]
+        ],
+        "menu": null
        }
       ]
      },
@@ -363,6 +401,13 @@
       "op": "set",
       "path": [
        "hits"
+      ],
+      "value": []
+     },
+     {
+      "op": "set",
+      "path": [
+       "menus"
       ],
       "value": []
      }

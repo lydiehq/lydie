@@ -125,7 +125,20 @@ export async function play(
     if (message.type === "refused") problems.push({ rule: "throws", detail: message.message });
   });
 
-  const shell: Shell = { asks: new Set(), undo: new Set(), steps: new Set() };
+  const shell: Shell = {
+    asks: new Set(),
+    undo: new Set(),
+    steps: new Set(),
+    // And one that has gone, which nobody can know while nothing can be read.
+    pages: [
+      NOBODY,
+      ...world.seed.flatMap(({ operation, input }) =>
+        ["doc.create", "database.create", "database.createRow"].includes(operation)
+          ? [(input as { id: string }).id]
+          : [],
+      ),
+    ],
+  };
   const seen = new Map<string, { type: string }>();
   let gate: Step | null = world.before?.at(-1) ?? null;
 

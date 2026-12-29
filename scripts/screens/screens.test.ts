@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
-import { basename } from "node:path";
+import { basename, join } from "node:path";
 
-import { generateTypes, outOfDate } from "./generate.ts";
+import { describeTypes, generateTypes, outOfDate } from "./generate.ts";
 import { kotlin } from "./kotlin.ts";
 import { readLedger } from "./ledger.ts";
 import { recordingFile, RECORDINGS, recordOne, scripts } from "./recordings.ts";
@@ -12,6 +12,28 @@ import type { Schema } from "./types.ts";
 
 test("the generated types are those of the contracts (else: bun run screens)", () => {
   expect(outOfDate(generateTypes())).toEqual([]);
+});
+
+// kotlinx.serialization reads a case it does not know only where the union's module is in `ScreenJson`. Reading it
+// for real takes the compilers: `bun run screens:swift`, and `:contracts:test` in apps/android.
+test("the Kotlin reads a case of any union that it does not know", () => {
+  const files = [...generateTypes()].filter(([path]) => path.endsWith(".kt"));
+  const list = files.find(([path]) => basename(path) === "ScreenModules.kt")![1];
+  const read = files.flatMap(([, text]) => {
+    const module = /^val (\w+) = SerializersModule/m.exec(text)?.[1];
+    if (!module || !new RegExp(`\\b${module}\\b`).test(list)) return [];
+    return [...text.matchAll(/polymorphicDefaultDeserializer\((\w+)::class\) \{ \1\.Unknown/g)].map(
+      ([, name]) => name!,
+    );
+  });
+  const unions = describeTypes().all.flatMap((each) => (each.is === "union" ? [each.name] : []));
+  expect(unions.length).toBeGreaterThan(40);
+  expect(read.sort()).toEqual(unions.sort());
+  const support = readFileSync(
+    join(import.meta.dir, "../../packages/contract/src/screens/native/ScreenSupport.kt"),
+    "utf8",
+  );
+  expect(support).toContain("serializersModule = screenModules\n");
 });
 
 test("every app does all of the screens it has, or says why not (scripts/screens/uis.ts)", () => {
@@ -77,6 +99,12 @@ describe("types from a schema", () => {
     expect(text).toContain(
       "polymorphicDefaultDeserializer(Body::class) { Body.Unknown.serializer() }",
     );
+  });
+
+  test("a type without a field", () => {
+    const none = declared({ $ref: "#/$defs/None" }, { None: object({}) });
+    expect(kotlin(none, "x", "testModule")).toContain("@Serializable\ndata object None\n");
+    expect(swift(none, "x")).toContain("public init() {");
   });
 
   test("Swift", () => {

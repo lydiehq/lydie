@@ -105,6 +105,8 @@ function screensOf(core: Core) {
       throw new Error(what, { cause: error });
     },
   };
+  const webUrl = "https://example.com";
+  const menus = { hosted: true, reads: ports.reads, webUrl };
   const context = settable({ me: ME, today: TODAY, names, canEdit: true, hosted: true });
   const values = { ...ports, views: core.live, context };
   return {
@@ -113,6 +115,7 @@ function screensOf(core: Core) {
         homeContract,
         homeScreen({
           ...ports,
+          menus,
           context: settable({ me: ME, canSwitch: true, unread: 0, sync: null }),
         }),
       ),
@@ -120,12 +123,11 @@ function screensOf(core: Core) {
       preparePage(core, id);
       return serve(pageHeadContract, pageHeadScreen(id, values));
     },
-    pageMenu: (id: string) =>
-      serve(pageMenuContract, pageMenuScreen(id, { ...ports, webUrl: "https://example.com" })),
+    pageMenu: (id: string) => serve(pageMenuContract, pageMenuScreen(id, { ...ports, webUrl })),
     movePage: (id: string) =>
       serve(movePageContract, movePageScreen(id, { ...ports, ...searchPorts(core) })),
     search: () =>
-      serve(searchContract, searchScreen({ ...ports, ...searchPorts(core), prefetch() {} })),
+      serve(searchContract, searchScreen({ ...ports, ...searchPorts(core), menus, prefetch() {} })),
     trash: () => serve(trashContract, trashScreen({ ...ports, dayText: clock.dayText })),
     comments: (page: string) =>
       serve(
@@ -140,7 +142,7 @@ function screensOf(core: Core) {
           },
         ),
       ),
-    collection: (id: string) => serve(collectionContract, openCollection(core, id, context)),
+    collection: (id: string) => serve(collectionContract, openCollection(core, id, context, menus)),
   };
 }
 

@@ -11,6 +11,26 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.modules.SerializersModule
 
 @Serializable
+data class PageMenuItem(
+    val id: PageMenuActionId = PageMenuActionId.Unknown,
+    val title: String,
+)
+
+@Serializable
+enum class PageMenuActionId {
+    @SerialName("open") Open,
+    @SerialName("new-inside") NewInside,
+    @SerialName("rename") Rename,
+    @SerialName("duplicate") Duplicate,
+    @SerialName("favorite") Favorite,
+    @SerialName("move") Move,
+    @SerialName("copy-link") CopyLink,
+    @SerialName("trash") Trash,
+    /** One this build does not know. */
+    @SerialName("unknown") Unknown,
+}
+
+@Serializable
 data class PageMenuState(
     /** Loading until it is known what this person may do; an action chosen meanwhile is done all the same. Gone: in the trash, or not here. */
     val phase: PageMenuPhase = PageMenuPhase.Unknown,
@@ -31,26 +51,6 @@ enum class PageMenuPhase {
     @SerialName("ready") Ready,
     @SerialName("gone") Gone,
     @SerialName("failed") Failed,
-    /** One this build does not know. */
-    @SerialName("unknown") Unknown,
-}
-
-@Serializable
-data class PageMenuItem(
-    val id: PageMenuActionId = PageMenuActionId.Unknown,
-    val title: String,
-)
-
-@Serializable
-enum class PageMenuActionId {
-    @SerialName("open") Open,
-    @SerialName("new-inside") NewInside,
-    @SerialName("rename") Rename,
-    @SerialName("duplicate") Duplicate,
-    @SerialName("favorite") Favorite,
-    @SerialName("move") Move,
-    @SerialName("copy-link") CopyLink,
-    @SerialName("trash") Trash,
     /** One this build does not know. */
     @SerialName("unknown") Unknown,
 }

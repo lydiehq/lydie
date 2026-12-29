@@ -93,9 +93,11 @@ for each in cases {
 }
 
 // What a newer core may say.
-let newer = Data(#"{"kind":"gantt","bars":[1]}"#.utf8)
-if try JSONDecoder().decode(CollectionBody.self, from: newer) != .unknown("gantt") { failures += 1 }
+for union in unions where (try? union.passes()) != true {
+    failures += 1
+    print("\(union.name) does not read a case it does not know as unknown")
+}
 
-print("\(cases.count) recordings, \(checked) values, \(failures) failures")
+print("\(cases.count) recordings, \(checked) values, \(unions.count) unions, \(failures) failures")
 print(String(format: "slowest patch and decode: %.2f ms (%@)", slowest.ms, slowest.name))
 exit(failures == 0 ? 0 : 1)

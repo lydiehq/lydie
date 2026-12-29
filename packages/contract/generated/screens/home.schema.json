@@ -72,6 +72,13 @@
           "items": {
             "$ref": "#/$defs/HomeSection"
           }
+        },
+        "menus": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RowMenu"
+          },
+          "description": "What the rows offer, each menu once."
         }
       },
       "required": [
@@ -81,7 +88,8 @@
         "notice",
         "inbox",
         "canSwitch",
-        "sections"
+        "sections",
+        "menus"
       ],
       "additionalProperties": false
     },
@@ -237,6 +245,14 @@
                 "boolean",
                 "null"
               ]
+            },
+            "menu": {
+              "default": null,
+              "description": "Which of the State's `menus` a hold and a swipe offer; what is chosen goes to the screen `rowActions`. Null: none, or not known yet.",
+              "type": [
+                "string",
+                "null"
+              ]
             }
           },
           "required": [
@@ -246,7 +262,8 @@
             "icon",
             "page",
             "depth",
-            "expanded"
+            "expanded",
+            "menu"
           ],
           "additionalProperties": false
         },
@@ -282,6 +299,55 @@
         "page",
         "collection",
         "row"
+      ]
+    },
+    "RowMenu": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "The `menu` of the rows that offer this."
+        },
+        "actions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PageMenuItem"
+          }
+        }
+      },
+      "required": [
+        "id",
+        "actions"
+      ],
+      "additionalProperties": false
+    },
+    "PageMenuItem": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/PageMenuActionId"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "title"
+      ],
+      "additionalProperties": false
+    },
+    "PageMenuActionId": {
+      "type": "string",
+      "enum": [
+        "open",
+        "new-inside",
+        "rename",
+        "duplicate",
+        "favorite",
+        "move",
+        "copy-link",
+        "trash"
       ]
     },
     "HomeAction": {

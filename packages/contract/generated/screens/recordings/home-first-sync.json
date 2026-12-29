@@ -29,7 +29,8 @@
     "badge": null
    },
    "canSwitch": true,
-   "sections": []
+   "sections": [],
+   "menus": []
   },
   "effects": []
  },
