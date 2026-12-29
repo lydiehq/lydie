@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Behind the first frame: `Ink.surface`. -->
+    <color name="surface">#FFFFFEFC</color>
+
+    <style name="Lydie" parent="@android:style/Theme.DeviceDefault.DayNight">
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowActionBar">false</item>
+        <item name="android:windowBackground">@color/surface</item>
+    </style>
+</resources>

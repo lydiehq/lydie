@@ -81,6 +81,18 @@ platform alike: an export leaves out the order of a folder whose names are in th
 Hermes for Linux has no format for numbers (`NumberFormatDummy`), so one case of the host suite is known to fail there
 (`HostSuiteTest`).
 
+## Testing the screens
+
+Robolectric (4.18.1, Android 17) and not Compose's own host for desktops: it runs the Compose that ships for Android, on Android's own
+framework, with its back, its windows, its text and its drawing. The desktop's is another build of Compose without those. Hermes, SQLite
+and the core are this computer's builds of the same releases, in the same process.
+
+Android itself is a jar of 249 MB from Maven Central, which Gradle fetches and checks like every other (`androidAll`): Robolectric's own
+fetching is off.
+
+What it cannot show, so a phone must: TalkBack itself, the keyboards and a password manager, the picture of a page under a back gesture,
+whether a menu that opens under a finger leaves the finger to the list (`TreeDrag.kt`), haptics, and how fast any of it is.
+
 ## The editor's engine
 
 Plume's JavaScript in a Hermes of its own, behind `PlumeHost`. The engine in Rust (`packages/plume-rs`) answers the same calls and has

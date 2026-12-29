@@ -68,10 +68,8 @@ androidComponents.onVariants { it.sources.assets?.addGeneratedSourceDirectory(sc
 tasks.matching { it.name.startsWith("configureCMake") }.configureEach { dependsOn(prepareHermes) }
 
 dependencies {
-    implementation(project(":contracts"))
-    implementation(project(":core-host"))
+    implementation(project(":ui"))
     implementation(platform(libs.compose.bom))
-    implementation(libs.compose.foundation)
     implementation(libs.activity.compose)
     implementation(libs.hermes.android)
     runtimeOnly(libs.powersync)

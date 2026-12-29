@@ -3,11 +3,15 @@
     <uses-permission android:name="android.permission.INTERNET" />
 
     <application
+        android:name=".LydieApplication"
         android:allowBackup="false"
         android:label="@string/app_name"
-        android:theme="@android:style/Theme.DeviceDefault.DayNight">
+        android:enableOnBackInvokedCallback="true"
+        android:theme="@style/Lydie">
+        <!-- Compose lays itself out again: what is typed and open stays. -->
         <activity
             android:name=".MainActivity"
+            android:configChanges="colorMode|density|fontScale|keyboard|keyboardHidden|layoutDirection|locale|navigation|orientation|screenLayout|screenSize|smallestScreenSize|touchscreen|uiMode"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
