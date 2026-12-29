@@ -36,6 +36,8 @@ Licence: AGPL-3.0-only.
   Not a write by anyone: a comment's anchor that follows its passage (`thread.setAnchor` keeps the author), a
   definition saved as it was, and the numbers a new ID property gives out, which the server may give otherwise
   (its clock and its rows are not the device's; no fingerprint may depend on either).
+  An entry without such notes, from an app before them, can only be undone with its session, and is refused
+  when someone else was the last to write to a row it writes (`writtenByOthers`).
   A step with a name (`ExecuteOptions.step`) is undone out of its turn, so it may not be one that makes or
   restores something, it is never joined to another, and what was done since in what it takes away counts.
   An uploaded undo says that it is one (`undo` in its input), so the server sets off no automations for it.

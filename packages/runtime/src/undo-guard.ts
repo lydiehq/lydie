@@ -1,4 +1,5 @@
 import {
+  actorRef,
   DatabaseConfig,
   LydieError,
   PropertyConfig,
@@ -570,6 +571,44 @@ async function partsOf(tx: DbRead, op: string, id: string): Promise<(Part & { ta
       return written("threads", [thread, ...all.filter((t) => t.parentId === id)]);
     }
   }
+}
+
+// The rows a step of an undo writes to.
+async function rowsWritten(tx: DbRead, { op, input }: InverseStep): Promise<Signed[]> {
+  const { id, updates } = input as { id: string; updates?: { rowId: string }[] };
+  const store = tx.databases;
+  const found = async (): Promise<(Signed | null | undefined)[]> => {
+    if (op in TAKEN) return partsOf(tx, op, id);
+    if (op === "database.setValues")
+      return tx.docs.getMany((updates ?? []).map(({ rowId }) => rowId));
+    if (op === "database.setDefinition") return partsOf(tx, "database.delete", id);
+    if (/^database\..*Property/.test(op)) return [await store?.property(id)];
+    if (/^database\..*View$/.test(op)) return [await store?.view(id)];
+    if (op.startsWith("database.")) return [await store?.get(id)];
+    if (op.startsWith("thread.")) return [await tx.threads?.get(id)];
+    if (op.startsWith("doc.")) return [await tx.docs.get(id)];
+    return [];
+  };
+  return (await found()).flatMap((row) => row ?? []);
+}
+
+// Entries from before the journal noted what a change left, of which only the rows' last writers can tell
+// whether someone else wrote there since. That refuses too much where they wrote something else, and misses
+// them where one of `entries`' authors wrote after them on another device. Such entries are pruned with the
+// journal, so none is left a month after an update. Asked before anything is undone, which signs the rows.
+export async function writtenByOthers(
+  tx: DbRead,
+  entries: readonly HistoryRow[],
+): Promise<ReadonlySet<string>> {
+  const own = new Set(entries.map(({ actor }) => actorRef(actor)));
+  const others = new Set<string>();
+  for (const { id, inverse } of entries) {
+    if (!inverse || inverse.some(({ left }) => left?.at)) continue;
+    for (const step of inverse)
+      if ((await rowsWritten(tx, step)).some((row) => row.updatedBy && !own.has(row.updatedBy)))
+        others.add(id);
+  }
+  return others;
 }
 
 // Sync writes a time as the server does: with a space, or more digits than the app's.
