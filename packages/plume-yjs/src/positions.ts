@@ -2,12 +2,21 @@
 // which on a long document costs as much as the rest of a keystroke together. These run the
 // same walks (`y-tiptap`'s own functions, unchanged) inside the top-level child that holds the
 // position, and take where that child starts from the ProseMirror document instead.
-import { childStart } from "@lydie/plume";
+import {
+  caretWhereHeld,
+  CellSelection,
+  childStart,
+  holdSelection,
+  safely,
+  selectHeld,
+} from "@lydie/plume";
+import type { Held } from "@lydie/plume";
 import { Node as PMNode } from "prosemirror-model";
-import type { EditorState, Transaction } from "prosemirror-state";
+import type { EditorState, Selection, Transaction } from "prosemirror-state";
 import { TextSelection } from "prosemirror-state";
 import * as Y from "yjs";
 
+import { treeOf } from "./tree";
 import { absolutePositionToRelativePosition } from "./y-tiptap/lib/utils/positions/absolutePositionToRelativePosition";
 import { createRelativePosition } from "./y-tiptap/lib/utils/positions/createRelativePosition";
 import { findAbsolutePositionAfterStructuralChange } from "./y-tiptap/lib/utils/positions/findAbsolutePositionAfterStructuralChange";
@@ -16,7 +25,10 @@ import { isMisresolvedAfterStructuralChange } from "./y-tiptap/lib/utils/positio
 import { relativePositionToAbsolutePosition } from "./y-tiptap/lib/utils/positions/relativePositionToAbsolutePosition";
 import { restoreRelativeSelection } from "./y-tiptap/lib/utils/positions/restoreRelativeSelection";
 import type { ProsemirrorMapping } from "./y-tiptap/types/ProsemirrorMapping";
-import type { RelativeSelection } from "./y-tiptap/types/RelativeSelection";
+import type { RelativeSelection as Ends } from "./y-tiptap/types/RelativeSelection";
+
+// With the blocks or cells that are selected, or the node: y-tiptap knows none of them as such.
+export type RelativeSelection = Ends & { held?: Held<Y.XmlElement> | null };
 
 export type Positions = {
   doc: Y.Doc;
@@ -72,7 +84,16 @@ export function relativeSelection(binding: Positions, state: EditorState): Relat
   const { selection } = state;
   const json: Record<string, unknown> = selection.toJSON();
   const type = typeof json.type === "string" ? json.type : "text";
-  if (type !== "text") return getRelativeSelection(binding, state);
+  if (type !== "text") {
+    const cells =
+      selection instanceof CellSelection
+        ? { anchor: selection.$anchorCell.pos, head: selection.$headCell.pos }
+        : undefined;
+    const held = safely("what is selected is not known", () =>
+      holdSelection(treeOf(binding.type), state.doc, selection, cells),
+    );
+    return { ...getRelativeSelection(binding, state), held };
+  }
   const placeOf = (pos: number) => notingFirstLetter(binding, toRelative(binding, state.doc, pos));
   const anchor = placeOf(selection.anchor);
   return {
@@ -92,6 +113,21 @@ export function restoreSelection(
   binding: Positions,
   oldDoc?: PMNode,
 ) {
+  const held = rel?.held;
+  if (held) {
+    const tree = treeOf(binding.type);
+    const selection = safely(
+      "what was selected is not found",
+      (): Selection | null =>
+        selectHeld(tree, tr.doc, held, (doc, anchor, head) =>
+          CellSelection.fromJSON(doc, { anchor, head }),
+        ) ?? (oldDoc ? caretWhereHeld(tree, tr.doc, held) : null),
+    );
+    if (selection) {
+      tr.setSelection(selection);
+      return;
+    }
+  }
   // Text the schema has no place for is in the fragment and not in the page: a position in it may
   // be past the page's end.
   const { size } = tr.doc.content;

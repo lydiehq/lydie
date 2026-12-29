@@ -15,6 +15,7 @@ import type { Command, EditorState, Transaction } from "prosemirror-state";
 import * as Y from "yjs";
 
 import { relativeSelection, restoreSelection, toAbsolute } from "./positions";
+import type { RelativeSelection } from "./positions";
 import { unsupportedIn } from "./unsupported";
 import { deleteMapping } from "./y-tiptap/lib/utils/binding/deleteMapping";
 import { projectedMappings } from "./y-tiptap/lib/utils/binding/projectedMappings";
@@ -23,7 +24,6 @@ import { createNodeFromYElement } from "./y-tiptap/lib/utils/conversion/createNo
 import { marksToAttributes } from "./y-tiptap/lib/utils/conversion/marksToAttributes";
 import { preservePrependedTextblock } from "./y-tiptap/lib/utils/reconciliation/preservePrependedTextblock";
 import { updateYFragment } from "./y-tiptap/lib/utils/reconciliation/updateYFragment";
-import type { RelativeSelection } from "./y-tiptap/types/RelativeSelection";
 import type { YType } from "./y-tiptap/types/YType";
 
 // What the binding uses of y-protocols' Awareness, so a host can pass its own.

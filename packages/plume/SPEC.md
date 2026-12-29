@@ -683,6 +683,20 @@ For engines that follow this one: what changed, newest first, with the recording
 `packages/plume-lydie`) that show it. New ones are marked `+`. The Rust engine has everything up to the
 entry "last: Return over the end of a list, a paste beside a cell that spans, errors in the middle of a change" (2af1f68b); whoever ports a later one says so here.
 
+**2026-12-29, blocks and cells stay selected when someone else changes the page**
+
+No recording changed: a shared page has none. To port (`packages/plume/src/held-selection.ts`, called from `packages/plume-yjs/src/positions.ts`; tests in
+`packages/plume-yjs/src/selected-blocks.test.ts`; the rooms `blocks-selected-while-someone-types.json`, `a-selected-block-someone-deletes.json`, `cells-selected-while-someone-types.json`):
+
+- **Selected blocks, cells and nodes are remembered by the elements they are stored in**, before a change and with each step of undo, and selected again as what they were. They became a selection of
+  the text in them: the next Backspace left an empty line, and the next letter replaced the words.
+- **What someone deleted of them is no longer selected**: blocks are the siblings that are left, with what someone put between them; cells are the ones from the anchor's to the head's, each end that is
+  gone being the first or last one left. **When none is left there is a caret where they were**, after what was before them and is still there. y-tiptap selects the node after a deleted
+  one, which the next Backspace then deleted.
+- A block whose first and last letters are both gone, with exactly one sibling that is as it was, is that sibling: someone moved it, and its words were written into another's place.
+- The line shown in a container without children is held by the container.
+- Undo selects the blocks it brings back (Yjs's `redone`).
+
 **2026-12-29, a page that cannot be read again is locked**
 
 No recording changed. To port, in `packages/plume-yjs/src/binding.ts`:

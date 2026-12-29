@@ -50,6 +50,8 @@ in tests only. Nothing of Lydie's, tests included.
   lost or there twice. A letter goes into the text it is in, on the seam into the one before. The containers' nodes in the mapping are set with it.
 - **Where a caret goes when someone else writes at it: it stays, and their text comes after it.** Before it, it moves along; so it is too in an empty
   line (`RelativePosition` with `assoc` -1 on the element). Never inside a character: then to its end (Plume's `selectingCharacters`).
+- **Selected blocks, cells and nodes are held by their elements** (Plume's `holdSelection`, `src/tree.ts`): y-tiptap knows only its own kinds of selection, makes text of the others, and
+  selects the next node when a selected one was deleted.
 - **An error in the middle of a change stays there** (Plume's `safely`): Yjs would leave the change open or half done, and what is typed is not sent from then on. It costs the
   caret its place, or has the page read or written once more; a page that still cannot be shown is locked, and unlocked only once it is shown (`settle`). `src/errors.test.ts` plants one at every place there is.
 - A top-level node that is on the page twice as one object is found by its place (`isTwin`). Commands that repeat content put in new nodes
