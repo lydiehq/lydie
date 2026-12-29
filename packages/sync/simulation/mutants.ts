@@ -40,6 +40,18 @@ export const mutants: Record<string, Mutant> = {
     find: "document: entry.ydoc,",
     replace: "document: new Y.Doc(),",
   },
+  "the web's editor joins two texts": {
+    fact: "kept",
+    file: "editor/src/extensions/shared-content.ts",
+    find: "        keepTextsApart(binding);\n",
+    replace: "",
+  },
+  "the phone's editor joins two texts": {
+    fact: "kept",
+    file: "plume-yjs/src/binding.ts",
+    find: "  readonly deferTextMerge = () => {};\n",
+    replace: "",
+  },
   "typing is written late": {
     fact: "kept",
     file: "sync/src/collab/collab.ts",

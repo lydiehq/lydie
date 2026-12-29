@@ -4,8 +4,10 @@ import { join } from "node:path";
 
 import { FACTS, KINDS } from "./facts.ts";
 import type { Kind } from "./facts.ts";
+import { KNOWN } from "./known.ts";
 import { mutants } from "./mutants.ts";
 
+type Played = { kinds: string[] };
 const seconds = Number(process.argv[2] ?? 40);
 const only = process.argv[3] ?? "";
 let missed = 0;
@@ -21,8 +23,9 @@ for (const [name, { fact }] of Object.entries(mutants).filter(([name]) => name.i
     .toString()
     .trim()
     .split("\n")
-    .map((line) => JSON.parse(line) as { name: string; kinds: string[] })
-    .filter(({ kinds }) => kinds.some(isFact));
+    .map((line) => JSON.parse(line) as Played & { name: string; otherwise: Played })
+    // A known plan goes wrong without a planted bug too.
+    .filter(({ name, kinds, otherwise }) => (KNOWN[name] ? otherwise.kinds : kinds).some(isFact));
   const kinds = Object.keys(KINDS).filter(isFact).join(",");
   const hunt = run(
     "--minutes",

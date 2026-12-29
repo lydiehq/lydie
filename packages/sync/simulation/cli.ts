@@ -48,7 +48,7 @@ if (planted !== undefined) {
   plant(mutant);
 }
 const { play } = await import("./run.ts");
-const { makePlan } = await import("./plan.ts");
+const { makePlan, withoutReleased } = await import("./plan.ts");
 const { shrink } = await import("./shrink.ts");
 
 const file = flag("plan");
@@ -65,8 +65,7 @@ if (has("found")) {
   // has nothing to do with it moved everything by a millisecond.
   const PACES = 8;
   const dir = join(import.meta.dir, "found");
-  for (const name of readdirSync(dir).sort()) {
-    const plan = (await Bun.file(join(dir, name)).json()) as Plan;
+  const playAll = async (plan: Plan) => {
     const kinds = new Set<Kind>();
     let detail = "";
     for (let n = 0; n < PACES; n++) {
@@ -76,7 +75,20 @@ if (has("found")) {
         detail ||= `seed ${plan.seed + n}: ${violation.kind}: ${violation.detail}`;
       }
     }
-    const result = { name: name.replace(/\.json$/, ""), kinds: [...kinds], detail };
+    return { kinds: [...kinds], detail };
+  };
+  for (const file of readdirSync(dir).sort()) {
+    const plan = (await Bun.file(join(dir, file)).json()) as Plan;
+    const name = file.replace(/\.json$/, "");
+    const result = {
+      name,
+      ...(await playAll(plan)),
+      otherwise: { kinds: [] as Kind[], detail: "" },
+    };
+    if (KNOWN[name]?.released)
+      for (const instead of [{}, { phone: true }] as const)
+        if (result.otherwise.kinds.length === 0)
+          result.otherwise = await playAll(withoutReleased(plan, instead));
     process.stdout.write(`${JSON.stringify(result)}\n`);
   }
   process.exit(0);
@@ -100,6 +112,18 @@ const out = flag("out");
 const ends = flag("until")?.split(",") ?? [];
 // One plan for each way of going wrong is enough to look at.
 const seen = new Map<string, number>();
+// In a plan that goes wrong as one of known.ts does.
+async function isKnown(plan: Plan, kind: Kind): Promise<boolean> {
+  const alike = Object.values(KNOWN).filter(
+    (known) =>
+      known.kind === kind &&
+      known.acts.every((name) => plan.steps.some(({ act }) => act.do === name)),
+  );
+  if (alike.some(({ released }) => !released)) return true;
+  if (alike.length === 0 || !plan.devices.some(({ released }) => released)) return false;
+  const { violations } = await play(withoutReleased(plan));
+  return violations.every((violation) => violation.kind !== kind);
+}
 const total = { seeds: 0, known: 0, events: 0, seconds: 0, operations: 0 };
 for (let seed = from; seed < from + count && seconds() < deadline; seed++) {
   const plan = makePlan(seed, shape);
@@ -108,27 +132,22 @@ for (let seed = from; seed < from + count && seconds() < deadline; seed++) {
   total.events += report.events;
   total.seconds += report.seconds;
   total.operations += report.operations;
-  const wanted = report.violations.find(({ kind }) => ends.includes(kind));
-  if (wanted) {
-    console.log(`found ${wanted.kind} at seed ${seed}`);
-    process.exit(1);
-  }
-  if (ends.length > 0) continue;
   for (const kind of new Set(report.violations.map((violation) => violation.kind))) {
-    const isKnown = Object.values(KNOWN).some(
-      (known) =>
-        known.kind === kind &&
-        known.acts.every((name) => plan.steps.some(({ act }) => act.do === name)),
-    );
-    if (isKnown) {
+    if (ends.length > 0 && !ends.includes(kind)) continue;
+    if (await isKnown(plan, kind)) {
       total.known++;
       continue;
+    }
+    if (ends.length > 0) {
+      console.log(`found ${kind} at seed ${seed}`);
+      process.exit(1);
     }
     const times = (seen.get(kind) ?? 0) + 1;
     seen.set(kind, times);
     if (times > 1) continue;
     const isSame = async (candidate: Plan) =>
-      (await play(candidate)).violations.some((violation) => violation.kind === kind);
+      (await play(candidate)).violations.some((violation) => violation.kind === kind) &&
+      !(await isKnown(candidate, kind));
     const small = has("no-shrink") ? plan : await shrink(plan, isSame);
     const { violations } = await play(small);
     console.log(

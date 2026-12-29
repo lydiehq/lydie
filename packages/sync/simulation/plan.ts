@@ -61,21 +61,38 @@ export type Plan = {
   // For everything the steps do not say: how long each thing takes, and every id.
   seed: number;
   // `phone`: its text is typed in a native view and reaches the core through the relay.
-  devices: { user: (typeof USERS)[number]; skew: number; phone?: true }[];
+  // `released`: typed in the web editor of the versions before this one.
+  devices: {
+    user: (typeof USERS)[number];
+    skew: number;
+    phone?: true;
+    released?: true;
+  }[];
   steps: Step[];
 };
+
+// The same people doing the same things, in this version's editors.
+export const withoutReleased = (plan: Plan, instead: { phone?: true } = {}): Plan => ({
+  ...plan,
+  devices: plan.devices.map(({ released, ...device }) =>
+    released ? { ...device, ...instead } : device,
+  ),
+});
 
 export type Shape = { devices?: number; steps?: number };
 
 export function makePlan(seed: number, shape: Shape = {}): Plan {
   const random = new Random(seed ^ 0x51ab1e);
+  // Of its own, so that the rest of a seed's plan is what it was.
+  const versions = new Random(seed ^ 0x0ed170);
   const count = shape.devices ?? 1 + random.int(3);
-  const devices = Array.from({ length: count }, (_, n) => ({
+  const devices = Array.from({ length: count }, (_, n): Plan["devices"][number] => ({
     // Sometimes one person has two devices.
     user: USERS[random.chance(0.25) ? 0 : n % USERS.length]!,
     skew: random.chance(0.15) ? Math.round(random.between(-300_000, 300_000)) : 0,
     ...(random.chance(0.3) ? { phone: true as const } : {}),
   }));
+  for (const device of devices) if (versions.chance(0.15) && !device.phone) device.released = true;
   // Each plan goes in for some things more than for others, or every one would be the same mixture.
   const taste = <T>(items: readonly (readonly [number, T])[]) =>
     items.map(

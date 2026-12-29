@@ -611,6 +611,9 @@
       },
       "devDependencies": {
         "@hocuspocus/server": "4.10.0",
+        "@lydie/editor": "workspace:*",
+        "@lydie/plume": "workspace:*",
+        "@lydie/plume-yjs": "workspace:*",
         "@lydie/runtime": "workspace:*",
         "@powersync/node": "1.4.1",
         "@powersync/shared-internals": "1.6.1",

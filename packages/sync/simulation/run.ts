@@ -53,8 +53,16 @@ export async function play(plan: Plan, options: RunOptions = {}): Promise<Report
       ({ act }) => TOLD.has(act.do) || (act.do === "attach" && act.type === "x/refused-by-storage"),
     );
     const devices = plan.devices.map(
-      ({ user, skew, phone }, n) =>
-        new Device(world, server, `d${n + 1}`, user, skew, phone, isCalm),
+      ({ user, skew, phone, released }, n) =>
+        new Device(
+          world,
+          server,
+          `d${n + 1}`,
+          user,
+          skew,
+          phone ? "phone" : released ? "released" : "web",
+          isCalm,
+        ),
     );
     for (const device of devices) {
       void device.launch().then(() => {

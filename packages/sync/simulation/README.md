@@ -16,7 +16,7 @@ Once everyone is back, signed in, online and quiet (`facts.ts`, with the kinds o
 - **once**: what a person did happens once, and a refusal is told once.
 - **undo**: an undo never replaces what someone else wrote later.
 - **closed**: no timer, socket, request or write outlives close, and the app does close.
-- **heard**: no error goes unheard, nor is one only caught and logged (`sync: `).
+- **heard**: no error goes unheard, nor is one only caught and logged (`sync: `, `plume: `).
 - **calm**: an expired token alone, or a download that broke once, is never told to the person. An expired
   token is looked for in every plan, the rest only in those where nothing else goes wrong (`TOLD` in `run.ts`).
 
@@ -39,6 +39,8 @@ A worker plays six to ten seeds a second. `nightly.yml` plays new ones for an ho
 Each plan that ever went wrong, played by `found.test.ts` in `bun run test` at eight seeds: how long each
 thing takes comes from the seed, and one alone may stop telling after a change elsewhere. A plan stays
 fixed. One that is still wrong is in `known.ts` with its reason, and must leave it once it is fixed.
+What only the released editor does is known only there: the plan is played again with this version's editors,
+and must go well.
 
 A new failure: save its plan here first and see the test fail. If the simulation itself was wrong, correct
 that and save nothing.
@@ -55,7 +57,9 @@ that and save nothing.
   everything on the other ways passes it. Within one socket or download nothing overtakes, as TCP promises.
 - `server.ts`: the simulated service. `device.ts`: the app, put together with `createHostedBackendParts`.
 - `page.ts`: a page as the web has it, or as a phone: a view with a document of its own behind the relay of
-  `src/pages`, which is what `openText` of `@lydie/host` runs on. `typist.ts`: typing as editor transactions.
+  `src/pages`, which is what `openText` of `@lydie/host` runs on. `typist.ts`: typing as
+  transactions in an editor bound to the page as each app binds it: the web's, the phone's, and the web editor
+  of the released versions (`released`), which people go on using beside this one.
 - `plan.ts` makes plans, `run.ts` plays and checks them, `shrink.ts` makes them small.
 
 A phone's own workspace has no sync and is not here: `packages/host/test/typing-kill.test.ts` kills a real

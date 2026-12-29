@@ -7,6 +7,7 @@ import type { Collab, CollabUser } from "../src/collab/collab.ts";
 import { openHostedBody } from "../src/pages/index.ts";
 import type { AttachedView, Replica, ReplicaAnswer } from "../src/pages/index.ts";
 import { Typist } from "./typist.ts";
+import type { EditorKind } from "./typist.ts";
 import type { World } from "./world.ts";
 
 export type OpenPage = {
@@ -21,7 +22,7 @@ export type OpenPage = {
   close(): Promise<void>;
 };
 
-export async function openOnWeb(collab: Collab, id: string): Promise<OpenPage> {
+export async function openOnWeb(collab: Collab, id: string, editor: EditorKind): Promise<OpenPage> {
   const doc = collab.open(id);
   let typist: Typist | null = null;
   await doc.loaded.catch(() => {});
@@ -30,10 +31,12 @@ export async function openOnWeb(collab: Collab, id: string): Promise<OpenPage> {
     hasBody: () => doc.hasBody(),
     isEditable() {
       const { readOnly, status } = doc.state.get();
-      return !readOnly && status !== "unavailable" && status !== "loading";
+      return (
+        !readOnly && status !== "unavailable" && status !== "loading" && typist?.fits !== false
+      );
     },
     type(text, at, onNewLine, accepted) {
-      typist ??= new Typist(doc.ydoc);
+      typist ??= new Typist(doc.ydoc, editor);
       typist.type(text, at, onNewLine);
       accepted();
     },
@@ -131,9 +134,9 @@ export async function openOnPhone(
   return {
     body: here.then(() => ask(() => {})),
     hasBody: () => body.status.get().kind === "ready" && isEditable,
-    isEditable: () => body.status.get().kind === "ready" && isEditable,
+    isEditable: () => body.status.get().kind === "ready" && isEditable && typist?.fits !== false,
     type(text, at, onNewLine, accepted) {
-      typist ??= new Typist(doc);
+      typist ??= new Typist(doc, "phone");
       typist.type(text, at, onNewLine);
       const heard = answer();
       cross(() => {

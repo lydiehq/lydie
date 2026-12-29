@@ -263,7 +263,7 @@ export function installWorld(): void {
     console[level] = (...args: unknown[]) => {
       if (!current) return print(...args);
       // Caught by a guard (src/yjs-listener.ts), and a fault all the same.
-      if (level === "error" && String(args[0]).startsWith("sync: "))
+      if (level === "error" && /^(?:sync|plume): /.test(String(args[0])))
         current.caught.push({ owner: current.owner?.name ?? "?", said: args.map(words).join(" ") });
       if (current.isLogging)
         current.note(`${current.owner?.name ?? "-"} ${level}: ${args.map(words).join(" ")}`);

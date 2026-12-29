@@ -25,6 +25,7 @@ import type { OpenPage } from "./page.ts";
 import type { Act } from "./plan.ts";
 import { PASSWORD, WORKSPACE } from "./server.ts";
 import type { SimulatedServer } from "./server.ts";
+import type { EditorKind } from "./typist.ts";
 import type { Process, World } from "./world.ts";
 
 export const BASE = "http://core.test";
@@ -90,7 +91,7 @@ export class Device {
     readonly name: string,
     public user: string,
     private readonly skew: number,
-    private readonly isPhone = false,
+    private readonly editor: EditorKind = "web",
     // Nothing goes wrong around it but what no one need hear of.
     private readonly isCalm = false,
   ) {
@@ -545,14 +546,15 @@ export class Device {
     if (!page) {
       const { store, user } = app.parts!;
       const collab = app.parts!.collab!;
-      page = this.isPhone
-        ? openOnPhone(this.world, {
-            documentId: id,
-            collab,
-            store,
-            user: { name: user.name, color: colourFor(user.id) },
-          })
-        : openOnWeb(collab, id);
+      page =
+        this.editor === "phone"
+          ? openOnPhone(this.world, {
+              documentId: id,
+              collab,
+              store,
+              user: { name: user.name, color: colourFor(user.id) },
+            })
+          : openOnWeb(collab, id, this.editor);
       app.pages.set(id, page);
     }
     return page;
@@ -567,7 +569,7 @@ export class Device {
         "SELECT a.level FROM documents d JOIN access_scope_members a ON a.scope_id = d.scope_id WHERE d.id = ?",
         id,
       );
-      if (access || this.isPhone) {
+      if (access || this.editor === "phone") {
         await Promise.race([page.body, this.world.wait(2000)]);
         if (!page.hasBody()) return;
       }

@@ -4,7 +4,8 @@ import { join } from "node:path";
 
 import { KNOWN } from "./known.ts";
 
-type Result = { name: string; kinds: string[]; detail: string };
+type Played = { kinds: string[]; detail: string };
+type Result = Played & { name: string; otherwise: Played };
 
 // In a process of its own: a simulation replaces the clock and the timers of the one it runs in.
 const cli = Bun.spawnSync([process.execPath, join(import.meta.dir, "cli.ts"), "--found"]);
@@ -24,9 +25,11 @@ test("every plan was played", () => {
 });
 
 test.each(names)("%s", (name) => {
-  const { kinds, detail } = results.find((result) => result.name === name)!;
+  const { kinds, detail, otherwise } = results.find((result) => result.name === name)!;
   const known = KNOWN[name];
   if (!known) return expect(detail).toBe("");
   // Nothing: it is fixed, and leaves known.ts. Something else as well: that is new.
   expect(kinds).toEqual([known.kind]);
+  // The same with this version's editors.
+  expect(otherwise.detail).toBe("");
 });
