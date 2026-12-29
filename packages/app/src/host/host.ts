@@ -1054,8 +1054,11 @@ export function createHost(options: HostOptions): Host {
       group: "General",
       // Linear's G then S as well: a browser tab on macOS leaves Mod+, to the browser.
       keybinding: ["Mod+,", "G S"],
-      // The settings plugin's overlay.
-      when: () => contributions.list("overlay").some((o) => o.id === "settings"),
+      // The settings plugin's overlay. Its code may still be loading: the overlay shows once it is in.
+      when: () =>
+        contributions.list("overlay").some((o) => o.id === "settings") ||
+        (options.plugins.some((p) => p.id === "settings") &&
+          !pluginErrors.get().some((e) => e.pluginId === "settings")),
       run: () => overlay.set({ id: "settings", props: null }),
     },
   ];
@@ -1167,6 +1170,8 @@ export function createHost(options: HostOptions): Host {
       failed = true;
       rollback();
       recordError(plugin, error, "failed to start");
+      // Settings asked for while their code was loading: an overlay that never shows blocks bare keys.
+      if (plugin.id === "settings") shared.overlays.close("settings");
       // An essential plugin is part of the app the person relies on: say so. Others are quiet
       // (Settings → Plugins shows it).
       if (plugin.essential) {

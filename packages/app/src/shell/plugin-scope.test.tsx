@@ -414,6 +414,32 @@ describe("plugins that fail", () => {
     });
   });
 
+  test("settings asked for before their plugin is in open once it is, or not at all if it fails", async () => {
+    hush();
+    let late: PluginContext | null = null;
+    const settings = definePlugin({
+      id: "settings",
+      name: "Settings",
+      essential: true,
+      activate: (ctx) => void (late = ctx),
+    });
+    const { host } = await setup([settings]);
+    render(<LydieApp host={host} />);
+    await act(() => host.app.runCommand("core.openSettings"));
+    expect(screen.queryByText("The settings")).toBeNull();
+    await act(async () => {
+      late!.overlays.register({ id: "settings", component: () => <p>The settings</p> });
+    });
+    screen.getByText("The settings");
+
+    const { host: failing } = await setup([settings]);
+    await failing.app.runCommand("core.openSettings");
+    late!.fail(new Error("Chunk failed to load"));
+    expect(failing.overlay.get()).toBeNull();
+    await failing.app.runCommand("core.openSettings");
+    expect(failing.overlay.get()).toBeNull();
+  });
+
   test("a second plugin with an id already taken is not started", async () => {
     hush();
     let started = 0;

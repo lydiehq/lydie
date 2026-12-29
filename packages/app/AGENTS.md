@@ -98,7 +98,8 @@ belowBase(base, pathname)
   later (`lazyPlugin` in the web app, when its chunk or its activate fails), disposes everything
   the plugin registered. All of these land in `host.pluginErrors` and in Settings → Plugins
   (`PluginInfo.error`, live through `plugins.subscribe`); an essential plugin that fails also
-  shows an error toast. Test: `shell/plugin-scope.test.tsx`.
+  shows an error toast. `core.openSettings` works before the settings plugin's code is in: the
+  overlay shows when it arrives. Test: `shell/plugin-scope.test.tsx`.
 - **Other windows**: `DeviceStorage.subscribe` (localStorage's `storage` event, which every
   other tab or desktop window of the origin gets) hands a key another window changed to this
   window's `app.storage` listeners and the keymap, so a theme, a shortcut or a plugin's setting
