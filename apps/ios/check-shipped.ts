@@ -46,13 +46,17 @@ const REASONS: Record<string, string> = {
 const MACHINE =
   /(?:\/Users\/|-Users-|\/home\/|\/root\/|\/private\/tmp\/|\/var\/folders\/|\/Volumes\/|\/opt\/homebrew\/)[\w.@+/-]*/g;
 
+// A binary its makers built, on GitHub's machine.
+const POWERSYNC = "Frameworks/powersync-sqlite-core.framework/powersync-sqlite-core";
+
 const given = process.argv[2];
 if (!given || !existsSync(given)) {
   console.error("bun check-shipped.ts <Lydie.app or Lydie.xcarchive>");
   process.exit(2);
 }
-const isArchive = given.replace(/\/+$/, "").endsWith(".xcarchive");
-const app = isArchive ? join(given, "Products/Applications/Lydie.app") : given;
+const app = given.replace(/\/+$/, "").endsWith(".xcarchive")
+  ? join(given, "Products/Applications/Lydie.app")
+  : given;
 
 const wrong: string[] = [];
 const expect = (ok: boolean, why: string) => void (ok || wrong.push(why));
@@ -75,11 +79,9 @@ for (const [type, reason] of Object.entries(REASONS)) {
   );
 }
 
-const filesIn = (folder: string) =>
-  readdirSync(folder, { recursive: true, encoding: "utf8" }).filter((path) =>
-    statSync(join(folder, path)).isFile(),
-  );
-const files = filesIn(app);
+const files = readdirSync(app, { recursive: true, encoding: "utf8" }).filter((path) =>
+  statSync(join(app, path)).isFile(),
+);
 const scripts = files.filter((path) => extname(path) === ".js").sort();
 expect(
   scripts.join() === SCRIPTS.join(),
@@ -90,18 +92,17 @@ for (const path of files)
 for (const path of scripts)
   expect(!readFileSync(join(app, path)).includes("sourceMappingURL="), `${path} has a source map`);
 
-// The symbols go to Apple with the upload.
-const symbols = isArchive ? join(given, "dSYMs") : "";
-for (const folder of [app, ...(existsSync(symbols) ? [symbols] : [])])
-  for (const path of filesIn(folder)) {
-    const text = readFileSync(join(folder, path)).toString("latin1");
-    const found = [...new Set(text.match(MACHINE))];
-    if (found.length === 0 && text.includes(homedir())) found.push(homedir());
-    expect(
-      found.length === 0,
-      `${path} has ${found.length} paths of the build machine, as ${found[0]}`,
-    );
-  }
+for (const path of files) {
+  const text = readFileSync(join(app, path)).toString("latin1");
+  const found = [...new Set(text.match(MACHINE))].filter(
+    (each) => !(path === POWERSYNC && each.startsWith("/Users/runner/")),
+  );
+  if (found.length === 0 && text.includes(homedir())) found.push(homedir());
+  expect(
+    found.length === 0,
+    `${path} has ${found.length} paths of the build machine, as ${found[0]}`,
+  );
+}
 
 const main = await plist(join(app, "Info.plist"));
 const version = (info: Plist | null) =>

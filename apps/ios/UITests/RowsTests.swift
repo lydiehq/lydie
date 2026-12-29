@@ -78,9 +78,13 @@ final class RowsTests: XCTestCase {
 
         choose("Move to…", on: row("Packing list"))
         XCTAssert(app.navigationBars["Move to"].waitForExistence(timeout: 5), "the sheet opens")
-        let trip = row("Trip")
-        XCTAssert(trip.waitForExistence(timeout: 5) && trip.isHittable, "it has places")
-        trip.tap()
+        // Home has a Trip too, behind the sheet.
+        let trips = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'page:' AND label == 'Trip'"))
+        let end = Date().addingTimeInterval(5)
+        var trip: XCUIElement?
+        while trip == nil, Date() < end { trip = trips.allElementsBoundByIndex.first { $0.isHittable } }
+        XCTAssertNotNil(trip, "it has places")
+        trip?.tap()
         XCTAssert(row("Packing list").waitForNonExistence(timeout: 5), "it is in Trip now")
     }
 }
