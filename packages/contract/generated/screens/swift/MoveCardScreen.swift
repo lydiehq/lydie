@@ -32,6 +32,7 @@ public struct MoveCardGroup: Codable, Equatable, Sendable, Identifiable {
 
 public enum MoveCardAction: Codable, Equatable, Sendable {
     case pickGroup(PickGroup)
+    case undoStep(UndoStep)
     /// One this build does not know.
     case unknown(String)
 
@@ -43,12 +44,22 @@ public enum MoveCardAction: Codable, Equatable, Sendable {
         }
     }
 
+    public struct UndoStep: Codable, Equatable, Sendable {
+        /// Of the toast's `undo`.
+        public var step: String
+
+        public init(step: String) {
+            self.step = step
+        }
+    }
+
     private enum Tag: String, CodingKey { case type }
 
     public init(from decoder: Decoder) throws {
         let value = try decoder.container(keyedBy: Tag.self).decode(String.self, forKey: .type)
         switch value {
         case "pickGroup": self = .pickGroup(try PickGroup(from: decoder))
+        case "undoStep": self = .undoStep(try UndoStep(from: decoder))
         default: self = .unknown(value)
         }
     }
@@ -58,6 +69,9 @@ public enum MoveCardAction: Codable, Equatable, Sendable {
         switch self {
         case .pickGroup(let held):
             try container.encode("pickGroup", forKey: .type)
+            try held.encode(to: encoder)
+        case .undoStep(let held):
+            try container.encode("undoStep", forKey: .type)
             try held.encode(to: encoder)
         case .unknown(let value): try container.encode(value, forKey: .type)
         }
@@ -74,11 +88,20 @@ public enum MoveCardEffect: Codable, Equatable, Sendable {
         public var style: LydieToastStyle
         public var message: String
         public var detail: String?
+        /// A button that takes it back: the action `undoStep`, also once the screen has closed.
+        public var undo: LydieToastUndo?
+        /// How long it shows; a screen reader's shows longer.
+        public var durationMs: Int?
+        /// One that shows and has the same key is replaced in its place.
+        public var key: String?
 
-        public init(style: LydieToastStyle, message: String, detail: String? = nil) {
+        public init(style: LydieToastStyle, message: String, detail: String? = nil, undo: LydieToastUndo? = nil, durationMs: Int? = nil, key: String? = nil) {
             self.style = style
             self.message = message
             self.detail = detail
+            self.undo = undo
+            self.durationMs = durationMs
+            self.key = key
         }
     }
 

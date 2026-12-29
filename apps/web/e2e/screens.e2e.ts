@@ -22,6 +22,7 @@ const readings = { trash, search, signIn, deleteAccount, comments } as unknown a
 >;
 
 const NOT_HERE: Record<string, string> = {
+  "comments-undo-refused": "The web's comments go with the page they are beside.",
   "deleteAccount-provider": "A web account without a password is confirmed by a recent sign-in.",
 };
 

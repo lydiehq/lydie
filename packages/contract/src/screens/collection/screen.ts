@@ -5,6 +5,7 @@ import { createKeys } from "../keys.ts";
 import { shared } from "../patch.ts";
 import { createOutbox } from "../screen.ts";
 import type { LiveEntry, LiveRows, Screen, Wait, Writer } from "../screen.ts";
+import { WITHOUT_TEXT } from "../toast.ts";
 import { boardBody } from "./board-body.ts";
 import { toast } from "./body.ts";
 import type { Body, BodyPorts, Shown } from "./body.ts";
@@ -258,13 +259,7 @@ export function collectionScreen(id: string, ports: CollectionPorts): Collection
       .then(
         ({ withoutText }) => {
           outbox.send({ type: "openPage", page, isNew: true });
-          if (withoutText)
-            outbox.send({
-              type: "toast",
-              style: "info",
-              message: "Made from the template, without its text",
-              detail: "Add it on the web.",
-            });
+          if (withoutText) outbox.send(WITHOUT_TEXT);
         },
         (error: unknown) => outbox.send(toast("Could not make a page", error)),
       )

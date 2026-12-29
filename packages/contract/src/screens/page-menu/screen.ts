@@ -20,6 +20,7 @@ import { createAsker } from "../pages/reads.ts";
 import type { PageKind } from "../schema.ts";
 import { createScreen } from "../screen.ts";
 import type { Screen } from "../screen.ts";
+import { buttonTiming, notBack, toastOf, UNDO, WITHOUT_TEXT } from "../toast.ts";
 import type { PageActionId, PageMenuAction, PageMenuEffect, PageMenuState } from "./contract.ts";
 
 export type PageMenuPorts = PagePorts & {
@@ -88,7 +89,12 @@ export function pageMenuScreen(
     const toTrash = () => {
       trashPage(ports, id).then(() => {
         trashed = true;
-        send({ type: "trashed", message: "Moved to trash", undo: "Undo" });
+        send({
+          type: "trashed",
+          message: "Moved to trash",
+          undo: UNDO,
+          ...buttonTiming(`trashed ${id}`),
+        });
       }, fails("Could not move the page to the trash"));
     };
 
@@ -102,24 +108,19 @@ export function pageMenuScreen(
         case "new-inside":
           newPageInside(ports, id).then((made) => {
             send({ type: "openPage", page: made.id, isNew: true });
-            if (made.withoutText)
-              send({
-                type: "toast",
-                style: "info",
-                message: "Made from the template, without its text",
-                detail: "Add it on the web.",
-              });
+            if (made.withoutText) send(WITHOUT_TEXT);
           }, fails("Could not make a page"));
           return;
         case "rename":
           send({ type: "askName", title: title === UNTITLED ? "" : title });
           return;
-        case "duplicate":
-          duplicateRow(ports, id).then(
-            () => send({ type: "done" }),
-            fails("Could not duplicate the page"),
-          );
+        case "duplicate": {
+          duplicateRow(ports, id).then(() => {
+            send({ type: "done" });
+            send(toastOf("success", "Duplicated", { key: `duplicated ${id}` }));
+          }, fails("Could not duplicate the page"));
           return;
+        }
         case "favorite":
           setFavorite(ports, id, !favorite).catch(fails("Could not change your favorites"));
           return;
@@ -188,7 +189,7 @@ export function pageMenuScreen(
           case "undo":
             if (!trashed) return;
             trashed = false;
-            restorePage(ports, id).catch(fails("Could not restore the page"));
+            restorePage(ports, id).catch(notBack(send, "Could not restore the page"));
             return;
           case "goUp":
             if (above().some((crumb) => crumb.id === action.page))

@@ -8,6 +8,7 @@ import { failed } from "../pages/questions.ts";
 import type { PageReads } from "../pages/reads.ts";
 import { createScreen } from "../screen.ts";
 import type { Screen } from "../screen.ts";
+import { createUndo } from "../toast.ts";
 import type { MoveCardAction, MoveCardEffect, MoveCardState } from "./contract.ts";
 import { isOpenSheet, sheetSource } from "./open.ts";
 import type { SheetPorts } from "./open.ts";
@@ -26,6 +27,7 @@ export function moveCardScreen(
   return createScreen<MoveCardState, MoveCardAction, MoveCardEffect>(({ send, changed }) => {
     const source = sheetSource(ports, collection, viewId);
     const reader = createViewReader(ports.views);
+    const undo = createUndo(ports.writer, send);
     let moving = false;
     const ask = () => {
       const open = source.now();
@@ -47,11 +49,19 @@ export function moveCardScreen(
       const move = async () => {
         const [page] = await ports.reads.once("page", { id: card });
         if (!page || page.document.deletedAt) throw new Error("It is no longer here.");
-        await moveRow(ports.writer, open.definition, open, {
-          row: page.document,
-          group: JSON.parse(group) as GroupKey,
-          from: JSON.parse(from) as GroupKey,
-        });
+        const to = JSON.parse(group) as GroupKey;
+        const { definition, view } = open;
+        const by = definition.properties.find((p) => p.id === view.config.groupBy?.propertyId);
+        const step = undo.step();
+        await moveRow(
+          ports.writer,
+          definition,
+          open,
+          { row: page.document, group: to, from: JSON.parse(from) as GroupKey },
+          { step },
+        );
+        // Another column is seldom on the same screen.
+        undo.offer(`Moved to ${groupLabel(to, by)}`, step, `moved ${card}`);
       };
       move()
         .then(() => send({ type: "close" }), failed(send, "Could not move the page"))
@@ -78,7 +88,10 @@ export function moveCardScreen(
           })),
         };
       },
-      dispatch: ({ group }) => pick(group),
+      dispatch(action) {
+        if (action.type === "undoStep") undo.take(action.step);
+        else pick(action.group);
+      },
       connect() {
         const offs = [
           source.follow(() => {

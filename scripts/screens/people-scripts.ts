@@ -11,6 +11,7 @@ import type {
 
 import {
   asChange,
+  change,
   lives,
   made,
   page,
@@ -383,6 +384,36 @@ export const commentsScripts: WrittenScript[] = [
         comments({ type: "deleteComment", comment: S.first }),
         [FIELD, "(No open comments)"],
         ["deleted first Comment deleted Undo"],
+      ],
+    ],
+  }),
+  writtenScript("comments", "undo-refused", "a reply that went with its page is not brought back", {
+    context: hosted,
+    names,
+    open: of(S.first),
+    seed: [...own("full"), ...said],
+    start: [
+      FIELD,
+      "Ben (2 h): Which day?",
+      "  You (1 h): Friday [delete]",
+      "  [Reply]",
+      "  Resolve, Delete",
+    ],
+    steps: [
+      [
+        comments({ type: "deleteComment", comment: S.answer }),
+        [FIELD, "Ben (2 h): Which day?", "  [Reply]", "  Resolve, Delete"],
+        ["deleted answer Reply deleted Undo"],
+      ],
+      // The toast goes and nothing happens. A screen reader's stays longer.
+      [{ do: "wait", ms: 6000 }],
+      // Nobody comments on a page in the trash.
+      [change("doc.delete", { id: P.Plan }), ["Ben (2 h): Which day?"]],
+      [change("doc.purge", { id: P.Plan }), ["(No open comments)"]],
+      [
+        comments({ type: "undoDelete", comment: S.answer }),
+        undefined,
+        ["toast error The comment could not be brought back: It is no longer here."],
       ],
     ],
   }),

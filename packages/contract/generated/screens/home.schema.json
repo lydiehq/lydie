@@ -467,6 +467,24 @@
           "properties": {
             "type": {
               "type": "string",
+              "const": "undoStep"
+            },
+            "step": {
+              "type": "string",
+              "description": "Of the toast's `undo`."
+            }
+          },
+          "required": [
+            "type",
+            "step"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
               "const": "answer"
             },
             "ask": {
@@ -681,13 +699,50 @@
                 "string",
                 "null"
               ]
+            },
+            "undo": {
+              "default": null,
+              "description": "A button that takes it back: the action `undoStep`, also once the screen has closed.",
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ToastUndo"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "durationMs": {
+              "default": null,
+              "description": "How long it shows; a screen reader's shows longer.",
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "key": {
+              "default": null,
+              "description": "One that shows and has the same key is replaced in its place.",
+              "type": [
+                "string",
+                "null"
+              ]
             }
           },
           "required": [
             "type",
             "style",
             "message",
-            "detail"
+            "detail",
+            "undo",
+            "durationMs",
+            "key"
           ],
           "additionalProperties": false
         },
@@ -717,6 +772,22 @@
         "success",
         "error"
       ]
+    },
+    "ToastUndo": {
+      "type": "object",
+      "properties": {
+        "step": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "step",
+        "label"
+      ],
+      "additionalProperties": false
     },
     "HapticStyle": {
       "type": "string",

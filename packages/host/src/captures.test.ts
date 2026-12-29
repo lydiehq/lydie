@@ -170,7 +170,7 @@ test("an item for this phone is saved here while a hosted workspace is open", as
   expect((await store.getDoc(item.id))?.document.title).toBe("For this phone");
 });
 
-test("the widgets follow the pages opened, and name none once the person turned that off", async () => {
+test("the widgets follow the pages opened", async () => {
   const it = await app();
   const core = await localCore(it);
   it.show(core);
@@ -182,8 +182,4 @@ test("the widgets follow the pages opened, and name none once the person turned 
   const first = async () => (await it.json("widget.json"))?.pages[0]?.title;
   await until(async () => (await first()) === "Soup", "the page on the widget");
   expect(it.reloads()).toBeGreaterThan(0);
-  const { widgetTitles } = it.captures.ports(core);
-  await widgetTitles!.write(false);
-  expect(await it.json("widget.json")).toEqual({ hosted: false, pages: [], titles: false });
-  expect(await widgetTitles!.read()).toBe(false);
 });

@@ -87,6 +87,15 @@
     "effects": [
      {
       "type": "done"
+     },
+     {
+      "type": "toast",
+      "style": "success",
+      "message": "Duplicated",
+      "detail": null,
+      "undo": null,
+      "durationMs": 4000,
+      "key": "duplicated 00000000-0000-7000-8000-000000000102"
      }
     ]
    }

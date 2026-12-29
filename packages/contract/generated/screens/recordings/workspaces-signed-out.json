@@ -9,7 +9,9 @@
   "sync": null,
   "outdated": false,
   "refused": [],
-  "kept": []
+  "kept": [],
+  "waiting": 0,
+  "diagnostics": []
  },
  "server": {
   "workspaces": [
@@ -47,7 +49,10 @@
    "signIn": "Sign in to Lydie Cloud",
    "canSignOut": false,
    "signingOut": false,
-   "canDelete": false
+   "canDelete": false,
+   "diagnostics": [],
+   "sharing": "Share a link, text, a photo or a file from another app and choose Lydie. It becomes a page.",
+   "waiting": null
   },
   "effects": []
  },

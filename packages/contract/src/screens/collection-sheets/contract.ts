@@ -3,7 +3,7 @@
 import { z } from "zod";
 
 import { Color, PropertyType, ViewType } from "../../database/index.ts";
-import { act, maybe, named, SheetPhase, StepBy, toast } from "../schema.ts";
+import { act, maybe, named, SheetPhase, StepBy, toast, undoStep } from "../schema.ts";
 import type { ScreenContract } from "../screen.ts";
 
 export const CollectionViewsState = named(
@@ -63,7 +63,7 @@ export type MoveCardState = z.output<typeof MoveCardState>;
 
 export const MoveCardAction = named(
   "MoveCardAction",
-  z.discriminatedUnion("type", [act("pickGroup", { group: z.string() })]),
+  z.discriminatedUnion("type", [act("pickGroup", { group: z.string() }), undoStep]),
 );
 export type MoveCardAction = z.input<typeof MoveCardAction>;
 

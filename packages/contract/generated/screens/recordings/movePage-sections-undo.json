@@ -1,0 +1,462 @@
+{
+ "name": "sections-undo",
+ "about": "back from another section, by the server",
+ "screen": "movePage",
+ "open": "00000000-0000-7000-8000-000000000104",
+ "context": {
+  "me": "u1",
+  "hosted": true,
+  "webUrl": "https://notes.example"
+ },
+ "seed": [
+  {
+   "operation": "sync",
+   "input": {
+    "table": "workspaces",
+    "id": "00000000-0000-7000-8000-000000000001",
+    "set": {
+     "name": "Acme",
+     "slug": "acme"
+    }
+   }
+  },
+  {
+   "operation": "sync",
+   "input": {
+    "table": "teamspaces",
+    "id": "t-general",
+    "set": {
+     "workspace_id": "00000000-0000-7000-8000-000000000001",
+     "name": "General",
+     "visibility": "open",
+     "is_default": 1,
+     "created_at": "2027-01-01",
+     "updated_at": "2027-01-01"
+    }
+   }
+  },
+  {
+   "operation": "sync",
+   "input": {
+    "table": "teamspaces",
+    "id": "t-design",
+    "set": {
+     "workspace_id": "00000000-0000-7000-8000-000000000001",
+     "name": "Design",
+     "visibility": "open",
+     "is_default": 0,
+     "created_at": "2027-01-01",
+     "updated_at": "2027-01-01"
+    }
+   }
+  },
+  {
+   "operation": "sync",
+   "input": {
+    "table": "teamspace_members",
+    "id": "t-general-u1",
+    "set": {
+     "workspace_id": "00000000-0000-7000-8000-000000000001",
+     "teamspace_id": "t-general",
+     "user_id": "u1",
+     "role": "member",
+     "created_at": "2027-01-01"
+    }
+   }
+  },
+  {
+   "operation": "sync",
+   "input": {
+    "table": "teamspace_members",
+    "id": "t-design-u1",
+    "set": {
+     "workspace_id": "00000000-0000-7000-8000-000000000001",
+     "teamspace_id": "t-design",
+     "user_id": "u1",
+     "role": "member",
+     "created_at": "2027-01-01"
+    }
+   }
+  },
+  {
+   "operation": "doc.create",
+   "input": {
+    "workspaceId": "00000000-0000-7000-8000-000000000001",
+    "id": "00000000-0000-7000-8000-000000000104",
+    "title": "Diary",
+    "parentId": null
+   }
+  },
+  {
+   "operation": "sync",
+   "input": {
+    "table": "documents",
+    "id": "00000000-0000-7000-8000-000000000104",
+    "set": {
+     "teamspace_id": null,
+     "private_owner_id": "u1",
+     "scope_id": "scope-00000000-0000-7000-8000-000000000104"
+    }
+   }
+  },
+  {
+   "operation": "sync",
+   "input": {
+    "table": "access_scope_members",
+    "id": "scope-00000000-0000-7000-8000-000000000104",
+    "set": {
+     "workspace_id": "00000000-0000-7000-8000-000000000001",
+     "scope_id": "scope-00000000-0000-7000-8000-000000000104",
+     "level": "full"
+    }
+   }
+  }
+ ],
+ "version": 1,
+ "start": {
+  "state": {
+   "phase": "ready",
+   "moving": false,
+   "search": "",
+   "sections": [
+    {
+     "id": "t-design",
+     "title": "Design",
+     "collapsed": false,
+     "top": {
+      "label": "Top level",
+      "selected": false
+     },
+     "entries": []
+    },
+    {
+     "id": "t-general",
+     "title": "General",
+     "collapsed": false,
+     "top": {
+      "label": "Top level",
+      "selected": false
+     },
+     "entries": []
+    },
+    {
+     "id": "private",
+     "title": "Private",
+     "collapsed": false,
+     "top": {
+      "label": "Top level",
+      "selected": true
+     },
+     "entries": [
+      {
+       "kind": "page",
+       "id": "00000000-0000-7000-8000-000000000104",
+       "title": "Diary",
+       "icon": null,
+       "collection": false,
+       "depth": 0,
+       "expanded": null,
+       "disabled": true
+      }
+     ]
+    }
+   ],
+   "found": [],
+   "message": null,
+   "retry": null
+  },
+  "effects": []
+ },
+ "steps": [
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "pickTop",
+    "section": "t-design"
+   },
+   "expect": {
+    "patches": [],
+    "effects": [
+     {
+      "type": "confirm",
+      "ask": "1",
+      "message": "Everyone in Design will see this page",
+      "detail": "The pages inside it move with it.",
+      "confirm": "Move",
+      "destructive": false
+     }
+    ]
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "answer",
+    "ask": "1",
+    "yes": true
+   },
+   "expect": {
+    "patches": [],
+    "effects": [
+     {
+      "type": "toast",
+      "style": "success",
+      "message": "Moved to Design",
+      "detail": null,
+      "undo": {
+       "step": "1",
+       "label": "Undo"
+      },
+      "durationMs": 6000,
+      "key": "moved 00000000-0000-7000-8000-000000000104"
+     },
+     {
+      "type": "close"
+     }
+    ]
+   }
+  },
+  {
+   "do": "change",
+   "operation": "sync",
+   "input": {
+    "table": "documents",
+    "id": "00000000-0000-7000-8000-000000000104",
+    "set": {
+     "teamspace_id": "t-design",
+     "private_owner_id": null,
+     "scope_id": "scope-00000000-0000-7000-8000-000000000104"
+    }
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "sections",
+       "t-design",
+       "top",
+       "selected"
+      ],
+      "value": true
+     },
+     {
+      "op": "set",
+      "path": [
+       "sections",
+       "t-design",
+       "entries"
+      ],
+      "value": [
+       {
+        "kind": "page",
+        "id": "00000000-0000-7000-8000-000000000104",
+        "title": "Diary",
+        "icon": null,
+        "collection": false,
+        "depth": 0,
+        "expanded": null,
+        "disabled": true
+       }
+      ]
+     },
+     {
+      "op": "set",
+      "path": [
+       "sections",
+       "private",
+       "top",
+       "selected"
+      ],
+      "value": false
+     },
+     {
+      "op": "set",
+      "path": [
+       "sections",
+       "private",
+       "entries"
+      ],
+      "value": []
+     }
+    ],
+    "effects": []
+   }
+  },
+  {
+   "do": "wait",
+   "ms": 6000,
+   "expect": {
+    "patches": [],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "undoStep",
+    "step": "1"
+   },
+   "expect": {
+    "patches": [],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "undoStep",
+    "step": "1"
+   },
+   "expect": {
+    "patches": [],
+    "effects": []
+   }
+  },
+  {
+   "do": "change",
+   "operation": "sync",
+   "input": {
+    "table": "documents",
+    "id": "00000000-0000-7000-8000-000000000104",
+    "set": {
+     "teamspace_id": null,
+     "private_owner_id": "u1",
+     "scope_id": "scope-00000000-0000-7000-8000-000000000104"
+    }
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "sections",
+       "t-design",
+       "top",
+       "selected"
+      ],
+      "value": false
+     },
+     {
+      "op": "set",
+      "path": [
+       "sections",
+       "t-design",
+       "entries"
+      ],
+      "value": []
+     },
+     {
+      "op": "set",
+      "path": [
+       "sections",
+       "private",
+       "top",
+       "selected"
+      ],
+      "value": true
+     },
+     {
+      "op": "set",
+      "path": [
+       "sections",
+       "private",
+       "entries"
+      ],
+      "value": [
+       {
+        "kind": "page",
+        "id": "00000000-0000-7000-8000-000000000104",
+        "title": "Diary",
+        "icon": null,
+        "collection": false,
+        "depth": 0,
+        "expanded": null,
+        "disabled": true
+       }
+      ]
+     }
+    ],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "pickTop",
+    "section": "t-general"
+   },
+   "expect": {
+    "patches": [],
+    "effects": [
+     {
+      "type": "confirm",
+      "ask": "2",
+      "message": "Everyone in General will see this page",
+      "detail": "The pages inside it move with it.",
+      "confirm": "Move",
+      "destructive": false
+     }
+    ]
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "answer",
+    "ask": "2",
+    "yes": true
+   },
+   "expect": {
+    "patches": [],
+    "effects": [
+     {
+      "type": "toast",
+      "style": "success",
+      "message": "Moved to General",
+      "detail": null,
+      "undo": {
+       "step": "2",
+       "label": "Undo"
+      },
+      "durationMs": 6000,
+      "key": "moved 00000000-0000-7000-8000-000000000104"
+     },
+     {
+      "type": "close"
+     }
+    ]
+   }
+  },
+  {
+   "do": "fail",
+   "what": "server",
+   "message": "Offline",
+   "expect": {
+    "patches": [],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "undoStep",
+    "step": "2"
+   },
+   "expect": {
+    "patches": [],
+    "effects": [
+     {
+      "type": "toast",
+      "style": "error",
+      "message": "Could not undo",
+      "detail": "Offline.",
+      "undo": null,
+      "durationMs": 6000,
+      "key": "error Could not undo"
+     }
+    ]
+   }
+  }
+ ]
+}

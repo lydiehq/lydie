@@ -34,7 +34,7 @@ const UPDATE = "! Update Lydie";
 
 export function readWorkspaces(state: WorkspacesState): string[] {
   const { workspaces, heading, loading, message, retry, update, sync, refused, kept } = state;
-  const { account, signIn, canSignOut, signingOut, canDelete } = state;
+  const { account, signIn, canSignOut, signingOut, canDelete, waiting, diagnostics } = state;
   const line = ({ name, selected }: WorkspacesState["workspaces"][number]) =>
     `${name}${selected ? " ✓" : ""}`;
   return [
@@ -54,12 +54,23 @@ export function readWorkspaces(state: WorkspacesState): string[] {
       ...(canSignOut ? [`Sign out${signingOut ? " …" : ""}`] : []),
       ...(canDelete ? ["Delete account"] : []),
     ].join(", "),
+    ...(waiting ? [`<${waiting}>`] : []),
+    ...diagnostics.map((line) => `| ${line}`),
   ];
 }
 
 const workspaces = (action: WorkspacesAction): Step => ({ do: "dispatch", action });
 const ada = { status: "signed-in", id: "u1", email: "ada@example.com" };
-const phone = { account: ada, open: null, sync: null, outdated: false, refused: [], kept: [] };
+const phone = {
+  account: ada,
+  open: null,
+  sync: null,
+  outdated: false,
+  refused: [],
+  kept: [],
+  waiting: 0,
+  diagnostics: [],
+};
 const hosted = { ...phone, open: "w1", sync: synced };
 const both = {
   workspaces: [
@@ -101,7 +112,23 @@ export const workspacesScripts: WrittenScript[] = [
         undefined,
         ["goHome", "toast error Could not switch: Offline"],
       ],
+      // Nothing to see there.
+      [workspaces({ type: "openCaptures" })],
+      [set({ waiting: 2 }), [...inAcme("Synced"), "<2 shared items are not saved>"]],
       [workspaces({ type: "openCaptures" }), undefined, ["openCaptures"]],
+      [
+        set({
+          waiting: 0,
+          sync: { ...synced, state: "error", reason: "download", pendingOperations: 2 },
+          diagnostics: ["2026-12-28 21:58:03  download  401 PSYNC_S2103  2 waiting"],
+        }),
+        [
+          ...inAcme(
+            "Could not sync. Lydie tries again by itself. 2 changes are kept on this phone until then.",
+          ),
+          "| 2026-12-28 21:58:03  download  401 PSYNC_S2103  2 waiting",
+        ],
+      ],
       [workspaces({ type: "deleteAccount" }), undefined, ["deleteAccount"]],
     ],
   }),
@@ -425,7 +452,7 @@ export const deleteAccountScripts: WrittenScript[] = [
 
 // ---
 
-export function readCaptures({ message, items, retry, busy, widgets }: CapturesState): string[] {
+export function readCaptures({ message, items, retry, busy }: CapturesState): string[] {
   return [
     ...items.flatMap(({ title, reason, redirect }) => [
       `${title}: ${reason}`,
@@ -433,21 +460,17 @@ export function readCaptures({ message, items, retry, busy, widgets }: CapturesS
     ]),
     ...(message ? [`(${message.split(". ").at(-1)})`] : []),
     ...(retry ? [`<${retry}>${busy ? " …" : ""}`] : []),
-    ...(widgets
-      ? [`${widgets.label} ${widgets.on ? "✓" : "☐"}${widgets.enabled ? "" : " (off)"}`]
-      : []),
   ];
 }
 
 const captures = (action: CapturesAction): Step => ({ do: "dispatch", action });
 const recipe = { id: "i1", title: "Recipe", place: "Acme", reason: "Sign in to save it." };
 const broken = { id: "i2", title: null, place: null, reason: "What was shared could not be read." };
-const TITLES = "Page titles in widgets ✓";
 const BROKEN = "Shared item: What was shared could not be read.";
 
 export const capturesScripts: WrittenScript[] = [
   writtenScript("captures", "held", "tried again, saved here instead, and deleted", {
-    context: { held: [recipe, broken], titles: true },
+    context: { held: [recipe, broken] },
     names,
     seed: [],
     start: [
@@ -455,7 +478,6 @@ export const capturesScripts: WrittenScript[] = [
       "  <Save on this phone instead>",
       BROKEN,
       "<Try again>",
-      TITLES,
     ],
     steps: [
       [hold],
@@ -466,7 +488,6 @@ export const capturesScripts: WrittenScript[] = [
           "  <Save on this phone instead>",
           BROKEN,
           "<Try again> …",
-          TITLES,
         ],
       ],
       [
@@ -476,12 +497,11 @@ export const capturesScripts: WrittenScript[] = [
           "  <Save on this phone instead>",
           BROKEN,
           "<Try again>",
-          TITLES,
         ],
       ],
       // It was to go nowhere else.
       [captures({ type: "redirectItem", item: "i2" })],
-      [captures({ type: "redirectItem", item: "i1" }), [BROKEN, "<Try again>", TITLES]],
+      [captures({ type: "redirectItem", item: "i1" }), [BROKEN, "<Try again>"]],
       [
         captures({ type: "deleteItem", item: "i2" }),
         undefined,
@@ -503,26 +523,11 @@ export const capturesScripts: WrittenScript[] = [
           "confirm Delete “Shared item”? Delete destructive: It was not saved anywhere else in Lydie.",
         ],
       ],
-      [captures({ type: "answer", ask: "2", yes: true }), ["(Nothing is waiting now.)", TITLES]],
+      [captures({ type: "answer", ask: "2", yes: true }), ["(Nothing is waiting now.)"]],
     ],
   }),
-  writtenScript("captures", "widgets", "whether widgets say what pages are called", {
-    context: { held: [], titles: false },
-    names,
-    seed: [],
-    start: ["(Nothing is waiting now.)", "Page titles in widgets ☐"],
-    steps: [
-      [captures({ type: "setWidgetTitles", on: true }), ["(Nothing is waiting now.)", TITLES]],
-      [offline],
-      [
-        captures({ type: "setWidgetTitles", on: false }),
-        undefined,
-        ["toast error That did not work: Offline"],
-      ],
-    ],
-  }),
-  writtenScript("captures", "none", "a phone without widgets", {
-    context: { held: [], titles: null },
+  writtenScript("captures", "none", "nothing was shared", {
+    context: { held: [] },
     names,
     seed: [],
     start: ["(Nothing is waiting now.)"],

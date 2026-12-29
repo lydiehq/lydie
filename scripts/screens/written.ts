@@ -132,13 +132,25 @@ export function unlike(
   });
 }
 
-// "toast error Could not move the page: The disk is full"
+// "toast error Could not move the page: The disk is full", "toast success Moved to Trip [Undo 1]"
 function readEffect(effect: unknown, names: Record<string, string>): string {
-  const { type, detail, ...rest } = effect as { type: string; detail?: string | null };
-  const words = Object.entries(rest).flatMap(([key, value]) => {
-    if (value === null || value === false || key === "ask") return [];
-    if (value === true) return [key];
+  const { type, detail, durationMs, key, undo, ...rest } = effect as {
+    type: string;
+    detail?: string | null;
+    durationMs?: number;
+    key?: string;
+    undo?: string | { step: string; label: string } | null;
+    style?: string;
+  };
+  const isTimed = type === "toast" || typeof undo === "string";
+  if (isTimed && durationMs !== (undo || rest.style === "error" ? 6000 : 4000))
+    return `${type} for ${durationMs} ms`;
+  if (isTimed && !key) return `${type} without a key`;
+  const back = typeof undo === "string" ? ` ${undo}` : undo ? ` [${undo.label} ${undo.step}]` : "";
+  const words = Object.entries(rest as Record<string, unknown>).flatMap(([name, value]) => {
+    if (value === null || value === false || name === "ask") return [];
+    if (value === true) return [name];
     return [names[String(value)] ?? String(value)];
   });
-  return `${[type, ...words].join(" ")}${detail ? `: ${detail}` : ""}`;
+  return `${[type, ...words].join(" ")}${back}${detail ? `: ${detail}` : ""}`;
 }

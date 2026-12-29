@@ -236,11 +236,17 @@ public enum CommentsEffect: Codable, Equatable, Sendable {
         public var comment: String
         public var message: String
         public var undo: String
+        /// How long it shows; a screen reader's shows longer.
+        public var durationMs: Int?
+        /// One that shows and has the same key is replaced in its place.
+        public var key: String?
 
-        public init(comment: String, message: String, undo: String) {
+        public init(comment: String, message: String, undo: String, durationMs: Int? = nil, key: String? = nil) {
             self.comment = comment
             self.message = message
             self.undo = undo
+            self.durationMs = durationMs
+            self.key = key
         }
     }
 
@@ -248,11 +254,20 @@ public enum CommentsEffect: Codable, Equatable, Sendable {
         public var style: LydieToastStyle
         public var message: String
         public var detail: String?
+        /// A button that takes it back: the action `undoStep`, also once the screen has closed.
+        public var undo: LydieToastUndo?
+        /// How long it shows; a screen reader's shows longer.
+        public var durationMs: Int?
+        /// One that shows and has the same key is replaced in its place.
+        public var key: String?
 
-        public init(style: LydieToastStyle, message: String, detail: String? = nil) {
+        public init(style: LydieToastStyle, message: String, detail: String? = nil, undo: LydieToastUndo? = nil, durationMs: Int? = nil, key: String? = nil) {
             self.style = style
             self.message = message
             self.detail = detail
+            self.undo = undo
+            self.durationMs = durationMs
+            self.key = key
         }
     }
 

@@ -78,7 +78,10 @@
       "type": "toast",
       "style": "error",
       "message": "Could not change your favorites",
-      "detail": "The disk is full"
+      "detail": "The disk is full",
+      "undo": null,
+      "durationMs": 6000,
+      "key": "error Could not change your favorites"
      }
     ]
    }
@@ -96,7 +99,10 @@
       "type": "toast",
       "style": "error",
       "message": "Could not rename the page",
-      "detail": "The disk is full"
+      "detail": "The disk is full",
+      "undo": null,
+      "durationMs": 6000,
+      "key": "error Could not rename the page"
      }
     ]
    }
@@ -114,7 +120,10 @@
       "type": "toast",
       "style": "error",
       "message": "Could not make a page",
-      "detail": "The disk is full"
+      "detail": "The disk is full",
+      "undo": null,
+      "durationMs": 6000,
+      "key": "error Could not make a page"
      }
     ]
    }
@@ -132,7 +141,10 @@
       "type": "toast",
       "style": "error",
       "message": "Could not move the page to the trash",
-      "detail": "The disk is full"
+      "detail": "The disk is full",
+      "undo": null,
+      "durationMs": 6000,
+      "key": "error Could not move the page to the trash"
      }
     ]
    }

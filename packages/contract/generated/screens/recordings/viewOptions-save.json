@@ -310,7 +310,10 @@
       "type": "toast",
       "style": "error",
       "message": "Could not save the view",
-      "detail": "The disk is full"
+      "detail": "The disk is full",
+      "undo": null,
+      "durationMs": 6000,
+      "key": "error Could not save the view"
      }
     ]
    }

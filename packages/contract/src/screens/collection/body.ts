@@ -8,6 +8,7 @@ import type {
 } from "../../database/index.ts";
 import type { Keys } from "../keys.ts";
 import type { Wait, Writer } from "../screen.ts";
+import { saidWrong } from "../toast.ts";
 import type {
   CollectionAction,
   CollectionBody,
@@ -60,10 +61,7 @@ export const sectionId = (key: string | null) => JSON.stringify(key);
 
 export const failure = (error: Error) => `This view could not be read. ${error.message}`;
 
-export function toast(message: string, error: unknown): CollectionEffect {
-  const detail = error instanceof Error ? error.message : String(error);
-  return { type: "toast", style: "error", message, detail };
-}
+export const toast: (message: string, error: unknown) => CollectionEffect = saidWrong;
 
 type Status = Pick<Extract<CollectionBody, { kind: "list" }>, "phase" | "message">;
 

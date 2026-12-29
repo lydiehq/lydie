@@ -11,8 +11,8 @@ done. –: the app does not use the screen's driver.
 | collectionViews | all | – |
 | viewOptions | all | – |
 | moveCard | all | – |
-| home | 20 of 21 | – |
-| pageMenu | 14 of 15 | – |
+| home | 21 of 22 | – |
+| pageMenu | 15 of 16 | – |
 | pageHead | 13 of 15 | – |
 | pageProperties | all | – |
 | editProperty | all | – |
@@ -107,6 +107,7 @@ done. –: the app does not use the screen's driver.
 |  |  | iOS (SwiftUI) | Web |
 | --- | --- | --- | --- |
 | Action | `pickGroup` | ✓ |  |
+| Action | `undoStep` | ✓ |  |
 | Effect | `close` | ✓ |  |
 | Effect | `toast` | ✓ |  |
 
@@ -122,6 +123,7 @@ done. –: the app does not use the screen's driver.
 | Action | `newPage` | ✓ |  |
 | Action | `dropPage` | ✓ |  |
 | Action | `stepPage` | ✓ |  |
+| Action | `undoStep` | ✓ |  |
 | Action | `answer` | ✓ |  |
 | Action | `openNotice` | ✓ |  |
 | Action | `openInbox` | ✓ |  |
@@ -144,6 +146,7 @@ done. –: the app does not use the screen's driver.
 | Action | `rename` | ✓ |  |
 | Action | `answer` | ✓ |  |
 | Action | `undo` | ✓ |  |
+| Action | `undoStep` | ✓ |  |
 | Action | `goUp` | ✓ |  |
 | Effect | `openPage` | ✓ |  |
 | Effect | `goUp` | ✓ |  |
@@ -216,6 +219,7 @@ done. –: the app does not use the screen's driver.
 | Action | `showMore` | ✓ |  |
 | Action | `pickPage` | ✓ |  |
 | Action | `pickTop` | ✓ |  |
+| Action | `undoStep` | ✓ |  |
 | Action | `answer` | ✓ |  |
 | Effect | `close` | ✓ |  |
 | Effect | `confirm` | ✓ |  |
@@ -332,7 +336,6 @@ done. –: the app does not use the screen's driver.
 | Action | `retry` | ✓ |  |
 | Action | `redirectItem` | ✓ |  |
 | Action | `deleteItem` | ✓ |  |
-| Action | `setWidgetTitles` | ✓ |  |
 | Action | `answer` | ✓ |  |
 | Effect | `confirm` | ✓ |  |
 | Effect | `toast` | ✓ |  |

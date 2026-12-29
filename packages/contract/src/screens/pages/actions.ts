@@ -25,7 +25,7 @@ export type PagePorts = {
   // Who is signed in; null on the notes on this device.
   me(): string | null;
   reads: PageReads;
-  writer: Pick<Writer, "execute">;
+  writer: Pick<Writer, "execute" | "history">;
   // One for the workspace: Home shows it, and every screen says to it what it moves and makes.
   tree: PageTree;
   // The view a collection was last open in here.
@@ -206,6 +206,7 @@ export const moveReads = (reads: PageReads): MoveReads => ({
   teamspaces: () => reads.once("teamspaces", {}),
 });
 
+const named = (step?: string) => (step === undefined ? undefined : { step });
 const only = ({ beforeId, afterId }: Beside) => ({
   ...(beforeId ? { beforeId } : {}),
   ...(afterId ? { afterId } : {}),
@@ -217,13 +218,14 @@ export async function movePage(
   id: string,
   parentId: string | null,
   beside: Beside = {},
+  step?: string,
 ): Promise<void> {
   const refusal =
     ports.hosted && parentId !== null
       ? await moveRefusal(moveReads(ports.reads), id, { parentId })
       : null;
   if (refusal) throw new Error(refusal);
-  await ports.writer.execute("doc.move", { id, parentId, ...only(beside) });
+  await ports.writer.execute("doc.move", { id, parentId, ...only(beside) }, named(step));
 }
 
 // To the top level of another section: a teamspace, or null for the private one. Only the server can, so

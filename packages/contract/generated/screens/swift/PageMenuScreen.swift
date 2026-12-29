@@ -72,6 +72,7 @@ public enum PageMenuAction: Codable, Equatable, Sendable {
     case rename(Rename)
     case answer(Answer)
     case undo
+    case undoStep(UndoStep)
     case goUp(GoUp)
     /// One this build does not know.
     case unknown(String)
@@ -103,6 +104,15 @@ public enum PageMenuAction: Codable, Equatable, Sendable {
         }
     }
 
+    public struct UndoStep: Codable, Equatable, Sendable {
+        /// Of the toast's `undo`.
+        public var step: String
+
+        public init(step: String) {
+            self.step = step
+        }
+    }
+
     public struct GoUp: Codable, Equatable, Sendable {
         /// One of `above`.
         public var page: String
@@ -121,6 +131,7 @@ public enum PageMenuAction: Codable, Equatable, Sendable {
         case "rename": self = .rename(try Rename(from: decoder))
         case "answer": self = .answer(try Answer(from: decoder))
         case "undo": self = .undo
+        case "undoStep": self = .undoStep(try UndoStep(from: decoder))
         case "goUp": self = .goUp(try GoUp(from: decoder))
         default: self = .unknown(value)
         }
@@ -140,6 +151,9 @@ public enum PageMenuAction: Codable, Equatable, Sendable {
             try held.encode(to: encoder)
         case .undo:
             try container.encode("undo", forKey: .type)
+        case .undoStep(let held):
+            try container.encode("undoStep", forKey: .type)
+            try held.encode(to: encoder)
         case .goUp(let held):
             try container.encode("goUp", forKey: .type)
             try held.encode(to: encoder)
@@ -213,10 +227,16 @@ public enum PageMenuEffect: Codable, Equatable, Sendable {
     public struct Trashed: Codable, Equatable, Sendable {
         public var message: String
         public var undo: String
+        /// How long it shows; a screen reader's shows longer.
+        public var durationMs: Int?
+        /// One that shows and has the same key is replaced in its place.
+        public var key: String?
 
-        public init(message: String, undo: String) {
+        public init(message: String, undo: String, durationMs: Int? = nil, key: String? = nil) {
             self.message = message
             self.undo = undo
+            self.durationMs = durationMs
+            self.key = key
         }
     }
 
@@ -241,11 +261,20 @@ public enum PageMenuEffect: Codable, Equatable, Sendable {
         public var style: LydieToastStyle
         public var message: String
         public var detail: String?
+        /// A button that takes it back: the action `undoStep`, also once the screen has closed.
+        public var undo: LydieToastUndo?
+        /// How long it shows; a screen reader's shows longer.
+        public var durationMs: Int?
+        /// One that shows and has the same key is replaced in its place.
+        public var key: String?
 
-        public init(style: LydieToastStyle, message: String, detail: String? = nil) {
+        public init(style: LydieToastStyle, message: String, detail: String? = nil, undo: LydieToastUndo? = nil, durationMs: Int? = nil, key: String? = nil) {
             self.style = style
             self.message = message
             self.detail = detail
+            self.undo = undo
+            self.durationMs = durationMs
+            self.key = key
         }
     }
 

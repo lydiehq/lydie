@@ -4,6 +4,7 @@ import type { DatabaseProperty } from "../../database/index.ts";
 import { lineOfOne } from "../collection/body.ts";
 import { pressButton } from "../collection/writes.ts";
 import type { Writer } from "../screen.ts";
+import { saidWrong, toastOf } from "../toast.ts";
 import type { PageHeadAction, PagePropertiesEffect, PropertyLine } from "./contract.ts";
 import type { PageValues } from "./page.ts";
 import { addressOf, fieldText, typedValue } from "./values.ts";
@@ -22,12 +23,8 @@ function editOf({ type }: DatabaseProperty, canEdit: boolean): PropertyLine["edi
   return TYPED.has(type) ? "type" : "open";
 }
 
-export const notNumber = (text: string, name: string) => ({
-  type: "toast" as const,
-  style: "error" as const,
-  message: "Not a number",
-  detail: `“${text}” cannot be the ${name}.`,
-});
+export const notNumber = (text: string, name: string) =>
+  toastOf("error", "Not a number", { detail: `“${text}” cannot be the ${name}.` });
 
 export function createLines(
   id: string,
@@ -43,13 +40,7 @@ export function createLines(
   },
 ) {
   const busy = new Set<string>();
-  const fails = (message: string) => (error: unknown) =>
-    send({
-      type: "toast",
-      style: "error",
-      message,
-      detail: error instanceof Error ? error.message : String(error),
-    });
+  const fails = (message: string) => (error: unknown) => send(saidWrong(message, error));
 
   return {
     lines(properties: readonly DatabaseProperty[]): PropertyLine[] {

@@ -47,9 +47,16 @@ export type Writer = {
     id: K,
     input: InputOf<Operations[K]>,
     // Writes with the same `coalesce` one after the other are one step to undo.
-    options?: { coalesce?: string },
+    // `step`: a name to undo it by. Not for what makes or restores something: the runtime refuses that.
+    options?: { coalesce?: string; step?: string },
   ): Promise<OutputOf<Operations[K]>>;
-  transaction(label: string, run: (ops: { database: Database }) => Promise<void>): Promise<void>;
+  transaction(
+    label: string,
+    run: (ops: { database: Database }) => Promise<void>,
+    options?: { step?: string },
+  ): Promise<void>;
+  // Without it a toast says what was done and offers no way back.
+  history?: { undo(scope?: string, step?: string): Promise<boolean> };
 };
 
 // Runs `then` after so long unless it is called off.

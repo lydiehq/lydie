@@ -8,6 +8,7 @@ import { createPageTree } from "../pages/tree.ts";
 import type { TreeItem } from "../pages/tree.ts";
 import { createScreen } from "../screen.ts";
 import type { Screen } from "../screen.ts";
+import { createUndo } from "../toast.ts";
 import type { MovePageAction, MovePageEffect, MovePageSection, MovePageState } from "./contract.ts";
 
 export type MovePagePorts = PagePorts & Pick<FindPorts, "search">;
@@ -20,7 +21,8 @@ export function movePageScreen(id: string, ports: MovePagePorts): MovePageScreen
   return createScreen<MovePageState, MovePageAction, MovePageEffect>(({ send, changed }) => {
     const asker = createAsker(reads, changed);
     const questions = createQuestions(send);
-    const move = createMover(ports, send, questions);
+    const undo = createUndo(ports.writer, send);
+    const move = createMover(ports, send, questions, undo);
     // Open where Home is, but its own: what is opened to look around does not stay open there.
     const tree = createPageTree(reads, {
       favorites: false,
@@ -223,6 +225,9 @@ export function movePageScreen(id: string, ports: MovePagePorts): MovePageScreen
             else pick(null);
             return;
           }
+          case "undoStep":
+            undo.take(action.step);
+            return;
           case "answer":
             questions.answer(action.ask, action.yes);
         }

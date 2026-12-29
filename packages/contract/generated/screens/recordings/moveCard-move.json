@@ -215,7 +215,10 @@
       "type": "toast",
       "style": "error",
       "message": "Could not move the page",
-      "detail": "The disk is full"
+      "detail": "The disk is full",
+      "undo": null,
+      "durationMs": 6000,
+      "key": "error Could not move the page"
      }
     ]
    }
@@ -262,6 +265,18 @@
    "expect": {
     "patches": [],
     "effects": [
+     {
+      "type": "toast",
+      "style": "success",
+      "message": "Moved to Done",
+      "detail": null,
+      "undo": {
+       "step": "1",
+       "label": "Undo"
+      },
+      "durationMs": 6000,
+      "key": "moved 00000000-0000-7000-8000-000000000040"
+     },
      {
       "type": "close"
      }

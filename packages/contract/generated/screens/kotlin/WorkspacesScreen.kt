@@ -37,6 +37,12 @@ data class WorkspacesState(
     val signingOut: Boolean,
     /** Off while signing out. */
     val canDelete: Boolean,
+    /** What went wrong with sync lately, the newest first, to copy for someone who helps: when, what kind, the server's code. */
+    val diagnostics: kotlin.collections.List<String>,
+    /** How something comes here from another app. */
+    val sharing: String,
+    /** What the button says that shows what came and is not saved: the action `openCaptures`. */
+    val waiting: String? = null,
 )
 
 @Serializable
@@ -169,6 +175,12 @@ sealed interface WorkspacesEffect {
         val style: LydieToastStyle = LydieToastStyle.Unknown,
         val message: String,
         val detail: String? = null,
+        /** A button that takes it back: the action `undoStep`, also once the screen has closed. */
+        val undo: LydieToastUndo? = null,
+        /** How long it shows; a screen reader's shows longer. */
+        val durationMs: Int? = null,
+        /** One that shows and has the same key is replaced in its place. */
+        val key: String? = null,
     ) : WorkspacesEffect
 
     /** One this build does not know. */

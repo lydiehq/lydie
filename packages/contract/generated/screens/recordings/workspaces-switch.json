@@ -13,7 +13,9 @@
   "sync": null,
   "outdated": false,
   "refused": [],
-  "kept": []
+  "kept": [],
+  "waiting": 0,
+  "diagnostics": []
  },
  "server": {
   "workspaces": [
@@ -63,7 +65,10 @@
    "signIn": null,
    "canSignOut": true,
    "signingOut": false,
-   "canDelete": true
+   "canDelete": true,
+   "diagnostics": [],
+   "sharing": "Share a link, text, a photo or a file from another app and choose Lydie. It becomes a page.",
+   "waiting": null
   },
   "effects": []
  },
@@ -174,9 +179,40 @@
       "type": "toast",
       "style": "error",
       "message": "Could not switch",
-      "detail": "Offline"
+      "detail": "Offline",
+      "undo": null,
+      "durationMs": 6000,
+      "key": "error Could not switch"
      }
     ]
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "openCaptures"
+   },
+   "expect": {
+    "patches": [],
+    "effects": []
+   }
+  },
+  {
+   "do": "context",
+   "set": {
+    "waiting": 2
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "waiting"
+      ],
+      "value": "2 shared items are not saved"
+     }
+    ],
+    "effects": []
    }
   },
   {
@@ -191,6 +227,51 @@
       "type": "openCaptures"
      }
     ]
+   }
+  },
+  {
+   "do": "context",
+   "set": {
+    "waiting": 0,
+    "sync": {
+     "state": "error",
+     "pendingOperations": 2,
+     "rejected": 0,
+     "outdated": false,
+     "awaitingFirstSync": false,
+     "reason": "download"
+    },
+    "diagnostics": [
+     "2026-12-28 21:58:03  download  401 PSYNC_S2103  2 waiting"
+    ]
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "sync"
+      ],
+      "value": "Could not sync. Lydie tries again by itself. 2 changes are kept on this phone until then."
+     },
+     {
+      "op": "set",
+      "path": [
+       "diagnostics"
+      ],
+      "value": [
+       "2026-12-28 21:58:03  download  401 PSYNC_S2103  2 waiting"
+      ]
+     },
+     {
+      "op": "set",
+      "path": [
+       "waiting"
+      ],
+      "value": null
+     }
+    ],
+    "effects": []
    }
   },
   {

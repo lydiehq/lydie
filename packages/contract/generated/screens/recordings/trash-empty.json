@@ -91,7 +91,10 @@
       "type": "toast",
       "style": "error",
       "message": "That did not work",
-      "detail": "The disk is full"
+      "detail": "The disk is full",
+      "undo": null,
+      "durationMs": 6000,
+      "key": "error That did not work"
      }
     ]
    }

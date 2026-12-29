@@ -40,7 +40,7 @@ export type Captures = {
   // The app came to the foreground.
   foreground(): void;
   // For the screen that lists what waits.
-  ports(core: Core): CapturesPorts;
+  ports(): CapturesPorts;
   close(): void;
 };
 
@@ -97,17 +97,9 @@ export function createCaptures(options: CapturesOptions): Captures {
 
   // One write at a time: each is made from the file as the one before left it.
   let publishing: Promise<unknown> = Promise.resolve();
-  // Undefined `titles` keeps the person's choice.
-  function publishPages(shown: Omit<WidgetSnapshot, "titles">, titles?: boolean): Promise<void> {
+  function publishPages(next: WidgetSnapshot): Promise<void> {
     const done = publishing.then(async () => {
-      const before = await readShared<WidgetSnapshot>(WIDGET);
-      const isShown = titles ?? before?.titles ?? true;
-      const next: WidgetSnapshot = {
-        ...shown,
-        titles: isShown,
-        pages: isShown ? shown.pages : [],
-      };
-      if (JSON.stringify(next) === JSON.stringify(before)) return;
+      if (JSON.stringify(next) === JSON.stringify(await readShared<WidgetSnapshot>(WIDGET))) return;
       await writeShared(WIDGET, next);
       options.reloadWidgets();
     });
@@ -182,7 +174,7 @@ export function createCaptures(options: CapturesOptions): Captures {
     foreground() {
       if (core) drain();
     },
-    ports: ({ store, tree, workspaceId, hosted }) => ({
+    ports: () => ({
       queue: {
         subscribe: queue.subscribe,
         getSnapshot() {
@@ -200,19 +192,6 @@ export function createCaptures(options: CapturesOptions): Captures {
         drain: () => queue.drain(),
         redirect: (id) => queue.redirect(id, { kind: "local" }),
         discard: (id) => queue.discard(id),
-      },
-      widgetTitles: {
-        read: async () => (await readShared<WidgetSnapshot>(WIDGET))?.titles ?? true,
-        async write(titles) {
-          const opened = tree.opened();
-          const ids = opened.slice(0, 2 * WIDGET_PAGES).map(({ id }) => id);
-          const [known, changed] = await Promise.all([
-            store.query(queries.documentsById(ids)),
-            store.query(queries.recent(workspaceId, { limit: 2 * WIDGET_PAGES })),
-          ]);
-          const pages = widgetPages(opened, known, changed);
-          await publishPages({ hosted: hosted !== null, pages }, titles);
-        },
       },
     }),
     close() {

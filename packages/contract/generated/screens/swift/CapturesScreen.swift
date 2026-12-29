@@ -2,21 +2,18 @@
 import Foundation
 
 public struct CapturesState: Codable, Equatable, Sendable {
-    /// Where nothing waits: how something would come here.
+    /// Where nothing waits.
     public var message: String?
     public var items: [CapturesItem]
     /// What the button says that tries them all again.
     public var retry: String?
     public var busy: Bool
-    /// A switch: `setWidgetTitles`. Null where there are no widgets.
-    public var widgets: CapturesWidgets?
 
-    public init(message: String? = nil, items: [CapturesItem], retry: String? = nil, busy: Bool, widgets: CapturesWidgets? = nil) {
+    public init(message: String? = nil, items: [CapturesItem], retry: String? = nil, busy: Bool) {
         self.message = message
         self.items = items
         self.retry = retry
         self.busy = busy
-        self.widgets = widgets
     }
 }
 
@@ -36,26 +33,10 @@ public struct CapturesItem: Codable, Equatable, Sendable, Identifiable {
     }
 }
 
-public struct CapturesWidgets: Codable, Equatable, Sendable {
-    public var label: String
-    public var note: String
-    public var on: Bool
-    /// Off until it is read.
-    public var enabled: Bool
-
-    public init(label: String, note: String, on: Bool, enabled: Bool) {
-        self.label = label
-        self.note = note
-        self.on = on
-        self.enabled = enabled
-    }
-}
-
 public enum CapturesAction: Codable, Equatable, Sendable {
     case retry
     case redirectItem(RedirectItem)
     case deleteItem(DeleteItem)
-    case setWidgetTitles(SetWidgetTitles)
     case answer(Answer)
     /// One this build does not know.
     case unknown(String)
@@ -73,14 +54,6 @@ public enum CapturesAction: Codable, Equatable, Sendable {
 
         public init(item: String) {
             self.item = item
-        }
-    }
-
-    public struct SetWidgetTitles: Codable, Equatable, Sendable {
-        public var on: Bool
-
-        public init(on: Bool) {
-            self.on = on
         }
     }
 
@@ -102,7 +75,6 @@ public enum CapturesAction: Codable, Equatable, Sendable {
         case "retry": self = .retry
         case "redirectItem": self = .redirectItem(try RedirectItem(from: decoder))
         case "deleteItem": self = .deleteItem(try DeleteItem(from: decoder))
-        case "setWidgetTitles": self = .setWidgetTitles(try SetWidgetTitles(from: decoder))
         case "answer": self = .answer(try Answer(from: decoder))
         default: self = .unknown(value)
         }
@@ -118,9 +90,6 @@ public enum CapturesAction: Codable, Equatable, Sendable {
             try held.encode(to: encoder)
         case .deleteItem(let held):
             try container.encode("deleteItem", forKey: .type)
-            try held.encode(to: encoder)
-        case .setWidgetTitles(let held):
-            try container.encode("setWidgetTitles", forKey: .type)
             try held.encode(to: encoder)
         case .answer(let held):
             try container.encode("answer", forKey: .type)
@@ -157,11 +126,20 @@ public enum CapturesEffect: Codable, Equatable, Sendable {
         public var style: LydieToastStyle
         public var message: String
         public var detail: String?
+        /// A button that takes it back: the action `undoStep`, also once the screen has closed.
+        public var undo: LydieToastUndo?
+        /// How long it shows; a screen reader's shows longer.
+        public var durationMs: Int?
+        /// One that shows and has the same key is replaced in its place.
+        public var key: String?
 
-        public init(style: LydieToastStyle, message: String, detail: String? = nil) {
+        public init(style: LydieToastStyle, message: String, detail: String? = nil, undo: LydieToastUndo? = nil, durationMs: Int? = nil, key: String? = nil) {
             self.style = style
             self.message = message
             self.detail = detail
+            self.undo = undo
+            self.durationMs = durationMs
+            self.key = key
         }
     }
 

@@ -2,7 +2,18 @@
 // sheet over the page, which also says where the page is. Opened with the page's id.
 import { z } from "zod";
 
-import { act, answer, confirm, Crumb, haptic, maybe, named, toast } from "../schema.ts";
+import {
+  act,
+  answer,
+  confirm,
+  Crumb,
+  haptic,
+  maybe,
+  named,
+  toast,
+  toastTiming,
+  undoStep,
+} from "../schema.ts";
 import type { ScreenContract } from "../screen.ts";
 
 export const PageActionId = named(
@@ -40,6 +51,8 @@ export const PageMenuAction = named(
     answer,
     // From the toast that offered it, which can outlast what showed the menu.
     act("undo", {}),
+    // No toast of this screen has an `undo` yet: one that makes a page cannot be taken back by its step.
+    undoStep,
     act("goUp", { page: z.string().describe("One of `above`.") }),
   ]),
 );
@@ -58,7 +71,7 @@ export const PageMenuEffect = named(
       "Says one or the other as a toast.",
     ),
     act("done", {}).describe("A sheet closes; a menu has closed by itself."),
-    act("trashed", { message: z.string(), undo: z.string() }).describe(
+    act("trashed", { message: z.string(), undo: z.string(), ...toastTiming }).describe(
       "A toast with a button, which is the action `undo`.",
     ),
     confirm,

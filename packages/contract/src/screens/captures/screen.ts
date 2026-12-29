@@ -18,18 +18,15 @@ export type CapturesPorts = {
     redirect(id: string): Promise<void>;
     discard(id: string): Promise<void>;
   };
-  // Whether widgets say what pages are called; null where there are none.
-  widgetTitles: { read(): Promise<boolean>; write(on: boolean): Promise<void> } | null;
 };
 export type CapturesScreen = Screen<CapturesState, CapturesAction, CapturesEffect>;
 
 const nameOf = ({ title }: WaitingCapture) => title ?? "Shared item";
 
-export function capturesScreen({ queue, widgetTitles }: CapturesPorts): CapturesScreen {
+export function capturesScreen({ queue }: CapturesPorts): CapturesScreen {
   return createScreen<CapturesState, CapturesAction, CapturesEffect>(({ send, changed }) => {
     const questions = createQuestions(send);
     const fails = failed(send, "That did not work");
-    let titles: boolean | null = null;
     const held = () => queue.getSnapshot().held;
     const find = (id: string) => held().find((item) => item.id === id);
 
@@ -37,10 +34,7 @@ export function capturesScreen({ queue, widgetTitles }: CapturesPorts): Captures
       state() {
         const { busy, held } = queue.getSnapshot();
         return {
-          message:
-            held.length > 0
-              ? null
-              : "Share a link, text, a photo or a file from another app and choose Lydie. It becomes a page the next time you open Lydie. Nothing is waiting now.",
+          message: held.length > 0 ? null : "Nothing is waiting now.",
           items: held.map((item) => ({
             id: item.id,
             title: nameOf(item),
@@ -49,12 +43,6 @@ export function capturesScreen({ queue, widgetTitles }: CapturesPorts): Captures
           })),
           retry: held.length > 0 ? "Try again" : null,
           busy,
-          widgets: widgetTitles && {
-            label: "Page titles in widgets",
-            note: "The titles of the pages you opened last, on your Home Screen. Never their text.",
-            on: titles ?? true,
-            enabled: titles !== null,
-          },
         };
       },
       dispatch(action) {
@@ -80,29 +68,11 @@ export function capturesScreen({ queue, widgetTitles }: CapturesPorts): Captures
             );
             return;
           }
-          case "setWidgetTitles": {
-            if (!widgetTitles || titles === null || titles === action.on) return;
-            const before = titles;
-            titles = action.on;
-            changed();
-            widgetTitles.write(action.on).catch((error: unknown) => {
-              titles = before;
-              changed();
-              fails(error);
-            });
-            return;
-          }
           case "answer":
             questions.answer(action.ask, action.yes);
         }
       },
-      connect() {
-        widgetTitles?.read().then((on) => {
-          titles = on;
-          changed();
-        }, fails);
-        return queue.subscribe(changed);
-      },
+      connect: () => queue.subscribe(changed),
     };
   });
 }

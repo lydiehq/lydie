@@ -10,7 +10,7 @@ Licence: MIT.
 ## May depend on
 
 nothing internal (external: `zod`, and `yaml` for `.base` files and frontmatter, only from
-`src/files.ts`'s modules). `client/scripts/check-boundaries.ts` is
+`src/files.ts`'s modules). `scripts/check-boundaries.ts` is
 authoritative and runs in CI.
 
 ## Rules
@@ -34,8 +34,8 @@ authoritative and runs in CI.
   secret, apiKey, also as a suffix) that is neither declared nor allow-listed with a reason.
   Also exported: `inputKeys(schema)`, `undeclaredSecrets(op)`.
 - The projections (OpenAPI, MCP tools, CLI commands) are built from the registry at runtime; none
-  is committed. `generated/` holds the templates (`client/scripts/templates.ts`) and the screens'
-  types and recordings (`client/scripts/screens`); regenerate, do not hand-edit.
+  is committed. `generated/` holds the templates (`scripts/templates.ts`) and the screens'
+  types and recordings (`scripts/screens`); regenerate, do not hand-edit.
 - `src/screens/` (`@lydie/contract/screens`) is what screens show and do on every platform: State,
   Action and Effect as schemas, and a driver over ports. No React, SQL or platform code. Read its
   README.md before changing one; `bun run screens` writes the generated files again.
@@ -454,10 +454,10 @@ docUrl? }`). Don't copy this logic into a server.
 - Workspace templates (LYD-502, `src/templates.ts`): a few pages, usually with a collection, added
   to a workspace in one step. Not a collection's row templates (below). The source of each is a
   folder in the folder format, `client/templates/<slug>/content/` (one top page, everything under
-  it) plus `template.json` (`{ description }`); `client/scripts/templates.ts` reads it through the
+  it) plus `template.json` (`{ description }`); `scripts/templates.ts` reads it through the
   file bridge into `generated/templates.ts` (`TemplateBundle`: `TemplateSummary` + `rootId`,
   `pages` parents first, `databases` with `DefinitionInput`s) and `generated/template-catalog.ts`.
-  Never hand-edit those: run `bun client/scripts/templates.ts` (`client/scripts/templates.test.ts`
+  Never hand-edit those: run `bun scripts/templates.ts` (`scripts/templates.test.ts`
   fails on drift). Main entry: `TEMPLATES` (summaries: slug, title, description, icon,
   pageCount), `TemplateSlug` (an enum of the slugs), `templateSummary(slug)`. The pages are only in
   `@lydie/contract/templates` (`templateBundle(slug)`, `TEMPLATE_BUNDLES`), so the main entry does

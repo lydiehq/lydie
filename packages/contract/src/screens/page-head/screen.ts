@@ -6,6 +6,7 @@ import { placesOf } from "../pages/places.ts";
 import { failed } from "../pages/questions.ts";
 import { createScreen } from "../screen.ts";
 import type { Screen } from "../screen.ts";
+import { WITHOUT_TEXT } from "../toast.ts";
 import type {
   PageHeadAction,
   PageHeadEffect,
@@ -125,13 +126,7 @@ export function pageHeadScreen(id: string, ports: PageHeadPorts): PageHeadScreen
         .then(
           (made) => {
             send({ type: "openPage", page: made.id, isNew: true });
-            if (made.withoutText)
-              send({
-                type: "toast",
-                style: "info",
-                message: "Made from the template, without its text",
-                detail: "Add it on the web.",
-              });
+            if (made.withoutText) send(WITHOUT_TEXT);
           },
           failed(send, "Could not make a page"),
         )

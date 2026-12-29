@@ -362,7 +362,10 @@
       "type": "toast",
       "style": "error",
       "message": "Could not move the page",
-      "detail": "You can view that page but not add to it."
+      "detail": "You can view that page but not add to it.",
+      "undo": null,
+      "durationMs": 6000,
+      "key": "error Could not move the page"
      }
     ]
    }
@@ -401,7 +404,13 @@
       "type": "toast",
       "style": "success",
       "message": "Moved to Design",
-      "detail": null
+      "detail": null,
+      "undo": {
+       "step": "1",
+       "label": "Undo"
+      },
+      "durationMs": 6000,
+      "key": "moved 00000000-0000-7000-8000-000000000104"
      },
      {
       "type": "close"

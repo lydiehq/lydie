@@ -85,7 +85,9 @@
      {
       "type": "trashed",
       "message": "Moved to trash",
-      "undo": "Undo"
+      "undo": "Undo",
+      "durationMs": 6000,
+      "key": "trashed 00000000-0000-7000-8000-000000000100"
      }
     ]
    }
@@ -257,7 +259,9 @@
      {
       "type": "trashed",
       "message": "Moved to trash",
-      "undo": "Undo"
+      "undo": "Undo",
+      "durationMs": 6000,
+      "key": "trashed 00000000-0000-7000-8000-000000000100"
      }
     ]
    }
@@ -293,7 +297,10 @@
       "type": "toast",
       "style": "error",
       "message": "Could not restore the page",
-      "detail": "Document 00000000-0000-7000-8000-000000000100 not found"
+      "detail": "It is no longer here.",
+      "undo": null,
+      "durationMs": 6000,
+      "key": "error Could not restore the page"
      }
     ]
    }

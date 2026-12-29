@@ -10,6 +10,7 @@ import type { SyncState } from "../pages/status.ts";
 import type { TreeItem, TreeRow } from "../pages/tree.ts";
 import { createScreen } from "../screen.ts";
 import type { LiveEntry, Screen } from "../screen.ts";
+import { createUndo } from "../toast.ts";
 import type { HomeAction, HomeEffect, HomeEntry, HomeSection, HomeState } from "./contract.ts";
 
 export type HomeContext = {
@@ -84,7 +85,8 @@ export function homeScreen(ports: HomePorts): HomeScreen {
   return createScreen<HomeState, HomeAction, HomeEffect>(({ send, changed }) => {
     const asker = createAsker(reads, changed);
     const questions = createQuestions(send);
-    const move = createMover(ports, send, questions);
+    const undo = createUndo(ports.writer, send);
+    const move = createMover(ports, send, questions, undo);
     // The tree keeps the row of a page while nothing about it changed.
     const entries = new WeakMap<TreeRow, HomeEntry>();
     const entry = (row: TreeRow) => {
@@ -265,6 +267,9 @@ export function homeScreen(ports: HomePorts): HomeScreen {
             if (to) mayMove(action.page).then((may) => may && move(action.page, to), fails);
             return;
           }
+          case "undoStep":
+            undo.take(action.step);
+            return;
           case "answer":
             questions.answer(action.ask, action.yes);
             return;

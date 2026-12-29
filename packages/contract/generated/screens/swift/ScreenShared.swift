@@ -268,6 +268,16 @@ public enum LydieToastStyle: String, Codable, Equatable, Sendable {
     }
 }
 
+public struct LydieToastUndo: Codable, Equatable, Sendable {
+    public var step: String
+    public var label: String
+
+    public init(step: String, label: String) {
+        self.step = step
+        self.label = label
+    }
+}
+
 public enum LydieSheetPhase: String, Codable, Equatable, Sendable {
     case loading
     case ready

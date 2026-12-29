@@ -27,7 +27,9 @@
     "documentId": "d1",
     "text": "What I wrote"
    }
-  ]
+  ],
+  "waiting": 0,
+  "diagnostics": []
  },
  "server": {
   "workspaces": [
@@ -87,7 +89,10 @@
    "signIn": null,
    "canSignOut": true,
    "signingOut": false,
-   "canDelete": true
+   "canDelete": true,
+   "diagnostics": [],
+   "sharing": "Share a link, text, a photo or a file from another app and choose Lydie. It becomes a page.",
+   "waiting": null
   },
   "effects": []
  },

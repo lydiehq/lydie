@@ -148,6 +148,7 @@ public enum MovePageAction: Codable, Equatable, Sendable {
     case showMore(ShowMore)
     case pickPage(PickPage)
     case pickTop(PickTop)
+    case undoStep(UndoStep)
     case answer(Answer)
     /// One this build does not know.
     case unknown(String)
@@ -200,6 +201,15 @@ public enum MovePageAction: Codable, Equatable, Sendable {
         }
     }
 
+    public struct UndoStep: Codable, Equatable, Sendable {
+        /// Of the toast's `undo`.
+        public var step: String
+
+        public init(step: String) {
+            self.step = step
+        }
+    }
+
     public struct Answer: Codable, Equatable, Sendable {
         public var ask: String
         public var yes: Bool
@@ -222,6 +232,7 @@ public enum MovePageAction: Codable, Equatable, Sendable {
         case "showMore": self = .showMore(try ShowMore(from: decoder))
         case "pickPage": self = .pickPage(try PickPage(from: decoder))
         case "pickTop": self = .pickTop(try PickTop(from: decoder))
+        case "undoStep": self = .undoStep(try UndoStep(from: decoder))
         case "answer": self = .answer(try Answer(from: decoder))
         default: self = .unknown(value)
         }
@@ -249,6 +260,9 @@ public enum MovePageAction: Codable, Equatable, Sendable {
             try held.encode(to: encoder)
         case .pickTop(let held):
             try container.encode("pickTop", forKey: .type)
+            try held.encode(to: encoder)
+        case .undoStep(let held):
+            try container.encode("undoStep", forKey: .type)
             try held.encode(to: encoder)
         case .answer(let held):
             try container.encode("answer", forKey: .type)
@@ -286,11 +300,20 @@ public enum MovePageEffect: Codable, Equatable, Sendable {
         public var style: LydieToastStyle
         public var message: String
         public var detail: String?
+        /// A button that takes it back: the action `undoStep`, also once the screen has closed.
+        public var undo: LydieToastUndo?
+        /// How long it shows; a screen reader's shows longer.
+        public var durationMs: Int?
+        /// One that shows and has the same key is replaced in its place.
+        public var key: String?
 
-        public init(style: LydieToastStyle, message: String, detail: String? = nil) {
+        public init(style: LydieToastStyle, message: String, detail: String? = nil, undo: LydieToastUndo? = nil, durationMs: Int? = nil, key: String? = nil) {
             self.style = style
             self.message = message
             self.detail = detail
+            self.undo = undo
+            self.durationMs = durationMs
+            self.key = key
         }
     }
 

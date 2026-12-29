@@ -1,0 +1,239 @@
+{
+ "name": "undo-refused",
+ "about": "a page that was dragged and has gone since",
+ "screen": "home",
+ "open": "",
+ "context": {
+  "me": null,
+  "hosted": false,
+  "canSwitch": false,
+  "unread": null,
+  "sync": null
+ },
+ "seed": [
+  {
+   "operation": "doc.create",
+   "input": {
+    "workspaceId": "00000000-0000-7000-8000-000000000001",
+    "id": "00000000-0000-7000-8000-000000000100",
+    "title": "Trip",
+    "parentId": null
+   }
+  },
+  {
+   "operation": "doc.create",
+   "input": {
+    "workspaceId": "00000000-0000-7000-8000-000000000001",
+    "id": "00000000-0000-7000-8000-000000000101",
+    "title": "Packing",
+    "parentId": "00000000-0000-7000-8000-000000000100"
+   }
+  },
+  {
+   "operation": "doc.create",
+   "input": {
+    "workspaceId": "00000000-0000-7000-8000-000000000001",
+    "id": "00000000-0000-7000-8000-000000000103",
+    "title": "Ideas",
+    "parentId": null
+   }
+  },
+  {
+   "operation": "doc.create",
+   "input": {
+    "workspaceId": "00000000-0000-7000-8000-000000000001",
+    "id": "00000000-0000-7000-8000-000000000104",
+    "title": "Diary",
+    "parentId": null
+   }
+  }
+ ],
+ "version": 1,
+ "start": {
+  "state": {
+   "phase": "ready",
+   "message": null,
+   "title": "Notes",
+   "notice": null,
+   "inbox": null,
+   "canSwitch": false,
+   "sections": [
+    {
+     "id": "documents",
+     "kind": "pages",
+     "title": null,
+     "collapsed": false,
+     "canAdd": false,
+     "canArrange": true,
+     "message": null,
+     "entries": [
+      {
+       "kind": "page",
+       "id": "00000000-0000-7000-8000-000000000100",
+       "title": "Trip",
+       "icon": null,
+       "page": "page",
+       "depth": 0,
+       "expanded": false
+      },
+      {
+       "kind": "page",
+       "id": "00000000-0000-7000-8000-000000000103",
+       "title": "Ideas",
+       "icon": null,
+       "page": "page",
+       "depth": 0,
+       "expanded": null
+      },
+      {
+       "kind": "page",
+       "id": "00000000-0000-7000-8000-000000000104",
+       "title": "Diary",
+       "icon": null,
+       "page": "page",
+       "depth": 0,
+       "expanded": null
+      }
+     ]
+    }
+   ]
+  },
+  "effects": []
+ },
+ "steps": [
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "dropPage",
+    "page": "00000000-0000-7000-8000-000000000103",
+    "section": "documents",
+    "parent": "00000000-0000-7000-8000-000000000100",
+    "before": null,
+    "after": null
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "list",
+      "path": [
+       "sections",
+       "documents",
+       "entries"
+      ],
+      "ids": [
+       "00000000-0000-7000-8000-000000000100",
+       "00000000-0000-7000-8000-000000000101",
+       "00000000-0000-7000-8000-000000000103",
+       "00000000-0000-7000-8000-000000000104"
+      ],
+      "added": [
+       {
+        "kind": "page",
+        "id": "00000000-0000-7000-8000-000000000101",
+        "title": "Packing",
+        "icon": null,
+        "page": "page",
+        "depth": 1,
+        "expanded": null
+       }
+      ]
+     },
+     {
+      "op": "set",
+      "path": [
+       "sections",
+       "documents",
+       "entries",
+       "00000000-0000-7000-8000-000000000100",
+       "expanded"
+      ],
+      "value": true
+     },
+     {
+      "op": "set",
+      "path": [
+       "sections",
+       "documents",
+       "entries",
+       "00000000-0000-7000-8000-000000000103",
+       "depth"
+      ],
+      "value": 1
+     }
+    ],
+    "effects": [
+     {
+      "type": "toast",
+      "style": "success",
+      "message": "Moved to Trip",
+      "detail": null,
+      "undo": {
+       "step": "1",
+       "label": "Undo"
+      },
+      "durationMs": 6000,
+      "key": "moved 00000000-0000-7000-8000-000000000103"
+     }
+    ]
+   }
+  },
+  {
+   "do": "change",
+   "operation": "doc.delete",
+   "input": {
+    "id": "00000000-0000-7000-8000-000000000103"
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "list",
+      "path": [
+       "sections",
+       "documents",
+       "entries"
+      ],
+      "ids": [
+       "00000000-0000-7000-8000-000000000100",
+       "00000000-0000-7000-8000-000000000101",
+       "00000000-0000-7000-8000-000000000104"
+      ],
+      "added": []
+     }
+    ],
+    "effects": []
+   }
+  },
+  {
+   "do": "change",
+   "operation": "doc.purge",
+   "input": {
+    "id": "00000000-0000-7000-8000-000000000103"
+   },
+   "expect": {
+    "patches": [],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "undoStep",
+    "step": "1"
+   },
+   "expect": {
+    "patches": [],
+    "effects": [
+     {
+      "type": "toast",
+      "style": "error",
+      "message": "Could not undo",
+      "detail": "It is no longer here.",
+      "undo": null,
+      "durationMs": 6000,
+      "key": "error Could not undo"
+     }
+    ]
+   }
+  }
+ ]
+}

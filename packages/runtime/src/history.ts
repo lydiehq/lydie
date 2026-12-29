@@ -16,6 +16,8 @@ export type HistoryStep = {
   entryIds: string[];
   at: number;
   coalesce?: string;
+  // What whoever made it calls it (`ExecuteOptions.step`).
+  name?: string;
 };
 
 export type HistoryState = {
@@ -28,8 +30,9 @@ export type HistoryState = {
 export type History = {
   // Undo the last step of a scope. Resolves false when there was nothing to undo. If the inverse
   // can no longer apply (for example the document was purged), the step is dropped and the error
-  // (a LydieError "conflict") is thrown.
-  undo(scope?: string): Promise<boolean>;
+  // (a LydieError "conflict") is thrown. `step`: the one with that name and no other; false when it was
+  // undone already. What was done since stays: the guard refuses where that is in the way.
+  undo(scope?: string, step?: string): Promise<boolean>;
   redo(scope?: string): Promise<boolean>;
   canUndo(scope?: string): boolean;
   canRedo(scope?: string): boolean;
@@ -81,10 +84,12 @@ export function createHistory(options: {
     if (list.length > options.limit) list.shift();
   };
 
-  function move(direction: "undo" | "redo", scope: string): Promise<boolean> {
+  function move(direction: "undo" | "redo", scope: string, name?: string): Promise<boolean> {
     const run = queue.then(async () => {
       const s = stacks(scope);
-      const step = s[direction].pop();
+      const from = s[direction];
+      const at = name === undefined ? from.length - 1 : from.map((x) => x.name).lastIndexOf(name);
+      const [step] = at < 0 ? [] : from.splice(at, 1);
       if (!step) return false;
       const changes = s.changes;
       let reverse: HistoryStep | null;
@@ -103,7 +108,11 @@ export function createHistory(options: {
       const current = scopes.get(scope) === s;
       const superseded = direction === "undo" && s.changes !== changes;
       if (reverse && current && !superseded) {
-        push(direction === "undo" ? s.redo : s.undo, { ...reverse, label: step.label });
+        push(direction === "undo" ? s.redo : s.undo, {
+          ...reverse,
+          label: step.label,
+          ...(step.name ? { name: step.name } : {}),
+        });
       }
       changed(scope);
       return true;
@@ -113,7 +122,7 @@ export function createHistory(options: {
   }
 
   return {
-    undo: (scope = "default") => move("undo", scope),
+    undo: (scope = "default", step) => move("undo", scope, step),
     redo: (scope = "default") => move("redo", scope),
     canUndo: (scope = "default") => stacks(scope).undo.length > 0,
     canRedo: (scope = "default") => stacks(scope).redo.length > 0,

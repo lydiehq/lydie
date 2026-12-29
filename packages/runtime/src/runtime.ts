@@ -213,6 +213,8 @@ export type ExecuteOptions = {
   activity?: boolean;
   // Merge into the previous undo step if it has the same key and is recent (typing in a title).
   coalesce?: string;
+  // A name to undo this step by (`history.undo(scope, step)`), whatever was done since.
+  step?: string;
   // Undo step label; defaults to the operation summary.
   label?: string;
   // Progress of a long query (workspace.export: entries written of all entries).
@@ -793,6 +795,7 @@ export function createRuntime<R extends Registry = Operations>(
       entryIds: frame.entries.map((e) => e.id),
       at: Date.parse(frame.now),
       ...(options?.coalesce ? { coalesce: options.coalesce } : {}),
+      ...(options?.step ? { name: options.step } : {}),
     };
   }
 

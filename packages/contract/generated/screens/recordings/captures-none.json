@@ -1,21 +1,19 @@
 {
  "name": "none",
- "about": "a phone without widgets",
+ "about": "nothing was shared",
  "screen": "captures",
  "open": "",
  "context": {
-  "held": [],
-  "titles": null
+  "held": []
  },
  "seed": [],
  "version": 1,
  "start": {
   "state": {
-   "message": "Share a link, text, a photo or a file from another app and choose Lydie. It becomes a page the next time you open Lydie. Nothing is waiting now.",
+   "message": "Nothing is waiting now.",
    "items": [],
    "retry": null,
-   "busy": false,
-   "widgets": null
+   "busy": false
   },
   "effects": []
  },

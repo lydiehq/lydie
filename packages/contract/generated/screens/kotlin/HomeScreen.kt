@@ -168,6 +168,13 @@ sealed interface HomeAction {
     ) : HomeAction
 
     @Serializable
+    @SerialName("undoStep")
+    data class UndoStep(
+        /** Of the toast's `undo`. */
+        val step: String,
+    ) : HomeAction
+
+    @Serializable
     @SerialName("answer")
     data class Answer(
         val ask: String,
@@ -242,6 +249,12 @@ sealed interface HomeEffect {
         val style: LydieToastStyle = LydieToastStyle.Unknown,
         val message: String,
         val detail: String? = null,
+        /** A button that takes it back: the action `undoStep`, also once the screen has closed. */
+        val undo: LydieToastUndo? = null,
+        /** How long it shows; a screen reader's shows longer. */
+        val durationMs: Int? = null,
+        /** One that shows and has the same key is replaced in its place. */
+        val key: String? = null,
     ) : HomeEffect
 
     @Serializable

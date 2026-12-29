@@ -166,6 +166,12 @@ enum class LydieToastStyle {
 }
 
 @Serializable
+data class LydieToastUndo(
+    val step: String,
+    val label: String,
+)
+
+@Serializable
 enum class LydieSheetPhase {
     @SerialName("loading") Loading,
     @SerialName("ready") Ready,

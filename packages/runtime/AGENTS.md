@@ -170,7 +170,8 @@ runtime.execute(id, input, options?: ExecuteOptions)
 runtime.as(actor, scopes?, { sessionId?, scope?, ... }?)  // e.g. an MCP session; own undo scope
 runtime.transaction(label, async (ops) => { ... }, options?)  // one DB transaction, one undo step
 runtime.history: {
-  undo(scope?), redo(scope?): Promise<boolean>;     // run inverses as ordinary operations
+  undo(scope?, step?), redo(scope?): Promise<boolean>;  // run inverses as ordinary operations; `step`: the one
+                                                    // executed with that `step`, whatever was done since
   canUndo(scope?), canRedo(scope?), state(scope?): { canUndo, canRedo, undoLabel, redoLabel };
   subscribe(listener: (scope) => void); clear(scope?); record(step) /* internal */
 }

@@ -47,6 +47,15 @@ export const WorkspacesState = named(
     canSignOut: z.boolean(),
     signingOut: z.boolean(),
     canDelete: z.boolean().describe("Off while signing out."),
+    diagnostics: z
+      .array(z.string())
+      .describe(
+        "What went wrong with sync lately, the newest first, to copy for someone who helps: when, what kind, the server's code.",
+      ),
+    sharing: z.string().describe("How something comes here from another app."),
+    waiting: maybe(z.string()).describe(
+      "What the button says that shows what came and is not saved: the action `openCaptures`.",
+    ),
   }),
 );
 export type WorkspacesState = z.output<typeof WorkspacesState>;

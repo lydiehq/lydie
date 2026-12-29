@@ -40,7 +40,7 @@ const looks: Record<string, Look> = {
         ? [phase, title, editor.text]
         : [phase, title, editor?.kind],
   comments: ({ threads }: CommentsState) => threads.map(({ id, by, text }) => [id, by, text]),
-  captures: ({ items, widgets }: CapturesState) => [items, widgets?.on],
+  captures: ({ items }: CapturesState) => [items],
   pageMenu: whole,
   home: ({ title, sections }: HomeState) => [
     title,

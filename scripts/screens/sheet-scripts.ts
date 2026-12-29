@@ -102,7 +102,49 @@ export const moveCardScripts: WrittenScript[] = [
       [does({ type: "pickGroup", group: key("Done") })],
       // A second tap while the first is on its way.
       [does({ type: "pickGroup", group: key("Doing") })],
-      [{ do: "release" }, undefined, ["close"]],
+      [{ do: "release" }, undefined, ["toast success Moved to Done [Undo 1]", "close"]],
+    ],
+  }),
+  writtenScript("moveCard", "undo", "back in its column, also a while later", {
+    ...over,
+    context,
+    open: card,
+    start: COLUMNS,
+    steps: [
+      [
+        does({ type: "pickGroup", group: key("Done") }),
+        undefined,
+        ["toast success Moved to Done [Undo 1]", "close"],
+      ],
+      // The toast goes and nothing happens. A screen reader's stays longer, so its button still does it.
+      [{ do: "wait", ms: 6000 }],
+      [does({ type: "undoStep", step: "1" })],
+      [does({ type: "undoStep", step: "1" })],
+    ],
+  }),
+  writtenScript("moveCard", "undo-refused", "a card someone else has moved on stays there", {
+    ...over,
+    context,
+    open: card,
+    start: COLUMNS,
+    steps: [
+      [
+        does({ type: "pickGroup", group: key("Done") }),
+        undefined,
+        ["toast success Moved to Done [Undo 1]", "close"],
+      ],
+      [
+        change("database.setValues", {
+          databaseId: TASKS,
+          rowIds: [R.paint],
+          set: { [P.status]: "Doing" },
+        }),
+      ],
+      [
+        does({ type: "undoStep", step: "1" }),
+        undefined,
+        ["toast error Could not undo: A value was changed again since."],
+      ],
     ],
   }),
 ];

@@ -1,7 +1,17 @@
 // Picking where a page goes: the tree again, of its own, or the pages found by name.
 import { z } from "zod";
 
-import { act, answer, confirm, maybe, named, pageFace, PageHit, toast } from "../schema.ts";
+import {
+  act,
+  answer,
+  confirm,
+  maybe,
+  named,
+  pageFace,
+  PageHit,
+  toast,
+  undoStep,
+} from "../schema.ts";
 import type { ScreenContract } from "../screen.ts";
 
 export const MovePageEntry = named(
@@ -63,6 +73,7 @@ export const MovePageAction = named(
     act("showMore", { entry: z.string() }),
     act("pickPage", { page: z.string() }),
     act("pickTop", { section: z.string() }),
+    undoStep,
     answer,
   ]),
 );

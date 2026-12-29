@@ -310,7 +310,10 @@
       "type": "toast",
       "style": "error",
       "message": "Not a number",
-      "detail": "“soon” cannot be the Points."
+      "detail": "“soon” cannot be the Points.",
+      "undo": null,
+      "durationMs": 6000,
+      "key": "error Not a number"
      }
     ]
    }
@@ -386,7 +389,10 @@
       "type": "toast",
       "style": "error",
       "message": "Could not change Points",
-      "detail": "The disk is full"
+      "detail": "The disk is full",
+      "undo": null,
+      "durationMs": 6000,
+      "key": "error Could not change Points"
      }
     ]
    }
@@ -404,7 +410,10 @@
       "type": "toast",
       "style": "error",
       "message": "Could not change Paid",
-      "detail": "The disk is full"
+      "detail": "The disk is full",
+      "undo": null,
+      "durationMs": 6000,
+      "key": "error Could not change Paid"
      }
     ]
    }

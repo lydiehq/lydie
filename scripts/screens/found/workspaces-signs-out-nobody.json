@@ -13,7 +13,9 @@
     "sync": null,
     "outdated": false,
     "refused": [],
-    "kept": []
+    "kept": [],
+    "waiting": 0,
+    "diagnostics": []
   },
   "server": {
     "workspaces": [

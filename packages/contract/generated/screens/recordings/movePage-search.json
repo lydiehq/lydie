@@ -328,6 +328,18 @@
     "patches": [],
     "effects": [
      {
+      "type": "toast",
+      "style": "success",
+      "message": "Moved to Shopping list",
+      "detail": null,
+      "undo": {
+       "step": "1",
+       "label": "Undo"
+      },
+      "durationMs": 6000,
+      "key": "moved 00000000-0000-7000-8000-000000000100"
+     },
+     {
       "type": "close"
      }
     ]

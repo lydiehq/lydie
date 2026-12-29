@@ -37,6 +37,7 @@ import type {
   Harness,
   HomeContext,
   InboxContext,
+  Layouts,
   LiveEntry,
   LiveRows,
   MoveCardOpen,
@@ -49,7 +50,7 @@ import type {
   Writer,
 } from "@lydie/contract/screens";
 import { coreHandlers, createRuntime } from "@lydie/runtime";
-import type { Events, Runtime } from "@lydie/runtime";
+import type { Events, ExecuteOptions, Runtime } from "@lydie/runtime";
 import {
   assignedTo,
   liveDefinition,
@@ -156,10 +157,14 @@ export async function openHarness(
     ids: { uuid },
     clock: { now: () => NOW },
   });
-  const execute = (operation: string, input: unknown): Promise<unknown> =>
+  const execute = (
+    operation: string,
+    input: unknown,
+    options?: ExecuteOptions,
+  ): Promise<unknown> =>
     operation === "sync"
       ? synced(input as Synced)
-      : runtime.execute(operation as "doc.create", input as never);
+      : runtime.execute(operation as "doc.create", input as never, options);
   // A row as sync brings it.
   type Synced = { table: string; id: string; set: Record<string, string | number | null> };
   async function synced({ table, id, set }: Synced) {
@@ -254,6 +259,10 @@ export async function openHarness(
       await opened;
       waiting--;
     }
+    return tracked(run);
+  }
+  // `quiet` waits for it.
+  async function tracked<T>(run: () => Promise<T>): Promise<T> {
     running++;
     try {
       return await run();
@@ -261,11 +270,23 @@ export async function openHarness(
       running--;
     }
   }
+  const { layouts } = store;
+  const layoutsHere: Layouts = {
+    layouts: {
+      load: (id) => tracked(() => layouts.load(id)),
+      save: (id, value) => tracked(() => layouts.save(id, value)),
+      remove: (id) => tracked(() => layouts.remove(id)),
+    },
+  };
   const writer = {
-    execute: (id: string, input: unknown) =>
-      gated(id === "trash.list" ? "pages" : "writes", () => execute(id, input)),
-    transaction: (label: string, run: never) =>
-      gated("writes", () => runtime.transaction(label, run)),
+    execute: (id: string, input: unknown, options?: ExecuteOptions) =>
+      gated(id === "trash.list" ? "pages" : "writes", () => execute(id, input, options)),
+    transaction: (label: string, run: never, options?: ExecuteOptions) =>
+      gated("writes", () => runtime.transaction(label, run, options)),
+    history: {
+      undo: (scope?: string, step?: string) =>
+        gated("writes", () => runtime.history.undo(scope, step)),
+    },
   } as unknown as Writer;
 
   let context = script.context;
@@ -322,7 +343,7 @@ export async function openHarness(
   };
 
   // One for the screen and the sheets over it (`arrange`).
-  const choices = createViewChoices(store);
+  const choices = createViewChoices(layoutsHere);
 
   const open = async (): Promise<Harness["screen"]> =>
     openAccountScreen({
@@ -384,7 +405,7 @@ export async function openHarness(
       reads,
       writer,
       tree,
-      keptView: (id) => rememberedView(store, id),
+      keptView: (id) => rememberedView(layoutsHere, id),
       sendToSection: hosted ? () => gated("server", async () => {}) : null,
       newId,
       wait,

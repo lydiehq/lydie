@@ -60,6 +60,12 @@ export function stepMove(items: readonly ArrangeItem[], id: string, by: -1 | 1):
   return by < 0 ? { parentId, beforeId: other } : { parentId, afterId: other };
 }
 
+// The page after it among those beside it; null for the last, and for one that is not listed.
+export function nextBeside(items: readonly ArrangeItem[], id: string): string | null {
+  const step = stepMove(items, id, 1);
+  return step?.afterId ?? null;
+}
+
 export type Space = { teamspaceId: string | null; privateOwnerId: string | null };
 
 export type Audience = { message: string; detail: string };

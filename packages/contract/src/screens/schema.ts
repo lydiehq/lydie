@@ -17,11 +17,21 @@ export const SheetPhase = named("SheetPhase", z.enum(["loading", "ready", "gone"
 export const StepBy = named("Step", z.enum(["up", "down"]));
 
 export const haptic = act("haptic", { style: HapticStyle });
+export const toastTiming = {
+  durationMs: maybe(z.int()).describe("How long it shows; a screen reader's shows longer."),
+  key: maybe(z.string()).describe("One that shows and has the same key is replaced in its place."),
+};
 export const toast = act("toast", {
   style: ToastStyle,
   message: z.string(),
   detail: maybe(z.string()),
+  undo: maybe(named("ToastUndo", z.object({ step: z.string(), label: z.string() }))).describe(
+    "A button that takes it back: the action `undoStep`, also once the screen has closed.",
+  ),
+  ...toastTiming,
 });
+// A refusal comes as a toast that says why.
+export const undoStep = act("undoStep", { step: z.string().describe("Of the toast's `undo`.") });
 // A question with two answers. Whichever is given comes back as `answer`; a question that is
 // dismissed was answered no.
 export const confirm = act("confirm", {

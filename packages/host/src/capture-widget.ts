@@ -8,7 +8,6 @@ import type { CaptureDestination } from "./capture-item.ts";
 
 // Titles only: a widget's file is read outside the app, and on some screens without unlocking.
 export type WidgetSnapshot = {
-  titles: boolean;
   hosted: boolean;
   pages: { id: string; title: string }[];
 };

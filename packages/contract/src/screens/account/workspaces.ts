@@ -17,6 +17,10 @@ export type WorkspacesContext = {
   outdated: boolean;
   // Why the server did not take changes, each in words.
   refused: readonly string[];
+  // How much other apps sent that is not saved.
+  waiting: number;
+  // What went wrong with sync, in lines.
+  diagnostics: readonly string[];
 };
 export type WorkspacesPorts = {
   context: LiveEntry<WorkspacesContext>;
@@ -46,6 +50,21 @@ type Listed =
   | { kind: "loading" }
   | { kind: "loaded"; workspaces: readonly { id: string; name: string }[] }
   | { kind: "failed" };
+
+// What a person need not do, and what becomes of what they wrote.
+function retryLine({ state, reason, pendingOperations, rejected }: SyncState): string {
+  if (
+    state !== "error" ||
+    rejected > 0 ||
+    (reason && !["upload", "download", "checkpoint"].includes(reason))
+  )
+    return "";
+  const kept =
+    pendingOperations === 0
+      ? "Everything you wrote here has been sent."
+      : `${pendingOperations} ${pendingOperations === 1 ? "change is" : "changes are"} kept on this phone until then.`;
+  return `. Lydie tries again by itself. ${kept}`;
+}
 
 export function workspacesScreen(ports: WorkspacesPorts): WorkspacesScreen {
   const { context, kept: texts, report } = ports;
@@ -118,7 +137,8 @@ export function workspacesScreen(ports: WorkspacesPorts): WorkspacesScreen {
 
     return {
       state() {
-        const { account, open, sync, outdated, refused } = context.getSnapshot();
+        const { account, open, sync, outdated, refused, waiting, diagnostics } =
+          context.getSnapshot();
         const isIn = account?.status === "signed-in";
         const hasFailed = isIn && listed.kind === "failed" && !outdated;
         return {
@@ -143,7 +163,7 @@ export function workspacesScreen(ports: WorkspacesPorts): WorkspacesScreen {
           message: hasFailed ? "Your workspaces could not be listed. Check your connection." : null,
           retry: hasFailed ? "Try again" : null,
           update: outdated ? UPDATE : null,
-          sync: sync && !outdated ? syncLine(sync) : null,
+          sync: sync && !outdated ? [syncLine(sync), retryLine(sync)].join("") : null,
           refused:
             sync && sync.rejected > 0
               ? { reasons: [...new Set(refused)], button: "Dismiss" }
@@ -161,6 +181,13 @@ export function workspacesScreen(ports: WorkspacesPorts): WorkspacesScreen {
           canSignOut: account !== null,
           signingOut,
           canDelete: isIn,
+          diagnostics: [...diagnostics],
+          sharing:
+            "Share a link, text, a photo or a file from another app and choose Lydie. It becomes a page.",
+          waiting:
+            waiting > 0
+              ? `${waiting} shared ${waiting === 1 ? "item is" : "items are"} not saved`
+              : null,
         };
       },
       dispatch(action) {
@@ -233,7 +260,7 @@ export function workspacesScreen(ports: WorkspacesPorts): WorkspacesScreen {
               send({ type: action.type });
             return;
           case "openCaptures":
-            send({ type: action.type });
+            if (context.getSnapshot().waiting > 0) send({ type: action.type });
         }
       },
       connect() {

@@ -268,7 +268,10 @@
       "type": "toast",
       "style": "error",
       "message": "The comment could not be saved",
-      "detail": "The disk is full"
+      "detail": "The disk is full",
+      "undo": null,
+      "durationMs": 6000,
+      "key": "error The comment could not be saved"
      }
     ]
    }
@@ -361,7 +364,9 @@
       "type": "deleted",
       "comment": "00000000-0000-7000-8000-00000000010c",
       "message": "Reply deleted",
-      "undo": "Undo"
+      "undo": "Undo",
+      "durationMs": 6000,
+      "key": "deleted 00000000-0000-7000-8000-00000000010c"
      }
     ]
    }
@@ -531,7 +536,9 @@
       "type": "deleted",
       "comment": "00000000-0000-7000-8000-00000000010a",
       "message": "Comment deleted",
-      "undo": "Undo"
+      "undo": "Undo",
+      "durationMs": 6000,
+      "key": "deleted 00000000-0000-7000-8000-00000000010a"
      }
     ]
    }

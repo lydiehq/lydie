@@ -118,7 +118,10 @@
       "type": "toast",
       "style": "error",
       "message": "Not a number",
-      "detail": "“many” cannot be the Points."
+      "detail": "“many” cannot be the Points.",
+      "undo": null,
+      "durationMs": 6000,
+      "key": "error Not a number"
      }
     ]
    }

@@ -143,6 +143,10 @@ sealed interface CommentsEffect {
         val comment: String,
         val message: String,
         val undo: String,
+        /** How long it shows; a screen reader's shows longer. */
+        val durationMs: Int? = null,
+        /** One that shows and has the same key is replaced in its place. */
+        val key: String? = null,
     ) : CommentsEffect
 
     @Serializable
@@ -151,6 +155,12 @@ sealed interface CommentsEffect {
         val style: LydieToastStyle = LydieToastStyle.Unknown,
         val message: String,
         val detail: String? = null,
+        /** A button that takes it back: the action `undoStep`, also once the screen has closed. */
+        val undo: LydieToastUndo? = null,
+        /** How long it shows; a screen reader's shows longer. */
+        val durationMs: Int? = null,
+        /** One that shows and has the same key is replaced in its place. */
+        val key: String? = null,
     ) : CommentsEffect
 
     /** One this build does not know. */

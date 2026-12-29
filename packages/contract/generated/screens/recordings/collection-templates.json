@@ -661,7 +661,10 @@
       "type": "toast",
       "style": "info",
       "message": "Made from the template, without its text",
-      "detail": "Add it on the web."
+      "detail": "Add it on the web.",
+      "undo": null,
+      "durationMs": 4000,
+      "key": "info Made from the template, without its text"
      }
     ]
    }
@@ -693,7 +696,10 @@
       "type": "toast",
       "style": "error",
       "message": "Could not make a page",
-      "detail": "The disk is full"
+      "detail": "The disk is full",
+      "undo": null,
+      "durationMs": 6000,
+      "key": "error Could not make a page"
      }
     ]
    }

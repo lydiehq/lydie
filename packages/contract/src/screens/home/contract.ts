@@ -13,6 +13,7 @@ import {
   PageKind,
   StepBy,
   toast,
+  undoStep,
 } from "../schema.ts";
 import type { ScreenContract } from "../screen.ts";
 
@@ -108,6 +109,7 @@ export const HomeAction = named(
       page: z.string(),
       by: StepBy.describe("Past the page beside it."),
     }),
+    undoStep,
     answer,
 
     act("openNotice", {}),

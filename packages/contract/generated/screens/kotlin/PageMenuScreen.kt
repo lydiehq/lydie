@@ -83,6 +83,13 @@ sealed interface PageMenuAction {
     data object Undo : PageMenuAction
 
     @Serializable
+    @SerialName("undoStep")
+    data class UndoStep(
+        /** Of the toast's `undo`. */
+        val step: String,
+    ) : PageMenuAction
+
+    @Serializable
     @SerialName("goUp")
     data class GoUp(
         /** One of `above`. */
@@ -142,6 +149,10 @@ sealed interface PageMenuEffect {
     data class Trashed(
         val message: String,
         val undo: String,
+        /** How long it shows; a screen reader's shows longer. */
+        val durationMs: Int? = null,
+        /** One that shows and has the same key is replaced in its place. */
+        val key: String? = null,
     ) : PageMenuEffect
 
     @Serializable
@@ -161,6 +172,12 @@ sealed interface PageMenuEffect {
         val style: LydieToastStyle = LydieToastStyle.Unknown,
         val message: String,
         val detail: String? = null,
+        /** A button that takes it back: the action `undoStep`, also once the screen has closed. */
+        val undo: LydieToastUndo? = null,
+        /** How long it shows; a screen reader's shows longer. */
+        val durationMs: Int? = null,
+        /** One that shows and has the same key is replaced in its place. */
+        val key: String? = null,
     ) : PageMenuEffect
 
     @Serializable

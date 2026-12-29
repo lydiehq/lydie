@@ -191,7 +191,20 @@
       "value": 1
      }
     ],
-    "effects": []
+    "effects": [
+     {
+      "type": "toast",
+      "style": "success",
+      "message": "Moved to Trip",
+      "detail": null,
+      "undo": {
+       "step": "1",
+       "label": "Undo"
+      },
+      "durationMs": 6000,
+      "key": "moved 00000000-0000-7000-8000-000000000104"
+     }
+    ]
    }
   },
   {
@@ -301,7 +314,20 @@
       "value": 0
      }
     ],
-    "effects": []
+    "effects": [
+     {
+      "type": "toast",
+      "style": "success",
+      "message": "Moved to the top level",
+      "detail": null,
+      "undo": {
+       "step": "2",
+       "label": "Undo"
+      },
+      "durationMs": 6000,
+      "key": "moved 00000000-0000-7000-8000-000000000104"
+     }
+    ]
    }
   },
   {
@@ -321,7 +347,10 @@
       "type": "toast",
       "style": "error",
       "message": "Could not move the page",
-      "detail": "A document cannot be moved into its own subtree"
+      "detail": "A document cannot be moved into its own subtree",
+      "undo": null,
+      "durationMs": 6000,
+      "key": "error Could not move the page"
      }
     ]
    }
@@ -349,7 +378,10 @@
       "type": "toast",
       "style": "error",
       "message": "Could not move the page",
-      "detail": "The disk is full"
+      "detail": "The disk is full",
+      "undo": null,
+      "durationMs": 6000,
+      "key": "error Could not move the page"
      }
     ]
    }

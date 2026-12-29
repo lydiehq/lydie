@@ -41,7 +41,7 @@ const copy = (value: unknown) => JSON.parse(JSON.stringify(value)) as unknown;
 const NOBODY = "00000000-0000-7000-8000-00000000dead";
 // An id, a day, a section's key: what names a thing. Texts and choices of a fixed kind are not.
 const NAMES_A_THING =
-  /^(page|property|view|entry|section|parent|card|from|to|column|item|thread|comment|workspace|choice|group|ask|template)$/;
+  /^(page|property|view|entry|section|parent|card|from|to|column|item|thread|comment|workspace|choice|group|ask|template|step)$/;
 
 // What a screen is empty or gone without; the others only add to it.
 const READS: Record<string, string> = {
@@ -125,7 +125,7 @@ export async function play(
     if (message.type === "refused") problems.push({ rule: "throws", detail: message.message });
   });
 
-  const shell: Shell = { asks: new Set(), undo: new Set() };
+  const shell: Shell = { asks: new Set(), undo: new Set(), steps: new Set() };
   const seen = new Map<string, { type: string }>();
   let gate: Step | null = world.before?.at(-1) ?? null;
 
@@ -134,6 +134,8 @@ export async function play(
   const listen = (effects: readonly Effect[]) => {
     for (const effect of effects) {
       if (effect.type === "confirm") shell.asks.add(String(effect.ask));
+      if (effect.type === "toast" && effect.undo)
+        shell.steps.add((effect.undo as { step: string }).step);
       if (effect.type === "deleted" || effect.type === "trashed")
         shell.undo.add(String(effect.comment ?? "page"));
     }

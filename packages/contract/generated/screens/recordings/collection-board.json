@@ -833,7 +833,10 @@
       "type": "toast",
       "style": "error",
       "message": "Could not move the page",
-      "detail": "The disk is full"
+      "detail": "The disk is full",
+      "undo": null,
+      "durationMs": 6000,
+      "key": "error Could not move the page"
      }
     ]
    }

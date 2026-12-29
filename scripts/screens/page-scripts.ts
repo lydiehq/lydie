@@ -130,7 +130,7 @@ export const pageMenuScripts: WrittenScript[] = [
         [
           menu({ type: "undo" }),
           undefined,
-          [`toast error Could not restore the page: Document ${P.Trip} not found`],
+          ["toast error Could not restore the page: It is no longer here."],
         ],
       ],
     },
@@ -178,7 +178,21 @@ export const pageMenuScripts: WrittenScript[] = [
       "Move to…",
       "Move to trash",
     ],
-    steps: [[choose("duplicate"), undefined, ["done"]]],
+    steps: [[choose("duplicate"), undefined, ["done", "toast success Duplicated"]]],
+  }),
+  writtenScript("pageMenu", "trash-late", "a page brought back after its toast has gone", {
+    context: local,
+    names,
+    open: P.Trip,
+    seed: [page(P.Trip, "Trip")],
+    start: ["Trip", ...EVERY],
+    steps: [
+      [choose("trash"), ["Trip", "(gone)"], ["trashed Moved to trash Undo"]],
+      // The toast goes and nothing happens. A screen reader's stays longer, so its button still does it.
+      [{ do: "wait", ms: 6000 }],
+      [menu({ type: "undo" }), ["Trip", ...EVERY]],
+      [menu({ type: "undo" })],
+    ],
   }),
   writtenScript("pageMenu", "hosted", "what this person's access allows, and a link to the page", {
     context: hosted,
@@ -288,6 +302,24 @@ const TOPS = [
   "-Diary-",
 ];
 
+const IN_DESIGN = [
+  "# Design",
+  "Top level ✓",
+  "-Diary-",
+  "# General",
+  "Top level",
+  "# Private",
+  "Top level",
+];
+const nested = [
+  page(P.Trip, "Trip"),
+  page(P.Diary, "Diary", P.Trip),
+  page(P.Packing, "Packing", P.Trip),
+  page(P.Tent, "Tent", P.Trip),
+  page(P.Ideas, "Ideas"),
+];
+const IN_TRIP = ["Top level", "Trip ▾", "  Diary", "  -Packing-", "  Tent", "Ideas"];
+
 export const movePageScripts: WrittenScript[] = [
   writtenScript("movePage", "local", "to another page, the top level, and nowhere else", {
     context: local,
@@ -313,12 +345,12 @@ export const movePageScripts: WrittenScript[] = [
       [
         move({ type: "pickPage", page: P.Ideas }),
         ["Top level", "Trip", "Ideas ▸", "Costs"],
-        ["close"],
+        ["toast success Moved to Ideas [Undo 1]", "close"],
       ],
       [
         move({ type: "pickTop", section: "documents" }),
         ["Top level ✓", "Trip", "Ideas", "Costs", "-Packing-"],
-        ["close"],
+        ["toast success Moved to the top level [Undo 2]", "close"],
       ],
       [move({ type: "pickTop", section: "documents" }), undefined, ["close"]],
       [full],
@@ -360,7 +392,7 @@ export const movePageScripts: WrittenScript[] = [
       [
         move({ type: "pickPage", page: P.Tent }),
         ["? shopping", "Shopping list (List of ideas)"],
-        ["close"],
+        ["toast success Moved to Shopping list [Undo 1]", "close"],
       ],
       [{ do: "fail", what: "pages", message: "The file is damaged" }],
       [
@@ -430,7 +462,7 @@ export const movePageScripts: WrittenScript[] = [
       [
         move({ type: "answer", ask: "2", yes: true }),
         undefined,
-        ["toast success Moved to Design", "close"],
+        ["toast success Moved to Design [Undo 1]", "close"],
       ],
     ],
   }),
@@ -449,7 +481,130 @@ export const movePageScripts: WrittenScript[] = [
       [{ do: "hold", what: "server" }],
       [move({ type: "answer", ask: "1", yes: true }), ["…", ...TOPS]],
       [move({ type: "pickTop", section: T.general })],
-      [{ do: "release" }, TOPS, ["toast success Moved to Design", "close"]],
+      [{ do: "release" }, TOPS, ["toast success Moved to Design [Undo 1]", "close"]],
+    ],
+  }),
+  writtenScript("movePage", "undo", "put back where it was, and not what was done after it", {
+    context: local,
+    names,
+    open: P.Packing,
+    kept: { expanded: [P.Trip, P.Packing] },
+    seed: nested,
+    start: IN_TRIP,
+    steps: [
+      [
+        move({ type: "pickPage", page: P.Ideas }),
+        ["Top level", "Trip ▾", "  Diary", "  Tent", "Ideas ▸"],
+        ["toast success Moved to Ideas [Undo 1]", "close"],
+      ],
+      // Between the same two as before.
+      [move({ type: "undoStep", step: "1" }), IN_TRIP],
+      [move({ type: "undoStep", step: "1" })],
+      [
+        move({ type: "pickTop", section: "documents" }),
+        ["Top level ✓", "Trip ▾", "  Diary", "  Tent", "Ideas", "-Packing-"],
+        ["toast success Moved to the top level [Undo 2]", "close"],
+      ],
+      // The toast goes and nothing happens. A screen reader's stays longer, so its button still does it.
+      [{ do: "wait", ms: 6000 }],
+      [
+        change("doc.rename", { id: P.Ideas, title: "Plans" }),
+        ["Top level ✓", "Trip ▾", "  Diary", "  Tent", "Plans", "-Packing-"],
+      ],
+      [
+        move({ type: "undoStep", step: "2" }),
+        IN_TRIP.map((line) => (line === "Ideas" ? "Plans" : line)),
+      ],
+    ],
+  }),
+  writtenScript("movePage", "undo-refused", "a page someone else has moved on stays there", {
+    context: local,
+    names,
+    open: P.Packing,
+    kept: { expanded: [P.Trip, P.Packing] },
+    seed: nested,
+    start: IN_TRIP,
+    steps: [
+      [
+        move({ type: "pickPage", page: P.Ideas }),
+        ["Top level", "Trip ▾", "  Diary", "  Tent", "Ideas ▸"],
+        ["toast success Moved to Ideas [Undo 1]", "close"],
+      ],
+      [
+        change("doc.move", { id: P.Packing, parentId: null }),
+        ["Top level ✓", "Trip ▾", "  Diary", "  Tent", "Ideas", "-Packing-"],
+      ],
+      [
+        move({ type: "undoStep", step: "1" }),
+        undefined,
+        ["toast error Could not undo: Its place was changed again since."],
+      ],
+    ],
+  }),
+  writtenScript("movePage", "sections-undo", "back from another section, by the server", {
+    context: hosted,
+    names,
+    open: P.Diary,
+    seed: [...workspace, page(P.Diary, "Diary"), ...lives(P.Diary, { owner: "u1" })],
+    start: TOPS,
+    steps: [
+      [
+        move({ type: "pickTop", section: T.design }),
+        undefined,
+        ["confirm Everyone in Design will see this page Move: The pages inside it move with it."],
+      ],
+      [
+        move({ type: "answer", ask: "1", yes: true }),
+        undefined,
+        ["toast success Moved to Design [Undo 1]", "close"],
+      ],
+      [asChange(lives(P.Diary, { teamspace: T.design })[0]!), IN_DESIGN],
+      // The toast goes and nothing happens. A screen reader's stays longer, so its button still does it.
+      [{ do: "wait", ms: 6000 }],
+      // Nobody is asked again. Sync says later that it is back.
+      [move({ type: "undoStep", step: "1" })],
+      [move({ type: "undoStep", step: "1" })],
+      [asChange(lives(P.Diary, { owner: "u1" })[0]!), TOPS],
+      [
+        move({ type: "pickTop", section: T.general }),
+        undefined,
+        ["confirm Everyone in General will see this page Move: The pages inside it move with it."],
+      ],
+      [
+        move({ type: "answer", ask: "2", yes: true }),
+        undefined,
+        ["toast success Moved to General [Undo 2]", "close"],
+      ],
+      [{ do: "fail", what: "server", message: "Offline" }],
+      [move({ type: "undoStep", step: "2" }), undefined, ["toast error Could not undo: Offline."]],
+    ],
+  }),
+  writtenScript("movePage", "sections-refused", "nor from a section someone else has put it in", {
+    context: hosted,
+    names,
+    open: P.Diary,
+    seed: [...workspace, page(P.Diary, "Diary"), ...lives(P.Diary, { owner: "u1" })],
+    start: TOPS,
+    steps: [
+      [
+        move({ type: "pickTop", section: T.design }),
+        undefined,
+        ["confirm Everyone in Design will see this page Move: The pages inside it move with it."],
+      ],
+      [
+        move({ type: "answer", ask: "1", yes: true }),
+        undefined,
+        ["toast success Moved to Design [Undo 1]", "close"],
+      ],
+      [
+        asChange(lives(P.Diary, { teamspace: T.general })[0]!),
+        ["# Design", "Top level", "# General", "Top level ✓", "-Diary-", "# Private", "Top level"],
+      ],
+      [
+        move({ type: "undoStep", step: "1" }),
+        undefined,
+        ["toast error Could not undo: Its place was changed again since."],
+      ],
     ],
   }),
 ];

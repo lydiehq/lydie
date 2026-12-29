@@ -116,12 +116,6 @@ export const mutants: Record<string, Mutant> = {
     find: "            pending = false;",
     replace: "",
   },
-  "captures: a refused switch stays as it was put": {
-    file: "captures/screen.ts",
-    screen: "captures",
-    find: "titles = before;",
-    replace: "",
-  },
   "move: two at a time": {
     file: "move-page/screen.ts",
     screen: "movePage",

@@ -27,8 +27,14 @@ public struct WorkspacesState: Codable, Equatable, Sendable {
     public var signingOut: Bool
     /// Off while signing out.
     public var canDelete: Bool
+    /// What went wrong with sync lately, the newest first, to copy for someone who helps: when, what kind, the server's code.
+    public var diagnostics: [String]
+    /// How something comes here from another app.
+    public var sharing: String
+    /// What the button says that shows what came and is not saved: the action `openCaptures`.
+    public var waiting: String?
 
-    public init(workspaces: [WorkspacesEntry], heading: String? = nil, loading: Bool, message: String? = nil, retry: String? = nil, update: LydieAccountUpdate? = nil, sync: String? = nil, refused: WorkspacesRefused? = nil, kept: [WorkspacesKept], account: String? = nil, signIn: String? = nil, canSignOut: Bool, signingOut: Bool, canDelete: Bool) {
+    public init(workspaces: [WorkspacesEntry], heading: String? = nil, loading: Bool, message: String? = nil, retry: String? = nil, update: LydieAccountUpdate? = nil, sync: String? = nil, refused: WorkspacesRefused? = nil, kept: [WorkspacesKept], account: String? = nil, signIn: String? = nil, canSignOut: Bool, signingOut: Bool, canDelete: Bool, diagnostics: [String], sharing: String, waiting: String? = nil) {
         self.workspaces = workspaces
         self.heading = heading
         self.loading = loading
@@ -43,6 +49,9 @@ public struct WorkspacesState: Codable, Equatable, Sendable {
         self.canSignOut = canSignOut
         self.signingOut = signingOut
         self.canDelete = canDelete
+        self.diagnostics = diagnostics
+        self.sharing = sharing
+        self.waiting = waiting
     }
 }
 
@@ -226,11 +235,20 @@ public enum WorkspacesEffect: Codable, Equatable, Sendable {
         public var style: LydieToastStyle
         public var message: String
         public var detail: String?
+        /// A button that takes it back: the action `undoStep`, also once the screen has closed.
+        public var undo: LydieToastUndo?
+        /// How long it shows; a screen reader's shows longer.
+        public var durationMs: Int?
+        /// One that shows and has the same key is replaced in its place.
+        public var key: String?
 
-        public init(style: LydieToastStyle, message: String, detail: String? = nil) {
+        public init(style: LydieToastStyle, message: String, detail: String? = nil, undo: LydieToastUndo? = nil, durationMs: Int? = nil, key: String? = nil) {
             self.style = style
             self.message = message
             self.detail = detail
+            self.undo = undo
+            self.durationMs = durationMs
+            self.key = key
         }
     }
 

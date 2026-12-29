@@ -1,4 +1,4 @@
-// What other apps sent to Lydie and is not saved yet, and what its widgets show.
+// What other apps sent to Lydie and is not saved yet.
 import { z } from "zod";
 
 import { act, answer, confirm, maybe, named, toast } from "../schema.ts";
@@ -7,7 +7,7 @@ import type { ScreenContract } from "../screen.ts";
 export const CapturesState = named(
   "CapturesState",
   z.object({
-    message: maybe(z.string()).describe("Where nothing waits: how something would come here."),
+    message: maybe(z.string()).describe("Where nothing waits."),
     items: z.array(
       named(
         "CapturesItem",
@@ -21,17 +21,6 @@ export const CapturesState = named(
     ),
     retry: maybe(z.string()).describe("What the button says that tries them all again."),
     busy: z.boolean(),
-    widgets: maybe(
-      named(
-        "CapturesWidgets",
-        z.object({
-          label: z.string(),
-          note: z.string(),
-          on: z.boolean(),
-          enabled: z.boolean().describe("Off until it is read."),
-        }),
-      ),
-    ).describe("A switch: `setWidgetTitles`. Null where there are no widgets."),
   }),
 );
 export type CapturesState = z.output<typeof CapturesState>;
@@ -42,7 +31,6 @@ export const CapturesAction = named(
     act("retry", {}),
     act("redirectItem", { item: z.string() }),
     act("deleteItem", { item: z.string() }),
-    act("setWidgetTitles", { on: z.boolean() }),
     answer,
   ]),
 );

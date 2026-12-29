@@ -19,7 +19,9 @@
   },
   "outdated": false,
   "refused": [],
-  "kept": []
+  "kept": [],
+  "waiting": 0,
+  "diagnostics": []
  },
  "server": {
   "workspaces": [
@@ -74,7 +76,10 @@
    "signIn": null,
    "canSignOut": true,
    "signingOut": false,
-   "canDelete": true
+   "canDelete": true,
+   "diagnostics": [],
+   "sharing": "Share a link, text, a photo or a file from another app and choose Lydie. It becomes a page.",
+   "waiting": null
   },
   "effects": []
  },
@@ -131,7 +136,10 @@
       "type": "toast",
       "style": "error",
       "message": "Could not sign out",
-      "detail": "Offline"
+      "detail": "Offline",
+      "undo": null,
+      "durationMs": 6000,
+      "key": "error Could not sign out"
      }
     ]
    }

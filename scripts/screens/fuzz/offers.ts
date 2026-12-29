@@ -33,6 +33,8 @@ export type Shell = {
   asks: Set<string>;
   // "Undo" in toasts that show.
   undo: Set<string>;
+  // Those of any screen, by the step they take back.
+  steps: Set<string>;
 };
 
 const TEXTS = ["", " trip ", "Zebra", "tent", "Ünï", "3", "soon", "a\nb", "x".repeat(300)];
@@ -50,6 +52,8 @@ const answers = ({ asks }: Shell): Offer[] =>
     may("answer", { ask, yes: true }),
     may("answer", { ask, yes: false }),
   ]);
+// Once more too: it was undone by then.
+const waysBack = ({ steps }: Shell): Offer[] => [...steps].map((step) => may("undoStep", { step }));
 const typed = (type: string, more: Record<string, unknown> = {}) =>
   TEXTS.map((text) => may(type, { ...more, text }));
 const when = (on: unknown, ...offers: Offer[]): Offer[] => (on ? offers : []);
@@ -162,7 +166,10 @@ export const offers: Tables = {
         ],
   collectionViews: (s: CollectionViewsState) =>
     s.views.map(({ id: view }) => does("pickView", { view })),
-  moveCard: (s: MoveCardState) => s.groups.map(({ id: group }) => does("pickGroup", { group })),
+  moveCard: (s: MoveCardState, shell) => [
+    ...s.groups.map(({ id: group }) => does("pickGroup", { group })),
+    ...waysBack(shell),
+  ],
   viewOptions({ phase, page, canGoBack, edited }: ViewOptionsState) {
     if (phase !== "ready" || !page) return [];
     const arranged = (list: readonly { id: string }[], kind: "Column" | "Group") => {
@@ -247,6 +254,7 @@ export const offers: Tables = {
       ...when(s.canSwitch, does("openWorkspaces")),
       ...when(s.inbox, does("openInbox")),
       ...when(s.notice?.pressable, does("openNotice")),
+      ...waysBack(shell),
       ...answers(shell),
       ...s.sections.flatMap((section) => [
         ...when(section.title, does("toggleSection", { section: section.id })),
@@ -289,6 +297,7 @@ export const offers: Tables = {
       ? TEXTS.map((title) => may("rename", { title }))
       : []),
     ...[...shell.undo].map(() => may("undo")),
+    ...waysBack(shell),
     ...answers(shell),
   ],
   pageHead: (s: PageHeadState) =>
@@ -335,6 +344,7 @@ export const offers: Tables = {
   movePage: (s: MovePageState, shell) => [
     ...typed("search"),
     ...when(s.retry, does("retry")),
+    ...waysBack(shell),
     ...answers(shell),
     ...(s.moving ? [] : s.found.map(({ id: page }) => does("pickPage", { page }))),
     ...s.sections.flatMap(({ id: section, title, top, entries }) => [
@@ -392,7 +402,7 @@ export const offers: Tables = {
     ...when(s.signIn, does("signIn")),
     ...when(s.canSignOut && !s.signingOut, does("signOut")),
     ...when(s.canDelete && !s.signingOut, does("deleteAccount")),
-    does("openCaptures"),
+    ...when(s.waiting, does("openCaptures")),
     ...answers(shell),
   ],
   signIn(s: SignInState) {
@@ -426,7 +436,6 @@ export const offers: Tables = {
           ...when(redirect, does("redirectItem", { item })),
           does("deleteItem", { item }),
         ])),
-    ...when(s.widgets?.enabled, does("setWidgetTitles", { on: !s.widgets?.on })),
     ...answers(shell),
   ],
 };

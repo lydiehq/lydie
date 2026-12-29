@@ -107,15 +107,17 @@ export async function moveRow(
   // As it is shown, and whether that is not how it is saved.
   { view, edited }: { view: DatabaseView; edited: boolean },
   { row, group, from, beforeId, afterId }: CardMove,
+  options?: { step: string },
 ): Promise<void> {
   const place = beforeId ? { beforeId } : afterId ? { afterId } : null;
   if (!edited || group === undefined) {
-    await writer.execute("database.moveRow", {
+    const input = {
       rowId: row.id,
       viewId: view.id,
       ...place,
       ...(group === undefined ? {} : { group, ...(from === undefined ? {} : { fromGroup: from }) }),
-    });
+    };
+    await writer.execute("database.moveRow", input, options);
     return;
   }
   // The operation reads the saved view's grouping, which may not be the one the person sees.
@@ -123,10 +125,11 @@ export async function moveRow(
     { groupBy: view.config.groupBy, key: group, from },
   ]);
   if (!values) throw new Error("Pages cannot be moved between groups of a computed property");
-  await writer.transaction("Move card", async (ops) => {
+  const run: Parameters<Writer["transaction"]>[1] = async (ops) => {
     if (place) await ops.database.moveRow({ rowId: row.id, ...place });
     await ops.database.setValues({ databaseId: view.databaseId, rowIds: [row.id], ...values });
-  });
+  };
+  await writer.transaction("Move card", run, options);
 }
 
 export async function setValue(

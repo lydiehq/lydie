@@ -111,13 +111,6 @@ export function openAccountScreen({
           redirect: remove,
           discard: remove,
         },
-        widgetTitles:
-          now().titles === null
-            ? null
-            : {
-                read: async () => now().titles as boolean,
-                write: (on) => gated("server", async () => set({ titles: on })),
-              },
       });
     }
     default:

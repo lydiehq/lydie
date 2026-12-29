@@ -365,6 +365,7 @@ export const homeScripts: WrittenScript[] = [
         [
           does({ type: "dropPage", page: P.Diary, section: "documents", parent: P.Trip }),
           ["Notes", "Trip ▾", "  Packing", "  Diary", "Ideas"],
+          ["toast success Moved to Trip [Undo 1]"],
         ],
         [
           does({ type: "stepPage", page: P.Diary, by: "up" }),
@@ -384,6 +385,7 @@ export const homeScripts: WrittenScript[] = [
             after: P.Ideas,
           }),
           ["Notes", "Ideas", "Diary", "Trip ▾", "  Packing"],
+          ["toast success Moved to the top level [Undo 2]"],
         ],
         [
           does({ type: "dropPage", page: P.Trip, section: "documents", parent: P.Packing }),
@@ -399,6 +401,47 @@ export const homeScripts: WrittenScript[] = [
       ],
     },
   ),
+  writtenScript("home", "undo", "a page dragged into another one and back, also a while later", {
+    context: local,
+    names,
+    seed: [...trip, page(P.Diary, "Diary")],
+    start: ["Notes", "Trip ▸", "Ideas", "Diary"],
+    steps: [
+      [
+        does({ type: "dropPage", page: P.Ideas, section: "documents", parent: P.Trip }),
+        ["Notes", "Trip ▾", "  Packing", "  Ideas", "Diary"],
+        ["toast success Moved to Trip [Undo 1]"],
+      ],
+      // Put elsewhere among the same pages it is still in sight: nothing is said.
+      [
+        does({ type: "stepPage", page: P.Diary, by: "up" }),
+        ["Notes", "Diary", "Trip ▾", "  Packing", "  Ideas"],
+      ],
+      // The toast goes and nothing happens. A screen reader's stays longer, so its button still does it.
+      [{ do: "wait", ms: 6000 }],
+      [does({ type: "undoStep", step: "1" }), ["Notes", "Diary", "Trip ▾", "  Packing", "Ideas"]],
+    ],
+  }),
+  writtenScript("home", "undo-refused", "a page that was dragged and has gone since", {
+    context: local,
+    names,
+    seed: [...trip, page(P.Diary, "Diary")],
+    start: ["Notes", "Trip ▸", "Ideas", "Diary"],
+    steps: [
+      [
+        does({ type: "dropPage", page: P.Ideas, section: "documents", parent: P.Trip }),
+        ["Notes", "Trip ▾", "  Packing", "  Ideas", "Diary"],
+        ["toast success Moved to Trip [Undo 1]"],
+      ],
+      [change("doc.delete", { id: P.Ideas }), ["Notes", "Trip ▾", "  Packing", "Diary"]],
+      [change("doc.purge", { id: P.Ideas })],
+      [
+        does({ type: "undoStep", step: "1" }),
+        undefined,
+        ["toast error Could not undo: It is no longer here."],
+      ],
+    ],
+  }),
   writtenScript("home", "other-people", "a move that changes who sees a page asks first", {
     context: hosted,
     names,
@@ -420,7 +463,7 @@ export const homeScripts: WrittenScript[] = [
       [
         does({ type: "answer", ask: "2", yes: true }),
         people(["Diary"], ["Handbook ▸"], ["Ideas"]),
-        ["toast success Moved to Design"],
+        ["toast success Moved to Design [Undo 1]"],
       ],
       [asChange(lives(P.Diary, { teamspace: T.design })[0]!)],
       [
@@ -458,6 +501,7 @@ export const homeScripts: WrittenScript[] = [
       [
         does({ type: "dropPage", page: P.Holidays, section: T.general, before: P.Handbook }),
         people(["Diary"], ["Holidays", "Handbook"], ["Ideas"]),
+        ["toast success Moved to the top level [Undo 2]"],
       ],
     ],
   }),

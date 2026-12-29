@@ -8,6 +8,7 @@ import { failed } from "../pages/questions.ts";
 import { createAsker } from "../pages/reads.ts";
 import { createScreen } from "../screen.ts";
 import type { LiveEntry, Screen } from "../screen.ts";
+import { buttonTiming, notBack, UNDO } from "../toast.ts";
 import type {
   CommentsAction,
   CommentsEffect,
@@ -234,7 +235,13 @@ export function commentsScreen(
             writer.execute("thread.delete", { id: action.comment }).then(
               () => {
                 deleted.add(action.comment);
-                send({ type: "deleted", comment: action.comment, message, undo: "Undo" });
+                send({
+                  type: "deleted",
+                  comment: action.comment,
+                  message,
+                  undo: UNDO,
+                  ...buttonTiming(`deleted ${action.comment}`),
+                });
               },
               failed(send, "The comment could not be deleted"),
             );
@@ -244,7 +251,7 @@ export function commentsScreen(
             if (!deleted.delete(action.comment)) return;
             writer
               .execute("thread.restore", { id: action.comment })
-              .catch(failed(send, "The comment could not be brought back"));
+              .catch(notBack(send, "The comment could not be brought back"));
         }
       },
       connect() {

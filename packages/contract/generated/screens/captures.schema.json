@@ -26,7 +26,7 @@
       "properties": {
         "message": {
           "default": null,
-          "description": "Where nothing waits: how something would come here.",
+          "description": "Where nothing waits.",
           "type": [
             "string",
             "null"
@@ -48,26 +48,13 @@
         },
         "busy": {
           "type": "boolean"
-        },
-        "widgets": {
-          "default": null,
-          "description": "A switch: `setWidgetTitles`. Null where there are no widgets.",
-          "anyOf": [
-            {
-              "$ref": "#/$defs/CapturesWidgets"
-            },
-            {
-              "type": "null"
-            }
-          ]
         }
       },
       "required": [
         "message",
         "items",
         "retry",
-        "busy",
-        "widgets"
+        "busy"
       ],
       "additionalProperties": false
     },
@@ -98,31 +85,6 @@
         "title",
         "reason",
         "redirect"
-      ],
-      "additionalProperties": false
-    },
-    "CapturesWidgets": {
-      "type": "object",
-      "properties": {
-        "label": {
-          "type": "string"
-        },
-        "note": {
-          "type": "string"
-        },
-        "on": {
-          "type": "boolean"
-        },
-        "enabled": {
-          "type": "boolean",
-          "description": "Off until it is read."
-        }
-      },
-      "required": [
-        "label",
-        "note",
-        "on",
-        "enabled"
       ],
       "additionalProperties": false
     },
@@ -172,23 +134,6 @@
           "required": [
             "type",
             "item"
-          ],
-          "additionalProperties": false
-        },
-        {
-          "type": "object",
-          "properties": {
-            "type": {
-              "type": "string",
-              "const": "setWidgetTitles"
-            },
-            "on": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "type",
-            "on"
           ],
           "additionalProperties": false
         },
@@ -274,13 +219,50 @@
                 "string",
                 "null"
               ]
+            },
+            "undo": {
+              "default": null,
+              "description": "A button that takes it back: the action `undoStep`, also once the screen has closed.",
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ToastUndo"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "durationMs": {
+              "default": null,
+              "description": "How long it shows; a screen reader's shows longer.",
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "key": {
+              "default": null,
+              "description": "One that shows and has the same key is replaced in its place.",
+              "type": [
+                "string",
+                "null"
+              ]
             }
           },
           "required": [
             "type",
             "style",
             "message",
-            "detail"
+            "detail",
+            "undo",
+            "durationMs",
+            "key"
           ],
           "additionalProperties": false
         }
@@ -293,6 +275,22 @@
         "success",
         "error"
       ]
+    },
+    "ToastUndo": {
+      "type": "object",
+      "properties": {
+        "step": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "step",
+        "label"
+      ],
+      "additionalProperties": false
     }
   }
 }

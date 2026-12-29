@@ -122,6 +122,25 @@
         "canDelete": {
           "type": "boolean",
           "description": "Off while signing out."
+        },
+        "diagnostics": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "What went wrong with sync lately, the newest first, to copy for someone who helps: when, what kind, the server's code."
+        },
+        "sharing": {
+          "type": "string",
+          "description": "How something comes here from another app."
+        },
+        "waiting": {
+          "default": null,
+          "description": "What the button says that shows what came and is not saved: the action `openCaptures`.",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [
@@ -138,7 +157,10 @@
         "signIn",
         "canSignOut",
         "signingOut",
-        "canDelete"
+        "canDelete",
+        "diagnostics",
+        "sharing",
+        "waiting"
       ],
       "additionalProperties": false
     },
@@ -540,13 +562,50 @@
                 "string",
                 "null"
               ]
+            },
+            "undo": {
+              "default": null,
+              "description": "A button that takes it back: the action `undoStep`, also once the screen has closed.",
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ToastUndo"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "durationMs": {
+              "default": null,
+              "description": "How long it shows; a screen reader's shows longer.",
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "key": {
+              "default": null,
+              "description": "One that shows and has the same key is replaced in its place.",
+              "type": [
+                "string",
+                "null"
+              ]
             }
           },
           "required": [
             "type",
             "style",
             "message",
-            "detail"
+            "detail",
+            "undo",
+            "durationMs",
+            "key"
           ],
           "additionalProperties": false
         }
@@ -559,6 +618,22 @@
         "success",
         "error"
       ]
+    },
+    "ToastUndo": {
+      "type": "object",
+      "properties": {
+        "step": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "step",
+        "label"
+      ],
+      "additionalProperties": false
     }
   }
 }

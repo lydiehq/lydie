@@ -1,7 +1,7 @@
 // The comments of a page, in a sheet over it. Which one is open is marked in the text meanwhile.
 import { z } from "zod";
 
-import { act, maybe, named, SheetPhase, toast } from "../schema.ts";
+import { act, maybe, named, SheetPhase, toast, toastTiming } from "../schema.ts";
 import type { ScreenContract } from "../screen.ts";
 
 const message = {
@@ -86,9 +86,12 @@ export type CommentsAction = z.input<typeof CommentsAction>;
 export const CommentsEffect = named(
   "CommentsEffect",
   z.discriminatedUnion("type", [
-    act("deleted", { comment: z.string(), message: z.string(), undo: z.string() }).describe(
-      "A toast with a button, which is the action `undoDelete`.",
-    ),
+    act("deleted", {
+      comment: z.string(),
+      message: z.string(),
+      undo: z.string(),
+      ...toastTiming,
+    }).describe("A toast with a button, which is the action `undoDelete`."),
     toast,
   ]),
 );

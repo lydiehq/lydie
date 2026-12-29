@@ -4,6 +4,7 @@ export * from "./patch.ts";
 export * from "./recording.ts";
 export * from "./schema.ts";
 export * from "./screen.ts";
+export { toastOf } from "./toast.ts";
 export * from "./collection/index.ts";
 export * from "./collection-sheets/index.ts";
 export * from "./pages/index.ts";

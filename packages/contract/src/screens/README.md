@@ -37,7 +37,7 @@ Each screen has a folder: `contract.ts` has the schemas, `screen.ts` the driver.
 | movePage, trash, search                | picking where a page goes, what was deleted, the pages to go back to and what is found                         |
 | inbox, comments                        | what others said to the person, and the comments of a page                                                     |
 | workspaces, signIn, deleteAccount      | the account on a phone (`account/`)                                                                            |
-| captures                               | what other apps sent and is not saved yet, and what the widgets show                                           |
+| captures                               | what other apps sent and is not saved yet                                                                      |
 
 A sheet is a screen of its own. So is a row's menu: whatever list shows a page opens `pageMenu` for it
 when it is pressed, so that Home, search and a collection need not each say what a page offers.
@@ -93,6 +93,24 @@ Left to each platform on purpose: gestures and where a finger is, motion, scroll
 insets, native controls, fonts, dark mode, which icon stands for a type, and the words of accessibility
 hints. So a drag is not in State while it lasts. The drop is an Action. The two measures that are there
 (a column's `width`, a cover's `height`) are settings of the view, and a shell may bound them.
+
+## Undo
+
+An action that takes something from where the person is looking, or whose result they cannot see, says so in a
+toast with Undo. One whose result stays in front of them says nothing (a rename, a value, a favourite, a card or a
+page put elsewhere among those it was with), and neither does one whose way back is beside it (a resolved comment).
+
+- What makes or restores something has no Undo, as a duplicate: taking it back out of its turn would throw away what the
+  person has put in it since. The runtime refuses to give such a step a name.
+- A toast's `undo.step` goes back in the action `undoStep`. It takes back that step and no other, whatever was done
+  since, and also after the screen has closed: the shell keeps the screen for as long as the toast shows.
+- The runtime looks first (packages/runtime/AGENTS.md, "Undo over someone else's change"). What it refuses comes as a
+  toast that says why.
+- A toast that goes does nothing: what it would undo is already done. How long it shows is `durationMs`. A
+  screen reader's shows longer, so a driver does not count the time.
+- A driver offers it where its `writer` has a `history`. Where that is missing the toast has no button.
+- The system's own undo (a shake, three fingers) is the app's and no Action: it takes back the last step of the whole
+  session, whichever screen it was done on (`runtime.history`, one scope for all screens of a phone).
 
 ## Versions
 
@@ -209,6 +227,8 @@ Held by these recordings. To change one is a decision and not a fix:
 - A comment or a reply is deleted at once, with Undo: the same two.
 - A move that changes who sees a page asks first, and one that would be refused is refused before that:
   `home-other-people`, `movePage-sections`, `movePage-slow`.
+- What goes out of sight has Undo, and a refusal says why: `movePage-undo`, `movePage-sections-undo`, `home-undo`,
+  `moveCard-undo`, `pageMenu-trash-late`, and their `-refused`. A duplicate is said without it: `pageMenu-row`.
 - New pages go first where they are made: `home-local`, `home-sections`. No State shows it of a page made inside
   another; `pages/actions.test.ts` does.
 - A restored page is asked to be opened (`trash-local`, the Effect `openPage`). The web goes there, a phone stays.

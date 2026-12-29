@@ -47,6 +47,7 @@ function setup({ strict = false } = {}) {
     },
   } as unknown as Backend;
   const seen: ScreenTools[] = [];
+  const toast = { type: "toast", undo: null, durationMs: null, key: null } as const;
   const def: ScreenDef<string, State, Action, TrashEffect> = {
     open(of, tools) {
       seen.push(tools);
@@ -67,7 +68,7 @@ function setup({ strict = false } = {}) {
               });
             if (action.type === "answer") {
               log.push(`answered ${action.yes}`);
-              send({ type: "toast", style: "error", message: "It failed", detail: "Why" });
+              send({ ...toast, style: "error", message: "It failed", detail: "Why" });
             }
             if (action.type === "go") send({ type: "openPage", page: "d1" });
             if (action.type === "write") void tools.writer.execute("doc.purge", { id: "d1" });

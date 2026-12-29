@@ -12,14 +12,12 @@ import kotlinx.serialization.modules.SerializersModule
 
 @Serializable
 data class CapturesState(
-    /** Where nothing waits: how something would come here. */
+    /** Where nothing waits. */
     val message: String? = null,
     val items: kotlin.collections.List<CapturesItem>,
     /** What the button says that tries them all again. */
     val retry: String? = null,
     val busy: Boolean,
-    /** A switch: `setWidgetTitles`. Null where there are no widgets. */
-    val widgets: CapturesWidgets? = null,
 )
 
 @Serializable
@@ -30,15 +28,6 @@ data class CapturesItem(
     val reason: String,
     /** What the button says that saves it here instead. */
     val redirect: String? = null,
-)
-
-@Serializable
-data class CapturesWidgets(
-    val label: String,
-    val note: String,
-    val on: Boolean,
-    /** Off until it is read. */
-    val enabled: Boolean,
 )
 
 @Serializable
@@ -58,12 +47,6 @@ sealed interface CapturesAction {
     @SerialName("deleteItem")
     data class DeleteItem(
         val item: String,
-    ) : CapturesAction
-
-    @Serializable
-    @SerialName("setWidgetTitles")
-    data class SetWidgetTitles(
-        val on: Boolean,
     ) : CapturesAction
 
     @Serializable
@@ -99,6 +82,12 @@ sealed interface CapturesEffect {
         val style: LydieToastStyle = LydieToastStyle.Unknown,
         val message: String,
         val detail: String? = null,
+        /** A button that takes it back: the action `undoStep`, also once the screen has closed. */
+        val undo: LydieToastUndo? = null,
+        /** How long it shows; a screen reader's shows longer. */
+        val durationMs: Int? = null,
+        /** One that shows and has the same key is replaced in its place. */
+        val key: String? = null,
     ) : CapturesEffect
 
     /** One this build does not know. */

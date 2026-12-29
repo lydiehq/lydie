@@ -452,7 +452,10 @@
       "type": "toast",
       "style": "error",
       "message": "Could not change Paid",
-      "detail": "The disk is full"
+      "detail": "The disk is full",
+      "undo": null,
+      "durationMs": 6000,
+      "key": "error Could not change Paid"
      }
     ]
    }
