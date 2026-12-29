@@ -1,0 +1,546 @@
+{
+  "about": "Found by the fuzzer, seed 2439327502.",
+  "error": "caught: plume: a change from elsewhere, shown again from the page: RangeError: Position 4 out of range",
+  "stack": "RangeError: Position 4 out of range\n    at resolve (/var/folders/cd/2chcltkj777fzyy9fsvjvzjm0000gn/T/plume-rs-58217-N3MS75/3/model.mjs:1044:23)\n    at resolveCached (/var/folders/cd/2chcltkj777fzyy9fsvjvzjm0000gn/T/plume-rs-58217-N3MS75/3/model.mjs:1076:56)\n    at now (/var/folders/cd/2chcltkj777fzyy9fsvjvzjm0000gn/T/plume-rs-58217-N3MS75/3/plume-yjs/positions.ts:237:29)\n    at restoreEnds (/var/folders/cd/2chcltkj777fzyy9fsvjvzjm0000gn/T/plume-rs-58217-N3MS75/3/plume-yjs/positions.ts:243:16)\n    at restoreSelection (/var/folders/cd/2chcltkj777fzyy9fsvjvzjm0000gn/T/plume-rs-58217-N3MS75/3/plume-yjs/positions.ts:185:39)\n    at showChange (/var/folders/cd/2chcltkj777fzyy9fsvjvzjm0000gn/T/plume-rs-58217-N3MS75/3/plume-yjs/binding.ts:888:5)\n    at <anonymous> (/var/folders/cd/2chcltkj777fzyy9fsvjvzjm0000gn/T/plume-rs-58217-N3MS75/3/plume-yjs/binding.ts:829:12)\n    at safely (/var/folders/cd/2chcltkj777fzyy9fsvjvzjm0000gn/T/plume-rs-58217-N3MS75/3/src/safely.ts:6:12)\n    at typeChanged (/var/folders/cd/2chcltkj777fzyy9fsvjvzjm0000gn/T/plume-rs-58217-N3MS75/3/plume-yjs/binding.ts:828:21)\n    at callAll (/Users/ls/projects/lydie/.wt-plume/node_modules/lib0/function.js:20:10)",
+  "at": {
+    "turn": 1,
+    "clock": 1000000
+  },
+  "room": {
+    "definition": "hosted",
+    "doc": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "horizontalRule"
+        }
+      ]
+    },
+    "kinds": ["native", "web"],
+    "turns": [
+      {
+        "who": 0,
+        "op": {
+          "do": "type",
+          "text": "‍👧"
+        }
+      },
+      {
+        "who": 0,
+        "op": {
+          "do": "command",
+          "name": "undo"
+        }
+      }
+    ]
+  },
+  "whole": {
+    "error": "caught: plume: a change from elsewhere, shown again from the page: RangeError: Position 13 out of range",
+    "stack": "RangeError: Position 13 out of range\n    at resolve (/var/folders/cd/2chcltkj777fzyy9fsvjvzjm0000gn/T/plume-rs-58217-N3MS75/3/model.mjs:1044:23)\n    at resolveCached (/var/folders/cd/2chcltkj777fzyy9fsvjvzjm0000gn/T/plume-rs-58217-N3MS75/3/model.mjs:1076:56)\n    at now (/var/folders/cd/2chcltkj777fzyy9fsvjvzjm0000gn/T/plume-rs-58217-N3MS75/3/plume-yjs/positions.ts:237:29)\n    at restoreEnds (/var/folders/cd/2chcltkj777fzyy9fsvjvzjm0000gn/T/plume-rs-58217-N3MS75/3/plume-yjs/positions.ts:243:16)\n    at restoreSelection (/var/folders/cd/2chcltkj777fzyy9fsvjvzjm0000gn/T/plume-rs-58217-N3MS75/3/plume-yjs/positions.ts:185:39)\n    at showChange (/var/folders/cd/2chcltkj777fzyy9fsvjvzjm0000gn/T/plume-rs-58217-N3MS75/3/plume-yjs/binding.ts:888:5)\n    at <anonymous> (/var/folders/cd/2chcltkj777fzyy9fsvjvzjm0000gn/T/plume-rs-58217-N3MS75/3/plume-yjs/binding.ts:829:12)\n    at safely (/var/folders/cd/2chcltkj777fzyy9fsvjvzjm0000gn/T/plume-rs-58217-N3MS75/3/src/safely.ts:6:12)\n    at typeChanged (/var/folders/cd/2chcltkj777fzyy9fsvjvzjm0000gn/T/plume-rs-58217-N3MS75/3/plume-yjs/binding.ts:828:21)\n    at callAll (/Users/ls/projects/lydie/.wt-plume/node_modules/lib0/function.js:20:10)",
+    "at": {
+      "turn": 38,
+      "clock": 1000100
+    },
+    "room": {
+      "definition": "hosted",
+      "doc": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "horizontalRule"
+          }
+        ]
+      },
+      "kinds": ["native", "plume", "plume", "web"],
+      "turns": [
+        {
+          "from": 1,
+          "to": 0,
+          "seed": 607736577
+        },
+        {
+          "from": 1,
+          "to": 2
+        },
+        {
+          "from": 0,
+          "to": 2
+        },
+        {
+          "who": 0,
+          "op": {
+            "do": "replace",
+            "from": [25, -1],
+            "to": 1,
+            "text": "**bold**"
+          }
+        },
+        {
+          "from": 2,
+          "to": 0
+        },
+        {
+          "from": 1,
+          "to": 2
+        },
+        {
+          "from": 0,
+          "to": 1,
+          "seed": 72628668
+        },
+        {
+          "who": 2,
+          "op": {
+            "do": "event",
+            "name": "tap",
+            "block": 39,
+            "container": 2
+          }
+        },
+        {
+          "who": 0,
+          "op": {
+            "do": "decorate",
+            "group": "presence",
+            "seed": 2081694305
+          }
+        },
+        {
+          "from": 0,
+          "to": 2
+        },
+        {
+          "from": 0,
+          "to": 2
+        },
+        {
+          "who": 2,
+          "op": {
+            "do": "intent",
+            "intent": {
+              "type": "paste",
+              "html": "<del\nclass = \"to-do-list\"></del>"
+            }
+          }
+        },
+        {
+          "from": 2,
+          "to": 1,
+          "seed": 408411958
+        },
+        {
+          "who": 0,
+          "op": {
+            "do": "type",
+            "text": "hello  ‍👧"
+          }
+        },
+        {
+          "from": 2,
+          "to": 1
+        },
+        {
+          "from": 2,
+          "to": 0,
+          "seed": 765449643
+        },
+        {
+          "from": 2,
+          "to": 1
+        },
+        {
+          "who": 2,
+          "op": {
+            "do": "type",
+            "text": "*it*"
+          }
+        },
+        {
+          "who": 0,
+          "op": {
+            "do": "intent",
+            "intent": {
+              "type": "delete",
+              "direction": "forward",
+              "unit": "character"
+            }
+          }
+        },
+        {
+          "who": 2,
+          "op": {
+            "do": "copyPaste",
+            "anchor": [-1, 5],
+            "head": [1, 0],
+            "into": [1, 3]
+          }
+        },
+        {
+          "from": 2,
+          "to": 1,
+          "seed": 379430362
+        },
+        {
+          "who": 0,
+          "op": {
+            "do": "intent",
+            "intent": {
+              "type": "key",
+              "key": "Shift-ArrowUp"
+            }
+          }
+        },
+        {
+          "who": 2,
+          "op": {
+            "do": "type",
+            "text": "```"
+          }
+        },
+        {
+          "from": 1,
+          "to": 2,
+          "seed": 742781162
+        },
+        {
+          "from": 2,
+          "to": 1
+        },
+        {
+          "from": 0,
+          "to": 2,
+          "seed": 1177377395
+        },
+        {
+          "who": 2,
+          "op": {
+            "do": "find",
+            "ask": {},
+            "of": [8, 0]
+          }
+        },
+        {
+          "who": 0,
+          "op": {
+            "do": "wait",
+            "ms": 100
+          }
+        },
+        {
+          "from": 1,
+          "to": 2,
+          "seed": 777991476
+        },
+        {
+          "who": 2,
+          "op": {
+            "do": "command",
+            "name": "insertEmbeds",
+            "args": {
+              "targets": ["", 3]
+            }
+          }
+        },
+        {
+          "from": 0,
+          "to": 1,
+          "seed": 1425968346
+        },
+        {
+          "from": 1,
+          "to": 0
+        },
+        {
+          "who": 0,
+          "op": {
+            "do": "replace",
+            "from": [3, 19],
+            "to": 1,
+            "text": "x"
+          }
+        },
+        {
+          "from": 1,
+          "to": 0
+        },
+        {
+          "who": 0,
+          "op": {
+            "do": "command",
+            "name": "insertImage",
+            "args": {
+              "src": "a.png",
+              "alt": "alt"
+            }
+          }
+        },
+        {
+          "from": 2,
+          "to": 0
+        },
+        {
+          "from": 0,
+          "to": 2
+        },
+        {
+          "who": 1,
+          "op": {
+            "do": "replace",
+            "from": [5, 1],
+            "to": 5,
+            "text": "x"
+          }
+        },
+        {
+          "who": 0,
+          "op": {
+            "do": "command",
+            "name": "undo"
+          }
+        },
+        {
+          "from": 1,
+          "to": 0
+        },
+        {
+          "from": 0,
+          "to": 1,
+          "seed": 1804275615
+        },
+        {
+          "from": 1,
+          "to": 2
+        },
+        {
+          "who": 2,
+          "op": {
+            "do": "select",
+            "anchor": [8, 0],
+            "head": [9, 0],
+            "blocks": true
+          }
+        },
+        {
+          "who": 3,
+          "stray": "text",
+          "seed": 871325246
+        },
+        {
+          "from": 3,
+          "to": 2
+        },
+        {
+          "who": 3,
+          "stray": "block",
+          "seed": 611576064
+        },
+        {
+          "from": 3,
+          "to": 2
+        },
+        {
+          "who": 3,
+          "stray": "block",
+          "seed": 403180501
+        },
+        {
+          "from": 3,
+          "to": 2
+        },
+        {
+          "who": 3,
+          "stray": "none",
+          "seed": 42767812
+        },
+        {
+          "from": 3,
+          "to": 2
+        },
+        {
+          "who": 2,
+          "op": {
+            "do": "intent",
+            "intent": {
+              "type": "key",
+              "key": "Backspace"
+            }
+          }
+        },
+        {
+          "from": 0,
+          "to": 1
+        },
+        {
+          "from": 2,
+          "to": 0,
+          "seed": 524063309
+        },
+        {
+          "who": 0,
+          "op": {
+            "do": "intent",
+            "intent": {
+              "type": "key",
+              "key": "ArrowLeft"
+            }
+          }
+        },
+        {
+          "who": 2,
+          "op": {
+            "do": "command",
+            "name": "lineAt",
+            "args": {
+              "pos": 11
+            }
+          }
+        },
+        {
+          "who": 1,
+          "op": {
+            "do": "command",
+            "name": "taskList",
+            "args": "‍👧"
+          }
+        },
+        {
+          "who": 2,
+          "op": {
+            "do": "intent",
+            "intent": {
+              "type": "key",
+              "key": "ArrowRight"
+            }
+          }
+        },
+        {
+          "who": 0,
+          "op": {
+            "do": "command",
+            "name": "outdent",
+            "args": "Two wordsx_y1️⃣",
+            "block": 33
+          }
+        },
+        {
+          "who": 1,
+          "op": {
+            "do": "select",
+            "anchor": [19, -1],
+            "head": [19, -1]
+          }
+        },
+        {
+          "who": 2,
+          "op": {
+            "do": "select",
+            "anchor": [8, 0],
+            "head": [9, 0],
+            "blocks": true
+          }
+        },
+        {
+          "who": 3,
+          "stray": "text",
+          "seed": 1224728585
+        },
+        {
+          "from": 3,
+          "to": 2
+        },
+        {
+          "who": 3,
+          "stray": "none",
+          "seed": 227217064
+        },
+        {
+          "from": 3,
+          "to": 2
+        },
+        {
+          "from": 1,
+          "to": 0,
+          "seed": 840950074
+        },
+        {
+          "who": 1,
+          "op": {
+            "do": "replace",
+            "from": [28, -1],
+            "to": 2,
+            "text": "```ts "
+          }
+        },
+        {
+          "who": 1,
+          "op": {
+            "do": "intent",
+            "intent": {
+              "type": "key",
+              "key": "Tab"
+            }
+          }
+        },
+        {
+          "from": 1,
+          "to": 2,
+          "seed": 98383160
+        },
+        {
+          "who": 2,
+          "op": {
+            "do": "command",
+            "name": "insertSubPage",
+            "args": 4,
+            "block": 42
+          }
+        },
+        {
+          "who": 2,
+          "op": {
+            "do": "select",
+            "anchor": [32, 0],
+            "head": [33, 0]
+          }
+        },
+        {
+          "who": 0,
+          "op": {
+            "do": "replace",
+            "from": [-1, 23],
+            "to": 0,
+            "text": ""
+          }
+        },
+        {
+          "who": 0,
+          "op": {
+            "do": "event",
+            "name": "toggle",
+            "block": 39,
+            "payload": {
+              "row": 1,
+              "column": 1,
+              "text": "12  "
+            }
+          }
+        },
+        {
+          "from": 2,
+          "to": 1,
+          "seed": 531110437
+        },
+        {
+          "from": 2,
+          "to": 0,
+          "seed": 2005370691
+        },
+        {
+          "who": 3,
+          "stray": "none",
+          "seed": 0
+        }
+      ]
+    }
+  }
+}

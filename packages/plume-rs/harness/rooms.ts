@@ -479,10 +479,18 @@ export function runRoom(engines: Engines, room: Room): RoomEnd {
     const now = pageOf(replica);
     if (now?.length !== after.lines) return;
     watched++;
-    // One that has come since may be between them.
-    const isOwn = ({ id, words }: Line) =>
+    // Where some of the blocks of one parent were selected, one that has come since is told from what came in them.
+    const paths = own.map(({ path, id }) => [...path, id]);
+    let depth = 0;
+    while (paths.every((path) => path.length > depth + 1 && path[depth] === paths[0]?.[depth]))
+      depth++;
+    const blocks = new Set(paths.map((path) => path[depth]));
+    const parent = paths[0]?.[depth - 1];
+    const all = parent ? lines.filter(({ path }) => path.includes(parent)) : lines;
+    const isSome = blocks.size > 1 && all.length > own.length;
+    const isOwn = ({ id, words, path }: Line) =>
       own.some((line) => line.id === id || line.words === words) ||
-      !lines.some((line) => line.id === id);
+      (!lines.some((line) => line.id === id) && (!isSome || blocks.has([...path, id][depth])));
     if (!own.length || !now.slice(after.from, after.to + 1).every(isOwn)) isOther = true;
   };
   // What they do themselves is their own choice.

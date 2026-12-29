@@ -2,6 +2,7 @@
 //! are ordinary blocks. The keys are prosemirror-tables' and TipTap's table keymap's.
 
 use std::any::Any;
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use plume_model::{
@@ -109,6 +110,42 @@ impl Grid {
         let (right, bottom) = (self.width as i64, self.height as i64);
         self.cells_in(Rect { left: 0, top: 0, right, bottom }).len()
     }
+}
+
+/// The cell to select to from `anchor`, for the most cells with none but `own` among them. All are the positions
+/// of cells in one table.
+pub fn head_of_own(doc: &Node, anchor: i64, own: &HashSet<i64>) -> Result<i64> {
+    let place = doc.resolve(anchor)?;
+    let start = place.start(-1)?;
+    let grid = grid_of(place.node(-1)?);
+    let Rect { left, top, right, bottom } = grid.rect_of(anchor - start);
+    let (mut most, mut best) = (0, anchor);
+    for down in [1, -1] {
+        for across in [1, -1] {
+            let first = if across > 0 { left } else { right - 1 };
+            let edge = if down > 0 { top } else { bottom - 1 };
+            let mut columns = grid.width as i64;
+            let mut row = edge;
+            while row >= 0 && row < grid.height as i64 {
+                let cell_at = |index: i64| {
+                    let column = first + index * across;
+                    let inside = column >= 0 && column < grid.width as i64;
+                    grid.slot(row, column).filter(|_| inside).map(|cell| start + cell)
+                };
+                let is_own = |index: &i64| cell_at(*index).is_some_and(|cell| own.contains(&cell));
+                columns = (0..columns).take_while(is_own).count() as i64;
+                if columns == 0 {
+                    break;
+                }
+                let count = columns * ((row - edge).abs() + 1);
+                if count > most {
+                    (most, best) = (count, cell_at(columns - 1).unwrap_or(anchor));
+                }
+                row += down;
+            }
+        }
+    }
+    Ok(best)
 }
 
 /// The cell `pos` is in, resolved before it.

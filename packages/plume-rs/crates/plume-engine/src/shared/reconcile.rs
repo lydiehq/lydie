@@ -161,7 +161,9 @@ fn instead(
 ) -> Option<Instead> {
     let kept = old.child_count() - (old_end - start);
     // Few enough to look at each.
-    if old_end == new_end || old_end == old.child_count() || kept < 2 || old_end - start > 64 {
+    let is_removal = new_end == start && kept > 0;
+    let is_plain = is_removal || (old_end != old.child_count() && kept >= 2);
+    if old_end == new_end || !is_plain || old_end - start > 64 {
         return None;
     }
     let mut elements = Vec::new();
@@ -173,7 +175,9 @@ fn instead(
         }
         elements.push(element);
     }
-    element_of(old_end)?;
+    if old_end != old.child_count() {
+        element_of(old_end)?;
+    }
     if start != 0 {
         element_of(start - 1)?;
     }
@@ -612,6 +616,17 @@ impl Binding {
         }
     }
 
+    fn remove_gone(&mut self, before: &Node, after: &Node) -> Result<()> {
+        for element in self.elements_gone(before, after)? {
+            let Some(parent) = self.doc.parent(element) else { continue };
+            let index = self.children(parent).iter().position(|own| *own == Some(element));
+            if let Some(index) = index {
+                self.delete_children(parent, index, 1)?;
+            }
+        }
+        Ok(())
+    }
+
     /// `reconcileUnanchoredChildren`
     fn replace_some(&mut self, id: TypeId, instead: &Instead) -> Result<()> {
         let Instead { start, elements, nodes } = instead;
@@ -639,7 +654,8 @@ impl Binding {
             return;
         }
         self.mapping = Mapping::default();
-        let written = self.update_fragment(self.root, &tr.doc);
+        let removed = self.remove_gone(tr.before(), &tr.doc);
+        let written = removed.and_then(|()| self.update_fragment(self.root, &tr.doc));
         if safely("what was typed is not written", written).is_none() {
             self.mapping = Mapping::default();
         }
@@ -652,6 +668,7 @@ impl Binding {
             return Ok(());
         }
         let Some(changed) = changed else {
+            self.remove_gone(tr.before(), &tr.doc)?;
             self.update_fragment(self.root, &tr.doc)?;
             self.follow(self.root, Some(tr.before()), &tr.doc);
             return Ok(());

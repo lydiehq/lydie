@@ -7,7 +7,7 @@ use std::sync::Arc;
 use plume_model::{Fragment, Node, Object, Result, Slice, Str, Value};
 use plume_state::{Selection, Transaction};
 use plume_transform::replace_step;
-use plume_yjs::{Doc, TypeId};
+use plume_yjs::{Doc, OrderedMap, TypeId};
 
 use super::{Session, SessionConfig};
 use crate::decorations::DecorationSpec;
@@ -52,6 +52,8 @@ pub(super) struct Shared {
     previous: Option<RelativeSelection>,
     /// What an undo under way selects.
     undone: Option<RelativeSelection>,
+    /// What there was as the first of the changes under way began, which `before` is from.
+    since: Option<OrderedMap<u64, u64>>,
     focused: bool,
     published: Option<RelativeSelection>,
     carets: String,
@@ -96,6 +98,7 @@ impl Session {
             before: None,
             previous: None,
             undone: None,
+            since: None,
             focused,
             published: None,
             carets: "[]".into(),
@@ -188,6 +191,7 @@ impl Session {
         }
         let own = self.own()?;
         let before = own.before.take();
+        own.since = None;
         let selection = own.undone.take().or(before);
         let settled = self.settle_fit(selection);
         safely("whether the page fits is not known", settled);
@@ -287,7 +291,10 @@ impl Session {
         let undone = undone.and_then(|step| step.meta.clone());
         own.undone = undone.clone();
         // Where a step's selection was in the document says nothing in this one.
-        let old = if undone.is_some() { None } else { Some(state.doc()) };
+        if own.since.is_none() {
+            own.since = Some(binding.doc.before(tx));
+        }
+        let since = if undone.is_some() { None } else { own.since.clone() };
         let selection = undone.or_else(|| own.before.clone());
         let found = binding.changed_elements(targets, state.doc());
         binding.forget_changed(tx)?;
@@ -312,7 +319,7 @@ impl Session {
             replace_changed_children(&mut tr, &content)?;
         }
         if let Some(selection) = &selection {
-            binding.restore_selection(&mut tr, selection, old, &cx)?;
+            binding.restore_selection(&mut tr, selection, since.as_ref(), &cx)?;
         }
         select_characters(&mut tr)?;
         tr.set_meta(FROM_PAGE, true);

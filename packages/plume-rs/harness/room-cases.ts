@@ -30,11 +30,6 @@ export const KNOWN: readonly Known[] = [
     takes: (turn) => says(turn, /"name":"(?:undo|redo)".*"block"/),
   },
   {
-    cases: ["selected-beside-its-double"],
-    why: "a selected block's words are written anew, and a block beside it that says what it did is selected",
-    takes: (turn) => says(turn, /"edit":"steps"/),
-  },
-  {
     cases: ["locked-by-their-own-undo"],
     why: "an undo that would leave a page no schema holds, after someone else changed what it takes back: that copy is locked and does not send it",
     takes: (turn) => says(turn, /z"|"undo"|"redo"/i),

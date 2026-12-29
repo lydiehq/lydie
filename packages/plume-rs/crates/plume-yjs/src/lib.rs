@@ -24,7 +24,7 @@ mod v2;
 pub use any::Any;
 pub use content::TypeKind;
 pub use delete_set::{DeleteItem, DeleteSet};
-pub use doc::{Doc, Id, TypeId};
+pub use doc::{Doc, Id, TypeId, is_after};
 pub use encoding::{Decoder, Encoder};
 pub use event::{Action, Change, KeyChange, Step};
 pub use list::{New, Out};

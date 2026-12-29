@@ -1,8 +1,7 @@
 // Bugs planted in the Yjs binding and the collab host (`packages/plume-yjs`), one for each rule, that the
 // comparison has to find. Not here, as no session was found that shows it: that a mark's ends without text
 // under them do not count (`unsupported.rs` has a test), what `isTwin` is for, since commands put
-// in copies, that updates Yjs holds back are applied once more (plume-yjs's own suite has it), and that looking
-// for a line that is gone keeps what it found, which changes no answer (a room and a test in `tests.rs` have it).
+// in copies, and that updates Yjs holds back are applied once more (plume-yjs's own suite has it).
 import type { SharedEdits } from "./shared-modules";
 
 type Mutant = [name: string, edits: SharedEdits];
@@ -255,8 +254,8 @@ export const sharedMutants: Mutant[] = [
   ),
   binding(
     "undo: its selection is of this document",
-    "const oldDoc = undoSelection ? undefined : state.doc;",
-    "const oldDoc = state.doc;",
+    "const since = undoSelection ? undefined : this.since;",
+    "const since = this.since;",
   ),
   binding("undo: a reader can", "!stack.length || !this.session?.editable", "!stack.length"),
   binding("page: the placeholder is written", "!this.initialContentChanged &&", "false &&"),
@@ -489,7 +488,7 @@ export const sharedMutants: Mutant[] = [
   ),
   held(
     "the next node is selected when all of it is gone",
-    "const caret = caretWhereHeld(tree, doc, held);",
+    "const caret = isInLine ? caretNear(doc, near) : caretWhereHeld(tree, doc, held);",
     "const caret = Selection.near(doc.resolve(Math.min(held.from, doc.content.size)));",
   ),
   binding(
@@ -501,8 +500,8 @@ export const sharedMutants: Mutant[] = [
   own(
     "held: a caret becomes the object that is next",
     "positions.ts",
-    "  if (!restoreHeld(tr, rel, binding)) restoreEnds(tr, rel, binding, oldDoc);\n  keepToText(tr, rel);",
-    "  if (!restoreHeld(tr, rel, binding)) restoreEnds(tr, rel, binding, oldDoc);",
+    "  if (!restoreHeld(tr, rel, binding)) restoreEnds(tr, rel, binding, since);\n  keepToText(tr, rel);",
+    "  if (!restoreHeld(tr, rel, binding)) restoreEnds(tr, rel, binding, since);",
   ),
   own(
     "held: what an undo brings back is not known",
@@ -515,15 +514,50 @@ export const sharedMutants: Mutant[] = [
     "if (!letters.length || !letters.every((letter) => tree.isGone(letter))) return place;",
     "return place;",
   ),
-  held("blocks are selected forward", "nodeSize, held.backward)", "nodeSize, false)"),
+  held("blocks are selected forward", "begin!, end!, held.backward)", "begin!, end!, false)"),
   held(
     "cells whose anchor is gone start from the other end",
-    "[left.at(-1)!, left[0]!] : [left[0]!, left.at(-1)!]",
-    "[left[0]!, left.at(-1)!] : [left.at(-1)!, left[0]!]",
+    "const first = isBackward ? left.at(-1) : left[0];",
+    "const first = isBackward ? left[0] : left.at(-1);",
+  ),
+  held(
+    "a block someone adds between is selected",
+    "while (own.has(to)) to++;",
+    "while (own.has(to) || own.has(to + 1)) to++;",
+  ),
+  held(
+    "a row someone adds inside is selected",
+    "if (selection?.ranges.every(({ $from }) => own.has($from.pos - 1))) return selection;",
+    "if (selection) return selection;",
+  ),
+  held(
+    "one that said the same all along is the moved one",
+    "if (child.eq(node) && !others.has(shown!.at(index)!)) same.push(index);",
+    "if (child.eq(node)) same.push(index);",
+  ),
+  held(
+    "an object in a line is not",
+    "} else if (selection instanceof NodeSelection) starts = [selection.from];",
+    "} else if (selection instanceof NodeSelection && !$from.parent.inlineContent) starts = [selection.from];",
+  ),
+  held(
+    "a caret goes to any line that says the same",
+    " || !tree.isNew(element)) return;",
+    ") return;",
+  ),
+  held(
+    "a caret whose line is gone goes to the start of what it was in",
+    "const beside = element === null ? null : placeOf(tree, shownIn, doc, element);",
+    "const beside = element === null || holder ? null : placeOf(tree, shownIn, doc, element);",
+  ),
+  binding(
+    "page: of the last two that say the same the other is deleted",
+    "const isRemoval = newEnd === start && kept > 0;",
+    "const isRemoval = false && kept > 0;",
   ),
   held(
     "the line shown in an empty container is not on the page",
-    "const isShown = holder !== null && children.length === 0;",
+    "const isShown = holder !== null && siblings.children.length === 0;",
     "const isShown = false;",
   ),
   held("the caret goes to the start of what they were in", "if (now >= 0) index = now + 1;", ""),
@@ -535,12 +569,12 @@ export const sharedMutants: Mutant[] = [
   ),
   held(
     "a block nobody knows is counted",
-    "tree.children(holder).filter((child) => nodes[tree.name(child)])",
-    "tree.children(holder).filter(() => nodes)",
+    "tree.children(holder).filter((child) => nodes[tree.name(child)]);\n    const indexes",
+    "tree.children(holder).filter(() => nodes);\n    const indexes",
   ),
   held(
     "blocks that are not the page's one by one are held",
-    "const shown = isEach ?",
-    "const shown = isEach || true ?",
+    "const shown = isEach\n",
+    "const shown = isEach || true\n",
   ),
 ];

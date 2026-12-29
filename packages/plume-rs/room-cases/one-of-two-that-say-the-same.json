@@ -1,5 +1,5 @@
 {
-  "about": "Of two blocks that say the same the selected one's words are written anew: the other is taken for it, as if it had been moved.",
+  "about": "Found by the fuzzer, seed 997332446.",
   "fault": "others' blocks are selected than were",
   "room": {
     "definition": "hosted commented",

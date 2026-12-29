@@ -145,10 +145,11 @@ describe("a page in Yjs, in the native engine", async () => {
       made.insert(0, children);
       return made;
     };
-    const open = (...blocks: Yjs.XmlElement[]) => {
+    const open = (...blocks: Yjs.XmlElement[]) => openAs("standard", ...blocks);
+    const openAs = (definition: string, ...blocks: Yjs.XmlElement[]) => {
       const { doc, state } = page((doc) => doc.getXmlFragment("default").insert(0, blocks));
       const config = { state, client: 5, mac: true };
-      const { id } = JSON.parse(engine.open("standard", config, { client: 5 })) as { id: number };
+      const { id } = JSON.parse(engine.open(definition, config, { client: 5 })) as { id: number };
       const ask = (method: string, ...args: Json[]) => {
         const answer = engine.call(method, id, ...args);
         expect(answer).not.toContain('"error"');
@@ -183,6 +184,24 @@ describe("a page in Yjs, in the native engine", async () => {
         late,
         caret: (text: string) =>
           ask("dispatch", { type: "select", anchor: point(text), head: point(text) }),
+        cells: (anchor: string, head: string) =>
+          ask("dispatch", { type: "select", anchor: point(anchor), head: point(head) }),
+        // By the number of a line.
+        putCaret(index: number, offset: number) {
+          const at = { block: shown().blocks[index]!.key, offset };
+          ask("dispatch", { type: "select", anchor: at, head: at });
+        },
+        selectLine(index: number) {
+          const at = { block: shown().blocks[index]!.key, offset: 0 };
+          ask("dispatch", { type: "select", anchor: at, head: at, blocks: true });
+        },
+        caretNow() {
+          const { blocks, selection } = shown();
+          const { anchor, head } = selection!;
+          const index = blocks.findIndex(({ key }) => key === head.block);
+          const isCaret = anchor.block === head.block && anchor.offset === head.offset;
+          return `${isCaret ? "" : "not a caret: "}${blocks[index]!.text}|${head.offset}, ${index}`;
+        },
         isDividerSelected() {
           const { blocks, selection } = shown();
           const { anchor, head } = selection!;
@@ -202,7 +221,8 @@ describe("a page in Yjs, in the native engine", async () => {
           const { blocks, selection } = shown();
           const text = (key: string) => blocks.find((block) => block.key === key)!.text;
           const { anchor, head } = selection!;
-          return [selection!.blocks ? "blocks" : "text", text(anchor.block), text(head.block)];
+          const kind = selection!.blocks ? "blocks" : selection!.cells ? "cells" : "text";
+          return [kind, text(anchor.block), text(head.block)];
         },
         close: () => engine.close(id),
       };
@@ -360,6 +380,168 @@ describe("a page in Yjs, in the native engine", async () => {
         expect({ which, isDivider: at.isDividerSelected() }).toEqual({ which, isDivider: false });
         at.close();
       }
+    });
+
+    const items = (...texts: string[]) =>
+      element("bulletList", ...texts.map((text) => element("listItem", line(text))));
+    const lines = (...texts: string[]) => texts.map((text) => line(text));
+    const swapped = (page: Yjs.XmlFragment, from: number, to: number, own: Yjs.XmlElement) => {
+      page.delete(from, 1);
+      page.insert(to, [own]);
+    };
+
+    test("stay, and one that someone adds between them is not selected, nor what is past it", () => {
+      for (const [anchor, head, kept, left] of [
+        ["B", "D", ["B", "C"], ["A", "new", "D", "E"]],
+        ["D", "B", ["D", "D"], ["A", "B", "C", "new", "E"]],
+      ] as const) {
+        const at = open(...lines("A", "B", "C", "D", "E"));
+        at.select(anchor, head);
+        at.page.insert(3, [line("new")]);
+        expect(at.selected()).toEqual(["blocks", ...kept]);
+        at.key("Backspace");
+        expect(at.texts().filter(Boolean)).toEqual([...left]);
+        at.close();
+      }
+    });
+
+    test("in a table stay, and a row or a column someone adds is not selected", () => {
+      const cell = (text: string) => element("tableCell", line(text));
+      const row = (texts: string) => element("tableRow", ...[...texts].map(cell));
+      const addRow = (table: Yjs.XmlElement) => table.insert(1, [row("xyz")]);
+      const addColumn = (table: Yjs.XmlElement) =>
+        [..."xyz"].forEach((text, index) =>
+          (table.get(index) as Yjs.XmlElement).insert(1, [cell(text)]),
+        );
+      for (const [add, anchor, head, now, left] of [
+        [addRow, "a", "h", ["a", "b"], "cxyzdefghi"],
+        [addRow, "h", "a", ["h", "d"], "abcxyzfi"],
+        [addRow, "b", "g", ["b", "a"], "cxyzdefghi"],
+        [addColumn, "a", "h", ["a", "g"], "xbcyefzhi"],
+        [addColumn, "h", "a", ["h", "b"], "axcdyfgzi"],
+      ] as const) {
+        const table = element("table", ...["abc", "def", "ghi"].map(row));
+        const at = openAs("hosted", table, line("end"));
+        at.cells(anchor, head);
+        at.doc.transact(() => add(at.page.get(0) as Yjs.XmlElement));
+        const what = `${add.name}, ${anchor} to ${head}`;
+        expect({ what, now: at.selected() }).toEqual({ what, now: ["cells", ...now] });
+        at.key("Backspace");
+        expect({ what, left: at.texts().join("") }).toEqual({ what, left: `${left}end` });
+        at.close();
+      }
+    });
+
+    test("that say the same are told apart: what goes is what was selected", () => {
+      const wordsOf = (holder: Yjs.XmlFragment): string => {
+        const child = holder.get(0) as unknown;
+        return child instanceof Y.XmlText ? child.toString() : wordsOf(child as Yjs.XmlFragment);
+      };
+      const wrong: object[] = [];
+      for (const kind of ["lines", "quotes", "items"])
+        for (const count of [2, 3])
+          for (let index = 0; index < count; index++) {
+            const same = Array.from({ length: count }, () => "same");
+            const blocks =
+              kind === "lines"
+                ? lines(...same)
+                : kind === "quotes"
+                  ? same.map((text) => element("blockquote", line(text)))
+                  : [items(...same)];
+            const at = open(...blocks, line("end"));
+            const holder = kind === "items" ? (at.page.get(0) as Yjs.XmlElement) : at.page;
+            const all = Array.from(
+              { length: count },
+              (_, own) => holder.get(own) as Yjs.XmlElement,
+            );
+            at.selectLine(index);
+            at.key("Backspace");
+            for (const [own, each] of all.entries())
+              if (
+                each._item!.deleted !== (own === index) ||
+                (own !== index && wordsOf(each) !== "same")
+              )
+                wrong.push({ kind, count, index, own });
+            at.close();
+          }
+      expect(wrong).toEqual([]);
+    });
+
+    test("are no matter for a caret, which stays where its line was, or goes with its words", () => {
+      const cases: [
+        string,
+        () => Yjs.XmlElement[],
+        number,
+        (page: Yjs.XmlFragment) => void,
+        string,
+      ][] = [
+        [
+          "another says the same",
+          () => lines("same", "X", "same", "end"),
+          0,
+          (page) => page.delete(0, 1),
+          "X|0, 0",
+        ],
+        [
+          "the one before does",
+          () => lines("same", "X", "same", "end"),
+          2,
+          (page) => page.delete(2, 1),
+          "end|0, 2",
+        ],
+        ["the last", () => lines("X", "same"), 1, (page) => page.delete(1, 1), "X|1, 0"],
+        [
+          "in a list",
+          () => [items("same", "X", "same"), line("same")],
+          1,
+          (page) => (page.get(0) as Yjs.XmlElement).delete(1, 1),
+          "same|0, 1",
+        ],
+        [
+          "with all it was in",
+          () => [line("X"), items("same"), line("Y"), items("same")],
+          1,
+          (page) => page.delete(1, 1),
+          "Y|0, 1",
+        ],
+        [
+          "moved",
+          () => lines("same", "X", "same", "Y"),
+          0,
+          (page) => swapped(page, 0, 3, line("same")),
+          "same|2, 3",
+        ],
+        [
+          "made a heading and typed in",
+          () => lines("X", "same", "same"),
+          1,
+          (page) => {
+            const heading = new Y.XmlElement("heading");
+            heading.insert(0, [new Y.XmlText("same!")]);
+            swapped(page, 1, 1, heading);
+          },
+          "same!|2, 1",
+        ],
+        [
+          "joined to the line before",
+          () => lines("X", "same", "same"),
+          1,
+          (page) => {
+            page.delete(1, 1);
+            textIn(page, 0, 0).insert(1, "same");
+          },
+          "Xsame|3, 0",
+        ],
+      ];
+      const now = cases.map(([name, blocks, index, change]) => {
+        const at = open(...blocks());
+        at.putCaret(index, 2);
+        at.doc.transact(() => change(at.page));
+        const caret = at.caretNow();
+        at.close();
+        return [name, caret];
+      });
+      expect(now).toEqual(cases.map(([name, , , , wanted]) => [name, wanted]));
     });
   });
 });

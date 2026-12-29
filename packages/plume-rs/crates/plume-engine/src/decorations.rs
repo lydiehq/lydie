@@ -47,7 +47,7 @@ pub struct Decorations {
     entries: HashMap<Id, Entry>,
     next: Id,
     groups: Vec<(Str, Vec<Id>)>,
-    pieces: HashMap<Key, Vec<Decoration>>,
+    pieces: HashMap<Key, Vec<(Id, Decoration)>>,
     lists: HashMap<Key, Arc<Vec<Decoration>>>,
     /// Added or dropped since the last sync.
     pending: Vec<Id>,
@@ -131,16 +131,28 @@ impl Decorations {
         }
     }
 
-    /// Cuts again what was added or dropped, and what lies in `region` (the part of the document that
-    /// changed). Returns the keys whose list changed.
-    pub fn sync(&mut self, region: Option<(i64, i64)>, cut: &mut Cut) -> Result<Vec<Key>> {
+    /// Cuts again what was added or dropped, what lies in `region` (the part of the document that changed), and what
+    /// was drawn in the blocks that were there (`was`): a change may have moved that out of them. Returns the keys
+    /// whose list changed.
+    pub fn sync(
+        &mut self,
+        region: Option<(i64, i64)>,
+        cut: &mut Cut,
+        was: &[Key],
+    ) -> Result<Vec<Key>> {
         let pending = std::mem::take(&mut self.pending);
-        let mut all = pending.clone();
+        let mut held: HashSet<Id> = HashSet::new();
+        let mut all = Vec::new();
+        let drawn = was.iter().filter_map(|key| self.pieces.get(key)).flatten().map(|(id, _)| *id);
+        for id in pending.into_iter().chain(drawn) {
+            if held.insert(id) {
+                all.push(id);
+            }
+        }
         if let Some((from, to)) = region {
-            let held: HashSet<Id> = pending.into_iter().collect();
             for id in self.groups.iter().flat_map(|(_, ids)| ids) {
                 let near = |e: &Entry| e.from <= to && e.to >= from;
-                if !held.contains(id) && self.entries.get(id).is_some_and(near) {
+                if self.entries.get(id).is_some_and(near) && held.insert(*id) {
                     all.push(*id);
                 }
             }
@@ -157,7 +169,7 @@ impl Decorations {
             entry.pending = false;
             for key in std::mem::take(&mut entry.keys) {
                 if let Some(held) = self.pieces.get_mut(&key) {
-                    held.retain(|p| p.id != entry.spec.id || p.group != entry.group);
+                    held.retain(|(own, _)| *own != id);
                 }
                 touch(key);
             }
@@ -175,9 +187,9 @@ impl Decorations {
                     from,
                     to,
                 };
-                match held.iter_mut().find(|p| p.id == piece.id && p.group == piece.group) {
-                    Some(own) => *own = piece,
-                    None => held.push(piece),
+                match held.iter_mut().find(|(own, _)| *own == id) {
+                    Some((_, own)) => *own = piece,
+                    None => held.push((id, piece)),
                 }
                 entry.keys.push(key);
                 touch(key);
@@ -186,7 +198,7 @@ impl Decorations {
         let mut changed = Vec::new();
         for key in dirty {
             let next = self.pieces.get(&key).filter(|held| !held.is_empty()).map(|held| {
-                let mut list = held.clone();
+                let mut list: Vec<_> = held.iter().map(|(_, piece)| piece.clone()).collect();
                 list.sort_by(order);
                 list
             });

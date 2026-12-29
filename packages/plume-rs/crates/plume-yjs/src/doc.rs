@@ -156,6 +156,11 @@ impl Default for Doc {
     }
 }
 
+/// Whether there was nothing under this id yet.
+pub fn is_after(id: Id, since: &OrderedMap<u64, u64>) -> bool {
+    id.clock >= since.get(&id.client).copied().unwrap_or(0)
+}
+
 impl Doc {
     pub fn new(client_id: u64) -> Doc {
         Doc {
@@ -422,6 +427,39 @@ impl Doc {
             Content::Type(id) => Some(id),
             _ => None,
         }))
+    }
+
+    /// What there was of each client as a transaction began.
+    pub fn before(&self, tx: usize) -> OrderedMap<u64, u64> {
+        self.transactions[tx].before.clone()
+    }
+
+    /// The type that holds the item with this id, also when it is deleted; none once it is collected.
+    pub fn holder_of(&self, id: Id) -> Result<Option<TypeId>> {
+        if self.state_of(id.client) <= id.clock {
+            return Ok(None);
+        }
+        Ok(self.s(self.struct_at(id)?).item().and_then(|item| match item.parent {
+            Parent::Type(parent) => Some(parent),
+            _ => None,
+        }))
+    }
+
+    /// The element before this one that is left and was there `since`.
+    pub fn element_before(&self, id: TypeId, since: &OrderedMap<u64, u64>) -> Option<TypeId> {
+        let mut left = self.item(self.t(id).item?).left;
+        while let Some(at) = left {
+            let own = self.s(at);
+            let element = own.item().and_then(|item| match item.content {
+                Content::Type(id) if matches!(self.kind(id), TypeKind::XmlElement(_)) => Some(id),
+                _ => None,
+            });
+            if element.is_some() && !own.is_deleted() && !is_after(own.id, since) {
+                return element;
+            }
+            left = self.item(at).left;
+        }
+        None
     }
 
     /// The type that stands for this one now that undos put things back.

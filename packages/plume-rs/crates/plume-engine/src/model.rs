@@ -210,7 +210,8 @@ impl TextModel {
         };
         let Some((start, old_end, new_end)) = change else {
             if !self.decorations.idle() {
-                let keys = self.sync(None)?;
+                // The same nodes were put in again: what lay in them has moved all the same.
+                let keys = self.sync(Some((0, doc.content().size())), &[])?;
                 self.redecorate(&keys);
             }
             return Ok(());
@@ -223,9 +224,9 @@ impl TextModel {
         self.replace_blocks(start, new_end, first, removed)
     }
 
-    fn sync(&mut self, region: Option<(i64, i64)>) -> Result<Vec<Key>> {
+    fn sync(&mut self, region: Option<(i64, i64)>, was: &[Key]) -> Result<Vec<Key>> {
         let mut decorations = std::mem::take(&mut self.decorations);
-        let keys = decorations.sync(region, &mut |from, to| self.cut(from, to));
+        let keys = decorations.sync(region, &mut |from, to| self.cut(from, to), was);
         self.decorations = decorations;
         keys
     }
@@ -239,12 +240,6 @@ impl TextModel {
         first: Option<Arc<Block>>,
         removed: usize,
     ) -> Result<()> {
-        let redecorate = if self.decorations.idle() {
-            Vec::new()
-        } else {
-            let region = (self.start_of(start), self.start_of(new_end));
-            self.sync(Some(region))?
-        };
         let place = |model: &TextModel, block: &Arc<Block>| {
             model.blocks.iter().position(|own| Arc::ptr_eq(own, block))
         };
@@ -260,6 +255,13 @@ impl TextModel {
                 }
             }
         }
+        let redecorate = if self.decorations.idle() {
+            Vec::new()
+        } else {
+            let region = (self.start_of(start), self.start_of(new_end));
+            let was: Vec<Key> = self.blocks[at..at + removed].iter().map(|own| own.key).collect();
+            self.sync(Some(region), &was)?
+        };
         let doc = self.doc().clone();
         let mut inserted = Vec::new();
         for index in start..new_end {
@@ -293,7 +295,7 @@ impl TextModel {
         let specs = specs.into_iter();
         let specs = specs.map(|s| DecorationSpec { from: clamp(s.from), to: clamp(s.to), ..s });
         self.decorations.set(group, specs.collect());
-        let keys = self.sync(None)?;
+        let keys = self.sync(None, &[])?;
         self.redecorate(&keys);
         Ok(())
     }

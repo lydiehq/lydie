@@ -44,10 +44,12 @@ is shown by comparing, not proven. Where both engines are wrong, comparing shows
 
 **What was run.**
 
-- On the port of 754221cf, all of CI's steps: 962 Rust tests, 389 recordings (2,694 steps), plume-yjs's own suite (97)
-  and 34,707 rooms. Six runs of the fuzzers found one difference, in 3 of 28,900 cases: after an undo on a shared page
-  JavaScript draws a decoration in the line it was in. Drawn again from nothing it is where the Rust has it.
-- The bugs planted for that port have still to be run on it; those before it were found on theirs.
+- On the port of 037244a3, all of CI's steps: 960 Rust tests, 389 recordings (2,694 steps), plume-yjs's own suite (97).
+  Of 94,581 rooms JavaScript threw in one. Six runs of the fuzzers found three differences: after an undo JavaScript
+  draws a decoration in the line it was in, and it takes `code` over a formula, which the Rust refuses. A run of rooms
+  with text beside blocks went over its time, and it is not known why.
+- The bugs planted for that port have still to be run on it. Those in Plume (125) were found on the one before; those in
+  the binding were not run to the end.
 - The 24-hour gates have **never run to their end**: both were stopped after 49 of 288 rounds, without a difference.
   The nightly job, an hour of each fuzzer with a new seed, is there in their place.
 - Bugs made by `cargo-mutants`: none goes unnoticed in `diff.rs`; 6 do in `children.rs` and 4 in `state.rs`, of 203 in
@@ -57,9 +59,7 @@ is shown by comparing, not proven. Where both engines are wrong, comparing shows
 `harness/room-cases.ts` has a room of each that is in it.
 
 - Undo as a command on a block writes what it brings back twice: it is on the page two times, and shown once.
-- Of two list items that say the same and are all there is in the list, the wrong one is deleted: what someone else
-  is writing in the other is lost.
-- Where a selected block's words are written anew, a block beside it that says what it did is selected instead.
+- Of two lines that change places and end in the same words, the caret in one goes to the start of the other.
 - An undo can put a line back in another order for the others (yjs#857).
 - A web editor released before the remedy for yjs#851 can stay behind, until the next change, when updates come out of
   order.
