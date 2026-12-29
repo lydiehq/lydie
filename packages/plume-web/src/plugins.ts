@@ -96,7 +96,8 @@ function compositionOverBlocks() {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let pressed = false;
   return {
-    // The selection a key makes is the person's, also right after a composition.
+    // The selection a key makes is the person's, also right after a composition. Not what
+    // prosemirror-view 1.43 and later read from the page between `keydown` and `handleKeyDown`.
     key() {
       pressed = true;
       queueMicrotask(() => (pressed = false));
@@ -179,6 +180,7 @@ export function plumePlugins(preset: Preset, options: PlumeOptions = {}): Plugin
       },
       props: {
         handleKeyDown(view, event) {
+          if (event.keyCode !== INPUT_METHOD && !view.composing) overBlocks.key();
           const { ruled } = plumeKey.getState(view.state)!;
           if (ruled && keyNames(event, mac)[0] === "Backspace") {
             view.dispatch(undoInputRule(view.state, ruled));
@@ -259,7 +261,6 @@ export function plumePlugins(preset: Preset, options: PlumeOptions = {}): Plugin
         handleDOMEvents: {
           keydown(view, event) {
             if (event.keyCode === INPUT_METHOD) emptyCells(view);
-            else if (!view.composing) overBlocks.key();
             return false;
           },
           // What an input method commits, a dictation or a correction, over selected blocks: a

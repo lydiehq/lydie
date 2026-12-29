@@ -3,8 +3,20 @@ import type { ThreadAnchor, ThreadKind } from "@lydie/plugin-api";
 // View state only. Threads arrive in meta-only transactions (nothing is saved or synced by
 // this), and a passage follows edits through the transaction's mapping; a thread whose passage
 // is not known (new, or its text was replaced wholesale) is looked up again by its quote.
-import { Decoration, DecorationSet, Extension, Plugin, PluginKey } from "@lydie/plugin-api/editor";
-import type { EditorState, ProseMirrorNode, Transaction } from "@lydie/plugin-api/editor";
+import {
+  Decoration,
+  DecorationSet,
+  Extension,
+  onTextClick,
+  Plugin,
+  PluginKey,
+} from "@lydie/plugin-api/editor";
+import type {
+  EditorState,
+  EditorView,
+  ProseMirrorNode,
+  Transaction,
+} from "@lydie/plugin-api/editor";
 
 import { docText, rangeOf } from "./text.ts";
 import type { DocText, Range } from "./text.ts";
@@ -185,7 +197,7 @@ export const ThreadsExtension = Extension.create({
           decorations: (state) => threadsKey.getState(state)?.decorations,
           // A click on a passage opens its thread; a click elsewhere closes the open one (a
           // draft stays). The click still places the cursor.
-          handleClick(view, pos) {
+          handleClick: onTextClick((view: EditorView, pos: number, _event: MouseEvent) => {
             const state = threadsState(view.state);
             const id = threadAt(state, pos);
             if (id !== activeOf(state.focus)) {
@@ -193,7 +205,7 @@ export const ThreadsExtension = Extension.create({
               view.dispatch(view.state.tr.setMeta(threadsKey, meta).setMeta("addToHistory", false));
             }
             return false;
-          },
+          }),
         },
       }),
     ];

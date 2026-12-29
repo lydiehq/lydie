@@ -22,7 +22,8 @@ import { newest, pinned, registryOf } from "./releases";
 import type { Registry } from "./releases";
 
 type Entry = { library: string; version: string; difference: string; reason: string };
-type Ledger = { about: string; accepted: Entry[]; toFix: Entry[] };
+type Hold = { library: string; through: string; reason: string };
+type Ledger = { about: string; held: Hold[]; accepted: Entry[]; toFix: Entry[] };
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
@@ -31,7 +32,16 @@ const { values, positionals } = parseArgs({
 
 const packages = join(import.meta.dir, "../..");
 const modules = join(packages, "../node_modules");
-const COPIED = ["plume", "plume-web", "plume-yjs", "plume-lydie", "plume-rs", "markdown"];
+const COPIED = [
+  "plume",
+  "plume-web",
+  "plume-yjs",
+  "plume-lydie",
+  "plume-rs",
+  "markdown",
+  // Its guard on shared pages is in the rooms.
+  "editor",
+];
 // Real copies, so that each finds the others beside it and not the ones installed here.
 const LIBRARY = /^(?:prosemirror-|yjs$|lib0$|y-|rope-sequence$|orderedmap$|@tiptap\/)/;
 
@@ -113,18 +123,24 @@ function differences(root: string): string[] {
     if (!ok && !failed.length) found.push(`${name}: the tests do not run (${firstError(error)})`);
   }
   const rs = at("plume-rs");
-  // ProseMirror itself, then Plume on it, against the Rust engine.
-  for (const [script, dir, cases] of [
-    ["harness/fuzz.ts", "cases", Number(values.cases)],
-    ["harness/fuzz-plume.ts", "plume-cases", Math.ceil(Number(values.cases) / 10)],
+  const cases = Number(values.cases);
+  const some = String(Math.ceil(cases / 10));
+  const twice = ["--workers", "2", "--cases"];
+  // ProseMirror itself, then Plume on it and pages in Yjs, against the Rust engine; then people with the
+  // web editor (`@tiptap/y-tiptap`) and both engines, who have to end with one page.
+  for (const [what, script, dir, ...args] of [
+    ["cases", "harness/fuzz.ts", "cases", ...twice, String(cases)],
+    ["plume-cases", "harness/fuzz-plume.ts", "plume-cases", ...twice, some],
+    ["shared pages", "harness/fuzz-plume.ts", "plume-cases", "--shared", ...twice, some],
+    ["rooms", "harness/fuzz-rooms.ts", "room-cases", "--real", "--rooms", String(cases)],
   ] as const) {
     const before = new Set(readdirSync(join(rs, dir)));
-    const fuzz = run(rs, script, "--seed", "1", "--workers", "2", "--cases", String(cases));
+    const fuzz = run(rs, script, "--seed", "1", ...args);
     const made = readdirSync(join(rs, dir)).filter((file) => !before.has(file));
     for (const file of made)
-      found.push(`plume-rs: ${dir}: ${file.replace(/-\d+\.json$/, "")} answers otherwise`);
+      found.push(`plume-rs: ${what}: ${file.replace(/-\d+\.json$/, "")} answers otherwise`);
     if (!fuzz.ok && !made.length)
-      found.push(`plume-rs: ${script} does not run (${firstError(fuzz.error)})`);
+      found.push(`plume-rs: ${what}: does not run (${firstError(fuzz.error)})`);
   }
   return [...new Set(found)].sort();
 }
@@ -133,7 +149,7 @@ const firstError = (text: string) =>
   (/^\s*(?:\w*[Ee]rror): .*$/m.exec(text)?.[0] ?? "no message").trim().slice(0, 160);
 
 const ledgerFile = join(import.meta.dir, "../upstream/ledger.json");
-const { accepted, toFix } = JSON.parse(readFileSync(ledgerFile, "utf8")) as Ledger;
+const { held, accepted, toFix } = JSON.parse(readFileSync(ledgerFile, "utf8")) as Ledger;
 const pins = await pinned();
 const registries = new Map<string, Registry>();
 for (const name of pins.keys()) registries.set(name, await registryOf(name));
@@ -141,6 +157,11 @@ const behind = [...pins].flatMap(([name, version]) => {
   const latest = newest(registries.get(name)!);
   if (latest === version || (positionals.length && !positionals.includes(name))) return [];
   if (!latest) console.log(`${name}: a release of the last three days, tried when it is older`);
+  const hold = held.find(({ library }) => library === name);
+  if (latest && hold && Bun.semver.order(latest, hold.through) <= 0) {
+    console.log(`${name} ${latest}: held at ${version}: ${hold.reason}`);
+    return [];
+  }
   return latest ? [{ name, version, latest }] : [];
 });
 
@@ -178,12 +199,14 @@ const tryOut = async (label: string, version: string, bumped: string[]) => {
 };
 
 // The copy as it is must pass, or nothing said about a release means anything.
-const plain = copy();
-try {
-  const broken = differences(plain);
-  if (broken.length) throw new Error(`Different without any release:\n  ${broken.join("\n  ")}`);
-} finally {
-  rmSync(plain, { recursive: true, force: true });
+if (behind.length) {
+  const plain = copy();
+  try {
+    const broken = differences(plain);
+    if (broken.length) throw new Error(`Different without any release:\n  ${broken.join("\n  ")}`);
+  } finally {
+    rmSync(plain, { recursive: true, force: true });
+  }
 }
 for (const { name, version, latest } of behind) {
   console.log(`\n${name} ${version} → ${latest}`);

@@ -10,6 +10,7 @@ import {
   Decoration,
   DecorationSet,
   Extension,
+  onButtonPress,
   Plugin,
   PluginKey,
 } from "@lydie/plugin-api/editor";
@@ -107,8 +108,7 @@ function toggle(id: number, shown: boolean, dispatch: Dispatch): HTMLElement {
   button.title = shown ? "Show it as a component" : "Show its Markdown source";
   button.setAttribute("aria-label", button.title);
   // The editor keeps its selection: the click is ours.
-  button.addEventListener("mousedown", (event) => event.preventDefault());
-  button.addEventListener("click", () => dispatch(id));
+  onButtonPress(button, () => dispatch(id));
   return button;
 }
 

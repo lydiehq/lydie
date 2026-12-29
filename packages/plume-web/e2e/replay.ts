@@ -73,7 +73,7 @@ export function replayInBrowser(options: {
   let cdp: CDPSession | null = null;
 
   beforeAll(async () => {
-    await GlobalRegistrator.unregister();
+    if (GlobalRegistrator.isRegistered) await GlobalRegistrator.unregister();
     server = Bun.spawn([process.execPath, "./e2e/index.html", "--port", "0"], {
       cwd: root,
       stdout: "pipe",

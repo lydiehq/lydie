@@ -2,7 +2,7 @@
 // folded callout) ends in no line to type in: the caret stops in a new line there. Which blocks
 // and what becomes of an unused line are the preset's, as for ArrowDown out of them.
 import { closedEnds } from "@lydie/plume-lydie";
-import { runCommand } from "@lydie/plume-web";
+import { onTextClick, runCommand } from "@lydie/plume-web";
 import { Extension } from "@tiptap/core";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
@@ -30,6 +30,11 @@ export const CaretBelow = Extension.create({
   priority: 115,
 
   addProseMirrorPlugins() {
-    return [new Plugin({ key: new PluginKey("caretBelow"), props: { handleClick: clickBelow } })];
+    return [
+      new Plugin({
+        key: new PluginKey("caretBelow"),
+        props: { handleClick: onTextClick(clickBelow) },
+      }),
+    ];
   },
 });

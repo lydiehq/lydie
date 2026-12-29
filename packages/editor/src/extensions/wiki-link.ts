@@ -1,7 +1,10 @@
 import { parseWikiLink, wikiLinkLabel } from "@lydie/plume-lydie";
 import type { WikiLinkAttrs } from "@lydie/plume-lydie";
+import { onTextClick } from "@lydie/plume-web";
 import { mergeAttributes, Node } from "@tiptap/core";
+import type { Node as PMNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
+import type { EditorView } from "@tiptap/pm/view";
 
 import { plumeCommand } from "./plume";
 
@@ -98,12 +101,14 @@ export const WikiLink = Node.create<WikiLinkOptions>({
       new Plugin({
         key: new PluginKey("wikiLinkOpen"),
         props: {
-          handleClickOn: (view, _pos, node, _nodePos, event) => {
-            if (node.type.name !== name) return false;
-            if (view.editable && !(event.metaKey || event.ctrlKey)) return false;
-            onOpen(node.attrs as WikiLinkAttrs);
-            return true;
-          },
+          handleClickOn: onTextClick(
+            (view: EditorView, _pos: number, node: PMNode, _at: number, event: MouseEvent) => {
+              if (node.type.name !== name) return false;
+              if (view.editable && !(event.metaKey || event.ctrlKey)) return false;
+              onOpen(node.attrs as WikiLinkAttrs);
+              return true;
+            },
+          ),
         },
       }),
     ];

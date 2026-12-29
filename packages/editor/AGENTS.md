@@ -313,6 +313,8 @@ query)` (replaces the default `/` filter). Renderers get `SuggestionMenuProps`
   final positions, also for mark and attribute steps, which map nothing; the textblocks that
   touches, one position either side): a decoration plugin maps its set and redraws only those,
   instead of walking the whole document per keystroke.
+- `onTextClick`, `onButtonPress` (`@lydie/plume-web`): what a click is, for every handler that opens or acts,
+  here and in plugins.
 - `createSuggestionStore`, `useEditorState` (re-exported from `@tiptap/react`), types `Editor`,
   `JSONContent`, `AnyExtension`.
 - `@lydie/editor/styles.css`: only an `@source` so Tailwind scans the editor's components.
@@ -508,7 +510,8 @@ around the preset, and compares document, selection and toolbar with the engine 
 difference passes only if `e2e/ledger.json` has it with a reason (`accepted`, or `toFix` when one side is to
 change) or `plume-web/e2e/ledger.json` (what prosemirror-view does in any editor), and an entry that no longer
 differs fails too. Compositions left open and autocorrections run in Chromium only, whose input method DevTools
-can drive. `e2e/shared.e2e.ts` has two tabs on one shared page (`e2e/room.tsx`). Extensions the app's plugins add (links, mentions,
+can drive. `e2e/shared.e2e.ts` has two tabs on one shared page (`e2e/room.tsx`), and `e2e/mouse.e2e.ts` a real mouse:
+drags, clicks, cells, links and the block handle. Extensions the app's plugins add (links, mentions,
 threads, vim, file drop) are not in it.
 
 `bun test`; `extensions/notion-shortcuts.test.ts` (every Notion key and typing rule; presses keys

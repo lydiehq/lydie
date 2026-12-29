@@ -11,6 +11,7 @@ import type {
 } from "prosemirror-view";
 
 import { closeForCaret, isOpenForCaret } from "./caret-fold";
+import { onButtonPress } from "./press";
 
 const BLOCK_TAGS: Record<string, string> = {
   paragraph: "p",
@@ -70,8 +71,7 @@ function button(label: string, className: string, onPress: () => void): HTMLElem
   dom.className = className;
   dom.textContent = label;
   dom.contentEditable = "false";
-  dom.addEventListener("mousedown", (event) => event.preventDefault());
-  dom.addEventListener("click", (event) => {
+  onButtonPress(dom, (event) => {
     event.preventDefault();
     onPress();
   });
@@ -167,8 +167,7 @@ function nodeView(
     box.checked = node.attrs.checked === true;
     box.contentEditable = "false";
     const toggle = definition?.on?.toggle;
-    box.addEventListener("mousedown", (event) => event.preventDefault());
-    box.addEventListener("click", (event) => {
+    onButtonPress(box, (event) => {
       event.preventDefault();
       const pos = getPos();
       const current = pos === undefined ? null : view.state.doc.nodeAt(pos);

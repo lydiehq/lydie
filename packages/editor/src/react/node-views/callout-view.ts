@@ -1,5 +1,5 @@
 import { caretOutOf } from "@lydie/plume";
-import { closeForCaret, isOpenForCaret } from "@lydie/plume-web";
+import { closeForCaret, isOpenForCaret, onButtonPress } from "@lydie/plume-web";
 import type { NodeViewRenderer } from "@tiptap/core";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 
@@ -58,16 +58,13 @@ const toggleView: NodeViewRenderer = ({ editor, node: initial, getPos }) => {
   empty.textContent = "Empty toggle. Click to add a block inside.";
   dom.append(fold, content, empty);
 
-  // A mousedown would move ProseMirror's selection to the button first.
-  fold.addEventListener("mousedown", (event) => event.preventDefault());
-  empty.addEventListener("mousedown", (event) => event.preventDefault());
-  fold.addEventListener("click", () => {
+  onButtonPress(fold, () => {
     const pos = getPos();
     if (typeof pos !== "number") return;
     const folded = (node.attrs as CalloutAttrs).fold === "closed";
     editor.commands.setFold(pos, folded ? "open" : "closed");
   });
-  empty.addEventListener("click", () => {
+  onButtonPress(empty, () => {
     const pos = getPos();
     if (typeof pos !== "number" || !editor.isEditable) return;
     const at = pos + node.nodeSize - 1;
@@ -149,8 +146,7 @@ export const calloutView: NodeViewRenderer = (props) => {
   };
   title.addEventListener("input", () => setAttrs({ title: title.value || null }));
   // The focus stays in the text, so the keys go on working after a fold.
-  fold.addEventListener("mousedown", (event) => event.preventDefault());
-  fold.addEventListener("click", () => {
+  onButtonPress(fold, () => {
     const pos = getPos();
     if (typeof pos !== "number") return;
     const { view } = editor;

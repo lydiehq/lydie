@@ -6,4 +6,5 @@ export type { KeyLike } from "./keys";
 export { formatState } from "@lydie/plume";
 export { canRun, plumeKey, plumePlugins, runCommand } from "./plugins";
 export type { PlumeOptions } from "./plugins";
+export { onButtonPress, onTextClick } from "./press";
 export { plainViews } from "./views";
