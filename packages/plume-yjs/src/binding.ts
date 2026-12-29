@@ -417,10 +417,22 @@ export class YBinding {
     const isWaiting = this.bare.size > 0 && !updatesMissing(this.doc);
     if (this.fits && !isWaiting) return;
     if (isWaiting) this.readAgain();
-    if (!this.fits) this.judge(session.state.schema);
-    if (!this.fits) return;
-    const tr = replaceChangedChildren(session.state.tr, this.content(session.state.schema));
-    this.show(session, tr);
+    const { schema } = session.state;
+    if (!this.fits && this.misfit(schema) !== null) return this.judge(schema);
+    const isShown = safely("the page was not shown", () => {
+      // Read before it can be edited again: what is shown until then may lack what others wrote.
+      const tr = replaceChangedChildren(session.state.tr, this.content(schema));
+      this.judge(schema);
+      this.show(session, tr);
+      return true;
+    });
+    if (!isShown) this.lock();
+  }
+
+  private lock() {
+    this.fits = false;
+    const reason = updatesMissing(this.doc) ? null : "the page could not be shown";
+    this.onFit?.({ fits: false, reason });
   }
 
   // The update that came may have been about another part of the page, and only what changed is read.
@@ -471,8 +483,8 @@ export class YBinding {
   };
 
   private applied(tr: Transaction, oldState: EditorState, newState: EditorState) {
-    // A read-only session changes only by what came from the fragment.
-    if (!this.session?.editable) return;
+    // A read-only session changes only by what came from the fragment, and so does one of a page that is not shown.
+    if (!this.session?.editable || !this.fits) return;
     this.pending = newState;
     try {
       if (tr.docChanged && !tr.getMeta(bindingKey)) {
@@ -656,10 +668,15 @@ export class YBinding {
       this.showChange(session, events, transaction);
       return true;
     });
-    if (!isShown) safely("the page was not shown", () => this.rerender(session));
+    if (!isShown) {
+      // What was found of its blocks may be from before the change.
+      this.supported = new WeakSet();
+      this.verdicts = new WeakMap();
+      safely("the page was not shown", () => this.rerender(session));
+    }
     // What is shown is behind the page then, and writing it would take the others' changes back.
     const isInStep = isShown || safely("the page cannot be read", () => this.isInStep(session));
-    if (!isInStep) this.unfit();
+    if (!isInStep) this.lock();
     this.notifyCarets();
   };
 

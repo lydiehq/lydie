@@ -3,6 +3,7 @@ import { afterEach, expect, spyOn, test } from "bun:test";
 import { standardPreset, standardSchema } from "@lydie/plume";
 import * as Y from "yjs";
 
+import type { Fit } from "./binding";
 import { collaborate } from "./index";
 
 const cleanups: (() => void)[] = [];
@@ -36,7 +37,14 @@ function shared(...blocks: Y.XmlElement[]) {
   theirs.on("update", (update: Uint8Array, origin: unknown) => {
     if (origin !== "mine") Y.applyUpdate(mine, update, "theirs");
   });
-  const { session, binding } = collaborate(CONFIG, mine.getXmlFragment("default"), { onFit() {} });
+  const told: Fit[] = [];
+  const { session, binding } = collaborate(CONFIG, mine.getXmlFragment("default"), {
+    // As the host does.
+    onFit(fit) {
+      told.push(fit);
+      session.setEditable(fit.fits);
+    },
+  });
   cleanups.push(() => binding.destroy());
   session.snapshot();
   const caretIn = (text: string, offset: number) => {
@@ -53,7 +61,7 @@ function shared(...blocks: Y.XmlElement[]) {
     Y.applyUpdate(copy, Y.encodeStateAsUpdate(theirs));
     return collaborate(CONFIG, copy.getXmlFragment("default"), { onFit() {} }).session.state.doc;
   };
-  return { page, mine, session, binding, caretIn, type, texts, opened };
+  return { page, mine, told, session, binding, caretIn, type, texts, opened };
 }
 
 const textOf = (block: unknown) => (block as Y.XmlElement).get(0) as Y.XmlText;
@@ -140,3 +148,69 @@ test.each(["once", "from there on"])(
     expect(said).toHaveBeenCalled();
   },
 );
+
+test("a page that cannot be read after someone's change is locked until it can be", () => {
+  const said = spyOn(console, "error").mockImplementation(() => {});
+  cleanups.push(() => said.mockRestore());
+  const CHANGES: Record<string, (page: Y.XmlFragment) => void> = {
+    "a letter": (page) => textOf(page.get(1)).insert(3, "T"),
+    "a new line": (page) => page.insert(1, [line("T")]),
+  };
+  const BREAKS: Record<string, (made: ReturnType<typeof shared>) => () => void> = {
+    "every read": ({ binding: { mapping } }) => {
+      mapping.get = () => {
+        throw new Error("planted");
+      };
+      return () => delete (mapping as { get?: unknown }).get;
+    },
+    "showing it": ({ session }) => {
+      session.transact = () => {
+        throw new Error("planted");
+      };
+      return () => delete (session as { transact?: unknown }).transact;
+    },
+  };
+  for (const [name, change] of Object.entries(CHANGES))
+    for (const [broken, plant] of Object.entries(BREAKS)) {
+      const what = `${name}, ${broken}`;
+      const made = shared(element("blockquote", line("one")), line("end"));
+      const { page, mine, told, session, caretIn, type, opened } = made;
+      caretIn("one", 1);
+      type("m");
+      const mend = plant(made);
+      change(page);
+      const theirs = page.toString();
+      expect(theirs, what).toContain("T");
+      expect(session.editable, what).toBe(false);
+      expect(told.at(-1), what).toEqual({ fits: false, reason: "the page could not be shown" });
+      type("N");
+      mend();
+      type("N");
+      expect(page.toString(), what).toBe(theirs);
+      expect(mine.getXmlFragment("default").toString(), what).toBe(theirs);
+
+      // The next change shows all of it.
+      textOf(page.get(page.length - 1)).insert(0, "U");
+      expect(session.editable, what).toBe(true);
+      expect(session.state.doc.toJSON(), what).toEqual(opened().toJSON());
+      type("N");
+      expect(page.toString(), what).toContain("omNne");
+      expect(page.toString(), what).toContain("U");
+      expect(session.state.doc.toJSON(), what).toEqual(opened().toJSON());
+    }
+});
+
+test("a caret in a deep list does not hold the engine up when its line goes", () => {
+  let list = element("bulletList", element("listItem", line("mine")));
+  for (let level = 1; level < 12; level++)
+    list = element("bulletList", element("listItem", line(`level ${level}`), list));
+  const { page, session, caretIn, opened } = shared(list, line("end"));
+  caretIn("mine", 2);
+  let holder = page.get(0) as Y.XmlElement;
+  while (holder.toString().includes("<bulletlist>"))
+    holder = holder.get(holder.length - 1) as Y.XmlElement;
+  const start = performance.now();
+  holder.delete(0, holder.length);
+  expect(performance.now() - start).toBeLessThan(1000);
+  expect(session.state.doc.toJSON()).toEqual(opened().toJSON());
+}, 120_000);

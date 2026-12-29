@@ -681,7 +681,27 @@ was opened to be read. New codes may come: treat one you do not know as `does-no
 
 For engines that follow this one: what changed, newest first, with the recordings (in `conformance/` here and in
 `packages/plume-lydie`) that show it. New ones are marked `+`. The Rust engine has everything up to the
-entry "later: a caret at the start of a line, a place that is none, Enter on selected blocks in a list" (05806b55); whoever ports a later one says so here.
+entry "last: Return over the end of a list, a paste beside a cell that spans, errors in the middle of a change" (2af1f68b); whoever ports a later one says so here.
+
+**2026-12-29, a page that cannot be read again is locked**
+
+No recording changed. To port, in `packages/plume-yjs/src/binding.ts`:
+
+- **A page is unlocked only once it is shown** (`settle`; corrects "an error while a change goes to or from Yjs stays there", below, which said that such a page is locked). It was
+  locked after the error, and unlocked at the end of the same change: whether a page fits is asked of the page alone, and says nothing of what is shown. The next letter then deleted
+  what the others had written. Now the page is read first, then unlocked, then shown; when either fails it is locked again, with the reason "the page could not be shown", until a
+  change is shown.
+- **While it is locked nothing is written, whatever the embedder does** (`applied`).
+- **After an error what was found of the blocks before is asked again** (`supported`, `verdicts`): it may be from before the change.
+
+Test: "a page that cannot be read after someone's change is locked until it can be" in `src/errors.test.ts`, with every read failing and with showing it failing.
+
+**2026-12-29, a caret in a deep list whose line someone deletes**
+
+No recording changed. To port: **looking for where the caret's line went keeps what it found in each block** (`findAbsolutePositionAfterStructuralChange` in `packages/plume-yjs/src/y-tiptap`). It has
+four ways of looking and each went into the same block again, at every level: seven levels of list held the engine up for most of a second, twelve for minutes. The answers are the
+same. The web editor's is inside y-tiptap, and is not asked beyond four levels of list: its caret goes to the nearest place. Test: "a caret in a deep list does not hold the engine up when its line
+goes" in `src/errors.test.ts`; the room `caret-in-a-deep-list.json`.
 
 **2026-12-29, last: Return over the end of a list, a paste beside a cell that spans, errors in the middle of a change**
 

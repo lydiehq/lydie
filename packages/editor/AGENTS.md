@@ -344,6 +344,7 @@ query)` (replaces the default `/` filter). Renderers get `SuggestionMenuProps`
   and for everyone who is told of the caret. It is given the container's own place, and shown to others before it. A caret in an empty line stays before what
   someone else writes in it, as one in a text does.
   The caret undo brings back is noted by y-tiptap as the change is made, and corrected the same way (`correctUndoCaret`).
+  Where a line that is gone went is not looked for in a list more than four levels deep (`MAX_SOUGHT`): y-tiptap takes four times as long with each level, and the tab stood still.
 - **Nothing of ours throws in the middle of a Yjs change** (`safely` in Plume; `surviveErrors`). Yjs calls `beforeAllTransactions` outside its own `try`: an error there leaves
   the change open, and nothing typed is sent from then on, with nothing on screen to say so. An error costs the caret its place, or has the page read or written once more; a
   page that still cannot be shown is locked. A new hook, observer or callback goes in `safely`. What it catches is logged as "plume: ...", which is a fault: the random

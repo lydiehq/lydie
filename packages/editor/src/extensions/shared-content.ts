@@ -359,6 +359,9 @@ function correctUndoCaret(view: EditorView, binding: Binding, endsIn: () => Ends
   return () => undoManager.off("stack-item-added", added);
 }
 
+// Four levels of list.
+const MAX_SOUGHT = 9;
+
 // A caret in an empty line stays before what someone else writes in it, as one in a text does: y-tiptap takes the
 // line's end for it. And one whose line is still there stays in it: y-tiptap also looks for a line that says what
 // the caret's did, and takes one further down for a line someone typed in.
@@ -376,6 +379,11 @@ function keepCaret(binding: Binding, state: EditorState) {
     if (place.type && !place.item && !place.tname) place.assoc = -1;
     noteFirstLetter(binding.doc, place);
     const at = selection[was];
+    // Where the line went is then not looked for: it takes y-tiptap four times as long with each level.
+    if (at !== null && at !== undefined && state.doc.resolve(at).depth > MAX_SOUGHT) {
+      Object.defineProperty(selection, was, { value: null });
+      continue;
+    }
     const found = at === null || at === undefined ? null : besideOf(binding.doc, place);
     // A line shown in an empty container is not on the page: its place is beside something else.
     if (found && binding.mapping.get(found.line) === state.doc.resolve(at!).parent)
@@ -383,6 +391,26 @@ function keepCaret(binding: Binding, state: EditorState) {
         get: () => (safely("the caret's line", () => besideOf(binding.doc, place)) ? null : at),
       });
   }
+}
+
+// The whole page from its start. Where that fails what is shown is behind the page, and writing it would take the
+// others' changes back: it is locked until a change is shown.
+function showAgain(binding: Binding) {
+  safely("the page was not shown", () => binding._forceRerender());
+  const isInStep = safely("the page cannot be read", () => {
+    const { prosemirrorView } = binding;
+    return (
+      !prosemirrorView || prosemirrorView.state.doc.content.eq(binding.createDocumentContent())
+    );
+  });
+  // One that does not fit is locked already, and shows what does.
+  if (isInStep || binding._invalidContentError) return;
+  binding._invalidContentError = new Error("the page could not be shown");
+  // The view asks whether it may be edited only when it gets a state.
+  const { prosemirrorView } = binding;
+  safely("the page looks as if it could be edited", () =>
+    prosemirrorView?.updateState(prosemirrorView.state),
+  );
 }
 
 // The binding's own part in a change, none of which may end it (`safely`). An error costs the caret its place, or
@@ -416,15 +444,7 @@ function surviveErrors(binding: Binding) {
     });
     if (isShown) return;
     binding.beforeTransactionSelection = null;
-    safely("the page was not shown", () => binding._forceRerender());
-    const isInStep = safely("the page cannot be read", () => {
-      const { prosemirrorView } = binding;
-      return (
-        !prosemirrorView || prosemirrorView.state.doc.content.eq(binding.createDocumentContent())
-      );
-    });
-    // What is shown is behind the page then, and writing it would take the others' changes back.
-    if (!isInStep) binding._invalidContentError ??= new Error("the page could not be shown");
+    showAgain(binding);
   };
   const write = binding._prosemirrorChanged.bind(binding);
   binding._prosemirrorChanged = (doc, changes) => {
@@ -509,10 +529,9 @@ export function tellingFit(onFit: ((fit: Fit) => void) | undefined) {
       // The missing update may have been about something else, and nothing here changed.
       const settle = () => {
         const waiting = updatesMissing(binding.doc);
-        if (waiting === waited) return;
+        if (waiting !== waited && binding.invalidContentError && binding.prosemirrorView)
+          showAgain(binding);
         waited = waiting;
-        if (binding.invalidContentError && binding.prosemirrorView)
-          safely("the page was not shown", () => binding._forceRerender());
         tell();
       };
       binding.doc.on("afterAllTransactions", settle);

@@ -51,7 +51,7 @@ in tests only. Nothing of Lydie's, tests included.
 - **Where a caret goes when someone else writes at it: it stays, and their text comes after it.** Before it, it moves along; so it is too in an empty
   line (`RelativePosition` with `assoc` -1 on the element). Never inside a character: then to its end (Plume's `selectingCharacters`).
 - **An error in the middle of a change stays there** (Plume's `safely`): Yjs would leave the change open or half done, and what is typed is not sent from then on. It costs the
-  caret its place, or has the page read or written once more; a page that still cannot be shown is locked. `src/errors.test.ts` plants one at every place there is.
+  caret its place, or has the page read or written once more; a page that still cannot be shown is locked, and unlocked only once it is shown (`settle`). `src/errors.test.ts` plants one at every place there is.
 - A top-level node that is on the page twice as one object is found by its place (`isTwin`). Commands that repeat content put in new nodes
   (Plume's `copyOf`): y-tiptap has no such check, and loses what someone else types in one of the two meanwhile.
 - **An empty or half-loaded copy never writes over shared content.** An empty page is written unless the fragment

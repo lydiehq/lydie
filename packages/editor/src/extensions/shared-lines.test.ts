@@ -7,6 +7,7 @@ import { ySyncPluginKey } from "@tiptap/y-tiptap";
 import * as Y from "yjs";
 
 import { createLydieExtensions, loadCollaboration } from "./index";
+import type { Fit } from "./shared-content";
 
 const cleanups: (() => void)[] = [];
 beforeAll(() => loadCollaboration());
@@ -67,17 +68,17 @@ const HOLDERS: Record<string, (shared: Json, other: Json) => Json[]> = {
   ],
 };
 
-function editorOn(document: Y.Doc) {
+function editorOn(document: Y.Doc, onFit?: (fit: Fit) => void) {
   const editor = new Editor({
     element: globalThis.document.createElement("div"),
-    extensions: createLydieExtensions({ collaboration: { document } }),
+    extensions: createLydieExtensions({ collaboration: { document, onFit } }),
   });
   cleanups.push(() => editor.destroy());
   return editor;
 }
 
 // Everyone's editor on one page.
-function people(count: number, content: Json[]) {
+function people(count: number, content: Json[], onFit?: (fit: Fit) => void) {
   const start = new Y.Doc();
   const author = editorOn(start);
   author.commands.setContent({ type: "doc", content });
@@ -88,7 +89,8 @@ function people(count: number, content: Json[]) {
     Y.applyUpdate(doc, Y.encodeStateAsUpdate(start));
     return doc;
   });
-  const editors = docs.map(editorOn);
+  // Only the first says so.
+  const editors = docs.map((doc, index) => editorOn(doc, index ? undefined : onFit));
   const send = (from: number, to: number) =>
     Y.applyUpdate(
       docs[to]!,
@@ -354,6 +356,32 @@ it("the line shown in an emptied quote stays selected as a block when someone el
   expect(me.state.doc.toJSON()).toEqual(opened(docs[1]!).toJSON());
 });
 
+it("a caret in a deep list does not hold the editor up when its line goes", () => {
+  let list = line("mine");
+  for (let level = 0; level < 12; level++)
+    list = {
+      type: "bulletList",
+      content: [{ type: "listItem", content: level ? [line(`level ${level}`), list] : [list] }],
+    };
+  const { docs, editors, send } = people(2, [list, line("end")]);
+  const [me] = editors as [Editor, Editor];
+  let at = 0;
+  me.state.doc.descendants((node, pos) => {
+    if (node.text === "mine") at = pos + 2;
+  });
+  me.commands.setTextSelection(at);
+  docs[1]!.transact(() => {
+    let holder = docs[1]!.getXmlFragment("default").get(0) as Y.XmlElement;
+    while (holder.toString().includes("<bulletlist>"))
+      holder = holder.get(holder.length - 1) as Y.XmlElement;
+    holder.delete(0, holder.length);
+  });
+  const start = performance.now();
+  send(1, 0);
+  expect(performance.now() - start).toBeLessThan(1000);
+  expect(me.state.doc.toJSON()).toEqual(opened(docs[1]!).toJSON());
+}, 120_000);
+
 type Mapping = { get(type: unknown): unknown };
 const mappingOf = (editor: Editor) =>
   ySyncPluginKey.getState(editor.state)!.binding.mapping as unknown as Mapping;
@@ -420,3 +448,63 @@ it.each(["once", "from there on"])(
   },
   60_000,
 );
+
+it("a page that cannot be read after someone's change is locked until it can be", () => {
+  const said = spyOn(console, "error").mockImplementation(() => {});
+  cleanups.push(() => said.mockRestore());
+  type Planted = { createDocumentContent: () => unknown; mapping: { get?: unknown } };
+  const fail = () => {
+    throw new Error("planted");
+  };
+  const BREAKS: Record<string, (editor: Editor) => () => void> = {
+    "every read": (editor) => {
+      const binding = ySyncPluginKey.getState(editor.state)!.binding as unknown as Planted;
+      const { createDocumentContent } = binding;
+      binding.createDocumentContent = fail;
+      return () => void (binding.createDocumentContent = createDocumentContent);
+    },
+    "every lookup": (editor) => {
+      const mapping = mappingOf(editor);
+      mapping.get = fail;
+      return () => void delete (mapping as { get?: unknown }).get;
+    },
+    "showing it": ({ view }) => {
+      const { dispatch } = view;
+      view.dispatch = (tr) => {
+        if (tr.getMeta(ySyncPluginKey)?.isChangeOrigin) fail();
+        dispatch.call(view, tr);
+      };
+      return () => void (view.dispatch = dispatch);
+    },
+  };
+  for (const [broken, plant] of Object.entries(BREAKS)) {
+    const told: Fit[] = [];
+    const { docs, editors, send } = people(2, [line("one"), line("end")], (fit) => told.push(fit));
+    const [me, them] = editors as [Editor, Editor];
+    const page = (index: number) => docs[index]!.getXmlFragment("default").toString();
+    me.commands.setTextSelection(2);
+    type(me, "m");
+    send(0, 1);
+    them.commands.setTextSelection(them.state.doc.content.size - 1);
+    type(them, "T");
+    const theirs = page(1);
+    const mend = plant(me);
+    send(1, 0);
+    expect(told.at(-1), broken).toEqual({ fits: false, reason: "the page could not be shown" });
+    expect(me.isEditable && me.view.editable, broken).toBe(false);
+    type(me, "N");
+    mend();
+    type(me, "N");
+    expect(page(0), broken).toBe(theirs);
+
+    type(them, "U");
+    send(1, 0);
+    expect(told.at(-1), broken).toEqual({ fits: true });
+    expect(me.state.doc.toJSON(), broken).toEqual(opened(docs[1]!).toJSON());
+    me.commands.setTextSelection(3);
+    type(me, "N");
+    send(0, 1);
+    expect(them.state.doc.textContent, broken).toBe("omNneendTU");
+    for (const undo of cleanups.splice(1)) undo();
+  }
+});

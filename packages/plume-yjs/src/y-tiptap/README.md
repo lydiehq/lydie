@@ -15,6 +15,8 @@ Changes from upstream:
   `absolutePositionToRelativePosition` takes any position in such an element for the element's own, at its start (`assoc` -1; upstream's is its end).
 - `updateYFragment` and `preservePrependedTextblock` ask `BindingMetadata.writeSeam` about a line of two texts,
   which upstream joins; `fillEmpty` also gets the element.
+- `findAbsolutePositionAfterStructuralChange` keeps what it found in each block: upstream looks into the same one up to four
+  times at each level, four to the power of how deep the list is.
 - `mergeNextYText` is never reached: `deferTextMerge` is always set (`binding.ts`).
 - Files that do not type-check under `noUncheckedIndexedAccess` start with `// @ts-nocheck`.
 - Formatted with `bun fmt`.

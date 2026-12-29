@@ -8,6 +8,8 @@ export const findAbsolutePositionAfterStructuralChange = (
   oldDoc: Node,
   newDoc: Node,
   absPos: number,
+  // What was found in a block for this level's: up to four ways of looking may each come to the same one.
+  known: Map<Node, Map<Node, number | null>> = new Map(),
 ): number | null => {
   let pos = 0;
   let targetIdx = 0;
@@ -31,11 +33,19 @@ export const findAbsolutePositionAfterStructuralChange = (
       return Math.max(contentStart, Math.min(remapped, contentEnd));
     }
     if ($oldPos.depth > 1) {
-      const innerPosition = findAbsolutePositionAfterStructuralChange(
-        $oldPos.node(1),
-        newBlock,
-        $oldPos.pos - $oldPos.start(1),
-      );
+      const level = $oldPos.node(1);
+      let found = known.get(level);
+      if (!found) known.set(level, (found = new Map()));
+      let innerPosition = found.get(newBlock);
+      if (innerPosition === undefined) {
+        innerPosition = findAbsolutePositionAfterStructuralChange(
+          level,
+          newBlock,
+          $oldPos.pos - $oldPos.start(1),
+          known,
+        );
+        found.set(newBlock, innerPosition);
+      }
 
       return innerPosition === null ? null : newBlockStart + 1 + innerPosition;
     }
