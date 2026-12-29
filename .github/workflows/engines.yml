@@ -93,14 +93,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # The limits are at least twice what a set should take on this runner. A few bugs of the binding take most
-        # of its time and may be in one half, so each half has time for all of it.
+        # The gate has a shorter time of its own for each set (gate.test.ts), and fails by it with the names of what is
+        # not found. These only end what hangs.
         include:
           - { set: ProseMirror, tests: "every planted bug$", minutes: 10 }
           - { set: Plume, tests: "planted in Plume$", minutes: 25 }
           - { set: Yjs, tests: "planted in Yjs$", minutes: 10 }
-          - { set: "binding, 1/2", tests: "Yjs binding$|not one page$", part: 1/2, minutes: 35 }
-          - { set: "binding, 2/2", tests: "Yjs binding$", part: 2/2, minutes: 35 }
+          - { set: "binding, 1/2", tests: "Yjs binding$|not one page$", part: 1/2, minutes: 20 }
+          - { set: "binding, 2/2", tests: "Yjs binding$", part: 2/2, minutes: 20 }
           - { set: core, minutes: 30 }
     runs-on: ubuntu-latest
     timeout-minutes: ${{ matrix.minutes }}

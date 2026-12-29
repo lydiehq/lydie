@@ -17,14 +17,18 @@ export async function findMutants(
   seed: number,
   limit: number,
   onFound?: (found: Found, engine: Engine, schema: Json, input: Input) => void,
-  { kind = "any", names = Object.keys(mutants) }: { kind?: Kind; names?: string[] } = {},
+  {
+    kind = "any",
+    names = Object.keys(mutants),
+    until = Infinity,
+  }: { kind?: Kind; names?: string[]; until?: number } = {},
 ): Promise<Found[]> {
   const open = await Promise.all(
     names.map(async (name) => jsEngine(name, await loadModules(mutants[name]!))),
   );
   const found: Found[] = [];
   let operations = 0;
-  for (let i = 0; i < limit && open.length; i++) {
+  for (let i = 0; i < limit && open.length && performance.now() < until; i++) {
     const { schema, input, expected } = generateCase(mixSeed(seed, i), 8, kind);
     const parsed = JSON.parse(input) as Input;
     operations += parsed.ops.length;

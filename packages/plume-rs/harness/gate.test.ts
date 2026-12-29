@@ -10,9 +10,34 @@ import { sharedMutants } from "./mutants-shared";
 import { mixSeed } from "./random";
 import { judgeRoom, roomOf } from "./rooms";
 
-// As each is found: a run that is cut off has said which were.
-const tell = ({ name, cases }: { name: string; cases: number | null }) =>
-  console.log(cases === null ? `not found yet: ${name}` : `found in ${cases} cases: ${name}`);
+type Found = { name: string; cases: number | null };
+type Look = (
+  most: number,
+  tell: (found: Found) => void,
+  // Those looked for a second time, with another seed.
+  missed: string[] | undefined,
+  until: number,
+) => Promise<Found[]>;
+
+// Told one by one, so that a run that is cut off has said which were found. When its minutes are over it fails with
+// the names that are left: a bug that is not found by then is planted in what nothing reaches, or the cases lack it.
+async function findAll(where: string, minutes: number, [first, longer]: number[], look: Look) {
+  const until = performance.now() + minutes * 60_000;
+  const tell =
+    (otherwise: string) =>
+    ({ name, cases }: Found) =>
+      console.log(cases === null ? `${otherwise}: ${name}` : `found in ${cases} cases: ${name}`);
+  const missing = (found: Found[]) =>
+    found.filter(({ cases }) => cases === null).map(({ name }) => name);
+  const found = await look(first!, tell("not found yet"), undefined, until);
+  expect(found.length).toBeGreaterThan(0);
+  const missed = missing(found);
+  console.log(`${found.length} planted in ${where}, ${missed.length} looked for longer`);
+  const again = missed.length ? await look(longer!, tell("NOT FOUND"), missed, until) : [];
+  expect(again.length).toBe(missed.length);
+  if (performance.now() > until) console.log(`The ${minutes} minutes for ${where} are over`);
+  expect(missing(again)).toEqual([]);
+}
 
 function partOf<T>(all: readonly T[]): T[] {
   const [part = 0, parts = 0] = (process.env.PLUME_GATE_PART || "1/1").split("/").map(Number);
@@ -21,49 +46,40 @@ function partOf<T>(all: readonly T[]): T[] {
 }
 
 test("the harness finds every planted bug", async () => {
-  const found = await findMutants(1, 30_000, tell);
-  expect(found.length).toBeGreaterThan(0);
-  const missed = found.filter(({ mismatch }) => !mismatch).map(({ name }) => name);
-  // Half of the cases are sessions: what only a rare session shows is looked for in those alone.
-  const again = missed.length
-    ? await findMutants(1, 60_000, tell, { kind: "session", names: missed })
-    : [];
-  console.log(`${found.length} planted in ProseMirror, ${missed.length} looked for longer`);
-  expect(again.filter(({ mismatch }) => !mismatch).map(({ name }) => name)).toEqual([]);
-}, 900_000);
+  await findAll("ProseMirror", 6, [30_000, 60_000], async (most, tell, names, until) => {
+    const own = ({ name, cases, mismatch }: Awaited<ReturnType<typeof findMutants>>[number]) => ({
+      name,
+      cases: mismatch ? cases : null,
+    });
+    // Half of the cases are sessions: what only a rare session shows is looked for in those alone.
+    const only = names ? { kind: "session" as const, names } : {};
+    const found = await findMutants(1, most, (each) => tell(own(each)), { ...only, until });
+    const all = found.map(own);
+    all.filter(({ cases }) => cases === null).forEach(tell);
+    return all;
+  });
+}, 480_000);
 
 test("the harness finds every bug planted in Plume", async () => {
-  const found = await findPlumeMutants(1, 10_000, tell);
-  expect(found.length).toBeGreaterThan(0);
-  const missed = found.filter(({ cases }) => cases === null).map(({ name }) => name);
-  console.log(`${found.length} planted in Plume, ${missed.length} looked for longer`);
-  const again = missed.length ? await findPlumeMutants(2, 60_000, tell, missed) : [];
-  expect(again.length).toBe(missed.length);
-  expect(again.filter(({ cases }) => cases === null).map(({ name }) => name)).toEqual([]);
-}, 1_800_000);
+  await findAll("Plume", 18, [10_000, 60_000], (most, tell, names, until) =>
+    findPlumeMutants(names ? 2 : 1, most, tell, names, until),
+  );
+}, 1_200_000);
 
 test("the harness finds every bug planted in Yjs", async () => {
-  const found = await findYjsMutants(1, 10_000, tell);
-  expect(found.length).toBeGreaterThan(0);
-  const missed = found.filter(({ cases }) => cases === null).map(({ name }) => name);
-  console.log(`${found.length} planted in Yjs, ${missed.length} looked for longer`);
-  const again = missed.length ? await findYjsMutants(2, 60_000, tell, missed) : [];
-  expect(again.length).toBe(missed.length);
-  expect(again.filter(({ cases }) => cases === null).map(({ name }) => name)).toEqual([]);
-}, 1_800_000);
+  await findAll("Yjs", 6, [10_000, 60_000], (most, tell, names, until) =>
+    findYjsMutants(names ? 2 : 1, most, tell, names, until),
+  );
+}, 480_000);
 
 test("the harness finds every bug planted in the Yjs binding", async () => {
   console.warn = () => {};
-  const names = partOf(sharedMutants).map(([name]) => name);
-  const found = await findSharedMutants(1, 5_000, tell, names);
-  expect(names.length).toBeGreaterThan(0);
-  expect(found.length).toBe(names.length);
-  const missed = found.filter(({ cases }) => cases === null).map(({ name }) => name);
-  console.log(`${found.length} planted in the binding, ${missed.length} looked for longer`);
-  const again = missed.length ? await findSharedMutants(2, 30_000, tell, missed) : [];
-  expect(again.length).toBe(missed.length);
-  expect(again.filter(({ cases }) => cases === null).map(({ name }) => name)).toEqual([]);
-}, 1_800_000);
+  const own = partOf(sharedMutants).map(([name]) => name);
+  expect(own.length).toBeGreaterThan(0);
+  await findAll("the binding", 15, [5_000, 20_000], (most, tell, names, until) =>
+    findSharedMutants(names ? 2 : 1, most, tell, names ?? own, until),
+  );
+}, 1_020_000);
 
 // With the bug in both engines there is no difference between them to find.
 test("a room says by itself that its people have not one page", async () => {

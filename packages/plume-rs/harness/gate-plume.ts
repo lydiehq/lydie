@@ -14,13 +14,15 @@ export async function findPlumeMutants(
   most: number,
   tell: (found: Found) => void = () => {},
   only?: readonly string[],
+  until = Infinity,
 ): Promise<Found[]> {
   const wanted = ([name]: readonly [string, ...unknown[]]) => !only || only.includes(name);
   const found: Found[] = [];
   const plume = await loadPlume();
   const first = async (name: string, step: string, differs: (seed: number) => boolean) => {
     let cases: number | null = null;
-    for (let i = 0; i < most && cases === null; i++) if (differs(mixSeed(seed, i))) cases = i + 1;
+    for (let i = 0; i < most && cases === null && performance.now() < until; i++)
+      if (differs(mixSeed(seed, i))) cases = i + 1;
     found.push({ name, step, cases });
     tell({ name, step, cases });
   };

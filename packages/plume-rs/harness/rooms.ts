@@ -10,8 +10,8 @@ import { listening } from "./caught";
 import { Content, documentOf, operation, scene, schemaOf } from "./generate-intents";
 import { isError, isPlanted, Work } from "./intents";
 import type { Failing, PlumeEngine, PlumeOp, PlumeReference } from "./intents";
-import { decode, docOf, encode, WebEditor } from "./peer";
-import type { PeerEdit } from "./peer";
+import { decode, docOf, encode, strayEdit, WebEditor } from "./peer";
+import type { PeerEdit, Stray } from "./peer";
 import type { Plume } from "./plume";
 import { mixSeed, Random } from "./random";
 import type { Json } from "./runner";
@@ -204,37 +204,6 @@ function hostReplica(
     },
     close: () => void engine.close(id),
   };
-}
-
-type Stray = "text" | "block" | "none";
-
-// Text beside blocks or a block nobody knows, on the page or in what holds blocks.
-function strayEdit(doc: Yjs.Doc, Y: SharedModules["Y"], stray: Stray, random: Random) {
-  const page = doc.getXmlFragment("default");
-  const elementsIn = (holder: Yjs.XmlFragment) =>
-    (holder.toArray() as unknown[]).filter(
-      (child): child is Yjs.XmlElement => child instanceof Y.XmlElement,
-    );
-  const holders: Yjs.XmlFragment[] = [page];
-  for (const holder of holders)
-    holders.push(...elementsIn(holder).filter((child) => elementsIn(child).length > 0));
-  // A line may hold elements too: a break, a link to a page.
-  const inline = /^(?:paragraph|heading|codeBlock)$/;
-  const own = holders.filter(
-    (each) => !(each instanceof Y.XmlElement && inline.test(each.nodeName)),
-  );
-  if (stray === "none") {
-    for (const holder of own)
-      for (let index = holder.length - 1; index >= 0; index--) {
-        const child = holder.get(index);
-        if (child instanceof Y.XmlText || (child as Yjs.XmlElement).nodeName === "kanban")
-          holder.delete(index, 1);
-      }
-    return;
-  }
-  const holder = random.chance(0.4) ? page : random.pick(own);
-  const made = stray === "text" ? new Y.XmlText("loose") : new Y.XmlElement("kanban");
-  holder.insert(random.int(holder.length + 1), [made]);
 }
 
 // The lines of a page as the schema has them, each with the element it is in, by the page's own elements: what an

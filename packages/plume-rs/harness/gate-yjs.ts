@@ -11,6 +11,7 @@ export async function findYjsMutants(
   most: number,
   tell: (found: Found) => void = () => {},
   only?: readonly string[],
+  until = Infinity,
 ): Promise<Found[]> {
   const reference = jsYjs("yjs", await loadYjs());
   const found: Found[] = [];
@@ -19,7 +20,7 @@ export async function findYjsMutants(
     // What only a session made for it shows is found in that.
     const kept = readYjsCases().some((test) => compareYjs(reference, [mutant], test.case));
     let cases: number | null = kept ? 0 : null;
-    for (let i = 0; i < most && cases === null; i++)
+    for (let i = 0; i < most && cases === null && performance.now() < until; i++)
       if (compareYjs(reference, [mutant], yjsCase(mixSeed(seed, i)))) cases = i + 1;
     found.push({ name, cases });
     tell({ name, cases });

@@ -1,7 +1,9 @@
 // Bugs planted in the Yjs binding and the collab host (`packages/plume-yjs`), one for each rule, that the
 // comparison has to find. Not here, as no session was found that shows it: that a mark's ends without text
 // under them do not count (`unsupported.rs` has a test), what `isTwin` is for, since commands put
-// in copies, and that updates Yjs holds back are applied once more (plume-yjs's own suite has it).
+// in copies, that updates Yjs holds back are applied once more, and that an object in a line is held by its element,
+// which nothing a host can ask for selects (plume-yjs's own suite has both). Nor what of y-tiptap `keepBlocks` leaves nothing to do for: how its walk
+// chooses a side, which moved children stay, and `preservePrependedTextblock`.
 import type { SharedEdits } from "./shared-modules";
 
 type Mutant = [name: string, edits: SharedEdits];
@@ -23,6 +25,8 @@ const held = (name: string, find: string, replace: string): Mutant => [
   `held: ${name}`,
   { plume: [{ file: "held-selection.ts", find, replace }] },
 ];
+const kept = (name: string, find: string, replace: string) =>
+  own(`kept: ${name}`, "kept-blocks.ts", find, replace);
 const awareness = (name: string, find: string, replace: string, count?: number) =>
   own(name, "awareness.ts", find, replace, count);
 const reasons = (name: string, find: string, replace: string) =>
@@ -97,24 +101,6 @@ export const sharedMutants: Mutant[] = [
   ),
 
   reconciliation(
-    "walk: the right is never better",
-    "updateYFragment",
-    "equalityLeft.equalityFactor < equalityRight.equalityFactor",
-    "false",
-  ),
-  reconciliation(
-    "walk: a mapped child says no more than equal content",
-    "updateYFragment",
-    "equalityLeft.foundMappedChild && !equalityRight.foundMappedChild",
-    "false",
-  ),
-  reconciliation(
-    "walk: nor on the right",
-    "updateYFragment",
-    "!equalityLeft.foundMappedChild && equalityRight.foundMappedChild",
-    "false",
-  ),
-  reconciliation(
     "walk: equal children at the end are written again",
     "updateYFragment",
     "for (; right + left + 1 < minCnt; right++) {",
@@ -131,12 +117,6 @@ export const sharedMutants: Mutant[] = [
     "reconcileMappedChildren",
     "anchors.length < 2 ||",
     "true ||",
-  ),
-  reconciliation(
-    "moved: those that stayed may cross",
-    "findMappedChildAnchors",
-    "predecessors[index] = low > 0 ? tails[low - 1] : -1;",
-    "predecessors[index] = index - 1;",
   ),
   reconciliation(
     "text: marks that went stay",
@@ -174,30 +154,6 @@ export const sharedMutants: Mutant[] = [
     "mapped?.type === node.type &&",
     "false &&",
   ),
-  reconciliation(
-    "prepended: the line that was there is the new one",
-    "preservePrependedTextblock",
-    "  if (!retained) {",
-    "  if (true) {",
-  ),
-  reconciliation(
-    "prepended: an older document's line is not known",
-    "preservePrependedTextblock",
-    "{ allowMissingDefaults: true }",
-    "{ allowMissingDefaults: false }",
-  ),
-  reconciliation(
-    "prepended: its attributes stay",
-    "preservePrependedTextblock",
-    "  updateRetainedAttributes(original, before.parent.attrs, after.parent.attrs);\n",
-    "",
-  ),
-  reconciliation(
-    "prepended: only the first step counts",
-    "preservePrependedTextblock",
-    "index < transaction.steps.length;",
-    "index < Math.min(1, transaction.steps.length);",
-  ),
 
   places(
     "place: after what is typed there",
@@ -211,17 +167,12 @@ export const sharedMutants: Mutant[] = [
     "if (isMisresolvedTextPosition(y, relPos, absPos)) {",
     "if (false) {",
   ),
-  places(
-    "place: a block that moved is not followed",
-    "findAbsolutePositionAfterStructuralChange",
-    "  if (byAll !== null) {",
-    "  return null;\n  if (byAll !== null) {",
-  ),
-  places(
-    "place: a caret in another block is right",
-    "isMisresolvedAfterStructuralChange",
-    "  if ($old.parent.textContent !== $new.parent.textContent) {\n    return true;",
-    "  if ($old.parent.textContent !== $new.parent.textContent) {\n    return false;",
+  held("a caret's line that moved is not followed", "moved.length ? moved : joined", "joined"),
+  own(
+    "place: a caret in a line that says another's words is right",
+    "positions.ts",
+    "!saysAnothers(rel.page, $was.parent, tr.doc.resolve(at).parent)",
+    "true",
   ),
   own(
     "place: a block's first position is in its parent",
@@ -434,12 +385,6 @@ export const sharedMutants: Mutant[] = [
     "if (meta.writeSeam?.(yDomFragment, before, pNode)) {",
     "if (false) {",
   ),
-  reconciliation(
-    "texts: a line put before two joins them",
-    "preservePrependedTextblock",
-    "meta.writeSeam?.(plan.original, before.parent, before.parent)",
-    "false",
-  ),
   binding(
     "texts: two that did not change become one",
     "if (before === after || before.content.eq(after.content)) return true;",
@@ -536,11 +481,6 @@ export const sharedMutants: Mutant[] = [
     "if (child.eq(node)) same.push(index);",
   ),
   held(
-    "an object in a line is not",
-    "} else if (selection instanceof NodeSelection) starts = [selection.from];",
-    "} else if (selection instanceof NodeSelection && !$from.parent.inlineContent) starts = [selection.from];",
-  ),
-  held(
     "a caret goes to any line that says the same",
     "if (past ? tree.isNew(element) : tree.isChanged(element))",
     "if (past || true)",
@@ -550,23 +490,32 @@ export const sharedMutants: Mutant[] = [
     "const beside = element === null ? null : placeOf(tree, shownIn, doc, element);",
     "const beside = element === null || holder ? null : placeOf(tree, shownIn, doc, element);",
   ),
-  binding(
-    "page: of the last two that say the same the other is deleted",
-    "const isRemoval = newEnd === start && kept > 0;",
-    "const isRemoval = false && kept > 0;",
-  ),
   held(
     "the line shown in an empty container is not on the page",
     "const isShown = holder !== null && siblings.children.length === 0;",
     "const isShown = false;",
   ),
   held("the caret goes to the start of what they were in", "if (now >= 0) index = now + 1;", ""),
-  own(
+  // It is left out twice, in either place.
+  [
     "held: text beside blocks is counted",
-    "tree.ts",
-    ".filter((child) => child instanceof Y.XmlElement)",
-    ".filter((child): child is Y.XmlElement => true)",
-  ),
+    {
+      binding: [
+        {
+          file: "tree.ts",
+          find: ".filter((child) => child instanceof Y.XmlElement)",
+          replace: ".filter((child): child is Y.XmlElement => true)",
+        },
+      ],
+      plume: [
+        {
+          file: "held-selection.ts",
+          find: "nodes[tree.name(child)]);\n    const indexes",
+          replace: "nodes[tree.name(child)] || !tree.name(child));\n    const indexes",
+        },
+      ],
+    },
+  ],
   held(
     "a block nobody knows is counted",
     "tree.children(holder).filter((child) => nodes[tree.name(child)]);\n    const indexes",
@@ -577,4 +526,54 @@ export const sharedMutants: Mutant[] = [
     "const shown = isEach\n",
     "const shown = isEach || true\n",
   ),
+
+  kept(
+    "a line is known by what it says alone",
+    "const to = objects.get(node);",
+    "const to = undefined;",
+  ),
+  kept(
+    "a line split in two goes on in the second",
+    "if (start.pos === at + line.nodeSize - 1) to = last;",
+    "to = last;",
+  ),
+  kept(
+    "a line split at its start stays before what is new",
+    "if (start.pos === at + line.nodeSize - 1) to = last;",
+    "",
+  ),
+  kept(
+    "a list goes on in either half",
+    "const weight = 1 + plan(old.kids, now.kids).weight;",
+    "const weight = 1;",
+  ),
+  kept("the person's own line stays as soon as another's", "- (isOwn ? 100 : 0)", ""),
+  kept("a copy of what was taken out is new", "if (at < 0) return", "if (at < 1e9) return"),
+  kept(
+    "words typed over a line are another line",
+    "else all.push([i++, j++]);",
+    "else [i, j] = [i + 1, j + 1];",
+  ),
+  kept(
+    "what the change is in has its old attributes",
+    "if (!outer.sameMarkup(outerNow))",
+    "if (false)",
+  ),
+  kept("what comes late in an old line is lost", "if (link) late.push(", "if (false) late.push("),
+  kept(
+    "an empty line takes what is typed in it along",
+    "if (to < 0 && isOnlyEmpty) {",
+    "if (false) {",
+  ),
+  binding(
+    "texts: letters with new marks are written again",
+    "if (letters(gone) === letters(text)) {",
+    "if (false) {",
+  ),
+  [
+    "undo: one asked of a block is done once more",
+    {
+      plume: [{ file: "session.ts", find: "if (done.getMeta(REREAD)) {", replace: "if (false) {" }],
+    },
+  ],
 ];

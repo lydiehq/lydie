@@ -12,7 +12,23 @@ import type { Json } from "./runner";
 import type { SharedModules } from "./shared-modules";
 import { commentSteps, randomSteps, wholePlace } from "./steps";
 
-export type PeerEdit = "steps" | "type" | "undo" | "redo" | "raw" | "wild" | "old" | "empty";
+export type PeerEdit = "steps" | "type" | "undo" | "redo" | "raw" | "wild" | "old" | FarEdit;
+
+// By someone whose change comes here before the web editor has seen it: that takes out what it has no place for, and
+// the two would come as one.
+type FarEdit =
+  "empty" | "fill" | "move" | "swap" | "stray text" | "stray block" | "odd" | "seam" | "tidy";
+const FAR: readonly PeerEdit[] = [
+  "empty",
+  "fill",
+  "move",
+  "swap",
+  "stray text",
+  "stray block",
+  "odd",
+  "seam",
+  "tidy",
+];
 
 export const encode = (bytes: Uint8Array) => Buffer.from(bytes).toString("base64");
 export const decode = (text: string) => new Uint8Array(Buffer.from(text, "base64"));
@@ -92,7 +108,6 @@ export class WebEditor {
     if (this.locked) return;
     const { web, Y } = plume.shared!;
     if (edit === "undo" || edit === "redo") return void web[edit](state);
-    if (edit === "empty") return this.doc.transact(() => emptied(this.doc, Y, random));
     if (edit === "old") return this.doc.transact(() => withoutDefaults(this.doc, state.schema, Y));
     if (edit === "raw" || edit === "wild") {
       this.doc.transact(() => rawEdit(this.doc, Y, random, edit === "wild"));
@@ -132,6 +147,37 @@ export class WebEditor {
 
 type Type = Yjs.XmlElement | Yjs.XmlText;
 
+export type Stray = "text" | "block" | "none";
+
+// Text beside blocks or a block nobody knows, on the page or in what holds blocks.
+export function strayEdit(doc: Yjs.Doc, Y: SharedModules["Y"], stray: Stray, random: Random) {
+  const page = doc.getXmlFragment("default");
+  const elementsIn = (holder: Yjs.XmlFragment) =>
+    (holder.toArray() as unknown[]).filter(
+      (child): child is Yjs.XmlElement => child instanceof Y.XmlElement,
+    );
+  const holders: Yjs.XmlFragment[] = [page];
+  for (const holder of holders)
+    holders.push(...elementsIn(holder).filter((child) => elementsIn(child).length > 0));
+  // A line may hold elements too: a break, a link to a page.
+  const inline = /^(?:paragraph|heading|codeBlock)$/;
+  const own = holders.filter(
+    (each) => !(each instanceof Y.XmlElement && inline.test(each.nodeName)),
+  );
+  if (stray === "none") {
+    for (const holder of own)
+      for (let index = holder.length - 1; index >= 0; index--) {
+        const child = holder.get(index);
+        if (child instanceof Y.XmlText || (child as Yjs.XmlElement).nodeName === "kanban")
+          holder.delete(index, 1);
+      }
+    return;
+  }
+  const holder = random.chance(0.4) ? page : random.pick(own);
+  const made = stray === "text" ? new Y.XmlText("loose") : new Y.XmlElement("kanban");
+  holder.insert(random.int(holder.length + 1), [made]);
+}
+
 // All that is in one of the page's containers goes.
 function emptied(doc: Yjs.Doc, Y: SharedModules["Y"], random: Random) {
   const found: Yjs.XmlElement[] = [];
@@ -146,6 +192,85 @@ function emptied(doc: Yjs.Doc, Y: SharedModules["Y"], random: Random) {
   if (!found.length) return;
   const container = random.pick(found);
   container.delete(0, container.length);
+}
+
+const elementsOf = (holder: Yjs.XmlFragment, Y: SharedModules["Y"]) =>
+  (holder.toArray() as Type[]).filter((child) => child instanceof Y.XmlElement);
+
+// The page and all in it that holds blocks.
+function holdersOf(doc: Yjs.Doc, schema: Schema, Y: SharedModules["Y"]): Yjs.XmlFragment[] {
+  const holders: Yjs.XmlFragment[] = [doc.getXmlFragment("default")];
+  for (const holder of holders)
+    for (const child of elementsOf(holder, Y)) {
+      const type = schema.nodes[child.nodeName];
+      if (type && !type.isLeaf && !type.inlineContent) holders.push(child);
+    }
+  return holders;
+}
+
+// A line in what holds nothing, with what the schema wants around it.
+function filled(doc: Yjs.Doc, schema: Schema, Y: SharedModules["Y"], random: Random) {
+  const empty = holdersOf(doc, schema, Y).filter((holder) => holder.length === 0);
+  if (!empty.length) return;
+  let holder = random.pick(empty);
+  let type = holder instanceof Y.XmlElement ? schema.nodes[holder.nodeName]! : schema.topNodeType;
+  while (!type.inlineContent) {
+    type = type.contentMatch.defaultType!;
+    const made = new Y.XmlElement(type.name);
+    holder.insert(0, [made]);
+    holder = made;
+  }
+  holder.insert(0, [new Y.XmlText(random.pick(["", "a", "new"]))]);
+}
+
+function moved(doc: Yjs.Doc, schema: Schema, Y: SharedModules["Y"], random: Random) {
+  const several = holdersOf(doc, schema, Y).filter((holder) => holder.length > 1);
+  if (!several.length) return;
+  const holder = random.pick(several);
+  const from = random.int(holder.length);
+  const own = holder.get(from).clone();
+  holder.delete(from, 1);
+  holder.insert(random.int(holder.length + 1), [own as Yjs.XmlElement]);
+}
+
+const textsOf = (doc: Yjs.Doc, schema: Schema, Y: SharedModules["Y"]) =>
+  holdersOf(doc, schema, Y)
+    .flatMap((holder) => elementsOf(holder, Y))
+    .map((line) => line.get(0))
+    .filter((text) => text instanceof Y.XmlText);
+
+// A text beside another, as two people leave who both write in an empty line.
+function seamed(doc: Yjs.Doc, schema: Schema, Y: SharedModules["Y"], random: Random) {
+  const texts = textsOf(doc, schema, Y);
+  if (texts.length)
+    (random.pick(texts).parent as Yjs.XmlElement).insert(random.int(2), [new Y.XmlText("two")]);
+}
+
+// Two lines change places as y-tiptap writes it: by the letters that differ, each in the line that was there.
+function swapped(doc: Yjs.Doc, schema: Schema, Y: SharedModules["Y"], random: Random) {
+  const lines = textsOf(doc, schema, Y);
+  if (lines.length < 2) return;
+  const first = random.int(lines.length - 1);
+  const [one, other] = [lines[first]!, lines[first + 1]!];
+  const lettersOf = (text: Yjs.XmlText) =>
+    (text.toDelta() as { insert: unknown }[])
+      .map(({ insert }) => (typeof insert === "string" ? insert : ""))
+      .join("");
+  const [was, now] = [lettersOf(one), lettersOf(other)];
+  // One has an object in it.
+  if (one.length !== was.length || other.length !== now.length) return;
+  for (const [text, old, words] of [
+    [one, was, now],
+    [other, now, was],
+  ] as const) {
+    const most = Math.min(old.length, words.length);
+    let start = 0;
+    while (start < most && old[start] === words[start]) start++;
+    let end = 0;
+    while (end < most - start && old.at(-1 - end) === words.at(-1 - end)) end++;
+    text.delete(start, old.length - start - end);
+    text.insert(start, words.slice(start, words.length - end));
+  }
 }
 
 // The page as an app before the attributes that have a default left it.
@@ -164,7 +289,13 @@ function withoutDefaults(doc: Yjs.Doc, schema: Schema, Y: SharedModules["Y"]) {
 
 // What another client may do to the page that no editor here would: `wild`, also what the schema has no
 // place for.
-function rawEdit(doc: Yjs.Doc, Y: SharedModules["Y"], random: Random, wild: boolean) {
+function rawEdit(
+  doc: Yjs.Doc,
+  Y: SharedModules["Y"],
+  random: Random,
+  wild: boolean,
+  onlyOdd = false,
+) {
   const root = doc.getXmlFragment("default");
   const [elements, texts]: [Yjs.XmlFragment[], Yjs.XmlText[]] = [[root], []];
   const visit = (parent: Yjs.XmlFragment) => {
@@ -198,6 +329,27 @@ function rawEdit(doc: Yjs.Doc, Y: SharedModules["Y"], random: Random, wild: bool
   const attributes = Object.keys(
     parent instanceof Y.XmlElement ? parent.getAttributes() : {},
   ).filter((name) => name !== "odd");
+  const odd = () =>
+    random.pick([
+      () => parent.insert(place(), [new Y.XmlElement(random.pick(["kanban", "listItem"]))]),
+      () => parent.insert(place(), [new Y.XmlText("loose")]),
+      () => {
+        const item = new Y.XmlElement("listItem");
+        item.insert(0, [paragraph("an item")]);
+        root.insert(random.int(root.length + 1), [item]);
+      },
+      () => {
+        const at = text?.length ?? 0;
+        text?.insert(at, "gone", { nope: {} });
+        text?.delete(at, 4);
+      },
+      () => parent.insert(place(), [new Y.XmlElement("heading"), paragraph("in here")]),
+      () => parent !== root && element.setAttribute("odd", anyJson(random, 1) as string),
+      () => text?.insertEmbed(random.int(text.length + 1), { image: "x" }),
+      () => text?.setAttribute("odd", "1"),
+      () => text?.insertEmbed(random.int(text.length + 1), new Y.XmlElement("image")),
+    ])();
+  if (onlyOdd) return void odd();
   random.weighted<() => void>([
     [6, () => text?.insert(random.int(text.length + 1), random.pick(["r", "raw ", "é"]))],
     [
@@ -243,29 +395,7 @@ function rawEdit(doc: Yjs.Doc, Y: SharedModules["Y"], random: Random, wild: bool
         root.insert(random.int(root.length + 1), [own as Yjs.XmlElement]);
       },
     ],
-    [
-      wild ? 14 : 0,
-      () =>
-        random.pick([
-          () => parent.insert(place(), [new Y.XmlElement(random.pick(["kanban", "listItem"]))]),
-          () => parent.insert(place(), [new Y.XmlText("loose")]),
-          () => {
-            const item = new Y.XmlElement("listItem");
-            item.insert(0, [paragraph("an item")]);
-            root.insert(random.int(root.length + 1), [item]);
-          },
-          () => {
-            const at = text?.length ?? 0;
-            text?.insert(at, "gone", { nope: {} });
-            text?.delete(at, 4);
-          },
-          () => parent.insert(place(), [new Y.XmlElement("heading"), paragraph("in here")]),
-          () => parent !== root && element.setAttribute("odd", anyJson(random, 1) as string),
-          () => text?.insertEmbed(random.int(text.length + 1), { image: "x" }),
-          () => text?.setAttribute("odd", "1"),
-          () => text?.insertEmbed(random.int(text.length + 1), new Y.XmlElement("image")),
-        ])(),
-    ],
+    [wild ? 14 : 0, odd],
   ])();
 }
 
@@ -350,8 +480,34 @@ export class Peer {
   }
 
   edit(edit: PeerEdit, random: Random) {
-    if (edit === "wild" && random.chance(0.6)) this.elsewhere(random);
+    if (FAR.includes(edit)) this.far(edit as FarEdit, random);
+    else if (edit === "wild" && random.chance(0.6)) this.elsewhere(random);
     else this.bearing(() => this.web.edit(edit, random));
+  }
+
+  private far(edit: FarEdit, random: Random) {
+    const { Y } = this.plume.shared!;
+    const { schema } = this.web.state;
+    const doc = new Y.Doc();
+    Y.applyUpdate(doc, Y.encodeStateAsUpdate(this.web.doc));
+    for (const update of this.toWeb) Y.applyUpdate(doc, decode(update));
+    doc.clientID = 99;
+    const before = Y.encodeStateVector(doc);
+    doc.transact(() => {
+      if (edit === "empty") emptied(doc, Y, random);
+      else if (edit === "fill") filled(doc, schema, Y, random);
+      else if (edit === "move") moved(doc, schema, Y, random);
+      else if (edit === "odd") rawEdit(doc, Y, random, true, true);
+      else if (edit === "seam") seamed(doc, schema, Y, random);
+      else if (edit === "swap") swapped(doc, schema, Y, random);
+      else {
+        const stray = edit === "tidy" ? "none" : edit === "stray text" ? "text" : "block";
+        strayEdit(doc, Y, stray, random);
+      }
+    });
+    const update = encode(Y.encodeStateAsUpdate(doc, before));
+    this.toPhone.push(update);
+    this.toWeb.push(update);
   }
 
   // By someone without the web editor, which takes out what does not fit before anyone sees it.

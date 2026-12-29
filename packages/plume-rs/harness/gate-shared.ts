@@ -1,5 +1,5 @@
 // `bun harness/gate-shared.ts [seed] [cases]`: how many cases each bug planted in the Yjs binding takes to find.
-import { failingCase, sharedCase } from "./generate-shared";
+import { failingCase, heldCase, sharedCase } from "./generate-shared";
 import { jsPlume, runPair } from "./intents";
 import type { PlumeReference } from "./intents";
 import { sharedMutants } from "./mutants-shared";
@@ -21,15 +21,18 @@ export async function findSharedMutants(
   most: number,
   tell: (found: Found) => void = () => {},
   only?: readonly string[],
+  until = Infinity,
 ): Promise<Found[]> {
   const reference = await sharedPlume("plume");
   const found: Found[] = [];
   for (const [name, edits] of sharedMutants.filter(([name]) => !only || only.includes(name))) {
     const mutant = await sharedPlume(name, edits);
     let cases: number | null = null;
-    const make = name.startsWith("error: ") ? failingCase : sharedCase;
-    for (let i = 0; i < most && cases === null; i++)
+    const isError = name.startsWith("error: ");
+    for (let i = 0; i < most && cases === null && performance.now() < until; i++) {
+      const make = isError ? failingCase : i % 2 ? heldCase : sharedCase;
       if (runPair(reference, mutant, make(mixSeed(seed, i))).difference) cases = i + 1;
+    }
     found.push({ name, cases });
     tell({ name, cases });
   }
