@@ -43,6 +43,11 @@ jobs:
           - { what: Plume, run: "fuzz:plume --workers 4" }
           - { what: shared pages, run: "fuzz:plume --shared --workers 4" }
           - { what: rooms, run: "fuzz:rooms" }
+          - {
+              what: rooms with failures,
+              run: "fuzz:rooms --failing",
+              build: "-p plume-ffi --features faults",
+            }
           - { what: Yjs, run: "fuzz:yjs" }
           - { what: Yjs mixed, run: "fuzz:yjs --mixed" }
     runs-on: ubuntu-latest
@@ -84,7 +89,7 @@ jobs:
 
       - name: Build the library
         working-directory: packages/plume-rs
-        run: cargo build --release
+        run: cargo build --release ${{ matrix.build }}
       - name: Fuzz
         working-directory: packages/plume-rs
         run: |

@@ -681,7 +681,7 @@ was opened to be read. New codes may come: treat one you do not know as `does-no
 
 For engines that follow this one: what changed, newest first, with the recordings (in `conformance/` here and in
 `packages/plume-lydie`) that show it. New ones are marked `+`. The Rust engine has everything up to the
-entry "last: Return over the end of a list, a paste beside a cell that spans, errors in the middle of a change" (2af1f68b); whoever ports a later one says so here.
+entry "a page that cannot be read again is locked" (485613ba); whoever ports a later one says so here.
 
 **2026-12-29, Return in a ticked task**
 

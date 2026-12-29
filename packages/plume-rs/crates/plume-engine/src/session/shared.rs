@@ -194,18 +194,30 @@ impl Session {
         if !own.binding.read_bare() && own.binding.fits {
             return Ok(());
         }
-        own.binding.judge();
-        let fits = own.binding.fits;
-        self.lock_or_open();
-        if fits { self.show_page() } else { Ok(()) }
+        if !own.binding.fits && !own.binding.would_fit() {
+            own.binding.judge();
+            self.lock_or_open();
+            return Ok(());
+        }
+        let shown = self.show_page(true);
+        if safely("the page was not shown", shown).is_none() {
+            self.own()?.binding.lock();
+            self.lock_or_open();
+        }
+        Ok(())
     }
 
-    /// Shows what the page has and the session has not.
-    fn show_page(&mut self) -> Result<()> {
+    /// Shows what the page has and the session has not. With `opens`, a page that fits can be edited again once
+    /// it is read: what is shown until then may lack what others wrote.
+    fn show_page(&mut self, opens: bool) -> Result<()> {
         let mut tr = self.state.tr();
         let content = self.own()?.binding.content()?;
         self.lock_or_open();
         replace_changed_children(&mut tr, &content)?;
+        if opens {
+            self.own()?.binding.judge();
+            self.lock_or_open();
+        }
         let own = self.own()?;
         if !tr.doc_changed() {
             return Ok(());
@@ -231,13 +243,16 @@ impl Session {
         }
         let shown = self.show_changed(tx, &targets);
         if safely("a change from elsewhere, shown again from the page", shown).is_none() {
-            self.own()?.binding.mapping = Mapping::default();
-            let shown = self.show_page();
+            let binding = &mut self.own()?.binding;
+            binding.mapping = Mapping::default();
+            binding.forget_verdicts();
+            let shown = self.show_page(false);
             safely("the page was not shown", shown);
             let is_in_step = self.is_in_step();
             // What is shown is behind the page then, and writing it would take the others' changes back.
             if safely("the page cannot be read", is_in_step) != Some(true) {
-                self.own()?.binding.unfit();
+                self.own()?.binding.lock();
+                self.lock_or_open();
             }
         }
         self.show_carets();
@@ -297,6 +312,8 @@ impl Session {
     }
 
     fn show_change(&mut self, mut tr: Transaction) -> Result<()> {
+        #[cfg(feature = "faults")]
+        crate::faults::meet("shows")?;
         match &mut self.own()?.undoing {
             Some(Undoing::Captured(made)) => *made = Some(Box::new(tr)),
             Some(Undoing::Applied) => drop(self.apply(tr)?),
@@ -326,6 +343,9 @@ impl Session {
         }
         let now = self.state.now() as f64;
         let own = self.own()?;
+        if !own.binding.fits {
+            return Ok(());
+        }
         // An input rule is an undo step of its own.
         if tr.meta_value(INPUT_RULE).truthy() {
             own.binding.undo.stop_capturing();

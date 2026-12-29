@@ -1,7 +1,8 @@
 // `bun harness/fuzz-rooms.ts [--minutes 2] [--seed s] [--real] [--ordered]`: made-up rooms of the web editor,
 // the JavaScript engine and the native one, which all have to end with one page (`judgeRoom`). One that does
 // not is made smaller and written to room-cases/, and one in which something throws to room-cases/threw/, with
-// the stack. `--real`: only what people do; `--ordered`: what each sends arrives in order; `--javascript`: with
+// the stack. `--real`: only what people do; `--ordered`: what each sends arrives in order; `--failing`: reading the
+// page or showing it fails for some of them for a while (a library with the feature `faults`); `--javascript`: with
 // that engine in the native one's place, for what is not ported.
 import { parseArgs } from "node:util";
 
@@ -10,7 +11,16 @@ import { nativeEngine, requireLibrary } from "./native";
 import { loadPlume } from "./plume";
 import { mixSeed } from "./random";
 import { KNOWN, knownFor, writeRoomCase, writeThrown, wrongCases } from "./room-cases";
-import { DISAGREE, isRefusal, judgeRoom, orderedRoom, realRoom, roomOf, shrinkRoom } from "./rooms";
+import {
+  DISAGREE,
+  failingRoom,
+  isRefusal,
+  judgeRoom,
+  orderedRoom,
+  realRoom,
+  roomOf,
+  shrinkRoom,
+} from "./rooms";
 import type { Room, RoomEnd, Verdict } from "./rooms";
 
 const { values } = parseArgs({
@@ -22,6 +32,7 @@ const { values } = parseArgs({
     keep: { type: "string", default: "3" },
     real: { type: "boolean", default: false },
     ordered: { type: "boolean", default: false },
+    failing: { type: "boolean", default: false },
     javascript: { type: "boolean", default: false },
   },
 });
@@ -57,6 +68,7 @@ for (let i = 0; performance.now() < end && i < Number(values.rooms); i++) {
   let room = roomOf(seed);
   if (values.real) room = realRoom(room);
   if (values.ordered) room = orderedRoom(room);
+  if (values.failing) room = failingRoom(room, seed);
   const verdict = judge(room);
   const { own, theirs, fault } = verdict;
   count.rooms++;
@@ -106,7 +118,11 @@ for (let i = 0; performance.now() < end && i < Number(values.rooms); i++) {
 }
 
 const rate = (times: number) => `${times} (${((100 * times) / count.rooms).toFixed(3)}%)`;
-const how = [values.real ? "real" : "any", values.ordered ? "in order" : "shuffled"].join(", ");
+const how = [
+  values.real ? "real" : "any",
+  values.ordered ? "in order" : "shuffled",
+  ...(values.failing ? ["failing"] : []),
+].join(", ");
 console.log(
   `seed ${values.seed}, ${how}: ${count.rooms} rooms, ${count.turns} turns, ${count.updates} updates`,
 );

@@ -43,6 +43,9 @@ const packageOf = (specifier: string, from: string) => {
   return dir;
 };
 
+const fails = (flag: string, what: string) =>
+  `if ((globalThis as any).${flag} === "${what}") throw new Error("planted");\n`;
+
 // What the reference does otherwise than its source: the case says the client id and the time.
 const always: SourceEdit[] = [
   {
@@ -66,6 +69,23 @@ const always: SourceEdit[] = [
     find: "  return host;\n",
     replace: "  return Object.assign(host, { session: get });\n",
   },
+  // What a case has fail (`Failing` in intents.ts). Not the trial of whether a page fits, which in the native engine
+  // has nothing that can.
+  {
+    file: "y-tiptap/lib/utils/conversion/createNodeFromYElement.ts",
+    find: "  const cachedNode = meta.mapping.get(el);\n",
+    replace: `if ("undoManager" in meta) ${fails("plumeFails", "reads")}  const cachedNode = meta.mapping.get(el);\n`,
+  },
+  {
+    file: "binding.ts",
+    find: "      session.transact(tr.setMeta(bindingKey, { remote: true })",
+    replace: `${fails("plumeFails", "shows")}      session.transact(tr.setMeta(bindingKey, { remote: true })`,
+  },
+  {
+    file: "binding.ts",
+    find: "      if (this.undoDispatch) this.undoDispatch(tr);",
+    replace: `${fails("plumeFails", "shows")}      if (this.undoDispatch) this.undoDispatch(tr);`,
+  },
   { file: "awareness.ts", find: "Date.now()", replace: "globalThis.plumeNow()", count: 3 },
   { file: "binding.ts", find: "Date.now()", replace: "globalThis.plumeNow()", count: 2 },
 ];
@@ -78,6 +98,12 @@ const unguarded: SourceEdit[] = [
     replace: "const change = () => {};",
   },
 ];
+
+const webReads = (text: string) => {
+  const find = "\tconst cachedNode = meta.mapping.get(el);\n";
+  const replace = `if (globalThis.plumeWebFails === "reads") throw new Error("planted");\n${find}`;
+  return edited(text, { find, replace }, "y-tiptap");
+};
 
 export async function copyShared(dir: string, edits: SharedEdits): Promise<SharedModules> {
   const modules = join(dir, "node_modules");
@@ -105,7 +131,7 @@ export async function copyShared(dir: string, edits: SharedEdits): Promise<Share
   );
   writeFileSync(
     web,
-    `${text.replace(/\b(?:eventloop\.)?timeout\(0, /g, "later(")}\nfunction later() {}\n`,
+    `${webReads(text).replace(/\b(?:eventloop\.)?timeout\(0, /g, "later(")}\nfunction later() {}\n`,
   );
 
   const kept = join(yjsPackage, "../editor/src/extensions/shared-content.ts");

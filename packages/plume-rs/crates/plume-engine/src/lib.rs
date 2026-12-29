@@ -12,6 +12,8 @@ mod copy_of;
 mod decorations;
 pub mod definition;
 mod empty_line;
+#[cfg(feature = "faults")]
+pub mod faults;
 mod find;
 mod format;
 mod fragment;

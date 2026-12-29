@@ -10,6 +10,7 @@ crate-type = ["cdylib", "rlib"]
 
 [features]
 tiny-chunks = ["plume-model/tiny-chunks"]
+faults = ["plume-engine/faults"]
 
 [dependencies]
 plume-commands = { path = "../plume-commands" }

@@ -39,6 +39,7 @@ pub const UNDO: Origin = Origin(3);
 const SYNC: Origin = Origin(4);
 
 pub const MISSING: &str = "updates the page builds on are missing";
+const NOT_SHOWN: &str = "the page could not be shown";
 
 /// What a Yjs type stands for: a node, or text nodes side by side.
 #[derive(Clone, Debug)]
@@ -192,6 +193,22 @@ impl Binding {
     pub fn unfit(&mut self) {
         self.fits = false;
         self.misfit = None;
+    }
+
+    /// What is shown is behind the page: until it is shown nothing can be written.
+    pub fn lock(&mut self) {
+        self.fits = false;
+        self.misfit = (!self.doc.has_gap()).then(|| NOT_SHOWN.into());
+    }
+
+    /// What was found of the page's blocks may be from before a change that failed.
+    pub fn forget_verdicts(&mut self) {
+        self.supported.clear();
+        self.verdicts.clear();
+    }
+
+    pub fn would_fit(&mut self) -> bool {
+        self.find_misfit().is_none()
     }
 
     /// Asks again, of a page that did not fit. Reads the fragment, and changes nothing.

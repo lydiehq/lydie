@@ -44,9 +44,10 @@ is shown by comparing, not proven. Where both engines are wrong, comparing shows
 
 **What was run.**
 
-- On the port of 2af1f68b, all of CI's steps: 957 Rust tests, 385 recordings (2,654 steps), plume-yjs's own suite (97)
-  and eighteen runs of the fuzzers, with no difference; nor in 116,272 rooms.
-- The bugs planted in ProseMirror (69), Plume (123), Yjs (60) and the binding (96) were all found on that port.
+- On the port of 485613ba, all of CI's steps: 959 Rust tests, 385 recordings (2,654 steps), plume-yjs's own suite (97)
+  and nine runs of the fuzzers, three of them with failures, with no difference; nor in 73,531 rooms.
+- The bugs planted in the binding for that port (4) were all found on it, and those in ProseMirror (69), Plume (123),
+  Yjs (60) and the rest of the binding (96) on the one before.
 - The 24-hour gates have **never run to their end**: both were stopped after 49 of 288 rounds, without a difference.
   The nightly job, an hour of each fuzzer with a new seed, is there in their place.
 - Bugs made by `cargo-mutants`: none goes unnoticed in `diff.rs`; 6 do in `children.rs` and 4 in `state.rs`, of 203 in
@@ -60,8 +61,6 @@ is shown by comparing, not proven. Where both engines are wrong, comparing shows
   order.
 - An undo that would leave a page no schema holds, after someone else changed what it takes back, locks that copy and
   is not sent.
-- When a change from elsewhere cannot be shown at any reading, the page is to be locked and is not: the next letter
-  takes that change back for everyone. It needs another fault that fails each time, and no room has had one.
 - A cell of a table can be left without what it needs by odd input, and the engine then refuses the edit: 1 in 100 rooms
   of made-up actions, none of real ones.
 
@@ -200,6 +199,11 @@ What is compared less strictly:
 Documents of the fuzzer are too short for the chunks long child lists are kept in
 (`crates/plume-model/src/children.rs`). `cargo build --release -p plume-ffi --features tiny-chunks`
 makes them three nodes long; fuzz that build as well when that file changes.
+
+With `--features faults` the library can be told that reading a page or showing it fails (`src/faults.rs`), and the
+shared fuzzer and the rooms take `--failing`: then it does so for a while, in JavaScript too. A page behind what is
+shared is not to be written on, and is shown again with the next change. Whether a page fits is not failed: here that
+reading gives no errors.
 
 ## Where the Rust differs on purpose
 

@@ -7,12 +7,12 @@ import { ReferenceView } from "../../plume/test/view";
 // are: two that are wrong in the same way are no less wrong.
 import { listening } from "./caught";
 import { Content, documentOf, operation, scene, schemaOf } from "./generate-intents";
-import { isError, Work } from "./intents";
-import type { PlumeEngine, PlumeOp, PlumeReference } from "./intents";
+import { isError, isPlanted, Work } from "./intents";
+import type { Failing, PlumeEngine, PlumeOp, PlumeReference } from "./intents";
 import { decode, docOf, encode, WebEditor } from "./peer";
 import type { PeerEdit } from "./peer";
 import type { Plume } from "./plume";
-import { Random } from "./random";
+import { mixSeed, Random } from "./random";
 import type { Json } from "./runner";
 
 // "old web": an app from before the web kept what it cannot show.
@@ -20,6 +20,8 @@ export type Kind = "web" | "old web" | "plume" | "native";
 type Turn =
   | { who: number; op: PlumeOp }
   | { who: number; edit: PeerEdit; seed: number }
+  // What fails for them from then on.
+  | { who: number; fails: Failing }
   // What `from` sent and `to` has not: some of it, by `seed`, or all.
   | { from: number; to: number; seed?: number };
 
@@ -50,6 +52,9 @@ type Replica = {
   sent: string[];
   // What each of the others still has to give it.
   waiting: string[][];
+  // While they do something. The web editor only fails to read.
+  fails?: Failing;
+  hasFailed?: boolean;
   apply(updates: string[]): void;
   act(turn: Turn): void;
   state(): string;
@@ -240,6 +245,7 @@ function hand(replica: Replica, from: number, seed?: number) {
 type Engines = { plume: PlumeReference; native: PlumeEngine };
 
 const HALF = "\ufffd";
+export const BEHIND = "it can be written on, and is behind the page";
 export const CUT = "a character is cut in two";
 export const LOCKED = "read-only, and the page fits";
 export const DISAGREE = "with the JavaScript engine it ends otherwise";
@@ -295,14 +301,46 @@ export function runRoom(engines: Engines, room: Room): RoomEnd {
   );
   const state = encode(Y.encodeStateAsUpdate(first));
   const replicas: Replica[] = [];
+  const isFailing = room.turns.some((turn) => "fails" in turn);
   let sent = 0;
   let turnNow: number | null = null;
   let caught: Pick<RoomEnd, "about" | "stack" | "at"> | undefined;
   const stop = listening(({ line, cause }) => {
+    if (isFailing && isPlanted(cause)) return;
     const at = { turn: turnNow, clock: now };
     caught ??= { about: `caught: ${line}: ${String(cause)}`, stack: cause?.stack, at };
   });
   const all: string[] = [state];
+  const readingOf = (state: string) => {
+    const opened = reference.open(
+      room.definition,
+      { mac: true, state, client: 77 },
+      { client: 77 },
+    );
+    if (isError(opened)) throw new Threw(`open: ${opened}`);
+    const { id } = JSON.parse(opened) as { id: number };
+    const page = kept(reference.doc(id));
+    reference.close(id);
+    return page;
+  };
+  const failing = (what: Failing) => {
+    reference.fails(what);
+    engines.native.fails(what);
+    (globalThis as { plumeWebFails?: Failing }).plumeWebFails = what;
+  };
+  let isBehind = false;
+  // What they do, with what is to fail for them; one who can write on the page then has all of it before them.
+  const during = (replica: Replica, run: () => void) => {
+    if (!replica.hasFailed) return run();
+    failing(replica.fails ?? "");
+    try {
+      run();
+    } finally {
+      failing("");
+    }
+    if (replica.locked() || replica.hasGap()) return;
+    if (kept(replica.doc()) !== readingOf(replica.state())) isBehind = true;
+  };
   const spread = () => {
     let any = false;
     for (const [from, replica] of replicas.entries())
@@ -336,11 +374,30 @@ export function runRoom(engines: Engines, room: Room): RoomEnd {
     spread();
     for (const [index, turn] of room.turns.entries()) {
       turnNow = index;
-      if ("who" in turn) replicas[turn.who]!.act(turn);
-      else hand(replicas[turn.to]!, turn.from, turn.seed);
+      if ("fails" in turn) {
+        const replica = replicas[turn.who]!;
+        replica.fails = turn.fails;
+        replica.hasFailed = true;
+      } else if ("who" in turn) during(replicas[turn.who]!, () => replicas[turn.who]!.act(turn));
+      else during(replicas[turn.to]!, () => hand(replicas[turn.to]!, turn.from, turn.seed));
       spread();
     }
     turnNow = null;
+    if (isFailing) {
+      // Nothing fails any more, and someone writes: only a change has a locked page shown.
+      for (const replica of replicas) replica.fails = "";
+      const other = new Y.Doc();
+      other.clientID = 901;
+      Y.applyUpdate(other, decode(state));
+      const line = new Y.XmlElement("paragraph");
+      line.insert(0, [new Y.XmlText("mended")]);
+      const page = other.getXmlFragment("default");
+      other.on("update", (update: Uint8Array) => {
+        all.push(encode(update));
+        for (const replica of replicas) replica.waiting[0]!.push(encode(update));
+      });
+      page.insert(page.length, [line]);
+    }
     // Everything that is under way, and what is written on seeing it.
     for (
       let round = 0;
@@ -350,7 +407,7 @@ export function runRoom(engines: Engines, room: Room): RoomEnd {
       if (round > 30) return ended("apart", "they never stop writing");
       for (const replica of replicas)
         for (const from of replica.waiting.keys()) {
-          hand(replica, from);
+          during(replica, () => hand(replica, from));
           spread();
         }
     }
@@ -376,14 +433,7 @@ export function runRoom(engines: Engines, room: Room): RoomEnd {
     ) as never as Node;
     let page = kept(read);
     // An engine shows a line where the page has none, so it is asked where that reading is not enough.
-    if (documents.some((text) => text !== page)) {
-      const config = { mac: true, state: states[0]!, client: 77 };
-      const opened = reference.open(room.definition, config, { client: 77 });
-      if (isError(opened)) throw new Threw(`open: ${opened}`);
-      const { id } = JSON.parse(opened) as { id: number };
-      page = kept(reference.doc(id));
-      reference.close(id);
-    }
+    if (documents.some((text) => text !== page)) page = readingOf(states[0]!);
     const canonical = (text: string) => {
       const doc = new Y.Doc();
       Y.applyUpdate(doc, decode(text));
@@ -405,6 +455,7 @@ export function runRoom(engines: Engines, room: Room): RoomEnd {
       const about = isWeb ? "a web editor shows what the page has not" : "the documents differ";
       return { ...ended("apart", about), page };
     }
+    if (isBehind) return ended("apart", BEHIND);
     return ended(same ? "bytes" : "content");
   } catch (error) {
     const stack = error instanceof Error ? error.stack : undefined;
@@ -455,12 +506,30 @@ export function realRoom(room: Room): Room {
   const isReal = (turn: Turn) => {
     if (!("who" in turn)) return true;
     if ("edit" in turn) return turn.edit !== "steps";
+    if ("fails" in turn) return true;
     if (turn.op.do === "intent") return !("fragment" in turn.op.intent);
     // Made up, it may begin in the middle of a character, where a menu's own never does.
     if (turn.op.do === "command") return !JSON.stringify(turn.op).includes('"range"');
     return !["remote", "remoteText", "comment", "prepend"].includes(turn.op.do);
   };
   return { ...room, turns: room.turns.filter(isReal) };
+}
+
+// For one or two of them reading the page or showing it fails for a while.
+export function failingRoom(room: Room, seed: number): Room {
+  const random = new Random(mixSeed(seed, 3));
+  const turns = [...room.turns];
+  // An app from before kept nothing it could not show.
+  const kinds = room.kinds.map((kind) => (kind === "old web" ? "web" : kind));
+  for (let left = 1 + random.int(2); left > 0; left--) {
+    const who = random.int(kinds.length);
+    const isWeb = kinds[who] === "web";
+    const from = random.int(turns.length + 1);
+    const to = from + 1 + random.int(turns.length - from + 1);
+    turns.splice(from, 0, { who, fails: isWeb ? "reads" : random.pick(["reads", "shows"]) });
+    if (to <= turns.length) turns.splice(to, 0, { who, fails: "" });
+  }
+  return { ...room, kinds, turns };
 }
 
 export const orderedRoom = (room: Room): Room => ({

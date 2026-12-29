@@ -140,6 +140,8 @@ impl Binding {
     pub fn node_from(&mut self, id: TypeId) -> Result<Option<Node>> {
         #[cfg(test)]
         super::tests::planted()?;
+        #[cfg(feature = "faults")]
+        crate::faults::meet("reads")?;
         let cached = self.mapping.node(id).cloned();
         if let (Some(cached), Some(own)) = (&cached, self.mapping.projected.get(&id))
             && own.ptr_eq(cached)

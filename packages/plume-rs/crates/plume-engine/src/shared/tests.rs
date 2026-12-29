@@ -1582,3 +1582,61 @@ fn an_error_in_the_middle_of_a_change_loses_nothing() {
     }
     assert!(!crate::take_caught().is_empty());
 }
+
+/// As packages/plume-yjs/src/errors.test.ts.
+#[test]
+fn a_page_that_cannot_be_read_is_locked_until_it_can_be() {
+    fn last_text(page: &Doc, root: TypeId) -> TypeId {
+        let line = page.child_types(root).pop().unwrap();
+        page.child_types(line)[0]
+    }
+    let page = page_of(&doc(vec![quote(vec![p("one")]), p("end")]), |_, _| {});
+    let mut writer = Writer::open(1, *BASIC, Some(&page), true);
+    writer.select(3, 3);
+    let mut theirs = Doc::new(999);
+    theirs.apply_update(&writer.state()).unwrap();
+    let root = theirs.get_xml_fragment(FIELD).unwrap();
+    let text = last_text(&theirs, root);
+    theirs.transact(|page| insert_in(page, text, 3, "T")).unwrap();
+
+    PLANTED.set((0, false));
+    // Telling the others of the caret fails too, and says so.
+    writer.session.apply_updates(&[theirs.encode_state(None).unwrap()]).unwrap_err();
+    PLANTED.set((i64::MAX, true));
+    let told = writer.session.take_shared().unwrap();
+    assert!(!told.editable);
+    assert_eq!(told.reason.as_deref(), Some("the page could not be shown"));
+    assert_eq!(told.code, Some("does-not-fit"));
+    let written = shown(&writer.read());
+    assert!(written.contains("endT"), "{written}");
+    writer.insert_text("N", 3);
+    assert_eq!(shown(&writer.read()), written);
+
+    writer.raw(|page, root| {
+        let text = last_text(page, root);
+        insert_in(page, text, 0, "U")
+    });
+    assert!(writer.last.as_ref().unwrap().editable);
+    assert_eq!(shown(&writer.doc()), shown(&writer.read()));
+    assert!(shown(&writer.doc()).contains("UendT"));
+}
+
+/// Four ways of looking at each level would take minutes.
+#[test]
+fn a_caret_in_a_deep_quote_is_looked_for_once_in_each_block() {
+    let nested = |inner: Vec<Node>| {
+        (0..16).fold(quote(inner), |held, level| quote(vec![p(&format!("level {level}")), held]))
+    };
+    let old = doc(vec![nested(vec![p("mine"), p("other")]), p("end")]);
+    let new = doc(vec![nested(vec![p("other")]), p("end")]);
+    let mut at = 0;
+    old.descendants(|node, pos, _, _| {
+        if node.is_textblock()
+            && node.text_content().is_ok_and(|own| own == crate::util::units("mine"))
+        {
+            at = pos + 2;
+        }
+        true
+    });
+    assert_eq!(super::place::moved_place(&old, &new, at).unwrap(), None);
+}

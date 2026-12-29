@@ -1,11 +1,16 @@
 //! Selections that stay where they are while others write.
 
+use std::cell::RefCell;
+use std::collections::HashMap;
+
 use plume_model::{Attrs, Node, Result, Value};
 use plume_state::{Selection, Transaction};
 use plume_yjs::{Id, RelativePosition};
 
 use super::Binding;
 use crate::util::strict_eq;
+
+type Known = RefCell<HashMap<(usize, usize), Option<i64>>>;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Kind {
@@ -231,6 +236,12 @@ fn has_distinctive_attrs(node: &Node) -> bool {
 /// `findAbsolutePositionAfterStructuralChange`: the position in the block that moved, none when more
 /// than one could be it.
 pub(super) fn moved_place(old: &Node, new: &Node, at: i64) -> Result<Option<i64>> {
+    moved_place_in(old, new, at, &RefCell::default())
+}
+
+/// `known`: what was found in a block for a level's, both by address. Up to four ways of looking may each come to
+/// the same one.
+fn moved_place_in(old: &Node, new: &Node, at: i64, known: &Known) -> Result<Option<i64>> {
     let (mut pos, mut target) = (0, 0);
     while let Some(child) = old.maybe_child(target).filter(|child| pos + child.node_size() <= at) {
         pos += child.node_size();
@@ -244,7 +255,18 @@ pub(super) fn moved_place(old: &Node, new: &Node, at: i64) -> Result<Option<i64>
             return Ok(Some((start + 1).max((start + at - pos).min(end))));
         }
         if before.depth() > 1 {
-            let inner = moved_place(before.node(1)?, block, before.pos() - before.start(1)?)?;
+            let level = before.node(1)?;
+            let key = (level.id(), block.id());
+            let found = known.borrow().get(&key).copied();
+            let inner = match found {
+                Some(inner) => inner,
+                None => {
+                    let at = before.pos() - before.start(1)?;
+                    let inner = moved_place_in(level, block, at, known)?;
+                    known.borrow_mut().insert(key, inner);
+                    inner
+                }
+            };
             return Ok(inner.map(|inner| start + 1 + inner));
         }
         let within = before.parent_offset().min(block.content().size());

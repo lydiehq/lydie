@@ -2,7 +2,7 @@
 // it.
 import { intentCase } from "./generate-intents";
 import type { PlumeCase, PlumeOp } from "./intents";
-import { Random } from "./random";
+import { mixSeed, Random } from "./random";
 
 export function sharedCase(seed: number, most = 24): PlumeCase {
   const random = new Random(seed ^ 0x5bd1e995);
@@ -58,5 +58,37 @@ export function sharedCase(seed: number, most = 24): PlumeCase {
       ...(random.chance(0.7) ? { focused: true } : {}),
       ...(random.chance(0.3) ? { as: random.pick(["v2", "updates", "late", "gap"] as const) } : {}),
     },
+  };
+}
+
+// Reading the page or showing it fails for a while, and someone writes meanwhile and after it.
+export function failingCase(seed: number): PlumeCase {
+  const random = new Random(mixSeed(seed, 2));
+  const made = sharedCase(seed);
+  const written = (): PlumeOp[] => [
+    { do: "peer", edit: random.pick(["type", "raw"] as const), seed: random.int(2 ** 31) },
+    { do: "deliver", to: random.pick(["phone", "both"] as const) },
+  ];
+  const { ops } = made;
+  const from = random.int(ops.length + 1);
+  const to = from + random.int(Math.min(6, ops.length - from + 1));
+  const what = random.pick(["reads", "reads", "shows"] as const);
+  // Nobody is told of a lock on an unguarded page.
+  const { unguarded: _, ...shared } = made.shared!;
+  return {
+    ...made,
+    shared,
+    ops: [
+      ...ops.slice(0, from),
+      { do: "fail", what },
+      ...written(),
+      ...ops.slice(from, to),
+      { do: "type", text: "n" },
+      { do: "fail", what: "" },
+      { do: "type", text: "n" },
+      ...ops.slice(to),
+      ...written(),
+      { do: "type", text: "n" },
+    ],
   };
 }

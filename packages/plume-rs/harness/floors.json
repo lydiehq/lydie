@@ -7,7 +7,7 @@
     "plume-history": 28,
     "plume-commands": 172,
     "plume-ffi": 4,
-    "plume-engine": 74,
+    "plume-engine": 76,
     "plume-yjs": 161
   },
   "recordings": { "passed": 385, "skipped": 0 }

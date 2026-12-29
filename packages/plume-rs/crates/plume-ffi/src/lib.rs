@@ -32,6 +32,7 @@ static HOST: LazyLock<Mutex<Host>> = LazyLock::new(Mutex::default);
 /// - `clock`: milliseconds in; sessions opened from then on have this time until the next call.
 /// - `unguarded`: true or false in; shared pages opened from then on are guarded or not.
 /// - `caught`: the lines the engine has written of errors it kept inside a change, since this was last asked.
+/// - `fails`: what fails from then on, "reads", "shows" or "" (with the feature `faults`).
 /// - `markNames`: `{ schema, marks }` in, the key of each in a shared text out.
 /// - `yjs`: one call on a Yjs document, as harness/yjs.ts makes them.
 /// - `run`: `{ schema, doc, ops }` in, the result of each operation out.
@@ -53,8 +54,9 @@ pub fn call(method: &str, input: &[u8]) -> Vec<u8> {
 }
 
 /// What `dispatch` answers itself; the rest is the engine's.
-const OWN: [&str; 11] = [
+const OWN: [&str; 12] = [
     "caught",
+    "fails",
     "html",
     "yjs",
     "schema",
@@ -96,6 +98,14 @@ fn dispatch(method: &str, input: &[u8]) -> Result<Vec<u8>> {
             HOST.lock().unwrap_or_else(PoisonError::into_inner).unguarded = input.truthy();
             Value::Null
         }
+        #[cfg(feature = "faults")]
+        "fails" => {
+            let what = input.as_str().map(|what| what.to_string_lossy()).unwrap_or_default();
+            plume_engine::faults::set(&what);
+            Value::Null
+        }
+        #[cfg(not(feature = "faults"))]
+        "fails" => return Err(Error::range("Built without the feature `faults`")),
         "clock" => {
             static NOW: AtomicI64 = AtomicI64::new(0);
             NOW.store(input.as_int().unwrap_or(0), Ordering::Relaxed);

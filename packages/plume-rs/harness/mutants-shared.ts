@@ -1,7 +1,8 @@
 // Bugs planted in the Yjs binding and the collab host (`packages/plume-yjs`), one for each rule, that the
 // comparison has to find. Not here, as no session was found that shows it: that a mark's ends without text
 // under them do not count (`unsupported.rs` has a test), what `isTwin` is for, since commands put
-// in copies, and that updates Yjs holds back are applied once more (plume-yjs's own suite has it).
+// in copies, that updates Yjs holds back are applied once more (plume-yjs's own suite has it), and that looking
+// for a line that is gone keeps what it found, which changes no answer (a room and a test in `tests.rs` have it).
 import type { SharedEdits } from "./shared-modules";
 
 type Mutant = [name: string, edits: SharedEdits];
@@ -464,4 +465,16 @@ export const sharedMutants: Mutant[] = [
     "    } catch {\n      return null;\n    }\n  }\n\n  // The top-level Yjs element",
     "    } catch (error) {\n      throw error;\n    }\n  }\n\n  // The top-level Yjs element",
   ),
+  binding(
+    "error: unlocked before the page is read",
+    "    if (!this.fits && this.misfit(schema) !== null) return this.judge(schema);\n",
+    "    if (!this.fits) this.judge(schema);\n    if (!this.fits) return;\n",
+  ),
+  binding("error: a page that is not shown is not locked", "    if (!isShown) this.lock();\n", ""),
+  binding(
+    "error: locked without a reason",
+    'const reason = updatesMissing(this.doc) ? null : "the page could not be shown";',
+    "const reason = null;",
+  ),
+  binding("error: behind the page, it is not locked", "    if (!isInStep) this.lock();\n", ""),
 ];

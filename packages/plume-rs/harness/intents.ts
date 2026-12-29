@@ -11,6 +11,9 @@ import { mixSeed, Random } from "./random";
 import type { Json } from "./runner";
 import { commentSteps, prependSteps, randomSteps } from "./steps";
 
+// What an engine does with a page that fails: "" for nothing.
+export type Failing = "reads" | "shows" | "";
+
 type Update = Parameters<ReferenceView["apply"]>[0];
 type Range = NonNullable<ReferenceView["selection"]>;
 
@@ -50,6 +53,7 @@ export type PlumeOp =
   | { do: "presence"; seed: number }
   | { do: "focus"; on: boolean }
   | { do: "tick"; ms: number }
+  | { do: "fail"; what: Failing }
   | { do: "comment"; seed: number }
   | { do: "prepend"; seed: number };
 
@@ -75,6 +79,7 @@ export type PlumeCase = {
 export type PlumeEngine = {
   name: string;
   clock(now: number): void;
+  fails(what: Failing): void;
   open(definition: string, config: object, shared?: SharedPage): string;
   // Whether shared pages of these options can be opened without losing any of it.
   check(definition: string, config: object): string;
@@ -129,6 +134,7 @@ export function jsPlume(name: string, plume: Plume, unguarded?: Plume): PlumeRef
     plume,
     unguarded,
     clock: (ms) => void (now = ms),
+    fails: (what) => void ((globalThis as { plumeFails?: Failing }).plumeFails = what),
     schema: (definition, mac, own = false) =>
       partsOf(definition, mac, { client: 0, unguarded: own }).schema,
     check: (definition, config) =>
@@ -199,6 +205,11 @@ export function nativePlume(native: Native): PlumeEngine {
   return {
     name: "native",
     clock: (now) => void native.call("clock", String(now)),
+    fails(what) {
+      const answer = native.call("fails", JSON.stringify(what));
+      if (isError(answer) && what)
+        throw new Error("Run `cargo build --release -p plume-ffi --features faults` first");
+    },
     check: (definition, config) =>
       native.call("checkYjs", JSON.stringify([{ ...config, definition: load(definition) }])),
     open(definition, config, shared) {
@@ -219,6 +230,8 @@ export function nativePlume(native: Native): PlumeEngine {
     close: (id) => native.call("close", JSON.stringify([id])),
   };
 }
+
+export const isPlanted = (cause?: Error) => /(^|: )planted$/.test(cause?.message ?? "");
 
 const canonical = (value: unknown): unknown =>
   Array.isArray(value)
@@ -291,6 +304,10 @@ export function runPair(reference: PlumeReference, other: PlumeEngine, test: Plu
     other.clock(now);
   };
   tick(0);
+  const fail = (what: Failing) => {
+    reference.fails(what);
+    other.fails(what);
+  };
   const { shared } = test;
   const ids: number[] = [];
   let peer: Peer | undefined;
@@ -317,7 +334,7 @@ export function runPair(reference: PlumeReference, other: PlumeEngine, test: Plu
       const lines: string[] = [];
       const stop = listening(({ line, cause }) => {
         lines.push(line);
-        ran.caught ??= `${line}: ${String(cause)}`;
+        if (!isPlanted(cause)) ran.caught ??= `${line}: ${String(cause)}`;
       });
       try {
         return { answer: engine.call(method, id, ...args), said: lines };
@@ -357,7 +374,8 @@ export function runPair(reference: PlumeReference, other: PlumeEngine, test: Plu
     const run = new Work(view, call, update, tick, reference, mine, peer);
     for (const op of test.ops) {
       index++;
-      run.op(op);
+      if (op.do === "fail") fail(op.what);
+      else run.op(op);
       call("document");
       if (shared) call("state");
     }
@@ -392,6 +410,7 @@ export function runPair(reference: PlumeReference, other: PlumeEngine, test: Plu
       ran.misfit = error.message;
     else if (!(error instanceof Ended)) throw error;
   } finally {
+    if (test.ops.some((op) => op.do === "fail")) fail("");
     peer?.destroy();
     if (ids[0] !== undefined && reference) reference.close(ids[0]);
     if (ids[1] !== undefined) other.close(ids[1]);

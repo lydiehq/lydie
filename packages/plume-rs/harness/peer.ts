@@ -65,6 +65,12 @@ export class WebEditor {
     this.writeEmptied(previous);
   };
 
+  updateState(state: EditorState) {
+    const previous = this.state;
+    this.state = state;
+    for (const view of this.views) view.update?.(this as never, previous);
+  }
+
   // As the app's editor does (`packages/editor/src/extensions/collaboration.ts`), which y-tiptap leaves out.
   private writeEmptied(previous: EditorState) {
     const { ySyncPluginKey } = this.plume.shared!.web;

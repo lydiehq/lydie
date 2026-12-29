@@ -1,6 +1,7 @@
 // `bun harness/fuzz-plume.ts [--minutes 5] [--cases n] [--seed s] [--workers 2]`: random work on random
 // documents through Plume's JavaScript engine and the native one. With `--shared` the documents are pages
-// in Yjs, with someone in the web editor on the other end. A case that differs is shrunk
+// in Yjs, with someone in the web editor on the other end; with `--failing` reading or showing the page fails for a
+// while too, which takes a library with the feature `faults`. A case that differs is shrunk
 // and written to plume-cases/.
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -8,7 +9,7 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 
 import { intentCase } from "./generate-intents";
-import { sharedCase } from "./generate-shared";
+import { failingCase, sharedCase } from "./generate-shared";
 import { jsPlume, nativePlume, runPair, shrinkPair } from "./intents";
 import type { Difference } from "./intents";
 import { nativeEngine, requireLibrary } from "./native";
@@ -25,6 +26,7 @@ const { values } = parseArgs({
     worker: { type: "string" },
     keep: { type: "string", default: "6" },
     shared: { type: "boolean", default: false },
+    failing: { type: "boolean", default: false },
   },
 });
 
@@ -59,7 +61,8 @@ function parting({ want, got }: Difference): string {
 
 async function work(worker: number): Promise<Stats> {
   const native = nativePlume(nativeEngine(requireLibrary()));
-  const reference = values.shared
+  const isShared = values.shared || values.failing;
+  const reference = isShared
     ? jsPlume("plume", await loadPlume([], [], {}), await loadPlume([], [], { unguarded: true }))
     : jsPlume("plume", await loadPlume());
   const end = performance.now() + Number(values.minutes) * 60_000;
@@ -69,7 +72,8 @@ async function work(worker: number): Promise<Stats> {
   const told = new Set<string>();
   while (performance.now() < end && stats.cases < Number(values.cases)) {
     const current = mixSeed(seed, stats.cases);
-    const test = values.shared ? sharedCase(current) : intentCase(current);
+    const make = values.failing ? failingCase : values.shared ? sharedCase : intentCase;
+    const test = make(current);
     if (process.env.PLUME_TRACE) writeFileSync(process.env.PLUME_TRACE, String(current));
     stats.cases++;
     stats.operations += test.ops.length;
