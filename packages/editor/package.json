@@ -11,6 +11,7 @@
     ".": "./src/index.ts",
     "./html": "./src/html.ts",
     "./schema": "./src/schema.ts",
+    "./shared-content": "./src/extensions/shared-content.ts",
     "./styles.css": "./src/styles.css"
   },
   "scripts": {

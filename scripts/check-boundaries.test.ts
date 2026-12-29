@@ -186,6 +186,15 @@ describe("rule b: internal dependency table", () => {
     expect(rules(host, "src/session.ts", `import { app } from "electron";`)).toEqual(["f"]);
   });
 
+  it("keeps the editors in the sync simulator", () => {
+    const sync = pkg("@lydie/sync", "packages/sync");
+    for (const from of ["@lydie/editor/shared-content", "@lydie/plume", "@lydie/plume-yjs"]) {
+      const source = `import * as editor from "${from}";`;
+      expect(rules(sync, "src/collab/collab.ts", source)).toEqual(["b"]);
+      expect(rules(sync, "simulation/typist.ts", source)).toEqual([]);
+    }
+  });
+
   it("rejects packages missing from the table", () => {
     const unknown = pkg("@lydie/mystery", "packages/mystery");
     expect(rules(unknown, "src/index.ts", `import "@lydie/contract";`)).toEqual(["b"]);

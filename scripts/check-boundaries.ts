@@ -48,7 +48,16 @@ export const ALLOWED_INTERNAL: Record<string, readonly string[]> = {
   "@lydie/plugin-api": ["@lydie/contract", "@lydie/platform", "@lydie/ui", "@lydie/editor"],
   "@lydie/app": ALL_BELOW_APP,
   "@lydie/bridge-fs": ["@lydie/store", "@lydie/markdown", "@lydie/contract", "@lydie/runtime"],
-  "@lydie/sync": ["@lydie/contract", "@lydie/runtime", "@lydie/store", "@lydie/sdk"],
+  // The editors are for its simulator only (TESTS_ONLY).
+  "@lydie/sync": [
+    "@lydie/contract",
+    "@lydie/runtime",
+    "@lydie/store",
+    "@lydie/sdk",
+    "@lydie/editor",
+    "@lydie/plume",
+    "@lydie/plume-yjs",
+  ],
   "@lydie/sdk": ["@lydie/contract"],
   // The core of a native app. The editor is for its tests only (TESTS_ONLY).
   "@lydie/host": [
@@ -97,7 +106,10 @@ export const ALLOWED_INTERNAL: Record<string, readonly string[]> = {
 };
 
 // Allowed above, but not in what the package ships.
-const TESTS_ONLY: Record<string, readonly string[]> = { "@lydie/host": ["@lydie/editor"] };
+const TESTS_ONLY: Record<string, readonly string[]> = {
+  "@lydie/host": ["@lydie/editor"],
+  "@lydie/sync": ["@lydie/editor", "@lydie/plume", "@lydie/plume-yjs"],
+};
 
 // Plume leaves for a repository of its own, so its packages stand without the rest of this one.
 export const PLUME_PACKAGES = ["@lydie/plume", "@lydie/plume-web", "@lydie/plume-yjs"];
