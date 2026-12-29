@@ -25,6 +25,7 @@ export GRADLE_USER_HOME=~/Library/Caches/lydie-android/gradle   # everything it 
 ../../scripts/heavy.sh ./gradlew --no-daemon test                # the contracts, the host, the core
 ../../scripts/heavy.sh ./gradlew --no-daemon :app:assembleDebug
 ../../scripts/heavy.sh ./gradlew --no-daemon :core-host:speed
+../../scripts/heavy.sh ./gradlew --no-daemon :plume:keystroke     # what a letter costs; "The editor's engine" has it with Rust
 ```
 
 ## Devices
@@ -80,6 +81,40 @@ platform alike: an export leaves out the order of a folder whose names are in th
 Hermes for Linux has no format for numbers (`NumberFormatDummy`), so one case of the host suite is known to fail there
 (`HostSuiteTest`).
 
+## The editor's engine
+
+Plume's JavaScript in a Hermes of its own, behind `PlumeHost`. The engine in Rust (`packages/plume-rs`) answers the same calls and has
+been measured beside it; no app has it, and whether one gets it is decided on a phone. Processor time of the calling thread in ms, on the
+JVM of an M3 Mac, 29 December 2026, medians of 160 letters, the lowest and highest of three to four runs (a load of 7 to 32). The
+JSON both ways and the way into the engine are in it. A slow phone may take four times as long, which is a guess:
+
+|                                                       | Hermes                                     | Rust                                                                                      |
+| ----------------------------------------------------- | ------------------------------------------ | ----------------------------------------------------------------------------------------- |
+| A letter, page of 100 blocks                          | 0.5 to 0.6                                 | 0.3 to 0.4                                                                                |
+| 1,000 blocks                                          | 0.6 to 0.9                                 | 0.3 to 0.4                                                                                |
+| 5,000 blocks                                          | 1.1 to 1.8                                 | 0.3 to 0.5                                                                                |
+| The same in a shared page, 100 / 1,000 / 5,000        | 0.9 / 1.1 / 2.2                            | 0.3 / 0.4 / 0.4                                                                           |
+| Someone else's letter, 100 / 1,000 / 5,000            | 0.4 / 0.7 / 2.8                            | 0.02 / 0.04 / 0.08                                                                        |
+| Opening a folder's page, first 60 blocks of 5,000     | 28 to 29                                   | 13 to 15                                                                                  |
+| Opening a shared page, 100 blocks                     | 10 to 15                                   | 1                                                                                         |
+| 1,000 blocks                                          | 67 to 102                                  | 6 to 8                                                                                    |
+| 5,000 blocks                                          | 345 to 526                                 | 29 to 45                                                                                  |
+| Loading the engine, and the first in the process      | 7 to 8, 32                                 | 1.5 to 2, 6                                                                               |
+| Memory: the engine, and a shared page of 5,000 blocks | 17 MB, 57 MB                               | 15 MB, 21 MB                                                                              |
+| In the APK                                            | 0.8 MB of bytecode (compressed), once      | 4.0 MB for each ABI (1.8 compressed)                                                      |
+| Recordings of the editor, and plume-yjs's suite       | 385 of 385, 97 of 97, from Kotlin          | The same by its own harness (one test of the suite is left out in both)                   |
+| To maintain                                           | Nothing more: the web runs the same source | A second engine: every change made twice and compared, Rust in the build, 30 lines of JNI |
+
+- **A letter is no reason for Rust** on pages people have: four times 1.1 ms in a shared page of 1,000 blocks. In one of 5,000 it is
+  half a frame, and all of one for the slowest letters (3.4 ms here, 95 of 100).
+- **Opening a long shared page is one.** Asking for the `first` blocks saves only a tenth of it: the Yjs document is read whole. It
+  can be done on another thread before the view needs it, as the iPhone's `prepare` does for the script; that comes first.
+- To ask again on a phone: a letter over 8 ms (95 of 100) in 1,000 blocks, or a shared page of 1,000 blocks that holds the main thread for
+  over 100 ms with the reading moved off it.
+
+With Rust beside it: `cargo build --release -p plume-ffi` in `packages/plume-rs`, then
+`./gradlew :plume:keystroke -Pplume.rust=<target>/release`, and `-Pplume.memory=Hermes` or `Rust` for memory.
+
 ## SQLite
 
 `androidx.sqlite`'s bundled driver 2.8.0-rc01, which has SQLite 3.53.4, the iPhone app's. It is a release candidate on
@@ -92,22 +127,20 @@ Android's own is no way out: 3.22 on Android 9, inside the range of that bug, wi
 
 ## Speed
 
-On the JVM of an M3 Mac, 29 December 2026, Hermes without compiled JavaScript as on a phone. The iPhone app's numbers are
-from its simulator on the same Mac a day before, also without compiled JavaScript. Other work ran on the Mac both times (a load
-of 27 to 133 here), so this says "not slower" and no more. **To be taken again on a quiet machine, and on a phone, which is
-slower.**
+On the JVM of an M3 Mac, 29 December 2026, Hermes without compiled JavaScript as on a phone: three runs, two of them on a quiet machine
+(a load of 7 to 8, then 52). The iPhone app's are from its simulator on the same Mac a day before, also without compiled JavaScript,
+at a load nobody wrote down. A phone is slower than both.
 
-|                                                      | Here (two runs)               | iPhone app (two runs) |
-| ---------------------------------------------------- | ----------------------------- | --------------------- |
-| From nothing to the first answer, 7,000 pages        | 46 and 55 ms                  | 95 and 132 ms         |
-| of it, making the engine and running the scripts     | 33 and 39 ms                  | not measured apart    |
-| of it, opening the database                          | 12 and 14 ms                  | 17 and 26 ms          |
-| The same, first in the process                       | 49 and 90 ms                  |                       |
-| 97 measures of the core (`:core-host:speed`), median | 0.74 of the iPhone's, one run | 1                     |
+|                                                      | Here                 | iPhone app         |
+| ---------------------------------------------------- | -------------------- | ------------------ |
+| From nothing to the first answer, 7,000 pages        | 59 to 65 ms          | 95 and 132 ms      |
+| of it, making the engine and running the scripts     | 40 to 46 ms          | not measured apart |
+| of it, opening the database                          | 18 to 21 ms          | 17 and 26 ms       |
+| Opening a workspace, to Home                         | 49 to 69 ms          | 75 ms              |
+| 97 measures of the core (`:core-host:speed`), median | 0.99 of the iPhone's | 1                  |
 
 The start counts everything from the first line of Kotlin, the scripts too. A new process adds loading the libraries, which is
-not in it. The budgets are `packages/host/test/speed/budgets.ts`; opening a workspace has no number here yet, since the run
-that counted it also copied its database.
+not in it. The budgets are `packages/host/test/speed/budgets.ts`.
 
 ## Dependencies
 

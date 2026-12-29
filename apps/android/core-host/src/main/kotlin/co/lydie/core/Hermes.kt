@@ -25,7 +25,7 @@ class Hermes : ScriptEngine {
     private external fun has(engine: Long, name: String): Boolean
     private external fun set(engine: Long, name: String, value: Any?)
     private external fun give(engine: Long, target: String, name: String, function: Int)
-    private external fun call(engine: Long, target: String, method: String, arguments: Array<out Any?>)
+    private external fun call(engine: Long, target: String, method: String, arguments: Array<out Any?>): Any?
     private external fun close(engine: Long)
 
     private companion object {

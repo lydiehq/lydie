@@ -11,6 +11,9 @@ gradle/libs.versions.toml   every version, none of them open
 contracts/                  the Kotlin generated from packages/contract, compiled where it is; a test over every recording
 core-host/                  the host: the core's thread, SQLite, network, files, and Hermes by a binding in C++
                             (`src/main/cpp`). No Android in it, so that its tests run on a computer
+plume/                      the editor's engine from Kotlin: `PlumeEngine` (a page, as the iPhone's Engine.swift), the protocol's
+                            types, and what a view holds after its own edit (`edited`). No view yet: what one must do is in
+                            packages/plume/native/ANDROID.md
 hermes.ts                   fetches Hermes for this computer, builds the binding for it, compiles scripts to bytecode
 app/                        what only Android has: the activity, the Keystore, the app's folders
 cases.ts                    the recordings with the State after each step, for the test in contracts/
@@ -23,6 +26,7 @@ JavaScript of its own; what it lacks is made in Kotlin, or in `globals.ts` for b
 
 - No Android type in `core-host`. What it needs of the system is an argument (`SecretStore`, `Folders`, `Core.provide`).
 - What each function of `__host` must do is in `apps/ios/js/host.ts`. Where Android does it otherwise is in "Differences".
+- The editor has a Hermes of its own on the main thread, and shares only messages with the core's, as on the iPhone.
 - The host knows only `ScriptEngine`; `Hermes` is the one place that knows the engine. Its version is in
   `gradle/libs.versions.toml` and in `hermes.ts`, and is the same in both: bytecode runs only on the release it was made for.
 - The binding holds no value of a script after a call, and lets no C++ exception into Java nor a Java one into the script but
@@ -46,6 +50,9 @@ JavaScript of its own; what it lacks is made in Kotlin, or in `globals.ts` for b
   the same, and patches applied by `ScreenSupport.kt` give the States that TypeScript's give. As `bun run screens:swift`.
 - `:core-host:test`: `HostSuiteTest` (`packages/runtime/conformance/host`, on the bytecode that ships and on its source), `ConformanceTest` (what every operation does, over
   this SQLite) and `CoreTest` (the core as the app calls it: text both ways, refusals, a newer database, stopping).
+- `:plume:test`: every recording of the editor replayed without a view, once as typed and once with each word composed as
+  Android's keyboards do; plume-yjs's suite for shared pages (`js/shared-suite.ts`: Bun runs it and asks a JVM); and who is told
+  of what in a shared page.
 - `:core-host:speed`: from nothing to a first answer, and the core's own measures.
 
 The tests run Hermes' own build of the same release for this computer. What only a phone shows is still open: Android's build,

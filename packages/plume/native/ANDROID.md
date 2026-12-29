@@ -1,15 +1,17 @@
 # An Android adapter: what it must do
 
-Nothing here is built. This is what PlumeKit (`ios/Sources/PlumeKit`) does, written down for whoever writes
+The engine runs from Kotlin and replays every recording without a view (`apps/android/plume`); there is no view yet. This is
+what PlumeKit (`ios/Sources/PlumeKit`) does, written down for whoever writes
 the Kotlin one: the rules, their order, the recordings that test each, and what Android has in place of UIKit.
 `../README.md` ("Writing an adapter") is the short form, `../src/types.ts` the protocol, `../conformance/README.md`
 how a recording is replayed, `ios/README.md` what iOS taught.
 
 - **iOS** names the function to read. A bare name is in `Editor.swift`.
 - **Recordings** are quoted by their `name`; the files are in `../conformance` and `../../plume-lydie/conformance`.
-- **Android** claims come from the reference on developer.android.com, read in December 2026. **[unverified]**
-  marks what is from experience or inference: try it on a device before building on it. Nothing marked or
-  unmarked has been run.
+- **Android** claims come from the reference on developer.android.com, or, marked **[source]**, from the platform's own code
+  (`BaseInputConnection`, `EditableInputConnection`, `Editor`, `TextView`, `DynamicLayout`, main branch), both read in
+  December 2026: an older version can differ. **[unverified]** marks what is from experience or inference: try it on a
+  device before building on it. Nothing about a view has been run.
 
 Contents: [1 the shape](#1-the-shape) · [2 the engine](#2-the-engine-and-threads) · [3 opening](#3-opening-a-page) ·
 [4 applying an update](#4-applying-an-update) · [5 edits](#5-edits-the-view-made-itself) ·
@@ -18,7 +20,8 @@ Contents: [1 the shape](#1-the-shape) · [2 the engine](#2-the-engine-and-thread
 [11 the cell editor](#11-tables-and-the-cell-editor) · [12 drawing](#12-drawing-over-the-text) ·
 [13 images](#13-images) · [14 clipboard](#14-clipboard) · [15 the rest](#15-undo-find-remote-changes-requests) ·
 [16 accessibility](#16-accessibility) · [17 where Android is harder](#17-where-android-is-harder) ·
-[18 the harness](#18-the-harness-and-an-order-to-build-in)
+[18 the harness](#18-the-harness-and-an-order-to-build-in) · [19 every message](#19-every-message-and-what-android-has-for-it) ·
+[20 keyboards](#20-what-keyboards-were-seen-to-do) · [21 what carries over](#21-what-carries-over-from-ios)
 
 ## 1. The shape
 
@@ -54,23 +57,42 @@ selection menu, spell check and accessibility for text, as `UITextView` does **[
   `establishTextInputSession` gives a node its own `InputConnection`: Compose's form of the `View` above. An
   `EditText` in an `AndroidView` is fine in a Compose app.
 
-`EditText` lays text out with `DynamicLayout`. How it does on a page of 5,000 blocks is the first thing to
-measure: iOS needs its layout to be lazy, and `DynamicLayout` lays the whole text out when it is set
-**[unverified]**.
+`EditText` lays text out with `DynamicLayout`, which lays out the whole text as it is made (`reflow(mBase, 0, 0, length)`)
+and after that only what changed, but also whatever a span with `UpdateLayout` covers when that comes or goes **[source]**.
+iOS needs its layout to be lazy. So the first thing to measure is a page of 5,000 blocks, and the second is adding 120 blocks
+at its end while it opens (3).
+
+**`EditText` first, a view of one's own if it fails at one of two gates.** The two compared:
+
+|                                                            | `EditText`                                                                                                               | A `View` that draws a `StaticLayout` for each block                                   |
+| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------- |
+| The keyboard's calls                                       | An `InputConnectionWrapper` sees each before it happens; `Editable` and the composing spans are the platform's           | `BaseInputConnection` over an `Editable` of one's own: the same calls, nothing hidden |
+| Telling the keyboard                                       | `updateSelection` with the composing region, by itself, once the outermost batch has ended **[source]**                  | To write, and to get right in the same order                                          |
+| When the engine is asked                                   | In `onEndBatchEdit`, which comes before that `updateSelection` **[source]**: the keyboard never sees the text in between | The same place, one's own                                                             |
+| Handles, magnifier, menu, spell check, reading by TalkBack | There                                                                                                                    | All to write. This is most of the work, and never as the phone's maker has it         |
+| A long page                                                | Laid out whole                                                                                                           | Only what is near the screen, as a list                                               |
+| Tables, callouts, other people's carets                    | Room kept in the text, drawn or laid over (11, 12)                                                                       | Drawn where they belong; a cell is a layout like any other                            |
+| Undo of its own                                            | Off with `android:allowUndo="false"` **[source]**                                                                        | None                                                                                  |
+
+Gate one, before anything is built on it: opening 5,000 blocks, a letter in the middle, and 120 more blocks at the end, on a
+slow phone. A letter over 8 ms outside the engine, or a page that stands still for over 100 ms, and the page needs a layout of
+its own. Gate two, after compositions work: a day with the three keyboards. If calls have to be hidden from `EditText` rather
+than changed on their way, it is in the way. What is under `PlumeEngine` stays either way.
 
 ## 2. The engine and threads
 
-**Two engines, one interface.** `Host` in `packages/plume-rs` and the JavaScript bundle have the same methods
-with the same arguments, JSON both ways. On Android use the Rust one through JNI: `plume_call(method, bytes)`
-takes the arguments as a JSON array, and gives bytes that `plume_free` takes back (`crates/plume-ffi/src/lib.rs`).
-`JavaScriptSandbox` cannot be used: it evaluates in another process and answers with a `ListenableFuture`, and
-an adapter needs its answer before the next key.
+**Two engines, one interface.** The JavaScript bundle and `Host` in `packages/plume-rs` have the same methods with the same
+arguments, JSON both ways. `PlumeHost` in `apps/android/plume` is that interface in Kotlin: the JavaScript runs in Hermes, and
+both have been measured behind it (`apps/android/README.md`, "The editor's engine"). `JavaScriptSandbox` cannot be used: it
+evaluates in another process and answers with a `ListenableFuture`, and an adapter needs its answer before the next key.
+
+**A runtime of its own, on the main thread**, as on the iPhone. The core's Hermes has a thread that can be held for tens of
+milliseconds by a sync, and a key would wait for it; the two share only messages.
 
 **Every call is synchronous, on the thread of the view.** iOS makes all of them on the main thread
 (`Engine.dispatch`). The keyboard may read the text back right after a call, and must see what the engine made of
-it. `InputConnection` methods come on the default handler's thread when `getHandler()` returns null, which for a
-view is the main thread **[unverified]**. Only loading may happen elsewhere (`Engine.prepare`). The Rust host is
-behind one lock, so a call from another thread, a save's, makes a keystroke wait. A `JNIEnv` belongs to its thread.
+it. `InputConnection` methods come on the view's thread when `getHandler()` returns null **[source]**. Only loading may happen elsewhere (`Engine.prepare`). A `JNIEnv` belongs to its thread, and a Hermes runtime
+is used by one thread at a time. The Rust host is behind one lock, so there a save from another thread makes a key wait.
 
 **The calls**, and who makes them (all in `Engine.swift`):
 
@@ -215,9 +237,9 @@ iOS: `syncSelection`, `nativeSelection`, `movesSelection`, `same`. Most of the h
 7. Answers to a command, a paste, a key or a remote change always set the selection.
 8. Setting a selection is not free (8 to 10 ms on iOS). Do not set what is already so.
 
-Android: `TextView.onSelectionChanged` is called inside the constructor and before listeners exist **[unverified]**.
+Android: `TextView.onSelectionChanged` can come before the subclass's own fields are set **[unverified]**.
 Call `InputMethodManager.updateSelection(view, selStart, selEnd, candidatesStart, candidatesEnd)` whenever the caret
-moves, but only after the batch is over; `TextView` does so by itself for its own changes **[unverified]**. A handle being dragged
+moves, but only after the batch is over; `TextView` does so by itself, and only when one of the four changed **[source]**. A handle being dragged
 sends many changes: rule 5 keeps them smooth.
 
 Recordings: "an autocorrection in the middle of a word leaves the caret where the view put it", "a selection up to a
@@ -255,17 +277,23 @@ they are; `setComposingRegion` marks text that is already there and changes noth
 
 | Call                          | What the adapter does                                                                                    |
 | ----------------------------- | -------------------------------------------------------------------------------------------------------- |
-| `setComposingText(t)`         | `edit` from the region to `t`, `composing: true`                                                         |
+| `setComposingText(t)`         | `edit` from the region to `t`, `composing: true`; see below for a region over text that was there        |
 | `setComposingRegion(a, b)`    | Remember the region. Send nothing: no text changed. An empty one is `finishComposingText`                |
 | `commitText(t)` with a region | `edit` from the region to `t` with `composing: false` if it differs, then `compositionEnd` if one was on |
 | `commitText(t)` without       | An ordinary `edit`                                                                                       |
 | `finishComposingText()`       | `compositionEnd` if the engine was told of a composition, else nothing                                   |
 
-- The start and end of a region may come in either order, and are clipped to the text.
+- **A region set over text that was there is narrowed, unlike marked text that was typed.** A tap in `He**ll**o` makes the
+  word the region, and the next letter sends the whole word again. Sent whole, the engine takes it for new text and the bold
+  is gone; sent as what differs, one letter, the bold stays and undo still takes the word's letters back in one step. Tried
+  on the engine without a view. The engine's `composing` is then the letters it was told of and not the keyboard's region:
+  after a change from elsewhere move the region by the patches, not to `composing`.
+- The start and end of a region may come in either order, and are clipped to the text **[source]**.
 - `newCursorPosition` counts from the end of the text when above 0 (1 is right after it), else from its start. Anything
   but 1 is the `selection` of the `edit`.
 - The caret and the composing region are independent of each other. The engine ends a composition when the
   selection leaves the marked text, so a caret put elsewhere with the region kept has to be tried **[unverified]**.
+- The same `setComposingText` can come twice, and must change nothing the second time.
 - The region is spans in the `Editable`: `BaseInputConnection.getComposingSpanStart`, `getComposingSpanEnd` and
   `removeComposingSpans`. Marking again after a remote change is `setComposingRegion` on one's own connection
   **[unverified]**, then `updateSelection` with the new candidate positions.
@@ -295,9 +323,9 @@ Turned off on iOS because the engine and the web do not do them: inline predicti
 anyone takes them, and smart delete, which removes a space beside a deleted word.
 
 Android: a correction arrives as any of these, and all must work: `setComposingRegion` over the word and then `commitText`
-**[unverified]**; `deleteSurroundingText` and then `commitText` **[unverified]**; `replaceText` (API 34), documented as
+**[unverified]**; `deleteSurroundingText` and then `commitText` (20); `replaceText` (API 34), documented as
 `finishComposingText`, `setSelection` and `commitText` in one. `commitCorrection` only tells of a correction. A tap on
-a red underline replaces the word through `TextView` and no `InputConnection` call **[unverified]**, so keep a `TextWatcher`
+a red underline replaces the word through `TextView` and no `InputConnection` call **[source]**, so keep a `TextWatcher`
 as a net for changes nothing announced.
 
 Keep suggestions on: `TYPE_CLASS_TEXT` with `TYPE_TEXT_FLAG_MULTI_LINE`, `TYPE_TEXT_FLAG_CAP_SENTENCES` and
@@ -328,7 +356,9 @@ Everywhere else the view deletes and reports it.
 
 **Android has two ways to say Backspace**, and one keyboard may use both: `deleteSurroundingText(1, 0)`, and a
 `KEYCODE_DEL` event through `sendKeyEvent` or `dispatchKeyEvent`. The documentation discourages key events for editing text;
-some keyboards send them when there is nothing before the caret, or always **[unverified]**. Send both to one function.
+some keyboards send them when there is nothing before the caret **[unverified]**, and Samsung's was seen to in the middle of a
+composition (20). Send both to one function. `deleteSurroundingText` does not touch the composing region: with one on, it deletes
+outside of the region and the selection together **[source]**.
 More than one character, or `deleteSurroundingTextInCodePoints`, is an `edit` with empty text when it stays in the
 block; over a block's start, delete to the start and give the engine one `delete`. Never half a surrogate pair.
 
@@ -500,11 +530,11 @@ No recording tests this. The list to go through by hand is in `ios/HAND-TEST.md`
 
 1. **Every keyboard is different.** iOS has one, whose calls could be written down (`ios/README.md`, "What the keyboard sends"). Android's come from
    Google, Samsung, Microsoft and others, and the interface leaves them free: "the IME may use them however they see fit", says the reference of selection and
-   composing region. Record the calls of each one on a device, and make those recordings tests.
-2. **Plain English is a composition.** Many keyboards mark the word being typed and commit it at the space **[unverified]**. On iOS only Japanese and its like do.
-   So everything in 7 runs on every word: rules wait for the word to end, looks are deferred, and any slip in ending a composition is seen at once. **Get 7 right before anything else.**
-3. **A tap into an old word makes it the composing region** (`setComposingRegion`) **[unverified]**, and the next letter replaces the whole word. Narrowing (5) keeps the marks of
-   the letters that stay, but an `edit` of a composition covers all marked text: a word that is half bold is where to look.
+   composing region. What is known of three is in 20. Record the calls of each one on a device, and make those recordings tests.
+2. **Plain English is a composition** (20). On iOS only Japanese and its like do that. So everything in 7 runs on every word: rules wait for the word to end, looks are deferred,
+   and any slip in ending a composition is seen at once. The engine does not mind: all recordings come out the same with every typed word composed
+   (`RecordingsTest` in `apps/android/plume`). What is left is the view's part. **Get 7 right before anything else.**
+3. **A tap into an old word makes it the composing region** (20), and the next letter replaces the whole word: narrow it (7).
 4. **`commitText` or `setComposingText` for the same letter** is up to the keyboard, its settings and the field. Handle both everywhere; test with suggestions on and off.
 5. **The keyboard keeps its own copy of the text.** If the engine changes something and the keyboard is not told, its next call uses old offsets and letters double or vanish.
    After an update with patches: `updateSelection` if the text around the caret is what the keyboard expects, else `restartInput`. The latter ends the word being typed, so not on every key.
@@ -531,7 +561,7 @@ requests, find and composition after each step, then the whole view against the 
 
 Build in this order, each step with the recordings it makes pass:
 
-1. The engine over JNI, and the protocol read and written. No view: replay the intents alone, as `packages/plume-rs/crates/plume-engine/tests/recordings.rs` does.
+1. Done, in `apps/android/plume`: the engine from Kotlin, the protocol read and written, every recording replayed without a view, and plume-yjs's own suite.
 2. An `EditText` with text blocks: opening, updates, edits, selection (3 to 6). Measure 5,000 blocks now, before anything depends on the choice in 1.
 3. Compositions and autocorrection (7, 8), then **a day with three real keyboards**. If `EditText` is in the way, this is when to change to a view of one's own.
 4. Keys, Return, Backspace, selected blocks (9, 10).
@@ -539,3 +569,98 @@ Build in this order, each step with the recordings it makes pass:
 6. Grids (11), accessibility (16), shared pages (15).
 
 What the recordings cannot tell, and iOS tests otherwise: scrolling, speed (a key under one frame on a long page), loading images, focus, rotation, the look, and everything in 17.
+
+## 19. Every message and what Android has for it
+
+**From the view.** One function for each intent; every path to it ends there. "Refuse" is: do not call `super`, answer `true`.
+
+| Intent                    | From these                                                                                                                 | Before it                                                                                 |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `edit`, `applied: true`   | `commitText`, `setComposingText`, `deleteSurroundingText`, `replaceText` inside one text block; `TextWatcher` for the rest | Let `super` change the `Editable`; narrow in `onEndBatchEdit`; hold the block by `edited` |
+| `edit`, `applied: false`  | The same over several blocks, with a line end, or with blocks or cells selected                                            | Refuse                                                                                    |
+| `edit`, `composing: true` | `setComposingText`                                                                                                         | The region is the platform's spans                                                        |
+| `compositionEnd`          | `finishComposingText`, `commitText`, both only when the engine was told of one                                             | `select` if the caret has moved                                                           |
+| `select`                  | `onSelectionChanged`: a tap, handles, `setSelection`                                                                       | Not while `applying`, composing or with edits pending                                     |
+| `select`, `blocks: true`  | A tap on an object or a block's handle                                                                                     | `finishComposingText` on one's own connection                                             |
+| `split`                   | `"\n"` in `commitText`, `KEYCODE_ENTER`, `performEditorAction`                                                             | The text before the `"\n"`, then `compositionEnd`                                         |
+| `lineBreak`               | Shift and `KEYCODE_ENTER`                                                                                                  |                                                                                           |
+| `delete`, `character`     | `deleteSurroundingText(1, 0)` and `(0, 1)`, `KEYCODE_DEL`, `KEYCODE_FORWARD_DEL`, where 9 says it is the engine's          | Refuse                                                                                    |
+| `delete`, `word`, `line`  | Ctrl and Alt with `KEYCODE_DEL`. A keyboard's swipe over Backspace is a longer `deleteSurroundingText` or a selection      | Refuse                                                                                    |
+| `key`                     | `onKeyDown`; not while composing                                                                                           | The pending `select`                                                                      |
+| `paste`                   | `onTextContextMenuItem`, `performContextMenuAction`, `onReceiveContent`                                                    | Refuse                                                                                    |
+| `command`                 | The app's toolbar; `android.R.id.undo` and `redo` in `onTextContextMenuItem`                                               | The pending edits and `select`                                                            |
+| `event`                   | Taps on what is drawn or laid over: a marker, a fold, an object                                                            | The same                                                                                  |
+
+**To the view**, in the order of 4, between `beginBatchEdit` and `endBatchEdit`:
+
+| In the answer                                      | On the text                                                                                                                                                                  |
+| -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `reset`                                            | `setText`, which starts the input anew **[source]**                                                                                                                          |
+| `splice`                                           | `Editable.delete` and `insert` of whole lines, with their separator; more of an opening page is `append`                                                                     |
+| `update` with `text`                               | `Editable.replace(from, to, insert)`, then the block's spans                                                                                                                 |
+| `update` with `whole`                              | The same over the whole block                                                                                                                                                |
+| `update` without either                            | Spans only; `deferred` while that block composes                                                                                                                             |
+| `runs`, `containers`                               | Spans set anew for the block: character spans as `EXCLUSIVE_INCLUSIVE`, so that typing at an end grows them as `edited` does; paragraph spans from a line's start to its end |
+| `atoms`, `kind: "atom"`                            | `ReplacementSpan` over the one U+FFFC                                                                                                                                        |
+| `selection`                                        | `Selection.setSelection`, by the rules in 6                                                                                                                                  |
+| `composing: null` while the view composes          | `BaseInputConnection.removeComposingSpans`, no `compositionEnd`, then `restartInput`                                                                                         |
+| `format`                                           | Nothing on the text: the toolbar, and the marks of the next letter                                                                                                           |
+| `handled: false`                                   | After a `key`: `super.onKeyDown`. After an `edit`: put the block back as it was held                                                                                         |
+| `ruled`, or text changed that the keyboard did not | `restartInput` (`invalidateInput` from API 33), since its word is not there any more                                                                                         |
+| `requests`, `find`, `more`                         | The app; scroll to `find.at`; the next turn of the main loop                                                                                                                 |
+
+**The order in one key press**, with `EditText`: `beginBatchEdit` · the call, which changes the `Editable` · `endBatchEdit`, whose last
+one calls `onEndBatchEdit` · there: narrow, `edit`, the answer applied in a batch of its own with `applying` set (it ends in
+`onEndBatchEdit` once more, which must do nothing then) · `TextView` tells the keyboard the selection and region as they are now.
+The keyboard's next call builds on that.
+
+A keyboard's offsets are those of the whole text, so its `setComposingRegion` and `replaceText` can span blocks: a region over a
+line's end is cut to the caret's block, and a `replaceText` over one is an `edit` with `applied: false`.
+
+## 20. What keyboards were seen to do
+
+From other editors' bug reports and from the makers, not from phones of ours. A row is a test to write once a device says the same.
+
+| Keyboard         | What it does                                                                                                                         | From                                                   | Here                                                                                                                   |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------- |
+| Gboard           | A word is a composition from its first letter to the space                                                                           | A Chromium developer, public-editing-tf, February 2018 | 7; tried on the engine with all recordings                                                                             |
+| Gboard           | A tap in another word makes that word the composition, with nothing typed                                                            | The same                                               | Send nothing at `setComposingRegion`; narrow what comes (7)                                                            |
+| Gboard           | Brackets from the Japanese list, sometimes: in one batch `commitText("( ", 1)`, `commitText(")", -1)`, `deleteSurroundingText(0, 1)` | Mozilla bug 1837931                                    | Several edits in a batch, each at the offsets the one before left, with the caret as told. Tried on the engine         |
+| Gboard, SwiftKey | The caret moved by a finger on the space bar, and a swipe over Backspace that deletes words                                          | Mozilla bug 2029505                                    | `setSelection` many times a second: 6, rule 5                                                                          |
+| SwiftKey         | After Backspace `setComposingRegion` over the word before the caret                                                                  | Its maker, Mozilla bug 672661 (2011)                   | As a tap in a word                                                                                                     |
+| SwiftKey         | After Enter: `setComposingRegion` over what was there before, then `finishComposingText`                                             | Mozilla bugs 1563640, 2012938 (2026)                   | A region with no text changed tells the engine nothing, at its end either                                              |
+| Samsung          | `KEYCODE_DEL` through `sendKeyEvent` in the middle of a composition                                                                  | Chromium reviews 1126203013 and 1137673005 (2015)      | The same function as `deleteSurroundingText(1, 0)`; the composition goes on over what is left                          |
+| Samsung          | A field that had text when it opened: the text doubled at the first key, with predictions on                                         | Flutter issue 31512 (2019)                             | It follows its own copy of the text: `updateSelection` with the region after every batch, `restartInput` after `reset` |
+| Samsung          | Text doubled when the editor told it of a region late                                                                                | Mozilla bug 2038467 (2026)                             | The same: never answer it from a state that is not the `Editable`'s                                                    |
+| Any              | The same `setComposingText` twice                                                                                                    | Mozilla bugs 1133802, 1149189                          | Narrowed to nothing: send nothing                                                                                      |
+| Any              | Enter with a suggestion taken: the word and the line end in one, the caret late                                                      | prosemirror-view, `readDOMChange` (its issue 1059)     | The word, `compositionEnd`, `split`                                                                                    |
+
+Not found anywhere, so to be recorded first: what each sends for an autocorrection at the space, for taking it back with Backspace,
+for a full stop after two spaces, and for dictation.
+
+**Recording them**: a build with a wrapper that writes each call and its answer to a file, and a list of thirty things to type, once for each
+keyboard. A file becomes a script for a view under test, which needs no keyboard.
+
+## 21. What carries over from iOS
+
+Of the 385 recordings none is UIKit's: a recording holds what a person did and what the engine answered. All replay from Kotlin.
+
+| Recordings                                             | How many | On Android                                                                                                          |
+| ------------------------------------------------------ | -------- | ------------------------------------------------------------------------------------------------------------------- |
+| With an input method (`compose`)                       | 73       | As they are. Japanese, Chinese and Korean compose here too                                                          |
+| of these with someone else's change in the middle      | 19       | As they are, for the engine. That a keyboard bears it is the view's to show                                         |
+| With a correction (`replace`)                          | 38       | The result holds; the calls that lead to it are a keyboard's own (8)                                                |
+| Whose input is a guess (`assumed`)                     | 33       | Guesses about Apple's keyboard or a browser. "keyboards other than Apple's put the space in first" is ours to check |
+| The rest: keys, commands, pastes, rules, tables, folds | 274      | As they are                                                                                                         |
+
+A recording can be in more than one row above the last.
+
+**What PlumeKit learned that holds here too**: the view's selection is the truth after its own edit, and the engine's moves the caret only
+when it changed text; edits are narrowed; the held blocks follow `editNatively` exactly; looks wait for the end of a composition; the
+cells' text stays out of the page's text, or the keyboard learns from it; a flag and not a colour says that the caret is hidden; the
+engine never ends the app; leaving asks for the changes and waits for no event; one cell editor, and a composition ends before it moves.
+
+**What was UIKit's and is not looked for**: storage edits reported wider than they are, a delegate that `insertText` does not ask, attachment
+views that are never shown, `closestPosition` during layout, properties that are not initialised, the cost of `selectedRange`, inline
+predictions and smart delete. Android's own of each kind will turn up: `ios/README.md`, "What an adapter author must know", is the
+form to write them down in.

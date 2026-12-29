@@ -18,6 +18,6 @@ interface ScriptEngine : AutoCloseable {
     // A function on the global object of that name, which is made if there is none. It answers at once; what it throws,
     // the script can catch.
     fun give(target: String, name: String, body: (Array<Any?>) -> Any?)
-    // Throws `JavaScriptError` for what the script throws.
-    fun call(target: String, method: String, vararg arguments: Any?)
+    // What it answers; throws `JavaScriptError` for what the script throws.
+    fun call(target: String, method: String, vararg arguments: Any?): Any?
 }

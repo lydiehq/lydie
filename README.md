@@ -26,11 +26,11 @@ What holds them together (counted on 28 December 2026; `scripts/checks/floors.js
 - **The sync simulator** ([packages/sync/simulation](packages/sync/simulation/README.md)): seven facts that must hold whatever goes wrong,
   and the 16 plans that once broke one. One of them still does (`known.ts`).
 
-| Where           | The interface                                             | The editor                                             |
-| --------------- | --------------------------------------------------------- | ------------------------------------------------------ |
-| iPhone          | Swift, all 18 screens on contracts                        | PlumeKit, a native text view                           |
-| Web and desktop | React, the desktop in Electron; five screens on contracts | TipTap's view with Plume's rules                       |
-| Android         | The core runs in Kotlin (`apps/android`); no screens yet  | Not started; `native/ANDROID.md` in Plume is the brief |
+| Where           | The interface                                             | The editor                                            |
+| --------------- | --------------------------------------------------------- | ----------------------------------------------------- |
+| iPhone          | Swift, all 18 screens on contracts                        | PlumeKit, a native text view                          |
+| Web and desktop | React, the desktop in Electron; five screens on contracts | TipTap's view with Plume's rules                      |
+| Android         | The core runs in Kotlin (`apps/android`); no screens yet  | The engine runs in Kotlin; no view yet (`ANDROID.md`) |
 
 **Decided**: the desktop stays on Electron until the web interface runs on contracts.
 **Not decided**: whether an app gets the engine in Rust ([packages/plume-rs](packages/plume-rs/README.md)). It is in none. It replayed all

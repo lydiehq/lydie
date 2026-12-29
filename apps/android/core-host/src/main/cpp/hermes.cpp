@@ -276,8 +276,10 @@ JNIEXPORT void JNICALL Java_co_lydie_core_Hermes_give(JNIEnv *env, jobject, jlon
   });
 }
 
-JNIEXPORT void JNICALL Java_co_lydie_core_Hermes_call(
+JNIEXPORT jobject JNICALL Java_co_lydie_core_Hermes_call(
     JNIEnv *env, jobject, jlong engine, jstring on, jstring method, jobjectArray arguments) {
+  // Global while it crosses out of `guarded`'s frame.
+  jobject kept = nullptr;
   guarded(env, engine, [&](Engine &of, jsi::Runtime &rt) {
     std::vector<jsi::Value> values;
     for (jsize i = 0; i < env->GetArrayLength(arguments); i++) {
@@ -286,9 +288,14 @@ JNIEXPORT void JNICALL Java_co_lydie_core_Hermes_call(
       env->DeleteLocalRef(each);
     }
     jsi::Object target = of.target(name(env, on));
-    target.getPropertyAsFunction(rt, name(env, method).c_str())
-        .callWithThis(rt, target, static_cast<const jsi::Value *>(values.data()), values.size());
+    jsi::Value answer = target.getPropertyAsFunction(rt, name(env, method).c_str())
+                            .callWithThis(rt, target, static_cast<const jsi::Value *>(values.data()), values.size());
     rt.drainMicrotasks();
+    // A promise and any other object stays inside: only its own values cross.
+    if (!answer.isObject() || answer.getObject(rt).isArray(rt)) kept = env->NewGlobalRef(of.toJava(env, answer));
   });
+  jobject answer = kept ? env->NewLocalRef(kept) : nullptr;
+  if (kept) env->DeleteGlobalRef(kept);
+  return answer;
 }
 }

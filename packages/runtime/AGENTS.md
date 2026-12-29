@@ -102,58 +102,12 @@ it is built, or be given to the core by the app.
 
 ## Kotlin host: what differs
 
-On paper: Android is parked. Read in the engines' documentation, and in what Maven Central serves, in December
-2026; **[unverified]** marks what neither says. Nothing here was run.
+`apps/android` is it: the core in Hermes on a thread of its own, over the scripts of `apps/ios/js`. Its `README.md` has why Hermes, what it
+has of `Intl` and what was measured; its `AGENTS.md` where it does otherwise than the iPhone's host. What the core has to know:
 
-Android has no engine an app can call in its own process. `androidx.javascriptengine` runs V8 out of the
-WebView in a process of its own, only where the WebView supports it, and its isolate gets data and gives answers
-through the process boundary: every SQL row and timer would cross it. So a host brings an engine:
-
-| Engine                                        | In the app, arm64 (compressed) | `Intl`                                                                       | Language                                                                                                                       |
-| --------------------------------------------- | ------------------------------ | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| JavaScriptCore, `jsc-android-intl` 2026004    | 19.2 MB (6.7)                  | Yes, with ICU                                                                | iOS's own engine, so what runs there should run here [unverified]                                                              |
-| JavaScriptCore, `jsc-android` 2026004         | 9.7 MB (3.4)                   | Its README promises right answers for en-US only, which is what we format in | As above                                                                                                                       |
-| QuickJS (`quickjs-kt` 1.1.4), quickjs-ng      | 0.9 MB (0.4)                   | None; quickjs-ng calls it unlikely ever                                      | ES2023 and later, `BigInt`, `WeakRef`                                                                                          |
-| Hermes 260318099, `hermes-android`            | 2.5 MB (1.1)                   | Off unless built with `HERMES_ENABLE_INTL`, then partial, over Android's ICU | `BigInt`, `WeakRef`, private fields. Off by default: async generators, a new `let` for each turn of a loop, temporal dead zone |
-| V8, Javet 6.0.5 (`javet-v8-android`, `-i18n`) | 104.6 MB (24.9), 108.6 (26.2)  | Only `-i18n`, with a data file of its own to ship besides                    | All of it                                                                                                                      |
-
-**The globals.** No engine alone has timers, `fetch`, `WebSocket`, `crypto`, `URL`, `AbortController` or streams.
-Hermes documents `TextEncoder` and `TextDecoder`; assume nothing else. `apps/ios/js/globals.ts` makes them all from
-some 25 calls (`apps/ios/js/host.ts`), with nothing of Apple's in it: a Kotlin host implements those calls,
-runs that script first, then `conformance/host`. What to look at in Kotlin:
-
-- `sha256`, `randomBytes`, the base64 and UTF-8 calls answer at once, so they are bound functions, not messages.
-  Java's `String(bytes, UTF_8)` puts a mark for bytes that are no UTF-8: the strict call needs a `CharsetDecoder` that
-  reports.
-- `redirect: "error"` and a cut body are the HTTP client's: OkHttp follows redirects unless told not to.
-- One thread owns the context. Timers, answers and socket events are posted to it, and microtasks have to be run
-  after each: QuickJS leaves that to its host (`JS_ExecutePendingJob`), as Hermes does (`drainMicrotasks`).
-
-**What the core needs of the language**: ES2022, `BigInt`, async generators (`export.ts`), look-behind and
-`\p{…}` in regular expressions, `String.normalize`, and of `Intl` only `Collator("en", { numeric, sensitivity })`,
-`toLocaleString("en-US")` and `toLocaleDateString`. `WeakRef` is not used; PowerSync uses `FinalizationRegistry`
-for stream subscriptions, which we have none of.
-
-- With QuickJS those three have to be made over `android.icu.text` (API 24) and put on `Intl`, `Number` and `Date`
-  before the core loads: `contract/src/folder/names.ts` makes its `Collator` as it loads, and without `Intl` the core
-  does not start. The `Intl` cases of `conformance/host` say when it is right.
-- With Hermes the source must be compiled with its flags for async generators and block scoping
-  (`-Xasync-generators`, `-Xes6-block-scoping`). Without the latter a closure made in a loop sees the
-  last turn's `let`, with no error: run the 240 recordings before believing it. A host talks to it in C++ (JSI);
-  `hermes-android` has no Kotlin API for this [unverified].
-
-**Start-up.** The core is 1.4 MB of minified script. Hermes loads bytecode made at build time, which is its whole point.
-`quickjs-kt` can keep modules as bytecode, not checked for a plain script [unverified]. JavaScriptCore and V8 parse
-the source at each start; what that takes on a phone is [unverified] for all four. Measure it before choosing: load
-`core.js` and open the store, on a slow phone.
-
-**To begin with**: `jsc-android-intl`, since it is the engine the core is already proven on and has `Intl`; the cost is
-6.7 MB of download. QuickJS is the one to measure against it, if size matters more than `Intl` by hand.
-
-**The rest of the list** above is the same. SQLite: Android's own has no extension loading for an app [unverified], so
-bundle one, as iOS does; PowerSync's extension has an Android build
-[unverified for the version the store needs]. Push is FCM, whose address
-`PushAddress` (`platform: "ios"`) has no form for yet; Apple's sign-in is a web page there.
+- Hermes takes async generators, and a new `let` for each turn of a loop, only when told as a script is compiled (`apps/android/hermes.ts`).
+- `Intl` is Android's own ICU, by its version: nothing it makes may be stored to be compared across devices. There is no `Segmenter`.
+- Hermes for Linux writes numbers without their format, so one case of `conformance/host` is known to fail there.
 
 ## Public API
 

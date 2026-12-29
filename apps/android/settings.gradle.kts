@@ -25,4 +25,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "Lydie"
-include(":app", ":contracts", ":core-host")
+include(":app", ":contracts", ":core-host", ":plume")
