@@ -6,7 +6,7 @@ files, or in a shared workspace. Web and desktop (Electron) from one React app.
 The folder is plain Markdown that Obsidian also opens; its format is specified at
 [developers.lydie.co/folder-format](https://developers.lydie.co/folder-format).
 
-## v3, on this branch
+## Native, on this branch
 
 Three pieces are our own, so that every platform has the same editor, the same core and the same screens:
 
