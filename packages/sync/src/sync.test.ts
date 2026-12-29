@@ -664,6 +664,53 @@ test("an error PowerSync keeps after it asked again and synced is over", async (
   await waitFor(() => engine.status.get().state === "error", { what: "the core to answer" });
 });
 
+// simulation/found/a-checkpoint-request-cut-off-with-the-connection.json
+test("a checkpoint request cut off with the connection is no error once that is back, and the next one is", async () => {
+  const { store } = await openTestStore();
+  const core = createFakeCore();
+  const listeners = new Set<{ statusChanged?: () => void }>();
+  let current: object = { connected: true, connecting: false, hasSynced: true, dataFlowStatus: {} };
+  const db = Object.create(store.db, {
+    currentStatus: { get: () => current },
+    registerListener: {
+      value: (listener: { statusChanged?: () => void }) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+    },
+  }) as Store["db"];
+  const statusOf = () => ({ ...storeStatus, sync: syncStateOf("synced", current as never) });
+  const status = createObservable(statusOf(), (a, b) => JSON.stringify(a) === JSON.stringify(b));
+  const engine = createHostedSync({
+    store: { ...store, db, status } as unknown as Store,
+    api: createApiClient({ baseUrl: "http://core.test", token: () => "t", fetch: core.fetch }),
+    session: createObservable<SessionState>({
+      status: "signed-in",
+      user: { id: "user-1", email: "", name: "", image: null },
+      token: "t",
+    }),
+    backoff: { baseMs: 5, maxMs: 20, jitter: false },
+    powersync: false,
+  });
+  stops.push(() => engine.stop());
+  await engine.start();
+  const said = new Set<string>();
+  engine.status.subscribe(({ state }) => said.add(state));
+  const say = async (connected: boolean, dataFlowStatus: object) => {
+    current = { connected, connecting: false, hasSynced: true, dataFlowStatus };
+    status.set(statusOf());
+    for (const { statusChanged } of listeners) statusChanged?.();
+    // Time for the core to answer that it can be reached.
+    await new Promise((resolve) => setTimeout(resolve, 30));
+  };
+  const uploadError = new Error("connection reset");
+  await say(false, { uploadError, downloadError: new Error("terminated") });
+  await say(true, { uploadError });
+  expect([...said]).toEqual(["connecting"]);
+  await say(true, { uploadError: new Error("connection reset") });
+  expect(engine.status.get()).toMatchObject({ state: "error", reason: "checkpoint" });
+});
+
 // simulation/found/a-file-is-never-sent.json
 test("a file added while the only queued change goes out is sent", async () => {
   const { store } = await openTestStore();

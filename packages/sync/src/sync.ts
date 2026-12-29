@@ -298,6 +298,9 @@ export function createHostedSync(options: HostedSyncOptions): HostedSync {
   // once it asked again and synced: what synced after an error is over it. Uploads that fail are
   // `uploadError` here.
   let failed: { error: unknown; syncedAt: number | undefined } | null = null;
+  // The one it had while there was no connection went with that. Connected again, it asks once more, and what
+  // comes of that is a new error.
+  let cutOff: unknown;
   const storeStatus = (): StoreStatus => {
     const next = store.status.get();
     const { connected, connecting, hasSynced, lastSyncedAt, dataFlowStatus } =
@@ -309,9 +312,12 @@ export function createHostedSync(options: HostedSyncOptions): HostedSync {
       uploading: dataFlowStatus.uploading,
     };
     const syncedAt = lastSyncedAt?.getTime();
+    if (!connected || flow.downloadError) cutOff = uploadError;
     if (!uploadError) failed = null;
     else if (failed?.error !== uploadError) failed = { error: uploadError, syncedAt };
-    if (!failed || flow.downloadError || syncedAt === failed.syncedAt) return next;
+    if (!failed || flow.downloadError) return next;
+    if (syncedAt === failed.syncedAt)
+      return uploadError === cutOff ? { ...next, sync: "connecting", error: null } : next;
     const now = { connected, connecting, hasSynced, dataFlowStatus: flow } as SyncStatusOfPowerSync;
     return { ...next, sync: syncStateOf(store.mode, now), error: null };
   };
