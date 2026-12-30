@@ -18,10 +18,11 @@ import {
 import { useEffect, useRef, useState } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
 
-import { draftContent, keepDraft, MODES, send } from "./capture.ts";
+import { copiedBlocks, draftContent, INBOX_KEY, keepDraft, MODES, send } from "./capture.ts";
 import type { Mode, Target } from "./capture.ts";
 import { CaptureEditor } from "./CaptureEditor.tsx";
 import { DestinationPicker } from "./DestinationPicker.tsx";
+import { LatestInbox } from "./LatestInbox.tsx";
 
 const MODE_KEY = "mode";
 const PARENT_KEY = "parent";
@@ -78,6 +79,40 @@ function CaptureBox({ close, standalone = false }: Props) {
   const [appendId, setAppendId] = useState(() => app.storage.get<string>(APPEND_KEY) ?? null);
   const [picking, setPicking] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
+
+  // What was copied in another app just before the box came up, offered while the box is empty.
+  const [copied, setCopied] = useState<string | null>(null);
+  const offered = useRef<string | null>(null);
+  useEffect(() => {
+    const read = app.copied;
+    if (!read) return;
+    let live = true;
+    const ask = () =>
+      void read().then(
+        (text) => {
+          // Taken once, it is not offered again while the window stays up.
+          if (live) setCopied(text === offered.current ? null : text);
+        },
+        () => {},
+      );
+    const onVisible = () => {
+      if (document.visibilityState === "visible") ask();
+    };
+    ask();
+    window.addEventListener("focus", ask);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      live = false;
+      window.removeEventListener("focus", ask);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [app]);
+  const takeCopied = () => {
+    if (!copied) return;
+    offered.current = copied;
+    editor.current?.chain().focus().insertContent(copiedBlocks(copied)).run();
+    setCopied(null);
+  };
 
   const [candidates, setCandidates] = useState<FindCandidate[] | null>(null);
   // Read again after a capture that keeps the box open: the page it made can be picked next.
@@ -154,6 +189,8 @@ function CaptureBox({ close, standalone = false }: Props) {
       // closes first.
       if (!standalone || document.querySelector("[data-lydie-suggestion]")) return;
       close();
+    } else if (event.key === "Tab" && copied && doc === null && !mod && !event.shiftKey) {
+      takeCopied();
     } else if (event.key === "Enter" && mod && !event.nativeEvent.isComposing) {
       void sending.run(event.shiftKey ? "open" : event.altKey ? "continue" : "close");
     } else if (mod && !event.shiftKey && !event.altKey && ["1", "2", "3"].includes(event.key)) {
@@ -168,6 +205,8 @@ function CaptureBox({ close, standalone = false }: Props) {
     }
   };
 
+  const inboxName = app.storage.get<string>(INBOX_KEY)?.trim() || "Inbox";
+  const inboxId = candidates?.find((c) => c.title === inboxName && !c.path)?.id ?? null;
   const info = MODE_INFO[mode];
   // In a browser tab Mod+1 and Mod+Shift+O are the browser's: the buttons do it there.
   const caps = (binding: string) => (app.bindingWorks(binding) ? app.keyCaps(binding) : null);
@@ -237,6 +276,19 @@ function CaptureBox({ close, standalone = false }: Props) {
               onChange={(content, isEmpty) => write(isEmpty ? null : content)}
             />
           </div>
+          {copied && doc === null && (
+            <button
+              type="button"
+              onClick={takeCopied}
+              className="flex items-baseline gap-2 rounded-md bg-gray-950/4 px-2 py-1.5 text-left text-sm hover:bg-gray-950/6"
+            >
+              <span className="shrink-0 text-xs font-medium text-gray-600">
+                Add what you copied
+              </span>
+              <span className="grow truncate text-gray-800">{copied.trim().split("\n")[0]}</span>
+              <span className="shrink-0 text-xs text-gray-500">Tab</span>
+            </button>
+          )}
           {failure && (
             <p role="alert" className="px-1 text-xs text-red-600">
               Could not capture: {failure}
@@ -276,6 +328,15 @@ function CaptureBox({ close, standalone = false }: Props) {
               {info.send}
             </Button>
           </div>
+          {mode === "inbox" && doc === null && inboxId && (
+            <LatestInbox
+              inboxId={inboxId}
+              onOpen={() => {
+                app.openDoc(inboxId);
+                close();
+              }}
+            />
+          )}
         </form>
       )}
     </>

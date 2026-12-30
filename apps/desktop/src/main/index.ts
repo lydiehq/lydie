@@ -1,4 +1,4 @@
-import { statSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { Worker } from "node:worker_threads";
 
@@ -7,7 +7,16 @@ import { Worker } from "node:worker_threads";
 import extractWorkerPath from "@lydie/bridge-fs/extract-worker?modulePath";
 import { DEFAULT_QUICK_CAPTURE, openAction, QUICK_CAPTURE_ACTION } from "@lydie/platform";
 import type { AppInfo, Capabilities, OperatingSystem, WorkspaceScope } from "@lydie/platform";
-import { app, BrowserWindow, dialog, globalShortcut, Menu, session, shell } from "electron";
+import {
+  app,
+  BrowserWindow,
+  clipboard,
+  dialog,
+  globalShortcut,
+  Menu,
+  session,
+  shell,
+} from "electron";
 
 import { APP_SCHEME, DEEP_LINK_SCHEME, DIAGNOSTICS_HOST, WEB_HOST } from "../shared/bootstrap.ts";
 import { agentsFromEnv, chatHost, createAgents, registerAgentsService } from "./agents.ts";
@@ -384,6 +393,16 @@ async function start() {
   // An unpackaged run is `electron <app path>`: the jump list starts it the same way.
   setDockMenu(menuActions.newWindow, process.defaultApp ? [app.getAppPath()] : []);
 
+  // Tests name a file that stands in for the clipboard, so a run never touches the real one.
+  const clipboardFile = app.isPackaged ? undefined : process.env.LYDIE_CLIPBOARD;
+  const readClipboard = () => {
+    if (!clipboardFile) return clipboard.readText();
+    try {
+      return readFileSync(clipboardFile, "utf8");
+    } catch {
+      return "";
+    }
+  };
   windows = new WindowManager({
     store,
     preload: preloadPath(mainDir),
@@ -392,6 +411,7 @@ async function start() {
     appInfo,
     updateState: () => updater.state(),
     background,
+    readClipboard,
     trackpad,
     onFocus: rememberWorkspace,
     // Start indexing while the page loads.

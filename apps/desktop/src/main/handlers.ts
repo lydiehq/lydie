@@ -125,6 +125,7 @@ export function registerHandlers(deps: HandlerDeps) {
     if (!c.panel) throw new PlatformError("permission-denied", "Not a panel");
     deps.openInApp(c, path);
   });
+  handle("panel:copied", (_input, c) => c.panel?.copied ?? null);
   handle("panel:set-height", ({ height }, c) => {
     if (!c.panel) throw new PlatformError("permission-denied", "Not a panel");
     windows.setPanelHeight(c, height);

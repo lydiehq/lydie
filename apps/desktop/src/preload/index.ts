@@ -201,6 +201,7 @@ const platform: Platform = {
     ? {
         panel: {
           openInApp: (path: string) => void invoke("panel:open-in-app", { path }),
+          copied: () => invoke("panel:copied"),
           setHeight: (height: number) =>
             void invoke("panel:set-height", { height: Math.round(height) }).catch(() => {}),
         },
