@@ -64,6 +64,9 @@ jobs:
       - name: Package boundaries
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: bun run check:boundaries
+      - name: Design values are generated from the web's theme
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: bun run design:check
       - name: Nothing private
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: bun run check:private
@@ -107,10 +110,10 @@ jobs:
         # Without a known base (a run by hand, a new branch), the checked-out files instead.
         run: |
           if [ -n "$BASE" ] && git cat-file -e "$BASE^{commit}" 2>/dev/null; then
-            "$RUNNER_TEMP/gitleaks" git --no-banner --redact --config .gitleaks.toml \
+            "$RUNNER_TEMP/gitleaks" git --no-banner --redact --verbose --config .gitleaks.toml \
               --log-opts="$BASE..$GITHUB_SHA" .
           else
-            "$RUNNER_TEMP/gitleaks" dir --no-banner --redact --config .gitleaks.toml .
+            "$RUNNER_TEMP/gitleaks" dir --no-banner --redact --verbose --config .gitleaks.toml .
           fi
 
   windows-tests:
@@ -126,6 +129,8 @@ jobs:
 
       # Real-time scanning reads every file the install and the tests write.
       - name: Keep Defender out of the workspace
+        # It only saves time, and Defender's service is not always there to ask.
+        continue-on-error: true
         shell: pwsh
         run: Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, $env:RUNNER_TEMP, "$env:USERPROFILE\.bun"
 
@@ -195,6 +200,10 @@ jobs:
         if: ${{ !cancelled() && steps.flows.conclusion != 'skipped' }}
         working-directory: apps/web
         run: bun run test:e2e:links
+      - name: Screen recordings through the web app
+        if: ${{ !cancelled() && steps.flows.conclusion != 'skipped' }}
+        working-directory: apps/web
+        run: bun run test:e2e:screens
       - name: Web clipper extension
         if: ${{ !cancelled() && steps.flows.conclusion != 'skipped' }}
         working-directory: apps/clipper
@@ -217,10 +226,11 @@ jobs:
     name: Desktop end-to-end (Electron, ${{ matrix.name }})
     strategy:
       fail-fast: false
-      # macOS runners are often not to be had for a while; a pull request waits for one, main does
-      # not, so a merge is not marked failed for want of a runner.
+      # macOS is in macos.yml.
       matrix:
-        include: ${{ fromJSON(github.event_name == 'pull_request' && '[{"os":"macos-latest","name":"macOS"},{"os":"ubuntu-latest","name":"Linux"},{"os":"windows-latest","name":"Windows"}]' || '[{"os":"ubuntu-latest","name":"Linux"},{"os":"windows-latest","name":"Windows"}]') }}
+        include:
+          - { os: ubuntu-latest, name: Linux }
+          - { os: windows-latest, name: Windows }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
@@ -229,6 +239,8 @@ jobs:
           persist-credentials: false
 
       - name: Keep Defender out of the workspace
+        # It only saves time, and Defender's service is not always there to ask.
+        continue-on-error: true
         if: runner.os == 'Windows'
         shell: pwsh
         run: Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, $env:RUNNER_TEMP, "$env:USERPROFILE\.bun"
@@ -254,9 +266,14 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends xvfb libnss3 libgbm1 libasound2t64 libgtk-3-0t64 libxss1
 
-      # Builds the web bundle, the native trackpad addon (macOS) and the Electron app, then runs
-      # the suite. Its folders and screenshots go to the runner's temp folder, uploaded on failure.
-      - if: runner.os != 'Linux'
+      # The browser that clipper.e2e.ts saves from; without it that suite is skipped.
+      - name: Install Chromium
+        if: runner.os == 'Linux'
+        run: bunx playwright install --with-deps chromium
+
+      # Builds the web bundle and the Electron app, then runs the suite. Its folders and screenshots
+      # go to the runner's temp folder, uploaded on failure.
+      - if: runner.os == 'Windows'
         working-directory: apps/desktop
         env:
           TMPDIR: ${{ runner.temp }}

@@ -1,0 +1,183 @@
+{
+  "name": "links, math and notes typed in a line, and an address linked by the space after it",
+  "schema": "lydie",
+  "preset": {},
+  "doc": { "type": "doc", "content": [{ "type": "paragraph" }] },
+  "start": {
+    "blocks": [
+      {
+        "key": "k1",
+        "type": "paragraph",
+        "attrs": {},
+        "containers": [],
+        "lead": 0,
+        "kind": "text",
+        "text": "",
+        "runs": [],
+        "atoms": [],
+        "code": false
+      }
+    ],
+    "selection": {
+      "anchor": { "block": "k1", "offset": 0 },
+      "head": { "block": "k1", "offset": 0 }
+    },
+    "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+    "composing": null
+  },
+  "steps": [
+    {
+      "do": "type",
+      "text": "see [[Page#Part|it]] $x^2$ costs $5 or $6 now[^1] ",
+      "expect": {
+        "blocks": [
+          {
+            "key": "k1",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [],
+            "lead": 0,
+            "kind": "text",
+            "text": "see ￼ ￼ costs $5 or $6 now￼ ",
+            "runs": [],
+            "atoms": [
+              {
+                "at": 4,
+                "type": "wikiLink",
+                "attrs": { "target": "Page", "heading": "Part", "blockId": null, "alias": "it" },
+                "view": { "kind": "pill", "text": "it", "tone": "link" },
+                "label": "Link to it"
+              },
+              {
+                "at": 6,
+                "type": "mathInline",
+                "attrs": {},
+                "view": { "kind": "text", "text": "x^2", "style": "mono" },
+                "label": "x^2"
+              },
+              {
+                "at": 26,
+                "type": "footnoteReference",
+                "attrs": { "label": "1" },
+                "view": { "kind": "pill", "text": "1", "tone": "neutral" },
+                "label": "Footnote 1"
+              }
+            ],
+            "code": false
+          }
+        ],
+        "selection": {
+          "anchor": { "block": "k1", "offset": 28 },
+          "head": { "block": "k1", "offset": 28 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    },
+    {
+      "do": "type",
+      "text": "at www.a.co/b, or https://c.de. ",
+      "expect": {
+        "blocks": [
+          {
+            "key": "k1",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [],
+            "lead": 0,
+            "kind": "text",
+            "text": "see ￼ ￼ costs $5 or $6 now￼ at www.a.co/b, or https://c.de. ",
+            "runs": [],
+            "atoms": [
+              {
+                "at": 4,
+                "type": "wikiLink",
+                "attrs": { "target": "Page", "heading": "Part", "blockId": null, "alias": "it" },
+                "view": { "kind": "pill", "text": "it", "tone": "link" },
+                "label": "Link to it"
+              },
+              {
+                "at": 6,
+                "type": "mathInline",
+                "attrs": {},
+                "view": { "kind": "text", "text": "x^2", "style": "mono" },
+                "label": "x^2"
+              },
+              {
+                "at": 26,
+                "type": "footnoteReference",
+                "attrs": { "label": "1" },
+                "view": { "kind": "pill", "text": "1", "tone": "neutral" },
+                "label": "Footnote 1"
+              }
+            ],
+            "code": false
+          }
+        ],
+        "selection": {
+          "anchor": { "block": "k1", "offset": 60 },
+          "head": { "block": "k1", "offset": 60 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    },
+    {
+      "do": "type",
+      "text": "`www.d.co ` ",
+      "expect": {
+        "blocks": [
+          {
+            "key": "k1",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [],
+            "lead": 0,
+            "kind": "text",
+            "text": "see ￼ ￼ costs $5 or $6 now￼ at www.a.co/b, or https://c.de. www.d.co  ",
+            "runs": [{ "from": 60, "to": 69, "marks": [{ "type": "code" }] }],
+            "atoms": [
+              {
+                "at": 4,
+                "type": "wikiLink",
+                "attrs": { "target": "Page", "heading": "Part", "blockId": null, "alias": "it" },
+                "view": { "kind": "pill", "text": "it", "tone": "link" },
+                "label": "Link to it"
+              },
+              {
+                "at": 6,
+                "type": "mathInline",
+                "attrs": {},
+                "view": { "kind": "text", "text": "x^2", "style": "mono" },
+                "label": "x^2"
+              },
+              {
+                "at": 26,
+                "type": "footnoteReference",
+                "attrs": { "label": "1" },
+                "view": { "kind": "pill", "text": "1", "tone": "neutral" },
+                "label": "Footnote 1"
+              }
+            ],
+            "code": false
+          }
+        ],
+        "selection": {
+          "anchor": { "block": "k1", "offset": 70 },
+          "head": { "block": "k1", "offset": 70 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    }
+  ]
+}

@@ -154,24 +154,36 @@ export function extendSeries(
   return repeat();
 }
 
-// Text ending in a number ("Week 1", "Week 2"): the same series on the number, else null.
+// Text ending in a number ("Week 1", "Week 2"): the same series on the number, else null. Zeros before
+// it are kept ("Item 01"), and a hyphen is a minus only on its own ("A-1" is not).
 export function extendTextSeries(
   source: readonly string[],
   count: number,
   backward = false,
 ): string[] | null {
   if (source.length < 2) return null;
-  const parts = source.map((s) => /^(.*?)(-?\d+)$/.exec(s));
-  if (parts.some((p) => !p) || new Set(parts.map((p) => p![1])).size > 1) return null;
-  const prefix = parts[0]![1]!;
+  const parts = source.map((text) => {
+    const digits = /\d+$/.exec(text)?.[0] ?? "";
+    const before = text.slice(0, text.length - digits.length);
+    const isNegative = /(?:^|\s)-$/.test(before);
+    const value = Number(isNegative ? `-${digits}` : digits);
+    return { digits, value, prefix: isNegative ? before.slice(0, -1) : before };
+  });
+  const [{ prefix }] = parts as [(typeof parts)[number]];
+  if (parts.some((p) => !p.digits || p.prefix !== prefix || !Number.isSafeInteger(p.value)))
+    return null;
+  const width = parts.some((p) => /^0\d/.test(p.digits))
+    ? Math.max(...parts.map((p) => p.digits.length))
+    : 0;
   const numbers = extendSeries(
-    parts.map((p) => ({ kind: "number" as const, value: Number(p![2]) })),
+    parts.map(({ value }) => ({ kind: "number" as const, value })),
     count,
     backward,
   );
-  if (
-    numbers.some((v, i) => v.kind !== "number" || (i === 0 && v.value === Number(parts.at(-1)![2])))
-  )
+  if (numbers.some((v, i) => v.kind !== "number" || (i === 0 && v.value === parts.at(-1)!.value)))
     return null;
-  return numbers.map((v) => `${prefix}${v.value as number}`);
+  return numbers.map((v) => {
+    const n = v.value as number;
+    return `${prefix}${n < 0 ? "-" : ""}${String(Math.abs(n)).padStart(width, "0")}`;
+  });
 }

@@ -11,15 +11,20 @@
     ".": "./src/index.ts",
     "./html": "./src/html.ts",
     "./schema": "./src/schema.ts",
+    "./shared-content": "./src/extensions/shared-content.ts",
     "./styles.css": "./src/styles.css"
   },
   "scripts": {
     "test": "bun test",
+    "test:e2e": "bun test --timeout 60000 ./e2e/*.e2e.ts",
     "typecheck": "bun check"
   },
   "dependencies": {
     "@floating-ui/dom": "^1.8.0",
     "@lydie/markdown": "workspace:*",
+    "@lydie/plume": "workspace:*",
+    "@lydie/plume-lydie": "workspace:*",
+    "@lydie/plume-web": "workspace:*",
     "@tiptap/core": "catalog:",
     "@tiptap/extension-code": "3.35.2",
     "@tiptap/extension-code-block": "3.35.2",

@@ -1,0 +1,4 @@
+{
+  "extends": "../runtime/host/tsconfig.json",
+  "include": ["src/core.ts", "src/sources/index.ts", "../runtime/host"]
+}

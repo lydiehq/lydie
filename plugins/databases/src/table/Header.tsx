@@ -3,6 +3,7 @@
 // add-property button. Resizing paints widths through CSS variables while the pointer moves and
 // saves once on release; dragging a header reorders columns. Shift/Mod+click selects the column.
 import { TypeIcon } from "@lydie/plugin-api/databases";
+import type { Column } from "@lydie/plugin-api/databases";
 import { useStoreSelector } from "@lydie/plugin-api/grid";
 import type { GridStore } from "@lydie/plugin-api/grid";
 import {
@@ -19,7 +20,6 @@ import type { PointerEvent as ReactPointerEvent } from "react";
 import { useViewContext } from "../context.tsx";
 import { AddPropertyForm, PropertyMenu } from "../PropertyMenu.tsx";
 import { PopoverButton } from "../ui.tsx";
-import type { Column } from "../view-model.ts";
 import { LEADING, SELECT_X } from "./TableRow.tsx";
 
 export const HEADER = 34;

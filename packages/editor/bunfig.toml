@@ -1,2 +1,6 @@
 [test]
 preload = ["./test/setup.ts"]
+
+# The page of e2e/recordings.e2e.ts.
+[serve.static]
+plugins = ["./e2e/vite-url.ts"]

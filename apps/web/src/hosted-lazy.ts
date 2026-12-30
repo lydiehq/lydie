@@ -5,10 +5,11 @@ export {
   colourFor,
   createCollab,
   createHostedBackendParts,
-  createIndexedDbYjsPersistence,
   forgetUnreadableWhenSynced,
   planHandoff,
+  pushPendingWhenSynced,
   runHandoff,
   SignInRequiredError,
 } from "@lydie/sync";
-export { markdownToYjs } from "./to-yjs.ts";
+export { createIndexedDbYjsPersistence, pageLifecycle, xhrPut } from "@lydie/sync/browser";
+export { markdownToYjsInPieces } from "./to-yjs.ts";

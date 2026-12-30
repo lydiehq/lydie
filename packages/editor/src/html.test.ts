@@ -232,7 +232,7 @@ describe("tables", () => {
       md(
         "<table><tr><th>a</th><th>b</th></tr><tr><td>1</td><td><ul><li>x</li><li>y<ol><li>z</li></ol></li></ul></td></tr></table>",
       ),
-    ).toBe("| a | b |\n| --- | --- |\n| 1 | x y z |");
+    ).toBe("| a | b |\n| --- | --- |\n| 1 | x<br>y<br>z |");
   });
 
   it("keeps a caption and bolds a second header row", () => {

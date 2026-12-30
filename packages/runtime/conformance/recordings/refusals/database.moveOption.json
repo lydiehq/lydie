@@ -1,0 +1,15 @@
+{"name":"database.moveOption: refused","mode":"local","seed":"workspace","steps":[
+{"do":"execute","operation":"database.moveOption","input":{"propertyId":"00000000-0000-7000-8000-000000000124","optionId":"00000000-0000-7000-8000-ffffffffffff","index":0},"expect":{"error":{"code":"not_found","message":"Option 00000000-0000-7000-8000-ffffffffffff not found"}}},
+{"do":"execute","operation":"database.moveOption","input":{"propertyId":"00000000-0000-7000-8000-000000000124","optionId":"00000000-0000-7000-8000-000000000126","index":0},"as":{"scopes":["docs:read"]},"expect":{"error":{"code":"forbidden","message":"database.moveOption requires docs:write"}}},
+{"do":"execute","operation":"database.moveOption","input":{"optionId":"00000000-0000-7000-8000-000000000126","index":0},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"database.moveOption","input":{"propertyId":null,"optionId":"00000000-0000-7000-8000-000000000126","index":0},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"database.moveOption","input":{"propertyId":7,"optionId":"00000000-0000-7000-8000-000000000126","index":0},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"database.moveOption","input":{"propertyId":"00000000-0000-7000-8000-000000000124","index":0},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"database.moveOption","input":{"propertyId":"00000000-0000-7000-8000-000000000124","optionId":null,"index":0},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"database.moveOption","input":{"propertyId":"00000000-0000-7000-8000-000000000124","optionId":7,"index":0},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"database.moveOption","input":{"propertyId":"00000000-0000-7000-8000-000000000124","optionId":"00000000-0000-7000-8000-000000000126"},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"database.moveOption","input":{"propertyId":"00000000-0000-7000-8000-000000000124","optionId":"00000000-0000-7000-8000-000000000126","index":null},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"database.moveOption","input":{"propertyId":"00000000-0000-7000-8000-000000000124","optionId":"00000000-0000-7000-8000-000000000126","index":""},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"database.moveOption","input":{"propertyId":"00000000-0000-7000-8000-ffffffffffff","optionId":"00000000-0000-7000-8000-000000000126","index":0},"expect":{"error":{"code":"not_found","message":"Database property 00000000-0000-7000-8000-ffffffffffff not found"}}},
+{"do":"execute","operation":"database.moveOption","input":{"propertyId":"00000000-0000-7000-8000-000000000124","optionId":"00000000-0000-7000-8000-ffffffffffff","index":0},"expect":{"error":{"code":"not_found","message":"Option 00000000-0000-7000-8000-ffffffffffff not found"}}}
+]}

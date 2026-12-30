@@ -1,5 +1,3 @@
-import { createHash } from "node:crypto";
-
 import {
   type AnyConnector,
   type AssetRef,
@@ -16,7 +14,7 @@ import {
 } from "@lydie/connectors-sdk";
 import { attachmentForPage } from "@lydie/contract";
 import { extract, merge3 } from "@lydie/markdown";
-import { type Clock, type Ids, linkKey, uuid } from "@lydie/runtime";
+import { type Clock, type Ids, linkKey, sha256, uuid } from "@lydie/runtime";
 
 import type { PublishingHost, RunActor } from "./host";
 import type {
@@ -40,8 +38,6 @@ export type RunOutcome = { status: RunStatus | "retry" | "skipped"; retryAt?: Da
 
 const systemClock: Clock = { now: () => new Date() };
 const randomIds: Ids = { uuid };
-
-const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
 
 function stableJson(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(stableJson).join(",")}]`;

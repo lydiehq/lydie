@@ -1,0 +1,1963 @@
+{
+ "name": "calendar",
+ "about": "days with pages, a range on each of its days, months, and a page on a day",
+ "screen": "collection",
+ "open": "00000000-0000-7000-8000-000000000010",
+ "context": {
+  "me": "u1",
+  "today": "2027-01-05",
+  "names": {
+   "u1": "Ada"
+  },
+  "canEdit": true,
+  "hosted": false
+ },
+ "seed": [
+  {
+   "operation": "database.create",
+   "input": {
+    "workspaceId": "00000000-0000-7000-8000-000000000001",
+    "id": "00000000-0000-7000-8000-000000000010",
+    "title": "Tasks",
+    "titlePropertyId": "00000000-0000-7000-8000-000000000020",
+    "viewId": "00000000-0000-7000-8000-000000000030",
+    "viewType": "table"
+   }
+  },
+  {
+   "operation": "database.addProperty",
+   "input": {
+    "databaseId": "00000000-0000-7000-8000-000000000010",
+    "id": "00000000-0000-7000-8000-000000000021",
+    "name": "Status",
+    "type": "status",
+    "config": {
+     "options": [
+      {
+       "name": "Todo",
+       "color": "red",
+       "group": "todo"
+      },
+      {
+       "name": "Doing",
+       "color": "blue",
+       "group": "inProgress"
+      },
+      {
+       "name": "Done",
+       "color": "green",
+       "group": "complete"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "operation": "database.addProperty",
+   "input": {
+    "databaseId": "00000000-0000-7000-8000-000000000010",
+    "id": "00000000-0000-7000-8000-000000000022",
+    "name": "Due",
+    "type": "date",
+    "config": {
+     "range": true
+    }
+   }
+  },
+  {
+   "operation": "database.addProperty",
+   "input": {
+    "databaseId": "00000000-0000-7000-8000-000000000010",
+    "id": "00000000-0000-7000-8000-000000000023",
+    "name": "Points",
+    "type": "number",
+    "config": {}
+   }
+  },
+  {
+   "operation": "database.addProperty",
+   "input": {
+    "databaseId": "00000000-0000-7000-8000-000000000010",
+    "id": "00000000-0000-7000-8000-000000000025",
+    "name": "Paid",
+    "type": "checkbox",
+    "config": {}
+   }
+  },
+  {
+   "operation": "database.createRow",
+   "input": {
+    "databaseId": "00000000-0000-7000-8000-000000000010",
+    "id": "00000000-0000-7000-8000-000000000040",
+    "title": "Paint",
+    "values": {
+     "00000000-0000-7000-8000-000000000021": "Todo",
+     "00000000-0000-7000-8000-000000000022": "2027-01-05",
+     "00000000-0000-7000-8000-000000000023": 1,
+     "00000000-0000-7000-8000-000000000025": true
+    }
+   }
+  },
+  {
+   "operation": "database.createRow",
+   "input": {
+    "databaseId": "00000000-0000-7000-8000-000000000010",
+    "id": "00000000-0000-7000-8000-000000000041",
+    "title": "Plan",
+    "values": {
+     "00000000-0000-7000-8000-000000000021": "Doing",
+     "00000000-0000-7000-8000-000000000022": "2027-01-04",
+     "00000000-0000-7000-8000-000000000023": 3
+    }
+   }
+  },
+  {
+   "operation": "database.createRow",
+   "input": {
+    "databaseId": "00000000-0000-7000-8000-000000000010",
+    "id": "00000000-0000-7000-8000-000000000042",
+    "title": "Buy",
+    "values": {
+     "00000000-0000-7000-8000-000000000021": "Todo",
+     "00000000-0000-7000-8000-000000000022": "2027-01-06/2027-01-08",
+     "00000000-0000-7000-8000-000000000023": 2
+    }
+   }
+  },
+  {
+   "operation": "database.createView",
+   "input": {
+    "databaseId": "00000000-0000-7000-8000-000000000010",
+    "id": "00000000-0000-7000-8000-000000000034",
+    "name": "Calendar",
+    "type": "calendar",
+    "config": {
+     "layout": {
+      "calendarPropertyId": "00000000-0000-7000-8000-000000000022"
+     }
+    }
+   }
+  }
+ ],
+ "version": 1,
+ "start": {
+  "state": {
+   "message": null,
+   "views": [
+    {
+     "id": "00000000-0000-7000-8000-000000000030",
+     "name": "Table",
+     "type": "table"
+    },
+    {
+     "id": "00000000-0000-7000-8000-000000000034",
+     "name": "Calendar",
+     "type": "calendar"
+    }
+   ],
+   "view": "00000000-0000-7000-8000-000000000030",
+   "edited": false,
+   "canSave": false,
+   "narrowing": [],
+   "search": "",
+   "canAdd": true,
+   "templates": [],
+   "body": {
+    "kind": "table",
+    "phase": "ready",
+    "message": null,
+    "grouped": false,
+    "total": 3,
+    "sections": [],
+    "canAddToSection": false,
+    "canAdd": true,
+    "titleName": "Name",
+    "titleWidth": 280,
+    "columns": [
+     {
+      "id": "00000000-0000-7000-8000-000000000021",
+      "key": "a",
+      "name": "Status",
+      "type": "status",
+      "width": null,
+      "sorted": null,
+      "press": "edit",
+      "button": null,
+      "enabled": false
+     },
+     {
+      "id": "00000000-0000-7000-8000-000000000022",
+      "key": "b",
+      "name": "Due",
+      "type": "date",
+      "width": null,
+      "sorted": null,
+      "press": "edit",
+      "button": null,
+      "enabled": false
+     },
+     {
+      "id": "00000000-0000-7000-8000-000000000023",
+      "key": "c",
+      "name": "Points",
+      "type": "number",
+      "width": null,
+      "sorted": null,
+      "press": "edit",
+      "button": null,
+      "enabled": false
+     },
+     {
+      "id": "00000000-0000-7000-8000-000000000025",
+      "key": "d",
+      "name": "Paid",
+      "type": "checkbox",
+      "width": null,
+      "sorted": null,
+      "press": "toggle",
+      "button": null,
+      "enabled": false
+     }
+    ],
+    "rows": [
+     {
+      "id": "00000000-0000-7000-8000-000000000040",
+      "title": "Paint",
+      "icon": null,
+      "menu": "b",
+      "position": 0,
+      "cells": [
+       {
+        "id": "a",
+        "values": [
+         {
+          "key": "0",
+          "text": "Todo",
+          "color": "red",
+          "page": false
+         }
+        ],
+        "checked": false,
+        "busy": false
+       },
+       {
+        "id": "b",
+        "values": [
+         {
+          "key": "0",
+          "text": "Jan 5, 2027",
+          "color": null,
+          "page": false
+         }
+        ],
+        "checked": false,
+        "busy": false
+       },
+       {
+        "id": "c",
+        "values": [
+         {
+          "key": "0",
+          "text": "1",
+          "color": null,
+          "page": false
+         }
+        ],
+        "checked": false,
+        "busy": false
+       },
+       {
+        "id": "d",
+        "values": [],
+        "checked": true,
+        "busy": false
+       }
+      ]
+     },
+     {
+      "id": "00000000-0000-7000-8000-000000000041",
+      "title": "Plan",
+      "icon": null,
+      "menu": "b",
+      "position": 1,
+      "cells": [
+       {
+        "id": "a",
+        "values": [
+         {
+          "key": "0",
+          "text": "Doing",
+          "color": "blue",
+          "page": false
+         }
+        ],
+        "checked": false,
+        "busy": false
+       },
+       {
+        "id": "b",
+        "values": [
+         {
+          "key": "0",
+          "text": "Jan 4, 2027",
+          "color": null,
+          "page": false
+         }
+        ],
+        "checked": false,
+        "busy": false
+       },
+       {
+        "id": "c",
+        "values": [
+         {
+          "key": "0",
+          "text": "3",
+          "color": null,
+          "page": false
+         }
+        ],
+        "checked": false,
+        "busy": false
+       },
+       {
+        "id": "d",
+        "values": [],
+        "checked": false,
+        "busy": false
+       }
+      ]
+     },
+     {
+      "id": "00000000-0000-7000-8000-000000000042",
+      "title": "Buy",
+      "icon": null,
+      "menu": "b",
+      "position": 2,
+      "cells": [
+       {
+        "id": "a",
+        "values": [
+         {
+          "key": "0",
+          "text": "Todo",
+          "color": "red",
+          "page": false
+         }
+        ],
+        "checked": false,
+        "busy": false
+       },
+       {
+        "id": "b",
+        "values": [
+         {
+          "key": "0",
+          "text": "Jan 6, 2027 → Jan 8, 2027",
+          "color": null,
+          "page": false
+         }
+        ],
+        "checked": false,
+        "busy": false
+       },
+       {
+        "id": "c",
+        "values": [
+         {
+          "key": "0",
+          "text": "2",
+          "color": null,
+          "page": false
+         }
+        ],
+        "checked": false,
+        "busy": false
+       },
+       {
+        "id": "d",
+        "values": [],
+        "checked": false,
+        "busy": false
+       }
+      ]
+     }
+    ]
+   },
+   "menus": [
+    {
+     "id": "b",
+     "actions": [
+      {
+       "id": "open",
+       "title": "Open"
+      },
+      {
+       "id": "new-inside",
+       "title": "New page inside"
+      },
+      {
+       "id": "rename",
+       "title": "Rename"
+      },
+      {
+       "id": "duplicate",
+       "title": "Duplicate"
+      },
+      {
+       "id": "favorite",
+       "title": "Add to favorites"
+      },
+      {
+       "id": "move",
+       "title": "Move to…"
+      },
+      {
+       "id": "trash",
+       "title": "Move to trash"
+      }
+     ]
+    }
+   ],
+   "phase": "ready"
+  },
+  "effects": []
+ },
+ "steps": [
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "openView",
+    "view": "00000000-0000-7000-8000-000000000034"
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "view"
+      ],
+      "value": "00000000-0000-7000-8000-000000000034"
+     },
+     {
+      "op": "set",
+      "path": [
+       "body"
+      ],
+      "value": {
+       "kind": "calendar",
+       "mode": "month",
+       "weekends": true,
+       "base": "2027-01-05",
+       "period": 0,
+       "title": "January 2027",
+       "today": "2027-01-05",
+       "selected": "2027-01-05",
+       "selectedLabel": "Tuesday, January 5",
+       "canAdd": true,
+       "phase": "ready",
+       "message": null,
+       "days": [
+        {
+         "id": "2026-12-28",
+         "label": "Monday, December 28",
+         "count": 0,
+         "today": false,
+         "outside": true
+        },
+        {
+         "id": "2026-12-29",
+         "label": "Tuesday, December 29",
+         "count": 0,
+         "today": false,
+         "outside": true
+        },
+        {
+         "id": "2026-12-30",
+         "label": "Wednesday, December 30",
+         "count": 0,
+         "today": false,
+         "outside": true
+        },
+        {
+         "id": "2026-12-31",
+         "label": "Thursday, December 31",
+         "count": 0,
+         "today": false,
+         "outside": true
+        },
+        {
+         "id": "2027-01-01",
+         "label": "Friday, January 1",
+         "count": 0,
+         "today": false,
+         "outside": false
+        },
+        {
+         "id": "2027-01-02",
+         "label": "Saturday, January 2",
+         "count": 0,
+         "today": false,
+         "outside": false
+        },
+        {
+         "id": "2027-01-03",
+         "label": "Sunday, January 3",
+         "count": 0,
+         "today": false,
+         "outside": false
+        },
+        {
+         "id": "2027-01-04",
+         "label": "Monday, January 4",
+         "count": 1,
+         "today": false,
+         "outside": false
+        },
+        {
+         "id": "2027-01-05",
+         "label": "Tuesday, January 5",
+         "count": 1,
+         "today": true,
+         "outside": false
+        },
+        {
+         "id": "2027-01-06",
+         "label": "Wednesday, January 6",
+         "count": 1,
+         "today": false,
+         "outside": false
+        },
+        {
+         "id": "2027-01-07",
+         "label": "Thursday, January 7",
+         "count": 1,
+         "today": false,
+         "outside": false
+        },
+        {
+         "id": "2027-01-08",
+         "label": "Friday, January 8",
+         "count": 1,
+         "today": false,
+         "outside": false
+        },
+        {
+         "id": "2027-01-09",
+         "label": "Saturday, January 9",
+         "count": 0,
+         "today": false,
+         "outside": false
+        },
+        {
+         "id": "2027-01-10",
+         "label": "Sunday, January 10",
+         "count": 0,
+         "today": false,
+         "outside": false
+        },
+        {
+         "id": "2027-01-11",
+         "label": "Monday, January 11",
+         "count": 0,
+         "today": false,
+         "outside": false
+        },
+        {
+         "id": "2027-01-12",
+         "label": "Tuesday, January 12",
+         "count": 0,
+         "today": false,
+         "outside": false
+        },
+        {
+         "id": "2027-01-13",
+         "label": "Wednesday, January 13",
+         "count": 0,
+         "today": false,
+         "outside": false
+        },
+        {
+         "id": "2027-01-14",
+         "label": "Thursday, January 14",
+         "count": 0,
+         "today": false,
+         "outside": false
+        },
+        {
+         "id": "2027-01-15",
+         "label": "Friday, January 15",
+         "count": 0,
+         "today": false,
+         "outside": false
+        },
+        {
+         "id": "2027-01-16",
+         "label": "Saturday, January 16",
+         "count": 0,
+         "today": false,
+         "outside": false
+        },
+        {
+         "id": "2027-01-17",
+         "label": "Sunday, January 17",
+         "count": 0,
+         "today": false,
+         "outside": false
+        },
+        {
+         "id": "2027-01-18",
+         "label": "Monday, January 18",
+         "count": 0,
+         "today": false,
+         "outside": false
+        },
+        {
+         "id": "2027-01-19",
+         "label": "Tuesday, January 19",
+         "count": 0,
+         "today": false,
+         "outside": false
+        },
+        {
+         "id": "2027-01-20",
+         "label": "Wednesday, January 20",
+         "count": 0,
+         "today": false,
+         "outside": false
+        },
+        {
+         "id": "2027-01-21",
+         "label": "Thursday, January 21",
+         "count": 0,
+         "today": false,
+         "outside": false
+        },
+        {
+         "id": "2027-01-22",
+         "label": "Friday, January 22",
+         "count": 0,
+         "today": false,
+         "outside": false
+        },
+        {
+         "id": "2027-01-23",
+         "label": "Saturday, January 23",
+         "count": 0,
+         "today": false,
+         "outside": false
+        },
+        {
+         "id": "2027-01-24",
+         "label": "Sunday, January 24",
+         "count": 0,
+         "today": false,
+         "outside": false
+        },
+        {
+         "id": "2027-01-25",
+         "label": "Monday, January 25",
+         "count": 0,
+         "today": false,
+         "outside": false
+        },
+        {
+         "id": "2027-01-26",
+         "label": "Tuesday, January 26",
+         "count": 0,
+         "today": false,
+         "outside": false
+        },
+        {
+         "id": "2027-01-27",
+         "label": "Wednesday, January 27",
+         "count": 0,
+         "today": false,
+         "outside": false
+        },
+        {
+         "id": "2027-01-28",
+         "label": "Thursday, January 28",
+         "count": 0,
+         "today": false,
+         "outside": false
+        },
+        {
+         "id": "2027-01-29",
+         "label": "Friday, January 29",
+         "count": 0,
+         "today": false,
+         "outside": false
+        },
+        {
+         "id": "2027-01-30",
+         "label": "Saturday, January 30",
+         "count": 0,
+         "today": false,
+         "outside": false
+        },
+        {
+         "id": "2027-01-31",
+         "label": "Sunday, January 31",
+         "count": 0,
+         "today": false,
+         "outside": false
+        },
+        {
+         "id": "2027-02-01",
+         "label": "Monday, February 1",
+         "count": 0,
+         "today": false,
+         "outside": true
+        },
+        {
+         "id": "2027-02-02",
+         "label": "Tuesday, February 2",
+         "count": 0,
+         "today": false,
+         "outside": true
+        },
+        {
+         "id": "2027-02-03",
+         "label": "Wednesday, February 3",
+         "count": 0,
+         "today": false,
+         "outside": true
+        },
+        {
+         "id": "2027-02-04",
+         "label": "Thursday, February 4",
+         "count": 0,
+         "today": false,
+         "outside": true
+        },
+        {
+         "id": "2027-02-05",
+         "label": "Friday, February 5",
+         "count": 0,
+         "today": false,
+         "outside": true
+        },
+        {
+         "id": "2027-02-06",
+         "label": "Saturday, February 6",
+         "count": 0,
+         "today": false,
+         "outside": true
+        },
+        {
+         "id": "2027-02-07",
+         "label": "Sunday, February 7",
+         "count": 0,
+         "today": false,
+         "outside": true
+        }
+       ],
+       "check": null,
+       "hasValues": false,
+       "rows": [
+        {
+         "id": "00000000-0000-7000-8000-000000000040",
+         "title": "Paint",
+         "icon": null,
+         "menu": "b",
+         "position": 0,
+         "checked": false,
+         "values": []
+        }
+       ]
+      }
+     }
+    ],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "pickDay",
+    "day": "2027-01-07"
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "body",
+       "selected"
+      ],
+      "value": "2027-01-07"
+     },
+     {
+      "op": "set",
+      "path": [
+       "body",
+       "selectedLabel"
+      ],
+      "value": "Thursday, January 7"
+     },
+     {
+      "op": "set",
+      "path": [
+       "body",
+       "hasValues"
+      ],
+      "value": true
+     },
+     {
+      "op": "set",
+      "path": [
+       "body",
+       "rows"
+      ],
+      "value": [
+       {
+        "id": "00000000-0000-7000-8000-000000000042",
+        "title": "Buy",
+        "icon": null,
+        "menu": "b",
+        "position": 0,
+        "checked": false,
+        "values": [
+         {
+          "key": "0",
+          "text": "Jan 6, 2027 → Jan 8, 2027",
+          "color": null,
+          "page": false
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "pickDay",
+    "day": "2027-02-02"
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "body",
+       "selected"
+      ],
+      "value": "2027-01-05"
+     },
+     {
+      "op": "set",
+      "path": [
+       "body",
+       "selectedLabel"
+      ],
+      "value": "Tuesday, January 5"
+     },
+     {
+      "op": "set",
+      "path": [
+       "body",
+       "hasValues"
+      ],
+      "value": false
+     },
+     {
+      "op": "set",
+      "path": [
+       "body",
+       "rows"
+      ],
+      "value": [
+       {
+        "id": "00000000-0000-7000-8000-000000000040",
+        "title": "Paint",
+        "icon": null,
+        "menu": "b",
+        "position": 0,
+        "checked": false,
+        "values": []
+       }
+      ]
+     }
+    ],
+    "effects": [
+     {
+      "type": "scrollToPeriod",
+      "period": 1
+     }
+    ]
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "showPeriod",
+    "period": 1
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "body",
+       "period"
+      ],
+      "value": 1
+     },
+     {
+      "op": "set",
+      "path": [
+       "body",
+       "title"
+      ],
+      "value": "February 2027"
+     },
+     {
+      "op": "set",
+      "path": [
+       "body",
+       "selected"
+      ],
+      "value": "2027-02-02"
+     },
+     {
+      "op": "set",
+      "path": [
+       "body",
+       "selectedLabel"
+      ],
+      "value": "Tuesday, February 2"
+     },
+     {
+      "op": "set",
+      "path": [
+       "body",
+       "phase"
+      ],
+      "value": "empty"
+     },
+     {
+      "op": "set",
+      "path": [
+       "body",
+       "message"
+      ],
+      "value": "No pages on this day"
+     },
+     {
+      "op": "list",
+      "path": [
+       "body",
+       "days"
+      ],
+      "ids": [
+       "2027-02-01",
+       "2027-02-02",
+       "2027-02-03",
+       "2027-02-04",
+       "2027-02-05",
+       "2027-02-06",
+       "2027-02-07",
+       "2027-02-08",
+       "2027-02-09",
+       "2027-02-10",
+       "2027-02-11",
+       "2027-02-12",
+       "2027-02-13",
+       "2027-02-14",
+       "2027-02-15",
+       "2027-02-16",
+       "2027-02-17",
+       "2027-02-18",
+       "2027-02-19",
+       "2027-02-20",
+       "2027-02-21",
+       "2027-02-22",
+       "2027-02-23",
+       "2027-02-24",
+       "2027-02-25",
+       "2027-02-26",
+       "2027-02-27",
+       "2027-02-28",
+       "2027-03-01",
+       "2027-03-02",
+       "2027-03-03",
+       "2027-03-04",
+       "2027-03-05",
+       "2027-03-06",
+       "2027-03-07",
+       "2027-03-08",
+       "2027-03-09",
+       "2027-03-10",
+       "2027-03-11",
+       "2027-03-12",
+       "2027-03-13",
+       "2027-03-14"
+      ],
+      "added": [
+       {
+        "id": "2027-02-08",
+        "label": "Monday, February 8",
+        "count": 0,
+        "today": false,
+        "outside": false
+       },
+       {
+        "id": "2027-02-09",
+        "label": "Tuesday, February 9",
+        "count": 0,
+        "today": false,
+        "outside": false
+       },
+       {
+        "id": "2027-02-10",
+        "label": "Wednesday, February 10",
+        "count": 0,
+        "today": false,
+        "outside": false
+       },
+       {
+        "id": "2027-02-11",
+        "label": "Thursday, February 11",
+        "count": 0,
+        "today": false,
+        "outside": false
+       },
+       {
+        "id": "2027-02-12",
+        "label": "Friday, February 12",
+        "count": 0,
+        "today": false,
+        "outside": false
+       },
+       {
+        "id": "2027-02-13",
+        "label": "Saturday, February 13",
+        "count": 0,
+        "today": false,
+        "outside": false
+       },
+       {
+        "id": "2027-02-14",
+        "label": "Sunday, February 14",
+        "count": 0,
+        "today": false,
+        "outside": false
+       },
+       {
+        "id": "2027-02-15",
+        "label": "Monday, February 15",
+        "count": 0,
+        "today": false,
+        "outside": false
+       },
+       {
+        "id": "2027-02-16",
+        "label": "Tuesday, February 16",
+        "count": 0,
+        "today": false,
+        "outside": false
+       },
+       {
+        "id": "2027-02-17",
+        "label": "Wednesday, February 17",
+        "count": 0,
+        "today": false,
+        "outside": false
+       },
+       {
+        "id": "2027-02-18",
+        "label": "Thursday, February 18",
+        "count": 0,
+        "today": false,
+        "outside": false
+       },
+       {
+        "id": "2027-02-19",
+        "label": "Friday, February 19",
+        "count": 0,
+        "today": false,
+        "outside": false
+       },
+       {
+        "id": "2027-02-20",
+        "label": "Saturday, February 20",
+        "count": 0,
+        "today": false,
+        "outside": false
+       },
+       {
+        "id": "2027-02-21",
+        "label": "Sunday, February 21",
+        "count": 0,
+        "today": false,
+        "outside": false
+       },
+       {
+        "id": "2027-02-22",
+        "label": "Monday, February 22",
+        "count": 0,
+        "today": false,
+        "outside": false
+       },
+       {
+        "id": "2027-02-23",
+        "label": "Tuesday, February 23",
+        "count": 0,
+        "today": false,
+        "outside": false
+       },
+       {
+        "id": "2027-02-24",
+        "label": "Wednesday, February 24",
+        "count": 0,
+        "today": false,
+        "outside": false
+       },
+       {
+        "id": "2027-02-25",
+        "label": "Thursday, February 25",
+        "count": 0,
+        "today": false,
+        "outside": false
+       },
+       {
+        "id": "2027-02-26",
+        "label": "Friday, February 26",
+        "count": 0,
+        "today": false,
+        "outside": false
+       },
+       {
+        "id": "2027-02-27",
+        "label": "Saturday, February 27",
+        "count": 0,
+        "today": false,
+        "outside": false
+       },
+       {
+        "id": "2027-02-28",
+        "label": "Sunday, February 28",
+        "count": 0,
+        "today": false,
+        "outside": false
+       },
+       {
+        "id": "2027-03-01",
+        "label": "Monday, March 1",
+        "count": 0,
+        "today": false,
+        "outside": true
+       },
+       {
+        "id": "2027-03-02",
+        "label": "Tuesday, March 2",
+        "count": 0,
+        "today": false,
+        "outside": true
+       },
+       {
+        "id": "2027-03-03",
+        "label": "Wednesday, March 3",
+        "count": 0,
+        "today": false,
+        "outside": true
+       },
+       {
+        "id": "2027-03-04",
+        "label": "Thursday, March 4",
+        "count": 0,
+        "today": false,
+        "outside": true
+       },
+       {
+        "id": "2027-03-05",
+        "label": "Friday, March 5",
+        "count": 0,
+        "today": false,
+        "outside": true
+       },
+       {
+        "id": "2027-03-06",
+        "label": "Saturday, March 6",
+        "count": 0,
+        "today": false,
+        "outside": true
+       },
+       {
+        "id": "2027-03-07",
+        "label": "Sunday, March 7",
+        "count": 0,
+        "today": false,
+        "outside": true
+       },
+       {
+        "id": "2027-03-08",
+        "label": "Monday, March 8",
+        "count": 0,
+        "today": false,
+        "outside": true
+       },
+       {
+        "id": "2027-03-09",
+        "label": "Tuesday, March 9",
+        "count": 0,
+        "today": false,
+        "outside": true
+       },
+       {
+        "id": "2027-03-10",
+        "label": "Wednesday, March 10",
+        "count": 0,
+        "today": false,
+        "outside": true
+       },
+       {
+        "id": "2027-03-11",
+        "label": "Thursday, March 11",
+        "count": 0,
+        "today": false,
+        "outside": true
+       },
+       {
+        "id": "2027-03-12",
+        "label": "Friday, March 12",
+        "count": 0,
+        "today": false,
+        "outside": true
+       },
+       {
+        "id": "2027-03-13",
+        "label": "Saturday, March 13",
+        "count": 0,
+        "today": false,
+        "outside": true
+       },
+       {
+        "id": "2027-03-14",
+        "label": "Sunday, March 14",
+        "count": 0,
+        "today": false,
+        "outside": true
+       }
+      ]
+     },
+     {
+      "op": "set",
+      "path": [
+       "body",
+       "days",
+       "2027-02-01",
+       "outside"
+      ],
+      "value": false
+     },
+     {
+      "op": "set",
+      "path": [
+       "body",
+       "days",
+       "2027-02-02",
+       "outside"
+      ],
+      "value": false
+     },
+     {
+      "op": "set",
+      "path": [
+       "body",
+       "days",
+       "2027-02-03",
+       "outside"
+      ],
+      "value": false
+     },
+     {
+      "op": "set",
+      "path": [
+       "body",
+       "days",
+       "2027-02-04",
+       "outside"
+      ],
+      "value": false
+     },
+     {
+      "op": "set",
+      "path": [
+       "body",
+       "days",
+       "2027-02-05",
+       "outside"
+      ],
+      "value": false
+     },
+     {
+      "op": "set",
+      "path": [
+       "body",
+       "days",
+       "2027-02-06",
+       "outside"
+      ],
+      "value": false
+     },
+     {
+      "op": "set",
+      "path": [
+       "body",
+       "days",
+       "2027-02-07",
+       "outside"
+      ],
+      "value": false
+     },
+     {
+      "op": "set",
+      "path": [
+       "body",
+       "rows"
+      ],
+      "value": []
+     },
+     {
+      "op": "set",
+      "path": [
+       "menus"
+      ],
+      "value": []
+     }
+    ],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "newPageOnDay"
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "body",
+       "phase"
+      ],
+      "value": "ready"
+     },
+     {
+      "op": "set",
+      "path": [
+       "body",
+       "message"
+      ],
+      "value": null
+     },
+     {
+      "op": "set",
+      "path": [
+       "body",
+       "days",
+       "2027-02-02",
+       "count"
+      ],
+      "value": 1
+     },
+     {
+      "op": "set",
+      "path": [
+       "body",
+       "rows"
+      ],
+      "value": [
+       {
+        "id": "00000000-0000-7000-a000-000000000001",
+        "title": "Untitled",
+        "icon": null,
+        "menu": "b",
+        "position": 0,
+        "checked": false,
+        "values": []
+       }
+      ]
+     },
+     {
+      "op": "set",
+      "path": [
+       "menus"
+      ],
+      "value": [
+       {
+        "id": "b",
+        "actions": [
+         {
+          "id": "open",
+          "title": "Open"
+         },
+         {
+          "id": "new-inside",
+          "title": "New page inside"
+         },
+         {
+          "id": "rename",
+          "title": "Rename"
+         },
+         {
+          "id": "duplicate",
+          "title": "Duplicate"
+         },
+         {
+          "id": "favorite",
+          "title": "Add to favorites"
+         },
+         {
+          "id": "move",
+          "title": "Move to…"
+         },
+         {
+          "id": "trash",
+          "title": "Move to trash"
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "effects": [
+     {
+      "type": "haptic",
+      "style": "selection"
+     },
+     {
+      "type": "openPage",
+      "page": "00000000-0000-7000-a000-000000000001",
+      "isNew": true
+     }
+    ]
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "showPeriod",
+    "period": 0
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "body",
+       "period"
+      ],
+      "value": 0
+     },
+     {
+      "op": "set",
+      "path": [
+       "body",
+       "title"
+      ],
+      "value": "January 2027"
+     },
+     {
+      "op": "set",
+      "path": [
+       "body",
+       "selected"
+      ],
+      "value": "2027-01-05"
+     },
+     {
+      "op": "set",
+      "path": [
+       "body",
+       "selectedLabel"
+      ],
+      "value": "Tuesday, January 5"
+     },
+     {
+      "op": "list",
+      "path": [
+       "body",
+       "days"
+      ],
+      "ids": [
+       "2026-12-28",
+       "2026-12-29",
+       "2026-12-30",
+       "2026-12-31",
+       "2027-01-01",
+       "2027-01-02",
+       "2027-01-03",
+       "2027-01-04",
+       "2027-01-05",
+       "2027-01-06",
+       "2027-01-07",
+       "2027-01-08",
+       "2027-01-09",
+       "2027-01-10",
+       "2027-01-11",
+       "2027-01-12",
+       "2027-01-13",
+       "2027-01-14",
+       "2027-01-15",
+       "2027-01-16",
+       "2027-01-17",
+       "2027-01-18",
+       "2027-01-19",
+       "2027-01-20",
+       "2027-01-21",
+       "2027-01-22",
+       "2027-01-23",
+       "2027-01-24",
+       "2027-01-25",
+       "2027-01-26",
+       "2027-01-27",
+       "2027-01-28",
+       "2027-01-29",
+       "2027-01-30",
+       "2027-01-31",
+       "2027-02-01",
+       "2027-02-02",
+       "2027-02-03",
+       "2027-02-04",
+       "2027-02-05",
+       "2027-02-06",
+       "2027-02-07"
+      ],
+      "added": [
+       {
+        "id": "2026-12-28",
+        "label": "Monday, December 28",
+        "count": 0,
+        "today": false,
+        "outside": true
+       },
+       {
+        "id": "2026-12-29",
+        "label": "Tuesday, December 29",
+        "count": 0,
+        "today": false,
+        "outside": true
+       },
+       {
+        "id": "2026-12-30",
+        "label": "Wednesday, December 30",
+        "count": 0,
+        "today": false,
+        "outside": true
+       },
+       {
+        "id": "2026-12-31",
+        "label": "Thursday, December 31",
+        "count": 0,
+        "today": false,
+        "outside": true
+       },
+       {
+        "id": "2027-01-01",
+        "label": "Friday, January 1",
+        "count": 0,
+        "today": false,
+        "outside": false
+       },
+       {
+        "id": "2027-01-02",
+        "label": "Saturday, January 2",
+        "count": 0,
+        "today": false,
+        "outside": false
+       },
+       {
+        "id": "2027-01-03",
+        "label": "Sunday, January 3",
+        "count": 0,
+        "today": false,
+        "outside": false
+       },
+       {
+        "id": "2027-01-04",
+        "label": "Monday, January 4",
+        "count": 1,
+        "today": false,
+        "outside": false
+       },
+       {
+        "id": "2027-01-05",
+        "label": "Tuesday, January 5",
+        "count": 1,
+        "today": true,
+        "outside": false
+       },
+       {
+        "id": "2027-01-06",
+        "label": "Wednesday, January 6",
+        "count": 1,
+        "today": false,
+        "outside": false
+       },
+       {
+        "id": "2027-01-07",
+        "label": "Thursday, January 7",
+        "count": 1,
+        "today": false,
+        "outside": false
+       },
+       {
+        "id": "2027-01-08",
+        "label": "Friday, January 8",
+        "count": 1,
+        "today": false,
+        "outside": false
+       },
+       {
+        "id": "2027-01-09",
+        "label": "Saturday, January 9",
+        "count": 0,
+        "today": false,
+        "outside": false
+       },
+       {
+        "id": "2027-01-10",
+        "label": "Sunday, January 10",
+        "count": 0,
+        "today": false,
+        "outside": false
+       },
+       {
+        "id": "2027-01-11",
+        "label": "Monday, January 11",
+        "count": 0,
+        "today": false,
+        "outside": false
+       },
+       {
+        "id": "2027-01-12",
+        "label": "Tuesday, January 12",
+        "count": 0,
+        "today": false,
+        "outside": false
+       },
+       {
+        "id": "2027-01-13",
+        "label": "Wednesday, January 13",
+        "count": 0,
+        "today": false,
+        "outside": false
+       },
+       {
+        "id": "2027-01-14",
+        "label": "Thursday, January 14",
+        "count": 0,
+        "today": false,
+        "outside": false
+       },
+       {
+        "id": "2027-01-15",
+        "label": "Friday, January 15",
+        "count": 0,
+        "today": false,
+        "outside": false
+       },
+       {
+        "id": "2027-01-16",
+        "label": "Saturday, January 16",
+        "count": 0,
+        "today": false,
+        "outside": false
+       },
+       {
+        "id": "2027-01-17",
+        "label": "Sunday, January 17",
+        "count": 0,
+        "today": false,
+        "outside": false
+       },
+       {
+        "id": "2027-01-18",
+        "label": "Monday, January 18",
+        "count": 0,
+        "today": false,
+        "outside": false
+       },
+       {
+        "id": "2027-01-19",
+        "label": "Tuesday, January 19",
+        "count": 0,
+        "today": false,
+        "outside": false
+       },
+       {
+        "id": "2027-01-20",
+        "label": "Wednesday, January 20",
+        "count": 0,
+        "today": false,
+        "outside": false
+       },
+       {
+        "id": "2027-01-21",
+        "label": "Thursday, January 21",
+        "count": 0,
+        "today": false,
+        "outside": false
+       },
+       {
+        "id": "2027-01-22",
+        "label": "Friday, January 22",
+        "count": 0,
+        "today": false,
+        "outside": false
+       },
+       {
+        "id": "2027-01-23",
+        "label": "Saturday, January 23",
+        "count": 0,
+        "today": false,
+        "outside": false
+       },
+       {
+        "id": "2027-01-24",
+        "label": "Sunday, January 24",
+        "count": 0,
+        "today": false,
+        "outside": false
+       },
+       {
+        "id": "2027-01-25",
+        "label": "Monday, January 25",
+        "count": 0,
+        "today": false,
+        "outside": false
+       },
+       {
+        "id": "2027-01-26",
+        "label": "Tuesday, January 26",
+        "count": 0,
+        "today": false,
+        "outside": false
+       },
+       {
+        "id": "2027-01-27",
+        "label": "Wednesday, January 27",
+        "count": 0,
+        "today": false,
+        "outside": false
+       },
+       {
+        "id": "2027-01-28",
+        "label": "Thursday, January 28",
+        "count": 0,
+        "today": false,
+        "outside": false
+       },
+       {
+        "id": "2027-01-29",
+        "label": "Friday, January 29",
+        "count": 0,
+        "today": false,
+        "outside": false
+       },
+       {
+        "id": "2027-01-30",
+        "label": "Saturday, January 30",
+        "count": 0,
+        "today": false,
+        "outside": false
+       },
+       {
+        "id": "2027-01-31",
+        "label": "Sunday, January 31",
+        "count": 0,
+        "today": false,
+        "outside": false
+       }
+      ]
+     },
+     {
+      "op": "set",
+      "path": [
+       "body",
+       "days",
+       "2027-02-01",
+       "outside"
+      ],
+      "value": true
+     },
+     {
+      "op": "set",
+      "path": [
+       "body",
+       "days",
+       "2027-02-02",
+       "outside"
+      ],
+      "value": true
+     },
+     {
+      "op": "set",
+      "path": [
+       "body",
+       "days",
+       "2027-02-03",
+       "outside"
+      ],
+      "value": true
+     },
+     {
+      "op": "set",
+      "path": [
+       "body",
+       "days",
+       "2027-02-04",
+       "outside"
+      ],
+      "value": true
+     },
+     {
+      "op": "set",
+      "path": [
+       "body",
+       "days",
+       "2027-02-05",
+       "outside"
+      ],
+      "value": true
+     },
+     {
+      "op": "set",
+      "path": [
+       "body",
+       "days",
+       "2027-02-06",
+       "outside"
+      ],
+      "value": true
+     },
+     {
+      "op": "set",
+      "path": [
+       "body",
+       "days",
+       "2027-02-07",
+       "outside"
+      ],
+      "value": true
+     },
+     {
+      "op": "set",
+      "path": [
+       "body",
+       "rows"
+      ],
+      "value": [
+       {
+        "id": "00000000-0000-7000-8000-000000000040",
+        "title": "Paint",
+        "icon": null,
+        "menu": "b",
+        "position": 0,
+        "checked": false,
+        "values": []
+       }
+      ]
+     }
+    ],
+    "effects": []
+   }
+  },
+  {
+   "do": "context",
+   "set": {
+    "today": "2027-01-06"
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "body",
+       "today"
+      ],
+      "value": "2027-01-06"
+     },
+     {
+      "op": "set",
+      "path": [
+       "body",
+       "selected"
+      ],
+      "value": "2027-01-06"
+     },
+     {
+      "op": "set",
+      "path": [
+       "body",
+       "selectedLabel"
+      ],
+      "value": "Wednesday, January 6"
+     },
+     {
+      "op": "set",
+      "path": [
+       "body",
+       "days",
+       "2027-01-05",
+       "today"
+      ],
+      "value": false
+     },
+     {
+      "op": "set",
+      "path": [
+       "body",
+       "days",
+       "2027-01-06",
+       "today"
+      ],
+      "value": true
+     },
+     {
+      "op": "set",
+      "path": [
+       "body",
+       "hasValues"
+      ],
+      "value": true
+     },
+     {
+      "op": "set",
+      "path": [
+       "body",
+       "rows"
+      ],
+      "value": [
+       {
+        "id": "00000000-0000-7000-8000-000000000042",
+        "title": "Buy",
+        "icon": null,
+        "menu": "b",
+        "position": 0,
+        "checked": false,
+        "values": [
+         {
+          "key": "0",
+          "text": "Jan 6, 2027 → Jan 8, 2027",
+          "color": null,
+          "page": false
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "effects": []
+   }
+  }
+ ]
+}

@@ -1,0 +1,192 @@
+{
+  "name": "a numbered list from '1. ' and one that goes on from '2. '",
+  "schema": "lydie",
+  "preset": {},
+  "doc": { "type": "doc", "content": [{ "type": "paragraph" }] },
+  "start": {
+    "blocks": [
+      {
+        "key": "k1",
+        "type": "paragraph",
+        "attrs": {},
+        "containers": [],
+        "lead": 0,
+        "kind": "text",
+        "text": "",
+        "runs": [],
+        "atoms": [],
+        "code": false
+      }
+    ],
+    "selection": {
+      "anchor": { "block": "k1", "offset": 0 },
+      "head": { "block": "k1", "offset": 0 }
+    },
+    "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+    "composing": null
+  },
+  "steps": [
+    {
+      "do": "type",
+      "text": "1. one",
+      "expect": {
+        "blocks": [
+          {
+            "key": "k4",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [
+              {
+                "key": "k2",
+                "type": "orderedList",
+                "attrs": { "start": 1 },
+                "style": { "indent": 1 }
+              },
+              {
+                "key": "k3",
+                "type": "listItem",
+                "attrs": {},
+                "style": { "marker": { "kind": "number", "value": 1 } }
+              }
+            ],
+            "lead": 0,
+            "kind": "text",
+            "text": "one",
+            "runs": [],
+            "atoms": [],
+            "code": false
+          },
+          "k1"
+        ],
+        "selection": {
+          "anchor": { "block": "k4", "offset": 3 },
+          "head": { "block": "k4", "offset": 3 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    },
+    {
+      "do": "intent",
+      "intent": { "type": "split" },
+      "expect": {
+        "blocks": [
+          "k4",
+          {
+            "key": "k6",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [
+              {
+                "key": "k2",
+                "type": "orderedList",
+                "attrs": { "start": 1 },
+                "style": { "indent": 1 }
+              },
+              {
+                "key": "k5",
+                "type": "listItem",
+                "attrs": {},
+                "style": { "marker": { "kind": "number", "value": 2 } }
+              }
+            ],
+            "lead": 1,
+            "kind": "text",
+            "text": "",
+            "runs": [],
+            "atoms": [],
+            "code": false
+          },
+          "k1"
+        ],
+        "selection": {
+          "anchor": { "block": "k6", "offset": 0 },
+          "head": { "block": "k6", "offset": 0 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    },
+    {
+      "do": "intent",
+      "intent": { "type": "split" },
+      "expect": {
+        "blocks": [
+          "k4",
+          {
+            "key": "k7",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [],
+            "lead": 0,
+            "kind": "text",
+            "text": "",
+            "runs": [],
+            "atoms": [],
+            "code": false
+          },
+          "k1"
+        ],
+        "selection": {
+          "anchor": { "block": "k7", "offset": 0 },
+          "head": { "block": "k7", "offset": 0 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    },
+    {
+      "do": "type",
+      "text": "2. two",
+      "expect": {
+        "blocks": [
+          "k4",
+          {
+            "key": "k9",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [
+              {
+                "key": "k2",
+                "type": "orderedList",
+                "attrs": { "start": 1 },
+                "style": { "indent": 1 }
+              },
+              {
+                "key": "k8",
+                "type": "listItem",
+                "attrs": {},
+                "style": { "marker": { "kind": "number", "value": 2 } }
+              }
+            ],
+            "lead": 1,
+            "kind": "text",
+            "text": "two",
+            "runs": [],
+            "atoms": [],
+            "code": false
+          },
+          "k1"
+        ],
+        "selection": {
+          "anchor": { "block": "k9", "offset": 3 },
+          "head": { "block": "k9", "offset": 3 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    }
+  ]
+}

@@ -23,12 +23,7 @@ export type {
   CollabToken,
   CollabUser,
 } from "./collab/collab.ts";
-export {
-  createIndexedDbYjsPersistence,
-  createMemoryYjsPersistence,
-  deleteIndexedDbYjsPersistence,
-  indexedDbYjsDirty,
-} from "./collab/persistence.ts";
+export { createMemoryYjsPersistence } from "./collab/persistence.ts";
 export type { YjsPersistence } from "./collab/persistence.ts";
 export { createConnector } from "./connector.ts";
 export type { ConnectorOptions, LydieConnector, SyncToken } from "./connector.ts";
@@ -50,6 +45,7 @@ export {
   colourFor,
   createHostedBackendParts,
   forgetUnreadableWhenSynced,
+  pushPendingWhenSynced,
   SignInRequiredError,
   whenServerHas,
 } from "./hosted.ts";
@@ -62,10 +58,15 @@ export { ApiError, createApiClient, isApiError } from "./http.ts";
 export type { ApiClient, ApiClientOptions, ApiErrorKind } from "./http.ts";
 export {
   CHECK_TIMEOUT_MS,
+  createNonce,
+  createPkce,
   createScopePreference,
   createSession,
+  DIFFERENT_ACCOUNT,
   formatScope,
   hostedDatabaseName,
+  sessionStorageKey,
+  storedSessionUserId,
   parseScope,
   readProviderReturn,
   acceptProviderReturn,
@@ -78,6 +79,7 @@ export {
 } from "./session.ts";
 export type {
   AcceptedProviderReturn,
+  AppleIdentity,
   AuthProvider,
   PendingSignInStorage,
   ScopeChoice,
@@ -97,9 +99,11 @@ export type {
   HostedSync,
   HostedSyncOptions,
   SyncPhase,
+  SyncReason,
   SyncStatus,
 } from "./sync.ts";
 export type {
+  AppLifecycle,
   AppliedOperation,
   BlobPort,
   FetchLike,
@@ -108,6 +112,7 @@ export type {
   SecretStorage,
   UserActor,
 } from "./types.ts";
+export { createObservable } from "./types.ts";
 export { createUploader, MAX_BATCH, settle } from "./upload.ts";
 export type {
   DrainResult,

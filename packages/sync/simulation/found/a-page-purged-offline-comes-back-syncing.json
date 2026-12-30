@@ -1,0 +1,74 @@
+{
+  "expect": "a page does not open",
+  "seed": 300000726,
+  "devices": [
+    {
+      "user": "ada",
+      "skew": 0
+    }
+  ],
+  "steps": [
+    {
+      "after": 0,
+      "device": 0,
+      "act": {
+        "do": "create",
+        "under": null,
+        "isPrivate": false
+      }
+    },
+    {
+      "after": 0,
+      "device": 0,
+      "act": {
+        "do": "type",
+        "page": 0,
+        "at": 0.142,
+        "onNewLine": true
+      }
+    },
+    {
+      "after": 10,
+      "device": 0,
+      "act": {
+        "do": "offline"
+      }
+    },
+    {
+      "after": 0,
+      "device": 0,
+      "act": {
+        "do": "grant",
+        "user": 0,
+        "page": 0,
+        "level": "comment"
+      }
+    },
+    {
+      "after": 0,
+      "device": 0,
+      "act": {
+        "do": "type",
+        "page": 0,
+        "at": 0.598,
+        "onNewLine": false
+      }
+    },
+    {
+      "after": 0,
+      "device": 0,
+      "act": {
+        "do": "trash",
+        "page": 0
+      }
+    },
+    {
+      "after": 0,
+      "device": 0,
+      "act": {
+        "do": "purge",
+        "page": 0
+      }
+    }
+  ]
+}

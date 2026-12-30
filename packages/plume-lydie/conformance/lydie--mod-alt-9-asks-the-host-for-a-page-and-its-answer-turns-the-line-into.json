@@ -1,0 +1,169 @@
+{
+  "name": "Mod-Alt-9 asks the host for a page, and its answer turns the line into the link",
+  "schema": "lydie",
+  "preset": {},
+  "doc": {
+    "type": "doc",
+    "content": [
+      { "type": "paragraph", "content": [{ "type": "text", "text": "Plans" }] },
+      { "type": "paragraph", "content": [{ "type": "text", "text": "after" }] }
+    ]
+  },
+  "start": {
+    "blocks": [
+      {
+        "key": "k1",
+        "type": "paragraph",
+        "attrs": {},
+        "containers": [],
+        "lead": 0,
+        "kind": "text",
+        "text": "Plans",
+        "runs": [],
+        "atoms": [],
+        "code": false
+      },
+      {
+        "key": "k2",
+        "type": "paragraph",
+        "attrs": {},
+        "containers": [],
+        "lead": 0,
+        "kind": "text",
+        "text": "after",
+        "runs": [],
+        "atoms": [],
+        "code": false
+      }
+    ],
+    "selection": {
+      "anchor": { "block": "k1", "offset": 0 },
+      "head": { "block": "k1", "offset": 0 }
+    },
+    "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+    "composing": null
+  },
+  "steps": [
+    {
+      "do": "intent",
+      "intent": {
+        "type": "select",
+        "anchor": { "block": "k1", "offset": 5 },
+        "head": { "block": "k1", "offset": 5 }
+      },
+      "expect": {
+        "blocks": ["k1", "k2"],
+        "selection": {
+          "anchor": { "block": "k1", "offset": 5 },
+          "head": { "block": "k1", "offset": 5 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    },
+    {
+      "do": "intent",
+      "intent": { "type": "key", "key": "Mod-Alt-9" },
+      "expect": {
+        "blocks": ["k1", "k2"],
+        "selection": {
+          "anchor": { "block": "k1", "offset": 5 },
+          "head": { "block": "k1", "offset": 5 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [
+          {
+            "type": "host",
+            "name": "createSubPage",
+            "id": "page1",
+            "payload": { "title": "Plans" }
+          }
+        ],
+        "composing": null,
+        "ruled": null
+      }
+    },
+    {
+      "do": "type",
+      "text": " soon",
+      "expect": {
+        "blocks": [
+          {
+            "key": "k1",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [],
+            "lead": 0,
+            "kind": "text",
+            "text": "Plans soon",
+            "runs": [],
+            "atoms": [],
+            "code": false
+          },
+          "k2"
+        ],
+        "selection": {
+          "anchor": { "block": "k1", "offset": 10 },
+          "head": { "block": "k1", "offset": 10 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    },
+    {
+      "do": "intent",
+      "intent": {
+        "type": "command",
+        "name": "respond",
+        "args": {
+          "id": "page1",
+          "value": {
+            "type": "wikiLink",
+            "attrs": { "target": "Plans", "heading": null, "blockId": null, "alias": null }
+          }
+        }
+      },
+      "expect": {
+        "blocks": [
+          {
+            "key": "k1",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [],
+            "lead": 0,
+            "kind": "text",
+            "text": "￼ soon",
+            "runs": [],
+            "atoms": [
+              {
+                "at": 0,
+                "type": "wikiLink",
+                "attrs": { "target": "Plans", "heading": null, "blockId": null, "alias": null },
+                "view": { "kind": "pill", "text": "Plans", "tone": "link" },
+                "label": "Link to Plans"
+              }
+            ],
+            "code": false
+          },
+          "k2"
+        ],
+        "selection": {
+          "anchor": { "block": "k1", "offset": 6 },
+          "head": { "block": "k1", "offset": 6 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    }
+  ]
+}

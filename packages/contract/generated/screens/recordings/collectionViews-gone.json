@@ -1,0 +1,26 @@
+{
+ "name": "gone",
+ "about": "a page that is no collection has none",
+ "screen": "collectionViews",
+ "open": "00000000-0000-7000-8000-000000000010",
+ "seed": [],
+ "context": {
+  "me": "u1",
+  "today": "2027-01-05",
+  "names": {
+   "u1": "Ada"
+  },
+  "canEdit": true,
+  "hosted": false
+ },
+ "version": 1,
+ "start": {
+  "state": {
+   "phase": "gone",
+   "message": "This collection is no longer here",
+   "views": []
+  },
+  "effects": []
+ },
+ "steps": []
+}

@@ -1,0 +1,57 @@
+{
+  "about": "A block is duplicated, and its own author types in one of the two.",
+  "fault": "the documents differ",
+  "room": {
+    "definition": "lydie",
+    "doc": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "horizontalRule"
+        }
+      ]
+    },
+    "kinds": ["native", "native"],
+    "turns": [
+      {
+        "who": 1,
+        "op": {
+          "do": "type",
+          "text": " "
+        }
+      },
+      {
+        "who": 0,
+        "op": {
+          "do": "intent",
+          "intent": {
+            "type": "delete",
+            "direction": "forward",
+            "unit": "line"
+          }
+        }
+      },
+      {
+        "who": 1,
+        "op": {
+          "do": "intent",
+          "intent": {
+            "type": "key",
+            "key": "Mod-d"
+          }
+        }
+      },
+      {
+        "from": 0,
+        "to": 1
+      },
+      {
+        "who": 1,
+        "op": {
+          "do": "type",
+          "text": "["
+        }
+      }
+    ]
+  }
+}

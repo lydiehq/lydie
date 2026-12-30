@@ -31,11 +31,13 @@ function fakeBackend(
   const all = Object.values(levels).flat();
   const list = () => Object.keys(databases).map((id) => ({ id }));
   const backend = {
-    // `doc.get`: just enough of the document for walking up its parents.
     query: async (name: string, { id }: { id: string }) => {
       if (name === "database.list") return list();
-      const doc = all.find((d) => d.id === id);
-      return doc ? [{ document: doc, body: null }] : [];
+      const above: ChildEntry[] = [];
+      const parentOf = (child: string) =>
+        all.find((d) => d.id === all.find((c) => c.id === child)?.parentId);
+      for (let doc = parentOf(id); doc; doc = parentOf(doc.id)) above.unshift(doc);
+      return above;
     },
     live(name: string, query: { parentId?: string | null; id?: string }) {
       let key: string;

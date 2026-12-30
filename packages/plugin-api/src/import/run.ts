@@ -6,6 +6,7 @@
 // values (files values need the attachments' ids), and last the two-way relations. Each step is a
 // few small transactions rather than one long one, so the window stays responsive, and none of it
 // is on an undo stack: the import sits under one page, which can be moved to the trash.
+import { cutText } from "@lydie/contract";
 import type { PropertyConfigInput, PropertyType, PropertyValue } from "@lydie/contract";
 
 import type { AppApi } from "../plugin.ts";
@@ -44,14 +45,8 @@ const TITLE_MAX = 255;
 const NAME_MAX = 200;
 const LABEL = "Import";
 
-// One line of at most `max` UTF-16 units (the contract's limit), never ending in half an emoji.
-function clip(text: string, max: number): string {
-  let out = text.replace(/\s+/g, " ").trim();
-  if (out.length <= max) return out;
-  out = out.slice(0, max);
-  if (/[\uD800-\uDBFF]$/.test(out)) out = out.slice(0, -1);
-  return out.trim();
-}
+// One line of at most `max` UTF-16 units (the contract's limit).
+const clip = (text: string, max: number) => cutText(text.replace(/\s+/g, " ").trim(), max).trim();
 
 // Titles as documents take them: one line, at most 255 characters, never empty.
 export function importTitle(title: string): string {
@@ -403,7 +398,9 @@ export async function runImport(
   const byDatabase = new Map<string, ImportPage[]>();
   for (const row of rows) {
     if (!row.parentId || !added.has(row.parentId)) continue;
-    byDatabase.set(row.parentId, [...(byDatabase.get(row.parentId) ?? []), row]);
+    const list = byDatabase.get(row.parentId);
+    if (list) list.push(row);
+    else byDatabase.set(row.parentId, [row]);
   }
   for (const [databaseId, list] of byDatabase) {
     const properties = added.get(databaseId)!;

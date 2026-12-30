@@ -10,6 +10,7 @@ import {
   Extension,
   isDiagramLanguage,
   mountDiagram,
+  onButtonPress,
   Plugin,
   PluginKey,
 } from "@lydie/plugin-api/editor";
@@ -95,8 +96,7 @@ function diagramWidget(
     "aria-label",
     editing ? "Hide the diagram's code" : "Edit the diagram's code",
   );
-  button.addEventListener("mousedown", (event) => event.preventDefault());
-  button.addEventListener("click", () => toggle());
+  onButtonPress(button, () => toggle());
   if (block.source.trim() === "") {
     frame.append(el("div", EMPTY, "An empty diagram. Write Mermaid in the code below."), button);
     return frame;

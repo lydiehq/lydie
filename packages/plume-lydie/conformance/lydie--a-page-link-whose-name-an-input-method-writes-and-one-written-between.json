@@ -1,0 +1,250 @@
+{
+  "name": "a page link whose name an input method writes, and one written between its brackets",
+  "schema": "lydie",
+  "preset": {},
+  "doc": { "type": "doc", "content": [{ "type": "paragraph" }] },
+  "start": {
+    "blocks": [
+      {
+        "key": "k1",
+        "type": "paragraph",
+        "attrs": {},
+        "containers": [],
+        "lead": 0,
+        "kind": "text",
+        "text": "",
+        "runs": [],
+        "atoms": [],
+        "code": false
+      }
+    ],
+    "selection": {
+      "anchor": { "block": "k1", "offset": 0 },
+      "head": { "block": "k1", "offset": 0 }
+    },
+    "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+    "composing": null
+  },
+  "steps": [
+    {
+      "do": "type",
+      "text": "[[",
+      "expect": {
+        "blocks": [
+          {
+            "key": "k1",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [],
+            "lead": 0,
+            "kind": "text",
+            "text": "[[",
+            "runs": [],
+            "atoms": [],
+            "code": false
+          }
+        ],
+        "selection": {
+          "anchor": { "block": "k1", "offset": 2 },
+          "head": { "block": "k1", "offset": 2 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    },
+    {
+      "do": "compose",
+      "texts": ["に", "にほん", "日本"],
+      "expect": {
+        "blocks": [
+          {
+            "key": "k1",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [],
+            "lead": 0,
+            "kind": "text",
+            "text": "[[日本",
+            "runs": [],
+            "atoms": [],
+            "code": false
+          }
+        ],
+        "selection": {
+          "anchor": { "block": "k1", "offset": 4 },
+          "head": { "block": "k1", "offset": 4 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    },
+    {
+      "do": "type",
+      "text": "]]",
+      "expect": {
+        "blocks": [
+          {
+            "key": "k1",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [],
+            "lead": 0,
+            "kind": "text",
+            "text": "￼",
+            "runs": [],
+            "atoms": [
+              {
+                "at": 0,
+                "type": "wikiLink",
+                "attrs": { "target": "日本", "heading": null, "blockId": null, "alias": null },
+                "view": { "kind": "pill", "text": "日本", "tone": "link" },
+                "label": "Link to 日本"
+              }
+            ],
+            "code": false
+          }
+        ],
+        "selection": {
+          "anchor": { "block": "k1", "offset": 1 },
+          "head": { "block": "k1", "offset": 1 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": "wikiLink"
+      }
+    },
+    {
+      "do": "type",
+      "text": " ",
+      "expect": {
+        "blocks": [
+          {
+            "key": "k1",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [],
+            "lead": 0,
+            "kind": "text",
+            "text": "￼ ",
+            "runs": [],
+            "atoms": [
+              {
+                "at": 0,
+                "type": "wikiLink",
+                "attrs": { "target": "日本", "heading": null, "blockId": null, "alias": null },
+                "view": { "kind": "pill", "text": "日本", "tone": "link" },
+                "label": "Link to 日本"
+              }
+            ],
+            "code": false
+          }
+        ],
+        "selection": {
+          "anchor": { "block": "k1", "offset": 2 },
+          "head": { "block": "k1", "offset": 2 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    },
+    {
+      "do": "compose",
+      "texts": ["「", "[[", "[[京]]"],
+      "expect": {
+        "blocks": [
+          {
+            "key": "k1",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [],
+            "lead": 0,
+            "kind": "text",
+            "text": "￼ ￼",
+            "runs": [],
+            "atoms": [
+              {
+                "at": 0,
+                "type": "wikiLink",
+                "attrs": { "target": "日本", "heading": null, "blockId": null, "alias": null },
+                "view": { "kind": "pill", "text": "日本", "tone": "link" },
+                "label": "Link to 日本"
+              },
+              {
+                "at": 2,
+                "type": "wikiLink",
+                "attrs": { "target": "京", "heading": null, "blockId": null, "alias": null },
+                "view": { "kind": "pill", "text": "京", "tone": "link" },
+                "label": "Link to 京"
+              }
+            ],
+            "code": false
+          }
+        ],
+        "selection": {
+          "anchor": { "block": "k1", "offset": 3 },
+          "head": { "block": "k1", "offset": 3 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": "wikiLink"
+      }
+    },
+    {
+      "do": "type",
+      "text": "x",
+      "expect": {
+        "blocks": [
+          {
+            "key": "k1",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [],
+            "lead": 0,
+            "kind": "text",
+            "text": "￼ ￼x",
+            "runs": [],
+            "atoms": [
+              {
+                "at": 0,
+                "type": "wikiLink",
+                "attrs": { "target": "日本", "heading": null, "blockId": null, "alias": null },
+                "view": { "kind": "pill", "text": "日本", "tone": "link" },
+                "label": "Link to 日本"
+              },
+              {
+                "at": 2,
+                "type": "wikiLink",
+                "attrs": { "target": "京", "heading": null, "blockId": null, "alias": null },
+                "view": { "kind": "pill", "text": "京", "tone": "link" },
+                "label": "Link to 京"
+              }
+            ],
+            "code": false
+          }
+        ],
+        "selection": {
+          "anchor": { "block": "k1", "offset": 4 },
+          "head": { "block": "k1", "offset": 4 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    }
+  ]
+}

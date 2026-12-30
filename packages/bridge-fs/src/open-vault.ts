@@ -8,6 +8,7 @@ import {
   createGettingStarted,
   createRuntime,
   createSnapshotVersions,
+  repairUniqueIds,
   uuid,
 } from "@lydie/runtime";
 import type { Blob, Exports, Handlers, Runtime, Versions } from "@lydie/runtime";
@@ -16,9 +17,8 @@ import type { Store } from "@lydie/store";
 import { Bridge } from "./bridge.ts";
 import type { IndexReport, VaultStatus } from "./bridge.ts";
 import { extractBody } from "./content.ts";
-import type { StartExtractPool } from "./extract-pool.ts";
+import type { StartExtractPool } from "./content.ts";
 import type { VaultFiles } from "./files.ts";
-import type { GitVersions, GitVersionsOptions } from "./git-versions.ts";
 import { loadWorkspaceConfig, saveWorkspaceConfig } from "./meta.ts";
 import {
   applyPatch,
@@ -44,6 +44,28 @@ export type DeviceState = { version: 1; gitHistory?: { workspaceId: string; at: 
 export type DeviceStateStore = {
   read(): Promise<DeviceState>;
   write(state: DeviceState): Promise<void>;
+};
+
+export type GitVersionsOptions = {
+  folder: string;
+  // A document's vault-relative Markdown file ("Notes/Idea.md"), or null when it has none.
+  pathOf(id: string): string | null;
+  // Resolves when the files of finished operations are written (the bridge is idle).
+  settled?(): Promise<void>;
+  // A checkpoint follows this long after the last change. Default 60 s.
+  idleMs?: number;
+  // While changes keep coming, a checkpoint is taken at least this often. Default 10 minutes.
+  maxWaitMs?: number;
+  onError?: (error: unknown) => void;
+};
+
+export type GitVersions = Required<Versions> & {
+  // Something in the folder changed (any operation, an edit by another program).
+  touch(actors?: readonly string[]): void;
+  // Takes a checkpoint now if anything changed. Resolves to the commit, or null.
+  flush(): Promise<string | null>;
+  // Takes a last checkpoint and stops.
+  close(): Promise<void>;
 };
 
 // git over the folder on this disk (`git-versions.ts`).
@@ -317,7 +339,7 @@ export async function openVaultWith(setup: VaultSetup): Promise<Vault> {
   let index: IndexReport | null = null;
   let gettingStartedId: string | null = null;
   let closing = false;
-  // The index, then version history and the Getting started page, which need it.
+  // The index, then version history, the repair of unique ids and the Getting started page, which need it.
   async function finishOpening(): Promise<IndexReport> {
     const done = await bridge.open({
       watch: setup.watch !== false,
@@ -336,6 +358,13 @@ export async function openVaultWith(setup: VaultSetup): Promise<Vault> {
       versionHistory = "snapshots";
     }
     emitHistory();
+    try {
+      // Here, not in the store: the files say the numbers, and only an operation reaches them.
+      await repairUniqueIds(runtime, config!.workspaceId);
+    } catch (error) {
+      report(error);
+    }
+    if (closing) return done;
     if (fresh && setup.gettingStarted) {
       const workspaceId = config!.workspaceId;
       const mode = setup.gettingStarted;

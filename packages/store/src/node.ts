@@ -77,12 +77,7 @@ export async function openNodeStore(options: NodeStoreOptions): Promise<Store> {
         : {}),
     },
   });
-  try {
-    return await createStore(db, options);
-  } catch (error) {
-    await db.close();
-    throw error;
-  }
+  return createStore(db, options);
 }
 
 // Content-addressed bytes in a directory (`<dir>/<ab>/<sha256>`), written atomically. For the

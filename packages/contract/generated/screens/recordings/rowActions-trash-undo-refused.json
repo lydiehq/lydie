@@ -1,0 +1,86 @@
+{
+ "name": "trash-undo-refused",
+ "about": "a page that has gone for good since",
+ "screen": "rowActions",
+ "open": "",
+ "context": {
+  "me": null,
+  "hosted": false,
+  "webUrl": null
+ },
+ "seed": [
+  {
+   "operation": "doc.create",
+   "input": {
+    "workspaceId": "00000000-0000-7000-8000-000000000001",
+    "id": "00000000-0000-7000-8000-000000000102",
+    "title": "Tent",
+    "parentId": null
+   }
+  }
+ ],
+ "version": 1,
+ "start": {
+  "state": {},
+  "effects": []
+ },
+ "steps": [
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "choose",
+    "page": "00000000-0000-7000-8000-000000000102",
+    "action": "trash"
+   },
+   "expect": {
+    "patches": [],
+    "effects": [
+     {
+      "type": "toast",
+      "style": "success",
+      "message": "Moved to trash",
+      "detail": null,
+      "undo": {
+       "step": "1",
+       "label": "Undo"
+      },
+      "durationMs": 6000,
+      "key": "trashed 00000000-0000-7000-8000-000000000102"
+     }
+    ]
+   }
+  },
+  {
+   "do": "change",
+   "operation": "doc.purge",
+   "input": {
+    "id": "00000000-0000-7000-8000-000000000102"
+   },
+   "expect": {
+    "patches": [],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "undoStep",
+    "step": "1"
+   },
+   "expect": {
+    "patches": [],
+    "effects": [
+     {
+      "type": "toast",
+      "style": "error",
+      "message": "Could not undo",
+      "detail": "It is no longer here.",
+      "undo": null,
+      "durationMs": 6000,
+      "key": "error Could not undo"
+     }
+    ]
+   }
+  }
+ ]
+}

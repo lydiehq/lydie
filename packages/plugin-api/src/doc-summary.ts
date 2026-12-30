@@ -1,5 +1,6 @@
 // What a document's hover card says about it: the opening lines as a few styled lines (not a
 // full render: a card this small reads better as text), its length, and when it was edited.
+import { cutText } from "@lydie/contract";
 import type { JSONContent } from "@lydie/editor";
 
 import { formatRelativeTime } from "./format.ts";
@@ -63,7 +64,7 @@ function clip(spans: Span[], max: number): Span[] {
   let left = max;
   for (const span of spans) {
     if (left <= 0) break;
-    const text = span.text.length > left ? `${span.text.slice(0, left).trimEnd()}…` : span.text;
+    const text = span.text.length > left ? `${cutText(span.text, left).trimEnd()}…` : span.text;
     out.push({ ...span, text });
     left -= span.text.length;
   }

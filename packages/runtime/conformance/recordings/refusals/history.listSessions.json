@@ -1,0 +1,9 @@
+{"name":"history.listSessions: refused","mode":"local","seed":"workspace","steps":[
+{"do":"execute","operation":"history.listSessions","input":{},"as":{"scopes":["inbox:write"]},"expect":{"error":{"code":"forbidden","message":"history.listSessions requires docs:read"}}},
+{"do":"execute","operation":"history.listSessions","input":{"workspaceId":null},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"history.listSessions","input":{"workspaceId":7},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"history.listSessions","input":{"workspaceId":""},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"history.listSessions","input":{"limit":null},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"history.listSessions","input":{"limit":""},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"history.listSessions","input":{"limit":"no id"},"expect":{"error":{"code":"invalid_input"}}}
+]}

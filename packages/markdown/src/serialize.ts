@@ -436,7 +436,7 @@ export function serializeInline(node: Node, ctx: SerializeCtx): string {
       stack.push(m);
     }
     const insideLink = stack.some((m) => m.type === schema.marks.link);
-    const after = nextChar(items, i);
+    const after = nextChar(items, i, ctx.inTable ?? false);
     out += inlineAtom(child, ctx, lastChar(out), after, insideLink);
   }
   closeFrom(0);
@@ -463,7 +463,7 @@ function lastChar(s: string): string {
   return s.length ? s[s.length - 1]! : "";
 }
 
-function nextChar(items: Item[], i: number): string {
+function nextChar(items: Item[], i: number, inTable: boolean): string {
   const next = items[i + 1]?.node;
   if (!next) return "";
   if (next.isText) return next.text?.[0] ?? "";
@@ -478,7 +478,7 @@ function nextChar(items: Item[], i: number): string {
     case "mathInline":
       return "$";
     case "hardBreak":
-      return "\n";
+      return inTable ? "<" : "\n";
     default:
       return "x";
   }
@@ -555,6 +555,7 @@ function inlineAtom(
       return escapeText(text, ctx, before, after, insideLink);
     }
     case "hardBreak":
+      if (ctx.inTable) return "<br>";
       return ctx.hints?.hardBreak === "  " ? "  \n" : "\\\n";
     case "image": {
       const alt = ((node.attrs.alt as string | null) ?? "").replace(/([\\[\]])/g, "\\$1");

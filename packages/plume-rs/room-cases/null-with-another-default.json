@@ -1,0 +1,66 @@
+{
+  "about": "A pasted image whose address is null, where the default is an empty one.",
+  "fault": "the documents differ",
+  "room": {
+    "definition": "standard",
+    "doc": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "heading"
+        }
+      ]
+    },
+    "kinds": ["native", "web"],
+    "turns": [
+      {
+        "who": 0,
+        "op": {
+          "do": "intent",
+          "intent": {
+            "type": "paste",
+            "fragment": {
+              "content": [
+                {
+                  "type": "blockquote",
+                  "content": [
+                    {
+                      "type": "image",
+                      "attrs": {
+                        "src": "",
+                        "alt": "300x200",
+                        "title": "Title"
+                      }
+                    },
+                    {
+                      "type": "image",
+                      "attrs": {
+                        "src": "",
+                        "alt": "pic|300",
+                        "title": ""
+                      }
+                    },
+                    {
+                      "type": "blockquote",
+                      "content": [
+                        {
+                          "type": "image",
+                          "attrs": {
+                            "src": null,
+                            "alt": null,
+                            "title": "Title"
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "openEnd": 2
+            }
+          }
+        }
+      }
+    ]
+  }
+}

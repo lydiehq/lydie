@@ -1,0 +1,323 @@
+{
+  "name": "marks and a link by command, on a selection and with only a caret",
+  "schema": "standard",
+  "preset": {},
+  "doc": {
+    "type": "doc",
+    "content": [{ "type": "paragraph", "content": [{ "type": "text", "text": "one two three" }] }]
+  },
+  "start": {
+    "blocks": [
+      {
+        "key": "k1",
+        "type": "paragraph",
+        "attrs": {},
+        "containers": [],
+        "lead": 0,
+        "kind": "text",
+        "text": "one two three",
+        "runs": [],
+        "atoms": [],
+        "code": false
+      }
+    ],
+    "selection": {
+      "anchor": { "block": "k1", "offset": 0 },
+      "head": { "block": "k1", "offset": 0 }
+    },
+    "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+    "composing": null
+  },
+  "steps": [
+    {
+      "do": "intent",
+      "intent": { "type": "command", "name": "link", "args": { "href": "https://a.co" } },
+      "expect": {
+        "blocks": ["k1"],
+        "selection": {
+          "anchor": { "block": "k1", "offset": 0 },
+          "head": { "block": "k1", "offset": 0 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": false,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    },
+    {
+      "do": "intent",
+      "intent": {
+        "type": "select",
+        "anchor": { "block": "k1", "offset": 4 },
+        "head": { "block": "k1", "offset": 7 }
+      },
+      "expect": {
+        "blocks": ["k1"],
+        "selection": {
+          "anchor": { "block": "k1", "offset": 4 },
+          "head": { "block": "k1", "offset": 7 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    },
+    {
+      "do": "intent",
+      "intent": { "type": "command", "name": "bold" },
+      "expect": {
+        "blocks": [
+          {
+            "key": "k1",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [],
+            "lead": 0,
+            "kind": "text",
+            "text": "one two three",
+            "runs": [{ "from": 4, "to": 7, "marks": [{ "type": "bold" }] }],
+            "atoms": [],
+            "code": false
+          }
+        ],
+        "selection": {
+          "anchor": { "block": "k1", "offset": 4 },
+          "head": { "block": "k1", "offset": 7 }
+        },
+        "format": { "marks": ["bold"], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    },
+    {
+      "do": "intent",
+      "intent": { "type": "command", "name": "strike" },
+      "expect": {
+        "blocks": [
+          {
+            "key": "k1",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [],
+            "lead": 0,
+            "kind": "text",
+            "text": "one two three",
+            "runs": [{ "from": 4, "to": 7, "marks": [{ "type": "bold" }, { "type": "strike" }] }],
+            "atoms": [],
+            "code": false
+          }
+        ],
+        "selection": {
+          "anchor": { "block": "k1", "offset": 4 },
+          "head": { "block": "k1", "offset": 7 }
+        },
+        "format": { "marks": ["bold", "strike"], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    },
+    {
+      "do": "intent",
+      "intent": { "type": "command", "name": "link", "args": { "href": "https://a.co" } },
+      "expect": {
+        "blocks": [
+          {
+            "key": "k1",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [],
+            "lead": 0,
+            "kind": "text",
+            "text": "one two three",
+            "runs": [
+              {
+                "from": 4,
+                "to": 7,
+                "marks": [
+                  { "type": "link", "attrs": { "href": "https://a.co", "title": null } },
+                  { "type": "bold" },
+                  { "type": "strike" }
+                ]
+              }
+            ],
+            "atoms": [],
+            "code": false
+          }
+        ],
+        "selection": {
+          "anchor": { "block": "k1", "offset": 4 },
+          "head": { "block": "k1", "offset": 7 }
+        },
+        "format": {
+          "marks": ["link", "bold", "strike"],
+          "block": { "type": "paragraph", "attrs": {} }
+        },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    },
+    {
+      "do": "intent",
+      "intent": { "type": "command", "name": "link", "args": { "href": "https://b.co" } },
+      "expect": {
+        "blocks": [
+          {
+            "key": "k1",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [],
+            "lead": 0,
+            "kind": "text",
+            "text": "one two three",
+            "runs": [
+              {
+                "from": 4,
+                "to": 7,
+                "marks": [
+                  { "type": "link", "attrs": { "href": "https://b.co", "title": null } },
+                  { "type": "bold" },
+                  { "type": "strike" }
+                ]
+              }
+            ],
+            "atoms": [],
+            "code": false
+          }
+        ],
+        "selection": {
+          "anchor": { "block": "k1", "offset": 4 },
+          "head": { "block": "k1", "offset": 7 }
+        },
+        "format": {
+          "marks": ["link", "bold", "strike"],
+          "block": { "type": "paragraph", "attrs": {} }
+        },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    },
+    {
+      "do": "intent",
+      "intent": { "type": "command", "name": "link", "args": {} },
+      "expect": {
+        "blocks": [
+          {
+            "key": "k1",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [],
+            "lead": 0,
+            "kind": "text",
+            "text": "one two three",
+            "runs": [{ "from": 4, "to": 7, "marks": [{ "type": "bold" }, { "type": "strike" }] }],
+            "atoms": [],
+            "code": false
+          }
+        ],
+        "selection": {
+          "anchor": { "block": "k1", "offset": 4 },
+          "head": { "block": "k1", "offset": 7 }
+        },
+        "format": { "marks": ["bold", "strike"], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    },
+    {
+      "do": "intent",
+      "intent": { "type": "command", "name": "link", "args": {} },
+      "expect": {
+        "blocks": ["k1"],
+        "selection": {
+          "anchor": { "block": "k1", "offset": 4 },
+          "head": { "block": "k1", "offset": 7 }
+        },
+        "format": { "marks": ["bold", "strike"], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": false,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    },
+    {
+      "do": "intent",
+      "intent": { "type": "command", "name": "code" },
+      "expect": {
+        "blocks": [
+          {
+            "key": "k1",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [],
+            "lead": 0,
+            "kind": "text",
+            "text": "one two three",
+            "runs": [
+              {
+                "from": 4,
+                "to": 7,
+                "marks": [{ "type": "bold" }, { "type": "strike" }, { "type": "code" }]
+              }
+            ],
+            "atoms": [],
+            "code": false
+          }
+        ],
+        "selection": {
+          "anchor": { "block": "k1", "offset": 4 },
+          "head": { "block": "k1", "offset": 7 }
+        },
+        "format": {
+          "marks": ["bold", "strike", "code"],
+          "block": { "type": "paragraph", "attrs": {} }
+        },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    },
+    {
+      "do": "intent",
+      "intent": { "type": "command", "name": "code" },
+      "expect": {
+        "blocks": [
+          {
+            "key": "k1",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [],
+            "lead": 0,
+            "kind": "text",
+            "text": "one two three",
+            "runs": [{ "from": 4, "to": 7, "marks": [{ "type": "bold" }, { "type": "strike" }] }],
+            "atoms": [],
+            "code": false
+          }
+        ],
+        "selection": {
+          "anchor": { "block": "k1", "offset": 4 },
+          "head": { "block": "k1", "offset": 7 }
+        },
+        "format": { "marks": ["bold", "strike"], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    }
+  ]
+}

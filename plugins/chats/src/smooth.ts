@@ -1,5 +1,6 @@
 // Text arrives from an agent in bursts; it is shown at an even pace, a little behind, so it reads
 // as writing and not as blocks landing.
+import { cutText } from "@lydie/plugin-api";
 import { useEffect, useRef, useState } from "react";
 
 // The slowest it is revealed, in characters a second, and how fast a backlog is worked off (the
@@ -54,5 +55,5 @@ export function useSmoothText(text: string, from?: number): string {
     return () => cancelAnimationFrame(frame);
   }, [text]);
 
-  return text.slice(0, Math.min(shown, text.length));
+  return cutText(text, shown);
 }

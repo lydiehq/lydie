@@ -1,0 +1,4 @@
+{"name":"history.listSessions","mode":"hosted","seed":"workspace","steps":[
+{"do":"execute","operation":"history.listSessions","input":{},"expect":{"output":{"sessions":[]}}},
+{"do":"execute","operation":"history.listSessions","input":{"workspaceId":"ws2","limit":1},"expect":{"output":{"sessions":[]}}}
+]}

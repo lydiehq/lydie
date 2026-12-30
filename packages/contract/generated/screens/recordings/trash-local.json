@@ -1,0 +1,237 @@
+{
+ "name": "local",
+ "about": "what went together is one entry, restored or deleted for good",
+ "screen": "trash",
+ "open": "",
+ "context": {
+  "me": null,
+  "hosted": false,
+  "webUrl": null
+ },
+ "seed": [
+  {
+   "operation": "doc.create",
+   "input": {
+    "workspaceId": "00000000-0000-7000-8000-000000000001",
+    "id": "00000000-0000-7000-8000-000000000100",
+    "title": "Trip",
+    "parentId": null
+   }
+  },
+  {
+   "operation": "doc.create",
+   "input": {
+    "workspaceId": "00000000-0000-7000-8000-000000000001",
+    "id": "00000000-0000-7000-8000-000000000101",
+    "title": "Packing",
+    "parentId": "00000000-0000-7000-8000-000000000100"
+   }
+  },
+  {
+   "operation": "doc.create",
+   "input": {
+    "workspaceId": "00000000-0000-7000-8000-000000000001",
+    "id": "00000000-0000-7000-8000-000000000103",
+    "title": "Ideas",
+    "parentId": null
+   }
+  },
+  {
+   "operation": "doc.delete",
+   "input": {
+    "id": "00000000-0000-7000-8000-000000000100"
+   }
+  }
+ ],
+ "version": 1,
+ "start": {
+  "state": {
+   "phase": "ready",
+   "message": null,
+   "retry": null,
+   "detail": null,
+   "busy": false,
+   "canEmpty": true,
+   "entries": [
+    {
+     "id": "document:00000000-0000-7000-8000-000000000100",
+     "title": "Trip",
+     "detail": "Deleted Jan 5, with 1 inside",
+     "canRestore": true,
+     "canDelete": true
+    }
+   ]
+  },
+  "effects": []
+ },
+ "steps": [
+  {
+   "do": "change",
+   "operation": "doc.delete",
+   "input": {
+    "id": "00000000-0000-7000-8000-000000000103"
+   },
+   "expect": {
+    "patches": [],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "refresh"
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "list",
+      "path": [
+       "entries"
+      ],
+      "ids": [
+       "document:00000000-0000-7000-8000-000000000100",
+       "document:00000000-0000-7000-8000-000000000103"
+      ],
+      "added": [
+       {
+        "id": "document:00000000-0000-7000-8000-000000000103",
+        "title": "Ideas",
+        "detail": "Deleted Jan 5",
+        "canRestore": true,
+        "canDelete": true
+       }
+      ]
+     }
+    ],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "restore",
+    "entry": "document:00000000-0000-7000-8000-000000000100"
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "list",
+      "path": [
+       "entries"
+      ],
+      "ids": [
+       "document:00000000-0000-7000-8000-000000000103"
+      ],
+      "added": []
+     }
+    ],
+    "effects": [
+     {
+      "type": "openPage",
+      "page": "00000000-0000-7000-8000-000000000100"
+     }
+    ]
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "delete",
+    "entry": "document:00000000-0000-7000-8000-000000000103"
+   },
+   "expect": {
+    "patches": [],
+    "effects": [
+     {
+      "type": "confirm",
+      "ask": "1",
+      "message": "Delete “Ideas” forever?",
+      "detail": "This cannot be undone.",
+      "confirm": "Delete forever",
+      "destructive": true
+     }
+    ]
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "answer",
+    "ask": "1",
+    "yes": false
+   },
+   "expect": {
+    "patches": [],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "delete",
+    "entry": "document:00000000-0000-7000-8000-000000000103"
+   },
+   "expect": {
+    "patches": [],
+    "effects": [
+     {
+      "type": "confirm",
+      "ask": "2",
+      "message": "Delete “Ideas” forever?",
+      "detail": "This cannot be undone.",
+      "confirm": "Delete forever",
+      "destructive": true
+     }
+    ]
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "answer",
+    "ask": "2",
+    "yes": true
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "phase"
+      ],
+      "value": "empty"
+     },
+     {
+      "op": "set",
+      "path": [
+       "message"
+      ],
+      "value": "The trash is empty"
+     },
+     {
+      "op": "set",
+      "path": [
+       "detail"
+      ],
+      "value": "Deleted documents stay here until you delete them forever."
+     },
+     {
+      "op": "set",
+      "path": [
+       "canEmpty"
+      ],
+      "value": false
+     },
+     {
+      "op": "set",
+      "path": [
+       "entries"
+      ],
+      "value": []
+     }
+    ],
+    "effects": []
+   }
+  }
+ ]
+}

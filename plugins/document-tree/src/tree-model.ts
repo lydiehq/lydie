@@ -276,20 +276,9 @@ export function createTreeModel(
   };
 
   const reveal = async (id: string) => {
-    const above: string[] = [];
-    let current = id;
-    // The depth bound guards against a parent cycle in bad data.
-    for (let depth = 0; depth < 64; depth++) {
-      const [entry] = await backend.query("doc.get", { id: current });
-      const parentId = entry?.document.parentId;
-      if (parentId === undefined) return null;
-      if (parentId === null) break;
-      above.push(parentId);
-      current = parentId;
-    }
-    if (!inTopLevel(current)) return null;
+    const chain = (await backend.query("doc.ancestors", { id })).map((doc) => doc.id);
+    if (!inTopLevel(chain[0] ?? id)) return null;
     // Top down: the first collection stands for everything inside it, which the tree does not list.
-    const chain = above.reverse();
     for (const [i, parentId] of chain.entries()) {
       if (await isCollection(parentId)) {
         for (const folder of chain.slice(0, i)) setExpanded(folder, true);

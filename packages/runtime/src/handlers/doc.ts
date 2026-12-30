@@ -1,4 +1,4 @@
-import { isUuid, LydieError } from "@lydie/contract";
+import { isUuid, LydieError, normalizeId, ownValue } from "@lydie/contract";
 import type {
   Attachment,
   Document,
@@ -11,8 +11,15 @@ import type {
 import { isRelativeLink, resolveLinks, targetKey } from "../links.ts";
 import type { DbRead, DbTx, DocPatch, LinkRow, RestoredVersion } from "../ports.ts";
 import { placeKey } from "../position.ts";
-import { bodyLinkRows, cachedRelationKeys, propertyLinks } from "../property-links.ts";
+import {
+  bodyLinkRows,
+  cachedRelationKeys,
+  propertyLinks,
+  relationKeysIn,
+} from "../property-links.ts";
+import { catchLinks, releaseLinks, relinkRelations, wakeLinks } from "../relation-links.ts";
 import type { Handlers, MutationContext, Prepares } from "../runtime.ts";
+import { sharedEnds } from "../shared-ends.ts";
 import { applyEdits, bodyVersion, linkKey } from "../text.ts";
 import type { Extracted, ExtractedLink } from "../text.ts";
 import { syncRowRelations } from "./database.ts";
@@ -53,39 +60,63 @@ const writtenAs = (l: {
   sourceProperty?: string | null | undefined;
 }) => `${l.kind}\u0000${l.syntax ?? ""}\u0000${l.targetRef}\u0000${l.sourceProperty ?? ""}`;
 
+type LinkTargets = Record<string, string>;
+
+// For an inverse that puts text back.
+export const withTargets = (unlinked: LinkTargets): { linkTargets?: LinkTargets } =>
+  Object.keys(unlinked).length > 0 ? { linkTargets: unlinked } : {};
+
 // Rebuilds a document's link rows: its body links (`body`, freshly extracted; null keeps the
 // stored ones) and the links in its properties ([[links]], relation values). `fresh`: the
-// document was created in this transaction and has no link rows yet.
+// document was created in this transaction and has no link rows yet. `targets`: where links lead
+// that have no row yet. Returns where the links led that are no longer written, by what they said:
+// text put back (undo) cannot tell once a page has another title.
 export async function indexLinks(
   ctx: MutationContext,
   doc: Document,
   body: readonly ExtractedLink[] | null,
-  { fresh = false }: { fresh?: boolean } = {},
-): Promise<void> {
-  if (body === null && !ctx.tx.links.from) return;
+  { fresh = false, targets }: { fresh?: boolean; targets?: LinkTargets | undefined } = {},
+): Promise<LinkTargets> {
+  if (body === null && !ctx.tx.links.from) return {};
   const existing = fresh ? [] : ((await ctx.tx.links.from?.(doc.id)) ?? []);
   // A link keeps pointing at the document it resolved to before (by id) while that document is
   // live, even if its title no longer matches: renames never silently break links. The file bridge
   // rewrites the link text on rename, as Obsidian does. So a link written as before, whose target
-  // is still live, keeps it without being resolved again (a typing save resolves nothing).
+  // is still live, keeps it without being resolved again (a typing save resolves nothing). One
+  // whose target is in the trash keeps that too unless another document has the title: the page
+  // may come back.
   const previous = new Map<string, string>();
   for (const link of existing) if (link.targetId) previous.set(writtenAs(link), link.targetId);
   const live = new Set<string>();
-  if (previous.size > 0) {
-    const ids = [...new Set(previous.values())];
-    for (const d of await ctx.tx.docs.getMany(ids)) if (!d.deletedAt) live.add(d.id);
+  const trashed = new Set<string>();
+  const ids = [...new Set([...previous.values(), ...Object.values(targets ?? {})])];
+  if (ids.length > 0) {
+    for (const d of await ctx.tx.docs.getMany(ids))
+      if (d.workspaceId === doc.workspaceId) (d.deletedAt ? trashed : live).add(d.id);
   }
-  const wanted: { link: ExtractedLink; property: string | null; kept: string | undefined }[] = [];
+  type Wanted = {
+    link: ExtractedLink;
+    property: string | null;
+    kept: string | undefined;
+    gone: string | undefined;
+  };
+  const wanted: Wanted[] = [];
+  const written = new Set<string>();
   const want = (link: ExtractedLink, property: string | null) => {
-    const before = previous.get(
-      writtenAs({
-        kind: link.kind,
-        syntax: link.syntax,
-        targetRef: link.target,
-        sourceProperty: property,
-      }),
-    );
-    wanted.push({ link, property, kept: before && live.has(before) ? before : undefined });
+    const as = writtenAs({
+      kind: link.kind,
+      syntax: link.syntax,
+      targetRef: link.target,
+      sourceProperty: property,
+    });
+    written.add(as);
+    const before = previous.get(as) ?? ownValue(targets, link.target) ?? "";
+    wanted.push({
+      link,
+      property,
+      kept: live.has(before) ? before : undefined,
+      gone: trashed.has(before) ? before : undefined,
+    });
   };
   for (const link of body ?? []) want(link, null);
   for (const link of propertyLinks(doc.properties, await cachedRelationKeys(ctx.tx, doc))) {
@@ -98,7 +129,17 @@ export async function indexLinks(
     doc,
     unresolved.map((w) => w.link),
   );
-  const targets = new Map(unresolved.map((w, i) => [w, resolved[i] ?? null]));
+  const found = new Map(unresolved.map((w, i) => [w, resolved[i] ?? w.kept ?? w.gone ?? null]));
+  // A link by id (a relation) names its page while that is in the trash as well.
+  const byId = unresolved.flatMap((w) => {
+    const id = found.get(w) ? null : normalizeId(w.link.target);
+    return id ? [{ w, id }] : [];
+  });
+  if (byId.length > 0) {
+    const pages = await ctx.tx.docs.getMany([...new Set(byId.map(({ id }) => id))]);
+    const here = new Set(pages.flatMap((d) => (d.workspaceId === doc.workspaceId ? [d.id] : [])));
+    for (const { w, id } of byId) if (here.has(id)) found.set(w, id);
+  }
   const rows: LinkRow[] = body === null ? bodyLinkRows(existing) : [];
   for (const w of wanted) {
     const { link, property } = w;
@@ -107,7 +148,7 @@ export async function indexLinks(
       workspaceId: doc.workspaceId,
       sourceId: doc.id,
       sourceBlockId: link.sourceBlockId,
-      targetId: targets.get(w) ?? w.kept ?? null,
+      targetId: found.get(w) ?? w.kept ?? null,
       targetRef: link.target,
       targetKey: targetKey(link.target),
       targetHeading: link.heading,
@@ -119,12 +160,17 @@ export async function indexLinks(
   }
   if (fresh) {
     if (rows.length > 0) await ctx.tx.links.replaceFrom(doc.id, rows, { fresh });
-    return;
+    return {};
   }
+  const unlinked: LinkTargets = {};
+  for (const link of body === null ? existing.filter((l) => l.sourceProperty) : existing)
+    if (link.targetId && !normalizeId(link.targetRef) && !written.has(writtenAs(link)))
+      unlinked[link.targetRef] = link.targetId;
   // Most body saves (typing) leave the links as they were: writing them again would only wake
   // every live query that reads links (backlinks, outgoing links).
-  if (ctx.tx.links.from && sameLinks(existing, rows)) return;
-  await ctx.tx.links.replaceFrom(doc.id, rows);
+  if (!ctx.tx.links.from || !sameLinks(existing, rows))
+    await ctx.tx.links.replaceFrom(doc.id, rows);
+  return unlinked;
 }
 
 function linkTuple(l: LinkRow): string {
@@ -164,21 +210,30 @@ export async function relinkProperties(
   ctx: MutationContext,
   doc: Document,
   before: Properties,
-): Promise<void> {
+  targets?: LinkTargets,
+): Promise<LinkTargets> {
   // Only the properties that changed matter: setting a status on a row that also holds relations
   // must not cost any reads.
   const changed = new Set(
     [...Object.keys(before), ...Object.keys(doc.properties)].filter(
-      (k) => JSON.stringify(before[k]) !== JSON.stringify(doc.properties[k]),
+      (k) => JSON.stringify(ownValue(before, k)) !== JSON.stringify(ownValue(doc.properties, k)),
     ),
   );
   const pick = (p: Properties) =>
     Object.fromEntries(Object.entries(p).filter(([k]) => changed.has(k)));
-  if (!mayLink(pick(doc.properties)) && !mayLink(pick(before))) return;
+  if (!mayLink(pick(doc.properties)) && !mayLink(pick(before))) return {};
   const keys = await cachedRelationKeys(ctx.tx, doc);
   const now = propertyLinks(doc.properties, keys);
-  if (JSON.stringify(now) === JSON.stringify(propertyLinks(before, keys))) return;
-  await indexLinks(ctx, doc, null);
+  if (JSON.stringify(now) === JSON.stringify(propertyLinks(before, keys))) return {};
+  return indexLinks(ctx, doc, null, { targets });
+}
+
+// Which of a page's values are relations depends on the collection it is in.
+async function relinkMoved(ctx: MutationContext, doc: Document, parentId: string | null) {
+  if (parentId === doc.parentId || !mayLink(doc.properties)) return;
+  const was = await relationKeysIn(ctx.tx, doc.parentId);
+  const is = await relationKeysIn(ctx.tx, parentId);
+  await relinkRelations(ctx, [doc], { on: [...is], off: [...was].filter((k) => !is.has(k)) });
 }
 
 // A body save marks the document edited (updatedAt, updatedBy) at most once a minute per author:
@@ -202,12 +257,16 @@ async function writeBody(
   doc: Document,
   markdown: string,
   previous: string | null,
-  { restoredFrom, fresh = false }: { restoredFrom?: string; fresh?: boolean } = {},
-): Promise<string> {
+  {
+    restoredFrom,
+    fresh = false,
+    targets,
+  }: { restoredFrom?: string; fresh?: boolean; targets?: LinkTargets | undefined } = {},
+): Promise<{ version: string; unlinked: LinkTargets }> {
   const version = bodyVersion(markdown);
   const options = fresh ? { fresh } : undefined;
   await ctx.tx.bodies.put(doc.id, doc.workspaceId, { markdown, version }, ctx.now, options);
-  await indexBody(ctx, doc, ctx.extract(markdown), options);
+  const unlinked = await indexBody(ctx, doc, ctx.extract(markdown), { ...options, targets });
   ctx.emit("doc.bodyUpdated", doc.workspaceId, { id: doc.id, version }, { title: doc.title });
   const versions = ctx.versions;
   if (versions?.record) {
@@ -222,7 +281,7 @@ async function writeBody(
     };
     ctx.afterCommit(() => versions.record!(change));
   }
-  return version;
+  return { version, unlinked };
 }
 
 // What a body save derives from the text: its links and its `^id` blocks.
@@ -230,10 +289,10 @@ async function indexBody(
   ctx: MutationContext,
   doc: Document,
   extracted: Extracted,
-  options?: { fresh?: boolean },
-): Promise<void> {
-  await indexLinks(ctx, doc, extracted.links, options);
-  if (options?.fresh && extracted.blocks.length === 0) return;
+  { targets, ...fresh }: { fresh?: boolean; targets?: LinkTargets | undefined },
+): Promise<LinkTargets> {
+  const unlinked = await indexLinks(ctx, doc, extracted.links, { ...fresh, targets });
+  if (fresh.fresh && extracted.blocks.length === 0) return unlinked;
   await ctx.tx.blocks?.replaceFor(
     doc.id,
     doc.workspaceId,
@@ -244,8 +303,9 @@ async function indexBody(
       text: b.text,
       order: b.order,
     })),
-    options,
+    fresh,
   );
+  return unlinked;
 }
 
 // Every document in a deleted document's subtree (they are all deleted: nothing live can sit under
@@ -330,16 +390,7 @@ export function inverseEdit(
   previous: string,
   next: string,
 ): { oldStr: string; newStr: string } | null {
-  const max = Math.min(previous.length, next.length);
-  let prefix = 0;
-  while (prefix < max && previous[prefix] === next[prefix]) prefix++;
-  let suffix = 0;
-  while (
-    suffix < max - prefix &&
-    previous[previous.length - 1 - suffix] === next[next.length - 1 - suffix]
-  ) {
-    suffix++;
-  }
+  const { start: prefix, end: suffix } = sharedEnds(previous, next);
   let from = prefix;
   let to = next.length - suffix;
   for (let grow = 16; ; grow *= 2) {
@@ -405,13 +456,27 @@ export const docHandlers: Handlers<Operations> = {
     if (doc.title === input.title) return doc;
     const patch = { title: input.title, updatedAt: ctx.now, updatedBy: ctx.actorRef };
     await ctx.tx.docs.update(doc.id, patch);
-    ctx.inverse("doc.rename", { id: doc.id, title: doc.title });
+    const [from, to] = [linkKey(doc.title), linkKey(input.title)];
+    const waiting = async (key: string) =>
+      (await ctx.tx.links.danglingFrom?.(doc.workspaceId, key)) ?? [];
+    // Those stay as they are when the title comes back.
+    const passedOver = await waiting(from);
+    const released = input.links ? await releaseLinks(ctx, doc.id, from, input.links.release) : [];
+    const caught = input.links ? input.links.catch : await waiting(to);
+    ctx.inverse("doc.rename", {
+      id: doc.id,
+      title: doc.title,
+      ...(caught.length + released.length + passedOver.length > 0
+        ? { links: { release: caught, catch: released } }
+        : {}),
+    });
     ctx.emit("doc.renamed", doc.workspaceId, {
       id: doc.id,
       title: input.title,
       previousTitle: doc.title,
     });
-    await ctx.tx.links.resolveDangling(doc.workspaceId, linkKey(input.title), doc.id);
+    if (input.links) await catchLinks(ctx, doc.id, to, caught);
+    else await ctx.tx.links.resolveDangling(doc.workspaceId, to, doc.id);
     return { ...doc, ...patch };
   },
 
@@ -438,6 +503,7 @@ export const docHandlers: Handlers<Operations> = {
       updatedBy: ctx.actorRef,
     };
     await ctx.tx.docs.update(doc.id, patch);
+    await relinkMoved(ctx, doc, input.parentId);
     ctx.pin({ sortKey });
     ctx.inverse("doc.move", { id: doc.id, parentId: doc.parentId, sortKey: doc.sortKey });
     if (input.parentId && input.parentId !== doc.parentId) {
@@ -463,11 +529,31 @@ export const docHandlers: Handlers<Operations> = {
     if (doc.deletedAt) return { id: doc.id, deletedAt: doc.deletedAt, deletedIds: [] };
     const live = (await ctx.tx.docs.descendants(doc.id)).filter((d) => !d.deletedAt);
     const deletedIds = [doc.id, ...live.map((d) => d.id)];
-    const patch = { deletedAt: ctx.now, updatedAt: ctx.now, updatedBy: ctx.actorRef };
+    const { backUnder } = input;
+    let deletedAt = ctx.now;
+    if (backUnder) {
+      const parent = await ctx.tx.docs.get(backUnder);
+      if (doc.parentId !== null)
+        throw new LydieError("conflict", `${doc.id} is under another page by now`);
+      if (!parent?.deletedAt || parent.workspaceId !== doc.workspaceId)
+        throw new LydieError("conflict", `${backUnder} is not in the trash`);
+      const above = await (ctx.tx.docs.ancestors ?? ((id) => walkUp(ctx.tx, id)))(parent.id);
+      if ([parent, ...above].some((d) => d.id === doc.id))
+        throw new LydieError("invalid_input", "A document cannot be moved into its own subtree");
+      if (input.backTogether) ({ deletedAt } = parent);
+    }
+    const patch = { deletedAt, updatedAt: ctx.now, updatedBy: ctx.actorRef };
     await updateAll(ctx.tx, deletedIds, patch);
+    if (backUnder) {
+      await ctx.tx.docs.update(doc.id, {
+        parentId: backUnder,
+        sortKey: input.backAt ?? doc.sortKey,
+      });
+      await relinkMoved(ctx, doc, backUnder);
+    }
     ctx.inverse("doc.restore", { id: doc.id });
     ctx.emit("doc.deleted", doc.workspaceId, { id: doc.id, deletedIds });
-    return { id: doc.id, deletedAt: ctx.now, deletedIds };
+    return { id: doc.id, deletedAt, deletedIds };
   },
 
   async "doc.restore"(ctx, input) {
@@ -478,8 +564,10 @@ export const docHandlers: Handlers<Operations> = {
       (d) => d.deletedAt === doc.deletedAt,
     );
     let { parentId, sortKey } = doc;
+    let parentDeletedAt: string | null | undefined;
     if (parentId) {
       const parent = await ctx.tx.docs.get(parentId);
+      parentDeletedAt = parent?.deletedAt;
       if (!parent || parent.deletedAt) {
         parentId = null;
         sortKey = await placeKey(ctx.tx, doc.workspaceId, null, {}, doc.id);
@@ -487,12 +575,24 @@ export const docHandlers: Handlers<Operations> = {
     }
     const stamp = { updatedAt: ctx.now, updatedBy: ctx.actorRef };
     await ctx.tx.docs.update(doc.id, { parentId, sortKey, deletedAt: null, ...stamp });
+    await relinkMoved(ctx, doc, parentId);
     await updateAll(
       ctx.tx,
       together.map((d) => d.id),
       { deletedAt: null, ...stamp },
     );
-    ctx.inverse("doc.delete", { id: doc.id });
+    await wakeLinks(ctx, [doc, ...together]);
+    const { parentId: from } = doc;
+    ctx.inverse("doc.delete", {
+      id: doc.id,
+      ...(from && parentId !== from
+        ? {
+            backUnder: from,
+            backAt: doc.sortKey,
+            backTogether: parentDeletedAt === doc.deletedAt,
+          }
+        : {}),
+    });
     ctx.emit("doc.restored", doc.workspaceId, {
       id: doc.id,
       restoredIds: [doc.id, ...together.map((d) => d.id)],
@@ -516,12 +616,18 @@ export const docHandlers: Handlers<Operations> = {
     const properties: Properties = { ...doc.properties, ...input.set };
     for (const key of input.unset) delete properties[key];
     const changed = [...new Set([...Object.keys(input.set), ...input.unset])].filter(
-      (key) => JSON.stringify(doc.properties[key]) !== JSON.stringify(properties[key]),
+      (key) =>
+        JSON.stringify(ownValue(doc.properties, key)) !== JSON.stringify(ownValue(properties, key)),
     );
     if (changed.length === 0) return doc;
     const patch = { properties, updatedAt: ctx.now, updatedBy: ctx.actorRef };
     await ctx.tx.docs.update(doc.id, patch);
-    await relinkProperties(ctx, { ...doc, ...patch }, doc.properties);
+    const unlinked = await relinkProperties(
+      ctx,
+      { ...doc, ...patch },
+      doc.properties,
+      input.linkTargets,
+    );
     ctx.emit(
       "doc.propertiesChanged",
       doc.workspaceId,
@@ -535,11 +641,11 @@ export const docHandlers: Handlers<Operations> = {
     const unset: string[] = [];
     for (const key of changed) {
       if (covered.has(key)) continue;
-      if (key in doc.properties) set[key] = doc.properties[key]!;
+      if (Object.hasOwn(doc.properties, key)) set[key] = ownValue(doc.properties, key)!;
       else unset.push(key);
     }
     if (Object.keys(set).length > 0 || unset.length > 0) {
-      ctx.inverse("doc.setProperties", { id: doc.id, set, unset });
+      ctx.inverse("doc.setProperties", { id: doc.id, set, unset, ...withTargets(unlinked) });
     }
     return { ...doc, ...patch };
   },
@@ -566,7 +672,7 @@ export const docHandlers: Handlers<Operations> = {
     const updated: string[] = [];
     for (const doc of [...candidates].sort((a, b) => a.id.localeCompare(b.id))) {
       if (doc.workspaceId !== workspaceId || doc.deletedAt) continue;
-      const current = doc.properties[key];
+      const current = ownValue(doc.properties, key);
       const list = Array.isArray(current) ? current : null;
       if (list ? !list.includes(value) : current !== value) continue;
       if (doc.parentId && (await isGoverned(doc.parentId))) continue;
@@ -597,10 +703,15 @@ export const docHandlers: Handlers<Operations> = {
     if (stored && markdown === stored.markdown) {
       return { document: doc, version: current.version, warnings };
     }
-    const version = await writeBody(ctx, doc, markdown, stored?.markdown ?? null);
+    const { version, unlinked } = await writeBody(ctx, doc, markdown, stored?.markdown ?? null, {
+      targets: input.linkTargets,
+    });
     const stamp = bodyStamp(ctx, doc);
     if (stamp) await ctx.tx.docs.update(doc.id, stamp);
-    ctx.inverse("doc.updateBody", bodyInverse(doc.id, current.markdown, markdown, version));
+    ctx.inverse("doc.updateBody", {
+      ...bodyInverse(doc.id, current.markdown, markdown, version),
+      ...withTargets(unlinked),
+    });
     // A whole large body as input: journal the edit it amounts to instead (LYD-244).
     if (input.markdown !== undefined) {
       const forward = bodyInverse(doc.id, markdown, current.markdown, current.version);
@@ -680,11 +791,20 @@ export const docHandlers: Handlers<Operations> = {
     // Changed since the prepare step kept it: `record` keeps the body replaced as before_write.
     const previousVersionId =
       current.markdown === prepared.checkpointed ? prepared.previousVersionId : null;
-    const version = await writeBody(ctx, doc, found.markdown, stored?.markdown ?? null, {
-      restoredFrom: input.versionId,
-    });
+    const { version, unlinked } = await writeBody(
+      ctx,
+      doc,
+      found.markdown,
+      stored?.markdown ?? null,
+      {
+        restoredFrom: input.versionId,
+      },
+    );
     await ctx.tx.docs.update(doc.id, { updatedAt: ctx.now, updatedBy: ctx.actorRef });
-    ctx.inverse("doc.updateBody", bodyInverse(doc.id, current.markdown, found.markdown, version));
+    ctx.inverse("doc.updateBody", {
+      ...bodyInverse(doc.id, current.markdown, found.markdown, version),
+      ...withTargets(unlinked),
+    });
     return { versionId: null, previousVersionId, version };
   },
 
@@ -717,7 +837,17 @@ export const docHandlers: Handlers<Operations> = {
 
   async "doc.backlinks"(ctx, input) {
     await requireDoc(ctx.tx, input.id);
-    return { backlinks: await ctx.tx.links.backlinks(input.id) };
+    const { limit, offset } = input;
+    const { links } = ctx.tx;
+    if (limit === undefined && offset === undefined)
+      return { backlinks: await links.backlinks(input.id) };
+    if (links.backlinksPage)
+      return { backlinks: await links.backlinksPage(input.id, { limit, offset }) };
+    const all = await links.backlinks(input.id);
+    const from = offset ?? 0;
+    const sources = [...new Set(all.map((link) => link.source.id))];
+    const wanted = new Set(sources.slice(from, limit === undefined ? undefined : from + limit));
+    return { backlinks: all.filter((link) => wanted.has(link.source.id)) };
   },
 
   async "doc.outgoingLinks"(ctx, input) {

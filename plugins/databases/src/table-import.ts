@@ -2,6 +2,7 @@
 // the first line names the properties, the first column gives the pages' titles, each other
 // column becomes a property whose type is read from its values. Pure. The cells and the
 // columns' types are read by `@lydie/plugin-api/grid` (`delimited.ts`).
+import { cutText } from "@lydie/plugin-api";
 import type { PropertyConfigInput, PropertyType, PropertyValue } from "@lydie/plugin-api/databases";
 import {
   dayFirstIn,
@@ -51,7 +52,7 @@ export function cellValue(
 
 // ---- Tables
 
-const clean = (text: string, max: number) => text.replace(/\s+/g, " ").trim().slice(0, max).trim();
+const clean = (text: string, max: number) => cutText(text.replace(/\s+/g, " ").trim(), max).trim();
 
 // Header names: "Column N" for an empty one, a number after one already used (any case).
 export function columnNames(header: readonly string[], width: number): string[] {

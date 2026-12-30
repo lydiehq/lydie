@@ -26,12 +26,17 @@ built by the app and injected (`createRuntime` option).
   `test/collab-server.ts`). Live: `bun run test:live` against a running hosted core (self-contained,
   skips with a message when the stack is down). Do not use `expect(promise).rejects` on store
   promises (see store/AGENTS.md).
+- `simulation/` plays whole workspaces under one simulated clock, with disks that fill up, apps that are killed
+  and messages out of order, and checks named facts (`simulation/README.md`). `bun run test` plays every plan
+  that ever went wrong; `bun run simulate` looks for new ones. A sync bug starts as a plan there.
 
 ## Public API
 
 ```ts
 // Session and scope
-createSession({ baseUrl, secrets, fetch?, version?, client?, checkTimeoutMs? }): Session
+createSession({ baseUrl, secrets, fetch?, version?, client?, checkTimeoutMs?, revokeLater? }): Session
+  // revokeLater: a sign-out that did not reach the server is made up for at the next load or sign-in;
+  // the token stays in `secrets` until then, so only where that is a real secret store (the phone)
   // client: "desktop/<version>" or "web/<version>", sent as `Lydie-Client` on every request. The
   // core answers a build below its floor with 426 `client_outdated` (CLIENT_OUTDATED in
   // @lydie/contract); session.outdated (Observable<boolean>) is true from that answer until any
@@ -49,14 +54,20 @@ createSession({ baseUrl, secrets, fetch?, version?, client?, checkTimeoutMs? }):
   // server makes. Fakes: test/fake-core.ts (`passwords`, `resetMails`); src/password.test.ts.
   // Every stored session change is ordered with the state; one that finishes after a sign-out or
   // another sign-in (setImage, two-step changes) changes nothing and rejects.
+  // createPkce() → { verifier, challenge }: with a challenge in socialUrl the core exchanges the
+  // one-time token only with its verifier (the phone; the web and desktop apps send neither).
+  // sameUserAs: signing in again to confirm; another account's session is ended (DIFFERENT_ACCOUNT).
+  // createNonce() → { raw, hashed }: for signInWithApple, Apple gets `hashed`, the core `raw`.
   // load(): the stored token and user, no network (windows open from it; a token this session saw
   // refused stays "expired"); check(): the server's
   // answer (fresh details, or expired) within checkTimeoutMs (CHECK_TIMEOUT_MS, 10 s; offline or
   // slow keeps the session); restore() = load, then check.
   // { state: Observable<SessionState>, api: ApiClient, token(), user(), load(), check(), restore(), signIn({email,password}),
-  //   signUp({email,password,name?}), socialUrl(provider, returnTo), signInWithToken(oneTimeToken),
-  //   signOut(), deleteAccount({password?,code?}) /* rejects coded with the reason */, markExpired(), workspaces(), createWorkspace({name,id?,gettingStarted?}),
+  //   signUp({email,password,name?}), socialUrl(provider, returnTo, challenge?),
+  //   signInWithToken(oneTimeToken, { verifier?, sameUserAs? }), signInWithApple(identity, { sameUserAs? }), signInMethods(),
+  //   signOut(), deleteAccount({password?,code?,appleAuthorizationCode?}) /* rejects coded with the reason */, markExpired(), workspaces(), createWorkspace({name,id?,gettingStarted?}),
   //   teamspaces(workspaceId) }
+  // workspaces(): callers at the same time share one request (per token; nothing is kept after it).
 readProviderReturn(url) → { token } | { error } | null; withoutProviderReturn(url)   // ?login= / ?login_error=
 SessionState = signed-out | signed-in { user, token } | expired { user }
 WindowScope = { kind: "local", workspaceId | null } | { kind: "hosted", workspaceId }
@@ -66,7 +77,8 @@ createSignedOutUsers(kv).{ list, deleted, add(userId, { deleted? }), remove }   
 forgetSignedOutUsers({ kv, currentUserId, unsynced(userId), remove(userId) }) → { removed, kept }
   // run at start (web, desktop renderer for its IndexedDB bodies, desktop main for the database)
   // and whenever no window has a copy open; a copy with unsynced changes is kept, not discarded
-hasUnsyncedChanges(store, bodies?)   // operation log, attachment uploads, dirty Yjs bodies
+hasUnsyncedChanges(store, bodies?)   // operation log, changes the server refused and nobody
+  // dismissed, attachment uploads, dirty Yjs bodies
 
 // Composition
 createHostedBackendParts({ scope, baseUrl, version, secrets, openStore, createRuntime, blob?,
@@ -100,6 +112,11 @@ createHostedSync({ store, api, session, outdated?, blob?, put?, backoff?, powers
   // wait for the network): the status is "error" with STALLED_MESSAGE and `stalled: true`
   // unless PowerSync syncs anyway, so the window shows what it has instead of "offline" and
   // skeletons for good, and the web app can offer to reload its tabs.
+  // download.ts: PowerSync keeps a token past its end. One that is refused, or that ended with the
+  // stream, is renewed at once by connecting anew. The status says "connecting" until a second try
+  // in a row fails; also a fresh token refused is "auth-expired".
+  // An upload error PowerSync keeps after a later sync completed (a write checkpoint it asked for
+  // again) is not one: storeStatus() in sync.ts.
   // PowerSync reports a connection it could not make as an error, offline or not. While it
   // does, the engine asks the core's `/health` (10 s at most, again with backoff and on
   // flush()): no answer is "offline", any answer is "error" with PowerSync's message, and
@@ -111,7 +128,8 @@ createHostedSync({ store, api, session, outdated?, blob?, put?, backoff?, powers
   // account's by then) and when not signed in.
   // rejected changes are saved in store.meta ("sync_rejected") and come back after a restart
   // until dismissed (LYD-188)
-SyncStatus { state: signed-out|auth-expired|offline|connecting|syncing|synced|error, pendingOperations,
+SyncStatus { state: signed-out|auth-expired|offline|connecting|syncing|synced|error,
+  reason: SyncReason | null /* why "error"; "token-refused" goes with "auth-expired" */, pendingOperations,
   pendingUploads, uploading, conflicts, rejected, lastSyncedAt, error, retryAt, stalled,
   outdated /* the core refuses this build: "error" with OUTDATED_MESSAGE, nothing is dropped */,
   awaitingFirstSync /* signed in, not "error", and no full sync since the engine was created
@@ -134,34 +152,59 @@ createCollab({ api | token, persistence, url?, user?, reconnect?, compactEvery?,
   // token is retried with backoff and the next one that comes ends "auth-expired". The pool's
   // connection is "idle" with nothing open (after the idle disconnect); close() is idempotent
   // updates are stored merged (Y.mergeUpdates), one append per document at most every flushMs,
-  // and at once when the document is released, before whenSynced resolves, on close, and on
-  // pagehide or when the page is hidden; compactEvery counts those appends
+  // and at once when the document is released, before whenSynced resolves, on close, and when
+  // `lifecycle` says the page is hidden or goes; compactEvery counts those appends
+  // after a write that failed the next one stores the whole state, since later updates cannot be read
+  // without it; a document opened again as it closes is read once its last write is done
   // gate: a document is edited and persisted locally at once and connects only after its gate
   // (the server has it); so pages created offline or a moment ago are never refused or lost
   // providers use Hocuspocus' sessionAwareness (each one its own session on the server), so a
   // document closed and opened again at once never reaches the closing connection
   // { open(docId): CollabDocument, warm(docId, holdMs?), status, setUser(user), pushPending(timeoutMs?),
-  //   forgetUnreadable(readable), close() }
+  //   forgetUnreadable(readable), discard(docId), flush(), wake(), close() }
+  // flush: stores what waits in memory now, for an app without a `lifecycle` (the phone, going
+  // to the background). wake: reconnects at once after the app was suspended, also over a socket
+  // that still looks connected.
 forgetUnreadableWhenSynced(collab, synced, readable)   // each time sync catches up, drops the stored
   // bodies of documents the user can no longer read (not open, no unsent edits); hosted parts do it
+  // A document whose last write fails as it closes stays until the write succeeds or it is opened
+  // again (the new one takes the text over); close() waits up to 5 s for that. onLeftUnsent(listener)
+  // tells of a document closed with changes the server has not taken.
+pushPendingWhenSynced(collab, synced)   // sends those as they close and each time sync catches up
   // warm: opens a document ahead of its being asked for and holds it `holdMs` (10 s), so an
   // `open` then finds it loaded. Returns nothing when its body is here (a copy stored on this
   // device, or the server's has arrived), else a promise for when it is; a document the server
   // lacks (gated) does not resolve it, so callers bound the wait. Hover prefetch and the apps'
   // background fetch of likely pages (`apps/web/src/warm-bodies.ts`) use it.
-CollabDocument { id, ydoc, awareness, state: Observable<CollabDocState>, loaded, whenSynced(ms?), release() }
+CollabDocument { id, ydoc, awareness, state: Observable<CollabDocState>, loaded, hasBody(), body,
+  whenSynced(ms?), release() }   // hasBody false: `ydoc` is empty because nothing has arrived
 CollabDocState { status: loading|offline|connecting|syncing|synced|unavailable|auth-expired, readOnly,
-  level, unsyncedChanges, reason, lastSyncedAt }
+  level, unsyncedChanges, reason, lastSyncedAt, keptUnsent, unsent }
+  // unsent: changes here that the server has not taken, also from before a restart
+  // keptUnsent: access ended (or the page was deleted) with changes here that the server never
+  // took. The stored copy then stays, dirty, instead of being cleared; `Collab.discard(docId)`
+  // forgets it. Until then it is tried again at each start and counts as unsynced
   // a local copy that cannot be read is "offline", readOnly, with the error as reason, and never
   // connects (`loaded` rejects); opening it again after the last release tries again
 YjsPersistence { load, append, replace, clear, setDirty, dirty }
-createMemoryYjsPersistence(), createIndexedDbYjsPersistence(name), indexedDbYjsDirty(name),
-deleteIndexedDbYjsPersistence(name)
+createMemoryYjsPersistence()
+// `@lydie/sync/browser`, for a page: createIndexedDbYjsPersistence(name), indexedDbYjsDirty(name),
+//   deleteIndexedDbYjsPersistence(name), xhrPut (`put`, with progress), pageLifecycle (`lifecycle`).
+//   A page that gives no `lifecycle` loses the last half second of typing with its tab.
+
+// Page text on a device whose editor is a native view (`@lydie/sync/pages`, src/pages/)
+openHostedBody({ documentId, collab, store, user }): HostedBody   // status, attach(replica), flush, close.
+  // No view is attached before the text has arrived: an empty one would write over it (body.test.ts)
+createRelay(options): Relay   // the document here ⇄ the replica in the view (`Replica`), as base64 updates
+createPrefetch, createTextIndex, plainText, markOpen, listenToMarks
 
 // Attachments
 createAttachmentSync({ api, store, blob, put?, fetch? }).{ progress, run(), downloadUrl(id), download(id) }
-  // run() → { uploaded, waiting, failed, rejected }: bytes the server refuses, or of a page it never
-  // got once nothing is left to send, are "rejected" (not pending, not retried)
+  // run() → { uploaded, waiting, failed, rejected }: bytes the server refuses, or storage does three
+  // times, or of a page it never got once nothing is left to send, are "rejected" (not pending, not
+  // retried). A file that fails does not keep the others: they are sent, then the failure is thrown.
+  // onRefused, onUploaded: the engine puts a refused file among `rejected` (operation
+  // "attachment.upload", its id as operationId, the file's name in the reason) until it is sent
 
 // Hand-off
 planHandoff(source { store, workspaceId, blob? }, target { api, userId, workspaceId, teamspaceId, version },

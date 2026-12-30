@@ -22,13 +22,11 @@ function harness(options: {
   scope: WorkspaceScope;
   local?: LocalWorkspaceSummary[];
   hosted?: HostedWorkspaceSummary[];
-  signedIn?: boolean;
 }) {
   const commands: CommandDef[] = [];
   const toasts: ToastOptions[] = [];
   const opened: string[] = [];
   const account = {
-    signedIn: options.signedIn ?? true,
     hosted: options.hosted ?? [],
     fail: null as Error | null,
   };
@@ -44,9 +42,7 @@ function harness(options: {
   } as unknown as Pick<PluginContext, "app" | "commands">;
   const api = {
     scope: options.scope,
-    state: { get: () => ({ status: account.signedIn ? "signed-in" : "signed-out" }) },
     localWorkspaces: () => options.local ?? [],
-    workspaces: async () => account.hosted,
     openLocalWorkspace: async (id: string) => {
       if (account.fail) throw account.fail;
       opened.push(`local:${id}`);
@@ -57,7 +53,8 @@ function harness(options: {
   } as unknown as AccountApi;
   const run = (title: string) =>
     commands.find((c) => c.title === title)!.run({ app: app as never, source: "palette" });
-  return { commands, toasts, opened, account, run, ...switchWorkspaceCommands(ctx, api) };
+  const { show } = switchWorkspaceCommands(ctx, api);
+  return { commands, toasts, opened, account, run, show: () => show(account.hosted) };
 }
 
 const titles = (commands: CommandDef[]) => commands.map((c) => `${c.group} › ${c.title}`);
@@ -69,7 +66,7 @@ describe("switching workspace from the palette", () => {
       local: [{ id: "browser", name: "My notes", kind: "browser", current: false }],
       hosted: [cloud("ws-1", "Lydie"), cloud("ws-2", "lydie-v2")],
     });
-    await h.refresh();
+    h.show();
     expect(titles(h.commands)).toEqual([
       "Switch workspace › My notes",
       "Switch workspace › lydie-v2",
@@ -89,10 +86,10 @@ describe("switching workspace from the palette", () => {
       ],
       hosted: [cloud("ws-1", "Lydie")],
     });
-    await h.refresh();
+    h.show();
     expect(titles(h.commands)).toEqual(["Switch workspace › Journal", "Switch workspace › Lydie"]);
-    h.account.signedIn = false;
-    await h.refresh();
+    h.account.hosted = [];
+    h.show();
     expect(titles(h.commands)).toEqual(["Switch workspace › Journal"]);
   });
 
@@ -101,12 +98,12 @@ describe("switching workspace from the palette", () => {
       scope: { kind: "hosted", workspaceId: "ws-1" },
       hosted: [cloud("ws-1", "Lydie"), cloud("ws-2", "lydie-v2")],
     });
-    await h.refresh();
+    h.show();
     const before = h.commands[0];
-    await h.refresh();
+    h.show();
     expect(h.commands[0]).toBe(before);
     h.account.hosted = [...h.account.hosted, cloud("ws-3", "Studio")];
-    await h.refresh();
+    h.show();
     expect(titles(h.commands)).toEqual([
       "Switch workspace › lydie-v2",
       "Switch workspace › Studio",
@@ -129,7 +126,7 @@ describe("switching workspace from the palette", () => {
       ],
       hosted: [cloud("ws-1", "Lydie"), cloud("ws-2", "My notes")],
     });
-    await h.refresh();
+    h.show();
     expect(h.commands.map((c) => c.title)).toEqual([
       "My notes (this browser)",
       "Journal (~/Documents)",
@@ -143,7 +140,7 @@ describe("switching workspace from the palette", () => {
       scope: { kind: "hosted", workspaceId: "ws-1" },
       local: [{ id: "gone", name: "Old notes", kind: "folder", current: false }],
     });
-    await h.refresh();
+    h.show();
     h.account.fail = new Error("The folder was moved or deleted.");
     await h.run("Old notes");
     expect(h.toasts).toEqual([

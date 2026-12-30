@@ -1,0 +1,146 @@
+{
+  "name": "a table as one object: a cell of two paragraphs edited, one with an image refused",
+  "schema": "hosted",
+  "preset": { "fold": "editor" },
+  "doc": {
+    "type": "doc",
+    "content": [
+      {
+        "type": "table",
+        "content": [
+          {
+            "type": "tableRow",
+            "content": [
+              {
+                "type": "tableCell",
+                "attrs": { "colspan": 1, "rowspan": 1, "colwidth": null, "align": null },
+                "content": [
+                  { "type": "paragraph", "content": [{ "type": "text", "text": "one" }] },
+                  { "type": "paragraph", "content": [{ "type": "text", "text": "two" }] }
+                ]
+              },
+              {
+                "type": "tableCell",
+                "attrs": { "colspan": 1, "rowspan": 1, "colwidth": null, "align": null },
+                "content": [
+                  { "type": "paragraph", "content": [{ "type": "text", "text": "x" }] },
+                  {
+                    "type": "image",
+                    "attrs": { "src": "https://a.co/i.png", "alt": "Pic|300", "title": null }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      { "type": "paragraph", "content": [{ "type": "text", "text": "after" }] }
+    ]
+  },
+  "start": {
+    "blocks": [
+      {
+        "key": "k1",
+        "type": "table",
+        "attrs": {},
+        "containers": [],
+        "lead": 0,
+        "kind": "atom",
+        "text": "￼",
+        "runs": [],
+        "atoms": [],
+        "code": false,
+        "view": {
+          "kind": "component",
+          "name": "table",
+          "props": { "rows": [["one\ntwo", "x"]] },
+          "fallback": { "kind": "text", "text": "one two | x", "style": "mono" }
+        },
+        "label": "Table"
+      },
+      {
+        "key": "k2",
+        "type": "paragraph",
+        "attrs": {},
+        "containers": [],
+        "lead": 0,
+        "kind": "text",
+        "text": "after",
+        "runs": [],
+        "atoms": [],
+        "code": false
+      }
+    ],
+    "selection": {
+      "anchor": { "block": "k1", "offset": 0 },
+      "head": { "block": "k1", "offset": 0 }
+    },
+    "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+    "composing": null
+  },
+  "steps": [
+    {
+      "do": "intent",
+      "intent": {
+        "type": "event",
+        "key": "k1",
+        "name": "editCell",
+        "payload": { "row": 0, "column": 0, "text": "one\nthree" }
+      },
+      "expect": {
+        "blocks": [
+          {
+            "key": "k1",
+            "type": "table",
+            "attrs": {},
+            "containers": [],
+            "lead": 0,
+            "kind": "atom",
+            "text": "￼",
+            "runs": [],
+            "atoms": [],
+            "code": false,
+            "view": {
+              "kind": "component",
+              "name": "table",
+              "props": { "rows": [["one\nthree", "x"]] },
+              "fallback": { "kind": "text", "text": "one three | x", "style": "mono" }
+            },
+            "label": "Table"
+          },
+          "k2"
+        ],
+        "selection": {
+          "anchor": { "block": "k1", "offset": 0 },
+          "head": { "block": "k1", "offset": 0 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    },
+    {
+      "do": "intent",
+      "intent": {
+        "type": "event",
+        "key": "k1",
+        "name": "editCell",
+        "payload": { "row": 0, "column": 1, "text": "gone" }
+      },
+      "expect": {
+        "blocks": ["k1", "k2"],
+        "selection": {
+          "anchor": { "block": "k1", "offset": 0 },
+          "head": { "block": "k1", "offset": 0 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": false,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    }
+  ]
+}

@@ -33,6 +33,12 @@ export type BlobPort = {
   list?(): Promise<{ key: string; modifiedAt: number }[]>;
 };
 
+// When what is only in memory has to be written, for a host that says so by an event. One that says it to the
+// app calls `Collab.flush` and `Collab.wake` itself and gives none.
+export type AppLifecycle = {
+  onHidden(listener: () => void): () => void;
+};
+
 export type Listener<T> = (value: T) => void;
 
 // A tiny observable value: `get` is synchronous and returns the same object until it changes, so

@@ -106,7 +106,7 @@ export function AccountPage() {
           </SettingsCard>
         </SettingsSection>
       )}
-      <DeleteAccountSection hasPassword={hasPassword} />
+      <DeleteAccountSection />
     </SettingsSections>
   );
 }

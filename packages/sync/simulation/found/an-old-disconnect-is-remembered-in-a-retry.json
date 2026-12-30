@@ -1,0 +1,122 @@
+{
+  "expect": "a passing fault is told",
+  "seed": 60002213,
+  "devices": [
+    {
+      "user": "ada",
+      "skew": -154575
+    },
+    {
+      "user": "ben",
+      "skew": 0
+    }
+  ],
+  "steps": [
+    {
+      "after": 52598,
+      "device": 0,
+      "act": {
+        "do": "offline"
+      }
+    },
+    {
+      "after": 1000,
+      "device": 1,
+      "act": {
+        "do": "offline"
+      }
+    },
+    {
+      "after": 574,
+      "device": 0,
+      "act": {
+        "do": "online"
+      }
+    },
+    {
+      "after": 7679,
+      "device": 0,
+      "act": {
+        "do": "create",
+        "under": null,
+        "isPrivate": false
+      }
+    },
+    {
+      "after": 5077,
+      "device": 0,
+      "act": {
+        "do": "type",
+        "page": 0,
+        "at": 0.204,
+        "onNewLine": false
+      }
+    },
+    {
+      "after": 56303,
+      "device": 0,
+      "act": {
+        "do": "disk full",
+        "times": 3
+      }
+    },
+    {
+      "after": 0,
+      "device": 0,
+      "act": {
+        "do": "http fault",
+        "fault": {
+          "kind": "answer lost"
+        },
+        "on": "upload",
+        "times": 2
+      }
+    },
+    {
+      "after": 630,
+      "device": 0,
+      "act": {
+        "do": "move",
+        "page": 0.173,
+        "under": null
+      }
+    },
+    {
+      "after": 604209,
+      "device": 0,
+      "act": {
+        "do": "slow network",
+        "ms": 3000
+      }
+    },
+    {
+      "after": 0,
+      "device": 0,
+      "act": {
+        "do": "http fault",
+        "fault": {
+          "kind": "status",
+          "status": 429
+        },
+        "on": "stream",
+        "times": 1
+      }
+    },
+    {
+      "after": 7492,
+      "device": 0,
+      "act": {
+        "do": "undo"
+      }
+    },
+    {
+      "after": 30573,
+      "device": 0,
+      "act": {
+        "do": "hold",
+        "on": "answer",
+        "ms": 30
+      }
+    }
+  ]
+}

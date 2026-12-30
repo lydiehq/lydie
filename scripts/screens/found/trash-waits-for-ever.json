@@ -1,0 +1,63 @@
+{
+  "name": "waits-for-ever",
+  "about": "a trash that cannot be read goes on loading",
+  "screen": "trash",
+  "open": "",
+  "context": {
+    "me": null,
+    "hosted": false,
+    "webUrl": null
+  },
+  "seed": [
+    {
+      "operation": "doc.create",
+      "input": {
+        "workspaceId": "00000000-0000-7000-8000-000000000001",
+        "id": "00000000-0000-7000-8000-000000000100",
+        "title": "Trip",
+        "parentId": null
+      }
+    },
+    {
+      "operation": "doc.create",
+      "input": {
+        "workspaceId": "00000000-0000-7000-8000-000000000001",
+        "id": "00000000-0000-7000-8000-000000000101",
+        "title": "Packing",
+        "parentId": "00000000-0000-7000-8000-000000000100"
+      }
+    },
+    {
+      "operation": "doc.create",
+      "input": {
+        "workspaceId": "00000000-0000-7000-8000-000000000001",
+        "id": "00000000-0000-7000-8000-000000000103",
+        "title": "Ideas",
+        "parentId": null
+      }
+    },
+    {
+      "operation": "doc.delete",
+      "input": {
+        "id": "00000000-0000-7000-8000-000000000100"
+      }
+    }
+  ],
+  "before": [
+    {
+      "do": "fail",
+      "what": "pages",
+      "message": "Broken"
+    }
+  ],
+  "steps": [
+    {
+      "do": "release"
+    }
+  ],
+  "ending": "rest",
+  "broke": {
+    "rule": "comes to rest",
+    "detail": "a trash that cannot be read goes on loading"
+  }
+}

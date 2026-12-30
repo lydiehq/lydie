@@ -3,7 +3,7 @@ import { createHmac } from "node:crypto";
 
 // Hosted mode against the live core: sign-up, the hand-off of local notes,
 // two browsers syncing and editing together, offline edits, and team management and sharing.
-// Self-contained: every test signs up its own users. Skipped with a message when the stack is down.
+// Self-contained: every test signs up its own users. Fails when the stack is down.
 // Run: `bun run test:e2e:settings` (builds .e2e/settings first). BROWSER=firefox|webkit works.
 import type { Browser, BrowserContext, Page } from "playwright";
 
@@ -12,15 +12,13 @@ import { startWebhookReceiver, startWordPress } from "./publishing-fakes.ts";
 import { CORE_URL, coreIsUp, startSettingsServer } from "./settings-server.ts";
 import type { SettingsServer } from "./settings-server.ts";
 
-const up = await coreIsUp();
-if (!up) console.warn(`[hosted.e2e] skipped: the hosted API at ${CORE_URL} is not running`);
+if (!(await coreIsUp())) throw new Error(`The hosted API at ${CORE_URL} is not running: start it`);
 
 let server: SettingsServer;
 let browser: Browser;
 const contexts: BrowserContext[] = [];
 
 beforeAll(async () => {
-  if (!up) return;
   server = await startSettingsServer();
   browser = await launch();
 });
@@ -130,14 +128,17 @@ async function waitSynced(page: Page, timeout = 30_000) {
   );
 }
 
-// A second person (or device) signs in from a fresh browser and opens the workspace by name.
+// A second person (or device) signs in from a fresh browser, which opens one of the account's
+// workspaces by itself, and switches to the named one if that is another.
 async function signInAndOpen(page: Page, email: string, workspaceName: string) {
   await resetLimits();
   await page.getByRole("button", { name: /^Workspace:/ }).click();
   await page.getByRole("button", { name: "Sign in…" }).click();
   await signInDialog(page, email, "sign-in");
-  await page.getByRole("dialog", { name: /Sign in/ }).waitFor({ state: "detached" });
-  await page.getByRole("button", { name: /^Workspace:/ }).click();
+  await waitForHosted(page);
+  const menu = page.getByRole("button", { name: /^Workspace:/ });
+  if ((await menu.getAttribute("aria-label"))?.startsWith(`Workspace: ${workspaceName}`)) return;
+  await menu.click();
   await page
     .getByTestId("workspace-list")
     .getByRole("button")
@@ -163,7 +164,7 @@ async function typeInEditor(page: Page, text: string) {
   await page.keyboard.type(text, { delay: 5 });
 }
 
-describe.skipIf(!up)("hosted mode", () => {
+describe("hosted mode", () => {
   test("local notes are handed off, then sync to a second browser and converge both ways", async () => {
     const email = uniqueEmail("ada");
     const a = await newPage();
@@ -299,7 +300,7 @@ describe.skipIf(!up)("hosted mode", () => {
   });
 });
 
-describe.skipIf(!up)("switching workspace", () => {
+describe("switching workspace", () => {
   test("the command palette lists the other workspaces by name and opens the chosen one", async () => {
     const page = await newPage();
     await signUpAndHandOff(page, uniqueEmail("switch"));
@@ -346,7 +347,7 @@ describe.skipIf(!up)("switching workspace", () => {
   });
 });
 
-describe.skipIf(!up)("new hosted pages", () => {
+describe("new hosted pages", () => {
   test("are typeable at once and offline, and reach the server after reconnecting", async () => {
     const email = uniqueEmail("cy");
     const a = await newPage();
@@ -477,7 +478,7 @@ async function openShare(page: Page, title: string) {
   return dialog;
 }
 
-describe.skipIf(!up)("team and sharing", () => {
+describe("team and sharing", () => {
   test("invite and accept, roles, one tree, a restricted page shared with a guest, a public link and revoked access", async () => {
     const ada = uniqueEmail("ada");
     const bob = uniqueEmail("bob");
@@ -616,7 +617,7 @@ describe.skipIf(!up)("team and sharing", () => {
   });
 });
 
-describe.skipIf(!up)("teamspaces", () => {
+describe("teamspaces", () => {
   test("a workspace with another teamspace shows them all, until it is gone", async () => {
     const email = uniqueEmail("spaces");
     const ada = await apiUser(email);
@@ -685,7 +686,7 @@ describe.skipIf(!up)("teamspaces", () => {
   });
 });
 
-describe.skipIf(!up)("hosted states", () => {
+describe("hosted states", () => {
   test("an ended session keeps changes and resumes after signing in again", async () => {
     const email = uniqueEmail("exp");
     const ada = await apiUser(email);
@@ -791,7 +792,7 @@ describe.skipIf(!up)("hosted states", () => {
   });
 });
 
-describe.skipIf(!up)("publishing", () => {
+describe("publishing", () => {
   const destinations: { stop(): void }[] = [];
   afterAll(() => {
     for (const d of destinations) d.stop();
@@ -1113,7 +1114,7 @@ function totpCode(key: string, at = Date.now()): string {
   return String((digest.readUInt32BE(offset) & 0x7fffffff) % 1_000_000).padStart(6, "0");
 }
 
-describe.skipIf(!up)("account security", () => {
+describe("account security", () => {
   test("two-step verification: turned on, asked for at sign-in, and a device signed out", async () => {
     const email = uniqueEmail("twofa");
     const a = await newPage();
@@ -1220,7 +1221,7 @@ const passwordWorks = async (email: string, password: string) =>
     })
   ).ok;
 
-describe.skipIf(!up)("passwords", () => {
+describe("passwords", () => {
   test("forgotten: a link from the email sets a new one; then changed in Settings", async () => {
     await resetLimits();
     const email = uniqueEmail("reset");
@@ -1290,7 +1291,7 @@ describe.skipIf(!up)("passwords", () => {
   });
 });
 
-describe.skipIf(!up)("API tokens", () => {
+describe("API tokens", () => {
   test("an API token works until it is revoked", async () => {
     const a = await newPage();
     await signUpAndHandOff(a, uniqueEmail("tok"));
@@ -1316,7 +1317,7 @@ describe.skipIf(!up)("API tokens", () => {
 
 // An MCP client as an agent would be: registers, sends the person through authorize and the
 // consent page (PKCE), trades the code for a token, and calls the hosted MCP server.
-describe.skipIf(!up)("hosted MCP over OAuth", () => {
+describe("hosted MCP over OAuth", () => {
   const base64url = (bytes: ArrayBuffer | Uint8Array) =>
     Buffer.from(bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes)).toString("base64url");
 

@@ -1161,6 +1161,47 @@ describe("shell", () => {
     expect(start).not.toBe("/slow/here");
   });
 
+  test("the first screen waits for the focused page's data, and no longer than its limit", async () => {
+    let ready = () => {};
+    const slow = definePlugin({
+      id: "test-slow",
+      name: "Slow pages",
+      activate(ctx) {
+        ctx.views.register({
+          path: "/slow/:id",
+          component: () => null,
+          // "/slow/here" has its data already.
+          preload: (path) =>
+            path === "/slow/here" ? undefined : new Promise<void>((resolve) => (ready = resolve)),
+        });
+      },
+    });
+    const { host } = await setup({ plugins: [slow], holdMs: 0 });
+    host.app.open("/slow/a");
+
+    let shown = false;
+    void host.firstScreen(5000).then(() => (shown = true));
+    // Proves it is not shown while the page's data is still coming.
+    await settle(120);
+    expect(shown).toBe(false);
+    ready();
+    await waitFor(() => shown);
+
+    // A chunk a mounted component still loads holds it too.
+    host.app.open("/slow/here");
+    let loaded = () => {};
+    host.app.loading(new Promise<void>((resolve) => (loaded = resolve)));
+    shown = false;
+    void host.firstScreen(5000).then(() => (shown = true));
+    await settle(120);
+    expect(shown).toBe(false);
+    loaded();
+    await waitFor(() => shown);
+
+    host.app.open("/slow/b");
+    await host.firstScreen(50);
+  });
+
   test("while a page is held, the focused tab says where it is going", async () => {
     let ready = () => {};
     const slow = definePlugin({
@@ -1242,9 +1283,9 @@ describe("shell", () => {
     const body = backend.live("doc.get", { id: child.id, includeBody: true }).getSnapshot();
     expect(body.isLoading).toBe(false);
     expect(body.data[0]?.body?.markdown).toBe("Hello");
-    expect(backend.live("doc.get", { id: parent.id }).getSnapshot().data[0]?.document.title).toBe(
-      "Parent",
-    );
+    expect(backend.live("doc.ancestors", { id: child.id }).getSnapshot().data).toEqual([
+      { id: parent.id, title: "Parent" },
+    ]);
     // All of it is here: nothing to wait for.
     expect(prefetchDoc(backend, child.id)).toBeUndefined();
   });
@@ -1293,7 +1334,7 @@ describe("shell", () => {
 
     await prefetchDoc(backend, task.id);
     const definition = backend.live("database.get", { id: tasks.database.id }).getSnapshot();
-    const params = pageRowViewParams(definition.data[0]!, { title: "Write copy" })!;
+    const params = pageRowViewParams(definition.data[0]!, task);
     const view = backend.live("database.view", params).getSnapshot();
     expect(view.isLoading).toBe(false);
     const item = view.data.find((i) => i.kind === "row" && i.row.id === task.id);

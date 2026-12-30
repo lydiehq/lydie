@@ -12,7 +12,7 @@
   },
   "scripts": {
     "test": "bun test --timeout 30000",
-    "typecheck": "bun check"
+    "typecheck": "bun check --no-script && bun check --no-script -p tsconfig.portable.json"
   },
   "dependencies": {
     "@lydie/contract": "workspace:*",

@@ -1,0 +1,164 @@
+{
+ "name": "trash-late",
+ "about": "a page brought back after its toast has gone",
+ "screen": "pageMenu",
+ "open": "00000000-0000-7000-8000-000000000100",
+ "context": {
+  "me": null,
+  "hosted": false,
+  "webUrl": null
+ },
+ "seed": [
+  {
+   "operation": "doc.create",
+   "input": {
+    "workspaceId": "00000000-0000-7000-8000-000000000001",
+    "id": "00000000-0000-7000-8000-000000000100",
+    "title": "Trip",
+    "parentId": null
+   }
+  }
+ ],
+ "version": 1,
+ "start": {
+  "state": {
+   "phase": "ready",
+   "message": null,
+   "title": "Trip",
+   "section": null,
+   "above": [],
+   "favorite": false,
+   "actions": [
+    {
+     "id": "open",
+     "title": "Open"
+    },
+    {
+     "id": "new-inside",
+     "title": "New page inside"
+    },
+    {
+     "id": "rename",
+     "title": "Rename"
+    },
+    {
+     "id": "favorite",
+     "title": "Add to favorites"
+    },
+    {
+     "id": "move",
+     "title": "Move to…"
+    },
+    {
+     "id": "trash",
+     "title": "Move to trash"
+    }
+   ]
+  },
+  "effects": []
+ },
+ "steps": [
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "choose",
+    "action": "trash"
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "phase"
+      ],
+      "value": "gone"
+     },
+     {
+      "op": "set",
+      "path": [
+       "actions"
+      ],
+      "value": []
+     }
+    ],
+    "effects": [
+     {
+      "type": "trashed",
+      "message": "Moved to trash",
+      "undo": "Undo",
+      "durationMs": 6000,
+      "key": "trashed 00000000-0000-7000-8000-000000000100"
+     }
+    ]
+   }
+  },
+  {
+   "do": "wait",
+   "ms": 6000,
+   "expect": {
+    "patches": [],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "undo"
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "phase"
+      ],
+      "value": "ready"
+     },
+     {
+      "op": "set",
+      "path": [
+       "actions"
+      ],
+      "value": [
+       {
+        "id": "open",
+        "title": "Open"
+       },
+       {
+        "id": "new-inside",
+        "title": "New page inside"
+       },
+       {
+        "id": "rename",
+        "title": "Rename"
+       },
+       {
+        "id": "favorite",
+        "title": "Add to favorites"
+       },
+       {
+        "id": "move",
+        "title": "Move to…"
+       },
+       {
+        "id": "trash",
+        "title": "Move to trash"
+       }
+      ]
+     }
+    ],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "undo"
+   },
+   "expect": {
+    "patches": [],
+    "effects": []
+   }
+  }
+ ]
+}

@@ -7,12 +7,14 @@
   "sideEffects": false,
   "exports": {
     ".": "./src/index.ts",
+    "./collection": "./src/collection/index.ts",
     "./files": "./src/files.ts",
+    "./screens": "./src/screens/index.ts",
     "./templates": "./src/template-bundles.ts"
   },
   "scripts": {
     "test": "bun test ./src",
-    "typecheck": "bun check"
+    "typecheck": "bun check --no-script && bun check --no-script -p tsconfig.portable.json"
   },
   "dependencies": {
     "yaml": "2.9.1",

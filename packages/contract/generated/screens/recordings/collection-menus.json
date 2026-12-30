@@ -1,0 +1,320 @@
+{
+ "name": "menus",
+ "about": "a row of a collection offers what its own access allows",
+ "screen": "collection",
+ "open": "00000000-0000-7000-8000-000000000103",
+ "context": {
+  "me": "u1",
+  "today": "2027-01-05",
+  "names": {},
+  "canEdit": true,
+  "hosted": true,
+  "webUrl": "https://notes.example"
+ },
+ "seed": [
+  {
+   "operation": "sync",
+   "input": {
+    "table": "workspaces",
+    "id": "00000000-0000-7000-8000-000000000001",
+    "set": {
+     "name": "Acme",
+     "slug": "acme"
+    }
+   }
+  },
+  {
+   "operation": "sync",
+   "input": {
+    "table": "teamspaces",
+    "id": "t-general",
+    "set": {
+     "workspace_id": "00000000-0000-7000-8000-000000000001",
+     "name": "General",
+     "visibility": "open",
+     "is_default": 1,
+     "created_at": "2027-01-01",
+     "updated_at": "2027-01-01"
+    }
+   }
+  },
+  {
+   "operation": "sync",
+   "input": {
+    "table": "teamspace_members",
+    "id": "t-general-u1",
+    "set": {
+     "workspace_id": "00000000-0000-7000-8000-000000000001",
+     "teamspace_id": "t-general",
+     "user_id": "u1",
+     "role": "member",
+     "created_at": "2027-01-01"
+    }
+   }
+  },
+  {
+   "operation": "database.create",
+   "input": {
+    "workspaceId": "00000000-0000-7000-8000-000000000001",
+    "id": "00000000-0000-7000-8000-000000000103",
+    "title": "Tasks"
+   }
+  },
+  {
+   "operation": "database.createRow",
+   "input": {
+    "databaseId": "00000000-0000-7000-8000-000000000103",
+    "id": "00000000-0000-7000-8000-000000000104",
+    "title": "Paint"
+   }
+  },
+  {
+   "operation": "database.createRow",
+   "input": {
+    "databaseId": "00000000-0000-7000-8000-000000000103",
+    "id": "00000000-0000-7000-8000-000000000105",
+    "title": "Plan"
+   }
+  },
+  {
+   "operation": "sync",
+   "input": {
+    "table": "documents",
+    "id": "00000000-0000-7000-8000-000000000103",
+    "set": {
+     "teamspace_id": "t-general",
+     "private_owner_id": null,
+     "scope_id": "scope-00000000-0000-7000-8000-000000000103"
+    }
+   }
+  },
+  {
+   "operation": "sync",
+   "input": {
+    "table": "access_scope_members",
+    "id": "scope-00000000-0000-7000-8000-000000000103",
+    "set": {
+     "workspace_id": "00000000-0000-7000-8000-000000000001",
+     "scope_id": "scope-00000000-0000-7000-8000-000000000103",
+     "level": "full"
+    }
+   }
+  },
+  {
+   "operation": "sync",
+   "input": {
+    "table": "documents",
+    "id": "00000000-0000-7000-8000-000000000104",
+    "set": {
+     "teamspace_id": "t-general",
+     "private_owner_id": null,
+     "scope_id": "scope-00000000-0000-7000-8000-000000000104"
+    }
+   }
+  },
+  {
+   "operation": "sync",
+   "input": {
+    "table": "access_scope_members",
+    "id": "scope-00000000-0000-7000-8000-000000000104",
+    "set": {
+     "workspace_id": "00000000-0000-7000-8000-000000000001",
+     "scope_id": "scope-00000000-0000-7000-8000-000000000104",
+     "level": "full"
+    }
+   }
+  },
+  {
+   "operation": "sync",
+   "input": {
+    "table": "documents",
+    "id": "00000000-0000-7000-8000-000000000105",
+    "set": {
+     "teamspace_id": "t-general",
+     "private_owner_id": null,
+     "scope_id": "scope-00000000-0000-7000-8000-000000000105"
+    }
+   }
+  },
+  {
+   "operation": "sync",
+   "input": {
+    "table": "access_scope_members",
+    "id": "scope-00000000-0000-7000-8000-000000000105",
+    "set": {
+     "workspace_id": "00000000-0000-7000-8000-000000000001",
+     "scope_id": "scope-00000000-0000-7000-8000-000000000105",
+     "level": "view"
+    }
+   }
+  }
+ ],
+ "version": 1,
+ "start": {
+  "state": {
+   "message": null,
+   "views": [
+    {
+     "id": "00000000-0000-7000-9000-000000000005",
+     "name": "Table",
+     "type": "table"
+    }
+   ],
+   "view": "00000000-0000-7000-9000-000000000005",
+   "edited": false,
+   "canSave": false,
+   "narrowing": [],
+   "search": "",
+   "canAdd": true,
+   "templates": [],
+   "body": {
+    "kind": "table",
+    "phase": "ready",
+    "message": null,
+    "grouped": false,
+    "total": 2,
+    "sections": [],
+    "canAddToSection": false,
+    "canAdd": true,
+    "titleName": "Name",
+    "titleWidth": 280,
+    "columns": [],
+    "rows": [
+     {
+      "id": "00000000-0000-7000-8000-000000000104",
+      "title": "Paint",
+      "icon": null,
+      "menu": "j",
+      "position": 0,
+      "cells": []
+     },
+     {
+      "id": "00000000-0000-7000-8000-000000000105",
+      "title": "Plan",
+      "icon": null,
+      "menu": "l",
+      "position": 1,
+      "cells": []
+     }
+    ]
+   },
+   "menus": [
+    {
+     "id": "j",
+     "actions": [
+      {
+       "id": "open",
+       "title": "Open"
+      },
+      {
+       "id": "new-inside",
+       "title": "New page inside"
+      },
+      {
+       "id": "rename",
+       "title": "Rename"
+      },
+      {
+       "id": "favorite",
+       "title": "Add to favorites"
+      },
+      {
+       "id": "move",
+       "title": "Move to…"
+      },
+      {
+       "id": "copy-link",
+       "title": "Copy link"
+      },
+      {
+       "id": "trash",
+       "title": "Move to trash"
+      }
+     ]
+    },
+    {
+     "id": "l",
+     "actions": [
+      {
+       "id": "open",
+       "title": "Open"
+      },
+      {
+       "id": "favorite",
+       "title": "Add to favorites"
+      },
+      {
+       "id": "copy-link",
+       "title": "Copy link"
+      }
+     ]
+    }
+   ],
+   "phase": "ready"
+  },
+  "effects": []
+ },
+ "steps": [
+  {
+   "do": "change",
+   "operation": "doc.rename",
+   "input": {
+    "id": "00000000-0000-7000-8000-000000000104",
+    "title": "Paint it"
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "body",
+       "rows",
+       "00000000-0000-7000-8000-000000000104",
+       "title"
+      ],
+      "value": "Paint it"
+     }
+    ],
+    "effects": []
+   }
+  },
+  {
+   "do": "change",
+   "operation": "sync",
+   "input": {
+    "table": "access_scope_members",
+    "id": "scope-00000000-0000-7000-8000-000000000105",
+    "set": {
+     "workspace_id": "00000000-0000-7000-8000-000000000001",
+     "scope_id": "scope-00000000-0000-7000-8000-000000000105",
+     "level": "full"
+    }
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "body",
+       "rows",
+       "00000000-0000-7000-8000-000000000105",
+       "menu"
+      ],
+      "value": "j"
+     },
+     {
+      "op": "list",
+      "path": [
+       "menus"
+      ],
+      "ids": [
+       "j"
+      ],
+      "added": []
+     }
+    ],
+    "effects": []
+   }
+  }
+ ]
+}

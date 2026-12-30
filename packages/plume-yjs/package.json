@@ -1,0 +1,37 @@
+{
+  "name": "@lydie/plume-yjs",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": [
+    "./src/globals.ts"
+  ],
+  "exports": {
+    ".": "./src/index.ts",
+    "./host": "./src/host.ts",
+    "./testing": "./test/index.ts",
+    "./testing/kept-text": "./test/kept-text.ts",
+    "./testing/y-tiptap/*": "./test/y-tiptap/*.ts"
+  },
+  "scripts": {
+    "test": "bun test ./src",
+    "smoke:jsc": "bun scripts/jsc.ts smoke",
+    "bench": "bun scripts/jsc.ts bench",
+    "typecheck": "bun check"
+  },
+  "dependencies": {
+    "@lydie/plume": "workspace:*",
+    "lib0": "0.2.120",
+    "prosemirror-model": "1.25.13",
+    "prosemirror-state": "1.4.4",
+    "prosemirror-transform": "1.12.8",
+    "yjs": "13.6.33"
+  },
+  "devDependencies": {
+    "@tiptap/y-tiptap": "3.3.2",
+    "@types/bun": "catalog:",
+    "typescript": "catalog:",
+    "y-protocols": "1.0.7"
+  }
+}

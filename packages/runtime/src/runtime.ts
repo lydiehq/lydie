@@ -39,10 +39,13 @@ import type {
   AutomationMark,
   RowChange,
 } from "./database/automations.ts";
+import { templatesOf } from "./database/view.ts";
 import { docPrepares } from "./handlers/doc.ts";
 import { coreHandlers } from "./handlers/index.ts";
 import { createHistory, touchesOf } from "./history.ts";
 import type { History, HistoryStep } from "./history.ts";
+import { isWhole, noted, noteWrites } from "./places.ts";
+import type { Notes, Written } from "./places.ts";
 import type {
   Blob,
   Clock,
@@ -59,6 +62,21 @@ import type {
 import { forgetRelationKeys } from "./property-links.ts";
 import { extract as defaultExtract } from "./text.ts";
 import type { Extract, ExtractedLink } from "./text.ts";
+import {
+  authorsIn,
+  checkFound,
+  checkTaken,
+  createAuthors,
+  createGuard,
+  foundBy,
+  guardIn,
+  isUndone,
+  madeIn,
+  takesAway,
+  UNDO_KEY,
+  withLeft,
+} from "./undo-guard.ts";
+import type { Guard, Theirs, Tidied } from "./undo-guard.ts";
 import { uuid } from "./uuid.ts";
 
 type BaseContext = {
@@ -77,6 +95,8 @@ type BaseContext = {
 
 export type QueryContext = BaseContext & {
   tx: DbRead;
+  // When it runs, by the runtime's clock. Absent only in a context a backend makes itself.
+  now?: string;
   // What the operation's prepare step returned (`Prepare`), if it has one.
   prepared?: unknown;
   // How far a long query has got (workspace.export), from `ExecuteOptions.onProgress`.
@@ -196,6 +216,9 @@ export type ExecuteOptions = {
   activity?: boolean;
   // Merge into the previous undo step if it has the same key and is recent (typing in a title).
   coalesce?: string;
+  // A name to undo this step by (`history.undo(scope, step)`), whatever was done since. Not for one that
+  // makes or restores something: undoing that takes along whatever was put there since.
+  step?: string;
   // Undo step label; defaults to the operation summary.
   label?: string;
   // Progress of a long query (workspace.export: entries written of all entries).
@@ -204,6 +227,10 @@ export type ExecuteOptions = {
   // what its input says automations did on the device that made it is trusted, and they are not
   // run again (their steps are entries of the log too).
   replay?: boolean;
+  // The host putting in order what was just written, for a reason of its own (a title no file can have):
+  // the row keeps its author and the time it was changed, and an undo of the change before still knows
+  // it. Not for what comes from elsewhere, which an undo must not take away.
+  tidies?: boolean;
 };
 
 export type RuntimeConfig<R extends Registry = Operations> = {
@@ -274,6 +301,13 @@ type Frame = {
   afterCommit: (() => void | Promise<void>)[];
   replay: boolean;
   automations: AutomationState;
+  // By the operation that is running.
+  written: Written;
+  guard: Guard;
+  notes?: Notes;
+  tidies: boolean;
+  // Of the operation that is running.
+  operationId: string;
 };
 
 // Automations set off during a transaction (database/automations.ts). Each top-level operation
@@ -426,7 +460,13 @@ export function createRuntime<R extends Registry = Operations>(
     }
     if (!step) checkScopes(op, frame.scopes);
     const input = parseInput(op, rawInput);
+    if (frame.replay) await checkFound(frame.tx, id, rawInput, input);
+    const found =
+      applyOptions.undo && !op.composite
+        ? await foundBy(frame.tx, id, input, applyOptions.rewrite)
+        : null;
     const operationId = ids.uuid();
+    frame.operationId = operationId;
     const steps: InverseStep[] = [];
     let pinned: Record<string, unknown> = {};
     let firstWorkspace: string | null = null;
@@ -510,7 +550,12 @@ export function createRuntime<R extends Registry = Operations>(
         return runAutomated(frame, { by, depth: 0, chain: [] }, source, actions);
       },
     };
-    const result = parseOutput(op, await handler(ctx, input));
+    const around = frame.written;
+    const written: Written = new Map();
+    frame.written = written;
+    const result = await handler(ctx, input)
+      .then((output) => parseOutput(op, output))
+      .finally(() => (frame.written = around));
     // A step an automation or a button took is labelled so, in the activity log and the journal.
     const by = frame.automations.current?.by ?? replayed?.by;
     // Only this operation's own events: a composite's steps record theirs in their own `apply`.
@@ -525,12 +570,16 @@ export function createRuntime<R extends Registry = Operations>(
       );
     }
     let mark: AutomationMark | null = null;
-    if (changes.length > 0 && !applyOptions.undo && !replayed && frame.actor.type !== "system") {
+    // The device that undid it says so (`undo`), and set off none.
+    const isUndo = applyOptions.undo || (frame.replay && isUndone(rawInput));
+    if (changes.length > 0 && !isUndo && !replayed && frame.actor.type !== "system") {
       mark = await offerToAutomations(frame, changes);
     }
     if (by && !replayed) mark = { ...mark, by };
     if (mark) pinned = { ...pinned, [AUTOMATION_KEY]: mark };
     if (op.composite) return result;
+    if (found !== null) pinned = { ...pinned, [UNDO_KEY]: { found } };
+    else if (applyOptions.undo && applyOptions.rewrite) pinned = { ...pinned, [UNDO_KEY]: {} };
 
     const recorded = { ...(input as Record<string, unknown>), ...pinned };
     parseInput(op, recorded);
@@ -547,7 +596,11 @@ export function createRuntime<R extends Registry = Operations>(
         version: LYDIE_VERSION,
       });
     }
-    const inverse = op.undo === "inverse" ? steps.reverse() : null;
+    const inverse =
+      op.undo === "inverse"
+        ? await withLeft(frame.tx, op.id, steps.reverse(), actorRef(frame.actor), written)
+        : null;
+    for (const undoing of inverse ?? []) madeIn.set(undoing, operationId);
     const entry: HistoryRow = {
       id: operationId,
       operation: op.id,
@@ -594,7 +647,7 @@ export function createRuntime<R extends Registry = Operations>(
       for (const change of changes) {
         if (change.databaseId !== databaseId) continue;
         // A template is not one of the collection's pages.
-        if (database.config.templateIds.includes(change.rowId)) continue;
+        if (templatesOf(database.config).includes(change.rowId)) continue;
         for (const automation of automations) {
           if (!triggers(automation, change, properties, when)) continue;
           // An automation never sets itself off again within one chain.
@@ -680,6 +733,10 @@ export function createRuntime<R extends Registry = Operations>(
     }
   }
 
+  const tidied: Tidied = new Map();
+  const theirs: Theirs = new Set();
+  const authors = createAuthors();
+
   function newFrame(tx: DbTx, options: ExecuteOptions | undefined): Frame {
     const actor = options?.actor ?? config.actor;
     const frame: Frame = {
@@ -697,8 +754,19 @@ export function createRuntime<R extends Registry = Operations>(
       afterCommit: [],
       replay: options?.replay ?? false,
       automations: { queue: [], current: null, draining: false, done: new Set() },
+      written: new Map(),
+      guard: createGuard(
+        tidied,
+        theirs,
+        !options?.tidies && actorRef(actor) === actorRef(config.actor),
+        (...place) => frame.notes?.holds(...place),
+      ),
+      tidies: options?.tidies ?? false,
+      operationId: "",
     };
-    frame.tx = frameTx(tx, frame);
+    frame.tx = frameTx(tx, frame, authors);
+    guardIn.set(frame.tx, frame.guard);
+    authorsIn.set(frame.tx, authors.covered);
     return frame;
   }
 
@@ -712,10 +780,16 @@ export function createRuntime<R extends Registry = Operations>(
       const f = newFrame(tx, options);
       frame = f;
       const value = await body(f);
+      if (options?.step && f.entries.some(takesAway))
+        throw new LydieError(
+          "invalid_input",
+          "A step that makes or restores something cannot be undone by name",
+        );
       await writeActivity(f.tx, f.drafts, () => ids.uuid());
       return value;
     });
     const done = frame!;
+    done.guard.committed();
     if (done.events.length > 0 && config.events) {
       try {
         await config.events.publish(done.events);
@@ -747,24 +821,35 @@ export function createRuntime<R extends Registry = Operations>(
       entryIds: frame.entries.map((e) => e.id),
       at: Date.parse(frame.now),
       ...(options?.coalesce ? { coalesce: options.coalesce } : {}),
+      ...(options?.step ? { name: options.step } : {}),
     };
   }
 
   const history = createHistory({
     limit: config.historyLimit ?? 200,
     coalesceMs: config.coalesceMs ?? 1500,
-    async run(step, scope) {
+    async run(step, scope, later) {
       // Inverses with a prepare step (a hosted restore) do it before the transaction, in order.
       const prepared: Prepared[] = [];
       for (const s of step.inverse) {
         const { op } = lookup(s.op);
         prepared.push(await prepareBefore(op, s.input, config.scopes ?? "*"));
       }
-      const { frame } = await inTransaction({ scope }, async (f) => {
+      let guard: Guard | undefined;
+      const undoing = inTransaction({ scope }, async (f) => {
+        ({ guard } = f);
+        f.guard.begin(step.inverse);
         for (const [i, s] of step.inverse.entries()) {
+          f.guard.expect(s);
+          await checkTaken(f.tx, step.inverse, s, actorRef(f.actor), later);
           await apply(f, s.op, s.input, { rewrite: s.rewrite, undo: true, prepared: prepared[i] });
         }
+        f.guard.begin([]);
         await f.tx.history?.markUndone(step.entryIds, f.now);
+      });
+      const { frame } = await undoing.catch((error) => {
+        guard?.refused();
+        throw error;
       });
       return stepOf(frame, step.label);
     },
@@ -784,7 +869,13 @@ export function createRuntime<R extends Registry = Operations>(
         parseOutput(
           op,
           await handler(
-            { ...base(actor, options?.sessionId ?? null), tx, ...progress, ...before },
+            {
+              ...base(actor, options?.sessionId ?? null),
+              tx,
+              now: clock.now().toISOString(),
+              ...progress,
+              ...before,
+            },
             input,
           ),
         ),
@@ -811,6 +902,11 @@ export function createRuntime<R extends Registry = Operations>(
       fn(
         buildProxy(registry, async (id, input) => {
           const { op, handler } = lookup(id);
+          // Its first step is with the version history, which may be in the database this holds.
+          if (prepareOf(id))
+            throw new LydieError("invalid_input", `${id} cannot run inside a transaction`, {
+              hint: "Run it on its own, before or after.",
+            });
           if (op.kind === "mutation") return apply(f, id, input);
           checkScopes(op, f.scopes);
           const parsed = parseInput(op, input);
@@ -818,7 +914,10 @@ export function createRuntime<R extends Registry = Operations>(
           const before = prepared ? { prepared: prepared.value } : {};
           return parseOutput(
             op,
-            await handler({ ...base(f.actor, f.sessionId), tx: f.tx, ...before }, parsed),
+            await handler(
+              { ...base(f.actor, f.sessionId), tx: f.tx, now: f.now, ...before },
+              parsed,
+            ),
           );
         }),
       ),
@@ -851,7 +950,7 @@ export function createRuntime<R extends Registry = Operations>(
 // The transaction as one frame's handlers see it (a new object per transaction, which per-
 // transaction caches key on). A savepoint that rolls back drops the activity its operations
 // queued, and writes that can change a database's schema forget the cached relation keys.
-function frameTx(tx: DbTx, frame: Frame): DbTx {
+function frameTx(tx: DbTx, frame: Frame, authors: ReturnType<typeof createAuthors>): DbTx {
   const wrapped: DbTx = { ...tx };
   const forget = () => forgetRelationKeys(wrapped);
   if (tx.savepoint) {
@@ -861,13 +960,21 @@ function frameTx(tx: DbTx, frame: Frame): DbTx {
         return await tx.savepoint!(fn);
       } catch (error) {
         frame.drafts.length = queued;
+        notes.forget();
         forget();
         throw error;
       }
     };
   }
-  const docs = tx.docs;
-  wrapped.docs = { ...docs, purge: (ids) => (forget(), docs.purge(ids)) };
+  const { docs } = tx;
+  wrapped.docs = {
+    ...docs,
+    purge: (ids) => (forget(), docs.purge(ids)),
+    update(id, patch) {
+      const { updatedBy: _, updatedAt: __, ...rest } = patch;
+      return docs.update(id, frame.tidies ? rest : patch);
+    },
+  };
   const store = tx.databases;
   if (store) {
     wrapped.databases = {
@@ -878,6 +985,19 @@ function frameTx(tx: DbTx, frame: Frame): DbTx {
       updateProperty: (id, patch) => (forget(), store.updateProperty(id, patch)),
     };
   }
+  const notes = noteWrites(
+    wrapped,
+    (table, id, field, was, now) => {
+      frame.guard.wrote(table, id, field, was);
+      if (isWhole(table, field)) return;
+      if (frame.tidies) frame.guard.tidied(table, id, field, was, now, frame.operationId);
+      noted(frame.written, table, id, field, now);
+    },
+    (row, was, { updatedBy }) => {
+      if (!frame.tidies) authors.signed(row, was, updatedBy, frame.operationId);
+    },
+  );
+  frame.notes = notes;
   return wrapped;
 }
 

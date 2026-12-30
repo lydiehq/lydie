@@ -1,4 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import { connectorContract, helpers, sampleDoc } from "@lydie/connectors-sdk/contract-suite";
 
@@ -412,6 +415,57 @@ describe("github connector", () => {
     };
     const error = await githubConnector.validate(missing).catch((e: Error) => e);
     expect((error as Error).message).toContain("author name and email");
+  });
+
+  test("a link in the repository to a file outside it is not read, listed or written through", async () => {
+    const outside = await mkdtemp(join(tmpdir(), "lydie-outside-"));
+    try {
+      await writeFile(join(outside, "secret.md"), "a secret of this machine");
+      await fake.edit("docs/page.md", "A page.\n");
+      await fake.link("docs/linked.md", join(outside, "secret.md"));
+      await fake.link("docs/folder", outside);
+      const config = githubConnector.configSchema.parse({ preset: "plain", nested: true });
+      const session = await githubConnector.open(ctx(), config);
+      const listed = await session.listRemote!();
+      expect(listed.map((state) => state.externalId)).toEqual(["docs/page.md"]);
+      for (const externalId of ["docs/linked.md", "docs/folder/secret.md"]) {
+        const state = await session.fetchRemote!({ documentId: "A", externalId });
+        expect(state?.content ?? "").not.toContain("a secret");
+      }
+      const rendered = githubConnector.render(
+        sampleDoc({ title: "linked", properties: {} }),
+        config,
+        helpers,
+      );
+      await session.publish([{ documentId: "A", externalId: null, rendered, files: [] }]);
+      await session.close();
+      expect(await readFile(join(outside, "secret.md"), "utf8")).toBe("a secret of this machine");
+    } finally {
+      await rm(outside, { recursive: true, force: true });
+    }
+  });
+
+  test("pages that take each other's names in one run all stay", async () => {
+    const config = githubConnector.configSchema.parse({ preset: "plain" });
+    const item = (id: string, slug: string, externalId: string | null) => ({
+      documentId: id,
+      externalId,
+      rendered: githubConnector.render(
+        sampleDoc({ id, title: id, markdown: `Text of ${id}\n`, properties: { slug } }),
+        config,
+        helpers,
+      ),
+      files: [],
+    });
+    let session = await githubConnector.open(ctx(), config);
+    await session.publish([item("one", "a", null), item("two", "b", null)]);
+    await session.close();
+    session = await githubConnector.open(ctx(), config);
+    await session.publish([item("one", "b", "docs/a.md"), item("two", "c", "docs/b.md")]);
+    await session.close();
+    expect(await fake.read("docs/a.md")).toBeNull();
+    expect(await fake.read("docs/b.md")).toContain("Text of one");
+    expect(await fake.read("docs/c.md")).toContain("Text of two");
   });
 
   test("refuses non-https remotes when local remotes are not allowed", async () => {

@@ -1,4 +1,4 @@
-import { LydieError } from "@lydie/contract";
+import { isLydieError, LydieError } from "@lydie/contract";
 import type { InverseStep } from "@lydie/contract";
 
 // Undo/redo stacks, one pair per scope (a window or tab id), in memory. Undo and redo run ordinary
@@ -16,6 +16,8 @@ export type HistoryStep = {
   entryIds: string[];
   at: number;
   coalesce?: string;
+  // What whoever made it calls it (`ExecuteOptions.step`).
+  name?: string;
 };
 
 export type HistoryState = {
@@ -28,8 +30,9 @@ export type HistoryState = {
 export type History = {
   // Undo the last step of a scope. Resolves false when there was nothing to undo. If the inverse
   // can no longer apply (for example the document was purged), the step is dropped and the error
-  // (a LydieError "conflict") is thrown.
-  undo(scope?: string): Promise<boolean>;
+  // (a LydieError "conflict") is thrown. `step`: the one with that name and no other; false when it was
+  // undone already. What was done since stays: the guard refuses where that is in the way.
+  undo(scope?: string, step?: string): Promise<boolean>;
   redo(scope?: string): Promise<boolean>;
   canUndo(scope?: string): boolean;
   canRedo(scope?: string): boolean;
@@ -52,7 +55,8 @@ export function createHistory(options: {
   limit: number;
   coalesceMs: number;
   // Runs a step's inverse in one transaction; returns the step that reverses it (for redo/undo).
-  run(step: HistoryStep, scope: string): Promise<HistoryStep | null>;
+  // `later`: the steps done since, when it is not the last one.
+  run(step: HistoryStep, scope: string, later: readonly HistoryStep[]): Promise<HistoryStep | null>;
 }): History {
   const scopes = new Map<string, Stacks>();
   const listeners = new Set<(scope: string) => void>();
@@ -81,18 +85,23 @@ export function createHistory(options: {
     if (list.length > options.limit) list.shift();
   };
 
-  function move(direction: "undo" | "redo", scope: string): Promise<boolean> {
+  function move(direction: "undo" | "redo", scope: string, name?: string): Promise<boolean> {
     const run = queue.then(async () => {
       const s = stacks(scope);
-      const step = s[direction].pop();
+      const from = s[direction];
+      const at = name === undefined ? from.length - 1 : from.map((x) => x.name).lastIndexOf(name);
+      const [step] = at < 0 ? [] : from.splice(at, 1);
       if (!step) return false;
+      const later = from.slice(at);
       const changes = s.changes;
       let reverse: HistoryStep | null;
       try {
-        reverse = await options.run(step, scope);
+        reverse = await options.run(step, scope, later);
       } catch (error) {
         changed(scope);
-        throw new LydieError("conflict", `Cannot ${direction} "${step.label}": the data changed`, {
+        const details = isLydieError(error) ? (error.details as { changedSince?: true }) : null;
+        const why = details?.changedSince ? (error as Error).message : "the data changed";
+        throw new LydieError("conflict", `Cannot ${direction} "${step.label}": ${why}`, {
           hint: "The step was removed from the history.",
           details: { cause: error instanceof Error ? error.message : String(error) },
         });
@@ -101,7 +110,11 @@ export function createHistory(options: {
       const current = scopes.get(scope) === s;
       const superseded = direction === "undo" && s.changes !== changes;
       if (reverse && current && !superseded) {
-        push(direction === "undo" ? s.redo : s.undo, { ...reverse, label: step.label });
+        push(direction === "undo" ? s.redo : s.undo, {
+          ...reverse,
+          label: step.label,
+          ...(step.name ? { name: step.name } : {}),
+        });
       }
       changed(scope);
       return true;
@@ -111,7 +124,7 @@ export function createHistory(options: {
   }
 
   return {
-    undo: (scope = "default") => move("undo", scope),
+    undo: (scope = "default", step) => move("undo", scope, step),
     redo: (scope = "default") => move("redo", scope),
     canUndo: (scope = "default") => stacks(scope).undo.length > 0,
     canRedo: (scope = "default") => stacks(scope).redo.length > 0,
@@ -132,6 +145,9 @@ export function createHistory(options: {
       if (
         step.coalesce &&
         top?.coalesce === step.coalesce &&
+        // Its name takes back that change and no other.
+        !step.name &&
+        !top.name &&
         step.at - top.at <= options.coalesceMs
       ) {
         // Run the newer inverse first, then the older one: the result is the state before both.

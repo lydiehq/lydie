@@ -1,0 +1,7 @@
+{"name":"database.listTemplates: refused","mode":"local","seed":"workspace","steps":[
+{"do":"execute","operation":"database.listTemplates","input":{"databaseId":"00000000-0000-7000-8000-000000000104"},"as":{"scopes":["inbox:write"]},"expect":{"error":{"code":"forbidden","message":"database.listTemplates requires docs:read"}}},
+{"do":"execute","operation":"database.listTemplates","input":{},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"database.listTemplates","input":{"databaseId":null},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"database.listTemplates","input":{"databaseId":7},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"database.listTemplates","input":{"databaseId":"00000000-0000-7000-8000-ffffffffffff"},"expect":{"error":{"code":"not_found","message":"Database 00000000-0000-7000-8000-ffffffffffff not found"}}}
+]}

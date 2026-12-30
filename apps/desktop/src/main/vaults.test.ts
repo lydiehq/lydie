@@ -56,6 +56,59 @@ test("one vault per folder, shared by windows, closed with the last one", async 
   expect(a.vault.status().state).toBe("closed");
 });
 
+test("a folder is closed, its last writes done, also when an agent on it does not stop", async () => {
+  const { folder, dataDir } = setup();
+  const errors: unknown[] = [];
+  manager = new VaultManager({
+    dataDir,
+    onClose: () => Promise.reject(new Error("The agent does not answer")),
+    onError: (error) => errors.push(error),
+  });
+  const { vault } = await manager.acquire(folder, "w1");
+  await manager.release("w1");
+  expect(vault.status().state).toBe("closed");
+  expect(errors).toMatchObject([{ message: "The agent does not answer" }]);
+});
+
+test("a folder is closed also when an agent on it never answers", async () => {
+  const { folder, dataDir } = setup();
+  const errors: unknown[] = [];
+  manager = new VaultManager({
+    dataDir,
+    agentCloseMs: 20,
+    onClose: () => new Promise(() => {}),
+    onError: (error) => errors.push(error),
+  });
+  const { vault } = await manager.acquire(folder, "w1");
+  await manager.release("w1");
+  expect(vault.status().state).toBe("closed");
+  expect(errors).toMatchObject([{ message: "Stopping an agent took more than 0.02 s" }]);
+});
+
+test("a folder that opened halfway is closed again, and opens the next time", async () => {
+  const { folder, dataDir } = setup();
+  const opened: Vault[] = [];
+  let isBroken = true;
+  manager = new VaultManager({
+    dataDir,
+    open: async (options) => {
+      const vault = await openVault(options);
+      opened.push(vault);
+      return vault;
+    },
+    mcp: () => {
+      if (isBroken) throw new Error("Chunk missing");
+      return Promise.resolve(null as never);
+    },
+  });
+  const failure = await manager.acquire(folder, "w1").catch((error: Error) => error.message);
+  expect(failure).toBe("Chunk missing");
+  expect(opened.map((vault) => vault.status().state)).toEqual(["closed"]);
+  isBroken = false;
+  await manager.acquire(folder, "w1");
+  expect(opened[1]!.status().state).not.toBe("closed");
+});
+
 test("services are routed to the calling window's vault", async () => {
   const { folder, manager } = setup();
   const services = new ServiceRegistry();

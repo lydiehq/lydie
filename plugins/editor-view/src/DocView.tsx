@@ -1,6 +1,8 @@
 import {
   atTop,
   ContributionBoundary,
+  createUnsavedText,
+  cutText,
   docIdOf,
   docPath,
   DOCUMENT_PINNED_X,
@@ -604,7 +606,7 @@ async function createChildPage(
   title: string,
 ): Promise<WikiLinkSuggestion | null> {
   const workspaceId = backend.info.workspaceId;
-  const name = title.trim().slice(0, 255) || "Untitled";
+  const name = cutText(title.trim(), 255) || "Untitled";
   try {
     const created = await ops.doc.create({
       workspaceId,
@@ -701,6 +703,8 @@ function DocEditor({
   const [saver] = useState(() => new BodySaver());
   const file = useFileSession(id, editorRef, () => saver.unsaved, !binding);
   const [dismissedConflict, setDismissedConflict] = useState<string | null>(null);
+  // Why this shared page can only be read here, by the document it was said of.
+  const [unfit, setUnfit] = useState<{ ydoc: unknown; reason: string } | null>(null);
 
   const write = (): Promise<void> | null => {
     if (binding) return null;
@@ -769,15 +773,16 @@ function DocEditor({
   }, [app, tabId]);
 
   const opensAsCollection = useRef(collection);
-  // Restore the scroll position (from the tab state bag) or jump to a heading from the route.
+  // Restore the scroll position (from the tab state bag), once there is a body to scroll.
+  const bodyLoading = collab === "loading";
   useLayoutEffect(() => {
     const el = scroller.current;
-    if (!el) return;
+    if (!el || bodyLoading) return;
     // A collection's views are not there yet: it would stop partway down the head.
     if (opensAsCollection.current) return;
     const scroll = readTabState("scroll");
     if (typeof scroll === "number") el.scrollTop = scroll;
-  }, [readTabState]);
+  }, [readTabState, bodyLoading]);
 
   const onCreate = (editor: Editor) => {
     editorRef.current = editor;
@@ -925,6 +930,12 @@ function DocEditor({
           {binding?.readOnly && (
             <StatusBanner kind="info">You can view this page but not edit it.</StatusBanner>
           )}
+          {binding && !binding.readOnly && unfit && unfit.ydoc === binding.session.ydoc && (
+            <StatusBanner kind="info">
+              This page has something this version of Lydie cannot show, so it cannot be edited
+              here: {unfit.reason}.
+            </StatusBanner>
+          )}
           {file.conflict && file.conflict.at !== dismissedConflict && (
             <ConflictBanner
               docId={id}
@@ -942,6 +953,7 @@ function DocEditor({
               className={`${pageColumnClass(fullWidth)} pt-[calc(var(--doc-rem)*3)] in-data-collection:pt-3`}
             >
               <TitleField
+                key={id}
                 id={id}
                 inputRef={titleRef}
                 title={entry.document.title}
@@ -970,25 +982,10 @@ function DocEditor({
             slot="body"
             docId={id}
             fallback={
-              collab === "loading" ? (
-                // As in v1: the body this device has, read-only, until the collaborative document is
-                // loaded and takes its place (a few ms; a spinner there made every page jump).
+              // Nothing meanwhile, not `markdown`: collaborative edits do not update a hosted page's
+              // body row, so it can be out of date.
+              collab === "loading" ? null : (
                 <LydieEditor
-                  key="local"
-                  aria-label="Document content"
-                  content={content}
-                  editable={false}
-                  extensions={app.editor.extensions()}
-                  renderCodeBlockToolbar={(toolbar) => <CodeBlockToolbar {...toolbar} />}
-                  renderEmbed={({ target, onTargetChange }) => (
-                    <EmbedSlot target={target} sourceId={id} onTargetChange={onTargetChange} />
-                  )}
-                  fullWidth={fullWidth}
-                  className="grow"
-                />
-              ) : (
-                <LydieEditor
-                  key="live"
                   aria-label="Document content"
                   content={content}
                   collab={
@@ -998,6 +995,12 @@ function DocEditor({
                           awareness: binding.session.awareness,
                           readOnly: binding.readOnly,
                           user: binding.session.user,
+                          onFit: (fit) =>
+                            setUnfit(
+                              fit.fits || fit.reason === null
+                                ? null
+                                : { ydoc: binding.session.ydoc, reason: fit.reason },
+                            ),
                         }
                       : undefined
                   }
@@ -1084,23 +1087,25 @@ function TitleField({
   const shown = (t: string) => (t === "Untitled" ? "" : t);
   const [value, setValue] = useState(shown(title));
   const focused = useRef(false);
-  // What was typed since the last rename; null when it is written.
-  const pending = useRef<string | null>(null);
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const latest = useRef({ title, value, mounted: true });
-  useLayoutEffect(() => {
-    latest.current = { title, value, mounted: true };
-  });
-  useEffect(
-    () => () => {
-      latest.current.mounted = false;
-    },
-    [],
+  const [unsaved] = useState(() =>
+    createUnsavedText({
+      write: (next) =>
+        ops.doc.rename({ id, title: next }, { coalesce: `title:${id}`, label: "Rename document" }),
+      onFailed({ text, error, retry }) {
+        app.notify({
+          title: `The title “${cutText(text, 60)}” is not saved`,
+          description: error instanceof Error ? error.message : String(error),
+          kind: "error",
+          action: { label: "Try again", onPress: retry },
+        });
+      },
+    }),
   );
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
-    if (!focused.current) setValue(shown(title));
-  }, [title]);
+    if (!focused.current && unsaved.get() === null) setValue(shown(title));
+  }, [title, unsaved]);
 
   useEffect(() => {
     if (autoFocus) ref.current?.focus();
@@ -1110,29 +1115,15 @@ function TitleField({
   const flush = () => {
     if (timer.current) clearTimeout(timer.current);
     timer.current = null;
-    const next = pending.current;
-    pending.current = null;
+    const next = unsaved.get();
     if (next === null) return;
-    const trimmed = cleanTitle(next);
-    if (!trimmed || trimmed === title) {
-      clearTitleDraft(id, trimmed);
+    if (!next || next === title) {
+      unsaved.drop();
+      clearTitleDraft(id, next);
       return;
     }
-    void ops.doc
-      .rename({ id, title: trimmed }, { coalesce: `title:${id}`, label: "Rename document" })
-      .catch((error: unknown) => {
-        app.notify({
-          title: "Could not rename",
-          description: error instanceof Error ? error.message : String(error),
-          kind: "error",
-        });
-        // Back to the stored title, unless typing has moved on since.
-        const now = latest.current;
-        if (now.mounted && pending.current === null && cleanTitle(now.value) === trimmed) {
-          setValue(shown(now.title));
-        }
-      })
-      .finally(() => clearTitleDraft(id, trimmed));
+    // The tab shows the stored title again also when this fails; the field keeps what was typed.
+    void unsaved.save().finally(() => clearTitleDraft(id, next));
   };
   const flushRef = useRef(flush);
   useLayoutEffect(() => {
@@ -1165,6 +1156,7 @@ function TitleField({
       // Hovering the title shows what a "top" slot keeps hidden above it (page-decor's buttons).
       data-page-title=""
       rows={1}
+      maxLength={255}
       value={value}
       placeholder="Untitled"
       onFocus={() => (focused.current = true)}
@@ -1175,8 +1167,9 @@ function TitleField({
       onChange={(event) => {
         const next = event.target.value.replace(/\n/g, " ");
         setValue(next);
-        pending.current = next;
-        setTitleDraft(id, cleanTitle(next) || null);
+        const typed = cleanTitle(next);
+        unsaved.edit(typed);
+        setTitleDraft(id, typed || null);
         if (timer.current) clearTimeout(timer.current);
         timer.current = setTimeout(() => flushRef.current(), RENAME_DELAY);
       }}

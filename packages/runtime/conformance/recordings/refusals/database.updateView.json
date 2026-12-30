@@ -1,0 +1,14 @@
+{"name":"database.updateView: refused","mode":"local","seed":"workspace","steps":[
+{"do":"execute","operation":"database.updateView","input":{"id":"00000000-0000-7000-8000-000000000248","config":{"summaries":{"Nope":"Sum"}}},"expect":{"error":{"code":"invalid_input","message":"No property \"Nope\""}}},
+{"do":"execute","operation":"database.updateView","input":{"id":"00000000-0000-7000-8000-000000000107","type":"table","config":{"sorts":[{"propertyId":"Due","direction":"desc"}],"groupBy":null,"limit":5}},"as":{"scopes":["docs:read"]},"expect":{"error":{"code":"forbidden","message":"database.updateView requires docs:write"}}},
+{"do":"execute","operation":"database.updateView","input":{"type":"table","config":{"sorts":[{"propertyId":"Due","direction":"desc"}],"groupBy":null,"limit":5}},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"database.updateView","input":{"id":null,"type":"table","config":{"sorts":[{"propertyId":"Due","direction":"desc"}],"groupBy":null,"limit":5}},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"database.updateView","input":{"id":7,"type":"table","config":{"sorts":[{"propertyId":"Due","direction":"desc"}],"groupBy":null,"limit":5}},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"database.updateView","input":{"id":"00000000-0000-7000-8000-000000000107","type":null,"config":{"sorts":[{"propertyId":"Due","direction":"desc"}],"groupBy":null,"limit":5}},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"database.updateView","input":{"id":"00000000-0000-7000-8000-000000000107","type":7,"config":{"sorts":[{"propertyId":"Due","direction":"desc"}],"groupBy":null,"limit":5}},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"database.updateView","input":{"id":"00000000-0000-7000-8000-000000000107","type":"","config":{"sorts":[{"propertyId":"Due","direction":"desc"}],"groupBy":null,"limit":5}},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"database.updateView","input":{"id":"00000000-0000-7000-8000-000000000107","type":"table","config":null},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"database.updateView","input":{"id":"00000000-0000-7000-8000-000000000107","type":"table","config":7},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"database.updateView","input":{"id":"00000000-0000-7000-8000-000000000107","type":"table","config":""},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"database.updateView","input":{"id":"00000000-0000-7000-8000-ffffffffffff","type":"table","config":{"sorts":[{"propertyId":"Due","direction":"desc"}],"groupBy":null,"limit":5}},"expect":{"error":{"code":"not_found","message":"Database view 00000000-0000-7000-8000-ffffffffffff not found"}}}
+]}

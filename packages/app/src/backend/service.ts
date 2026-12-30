@@ -6,7 +6,7 @@ import type {
   HistoryState,
   LiveQueryName,
   OperationOptions,
-} from "@lydie/plugin-api";
+} from "@lydie/plugin-api/core";
 
 // The wire format between `serveBackend` (Electron main, or any host) and `createRemoteBackend`
 // (the renderer). Everything here is structured-clone safe.

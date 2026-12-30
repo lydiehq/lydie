@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Lydie's web editor, replayed</title>
+    <script>
+      // The recordings are of an Apple keyboard, wherever this runs.
+      Object.defineProperty(navigator, "platform", { get: () => "MacIntel" });
+    </script>
+    <style>
+      /* The rules of the app's styles that decide where a caret can go (@lydie/ui's
+         editor-content.css): what a closed fold hides. */
+      [data-type="callout"][data-folded="true"]:not([data-toggle]) > [data-callout-content],
+      [data-toggle][data-folded="true"] > [data-callout-content] > :not(:first-child) {
+        display: none;
+      }
+    </style>
+  </head>
+  <body>
+    <script type="module" src="./page.tsx"></script>
+  </body>
+</html>

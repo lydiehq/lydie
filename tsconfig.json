@@ -3,5 +3,6 @@
   "compilerOptions": {
     "types": ["bun"]
   },
-  "include": ["scripts"]
+  "include": ["scripts"],
+  "exclude": ["scripts/bench/long-tasks.ts"]
 }

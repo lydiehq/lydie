@@ -1,0 +1,6 @@
+{"name":"history.undoSession: refused","mode":"local","seed":"workspace","steps":[
+{"do":"execute","operation":"history.undoSession","input":{"sessionId":"none"},"as":{"scopes":["docs:read"]},"expect":{"error":{"code":"forbidden","message":"history.undoSession requires docs:write"}}},
+{"do":"execute","operation":"history.undoSession","input":{},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"history.undoSession","input":{"sessionId":null},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"history.undoSession","input":{"sessionId":7},"expect":{"error":{"code":"invalid_input"}}}
+]}

@@ -1,4 +1,4 @@
-import type { LiveHandle, LiveState } from "@lydie/plugin-api";
+import type { LiveHandle, LiveState } from "@lydie/plugin-api/core";
 
 // A running query: `start` begins delivering states and returns a stop function. `now` skips the
 // registry's batching: an optimistic patch is made in an input's handler and must paint in that
@@ -19,6 +19,8 @@ export type LiveRegistry = {
   // The running query with this key, if any (does not start one).
   peek<T>(key: string): LiveHandle<T> | undefined;
   size(): number;
+  // Running queries that have no first result yet.
+  loading(): number;
   close(): void;
 };
 
@@ -112,6 +114,11 @@ export function createLiveRegistry(
     },
     peek: <T>(key: string) => handles.get(key) as unknown as LiveHandle<T> | undefined,
     size: () => handles.size,
+    loading() {
+      let count = 0;
+      for (const handle of running) if (handle.getSnapshot().isLoading) count += 1;
+      return count;
+    },
     close() {
       closed = true;
       for (const handle of [...running, ...handles.values()]) handle.stop();

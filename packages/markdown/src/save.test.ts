@@ -7,6 +7,7 @@ import type { Node } from "prosemirror-model";
 
 import { checkSave, editBlock, parseView } from "../test/fidelity";
 import { serialize } from "./index";
+import { importDoc } from "./normalize";
 import { parse } from "./parse";
 import { save, verifyRegions } from "./save";
 import type { Layout } from "./save";
@@ -142,6 +143,31 @@ describe("save", () => {
     );
   });
 
+  test("a directive written again keeps attributes named as what every object has", () => {
+    const source =
+      ':::note{a="1" __proto__="x &amp; y" constructor="2" .c .d toString="3"}\none\n:::\n';
+    const { doc } = parse(source);
+    expect(save({ original: source, doc }).source).toBe(source);
+    const written = 'a="1" __proto__="x &amp; y" constructor="2" class="c d" toString="3"';
+    // As a page kept elsewhere comes back: through JSON.
+    const kept = schema.nodeFromJSON(JSON.parse(JSON.stringify(doc.toJSON())) as object);
+    expect(serialize(kept)).toBe(`:::note{${written}}\none\n:::\n`);
+    const { type, attrs, content } = kept.child(0);
+    const tip = kept.copy(Fragment.from(type.create({ ...attrs, name: "tip" }, content)));
+    expect(save({ original: source, doc: tip }).source).toBe(`:::tip{${written}}\none\n:::\n`);
+  });
+
+  test("a fold that is no word of the editor's, but one every object has, stays", () => {
+    const content = [
+      {
+        type: "callout",
+        attrs: { kind: "note", fold: "constructor" },
+        content: [{ type: "paragraph" }],
+      },
+    ];
+    expect(importDoc({ type: "doc", content }).firstChild!.attrs.fold).toBe("constructor");
+  });
+
   test("deleting a block removes it and one gap", () => {
     const src = "a\n\nb\n\nc\n";
     const doc = json(src);
@@ -250,6 +276,52 @@ describe("save", () => {
     expect(serialize(doc, { title: "T" })).toBe(
       "---\ntitle: T\n---\n# Setext\n\n- a\n- b\n\n**x** *y*\n",
     );
+  });
+
+  describe("line breaks in a table cell", () => {
+    const p = (...content: Json[]) => ({ type: "paragraph", content });
+    const text = (value: string) => ({ type: "text", text: value });
+    const br = { type: "hardBreak" };
+    const table = (...cell: Json[]) => ({
+      type: "doc",
+      content: [
+        {
+          type: "table",
+          content: [{ type: "tableRow", content: [{ type: "tableHeader", content: cell }] }],
+        },
+      ],
+    });
+    const cellOf = (source: string) => json(source).content![0]!.content![0]!.content![0]!;
+
+    test("a line break is written <br> and read back as a line break", () => {
+      const source = serialize(table(p(text("one"), br, text("two"))));
+      expect(source).toBe("| one<br>two |\n| --- |\n");
+      expect(cellOf(source).content).toEqual([p(text("one"), br, text("two"))]);
+      expect(parse(source).fallbacks).toEqual([]);
+    });
+
+    test("paragraphs in a cell are joined with line breaks", () => {
+      expect(serialize(table(p(text("one")), p(text("two"))))).toBe("| one<br>two |\n| --- |\n");
+      expect(serialize(table(p(text("one")), p(), p(text("two"))))).toBe(
+        "| one<br><br>two |\n| --- |\n",
+      );
+    });
+
+    test("every spelling of the tag is a line break, and unedited ones keep their bytes", () => {
+      const src = "| a <br/> b | **c<BR />d** |\n| --- | --- |\n| x | y |\n\nAfter\n";
+      const original = parse(src);
+      expect(original.fallbacks).toEqual([]);
+      expect(save({ original, doc: original.doc }).source).toBe(src);
+      const doc = json(src);
+      doc.content![1] = p(text("Changed"));
+      const edited = save({ original, doc });
+      expect(edited.verified).toBe(true);
+      expect(edited.source).toBe(src.replace("After", "Changed"));
+    });
+
+    test("outside a table <br> stays raw HTML", () => {
+      expect(json("a<br>b\n").content![0]!.content![1]!.type).toBe("rawInline");
+    });
   });
 
   // The editor's images are blocks (LYD-156): one typed or dropped between paragraphs is a
@@ -386,39 +458,46 @@ describe("save: verifying only what changed", () => {
     expect(good && parseView(good)).toEqual(parseView(parse(fixed)));
   });
 
-  test("agrees with verifying in full, over random multi-block edits", () => {
-    let seed = 11;
-    const random = (n: number) => {
-      seed = (seed * 1103515245 + 12345) % 2147483648;
-      return seed % n;
-    };
-    const failures: string[] = [];
-    let runs = 0;
-    for (const [f, source] of sources.entries()) {
-      const original = parse(source);
-      for (let round = 0; round < 40; round++) {
-        const blocks: Node[] = [];
-        original.doc.forEach((c) => blocks.push(c));
-        for (let k = 1 + random(3); k > 0 && blocks.length > 0; k--) {
-          const at = random(blocks.length);
-          const text = tricky[random(tricky.length)]!;
-          const op = random(5);
-          if (op === 0) blocks.splice(at, 1);
-          else if (op === 1) blocks.splice(at, 0, blocks[at]!);
-          else if (op === 2) blocks.splice(at, 1, editBlock(blocks[at]!) ?? blocks[at]!);
-          else if (op === 3)
-            blocks.splice(at, 0, schema.nodes.paragraph.create(null, schema.text(text)));
-          else if (at + 1 < blocks.length)
-            [blocks[at], blocks[at + 1]] = [blocks[at + 1]!, blocks[at]!];
+  // A long page is verified in full each round, which is slow on a busy machine: a few rounds per test.
+  const rounds = 40;
+  const perTest = 5;
+  for (const [f, source] of sources.entries()) {
+    for (let first = 0; first < rounds; first += perTest) {
+      const name = `source ${f}, rounds ${first} to ${first + perTest - 1}`;
+      test(`agrees with verifying in full, over random multi-block edits: ${name}`, () => {
+        let seed = 11 + f * rounds + first;
+        const random = (n: number) => {
+          seed = (seed * 1103515245 + 12345) % 2147483648;
+          return seed % n;
+        };
+        const failures: string[] = [];
+        let runs = 0;
+        const original = parse(source);
+        for (let round = first; round < first + perTest; round++) {
+          const blocks: Node[] = [];
+          original.doc.forEach((c) => blocks.push(c));
+          for (let k = 1 + random(3); k > 0 && blocks.length > 0; k--) {
+            const at = random(blocks.length);
+            const text = tricky[random(tricky.length)]!;
+            const op = random(5);
+            if (op === 0) blocks.splice(at, 1);
+            else if (op === 1) blocks.splice(at, 0, blocks[at]!);
+            else if (op === 2) blocks.splice(at, 1, editBlock(blocks[at]!) ?? blocks[at]!);
+            else if (op === 3)
+              blocks.splice(at, 0, schema.nodes.paragraph.create(null, schema.text(text)));
+            else if (at + 1 < blocks.length)
+              [blocks[at], blocks[at + 1]] = [blocks[at + 1]!, blocks[at]!];
+          }
+          if (blocks.length === 0) continue;
+          const doc = schema.nodes.doc.create(null, Fragment.fromArray(blocks));
+          runs++;
+          const { mismatch } = checkSave(original, doc);
+          if (mismatch) failures.push(`round ${round}: ${mismatch}`);
         }
-        if (blocks.length === 0) continue;
-        const doc = schema.nodes.doc.create(null, Fragment.fromArray(blocks));
-        runs++;
-        const { mismatch } = checkSave(original, doc);
-        if (mismatch) failures.push(`source ${f} round ${round}: ${mismatch}`);
-      }
+        expect(failures).toEqual([]);
+        // A page of one block can be edited down to nothing.
+        if (original.doc.childCount > 3) expect(runs).toBe(perTest);
+      });
     }
-    expect(failures).toEqual([]);
-    expect(runs).toBeGreaterThan(200);
-  });
+  }
 });

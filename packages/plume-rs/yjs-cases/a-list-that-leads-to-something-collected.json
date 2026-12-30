@@ -1,0 +1,243 @@
+{
+  "about": "One client id used twice: formatting is tidied beside an item whose neighbour was collected.",
+  "case": {
+    "clients": [1, 1, 193603583],
+    "gc": [true, true, true],
+    "steps": [
+      {
+        "replica": 2,
+        "edits": [
+          {
+            "op": "delta",
+            "delta": [
+              {
+                "insert": {
+                  "$type": "map",
+                  "name": "p",
+                  "edits": [
+                    {
+                      "op": "set",
+                      "name": "1",
+                      "value": {
+                        "$type": "text",
+                        "name": "p",
+                        "edits": [
+                          {
+                            "op": "delta",
+                            "delta": [
+                              {
+                                "insert": "é",
+                                "attributes": {
+                                  "link": "a",
+                                  "level": true
+                                }
+                              },
+                              {
+                                "insert": " "
+                              },
+                              {
+                                "delete": 4
+                              }
+                            ]
+                          },
+                          {
+                            "op": "text",
+                            "index": 619,
+                            "value": "two words",
+                            "attributes": {
+                              "italic": null
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "root": "text",
+            "path": []
+          },
+          {
+            "op": "delta",
+            "delta": [
+              {
+                "retain": 1,
+                "attributes": {
+                  "bold": {
+                    "href": "a"
+                  },
+                  "link": null
+                }
+              }
+            ],
+            "root": "text",
+            "path": []
+          },
+          {
+            "op": "items",
+            "index": 97,
+            "items": [[1, null]],
+            "root": "page",
+            "path": []
+          }
+        ],
+        "together": false
+      },
+      {
+        "replica": 0,
+        "edits": [
+          {
+            "op": "delta",
+            "delta": [
+              {
+                "insert": "日本"
+              },
+              {
+                "retain": 5,
+                "attributes": {}
+              }
+            ],
+            "root": "text",
+            "path": []
+          }
+        ],
+        "together": false
+      },
+      {
+        "replica": 0,
+        "edits": [
+          {
+            "op": "text",
+            "index": 25,
+            "value": "a",
+            "root": "text",
+            "path": []
+          }
+        ],
+        "together": false
+      },
+      {
+        "replica": 1,
+        "edits": [
+          {
+            "op": "set",
+            "name": "level",
+            "value": {
+              "$type": "map",
+              "name": "p",
+              "edits": [
+                {
+                  "op": "set",
+                  "name": "0",
+                  "value": {
+                    "$type": "element",
+                    "name": "heading",
+                    "edits": [
+                      {
+                        "op": "delete",
+                        "index": 920,
+                        "len": 2
+                      },
+                      {
+                        "op": "items",
+                        "index": 0,
+                        "items": [
+                          "word",
+                          {
+                            "$type": "map",
+                            "name": "list",
+                            "edits": [
+                              {
+                                "op": "set",
+                                "name": "é",
+                                "value": "word"
+                              }
+                            ]
+                          },
+                          {
+                            "$type": "element",
+                            "name": "heading",
+                            "edits": [
+                              {
+                                "op": "set",
+                                "name": "0",
+                                "value": "two words"
+                              },
+                              {
+                                "op": "items",
+                                "index": 443,
+                                "items": [false]
+                              }
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "op": "delete",
+                        "index": 490,
+                        "len": 3
+                      }
+                    ]
+                  }
+                }
+              ]
+            },
+            "root": "map",
+            "path": []
+          }
+        ],
+        "together": true
+      },
+      {
+        "replica": 0,
+        "edits": [
+          {
+            "op": "items",
+            "index": 544,
+            "items": [
+              {
+                "$type": "text",
+                "name": "heading",
+                "edits": [
+                  {
+                    "op": "format",
+                    "index": 412,
+                    "len": 2,
+                    "attributes": {
+                      "1": {
+                        "href": "b"
+                      },
+                      "italic": null
+                    }
+                  },
+                  {
+                    "op": "text",
+                    "index": 2,
+                    "value": "two words"
+                  },
+                  {
+                    "op": "text",
+                    "index": 1,
+                    "value": "a"
+                  }
+                ]
+              }
+            ],
+            "root": "array",
+            "path": []
+          }
+        ],
+        "together": false
+      },
+      {
+        "replica": 2,
+        "from": 1
+      },
+      {
+        "replica": 2,
+        "deliver": 759
+      }
+    ]
+  }
+}

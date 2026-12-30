@@ -17,8 +17,9 @@ import type {
   HistoryState,
   LiveParams,
   LiveQueryName,
+  LiveRow,
   LiveState,
-} from "@lydie/plugin-api";
+} from "@lydie/plugin-api/core";
 
 import type { LiveSource } from "./live-registry.ts";
 
@@ -157,6 +158,9 @@ const docGetPatcher: Patcher<DocWithBody> = (rows, op, raw) => {
   }
   return null;
 };
+
+const ancestorsPatcher: Patcher<LiveRow<"doc.ancestors">> = (rows, op, raw) =>
+  op === "doc.rename" ? renameRows(rows, raw as RenameInput) : null;
 
 // The flattened tree: renames; a deleted document leaves with its descendants (deeper rows
 // right after it).
@@ -305,6 +309,8 @@ export function patcherFor(
       return childrenPatcher(params as LiveParams<"doc.children">) as Patcher<unknown>;
     case "doc.get":
       return docGetPatcher as Patcher<unknown>;
+    case "doc.ancestors":
+      return ancestorsPatcher as Patcher<unknown>;
     case "doc.tree":
       return treePatcher as Patcher<unknown>;
     case "doc.search":

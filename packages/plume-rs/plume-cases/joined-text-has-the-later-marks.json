@@ -1,0 +1,48 @@
+{
+  "about": "Found by the fuzzer, seed 381829158.",
+  "case": {
+    "definition": "hosted commented",
+    "doc": {
+      "type": "doc",
+      "content": []
+    },
+    "open": {
+      "mac": true
+    },
+    "ops": [
+      {
+        "do": "intent",
+        "intent": {
+          "type": "paste",
+          "text": "",
+          "html": "ſK&amp;<\n<span class=\"MsoNormal\"><STRONG>&lt;b&gt;&#1114112;&eacute;&Eacute;&#150;<tr\ndata-heading='H' type=\"CHECKBOX\" style=\"mso-list:l0 level2 lfo1;white-space:pr"
+        }
+      },
+      {
+        "do": "comment",
+        "seed": 186628275
+      },
+      {
+        "do": "remote",
+        "seed": 1163474283,
+        "undoable": false
+      },
+      {
+        "do": "intent",
+        "intent": {
+          "type": "key",
+          "key": "Mod-z"
+        }
+      },
+      {
+        "do": "remote",
+        "seed": 376941191,
+        "undoable": false
+      }
+    ],
+    "shared": {
+      "client": 4000000000,
+      "focused": true
+    }
+  }
+}

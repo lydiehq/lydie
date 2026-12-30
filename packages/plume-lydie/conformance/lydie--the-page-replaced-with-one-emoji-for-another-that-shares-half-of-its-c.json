@@ -1,0 +1,339 @@
+{
+  "name": "the page replaced with one emoji for another that shares half of its code",
+  "schema": "lydie",
+  "preset": {},
+  "doc": {
+    "type": "doc",
+    "content": [
+      { "type": "paragraph", "content": [{ "type": "text", "text": "a 😀 b" }] },
+      { "type": "paragraph", "content": [{ "type": "text", "text": "c 😀 d" }] }
+    ]
+  },
+  "start": {
+    "blocks": [
+      {
+        "key": "k1",
+        "type": "paragraph",
+        "attrs": {},
+        "containers": [],
+        "lead": 0,
+        "kind": "text",
+        "text": "a 😀 b",
+        "runs": [],
+        "atoms": [],
+        "code": false
+      },
+      {
+        "key": "k2",
+        "type": "paragraph",
+        "attrs": {},
+        "containers": [],
+        "lead": 0,
+        "kind": "text",
+        "text": "c 😀 d",
+        "runs": [],
+        "atoms": [],
+        "code": false
+      }
+    ],
+    "selection": {
+      "anchor": { "block": "k1", "offset": 0 },
+      "head": { "block": "k1", "offset": 0 }
+    },
+    "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+    "composing": null
+  },
+  "steps": [
+    {
+      "do": "decorate",
+      "group": "words",
+      "decorations": [
+        { "id": "w0", "type": "word", "from": 1, "to": 2 },
+        { "id": "w1", "type": "word", "from": 3, "to": 5 },
+        { "id": "w2", "type": "word", "from": 6, "to": 7 },
+        { "id": "w3", "type": "word", "from": 9, "to": 10 },
+        { "id": "w4", "type": "word", "from": 11, "to": 13 },
+        { "id": "w5", "type": "word", "from": 14, "to": 15 }
+      ],
+      "expect": {
+        "blocks": [
+          {
+            "key": "k1",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [],
+            "lead": 0,
+            "kind": "text",
+            "text": "a 😀 b",
+            "runs": [],
+            "atoms": [],
+            "code": false,
+            "decorations": [
+              { "id": "w0", "group": "words", "type": "word", "attrs": {}, "from": 0, "to": 1 },
+              { "id": "w1", "group": "words", "type": "word", "attrs": {}, "from": 2, "to": 4 },
+              { "id": "w2", "group": "words", "type": "word", "attrs": {}, "from": 5, "to": 6 }
+            ]
+          },
+          {
+            "key": "k2",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [],
+            "lead": 0,
+            "kind": "text",
+            "text": "c 😀 d",
+            "runs": [],
+            "atoms": [],
+            "code": false,
+            "decorations": [
+              { "id": "w3", "group": "words", "type": "word", "attrs": {}, "from": 0, "to": 1 },
+              { "id": "w4", "group": "words", "type": "word", "attrs": {}, "from": 2, "to": 4 },
+              { "id": "w5", "group": "words", "type": "word", "attrs": {}, "from": 5, "to": 6 }
+            ]
+          }
+        ],
+        "selection": {
+          "anchor": { "block": "k1", "offset": 0 },
+          "head": { "block": "k1", "offset": 0 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    },
+    {
+      "do": "remote",
+      "steps": [
+        {
+          "stepType": "replace",
+          "from": 0,
+          "to": 16,
+          "slice": {
+            "content": [
+              { "type": "paragraph", "content": [{ "type": "text", "text": "a 😁 b" }] },
+              { "type": "paragraph", "content": [{ "type": "text", "text": "c 😀 d" }] }
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "blocks": [
+          {
+            "key": "k1",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [],
+            "lead": 0,
+            "kind": "text",
+            "text": "a 😁 b",
+            "runs": [],
+            "atoms": [],
+            "code": false,
+            "decorations": [
+              { "id": "w0", "group": "words", "type": "word", "attrs": {}, "from": 0, "to": 1 },
+              { "id": "w1", "group": "words", "type": "word", "attrs": {}, "from": 2, "to": 4 },
+              { "id": "w2", "group": "words", "type": "word", "attrs": {}, "from": 5, "to": 6 }
+            ]
+          },
+          "k2"
+        ],
+        "selection": {
+          "anchor": { "block": "k2", "offset": 6 },
+          "head": { "block": "k2", "offset": 6 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    },
+    {
+      "do": "remote",
+      "steps": [
+        {
+          "stepType": "replace",
+          "from": 0,
+          "to": 16,
+          "slice": {
+            "content": [
+              { "type": "paragraph", "content": [{ "type": "text", "text": "a 😁 b" }] },
+              { "type": "paragraph", "content": [{ "type": "text", "text": "c 🨀 d" }] }
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "blocks": [
+          "k1",
+          {
+            "key": "k2",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [],
+            "lead": 0,
+            "kind": "text",
+            "text": "c 🨀 d",
+            "runs": [],
+            "atoms": [],
+            "code": false,
+            "decorations": [
+              { "id": "w3", "group": "words", "type": "word", "attrs": {}, "from": 0, "to": 1 },
+              { "id": "w4", "group": "words", "type": "word", "attrs": {}, "from": 2, "to": 4 },
+              { "id": "w5", "group": "words", "type": "word", "attrs": {}, "from": 5, "to": 6 }
+            ]
+          }
+        ],
+        "selection": {
+          "anchor": { "block": "k2", "offset": 6 },
+          "head": { "block": "k2", "offset": 6 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    },
+    {
+      "do": "remote",
+      "steps": [
+        {
+          "stepType": "replace",
+          "from": 0,
+          "to": 16,
+          "slice": {
+            "content": [
+              { "type": "paragraph", "content": [{ "type": "text", "text": "a 😁 b" }] },
+              { "type": "paragraph", "content": [{ "type": "text", "text": "c 🨀" }] }
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "blocks": [
+          "k1",
+          {
+            "key": "k2",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [],
+            "lead": 0,
+            "kind": "text",
+            "text": "c 🨀",
+            "runs": [],
+            "atoms": [],
+            "code": false,
+            "decorations": [
+              { "id": "w3", "group": "words", "type": "word", "attrs": {}, "from": 0, "to": 1 },
+              { "id": "w4", "group": "words", "type": "word", "attrs": {}, "from": 2, "to": 4 }
+            ]
+          }
+        ],
+        "selection": {
+          "anchor": { "block": "k2", "offset": 4 },
+          "head": { "block": "k2", "offset": 4 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    },
+    {
+      "do": "remote",
+      "steps": [
+        {
+          "stepType": "replace",
+          "from": 0,
+          "to": 14,
+          "slice": {
+            "content": [
+              { "type": "paragraph", "content": [{ "type": "text", "text": "😁 b" }] },
+              { "type": "paragraph", "content": [{ "type": "text", "text": "c 🨀" }] }
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "blocks": [
+          {
+            "key": "k1",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [],
+            "lead": 0,
+            "kind": "text",
+            "text": "😁 b",
+            "runs": [],
+            "atoms": [],
+            "code": false,
+            "decorations": [
+              { "id": "w1", "group": "words", "type": "word", "attrs": {}, "from": 0, "to": 2 },
+              { "id": "w2", "group": "words", "type": "word", "attrs": {}, "from": 3, "to": 4 }
+            ]
+          },
+          "k2"
+        ],
+        "selection": {
+          "anchor": { "block": "k2", "offset": 4 },
+          "head": { "block": "k2", "offset": 4 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    },
+    {
+      "do": "remote",
+      "steps": [
+        {
+          "stepType": "replace",
+          "from": 0,
+          "to": 12,
+          "slice": {
+            "content": [
+              { "type": "paragraph", "content": [{ "type": "text", "text": "a 😁 b" }] },
+              { "type": "paragraph", "content": [{ "type": "text", "text": "c 🨀" }] }
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "blocks": [
+          {
+            "key": "k1",
+            "type": "paragraph",
+            "attrs": {},
+            "containers": [],
+            "lead": 0,
+            "kind": "text",
+            "text": "a 😁 b",
+            "runs": [],
+            "atoms": [],
+            "code": false,
+            "decorations": [
+              { "id": "w1", "group": "words", "type": "word", "attrs": {}, "from": 2, "to": 4 },
+              { "id": "w2", "group": "words", "type": "word", "attrs": {}, "from": 5, "to": 6 }
+            ]
+          },
+          "k2"
+        ],
+        "selection": {
+          "anchor": { "block": "k2", "offset": 4 },
+          "head": { "block": "k2", "offset": 4 }
+        },
+        "format": { "marks": [], "block": { "type": "paragraph", "attrs": {} } },
+        "handled": true,
+        "requests": [],
+        "composing": null,
+        "ruled": null
+      }
+    }
+  ]
+}

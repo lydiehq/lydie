@@ -8,13 +8,14 @@ import type {
   ViewType,
 } from "@lydie/contract";
 import { uuidFloor } from "@lydie/contract";
+import type { ViewParams } from "@lydie/contract/collection";
 import type { Db, Search, VersionStore } from "@lydie/runtime";
 import type { CommonPowerSyncDatabase } from "@powersync/common";
 
 import { createChanges } from "./changes.ts";
 import { coalescedRerun, DEFAULT_COALESCE_MS } from "./coalesce.ts";
 import { createViews } from "./live-view.ts";
-import type { LiveView, ViewParams } from "./live-view.ts";
+import type { LiveView } from "./live-view.ts";
 import { migrate } from "./migrations.ts";
 import { createDbPort, createSearchPort } from "./ports.ts";
 import { queries } from "./queries.ts";
@@ -131,7 +132,8 @@ export type Store = {
 
   oplog: {
     // Oldest first.
-    list(options?: { limit?: number }): Promise<AppliedOperation[]>;
+    // `operation`: only those of this kind.
+    list(options?: { limit?: number; operation?: string }): Promise<AppliedOperation[]>;
     remove(ids: readonly string[]): Promise<void>;
     // Whether the queue is empty, without reading an entry (the sync connector asks between
     // batches).
@@ -149,7 +151,8 @@ export type Store = {
   // peer moves them along.
   uploads: {
     get(id: string): Promise<AttachmentUpload | null>;
-    list(options?: { state?: UploadState }): Promise<AttachmentUpload[]>;
+    // "pending": those still to be sent.
+    list(options?: { state?: UploadState | "pending" }): Promise<AttachmentUpload[]>;
     set(id: string, state: UploadState, error?: string | null): Promise<void>;
     remove(id: string): Promise<void>;
   };
@@ -276,15 +279,33 @@ async function maintain(
   if (mode === "local") await db.execute("DELETE FROM operation_log");
 }
 
+// `close` first waits for the opening, and so gives up on a database whose opening failed: its connection
+// stayed open, and a timer went on writing to it every two minutes.
+async function closeUnopened(db: CommonPowerSyncDatabase): Promise<void> {
+  const parts = db as unknown as { triggersImpl?: { dispose(): void } };
+  parts.triggersImpl?.dispose();
+  try {
+    await db.close();
+  } catch {
+    await Promise.resolve(db.database.close()).catch(() => {});
+  }
+}
+
 // Wraps an opened PowerSync database (from `@lydie/store/node` or `@lydie/store/web`) whose schema
 // came from `createSchema`. Runs the migrations, which also keep the derived tables current.
+// The database is closed when that fails.
 // Never calls `connect()`.
 export async function createStore(
   db: CommonPowerSyncDatabase,
   options: CreateStoreOptions = {},
 ): Promise<Store> {
-  await db.init();
-  await migrate(db);
+  try {
+    await db.init();
+    await migrate(db);
+  } catch (error) {
+    await closeUnopened(db);
+    throw error;
+  }
   const mode: StoreMode = db.schema.tables.find((t) => t.name === "documents")?.localOnly
     ? "local"
     : "synced";
@@ -309,23 +330,10 @@ export async function createStore(
   const run = async <T>(q: StoreQuery<T>) =>
     (await db.getAll<Record<string, unknown>>(q.sql, [...q.parameters])).map(q.map);
 
-  // The tables a statement reads depend on its SQL, not its parameters: resolved once per
-  // statement, so a live query for another document starts with one round trip, not two.
-  const resolved = new Map<string, Promise<string[]>>();
-  const tablesOf = (q: { sql: string; parameters: readonly unknown[] }) => {
-    let tables = resolved.get(q.sql);
-    if (!tables) {
-      tables = db.resolveTables(q.sql, [...q.parameters]);
-      resolved.set(q.sql, tables);
-      tables.catch(() => resolved.delete(q.sql));
-    }
-    return tables;
-  };
-
   const coalesceMs = (watchOptions?: WatchOptions) =>
     watchOptions?.throttleMs ?? options.watchThrottleMs ?? DEFAULT_COALESCE_MS;
 
-  // A live query: re-runs on changes to the tables it reads (coalesced, see coalesce.ts) and keeps
+  // A live query: re-runs on changes to its `tables` (coalesced, see coalesce.ts) and keeps
   // unchanged rows (same key, same content) as the same objects. With a guard, a change to only
   // its tables re-runs the query only if the guard's value moved (see changes.ts).
   const live = <T>(q: StoreQuery<T>, watchOptions?: WatchOptions): LiveQuery<T> => {
@@ -333,7 +341,6 @@ export async function createStore(
     let state: LiveState<T> = { data: [], isLoading: true, error: undefined };
     let previous = new Map<string, { row: T; content: string }>();
     let closed = false;
-    let offChange: (() => void) | null = null;
     // A change the guard does not answer for came in since the last run started.
     let unguarded = true;
     // The guard's value read just before the rows were; null when not read (it is not read
@@ -393,16 +400,8 @@ export async function createStore(
       }
       emit();
     }, coalesceMs(watchOptions));
-    void (async () => {
-      try {
-        const tables = [...(await tablesOf(q)), ...(q.tables ?? [])];
-        if (closed) return;
-        offChange = changes.watch(tables, onChange);
-      } catch {
-        // Unresolvable SQL: the first run reports the error.
-      }
-      rerun.changed();
-    })();
+    const offChange = changes.watch(q.tables, onChange);
+    rerun.changed();
     return {
       get state() {
         return state;
@@ -414,7 +413,7 @@ export async function createStore(
       async close() {
         closed = true;
         rerun.dispose();
-        offChange?.();
+        offChange();
         listeners.clear();
       },
     };
@@ -529,8 +528,9 @@ export async function createStore(
       async list(listOptions) {
         const rows = await db.getAll<Record<string, unknown>>(
           `SELECT id, operation, input, actor, session_id, workspace_id, created_at, version
-           FROM operation_log ORDER BY id LIMIT ?`,
-          [listOptions?.limit ?? -1],
+           FROM operation_log ${listOptions?.operation ? "WHERE operation = ?" : ""}
+           ORDER BY id LIMIT ?`,
+          [...(listOptions?.operation ? [listOptions.operation] : []), listOptions?.limit ?? -1],
         );
         return rows.map(toAppliedOperation);
       },
@@ -558,11 +558,13 @@ export async function createStore(
         const where =
           state === undefined
             ? ""
-            : state === "rejected"
-              ? `WHERE ${IS_REJECTED}`
-              : state === "failed"
-                ? `WHERE state = 'failed' AND NOT ${IS_REJECTED}`
-                : "WHERE state = ?";
+            : state === "pending"
+              ? `WHERE state != 'uploaded' AND NOT ${IS_REJECTED}`
+              : state === "rejected"
+                ? `WHERE ${IS_REJECTED}`
+                : state === "failed"
+                  ? `WHERE state = 'failed' AND NOT ${IS_REJECTED}`
+                  : "WHERE state = ?";
         const rows = await db.getAll<Record<string, unknown>>(
           `SELECT id, state, error, attempts, updated_at FROM attachment_uploads
            ${where} ORDER BY updated_at, id`,

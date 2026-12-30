@@ -31,6 +31,7 @@ import type {
 } from "@lydie/sync";
 
 import { version } from "../package.json";
+import { apiUrl } from "./api-url.ts";
 import { handoffPlans } from "./handoff-plans.ts";
 import { beginSignIn, finishSignIn, forgetSignIn } from "./provider-sign-in.ts";
 import { reloadAllTabs } from "./reload-tabs.ts";
@@ -39,12 +40,7 @@ import { rememberWelcome } from "./welcome.ts";
 // Sent as `Lydie-Client`, so the core can refuse a web build too old for it.
 export const WEB_CLIENT = `web/${version}`;
 
-// Where the hosted API is. A relative value (e.g. "/__core") is resolved against the page, so a
-// same-origin proxy works.
-export function apiUrl(): string {
-  const raw = (import.meta.env.VITE_LYDIE_API_URL as string | undefined) ?? "http://localhost:4100";
-  return new URL(raw, window.location.href).toString().replace(/\/+$/, "");
-}
+export { apiUrl };
 
 // The web app's own base path ("/" or "/app/").
 export function webBase(): string {
@@ -452,9 +448,9 @@ export function createHandoff(options: {
     run: (handle, runOptions = {}) =>
       plans.run(handle, async (plan) => {
         try {
-          const { markdownToYjs, runHandoff } = await import("./hosted-lazy.ts");
+          const { markdownToYjsInPieces, runHandoff } = await import("./hosted-lazy.ts");
           const result = await runHandoff(plan, {
-            bodies: { toYjs: markdownToYjs },
+            bodies: { toYjs: markdownToYjsInPieces },
             storage: localKv,
             ...(runOptions.onProgress ? { onProgress: runOptions.onProgress } : {}),
             ...(runOptions.signal ? { signal: runOptions.signal } : {}),

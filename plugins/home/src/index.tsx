@@ -31,13 +31,21 @@ export const homePlugin = definePlugin({
       run: () => app.open(HOME_PATH),
     });
     const key = recentKey(app.workspace.workspaceId);
+    // For the screens of other plugins (search).
+    const share = () => app.storage.shared?.set(key, app.storage.get<Opened[]>(key) ?? []);
+    share();
+    const offShare = app.storage.subscribe?.(key, share);
     let last: string | null = null;
-    return app.subscribeActiveTab(() => {
+    const offTab = app.subscribeActiveTab(() => {
       const id = docIdOf(app.activeTab()?.path);
       if (!id || id === last) return;
       last = id;
       app.storage.set(key, recordOpen(app.storage.get<Opened[]>(key) ?? [], id, Date.now()));
     });
+    return () => {
+      offTab();
+      offShare?.();
+    };
   },
 });
 

@@ -37,11 +37,11 @@ export function requestFor(id: ApiOperationId, input: Record<string, unknown>): 
     if (value === undefined || value === null) continue;
     query.set(name, typeof value === "string" ? value : JSON.stringify(value));
   }
-  const search = query.size ? `?${query}` : "";
+  const search = query.toString();
   const hasBody = route.method !== "GET" && route.method !== "DELETE";
   return {
     method: route.method,
-    path: `/v1${path}${search}`,
+    path: `/v1${path}${search && `?${search}`}`,
     ...(hasBody ? { body: rest } : {}),
   };
 }

@@ -1,40 +1,80 @@
+import { mapPieces } from "./decorations";
 import { sameJSON } from "./model";
-import type { Block, InlineAtom, MarkRun, Patch, TextChange } from "./types";
+import type { Unchanged } from "./model";
+import type { Block, InlineAtom, MarkRun, MarkValue, Patch, TextChange } from "./types";
 
-// What the view shows after it applied an edit itself: inserted text takes the formatting of
-// the character before it. Adapters set their typing attributes the same way, so plain typing
-// needs no patch.
-export function editNatively(block: Block, from: number, to: number, text: string): Block {
+// What the view shows after it applied an edit itself: inserted text takes `marks` when given
+// (text typed where the view just deleted text: the deleted text's, `marksAt`), else the
+// formatting of the character before it; text typed at a decoration's edge stays outside it (a
+// caret stays before it). Adapters follow the same rules, so plain typing needs no patch.
+export function editNatively(
+  block: Block,
+  from: number,
+  to: number,
+  text: string,
+  marks?: readonly MarkValue[],
+): Block {
   const end = from + text.length;
   const delta = end - to;
   const runs: MarkRun[] = [];
-  for (const run of block.runs) {
-    const start = run.from < from ? run.from : run.from >= to ? run.from + delta : end;
-    const stop = run.to < from ? run.to : run.to > to ? run.to + delta : end;
-    if (stop > start) runs.push({ from: start, to: stop, marks: run.marks });
+  if (marks) {
+    for (const run of block.runs) {
+      if (run.from < from) push(runs, run.from, Math.min(run.to, from), run.marks);
+    }
+    if (marks.length) push(runs, from, end, marks);
+    for (const run of block.runs) {
+      if (run.to > to) push(runs, Math.max(run.from, to) + delta, run.to + delta, run.marks);
+    }
+  } else {
+    for (const run of block.runs) {
+      const start = run.from < from ? run.from : run.from >= to ? run.from + delta : end;
+      const stop = run.to < from ? run.to : run.to > to ? run.to + delta : end;
+      push(runs, start, stop, run.marks);
+    }
   }
   const atoms: InlineAtom[] = [];
   for (const atom of block.atoms) {
     if (atom.at < from) atoms.push(atom);
     else if (atom.at >= to) atoms.push({ ...atom, at: atom.at + delta });
   }
-  return {
-    ...block,
+  const { decorations, ...rest } = block;
+  const edited: Block = {
+    ...rest,
     text: block.text.slice(0, from) + text + block.text.slice(to),
     runs,
     atoms,
   };
+  const moved = decorations && mapPieces(decorations, from, to, text.length);
+  if (moved?.length) edited.decorations = moved;
+  return edited;
+}
+
+// The marks of the character at `offset`.
+export function marksAt(block: Block, offset: number): readonly MarkValue[] {
+  for (const run of block.runs) if (run.from <= offset && offset < run.to) return run.marks;
+  return [];
+}
+
+// Appends a run in order, joined to the one before when they touch with the same marks, as
+// the text model writes runs.
+function push(runs: MarkRun[], from: number, to: number, marks: readonly MarkValue[]) {
+  if (to <= from) return;
+  const last = runs[runs.length - 1];
+  if (last && last.to === from && sameJSON(last.marks, marks)) {
+    runs[runs.length - 1] = { from: last.from, to, marks: last.marks };
+  } else runs.push({ from, to, marks });
 }
 
 // `shown` is what the view holds, `next` what it should hold. Keys keep their order, so one
 // pass finds the blocks that left, arrived and changed. `unchanged` is how many blocks at each
-// end are known to be the same objects, so a long document is not walked.
+// end are known to be the same objects, so a long document is not walked; blocks between
+// those that only got other decorations are listed apart.
 export function diff(
   shown: readonly Block[],
   next: readonly Block[],
   stale: ReadonlySet<string>,
   edited: ReadonlyMap<string, Block>,
-  unchanged: { start: number; end: number },
+  unchanged: Unchanged,
 ): Patch[] {
   const touched = stale.size > 0 || edited.size > 0;
   if (shown === next && !touched) return [];
@@ -66,8 +106,6 @@ export function diff(
       }
     }
   }
-  if (start === shownEnd && start === nextEnd) return [];
-
   const before = new Set<string>();
   for (let index = start; index < shownEnd; index++) before.add(shown[index]!.key);
   const after = new Set<string>();
@@ -107,6 +145,11 @@ export function diff(
       throw new Error("plume: blocks changed order");
     }
   }
+  for (const { old, block } of unchanged.redecorated) {
+    if (before.has(old.key) || after.has(old.key)) continue;
+    const patch = update(old, block, false);
+    if (patch) patches.push(patch);
+  }
   return patches;
 }
 
@@ -128,7 +171,8 @@ function sameLook(a: Block, b: Block) {
     sameContainers(a, b) &&
     sameJSON(a.runs, b.runs) &&
     sameJSON(a.atoms, b.atoms) &&
-    sameJSON(a.view, b.view)
+    sameJSON(a.view, b.view) &&
+    (a.decorations === b.decorations || sameJSON(a.decorations, b.decorations))
   );
 }
 

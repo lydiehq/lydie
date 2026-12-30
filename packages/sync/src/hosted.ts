@@ -11,11 +11,18 @@ import type { ImageProxy } from "./images.ts";
 import { createHostedSearch } from "./search.ts";
 import type { HostedSearch } from "./search.ts";
 import { createSession, hostedDatabaseName } from "./session.ts";
-import type { Session, SessionUser, WindowScope } from "./session.ts";
+import type { Session, SessionState, SessionUser, WindowScope } from "./session.ts";
 import { createHostedSync, toBackendStatus } from "./sync.ts";
 import type { BackendStatusShape, HostedSync, SyncStatus } from "./sync.ts";
 import { createObservable } from "./types.ts";
-import type { BlobPort, FetchLike, Observable, SecretStorage, UserActor } from "./types.ts";
+import type {
+  AppLifecycle,
+  BlobPort,
+  FetchLike,
+  Observable,
+  SecretStorage,
+  UserActor,
+} from "./types.ts";
 import { createHostedVersions } from "./versions.ts";
 import type { HostedVersions } from "./versions.ts";
 
@@ -58,6 +65,8 @@ export type HostedPartsOptions<R> = {
   session?: Session;
   fetch?: FetchLike;
   put?: PutTransport;
+  // See `CollabOptions.lifecycle`.
+  lifecycle?: AppLifecycle;
   WebSocketPolyfill?: unknown;
 };
 
@@ -110,41 +119,71 @@ export function whenServerHas(store: Store, docId: string, signal: AbortSignal):
   });
 }
 
+// Runs `pass` each time sync catches up, and when asked to while it is caught up. One at a time;
+// what comes during a pass has one more after it, since that pass may have read too early.
+function eachTimeSynced(synced: Observable<boolean>, pass: () => Promise<unknown>) {
+  let was = false;
+  let running = false;
+  let again = false;
+  let stopped = false;
+  const run = () => {
+    if (stopped) return;
+    if (running) {
+      again = true;
+      return;
+    }
+    running = true;
+    again = false;
+    void pass()
+      .catch(() => {})
+      .finally(() => {
+        running = false;
+        if (again) run();
+      });
+  };
+  const check = (now: boolean) => {
+    if (now && !was) run();
+    was = now;
+  };
+  check(synced.get());
+  const off = synced.subscribe(check);
+  return {
+    run() {
+      if (synced.get()) run();
+    },
+    stop() {
+      stopped = true;
+      off();
+    },
+  };
+}
+
+// Which of these documents this user may read.
+export const readableDocuments =
+  (store: Pick<Store, "query">) =>
+  async (docIds: readonly string[]): Promise<ReadonlySet<string>> => {
+    const rows = await store.query(queries.accessOf(docIds));
+    return new Set(rows.filter(({ level }) => level).map(({ documentId }) => documentId));
+  };
+
 // Each time sync catches up, forgets the stored bodies of documents this user can no longer read
 // (`Collab.forgetUnreadable`): a page whose access went while it was closed leaves no copy here.
 export function forgetUnreadableWhenSynced(
   collab: Collab,
   synced: Observable<boolean>,
-  readable: (docId: string) => Promise<boolean>,
+  readable: (docIds: readonly string[]) => Promise<ReadonlySet<string>>,
 ): () => void {
-  let was = false;
-  let running = false;
-  // Caught up again while a pass ran: access may have changed since that pass read it.
-  let again = false;
-  let stopped = false;
-  const run = () => {
-    running = true;
-    again = false;
-    void collab
-      .forgetUnreadable(readable)
-      .catch(() => {})
-      .finally(() => {
-        running = false;
-        if (again && !stopped) run();
-      });
-  };
-  const check = (now: boolean) => {
-    if (now && !was) {
-      if (running) again = true;
-      else run();
-    }
-    was = now;
-  };
-  check(synced.get());
-  const off = synced.subscribe(check);
+  return eachTimeSynced(synced, () => collab.forgetUnreadable(readable)).stop;
+}
+
+// Sends the text of pages that were closed before the server had it: as they close, and each time
+// sync catches up.
+export function pushPendingWhenSynced(collab: Collab, synced: Observable<boolean>): () => void {
+  const passes = eachTimeSynced(synced, () => collab.pushPending());
+  const off = collab.onLeftUnsent(() => passes.run());
   return () => {
-    stopped = true;
     off();
+    passes.stop();
   };
 }
 
@@ -198,33 +237,36 @@ export async function createHostedBackendParts<R>(
     ...(options.blob ? { blob: options.blob } : {}),
     ...(options.put ? { put: options.put } : {}),
   });
+  const isSignedIn = (next: SessionState) =>
+    next.status === "signed-in" && next.user.id === user.id;
   const collabUser: CollabUser = { name: user.name || user.email, color: colourFor(user.id) };
   const collab = options.yjs
     ? createCollab({
         api: session.api,
         persistence: options.yjs(user, store),
         gate: (docId, signal) => whenServerHas(store, docId, signal),
+        // As this account: these documents never connect as another one.
         signedIn: {
-          get: () => session.state.get().status === "signed-in",
-          subscribe: (listener) =>
-            session.state.subscribe((next) => listener(next.status === "signed-in")),
+          get: () => isSignedIn(session.state.get()),
+          subscribe: (listener) => session.state.subscribe((next) => listener(isSignedIn(next))),
         },
         user: collabUser,
+        ...(options.lifecycle ? { lifecycle: options.lifecycle } : {}),
         ...(options.WebSocketPolyfill ? { WebSocketPolyfill: options.WebSocketPolyfill } : {}),
       })
     : null;
 
   const isSynced = (status: SyncStatus) => status.state === "synced" && !status.awaitingFirstSync;
-  const offForget = collab
-    ? forgetUnreadableWhenSynced(
-        collab,
-        {
-          get: () => isSynced(sync.status.get()),
-          subscribe: (listener) => sync.status.subscribe((next) => listener(isSynced(next))),
-        },
-        async (docId) => Boolean((await store.query(queries.myAccess(docId)))[0]?.level),
-      )
-    : () => {};
+  const synced: Observable<boolean> = {
+    get: () => isSynced(sync.status.get()),
+    subscribe: (listener) => sync.status.subscribe((next) => listener(isSynced(next))),
+  };
+  const offSynced = collab
+    ? [
+        forgetUnreadableWhenSynced(collab, synced, readableDocuments(store)),
+        pushPendingWhenSynced(collab, synced),
+      ]
+    : [];
 
   type Phase = "built" | "started" | "needsReopen" | "closed";
   let phase: Phase = "built";
@@ -232,9 +274,12 @@ export async function createHostedBackendParts<R>(
   let closing: Promise<void> | null = null;
   const stopParts = () =>
     (stopping ??= (async () => {
-      offForget();
+      for (const off of offSynced) off();
+      // First, and before anything is awaited: the session may be another account's by now, and
+      // this account's queue must not go out with its token.
+      const stopped = sync.stop();
       await collab?.close();
-      await sync.stop();
+      await stopped;
     })());
   const needsReopen = createObservable(false);
   const offSession = session.state.subscribe((next) => {
@@ -273,7 +318,7 @@ export async function createHostedBackendParts<R>(
       phase = "started";
       await sync.start();
       if (phase !== "started") return;
-      // Offline edits from earlier sessions go up without the user opening those documents.
+      // Edits from earlier sessions, also where the pages are reachable and the rows' sync is not.
       void collab?.pushPending().catch(() => {});
     },
     close() {

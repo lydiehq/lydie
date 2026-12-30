@@ -4,11 +4,10 @@ import { useState } from "react";
 
 import { DeleteAccountDialog } from "./DeleteAccountDialog.tsx";
 
-export function DeleteAccountSection({ hasPassword }: { hasPassword: boolean | null }) {
+export function DeleteAccountSection() {
   const { api, state } = useAccount();
   const [open, setOpen] = useState(false);
   if (!api?.deleteAccount || state.status !== "signed-in") return null;
-  const deleteAccount = api.deleteAccount;
   return (
     <SettingsSection title="Delete account">
       <SettingsCard>
@@ -21,15 +20,7 @@ export function DeleteAccountSection({ hasPassword }: { hasPassword: boolean | n
           </Button>
         </SettingsRow>
       </SettingsCard>
-      {open && (
-        <DeleteAccountDialog
-          email={state.user.email}
-          hasPassword={hasPassword}
-          twoFactor={state.user.twoFactorEnabled === true}
-          onDelete={(input) => deleteAccount(input)}
-          close={() => setOpen(false)}
-        />
-      )}
+      {open && <DeleteAccountDialog close={() => setOpen(false)} />}
     </SettingsSection>
   );
 }

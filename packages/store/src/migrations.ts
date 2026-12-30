@@ -2,7 +2,10 @@ import type { CommonPowerSyncDatabase, LockContext } from "@powersync/common";
 
 import { ensureDerivedIn, internalNames, readMeta } from "./derived.ts";
 import type { StoreMeta } from "./derived.ts";
+import { repairRelationLinks } from "./repair-links.ts";
+import { renumberDuplicates } from "./repair-unique-ids.ts";
 import type { StoreMode } from "./schema.ts";
+import { createUniqueNumbers } from "./unique-numbers.ts";
 
 // Versioned migrations for the local database. PowerSync owns the views over its JSON tables and
 // rebuilds them from the schema at every open, so adding or removing a column there needs no
@@ -191,6 +194,24 @@ export const MIGRATIONS: readonly Migration[] = [
     // `favorites` is a PowerSync table (no SQL); bumped for the same reason as 10.
     name: "favorites: a person's favorite documents",
     async up() {},
+  },
+  {
+    version: 14,
+    name: "links of relations say what the rows say, and every row has a unique id of its own",
+    async up(tx, { mode }) {
+      if (mode !== "local") return;
+      await repairRelationLinks(tx);
+      await renumberDuplicates(tx);
+    },
+  },
+  {
+    version: 15,
+    name: "the numbers of unique ids, in order",
+    up: (tx, ctx) =>
+      createUniqueNumbers(tx, {
+        documents: ctx.internal("documents"),
+        properties: ctx.internal("database_properties"),
+      }),
   },
 ];
 

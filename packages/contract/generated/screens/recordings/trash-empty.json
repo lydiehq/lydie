@@ -1,0 +1,218 @@
+{
+ "name": "empty",
+ "about": "all of it at once, one thing at a time, and a refusal",
+ "screen": "trash",
+ "open": "",
+ "context": {
+  "me": null,
+  "hosted": false,
+  "webUrl": null
+ },
+ "seed": [
+  {
+   "operation": "doc.create",
+   "input": {
+    "workspaceId": "00000000-0000-7000-8000-000000000001",
+    "id": "00000000-0000-7000-8000-000000000100",
+    "title": "Trip",
+    "parentId": null
+   }
+  },
+  {
+   "operation": "doc.create",
+   "input": {
+    "workspaceId": "00000000-0000-7000-8000-000000000001",
+    "id": "00000000-0000-7000-8000-000000000103",
+    "title": "Ideas",
+    "parentId": null
+   }
+  },
+  {
+   "operation": "doc.delete",
+   "input": {
+    "id": "00000000-0000-7000-8000-000000000100"
+   }
+  },
+  {
+   "operation": "doc.delete",
+   "input": {
+    "id": "00000000-0000-7000-8000-000000000103"
+   }
+  }
+ ],
+ "version": 1,
+ "start": {
+  "state": {
+   "phase": "ready",
+   "message": null,
+   "retry": null,
+   "detail": null,
+   "busy": false,
+   "canEmpty": true,
+   "entries": [
+    {
+     "id": "document:00000000-0000-7000-8000-000000000100",
+     "title": "Trip",
+     "detail": "Deleted Jan 5",
+     "canRestore": true,
+     "canDelete": true
+    },
+    {
+     "id": "document:00000000-0000-7000-8000-000000000103",
+     "title": "Ideas",
+     "detail": "Deleted Jan 5",
+     "canRestore": true,
+     "canDelete": true
+    }
+   ]
+  },
+  "effects": []
+ },
+ "steps": [
+  {
+   "do": "fail",
+   "what": "writes",
+   "message": "The disk is full",
+   "expect": {
+    "patches": [],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "restore",
+    "entry": "document:00000000-0000-7000-8000-000000000100"
+   },
+   "expect": {
+    "patches": [],
+    "effects": [
+     {
+      "type": "toast",
+      "style": "error",
+      "message": "That did not work",
+      "detail": "The disk is full",
+      "undo": null,
+      "durationMs": 6000,
+      "key": "error That did not work"
+     }
+    ]
+   }
+  },
+  {
+   "do": "release",
+   "expect": {
+    "patches": [],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "empty"
+   },
+   "expect": {
+    "patches": [],
+    "effects": [
+     {
+      "type": "confirm",
+      "ask": "1",
+      "message": "Empty the trash?",
+      "detail": "2 items will be deleted forever.",
+      "confirm": "Empty trash",
+      "destructive": true
+     }
+    ]
+   }
+  },
+  {
+   "do": "hold",
+   "what": "writes",
+   "expect": {
+    "patches": [],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "answer",
+    "ask": "1",
+    "yes": true
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "busy"
+      ],
+      "value": true
+     }
+    ],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "restore",
+    "entry": "document:00000000-0000-7000-8000-000000000100"
+   },
+   "expect": {
+    "patches": [],
+    "effects": []
+   }
+  },
+  {
+   "do": "release",
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "phase"
+      ],
+      "value": "empty"
+     },
+     {
+      "op": "set",
+      "path": [
+       "message"
+      ],
+      "value": "The trash is empty"
+     },
+     {
+      "op": "set",
+      "path": [
+       "detail"
+      ],
+      "value": "Deleted documents stay here until you delete them forever."
+     },
+     {
+      "op": "set",
+      "path": [
+       "busy"
+      ],
+      "value": false
+     },
+     {
+      "op": "set",
+      "path": [
+       "canEmpty"
+      ],
+      "value": false
+     },
+     {
+      "op": "set",
+      "path": [
+       "entries"
+      ],
+      "value": []
+     }
+    ],
+    "effects": []
+   }
+  }
+ ]
+}

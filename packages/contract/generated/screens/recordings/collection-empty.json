@@ -1,0 +1,346 @@
+{
+ "name": "empty",
+ "about": "a collection without pages, a filter without matches, a calendar without dates",
+ "screen": "collection",
+ "open": "00000000-0000-7000-8000-000000000010",
+ "context": {
+  "me": "u1",
+  "today": "2027-01-05",
+  "names": {
+   "u1": "Ada"
+  },
+  "canEdit": true,
+  "hosted": false
+ },
+ "seed": [
+  {
+   "operation": "database.create",
+   "input": {
+    "workspaceId": "00000000-0000-7000-8000-000000000001",
+    "id": "00000000-0000-7000-8000-000000000010",
+    "title": "Tasks",
+    "titlePropertyId": "00000000-0000-7000-8000-000000000020",
+    "viewId": "00000000-0000-7000-8000-000000000030",
+    "viewType": "table"
+   }
+  },
+  {
+   "operation": "database.createView",
+   "input": {
+    "databaseId": "00000000-0000-7000-8000-000000000010",
+    "id": "00000000-0000-7000-8000-000000000033",
+    "name": "Board",
+    "type": "board",
+    "config": {}
+   }
+  },
+  {
+   "operation": "database.createView",
+   "input": {
+    "databaseId": "00000000-0000-7000-8000-000000000010",
+    "id": "00000000-0000-7000-8000-000000000034",
+    "name": "Calendar",
+    "type": "calendar",
+    "config": {}
+   }
+  },
+  {
+   "operation": "database.createView",
+   "input": {
+    "databaseId": "00000000-0000-7000-8000-000000000010",
+    "id": "00000000-0000-7000-8000-000000000035",
+    "name": "Chart",
+    "type": "chart",
+    "config": {}
+   }
+  }
+ ],
+ "version": 1,
+ "start": {
+  "state": {
+   "message": null,
+   "views": [
+    {
+     "id": "00000000-0000-7000-8000-000000000030",
+     "name": "Table",
+     "type": "table"
+    },
+    {
+     "id": "00000000-0000-7000-8000-000000000033",
+     "name": "Board",
+     "type": "board"
+    },
+    {
+     "id": "00000000-0000-7000-8000-000000000034",
+     "name": "Calendar",
+     "type": "calendar"
+    },
+    {
+     "id": "00000000-0000-7000-8000-000000000035",
+     "name": "Chart",
+     "type": "chart"
+    }
+   ],
+   "view": "00000000-0000-7000-8000-000000000030",
+   "edited": false,
+   "canSave": false,
+   "narrowing": [],
+   "search": "",
+   "canAdd": true,
+   "templates": [],
+   "body": {
+    "kind": "table",
+    "phase": "empty",
+    "message": "No pages in this view",
+    "grouped": false,
+    "total": 0,
+    "sections": [],
+    "canAddToSection": false,
+    "canAdd": true,
+    "titleName": "Name",
+    "titleWidth": 280,
+    "columns": [],
+    "rows": []
+   },
+   "menus": [],
+   "phase": "ready"
+  },
+  "effects": []
+ },
+ "steps": [
+  {
+   "do": "arrange",
+   "view": "00000000-0000-7000-8000-000000000030",
+   "patch": {
+    "filter": {
+     "type": "condition",
+     "propertyId": "00000000-0000-7000-8000-000000000020",
+     "op": "contains",
+     "value": "x"
+    }
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "edited"
+      ],
+      "value": true
+     },
+     {
+      "op": "set",
+      "path": [
+       "canSave"
+      ],
+      "value": true
+     },
+     {
+      "op": "set",
+      "path": [
+       "narrowing"
+      ],
+      "value": [
+       "Name contains x"
+      ]
+     },
+     {
+      "op": "set",
+      "path": [
+       "body",
+       "message"
+      ],
+      "value": "No pages match your filter"
+     }
+    ],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "openView",
+    "view": "00000000-0000-7000-8000-000000000033"
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "view"
+      ],
+      "value": "00000000-0000-7000-8000-000000000033"
+     },
+     {
+      "op": "set",
+      "path": [
+       "edited"
+      ],
+      "value": false
+     },
+     {
+      "op": "set",
+      "path": [
+       "canSave"
+      ],
+      "value": false
+     },
+     {
+      "op": "set",
+      "path": [
+       "narrowing"
+      ],
+      "value": []
+     },
+     {
+      "op": "set",
+      "path": [
+       "body"
+      ],
+      "value": {
+       "kind": "list",
+       "phase": "empty",
+       "message": "No pages in this view",
+       "grouped": false,
+       "total": 0,
+       "sections": [],
+       "canAddToSection": false,
+       "canAdd": true,
+       "check": null,
+       "hasValues": false,
+       "rows": []
+      }
+     }
+    ],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "openView",
+    "view": "00000000-0000-7000-8000-000000000034"
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "view"
+      ],
+      "value": "00000000-0000-7000-8000-000000000034"
+     },
+     {
+      "op": "set",
+      "path": [
+       "body"
+      ],
+      "value": {
+       "kind": "calendar",
+       "mode": "month",
+       "weekends": true,
+       "base": "2027-01-05",
+       "period": 0,
+       "title": "January 2027",
+       "today": "2027-01-05",
+       "selected": "2027-01-05",
+       "selectedLabel": "Tuesday, January 5",
+       "canAdd": false,
+       "phase": "empty",
+       "message": "A calendar needs a date property to place pages by",
+       "days": [],
+       "check": null,
+       "hasValues": false,
+       "rows": []
+      }
+     }
+    ],
+    "effects": []
+   }
+  },
+  {
+   "do": "dispatch",
+   "action": {
+    "type": "openView",
+    "view": "00000000-0000-7000-8000-000000000035"
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "view"
+      ],
+      "value": "00000000-0000-7000-8000-000000000035"
+     },
+     {
+      "op": "set",
+      "path": [
+       "body"
+      ],
+      "value": {
+       "kind": "chart",
+       "phase": "ready",
+       "message": null,
+       "chart": {
+        "kind": "hint",
+        "text": "This chart has nothing to split its pages by"
+       },
+       "isNumber": false
+      }
+     }
+    ],
+    "effects": []
+   }
+  },
+  {
+   "do": "change",
+   "operation": "database.delete",
+   "input": {
+    "id": "00000000-0000-7000-8000-000000000010"
+   },
+   "expect": {
+    "patches": [
+     {
+      "op": "set",
+      "path": [
+       "views"
+      ],
+      "value": []
+     },
+     {
+      "op": "set",
+      "path": [
+       "view"
+      ],
+      "value": null
+     },
+     {
+      "op": "set",
+      "path": [
+       "canAdd"
+      ],
+      "value": false
+     },
+     {
+      "op": "set",
+      "path": [
+       "body"
+      ],
+      "value": {
+       "kind": "none"
+      }
+     },
+     {
+      "op": "set",
+      "path": [
+       "phase"
+      ],
+      "value": "gone"
+     }
+    ],
+    "effects": []
+   }
+  }
+ ]
+}
