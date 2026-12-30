@@ -173,3 +173,18 @@ test("fills in pages from lookup matches: values and Link, never the title", asy
     properties: { Link: "https://films.example.com/dune/", Year: 1965 },
   });
 });
+
+test("a sync finds the pages the collection's first view leaves out", async () => {
+  const backend = await open();
+  const { database, views } = await backend.ops.database.create({
+    workspaceId: WS,
+    title: "Films",
+  });
+  const items = [item("heat", "Heat", 1995, []), item("alien", "Alien", 1979, [])];
+  await syncFeed(backend, database.id, films, items);
+  await backend.ops.database.updateView({ id: views[0]!.id, config: { limit: 1 } });
+  expect(await syncFeed(backend, database.id, films, items)).toMatchObject({
+    created: 0,
+    unchanged: 2,
+  });
+});

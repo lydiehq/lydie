@@ -11,6 +11,7 @@ import { Portal, useApp, useBackend, useOps, useTab } from "@lydie/plugin-api";
 import {
   activeSorts,
   allColumns,
+  allPagesView,
   dataWindow,
   EditorPopover,
   FIRST_WINDOW,
@@ -210,6 +211,8 @@ export function TableView({ flow = false }: { flow?: boolean }) {
   const [columns, setColumns] = useState(shown);
   if (shown !== columns && !sameColumns(shown, columns)) setColumns(shown);
 
+  const columnIds = columns.map((c) => c.property.id);
+
   const grouped = view.config.groupBy !== null;
   const groupProperty = definition.properties.find((p) => p.id === view.config.groupBy?.propertyId);
   const manual = activeSorts(view.config, definition.properties).length === 0;
@@ -319,10 +322,10 @@ export function TableView({ flow = false }: { flow?: boolean }) {
 
   useLayoutEffect(() => {
     const wasEditing = isEditing(store.getState());
-    store.setLayout(geometry, order, readScroll());
+    store.setLayout(geometry, order, columnIds, readScroll());
     if (wasEditing && !isEditing(store.getState())) refocusGrid();
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- these read refs only
-  }, [store, geometry, order]);
+  }, [store, geometry, order, columnIds]);
 
   // At most one window update per frame, in the frame's animation callbacks (rendering inside
   // every scroll event measured slower: p95 frame 21 ms against 17 ms).
@@ -497,7 +500,7 @@ export function TableView({ flow = false }: { flow?: boolean }) {
       for (let offset = 0; offset < 20_000; offset += 1000) {
         const page = await backend.query("database.view", {
           databaseId: target,
-          view: { config: { filter: null, groupBy: null, subGroupBy: null } },
+          view: allPagesView(),
           window: { offset, limit: 1000 },
         });
         const rows = page.filter((i) => i.kind === "row");
@@ -676,7 +679,7 @@ export function TableView({ flow = false }: { flow?: boolean }) {
     if (definition.properties.some((p) => p.type !== "title")) return false;
     const any = await backend.query("database.view", {
       databaseId,
-      view: { config: { filter: null, groupBy: null, subGroupBy: null } },
+      view: allPagesView(),
       window: { offset: 0, limit: 1 },
     });
     if (any.some((item) => item.kind === "row")) return false;
@@ -1562,6 +1565,8 @@ function Body({
   return out;
 }
 
+const NOWHERE = { row: null, col: null };
+
 // The one editor, over the active cell while editing (the shared PropertyEditor).
 function CellEditor({
   store,
@@ -1581,13 +1586,13 @@ function CellEditor({
   onClose: (reason: EditorCloseReason) => void;
 }) {
   const mode = useStoreSelector(store, (s) => s.mode);
-  const at = mode.kind === "editing" ? mode.cell.row : null;
-  // A popover follows its anchor on a window resize only, not when the anchor's row moves.
+  const { row: atRow, col: atCol } = mode.kind === "editing" ? mode.cell : NOWHERE;
+  // A popover follows its anchor on a window resize only, not when the anchor's cell moves.
   useLayoutEffect(() => {
-    if (at !== null) window.dispatchEvent(new Event("resize"));
-  }, [at]);
+    if (atRow !== null) window.dispatchEvent(new Event("resize"));
+  }, [atRow, atCol]);
   if (mode.kind !== "editing") return null;
-  const column = columns[mode.cell.col];
+  const column = columns.find((c) => c.property.id === mode.column);
   const row = rowById(mode.ref.id);
   if (!column || !row) return null;
   return (

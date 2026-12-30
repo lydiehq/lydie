@@ -1,3 +1,5 @@
+import type { GroupKey } from "@lydie/plugin-api/databases";
+
 // Where a board column's cards sit, so a column renders only the cards near its viewport and
 // finds a drop's place without measuring every card: heights measured as cards render, an
 // estimate for the rest.
@@ -55,4 +57,18 @@ export function spacers(tops: readonly number[], start: number, end: number, gap
     before: start > 0 ? tops[start]! - gap : 0,
     after: end < count ? tops[count]! - tops[end]! - gap : 0,
   };
+}
+
+// A column of a lane; `sub` is null on a board without lanes.
+export type BoardCell = { key: GroupKey; sub: GroupKey };
+
+// Whether a card dragged out of the cells `left` into `to` has gone from `cell`. A card can stand in
+// several columns, and only the ones it was dragged out of lose it.
+export function hasLeft(cell: BoardCell, to: BoardCell, left: readonly BoardCell[]): boolean {
+  if (cell.key === to.key && cell.sub === to.sub) return false;
+  return left.some(
+    (from) =>
+      (from.key !== to.key && from.key === cell.key) ||
+      (from.sub !== to.sub && from.sub === cell.sub),
+  );
 }

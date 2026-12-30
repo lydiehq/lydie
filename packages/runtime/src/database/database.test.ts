@@ -201,6 +201,31 @@ describe("page layouts", () => {
     );
   });
 
+  it("lose a deleted option, but not the last one they are for", async () => {
+    const f = await fixture();
+    const layout = (n: number, match: string[]) => ({
+      id: `00000000-0000-7000-8000-00000000000${n}`,
+      name: `Layout ${n}`,
+      match,
+    });
+    await f.ops.database.update({
+      id: f.db,
+      pageLayouts: {
+        by: "Status",
+        layouts: [layout(1, ["Done"]), layout(2, ["In progress", "Done"])],
+      },
+    });
+    const layoutsOf = async () =>
+      (await f.ops.database.get({ id: f.db })).database.config.pageLayouts!.layouts;
+    const before = await layoutsOf();
+    const option = f.status.config.options!.find((o) => o.name === "Done")!;
+    await f.ops.database.deleteOption({ propertyId: f.status.id, optionId: option.id });
+    // A layout for no option is the one for every other page.
+    expect((await layoutsOf()).map((l) => l.match)).toEqual([["Done"], ["In progress"]]);
+    await f.runtime.history.undo();
+    expect(await layoutsOf()).toEqual(before);
+  });
+
   it("are picked by a select or status property", async () => {
     const f = await fixture();
     await expect(
@@ -388,6 +413,42 @@ describe("options and types", () => {
     const undone = await f.ops.database.get({ id: f.db });
     expect(undone.database.config).toEqual(before.database.config);
     expect(undone.views.map((v) => v.config)).toEqual(before.views.map((v) => v.config));
+  });
+
+  it("a changed type takes the filters it has no operator for along, undone with it", async () => {
+    const f = await fixture();
+    const estimate = (op: "between" | "eq", value: number | number[]) =>
+      ({ type: "condition", propertyId: f.estimate.id, op, value }) as const;
+    const owner = { type: "condition", propertyId: f.owner.id, op: "isEmpty" } as const;
+    const { id } = (await f.ops.database.get({ id: f.db })).views[0]!;
+    await f.ops.database.update({ id: f.db, filter: estimate("between", [1, 9]) });
+    await f.ops.database.updateView({
+      id,
+      config: {
+        filter: {
+          type: "group",
+          combinator: "or",
+          children: [estimate("between", [1, 5]), estimate("eq", 3), owner],
+        },
+      },
+    });
+    const before = await f.ops.database.get({ id: f.db });
+    await f.ops.database.changePropertyType({ id: f.estimate.id, type: "select" });
+    const after = await f.ops.database.get({ id: f.db });
+    expect(after.database.config.filter).toBeNull();
+    expect(after.views.find((v) => v.id === id)!.config.filter).toEqual({
+      type: "group",
+      combinator: "or",
+      children: [estimate("eq", 3), owner],
+    });
+    await f.runtime.history.undo();
+    const undone = await f.ops.database.get({ id: f.db });
+    expect(undone.database.config).toEqual(before.database.config);
+    expect(undone.views.map((v) => v.config)).toEqual(before.views.map((v) => v.config));
+    await f.runtime.history.redo();
+    expect((await f.ops.database.get({ id: f.db })).views.map((v) => v.config)).toEqual(
+      after.views.map((v) => v.config),
+    );
   });
 
   it("a new status option joins the end of its group, so sorting follows the groups", async () => {

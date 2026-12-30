@@ -6,7 +6,6 @@ import {
   ButtonValue,
   dataWindow,
   FIRST_WINDOW,
-  groupLabel,
   isEmptyValue,
   PENDING_SHAPE,
   placeholderItems,
@@ -28,6 +27,7 @@ import { ROW_OBJECT } from "./CoverObject.tsx";
 import type { CoverStyle } from "./CoverObject.tsx";
 import { scrollParent, shownOf } from "./flow-scroll.ts";
 import { FRESH_ROW, useFreshRow, useFreshStyle } from "./fresh-row.ts";
+import { GroupToggle } from "./GroupToggle.tsx";
 import { useNextWindow } from "./next-window.ts";
 import { scrolledBehind, scrollerOf, usePageScroll } from "./page-scroll.tsx";
 import { rowMenuHandlers, useRowMenu } from "./row-menu.tsx";
@@ -136,11 +136,10 @@ export function ListView({ flow = false }: { flow?: boolean }) {
               <div
                 key={`g:${JSON.stringify(item.group.key)}`}
                 role="presentation"
-                className="absolute inset-x-0 flex items-end px-3 pb-1 text-sm font-medium text-gray-800"
+                className="absolute inset-x-0 flex items-end"
                 style={{ top, height: BASE_ROW }}
               >
-                {groupLabel(item.group.key, groupProperty)}
-                <span className="ml-2 text-xs font-normal text-gray-500">{item.group.count}</span>
+                <GroupToggle item={item} property={groupProperty} />
               </div>
             );
           }

@@ -56,7 +56,8 @@ import {
   BoardSkeleton,
   CardSkeleton,
 } from "../skeleton.tsx";
-import { cardLayout, cardRange, firstAbove, spacers } from "./board-layout.ts";
+import { cardLayout, cardRange, firstAbove, hasLeft, spacers } from "./board-layout.ts";
+import type { BoardCell } from "./board-layout.ts";
 
 const CARD_MIME = "application/x-lydie-db-card";
 const COLUMN_MIME = "application/x-lydie-db-board-column";
@@ -102,7 +103,7 @@ function withHeights(
   return next ?? heights;
 }
 
-type Pending = { row: ViewRow; key: GroupKey; sub: GroupKey; beforeId: string | null };
+type Pending = { row: ViewRow; to: BoardCell; left: readonly BoardCell[]; beforeId: string | null };
 
 // Reordering and hiding columns: they write the view's manual group order.
 type ColumnArrange = {
@@ -120,7 +121,8 @@ export function BoardView({ maxHeight }: { maxHeight?: number | undefined }) {
   const rowMenu = useRowMenu();
   const groupBy = view.config.groupBy;
   const shape = useDatabaseView(groupBy ? { ...params, window: { offset: 0, limit: 0 } } : null);
-  // Columns hidden for being empty still belong in a manual order made from this one.
+  // Every column in order: hidden for being empty, one still belongs in a manual order made from
+  // this one, and lanes that each hide others do not tell it.
   const hiddenEmpty = !!groupBy && !groupBy.order && !!groupBy.hideEmpty;
   const everyGroup = useDatabaseView(
     hiddenEmpty
@@ -186,18 +188,19 @@ export function BoardView({ maxHeight }: { maxHeight?: number | undefined }) {
     );
 
   const lanes: GroupKey[] = [];
-  const keys: GroupKey[] = [];
+  const present: GroupKey[] = [];
   const counts = new Map<string, number>();
   for (const g of shape.groups) {
     if (!lanes.includes(g.subKey)) lanes.push(g.subKey);
-    if (!keys.includes(g.key)) keys.push(g.key);
+    if (!present.includes(g.key)) present.push(g.key);
     counts.set(JSON.stringify([g.subKey, g.key]), g.count);
   }
   const laneTotal = (sub: GroupKey) =>
     shape.groups.filter((g) => g.subKey === sub).reduce((n, g) => n + g.count, 0);
   const base =
     groupBy.order ??
-    (hiddenEmpty ? (everyGroup.isLoading ? null : everyGroup.groups.map((g) => g.key)) : keys);
+    (hiddenEmpty ? (everyGroup.isLoading ? null : everyGroup.groups.map((g) => g.key)) : present);
+  const keys = base?.filter((key) => present.includes(key)) ?? present;
   const arrangeAt = (i: number): ColumnArrange | undefined =>
     base
       ? {
@@ -241,8 +244,8 @@ export function BoardView({ maxHeight }: { maxHeight?: number | undefined }) {
           )}
           <div className={BOARD_LANE}>
             {keys.map((key, i) => {
-              const count = counts.get(JSON.stringify([sub, key]));
-              if (count === undefined) return null;
+              // Hidden in this lane for being empty: its place is kept, so the lanes line up.
+              const count = counts.get(JSON.stringify([sub, key])) ?? 0;
               return (
                 <BoardColumn
                   key={JSON.stringify(key)}
@@ -339,12 +342,13 @@ function BoardColumn({
     },
   });
   // Moved cards paint in their new column before the write lands.
+  const cell: BoardCell = { key: groupKey, sub: subKey ?? null };
   const rows = win.rows.filter((r) => {
     const p = pending.get(r.id);
-    return !p || (p.key === groupKey && (subKey === undefined || p.sub === subKey));
+    return !p || !hasLeft(cell, p.to, p.left);
   });
   for (const [id, p] of pending) {
-    if (p.key !== groupKey || (subKey !== undefined && p.sub !== subKey)) continue;
+    if (p.to.key !== cell.key || p.to.sub !== cell.sub) continue;
     if (rows.some((r) => r.id === id)) continue;
     const at = p.beforeId ? rows.findIndex((r) => r.id === p.beforeId) : -1;
     rows.splice(at === -1 ? rows.length : at, 0, p.row);
@@ -390,7 +394,7 @@ function BoardColumn({
     setDropAt(null);
     if (!raw) return;
     event.preventDefault();
-    const moving = JSON.parse(raw) as { row: ViewRow; key: GroupKey; sub: GroupKey | null };
+    const moving = JSON.parse(raw) as { row: ViewRow } & BoardCell;
     const others = rows.filter((r) => r.id !== moving.row.id);
     // `at` counts the card itself where it comes from further up in this column.
     const own = rows.findIndex((r) => r.id === moving.row.id);
@@ -401,8 +405,8 @@ function BoardColumn({
     if (sameGroup && (!manual || place === own)) return;
     const placed: Pending = {
       row: moving.row,
-      key: groupKey,
-      sub: subKey ?? null,
+      to: cell,
+      left: [...(pending.get(moving.row.id)?.left ?? []), { key: moving.key, sub: moving.sub }],
       beforeId: before?.id ?? null,
     };
     onMoved(moving.row.id, placed);
@@ -444,6 +448,8 @@ function BoardColumn({
   const label = groupLabel(groupKey, property);
   // The drop line sits in the gap above (or, at the end, below) a card, drawn over it so the
   // cards do not move while dragging. Each card's wrapper has 4px of room around the card.
+  // Sorted, the sort decides the place: the column says by its colour that it takes the card.
+  const lineAt = manual ? dropAt : null;
   const line = "pointer-events-none absolute inset-x-2 h-0.5 rounded-full bg-blue-500";
 
   return (
@@ -575,7 +581,7 @@ function BoardColumn({
         {rows.slice(start, end).map((row, j) => (
           // Reaches 4px past the card, for the drop line.
           <div key={row.id} className="relative -m-1 p-1">
-            {dropAt === start + j && <div data-drop-line className={`${line} top-0`} />}
+            {lineAt === start + j && <div data-drop-line className={`${line} top-0`} />}
             <div
               ref={observe}
               data-card={row.id}
@@ -592,10 +598,7 @@ function BoardColumn({
                   event.clientX - box.left,
                   event.clientY - box.top,
                 );
-                event.dataTransfer.setData(
-                  CARD_MIME,
-                  JSON.stringify({ row, key: groupKey, sub: subKey ?? null }),
-                );
+                event.dataTransfer.setData(CARD_MIME, JSON.stringify({ row, ...cell }));
                 event.dataTransfer.effectAllowed = "move";
                 setDragging(row.id);
               }}
@@ -624,13 +627,13 @@ function BoardColumn({
                 <DotsVerticalRegular aria-hidden className="size-3 rotate-90" />
               </span>
             </div>
-            {dropAt === rows.length && start + j === rows.length - 1 && (
+            {lineAt === rows.length && start + j === rows.length - 1 && (
               <div data-drop-line className={`${line} bottom-0`} />
             )}
           </div>
         ))}
         {room.after > 0 && <div aria-hidden className="shrink-0" style={{ height: room.after }} />}
-        {dropAt !== null && rows.length === 0 && <div data-drop-line className={`${line} top-0`} />}
+        {lineAt !== null && rows.length === 0 && <div data-drop-line className={`${line} top-0`} />}
         {win.isLoading &&
           rows.length === 0 &&
           Array.from({ length: Math.min(count, 3) }, (_, i) => (

@@ -151,11 +151,16 @@ function collection(initial: number, inClosed?: number) {
   };
 }
 
-function show(backend: Backend, View: () => React.ReactNode, shown = view) {
+function show(
+  backend: Backend,
+  View: () => React.ReactNode,
+  shown = view,
+  store: (key: string, value: unknown) => void = () => {},
+) {
   const host = {
     app: {
       backend,
-      storage: { get: () => null, set() {} },
+      storage: { get: () => null, set: store },
       historyScope: () => "default",
       notify() {},
       href: (path: string) => path,
@@ -249,3 +254,17 @@ for (const [name, View] of [
     expect(screen.getByText("Page 3")).toBeTruthy();
     expect(screen.queryByText("Page 600")).toBeNull();
   });
+
+test("a group closed in the table opens again in the list", async () => {
+  const { backend } = collection(5, 2);
+  const stored: unknown[] = [];
+  show(
+    backend,
+    () => <ListView />,
+    grouped,
+    (_, value) => stored.push(value),
+  );
+  await frames();
+  fireEvent.click(screen.getByRole("button", { expanded: false }));
+  expect(stored.at(-1)).toMatchObject({ groupBy: { collapsed: [] } });
+});

@@ -1,4 +1,5 @@
 import {
+  activeSorts,
   chipOpLabel,
   conditionValues,
   countConditions,
@@ -137,13 +138,13 @@ export function takesEntry(filter: FilterNode | null, propertyId: string): boole
 
 // A view's sorts and filters, one by one in words.
 export function narrowing(
-  { config: { filter, sorts } }: Pick<DatabaseView, "config">,
+  { config }: Pick<DatabaseView, "config">,
   properties: readonly DatabaseProperty[],
   names: Names,
 ): string[] {
   return [
-    ...sorts.map((sort) => sortText(sort, properties)),
-    ...filterEntries(filter).map((entry) => entryText(entry, properties, names)),
+    ...activeSorts(config, properties).map((sort) => sortText(sort, properties)),
+    ...filterEntries(config.filter).map((entry) => entryText(entry, properties, names)),
   ];
 }
 

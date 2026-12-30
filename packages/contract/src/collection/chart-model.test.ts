@@ -119,6 +119,23 @@ describe("series", () => {
       ["Mar", 3],
     ]);
   });
+  test("a running total grows with time when the latest date comes first", () => {
+    const points = series({
+      groups: [group("2026-03", 1), group("2026-01", 2)],
+      rows: [],
+      groupProperty: property("date", "date"),
+      groupBy: { propertyId: "date", direction: "desc", dateBucket: "month" },
+      measure: "count",
+      measureProperty: undefined,
+      fillDates: true,
+      cumulative: true,
+    });
+    expect(points.map((p) => [p.label, p.value])).toEqual([
+      ["Mar", 3],
+      ["Feb", 2],
+      ["Jan", 2],
+    ]);
+  });
   test("sums per group from the rows", () => {
     const pages = property("pages", "number");
     const points = series({
