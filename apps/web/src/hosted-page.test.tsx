@@ -44,7 +44,7 @@ async function openWindow() {
   const { collabApi } = await import("./hosted.ts");
 
   const path = `${root}/lydie-web-${crypto.randomUUID()}.sqlite`;
-  const store = await openNodeStore({ path });
+  const store = await openNodeStore({ path, mode: "synced" });
   const hub = createEventHub();
   const runtime = createRuntime({
     ...store.ports,
@@ -115,7 +115,26 @@ async function openWindow() {
       await act(() => new Promise((resolve) => setTimeout(resolve, 5)));
     }
   };
-  return { act, backend, connect, container, host, persistence, until, editors: () => editors };
+  // The person's access to the page, as it syncs down once the server has it.
+  const share = async (id: string) => {
+    await store.db.execute("UPDATE documents SET scope_id = ? WHERE id = ?", [id, id]);
+    await store.db.execute(
+      "INSERT INTO access_scope_members (id, scope_id, workspace_id, level) VALUES (?, ?, ?, 'edit')",
+      [`member-${id}`, id, WS],
+    );
+  };
+  const editorsMade = () => editors;
+  return {
+    act,
+    backend,
+    connect,
+    container,
+    host,
+    persistence,
+    share,
+    until,
+    editors: editorsMade,
+  };
 }
 
 test("opens with one editor, on the collaborative body, where it was scrolled to", async () => {
@@ -190,6 +209,44 @@ test("a page made here from Markdown shows its text to read until the server has
   await page.until(() => editor()?.getAttribute("contenteditable") === "true");
   expect(editor()!.textContent).toBe("Buy seeds in March, she said");
   expect(page.container.textContent).not.toContain("still on its way");
+}, 30_000);
+
+test("a page whose text has not come yet is not an empty one to write in", async () => {
+  const page = await openWindow();
+  const { markdownToYjs } = await import("./to-yjs.ts");
+  const doc = await page.backend.ops.doc.create({ workspaceId: WS, title: "Theirs" });
+  await page.share(doc.id);
+  await page.act(async () => page.host.app.openDoc(doc.id));
+  await page.until(() => page.container.textContent!.includes("not reached this device yet"));
+  expect(page.container.querySelector("[data-doc-content]")).toBeNull();
+
+  const server = await startTestCollabServer();
+  cleanup.unshift(() => server.stop());
+  server.stored.set(doc.id, markdownToYjs("What they wrote"));
+  page.connect(server.url);
+  await page.until(
+    () =>
+      page.container.querySelector('[data-doc-content][contenteditable="true"]')?.textContent ===
+      "What they wrote",
+  );
+  expect(page.container.textContent).not.toContain("not reached this device yet");
+}, 30_000);
+
+test("a page being written in stays open to write in when the server gets it", async () => {
+  const page = await openWindow();
+  const doc = await page.backend.ops.doc.create({ workspaceId: WS, title: "New" });
+  await page.act(async () => page.host.app.openDoc(doc.id));
+  const editor = () =>
+    page.container.querySelector<HTMLElement>('[data-doc-content][contenteditable="true"]');
+  await page.until(() => editor() !== null);
+  const before = editor();
+  let level: unknown;
+  const access = page.backend.live("doc.access", { id: doc.id });
+  cleanup.unshift(async () => stop());
+  const stop = access.subscribe(() => (level = access.getSnapshot().data[0]?.level));
+  await page.share(doc.id);
+  await page.until(() => level === "edit");
+  expect(editor()).toBe(before!);
 }, 30_000);
 
 test("a page made here without text can be written in at once", async () => {

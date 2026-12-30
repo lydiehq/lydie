@@ -21,6 +21,7 @@ import {
   useBackend,
   useContributions,
   useIsDatabase,
+  useObservable,
   useOps,
   useQuery,
   useQuerySelect,
@@ -663,6 +664,13 @@ function DocEditor({
   // Made here with text, which the server has not given back as a shared page yet. What is typed in the empty
   // one meanwhile would end up beside it.
   const isUnsent = binding !== null && !binding.hasBody && markdown.trim() !== "";
+  // Shared by the server, and its body never reached this device: empty is not what it says. A page
+  // that opened to be written in stays so, also when the server gets it meanwhile.
+  const access = useQuery("doc.access", binding && !binding.hasBody ? { id } : null);
+  const isKnown = binding !== null && (binding.hasBody || !access.isLoading);
+  const [writtenIn, setWrittenIn] = useState<string | null>(null);
+  if (isKnown && writtenIn !== id && (binding.hasBody || !access.data[0]?.level)) setWrittenIn(id);
+  const isComing = binding !== null && !binding.hasBody && !isUnsent && writtenIn !== id;
   // Someone who may comment but not edit still gets the selection toolbar's reading actions.
   const mayComment = useQuerySelect(
     "doc.access",
@@ -992,7 +1000,9 @@ function DocEditor({
             fallback={
               // Nothing meanwhile, not `markdown`: collaborative edits do not update a hosted page's
               // body row, so it can be out of date.
-              collab === "loading" ? null : (
+              collab === "loading" ? null : isComing ? (
+                <LoadingState label="The text of this page has not reached this device yet" />
+              ) : (
                 <LydieEditor
                   key={isUnsent ? "unsent" : "body"}
                   aria-label="Document content"

@@ -624,6 +624,11 @@ export function createCollab(options: CollabOptions): Collab {
     });
     provider.on("synced", () => {
       refresh(entry);
+      if (!entry.hasBody && entry.appended === 0 && entry.unwritten.length === 0) {
+        // An empty page tells of no change: kept as well, or offline it looks like one that never came.
+        entry.unwritten.push(Y.encodeStateAsUpdate(entry.ydoc));
+        flush(entry);
+      }
       entry.gotBody();
     });
     const onUnsynced = ({ number }: { number: number }) => {
@@ -818,6 +823,8 @@ export function createCollab(options: CollabOptions): Collab {
       entry.lifecycle = "open";
       refresh(entry);
       const gate = options.gate?.(docId, entry.abort.signal) ?? Promise.resolve();
+      // It says nothing about the page, so it need not wait. A failure is met again by the socket.
+      if (options.gate && connection !== "auth-expired") getToken().catch(() => {});
       gate.then(
         () =>
           ensureSocket().then(

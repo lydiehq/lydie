@@ -626,6 +626,35 @@ describe("collab provider", () => {
     expect(unhandled).toEqual([]);
   });
 
+  test("the token is fetched while the page waits for the server to have it", async () => {
+    const s = await server();
+    let tokens = 0;
+    let letIn = () => {};
+    const waiting = new Promise<void>((resolve) => (letIn = resolve));
+    const count = () => `alice#${tokens++}`;
+    const collab = client(s, "alice", undefined, count, () => waiting);
+    const doc = collab.open("page");
+    await waitFor(() => tokens === 1, { what: "the token" });
+    letIn();
+    await doc.whenSynced();
+    expect(tokens).toBe(1);
+  });
+
+  test("an empty page the server gave is here the next time, without the server", async () => {
+    const s = await server();
+    const persistence = createMemoryYjsPersistence();
+    const first = client(s, "alice", persistence);
+    const doc = first.open("page");
+    await doc.whenSynced();
+    doc.release();
+    await first.close();
+    const offline = createCollab({ token: () => new Promise(() => {}), persistence });
+    cleanups.push(() => offline.close());
+    const again = offline.open("page");
+    await again.loaded;
+    expect(again.hasBody()).toBe(true);
+  });
+
   test("releasing a gated document stops waiting and keeps its edits", async () => {
     const s = await server();
     const persistence = createMemoryYjsPersistence();
