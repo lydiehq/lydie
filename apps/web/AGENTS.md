@@ -317,7 +317,8 @@ through `CollabApi.prefetch`. Test: `warm-bodies.test.ts`.
   service or the folder (`src/relay.ts`), in any window. URL-encode the value. Titles and the tree stay the
   window's own, so two windows share a page only when it has the same id in both, and what a page
   already held in a folder is not shown. The app's policy names no relay: outside the dev server a
-  browser has to bypass it. Test: `e2e/relay.e2e.ts`.
+  browser has to bypass it. `&relayToken=<http url>` is asked for a token before every connection (the
+  token as text, or 401 for signed out). Test: `e2e/relay.e2e.ts`.
 - `/playground` (dev only): the design-system and editor playground.
 - In-app "Playground" view (dev only, `src/playground/playground-plugin.tsx`, linked at the bottom
   of the sidebar): design explorations, switched at the top (`src/playground/Explorations.tsx`).

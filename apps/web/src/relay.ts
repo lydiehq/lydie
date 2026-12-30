@@ -7,13 +7,22 @@ import { colourFor } from "@lydie/sync";
 
 import { collabApi } from "./hosted.ts";
 
-// `url` is the relay's WebSocket, with who connects as `?user=`.
-export async function relayCollab(url: string): Promise<CollabApi> {
+// `url` is the relay's WebSocket, with who connects as `?user=`. `tokenUrl` answers with the token to
+// sign in with, as text, or with 401 when nobody is signed in.
+export async function relayCollab(url: string, tokenUrl: string | null): Promise<CollabApi> {
   const name = new URL(url).searchParams.get("user") ?? "Someone";
   const user = { name, color: colourFor(name) };
   const client = await SyncClient.open(indexedDbStorage(url));
+  client.onRefused = (refusals) => console.warn("relay: changes were refused", refusals);
   const collab = createRelayCollab({ client, user });
-  const connection = stayConnected(client, webSocket(url));
+  const token = async (from: string) => {
+    const response = await fetch(from);
+    if (response.status === 401) return null;
+    if (!response.ok) throw new Error(`the token: ${response.status}`);
+    return response.text();
+  };
+  const signIn = tokenUrl ? { token: () => token(tokenUrl) } : {};
+  const connection = stayConnected(client, webSocket(url, signIn));
   window.addEventListener("online", () => connection.wake());
   window.addEventListener("pagehide", () => {
     collab.leave();
