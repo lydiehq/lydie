@@ -389,38 +389,3 @@ jobs:
         if: ${{ !cancelled() }}
         working-directory: packages/bridge-fs
         run: bun run test:corpus
-
-  # Pull requests only, like the desktop suite's macOS in ci.yml, and not a required check: a runner may not be
-  # had for a while.
-  swift:
-    name: Swift types and JavaScriptCore (macOS)
-    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
-    runs-on: macos-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: ${{ env.BUN_VERSION }}
-
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.bun/install/cache
-          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
-          restore-keys: bun-${{ runner.os }}-
-
-      - run: bun install --frozen-lockfile
-
-      - name: The screens' Swift reads every recording
-        run: bun run screens:swift
-      - name: The hosted engine in a bare JavaScriptCore
-        if: ${{ !cancelled() }}
-        working-directory: packages/plume-yjs
-        run: bun run smoke:jsc
-      # Without the app or a simulator: a package of its own, built in seconds.
-      - name: What the app decides in Swift
-        if: ${{ !cancelled() }}
-        run: apps/ios/Tests/logic.sh

@@ -100,16 +100,21 @@ version used locally (`BUN_VERSION`; bump it with Bun). No secrets.
   budgets) and `test:e2e:settings` (needs a hosted core) are not run.
 - `windows-tests`: the same tests as `checks` on Windows (`.gitattributes` gives every checkout
   LF, whatever `core.autocrlf` says).
-- `desktop-e2e`: `apps/desktop` `test:e2e` against the built Electron app on macOS, Linux (under
+- `desktop-e2e`: `apps/desktop` `test:e2e` against the built Electron app on Linux (under
   `xvfb-run`, with AppArmor's user-namespace restriction lifted for Chromium's sandbox) and
-  Windows. macOS runs on pull requests only: GitHub often has no macOS runner for a while, and a
-  push to `main` would be marked failed for want of one. Suites that cannot run on an OS skip themselves there with `describe.skipIf` and an
+  Windows; macOS is in `macos.yml`. Suites that cannot run on an OS skip themselves there with `describe.skipIf` and an
   entry in `scripts/checks/ledger.ts` (`swipe.e2e.ts`: macOS only).
 
 `.github/workflows/engines.yml` runs beside it, for the iOS app and the engines: `rust` (the port with its
 library built and required), `planted-bugs` (the slow gate, a job for each set), `recordings-browser` (Chromium and WebKit; also the web app's own editor, `packages/editor/e2e`),
-`conformance` (the core on both stores, the screens, `scripts/`), `android` (the Android app and its suites on the JVM), `comments`, `corpus`, and `swift` (macOS, pull
-requests only, not a required check). `nightly.yml` runs at night or when asked
+`conformance` (the core on both stores, the screens, `scripts/`), `android` (the Android app and its suites on the JVM), `comments` and `corpus`.
+
+`.github/workflows/macos.yml` has what needs a Mac: `desktop-e2e` on macOS and `swift` (the screens' Swift, the hosted
+engine in JavaScriptCore, the iOS app's logic). It runs at night, by hand (`gh workflow run macos.yml --ref <branch>`:
+do that for a change to macOS or Swift code) and, the desktop suite only, in every release. Never for a pull request:
+GitHub often has no macOS runner for a while, and a job that gets none turns the run red.
+
+`nightly.yml` runs at night or when asked
 (`gh workflow run nightly.yml --ref <branch> -f minutes=2`), never for a pull request: it fuzzes the engines and the
 core for an hour with a new seed, simulates sync, holds the core to its speed budgets, mutates the Rust ports and
 tries the libraries' newer releases. A failure's log has its seed and its artifact the smallest case.

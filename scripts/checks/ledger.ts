@@ -63,7 +63,7 @@ export const SKIPS: readonly Skip[] = [
     file: "apps/desktop/e2e/swipe.e2e.ts",
     count: 1,
     kind: "platform",
-    why: "trackpad swipes are macOS's, which runs on pull requests",
+    why: "trackpad swipes are macOS's; the macOS workflow runs them",
   },
   {
     file: "apps/desktop/src/main/agents.test.ts",

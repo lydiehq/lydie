@@ -224,10 +224,11 @@ jobs:
     name: Desktop end-to-end (Electron, ${{ matrix.name }})
     strategy:
       fail-fast: false
-      # macOS runners are often not to be had for a while; a pull request waits for one, main does
-      # not, so a merge is not marked failed for want of a runner.
+      # macOS is in macos.yml.
       matrix:
-        include: ${{ fromJSON(github.event_name == 'pull_request' && '[{"os":"macos-latest","name":"macOS"},{"os":"ubuntu-latest","name":"Linux"},{"os":"windows-latest","name":"Windows"}]' || '[{"os":"ubuntu-latest","name":"Linux"},{"os":"windows-latest","name":"Windows"}]') }}
+        include:
+          - { os: ubuntu-latest, name: Linux }
+          - { os: windows-latest, name: Windows }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
@@ -263,12 +264,12 @@ jobs:
 
       # The browser that clipper.e2e.ts saves from; without it that suite is skipped.
       - name: Install Chromium
-        if: runner.os != 'Windows'
-        run: bunx playwright install ${{ runner.os == 'Linux' && '--with-deps' || '' }} chromium
+        if: runner.os == 'Linux'
+        run: bunx playwright install --with-deps chromium
 
-      # Builds the web bundle, the native trackpad addon (macOS) and the Electron app, then runs
-      # the suite. Its folders and screenshots go to the runner's temp folder, uploaded on failure.
-      - if: runner.os != 'Linux'
+      # Builds the web bundle and the Electron app, then runs the suite. Its folders and screenshots
+      # go to the runner's temp folder, uploaded on failure.
+      - if: runner.os == 'Windows'
         working-directory: apps/desktop
         env:
           TMPDIR: ${{ runner.temp }}
