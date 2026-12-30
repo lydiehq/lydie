@@ -469,6 +469,35 @@ describe("collab provider", () => {
     expect(words(Y.encodeStateAsUpdate(again.ydoc))).toEqual([]);
   });
 
+  test("a page left open clears its deleted lines once it is quiet, unless it is offline", async () => {
+    const s = await server();
+    const open = async (user: string, isOffline: boolean) => {
+      const collab = createCollab({
+        token: async () => ({
+          url: s.url,
+          token: user,
+          expiresAt: new Date(Date.now() + 900_000).toISOString(),
+        }),
+        ...(isOffline ? { gate: () => new Promise<void>(() => {}) } : {}),
+        persistence: createMemoryYjsPersistence(),
+        clearDeletedMs: 20,
+      });
+      cleanups.push(() => collab.close());
+      const doc = collab.open(`page-${user}`);
+      await doc.loaded;
+      const line = new Y.XmlElement("paragraph");
+      line.insert(0, [new Y.XmlText("a deleted line")]);
+      doc.ydoc.getXmlFragment("default").insert(0, [line]);
+      doc.ydoc.getXmlFragment("default").delete(0, 1);
+      return () => new TextDecoder().decode(Y.encodeStateAsUpdate(doc.ydoc));
+    };
+    const offline = await open("alice", true);
+    const online = await open("bob", false);
+    expect(online()).toContain("a deleted line");
+    await waitFor(() => !online().includes("a deleted line"), { what: "the line to be cleared" });
+    expect(offline()).toContain("a deleted line");
+  });
+
   test("closing everything waits for a full disk to take the text", async () => {
     const { persistence, full, disk, stored } = fullDisk();
     const collab = createCollab({ token: () => new Promise(() => {}), persistence: full });

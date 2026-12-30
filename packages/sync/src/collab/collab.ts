@@ -132,6 +132,8 @@ export type CollabOptions = {
   compactEvery?: number;
   // Updates are written merged, one write at most this often per document. Default 500 ms.
   flushMs?: number;
+  // An open page forgets its deleted lines once nothing was typed in it for this long. Default 10 min.
+  clearDeletedMs?: number;
   // Close the socket this long after the last document is released. Default 30 s.
   idleDisconnectMs?: number;
   // Resolves once the server has the document and this user's access to it (hosted: the page's
@@ -234,6 +236,8 @@ type Entry = {
   before: Promise<void>;
   // Takes the mark off the stored copy once nothing was typed for a while.
   sentTimer: ReturnType<typeof setTimeout> | null;
+  // Forgets the deleted lines once the page is quiet.
+  quietTimer: ReturnType<typeof setTimeout> | null;
   dirty: boolean;
   // The stored copy says it is dirty; null when that is not known, as after a write that failed.
   marked: boolean | null;
@@ -271,6 +275,7 @@ class Socket extends HocuspocusProviderWebsocket {
 export function createCollab(options: CollabOptions): Collab {
   const compactEvery = options.compactEvery ?? 200;
   const flushMs = options.flushMs ?? 500;
+  const clearDeletedMs = options.clearDeletedMs ?? 600_000;
   const tokenBackoff: BackoffOptions = {
     ...(options.reconnect?.delayMs !== undefined ? { baseMs: options.reconnect.delayMs } : {}),
     ...(options.reconnect?.maxDelayMs !== undefined ? { maxMs: options.reconnect.maxDelayMs } : {}),
@@ -514,6 +519,18 @@ export function createCollab(options: CollabOptions): Collab {
     entry.sentTimer = null;
   }
 
+  // Only what the server has: offline, what others typed in those lines may still be on its way.
+  function waitForQuiet(entry: Entry) {
+    if (entry.quietTimer) clearTimeout(entry.quietTimer);
+    entry.quietTimer = setTimeout(() => {
+      entry.quietTimer = null;
+      if (entry.lifecycle === "closing") return;
+      if (displayStatus(entry) !== "synced") return waitForQuiet(entry);
+      const { store } = entry.ydoc;
+      Y.tryGc(Y.createDeleteSetFromStructStore(store), store, () => true);
+    }, clearDeletedMs);
+  }
+
   // Something that Yjs told of was not dealt with: the whole text is written once more, with its mark.
   function writeAnew(entry: Entry) {
     entry.marked = null;
@@ -706,6 +723,7 @@ export function createCollab(options: CollabOptions): Collab {
       failedWrites: 0,
       flushTimer: null,
       sentTimer: null,
+      quietTimer: null,
       dirty: false,
       marked: false,
       isPush: false,
@@ -737,6 +755,7 @@ export function createCollab(options: CollabOptions): Collab {
         persist(entry, () => mark(entry).catch(() => writeFailed(entry)));
         refresh(entry);
       }
+      waitForQuiet(entry);
       entry.unwritten.push(update);
       entry.flushTimer ??= setTimeout(() => flush(entry, true), flushMs);
     };
@@ -880,6 +899,7 @@ export function createCollab(options: CollabOptions): Collab {
 
   async function lastWrite(entry: Entry) {
     entry.lifecycle = "closing";
+    if (entry.quietTimer) clearTimeout(entry.quietTimer);
     entry.stopWaiting();
     entry.abort.abort();
     if (entry.retryTimer) clearTimeout(entry.retryTimer);
