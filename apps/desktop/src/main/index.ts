@@ -262,7 +262,6 @@ async function start() {
   const agents = createAgents({
     dataDir: app.getPath("userData"),
     version: app.getVersion(),
-    secrets,
     ...(!app.isPackaged && process.env.LYDIE_AGENTS
       ? { agents: agentsFromEnv(process.env.LYDIE_AGENTS) }
       : {}),
@@ -434,7 +433,6 @@ async function start() {
         app.getPath("userData"),
       );
     },
-    secrets,
   );
   hosted.register(services, {
     platformScopeOf: (windowId) => windows?.all().find((c) => c.id === windowId)?.scope ?? null,

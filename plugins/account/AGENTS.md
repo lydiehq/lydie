@@ -108,7 +108,7 @@ for a folder (`toCloud(api)` in `sign-up.ts`: a move where `handoff.discard` exi
 workspace dialog and under Plan on the Account page.
 
 Local notice (`local-notice.ts`, `LocalNotice` in `index.tsx`, a `SidebarNotice` card registered as
-the last sidebar section, not a banner over the content): so nobody writes in this browser's workspace believing it is their cloud one. The device
+a sidebar notice (`ctx.notices`), not a banner over the content): so nobody writes in this browser's workspace believing it is their cloud one. The device
 remembers the cloud workspace opened last and when (`cloud`, set when a hosted window opens) and
 where each local workspace was copied to (`copied`, set when a hand-off succeeds). With
 either, this browser's workspace (not a folder) shows the card: signed out, "Signed out… What you

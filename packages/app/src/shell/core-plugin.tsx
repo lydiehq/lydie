@@ -11,10 +11,18 @@ import {
   markdownHref,
   resolvePath,
   useApp,
+  useDeviceSetting,
   workspaceDetails,
 } from "@lydie/plugin-api";
 import type { AppApi, PathMatch } from "@lydie/plugin-api";
-import { ArrowUpRegular, Button, EmptyState, FileNewRegular, LinkRegular } from "@lydie/ui";
+import {
+  ArrowUpRegular,
+  Button,
+  EmptyState,
+  FileNewRegular,
+  LinkRegular,
+  SidebarNotice,
+} from "@lydie/ui";
 
 import { appUrl } from "../host/url.ts";
 
@@ -70,10 +78,26 @@ async function newDocumentParent(app: AppApi): Promise<PathMatch> {
   return top;
 }
 
+// Shown until dismissed, once per device.
+function BetaNotice() {
+  const [dismissed, setDismissed] = useDeviceSetting("shell.betaNoticeDismissed", false);
+  if (dismissed) return null;
+  return (
+    <SidebarNotice
+      title="Lydie is in beta"
+      onDismiss={() => setDismissed(true)}
+      testId="beta-notice"
+    >
+      It is under active development, so expect rough edges and frequent changes.
+    </SidebarNotice>
+  );
+}
+
 export const corePlugin = definePlugin({
   id: "core",
   name: "Shell",
   activate(ctx) {
+    ctx.notices.register({ id: "core.beta", order: 50, component: BetaNotice });
     ctx.views.register({
       path: HOME_PATH,
       component: NewTabView,

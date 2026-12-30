@@ -258,7 +258,10 @@ pen, shape?)` make a picture as an SVG `data:` URL (to save as someone's or a wo
   the dev playground's "Empty states" (`apps/web`).
 - **SidebarNotice** (`src/layout/SidebarNotice.tsx`): a small card at the bottom of the sidebar
   (title, a line or two, at most two actions, dismiss), for what should not take room in the
-  content: the beta notice, the account plugin's local notice.
+  content: the beta notice, the account plugin's local notice, the chats plugin's offer.
+  **SidebarNoticeStack** holds them as one stack (CSS only): the first child that renders
+  something is the card, the next two are edges behind it without their content, and dismissing
+  the card brings the next forward.
 - **UI states** (`src/layout/States.tsx`): EmptyState (`illustration` above the title, or a
   small `icon`), LoadingState (hidden for its first 150 ms too, `animate-appear`; its indicator is
   `identity/RollingMark.tsx`, "Roll" from the logo brainstorm: the mark as a ball cut by a slab,

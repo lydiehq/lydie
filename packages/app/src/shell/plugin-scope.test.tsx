@@ -26,7 +26,7 @@ import { useEffect } from "react";
 import { removeTempDatabases, tempDatabase } from "../../test/temp.ts";
 import { createEventHub, createLocalBackend } from "../backend/local.ts";
 import { handledOperations } from "../backend/registry.ts";
-import { createMemoryStorage } from "../host/stores.ts";
+import { createMemoryStorage, pluginEnabled, setPluginEnabled } from "../host/stores.ts";
 import type { DeviceStorage } from "../host/stores.ts";
 import { startApp } from "../start.ts";
 import { LydieApp } from "./LydieApp.tsx";
@@ -360,6 +360,74 @@ describe("a plugin's own app", () => {
     expect(seen.section).toBe(owner.seen.ctx!.app);
     expect(host.bridge.appFor!("owner")).toBe(owner.seen.ctx!.app);
     expect(host.bridge.app).toBe(host.app);
+  });
+});
+
+describe("a plugin that is off", () => {
+  const Offer = () => <p>Use Extra</p>;
+  const extra = () => {
+    const off: { ctx: PluginContext | null } = { ctx: null };
+    const { plugin, seen } = capturing("extra", {
+      optIn: true,
+      whenOff(ctx) {
+        off.ctx = ctx;
+        ctx.notices.register({ id: "extra.offer", component: Offer });
+      },
+    });
+    return { plugin, seen, off };
+  };
+
+  test("shows what it registers for that, and nothing else of itself", async () => {
+    const { plugin, seen, off } = extra();
+    const { host } = await setup([plugin]);
+    expect(seen.ctx).toBeNull();
+    expect(off.ctx).not.toBeNull();
+    render(<LydieApp host={host} />);
+    const notices = await screen.findByTestId("sidebar-notices");
+    expect(notices.textContent).toContain("Use Extra");
+  });
+
+  test("turns itself on, and no other plugin", async () => {
+    const { plugin, off } = extra();
+    const other = capturing("other");
+    const { storage } = await setup([plugin, other.plugin]);
+    const app = off.ctx!.app;
+    expect(() => app.plugins!.setEnabled("other", false)).toThrow(/permission/);
+    app.plugins!.setEnabled("extra", true);
+    expect(pluginEnabled(storage, plugin)).toBe(true);
+    expect(pluginEnabled(storage, other.plugin)).toBe(true);
+  });
+
+  test("runs as any other once it is on", async () => {
+    const { plugin, seen, off } = extra();
+    const storage = createMemoryStorage();
+    setPluginEnabled(storage, plugin, true);
+    await setup([plugin], { storage });
+    expect(seen.ctx).not.toBeNull();
+    expect(off.ctx).toBeNull();
+  });
+});
+
+describe("the sidebar's notices", () => {
+  test("are one stack, the lowest order first, with the beta notice among them", async () => {
+    const notice = (id: string, order: number) =>
+      definePlugin({
+        id,
+        name: id,
+        activate(ctx) {
+          ctx.notices.register({ id: `${id}.notice`, order, component: () => <p>{id}</p> });
+        },
+      });
+    const { host } = await setup([notice("late", 900), notice("early", 1)]);
+    render(<LydieApp host={host} />);
+    const stack = await screen.findByTestId("sidebar-notices");
+    expect([...stack.children].map((slot) => slot.textContent)).toEqual([
+      "early",
+      expect.stringContaining("Lydie is in beta"),
+      "late",
+    ]);
+    fireEvent.click(within(stack).getByRole("button", { name: "Dismiss" }));
+    expect([...stack.children].map((slot) => slot.textContent)).toEqual(["early", "", "late"]);
   });
 });
 

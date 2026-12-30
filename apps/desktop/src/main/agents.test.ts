@@ -18,7 +18,6 @@ import { agentsService } from "@lydie/agents/service";
 import type { ChatMessage, ChatState, ChatSummary } from "@lydie/agents/service";
 
 import {
-  agentKeySecret,
   agentsFromEnv,
   chatDirectory,
   chatHost,
@@ -36,7 +35,6 @@ const FAKE_AGENT = {
   name: "Fake",
   command: process.execPath,
   args: [FAKE],
-  keyEnv: "FAKE_KEY",
   signIn: "Run `fake login`.",
 };
 
@@ -55,17 +53,11 @@ async function setup() {
   const folder = join(base, "vault");
   mkdirSync(folder);
   const dataDir = join(base, "user-data");
-  const stored = new Map<string, string>();
-  const secrets = {
-    get: async (key: string) => stored.get(key) ?? null,
-    set: async (key: string, value: string) => void stored.set(key, value),
-    delete: async (key: string) => void stored.delete(key),
-  };
-  const made = createAgents({ dataDir, version: "0", secrets, agents: [FAKE_AGENT] });
+  const made = createAgents({ dataDir, version: "0", agents: [FAKE_AGENT] });
   vaults = new VaultManager({ dataDir, onClose: (f) => made.closeWorkspace(f) });
   const host = await vaults.acquire(folder, "window");
   const services = new ServiceRegistry();
-  registerAgentsService(services, made, async () => chatHost(host, dataDir), secrets);
+  registerAgentsService(services, made, async () => chatHost(host, dataDir));
   const caller = { windowId: "window" };
   const request = (method: string, input: unknown) =>
     services.request(agentsService.name, method, input, caller);
@@ -87,7 +79,7 @@ async function setup() {
         caller,
       );
     });
-  return { base, folder, dataDir, host, stored, chat, request, settled };
+  return { base, folder, dataDir, host, chat, request, settled };
 }
 
 test("a chat is kept in the person's data folder, not among the notes", async () => {
@@ -219,19 +211,6 @@ test("a chat hears of the pages an agent session changes, not of the person's ow
     change: "created",
     rowOf: collection.database.id,
   });
-});
-
-test("an API key is kept in the secret store and only its presence is reported", async () => {
-  const { request, stored } = await setup();
-  const before = (await request("agents", null)) as { id: string; hasKey: boolean }[];
-  expect(before).toEqual([expect.objectContaining({ id: "fake", hasKey: false })]);
-  const after = await request("setKey", { agentId: "fake", key: "sk-test" });
-  expect(after).toEqual([expect.objectContaining({ id: "fake", hasKey: true })]);
-  expect(JSON.stringify(after)).not.toContain("sk-test");
-  expect(stored.get(agentKeySecret("fake"))).toBe("sk-test");
-  await request("setKey", { agentId: "fake", key: null });
-  expect(stored.has(agentKeySecret("fake"))).toBe(false);
-  await expect(request("setKey", { agentId: "nobody", key: "x" })).rejects.toThrow("no API key");
 });
 
 test("requests name a chat by its id, nothing else", async () => {

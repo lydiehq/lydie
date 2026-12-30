@@ -17,7 +17,6 @@ function agent(env: Record<string, string> = {}, id = "fake"): AgentDef {
     command: process.execPath,
     args: [FAKE],
     env,
-    keyEnv: "FAKE_KEY",
     signIn: "Run `fake login`.",
   };
 }
@@ -84,12 +83,11 @@ afterEach(async () => {
   manager = null;
 });
 
-function make(agents: AgentDef[], options: { key?: string } = {}) {
+function make(agents: AgentDef[]) {
   manager = createAgentManager({
     client: { name: "lydie-test", version: "0" },
     cwd: async () => tmpdir(),
     env: async () => ({ ...process.env }),
-    key: async () => options.key ?? null,
     agents,
   });
   return manager;
@@ -373,19 +371,27 @@ describe("a chat", () => {
     expect(h.closed()).toBe(0);
   });
 
-  it("lists agents with whether a key is stored, never the key", async () => {
-    const m = make([agent()], { key: "sk-123" });
+  it("lists agents with how each signs in", async () => {
+    const m = make([agent()]);
     expect(await m.agents()).toEqual([
       {
         id: "fake",
         name: "Fake",
-        keyName: "FAKE_KEY",
-        hasKey: true,
         signIn: "Run `fake login`.",
         options: [],
         account: null,
       },
     ]);
+  });
+
+  it("finds the agents whose command is on this computer", async () => {
+    const m = make([
+      agent(),
+      { ...agent(), id: "missing", command: "lydie-no-such-command" },
+      { ...agent(), id: "fetched", detect: "lydie-no-such-command" },
+      { ...agent(), id: "had", command: "lydie-no-such-command", detect: process.execPath },
+    ]);
+    expect(await m.installed()).toEqual(["fake", "had"]);
   });
 
   it("offers the agent's models once it has run, and runs a chat on the one picked", async () => {

@@ -55,7 +55,9 @@ markdownExtract                      // @lydie/markdown's extractor for createRu
 // "@lydie/app"
 startApp({ backend, platform, plugins, storage?, poolSize?, holdMs?, layoutDebounceMs?, services? }): Promise<Host>
   // services → app.services; plugins turned off in Settings → Plugins (DISABLED_PLUGINS_KEY) are
-  // not activated unless `essential`; `optIn` ones only when turned on there (ENABLED_PLUGINS_KEY)
+  // not activated unless `essential`; `optIn` ones only when turned on (ENABLED_PLUGINS_KEY), and
+  // while off only their `whenOff` runs. The sidebar's notices (`ctx.notices`, the beta notice
+  // among them) are one stack: the lowest order in front, the rest behind it
 <LydieApp host banner? framed? />
 syncUrl(host, { base, workspaceId?, slug?, titles?, history? }): () => void   // see "URLs"
 syncBrowserTab(host): () => void     // see "Browser tab"

@@ -8,6 +8,17 @@ Not out yet: the web app starts it only for a Lydie admin (`AccountUser.admin`, 
 session) and in the end-to-end builds (`pluginsFor` in `apps/web/src/plugins.ts`). For everyone
 else it is not started and not listed in Settings → Plugins.
 
+Off until turned on (`optIn`). While it is off (`whenOff` in `index.tsx`) two things of it are
+there: its page in Settings, and, where an agent's command is on this computer
+(`app.services.agents.installed()`), a notice in the sidebar: "Use Claude in Lydie", with "Set up"
+(opens the page) and a way to dismiss it for good (`Offer.tsx`). Nothing is looked at but the
+PATH, and what is found stays on the device.
+
+Settings → Chats (`SettingsPage.tsx`) is the plugin's own page, after Linear's "Coding tools":
+the switch "Chats with agents" (the plugin's own switch, the same as the one in Settings →
+Plugins; the window reloads), then each agent with whether it is on this computer and how it signs
+in. No API key is asked for or kept: an agent uses the sign-in it has in a terminal.
+
 Licence: AGPL-3.0-only.
 
 The entry (`index.tsx`) registers everything at once (the editor's reveal extension and overlay,
@@ -127,8 +138,7 @@ can run. Keep what the entry imports small.
   element, never in the document) stays over their place, dims and leaves in 0.75 s, and then
   the new blocks are revealed word by word, only there. The new text is whole
   from the start: this replays it. Nothing of it with reduced motion.
-- **Settings → Chats**: the agents, how each signs in, and an API key for those that take one
-  (kept in the keychain by the shell; only "a key is stored" comes back).
+- **Settings → Chats**: the switch, the agents, which are on this computer and how each signs in.
 
 ## Not done
 

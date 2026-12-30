@@ -17,6 +17,8 @@ const user = (admin?: boolean) => ({
 const ids = (services: HostServices) => pluginsFor(services).map((plugin) => plugin.id);
 
 describe("the built-in plugins", () => {
+  // The chats plugin's offer in the sidebar and its page in Settings are its own (`whenOff`):
+  // not there either.
   it("leave chats, the web clipper and quick capture out for everyone but a Lydie admin", () => {
     for (const id of ["chats", "web-clipper", "quick-capture"]) {
       expect(ids({})).not.toContain(id);
