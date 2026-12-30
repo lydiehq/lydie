@@ -20,6 +20,7 @@ import type { Doc as YDoc } from "yjs";
 
 import { contentLineStart } from "../content-layout";
 import { collaborationChunk, createLydieExtensions } from "../extensions";
+import { bubbleMenuKey } from "../extensions/block-drag";
 import { BlockSelection } from "../extensions/block-selection";
 import type { Fit } from "../extensions/shared-content";
 import { filterSlashItems } from "../extensions/slash-commands";
@@ -818,6 +819,7 @@ function EditorWithContent(props: LydieEditorProps) {
         {bubbleMenu && (
           <BubbleMenu
             editor={editor}
+            pluginKey={bubbleMenuKey}
             shouldShow={showBubble}
             options={BUBBLE_OPTIONS}
             className="z-40"
