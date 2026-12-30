@@ -499,7 +499,9 @@ function grouping(g: GroupBy, p: DatabaseProperty, alias: string, rollup?: Rollu
   } else if (p.type === "checkbox") {
     key = sql`(CASE WHEN ${isTrue(p)} THEN 'true' ELSE 'false' END)`;
   } else if (DATES.has(p.type)) {
-    const day = dateKey(p, false);
+    const start = dateKey(p, false);
+    // What is not a day of the calendar is in no period (SQLite reads the 31st of any month as one).
+    const day = sql`(CASE WHEN date(${start}, '+0 days') = ${start} THEN ${start} END)`;
     const bucket = g.dateBucket ?? "month";
     key =
       bucket === "day"

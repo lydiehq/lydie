@@ -704,6 +704,13 @@ function weekStart(day: string): string {
   return d.toISOString().slice(0, 10);
 }
 
+// Whether a value starts with a day of the calendar.
+function isDay(value: string): boolean {
+  const day = dateKey(value, false) ?? "";
+  const d = new Date(`${day}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === day;
+}
+
 export function bucketOf(value: string, bucket: DateBucket): string {
   const day = value.split("/")[0]!.slice(0, 10);
   switch (bucket) {
@@ -733,7 +740,7 @@ export function groupKeys(row: RowDoc, g: GroupBy, p: PropertyLike, ctx: ViewCon
   }
   // What is not a date is in no period.
   if (DATES.has(p.type))
-    return [typeof v === "string" ? bucketOf(v, g.dateBucket ?? "month") : null];
+    return [typeof v === "string" && isDay(v) ? bucketOf(v, g.dateBucket ?? "month") : null];
   if (typeof v === "number") return [String(v)];
   if (typeof v === "object") return [JSON.stringify(v)];
   return [String(v as string | boolean)];
