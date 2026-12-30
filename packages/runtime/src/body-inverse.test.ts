@@ -68,7 +68,7 @@ describe("undo of large body edits", () => {
     expect(applyEdits(big("a"), forward.edits).markdown).toBe(edited);
     expect(databaseUpdateBodyInput.safeParse(entry.input).success).toBe(true);
     const queued = ports.state.oplog.find((e) => e.operation === "doc.updateBody")!;
-    expect(queued.input).toEqual({ id: doc.id, markdown: edited });
+    expect(queued.input).toEqual({ id: doc.id, markdown: edited, base: big("a") });
     await runtime.history.undo();
     expect((await runtime.ops.doc.get({ id: doc.id })).body?.markdown).toBe(big("a"));
     await runtime.history.redo();
@@ -84,5 +84,23 @@ describe("undo of large body edits", () => {
       error = e;
     }
     expect(isLydieError(error) && error.code).toBe("conflict");
+  });
+});
+
+describe("what is queued for the server", () => {
+  it("says what a body was before it was replaced, also by an undo, and the journal does not", async () => {
+    const ports = createMemoryPorts();
+    const runtime = createRuntime({ ...ports, actor: { type: "user", id: "u1" } });
+    const { id } = await runtime.ops.doc.create({ workspaceId: "ws", title: "Short" });
+    await runtime.ops.doc.updateBody({ id, markdown: "One" });
+    await runtime.ops.doc.updateBody({ id, markdown: "One two" });
+    await runtime.history.undo();
+    const queued = ports.state.oplog.filter((e) => e.operation === "doc.updateBody");
+    expect(queued.map((e) => e.input)).toMatchObject([
+      { markdown: "One", base: "" },
+      { markdown: "One two", base: "One" },
+      { markdown: "One", base: "One two" },
+    ]);
+    for (const { input } of ports.state.history) expect(input).not.toHaveProperty("base");
   });
 });

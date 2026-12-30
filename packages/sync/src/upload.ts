@@ -17,6 +17,8 @@ export type UploadResult = {
   status: "applied" | "rejected";
   duplicate?: true;
   warnings?: string[];
+  // Of a body that did not merge with what others wrote: the server kept theirs.
+  conflicts?: unknown[];
   error?: ErrorBody;
 };
 
@@ -166,6 +168,11 @@ export function bySize(
   return out;
 }
 
+const CONFLICT: ErrorBody = {
+  code: "conflict",
+  message: "Someone else changed the same text of this page. Their text was kept.",
+};
+
 // Pairs results with entries (by position, checked against the id) and sorts them into done,
 // rejected and warnings.
 export function settle(entries: readonly AppliedOperation[], results: readonly UploadResult[]) {
@@ -181,14 +188,18 @@ export function settle(entries: readonly AppliedOperation[], results: readonly U
       byId.get(entry.id) ?? (positional && positional.id === null ? positional : undefined);
     if (!result) return;
     done.push(entry.id);
-    if (result.status === "rejected") {
+    if (result.status === "rejected" || result.conflicts?.length) {
       rejected.push({
         operationId: entry.id,
         operation: entry.operation,
         input: entry.input,
         workspaceId: entry.workspaceId,
         createdAt: entry.createdAt,
-        reason: result.error ?? { code: "rejected", message: "The server rejected this change" },
+        reason:
+          result.error ??
+          (result.conflicts?.length
+            ? CONFLICT
+            : { code: "rejected", message: "The server rejected this change" }),
         rejectedAt: now,
       });
     } else if (result.warnings && result.warnings.length > 0) {

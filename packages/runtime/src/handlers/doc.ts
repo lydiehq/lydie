@@ -715,7 +715,9 @@ export const docHandlers: Handlers<Operations> = {
     // A whole large body as input: journal the edit it amounts to instead (LYD-244).
     if (input.markdown !== undefined) {
       const forward = bodyInverse(doc.id, markdown, current.markdown, current.version);
-      if ("edits" in forward) ctx.journal?.(forward);
+      ctx.journal?.("edits" in forward ? forward : input);
+      // For the server, whose page may have moved on: it merges instead of replacing what others wrote.
+      ctx.pin({ base: current.markdown });
     }
     return { document: { ...doc, ...stamp }, version, warnings };
   },
