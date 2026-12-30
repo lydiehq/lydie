@@ -389,7 +389,7 @@
     },
     "packages/mcp-local": {
       "name": "@lydie/mcp-local",
-      "version": "0.0.0",
+      "version": "2.0.0-alpha.15",
       "dependencies": {
         "@lydie/bridge-fs": "workspace:*",
         "@lydie/contract": "workspace:*",
