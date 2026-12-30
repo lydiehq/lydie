@@ -12,9 +12,15 @@ import { pageIconsAndCovers } from "./2026-12-05-page-icons-and-covers.ts";
 import { signedMacApp } from "./2026-12-07-signed-mac-app.ts";
 import { arrangeYourPages } from "./2026-12-14-arrange-your-pages.ts";
 import { yourAccount } from "./2026-12-14-your-account.ts";
+import { importFromEvernote } from "./2026-12-16-import-from-evernote.ts";
+import { selectAnArea } from "./2026-12-19-select-an-area.ts";
+import { updateFromTheSidebar } from "./2026-12-30-update-from-the-sidebar.ts";
 
 // Newest first; entries on the same day keep the order listed here.
 export const changelogEntries: readonly ChangelogEntry[] = [
+  updateFromTheSidebar,
+  selectAnArea,
+  importFromEvernote,
   arrangeYourPages,
   yourAccount,
   signedMacApp,
