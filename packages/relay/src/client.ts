@@ -36,6 +36,7 @@ export class SyncClient {
   state: ClientState = "offline";
   // After a message's updates were applied.
   onRemote: ((docs: Set<string>) => void) | null = null;
+  private readonly remoteListeners = new Set<(docs: ReadonlySet<string>) => void>();
   // Documents this device may no longer read; its copies are dropped first.
   onGone: ((docs: string[]) => void) | null = null;
   // Documents whose changes the relay refused: this device may not write them.
@@ -57,6 +58,12 @@ export class SyncClient {
   constructor(options: ClientOptions = {}) {
     this.seal = options.seal ?? null;
     this.noteOf = options.note;
+  }
+
+  // As `onRemote`, for any number of listeners.
+  subscribe(listener: (docs: ReadonlySet<string>) => void): () => void {
+    this.remoteListeners.add(listener);
+    return () => this.remoteListeners.delete(listener);
   }
 
   private out(doc: string, bytes: Uint8Array): Uint8Array {
@@ -96,6 +103,21 @@ export class SyncClient {
     });
     this.open.set(id, ydoc);
     return ydoc;
+  }
+
+  // Changes a doc without leaving it open: one that was closed is closed again.
+  change<T>(id: string, fn: (ydoc: Y.Doc) => T): T {
+    const wasOpen = this.open.has(id);
+    const ydoc = this.doc(id);
+    try {
+      return fn(ydoc);
+    } finally {
+      if (!wasOpen) {
+        this.open.delete(id);
+        this.closed.set(id, { updates: [Y.encodeStateAsUpdate(ydoc)], note: null });
+        ydoc.destroy();
+      }
+    }
   }
 
   // A closed doc's note, when it still describes the doc; otherwise null (open it instead).
@@ -215,7 +237,10 @@ export class SyncClient {
         this.closed.set(doc, { updates: got.updates, note: got.note });
       }
     }
-    if (byDoc.size) this.onRemote?.(new Set(byDoc.keys()));
+    if (!byDoc.size) return;
+    const docs = new Set(byDoc.keys());
+    this.onRemote?.(docs);
+    for (const listener of this.remoteListeners) listener(docs);
   }
 
   private drop(docs: string[]) {

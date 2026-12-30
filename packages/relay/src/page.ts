@@ -1,4 +1,6 @@
+import type { DefinitionInput } from "@lydie/contract";
 import { parse, save, schema, serialize, splitFrontmatter } from "@lydie/markdown";
+import type { TextConflict } from "@lydie/markdown";
 import { generateKeyBetween } from "fractional-indexing";
 import type { Node } from "prosemirror-model";
 import { Transform } from "prosemirror-transform";
@@ -12,6 +14,7 @@ import {
   writeEditorDoc,
   writeMarkdown,
 } from "./codec.ts";
+import { readDatabase } from "./database.ts";
 
 // A page in its Y doc, all of it travelling together so the page can be shared alone:
 // - the body: the editor's document (`FIELD`), what y-tiptap binds to;
@@ -43,6 +46,16 @@ export function title(ydoc: Y.Doc): string {
 
 export function setTitle(ydoc: Y.Doc, value: string, origin?: unknown): void {
   ydoc.transact(() => ydoc.getMap(META).set("title", value), origin);
+}
+
+// A page is a folder without a note for as long as its file's text is `without`: what the note
+// held when it was removed ("" when there was none). An edit anyone makes, also one made before
+// they heard of the removal, brings the note back. null: it has a note.
+export function setFolder(ydoc: Y.Doc, without: string | null, origin?: unknown): void {
+  const meta = ydoc.getMap(META);
+  const value = without === null ? null : hash(without);
+  if ((meta.get("folder") ?? null) === value) return;
+  ydoc.transact(() => meta.set("folder", value), origin);
 }
 
 const KEY = /^("[^"]*"|'[^']*'|[^\s#:\-"'][^:]*?)[ \t]*:(?:[ \t]|\r|\n|$)/;
@@ -227,9 +240,9 @@ export function fileText(ydoc: Y.Doc): string {
 
 export type FileChange =
   | { status: "applied"; text: string }
-  // Both the file and the page changed the same lines since `from`: the page is left as it is,
-  // and `marked` is the merge with markers (the bridge would keep it as a conflict copy).
-  | { status: "conflict"; text: string; marked: string };
+  // Both the file and the page changed the same lines since `from`, or the page holds what this
+  // version cannot write: its body is left as it is. `marked` is the merge with markers.
+  | { status: "conflict"; text: string; marked: string; conflicts: TextConflict[] };
 
 // Another program changed the file from `from` (the text this device last wrote or read) to
 // `to`. Changed properties are set, and the body change is merged into the document as a minimal
@@ -237,7 +250,7 @@ export type FileChange =
 export function applyFile(ydoc: Y.Doc, from: string, to: string, origin?: unknown): FileChange {
   const a = split(from);
   const b = split(to);
-  let conflict: string | null = null;
+  let conflict: { marked: string; conflicts: TextConflict[] } | null = null;
   ydoc.transact(() => writeHead(ydoc, a.head, b.head), origin);
   if (a.body !== b.body) {
     const result = writeMarkdown(
@@ -245,7 +258,8 @@ export function applyFile(ydoc: Y.Doc, from: string, to: string, origin?: unknow
       { markdown: b.body, base: a.body, previous: a.body },
       origin,
     );
-    if (result.status === "conflict") conflict = result.marked;
+    if (result.status === "conflict") conflict = result;
+    else if (result.status === "unfit") conflict = { marked: b.body, conflicts: [] };
     else if (result.status === "applied") {
       const markdown = result.markdown;
       ydoc.transact(() => remember(ydoc, markdown), origin);
@@ -254,7 +268,7 @@ export function applyFile(ydoc: Y.Doc, from: string, to: string, origin?: unknow
   const text = fileText(ydoc);
   return conflict === null
     ? { status: "applied", text }
-    : { status: "conflict", text, marked: conflict };
+    : { status: "conflict", text, marked: conflict.marked, conflicts: conflict.conflicts };
 }
 
 // A page from a file's text, as the device that first publishes a folder makes it.
@@ -277,8 +291,10 @@ const utf8 = new TextEncoder();
 const fromUtf8 = new TextDecoder();
 
 // What a device puts beside a page's snapshot (`ClientOptions.note`): the title and the file's
-// text, which is all a device needs to write the page into a folder.
-export function fileNote(_doc: string, ydoc: Y.Doc): Uint8Array {
+// text, which is all a device needs to write the page into a folder. A page that is more than
+// its file gets none.
+export function fileNote(_doc: string, ydoc: Y.Doc): Uint8Array | null {
+  if (typeof ydoc.getMap(META).get("folder") === "number" || readDatabase(ydoc)) return null;
   const name = utf8.encode(title(ydoc));
   const text = utf8.encode(fileText(ydoc));
   const out = new Uint8Array(2 + name.byteLength + text.byteLength);
@@ -294,9 +310,25 @@ export type Pages = {
   doc(id: string): Y.Doc;
 };
 
-export type PageFile = { title: string; text: string };
+export type PageFile = {
+  title: string;
+  text: string;
+  // A folder without a note: there is no file (`text` is what a removed one held).
+  folder: boolean;
+  database: DefinitionInput | null;
+};
 
-// A page's title and file text without opening the page on the device: from the note its
+function fileOf(ydoc: Y.Doc): PageFile {
+  const text = fileText(ydoc);
+  return {
+    title: title(ydoc),
+    text,
+    folder: ydoc.getMap(META).get("folder") === hash(text),
+    database: readDatabase(ydoc),
+  };
+}
+
+// A page's title, file text and database without opening the page on the device: from the note its
 // snapshot came with when that still holds, otherwise from a throwaway copy of its bytes.
 export function pageFile(pages: Pages, id: string): PageFile {
   const note = pages.note(id);
@@ -305,14 +337,16 @@ export function pageFile(pages: Pages, id: string): PageFile {
     return {
       title: fromUtf8.decode(note.subarray(2, 2 + length)),
       text: fromUtf8.decode(note.subarray(2 + length)),
+      folder: false,
+      database: null,
     };
   }
   const bytes = pages.bytes(id);
-  if (!bytes) return { title: title(pages.doc(id)), text: fileText(pages.doc(id)) };
+  if (!bytes) return fileOf(pages.doc(id));
   const copy = new Y.Doc();
   try {
     Y.applyUpdate(copy, bytes);
-    return { title: title(copy), text: fileText(copy) };
+    return fileOf(copy);
   } finally {
     copy.destroy();
   }

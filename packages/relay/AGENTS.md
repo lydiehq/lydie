@@ -28,6 +28,8 @@ Licence: AGPL-3.0-only.
 new SyncClient({ seal?, note? })       // connect(transport), disconnect(), doc(id) opens a page, close(id),
                                        // ids(), has(id), bytes(id), note(id), compact(ids), presence(id, state),
                                        // whenIdle(), idle, state, seen, openCount;
+                                       // change(id, fn) edits a page and leaves it as open as it was;
+                                       // subscribe(fn): onRemote for any number of listeners;
                                        // onRemote, onGone, onRefused, onPresence
 REMOTE                                 // the Yjs origin of updates that came from the relay
 webSocket(url, meter?): Transport; meter(frames?): Meter; Transport, Handlers, Link, Meter
@@ -36,9 +38,13 @@ squeeze, squeezeSnapshot, unsqueeze    // raw deflate with a preset dictionary, 
 Seal                                   // what a device does to an update before it leaves
 // A page: rich body, title, properties and the bytes of blocks written by hand
 fromFile, applyFile, fileText, edit, title, setTitle, setProperty, fileNote, pageFile, fileTextOf
+setFolder(ydoc, without)               // the page is a folder without a note while its text is `without`
+readDatabase, writeDatabase, stableJson // a collection's definition, a key per property and view
 editorSchema, readEditorDoc, toMarkdownDoc, FIELD, META, PROPERTIES, SOURCES
-// The workspace's tree and the folder it projects to
-TREE, place, placesOf, paths, folderOf
+// Where pages sit: the interface, and the folder a set of places projects to
+Place, Placement { all(), set(id, change), subscribe(fn) }, project, paths
+// Its implementation as a shared tree document
+TREE, treePlacement(client), place, placesOf, folderOf
 
 // @lydie/relay/node
 aesSeal(key): Seal                     // AES-256-GCM with one 32-byte key
