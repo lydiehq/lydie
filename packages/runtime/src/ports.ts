@@ -98,6 +98,8 @@ export type DocsRead = {
   // Live documents whose `properties[key]` is `value` or a list holding it. May include more
   // (the caller checks); order is unspecified.
   withPropertyValue?(workspaceId: string, key: string, value: string): Promise<Document[]>;
+  // Which of these documents the caller may edit. Absent where everything readable is editable.
+  editable?(ids: readonly string[]): Promise<ReadonlySet<string>>;
 };
 
 export type DocsWrite = {

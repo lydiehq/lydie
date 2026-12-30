@@ -31,6 +31,30 @@ describe("inbox.capture (LYD-385)", () => {
     expect(appendTo("- 09:00 first\n", "- b")).toBe("- 09:00 first\n- b\n");
   });
 
+  it("of several pages with the name, takes the first the caller may edit", async () => {
+    const { ports } = setup();
+    const readable = new Set<string>();
+    const db: typeof ports.db = {
+      read: (fn) => ports.db.read(fn),
+      write: (fn) =>
+        ports.db.write((tx) => {
+          const editable = async (ids: readonly string[]) =>
+            new Set(ids.filter((id) => !readable.has(id)));
+          return fn({ ...tx, docs: { ...tx.docs, editable } });
+        }),
+    };
+    const runtime = createRuntime({ ...ports, db, actor: { type: "user", id: "u" } });
+    const theirs = await runtime.ops.doc.create({ workspaceId: WS, title: "Inbox" });
+    const mine = await runtime.ops.doc.create({ workspaceId: WS, title: "inbox" });
+    const capture = () => runtime.ops.inbox.capture({ workspaceId: WS, markdown: "x" });
+    expect((await capture()).inboxId).toBe(theirs.id);
+    readable.add(theirs.id);
+    expect((await capture()).inboxId).toBe(mine.id);
+    // None to edit: the first, whose refusal says why.
+    readable.add(mine.id);
+    expect((await capture()).inboxId).toBe(theirs.id);
+  });
+
   it("creates the inbox once, then appends to it", async () => {
     const { runtime } = setup();
     const first = await runtime.ops.inbox.capture({

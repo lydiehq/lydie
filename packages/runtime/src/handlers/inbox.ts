@@ -91,7 +91,11 @@ export const inboxHandlers: Handlers<Operations> = {
     const topLevel = await ctx.tx.docs.children(input.workspaceId, null, {
       includeDeleted: false,
     });
-    let inbox = topLevel.find((doc) => doc.title.trim().toLowerCase() === name);
+    const named = topLevel.filter((doc) => doc.title.trim().toLowerCase() === name);
+    // Someone else's may come first, shared to read only.
+    const editable =
+      named.length > 1 ? await ctx.tx.docs.editable?.(named.map((doc) => doc.id)) : undefined;
+    let inbox = named.find((doc) => editable?.has(doc.id)) ?? named[0];
     inbox ??= (await ctx.exec("doc.create", {
       workspaceId: input.workspaceId,
       parentId: null,

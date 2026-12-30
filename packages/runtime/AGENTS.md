@@ -341,8 +341,8 @@ Parity with Bases (help.obsidian.md/bases/functions, checked Nov 2026; added in 
 - `runtime.history` keeps per-scope stacks in memory. A step is one operation or one transaction; a
   step containing a non-undoable change is not recorded. New changes clear redo. Undo of `doc.create`
   moves the document to the trash (so redo can restore it).
-- `inbox.capture` (composite, LYD-385): finds the top-level page named `inbox` (case-insensitive) or
-  creates it, then appends a list item (`captureLine`, `appendTo`) or, with a title, creates a page
+- `inbox.capture` (composite, LYD-385): finds the top-level page named `inbox` (case-insensitive; of
+  several, the first the caller may edit, `DocsRead.editable`) or creates it, then appends a list item (`captureLine`, `appendTo`) or, with a title, creates a page
   inside it (`url` → `Link`, `type` → `Type`, then `properties`). The first titled capture turns
   the inbox into a collection (`database.create` with its id, a list view, then
   `database.changeSchema` adding `INBOX_PROPERTIES`: Link, Type, Site, Captured); an inbox that was a
