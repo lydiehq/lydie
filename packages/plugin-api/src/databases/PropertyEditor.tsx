@@ -13,6 +13,7 @@ import {
 import type { Color, FilterNode, PropertyValue, RelatedRow, SelectOption } from "@lydie/contract";
 import type { PropertyLike } from "@lydie/contract/collection";
 import {
+  allPagesView,
   isUrlLike,
   joinDate,
   optionsOf,
@@ -812,7 +813,7 @@ function RelationEditor({
     target && definition
       ? {
           databaseId: target,
-          view: { config: { filter, groupBy: null, subGroupBy: null } },
+          view: allPagesView(filter),
           window: { offset: 0, limit: 50 },
         }
       : null,

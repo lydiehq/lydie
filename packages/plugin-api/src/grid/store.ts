@@ -4,7 +4,7 @@
 import { EMPTY_VIEWPORT, nextViewport, reveal, sameViewport } from "./geometry.ts";
 import type { Geometry, Scroll, Viewport } from "./geometry.ts";
 import { initialGridState, reduce } from "./machine.ts";
-import type { GridEvent, GridState, RowOrder } from "./machine.ts";
+import type { ColumnOrder, GridEvent, GridState, RowOrder } from "./machine.ts";
 import type { Cell } from "./selection.ts";
 
 export type Store<S> = {
@@ -40,8 +40,9 @@ export type GridStoreState = GridState & {
 export type GridStore = Store<GridStoreState> & {
   dispatch: (event: GridEvent) => void;
   // What the grid shows after a result or a layout change (`order` has a row per navigable row of
-  // the geometry): the window follows, and what the state holds stays on its rows.
-  setLayout: (geometry: Geometry, order: RowOrder, scroll: Scroll) => void;
+  // the geometry, `columns` an id per column): the window follows, and what the state holds stays on
+  // its rows and columns.
+  setLayout: (geometry: Geometry, order: RowOrder, columns: ColumnOrder, scroll: Scroll) => void;
   // A scroll or resize of the viewport: changes the window only when it must move.
   scrolled: (scroll: Scroll) => void;
   // The scroll position that shows `cell`, or null when it is already in view.
@@ -63,13 +64,13 @@ export function createGridStore(): GridStore {
         const next = reduce(state, event);
         return next === state ? state : { ...state, ...next };
       }),
-    setLayout: (geometry, order, scroll) =>
+    setLayout: (geometry, order, columns, scroll) =>
       store.setState((state) => {
-        if (state.geometry === geometry && state.order === order) return state;
-        const cols = geometry.columnWidths.length;
+        if (state.geometry === geometry && state.order === order && state.columns === columns)
+          return state;
         return {
           ...state,
-          ...reduce(state, { type: "layout", order, cols }),
+          ...reduce(state, { type: "layout", order, columns }),
           geometry,
           viewport: nextViewport(geometry, scroll, state.viewport),
         };

@@ -3,6 +3,11 @@
 // saves them for everyone. The overlay keeps only the keys that differ from the saved view, so a
 // view saved underneath (by someone else) shows through everywhere the overlay has no opinion.
 // Pure functions; `context.tsx` stores overlays with `app.storage`.
+import {
+  removeOptionInView,
+  renameOptionInView,
+  retypeInFilter,
+} from "@lydie/plugin-api/databases";
 import type { DatabaseProperty, ViewConfig } from "@lydie/plugin-api/databases";
 
 export const OVERLAY_KEYS = [
@@ -41,22 +46,39 @@ export function sameJson(a: unknown, b: unknown): boolean {
   return true;
 }
 
-// Options whose name changed between two versions of a collection's properties.
-export function renamedOptions(
+// The overlay after the collection's properties changed, as the operations do it in the saved views:
+// a renamed option is renamed, a deleted one is gone, and so is a filter the new type of its
+// property cannot have. The same object when nothing in it changed.
+export function followProperties(
+  overlay: ViewOverlay,
   before: readonly DatabaseProperty[],
   after: readonly DatabaseProperty[],
-): { propertyId: string; from: string; to: string }[] {
-  if (before === after) return [];
+): ViewOverlay {
+  if (before === after) return overlay;
   const old = new Map(before.map((p) => [p.id, p]));
-  return after.flatMap((p) => {
-    const options = old.get(p.id)?.config.options;
-    if (!options || options === p.config.options) return [];
-    const names = new Map(options.map((o) => [o.id, o.name]));
-    return (p.config.options ?? []).flatMap((o) => {
-      const from = names.get(o.id);
-      return from !== undefined && from !== o.name ? [{ propertyId: p.id, from, to: o.name }] : [];
-    });
-  });
+  let next = overlay;
+  for (const p of after) {
+    const was = old.get(p.id);
+    if (!was) continue;
+    if (was.type !== p.type) {
+      const filter = retypeInFilter(next.filter ?? null, { id: p.id, from: was.type, to: p.type });
+      if (next.filter && filter !== next.filter) next = { ...next, filter };
+      continue;
+    }
+    const options = p.config.options ?? [];
+    if (!was.config.options || was.config.options === p.config.options) continue;
+    const names = new Map(was.config.options.map((o) => [o.id, o.name]));
+    const kept = new Set(options.map((o) => o.id));
+    // Written again under another id (a file read anew) is not deleted.
+    const isBack = (name: string) => options.some((o) => o.name === name && !names.has(o.id));
+    for (const [id, name] of names)
+      if (!kept.has(id) && !isBack(name)) next = removeOptionInView(next, p, name);
+    for (const { id, name } of options) {
+      const from = names.get(id);
+      if (from !== undefined && from !== name) next = renameOptionInView(next, p.id, from, name);
+    }
+  }
+  return next;
 }
 
 // The overlay's keys that still differ from the saved config (stored values are untrusted).

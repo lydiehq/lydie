@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import type { FilterNode } from "../database/index.ts";
+import { FilterNode } from "../database/index.ts";
 import { withSearch } from "./search.ts";
 
 const A = "01928000-0000-0000-0000-000000000000";
@@ -30,6 +30,42 @@ describe("search in a view", () => {
       "abc",
     );
     expect(wrapped?.type === "group" && wrapped.combinator).toBe("and");
+  });
+
+  test("search narrows a filter that is as deep as one may be", () => {
+    const is = (value: string): FilterNode => ({
+      type: "condition",
+      propertyId: A,
+      op: "eq",
+      value,
+    });
+    const group = (combinator: "and" | "or" | "not", ...children: FilterNode[]): FilterNode => ({
+      type: "group",
+      combinator,
+      children,
+    });
+    const title: FilterNode = { ...is("LYD-12"), propertyId: TITLE, op: "contains" } as FilterNode;
+    const number: FilterNode = { type: "condition", propertyId: ID, op: "eq", value: 12 };
+    const found = group("or", title, number);
+    // "" is a condition still being written: it says nothing.
+    const deep = group(
+      "or",
+      is("a"),
+      is(""),
+      group("and", is("b"), group("or", is("c"), is("d"))),
+      group("or", is("e"), group("not", is("f"))),
+    );
+    const searched = withSearch(deep, TITLE, "LYD-12", [issueId]);
+    expect(searched).toEqual(
+      group(
+        "or",
+        group("and", is("a"), found),
+        group("and", is("b"), group("or", is("c"), is("d")), found),
+        group("and", is("e"), found),
+        group("not", is("f"), group("not", title, number)),
+      ),
+    );
+    expect(FilterNode.safeParse(searched).success).toBe(true);
   });
 
   test("the view's search also finds a page by its id", () => {

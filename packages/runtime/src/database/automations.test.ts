@@ -301,6 +301,48 @@ describe("automations", () => {
     });
   });
 
+  it("does not make a deleted option again, and undoes that with the deletion", async () => {
+    const ctx = setup();
+    const w = await workspace(ctx);
+    await automate(ctx, w.db, [
+      whenDone(w, [{ type: "setValues", values: { Points: 1 } }]),
+      {
+        id: aid(2),
+        name: "Finish",
+        trigger: { type: "valueChanged", propertyId: "Points" },
+        actions: [{ type: "setValues", values: { Status: "Done", Completed: { today: true } } }],
+      },
+      {
+        id: aid(3),
+        name: "Only the status",
+        trigger: { type: "valueChanged", propertyId: "Owner" },
+        actions: [{ type: "setValues", values: { Status: "Done" } }],
+      },
+    ]);
+    const stored = () => ctx.ports.state.databases.get(w.db)!.config.automations!;
+    const before = structuredClone(stored());
+    const option = ctx.ports.state.properties
+      .get(w.status.id)!
+      .config.options!.find((o) => o.name === "Done")!;
+    await ctx.ops.database.deleteOption({ propertyId: w.status.id, optionId: option.id });
+    const [waits, finish, only] = stored();
+    // Without its value it would run on every change.
+    expect(waits).toEqual(before[0]!);
+    expect(finish!.actions).toEqual([
+      { type: "setValues", values: { [w.completed.id]: { today: true } } },
+    ]);
+    expect(only).toEqual({ ...before[2]!, enabled: false });
+    await ctx.ops.database.setValues({
+      databaseId: w.db,
+      rowIds: [w.write.id],
+      set: { [w.points.id]: 3, [w.owner.id]: ["u1"] },
+    });
+    expect(props(ctx, w.write.id).Status).toBe("In progress");
+    await ctx.runtime.history.undo();
+    await ctx.runtime.history.undo();
+    expect(stored()).toEqual(before);
+  });
+
   it("leaves the collection's templates alone, and runs for pages made from them", async () => {
     const ctx = setup();
     const w = await workspace(ctx);

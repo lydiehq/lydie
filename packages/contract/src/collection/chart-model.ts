@@ -359,7 +359,10 @@ export function series(input: SeriesInput): ChartPoint[] {
   }
   if (input.cumulative) {
     let running = 0;
-    points = points.map((p) => ({ ...p, value: (running += p.value) }));
+    // A total grows with time, whichever way the dates are shown.
+    const inTime = dates ? [...points].sort((a, b) => (a.key! < b.key! ? -1 : 1)) : points;
+    const totals = new Map(inTime.map((p) => [p.key, (running += p.value)]));
+    points = points.map((p) => ({ ...p, value: totals.get(p.key)! }));
   }
   return points;
 }

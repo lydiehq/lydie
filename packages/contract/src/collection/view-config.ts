@@ -1,14 +1,17 @@
 // What a view's stored settings mean for the properties and options there are. Pure.
+import { operatorsFor } from "../database/index.ts";
 import type {
   DatabaseProperty,
   DatabaseView,
+  FilterCondition,
   FilterNode,
   GroupBy,
+  PropertyType,
   Sort,
   ViewConfig,
 } from "../database/index.ts";
 import { withValues } from "./chips-model.ts";
-import { conditionValues, isComplete } from "./filter-model.ts";
+import { conditionValues, filterKind, isComplete } from "./filter-model.ts";
 
 // The sorts that order the view. One on a deleted property stays stored, for when that is restored.
 export function activeSorts(
@@ -32,6 +35,42 @@ export function queriedGroups(
   };
 }
 
+// `filter` with the conditions on a property rewritten; null takes one out, and a group left empty
+// goes too. The same object when nothing changed.
+function rewriteConditions(
+  filter: FilterNode | null,
+  propertyId: string,
+  rewrite: (condition: FilterCondition) => FilterCondition | null,
+): FilterNode | null {
+  if (!filter) return filter;
+  if (filter.type === "group") {
+    const children = filter.children.flatMap(
+      (c) => rewriteConditions(c, propertyId, rewrite) ?? [],
+    );
+    const isSame =
+      children.length === filter.children.length &&
+      children.every((c, i) => c === filter.children[i]);
+    if (isSame) return filter;
+    return children.length === 0 ? null : { ...filter, children };
+  }
+  return filter.type === "condition" && filter.propertyId === propertyId ? rewrite(filter) : filter;
+}
+
+// `filter` after a property changed type: without the conditions whose operator the new type does
+// not have. Between option types "is" and "contains" say the same, so those are said anew.
+export function retypeInFilter(
+  filter: FilterNode | null,
+  { id, from, to }: { id: string; from: PropertyType; to: PropertyType },
+): FilterNode | null {
+  const offered = operatorsFor(to);
+  return rewriteConditions(filter, id, (condition) => {
+    if (offered.includes(condition.op)) return condition;
+    if (filterKind(from) !== "options" || filterKind(to) !== "options") return null;
+    const said = withValues(condition, to, conditionValues(condition));
+    return offered.includes(said.op) && isComplete(said) ? said : null;
+  });
+}
+
 type OptionOwner = Pick<DatabaseProperty, "id" | "type">;
 
 // `filter` without a deleted option, as if it were unticked: a condition left without a value goes, as
@@ -41,21 +80,13 @@ export function removeOptionInFilter(
   property: OptionOwner,
   name: string,
 ): FilterNode | null {
-  if (!filter) return filter;
-  if (filter.type === "group") {
-    const children = filter.children.flatMap((c) => removeOptionInFilter(c, property, name) ?? []);
-    const isSame =
-      children.length === filter.children.length &&
-      children.every((c, i) => c === filter.children[i]);
-    if (isSame) return filter;
-    return children.length === 0 ? null : { ...filter, children };
-  }
-  if (filter.type !== "condition" || filter.propertyId !== property.id) return filter;
-  const values = conditionValues(filter);
-  if (!values.includes(name)) return filter;
-  const kept = values.filter((v) => v !== name);
-  const condition = withValues(filter, property.type, kept);
-  return isComplete(condition) ? condition : null;
+  return rewriteConditions(filter, property.id, (condition) => {
+    const values = conditionValues(condition);
+    if (!values.includes(name)) return condition;
+    const kept = values.filter((v) => v !== name);
+    const next = withValues(condition, property.type, kept);
+    return isComplete(next) ? next : null;
+  });
 }
 
 function removeOptionInGroup(group: GroupBy, property: OptionOwner, name: string): GroupBy {

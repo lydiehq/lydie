@@ -10,9 +10,12 @@ import { createGridStore } from "./store.ts";
 
 const rows = (...ids: string[]): RowOrder => ids.map((id) => ({ id, group: null }));
 const TEN = rows("r0", "r1", "r2", "r3", "r4", "r5", "r6", "r7", "r8", "r9");
-const base = (): GridState => initialGridState(TEN, 4);
+const ABCD = ["a", "b", "c", "d"];
+const base = (): GridState => initialGridState(TEN, ABCD);
 const layout = (state: GridState, order: RowOrder) =>
-  reduce(state, { type: "layout", order, cols: 4 });
+  reduce(state, { type: "layout", order, columns: ABCD });
+const withColumns = (state: GridState, ...columns: string[]) =>
+  reduce(state, { type: "layout", order: state.order, columns });
 
 describe("state machine", () => {
   test("pointer selection: down, drag over, up", () => {
@@ -39,6 +42,29 @@ describe("state machine", () => {
     expect(reduce(s, { type: "select", selection: single({ row: 0, col: 0 }) })).toBe(s);
     s = reduce(s, { type: "endEdit" });
     expect(s.mode.kind).toBe("idle");
+  });
+
+  test("what is held stays on its columns when they move", () => {
+    const at = (row: number, col: number) => single({ row, col });
+    const editing = reduce(base(), { type: "startEdit", cell: { row: 2, col: 1 } });
+    const moved = withColumns(editing, "a", "c", "d", "b");
+    expect(moved.mode).toMatchObject({ kind: "editing", cell: { row: 2, col: 3 }, column: "b" });
+    expect(moved.selection).toEqual(at(2, 3));
+    // Hidden, there is nothing to edit; the cell now there is the active one.
+    const hidden = withColumns(editing, "a", "c", "d");
+    expect(hidden.mode.kind).toBe("idle");
+    expect(hidden.selection).toEqual(at(2, 1));
+
+    const range = reduce(base(), {
+      type: "select",
+      selection: { anchor: { row: 1, col: 1 }, focus: { row: 3, col: 2 } },
+    });
+    expect(withColumns(range, "a", "new", "b", "c", "d").selection).toEqual({
+      anchor: { row: 1, col: 2 },
+      focus: { row: 3, col: 3 },
+    });
+    expect(withColumns(range, "a", "b", "new", "c", "d").selection).toEqual(at(3, 3));
+    expect(withColumns(range, "a", "b", "c", "d")).toBe(range);
   });
 
   test("fill: the target follows the pointer; the selection grows to it", () => {
@@ -270,6 +296,7 @@ describe("store", () => {
     store.setLayout(
       g,
       Array.from({ length: 100 }, () => undefined),
+      ["a", "b"],
       scroll,
     );
     expect(store.getState().size).toEqual({ rows: 100, cols: 2 });
