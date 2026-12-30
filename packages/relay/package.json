@@ -7,7 +7,9 @@
   "sideEffects": false,
   "exports": {
     ".": "./src/index.ts",
-    "./node": "./src/node.ts"
+    "./browser": "./src/browser.ts",
+    "./node": "./src/node.ts",
+    "./testing": "./test/test-relay.ts"
   },
   "scripts": {
     "test": "bun test --timeout 30000 ./src",
@@ -22,6 +24,7 @@
     "fractional-indexing": "4.0.0",
     "prosemirror-model": "1.25.13",
     "prosemirror-transform": "1.12.8",
+    "y-protocols": "1.0.7",
     "yjs": "catalog:"
   },
   "devDependencies": {
