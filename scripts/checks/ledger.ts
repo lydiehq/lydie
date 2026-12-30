@@ -24,12 +24,6 @@ export const SKIPS: readonly Skip[] = [
     why: "a long name in Japanese is too long for Linux: a product decision",
   },
   {
-    file: "packages/connectors/src/webhook.test.ts",
-    count: 1,
-    kind: "known",
-    why: "a page taken down a second time is told under the first's id, which receivers drop",
-  },
-  {
     file: "apps/desktop/e2e/clipper.e2e.ts",
     count: 1,
     kind: "platform",
