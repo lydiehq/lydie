@@ -124,12 +124,13 @@ describe("settings window", () => {
 
   test("theme and workspace name are kept", async () => {
     await openSettings();
-    await settings().getByRole("radio", { name: "Dark" }).check({ force: true });
-    await until(() => page.evaluate(() => document.documentElement.classList.contains("dark")));
     const name = settings().getByLabel("Name", { exact: true });
     await name.fill("Field notes");
     await name.press("Enter");
     await settings().getByText("Saved").waitFor({ state: "attached" });
+    await goTo("Preferences");
+    await settings().getByRole("radio", { name: "Dark" }).check({ force: true });
+    await until(() => page.evaluate(() => document.documentElement.classList.contains("dark")));
     await page.reload();
     await page.getByTestId("app-shell").waitFor({ timeout: 30_000 });
     expect(await page.evaluate(() => document.documentElement.classList.contains("dark"))).toBe(
