@@ -15,6 +15,7 @@ export * from "./folder/index.ts";
 export * from "./getting-started.ts";
 export * from "./ids.ts";
 export * from "./layout.ts";
+export * from "./link-keys.ts";
 export * from "./quote.ts";
 export * from "./own-value.ts";
 export * from "./secrets.ts";

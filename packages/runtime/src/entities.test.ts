@@ -1,10 +1,12 @@
 import { describe, expect, it } from "bun:test";
 
+import { linkKey } from "@lydie/contract";
+
 import { addAttachment, sha256Hex } from "./attachments.ts";
 import { collectBlobs } from "./blob-gc.ts";
 import { createMemoryPorts } from "./memory/index.ts";
 import { createRuntime } from "./runtime.ts";
-import { extract, linkKey } from "./text.ts";
+import { extract } from "./text.ts";
 
 const WS = "ws1";
 const user = { type: "user", id: "u1" } as const;

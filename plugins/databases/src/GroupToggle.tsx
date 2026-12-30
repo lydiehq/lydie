@@ -1,5 +1,5 @@
 import type { DatabaseProperty, TableItem } from "@lydie/plugin-api/databases";
-import { groupLabel } from "@lydie/plugin-api/databases";
+import { useGroupLabel } from "@lydie/plugin-api/databases";
 import { Button, CollapseArrow } from "@lydie/plugin-api/ui";
 
 import { useViewContext } from "./context.tsx";
@@ -12,6 +12,7 @@ type Props = {
 // A group's heading in the table and the list, which folds its pages away.
 export function GroupToggle({ item, property }: Props) {
   const { view, updateView } = useViewContext();
+  const groupLabel = useGroupLabel();
   const groupBy = view.config.groupBy;
   const key = item.group.key;
   return (

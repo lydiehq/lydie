@@ -1,8 +1,7 @@
-import { normalizeId } from "@lydie/contract";
+import { linkKey, normalizeId, targetKey } from "@lydie/contract";
 import type { Document } from "@lydie/contract";
 
 import type { DbRead } from "./ports.ts";
-import { linkKey } from "./text.ts";
 import type { ExtractedLink } from "./text.ts";
 
 // Link resolution, following Obsidian (help.obsidian.md/links): a target is a title or a path of
@@ -18,12 +17,6 @@ async function folderKeys(tx: DbRead, doc: Document): Promise<string[]> {
 }
 
 const BASE = /\.base$/i;
-
-// The title key a link target points at. `X.base` (an embedded database, as in Obsidian's
-// `![[Tasks.base#View]]`) points at the database document titled X.
-export function targetKey(target: string): string {
-  return linkKey(target.replace(BASE, ""));
-}
 
 function segments(target: string): string[] {
   return target

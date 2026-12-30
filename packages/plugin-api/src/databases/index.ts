@@ -5,7 +5,7 @@ export { useDatabase, useDatabaseView, useViewRows } from "./hooks.ts";
 export type { ViewRowsState } from "./hooks.ts";
 export { ButtonValue } from "./ButtonValue.tsx";
 export { EditorPopover } from "./EditorPopover.tsx";
-export { useMembers, usePeopleNames } from "./members.ts";
+export { personLabel, useGroupLabel, useMembers, usePeopleNames } from "./members.ts";
 export { OptionList } from "./OptionList.tsx";
 export { convertPageValue, PropertyEditor } from "./PropertyEditor.tsx";
 export type { EditorCloseReason, PropertyEditorProps } from "./PropertyEditor.tsx";
@@ -39,6 +39,7 @@ export {
   copyName,
   countConditions,
   dataWindow,
+  dateText,
   FIRST_WINDOW,
   dayValues,
   DEFAULT_WIDTH,
@@ -169,6 +170,7 @@ export {
   clipProperty,
   COLORS,
   convertValue,
+  deviceTimeZone,
   checkValue,
   ExpressionError,
   formatsNumbers,

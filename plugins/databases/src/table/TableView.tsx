@@ -588,7 +588,8 @@ export function TableView({ flow = false }: { flow?: boolean }) {
   useEffect(() => () => cancelAnimationFrame(editFrame.current), []);
 
   // Delete/Backspace: the range's editable cells (or the active column of every picked page).
-  async function clearRange(selection: GridSelection) {
+  // `read`: the range's rows, when a cut has them: read again, other pages could stand there.
+  async function clearRange(selection: GridSelection, read?: readonly (ViewRow | undefined)[]) {
     const rect = rectOf(selection);
     const unset = columns
       .slice(rect.left, rect.right + 1)
@@ -605,7 +606,7 @@ export function TableView({ flow = false }: { flow?: boolean }) {
       );
       return;
     }
-    const rows = await rowsBetween(rect.top, rect.bottom);
+    const rows = read ?? (await rowsBetween(rect.top, rect.bottom));
     const updates = rows.flatMap((row) => (row ? [{ rowId: row.id, unset }] : []));
     if (updates.length)
       await ops.database.setValues({ databaseId, updates }, { label: "Clear cells" });
@@ -942,25 +943,26 @@ export function TableView({ flow = false }: { flow?: boolean }) {
     const rect = rectOf(selection);
     const loaded: (ViewRow | undefined)[] = [];
     for (let r = rect.top; r <= rect.bottom; r++) loaded.push(rowAt(r));
-    const clear = () => (cut ? clearRange(selection) : undefined);
+    const clear = (rows: readonly (ViewRow | undefined)[]) =>
+      cut ? clearRange(selection, rows) : undefined;
     if (loaded.every(Boolean)) {
       const matrix = matrixOf(rect, loaded);
       event.clipboardData.setData("text/plain", toTsv(matrix));
       event.clipboardData.setData("text/html", toHtmlTable(matrix));
-      void clear()?.catch(failed);
+      void clear(loaded)?.catch(failed);
     } else {
       void rowsBetween(rect.top, rect.bottom)
-        .then((rows) => {
+        .then(async (rows) => {
           const matrix = matrixOf(rect, rows);
-          return navigator.clipboard.write([
+          await navigator.clipboard.write([
             new ClipboardItem({
               "text/plain": new Blob([toTsv(matrix)], { type: "text/plain" }),
               "text/html": new Blob([toHtmlTable(matrix)], { type: "text/html" }),
             }),
           ]);
+          // Not before: the browser can refuse the clipboard, and the cells would be nowhere.
+          return clear(rows);
         })
-        // Not before: the browser can refuse the clipboard, and the cells would be nowhere.
-        .then(clear)
         .catch(failed);
     }
   };

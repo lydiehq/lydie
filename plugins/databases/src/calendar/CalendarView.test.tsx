@@ -40,6 +40,7 @@ const properties = [
   property("place", "text"),
   property("done", "checkbox"),
   property("notes", "text"),
+  property("made", "createdTime"),
 ];
 
 const today = todayIso();
@@ -61,7 +62,7 @@ const rows = [
   row("r2", "Lunch", {}),
 ];
 
-function setup(columns: ViewColumn[]) {
+function setup(columns: ViewColumn[], calendarPropertyId = "when", shown = rows) {
   const view = {
     id: "v",
     name: "Calendar",
@@ -74,7 +75,7 @@ function setup(columns: ViewColumn[]) {
       columns,
       limit: null,
       summaries: {},
-      layout: { calendarPropertyId: "when" },
+      layout: { calendarPropertyId },
       extra: {},
     },
   } as unknown as DatabaseView;
@@ -86,11 +87,11 @@ function setup(columns: ViewColumn[]) {
   const backend = {
     info: { mode: "local", workspaceId: "ws", persistent: true },
     live: (name: string, params: unknown) => {
-      const meta = { kind: "meta", key: "meta", total: rows.length, offset: 0 };
+      const meta = { kind: "meta", key: "meta", total: shown.length, offset: 0 };
       const data: DatabaseViewItem[] =
         name === "database.view"
           ? [
-              ...rows.map((r): DatabaseViewItem => ({ kind: "row", key: r.id, row: r })),
+              ...shown.map((r): DatabaseViewItem => ({ kind: "row", key: r.id, row: r })),
               meta as DatabaseViewItem,
             ]
           : [];
@@ -165,4 +166,14 @@ test("a calendar item shows its ticked properties that have a value", async () =
   expect(lunch.querySelectorAll("[title]").length).toBe(1);
   expect(within(lunch).getByRole("img", { name: "Unchecked" })).toBeDefined();
   expect(screen.getAllByRole("gridcell").length).toBeGreaterThan(27);
+});
+
+test("pages stand on the local day they were made, which nothing here can change", async () => {
+  const noon = new Date();
+  noon.setHours(12, 0, 0, 0);
+  setup([], "made", [{ ...row("r1", "Standup", { when: null }), createdAt: noon.toISOString() }]);
+  await act(async () => {});
+  expect(event("r1").closest("[data-day]")!.getAttribute("data-day")).toBe(today);
+  expect(event("r1").getAttribute("draggable")).toBe("false");
+  expect(screen.queryByRole("button", { name: `New on ${today}` })).toBeNull();
 });

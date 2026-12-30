@@ -3,7 +3,7 @@
 // "Projects/Projects.md") is that page's content. Frontmatter becomes properties. Other files
 // are attachments, and embeds and images that point at them are pointed at what is uploaded.
 
-import { contentTypeOfFile } from "@lydie/plugin-api";
+import { compareNames, contentTypeOfFile } from "@lydie/plugin-api";
 import type { JSONContent } from "@lydie/plugin-api";
 import { isUuid } from "@lydie/plugin-api/databases";
 import type { PropertyValue } from "@lydie/plugin-api/databases";
@@ -248,9 +248,7 @@ export async function planFromEntries(
       return index < 0 ? Infinity : index;
     };
     const list = (children.get(key) ?? []).sort(
-      (a, b) =>
-        (place(a) === place(b) ? 0 : place(a) - place(b)) ||
-        a.title.localeCompare(b.title, undefined, { numeric: true, sensitivity: "base" }),
+      (a, b) => (place(a) === place(b) ? 0 : place(a) - place(b)) || compareNames(a.title, b.title),
     );
     for (const node of list) {
       ordered.push(node);

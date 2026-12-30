@@ -1,10 +1,9 @@
-import { isUuid, ownValue } from "@lydie/contract";
+import { isUuid, linkKey, ownValue, targetKey } from "@lydie/contract";
 import type { Document } from "@lydie/contract";
 
-import { resolveLinks, targetKey } from "./links.ts";
+import { resolveLinks } from "./links.ts";
 import type { LinkRow } from "./ports.ts";
 import type { MutationContext } from "./runtime.ts";
-import { linkKey } from "./text.ts";
 
 const idsIn = (value: unknown): string[] =>
   (Array.isArray(value) ? value : [value]).filter((item) => isUuid(item));

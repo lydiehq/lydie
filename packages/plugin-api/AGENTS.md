@@ -478,6 +478,7 @@ pageRowViewParams(definition, { id }) → DatabaseViewParams   // the view a pag
   // (computed values: relation titles, rollups, formulas) is read from: the properties panel's,
   // and what prefetchDoc starts
 useMembers() → Map<userId, WorkspaceMemberRow>
+personLabel(type, ref, members), useGroupLabel() → (key, property, label?)   // who a cell or a group names
 PropertyEditor({ property: PropertyLike, value, related?, initialText?, rowId?, onChange(value),
   onClose("commit" | "cancel" | "tab" | "shiftTab") })   // per-type editors, shared by every plugin
   // (the relation picker offers only the pages `relation.filter` matches, with "Show all"; the

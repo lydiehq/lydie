@@ -19,6 +19,7 @@ import {
   series,
   todayIso,
   useDatabaseView,
+  useGroupLabel,
   useViewRows,
 } from "@lydie/plugin-api/databases";
 import type { ChartPoint, Color, DatabaseProperty } from "@lydie/plugin-api/databases";
@@ -50,6 +51,7 @@ export function ChartView({ size = "page" }: Props) {
   const { definition, view, params } = useViewContext();
   const settings = view.config.layout.chart;
   const today = todayIso();
+  const groupLabel = useGroupLabel();
   const query = chartQuery(definition, view, params, today);
   const { kind, measure, measured, dateProperty, groupBy, groupProperty, weeks } = query;
   // Counts come from the groups, other measures from the view's summaries (whole, or per group)
@@ -102,7 +104,10 @@ export function ChartView({ size = "page" }: Props) {
     body = <Hint text="Choose what to split the pages by: Display → Group by." />;
   } else {
     const points = series({
-      groups: result.groups,
+      groups: result.groups.map((group) => ({
+        ...group,
+        label: groupLabel(group.key, groupProperty, group.label),
+      })),
       rows: result.rows,
       groupProperty,
       groupBy,

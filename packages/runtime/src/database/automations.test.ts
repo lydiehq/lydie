@@ -343,6 +343,132 @@ describe("automations", () => {
     expect(stored()).toEqual(before);
   });
 
+  it("follows an option renamed or deleted wherever a rule sets it, and undoes that", async () => {
+    const ctx = setup();
+    const w = await workspace(ctx);
+    const adds = {
+      type: "addPage" as const,
+      databaseId: w.db,
+      values: { Status: "Done", Points: 1 },
+    };
+    const sets = { type: "setValues" as const, values: { Status: "Done" } };
+    const own = await ctx.ops.database.addProperty({
+      databaseId: w.db,
+      name: "Finish",
+      type: "button",
+      config: { button: { actions: [sets, adds] } },
+    });
+    const elsewhere = await ctx.ops.database.addProperty({
+      databaseId: w.projects.database.id,
+      name: "Finish tasks",
+      type: "button",
+      config: {
+        button: { actions: [{ ...sets, on: { relationPropertyId: "Tasks" } }, adds] },
+      },
+    });
+    await automate(ctx, w.projects.database.id, [
+      { id: aid(1), name: "Log", trigger: { type: "pageAdded" }, actions: [adds] },
+    ]);
+    const statusSet = () =>
+      [
+        ...[own, elsewhere].map(
+          (p) => ctx.ports.state.properties.get(p.id)!.config.button!.actions,
+        ),
+        ctx.ports.state.databases.get(w.projects.database.id)!.config.automations![0]!.actions,
+      ].map((actions) => actions.map((a) => a.values?.[w.status.id]));
+    const option = ctx.ports.state.properties
+      .get(w.status.id)!
+      .config.options!.find((o) => o.name === "Done")!;
+    const target = { propertyId: w.status.id, optionId: option.id };
+
+    await ctx.ops.database.updateOption({ ...target, name: "Shipped" });
+    expect(statusSet()).toEqual([["Shipped", "Shipped"], ["Shipped", "Shipped"], ["Shipped"]]);
+    await ctx.runtime.history.undo();
+    expect(statusSet()).toEqual([["Done", "Done"], ["Done", "Done"], ["Done"]]);
+
+    await ctx.ops.database.deleteOption(target);
+    // The page is still added, without the value.
+    expect(statusSet()).toEqual([[undefined], [undefined], [undefined]]);
+    await ctx.runtime.history.undo();
+    expect(statusSet()).toEqual([["Done", "Done"], ["Done", "Done"], ["Done"]]);
+  });
+
+  it("renames an option although another collection that names it may not be changed", async () => {
+    const ctx = setup();
+    const w = await workspace(ctx);
+    const button = await ctx.ops.database.addProperty({
+      databaseId: w.projects.database.id,
+      name: "New task",
+      type: "button",
+      config: {
+        button: { actions: [{ type: "addPage", databaseId: w.db, values: { Status: "Done" } }] },
+      },
+    });
+    const { ports } = ctx;
+    const guarded = createRuntime({
+      ...ports,
+      actor: user,
+      db: {
+        read: ports.db.read,
+        write: (fn) =>
+          ports.db.write((tx) =>
+            fn({
+              ...tx,
+              databases: {
+                ...tx.databases!,
+                async updateProperty(id, patch) {
+                  if (id === button.id) throw new LydieError("forbidden", "You need edit access");
+                  return tx.databases!.updateProperty(id, patch);
+                },
+              },
+            }),
+          ),
+      },
+    });
+    const option = ports.state.properties
+      .get(w.status.id)!
+      .config.options!.find((o) => o.name === "Done")!;
+    await guarded.ops.database.updateOption({
+      propertyId: w.status.id,
+      optionId: option.id,
+      name: "Shipped",
+    });
+    expect(ports.state.properties.get(button.id)!.config).toEqual(button.config);
+    await guarded.history.undo();
+    expect(ports.state.properties.get(w.status.id)!.config.options!.map((o) => o.name)).toContain(
+      "Done",
+    );
+  });
+
+  it("turns off a rule that waits for what a property's new type cannot be, and undoes that", async () => {
+    const ctx = setup();
+    const w = await workspace(ctx);
+    const actions: AutomationInput["actions"] = [
+      { type: "setValues", values: { Completed: { today: true } } },
+    ];
+    await automate(ctx, w.db, [
+      whenDone(w, actions),
+      {
+        id: aid(2),
+        name: "Large",
+        trigger: { type: "valueChanged", propertyId: "Points", to: { op: "gt", value: 5 } },
+        actions,
+      },
+    ]);
+    const stored = () => ctx.ports.state.databases.get(w.db)!.config.automations!;
+    const before = structuredClone(stored());
+    await ctx.ops.database.changePropertyType({ id: w.points.id, type: "checkbox" });
+    expect(stored()).toEqual([before[0]!, { ...before[1]!, enabled: false }]);
+    // The other rules can still be saved.
+    await automate(ctx, w.db, [{ ...stored()[0]!, name: "Renamed" }, stored()[1]!]);
+    await expect(
+      automate(ctx, w.db, [stored()[0]!, { ...stored()[1]!, enabled: true }]),
+    ).rejects.toThrow(/"gt" does not apply/);
+    await ctx.runtime.history.undo();
+    await ctx.runtime.history.undo();
+    expect(stored()).toEqual(before);
+  });
+
   it("leaves the collection's templates alone, and runs for pages made from them", async () => {
     const ctx = setup();
     const w = await workspace(ctx);

@@ -126,16 +126,6 @@ export function targetToHref(t: Pick<WikiTarget, "target" | "heading" | "blockId
   return path;
 }
 
-// The key links resolve by (as the runtime's `linkKey`): last path segment, no `.md`, folded.
-export function linkKey(refOrTitle: string): string {
-  const last = refOrTitle.split("/").pop() ?? refOrTitle;
-  return last
-    .replace(/\.(md|base)$/i, "")
-    .trim()
-    .normalize("NFC")
-    .toLowerCase();
-}
-
 // The site's own icon, asked of the site itself so no icon service learns what is linked. Over https
 // even for an http link: the app's CSP takes images from https only.
 export function faviconOf(href: string): string | null {

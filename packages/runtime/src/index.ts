@@ -33,7 +33,8 @@ export { exportFilename, exportWorkspace, zipStream } from "./export.ts";
 export type { ExportEntry, ExportOptions, ExportSource, RewriteLinks } from "./export.ts";
 export { touchesOf, touchesOverlap } from "./history.ts";
 export type { History, HistoryState, HistoryStep } from "./history.ts";
-export { resolveLink, resolveLinks, targetKey } from "./links.ts";
+export { linkKey, targetKey } from "@lydie/contract";
+export { resolveLink, resolveLinks } from "./links.ts";
 export { sameLinks } from "./handlers/doc.ts";
 export { propertyLinks, relationKeysOf } from "./property-links.ts";
 export type { PropertyLink } from "./property-links.ts";
@@ -47,7 +48,7 @@ export type { CollectBlobsOptions, CollectBlobsResult } from "./blob-gc.ts";
 export { createGettingStarted } from "./getting-started.ts";
 export type { CreateGettingStartedOptions, GettingStartedOps } from "./getting-started.ts";
 export type { AddAttachmentInput } from "./attachments.ts";
-export { applyEdits, bodyVersion, extract, extractLinks, linkKey } from "./text.ts";
+export { applyEdits, bodyVersion, extract, extractLinks } from "./text.ts";
 export {
   isShortSearch,
   queryTrigrams,

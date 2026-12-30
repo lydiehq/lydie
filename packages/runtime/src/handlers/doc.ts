@@ -1,4 +1,4 @@
-import { isUuid, LydieError, normalizeId, ownValue } from "@lydie/contract";
+import { isUuid, linkKey, LydieError, normalizeId, ownValue, targetKey } from "@lydie/contract";
 import type {
   Attachment,
   Document,
@@ -8,7 +8,7 @@ import type {
   Warning,
 } from "@lydie/contract";
 
-import { isRelativeLink, resolveLinks, targetKey } from "../links.ts";
+import { isRelativeLink, resolveLinks } from "../links.ts";
 import type { DbRead, DbTx, DocPatch, LinkRow, RestoredVersion } from "../ports.ts";
 import { placeKey } from "../position.ts";
 import {
@@ -20,7 +20,7 @@ import {
 import { catchLinks, releaseLinks, relinkRelations, wakeLinks } from "../relation-links.ts";
 import type { Handlers, MutationContext, Prepares } from "../runtime.ts";
 import { sharedEnds } from "../shared-ends.ts";
-import { applyEdits, bodyVersion, linkKey } from "../text.ts";
+import { applyEdits, bodyVersion } from "../text.ts";
 import type { Extracted, ExtractedLink } from "../text.ts";
 import { syncRowRelations } from "./database.ts";
 import { openThreads } from "./thread.ts";

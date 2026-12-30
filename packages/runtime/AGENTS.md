@@ -523,9 +523,11 @@ hosted core (which runs these handlers).
   `resolveActions` (ids for names; values checked against types: a date for `now`/`today`, a
   number for `add`, a person for `me`, `checkValue` for literals; ids of deleted properties pass
   through, for undo).
-- Renaming an option (`database.updateOption`) renames it in the collection's automations too
-  (`renameAutomationValues`: triggers on that property, values its page actions set), in the same
-  undo step. Buttons and actions on other collections' pages keep the old name (follow-up).
+- Renaming or deleting an option (`replaceOption`) also goes through the workspace's automations and
+  buttons, in the same undo step: triggers on that property, and values that actions of any
+  collection set on it. A collection the caller may not change keeps the old name.
+- `database.changePropertyType` turns off an automation whose trigger does not fit the new type. An
+  automation that is off is saved without checking its trigger, so the others stay editable.
 - It renames it in the collection's filter and in its views' filters and groups as well
   (`renameFilterValues`). Expressions, and filters of relations in other collections
   (`relation.filter`; editing those needs access there), keep the old name.
