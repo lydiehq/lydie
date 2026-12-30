@@ -20,21 +20,20 @@ const page = (id: string, extra: Partial<PageEntry> = {}): PageEntry => ({
 
 const pages = [
   page("about", { group: "App", order: 90 }),
-  page("members", { group: "Team", order: 10, keywords: ["people", "roles"] }),
-  page("shortcuts", { order: 20, description: "Change the keys" }),
-  page("general", { order: 10 }),
+  page("members", { group: "Workspace", order: 20, keywords: ["people", "roles"] }),
+  page("shortcuts", { group: "Personal", order: 30, description: "Change the keys" }),
+  page("general", { group: "Workspace", order: 10 }),
   page("plugins", { group: "App", order: 10 }),
-  page("connections", { group: "Integrations" }),
+  page("connections", {}),
   page("custom", { group: "Zebra" }),
 ];
 
 describe("settings navigation", () => {
   test("groups pages in the fixed group order, then by order and title", () => {
     expect(groupPages(pages).map((g) => [g.title, g.pages.map((p) => p.id)])).toEqual([
-      ["General", ["general", "shortcuts"]],
-      ["Team", ["members"]],
-      ["Integrations", ["connections"]],
-      ["App", ["plugins", "about"]],
+      ["Workspace", ["general", "members"]],
+      ["Personal", ["shortcuts"]],
+      ["App", ["plugins", "about", "connections"]],
       ["Zebra", ["custom"]],
     ]);
   });

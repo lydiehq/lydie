@@ -240,7 +240,7 @@ export const accountPlugin = definePlugin({
     const signedIn = () => api.state.get().status === "signed-in";
     ctx.settings.register({
       id: "account",
-      group: "Account",
+      group: "Personal",
       title: "Account",
       order: 10,
       description: "Your account, sync and this device.",

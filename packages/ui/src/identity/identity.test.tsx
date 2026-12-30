@@ -10,6 +10,8 @@ import {
   AvatarEditor,
   BotAvatar,
   ImageLoaderContext,
+  notebookImage,
+  parseNotebookImage,
   SCRIBBLE_PAPER,
   SCRIBBLE_PENS,
   scribbleFor,
@@ -83,7 +85,7 @@ describe("workspace pictures", () => {
     expect(square).toContain(SQUIRCLE_PATH);
   });
 
-  it("shows a place's picture cut to the squircle, else its doodle", () => {
+  it("shows a place's picture cut to the squircle, else a notebook", () => {
     const { container, rerender } = render(<SpaceIcon seed="Acme" image="https://x/y.png" />);
     const image = container.querySelector("image");
     expect(image?.getAttribute("href")).toBe("https://x/y.png");
@@ -91,6 +93,14 @@ describe("workspace pictures", () => {
     expect(image?.getAttribute("clip-path")).toBe(`url(#${clip?.id})`);
     rerender(<SpaceIcon seed="Acme" image={null} />);
     expect(container.querySelector("image")).toBeNull();
+  });
+
+  it("reads back the look a saved notebook was made from", () => {
+    const look = { cover: "oxblood", band: "cream", emblem: "mingcute:pizza" };
+    const image = notebookImage(look, '<path d="M1 1h22v22H1z"/>');
+    expect(image.startsWith("data:image/svg+xml,")).toBe(true);
+    expect(parseNotebookImage(image)).toEqual(look);
+    expect(parseNotebookImage(scribbleImage(scribbleFor("Acme"), "squircle"))).toBeNull();
   });
 
   it("saves a picked doodle", async () => {
