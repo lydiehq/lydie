@@ -33,7 +33,6 @@ enum Route: Hashable {
 enum SheetRoute: Hashable, Identifiable {
     case workspaces
     case signIn
-    case deleteAccount
     case captures
     case movePage(id: String)
     case pageMenu(id: String)
@@ -65,7 +64,6 @@ enum SheetRoute: Hashable, Identifiable {
         switch self {
         case .workspaces: WorkspacesScreen()
         case .signIn: SignInScreen()
-        case .deleteAccount: DeleteAccountScreen()
         case .captures: CapturesScreen()
         case .movePage(let id): MovePageSheet(id: id)
         case .pageMenu: Unbuilt("The page's menu")

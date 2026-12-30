@@ -22,10 +22,6 @@ import co.lydie.screens.CommentsAction
 import co.lydie.screens.CommentsEffect
 import co.lydie.screens.CommentsField
 import co.lydie.screens.CommentsState
-import co.lydie.screens.DeleteAccountAction
-import co.lydie.screens.DeleteAccountEffect
-import co.lydie.screens.DeleteAccountPhase
-import co.lydie.screens.DeleteAccountState
 import co.lydie.screens.LydieStep
 import co.lydie.screens.ScreenJson
 import co.lydie.screens.ViewOptionsAction
@@ -36,8 +32,6 @@ import co.lydie.screens.ViewOptionsPage
 import co.lydie.screens.ViewOptionsState
 import co.lydie.screens.ViewOptionsValue
 import co.lydie.ui.parts.Page
-import co.lydie.ui.screens.account.DeleteAccount
-import co.lydie.ui.screens.account.DeleteAccountSheet
 import co.lydie.ui.screens.captures.Captures
 import co.lydie.ui.screens.captures.CapturesSheet
 import co.lydie.ui.screens.comments.Comments
@@ -163,45 +157,6 @@ class CapturesReading(@Suppress("UNUSED_PARAMETER") open: String) : Reading<Capt
             for (id in listOf("redirect:${item.id}", "delete:${item.id}")) seen.want(seen.byId[id]?.isEnabled != state.busy) { "whether $id can be pressed" }
         }
     }
-}
-
-class DeleteAccountReading(@Suppress("UNUSED_PARAMETER") open: String) : Reading<DeleteAccountState, DeleteAccountAction, DeleteAccountEffect>(DeleteAccount) {
-    @Composable override fun Screen(shell: Shell) = InPage { DeleteAccountSheet() }
-
-    override fun perform(action: DeleteAccountAction, state: DeleteAccountState, hand: Hand) = ifSo(
-        when (action) {
-            DeleteAccountAction.Retry -> hand.tap("retry")
-            DeleteAccountAction.Update -> hand.tap("openStore")
-            is DeleteAccountAction.Answer -> hand.answer(action.yes)
-            // What is not asked for cannot be typed, and without all of it the button is off.
-            is DeleteAccountAction.DeleteAccount -> state.notes.isNotEmpty() && (action.password != null) == state.password && (action.code != null) == (state.code != null) &&
-                action.password?.let { hand.type(it, "password") } != false && action.code?.let { hand.type(it, "code") } != false && hand.tap("delete")
-            DeleteAccountAction.Unknown -> false
-        },
-    )
-
-    override fun performed(effect: DeleteAccountEffect, state: DeleteAccountState, hand: Hand) = when (effect) {
-        is DeleteAccountEffect.Confirm -> hand.showsQuestion(effect.message, effect.detail, effect.confirm)
-        is DeleteAccountEffect.Deleted -> {
-            hand.wants(hand.appears(named(effect.message)), "what was done")
-            hand.wants(hand.has(named(effect.detail)), effect.detail)
-            hand.wants(hand.tap("close notice"), "a way to close it")
-        }
-        DeleteAccountEffect.GoHome, DeleteAccountEffect.OpenStore, DeleteAccountEffect.Unknown -> Unit
-    }
-
-    override fun differences(state: DeleteAccountState, seen: Tree) {
-        val isThere = state.notes.isNotEmpty()
-        seen.want(seen.all.filter { it.id.startsWith("note:") }.map { it.label } == state.notes) { "the notes" }
-        seen.want(("password" in seen.byId) == (isThere && state.password)) { "whether a password is asked for" }
-        seen.want(seen.told("horse").not()) { "the password can be read" }
-        val texts = mapOf(
-            "message" to state.message, "retry" to state.retry, "update" to state.update?.text, "openStore" to state.update?.button, "error" to state.error, "called" to state.code,
-            "delete" to state.button.takeIf { state.phase == DeleteAccountPhase.Ready },
-        )
-        for ((id, text) in texts) seen.says(id, text.takeIf { isThere })
-    }
-    private fun Tree.told(part: String) = all.any { part in it.label || part in it.value }
 }
 
 class ViewOptionsReading(private val open: String) : Reading<ViewOptionsState, ViewOptionsAction, ViewOptionsEffect>(ViewOptions) {

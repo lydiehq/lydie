@@ -73,7 +73,7 @@ In the developer portal, by an admin of the team:
    hid their address does not arrive.
 
 Then on a device: a first sign-in (Apple gives the name and address that once), a second, closing the sheet, an address
-that already has a Google account, deleting the account, and that Lydie is gone from Settings, Apple Account, Sign in
+that already has a Google account, deleting the account in the web app, and that Lydie is gone from Settings, Apple Account, Sign in
 with Apple. To get the name again, remove Lydie there first.
 
 ## Before the App Store

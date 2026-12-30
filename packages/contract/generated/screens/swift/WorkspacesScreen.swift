@@ -25,8 +25,6 @@ public struct WorkspacesState: Codable, Equatable, Sendable {
     public var signIn: String?
     public var canSignOut: Bool
     public var signingOut: Bool
-    /// Off while signing out.
-    public var canDelete: Bool
     /// What went wrong with sync lately, the newest first, to copy for someone who helps: when, what kind, the server's code.
     public var diagnostics: [String]
     /// How something comes here from another app.
@@ -34,7 +32,7 @@ public struct WorkspacesState: Codable, Equatable, Sendable {
     /// What the button says that shows what came and is not saved: the action `openCaptures`.
     public var waiting: String?
 
-    public init(workspaces: [WorkspacesEntry], heading: String? = nil, loading: Bool, message: String? = nil, retry: String? = nil, update: LydieAccountUpdate? = nil, sync: String? = nil, refused: WorkspacesRefused? = nil, kept: [WorkspacesKept], account: String? = nil, signIn: String? = nil, canSignOut: Bool, signingOut: Bool, canDelete: Bool, diagnostics: [String], sharing: String, waiting: String? = nil) {
+    public init(workspaces: [WorkspacesEntry], heading: String? = nil, loading: Bool, message: String? = nil, retry: String? = nil, update: LydieAccountUpdate? = nil, sync: String? = nil, refused: WorkspacesRefused? = nil, kept: [WorkspacesKept], account: String? = nil, signIn: String? = nil, canSignOut: Bool, signingOut: Bool, diagnostics: [String], sharing: String, waiting: String? = nil) {
         self.workspaces = workspaces
         self.heading = heading
         self.loading = loading
@@ -48,7 +46,6 @@ public struct WorkspacesState: Codable, Equatable, Sendable {
         self.signIn = signIn
         self.canSignOut = canSignOut
         self.signingOut = signingOut
-        self.canDelete = canDelete
         self.diagnostics = diagnostics
         self.sharing = sharing
         self.waiting = waiting
@@ -99,7 +96,6 @@ public enum WorkspacesAction: Codable, Equatable, Sendable {
     case deleteText(DeleteText)
     case signIn
     case signOut
-    case deleteAccount
     case openCaptures
     case answer(Answer)
     /// One this build does not know.
@@ -153,7 +149,6 @@ public enum WorkspacesAction: Codable, Equatable, Sendable {
         case "deleteText": self = .deleteText(try DeleteText(from: decoder))
         case "signIn": self = .signIn
         case "signOut": self = .signOut
-        case "deleteAccount": self = .deleteAccount
         case "openCaptures": self = .openCaptures
         case "answer": self = .answer(try Answer(from: decoder))
         default: self = .unknown(value)
@@ -182,8 +177,6 @@ public enum WorkspacesAction: Codable, Equatable, Sendable {
             try container.encode("signIn", forKey: .type)
         case .signOut:
             try container.encode("signOut", forKey: .type)
-        case .deleteAccount:
-            try container.encode("deleteAccount", forKey: .type)
         case .openCaptures:
             try container.encode("openCaptures", forKey: .type)
         case .answer(let held):
@@ -197,7 +190,6 @@ public enum WorkspacesAction: Codable, Equatable, Sendable {
 public enum WorkspacesEffect: Codable, Equatable, Sendable {
     case goHome
     case signIn
-    case deleteAccount
     case openCaptures
     case openStore
     case share(Share)
@@ -259,7 +251,6 @@ public enum WorkspacesEffect: Codable, Equatable, Sendable {
         switch value {
         case "goHome": self = .goHome
         case "signIn": self = .signIn
-        case "deleteAccount": self = .deleteAccount
         case "openCaptures": self = .openCaptures
         case "openStore": self = .openStore
         case "share": self = .share(try Share(from: decoder))
@@ -276,8 +267,6 @@ public enum WorkspacesEffect: Codable, Equatable, Sendable {
             try container.encode("goHome", forKey: .type)
         case .signIn:
             try container.encode("signIn", forKey: .type)
-        case .deleteAccount:
-            try container.encode("deleteAccount", forKey: .type)
         case .openCaptures:
             try container.encode("openCaptures", forKey: .type)
         case .openStore:

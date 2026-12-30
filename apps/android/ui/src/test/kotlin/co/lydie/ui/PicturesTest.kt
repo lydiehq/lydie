@@ -214,7 +214,6 @@ class PicturesTest(private val look: String) {
     @Test fun `the columns of a view`() = sheet("view-columns", "viewOptions-columns", options, 2)
     @Test fun `the groups of a view`() = sheet("view-groups", "viewOptions-grouping", options, 3)
     @Test fun captures() = sheet("captures", "captures-held", Route.Captures, 0)
-    @Test fun `deleting an account`() = sheet("delete-account", "deleteAccount-password", Route.DeleteAccount, 0)
     @Test
     fun `sharing to Lydie`() {
         assumeTrue("no folder for pictures", folder != null)
