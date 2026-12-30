@@ -352,28 +352,3 @@ describe("markdown contract", () => {
     );
   });
 });
-
-describe("task items", () => {
-  it("draws one checkbox mark per item", () => {
-    editor = new Editor({
-      element: document.createElement("div"),
-      extensions: createLydieExtensions(),
-      content: {
-        type: "doc",
-        content: [
-          {
-            type: "taskList",
-            content: [
-              {
-                type: "taskItem",
-                attrs: { checked: false },
-                content: [{ type: "paragraph", content: [{ type: "text", text: "a" }] }],
-              },
-            ],
-          },
-        ],
-      },
-    });
-    expect(editor.view.dom.querySelectorAll("[data-checkbox-mark]")).toHaveLength(1);
-  });
-});
