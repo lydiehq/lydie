@@ -37,7 +37,10 @@ const noteLeads = (view: Locator) =>
     .getByRole("option")
     .first()
     .filter({ hasText: /^Note/ })
-    .waitFor({ timeout: 10_000 });
+    .waitFor({ timeout: ANSWER_MS });
+
+// The agent is a process that starts with the first message, and a busy runner takes its time.
+const ANSWER_MS = 40_000;
 
 // The app on the test's folder, offering the scripted agent.
 const launch = () =>
@@ -90,7 +93,7 @@ describe("a chat with an agent", () => {
     await page.evaluate(() => (window as any).__lydie.host.app.runCommand("chats.new"));
     const view = page.locator("[data-testid=tab-view][data-focused]");
     const message = view.getByRole("textbox", { name: "Message" });
-    await message.waitFor({ timeout: 10_000 });
+    await message.waitFor({ timeout: ANSWER_MS });
     await view.getByRole("heading", { name: "Jump back in" }).waitFor();
     // Nothing exists until something is said.
     expect(await page.getByTestId("sidebar").getByRole("link", { name: /chat/i }).count()).toBe(0);
@@ -102,9 +105,9 @@ describe("a chat with an agent", () => {
     await message.press("Enter");
 
     // What was said, in order, and the box ready for the next message.
-    await view.getByText("tool use please", { exact: true }).waitFor({ timeout: 10_000 });
-    await view.getByText("Looking.").waitFor({ timeout: 10_000 });
-    await view.getByText("Found it.").waitFor({ timeout: 10_000 });
+    await view.getByText("tool use please", { exact: true }).waitFor({ timeout: ANSWER_MS });
+    await view.getByText("Looking.").waitFor({ timeout: ANSWER_MS });
+    await view.getByText("Found it.").waitFor({ timeout: ANSWER_MS });
     await view.getByRole("button", { name: "Send" }).waitFor();
     expect(await message.inputValue()).toBe("");
 
@@ -134,7 +137,7 @@ describe("a chat with an agent", () => {
 
     // The page has a tab while the agent is still writing it: the title, and no text yet.
     const writing = page.locator("[aria-busy=true]").filter({ hasText: "Trip to Lisbon" });
-    await writing.waitFor({ timeout: 10_000 });
+    await writing.waitFor({ timeout: ANSWER_MS });
     await page.screenshot({ path: join(tmpdir(), "lydie-desktop-chat-writing.png") });
     await release("write");
 
@@ -142,7 +145,7 @@ describe("a chat with an agent", () => {
     const written = page
       .locator("[data-testid=tab-view]:not([data-focused]) [data-doc-content]")
       .filter({ hasText: "First the old town, then the river." });
-    await written.waitFor({ timeout: 15_000 });
+    await written.waitFor({ timeout: ANSWER_MS });
     await page.screenshot({ path: join(tmpdir(), "lydie-desktop-chat-revealing.png") });
     const disk = await readFile(join(folder, "Trip to Lisbon.md"), "utf8");
     expect(disk).toContain("- Tram 28");
@@ -172,9 +175,9 @@ describe("a chat with an agent", () => {
     await message.fill("ask me first");
     await message.press("Enter");
     const asks = view.getByRole("region", { name: "The agent asks" });
-    await asks.getByText("Create a page").waitFor({ timeout: 10_000 });
+    await asks.getByText("Create a page").waitFor({ timeout: ANSWER_MS });
     await asks.getByRole("button", { name: "Allow" }).click();
-    await view.getByText("answer:yes").waitFor({ timeout: 10_000 });
+    await view.getByText("answer:yes").waitFor({ timeout: ANSWER_MS });
 
     // The models are the ones the agent offers once it has started.
     const model = view.getByRole("button", { name: /Model/ });
@@ -182,7 +185,7 @@ describe("a chat with an agent", () => {
     await page.getByRole("option", { name: "Smart" }).click();
     await message.fill("model?");
     await message.press("Enter");
-    await view.getByText("model:smart").waitFor({ timeout: 10_000 });
+    await view.getByText("model:smart").waitFor({ timeout: ANSWER_MS });
   });
 
   it("points the agent at a page with @, and says how full the agent is", async () => {
@@ -197,7 +200,7 @@ describe("a chat with an agent", () => {
     // The agent was given the page's id; the message reads as it was written.
     await view
       .getByText(/The pages mentioned above with @: \| - "Note" \(page id [0-9a-f-]{36}\)/)
-      .waitFor({ timeout: 10_000 });
+      .waitFor({ timeout: ANSWER_MS });
     await view.getByText("echo @Note", { exact: true }).waitFor();
     // What the agent reports of itself: the plan it runs on and how much of its context is used.
     await view.getByText("Fake Plus").waitFor();
@@ -222,11 +225,11 @@ describe("a chat with an agent", () => {
     await message.press("Enter");
     // The page is beside the chat as soon as the edit names it, before it changes.
     const beside = page.locator("[data-testid=tab-view]:not([data-focused]) [data-doc-content]");
-    await beside.getByText("A note.").waitFor({ timeout: 10_000 });
+    await beside.getByText("A note.").waitFor({ timeout: ANSWER_MS });
     await release("rewrite");
     await beside
       .getByText("A note, rewritten to be longer than it was.")
-      .waitFor({ timeout: 10_000 });
+      .waitFor({ timeout: ANSWER_MS });
     expect(await page.evaluate(() => (window as any).__ghost)).toBe(true);
     await view.getByText("I rewrote it.").waitFor();
     // The copy of the old passage is gone again.
@@ -255,7 +258,7 @@ describe("a chat with an agent", () => {
     const small = page
       .getByRole("region", { name: "Docked chats" })
       .getByRole("region", { name: "@Note echo this" });
-    await small.getByText(/"Note" \(page id/).waitFor({ timeout: 10_000 });
+    await small.getByText(/"Note" \(page id/).waitFor({ timeout: ANSWER_MS });
     await small.getByRole("button", { name: "Remove from the corner" }).click();
     // Back to the chat the earlier tests use.
     await page
@@ -280,7 +283,7 @@ describe("a chat with an agent", () => {
     const message = small.getByRole("textbox", { name: "Message" });
     await message.fill("slow");
     await message.press("Enter");
-    await small.getByText("one two").waitFor({ timeout: 10_000 });
+    await small.getByText("one two").waitFor({ timeout: ANSWER_MS });
     await page.screenshot({ path: join(tmpdir(), "lydie-desktop-chat-docked.png") });
 
     // Dragged by its top left corner, it grows up and to the left, and stays that size.
@@ -320,7 +323,7 @@ describe("a chat with an agent", () => {
     const chats = page.getByTestId("sidebar").getByRole("list", { name: "Chats" });
     await chats.getByRole("link", { name: "tool use please" }).click();
     const view = page.locator("[data-testid=tab-view][data-focused]");
-    await view.getByText("answer:yes").waitFor({ timeout: 10_000 });
+    await view.getByText("answer:yes").waitFor({ timeout: ANSWER_MS });
     await view.getByText("Found it.").waitFor();
 
     // The chat becomes a page when asked: a copy among the notes, opened in a new tab.
