@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { ClipRules } from "../capture.ts";
 import {
   Automation,
   Database,
@@ -112,7 +113,8 @@ export const databaseUpdate = defineOperation({
     "from (source; null disconnects, the rows stay) and the page layouts (which properties a " +
     "page pins, shows and hides, picked by a select or status value; null: every property " +
     "shown) and the automations (when a page is added or a value changes, set values or add a " +
-    "page; run inside the operation that set them off, by whoever made it).",
+    "page; run inside the operation that set them off, by whoever made it) and the types of web " +
+    "clip that land here instead of the inbox (clips, with where each field goes).",
   input: z.object({
     id: Uuid,
     filter: FilterNode.nullable().optional(),
@@ -126,6 +128,9 @@ export const databaseUpdate = defineOperation({
       .nullable()
       .optional()
       .describe("The collection's automations, all of them (null: none)."),
+    clips: ClipRules.nullable()
+      .optional()
+      .describe("The types of web clip that land here instead of the inbox (null: none)."),
     exact,
   }),
   output: Database,

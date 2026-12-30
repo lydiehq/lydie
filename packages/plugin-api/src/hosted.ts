@@ -300,6 +300,8 @@ export type PluginInfo = {
   enabled: boolean;
   // Cannot be turned off (the settings themselves).
   essential: boolean;
+  // Loaded for Lydie admins only (`PluginDef.adminOnly`).
+  adminOnly: boolean;
   // What it declared (`PluginDef.permissions`).
   permissions: readonly PluginPermission[];
   // Why it, or part of it, did not start in this window.

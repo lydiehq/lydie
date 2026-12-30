@@ -166,16 +166,6 @@ export const SIGN_IN_RETURN = "lydie://auth/callback";
 const isSignInReturn = (url: URL) =>
   `${url.protocol}//${url.host}${url.pathname}` === SIGN_IN_RETURN;
 
-// Whether a link that opened the app is a sign-in's return. One that arrives as a link was not
-// asked for here (`signInWithGoogle` gets its own from the browser session), so it opens nothing.
-export function isSignInLink(link: string): boolean {
-  try {
-    return isSignInReturn(new URL(link));
-  } catch {
-    return false;
-  }
-}
-
 // The system's browser session: opens `url`, answers with the address that began with `returnTo`.
 export type OpenAuthSession = (
   url: string,

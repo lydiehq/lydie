@@ -1,3 +1,4 @@
+import { addDays, startOfDay } from "@lydie/plugin-api";
 import type { TimelineTimeFormat } from "@lydie/plugin-api/ui";
 
 // Headings for the activity list: Today, then a day each for the past week ("Thursday 12
@@ -14,14 +15,6 @@ export type DateGroup<T> = {
 const DAY_MS = 86_400_000;
 const DAYS_SHOWN = 7;
 const WEEKS_UNTIL = 60;
-
-function startOfDay(date: Date): Date {
-  return new Date(date.getFullYear(), date.getMonth(), date.getDate());
-}
-
-function addDays(date: Date, days: number): Date {
-  return new Date(date.getFullYear(), date.getMonth(), date.getDate() + days);
-}
 
 // Whole calendar days between two dates (daylight saving safe).
 function daysBetween(from: Date, to: Date): number {

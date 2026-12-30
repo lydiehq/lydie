@@ -197,6 +197,15 @@ const platform: Platform = {
     restartToUpdate: () => void invoke("updater:restart"),
   },
   services,
+  ...(bootstrap.panel
+    ? {
+        panel: {
+          openInApp: (path: string) => void invoke("panel:open-in-app", { path }),
+          setHeight: (height: number) =>
+            void invoke("panel:set-height", { height: Math.round(height) }).catch(() => {}),
+        },
+      }
+    : {}),
   downloads: {
     async save({ url, filename, onProgress }) {
       const id = `d${++nextDownload}`;

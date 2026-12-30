@@ -147,8 +147,11 @@ export type {
 } from "@lydie/contract/collection";
 
 export {
+  CAPTURE_FIELDS,
+  CAPTURE_TYPES,
   CHART_KINDS,
   CHART_MEASURES,
+  clipProperty,
   COLORS,
   convertValue,
   checkValue,
@@ -192,9 +195,12 @@ export type {
   AutomationTrigger,
   AutomationValue,
   ButtonConfig,
+  CaptureField,
+  CaptureType,
   ChartKind,
   ChartMeasure,
   ChartSettings,
+  ClipRule,
   Color,
   Database,
   DatabaseDefinition,

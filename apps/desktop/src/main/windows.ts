@@ -22,7 +22,9 @@ import { toTrackpadScroll } from "./trackpad.ts";
 import type { TrackpadAddon } from "./trackpad.ts";
 
 // "app" windows load the web app; "diagnostics" windows load the dev-only diagnostic page.
-export type WindowKind = "app" | "diagnostics";
+// "capture" is the quick-capture panel: the web app as one small window over other apps, on the
+// same workspace as an app window, showing only the capture box (`platform.panel`).
+export type WindowKind = "app" | "diagnostics" | "capture";
 
 export type WindowContext = {
   readonly id: string;
@@ -37,6 +39,9 @@ export type WindowContext = {
   // window that is still loading (quick capture opening one) is not lost.
   pendingActions: string[];
   listening: boolean;
+  // A panel ("capture"). `wanted`: it should be on screen. `sized`: its page has said how tall
+  // its content is, so there is something to show; false again once the page closes it.
+  panel?: { wanted: boolean; sized: boolean };
 };
 
 export type OpenOptions = {
@@ -67,6 +72,16 @@ export type WindowEnvironment = {
 
 const isMac = process.platform === "darwin";
 const DEFAULT_SIZE = { width: 1200, height: 800 };
+const PANEL_SIZE = { width: 560, height: 180 };
+
+// Where a panel appears: centred on the display the pointer is on, a quarter of the way down.
+function panelPosition(): { x: number; y: number } {
+  const area = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
+  return {
+    x: Math.round(area.x + (area.width - PANEL_SIZE.width) / 2),
+    y: Math.round(area.y + area.height * 0.22),
+  };
+}
 // The title bar is 4 px taller than the app's 40 px tab row, which sits at its bottom, so the
 // tabs keep clear of the window's edge. The 12 px window buttons are centred on that row.
 const TITLE_BAR_HEIGHT = 44;
@@ -159,7 +174,7 @@ export class WindowManager {
   private restyleOverlays() {
     const style = overlayStyle();
     for (const context of this.all()) {
-      if (context.win.isDestroyed()) continue;
+      if (context.win.isDestroyed() || context.panel) continue;
       context.win.setTitleBarOverlay(style);
       context.win.setBackgroundColor(style.color);
     }
@@ -214,6 +229,52 @@ export class WindowManager {
     return context.pendingActions.splice(0);
   }
 
+  // Puts the workspace's panel on screen, making it first if there is none. A panel whose page
+  // has nothing to show yet appears once it has (`setPanelHeight`).
+  async showPanel(scope: WorkspaceScope, action: string): Promise<WindowContext> {
+    const context = await this.open(scope, "capture");
+    const panel = context.panel;
+    if (!panel || context.win.isDestroyed()) return context;
+    panel.wanted = true;
+    this.deliverAction(context, action);
+    if (panel.sized) this.revealPanel(context);
+    return context;
+  }
+
+  // Off screen; the window and its page stay for the next time.
+  hidePanel(context: WindowContext, closed = false) {
+    if (!context.panel || context.win.isDestroyed()) return;
+    context.panel.wanted = false;
+    if (closed) context.panel.sized = false;
+    context.win.hide();
+  }
+
+  setPanelHeight(context: WindowContext, height: number) {
+    if (!context.panel || context.win.isDestroyed()) return;
+    context.win.setContentSize(PANEL_SIZE.width, height);
+    context.panel.sized = true;
+    if (context.panel.wanted) this.revealPanel(context);
+  }
+
+  private revealPanel(context: WindowContext) {
+    const { win } = context;
+    if (win.isVisible()) return;
+    const { x, y } = panelPosition();
+    win.setPosition(x, y);
+    if (this.env.background) win.showInactive();
+    else {
+      win.show();
+      win.focus();
+    }
+  }
+
+  // The panels of a workspace go with its last app window.
+  closePanels(key: string) {
+    for (const context of this.all()) {
+      if (context.panel && context.key === key && !context.win.isDestroyed()) context.win.destroy();
+    }
+  }
+
   // Resolves a folder to a local scope (its real path), or throws if it cannot be opened.
   async localScope(folder: string): Promise<WorkspaceScope & { kind: "local" }> {
     if (!isAbsolute(folder)) throw new PlatformError("invalid-path", "Folder must be absolute");
@@ -235,7 +296,9 @@ export class WindowManager {
     if (scope.kind === "local") scope = await this.localScope(scope.folder.id);
     const key = scopeKey(scope);
     const siblings = this.all().filter((c) => c.key === key && c.kind === kind);
-    if (scope.kind !== "none" && !options.route) {
+    const isPanel = kind === "capture";
+    if (isPanel && siblings[0]) return siblings[0];
+    if (scope.kind !== "none" && !options.route && !isPanel) {
       const existing = siblings[0];
       if (existing) {
         if (existing.win.isMinimized()) existing.win.restore();
@@ -243,11 +306,13 @@ export class WindowManager {
         return existing;
       }
     }
-    if (scope.kind === "local") this.env.store.addRecent(scope.folder);
-    if (scope.kind === "local") app.addRecentDocument(scope.folder.id);
+    if (scope.kind === "local" && !isPanel) {
+      this.env.store.addRecent(scope.folder);
+      app.addRecentDocument(scope.folder.id);
+    }
 
     const id = randomUUID();
-    let saved = this.env.store.bounds(key);
+    let saved = isPanel ? undefined : this.env.store.bounds(key);
     const last = siblings.at(-1);
     if (last && !last.win.isDestroyed()) {
       const b = last.win.getNormalBounds();
@@ -257,23 +322,47 @@ export class WindowManager {
       windowId: id,
       scope: Object.freeze(scope),
       // The window decides its title bar (`LYDIE_NATIVE_TITLE_BAR` included).
-      capabilities: { ...this.env.capabilities, customTitleBar: isMac || overlay },
+      capabilities: { ...this.env.capabilities, customTitleBar: !isPanel && (isMac || overlay) },
       app: this.env.appInfo,
       window: windowState(null),
       update: this.env.updateState(),
       route: options.route ?? null,
+      ...(isPanel ? { panel: true } : {}),
     };
+    const dark = nativeTheme.shouldUseDarkColors;
     const win = new BrowserWindow({
-      ...visibleBounds(saved),
-      minWidth: 480,
-      minHeight: 360,
+      ...(isPanel
+        ? {
+            ...PANEL_SIZE,
+            ...panelPosition(),
+            frame: false,
+            resizable: false,
+            minimizable: false,
+            maximizable: false,
+            fullscreenable: false,
+            skipTaskbar: true,
+            alwaysOnTop: true,
+            // A panel takes the keyboard without bringing Lydie's other windows forward.
+            ...(isMac ? { type: "panel" } : {}),
+            // `--color-elevated` in each theme.
+            backgroundColor: dark ? "#1a1a1a" : "#fffefc",
+          }
+        : {
+            ...visibleBounds(saved),
+            minWidth: 480,
+            minHeight: 360,
+            // The app shell's gray-100 in each theme (packages/ui/src/styles/dark.css); the
+            // renderer applies the saved theme before its first paint.
+            backgroundColor: dark ? "#0b0b0b" : "#faf9f6",
+            ...(isMac
+              ? { titleBarStyle: "hiddenInset" as const, trafficLightPosition: TRAFFIC_LIGHTS }
+              : {}),
+            ...(overlay
+              ? { titleBarStyle: "hidden" as const, titleBarOverlay: overlayStyle() }
+              : {}),
+          }),
       show: false,
-      // The app shell's gray-100 in each theme (packages/ui/src/styles/dark.css); the renderer applies
-      // the saved theme before its first paint.
-      backgroundColor: nativeTheme.shouldUseDarkColors ? "#0b0b0b" : "#faf9f6",
       title: scope.kind === "local" ? scope.folder.name : "Lydie",
-      ...(isMac ? { titleBarStyle: "hiddenInset", trafficLightPosition: TRAFFIC_LIGHTS } : {}),
-      ...(overlay ? { titleBarStyle: "hidden", titleBarOverlay: overlayStyle() } : {}),
       webPreferences: {
         preload: this.env.preload,
         contextIsolation: true,
@@ -294,6 +383,13 @@ export class WindowManager {
       },
     });
     if (saved?.maximized) win.maximize();
+    // Over full-screen apps and on whichever desktop is in front, without a Dock icon change.
+    if (isPanel && isMac) {
+      win.setVisibleOnAllWorkspaces(true, {
+        visibleOnFullScreen: true,
+        skipTransformProcessType: true,
+      });
+    }
     // Privacy mode, before the window is first shown. macOS and Windows; Linux ignores it.
     if (this.env.store.blockScreenCapture()) win.setContentProtection(true);
 
@@ -306,6 +402,7 @@ export class WindowManager {
       documentCleanups: new Set(),
       pendingActions: [],
       listening: false,
+      ...(isPanel ? { panel: { wanted: false, sized: false } } : {}),
     };
     const contentsId = win.webContents.id;
     this.byContents.set(contentsId, context);
@@ -353,13 +450,15 @@ export class WindowManager {
       else if (direction === "right") this.deliverAction(context, "core.forward");
     });
     win.on("focus", () => {
-      this.lastFocusedId = id;
+      if (!isPanel) this.lastFocusedId = id;
       pushState();
       this.env.onFocus(context);
     });
+    // Like Spotlight: it goes away when something else is clicked. What was typed stays.
+    if (isPanel) win.on("blur", () => this.hidePanel(context));
 
     const saveBounds = () => {
-      if (win.isDestroyed() || win.isMinimized() || win.isFullScreen()) return;
+      if (isPanel || win.isDestroyed() || win.isMinimized() || win.isFullScreen()) return;
       this.env.store.setBounds(key, { ...win.getNormalBounds(), maximized: win.isMaximized() });
     };
     win.on("resized", saveBounds);
@@ -380,10 +479,13 @@ export class WindowManager {
       if (this.env.background) win.showInactive();
       else win.show();
     };
-    win.once("ready-to-show", show);
-    // On Wayland a hidden window may never paint, depending on the graphics driver, and then this
-    // event never comes and Lydie runs without a window (electron/electron#48859).
-    if (process.platform === "linux") win.webContents.once("did-finish-load", show);
+    // A panel shows when its page has something in it (`setPanelHeight`).
+    if (!isPanel) {
+      win.once("ready-to-show", show);
+      // On Wayland a hidden window may never paint, depending on the graphics driver, and then
+      // this event never comes and Lydie runs without a window (electron/electron#48859).
+      if (process.platform === "linux") win.webContents.once("did-finish-load", show);
+    }
     try {
       await win.loadURL(this.env.urlFor(kind));
     } catch (error) {

@@ -38,8 +38,6 @@ function canTurnIntoPage(state: EditorState) {
 
 export const NotionShortcuts = Extension.create<NotionShortcutsOptions>({
   name: "notionShortcuts",
-  // Above TipTap's own bindings (heading's Mod-Alt-4…6, hard break's Mod-Enter, core's Mod-a).
-  priority: 110,
 
   addOptions() {
     return { createSubPage: null };

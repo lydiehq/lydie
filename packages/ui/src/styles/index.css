@@ -104,8 +104,8 @@
     0px 1px 2px -1px var(--depth-middle), 0px 2px 4px -2px var(--depth-far),
     0px 3px 6px -3px var(--depth-far), 0px 8px 16px -8px var(--depth-far),
     inset 0px 0px 0px 1px var(--depth-highlight), inset 0px 1px 0px var(--depth-highlight);
-  /* The document and collection icons' paper: white, and lighter than the sidebar in dark mode
-     too (dark.css), where `surface` would be darker than it. */
+  /* A small tile's paper (the suggestions on Home, the importers): white, and lighter than the
+     sidebar in dark mode too (dark.css), where `surface` would be darker than it. */
   --color-paper: #fffefc;
   --shadow-document-icon:
     0px 0px 8px -4px rgba(0, 0, 0, 0.2), 0 1px 1.5px 0 rgba(0, 0, 0, 0.1),

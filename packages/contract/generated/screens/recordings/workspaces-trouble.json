@@ -44,7 +44,7 @@
   ]
  },
  "seed": [],
- "version": 1,
+ "version": 2,
  "start": {
   "state": {
    "workspaces": [
@@ -89,7 +89,6 @@
    "signIn": null,
    "canSignOut": true,
    "signingOut": false,
-   "canDelete": true,
    "diagnostics": [],
    "sharing": "Share a link, text, a photo or a file from another app and choose Lydie. It becomes a page.",
    "waiting": null

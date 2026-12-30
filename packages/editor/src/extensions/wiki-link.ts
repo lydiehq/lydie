@@ -14,8 +14,6 @@ export type { WikiLinkAttrs };
 export type WikiLinkOptions = {
   // Called on Mod-click, or on any click when the editor is read-only.
   onOpen: ((attrs: WikiLinkAttrs) => void) | null;
-  // Optional lookup so links to missing documents can be shown as unresolved.
-  isResolved: ((attrs: WikiLinkAttrs) => boolean) | null;
 };
 
 declare module "@tiptap/core" {
@@ -50,7 +48,7 @@ export const WikiLink = Node.create<WikiLinkOptions>({
   selectable: true,
 
   addOptions() {
-    return { onOpen: null, isResolved: null };
+    return { onOpen: null };
   },
 
   addAttributes() {
@@ -72,13 +70,9 @@ export const WikiLink = Node.create<WikiLinkOptions>({
 
   renderHTML({ node, HTMLAttributes }) {
     const attrs = node.attrs as WikiLinkAttrs;
-    const resolved = this.options.isResolved?.(attrs) ?? true;
     return [
       "a",
-      mergeAttributes(HTMLAttributes, {
-        "data-type": "wiki-link",
-        "data-unresolved": resolved ? undefined : "true",
-      }),
+      mergeAttributes(HTMLAttributes, { "data-type": "wiki-link" }),
       wikiLinkLabel(attrs),
     ];
   },

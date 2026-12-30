@@ -20,7 +20,6 @@ struct WorkspacesScreen: View {
             switch effect {
             case .goHome: shell.goHome()
             case .signIn: shell.present(.signIn)
-            case .deleteAccount: shell.present(.deleteAccount)
             case .openCaptures: shell.present(.captures)
             case .openStore: shell.openStore()
             case .share(let share): shared = SharedText(text: share.text)
@@ -106,9 +105,6 @@ private struct WorkspacesList: View {
                     }
                 }
                 .disabled(state.signingOut).accessibilityLabel("Sign out").accessibilityIdentifier("signOut")
-            }
-            if state.canDelete {
-                Button("Delete account…", role: .destructive) { dispatch(.deleteAccount) }.disabled(state.signingOut).accessibilityIdentifier("deleteAccount")
             }
         }
     }

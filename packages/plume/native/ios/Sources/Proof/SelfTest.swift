@@ -584,6 +584,16 @@ final class SelfTest {
         check("the checkbox button ticks its task off",
             editor.blocks[task].containers[1].style.marker?.checked == false)
 
+        editor.caret(block: item, offset: 0)
+        editor.command("taskList")
+        reveal(item)
+        let drawn = Set(editor.overlays.values.map(ObjectIdentifier.init))
+        let stale = view.subviews.filter { ($0 is UILabel || $0 is UIButton) && !drawn.contains(ObjectIdentifier($0)) }
+        check("a bullet turned into a task leaves no bullet behind",
+            editor.blocks[item].containers.last?.style.marker?.kind == "checkbox" && stale.isEmpty,
+            "\(containers(item)) left \(stale.map { ($0 as? UILabel)?.text ?? "button" })")
+        editor.command("undo")
+
         let opens = controller.opened.count
         let wikiAt = editor.blocks[1].atoms.first { $0.type == "wikiLink" }!.at
         editor.caret(block: 1, offset: wikiAt + 1)

@@ -11,6 +11,7 @@ import {
 import type { Contributed } from "@lydie/plugin-api";
 import {
   AddRegular,
+  AdminBadge,
   Button,
   DownRegular,
   FileNewRegular,
@@ -65,7 +66,7 @@ function ActionRow({
   );
 }
 
-function NavigationRow({ entry }: { entry: Contributed<"navigation"> }) {
+function NavigationRow({ entry, admin }: { entry: Contributed<"navigation">; admin: boolean }) {
   const tab = useActiveTab();
   const current = tab !== null && matchesPath(entry.path, tab.opening ?? tab.path);
   return (
@@ -77,9 +78,10 @@ function NavigationRow({ entry }: { entry: Contributed<"navigation"> }) {
       <span aria-hidden className="flex size-4 shrink-0 text-gray-500 [&_svg]:size-4">
         {entry.icon}
       </span>
-      <span className="min-w-0 grow truncate">{entry.title}</span>
+      <span className="min-w-0 truncate">{entry.title}</span>
+      {admin && <AdminBadge />}
       {entry.badge && (
-        <span className="shrink-0 pr-0.5 text-xs font-normal text-gray-500 tabular-nums empty:hidden">
+        <span className="ml-auto shrink-0 pr-0.5 text-xs font-normal text-gray-500 tabular-nums empty:hidden">
           <ContributionBoundary pluginId={entry.pluginId} label="Navigation badge" fallback={null}>
             <entry.badge />
           </ContributionBoundary>
@@ -174,6 +176,12 @@ export function Sidebar() {
   const replaced = new Set(contributed.flatMap((s) => s.replaces ?? []));
   const sections = contributed.filter((s) => !replaced.has(s.id));
   const navigation = useContributions("navigation");
+  const adminOnly = new Set(
+    host.app.plugins
+      ?.list()
+      .filter((p) => p.adminOnly)
+      .map((p) => p.id),
+  );
   const statusItems = useContributions("statusBar");
   const status = useStatus();
   // Search opens the command palette, which finds documents by title and content as well as
@@ -213,7 +221,10 @@ export function Sidebar() {
     >
       {section.title && (
         <div className="flex items-center gap-px pr-3 pb-1 pl-4">
-          <h2 className={`grow ${sidebarSectionTitleClass}`}>{section.title}</h2>
+          <h2 className={`grow ${sidebarSectionTitleClass}`}>
+            {section.title}
+            {adminOnly.has(section.pluginId) && <AdminBadge className="ml-1.5" />}
+          </h2>
           {/* The tree rows' hover actions, at the same size. */}
           {section.actions?.map((action) => (
             <Button
@@ -287,7 +298,7 @@ export function Sidebar() {
         <div className="flex shrink-0 flex-col">
           {lead && renderSection(lead)}
           {navigation.map((entry) => (
-            <NavigationRow key={entry.id} entry={entry} />
+            <NavigationRow key={entry.id} entry={entry} admin={adminOnly.has(entry.pluginId)} />
           ))}
           {actions}
         </div>

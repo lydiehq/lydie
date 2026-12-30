@@ -59,7 +59,6 @@ object WorkspacesReading : Reading<WorkspacesState, WorkspacesAction, Workspaces
             is WorkspacesAction.DeleteText -> hand.tap("delete:${action.text}")
             WorkspacesAction.SignIn -> hand.tap("signIn")
             WorkspacesAction.SignOut -> hand.tap("signOut")
-            WorkspacesAction.DeleteAccount -> hand.tap("deleteAccount")
             WorkspacesAction.OpenCaptures -> hand.tap("captures")
             is WorkspacesAction.Answer -> hand.answer(action.yes)
             WorkspacesAction.Unknown -> false
@@ -68,7 +67,6 @@ object WorkspacesReading : Reading<WorkspacesState, WorkspacesAction, Workspaces
 
     override fun performed(effect: WorkspacesEffect, state: WorkspacesState, hand: Hand) = when (effect) {
         WorkspacesEffect.SignIn -> hand.shows("Sign in", isSheet = true)
-        WorkspacesEffect.DeleteAccount -> hand.shows("Delete account", isSheet = true)
         WorkspacesEffect.OpenCaptures -> hand.shows("Shared to Lydie", isSheet = true)
         is WorkspacesEffect.Share -> {
             val shared = shadowOf(hand.rule.activity).nextStartedActivity?.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
@@ -90,7 +88,7 @@ object WorkspacesReading : Reading<WorkspacesState, WorkspacesAction, Workspaces
         for ((id, text) in listOf(
             "heading" to state.heading, "message" to state.message, "retry" to state.retry, "update" to state.update?.text, "openStore" to state.update?.button,
             "sync" to state.sync, "dismiss" to state.refused?.button, "account" to state.account, "signIn" to state.signIn,
-            "signOut" to "Sign out".takeIf { state.canSignOut }, "deleteAccount" to "Delete account…".takeIf { state.canDelete },
+            "signOut" to "Sign out".takeIf { state.canSignOut },
             "loading" to "Loading".takeIf { state.loading }, "sharing" to state.sharing, "captures" to state.waiting,
             "diagnostics" to "Diagnostics".takeIf { state.diagnostics.isNotEmpty() },
         )) seen.says(id, text)
@@ -99,7 +97,7 @@ object WorkspacesReading : Reading<WorkspacesState, WorkspacesAction, Workspaces
         reasons.forEachIndexed { at, reason -> seen.says("refused:$at", reason) }
         seen.piece(state.kept.map { "kept:${it.id}" }, "kept:")
         for (kept in state.kept) seen.says("kept:${kept.id}", kept.text)
-        for (id in listOf("signOut", "deleteAccount")) seen.byId[id]?.let { seen.want(it.isEnabled != state.signingOut) { "whether $id can be pressed" } }
+        seen.byId["signOut"]?.let { seen.want(it.isEnabled != state.signingOut) { "whether signOut can be pressed" } }
     }
 }
 

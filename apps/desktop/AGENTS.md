@@ -306,10 +306,29 @@ releases feed, default `GITHUB_REPOSITORY`, then lydiehq/lydie; `none` for no fe
 - `main/shortcuts.ts` (`ShortcutRegistry`, no Electron import) holds the one system-wide
   shortcut, quick capture. Its accelerator
   is stored in `state.json` (`quickCapture`, null = off) and registered at startup. Pressing it
-  focuses the last focused app window, or reopens the last workspace (below), then sends
+  (or File → Quick Capture, or the tray's item) does nothing in a packaged app unless a Lydie
+  admin is signed in (quick capture is an `adminOnly` plugin). For an admin it shows the capture panel (below) when the app
+  window focused last has a workspace open. Otherwise (no window, the start screen, a locked
+  app) it focuses that window, or reopens the last workspace (below), then sends
   "quick-capture.open". macOS keeps running with no window open, so quick capture works then too;
   Windows and Linux quit when the last window closes (`window-all-closed`) unless the app stays in
   the tray (below), so there it works while a window or the tray icon is there.
+- The capture panel (`WindowKind` "capture" in `main/windows.ts`): a frameless, always-on-top
+  window, 560 px wide, on the same scope as the app window (so the same vault or hosted
+  workspace), one per scope, made on first use and then hidden and shown. On macOS it is an
+  `NSPanel` (`type: "panel"`): it takes the keyboard without bringing Lydie's windows forward,
+  and shows over full-screen apps. Its bootstrap has `panel: true`, so the page gets
+  `platform.panel` and renders only the capture box (`PanelApp` in `@lydie/app`).
+  - It appears centred on the display the pointer is on, and only once its page has said how
+    tall the box is (`panel:set-height`, which also resizes it), so it never shows empty.
+  - It hides on blur, on a second press of the shortcut and when the page closes it
+    (`window:close` hides a panel). The page stays loaded, so the next press is instant.
+  - "Send and open" is `panel:open-in-app`: the app window on that scope comes forward and
+    gets the menu action `openAction(path)`.
+  - It never saves bounds, is never the "last focused" window, and is destroyed with the last
+    app window on its scope (it would otherwise keep the vault open).
+  - Not checked by a test: focus and blur. The e2e launches show windows inactive
+    (`e2e/capture-panel.e2e.ts` covers the rest).
 - The default menu (`defaultMenu` in `main/menus.ts`) leaves Mod+key combinations to the page
   where the app uses them as Notion does: its View menu has zoom and full screen but no Reload
   (Mod+R fills right in a database table); Reload is in the Developer menu on Mod+Shift+R.
@@ -387,7 +406,8 @@ in a Flatpak or a packaged run with `LYDIE_USER_DATA`; unpackaged runs only with
 - **Folders** (`clipper-app.ts`): those open in windows, then the recent list (still on disk);
   ids are hashes of the path, so the extension can name nothing else. A clip runs `inbox.capture`
   on the folder's vault from `VaultManager` (held as `clipper:<folder>` for two minutes after),
-  as `agent(app "web-clipper")`, which the activity log shows as "Web Clipper". A clip's images
+  as `agent(app "web-clipper")`, which the activity log shows as "Web Clipper"; the answer's
+  `inbox` names where it landed (the inbox, or the collection that takes its type). A clip's images
   come first, one `upload` each (an image type, checked against its SHA-256), into the vault's
   `Blob` (staged until the capture's `attachments` names them); a capture naming bytes that are not
   there is refused. While the app lock is on, no folders are listed and nothing is stored.

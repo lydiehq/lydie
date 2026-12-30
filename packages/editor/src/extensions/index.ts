@@ -175,8 +175,8 @@ export function createLydieExtensions(options: LydieExtensionsOptions = {}): Any
     }),
     Image,
     // Addresses typed and pasted are the preset's (its `autolink` rule, `linkOverSelection`). TipTap's
-    // Link is inclusive only with its own autolink.
-    Link.extend({ inclusive: true }).configure({
+    // Link is inclusive only with its own autolink, and with these options its plugins do nothing.
+    Link.extend({ inclusive: true, addProseMirrorPlugins: () => [] }).configure({
       openOnClick: false,
       autolink: false,
       linkOnPaste: false,

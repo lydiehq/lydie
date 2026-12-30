@@ -408,6 +408,11 @@ export function createHost(options: HostOptions): Host {
     openOptions: OpenOptions = {},
     settled?: (outcome: Navigation) => void,
   ) => {
+    // A panel has no pages of its own: the workspace's app window shows them.
+    if (platform.panel) {
+      platform.panel.openInApp(path);
+      return;
+    }
     const mode = openOptions.mode ?? "replace";
     const group = activeGroupOfWindow();
     const state = openOptions.state;
@@ -722,6 +727,7 @@ export function createHost(options: HostOptions): Host {
             description: p.description ?? null,
             enabled: pluginEnabled(storage, p),
             essential: Boolean(p.essential),
+            adminOnly: Boolean(p.adminOnly),
             permissions: p.permissions ?? [],
             ...(error ? { error } : {}),
           };
@@ -771,6 +777,7 @@ export function createHost(options: HostOptions): Host {
     runCommand: (id, args) => runCommand(id, args, "api"),
     formatKeybinding: (binding) => formatKeybinding(binding, mac),
     keyCaps: (binding) => keyCaps(binding, mac),
+    bindingWorks: (binding) => !browserTab || !isBrowserShortcut(binding, mac),
     keybindings: (id) => {
       const command = allCommands().find((c) => c.id === id);
       return command ? activeBindings(keymap.bindings(command.id, command.keybinding)) : [];

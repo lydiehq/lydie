@@ -5,6 +5,7 @@ import {
   docPath,
   docPreviewTarget,
   PageLink,
+  snippetParts,
   useApp,
   useHoverPreview,
   useQuery,
@@ -66,24 +67,13 @@ function DocButton({ id, title }: { id: string; title: string }) {
 }
 
 // Text with the links to the page (or the words found) marked.
-type Part = { text: string; marked: boolean };
-
-// The search's snippets mark what they found with <mark>.
-function partsOfMarked(text: string): Part[] {
-  return text
-    .split(/(<mark>.*?<\/mark>)/g)
-    .map((part) =>
-      part.startsWith("<mark>")
-        ? { text: part.slice(6, -7), marked: true }
-        : { text: part, marked: false },
-    );
-}
+type Part = { text: string; mark: boolean };
 
 function Snippet({ parts }: { parts: readonly Part[] }) {
   return (
     <span className="line-clamp-3 text-xs text-gray-500">
       {parts.map((part, i) =>
-        part.marked ? (
+        part.mark ? (
           <mark key={i} className="rounded bg-yellow-100 px-0.5 text-gray-900">
             {part.text}
           </mark>
@@ -102,17 +92,17 @@ function blockParts(node: JSONContent, title: string): Part[] {
   if (node.type === "wikiLink") {
     const a = node.attrs as { target: string; alias: string | null; heading: string | null };
     const label = a.alias ?? [a.target, a.heading].filter(Boolean).join(" > ");
-    return [{ text: label, marked: key(a.target) === key(title) }];
+    return [{ text: label, mark: key(a.target) === key(title) }];
   }
   if (node.text !== undefined) {
     const link = node.marks?.find((m) => m.type === "link");
     const href = typeof link?.attrs?.href === "string" ? decodeURIComponent(link.attrs.href) : "";
-    return [{ text: node.text, marked: Boolean(href) && key(href.split("#")[0]!) === key(title) }];
+    return [{ text: node.text, mark: Boolean(href) && key(href.split("#")[0]!) === key(title) }];
   }
   const sep = node.type === "paragraph" || node.type === "heading" ? "" : " ";
   return (node.content ?? []).flatMap((c, i) => {
     const parts = blockParts(c, title);
-    return i > 0 && sep ? [{ text: sep, marked: false }, ...parts] : parts;
+    return i > 0 && sep ? [{ text: sep, mark: false }, ...parts] : parts;
   });
 }
 
@@ -147,7 +137,7 @@ function snippetsOf(
   } else {
     found = (app.editor.fromMarkdown(body.markdown).content.content ?? [])
       .map((b) => blockParts(b, title))
-      .filter((parts) => parts.some((part) => part.marked))
+      .filter((parts) => parts.some((part) => part.mark))
       .slice(0, 3)
       .map(truncated);
     if (snippets.size >= SNIPPETS_KEPT) snippets.delete(snippets.keys().next().value!);
@@ -347,7 +337,7 @@ function Unlinked({ id, title }: { id: string; title: string }) {
                 </Button>
               </div>
               <div className="pl-1">
-                <Snippet parts={partsOfMarked(m.snippet)} />
+                <Snippet parts={snippetParts(m.snippet)} />
               </div>
             </li>
           ))}

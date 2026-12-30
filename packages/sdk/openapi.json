@@ -37,6 +37,11 @@
                     "description": "Two-step verification code or backup code.",
                     "type": "string",
                     "maxLength": 50
+                  },
+                  "appleAuthorizationCode": {
+                    "description": "From a Sign in with Apple just made in the app: also ends Lydie's access there.",
+                    "type": "string",
+                    "maxLength": 2000
                   }
                 }
               }
@@ -1157,6 +1162,10 @@
                   },
                   "config": {
                     "$ref": "#/components/schemas/PropertyConfigSpecInput"
+                  },
+                  "exact": {
+                    "description": "Put the settings back as given, without checking or completing them. Undo uses it.",
+                    "type": "boolean"
                   }
                 }
               }
@@ -1458,6 +1467,16 @@
                   "convert": {
                     "default": true,
                     "type": "boolean"
+                  },
+                  "exact": {
+                    "description": "Put the settings back as given, without checking or completing them. Undo uses it.",
+                    "type": "boolean"
+                  },
+                  "key": {
+                    "description": "With exact: the key it had.",
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
                   }
                 },
                 "required": ["type"]
@@ -2869,6 +2888,16 @@
                           "items": {
                             "$ref": "#/components/schemas/Uuid"
                           }
+                        },
+                        "linkTargets": {
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "additionalProperties": {
+                            "$ref": "#/components/schemas/Uuid"
+                          },
+                          "description": "Documents that links lead to, by the link's target as written, where their titles no longer say so. Recorded by undo."
                         }
                       },
                       "required": ["rowId"]
@@ -3715,7 +3744,7 @@
       "patch": {
         "operationId": "database.update",
         "summary": "Update database settings",
-        "description": "Sets the filter applied to every view, the row templates and the default one (used by the app's New; null clears it; it must be one of the templates, and leaving it out of templateIds clears it), the connector rows are synced from (source; null disconnects, the rows stay) and the page layouts (which properties a page pins, shows and hides, picked by a select or status value; null: every property shown) and the automations (when a page is added or a value changes, set values or add a page; run inside the operation that set them off, by whoever made it).",
+        "description": "Sets the filter applied to every view, the row templates and the default one (used by the app's New; null clears it; it must be one of the templates, and leaving it out of templateIds clears it), the connector rows are synced from (source; null disconnects, the rows stay) and the page layouts (which properties a page pins, shows and hides, picked by a select or status value; null: every property shown) and the automations (when a page is added or a value changes, set values or add a page; run inside the operation that set them off, by whoever made it) and the types of web clip that land here instead of the inbox (clips, with where each field goes).",
         "tags": ["database"],
         "parameters": [
           {
@@ -3797,6 +3826,25 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "clips": {
+                    "description": "The types of web clip that land here instead of the inbox (null: none).",
+                    "anyOf": [
+                      {
+                        "maxItems": 6,
+                        "type": "array",
+                        "items": {
+                          "$ref": "#/components/schemas/ClipRuleInput"
+                        }
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "exact": {
+                    "description": "Put the settings back as given, without checking or completing them. Undo uses it.",
+                    "type": "boolean"
                   }
                 }
               }
@@ -4009,6 +4057,80 @@
                       }
                     },
                     "required": ["config", "properties", "views"]
+                  },
+                  "restore": {
+                    "description": "The definition is an earlier one: put it back as given, without checking or completing it, with the sort keys its parts had and what was in the trash. Undo uses it.",
+                    "type": "object",
+                    "properties": {
+                      "sortKeys": {
+                        "type": "object",
+                        "propertyNames": {
+                          "$ref": "#/components/schemas/Uuid"
+                        },
+                        "additionalProperties": {
+                          "$ref": "#/components/schemas/SortKey"
+                        }
+                      },
+                      "trashed": {
+                        "type": "object",
+                        "properties": {
+                          "properties": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "$ref": "#/components/schemas/Uuid"
+                                },
+                                "name": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 200
+                                },
+                                "type": {
+                                  "$ref": "#/components/schemas/PropertyType"
+                                },
+                                "key": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 128
+                                },
+                                "config": {
+                                  "default": {},
+                                  "$ref": "#/components/schemas/PropertyConfigInput"
+                                }
+                              },
+                              "required": ["id", "name", "type", "key"]
+                            }
+                          },
+                          "views": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "$ref": "#/components/schemas/Uuid"
+                                },
+                                "name": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 200
+                                },
+                                "type": {
+                                  "$ref": "#/components/schemas/ViewType"
+                                },
+                                "config": {
+                                  "$ref": "#/components/schemas/ViewConfigInput"
+                                }
+                              },
+                              "required": ["id", "name", "type", "config"]
+                            }
+                          }
+                        },
+                        "required": ["properties", "views"]
+                      }
+                    },
+                    "required": ["sortKeys", "trashed"]
                   }
                 },
                 "required": ["definition"]
@@ -5128,6 +5250,33 @@
             "schema": {
               "$ref": "#/components/schemas/Uuid"
             }
+          },
+          {
+            "name": "backUnder",
+            "in": "query",
+            "required": false,
+            "description": "The parent, in the trash too, that doc.restore took it out from under: it goes back there. Recorded by undo, as are the next two.",
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          {
+            "name": "backAt",
+            "in": "query",
+            "required": false,
+            "description": "The sort key it had there.",
+            "schema": {
+              "$ref": "#/components/schemas/SortKey"
+            }
+          },
+          {
+            "name": "backTogether",
+            "in": "query",
+            "required": false,
+            "description": "Whether the two were trashed together.",
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -5362,7 +5511,7 @@
       "get": {
         "operationId": "doc.backlinks",
         "summary": "List backlinks",
-        "description": "Lists live documents that link to this document.",
+        "description": "Lists live documents that link to this document, by title. `limit` and `offset` count documents, not links: a page with fewer than `limit` is the last.",
         "tags": ["doc"],
         "parameters": [
           {
@@ -5374,6 +5523,28 @@
             "required": true,
             "schema": {
               "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "At most so many linking documents. Default: all.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "description": "Linking documents to skip.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
             }
           }
         ],
@@ -5518,6 +5689,16 @@
                   },
                   "expectedVersion": {
                     "type": "string"
+                  },
+                  "linkTargets": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {
+                      "$ref": "#/components/schemas/Uuid"
+                    },
+                    "description": "Documents that links lead to, by the link's target as written, where their titles no longer say so. Recorded by undo."
                   }
                 }
               }
@@ -5747,6 +5928,16 @@
                       "minLength": 1,
                       "maxLength": 128
                     }
+                  },
+                  "linkTargets": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {
+                      "$ref": "#/components/schemas/Uuid"
+                    },
+                    "description": "Documents that links lead to, by the link's target as written, where their titles no longer say so. Recorded by undo."
                   }
                 }
               }
@@ -5869,6 +6060,25 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 255
+                  },
+                  "links": {
+                    "description": "Documents with links to the title it has now that look for their page again, and those whose links wait for the new title and get it. Without it every link that waits does. Recorded by undo.",
+                    "type": "object",
+                    "properties": {
+                      "release": {
+                        "type": "array",
+                        "items": {
+                          "$ref": "#/components/schemas/Uuid"
+                        }
+                      },
+                      "catch": {
+                        "type": "array",
+                        "items": {
+                          "$ref": "#/components/schemas/Uuid"
+                        }
+                      }
+                    },
+                    "required": ["release", "catch"]
                   }
                 },
                 "required": ["title"]
@@ -6815,6 +7025,75 @@
         "x-lydie-scopes": ["docs:write"],
         "x-lydie-destructive": false,
         "x-lydie-idempotent": false,
+        "x-lydie-undoable": false
+      }
+    },
+    "/newsletter": {
+      "post": {
+        "operationId": "newsletter.subscribe",
+        "summary": "Sign up for product updates by email",
+        "description": "Adds the address to the list and sends it a welcome with a link to unsubscribe. No account needed. The answer is the same whether or not the address was already known. Rate-limited per client address.",
+        "tags": ["newsletter"],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/LydieVersion"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "email": {
+                    "type": "string"
+                  },
+                  "source": {
+                    "default": "site",
+                    "type": "string",
+                    "enum": ["site", "changelog", "blog"]
+                  }
+                },
+                "required": ["email"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "const": true
+                    }
+                  },
+                  "required": ["ok"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-lydie-kind": "mutation",
+        "x-lydie-scopes": [],
+        "x-lydie-destructive": false,
+        "x-lydie-idempotent": true,
         "x-lydie-undoable": false
       }
     },
@@ -9918,11 +10197,93 @@
         "x-lydie-undoable": false
       }
     },
+    "/workspaces/{workspaceId}/images/proxy-urls": {
+      "post": {
+        "operationId": "image.proxyUrls",
+        "summary": "Get proxied URLs for remote images",
+        "description": "Signed URLs on this API that serve the remote images at `urls` (http and https) without the viewer's browser contacting their servers. One entry per URL, in order; null for a URL that cannot be proxied. Valid until `expiresAt`, at least a day. Needs membership of the workspace (guests included).",
+        "tags": ["image"],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/LydieVersion"
+          },
+          {
+            "name": "workspaceId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "urls": {
+                    "minItems": 1,
+                    "maxItems": 200,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 4096
+                    }
+                  }
+                },
+                "required": ["urls"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "urls": {
+                      "type": "array",
+                      "items": {
+                        "type": ["string", "null"]
+                      }
+                    },
+                    "expiresAt": {
+                      "$ref": "#/components/schemas/Timestamp"
+                    }
+                  },
+                  "required": ["urls", "expiresAt"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-lydie-kind": "query",
+        "x-lydie-scopes": ["docs:read"],
+        "x-lydie-destructive": false,
+        "x-lydie-idempotent": true
+      }
+    },
     "/workspaces/{workspaceId}/inbox": {
       "post": {
         "operationId": "inbox.capture",
         "summary": "Add to the inbox",
-        "description": "Adds to the workspace's inbox, a top-level page named Inbox that is created when missing. Without a title the text is appended to the inbox as a list item (prefixed with `time`, e.g. 09:41, when given). With a title it becomes a page inside the inbox, with the text as its body, `url` as its Link property, `type` as its Type and `properties` as its other properties; the first titled capture turns the inbox into a collection with Link, Type, Site and Captured properties (unless it was a collection once and was turned back into a page). `attachments` (titled captures only) become files of the new page, stored first (hosted: an upload URL from POST /workspaces/{workspaceId}/inbox/uploads). Needs only the inbox:write scope, so a capture-only token (a web clipper, an automation) cannot read or change anything else. Returns ids only, never content.",
+        "description": "Adds to the workspace's inbox, a top-level page named Inbox (made when missing). Without a title the text is appended as a list item, after `time` (e.g. 09:41) when given. With a title it becomes a page in the inbox: the text as its body, `url` as its Link, `type` as its Type, `properties` as its other properties and `attachments` as its files (stored first; hosted: POST /workspaces/{workspaceId}/inbox/uploads); the first one makes the inbox a collection. A typed one goes to the collection that takes that type of web clip, when there is one (its settings; `route: false` keeps it in the inbox), filling the properties its fields match. Needs only inbox:write, so a capture-only token (a web clipper, an automation) can't read or change anything else. Returns ids and where it went.",
         "tags": ["inbox"],
         "parameters": [
           {
@@ -9964,7 +10325,16 @@
                     "$ref": "#/components/schemas/CaptureType"
                   },
                   "properties": {
-                    "description": "More properties of a titled capture, by frontmatter key (e.g. Site, Author, Published). Link and Type come from `url` and `type`.",
+                    "description": "More properties, by frontmatter key (e.g. Site, Author, Published): at most 32, text up to 2,000 characters, lists up to 50 items.",
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128
+                    },
+                    "additionalProperties": {
+                      "$ref": "#/components/schemas/PropertyValue"
+                    },
                     "$ref": "#/components/schemas/Properties"
                   },
                   "attachments": {
@@ -9986,6 +10356,11 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 255
+                  },
+                  "route": {
+                    "default": true,
+                    "description": "false: the inbox, even when a collection takes this type of clip.",
+                    "type": "boolean"
                   }
                 },
                 "required": ["markdown"]
@@ -10010,6 +10385,19 @@
                     "created": {
                       "type": "boolean",
                       "description": "A titled capture made a page of its own."
+                    },
+                    "destination": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "$ref": "#/components/schemas/Uuid"
+                        },
+                        "title": {
+                          "type": "string"
+                        }
+                      },
+                      "required": ["id", "title"],
+                      "additionalProperties": false
                     }
                   },
                   "required": ["inboxId", "documentId", "created"],
@@ -10034,6 +10422,76 @@
         "x-lydie-destructive": false,
         "x-lydie-idempotent": false,
         "x-lydie-undoable": true
+      }
+    },
+    "/workspaces/{workspaceId}/inbox/destinations": {
+      "get": {
+        "operationId": "inbox.destinations",
+        "summary": "Where web clips land",
+        "description": "Lists the collections that take a type of web clip (set in a collection's settings): the type, the collection's id and its title. A type that is not listed lands in the inbox.",
+        "tags": ["inbox"],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/LydieVersion"
+          },
+          {
+            "name": "workspaceId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "destinations": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "type": {
+                            "$ref": "#/components/schemas/CaptureType"
+                          },
+                          "id": {
+                            "$ref": "#/components/schemas/Uuid"
+                          },
+                          "title": {
+                            "type": "string"
+                          }
+                        },
+                        "required": ["type", "id", "title"],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": ["destinations"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-lydie-kind": "query",
+        "x-lydie-scopes": ["inbox:write"],
+        "x-lydie-destructive": false,
+        "x-lydie-idempotent": true
       }
     },
     "/workspaces/{workspaceId}/inbox/uploads": {
@@ -12532,7 +12990,7 @@
       },
       "CaptureType": {
         "type": "string",
-        "enum": ["article", "selection", "bookmark", "recipe", "post"]
+        "enum": ["article", "selection", "bookmark", "recipe", "video", "post"]
       },
       "ChartKind": {
         "type": "string",
@@ -12713,6 +13171,61 @@
           "childCount"
         ],
         "additionalProperties": false
+      },
+      "ClipRule": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "$ref": "#/components/schemas/CaptureType"
+          },
+          "fields": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            },
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/Uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        },
+        "required": ["type"],
+        "additionalProperties": false
+      },
+      "ClipRuleInput": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "$ref": "#/components/schemas/CaptureType"
+          },
+          "fields": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            },
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/Uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        },
+        "required": ["type"]
       },
       "Color": {
         "type": "string",
@@ -13027,6 +13540,13 @@
           "defaultTemplateId": {
             "$ref": "#/components/schemas/Uuid"
           },
+          "clips": {
+            "maxItems": 6,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ClipRule"
+            }
+          },
           "extra": {
             "default": {},
             "type": "object",
@@ -13083,6 +13603,13 @@
           },
           "defaultTemplateId": {
             "$ref": "#/components/schemas/Uuid"
+          },
+          "clips": {
+            "maxItems": 6,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ClipRuleInput"
+            }
           },
           "extra": {
             "default": {},
@@ -14081,6 +14608,46 @@
           "input": {},
           "rewrite": {
             "$ref": "#/components/schemas/SchemaRewrite"
+          },
+          "left": {
+            "type": "object",
+            "properties": {
+              "by": {
+                "type": "string"
+              },
+              "at": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                }
+              },
+              "taken": {
+                "type": "array",
+                "items": {
+                  "type": ["string", "null"]
+                }
+              },
+              "columns": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": ["string", "null"]
+                }
+              }
+            },
+            "required": ["by"],
+            "additionalProperties": false
           }
         },
         "required": ["op", "input"],
@@ -16522,6 +17089,10 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 9007199254740991
+          },
+          "summaries": {
+            "description": "The view's summaries over this group's pages, when asked for and the view is not sub-grouped.",
+            "$ref": "#/components/schemas/ViewSummaries"
           }
         },
         "required": ["key", "subKey", "count", "start"],
@@ -16746,6 +17317,10 @@
               "$ref": "#/components/schemas/ViewGroup"
             }
           },
+          "summaries": {
+            "description": "The view's summaries (config.summaries) over all its pages, each page once. Absent when the backend does not compute them; a summary missing from it was not computed.",
+            "$ref": "#/components/schemas/ViewSummaries"
+          },
           "hasMore": {
             "description": "Rows remain after this window (database.query sets it).",
             "type": "boolean"
@@ -16828,6 +17403,15 @@
           "computed"
         ],
         "additionalProperties": false
+      },
+      "ViewSummaries": {
+        "type": "object",
+        "propertyNames": {
+          "type": "string"
+        },
+        "additionalProperties": {
+          "type": ["number", "string", "null"]
+        }
       },
       "ViewType": {
         "type": "string",

@@ -24,18 +24,12 @@
     "@lydie/runtime": "workspace:*",
     "@powersync/common": "2.5.1",
     "@powersync/node": "1.4.1",
-    "@powersync/react": "2.3.1",
     "@powersync/web": "2.7.2",
     "better-sqlite3": "13.2.0"
   },
   "devDependencies": {
     "@happy-dom/global-registrator": "21.0.4",
     "@types/bun": "catalog:",
-    "@types/node": "catalog:",
-    "@types/react": "catalog:",
-    "react": "catalog:"
-  },
-  "peerDependencies": {
-    "react": "catalog:"
+    "@types/node": "catalog:"
   }
 }

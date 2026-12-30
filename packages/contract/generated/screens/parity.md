@@ -24,7 +24,7 @@ done. –: the app does not use the screen's driver.
 | comments | all | all | all |
 | workspaces | all | all | – |
 | signIn | all | all | 6 of 8 |
-| deleteAccount | all | all | 5 of 8 |
+| deleteAccount | – | – | 5 of 8 |
 | captures | all | all | – |
 
 ## collection (version 1)
@@ -296,7 +296,7 @@ done. –: the app does not use the screen's driver.
 | Effect | `deleted` | ✓ | ✓ | ✓ |
 | Effect | `toast` | ✓ | ✓ | ✓ |
 
-## workspaces (version 1)
+## workspaces (version 2)
 
 |  |  | iOS (SwiftUI) | Android (Compose) | Web |
 | --- | --- | --- | --- | --- |
@@ -308,12 +308,10 @@ done. –: the app does not use the screen's driver.
 | Action | `deleteText` | ✓ | ✓ |  |
 | Action | `signIn` | ✓ | ✓ |  |
 | Action | `signOut` | ✓ | ✓ |  |
-| Action | `deleteAccount` | ✓ | ✓ |  |
 | Action | `openCaptures` | ✓ | ✓ |  |
 | Action | `answer` | ✓ | ✓ |  |
 | Effect | `goHome` | ✓ | ✓ |  |
 | Effect | `signIn` | ✓ | ✓ |  |
-| Effect | `deleteAccount` | ✓ | ✓ |  |
 | Effect | `openCaptures` | ✓ | ✓ |  |
 | Effect | `openStore` | ✓ | ✓ |  |
 | Effect | `share` | ✓ | ✓ |  |
@@ -337,14 +335,14 @@ done. –: the app does not use the screen's driver.
 
 |  |  | iOS (SwiftUI) | Android (Compose) | Web |
 | --- | --- | --- | --- | --- |
-| Action | `retry` | ✓ | ✓ | ✓ |
-| Action | `deleteAccount` | ✓ | ✓ | ✓ |
-| Action | `update` | ✓ | ✓ | no (2) |
-| Action | `answer` | ✓ | ✓ | ✓ |
-| Effect | `goHome` | ✓ | ✓ | passes over |
-| Effect | `deleted` | ✓ | ✓ | ✓ |
-| Effect | `openStore` | ✓ | ✓ | passes over |
-| Effect | `confirm` | ✓ | ✓ | ✓ |
+| Action | `retry` |  |  | ✓ |
+| Action | `deleteAccount` |  |  | ✓ |
+| Action | `update` |  |  | no (2) |
+| Action | `answer` |  |  | ✓ |
+| Effect | `goHome` |  |  | passes over |
+| Effect | `deleted` |  |  | ✓ |
+| Effect | `openStore` |  |  | passes over |
+| Effect | `confirm` |  |  | ✓ |
 
 ## captures (version 1)
 

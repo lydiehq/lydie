@@ -1245,6 +1245,7 @@ const settingsOf = (config: DatabaseConfig) => ({
   source: config.source ?? null,
   pageLayouts: config.pageLayouts ?? null,
   automations: config.automations ?? null,
+  clips: config.clips ?? null,
 });
 
 // The fields of `before` that `after` has otherwise.
@@ -1366,6 +1367,14 @@ export const databaseHandlers: Handlers<Operations> = {
           collectionProperties(ctx, id),
         ));
     if (automations) ctx.pin({ automations });
+    // A field can only go to a property this collection has, of a kind that holds a value.
+    for (const id of (input.clips ?? []).flatMap((rule) => Object.values(rule.fields ?? {}))) {
+      if (id === null || exact) continue;
+      const property = properties.find((p) => p.id === id);
+      if (!property || !isStoredType(property.type)) {
+        throw new LydieError("invalid_input", `Property ${id} cannot take a clip's field`);
+      }
+    }
     const templateIds = input.templateIds ?? templatesOf(database.config);
     if (input.defaultTemplateId && !templateIds.includes(input.defaultTemplateId)) {
       throw new LydieError("invalid_input", "The default template must be one of the templates");
@@ -1384,7 +1393,9 @@ export const databaseHandlers: Handlers<Operations> = {
       ...(input.source !== undefined ? { source: input.source } : {}),
       ...(pageLayouts ? { pageLayouts } : {}),
       ...(automations ? { automations } : {}),
+      ...(input.clips ? { clips: input.clips } : {}),
     };
+    if (input.clips === null || input.clips?.length === 0) delete config.clips;
     if (input.pageLayouts === null) delete config.pageLayouts;
     // None is stored as none (configs without automations stay as they were).
     if (input.automations === null || automations?.length === 0) delete config.automations;

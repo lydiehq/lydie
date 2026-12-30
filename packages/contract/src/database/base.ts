@@ -14,6 +14,8 @@
 // native statements are unchanged), so edits made in Obsidian are never lost.
 //
 // This module works on the parsed object; `./base-file.ts` reads and writes the YAML text.
+import { ClipRules } from "../capture.ts";
+import type { ClipRule } from "../capture.ts";
 import { NO_KEY, ownValue } from "../own-value.ts";
 import type {
   Automation,
@@ -207,6 +209,7 @@ export function toBaseObject(def: BaseDefinition, options: ToBaseOptions = {}): 
   if (def.config.owner) lydie.owner = clone(def.config.owner);
   if (def.config.pageLayouts) lydie.pageLayouts = clone(def.config.pageLayouts);
   if (def.config.automations?.length) lydie.automations = clone(def.config.automations);
+  if (def.config.clips?.length) lydie.clips = clone(def.config.clips);
   lydie.properties = def.properties.map((p) => {
     const { extra: _extra, expression: _expression, ...config } = p.config;
     return { id: p.id, ref: propertyRefString(p), type: p.type, ...clone(config) };
@@ -257,6 +260,12 @@ function readAutomations(value: unknown, warnings: string[]): { automations?: Au
     else warnings.push("Skipped an automation that could not be read");
   }
   return automations.length > 0 ? { automations: automations.slice(0, MAX_AUTOMATIONS) } : {};
+}
+
+// `lydie.clips` as written by `toBase`; anything else (a hand edit) is none.
+function readClips(value: unknown): { clips?: ClipRule[] } {
+  const parsed = ClipRules.safeParse(value);
+  return parsed.success && parsed.data.length > 0 ? { clips: parsed.data } : {};
 }
 
 function viewToBase(
@@ -514,6 +523,7 @@ export function fromBaseObject(base: Obj, options: FromBaseOptions): FromBaseRes
     extra,
     ...readPageLayouts(lydie.pageLayouts),
     ...readAutomations(lydie.automations, warnings),
+    ...readClips(lydie.clips),
   });
 
   const usedViewIds = new Set<string>();

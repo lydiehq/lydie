@@ -22,7 +22,7 @@ Three commands (group "General"), in `commands.tsx`:
 - `feedback.bug` "Report a bug": a new GitHub issue from `.github/ISSUE_TEMPLATE/bug_report.yml`,
   its `version` and `environment` fields filled in (`links.ts`, unit-tested).
 - `feedback.idea` "Suggest an idea": a new discussion in the Ideas category.
-- `feedback.email` "Email feedback": a mail draft to hello@lydie.co, the version under the message.
+- `feedback.email` "Email feedback": a mail draft to contact@lydie.co, the version under the message.
 
 A status item in the sidebar footer (after "What's new") opens a menu of the three. The desktop
 app's Help menu sends the same command ids (`apps/desktop/src/main/menus.ts`). URLs open with

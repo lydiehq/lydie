@@ -352,6 +352,14 @@ Parity with Bases (help.obsidian.md/bases/functions, checked Nov 2026; added in 
   is undone (`exec`'s `keep`). `attachments` become
   `attachment.create` steps on the new page. Its steps run without their own scope check
   (`exec`): the composite's `inbox:write` authorises them.
+  A titled capture with a `type` goes to the collection that takes that type instead
+  (`DatabaseConfig.clips`, set with `database.update`; the oldest live one when two do), unless
+  `route` is false or another inbox is named: `doc.create` under it, then `database.setValues` for
+  the fields that match a property (`placeFields`, `clipProperty`: the rule's choice, else key or
+  name ignoring case) and its unique ids; a field with no property, or a value the property cannot
+  hold, stays on the page under its own name, and `Type` only where a property asks for it. No
+  inbox is made for it. The output's `destination` names where it went; `inbox.destinations` lists
+  type → collection for a caller with `inbox:write`.
 - `doc.update` (composite, LYD-443; MCP `update_doc`): runs `doc.rename`, then the properties
   (`database.writeRows` for a row of a live database, so values are checked and named by id, key
   or name; `doc.setProperties` otherwise), then `doc.updateBody` last, because a hosted body write

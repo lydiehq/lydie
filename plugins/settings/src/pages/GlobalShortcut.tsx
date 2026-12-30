@@ -65,7 +65,8 @@ export function GlobalShortcutCard() {
   useEffect(() => {
     void shortcuts?.quickCapture().then(setCurrent);
   }, [shortcuts]);
-  if (!shortcuts) return null;
+  // Nothing to bind where quick capture is not loaded.
+  if (!shortcuts || !app.commands().some((c) => c.id === "quick-capture.open")) return null;
   const set = async (accelerator: string | null) => {
     setProblem(null);
     if (await shortcuts.setQuickCapture(accelerator)) setCurrent(accelerator);

@@ -222,61 +222,6 @@ export function saveDocument(
   }
 }
 
-export type PlumeState = {
-  id: string;
-  focused: boolean;
-  hasSelection: boolean;
-  marks: string[];
-  block: string;
-  level: number;
-  containers: string[];
-  canUndo: boolean;
-  canRedo: boolean;
-  canIndent: boolean;
-  canOutdent: boolean;
-};
-
-const WRAPPERS = ["taskList", "orderedList", "bulletList", "blockquote"];
-
-export type EditorFormatState = {
-  docId: string;
-  focused: boolean;
-  marks: string[];
-  // The block the selection is in, by the names of the block commands; also "paragraph",
-  // "heading4", "callout", "toggle", …
-  block: string;
-  hasSelection: boolean;
-  canUndo: boolean;
-  canRedo: boolean;
-  canIndent: boolean;
-  canOutdent: boolean;
-};
-
-// The toolbar's idea of the block: the innermost list or quote the caret is in, else the block.
-export function toFormatState(state: PlumeState): EditorFormatState {
-  const wrapper = [...state.containers].reverse().find((name) => WRAPPERS.includes(name));
-  const block = state.block === "heading" ? `heading${state.level}` : state.block;
-  return {
-    docId: state.id,
-    focused: state.focused,
-    marks: state.marks,
-    block: wrapper ?? (block || "paragraph"),
-    hasSelection: state.hasSelection,
-    canUndo: state.canUndo,
-    canRedo: state.canRedo,
-    canIndent: state.canIndent,
-    canOutdent: state.canOutdent,
-  };
-}
-
-// A toolbar command as the engine's command and its arguments.
-export function toPlumeCommand(command: string): { name: string; args: { level: number } | null } {
-  const heading = /^heading([1-6])$/.exec(command);
-  return heading
-    ? { name: "heading", args: { level: Number(heading[1]) } }
-    : { name: command, args: null };
-}
-
 // A tapped object or link mark, as the link the app opens.
 export function toEditorLink(type: string, attrs: Record<string, unknown>): EditorLink | null {
   const text = (value: unknown) => (typeof value === "string" && value ? value : null);

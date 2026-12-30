@@ -7,7 +7,6 @@
   "sideEffects": false,
   "exports": {
     ".": "./src/index.ts",
-    "./testing": "./test/index.ts",
     "./lydie.json": "./definitions/lydie.json",
     "./hosted.json": "./definitions/hosted.json"
   },
