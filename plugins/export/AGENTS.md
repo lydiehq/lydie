@@ -36,6 +36,8 @@ Licence: AGPL-3.0-only.
   page's own row), `renderBody` (two passes over `app.editor.toHtml`: collect math, collection
   embeds and attachments, then write them in as MathML, tables and inline data), `pageFragment`,
   `standaloneHtml`, `markdownFile`.
+- Inline code that names a value of the page (`= this.total`) is written as the value, and an
+  embedded view's "this page" filter stands for the exported page.
 - `tables.ts`: `![[Tasks.base#View]]` as a table of the view's visible properties, every row,
   groups flattened, the view's summaries as a footer. A chart view keeps its label. A collection's
   own page gets its first view under the body.

@@ -121,6 +121,15 @@ describe("share page HTML", () => {
     );
   });
 
+  test("inline code the caller answers for is shown as its text, without the code", () => {
+    const html = renderMarkdown("Total **`= this.total`**, not `x < y`.\n", {
+      inlineCode: (text) => (text === "= this.total" ? "€1,200 <net>" : undefined),
+    });
+    expect(html).toBe(
+      "<p>Total <strong>€1,200 &lt;net&gt;</strong>, not <code>x &lt; y</code>.</p>",
+    );
+  });
+
   test("allows only safe URLs", () => {
     expect(safeUrl("https://a.b/c")).toBe("https://a.b/c");
     expect(safeUrl("notes/page.md")).toBe("notes/page.md");

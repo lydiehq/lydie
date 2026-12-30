@@ -83,18 +83,19 @@ function valueInGroup(
 
 const BOUNDS = new Set<FilterOp>(["gte", "lte", "between"]);
 
-// Values a filter implies, from the conditions that all have to hold. `me` is the user id for "me"
-// conditions (skipped when unknown).
+// Values a filter implies, from the conditions that all have to hold. `who.me` is the user id for
+// "me" conditions and `who.thisPage` the page the view is shown on for "this page" ones (each
+// skipped when unknown).
 export function impliedValues(
   node: FilterNode | null,
   properties: readonly DatabaseProperty[],
-  me: string | null,
+  who: { me: string | null; thisPage?: string | null },
   out: Record<string, PropertyValue> = {},
 ): Record<string, PropertyValue> {
   if (!node) return out;
   if (node.type === "group") {
     if (node.combinator === "and" || (node.combinator === "or" && node.children.length === 1))
-      for (const c of node.children) impliedValues(c, properties, me, out);
+      for (const c of node.children) impliedValues(c, properties, who, out);
     return out;
   }
   if (node.type !== "condition" || !isComplete(node)) return out;
@@ -102,7 +103,13 @@ export function impliedValues(
   // Unique ids are assigned by createRow, never implied.
   if (!p || !isStoredType(p.type) || p.type === "uniqueId") return out;
   const values = conditionValues(node).flatMap((v) =>
-    typeof v !== "object" ? [v] : "me" in v && me !== null ? [me] : [],
+    typeof v !== "object"
+      ? [v]
+      : "me" in v && who.me !== null
+        ? [who.me]
+        : "thisPage" in v && who.thisPage
+          ? [who.thisPage]
+          : [],
   );
   const [first] = values;
   if (first === undefined) return out;

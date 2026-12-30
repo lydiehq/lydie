@@ -231,6 +231,10 @@ describe("filters", () => {
       'owner.contains("@me")',
     ],
     [{ type: "condition", propertyId: P.ppu.id, op: "gt", value: 5 }, "formula.ppu > 5"],
+    [
+      { type: "condition", propertyId: P.project.id, op: "contains", value: { thisPage: true } },
+      "project.contains(this.file)",
+    ],
   ];
 
   it.each(cases)("writes and reads %j", (node, statement) => {

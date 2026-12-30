@@ -20,9 +20,10 @@ const page: ExportPage = {
   title: "Quote <Acme & Sons>",
   markdown: "Body text.\n",
   properties: [
-    { id: "number", name: "Number", text: "2027-014" },
-    { id: "note", name: "Note: internal", text: 'margin "40%" <keep quiet>' },
+    { id: "number", key: "number", name: "Number", text: "2027-014" },
+    { id: "note", key: "note", name: "Note: internal", text: 'margin "40%" <keep quiet>' },
   ],
+  values: [],
   collectionId: "db",
   collection: null,
 };

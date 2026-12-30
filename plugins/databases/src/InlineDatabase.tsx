@@ -136,6 +136,7 @@ export function InlineDatabase({ target, sourceId }: { target: string; sourceId?
           initialViewName={chart.name}
           stateKey={`embed:${target}`}
           embedKey={`${sourceId ?? "none"}:${target}`}
+          thisPage={sourceId ?? null}
           card={(view) => (
             <div className="flex min-w-0 items-baseline gap-2">
               <span className="truncate text-sm font-semibold text-gray-900">{view.name}</span>
@@ -237,6 +238,7 @@ export function InlineDatabase({ target, sourceId }: { target: string; sourceId?
               initialViewName={parsed.view}
               stateKey={`embed:${target}`}
               embedKey={`${sourceId ?? "none"}:${target}`}
+              thisPage={sourceId ?? null}
             />
           </div>
         </>

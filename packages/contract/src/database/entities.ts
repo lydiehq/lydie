@@ -160,7 +160,20 @@ export type RelativeDate = z.infer<typeof RelativeDate>;
 // The signed-in user (person and createdBy/updatedBy filters).
 export const MeValue = z.strictObject({ me: z.literal(true) }).meta({ id: "MeValue" });
 
-export const FilterScalar = z.union([z.string(), z.number(), z.boolean(), RelativeDate, MeValue]);
+// The page a view is shown on (relation filters): an invoice's embedded view of line items keeps
+// those that link to that invoice. Matches nothing where the view is on no page.
+export const ThisPageValue = z
+  .strictObject({ thisPage: z.literal(true) })
+  .meta({ id: "ThisPageValue" });
+
+export const FilterScalar = z.union([
+  z.string(),
+  z.number(),
+  z.boolean(),
+  RelativeDate,
+  MeValue,
+  ThisPageValue,
+]);
 export type FilterScalar = z.infer<typeof FilterScalar>;
 export const FilterValue = z.union([FilterScalar, z.array(FilterScalar), z.null()]);
 export type FilterValue = z.infer<typeof FilterValue>;

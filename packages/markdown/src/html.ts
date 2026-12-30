@@ -26,6 +26,9 @@ export type RenderOptions = {
   wrapBlock?: (node: Node, html: string) => string;
   // Math as `\(…\)` / `\[…\]` text, which MathJax and KaTeX plugins pick up.
   mathDelimiters?: boolean;
+  // What a span of inline code shows instead of itself, as plain text (`= this.total` as the
+  // page's total); undefined keeps the code.
+  inlineCode?: (text: string) => string | undefined;
   // What a node becomes instead of the HTML below, or undefined to keep that. The caller answers
   // for what it returns: it is inserted as is.
   override?: (node: Node) => string | undefined;
@@ -141,9 +144,14 @@ function renderChildren(node: Node, options: RenderOptions): string {
 function renderInline(node: Node, options: RenderOptions): string {
   let out = "";
   node.forEach((child) => {
-    let html = render(child, options);
+    const isCode = child.isText && child.marks.some((mark) => mark.type.name === "code");
+    const shown = isCode ? options.inlineCode?.(child.text ?? "") : undefined;
+    let html = shown === undefined ? render(child, options) : escapeHtml(shown);
     // Marks wrap from the outside in.
-    for (const mark of [...child.marks].reverse()) html = wrapMark(mark, html, options);
+    for (const mark of [...child.marks].reverse()) {
+      if (shown !== undefined && mark.type.name === "code") continue;
+      html = wrapMark(mark, html, options);
+    }
     out += html;
   });
   return out;

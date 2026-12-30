@@ -478,13 +478,24 @@ export function ValueInput({
     const ids = (Array.isArray(value) ? value : [value]).filter(
       (v): v is string => typeof v === "string" && v !== "",
     );
+    const isThisPage = typeof value === "object" && value !== null && "thisPage" in value;
     return (
-      <RelationValueButton
-        property={property}
-        ids={ids}
-        multiple={multiple}
-        onChange={(next) => onChange(multiple ? next : (next[0] ?? ""))}
-      />
+      <span className="flex items-center gap-2">
+        <Checkbox
+          isSelected={isThisPage}
+          onChange={(checked) => onChange(checked ? { thisPage: true } : "")}
+        >
+          This page
+        </Checkbox>
+        {!isThisPage && (
+          <RelationValueButton
+            property={property}
+            ids={ids}
+            multiple={multiple}
+            onChange={(next) => onChange(multiple ? next : (next[0] ?? ""))}
+          />
+        )}
+      </span>
     );
   }
   if (type === "person" || type === "createdBy" || type === "updatedBy") {

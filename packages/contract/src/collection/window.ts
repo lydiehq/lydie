@@ -20,6 +20,8 @@ export type ViewParams = {
   rowId?: string;
   // The signed-in user's id, for "me" filters.
   me?: string | null;
+  // The page the view is shown on (an embed's), for "this page" filters. Absent: on none.
+  thisPage?: string | null;
   // The user's local date (YYYY-MM-DD) for relative date filters; default the device's.
   today?: string;
   // Also compute the view's summaries (`config.summaries`): on the meta item over the whole view,

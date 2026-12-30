@@ -73,7 +73,8 @@ IMAGE_ALIGNS, ImageAlign, ImageOptions           // its width, the word before i
 renderMarkdown(markdown, options?): string       // safe HTML for share pages, connectors and exports (`html.ts`): built
                                                  // from the parsed document, every text and attribute escaped, URLs
                                                  // limited. RenderOptions: `imageSrc` (where images load from),
-                                                 // `override` (a node's HTML from the caller, inserted as is)
+                                                 // `override` (a node's HTML from the caller, inserted as is),
+                                                 // `inlineCode` (the text a span of inline code shows instead)
 escapeHtml(text), safeUrl(url, image?)
 tableColumnWidths(table): (number | null)[]      // a table's column widths (px) from its cells' `colwidth`, written
 MAX_TABLE_COLUMN_WIDTH                           // `:::table{widths="160 auto"}` around the table (SPEC.md).

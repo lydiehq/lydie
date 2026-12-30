@@ -131,7 +131,7 @@ function dateKey(p: DatabaseProperty, withTime: boolean): Frag {
 // the `ru` CTE that holds its value for each row.
 type Rollup = { plan: RollupPlan; v: Frag };
 
-type Ctx = Pick<ViewContext, "me" | "now" | "today"> & {
+type Ctx = Pick<ViewContext, "me" | "now" | "today" | "thisPage"> & {
   rollups?: ReadonlyMap<string, Rollup>;
 };
 
@@ -808,7 +808,13 @@ function viewRollups(q: ViewQuery): Map<string, Rollup> {
 
 export function compileView(q: ViewQuery): CompiledView {
   const rollups = viewRollups(q);
-  const ctx: Ctx = { me: q.me, now: Date.parse(q.now), today: q.today, rollups };
+  const ctx: Ctx = {
+    me: q.me,
+    thisPage: q.thisPage ?? null,
+    now: Date.parse(q.now),
+    today: q.today,
+    rollups,
+  };
   const c = q.config;
   const prop = (id: string | undefined) => q.properties.find((p) => p.id === id);
   const gp = c.groupBy ? prop(c.groupBy.propertyId) : undefined;

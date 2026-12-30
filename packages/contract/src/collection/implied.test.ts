@@ -46,12 +46,12 @@ describe("values a personal view implies for a new page", () => {
         { type: "condition", propertyId: "P4", op: "eq", value: "x" },
       ],
     };
-    expect(impliedValues(filter, properties, "U1")).toEqual({
+    expect(impliedValues(filter, properties, { me: "U1" })).toEqual({
       P1: "Todo",
       P2: ["a"],
       P3: ["U1"],
     });
-    expect(impliedValues(filter, properties, null)).toEqual({ P1: "Todo", P2: ["a"] });
+    expect(impliedValues(filter, properties, { me: null })).toEqual({ P1: "Todo", P2: ["a"] });
   });
 
   const todo = condition("P1", "eq", "Todo");
@@ -79,7 +79,7 @@ describe("values a personal view implies for a new page", () => {
     ["a date not chosen yet", condition("P5", "eq", ""), {}],
     ["a range with one end", condition("P5", "between", ["2026-11-15", ""]), {}],
   ])("%s", (_, filter, expected) => {
-    expect(impliedValues(filter, properties, null)).toEqual(expected as never);
+    expect(impliedValues(filter, properties, { me: null })).toEqual(expected as never);
   });
 
   test("a group adds to what the filter implies", () => {
@@ -134,6 +134,18 @@ describe("moving between groups of a personal grouping", () => {
         { groupBy: { propertyId: "P5", direction: "asc", dateBucket }, key },
       ]),
     ).toEqual({ set: { P5: to }, unset: [] });
+  });
+
+  test("a page made in a view of the pages linked to this one is linked to it", () => {
+    const invoice = prop("P9", "Invoice", "relation");
+    const filter: FilterNode = {
+      type: "condition",
+      propertyId: "P9",
+      op: "contains",
+      value: { thisPage: true },
+    };
+    expect(impliedValues(filter, [invoice], { me: null, thisPage: "D1" })).toEqual({ P9: ["D1"] });
+    expect(impliedValues(filter, [invoice], { me: null })).toEqual({});
   });
 
   test("computed groups cannot be moved into", () => {

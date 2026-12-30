@@ -1006,7 +1006,7 @@ function DocEditor({
                   }
                   onCreate={onCreate}
                   placeholder="Write something, or press / for commands"
-                  slashItems={slashItems(app)}
+                  slashItems={() => slashItems(app)}
                   filterSlashItems={(items, query) =>
                     rankSlash(items, query, app.storage.get<SlashRecents>(SLASH_RECENTS) ?? {})
                   }

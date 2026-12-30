@@ -77,7 +77,10 @@ export const toggledValue = (values: readonly FilterScalar[], value: FilterScala
 
 function valueText(property: DatabaseProperty, value: FilterScalar, names: Names): string {
   if (typeof value === "boolean") return value ? "checked" : "not checked";
-  if (typeof value === "object") return "me" in value ? "Me" : relativeLabel(value).toLowerCase();
+  if (typeof value === "object") {
+    if ("me" in value) return "Me";
+    return "thisPage" in value ? "this page" : relativeLabel(value).toLowerCase();
+  }
   const kind = filterKind(property.type);
   if (kind === "people") return personName(names, String(value)) ?? "someone";
   if (kind === "date") return formatDate(String(value));

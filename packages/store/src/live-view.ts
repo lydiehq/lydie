@@ -108,6 +108,7 @@ export function createViews(db: CommonPowerSyncDatabase) {
           window: ViewWindow.parse(params.window ?? {}),
           ...(params.rowId ? { rowId: params.rowId } : {}),
           me: params.me ?? null,
+          thisPage: params.thisPage ?? null,
           ...clockOf(params),
           ...(params.aggregates ? { aggregates: true } : {}),
         },

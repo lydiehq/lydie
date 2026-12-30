@@ -367,6 +367,8 @@ export type ViewQuery = {
   // Only this row: `viewQueryOf` has dropped the filters. Never set by `database.query`.
   rowId?: string;
   me: string | null;
+  // The page the view is shown on, for { thisPage: true }. Absent: on none.
+  thisPage?: string | null;
   now: string;
   today: string;
   // Also compute the view's summaries (ViewResult.summaries, ViewGroup.summaries). A backend

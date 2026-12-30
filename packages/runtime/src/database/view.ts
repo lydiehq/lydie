@@ -94,6 +94,8 @@ export type ViewContext = {
   chain?: ReadonlySet<string>;
   // The signed-in user's id, for { me: true }.
   me: string | null;
+  // The page the view is shown on, for { thisPage: true }. Absent: on none.
+  thisPage?: string | null;
   now: number;
   // The user's local date, YYYY-MM-DD.
   today: string;
@@ -170,13 +172,14 @@ function addToDay(today: string, amount: number, unit: NonNullable<RelativeDate[
   return d.toISOString().slice(0, 10);
 }
 
-// A filter value with `me` and relative dates resolved: a string, number or boolean.
+// A filter value with `me`, "this page" and relative dates resolved: a string, number or boolean.
 export function resolveScalar(
   v: FilterScalar,
-  ctx: Pick<ViewContext, "me" | "now" | "today">,
+  ctx: Pick<ViewContext, "me" | "now" | "today" | "thisPage">,
 ): string | number | boolean | null {
   if (typeof v !== "object") return v;
   if ("me" in v) return ctx.me;
+  if ("thisPage" in v) return ctx.thisPage ?? null;
   const amount = v.amount ?? 0;
   const unit = v.unit ?? "day";
   if (v.relative === "today") return amount ? addToDay(ctx.today, amount, unit) : ctx.today;

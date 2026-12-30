@@ -37,7 +37,6 @@ export async function readRows(
     const page = await backend.query("database.view", {
       databaseId: definition.database.id,
       viewId: view.id,
-      me: "local",
       view: { config: { groupBy: null, subGroupBy: null } },
       ...extra,
       window: { offset, limit: PAGE },
@@ -135,6 +134,6 @@ export async function embeddedTable(
     definition.views.find((v) => v.name.toLowerCase() === named) ??
     definition.views.find((v) => v.type !== "chart");
   if (!view || view.type === "chart") return null;
-  const rows = await readRows(backend, definition, view);
+  const rows = await readRows(backend, definition, view, { thisPage: sourceId });
   return tableHtml(definition, view, rows, app.editor.escapeHtml, match.title || "Untitled");
 }
