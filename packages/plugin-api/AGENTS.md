@@ -274,7 +274,8 @@ useShortcut(commandId) → key caps | null   // for the tooltip of a button that
 Providers (host only): BackendProvider, HostProvider (HostBridge { app, appFor?(pluginId) /* the
   plugin's app, one object per plugin */, contributions, tabs }), TabProvider ({ tab, state? }:
   `state` is the state bag of a tab outside the layout, such as the collections' page panel,
-  which `useTabStateSnapshot` reads when the host keeps none for it)
+  or a page the host keeps mounted beside the one its tab shows, which `useTabStateSnapshot` and
+  `useTabState` read when the host keeps none for it; such a tab's `useTabState` keeps nothing)
 
 // Host services (types in src/hosted.ts); every part optional
 app.services?: HostServices { account?: AccountApi, collab?: CollabApi, vault?: VaultApi,

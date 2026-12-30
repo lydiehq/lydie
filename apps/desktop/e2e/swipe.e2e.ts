@@ -61,7 +61,7 @@ async function simulate(events: Simulated[]) {
 
 const activeTab = () =>
   page
-    .locator("[role=tab][aria-selected=true]")
+    .locator("[role=tab][aria-selected=true] [data-tab-label]")
     .first()
     .textContent()
     .then((text) => text?.trim() ?? "");
@@ -113,17 +113,28 @@ describe.skipIf(!mac)("two-finger swipes", () => {
     expect(await activeTab()).toBe("Beta");
   });
 
-  it("the arrow follows a swipe and lifting past the distance goes back", async () => {
-    await simulate([began, ...Array.from({ length: 16 }, () => scrollLeft(12))]);
-    const arrow = page.getByTestId("swipe-back");
-    const shown = await poll(
-      () => arrow.evaluate((el) => [getComputedStyle(el).opacity, el.hasAttribute("data-armed")]),
-      ([opacity, armed]) => opacity === "1" && armed === true,
+  it("the page follows a swipe and lifting past the distance goes back", async () => {
+    await simulate([began, ...Array.from({ length: 40 }, () => scrollLeft(12))]);
+    const view = page.locator("[role=tabpanel][data-active]");
+    // 40 events of 12 points: the page has moved 480 px with the fingers.
+    const moved = await poll(
+      () =>
+        view.evaluate((el) =>
+          el.hasAttribute("data-swiping") ? new DOMMatrix(getComputedStyle(el).transform).m41 : 0,
+        ),
+      (x) => x > 470,
       5_000,
     );
-    expect(shown).toEqual(["1", true]);
+    expect(Math.round(moved)).toBe(480);
     expect(await activeTab()).toBe("Beta");
     await simulate([ended, { phase: 0, momentumPhase: MOMENTUM_CONTINUE, deltaX: 8, deltaY: 0 }]);
     expect(await poll(activeTab, (tab) => tab === "Alpha", 5_000)).toBe("Alpha");
+    expect(
+      await poll(
+        () => page.locator("[data-swiping]").count(),
+        (n) => n === 0,
+        5_000,
+      ),
+    ).toBe(0);
   });
 });

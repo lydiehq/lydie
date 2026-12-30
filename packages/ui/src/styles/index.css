@@ -306,3 +306,10 @@
     color: color-mix(in oklab, var(--color-gray-950) 58%, transparent);
   }
 }
+
+/* A page kept mounted beside the one its tab shows (one step back or forward in the tab's
+   history) is out of sight until a swipe slides it in. */
+[data-page-kept]:not([data-swiping]) {
+  visibility: hidden;
+  content-visibility: hidden;
+}

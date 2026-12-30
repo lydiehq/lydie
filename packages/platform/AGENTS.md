@@ -81,7 +81,8 @@ test renders to a string.
   leaves the browser's own shortcuts to the browser (`isBrowserShortcut` in `@lydie/plugin-api`).
 - `Platform.trackpad?: Trackpad | null` (`capabilities.trackpad?`): `onScroll(listener)` reports
   each trackpad scroll as a `TrackpadScroll`: finger and momentum phases, wheel-style deltas,
-  whether the system allows two-finger page swipes, time and pointer position.
+  whether the system allows two-finger page swipes, time and pointer position. `tick?()` is a
+  light haptic tap under the fingers, where the trackpad has haptics.
   The desktop shell provides it on macOS (its trackpad addon); the app turns it into swipe
   navigation. `createTestPlatform` drives it with `test.trackpadScroll(event)`.
 

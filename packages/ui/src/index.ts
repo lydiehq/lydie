@@ -45,6 +45,7 @@ export * from "./motion";
 export * from "./state";
 export * from "./layout/ElasticHandle";
 export * from "./layout/use-elastic-panel";
+export { rubberBand, springConstants, stepSpring } from "./layout/elastic";
 export * from "./layout/Separator";
 export * from "./layout/Settings";
 export * from "./layout/sidebar-styles";

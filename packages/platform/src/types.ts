@@ -44,6 +44,8 @@ export type TrackpadScroll = {
 
 export type Trackpad = {
   onScroll(listener: (event: TrackpadScroll) => void): Unsubscribe;
+  // A light tap under the fingers, where the trackpad has haptics.
+  tick?(): void;
 };
 
 export type AppInfo = {
