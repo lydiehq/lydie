@@ -39,6 +39,8 @@ afterEach(async () => {
 const settings = () => page.getByRole("dialog", { name: "Settings" });
 const nav = () => settings().getByRole("navigation", { name: "Settings sections" });
 const path = () => new URL(page.url()).pathname;
+// The address goes back in the browser's history, which takes a moment after the window is gone.
+const offSettings = () => until(() => !path().includes("settings"), 5000, "the page's own URL");
 
 async function openSettings() {
   await page.keyboard.press(`${MOD}+Comma`);
@@ -92,7 +94,7 @@ describe("settings window", () => {
     await page.keyboard.press("Escape");
     await settings().waitFor({ state: "detached" });
     // Back on the page under it.
-    expect(path()).not.toContain("settings");
+    await offSettings();
   });
 
   test("Back closes it, and a deep link opens the page directly", async () => {
@@ -107,7 +109,7 @@ describe("settings window", () => {
     );
     await settings().getByRole("button", { name: "Close settings" }).click();
     await settings().waitFor({ state: "detached" });
-    expect(path()).not.toContain("settings");
+    await offSettings();
   });
 
   test("opens from the workspace menu", async () => {
