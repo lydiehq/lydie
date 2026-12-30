@@ -33,7 +33,7 @@ import type {
 import { version } from "../package.json";
 import { apiUrl } from "./api-url.ts";
 import { handoffPlans } from "./handoff-plans.ts";
-import { beginSignIn, finishSignIn, forgetSignIn } from "./provider-sign-in.ts";
+import { beginSignIn, finishSignIn } from "./provider-sign-in.ts";
 import { reloadAllTabs } from "./reload-tabs.ts";
 import { rememberWelcome } from "./welcome.ts";
 
@@ -269,15 +269,6 @@ export function createAccount(options: AccountOptions): AccountApi {
   };
   const { session } = options;
   let providerReturn = options.providerReturn ?? null;
-  // A sign-in this frame continued in another tab.
-  let framed: { nonce: string; reject: (error: Error) => void } | null = null;
-  const cancelFramed = (code: string) => {
-    if (!framed) return;
-    const { nonce, reject } = framed;
-    framed = null;
-    forgetSignIn(nonce);
-    reject(Object.assign(new Error("Sign-in was not completed."), { code }));
-  };
   const caller = createApiCaller(async (request) => {
     try {
       const { data } = await session.api.send(request.method, request.path, {
@@ -346,20 +337,12 @@ export function createAccount(options: AccountOptions): AccountApi {
         returnTo: new URL(webBase(), window.location.origin).toString(),
         intent,
       });
-      cancelFramed("superseded");
-      // Identity providers refuse to run in a frame (the site's embed): continue in a tab, and
-      // wait here until it is cancelled.
-      if (window.top !== window.self) {
-        window.open(started.url, "_blank", "noopener");
-        return new Promise<never>((_, reject) => {
-          framed = { nonce: started.nonce, reject };
-        });
-      }
       window.location.assign(started.url);
       // The page is leaving; it signs in when it comes back.
       return new Promise<never>(() => {});
     },
-    cancelSignInWith: () => cancelFramed("cancelled"),
+    // The page has left for the provider: nothing waits here.
+    cancelSignInWith() {},
     takeProviderReturn() {
       const taken = providerReturn;
       providerReturn = null;

@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import type { PendingSignInStorage, SessionState } from "@lydie/sync";
 
-import { beginSignIn, finishSignIn, forgetSignIn } from "./provider-sign-in.ts";
+import { beginSignIn, finishSignIn } from "./provider-sign-in.ts";
 
 function memoryStorage(): PendingSignInStorage & { data: Map<string, string> } {
   const data = new Map<string, string>();
@@ -69,22 +69,6 @@ describe("provider sign-in", () => {
       error: "access_denied",
     });
     expect(session.tokens).toEqual([]);
-  });
-
-  test("a forgotten sign-in only signs in", async () => {
-    const storage = memoryStorage();
-    const session = fakeSession();
-    const { url, nonce } = beginSignIn(session, "google", {
-      returnTo: "https://app.test/",
-      intent: { then: "handoff" },
-      storage,
-    });
-    forgetSignIn(nonce, storage);
-    const back = returned(url, { login: "token-1" });
-    expect(await finishSignIn(session, { url: back, storage, replaceUrl: noReplace })).toEqual({
-      intent: null,
-      error: null,
-    });
   });
 
   test("a return this browser did not start is ignored and leaves the URL", async () => {

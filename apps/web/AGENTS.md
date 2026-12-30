@@ -88,7 +88,7 @@ composition root.
   lasts three minutes.
 - When OPFS is missing the folder and its index live in memory (`openMemoryFolder`): the sidebar
   says so, and the Getting started page is created again on every start.
-- The local database asks for `navigator.storage.persist()` once open (not in embed or benchmark).
+- The local database asks for `navigator.storage.persist()` once open (not in benchmark).
 - A database that cannot be opened (`WebStoreOpenError`), or one whose workspace could not move
   into its folder (`FolderMoveError`), shows `src/StorageRecovery.tsx`: notes are still there,
   "Save a copy" downloads the raw database (and its journal, if a write was unfinished) through
@@ -283,7 +283,7 @@ through `CollabApi.prefetch`. Test: `warm-bodies.test.ts`.
 ## Modes and routes
 
 - The address bar follows the focused tab (`syncUrl` from `@lydie/app`, started in `src/boot.ts`
-  for browser tabs, not the embed or Electron): a tab's path is the URL
+  for browser tabs, not Electron): a tab's path is the URL
   (`/d/<title>-<docId>`, `/trash`, …; `/settings/<page>` for the settings overlay), under
   `/w/<slug>/` in a hosted workspace (its id where this browser has not cached the slug). The server must answer these with `index.html` (no
   segment has a dot). Top-level names taken by pages outside the app: `invite`, `s`, `oauth`,
@@ -305,9 +305,7 @@ through `CollabApi.prefetch`. Test: `warm-bodies.test.ts`.
 - Links to pages are real links in a browser tab (`syncUrl` attaches them): Cmd/Ctrl- and
   middle-clicks open browser tabs at the page's URL, which open that page (see above). On
   Safari and mobile browsers that tab says "Lydie is open in another tab" (`single-tab.ts`).
-- `?embed=1`: for a page that frames the app; posts `{ type: "lydie:embed-ready" }` to the parent
-  once mounted. The marketing site no longer frames it (it mounts the try-out instead).
-  `frame-ancestors 'self' https://lydie.co http://localhost:4300` is part of the app's CSP.
+- No page may frame the app (`frame-ancestors 'none'`): the marketing site mounts the try-out instead.
 - `?seed=large` (dev, and builds with `VITE_LYDIE_SEED=1`): opens the workspace `bench` and, while
   its folder is empty, seeds a database in memory with `scripts/seed` (10k notes, a folder
   with 5k children, a 2k-block document) and writes it into the folder (`writeFolderFrom`) before
@@ -355,8 +353,7 @@ through `CollabApi.prefetch`. Test: `warm-bodies.test.ts`.
   are shared with the desktop start screen.
 - Provider sign-ins (`provider-sign-in.ts`, for the app and the pages outside it): what the page
   meant to do next is kept in localStorage under the sign-in's nonce, so a return in another tab
-  has it (a framed app continues the sign-in in a new tab, which shares no sessionStorage; its
-  dialog waits until Cancel).
+  has it.
 - "Sign in" (command palette, Settings → Account) is the account plugin's dialog
   (`plugins/account`, `SignInDialog.tsx`); hosted sync wiring: `packages/sync/INTEGRATION.md`.
 
@@ -382,7 +379,7 @@ images); folder and browser workspaces keep the header's `https:`, since there i
 - `bun run test:e2e`: builds `.e2e/main` (e2e builds live in gitignored `.e2e/<suite>`, outside
   `dist/`, so a plain `vite build` cannot empty them mid-run), serves it with `vite preview` on a free port and runs
   `e2e/flows.e2e.ts` (documents, undo/redo, tabs and splits, quick switcher, search, wiki links,
-  backlinks, trash, palette, sidebar, two pages at once, embed) and `e2e/local-folder.e2e.ts`
+  backlinks, trash, palette, sidebar, two pages at once) and `e2e/local-folder.e2e.ts`
   (notes are `.md` files in the OPFS folder and survive a reload; a workspace from before folders
   moves into one and its old database goes at the next start; one tab hands over to the next
   without losing what was just typed). `?legacy[=<n>]` in E2E builds (`src/e2e-legacy.ts`, loaded

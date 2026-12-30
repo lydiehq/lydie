@@ -19,10 +19,6 @@
       var saved = JSON.parse(localStorage.getItem("lydie:shell") || "null");
       if (saved) shell = saved;
     } catch (_) {}
-    // Embed mode narrows the sidebar on boot (src/LydieWeb.tsx).
-    if (new URLSearchParams(location.search).get("embed") === "1") {
-      shell = { sidebarOpen: true, sidebarWidth: 220 };
-    }
     // A narrow window starts with the sidebar closed (a drawer over the page once opened).
     var narrow = window.matchMedia && window.matchMedia("(max-width: 767px)").matches;
     var left =

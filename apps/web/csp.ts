@@ -1,7 +1,7 @@
 // The web app's Content-Security-Policy, served by the dev and preview servers (vite.config.ts) and,
 // with the same directives, by whatever hosts the build. It mirrors the desktop renderer's policy
 // (apps/desktop/src/main/csp.ts) except where the browser needs more: connect-src has the sync
-// service too, and frame-ancestors lets the marketing site frame the app.
+// service too.
 export type CspOptions = {
   // Origins the page talks to besides its own: the hosted API and its sync (https and wss) and
   // collab (wss) services. Downloads and attachments are links on the API.

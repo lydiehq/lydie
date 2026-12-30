@@ -469,7 +469,7 @@ export async function composeBrowser(
   if (!options.benchmark) void deleteDiscardedDatabases(folderIndexName(workspace.id));
   // Notes live only here: ask the browser not to evict them under storage pressure. Chromium decides
   // silently, Firefox may ask the user once.
-  if (persistent && !options.benchmark && !options.embed) void requestPersistentStorage();
+  if (persistent && !options.benchmark) void requestPersistentStorage();
   const { store, blob } = vault;
   if (!options.benchmark) mirrorWorkspaceName(backend);
   const account = createAccount({

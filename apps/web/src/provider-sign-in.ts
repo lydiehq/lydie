@@ -33,7 +33,7 @@ function writeIntents(storage: PendingSignInStorage, intents: Stored) {
   else storage.setItem(INTENTS_KEY, JSON.stringify(Object.fromEntries(kept)));
 }
 
-export type ProviderSignIn = { url: string; nonce: string };
+export type ProviderSignIn = { url: string };
 
 // The provider's URL for a sign-in that comes back to `returnTo` (an absolute URL), remembering
 // `intent` for the page that comes back.
@@ -49,15 +49,7 @@ export function beginSignIn(
   const intents = readIntents(storage, now);
   intents[nonce] = { intent: options.intent, expiresAt: now + PROVIDER_SIGN_IN_TTL_MS };
   writeIntents(storage, intents);
-  return { url: session.socialUrl(provider, back), nonce };
-}
-
-// Forgets what a sign-in meant to do next (it was cancelled here): if it still comes back, it only
-// signs in.
-export function forgetSignIn(nonce: string, storage: PendingSignInStorage = localStorage): void {
-  const intents = readIntents(storage, Date.now());
-  delete intents[nonce];
-  writeIntents(storage, intents);
+  return { url: session.socialUrl(provider, back) };
 }
 
 export type FinishedSignIn<I> = { intent: I | null; error: string | null };

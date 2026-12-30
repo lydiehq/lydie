@@ -28,8 +28,6 @@ export type Composition = {
 
 export type ComposeOptions = {
   benchmark?: boolean;
-  // Inside the marketing site's iframe: do not ask the browser to keep storage.
-  embed?: boolean;
   // What opening is doing, when it takes long (moving notes into a folder, seeding).
   onProgress?: (label: string) => void;
 };

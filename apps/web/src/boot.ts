@@ -8,7 +8,7 @@ import { docIdOf } from "@lydie/plugin-api";
 
 import { appStarted } from "./after-index.ts";
 import { compose } from "./compose.ts";
-import { EMBED, SEED } from "./early.ts";
+import { SEED } from "./early.ts";
 import { cachedWorkspaceSlug, webBase } from "./hosted.ts";
 import { pluginsFor } from "./plugins.ts";
 import { openWelcome } from "./welcome.ts";
@@ -51,7 +51,7 @@ export function bootOnce(): Promise<Host> {
 
 async function boot(onProgress: (label: string) => void): Promise<Host> {
   const tc = performance.now();
-  const composition = await compose({ benchmark: SEED === "large", embed: EMBED, onProgress });
+  const composition = await compose({ benchmark: SEED === "large", onProgress });
   performance.measure("lydie:compose", { start: tc });
   const t0 = performance.now();
   const host = await startApp({
@@ -69,14 +69,12 @@ async function boot(onProgress: (label: string) => void): Promise<Host> {
     // A restored layout (a reload) already shows what the user had open.
     else if (docIdOf(host.app.activeTab()?.path) === null) host.app.openDoc(welcome);
   }
-  if (EMBED) host.shell.set((s) => ({ ...s, sidebarWidth: 220, panelOpen: false }));
   // The browser tab is named after the page it shows, and wears its icon.
-  if (composition.platform.capabilities.browserTab && !EMBED) syncBrowserTab(host);
-  // The address bar follows the focused tab. Not in the site's embed: a frame's history entries
-  // land in the page around it. Not while a workspace waits for sign-in either: the URL is what
-  // the window comes back to.
+  if (composition.platform.capabilities.browserTab) syncBrowserTab(host);
+  // The address bar follows the focused tab. Not while a workspace waits for sign-in: the URL is
+  // what the window comes back to.
   const waiting = composition.services.account?.wanted;
-  if (composition.platform.capabilities.browserTab && !EMBED && !waiting) {
+  if (composition.platform.capabilities.browserTab && !waiting) {
     const { mode, workspaceId } = composition.backend.info;
     syncUrl(
       host,
