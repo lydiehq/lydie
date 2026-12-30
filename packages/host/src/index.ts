@@ -14,8 +14,6 @@ export type { PageTree, TreeItem, TreeRow } from "./page-tree.ts";
 export { PHOTOS_ON, addPhotos, photoName, photosOf } from "./photos.ts";
 export type { AddedPhotos, PhotoSource, PickedPhoto } from "./photos.ts";
 export { msLeftToday } from "./today.ts";
-export { DeletionError, confirmationFor, deleteAccount, deletionFailure } from "./account-data.ts";
-export type { Confirmation, Proof } from "./account-data.ts";
 export { createPush, pushTarget } from "./inbox-push.ts";
 export type { NativePush, Push, PushAddress, PushState, PushTarget } from "./inbox-push.ts";
 export {
@@ -29,7 +27,6 @@ export {
   forgetEarlierInstall,
   holdWhileOutdated,
   isLocalAddress,
-  isSignInLink,
   signInFailure,
   signInWithApple,
   signInWithGoogle,

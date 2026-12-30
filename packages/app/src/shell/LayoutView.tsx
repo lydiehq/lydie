@@ -9,7 +9,6 @@ import {
   useStatus,
 } from "@lydie/plugin-api";
 import type { TabFill, TabInfo, TabTint } from "@lydie/plugin-api";
-import { groupsOf } from "@lydie/runtime/layout";
 import type { Side } from "@lydie/runtime/layout";
 import {
   AddRegular,
@@ -1529,8 +1528,4 @@ function TabSide({
       <path d={outline} fill="none" stroke={`url(#${shine})`} />
     </svg>
   );
-}
-
-export function allTabIds(layout: Layout, windowId: string): string[] {
-  return [...groupsOf(windowOf(layout, windowId).root)].flatMap((g) => g.tabs.map((t) => t.id));
 }
