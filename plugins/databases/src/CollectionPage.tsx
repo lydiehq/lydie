@@ -16,13 +16,15 @@ import {
   pageFullWidthOf,
   useDocumentScroller,
   useIsDatabase,
+  useObservable,
   useQuerySelect,
   useTabState,
 } from "@lydie/plugin-api";
 import type { DocumentSlotProps } from "@lydie/plugin-api";
 import { useDatabase } from "@lydie/plugin-api/databases";
+import { useCollabDocument } from "@lydie/plugin-api/hosted";
 import { Button } from "@lydie/plugin-api/ui";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { DatabaseScreen } from "./lazy.tsx";
 import { ScreenSkeleton } from "./skeleton.tsx";
@@ -32,11 +34,21 @@ export const COLLECTION_STATE_KEY = "db";
 export const DESCRIBING_KEY = "db:describing";
 export const DESCRIPTION_COLLAPSED_KEY = "db:descriptionCollapsed";
 
-export function CollectionBody({ docId, fallback }: DocumentSlotProps) {
-  const { definition, isLoading } = useDatabase(docId);
-  const hasText = useQuerySelect("doc.get", { id: docId, includeBody: true }, (s) =>
+// In a cloud workspace the body row is only what the page was made with: the shared page knows.
+function useHasText(docId: string): boolean {
+  const stored = useQuerySelect("doc.get", { id: docId, includeBody: true }, (s) =>
     Boolean(s.data[0]?.body?.markdown.trim()),
   );
+  const collab = useCollabDocument(docId);
+  const binding = collab === "loading" ? null : collab;
+  const shared = useObservable(binding?.hasBody ? binding.session.hasText : undefined);
+  if (collab === "loading") return false;
+  return shared ?? stored;
+}
+
+export function CollectionBody({ docId, fallback }: DocumentSlotProps) {
+  const { definition, isLoading } = useDatabase(docId);
+  const hasText = useHasText(docId);
   const fullWidth = useQuerySelect("doc.get", { id: docId, includeBody: true }, (s) =>
     pageFullWidthOf(s.data[0]?.document.properties, true),
   );
@@ -44,7 +56,9 @@ export function CollectionBody({ docId, fallback }: DocumentSlotProps) {
   const [adding, setAdding] = useTabState<boolean>(DESCRIBING_KEY, false);
   const [collapsed, setCollapsed] = useTabState<boolean>(DESCRIPTION_COLLAPSED_KEY, false);
   const region = useRef<HTMLElement>(null);
-  const shown = hasText || adding;
+  // Stays open while the cursor is in it, also when everything in it is deleted.
+  const [isWriting, setIsWriting] = useState(false);
+  const shown = hasText || adding || isWriting;
   const open = shown && !collapsed;
   // The workspace's list of collections (the sidebar's icons use it) usually knows before the
   // collection itself has loaded: its outline shows meanwhile.
@@ -87,8 +101,11 @@ export function CollectionBody({ docId, fallback }: DocumentSlotProps) {
                   : "contents"
           }
           data-testid={definition ? "collection-description" : undefined}
+          onFocus={() => setIsWriting(true)}
           onBlur={(event) => {
-            if (!adding || event.currentTarget.contains(event.relatedTarget)) return;
+            if (event.currentTarget.contains(event.relatedTarget)) return;
+            setIsWriting(false);
+            if (!adding) return;
             // Once the description is saved it shows for having text, and the next "Edit
             // description" moves to it again.
             const text = event.currentTarget.querySelector("[data-doc-content]")?.textContent;

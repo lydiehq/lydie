@@ -518,6 +518,7 @@ export function collabApi(collab: Collab, user: { name: string; color: string })
         loaded: doc.loaded,
         hasBody: () => doc.hasBody(),
         body: doc.body,
+        hasText: { get: doc.hasText.get, subscribe: (l) => doc.hasText.subscribe(() => l()) },
         release: () => doc.release(),
       };
     },

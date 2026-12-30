@@ -69,6 +69,8 @@ export type CollabDocument = {
   hasBody(): boolean;
   // Resolves when the body is here, or will not come (unavailable, released).
   readonly body: Promise<void>;
+  // Whether the page says anything (words, an image, an embed), as it is written.
+  readonly hasText: Observable<boolean>;
   // Resolves when the server has every local change (status "synced"); rejects when the document
   // becomes unavailable or the timeout passes.
   whenSynced(timeoutMs?: number): Promise<void>;
@@ -76,6 +78,31 @@ export type CollabDocument = {
   // stay on the device and are pushed the next time the document (or `pushPending`) connects.
   release(): void;
 };
+
+// Blocks and marks of a line that say nothing while they are empty.
+const SILENT = new Set(["paragraph", "heading", "codeBlock", "hardBreak"]);
+
+function saysSomething(type: Y.XmlFragment | Y.XmlText): boolean {
+  if (type instanceof Y.XmlText) {
+    return (type.toDelta() as { insert: unknown }[]).some(
+      ({ insert }) => typeof insert !== "string" || insert.trim() !== "",
+    );
+  }
+  if (type.length === 0) return type instanceof Y.XmlElement && !SILENT.has(type.nodeName);
+  return (type.toArray() as (Y.XmlElement | Y.XmlText)[]).some(saysSomething);
+}
+
+function textIn(ydoc: Y.Doc): Observable<boolean> {
+  const get = () => saysSomething(ydoc.getXmlFragment("default"));
+  return {
+    get,
+    subscribe(listener) {
+      const changed = () => listener(get());
+      ydoc.on("update", changed);
+      return () => ydoc.off("update", changed);
+    },
+  };
+}
 
 export type CollabConnection = "idle" | "connecting" | "connected" | "offline" | "auth-expired";
 
@@ -801,6 +828,7 @@ export function createCollab(options: CollabOptions): Collab {
       loaded: entry.loaded,
       hasBody: () => entry.hasBody,
       body: entry.body,
+      hasText: textIn(entry.ydoc),
       whenSynced: (timeoutMs) => whenSynced(entry, timeoutMs),
       release() {
         if (released) return;

@@ -39,6 +39,7 @@ async function openWindow() {
   const { Extension } = await import("@lydie/editor");
   const { createTestPlatform } = await import("@lydie/platform/testing");
   const { definePlugin } = await import("@lydie/plugin-api");
+  const { databasesPlugin } = await import("@lydie/plugin-databases");
   const { editorViewPlugin } = await import("@lydie/plugin-editor-view");
   const { collabApi } = await import("./hosted.ts");
 
@@ -85,7 +86,7 @@ async function openWindow() {
   const host = await startApp({
     backend,
     platform: createTestPlatform(),
-    plugins: [editorViewPlugin, counting],
+    plugins: [editorViewPlugin, databasesPlugin, counting],
     services: { collab: collabApi(collab, { name: "Ada", color: "#0090ff" }) },
     storage: createMemoryStorage(),
     layoutDebounceMs: 0,
@@ -198,4 +199,29 @@ test("a page made here without text can be written in at once", async () => {
   await page.until(
     () => page.container.querySelector('[data-doc-content][contenteditable="true"]') !== null,
   );
+}, 30_000);
+
+test("a collection's description shows for what the shared page says, not for its first Markdown", async () => {
+  const page = await openWindow();
+  const { markdownToYjs } = await import("./to-yjs.ts");
+  const collection = async (title: string, markdown: string, shared: string) => {
+    const { id } = await page.backend.ops.doc.create({ workspaceId: WS, title, markdown });
+    await page.backend.ops.database.create({ workspaceId: WS, documentId: id });
+    await page.persistence.append(id, markdownToYjs(shared));
+    return id;
+  };
+  const written = await collection("Seeds", "", "What to sow, and when");
+  const cleared = await collection("Tools", "What hangs in the shed", "");
+  const shows = () =>
+    page.container.querySelector('[data-testid="collection-description"]')?.className !== "hidden";
+  const opened = (id: string) => () =>
+    page.container.querySelector(`[id="description-${id}"] [data-doc-content]`) !== null &&
+    page.container.querySelector('[data-testid="collection-views"]') !== null;
+
+  await page.act(async () => page.host.app.openDoc(written));
+  await page.until(opened(written));
+  expect(shows()).toBe(true);
+  await page.act(async () => page.host.app.openDoc(cleared));
+  await page.until(opened(cleared));
+  expect(shows()).toBe(false);
 }, 30_000);

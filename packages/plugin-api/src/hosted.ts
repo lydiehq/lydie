@@ -285,6 +285,8 @@ export type CollabSession = {
   // is empty although the page may not be. `body` resolves when it is, or will not come.
   hasBody(): boolean;
   readonly body: Promise<void>;
+  // Whether the page says anything (words, an image, an embed), as it is written.
+  readonly hasText: Observable<boolean>;
   release(): void;
 };
 
