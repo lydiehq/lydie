@@ -84,9 +84,7 @@ export const letterboxd = defineSource({
     { key: "Liked", name: "Liked", type: "checkbox", card: false },
     { key: "Rewatch", name: "Rewatch", type: "checkbox", card: false },
   ],
-  cover: "Poster",
-  board: { name: "By rating", groupBy: "Rating", direction: "desc", coverStyle: "cassette" },
-  list: { name: "Diary" },
+  board: { name: "By rating", groupBy: "Rating", direction: "desc" },
   describe: (s) => `${s.username}’s diary on Letterboxd`,
   homepage: (s) => (s.username ? `https://letterboxd.com/${s.username}/films/diary/` : null),
   async pull(settings, ctx) {

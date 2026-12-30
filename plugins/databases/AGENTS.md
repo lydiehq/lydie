@@ -399,7 +399,7 @@ Obsidian and read by the file bridge) set nothing off.
   "…" menu has Move left/right and Hide column; the first such change turns the automatic order
   into a manual one (with empty columns hidden by "Hide empty groups" kept in it).
 - `board/BoardView.tsx` (a window per column, swimlanes, drag cards with optimistic placement;
-  `Card.tsx` with covers). A column renders only the cards within a band of its viewport: cards
+  `Card.tsx`). A column renders only the cards within a band of its viewport: cards
   are measured as they render (`ResizeObserver`; an estimate before), spacers take the rest's
   room, and a drop's place comes from those heights by binary search (`board-layout.ts`, pure,
   tested), not from every card's box, `ListView.tsx`, `calendar/` (month/week, drag to move,

@@ -320,7 +320,16 @@ function definition(): BaseDefinition {
       id: id(34),
       name: "List",
       type: "list",
-      config: ViewConfig.parse({ layout: { markers: "number" } }),
+      // Images on cards are no longer drawn, and a save must not lose what a view says of them.
+      config: ViewConfig.parse({
+        layout: {
+          markers: "number",
+          cover: { type: "property", propertyId: P.estimate.id },
+          coverFit: "contain",
+          coverStyle: "book",
+          coverAspectRatio: 0.7,
+        },
+      }),
     },
   ];
   return {

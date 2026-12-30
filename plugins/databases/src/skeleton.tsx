@@ -70,10 +70,9 @@ export function ScreenSkeleton({
 }
 
 // A card of a board column before its page is there.
-export function CardSkeleton({ index, coverHeight = 0 }: { index: number; coverHeight?: number }) {
+export function CardSkeleton({ index }: { index: number }) {
   return (
     <div aria-hidden className="flex flex-col">
-      {coverHeight > 0 && <div className="shrink-0 bg-gray-50" style={{ height: coverHeight }} />}
       <div className="flex flex-col gap-2 p-2.5">
         <Skeleton className={`h-3 ${barShare(index)}`} />
         <Skeleton className={`h-2.5 ${barShare(index + 2)}`} />

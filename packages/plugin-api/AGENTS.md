@@ -637,7 +637,7 @@ the plugin that defines it). Shared code for the built-in features, not the stab
 ```ts
 defineSource(SourceDef { id /* stored in the collection's config.source.connector: never change */,
   name, description, kind: "feed" | "lookup", settings: SourceSetting[] /* not secrets: they sync */,
-  fields: SourceField[] { key, name, type, card? }, cover? /* a files field: card image */,
+  fields: SourceField[] { key, name, type, card? },
   board? { name, groupBy, options?, direction? } /* the board connecting adds */,
   defaults? /* values for pages a sync creates, e.g. { Status: "To read" } */, needsNet?,
   describe?(settings), homepage?(settings),

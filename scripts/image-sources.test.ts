@@ -16,7 +16,6 @@ const NOT_FROM_CONTENT: Record<string, string> = {
   "packages/plugin-api/src/sources/feeds.ts": "reads <img> out of feed HTML; draws nothing",
   "packages/app/src/shell/tab-drag.ts": "a blank GIF constant",
   "packages/plugin-api/src/databases/OptionList.tsx": "a blank GIF constant",
-  "plugins/databases/src/CoverObject.tsx": "draws the URL Card.tsx got from useImageUrl",
   "plugins/changelog/src/ChangelogView.tsx": "the app's own bundled pictures",
   "apps/web/src/OAuthConsentPage.tsx": "the logo URL comes proxied from the server",
 };

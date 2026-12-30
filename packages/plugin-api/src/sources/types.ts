@@ -74,8 +74,6 @@ export type SourceDef = {
   kind: "feed" | "lookup";
   settings: readonly SourceSetting[];
   fields: readonly SourceField[];
-  // The card image (a `files` field) of the board connecting adds.
-  cover?: string;
   // The board connecting adds when the collection has none: grouped by `groupBy`, a field's key
   // or a select of the person's own that connecting creates with `options` ("To read", "Read").
   board?: {
@@ -83,12 +81,7 @@ export type SourceDef = {
     groupBy: string;
     options?: readonly string[];
     direction?: "asc" | "desc";
-    // How the cards draw the image; default flat.
-    coverStyle?: "flat" | "book" | "cassette";
   };
-  // A list view connecting adds when the collection has none, its rows led by the image drawn
-  // per `board.coverStyle` (a shelf of books, a stack of tapes).
-  list?: { name: string };
   // Values for pages a sync or a search creates (never written to pages that exist), by property
   // key or name: { Status: "To read" }. Left out when the collection has no such property.
   defaults?: Readonly<Record<string, PropertyValue>>;

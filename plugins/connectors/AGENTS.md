@@ -62,7 +62,7 @@ Licence: AGPL-3.0-only.
   (`run.ts` `connect`, one undo step) stores the source (`database.update`), adds the missing
   properties (and the board's select with its options), adds a board when the collection has none
   (grouped per the source, its image on the cards, Link and the image hidden) and gives existing
-  boards without a card image the source's; then a feed's first sync.
+  the person's boards and lists the new bookkeeping properties hidden; then a feed's first sync.
 - `SourceButton.tsx` (document slot `actions`, before Share and •••): the source's name; its menu
   says what is connected and when it last synced (per device, the plugin's storage
   `sync:<databaseId>`), with Sync now / Add from … / Fill in details / Open … / Change connection…

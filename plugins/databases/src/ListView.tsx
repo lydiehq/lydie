@@ -18,25 +18,20 @@ import {
   useDatabaseView,
   visibleColumns,
 } from "@lydie/plugin-api/databases";
-import type { Column, ViewLayout, ViewRow, ViewShape } from "@lydie/plugin-api/databases";
+import type { Column, ViewRow, ViewShape } from "@lydie/plugin-api/databases";
 import { AddRegular, Button, EmptyState, Skeleton } from "@lydie/plugin-api/ui";
 import { memo, useLayoutEffect, useRef, useState } from "react";
 
-import { ObjectCover } from "./Card.tsx";
 import { useViewContext } from "./context.tsx";
-import { ROW_OBJECT } from "./CoverObject.tsx";
-import type { CoverStyle } from "./CoverObject.tsx";
 import { scrollParent, shownOf } from "./flow-scroll.ts";
 import { FRESH_ROW, useFreshRow, useFreshStyle } from "./fresh-row.ts";
 import { useNextWindow } from "./next-window.ts";
 import { scrolledBehind, scrollerOf, usePageScroll } from "./page-scroll.tsx";
 import { rowMenuHandlers, useRowMenu } from "./row-menu.tsx";
 import { barWidth, PLACEHOLDERS } from "./skeleton.tsx";
-import { prefixSums, visibleColumns as visibleSpan, visibleRange } from "./virtual.ts";
+import { visibleRange } from "./virtual.ts";
 
-const BASE_ROW = 36;
-// Rows with a book or a cassette at the start (`layout.cover` + `layout.coverStyle`).
-const OBJECT_ROW = 84;
+const ROW = 36;
 
 // The list's scroll position and size: its own; on a collection's page how far it has gone behind
 // the bar of views (the page scrolls it); with `flow` (embedded in a page and as tall as its
@@ -92,22 +87,8 @@ export function ListView({ flow = false }: { flow?: boolean }) {
     ? placeholderItems(PLACEHOLDERS)
     : tableItems(shape.total, shape.groups, grouped, view.config.groupBy?.collapsed ?? []);
   const columns = visibleColumns(definition, view);
-  const layout = view.config.layout;
-  const markers = layout.markers ?? "none";
-  // A list draws its image only as an object (no flat crop in a line): a book unless a cassette.
-  const object: { cover: NonNullable<ViewLayout["cover"]>; style: CoverStyle } | null = layout.cover
-    ? { cover: layout.cover, style: layout.coverStyle === "cassette" ? "cassette" : "book" }
-    : null;
-  const rowHeight = object ? OBJECT_ROW : BASE_ROW;
-  // Group headings and "New" stay a line tall; only page rows grow to hold an object.
-  const tops =
-    rowHeight === BASE_ROW
-      ? null
-      : prefixSums(items.map((item) => (item.kind === "row" ? rowHeight : BASE_ROW)));
-  const range = tops
-    ? visibleSpan(tops, scrollTop, height, 8)
-    : visibleRange(scrollTop, height, rowHeight, items.length);
-  const topOf = (i: number) => (tops ? tops[i]! : i * rowHeight);
+  const markers = view.config.layout.markers ?? "none";
+  const range = visibleRange(scrollTop, height, ROW, items.length);
   const [asked, setAsked] = useState(FIRST_WINDOW);
   useNextWindow(asked, dataWindow(asked, items, range.start, range.end), setAsked);
   const result = useDatabaseView({ ...params, window: asked });
@@ -128,16 +109,16 @@ export function ListView({ flow = false }: { flow?: boolean }) {
       data-testid="list-view"
       {...rowMenuHandlers(rowMenu.open)}
     >
-      <div className="relative" style={{ height: tops ? tops.at(-1)! : items.length * rowHeight }}>
+      <div className="relative" style={{ height: items.length * ROW }}>
         {items.slice(range.start, range.end).map((item, i) => {
-          const top = topOf(range.start + i);
+          const top = (range.start + i) * ROW;
           if (item.kind === "group") {
             return (
               <div
                 key={`g:${JSON.stringify(item.group.key)}`}
                 role="presentation"
                 className="absolute inset-x-0 flex items-end px-3 pb-1 text-sm font-medium text-gray-800"
-                style={{ top, height: BASE_ROW }}
+                style={{ top, height: ROW }}
               >
                 {groupLabel(item.group.key, groupProperty)}
                 <span className="ml-2 text-xs font-normal text-gray-500">{item.group.count}</span>
@@ -149,7 +130,7 @@ export function ListView({ flow = false }: { flow?: boolean }) {
               <div
                 key={`a:${JSON.stringify(item.group ?? "all")}`}
                 className="absolute inset-x-0 flex items-center px-3"
-                style={{ top, height: BASE_ROW }}
+                style={{ top, height: ROW }}
               >
                 <Button
                   variant="ghost"
@@ -176,8 +157,6 @@ export function ListView({ flow = false }: { flow?: boolean }) {
               marker={markers}
               columns={columns}
               top={top}
-              height={rowHeight}
-              object={object}
               menuOpen={row !== undefined && rowMenu.openId === row.id}
             />
           );
@@ -199,8 +178,6 @@ const ListRow = memo(function ListRow({
   marker,
   columns,
   top,
-  height,
-  object,
   menuOpen,
 }: {
   row: ViewRow | undefined;
@@ -208,8 +185,6 @@ const ListRow = memo(function ListRow({
   marker: string;
   columns: readonly Column[];
   top: number;
-  height: number;
-  object: { cover: NonNullable<ViewLayout["cover"]>; style: CoverStyle } | null;
   menuOpen: boolean;
 }) {
   const fresh = useFreshRow(row);
@@ -220,20 +195,14 @@ const ListRow = memo(function ListRow({
       data-fresh={fresh || undefined}
       data-menu-row={row?.id}
       data-menu-title={row?.title}
-      className={`group/object absolute inset-x-0 flex items-center gap-3 border-b border-gray-100 px-3 ${menuOpen ? "bg-gray-50" : "hover:bg-gray-50"} ${fresh ? FRESH_ROW : ""}`}
-      style={{ top, height, ...arrival }}
+      className={`absolute inset-x-0 flex items-center gap-3 border-b border-gray-100 px-3 ${menuOpen ? "bg-gray-50" : "hover:bg-gray-50"} ${fresh ? FRESH_ROW : ""}`}
+      style={{ top, height: ROW, ...arrival }}
     >
       {marker !== "none" && (
         <span className="w-6 text-right text-xs text-gray-400">
           {marker === "number" ? `${index + 1}.` : "•"}
         </span>
       )}
-      {object &&
-        (row ? (
-          <ObjectCover row={row} cover={object.cover} style={object.style} size="row" />
-        ) : (
-          <div className="shrink-0" style={{ width: ROW_OBJECT.width }} />
-        ))}
       {row ? (
         <>
           <PageLink
