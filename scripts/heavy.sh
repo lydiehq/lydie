@@ -1,8 +1,8 @@
 #!/bin/sh
 # Heavy commands take turns across every session on this machine: builds, simulators, browser suites,
-# fuzzers and whole test suites. Several at once ran it out of memory and disk. Two lanes, one command
-# in each: "ios" (one shared build folder and simulator) and "main" (everything else).
-# Usage: scripts/heavy.sh <command...>   HEAVY_LANE=ios|main overrides the guess; HEAVY_MAX_MIN=60.
+# fuzzers and whole test suites. Several at once ran it out of memory and disk. Three lanes, one command
+# in each: "ios" (one shared build folder and simulator), "light" (unit tests and typechecks) and "main".
+# Usage: scripts/heavy.sh <command...>   HEAVY_LANE=ios|light|main overrides the guess; HEAVY_MAX_MIN=60.
 set -u
 
 # From inside a heavy command: it has its turn already.
@@ -22,13 +22,16 @@ lane="${HEAVY_LANE:-}"
 if [ -z "$lane" ]; then
   if is_ios "$PWD $*"; then lane=ios; else lane=main; fi
 fi
-if [ "$lane" = ios ]; then
-  slot="$dir/slot-ios"
-  line="$dir/line-ios"
-else
+case "$lane" in
+ios | light)
+  slot="$dir/slot-$lane"
+  line="$dir/line-$lane"
+  ;;
+*)
   slot="$dir/slot-1"
   line="$dir/line"
-fi
+  ;;
+esac
 mkdir -p "$line"
 
 free_mb() { df -m "$HOME" | awk 'NR==2 {print $4}'; }
