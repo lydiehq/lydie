@@ -4,13 +4,13 @@ import type { DatabaseProperty, ViewConfig } from "@lydie/plugin-api/databases";
 
 import {
   changesRows,
+  followProperties,
   isEmptyOverlay,
   mergeOverlay,
   overlayAfterSave,
   overlayStorageKey,
   patchOverlay,
   pruneOverlay,
-  renamedOptions,
   sameJson,
 } from "./overlay.ts";
 
@@ -91,21 +91,43 @@ describe("view overlays", () => {
     expect(changesRows({ groupBy: null })).toBe(true);
   });
 
-  test("finds the options renamed between two versions of the properties", () => {
-    const version = (...names: string[]) =>
+  test("follows a property's options and type", () => {
+    const version = (type: string, options: [id: string, name: string][]) =>
       [
-        { id: "P0", config: {} },
-        {
-          id: "P1",
-          config: { options: names.map((name, i) => ({ id: `o${i}`, name, color: "gray" })) },
-        },
+        { id: "P0", type: "title", config: {} },
+        { id: "P1", type, config: { options: options.map(([id, name]) => ({ id, name })) } },
       ] as unknown as DatabaseProperty[];
-    const before = version("High", "Low");
-    expect(renamedOptions(before, before)).toEqual([]);
-    expect(renamedOptions(before, version("High", "Low", "New"))).toEqual([]);
-    expect(renamedOptions(before, version("Urgent", "Low"))).toEqual([
-      { propertyId: "P1", from: "High", to: "Urgent" },
+    const is = (op: "eq" | "in" | "contains", value: string | string[]) => ({
+      sorts: sortByPoints,
+      filter: { type: "condition" as const, propertyId: "P1", op, value },
+    });
+    const before = version("select", [
+      ["o1", "High"],
+      ["o2", "Low"],
     ]);
+    const follow = (overlay: ReturnType<typeof is>, after: DatabaseProperty[]) =>
+      followProperties(overlay, before, after);
+    const high = is("eq", "High");
+    const more = version("select", [
+      ["o1", "High"],
+      ["o2", "Low"],
+      ["o3", "New"],
+    ]);
+    expect(follow(high, more)).toBe(high);
+    const renamed = version("select", [
+      ["o1", "Urgent"],
+      ["o2", "Low"],
+    ]);
+    expect(follow(high, renamed)).toEqual(is("eq", "Urgent"));
+    const deleted = version("select", [["o2", "Low"]]);
+    expect(follow(high, deleted)).toEqual({ sorts: sortByPoints, filter: null } as never);
+    expect(follow(is("in", ["High", "Low"]), deleted)).toEqual(is("eq", "Low"));
+    const readAnew = version("select", [
+      ["n1", "High"],
+      ["n2", "Low"],
+    ]);
+    expect(follow(high, readAnew)).toBe(high);
+    expect(follow(high, version("multiSelect", []))).toEqual(is("contains", "High"));
   });
 
   test("sameJson ignores key order and treats missing as undefined", () => {

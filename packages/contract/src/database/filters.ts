@@ -319,7 +319,9 @@ export function exprCondition(e: Expr, mapping: FilterMapping): FilterCondition 
     if (args.some((a) => a === undefined)) return null;
     const values = args as FilterScalar[];
     if (method === "isEmpty" && values.length === 0) return cond(p.id, "isEmpty");
-    if (method === "containsAny" && values.length > 0) return cond(p.id, "in", values);
+    // Of a text it is any part of it, which no operator says: that stays an expression.
+    if (method === "containsAny" && values.length > 0)
+      return LIST_TYPES.includes(p.type) ? cond(p.id, "in", values) : null;
     if (
       (method === "contains" || method === "startsWith" || method === "endsWith") &&
       values.length === 1

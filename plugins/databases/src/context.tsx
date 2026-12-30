@@ -8,7 +8,6 @@ import {
   groupedValues,
   groupMoveValues,
   impliedValues,
-  renameOptionInView,
 } from "@lydie/plugin-api/databases";
 import type {
   DatabaseDefinition,
@@ -26,13 +25,13 @@ import type { ReactNode } from "react";
 import { notifyError } from "./notify.ts";
 import {
   changesRows,
+  followProperties,
   isEmptyOverlay,
   mergeOverlay,
   overlayAfterSave,
   overlayStorageKey,
   patchOverlay,
   pruneOverlay,
-  renamedOptions,
 } from "./overlay.ts";
 import type { ViewOverlay } from "./overlay.ts";
 import { usePeekActions } from "./peek.ts";
@@ -179,16 +178,12 @@ export function ViewProvider({
     templates,
     definition.database.config.defaultTemplateId,
   );
-  // An option renamed while the view is open is renamed in this device's changes too, as the
-  // operation does in the saved view: a personal "Status is Done" keeps its pages.
   const known = useRef(definition.properties);
   useEffect(() => {
     const before = known.current;
     known.current = definition.properties;
     const stored = pruneOverlay(savedView.config, app.storage.get(overlayKey));
-    let next = stored;
-    for (const { propertyId, from, to } of renamedOptions(before, definition.properties))
-      next = renameOptionInView(next, propertyId, from, to);
+    const next = followProperties(stored, before, definition.properties);
     if (next !== stored) app.storage.set(overlayKey, next);
   }, [app, overlayKey, savedView.config, definition.properties]);
   const value = ((): ViewContextValue => {

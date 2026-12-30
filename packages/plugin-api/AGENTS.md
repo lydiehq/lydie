@@ -98,7 +98,7 @@ LiveQueries: "doc.children" | "doc.tree" | "doc.get" | "doc.ancestors" ({ id } �
   "doc.blockBacklinks" | "doc.unresolvedLinks" | "doc.withValue" ({ workspaceId, key, value } → the
   pages `doc.deletePropertyValue` changes) | "doc.unlinkedMentions" | "trash.list" | "attachment.list" |
   "database.get" ({ id } → 0/1 DatabaseDefinition) | "database.list" ({ workspaceId } → DatabaseSummaryRow) |
-  "database.view" (DatabaseViewParams { databaseId, viewId?, view?: { type?, config? }, window?, today? }: "me" in its
+  "database.view" (DatabaseViewParams { databaseId, viewId?, view?: { type?, config? }, window?, today?, timeZone? }: "me" in its
     filters is `info.userId`
     → DatabaseViewItem: rows in order, then group headers, then { kind: "meta", total, offset, viewType };
     `database.setValues` and `doc.rename` paint into it optimistically; windows linger 1 s, not 10) |
@@ -621,13 +621,14 @@ table; boards and lists can share its selection and keyboard model). Plain TypeS
 co-located tests, plus one React hook.
 
 ```ts
-createGridStore() → GridStore { getState, subscribe, dispatch(GridEvent), setLayout(geometry, order, scroll),
+createGridStore() → GridStore { getState, subscribe, dispatch(GridEvent), setLayout(geometry, order, columns, scroll),
   scrolled(scroll) /* moves the rendered window only when it changes */, revealTarget(cell, scroll) }
 useStoreSelector(store, selector, isEqual?)   // re-renders only when the selected slice changes
 reduce(state, event)   // modes: idle | selecting | editing | filling | resizing | rowDragging | columnDragging;
                        // selection { anchor, focus }; rows (picked ids + anchor); escape unwinds one step.
                        // Edits, drags, the selection and the pick anchor hold rows (`RowRef`: id + group);
-                       // "layout" (the rows now shown) moves their indexes, and ends them when a row is gone
+                       // "layout" (the rows and columns now shown) moves their
+                       // indexes, and ends them when the row, or the column being edited, is gone
 keyCommand(key, state, { page, editable, checkbox, isBlank }) → GridCommand | null   // select, edit,
   // toggle, open, peek, clear, toggleRow (X), selectAllRows (Mod+A), escape, filter (Shift+F),
   // fill { source, target } (Mod+D down / Mod+R right), ignore (Mod+D/R with nothing to copy:

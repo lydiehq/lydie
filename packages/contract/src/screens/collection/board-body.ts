@@ -161,7 +161,7 @@ export function boardBody(ports: BodyPorts, first: Shown): Body {
           whole: cover.contain,
           height: cover.height,
         },
-        columns: now.groups.map(({ key, count }) => {
+        columns: now.groups.map(({ key, label, count }) => {
           const id = sectionId(key);
           const column = columns.get(id);
           const cards = rowsOf(key);
@@ -170,7 +170,7 @@ export function boardBody(ports: BodyPorts, first: Shown): Body {
           const waits = cards.length === 0 && count > 0 && column?.reader.getSnapshot().isLoading;
           return {
             id,
-            label: groupLabel(key, grouping),
+            label: groupLabel(key, grouping, label),
             color: option?.color ?? null,
             tinted: layout.colorColumns === true && option !== null,
             count,

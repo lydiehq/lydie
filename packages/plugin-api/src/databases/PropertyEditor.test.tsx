@@ -406,7 +406,8 @@ describe("relation editor", () => {
 
   // Answers database.get with the target and records every database.view query.
   function relationBackend() {
-    const queries: { view: { config: { filter: unknown } } }[] = [];
+    const queries: { view: { config: { filter: unknown; limit?: unknown; sorts?: unknown } } }[] =
+      [];
     const definitionState = { data: [definition], isLoading: false, error: undefined };
     const live = (id: string, params: unknown) => {
       if (id === "database.view") queries.push(params as (typeof queries)[number]);
@@ -419,6 +420,17 @@ describe("relation editor", () => {
     };
     return { backend: { ...backend, live } as unknown as Backend, queries };
   }
+
+  test("offers pages past the row limit of the collection's first view", () => {
+    const { backend: b, queries } = relationBackend();
+    render(
+      <BackendProvider backend={b}>
+        <PropertyEditor property={project} value={null} onChange={() => {}} onClose={() => {}} />
+      </BackendProvider>,
+    );
+    // What a query leaves out is taken from that view.
+    expect(queries.at(-1)!.view.config).toMatchObject({ limit: null, sorts: [] });
+  });
 
   test("offers only the pages its filter allows, and Show all lifts it", () => {
     const { backend: b, queries } = relationBackend();

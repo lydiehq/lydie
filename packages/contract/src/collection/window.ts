@@ -1,6 +1,8 @@
 // A live query of a view, as both apps ask for it and read it.
+import { ViewConfig } from "../database/index.ts";
 import type {
   DatabaseDefinition,
+  FilterNode,
   ViewConfigInput,
   ViewGroup,
   ViewRow,
@@ -22,6 +24,8 @@ export type ViewParams = {
   me?: string | null;
   // The user's local date (YYYY-MM-DD) for relative date filters; default the device's.
   today?: string;
+  // The IANA time zone whose days created and updated times fall on; default the device's.
+  timeZone?: string;
   // Also compute the view's summaries (`config.summaries`): on the meta item over the whole view,
   // and on each group when the view is grouped but not sub-grouped. A backend may leave some or
   // all out; compute those from the rows.
@@ -132,6 +136,12 @@ export function createWindowCache() {
     }
     return result;
   };
+}
+
+// The view that shows all of a collection's pages, or those `filter` keeps. A query without a
+// `viewId` takes what it leaves out from the collection's first view, so this names every setting.
+export function allPagesView(filter: FilterNode | null = null) {
+  return { type: "table" as const, config: ViewConfig.parse({ filter }) };
 }
 
 // The view a page's own row is read from: its computed values (relation titles, rollups, formulas).

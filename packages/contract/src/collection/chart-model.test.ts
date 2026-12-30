@@ -101,6 +101,27 @@ describe("series", () => {
       ["No Status", 1, null],
     ]);
   });
+  test("pages by title, two of one title apart", () => {
+    const points = series({
+      groups: [
+        { ...group("p1", 2), label: "Atlas" },
+        { ...group("p2", 1), label: "Atlas" },
+        group(null, 1),
+      ],
+      rows: [],
+      groupProperty: property("project", "relation"),
+      groupBy: { propertyId: "project", direction: "asc" },
+      measure: "count",
+      measureProperty: undefined,
+      fillDates: false,
+      cumulative: false,
+    });
+    expect(points.map((p) => [p.key, p.label, p.value])).toEqual([
+      ["p1", "Atlas", 2],
+      ["p2", "Atlas", 1],
+      [null, "No Project", 1],
+    ]);
+  });
   test("dates fill their gaps, leave out no date, and run cumulatively", () => {
     const date = property("date", "date");
     const points = series({
@@ -117,6 +138,23 @@ describe("series", () => {
       ["Jan", 2],
       ["Feb", 2],
       ["Mar", 3],
+    ]);
+  });
+  test("a running total grows with time when the latest date comes first", () => {
+    const points = series({
+      groups: [group("2026-03", 1), group("2026-01", 2)],
+      rows: [],
+      groupProperty: property("date", "date"),
+      groupBy: { propertyId: "date", direction: "desc", dateBucket: "month" },
+      measure: "count",
+      measureProperty: undefined,
+      fillDates: true,
+      cumulative: true,
+    });
+    expect(points.map((p) => [p.label, p.value])).toEqual([
+      ["Mar", 3],
+      ["Feb", 2],
+      ["Jan", 2],
     ]);
   });
   test("sums per group from the rows", () => {

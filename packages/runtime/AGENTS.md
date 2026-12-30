@@ -212,7 +212,8 @@ type Prepare<O>, Prepares<R>, PrepareContext { versions, now, read(fn) }   // se
 runView(rows, { config, database?, aggregates? }, window, ctx): ViewResult   // the reference view
   // engine (JS); `aggregates` adds `summaries` to the result and its groups
 viewSummaries(config, properties) → { property, name }[]   // the summaries an engine computes
-matchFilter, matchCondition, sortRank, groupKeys, groupRank, groupCmp, allGroupKeys, groupList,
+matchFilter, matchCondition, sortRank, groupKeys, groupRank, groupCmp, allGroupKeys,
+groupList(…, shown?) (`shown`: the labels of groups whose key is a page or a person),
 countKey, bucketOf, cellValue, computeCells, rollupValue, formulaValue, rowScope, needsEvaluation,
 resolveScalar, scalarsOf, dateKey, asciiLower, toViewRow; type ViewContext, RowDoc, PropertyLike, ViewSpec
 // Rollups of formulas and rollups (LYD-487): the target is evaluated in the related collection
@@ -223,9 +224,11 @@ rollupTarget(relation, targetId, ctx), isComputed(type), MAX_HOPS
 planRelated(properties, { targets, schemas }) → RelatedPlan   // relations each hop follows, from
 //   the relations themselves, rollups and what formulas read (refsIn)
 resolveSchemas(properties, targets, loadProperties) → DatabaseProperty[]  // ViewQuery.schemas
-viewQueryOf({ database, properties }, { config, window, me, now, today, aggregates? }, { byId, ofDatabases })
+viewQueryOf({ database, properties }, { config, window, me, now, today, timeZone?, aggregates? }, { byId, ofDatabases })
   → ViewQuery   // a view's query with its rollup targets and schemas; database.query and liveView
 loadRelated(rows, plan, load) → Map<id, RowDoc>   // one load (live docs among ids) per hop
+// `DatabasesRead.people?` names the workspace's people: `viewQueryOf` asks for it when a view sorts
+// or groups by a person, created by or updated by. Without it they go by their id.
 queryRelated(q: ViewQuery, rows, load), queryContext(q, related): ViewContext, schemaMap(props)
 // What SQL computes (LYD-486): rollupPlan(p, ctx) → RollupPlan | null (null: JavaScript only),
 // canCompileCondition(plan, op), canCompileGroup(plan); needsEvaluation(spec, properties,
@@ -234,7 +237,7 @@ evaluate(expr, scope), DateValue, LinkValue, FileValue, parseDate, addDuration, 
 truthy, isEmptyValue, toJson, toText, EvalError, MAX_LIST, MAX_TEXT, MAX_STEPS
                                               // Bases expression evaluator (formulas, raw filters)
 pageFile(row, schema, ctx)                    // a page as Bases' file type (see "Formulas")
-definitionOf(tx, id), queryView(ctx, def, config, window, today), requireDatabase(tx, id)
+definitionOf(tx, id), queryView(ctx, def, config, window, today, timeZone?), requireDatabase(tx, id)
 targetKey(target)                             // link target → title key; "X.base" → "x"
 reconcileTwoWay({ forward, reverse }, rows, changed?) → Map<rowId, { key: ids | null }>
                                               // two-way pair agreement (see "Two-way relations")
@@ -291,6 +294,9 @@ parseLayout(value): Layout | null
   `formula-functions.test.ts` evaluates each entry's example, so add both together.
 - They always run in JavaScript (the SQL engines compile rollups only; a view that filters,
   sorts or groups by a formula falls back to `runView`), so tests here cover every engine.
+- One order of values (`database/order.ts`: numbers, then text, then lists) is behind `sort()`, `<` and
+  every sort of a view. Text minds case in formulas, as Bases' functions follow JavaScript, and
+  ignores ASCII case in views (`keyOf`'s `fold`).
 - An error (unknown function, wrong type) makes that cell null. Bounds per evaluation (a formula
   and the formulas it reads): lists of `MAX_LIST` (10,000) items, text of `MAX_TEXT` (100,000)
   characters, `MAX_STEPS` (200,000) evaluation steps; past them the cell is null.

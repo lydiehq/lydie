@@ -28,6 +28,7 @@ import type {
   Events,
   HistoryRow,
   LinkRow,
+  PersonName,
   Search,
   ThreadRow,
   Versions,
@@ -53,6 +54,8 @@ export type MemoryState = {
   databases: Map<string, Database>;
   properties: Map<string, DatabaseProperty>;
   views: Map<string, DatabaseView>;
+  // Names of the workspaces' people, by workspace id.
+  people: Map<string, PersonName[]>;
   oplog: AppliedOperation[];
   history: HistoryRow[];
   activity: Activity[];
@@ -100,6 +103,7 @@ function emptyState(): MemoryState {
     databases: new Map(),
     properties: new Map(),
     views: new Map(),
+    people: new Map(),
     oplog: [],
     history: [],
     activity: [],
@@ -557,6 +561,9 @@ export function createMemoryPorts(): MemoryPorts {
       },
       async view(id) {
         return clone(state.views.get(id) ?? null);
+      },
+      async people(workspaceId) {
+        return clone(state.people.get(workspaceId) ?? []);
       },
       async insert(database) {
         add(state.databases, database);

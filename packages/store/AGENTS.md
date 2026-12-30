@@ -103,7 +103,7 @@ queries.listTree(ws, { rootId?, includeDeleted?, expanded? }) | children(ws, par
   : StoreQuery<T> { name, sql, parameters, map, key, tables, guard?: Guard, content?(row) }
   // guard { sql, parameters, tables }: see "Live queries: guards"; content: what a row holds for
   // keeping identity (default its JSON; getDoc uses the body version, not the Markdown)
-ViewParams = { databaseId, viewId?, view?: { type?, config? }, window?: ViewWindow, rowId?, me?, today? }
+ViewParams = { databaseId, viewId?, view?: { type?, config? }, window?: ViewWindow, rowId?, me?, today?, timeZone? }
   // rowId: only that row, past the filters and also a template. Types from @lydie/contract/collection
 ViewItem = { kind: "row", key, row: ViewRow } | { kind: "group", key, group: ViewGroup }
          | { kind: "meta", key: "meta", total, offset, viewType }   // rows in order, groups, meta
@@ -205,7 +205,9 @@ fallback.
 
 `views.ts` compiles a view to one statement over `doc_props`: a materialised CTE of the filtered rows
 (list values exploded through `json_each` when grouping by them) with group keys/ranks and sort keys,
-then `GROUP BY` counts and the ordered window in one `UNION ALL`. Rollups a view filters, sorts or
+then `GROUP BY` counts and the ordered window in one `UNION ALL`. Groups of pages and people carry
+their title or name there too (`gn`, `sgn`), which orders them; names come from `workspace_members`
+(`peopleOf`) as a `people` CTE. Rollups a view filters, sorts or
 groups by compile too when @lydie/runtime's `rollupPlan` admits them (LYD-486: counting, numeric and
 checkbox functions of a stored property or column, earliest/latest of a list or column; groups by
 integer and text results only): one correlated subquery per row over the relation's ids joined to the
@@ -221,8 +223,9 @@ With `aggregates`, the same statement computes the view's summaries (`config.sum
 view and per group; `summaryValue` in @lydie/contract defines them), except formulas and rollups, and
 earliest/latest of dates holding non-ASCII text, which are left out for the reader to compute.
 `liveView` carries them on its meta and group items, so a changed sum emits.
-`liveView` resolves `ViewQuery.schemas` with `resolveSchemas` and re-runs when rows of any collection a
-rollup reaches change. Why a
+`liveView` resolves `ViewQuery.schemas` with `resolveSchemas`. Created and updated times fall on the days
+of `ViewQuery.timeZone` (`dateText` in @lydie/contract; default UTC, in `queryView`/`liveView` the device's):
+SQLite adds only fixed offsets, so `instantDay` writes out the zone's changes (`zoneOffsets`). Why a
 derived JSONB table: reading `json_extract` through PowerSync's views was 2–3× slower (prototype:
 3.8 ms vs 9.8 ms for the same grouped window of 5k rows).
 
@@ -370,7 +373,9 @@ property links, each in document order, with `target` resolved to a live documen
   leading-plus-trailing coalescing. It defaults to 0, because back-to-back edits must each repaint
   within a frame (benchmark "rename + watched repaint").
 - A live database view re-runs on a document change only if the derived `doc_parent_versions`
-  counter of its database, or of a relation target database, moved. Edits elsewhere (typing in a
+  counter of its database moved, or the `doc_versions` counter of a page its last run looked for through
+  a relation (at any hop, in any collection, found or not: `runViewQuery`'s `related`). SQL that reads
+  more pages through a relation adds them in `sqlRelated`. Edits elsewhere (typing in a
   note) no longer re-run every open view. Triggers on the internal documents table bump the
   counter of the old and new parent. A change to databases, properties or views resolves the
   view's definition again and re-runs it only if that definition changed, so editing another

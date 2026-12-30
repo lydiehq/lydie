@@ -21,6 +21,7 @@ import type {
 } from "../database/index.ts";
 import { addDays, weekStart } from "./calendar-model.ts";
 import { formatNumber, numberConfig, rowValue } from "./values.ts";
+import { groupLabel } from "./view-model.ts";
 import type { ViewParams, ViewWindowState } from "./window.ts";
 
 // A heatmap without a number of weeks shows as many as fit, up to a year.
@@ -179,10 +180,7 @@ export function chartQuery(
   const config = { ...params.view?.config, groupBy, subGroupBy: null };
   const query: ViewParams = { ...params, view: { ...params.view, config } };
   const window = { offset: 0, limit: 0 };
-  // The pages carry the titles of a relation's groups.
-  const titles = groupProperty?.type === "relation";
-  if (measure === "count" && !titles)
-    return { ...chart, counted: { ...query, window }, pages: null };
+  if (measure === "count") return { ...chart, counted: { ...query, window }, pages: null };
   const summary = measureSummary(measure);
   const range = dateProperty && {
     propertyId: dateProperty.id,
@@ -192,7 +190,7 @@ export function chartQuery(
   return {
     ...chart,
     counted:
-      measured && summary && !titles
+      measured && summary
         ? {
             ...query,
             view: { ...query.view, config: { ...config, summaries: { [measured.id]: summary } } },
@@ -287,20 +285,11 @@ export function isDateGrouping(property: DatabaseProperty | undefined): boolean 
   return !!property && DATE_TYPES.has(property.type);
 }
 
-// One point per group, in the view's group order. Dates leave out "no date"; relation groups are
-// named by the titles the rows carry.
+// One point per group, in the view's group order. Dates leave out "no date".
 export function series(input: SeriesInput): ChartPoint[] {
   const { groupProperty: gp, groupBy, measure } = input;
   const dates = isDateGrouping(gp);
   const bucket: Bucket = groupBy?.dateBucket ?? "month";
-  const titles = new Map<string, string>();
-  if (gp?.type === "relation") {
-    for (const row of input.rows) {
-      const related = row.computed[gp.id];
-      if (Array.isArray(related))
-        for (const r of related as { id: string; title: string }[]) titles.set(r.id, r.title);
-    }
-  }
   const byGroup = new Map<string | null, ViewRow[]>();
   for (const row of input.rows) {
     const list = byGroup.get(row.group);
@@ -323,16 +312,16 @@ export function series(input: SeriesInput): ChartPoint[] {
     if (gp.type === "checkbox") return key === "true" ? "green" : "gray";
     return gp.config.options?.find((o) => o.name === key)?.color ?? null;
   };
-  const labelOf = (key: string | null): string => {
-    if (key === null) return gp ? `No ${gp.name}` : "All";
+  const labelOf = ({ key, label }: ViewGroup): string => {
+    if (key === null) return gp ? groupLabel(key, gp) : "All";
     if (dates) return bucketLabel(key, bucket, spansYears);
     if (gp?.type === "checkbox") return key === "true" ? gp.name : `Not ${gp.name.toLowerCase()}`;
-    return titles.get(key) ?? key;
+    return groupLabel(key, gp, label);
   };
 
   let points: ChartPoint[] = groups.map((g) => ({
     key: g.key,
-    label: labelOf(g.key),
+    label: labelOf(g),
     value: valueOf(g),
     color: colorOf(g.key),
   }));
@@ -359,7 +348,10 @@ export function series(input: SeriesInput): ChartPoint[] {
   }
   if (input.cumulative) {
     let running = 0;
-    points = points.map((p) => ({ ...p, value: (running += p.value) }));
+    // A total grows with time, whichever way the dates are shown.
+    const inTime = dates ? [...points].sort((a, b) => (a.key! < b.key! ? -1 : 1)) : points;
+    const totals = new Map(inTime.map((p) => [p.key, (running += p.value)]));
+    points = points.map((p) => ({ ...p, value: totals.get(p.key)! }));
   }
   return points;
 }

@@ -3,6 +3,7 @@
 // one undo step.
 import { checkValue, titleOf } from "@lydie/contract";
 import type { DatabaseProperty, PropertyValue } from "@lydie/contract";
+import { allPagesView } from "@lydie/contract/collection";
 
 import type { Backend, TransactionOps } from "../backend.ts";
 import type { SourceDef, SourceField, SourceItem } from "./types.ts";
@@ -219,7 +220,7 @@ export async function readRows(backend: Backend, databaseId: string): Promise<Sy
   for (let offset = 0; ; offset += 1000) {
     const result = await backend.ops.database.query({
       databaseId,
-      view: { type: "table", config: {} },
+      view: allPagesView(),
       window: { offset, limit: 1000 },
     });
     rows.push(...result.rows.map((r) => ({ id: r.id, title: r.title, properties: r.properties })));

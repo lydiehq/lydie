@@ -5,7 +5,7 @@ import type { Actor, AutomationInput } from "@lydie/contract";
 
 import { createMemoryPorts } from "../memory/index.ts";
 import { createRuntime } from "../runtime.ts";
-import { AUTOMATION_KEY, titleFrom } from "./automations.ts";
+import { AUTOMATION_KEY, titleFrom, triggers } from "./automations.ts";
 
 const WS = "ws1";
 const user = { type: "user", id: "u1" } as const;
@@ -301,6 +301,48 @@ describe("automations", () => {
     });
   });
 
+  it("does not make a deleted option again, and undoes that with the deletion", async () => {
+    const ctx = setup();
+    const w = await workspace(ctx);
+    await automate(ctx, w.db, [
+      whenDone(w, [{ type: "setValues", values: { Points: 1 } }]),
+      {
+        id: aid(2),
+        name: "Finish",
+        trigger: { type: "valueChanged", propertyId: "Points" },
+        actions: [{ type: "setValues", values: { Status: "Done", Completed: { today: true } } }],
+      },
+      {
+        id: aid(3),
+        name: "Only the status",
+        trigger: { type: "valueChanged", propertyId: "Owner" },
+        actions: [{ type: "setValues", values: { Status: "Done" } }],
+      },
+    ]);
+    const stored = () => ctx.ports.state.databases.get(w.db)!.config.automations!;
+    const before = structuredClone(stored());
+    const option = ctx.ports.state.properties
+      .get(w.status.id)!
+      .config.options!.find((o) => o.name === "Done")!;
+    await ctx.ops.database.deleteOption({ propertyId: w.status.id, optionId: option.id });
+    const [waits, finish, only] = stored();
+    // Without its value it would run on every change.
+    expect(waits).toEqual(before[0]!);
+    expect(finish!.actions).toEqual([
+      { type: "setValues", values: { [w.completed.id]: { today: true } } },
+    ]);
+    expect(only).toEqual({ ...before[2]!, enabled: false });
+    await ctx.ops.database.setValues({
+      databaseId: w.db,
+      rowIds: [w.write.id],
+      set: { [w.points.id]: 3, [w.owner.id]: ["u1"] },
+    });
+    expect(props(ctx, w.write.id).Status).toBe("In progress");
+    await ctx.runtime.history.undo();
+    await ctx.runtime.history.undo();
+    expect(stored()).toEqual(before);
+  });
+
   it("leaves the collection's templates alone, and runs for pages made from them", async () => {
     const ctx = setup();
     const w = await workspace(ctx);
@@ -537,4 +579,28 @@ describe("automations and replays", () => {
       server.ports.state.activity.some((r) => r.data.automation?.name === "Close when done"),
     ).toBe(true);
   });
+});
+
+it("a relation that gets its first page sets off an automation that waits for one", async () => {
+  const ctx = setup();
+  const w = await workspace(ctx);
+  const { automations } = (
+    await automate(ctx, w.db, [
+      {
+        id: aid(1),
+        name: "Linked",
+        trigger: { type: "valueChanged", propertyId: w.project.id, to: { op: "isNotEmpty" } },
+        actions: [{ type: "setValues", values: { [w.status.id]: "Done" } }],
+      },
+    ])
+  ).config;
+  const change = (after: string[]) => ({
+    databaseId: w.db,
+    rowId: w.write.id,
+    before: { [w.project.key]: ["other"] },
+    after: { [w.project.key]: after },
+  });
+  const clock = { me: null, now: NOW, today: "2026-11-12" };
+  const sets = (after: string[]) => triggers(automations![0]!, change(after), [w.project], clock);
+  expect([sets([w.atlas.id]), sets([])]).toEqual([true, false]);
 });

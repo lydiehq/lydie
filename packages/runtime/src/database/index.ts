@@ -37,8 +37,9 @@ export {
   matchCondition,
   matchFilter,
   MAX_HOPS,
-  pageFile,
   needsEvaluation,
+  pageFile,
+  PEOPLE,
   resolveScalar,
   rollupPlan,
   rollupTarget,
@@ -53,6 +54,7 @@ export {
 } from "./view.ts";
 export type {
   Computed,
+  GroupLabels,
   PropertyLike,
   Rank,
   RollupPlan,

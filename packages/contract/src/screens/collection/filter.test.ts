@@ -1,7 +1,15 @@
 import { expect, test } from "bun:test";
 
+import { ViewConfig } from "../../database/index.ts";
 import type { DatabaseProperty, FilterCondition, FilterNode } from "../../database/index.ts";
-import { conditionOf, conditionText, filterEntries, takesEntry, withEntry } from "./filter.ts";
+import {
+  conditionOf,
+  conditionText,
+  filterEntries,
+  narrowing,
+  takesEntry,
+  withEntry,
+} from "./filter.ts";
 
 const property = (name: string, type: DatabaseProperty["type"], config = {}) =>
   ({ id: name, name, key: name, type, config }) as DatabaseProperty;
@@ -72,6 +80,15 @@ test("a condition reads as a sentence", () => {
   expect(say(owner, "in", [{ me: true }, "u1"])).toBe("Owner contains any of Me, Ada");
   expect(say(id, "eq", 12)).toBe("ID is LYD-12");
   expect(say(title, "isNotEmpty")).toBe("Name is not empty");
+});
+
+test("a sort on a deleted property does not order the view, so it is not told", () => {
+  const sorts = ["gone", "Due"].map((propertyId) => ({ propertyId, direction: "asc" as const }));
+  const config = ViewConfig.parse({ sorts, filter: a });
+  expect(narrowing({ config }, [status, due], new Map())).toEqual([
+    "Due, ascending",
+    "Status is a",
+  ]);
 });
 
 test("entries are changed in place, and what the desktop nested keeps its meaning", () => {
