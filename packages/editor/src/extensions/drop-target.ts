@@ -42,7 +42,7 @@ export function setDragGrab(view: EditorView, offset: number | null) {
   else grabs.set(view, offset);
 }
 
-function boxAt(view: EditorView, pos: number) {
+export function boxAt(view: EditorView, pos: number) {
   const dom = view.nodeDOM(pos);
   if (!(dom instanceof Element)) return null;
   const box = dom.getBoundingClientRect();
