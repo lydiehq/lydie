@@ -18,7 +18,7 @@ export {
   runnableOperations,
 } from "./vault.ts";
 export type { OpenVaultOptions, Vault } from "./vault.ts";
-export { extractBody, prefixLength, readContent } from "./content.ts";
+export { extractBody, prefixLength, readContent, withId } from "./content.ts";
 export { deriveId } from "./ids.ts";
 export type { ExtractWorker } from "./extract-pool.ts";
 export { exportsTo } from "./exports.ts";
@@ -34,6 +34,14 @@ export type {
   VaultPath,
   VaultStat,
 } from "./files.ts";
+export type {
+  AttachedPeer,
+  Landed,
+  PeerDocument,
+  PeerFolder,
+  PeerRead,
+  PeerResult,
+} from "./peer.ts";
 export type { WatchOptions } from "./watch.ts";
 export { serveVault } from "./serve.ts";
 export { checkPatch, DEFAULT_SETTINGS, SETTING_KEYS, SettingsError } from "./settings.ts";

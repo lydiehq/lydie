@@ -17,6 +17,7 @@ import {
 } from "node:fs/promises";
 import path, { basename, dirname, join } from "node:path";
 
+import { isAsSeen } from "./files.ts";
 import type { VaultChange, VaultDirEntry, VaultFiles, VaultPath } from "./files.ts";
 import { watchNative } from "./native-watch.ts";
 import { isPlainRelativePath, TEMP_MARKER } from "./paths.ts";
@@ -92,6 +93,25 @@ export function nodeVaultFiles(root: string, options: NodeVaultFilesOptions = {}
       }
     },
     write: (path, data) => atomicWrite(abs(path), data, options.hooks),
+    async replace(path, data, seen) {
+      const target = abs(path);
+      const unchanged = async () => {
+        const info = await lstatOrNull(target);
+        return isAsSeen(info && shapeOf(info, true), seen);
+      };
+      if (!(await unchanged())) return null;
+      try {
+        return await atomicWrite(target, data, {
+          async beforeRename(temp, to) {
+            await options.hooks?.beforeRename?.(temp, to);
+            if (!(await unchanged())) throw CHANGED;
+          },
+        });
+      } catch (error) {
+        if (error === CHANGED) return null;
+        throw error;
+      }
+    },
     move: (from, to) => move(abs(from), abs(to)),
     remove: (path, removeOptions) => remove(abs(path), removeOptions),
     removeIfEmpty: (dir) => removeIfEmpty(abs(dir)),
@@ -120,6 +140,8 @@ export function nodeVaultFiles(root: string, options: NodeVaultFilesOptions = {}
       }),
   };
 }
+
+const CHANGED = new Error("The file changed while it was being replaced");
 
 export function isMissing(error: unknown): boolean {
   const code = (error as NodeJS.ErrnoException | null)?.code;
