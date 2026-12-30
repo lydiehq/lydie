@@ -395,7 +395,8 @@ images); folder and browser workspaces keep the header's `https:`, since there i
   what is held or fails are the recording's (`scripts/screens/harness.ts`), in the test.
   Recordings altered in one place are played too, and each has to be caught.
 - `bun run test:perf`: `e2e/perf.e2e.ts` against the seeded workspace in a reused profile on a
-  fixed port (`LYDIE_PERF_PORT`, default 5197); writes `/tmp/lydie-web-perf.json`.
+  fixed port (`LYDIE_PERF_PORT`, default 5197); writes `/tmp/lydie-web-perf.json`. `LYDIE_PERF_ALLOWANCE` multiplies the
+  time budgets (nightly.yml: 8).
 - `bun e2e/playground.ts [url]`: the old playground smoke check against a running dev server.
 - `bun e2e/storage-stress.ts kill|two-pages|low-disk [runs] [outDir]` (by hand, Chromium): repeats
   killing the browser mid-write, two pages writing at once, or a full disk (macOS disk image), and

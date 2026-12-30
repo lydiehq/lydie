@@ -116,7 +116,8 @@ GitHub often has no macOS runner for a while, and a job that gets none turns the
 
 `nightly.yml` runs at night or when asked
 (`gh workflow run nightly.yml --ref <branch> -f minutes=2`), never for a pull request: it fuzzes the engines and the
-core for an hour with a new seed, simulates sync, holds the core to its speed budgets, mutates the Rust ports and
+core for an hour with a new seed, simulates sync, holds the core, the web app and the desktop app to speed budgets
+(the apps' with a wide allowance for the runner), mutates the Rust ports and
 tries the libraries' newer releases. A failure's log has its seed and its artifact the smallest case.
 
 ## Tests
