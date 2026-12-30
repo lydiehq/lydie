@@ -10,7 +10,6 @@ import {
 } from "@lydie/plugin-api/ui";
 import { lazy, Suspense, useState } from "react";
 
-import { ClipperSettingsPage } from "./ClipperSettingsPage.tsx";
 import {
   COLLECTION_STATE_KEY,
   CollectionBody,
@@ -299,31 +298,6 @@ export const databasesPlugin = definePlugin({
       async run({ app }) {
         await exportOpenView(app.activeTab()?.id ?? null);
       },
-    });
-    ctx.settings.register({
-      id: "web-clipper",
-      group: "Integrations",
-      title: "Web clipper",
-      order: 20,
-      description: "Where pages saved with the web clipper land.",
-      keywords: ["clips", "extension", "browser", "save"],
-      sections: [
-        {
-          title: "Where clips land",
-          keywords: [
-            "inbox",
-            "collection",
-            "recipes",
-            "articles",
-            "videos",
-            "posts",
-            "bookmarks",
-            "selections",
-            "match fields",
-          ],
-        },
-      ],
-      component: ClipperSettingsPage,
     });
     ctx.importers.register({
       id: "csv",

@@ -201,19 +201,7 @@ Obsidian and read by the file bridge) set nothing off.
 ## Web clips
 
 A collection can take types of web clip (`config.clips`), which then land in it instead of the
-inbox (`inbox.capture`).
-
-- Settings → Integrations → Web clipper (`ClipperSettingsPage.tsx`, page id `web-clipper`, every
-  kind of workspace): a row per type with a select of where it lands: the inbox, a collection, or
-  "New collection" (named after the type, a property per field). One collection takes a type:
-  choosing it takes the type from the others in the same transaction. The inbox's own collection
-  is not listed beside "Inbox".
-- Under a type that goes to a collection: how many of its fields fill a property, and "Match
-  fields", which lists them, each a chip with a menu ("Match by name", a property, "Leave out"),
-  and "Add N properties" for the fields that stay on the page. Every change is one undo step.
-- `clips-model.ts` (pure, tested): which collection has a type (the oldest that takes it, as in
-  the runtime), what changes when a type is sent elsewhere, the summary, the chips, the fields
-  without a property.
+inbox (`inbox.capture`). The setting is `@lydie/plugin-web-clipper`'s page, not here.
 
 ## Personal view changes (`overlay.ts`, `context.tsx`)
 
