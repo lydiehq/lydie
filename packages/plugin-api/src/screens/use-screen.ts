@@ -67,9 +67,10 @@ function createSession<State, Action, Effect>(
 }
 
 // A screen of `@lydie/contract/screens` in a component: its State, and `dispatch` for what a person does.
-// `open` is what the screen is opened with, a string or null: another one opens another driver.
+// `open` is what the screen is opened with, a string, null or an object that stays the same between
+// renders: another one opens another driver.
 // `onPassed`: what `def.perform` passes on to the component.
-export function useScreen<Open extends string | null, State, Action, Effect>(
+export function useScreen<Open extends string | object | null, State, Action, Effect>(
   def: ScreenDef<Open, State, Action, Effect, AppApi>,
   open: Open,
   onPassed?: (effect: Effect) => void,

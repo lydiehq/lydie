@@ -35,6 +35,7 @@ import { apiUrl } from "./api-url.ts";
 import { handoffPlans } from "./handoff-plans.ts";
 import { beginSignIn, finishSignIn } from "./provider-sign-in.ts";
 import { reloadAllTabs } from "./reload-tabs.ts";
+import { pageAfterSignIn } from "./routes.ts";
 import { rememberWelcome } from "./welcome.ts";
 
 // Sent as `Lydie-Client`, so the core can refuse a web build too old for it.
@@ -221,8 +222,19 @@ type Intent = {
   wanted?: WorkspaceScope | null;
   // Where the page was when it left for the provider (path, query and fragment).
   returnTo?: string;
+  // What to open once signed in (`pageAfterSignIn`).
+  at?: string | null;
 };
-export type ProviderReturn = { then: SignInFollowUp; error: string | null };
+export type ProviderReturn = { then: SignInFollowUp; at: string | null; error: string | null };
+
+// An address of the app itself; anything else (`//elsewhere`) is not gone back to.
+export function ownAddress(address: string | undefined): string | null {
+  const { origin } = window.location;
+  if (!address || !URL.canParse(address, origin)) return null;
+  const url = new URL(address, origin);
+  if (url.origin !== origin || belowBase(webBase(), url.pathname) === null) return null;
+  return url.pathname + url.search + url.hash;
+}
 
 // Run at startup, before the window's scope is chosen: exchanges the token a provider sign-in
 // returned with for the session, and restores what the window meant to do next. A window that was
@@ -235,16 +247,16 @@ export async function completeProviderReturn(
   if (!finished) return null;
   const intent = finished.intent ?? {};
   // Back where the page was (a link to a workspace that asked for the sign-in).
-  if (intent.returnTo?.startsWith(webBase())) {
-    window.history.replaceState(window.history.state, "", intent.returnTo);
-  }
+  const back = ownAddress(intent.returnTo);
+  if (back) window.history.replaceState(window.history.state, "", back);
   const then = intent.then ?? null;
-  if (finished.error) return { then, error: finished.error };
+  const at = pageAfterSignIn(intent.at);
+  if (finished.error) return { then, at, error: finished.error };
   if (intent.wanted?.kind === "hosted") {
     await scopes.set(intent.wanted);
-    return { then: null, error: null };
+    return { then: null, at: null, error: null };
   }
-  return { then, error: null };
+  return { then, at, error: null };
 }
 
 export type AccountOptions = {
@@ -281,14 +293,15 @@ export function createAccount(options: AccountOptions): AccountApi {
   });
   // Another workspace is another URL: a hosted one's base, or the app's (this browser's own
   // workspace, now the one opened last). A link that named the workspace is kept.
-  const reopen = async (scope: WorkspaceScope) => {
+  const reopen = async (scope: WorkspaceScope, asked?: string | null) => {
     await options.scopes.set(scope);
     if (scope.kind !== "hosted") return window.location.assign(webBase());
+    const page = pageAfterSignIn(asked);
     const below = belowBase(webBase(), window.location.pathname);
     const here = below === null ? null : parseAppUrl(below).workspace;
     const slug = cachedWorkspaceSlug(scope.workspaceId);
     if (here !== null && (here === scope.workspaceId || here === slug)) window.location.reload();
-    else window.location.assign(appUrl(webBase(), "/", slug ?? scope.workspaceId));
+    else window.location.assign(appUrl(webBase(), page ?? "/", slug ?? scope.workspaceId));
   };
   return {
     apiUrl: session.baseUrl,
@@ -332,6 +345,7 @@ export function createAccount(options: AccountOptions): AccountApi {
         then: input?.then ?? null,
         wanted: options.wanted,
         returnTo: pathname + search + hash,
+        at: pageAfterSignIn(input?.at),
       };
       const started = beginSignIn(session, provider, {
         returnTo: new URL(webBase(), window.location.origin).toString(),

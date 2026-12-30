@@ -19,6 +19,7 @@ function show(account: Record<string, unknown>) {
       backend,
       workspace: info,
       notify() {},
+      activeTab: () => ({ path: "/trash" }),
       services: {
         account: {
           scope: { kind: "local", workspaceId: null },

@@ -139,6 +139,36 @@ describe("settings window", () => {
     await page.getByRole("button", { name: "Workspace: Field notes" }).waitFor();
   });
 
+  test("signed out, the account page asked for by its address opens after signing in", async () => {
+    // As much of a server as signing in takes.
+    const user = { id: "u-mia", email: "mia@example.com", name: "Mia" };
+    const acme = { id: "0193a5e2-7c3b-7def-8a1b-00000000000a", name: "Acme", slug: "acme" };
+    await context.route("**/__core/**", (route) => {
+      const { pathname } = new URL(route.request().url());
+      if (pathname.endsWith("/auth/sign-in/email")) {
+        return route.fulfill({ json: { token: "token-1", user } });
+      }
+      if (pathname.endsWith("/auth/get-session")) return route.fulfill({ json: { user } });
+      if (pathname.endsWith("/v1/workspaces")) {
+        return route.fulfill({ json: { workspaces: [{ ...acme, role: "owner" }] } });
+      }
+      return route.fulfill({ status: 503, json: {} });
+    });
+    await page.goto(new URL("/settings/account", server.url).toString());
+    await settings().getByText("Sign in to manage your account").waitFor({ timeout: 30_000 });
+    await settings().getByRole("button", { name: "Sign in", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Sign in" });
+    await dialog.getByLabel("Email").fill(user.email);
+    await dialog.getByLabel("Password").fill("password1234");
+    await dialog.getByRole("button", { name: "Sign in", exact: true }).click();
+    await until(() => path() === "/w/acme/settings/account", 30_000, "the page asked for");
+    await settings().getByTestId("account-email").getByText(user.email).waitFor();
+    await settings().getByRole("button", { name: "Delete account…" }).waitFor();
+    // What this server does not answer is in the console.
+    await page.close();
+    errors.length = 0;
+  });
+
   test("rebinding a shortcut detects conflicts; reset restores the defaults", async () => {
     await openSettings();
     await goTo("Keyboard shortcuts");

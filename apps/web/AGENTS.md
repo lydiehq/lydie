@@ -299,6 +299,8 @@ through `CollabApi.prefetch`. Test: `warm-bodies.test.ts`.
   the URL under the workspace's prefix before the app reads it. Signed out: the browser's
   workspace opens with the sign-in dialog (`account.wanted`), the URL is left alone, and signing
   in reloads it (a provider sign-in comes back to it through `returnTo` in the sign-in intent).
+  A page asked for without a workspace (`/settings/account`) opens in the one the sign-in leads to
+  when every workspace has it (`pageAfterSignIn` in `src/routes.ts`; never another site's).
   Signed in, a workspace this browser has not listed before is looked up (`session.workspaces()`);
   one the user cannot open falls back to the last one with a toast (`Composition.notice`).
   Switching workspace goes to the other one's URL (`reopen` in `src/hosted.ts`).

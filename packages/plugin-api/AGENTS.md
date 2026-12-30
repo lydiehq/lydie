@@ -529,12 +529,12 @@ AccountApi { apiUrl, scope, wanted, state: Observable<AccountState>, signIn /* r
   null: the generated avatar */, signUp, signOut, deleteAccount?({ password?, code? }) /* account.delete,
   then signs out and removes the device's copy; rejects with the reason as `code` */,
   signInWith("google", { then? }) /* web: leaves the page; desktop: system browser */,
-  cancelSignInWith(), takeProviderReturn() /* { then, error } once after the web app returns */,
+  cancelSignInWith(), takeProviderReturn() /* { then, at, error } once after the web app returns */,
   workspaces(), createWorkspace({ name, gettingStarted? /* the server adds the Getting started page */ }),
   localWorkspaces() /* this browser's, or recent folders (desktop); { id, name, kind, path?, current } */,
   openLocalWorkspace(id) /* in place of this window */, forgetLocalWorkspace?(id) /* a folder off the
   list, its files untouched; not the one open in this window; desktop only */, openFolder: (() => Promise<void>) | null
-  /* pick a folder, in place of this window; null in the browser */, openScope(scope) /* reopens */,
+  /* pick a folder, in place of this window; null in the browser */, openScope(scope, at?) /* reopens, at a page */,
   call(hostedOperationId, input) /* typed by hosted-operations.ts */,
   callContract?(operationId, input) /* a contract operation on the server, not the replica
   (workspace.export) */, handoff: { plan, run /* outcome.renamed: local → hosted ids that
