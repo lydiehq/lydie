@@ -128,16 +128,33 @@ root (this monorepo), allow it in `server.fs.allow` or the Inter font 403s (see 
   `text-xs font-medium`, never uppercase), `sidebarItemStyles` (the `h-[30px]
 rounded-lg` recipe), Separator.
 - **Identity** (`src/identity`): the shape says what kind of thing it is (a person is a circle,
-  a place a squircle), the drawing who it is (people and places get doodles, agents a sparkle,
+  a place a squircle), the drawing who it is (people get doodles, places a notebook, agents a sparkle,
   Lydie its mark in its green). Pictures load through `useImageUrl` (`image-url.ts`: the
   `ImageLoaderContext` plugin-api provides; without one, as is; `useImageUrlOrPending` is undefined
   while the URL is on its way). `Avatar` (a person: `seed` = their user id; their `image` if they have one (always pass it, lint
   rule `lydie/person-avatar`; plugins draw people with plugin-api's `PersonAvatar`, which finds it),
-  else `ScribbleIcon` on a circle, blank paper while the picture loads; takes `style`), `SpaceIcon` (a workspace, teamspace or app:
-  its `image` cut to the squircle in SVG if it has one, else `ScribbleIcon` on a squircle;
+  else `ScribbleIcon` on a circle, blank paper while the picture loads; takes `style`), `SpaceIcon` (a workspace or teamspace:
+  its `image` cut to the squircle in SVG if it has one, else `NotebookIcon`;
   workspaces are seeded by name, because a desktop folder's id in the switcher is not its
-  workspace id; new accounts and cloud workspaces get a random doodle as their `image` from the
-  core, so the seeded one is only a fallback), `AvatarEditor` (`AvatarEditor.tsx`: a picture at
+  workspace id; new cloud workspaces still get a random doodle as their `image` from the
+  core, so they show that until someone changes it), **notebooks** (`identity/notebooks.ts`, no
+  React; `Notebook.tsx`; `NotebookEditor.tsx`): a place's picture as a notebook that fills the
+  squircle, seen a little from above: a matte cover sewn round its edge, an emblem pressed into the
+  middle, a spine crease and an elastic band, the pages showing under the cover's bottom edge. A `NotebookLook` is { cover (one of `NOTEBOOK_COVERS`), band (one of
+  `NOTEBOOK_BANDS`; "match" is the cover's colour, deeper), emblem (a set icon without a colour,
+  `mingcute:pizza`, or null for Lydie's mark) }; `notebookLookFor(seed)` picks the cover.
+  `notebookSvg(look, emblemBody?)` is one static SVG in literal colours (the same in both
+  themes; a band too close to its cover in lightness is drawn deeper, and a media query on the
+  picture's own size leaves the stitching and other fine lines out under 32 px and draws the
+  emblem larger and deeper there, which is why `SpaceIcon` shows a saved
+  notebook, `isNotebookImage(image)`, in an `<img>` and not cut to the squircle in SVG), `notebookImage(...)` the same as a `data:` URL, built once per look and kept: what is
+  saved as a workspace's `image`, so every client, old ones too, shows it as any picture. The
+  look is written in the SVG's `data-notebook` attribute and `parseNotebookImage(image)` reads it
+  back (null for another picture). `NotebookIcon` ({ seed, look?, emblemBody?, size })
+  is one `<img>` of that picture: nothing is computed or laid out per icon, and the browser draws
+  each look once. `NotebookEditor` ({ seed, image, title, description, onSave(image), readOnly }:
+  a workspace's picture in Settings → General) picks the cover, the band and the emblem (the mark,
+  or an icon found by search in the MingCute set, its drawing baked into the saved picture), `AvatarEditor` (`AvatarEditor.tsx`: a picture at
   96 px with "Choose a doodle" and "Draw your own"; props `seed`, `image`, `shape`, `title`,
   `description`, `onSave(image)` (a rejection keeps the editor open), `readOnly`; the
   account's avatar and a workspace's picture), `BotAvatar` (an agent: an MCP client, API token or the CLI;
