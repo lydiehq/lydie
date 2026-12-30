@@ -142,7 +142,8 @@ const WS_MARKS = new Set(["bold", "italic", "strike", "highlight"]);
 
 // Rewrites a document into the form its Markdown serialisation parses back to: whitespace that
 // Markdown cannot hold (paragraph edges, around line breaks, inside emphasis edges) is removed,
-// empty paragraphs that would vanish are dropped, multi-paragraph table cells are joined.
+// empty paragraphs that would vanish are dropped, multi-paragraph table cells are joined with line
+// breaks.
 export function normalizeForMarkdown(doc: Node): Node {
   if (doc.type !== schema.nodes.doc) return normalizeNode(doc, null);
   const children: Node[] = [];
@@ -180,7 +181,7 @@ function normalForm(node: Node, parent: Node | null): Node {
   if (node.type === schema.nodes.tableCell || node.type === schema.nodes.tableHeader) {
     const inline: Node[] = [];
     node.forEach((child, _, i) => {
-      if (i > 0 && inline.length) inline.push(schema.text(" "));
+      if (i > 0 && inline.length) inline.push(schema.nodes.hardBreak.create());
       if (child.isTextblock) child.forEach((c) => inline.push(c));
       else if (child.isInline) inline.push(child);
       else inline.push(schema.text(child.textContent || " "));
@@ -226,6 +227,13 @@ function withColumnWidths(table: Node): Node {
 
 type Piece = { node: Node; marks: readonly Mark[] };
 
+// A table cell is one line of the file, so its line breaks are written `<br>`.
+export const HTML_BREAK = /^<br\s*\/?>$/i;
+
+function isHtmlBreak(node: Node): boolean {
+  return node.type === schema.nodes.rawInline && HTML_BREAK.test(node.attrs.source as string);
+}
+
 function normalizeTextblock(node: Node, parent: Node | null): Node {
   if (node.type.spec.code) return node.type.create(node.attrs, node.content, node.marks);
   const inTable =
@@ -242,9 +250,9 @@ function normalizeTextblock(node: Node, parent: Node | null): Node {
         text = text.replace(/\n/g, " ");
       pieces.push({ node: schema.text(text || " ", child.marks), marks: child.marks });
       if (!text) pieces.pop();
-    } else if (child.type === schema.nodes.hardBreak && inTable) {
+    } else if (inTable && isHtmlBreak(child)) {
       pieces.push({
-        node: schema.nodes.rawInline.create({ source: "<br>" }, null, child.marks),
+        node: schema.nodes.hardBreak.create(null, null, child.marks),
         marks: child.marks,
       });
     } else {

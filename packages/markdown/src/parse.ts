@@ -10,6 +10,7 @@ import type { LinkRef } from "./extract";
 import { splitFrontmatter } from "./frontmatter";
 import type { Frontmatter, Properties } from "./frontmatter";
 import type { Defined } from "./linear";
+import { HTML_BREAK } from "./normalize";
 import { reparseFromRecent } from "./reparse";
 import { schema } from "./schema";
 import { parseMdast } from "./syntax";
@@ -63,6 +64,7 @@ type Ctx = {
   offset: number;
   depth: number;
   fallbacks: Fallback[];
+  inTable?: boolean;
 };
 
 export function detectEol(source: string): "\n" | "\r\n" | "\r" {
@@ -888,6 +890,7 @@ function table(ctx: Ctx, node: M.Table, widths: readonly (number | null)[] = [])
   const to = end(ctx, node);
   const align = node.align ?? [];
   ctx.depth++;
+  ctx.inTable = true;
   try {
     const rows = node.children.map((row, r) =>
       schema.nodes.tableRow.create(
@@ -903,6 +906,7 @@ function table(ctx: Ctx, node: M.Table, widths: readonly (number | null)[] = [])
     return [[schema.nodes.table.create(null, rows), { from, to, hints: inlineHints(ctx, node) }]];
   } finally {
     ctx.depth--;
+    ctx.inTable = false;
   }
 }
 
@@ -992,6 +996,10 @@ function inline(ctx: Ctx, node: M.PhrasingContent, marks: readonly Mark[], out: 
     case "lydieComment":
       return rawInline(ctx, node, "comment", marks, out, normalizeEol(node.value));
     case "html":
+      if (ctx.inTable && HTML_BREAK.test(node.value)) {
+        out.push(schema.nodes.hardBreak.create(null, null, marks));
+        return;
+      }
       return rawInline(ctx, node, "html", marks, out, node.value);
     default:
       return rawInline(ctx, node, node.type, marks, out);
