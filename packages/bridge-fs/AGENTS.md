@@ -324,7 +324,8 @@ key)`. Only documents Lydie creates get `id:` (plan §3). Pristine notes are nev
   old place was already empty (`mayHaveMoved`; the index does the same), and during which no folder
   changed (its mtime): else it scans again, ten times at most. An ordinary delete takes one scan. A note edited and moved before the bridge saw either, with no `id:` in its file,
   is recognised by its file id (`VaultStat.id`, kept in `file_index.hash` after the content hash)
-  where the port has one and the file was edited in place; otherwise it is a new document.
+  where the port has one and the file was edited in place; otherwise by its lines (`similar.ts`:
+  half of them under the same file name, three quarters under another, and only one such file).
 - **Operations → files**: the runtime's events port. For each touched document the bridge makes the
   files match the database, then resolves, so an operation completes when its files landed. Those
   tasks jump ahead of queued watcher batches; while a document has unwritten changes, a watcher

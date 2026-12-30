@@ -87,6 +87,7 @@ import { scan, unchanged } from "./scan.ts";
 import type { DiskEntry } from "./scan.ts";
 import type { ExternalChange, FileConflict, IndexReport, VaultStatus } from "./service.ts";
 import type { LinkFormat } from "./settings.ts";
+import { similarNotes } from "./similar.ts";
 import {
   isVaultFile,
   listVaultFiles,
@@ -1204,6 +1205,17 @@ export class Bridge {
       const entry = obs.read?.fileId ? byFile.get(obs.read.fileId) : undefined;
       if (entry && !obs.read?.content.id && gone.has(entry.id)) pair(entry, obs, true);
     }
+    // Saved by writing a new file over the old one, or in a folder whose files have no identity:
+    // only what it says is left to go by.
+    if (!idFor) {
+      const old = [...gone.values()].filter((e) => e.file && e.lca !== null);
+      const now = [...remaining].filter((o) => o.read && !o.read.content.id);
+      const pairs = similarNotes(
+        old.map((e) => ({ name: baseName(e.key), text: e.lca! })),
+        now.map((o) => ({ name: baseName(o.key), text: o.read!.text })),
+      );
+      for (const [from, to] of pairs) pair(old[from]!, now[to]!, true);
+    }
     // Folders follow their contents: walk up from each moved pair while both sides are unpaired
     // folders at the same relative position.
     const goneByKey = new Map([...gone.values()].map((e) => [e.key, e]));
@@ -2193,8 +2205,10 @@ export class Bridge {
     const hashes = new Set<string>();
     const ids = new Set<string>();
     const fileIds = new Set<string>();
+    const named = new Set<Entry>();
     for (const { obs } of plan.created) {
       if (!obs.read) continue;
+      if (!obs.read.content.id) for (const e of this.named(baseName(obs.key))) named.add(e);
       hashes.add(obs.read.hash);
       const id = ownValue(this.meta.files.ids, obs.key) ?? obs.read.content.id;
       if (id) ids.add(id);
@@ -2204,8 +2218,10 @@ export class Bridge {
     const moved = new Set(plan.moved.map((m) => m.entry.id));
     for (const e of this.entries.values()) {
       if (!e.file || e.trashed || gone.has(e.id) || moved.has(e.id)) continue;
-      const named = ids.has(e.id) || (e.fileId !== undefined && fileIds.has(e.fileId));
-      if (!hashes.has(e.hash) && !(e.seen && hashes.has(e.seen)) && !named) continue;
+      const known = ids.has(e.id) || (e.fileId !== undefined && fileIds.has(e.fileId));
+      if (!hashes.has(e.hash) && !(e.seen && hashes.has(e.seen)) && !known && !named.has(e)) {
+        continue;
+      }
       if (!(await this.present(e))) gone.add(e.id);
     }
     return gone.size > before;

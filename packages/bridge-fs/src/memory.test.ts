@@ -744,6 +744,93 @@ describe("external changes", () => {
     });
   }
 
+  // Memory files have no identity, as in a browser's folder or after a save by write-and-rename.
+  describe("a note changed and moved before it is seen", () => {
+    const LONG = "# Plan\n\nBook the train.\nPack the tent.\nCall Ada.\n";
+    const CHANGED = LONG.replace("Call Ada.", "Call Ada on Monday.");
+
+    async function changeAndMove(
+      before: Record<string, string>,
+      change: (files: MemoryVaultFiles) => Promise<void>,
+      how: "a rescan" | "opening",
+      title: string,
+      reported = [""],
+    ) {
+      const files = memoryVaultFiles(before);
+      const folder = join(tempDir(), "not-on-disk");
+      const options = { files, databasePath: join(tempDir("lydie-db-"), "w.sqlite") };
+      let vault = await openTestVault(folder, options);
+      const id = (await idOf(vault, title))!;
+      if (how === "opening") await vault.close();
+      await change(files);
+      if (how === "opening") vault = await openTestVault(folder, options);
+      else for (const path of reported) await vault.bridge.rescan([path]);
+      return { vault, id };
+    }
+
+    for (const how of ["a rescan", "opening"] as const) {
+      test(`stays the same page under its own name (${how})`, async () => {
+        const { vault, id } = await changeAndMove(
+          { "Trip.md": LONG, "Ref.md": "[[Trip]]\n", "Folder/Other.md": "other\n" },
+          async (files) => {
+            await files.remove("Trip.md");
+            await files.write("Folder/Trip.md", CHANGED);
+          },
+          how,
+          "Trip",
+          ["Folder/Trip.md", "Trip.md"],
+        );
+        expect(vault.bridge.pathOf(id)).toBe("Folder/Trip.md");
+        const row = await vault.store.getDoc(id);
+        expect(row?.body?.markdown).toBe(CHANGED);
+        expect((await vault.store.backlinks(id)).map((b) => b.source.title)).toEqual(["Ref"]);
+      });
+
+      test(`stays the same page under a new name (${how})`, async () => {
+        const { vault, id } = await changeAndMove(
+          { "Trip.md": LONG, "Ref.md": "ref\n" },
+          async (files) => {
+            await files.remove("Trip.md");
+            await files.write("Journey.md", CHANGED);
+          },
+          how,
+          "Trip",
+        );
+        expect(vault.bridge.pathOf(id)).toBe("Journey.md");
+      });
+    }
+
+    test("a new note that only shares a template with the deleted one is a new page", async () => {
+      const day = (text: string) => `# Tasks\n\n## Notes\n\n${text}\n`;
+      const { vault, id } = await changeAndMove(
+        { "Monday.md": day("Wrote to Ada.\nRan.") },
+        async (files) => {
+          await files.remove("Monday.md");
+          await files.write("Tuesday.md", day("Slept.\nRead a book."));
+        },
+        "a rescan",
+        "Monday",
+      );
+      expect(vault.bridge.pathOf(id)).toBeNull();
+      expect(await titles(vault)).toEqual(["Tuesday"]);
+    });
+
+    test("two files that could both be it are both new pages", async () => {
+      const { vault, id } = await changeAndMove(
+        { "Trip.md": LONG },
+        async (files) => {
+          await files.remove("Trip.md");
+          await files.write("A.md", CHANGED);
+          await files.write("B.md", CHANGED);
+        },
+        "a rescan",
+        "Trip",
+      );
+      expect(vault.bridge.pathOf(id)).toBeNull();
+      expect(await titles(vault)).toEqual(["A", "B"]);
+    });
+  });
+
   test("a deleted file takes one scan of the folder, and leaves at once", async () => {
     const files = memoryVaultFiles({ "Note.md": "body\n", "Other.md": "other\n" });
     const { port, next } = whileListing(files);
