@@ -1,7 +1,7 @@
 import LydieContracts
 import SwiftUI
 
-// The server refuses this version as too old. In a List or a Form.
+// The server refuses this version as too old. In a List, a Form or a stack.
 struct UpdateNeeded: View {
     let update: LydieAccountUpdate
     let onUpdate: () -> Void

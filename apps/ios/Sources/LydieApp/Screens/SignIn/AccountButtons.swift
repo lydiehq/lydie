@@ -45,14 +45,15 @@ struct WideButton: View {
     static let radius: CGFloat = 12
 
     let title: String
+    var mark: Image?
     var isPending = false
     var isPrimary = false
     var isDestructive = false
     let action: () -> Void
     @Environment(\.isEnabled) private var isEnabled
 
-    init(_ title: String, isPending: Bool = false, isPrimary: Bool = false, isDestructive: Bool = false, action: @escaping () -> Void) {
-        (self.title, self.isPending, self.isPrimary, self.isDestructive, self.action) = (title, isPending, isPrimary, isDestructive, action)
+    init(_ title: String, mark: Image? = nil, isPending: Bool = false, isPrimary: Bool = false, isDestructive: Bool = false, action: @escaping () -> Void) {
+        (self.title, self.mark, self.isPending, self.isPrimary, self.isDestructive, self.action) = (title, mark, isPending, isPrimary, isDestructive, action)
     }
 
     private var isFilled: Bool { isPrimary || isDestructive }
@@ -61,12 +62,15 @@ struct WideButton: View {
 
     var body: some View {
         Button(action: action) {
-            Text(title).font(.body.weight(.semibold)).multilineTextAlignment(.center).foregroundStyle(letters)
-                .padding(.horizontal, 40).padding(.vertical, 8).frame(maxWidth: .infinity, minHeight: Self.height)
-                .background(ground, in: .rect(cornerRadius: Self.radius, style: .continuous))
-                .overlay { if !isFilled { RoundedRectangle(cornerRadius: Self.radius, style: .continuous).strokeBorder(Ink.outline) } }
-                .overlay(alignment: .trailing) { if isPending { ProgressView().tint(letters).padding(.trailing, 16) } }
-                .opacity(isEnabled ? 1 : 0.5).contentShape(.rect(cornerRadius: Self.radius))
+            HStack(spacing: 8) {
+                if let mark { mark.resizable().frame(width: 18, height: 18) }
+                Text(title).font(.body.weight(.semibold)).multilineTextAlignment(.center).foregroundStyle(letters)
+            }
+            .padding(.horizontal, 40).padding(.vertical, 8).frame(maxWidth: .infinity, minHeight: Self.height)
+            .background(ground, in: .rect(cornerRadius: Self.radius, style: .continuous))
+            .overlay { if !isFilled { RoundedRectangle(cornerRadius: Self.radius, style: .continuous).strokeBorder(Ink.outline) } }
+            .overlay(alignment: .trailing) { if isPending { ProgressView().tint(letters).padding(.trailing, 16) } }
+            .opacity(isEnabled ? 1 : 0.5).contentShape(.rect(cornerRadius: Self.radius))
         }
         .buttonStyle(.plain).accessibilityLabel(title)
     }
