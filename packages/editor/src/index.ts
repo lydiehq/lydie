@@ -16,6 +16,7 @@ export { contentLineStart } from "./content-layout";
 export { Callout, calloutLabel, parseFold } from "./extensions/callout";
 export { changedRanges, changedTextblocks } from "./extensions/changed-ranges";
 export type { CalloutAttrs, CalloutFold } from "./extensions/callout";
+export { diff } from "@lydie/markdown/diff";
 export { columnShares, resizeColumns, sideHit } from "./extensions/column-layout";
 export {
   IMAGE_ALIGNS,
