@@ -252,6 +252,52 @@ describe("save", () => {
     );
   });
 
+  describe("line breaks in a table cell", () => {
+    const p = (...content: Json[]) => ({ type: "paragraph", content });
+    const text = (value: string) => ({ type: "text", text: value });
+    const br = { type: "hardBreak" };
+    const table = (...cell: Json[]) => ({
+      type: "doc",
+      content: [
+        {
+          type: "table",
+          content: [{ type: "tableRow", content: [{ type: "tableHeader", content: cell }] }],
+        },
+      ],
+    });
+    const cellOf = (source: string) => json(source).content![0]!.content![0]!.content![0]!;
+
+    test("a line break is written <br> and read back as a line break", () => {
+      const source = serialize(table(p(text("one"), br, text("two"))));
+      expect(source).toBe("| one<br>two |\n| --- |\n");
+      expect(cellOf(source).content).toEqual([p(text("one"), br, text("two"))]);
+      expect(parse(source).fallbacks).toEqual([]);
+    });
+
+    test("paragraphs in a cell are joined with line breaks", () => {
+      expect(serialize(table(p(text("one")), p(text("two"))))).toBe("| one<br>two |\n| --- |\n");
+      expect(serialize(table(p(text("one")), p(), p(text("two"))))).toBe(
+        "| one<br><br>two |\n| --- |\n",
+      );
+    });
+
+    test("every spelling of the tag is a line break, and unedited ones keep their bytes", () => {
+      const src = "| a <br/> b | **c<BR />d** |\n| --- | --- |\n| x | y |\n\nAfter\n";
+      const original = parse(src);
+      expect(original.fallbacks).toEqual([]);
+      expect(save({ original, doc: original.doc }).source).toBe(src);
+      const doc = json(src);
+      doc.content![1] = p(text("Changed"));
+      const edited = save({ original, doc });
+      expect(edited.verified).toBe(true);
+      expect(edited.source).toBe(src.replace("After", "Changed"));
+    });
+
+    test("outside a table <br> stays raw HTML", () => {
+      expect(json("a<br>b\n").content![0]!.content![1]!.type).toBe("rawInline");
+    });
+  });
+
   // The editor's images are blocks (LYD-156): one typed or dropped between paragraphs is a
   // paragraph of its own in Markdown, and saving it no longer throws.
   test("an image among blocks, as the editor has it, saves as a paragraph of its own", () => {

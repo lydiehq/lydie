@@ -122,7 +122,10 @@ Markdown cannot hold some editor states, so before saving the document is normal
 result is what reading the file back gives): empty paragraphs are dropped (except the first child
 of a list item and the only child of a container); whitespace at paragraph edges, around line
 breaks and just inside emphasis delimiters is removed; line breaks at paragraph edges are removed;
-table cells are single paragraphs without line breaks (a hard break becomes `<br>`).
+a table cell is a single paragraph (the paragraphs of a cell are joined with hard breaks).
+
+A table cell is one line of the file, so a hard break in it is written `<br>`. In a cell, `<br>`,
+`<br/>` and `<br />` (any case) are read as hard breaks; elsewhere they are raw HTML.
 
 ## Splice-preserving save
 
