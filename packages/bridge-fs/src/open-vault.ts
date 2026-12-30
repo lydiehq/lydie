@@ -14,7 +14,7 @@ import {
 import type { Blob, Exports, Handlers, Runtime, Versions } from "@lydie/runtime";
 import type { Store } from "@lydie/store";
 
-import { Bridge } from "./bridge.ts";
+import { Bridge, NOT_INDEXED } from "./bridge.ts";
 import type { IndexReport, VaultStatus } from "./bridge.ts";
 import { extractBody } from "./content.ts";
 import type { StartExtractPool } from "./content.ts";
@@ -105,16 +105,6 @@ export type VaultSetup = {
   indexInBackground?: boolean;
   // With `indexInBackground`: indexing starts once this settles (the host's first screen is up).
   indexAfter?: Promise<unknown>;
-};
-
-const NOT_INDEXED: IndexReport = {
-  ms: 0,
-  documents: 0,
-  read: 0,
-  created: 0,
-  updated: 0,
-  moved: 0,
-  removed: 0,
 };
 
 export type Vault = {
@@ -488,6 +478,7 @@ export async function openVaultWith(setup: VaultSetup): Promise<Vault> {
     close() {
       closed ??= (async () => {
         closing = true;
+        bridge.stopIndexing();
         await indexed.catch(() => {});
         await bridge.close();
         await versionStore.flush();

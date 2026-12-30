@@ -192,6 +192,50 @@ describe("no-op round trip", () => {
 });
 
 describe("indexing in the background", () => {
+  // 1,200 notes are written in three chunks of 500.
+  for (const [when, at] of [
+    ["reading the notes", (v: Vault) => v.status().total > 0],
+    ["writing the first notes", (v: Vault) => v.status().indexed === 500],
+  ] as const) {
+    test(`closing while ${when} does not wait for the rest, which the next open reads`, async () => {
+      const files: Record<string, string> = { "Folder/Stays.md": "[[Note 7]]\n" };
+      for (let i = 0; i < 1200; i++) files[`Note ${i}.md`] = `Note ${i} [[Note ${i + 1}]]\n`;
+      const folder = fixtureVault(files);
+      const databasePath = join(tempDir("lydie-db-"), "workspace.sqlite");
+      const errors: unknown[] = [];
+      const vault = await openTestVault(folder, {
+        databasePath,
+        indexInBackground: true,
+        onError: (error) => errors.push(error),
+      });
+      const closed = new Promise<void>((resolve, reject) => {
+        const off = vault.bridge.onStatus(() => {
+          if (!at(vault)) return;
+          off();
+          vault.close().then(resolve, reject);
+        });
+      });
+      await closed;
+      expect(vault.index.documents).toBe(0);
+      expect(vault.status()).toMatchObject({ state: "closed", error: null });
+      expect(errors).toEqual([]);
+
+      const again = await openTestVault(folder, { databasePath });
+      const fresh = await openTestVault(folder);
+      expect(again.index.read).toBe(1201);
+      expect(await workspaceOf(again)).toEqual(await workspaceOf(fresh));
+    }, 60_000);
+  }
+
+  test("closing does not wait for the first screen that holds the index back", async () => {
+    const vault = await openTestVault(fixtureVault({ "A.md": "a\n" }), {
+      indexInBackground: true,
+      indexAfter: new Promise(() => {}),
+    });
+    await vault.close();
+    expect(vault.status().state).toBe("closed");
+  });
+
   test("the database is there at once; writes and open documents wait for the index", async () => {
     const files: Record<string, string> = {};
     for (let i = 0; i < 6; i++)

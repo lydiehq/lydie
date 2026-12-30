@@ -310,6 +310,9 @@ key)`. Only documents Lydie creates get `id:` (plan §3). Pristine notes are nev
   with `file_index` (mtime+size, then sha256), read what changed, pair
   vanished and new files by hash, id, then file id (renames while closed keep their ids), write the database directly
   in a few transactions, resolving links in memory with the runtime's own `resolveLink`.
+  Closing meanwhile ends an index at its next step (`stopIndexing`): while files are read, and on
+  a first open also between chunks. The file index is recorded last, so the next open reads again.
+  It runs to the end when an operation waits for its file to be written.
 - **Watch** (the port's `watch`, debounced; delete-only batches wait `renameWindowMs` for the other half
   of a rename): rescan the reported paths, pair renames by hash, then by id, folders by their
   contents, and apply the difference as operations by `BRIDGE_ACTOR` (`history: false`: journaled

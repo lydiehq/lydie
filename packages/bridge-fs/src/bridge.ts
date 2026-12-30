@@ -231,6 +231,19 @@ type Exec = (id: OperationId, input: Record<string, unknown>) => Promise<unknown
 // Thrown to roll back a transaction of `unlessPending`.
 const PENDING = new Error("An operation's change is not written yet");
 
+export const NOT_INDEXED: IndexReport = {
+  ms: 0,
+  documents: 0,
+  read: 0,
+  created: 0,
+  updated: 0,
+  moved: 0,
+  removed: 0,
+};
+
+// Thrown to leave an index that nobody waits for any more (`stopIndexing`).
+const STOPPED = new Error("Closed while indexing");
+
 // Files written at once by an operation that touches many documents (database rows).
 const WRITE_CONCURRENCY = 8;
 
@@ -333,6 +346,8 @@ export class Bridge {
   private readonly conflictListeners = new Set<(conflict: FileConflict) => void>();
   private readonly onError: (error: unknown) => void;
   private closed = false;
+  private readonly stopping = signal();
+  private stopped = false;
   private _status: VaultStatus;
 
   constructor(private readonly options: BridgeOptions) {
@@ -583,7 +598,9 @@ export class Bridge {
     let unwatched: { error: unknown } | null;
     try {
       [report, unwatched] = await this.queue.run(async () => {
-        await options.after?.catch(() => {});
+        if (options.after) {
+          await Promise.race([options.after.catch(() => {}), this.stopping.promise]);
+        }
         const failed = options.watch
           ? await this.startWatching().then(
               () => null,
@@ -596,6 +613,7 @@ export class Bridge {
       });
     } catch (error) {
       this.foundKnown.resolve();
+      if (error === STOPPED) return NOT_INDEXED;
       this.fail(error);
       // A close that came meanwhile has the last word.
       if (!this.closed) this.setStatus({ state: "error" });
@@ -659,8 +677,21 @@ export class Bridge {
     this.setStatus({ error: error instanceof Error ? error.message : String(error) });
   }
 
+  // The folder is being closed: an index still running ends at its next step. The file index is
+  // recorded last, so the next open reads again whatever this one did not finish.
+  stopIndexing(): void {
+    this.stopped = true;
+    this.stopping.resolve();
+  }
+
+  // Operations that committed meanwhile need the whole index to be written to their files.
+  private checkStopped(): void {
+    if (this.stopped && this.pending.size === 0 && this.pendingBases.size === 0) throw STOPPED;
+  }
+
   async close(): Promise<void> {
     if (this.closed) return;
+    this.stopIndexing();
     this.closed = true;
     await this.blobCollection?.stop();
     this.blobCollection = null;
@@ -675,6 +706,7 @@ export class Bridge {
   // Reads what changed since the database last saw the folder and writes it into the database.
   private async index(): Promise<IndexReport> {
     const started = performance.now();
+    this.checkStopped();
     this.setStatus({ state: "indexing", indexed: 0, total: 0 });
     const ws = this.workspaceId;
     const scanFolder = (dirs?: Map<string, number>) => {
@@ -692,6 +724,9 @@ export class Bridge {
       this.store.fileIndex.list(ws),
       this.store.ports.db.read((tx) => tx.docs.tree(ws, { includeDeleted: true })),
     ]);
+    // Later opens compare relation values with the database as it was before the tree is written, so
+    // from there on they run to the end.
+    const first = rows.length === 0;
     const dbDocs = new Map<string, Document>(docs.map((d) => [d.id, d]));
     this.entries.clear();
     this.byKey.clear();
@@ -798,6 +833,7 @@ export class Bridge {
       apply(entry, c.obs, c.obs.read);
     }
 
+    this.checkStopped();
     // Desired documents.
     const now = new Date().toISOString();
     const desired = new Map<string, Document>();
@@ -883,6 +919,7 @@ export class Bridge {
     for (let i = 0; i < EXTRACT_AHEAD * chunk; i += chunk) schedule(i);
     try {
       for (let i = 0; i < bodies.length; i += chunk) {
+        if (first) this.checkStopped();
         schedule(i + EXTRACT_AHEAD * chunk);
         const xs = await extracts[i / chunk]!();
         const prepared: {
@@ -961,6 +998,7 @@ export class Bridge {
       await this.store.ports.db.write((tx) => tx.links.resolveDanglingMany!(ws, targets));
     }
 
+    if (first) this.checkStopped();
     await this.indexAttachments();
     await this.indexDatabases(disk, contents, trashDisk, dbDocs);
     await this.relinkMoved(plan.moved.map((p) => p.entry));
@@ -1091,6 +1129,7 @@ export class Bridge {
     }
     let done = 0;
     await mapLimit(toRead, 32, async (obs) => {
+      if (progress) this.checkStopped();
       const earlier = reads?.get(obs.key);
       if (earlier && earlier.mtime === obs.file?.mtime && earlier.size === obs.file.size) {
         obs.read = earlier;
