@@ -16,6 +16,7 @@ import {
   setServerSetting,
 } from "./connections.ts";
 import { nativeClient } from "./native/client.ts";
+import { isTakersMessage, refreshTakers } from "./takers.ts";
 import { isSchemeMessage, toolbarIcon } from "./toolbar-icon.ts";
 import {
   createSaver,
@@ -129,6 +130,10 @@ chrome.runtime.onMessage.addListener((message: unknown, sender, reply) => {
   }
   if (isConnectMessage(message)) {
     void keepAlive(() => handleConnect(message)).then(reply);
+    return true;
+  }
+  if (isTakersMessage(message)) {
+    void keepAlive(() => refreshTakers(message.connectionId)).then(reply, () => reply(null));
     return true;
   }
   if (isSaveMessage(message)) {

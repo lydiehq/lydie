@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { ClipRules } from "../capture.ts";
 import { ActorRef, PropertyValue, SortKey, Timestamp, Uuid, WorkspaceId } from "../entities.ts";
 import { NO_KEY } from "../own-value.ts";
 
@@ -698,6 +699,9 @@ export const DatabaseConfig = z
     // The template the app's "New" uses (one of templateIds). Absent: a blank page. API and MCP
     // createRow calls do not apply it; they pass templateId themselves.
     defaultTemplateId: Uuid.optional(),
+    // The types of web clip that land here instead of the inbox (inbox.capture). Absent: none.
+    // When two collections take a type, the older one gets it.
+    clips: ClipRules.optional(),
     // Top-level .base keys Lydie does not use (and `properties:` entries for unknown refs).
     extra: z.record(z.string(), z.unknown()).default({}),
   })

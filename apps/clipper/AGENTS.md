@@ -28,6 +28,16 @@ is authoritative.
   Copy as Markdown as its action, and "Sign in to Lydie" and "Use with the Lydie app" under it ("Get
   the Lydie app" once the browser says it isn't installed). `folderNote` has a line for each reason
   the folders are missing.
+- **Which page takes it** (`takers.ts`, `ui/use-takers.ts`). A collection can take a type of clip
+  (set in the app). For a cloud workspace the popup asks `inbox.destinations` through the worker each
+  time it opens, and shows the last answer meanwhile (`takers:<connection id>` in
+  `chrome.storage.local`, a day at most). When a collection takes the chosen type, a line under
+  "Save to" says "Lands in Recipes" with "Use the inbox", for this clip only, and the button follows
+  ("Save to Recipes"). Only that choice sends `route: false`; `route` is never sent otherwise,
+  because an older server refuses input it doesn't know. Any failure means unknown, and unknown
+  shows nothing; 403, 404 and 405 (an older server) also forget the last answer. Reading the page and
+  saving never wait for it. A folder gets no line: its protocol has no message for this. After
+  saving, both say where it landed (the capture's `destination`; the app's `inbox`).
 - **What runs where.** A popup is destroyed when it loses focus, so whatever must finish runs in the
   service worker (`background.ts`): signing in, every token refresh and the whole save. The worker
   is kept alive meanwhile, and only takes messages from the extension's own pages
@@ -44,8 +54,9 @@ is authoritative.
 - **Connecting to Lydie Cloud** (LYD-542; plan: "Clipper: connecting to Lydie Cloud, folders and
   the browser" in the Lydie workspace). "Sign in to Lydie" (the settings' "Connect to Lydie") uses
   OAuth 2.1 (PKCE, a public client) against the core's authorization server, the one MCP clients
-  use, asking for `inbox:write` only: the clipper can add to one workspace's inbox and read nothing
-  (no "already saved" check, no picking a collection; later, see below).
+  use, asking for `inbox:write` only: the clipper can add clips to one workspace and read one
+  thing, the names of the collections that take clips (no "already saved" check, no picking any
+  collection; later, see below).
   `auth/oauth.ts` does discovery, dynamic client registration (once per server and redirect URI,
   remembered), the authorize URL, checking the answer (`state`, `iss`) and the token calls. The
   token response names the workspace (`workspace: { id, name, url }`), which an `inbox:write`
@@ -211,7 +222,7 @@ is authoritative.
   thumbnail of a post's first picture, and "Copying images 2 of 5" while it saves. Mod+Enter saves
   (copies, with nowhere to save). On YouTube it shows "Reading the transcript…" while the
   transcript is fetched; saving before then waits for it. Once saved it says where, alike for
-  both kinds ("Saved to Inbox in Studio", "Saved to Inbox in Notes"), with "Open in Lydie": the
+  both kinds ("Saved to Recipes in Studio", "Saved to Inbox in Notes"), with "Open in Lydie": the
   page in the web app when the workspace's address is known, the folder's window for a folder. "Clip
   again" there goes back to the form. A refused connection names the workspace and offers "Connect
   again". The shortcut that opens the popup is Alt+Shift+L (`_execute_action`).
@@ -255,7 +266,8 @@ app are tested in `apps/desktop`.
 - Posts: the video itself (a streamed `blob:`), carousel slides that were not loaded, reel
   transcripts, a save button on the feed, syncing the Saved collection. The logged-in post page
   was never inspected; the reader is built from the logged-out one.
-- Choosing a collection other than the inbox, and "already saved" (both need a narrow read).
+- Choosing a collection that doesn't take the clip's type, the line before saving for folders, and
+  "already saved" (each needs a narrow read).
 - Content a page loads only when you scroll to it is not there to read; the clipper never scrolls
   your page. Defuddle's checks that need layout (tiny images, mobile styles) don't run either,
   because it reads a copy.

@@ -1,20 +1,8 @@
 import { z } from "zod";
 
-import { defineOperation } from "../define.ts";
+import { CaptureType } from "../capture.ts";
+import { defineOperation, defineQuery } from "../define.ts";
 import { Properties, Uuid, WorkspaceId } from "../entities.ts";
-
-// What a titled capture is: the web clipper's kinds of page. The inbox's Type property offers
-// these options; a capture without a type leaves it empty.
-export const CAPTURE_TYPES = [
-  "article",
-  "selection",
-  "bookmark",
-  "recipe",
-  "video",
-  "post",
-] as const;
-export const CaptureType = z.enum(CAPTURE_TYPES).meta({ id: "CaptureType" });
-export type CaptureType = z.infer<typeof CaptureType>;
 
 // The longest body a capture may have (a long video's transcript can come close).
 export const CAPTURE_MARKDOWN_MAX = 200_000;
@@ -69,8 +57,10 @@ export const inboxCapture = defineOperation({
     "title it becomes a page in the inbox: the text as its body, `url` as its Link, `type` as " +
     "its Type, `properties` as its other properties and `attachments` as its files (stored " +
     "first; hosted: POST /workspaces/{workspaceId}/inbox/uploads); the first one makes the " +
-    "inbox a collection. Needs only inbox:write, so a capture-only token (a web clipper, an " +
-    "automation) can't read or change anything else. Returns ids only.",
+    "inbox a collection. A typed one goes to the collection that takes that type of web clip, " +
+    "when there is one (its settings; `route: false` keeps it in the inbox), filling the " +
+    "properties its fields match. Needs only inbox:write, so a capture-only token (a web " +
+    "clipper, an automation) can't read or change anything else. Returns ids and where it went.",
   input: z
     .object({
       workspaceId: WorkspaceId,
@@ -100,6 +90,10 @@ export const inboxCapture = defineOperation({
         .optional()
         .describe("Local time of the capture (HH:mm), shown before an appended item."),
       inbox: z.string().trim().min(1).max(255).default("Inbox").describe("The inbox page's title."),
+      route: z
+        .boolean()
+        .default(true)
+        .describe("false: the inbox, even when a collection takes this type of clip."),
     })
     .refine((v) => !v.attachments?.length || v.title !== undefined, {
       message: "Attachments need a title: only a titled capture makes a page to hold them",
@@ -110,6 +104,8 @@ export const inboxCapture = defineOperation({
     // The page made for a titled capture, else the inbox itself.
     documentId: Uuid,
     created: z.boolean().describe("A titled capture made a page of its own."),
+    // The inbox, or the collection that took the clip (then `inboxId` is its id too).
+    destination: z.object({ id: Uuid, title: z.string() }).optional(),
   }),
   scopes: ["inbox:write"],
   destructive: false,
@@ -119,4 +115,22 @@ export const inboxCapture = defineOperation({
   rest: { method: "POST", path: "/workspaces/{workspaceId}/inbox" },
   mcp: { name: "add_to_inbox", title: "Add to inbox", outputSchema: true },
   cli: { command: ["inbox", "add"], args: ["workspaceId", "markdown"] },
+});
+
+// What the web clipper shows before saving: which collection each type of clip would land in.
+// Readable with inbox:write alone, and all such a token can read: a collection's name.
+export const inboxDestinations = defineQuery({
+  id: "inbox.destinations",
+  summary: "Where web clips land",
+  description:
+    "Lists the collections that take a type of web clip (set in a collection's settings): the " +
+    "type, the collection's id and its title. A type that is not listed lands in the inbox.",
+  input: z.object({ workspaceId: WorkspaceId }),
+  output: z.object({
+    destinations: z.array(z.object({ type: CaptureType, id: Uuid, title: z.string() })),
+  }),
+  scopes: ["inbox:write"],
+  rest: { method: "GET", path: "/workspaces/{workspaceId}/inbox/destinations" },
+  mcp: { none: "For the web clipper; add_to_inbox says where a capture went." },
+  cli: { command: ["inbox", "destinations"], args: ["workspaceId"] },
 });

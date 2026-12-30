@@ -276,7 +276,7 @@ export type CaptureAttachmentInput = {
   sha256: string;
 };
 
-export type CaptureType = "article" | "selection" | "bookmark" | "recipe" | "post";
+export type CaptureType = "article" | "selection" | "bookmark" | "recipe" | "video" | "post";
 
 export type ChartKind = "bar" | "line" | "donut" | "number" | "heatmap";
 
@@ -320,6 +320,10 @@ export type ChildEntry = {
   teamspaceId?: string | null;
   privateOwnerId?: string | null;
 };
+
+export type ClipRule = { type: CaptureType; fields?: Record<string, Uuid | null> };
+
+export type ClipRuleInput = { type: CaptureType; fields?: Record<string, Uuid | null> };
 
 export type Color =
   "default" | "gray" | "brown" | "orange" | "yellow" | "green" | "blue" | "purple" | "pink" | "red";
@@ -385,6 +389,7 @@ export type DatabaseConfig = {
   source: DatabaseSource | null;
   templateIds: Uuid[];
   defaultTemplateId?: Uuid;
+  clips?: ClipRule[];
   extra: Record<string, unknown>;
 };
 
@@ -395,6 +400,7 @@ export type DatabaseConfigInput = {
   source?: DatabaseSourceInput | null;
   templateIds?: Uuid[];
   defaultTemplateId?: Uuid;
+  clips?: ClipRuleInput[];
   extra?: Record<string, unknown>;
 };
 
@@ -609,7 +615,17 @@ export type HistorySession = {
   undoneCount: number;
 };
 
-export type InverseStep = { op: string; input: unknown; rewrite?: SchemaRewrite };
+export type InverseStep = {
+  op: string;
+  input: unknown;
+  rewrite?: SchemaRewrite;
+  left?: {
+    by: string;
+    at?: Record<string, Record<string, string>>;
+    taken?: (string | null)[];
+    columns?: Record<string, string | null>;
+  };
+};
 
 export type Invitation = {
   id: string;
@@ -1106,7 +1122,13 @@ export type ViewConfigPatchInput = {
   extra?: Record<string, unknown>;
 };
 
-export type ViewGroup = { key: string | null; subKey: string | null; count: number; start: number };
+export type ViewGroup = {
+  key: string | null;
+  subKey: string | null;
+  count: number;
+  start: number;
+  summaries?: ViewSummaries;
+};
 
 export type ViewLayout = {
   rowHeight?: "short" | "medium" | "tall" | "extra";
@@ -1148,6 +1170,7 @@ export type ViewResult = {
   offset: number;
   rows: ViewRow[];
   groups: ViewGroup[];
+  summaries?: ViewSummaries;
   hasMore?: boolean;
 };
 
@@ -1164,6 +1187,8 @@ export type ViewRow = {
   subGroup: string | null;
   computed: Record<string, unknown>;
 };
+
+export type ViewSummaries = Record<string, number | string | null>;
 
 export type ViewType = "table" | "board" | "list" | "calendar" | "chart";
 
@@ -1189,7 +1214,10 @@ export type WorkspaceSummary = {
 
 export type ApiOperations = {
   // POST /account/delete: Delete your account
-  "account.delete": { input: { password?: string; code?: string }; output: { ok: true } };
+  "account.delete": {
+    input: { password?: string; code?: string; appleAuthorizationCode?: string };
+    output: { ok: true };
+  };
   // POST /workspaces/{workspaceId}/activity/query: List workspace activity
   "activity.list": {
     input: { workspaceId: WorkspaceId } & {
@@ -1348,6 +1376,8 @@ export type ApiOperations = {
       type: PropertyType;
       config?: PropertyConfigSpecInput;
       convert?: boolean;
+      exact?: boolean;
+      key?: string;
     };
     output: { property: DatabaseProperty; converted: number };
   };
@@ -1539,6 +1569,19 @@ export type ApiOperations = {
         }[];
         views: { id: Uuid; name: string; type: ViewType; config: ViewConfigInput }[];
       };
+      restore?: {
+        sortKeys: Record<string, SortKey>;
+        trashed: {
+          properties: {
+            id: Uuid;
+            name: string;
+            type: PropertyType;
+            key: string;
+            config?: PropertyConfigInput;
+          }[];
+          views: { id: Uuid; name: string; type: ViewType; config: ViewConfigInput }[];
+        };
+      };
     };
     output: DatabaseDefinition;
   };
@@ -1548,7 +1591,12 @@ export type ApiOperations = {
       rowIds?: Uuid[];
       set?: Record<string, PropertyValue>;
       unset?: Uuid[];
-      updates?: { rowId: Uuid; set?: Record<string, PropertyValue>; unset?: Uuid[] }[];
+      updates?: {
+        rowId: Uuid;
+        set?: Record<string, PropertyValue>;
+        unset?: Uuid[];
+        linkTargets?: Record<string, Uuid>;
+      }[];
       exact?: boolean;
       newOptions?: Record<string, SelectOptionInput[]>;
     };
@@ -1563,6 +1611,8 @@ export type ApiOperations = {
       source?: DatabaseSourceInput | null;
       pageLayouts?: PageLayoutsInput | null;
       automations?: AutomationInput[] | null;
+      clips?: ClipRuleInput[] | null;
+      exact?: boolean;
     };
     output: Database;
   };
@@ -1577,7 +1627,7 @@ export type ApiOperations = {
   };
   // PATCH /database-properties/{id}: Update a database property
   "database.updateProperty": {
-    input: { id: Uuid } & { key?: string; config?: PropertyConfigSpecInput };
+    input: { id: Uuid } & { key?: string; config?: PropertyConfigSpecInput; exact?: boolean };
     output: DatabaseProperty;
   };
   // PATCH /database-views/{id}: Update a database view
@@ -1607,7 +1657,10 @@ export type ApiOperations = {
     };
   };
   // GET /documents/{id}/backlinks: List backlinks
-  "doc.backlinks": { input: { id: Uuid }; output: { backlinks: Backlink[] } };
+  "doc.backlinks": {
+    input: { id: Uuid; limit?: number; offset?: number };
+    output: { backlinks: Backlink[] };
+  };
   // GET /documents/{id}/blocks/{blockId}/backlinks: List backlinks to a block
   "doc.blockBacklinks": {
     input: { id: Uuid; blockId: BlockId };
@@ -1631,7 +1684,7 @@ export type ApiOperations = {
   };
   // DELETE /documents/{id}: Delete a document
   "doc.delete": {
-    input: { id: Uuid };
+    input: { id: Uuid; backUnder?: Uuid; backAt?: SortKey; backTogether?: boolean };
     output: { id: Uuid; deletedAt: Timestamp; deletedIds: Uuid[] };
   };
   // POST /workspaces/{workspaceId}/property-values/delete: Delete a property value from every page
@@ -1684,7 +1737,10 @@ export type ApiOperations = {
   // POST /documents/{id}/purge: Permanently delete a document
   "doc.purge": { input: { id: Uuid }; output: { purgedIds: Uuid[] } };
   // POST /documents/{id}/rename: Rename a document
-  "doc.rename": { input: { id: Uuid } & { title: string }; output: Document };
+  "doc.rename": {
+    input: { id: Uuid } & { title: string; links?: { release: Uuid[]; catch: Uuid[] } };
+    output: Document;
+  };
   // POST /documents/{id}/restore: Restore a deleted document
   "doc.restore": { input: { id: Uuid }; output: Document };
   // POST /documents/{id}/versions/{versionId}/restore: Restore a document version
@@ -1699,7 +1755,11 @@ export type ApiOperations = {
   };
   // PATCH /documents/{id}/properties: Set document properties
   "doc.setProperties": {
-    input: { id: Uuid } & { set?: Properties; unset?: string[] };
+    input: { id: Uuid } & {
+      set?: Properties;
+      unset?: string[];
+      linkTargets?: Record<string, Uuid>;
+    };
     output: Document;
   };
   // GET /documents/{id}/unlinked-mentions: List unlinked mentions
@@ -1726,7 +1786,12 @@ export type ApiOperations = {
   };
   // PATCH /documents/{id}/body: Update a document body
   "doc.updateBody": {
-    input: { id: Uuid } & { markdown?: string; edits?: BodyEditInput[]; expectedVersion?: string };
+    input: { id: Uuid } & {
+      markdown?: string;
+      edits?: BodyEditInput[];
+      expectedVersion?: string;
+      linkTargets?: Record<string, Uuid>;
+    };
     output: { document: Document; version: string; warnings: Warning[] };
   };
   // PUT /documents/{documentId}/favorite: Add a document to favorites
@@ -1761,6 +1826,11 @@ export type ApiOperations = {
       }[];
     };
   };
+  // POST /workspaces/{workspaceId}/images/proxy-urls: Get proxied URLs for remote images
+  "image.proxyUrls": {
+    input: { workspaceId: WorkspaceId } & { urls: string[] };
+    output: { urls: (string | null)[]; expiresAt: Timestamp };
+  };
   // POST /workspaces/{workspaceId}/inbox: Add to the inbox
   "inbox.capture": {
     input: { workspaceId: WorkspaceId } & {
@@ -1772,8 +1842,19 @@ export type ApiOperations = {
       attachments?: CaptureAttachmentInput[];
       time?: string;
       inbox?: string;
+      route?: boolean;
     };
-    output: { inboxId: Uuid; documentId: Uuid; created: boolean };
+    output: {
+      inboxId: Uuid;
+      documentId: Uuid;
+      created: boolean;
+      destination?: { id: Uuid; title: string };
+    };
+  };
+  // GET /workspaces/{workspaceId}/inbox/destinations: Where web clips land
+  "inbox.destinations": {
+    input: { workspaceId: WorkspaceId };
+    output: { destinations: { type: CaptureType; id: Uuid; title: string }[] };
   };
   // POST /workspaces/{workspaceId}/inbox/uploads: Get an upload URL for a file to capture
   "inbox.prepareUpload": {
@@ -1814,6 +1895,11 @@ export type ApiOperations = {
   "member.setRole": {
     input: { workspaceId: WorkspaceId; userId: UserId } & { role: "admin" | "member" | "guest" };
     output: Member;
+  };
+  // POST /newsletter: Sign up for product updates by email
+  "newsletter.subscribe": {
+    input: { email: string; source?: "site" | "changelog" | "blog" };
+    output: { ok: true };
   };
   // POST /oauth/requests/{id}/decision: Approve or deny an OAuth authorization request
   "oauth.decide": {
@@ -2188,14 +2274,18 @@ export const apiRoutes = {
   "database.updateProperty": { method: "PATCH", path: "/database-properties/{id}", query: [] },
   "database.updateView": { method: "PATCH", path: "/database-views/{id}", query: [] },
   "database.writeRows": { method: "POST", path: "/databases/{databaseId}/rows/write", query: [] },
-  "doc.backlinks": { method: "GET", path: "/documents/{id}/backlinks", query: [] },
+  "doc.backlinks": { method: "GET", path: "/documents/{id}/backlinks", query: ["limit", "offset"] },
   "doc.blockBacklinks": {
     method: "GET",
     path: "/documents/{id}/blocks/{blockId}/backlinks",
     query: [],
   },
   "doc.create": { method: "POST", path: "/documents", query: [] },
-  "doc.delete": { method: "DELETE", path: "/documents/{id}", query: [] },
+  "doc.delete": {
+    method: "DELETE",
+    path: "/documents/{id}",
+    query: ["backUnder", "backAt", "backTogether"],
+  },
   "doc.deletePropertyValue": {
     method: "POST",
     path: "/workspaces/{workspaceId}/property-values/delete",
@@ -2257,7 +2347,17 @@ export const apiRoutes = {
     query: ["workspaceId", "limit"],
   },
   "history.undoSession": { method: "POST", path: "/history/sessions/{sessionId}/undo", query: [] },
+  "image.proxyUrls": {
+    method: "POST",
+    path: "/workspaces/{workspaceId}/images/proxy-urls",
+    query: [],
+  },
   "inbox.capture": { method: "POST", path: "/workspaces/{workspaceId}/inbox", query: [] },
+  "inbox.destinations": {
+    method: "GET",
+    path: "/workspaces/{workspaceId}/inbox/destinations",
+    query: [],
+  },
   "inbox.prepareUpload": {
     method: "POST",
     path: "/workspaces/{workspaceId}/inbox/uploads",
@@ -2282,6 +2382,7 @@ export const apiRoutes = {
     path: "/workspaces/{workspaceId}/members/{userId}/role",
     query: [],
   },
+  "newsletter.subscribe": { method: "POST", path: "/newsletter", query: [] },
   "oauth.decide": { method: "POST", path: "/oauth/requests/{id}/decision", query: [] },
   "oauth.getRequest": { method: "GET", path: "/oauth/requests/{id}", query: [] },
   "oauthGrant.list": { method: "GET", path: "/workspaces/{workspaceId}/oauth-grants", query: [] },

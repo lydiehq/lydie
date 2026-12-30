@@ -198,6 +198,11 @@ Obsidian and read by the file bridge) set nothing off.
   editing). A new button opens its settings at once; the column menu says how many actions it runs
   and has "Edit button…" (label and actions, saved with `database.updateProperty`).
 
+## Web clips
+
+A collection can take types of web clip (`config.clips`), which then land in it instead of the
+inbox (`inbox.capture`). The setting is `@lydie/plugin-web-clipper`'s page, not here.
+
 ## Personal view changes (`overlay.ts`, `context.tsx`)
 
 - `updateView` writes filter, sorts, groupBy, subGroupBy, columns, summaries, limit and layout to a
@@ -441,7 +446,7 @@ chip, invisible hit areas) and takes the shared recipes (`buttonStyles`, `Checkb
 ## Tests
 
 `bun test` (DOM preload from `@lydie/ui`'s `test/setup.ts`, see `bunfig.toml`): the row menu, automation
-sentences and editor model, embed targets and unique titles (`embed-target`), filter model, chips model, overlays, slash items, starters, cell values (paste parsing, fill), calendar arithmetic,
+sentences and editor model, web clips (`clips-model`, the settings page), embed targets and unique titles (`embed-target`), filter model, chips model, overlays, slash items, starters, cell values (paste parsing, fill), calendar arithmetic,
 CSV import/export (`table-import`, `table-export`, `table-plan`). End to end:
 `apps/web/e2e/databases.e2e.ts` and `databases-perf.e2e.ts` (`bun run test:e2e:databases` in
 `apps/web`).
