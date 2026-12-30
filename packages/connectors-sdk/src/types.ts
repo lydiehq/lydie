@@ -221,7 +221,8 @@ export type Connector<
   // blog) and is not published; its subpages are. This is what makes a publication a connected
   // folder (plan §7).
   rootIsContainer?(config: Config): boolean;
-  open(ctx: ConnectorContext<Settings>, config: Config): Promise<Session>;
+  // `run`: what this session publishes for. A retry of it opens with the same `id`, another run never does.
+  open(ctx: ConnectorContext<Settings>, config: Config, run?: { id: string }): Promise<Session>;
 };
 
 export type AnyConnector = Connector<Record<string, unknown>, Record<string, unknown>>;

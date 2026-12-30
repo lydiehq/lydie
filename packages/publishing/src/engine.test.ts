@@ -24,6 +24,8 @@ type FakeOptions = { capabilities?: Partial<Capabilities>; rootIsContainer?: boo
 function fakeDestination(options: FakeOptions = {}) {
   const files = new Map<string, string>();
   const publishes: string[][] = [];
+  // The run each session was opened for.
+  const openedFor: (string | undefined)[] = [];
   const proposals: PublishItem[] = [];
   const failures = { open: [] as Error[], publish: [] as Error[], unpublish: [] as Error[] };
   // Documents whose writes are made but left out of publish()'s results.
@@ -119,13 +121,14 @@ function fakeDestination(options: FakeOptions = {}) {
       };
     },
     rootIsContainer: () => options.rootIsContainer === true,
-    async open() {
+    async open(_ctx, _config, run) {
+      openedFor.push(run?.id);
       const failure = failures.open.shift();
       if (failure) throw failure;
       return session;
     },
   };
-  return { connector, files, publishes, proposals, failures, unconfirmed };
+  return { connector, files, publishes, openedFor, proposals, failures, unconfirmed };
 }
 
 function setup(options: FakeOptions & { includeSubpages?: boolean; maxAttempts?: number } = {}) {
@@ -640,6 +643,7 @@ describe("failures", () => {
       error: { kind: "network", message: "Unreachable", attempts: 3 },
     });
     expect(names(third.run)).toEqual(["attempt", "error", "attempt", "error", "attempt", "error"]);
+    expect(t.dest.openedFor).toEqual([first.run.id, first.run.id, first.run.id]);
     expect(t.state.items.get("i1")).toMatchObject({
       state: "failed",
       lastError: { kind: "network", message: "Unreachable" },

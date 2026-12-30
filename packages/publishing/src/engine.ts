@@ -143,7 +143,7 @@ export async function runPublication(
       onRequest: (entry) => step("http", entry.status < 400 ? "ok" : "error", { detail: entry }),
     });
     try {
-      session = await connector.open(ctx, config);
+      session = await connector.open(ctx, config, { id: run.id });
     } catch (error) {
       const e = asConnectorError(error);
       throw new RunAbort(e, !e.retryable);
