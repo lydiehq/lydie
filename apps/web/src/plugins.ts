@@ -7,6 +7,7 @@ import { connectorsPlugin } from "@lydie/plugin-connectors";
 import { databasesPlugin } from "@lydie/plugin-databases";
 import { documentTreePlugin } from "@lydie/plugin-document-tree";
 import { editorViewPlugin } from "@lydie/plugin-editor-view";
+import { exportPlugin } from "@lydie/plugin-export";
 import { feedbackPlugin } from "@lydie/plugin-feedback";
 import { homePlugin } from "@lydie/plugin-home";
 import { importEvernotePlugin } from "@lydie/plugin-import-evernote";
@@ -129,6 +130,7 @@ export const plugins: PluginDef[] = [
   teamPlugin,
   sharingPlugin,
   publishingPlugin,
+  exportPlugin,
   changelogPlugin,
   feedbackPlugin,
   templatesPlugin,

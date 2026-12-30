@@ -14,6 +14,8 @@ micromark/mdast-util-* (parsing), `prosemirror-model`, `yaml`.
 ## Rules
 
 - No DOM or Node APIs in `src/` (tests and `scripts/` may use them).
+- `html.ts` builds from the parsed document, escapes every text and attribute and limits URLs;
+  keep it that way.
 - Untouched bytes are never rewritten. Any change must keep `bun run test` (100% no-op identity on
   all corpora) and `bun run test:corpus` green.
 - The schema is a contract with `@lydie/editor`; `src/schema.test.ts` pins it. Change both together
@@ -68,6 +70,11 @@ withImageWidth(alt, width | null): string        // as ImageOptions { alt, align
 IMAGE_ALIGNS, ImageAlign, ImageOptions           // its width, the word before it (left, center, right: what
                                                  // Obsidian's CSS snippets read) for the alignment, null: left.
                                                  // Also `@lydie/markdown/image-size`, without the parser
+renderMarkdown(markdown, options?): string       // safe HTML for share pages, connectors and exports (`html.ts`): built
+                                                 // from the parsed document, every text and attribute escaped, URLs
+                                                 // limited. RenderOptions: `imageSrc` (where images load from),
+                                                 // `override` (a node's HTML from the caller, inserted as is)
+escapeHtml(text), safeUrl(url, image?)
 tableColumnWidths(table): (number | null)[]      // a table's column widths (px) from its cells' `colwidth`, written
 MAX_TABLE_COLUMN_WIDTH                           // `:::table{widths="160 auto"}` around the table (SPEC.md).
                                                  // Also `@lydie/markdown/table-widths`, without the parser

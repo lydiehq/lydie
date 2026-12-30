@@ -100,6 +100,11 @@ idleMinutes, touchId })`, `update({ idleMinutes?, touchId? })` (unlocked only),
   then stays in the system tray when its last window closes. `trayCertain` is false on Linux. null on
   macOS; the browser has none. `createTestPlatform` has it when `capabilities.os` is either system.
 
+- `Platform.pdf?: Pdf | null` (desktop): `fromHtml(html, PdfOptions { paper: "a4" | "letter",
+landscape?, margin? /* mm */, pageNumbers? })` → the PDF's bytes, laid out by the shell's own
+  browser engine without a print dialog, for a page's export. Scripts in the document do not run.
+  The browser has none: its print dialog saves a PDF.
+
 - `Platform.net?: Net | null` (desktop): `getText(url)` → `NetResponse { status, contentType, text,
 url }`, an https GET made by the shell, outside the page's CORS rules (feeds such as Letterboxd's
   RSS send no CORS headers). No cookies; text up to `NET_MAX_BYTES` (5 MB); public addresses only:

@@ -112,6 +112,7 @@
         "@lydie/plugin-databases": "workspace:*",
         "@lydie/plugin-document-tree": "workspace:*",
         "@lydie/plugin-editor-view": "workspace:*",
+        "@lydie/plugin-export": "workspace:*",
         "@lydie/plugin-feedback": "workspace:*",
         "@lydie/plugin-home": "workspace:*",
         "@lydie/plugin-import-evernote": "workspace:*",
@@ -781,6 +782,23 @@
     },
     "plugins/editor-view": {
       "name": "@lydie/plugin-editor-view",
+      "version": "0.0.0",
+      "dependencies": {
+        "@lydie/plugin-api": "workspace:*",
+      },
+      "devDependencies": {
+        "@types/bun": "catalog:",
+        "@types/react": "catalog:",
+        "@types/react-dom": "catalog:",
+        "react": "catalog:",
+        "react-dom": "catalog:",
+      },
+      "peerDependencies": {
+        "react": "catalog:",
+      },
+    },
+    "plugins/export": {
+      "name": "@lydie/plugin-export",
       "version": "0.0.0",
       "dependencies": {
         "@lydie/plugin-api": "workspace:*",
@@ -1498,6 +1516,8 @@
     "@lydie/plugin-document-tree": ["@lydie/plugin-document-tree@workspace:plugins/document-tree"],
 
     "@lydie/plugin-editor-view": ["@lydie/plugin-editor-view@workspace:plugins/editor-view"],
+
+    "@lydie/plugin-export": ["@lydie/plugin-export@workspace:plugins/export"],
 
     "@lydie/plugin-feedback": ["@lydie/plugin-feedback@workspace:plugins/feedback"],
 

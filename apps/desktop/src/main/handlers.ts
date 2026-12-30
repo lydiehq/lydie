@@ -19,6 +19,7 @@ import {
 import type { OriginPolicy, ParsedInput } from "./ipc-validation.ts";
 import type { KeepRunning } from "./keep-running.ts";
 import { netGetText } from "./net-get.ts";
+import { htmlToPdf } from "./pdf.ts";
 import type { SecretStore } from "./secrets.ts";
 import type { ServiceRegistry } from "./services.ts";
 import type { ShortcutRegistry } from "./shortcuts.ts";
@@ -145,6 +146,7 @@ export function registerHandlers(deps: HandlerDeps) {
 
   handle("shell:open-external", ({ url }) => shell.openExternal(checkExternalUrl(url).toString()));
   handle("net:get-text", ({ url }) => netGetText(url));
+  handle("pdf:from-html", ({ html, options }) => htmlToPdf(html, options));
   // App-wide: native menus and dialogs, and new windows' background, follow the app's theme.
   handle("app:set-color-scheme", ({ scheme }) => {
     nativeTheme.themeSource = scheme;

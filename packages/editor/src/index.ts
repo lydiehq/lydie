@@ -9,6 +9,7 @@ export {
 export type { LydieExtensionsOptions, LydieMarkName, LydieNodeName } from "./extensions";
 export { getLydieSchema } from "./schema";
 export { htmlToMarkdown, parseHtml } from "./html";
+export { mathToMathMl } from "./math-mathml";
 export { describeSchema } from "./schema-description";
 export type { NodeDescription } from "./schema-description";
 export { contentLineStart } from "./content-layout";

@@ -31,6 +31,8 @@ export const modalStyles = tv({
       md: "max-w-md",
       lg: "max-w-lg",
       xl: "max-w-xl",
+      // Two panes side by side (options and a preview).
+      "4xl": "max-w-4xl",
       // Nearly the whole window (settings).
       screen: "max-w-[92.5rem] h-full sm:mx-8 overflow-hidden",
     },

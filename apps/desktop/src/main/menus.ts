@@ -27,6 +27,14 @@ export function defaultMenu(actions: DefaultMenuActions): MenuItemConstructorOpt
       { type: "separator" },
       { id: "quick-capture", label: "Quick Capture", click: actions.quickCapture },
       { type: "separator" },
+      // The export plugin's commands, for the page the focused window shows.
+      {
+        label: "Export…",
+        accelerator: "CmdOrCtrl+Shift+E",
+        click: () => actions.runInFocused("export.export"),
+      },
+      { label: "Print…", click: () => actions.runInFocused("export.print") },
+      { type: "separator" },
       isMac ? { role: "close" } : { role: "quit" },
     ],
   };
