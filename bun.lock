@@ -572,6 +572,19 @@
         "@types/node": "catalog:",
       },
     },
+    "packages/relay-folder": {
+      "name": "@lydie/relay-folder",
+      "version": "0.0.0",
+      "dependencies": {
+        "@lydie/bridge-fs": "workspace:*",
+        "@lydie/contract": "workspace:*",
+        "@lydie/relay": "workspace:*",
+      },
+      "devDependencies": {
+        "@types/bun": "catalog:",
+        "@types/node": "catalog:",
+      },
+    },
     "packages/runtime": {
       "name": "@lydie/runtime",
       "version": "0.0.0",
@@ -1566,6 +1579,8 @@
     "@lydie/publishing": ["@lydie/publishing@workspace:packages/publishing"],
 
     "@lydie/relay": ["@lydie/relay@workspace:packages/relay"],
+
+    "@lydie/relay-folder": ["@lydie/relay-folder@workspace:packages/relay-folder"],
 
     "@lydie/runtime": ["@lydie/runtime@workspace:packages/runtime"],
 
