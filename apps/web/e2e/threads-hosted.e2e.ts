@@ -85,9 +85,10 @@ async function signInAndOpen(email: string, workspaceName: string): Promise<Page
   return page;
 }
 
-// Selects the first occurrence of `text` in the editor by dragging the mouse over it.
+// Selects the first occurrence of `text` in the editor. Not by dragging the mouse: the text moves
+// when the comments beside it open.
 async function select(page: Page, text: string) {
-  const box = await activeEditor(page).evaluate((root, wanted) => {
+  await activeEditor(page).evaluate((root, wanted) => {
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
       const index = node.textContent?.indexOf(wanted) ?? -1;
@@ -95,15 +96,13 @@ async function select(page: Page, text: string) {
       const range = document.createRange();
       range.setStart(node, index);
       range.setEnd(node, index + wanted.length);
-      const rect = range.getBoundingClientRect();
-      return { left: rect.left, right: rect.right, y: rect.top + rect.height / 2 };
+      const selection = window.getSelection()!;
+      selection.removeAllRanges();
+      selection.addRange(range);
+      return;
     }
     throw new Error(`"${wanted}" is not in the editor`);
   }, text);
-  await page.mouse.move(box.left + 1, box.y);
-  await page.mouse.down();
-  await page.mouse.move(box.right - 1, box.y, { steps: 8 });
-  await page.mouse.up();
 }
 
 describe("notes and comments, hosted", () => {
@@ -130,6 +129,22 @@ describe("notes and comments, hosted", () => {
       email: guest.email,
       level: "comment",
     });
+    // The guest has not proved the address is theirs, so the invitation waits there.
+    let invitation: string | undefined;
+    await until(
+      async () => {
+        const { messages } = await api<{ messages: { data: { kind?: string; token?: string } }[] }>(
+          `/dev/outbox?to=${encodeURIComponent(guest.email)}`,
+          null,
+        );
+        invitation = messages.find((m) => m.data.kind !== "verify_email" && m.data.token)?.data
+          .token;
+        return invitation !== undefined;
+      },
+      10_000,
+      "the invitation",
+    );
+    await api("/v1/invitations/accept", guest.token, { token: invitation });
 
     const page = await signInAndOpen(guest.email, name);
     await page.getByRole("treeitem").filter({ hasText: "Sync scope" }).first().click();
