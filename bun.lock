@@ -42,7 +42,7 @@
     },
     "apps/desktop": {
       "name": "@lydie/desktop",
-      "version": "2.0.0-alpha.15",
+      "version": "2.0.0-alpha.16",
       "dependencies": {
         "@parcel/watcher": "2.6.0",
         "@powersync/node": "1.4.1",
@@ -94,7 +94,7 @@
     },
     "apps/web": {
       "name": "@lydie/web",
-      "version": "2.0.0-alpha.15",
+      "version": "2.0.0-alpha.16",
       "dependencies": {
         "@lydie/agents": "workspace:*",
         "@lydie/app": "workspace:*",
