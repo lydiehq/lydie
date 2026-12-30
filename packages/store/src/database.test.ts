@@ -420,10 +420,23 @@ function rollupCases(P: Awaited<ReturnType<typeof scenario>>["P"], R: Record<str
     },
     window: { offset: 1, limit: 5 },
   });
+  {
+    const id = R["opened max"]!;
+    for (const filter of [
+      c(id, "eq", "Feb 20, 2026"),
+      c(id, "between", ["2026-02-21", "2026-02-20"]),
+      c(id, "gt", "2026-02-20T13:00"),
+      c(id, "notIn", ["2026-02-20", "someday"]),
+      c(id, "contains", "2026-02"),
+    ]) {
+      cases.push({ config: { filter, sorts: [byTitle] }, window: {} });
+    }
+  }
   // Only JavaScript: a median, a list of values, the earliest of numbers, a number's text, and
   // grouping by a sum.
   cases.push({ config: { sorts: [{ propertyId: R["budget median"]! }] }, window: {} });
   cases.push({ config: { filter: c(R["budget showOriginal"]!, "contains", "40") }, window: {} });
+  cases.push({ config: { filter: c(R["parts showOriginal"]!, "startsWith", "bor") }, window: {} });
   cases.push({
     config: { filter: c(R["budget sum"]!, "contains", "4"), sorts: [byTitle] },
     window: {},
@@ -535,6 +548,20 @@ describe("database view parity (SQL vs JavaScript)", () => {
       c(P.url.id, "endsWith", "ta"),
       c(P.notes.id, "contains", "ps"),
       c(P.notes.id, "eq", "true"),
+      c(P.notes.id, "eq", "Alpha"),
+      c(P.notes.id, "neq", "BETA"),
+      c(P.notes.id, "in", ["ALPHA", "zeta", "épsilon"]),
+      c(P.status.id, "eq", "done"),
+      c(P.estimate.id, "between", [8, 0]),
+      c(P.estimate.id, "in", ["250%", "x", 8]),
+      c(P.estimate.id, "contains", "1"),
+      c(P.due.id, "between", ["2026-03-15", "2026-03-01"]),
+      c(P.due.id, "between", ["2026-03-04", "2026-03-01T09:30"]),
+      c(P.due.id, "eq", "Mar 1, 2026"),
+      c(P.due.id, "gte", "2026"),
+      c(P.due.id, "neq", "someday"),
+      c(P.done.id, "eq", "yes"),
+      c(P.owner.id, "contains", "ANA"),
       c(P.notes.id, "notContains", "a"),
       c(P.notes.id, "isNotEmpty"),
       c(P.notes.id, "gt", "delta"),

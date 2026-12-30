@@ -11,7 +11,9 @@ import type { PropertyValue } from "../entities.ts";
 // `database.moveRow` use it for the saved view; an app, for a view with personal changes on top.
 import { ownValue } from "../own-value.ts";
 import { addDays, daysBetween, moveDate, shiftAnchor, span, weekStart } from "./calendar-model.ts";
-import { conditionValues, isComplete } from "./filter-model.ts";
+import { conditionValues, isComplete, isRelativeDate } from "./filter-model.ts";
+import { resolveScalar } from "./relative-date.ts";
+import type { FilterClock } from "./relative-date.ts";
 
 const LISTED = new Set(["multiSelect", "person", "relation"]);
 
@@ -83,18 +85,18 @@ function valueInGroup(
 
 const BOUNDS = new Set<FilterOp>(["gte", "lte", "between"]);
 
-// Values a filter implies, from the conditions that all have to hold. `me` is the user id for "me"
-// conditions (skipped when unknown).
+// Values a filter implies, from the conditions that all have to hold. "Me" is skipped when nobody is
+// signed in, and "now": a date property holds a day or a time without a zone, not an instant.
 export function impliedValues(
   node: FilterNode | null,
   properties: readonly DatabaseProperty[],
-  me: string | null,
+  clock: FilterClock,
   out: Record<string, PropertyValue> = {},
 ): Record<string, PropertyValue> {
   if (!node) return out;
   if (node.type === "group") {
     if (node.combinator === "and" || (node.combinator === "or" && node.children.length === 1))
-      for (const c of node.children) impliedValues(c, properties, me, out);
+      for (const c of node.children) impliedValues(c, properties, clock, out);
     return out;
   }
   if (node.type !== "condition" || !isComplete(node)) return out;
@@ -102,7 +104,7 @@ export function impliedValues(
   // Unique ids are assigned by createRow, never implied.
   if (!p || !isStoredType(p.type) || p.type === "uniqueId") return out;
   const values = conditionValues(node).flatMap((v) =>
-    typeof v !== "object" ? [v] : "me" in v && me !== null ? [me] : [],
+    isRelativeDate(v) && v.relative === "now" ? [] : (resolveScalar(v, clock) ?? []),
   );
   const [first] = values;
   if (first === undefined) return out;

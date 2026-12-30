@@ -8,6 +8,7 @@ import {
   groupedValues,
   groupMoveValues,
   impliedValues,
+  todayIso,
 } from "@lydie/plugin-api/databases";
 import type {
   DatabaseDefinition,
@@ -202,7 +203,11 @@ export function ViewProvider({
       // A personal filter or grouping: the page gets what the effective view implies (the
       // operation would read the saved view's), so it does not vanish from what the user sees.
       if (changesRows(overlay)) {
-        const values = impliedValues(effective.filter, definition.properties, backend.info.userId);
+        const values = impliedValues(effective.filter, definition.properties, {
+          me: backend.info.userId,
+          now: Date.now(),
+          today: todayIso(),
+        });
         groupedValues(
           definition.properties,
           [

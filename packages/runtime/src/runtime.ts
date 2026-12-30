@@ -83,6 +83,8 @@ type BaseContext = {
   actor: Actor;
   // The agent session (MCP connection, CLI run) the operation runs in, if any.
   sessionId: string | null;
+  // Of the person, where the runtime is on their device.
+  timeZone?: string | undefined;
   search: Search;
   blob: Blob | undefined;
   exports: Exports | undefined;
@@ -250,6 +252,9 @@ export type RuntimeConfig<R extends Registry = Operations> = {
   versions?: VersionsPort;
   events?: Events;
   clock?: Clock;
+  // Whose days queries and new pages go by when a caller does not say. A function, as a device
+  // travels. Absent: UTC for times, this machine's day for "today".
+  timeZone?: () => string;
   ids?: Ids;
   registry?: R;
   // Merged over the core handlers. Every operation in the registry must end up with a handler.
@@ -387,6 +392,7 @@ export function createRuntime<R extends Registry = Operations>(
   const base = (actor: Actor, sessionId: string | null): BaseContext => ({
     actor,
     sessionId,
+    timeZone: config.timeZone?.(),
     search: config.search,
     blob: config.blob,
     exports: config.exports,

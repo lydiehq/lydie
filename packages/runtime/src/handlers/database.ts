@@ -1741,14 +1741,9 @@ export const databaseHandlers: Handlers<Operations> = {
     const patch = resolveViewConfig(input.view?.config, def.properties);
     const config = ViewConfig.parse({ ...saved?.config, ...patch });
     const window = resolveWindow(input.window, def.properties);
-    const result = await queryView(
-      ctx,
-      def,
-      config,
-      window,
-      input.today ?? today(ctx.now ? new Date(ctx.now) : new Date(), input.timeZone),
-      input.timeZone,
-    );
+    const timeZone = input.timeZone ?? ctx.timeZone;
+    const day = input.today ?? today(ctx.now ? new Date(ctx.now) : new Date(), timeZone);
+    const result = await queryView(ctx, def, config, window, day, timeZone);
     return { ...result, hasMore: hasMore(result, window) };
   },
 
@@ -2282,10 +2277,12 @@ export const databaseHandlers: Handlers<Operations> = {
       markdown = (await ctx.tx.bodies.get(template.id))?.markdown;
     }
     const values: Record<string, PropertyValue> = {};
-    impliedValues(database.config.filter, properties, userOf(ctx), values);
+    const now = new Date(ctx.now);
+    const clock = { me: userOf(ctx), now: now.getTime(), today: today(now, ctx.timeZone) };
+    impliedValues(database.config.filter, properties, clock, values);
     const view = input.viewId ? await requireView(ctx.tx, input.viewId) : null;
     if (view) {
-      impliedValues(view.config.filter, properties, userOf(ctx), values);
+      impliedValues(view.config.filter, properties, clock, values);
       groupedValues(
         properties,
         [

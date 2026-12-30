@@ -5,7 +5,7 @@ export { useDatabase, useDatabaseView, useViewRows } from "./hooks.ts";
 export type { ViewRowsState } from "./hooks.ts";
 export { ButtonValue } from "./ButtonValue.tsx";
 export { EditorPopover } from "./EditorPopover.tsx";
-export { useMembers } from "./members.ts";
+export { useMembers, usePeopleNames } from "./members.ts";
 export { OptionList } from "./OptionList.tsx";
 export { convertPageValue, PropertyEditor } from "./PropertyEditor.tsx";
 export type { EditorCloseReason, PropertyEditorProps } from "./PropertyEditor.tsx";
@@ -46,7 +46,11 @@ export {
   defaultValue,
   donutColors,
   effectiveDefault,
+  conditionValues,
   filterChips,
+  filterKind,
+  filterOps,
+  filterType,
   formatDate,
   formatNumber,
   formatSummary,
@@ -58,6 +62,7 @@ export {
   groupLabel,
   groupMoveValues,
   groupValue,
+  hasValue,
   heatmap,
   heatmapDateProperty,
   impliedValues,
@@ -67,6 +72,7 @@ export {
   isListType,
   isMultiValueType,
   isRelativeDate,
+  isUnchecked,
   isUrlLike,
   joinDate,
   layoutOfPage,
@@ -89,6 +95,7 @@ export {
   optionsOf,
   PAGE_TYPES,
   pageRowViewParams,
+  parseDateText,
   parseDateValue,
   parseNumberInput,
   PENDING_SHAPE,
@@ -119,6 +126,7 @@ export {
   TITLE_WIDTH,
   titleProperty,
   todayIso,
+  toggledValue,
   toRoot,
   TYPE_GLYPHS,
   TYPE_LABELS,
@@ -219,6 +227,7 @@ export type {
   FilterNode,
   FilterOp,
   FilterScalar,
+  FilterType,
   FilterValue,
   FormulaFunction,
   FormulaGroup,

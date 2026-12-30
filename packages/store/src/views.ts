@@ -32,18 +32,19 @@ import type {
 } from "@lydie/contract";
 import { completeFilter, isInstantType } from "@lydie/contract/collection";
 import {
+  asciiLower,
+  comparands,
   computeCells,
   countKey,
-  filterNumber,
+  dayComparands,
+  foldsCase,
   groupList,
   needsEvaluation,
   PEOPLE,
   queryContext,
   queryRelated,
-  resolveScalar,
   rollupPlan,
   runView,
-  scalarsOf,
   schemaMap,
   TITLE_SEPARATOR,
   viewSummaries,
@@ -181,13 +182,19 @@ function instantDay(v: Frag, timeZone: string): Frag {
   return sql`coalesce(date(${v}, ${offset}), NULLIF(substr(${v}, 1, 10), ''))`;
 }
 
-// A date cell's comparable key: its start, cut to the day unless the filter value has a time.
-function dateKey(p: DatabaseProperty, withTime: boolean, timeZone: string | undefined): Frag {
-  const v = value(p);
-  if (!withTime && timeZone && isInstantType(p.type)) return instantDay(v, timeZone);
+// The start of a date, cut to the day unless it is compared with a time.
+function startOf(v: Frag, withTime: boolean): Frag {
   const start = sql`substr(${v}, 1, instr(${v} || '/', '/') - 1)`;
   const cut = withTime ? start : sql`substr(${start}, 1, 10)`;
   return sql`(CASE WHEN typeof(${v}) = 'text' AND ${v} <> '' THEN ${cut} END)`;
+}
+
+// A date cell's comparable key.
+function dateKey(p: DatabaseProperty, withTime: boolean, timeZone: string | undefined): Frag {
+  const v = value(p);
+  return !withTime && timeZone && isInstantType(p.type)
+    ? instantDay(v, timeZone)
+    : startOf(v, withTime);
 }
 
 // A rollup the view filters, sorts or groups by: its plan (runtime's rollupPlan) and the column of
@@ -333,32 +340,34 @@ function rollupCondition(
   if (op === "neq") return not(rollupCondition({ plan, v }, "eq", filterValue, ctx));
   if (op === "notContains") return not(rollupCondition({ plan, v }, "contains", filterValue, ctx));
   if (op === "notIn") return not(rollupCondition({ plan, v }, "in", filterValue, ctx));
-  const targets = scalarsOf(filterValue).map((s) => resolveScalar(s, ctx));
-  const first = targets[0];
-  if (first === undefined || first === null || plan.source === "none") return raw("0");
-  if (text) return sql`(${v} IS NOT NULL AND ${textCondition(v, op, targets)})`;
-  const n = (x: unknown) => {
-    const value = filterNumber(plan.relation, x);
-    return Number.isNaN(value) ? null : value;
-  };
-  const cmp = { eq: "=", lt: "<", lte: "<=", gt: ">", gte: ">=" }[op as "eq"];
-  if (cmp) return sql`(${v} ${raw(cmp)} ${n(first)})`;
-  if (op === "between") {
-    const second = targets[1];
-    if (second === undefined || second === null) return raw("0");
-    return sql`(${v} >= ${n(first)} AND ${v} <= ${n(second)})`;
+  if (plan.source === "none") return raw("0");
+  // As resultType: text is a date where the rollup reads one.
+  const type = !text ? "number" : plan.target && DATES.has(plan.target.type) ? "date" : "text";
+  const targets = comparands(plan.relation, type, op, filterValue, ctx);
+  if (targets.length === 0) return raw("0");
+  if (type === "number") return compared(v, op, targets) ?? raw("0");
+  if (type === "date") {
+    const { withTime, to } = dayComparands(targets);
+    const by = compared(startOf(v, withTime), op, to);
+    if (by) return by;
   }
-  if (op === "in") {
-    const set = targets.map(n).filter((x) => x !== null);
-    return set.length
-      ? sql`(${v} IN (${join(
-          set.map((x) => sql`${x}`),
-          ", ",
-        )}))`
-      : raw("0");
-  }
-  return raw("0");
+  return sql`(${v} IS NOT NULL AND ${textCondition(v, op, targets, true)})`;
 }
+
+// A value against what a condition compares with, in order; null for an operator on its text.
+function compared(v: Frag, op: string, targets: readonly (string | number | boolean)[]) {
+  const [first, second] = targets;
+  const cmp = { eq: "=", lt: "<", lte: "<=", gt: ">", gte: ">=" }[op as "eq"];
+  if (cmp) return sql`(${v} ${raw(cmp)} ${first!})`;
+  if (op === "between") return sql`(${v} >= ${first!} AND ${v} <= ${second!})`;
+  return op === "in" ? sql`(${v} IN (${listed(targets)}))` : null;
+}
+
+const listed = (values: readonly (string | number | boolean)[]) =>
+  join(
+    values.map((x) => sql`${x}`),
+    ", ",
+  );
 
 function rollupSortKey({ plan, v }: Rollup): [Frag, Frag] {
   if (plan.result === "text") {
@@ -385,75 +394,47 @@ function condition(
   if (op === "neq") return not(condition(p, "eq", filterValue, ctx));
   if (op === "notContains") return not(condition(p, "contains", filterValue, ctx));
   if (op === "notIn") return not(condition(p, "in", filterValue, ctx));
-  const targets = scalarsOf(filterValue).map((s) => resolveScalar(s, ctx));
-  const first = targets[0];
-  if (first === undefined || first === null) return raw("0");
+  const targets = comparands(p, p.type, op, filterValue, ctx);
+  if (targets.length === 0) return raw("0");
 
   if (LIST.has(p.type)) {
-    if (op === "contains" || op === "eq") {
-      return sql`(EXISTS (SELECT 1 FROM ${items(p)} WHERE CAST(value AS TEXT) = ${String(first)}))`;
-    }
-    if (op === "in") {
-      const set = targets.filter((t) => t !== null).map((t) => sql`${String(t)}`);
-      if (set.length === 0) return raw("0");
-      return sql`(EXISTS (SELECT 1 FROM ${items(p)} WHERE CAST(value AS TEXT) IN (${join(set, ", ")})))`;
-    }
-    return raw("0");
+    const one = op === "contains" || op === "eq";
+    if (!one && op !== "in") return raw("0");
+    const wanted = one ? targets.slice(0, 1) : targets;
+    return sql`(EXISTS (SELECT 1 FROM ${items(p)}
+      WHERE CAST(value AS TEXT) IN (${listed(wanted.map(String))})))`;
   }
   if (p.type === "checkbox")
-    return op === "eq" ? sql`(${isTrue(p)} = ${first === true ? 1 : 0})` : raw("0");
+    return op === "eq" ? sql`(${isTrue(p)} = ${targets[0] === true ? 1 : 0})` : raw("0");
   if (DATES.has(p.type)) {
-    const withTime = typeof first === "string" && first.length > 10;
-    const k = dateKey(p, withTime, ctx.timeZone);
-    const t = (x: unknown) => (typeof x === "string" ? (withTime ? x : x.slice(0, 10)) : String(x));
-    const cmp = { eq: "=", lt: "<", lte: "<=", gt: ">", gte: ">=" }[op as "eq"];
-    if (cmp) return sql`(${k} ${raw(cmp)} ${t(first)})`;
-    if (op === "between") {
-      const second = targets[1];
-      if (second === undefined || second === null) return raw("0");
-      return sql`(${k} >= ${t(first)} AND ${k} <= ${t(second)})`;
-    }
-    return raw("0");
+    const { withTime, to } = dayComparands(targets);
+    return compared(dateKey(p, withTime, ctx.timeZone), op, to) ?? raw("0");
   }
   if (p.type === "number" || p.type === "uniqueId") {
     const v = value(p);
     const numeric = sql`typeof(${v}) IN ('integer', 'real')`;
-    // No number (e.g. "ABC-1" for prefix LYD) is NULL: matches nothing, as NaN in runView.
-    const n = (x: unknown) => {
-      const v = filterNumber(p, x);
-      return Number.isNaN(v) ? null : v;
-    };
-    const cmp = { eq: "=", lt: "<", lte: "<=", gt: ">", gte: ">=" }[op as "eq"];
-    if (cmp) return sql`(${numeric} AND ${v} ${raw(cmp)} ${n(first)})`;
-    if (op === "between") {
-      const second = targets[1];
-      if (second === undefined || second === null) return raw("0");
-      return sql`(${numeric} AND ${v} >= ${n(first)} AND ${v} <= ${n(second)})`;
-    }
-    if (op === "in")
-      return sql`(${numeric} AND ${v} IN (${join(
-        targets.map((x) => sql`${n(x)}`),
-        ", ",
-      )}))`;
-    return sql`(${numeric} AND ${textCondition(digits(p), op, targets)})`;
+    return sql`(${numeric} AND ${compared(v, op, targets) ?? textCondition(digits(p), op, targets, false)})`;
   }
-  return textCondition(text(p), op, targets);
+  return textCondition(text(p), op, targets, foldsCase(p.type));
 }
 
-// What matchCondition does with a value's text.
+// What matchText does with a value's text.
 function textCondition(
   s: Frag,
   op: string,
-  targets: readonly (string | number | boolean | null)[],
+  targets: readonly (string | number | boolean)[],
+  folds: boolean,
 ): Frag {
   const needle = String(targets[0]);
+  const same = (texts: readonly string[]) =>
+    folds
+      ? sql`(lower(${s}) IN (${listed(texts.map(asciiLower))}))`
+      : sql`(${s} IN (${listed(texts)}))`;
   switch (op) {
     case "eq":
-      return sql`(${s} = ${needle})`;
-    case "in": {
-      const set = targets.filter((t) => t !== null).map((t) => sql`${String(t)}`);
-      return set.length ? sql`(${s} IN (${join(set, ", ")}))` : raw("0");
-    }
+      return same([needle]);
+    case "in":
+      return same(targets.map(String));
     case "contains":
       return sql`(instr(lower(${s}), lower(${needle})) > 0)`;
     case "startsWith":
