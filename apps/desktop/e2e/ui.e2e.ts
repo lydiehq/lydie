@@ -230,11 +230,12 @@ describe("desktop UI on a folder", () => {
     await shows("Daily.");
     await tabs(2);
 
-    await open("Other");
-    await shows("Other note.");
+    // A page no tab has, or its own tab would come to the front.
+    await open("Links");
+    await shows("Links:");
     await press("ControlOrMeta+BracketLeft");
     await shows("Daily.");
     await press("ControlOrMeta+BracketRight");
-    await shows("Other note.");
+    await shows("Links:");
   });
 });
