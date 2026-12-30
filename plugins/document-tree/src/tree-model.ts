@@ -1,5 +1,6 @@
 import type { Backend, ChildEntry, DocumentTreeSpace, LiveHandle } from "@lydie/plugin-api";
-import type { DatabaseView } from "@lydie/plugin-api/databases";
+import { ownedBy } from "@lydie/plugin-api/databases";
+import type { DatabaseSummaryRow, DatabaseView } from "@lydie/plugin-api/databases";
 
 // A page. `expandable`: it has pages inside, or it is a collection (which opens to its views).
 export type DocRow = {
@@ -50,7 +51,8 @@ export type TreeModelOptions = {
   space?: DocumentTreeSpace;
   rootFilter?: ((doc: ChildEntry) => boolean) | null;
   // Whether a plugin is on in this window. A collection it owns is then reached through the
-  // plugin's page and left out here, unless its owner says shown (LYD-712).
+  // plugin's page and left out here, unless its owner says shown (LYD-712). Only the one the page
+  // shows: a colleague's, or a second one, has no other way in.
   pluginOn?: (id: string) => boolean;
 };
 
@@ -70,8 +72,6 @@ type Level =
     };
 
 const NO_COLLECTIONS: ReadonlySet<string> = new Set();
-
-type OwnedEntry = { id: string; config?: { owner?: { plugin: string; hidden?: boolean } } };
 
 // What a row shows or acts on. Saving a page changes its `updatedAt`, which no row draws, so its
 // row keeps its identity (and does not render); the hover card reads the page itself.
@@ -98,11 +98,11 @@ export function createTreeModel(
   let rowCache = new Map<string, TreeRow>();
   let scheduled = false;
   let wasLoading = true;
-  let collectionsHandle: LiveHandle<OwnedEntry> | null = null;
+  let collectionsHandle: LiveHandle<DatabaseSummaryRow> | null = null;
   let offCollections: (() => void) | null = null;
   let collections = NO_COLLECTIONS;
   let ownedHidden = NO_COLLECTIONS;
-  let collectionsData: readonly OwnedEntry[] | null = null;
+  let collectionsData: readonly DatabaseSummaryRow[] | null = null;
 
   // Which pages are collections is known once `database.list` has answered; until then the
   // tree waits rather than list a collection's pages for a moment.
@@ -209,12 +209,12 @@ export function createTreeModel(
       collectionsData = snapshot.data;
       collections = new Set(snapshot.data.map((d) => d.id));
       ownedHidden = new Set(
-        snapshot.data
-          .filter(({ config }) => {
-            const owner = config?.owner;
-            return owner && owner.hidden !== false && options.pluginOn?.(owner.plugin);
-          })
-          .map((d) => d.id),
+        snapshot.data.flatMap(({ id, config }) => {
+          const { owner } = config;
+          if (!owner || owner.hidden === false || !options.pluginOn?.(owner.plugin)) return [];
+          const [shown] = ownedBy(backend.info.userId, owner, snapshot.data, (row) => row);
+          return shown?.id === id ? [id] : [];
+        }),
       );
       for (const id of expanded) watch(id);
     }

@@ -57,13 +57,15 @@ export function stories(s: SeedIds): Script[] {
     });
 
   const tasks = { plugin: "tasks", key: "tasks" };
-  const tasksDb = ownedId(WS, tasks, "database");
-  const tasksDue = ownedId(WS, tasks, "role:due");
-  const ensureTasks = run("database.ensureOwned", {
+  const tasksDb = ownedId(WS, "u1", tasks, "database");
+  const tasksDue = ownedId(WS, "u1", tasks, "role:due");
+  const ensureInput = {
     workspaceId: WS,
     owner: tasks,
     plan: { title: "Tasks", properties: [{ role: "due", name: "Due", type: "date" }] },
-  });
+  };
+  const ensureTasks = run("database.ensureOwned", ensureInput);
+  const ensureAs = (as: As) => run("database.ensureOwned", ensureInput, as);
 
   return [
     {
@@ -80,6 +82,16 @@ export function stories(s: SeedIds): Script[] {
         run("database.setOwner", { id: tasksDb, owner: null }),
         run("database.deleteProperty", { id: tasksDue }),
         ensureTasks,
+      ],
+    },
+    {
+      name: "owned: each person has a collection of their own, also through an agent",
+      steps: [
+        ensureTasks,
+        ensureAs({ actor: OTHER_USER }),
+        ensureAs({ actor: OTHER_USER }),
+        ensureAs(agent),
+        ensureAs({ actor: { type: "system", id: "file-bridge" }, history: false }),
       ],
     },
     {

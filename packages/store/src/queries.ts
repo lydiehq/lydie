@@ -11,6 +11,7 @@ import type {
   DocumentGrantRow,
   Favorite,
   OutgoingLink,
+  PageStanding,
   PublicAccess,
   PublicPageRow,
   SearchHit,
@@ -32,6 +33,7 @@ import {
   documentColumns,
   FAVORITE_COLUMNS,
   PROPERTY_COLUMNS,
+  spaceOf,
   THREAD_COLUMNS,
   toAttachment,
   toBacklink,
@@ -823,7 +825,8 @@ export function favorites(workspaceId: string): StoreQuery<Favorite> {
 
 // ---- Databases (schema and views; rows come from Store.liveView / queryView)
 
-export type DatabaseSummary = Database & { title: string; parentId: string | null };
+export type DatabaseSummary = Database &
+  Required<PageStanding> & { title: string; parentId: string | null };
 
 const prefixed = (alias: string, columns: string) =>
   columns
@@ -835,7 +838,8 @@ const prefixed = (alias: string, columns: string) =>
 export function databases(workspaceId: string): StoreQuery<DatabaseSummary> {
   return {
     name: "databases",
-    sql: `SELECT ${prefixed("x", DATABASE_COLUMNS)}, d.title AS title, d.parent_id AS parent_id
+    sql: `SELECT ${prefixed("x", DATABASE_COLUMNS)}, d.title AS title, d.parent_id AS parent_id,
+                 ${SPACE_COLUMNS}
           FROM databases x JOIN documents d ON d.id = x.id
           WHERE x.workspace_id = ? AND x.deleted_at IS NULL AND d.deleted_at IS NULL
           ORDER BY d.title, x.id`,
@@ -844,6 +848,7 @@ export function databases(workspaceId: string): StoreQuery<DatabaseSummary> {
       ...toDatabase(row),
       title: String(row.title),
       parentId: (row.parent_id as string | null) ?? null,
+      ...spaceOf(row),
     }),
     key: (d) => d.id,
     tables: ["databases", "documents"],

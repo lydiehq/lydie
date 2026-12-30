@@ -512,7 +512,7 @@ PropertyLike { id, name, type, key, config, databaseId? }; rowValue(property, ro
 // parseExpression, ExpressionError, tryParseExpression, isStoredType, isUuid, normalizeId, COLORS, PROPERTY_TYPES,
 // VIEW_TYPES, ROLLUP_FUNCTIONS, SUMMARY_FUNCTIONS, LIST_TYPES, STORED_TYPES + database entity types,
 // CAPTURE_TYPES, CAPTURE_FIELDS, clipProperty (web clips a collection takes: ClipRule)
-// for a collection a plugin owns: sameOwner, ownedId, statusGroupOf, TASKS_OWNER, TASKS_PLAN
+// for a collection a plugin owns: sameOwner, ownedBy, ownedId, statusGroupOf, TASKS_OWNER, TASKS_PLAN
 ```
 
 ## Adding a feature as a plugin

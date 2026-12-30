@@ -1,7 +1,7 @@
 import type { Backend, TransactionOps } from "@lydie/plugin-api";
 import {
+  ownedBy,
   parseDateValue,
-  sameOwner,
   statusGroupOf,
   TASKS_OWNER,
   TASKS_PLAN,
@@ -16,15 +16,11 @@ import type {
 
 type Role = "status" | "due" | "priority" | "completed";
 
-// The oldest one with the marker, as `database.ensureOwned` picks it.
-export function tasksCollection(list: readonly DatabaseSummaryRow[]): DatabaseSummaryRow | null {
-  return (
-    list
-      .filter((d) => sameOwner(d.config.owner, TASKS_OWNER))
-      .toSorted((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id))[0] ??
-    null
-  );
-}
+// The one `database.ensureOwned` picks.
+export const tasksCollection = (
+  person: string,
+  list: readonly DatabaseSummaryRow[],
+): DatabaseSummaryRow | null => ownedBy(person, TASKS_OWNER, list, (row) => row)[0] ?? null;
 
 export function propertyFor(definition: DatabaseDefinition, role: Role): DatabaseProperty | null {
   const id = definition.database.config.owner?.roles[role];

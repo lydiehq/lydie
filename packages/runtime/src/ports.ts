@@ -19,6 +19,7 @@ import type {
   Link,
   LydieEvent,
   OutgoingLink,
+  PageStanding,
   SchemaRewrite,
   SearchHit,
   ThreadRow,
@@ -98,6 +99,8 @@ export type DocsRead = {
   // Live documents whose `properties[key]` is `value` or a list holding it. May include more
   // (the caller checks); order is unspecified.
   withPropertyValue?(workspaceId: string, key: string, value: string): Promise<Document[]>;
+  // Where these documents stand, by id. Absent where pages have no space (a folder).
+  spaces?(ids: readonly string[]): Promise<ReadonlyMap<string, PageStanding>>;
   // Which of these documents the caller may edit. Absent where everything readable is editable.
   editable?(ids: readonly string[]): Promise<ReadonlySet<string>>;
 };

@@ -4,15 +4,18 @@ import {
   formatsNumbers,
   formatUniqueId,
   fromFileValue,
+  isPersonsOwn,
   isStoredType,
   isUuid,
   LydieError,
   NO_KEY,
   optionIndex,
+  ownedBy,
   ownedId,
   ownerRoleOf,
   ownValue,
   parseExpression,
+  personBehind,
   renameOptionInFilter,
   renameOptionInView,
   sameOwner,
@@ -1480,14 +1483,19 @@ export const databaseHandlers: Handlers<Operations> = {
   async "database.ensureOwned"(ctx, input) {
     const store = dbs(ctx.tx);
     const { workspaceId: ws, owner: key, plan } = input;
-    const derived = ownedId(ws, key, "database");
-    const marked = (await store.list(ws))
-      .filter((d) => !d.deletedAt && sameOwner(d.config.owner, key))
-      .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
+    const person = personBehind(ctx.actor);
+    if (!person) throw new LydieError("forbidden", "A plugin's database belongs to a person");
+    const idOf = (part: string) => ownedId(ws, person, key, part);
+    const derived = idOf("database");
+    const all = (await store.list(ws)).filter((d) => !d.deletedAt);
+    const candidates = all.filter((d) => d.id === derived || sameOwner(d.config.owner, key));
+    const spaces = await ctx.tx.docs.spaces?.(candidates.map((d) => d.id));
+    const spaceOf = ({ id }: Database) => spaces?.get(id) ?? {};
+    const marked = ownedBy(person, key, candidates, spaceOf);
     // An app from before owners rewrites the settings without the marker: the derived id still
     // says whose it is.
-    const unmarked = await store.get(derived);
-    if (unmarked && !unmarked.deletedAt && !unmarked.config.owner) marked.push(unmarked);
+    const unmarked = candidates.find((d) => d.id === derived && !d.config.owner);
+    if (unmarked && isPersonsOwn(person, unmarked, spaceOf(unmarked))) marked.push(unmarked);
     let found: Database | undefined;
     let trashed: Database | undefined;
     for (const database of marked) {
@@ -1516,9 +1524,7 @@ export const databaseHandlers: Handlers<Operations> = {
         title: plan.title,
         teamspaceId: null,
         viewType: plan.viewType,
-        ...(fresh
-          ? { titlePropertyId: ownedId(ws, key, "title"), viewId: ownedId(ws, key, "view") }
-          : {}),
+        ...(fresh ? { titlePropertyId: idOf("title"), viewId: idOf("view") } : {}),
       });
     }
 
@@ -1527,7 +1533,7 @@ export const databaseHandlers: Handlers<Operations> = {
     for (const planned of plan.properties) {
       const bound = roles[planned.role];
       if (bound && live.some((p) => p.id === bound)) continue;
-      const wanted = ownedId(ws, key, `role:${planned.role}`);
+      const wanted = idOf(`role:${planned.role}`);
       const earlier = await store.property(wanted);
       if (earlier?.databaseId === id && earlier.type === planned.type) {
         const keyFree = !live.some((p) => p.id !== earlier.id && p.key === earlier.key);

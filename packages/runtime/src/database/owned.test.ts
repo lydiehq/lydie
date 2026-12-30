@@ -39,10 +39,14 @@ describe("owned databases (LYD-712)", () => {
     const first = await ensure();
     expect(first.state).toBe("created");
     const { database, properties } = first.definition;
-    expect(database.id).toBe(ownedId(WS, OWNER, "database"));
+    expect(database.id).toBe(ownedId(WS, "u", OWNER, "database"));
     const due = properties.find((p) => p.name === "Due")!;
     const status = properties.find((p) => p.name === "Status")!;
-    expect(due).toMatchObject({ id: ownedId(WS, OWNER, "role:due"), key: "due", type: "date" });
+    expect(due).toMatchObject({
+      id: ownedId(WS, "u", OWNER, "role:due"),
+      key: "due",
+      type: "date",
+    });
     expect(database.config.owner).toEqual({
       ...OWNER,
       roles: { status: status.id, due: due.id },
@@ -192,5 +196,93 @@ describe("owned databases (LYD-712)", () => {
     expect(
       (await runtime.ops.doc.get({ id: definition.database.id })).document.deletedAt,
     ).not.toBeNull();
+  });
+});
+
+describe("two members of a workspace (LYD-767)", () => {
+  // A store both write to, as the server's is, which puts what is made for the private section there.
+  function shared() {
+    const ports = createMemoryPorts();
+    const as = (id: string) => {
+      const runtime = createRuntime({ ...ports, actor: { type: "user", id } });
+      return {
+        runtime,
+        async ensure() {
+          const owned = await runtime.ops.database.ensureOwned({
+            workspaceId: WS,
+            owner: OWNER,
+            plan: PLAN,
+          });
+          const { id: database } = owned.definition.database;
+          if (owned.state === "created") ports.state.spaces.set(database, { privateOwnerId: id });
+          return { state: owned.state, id: database };
+        },
+      };
+    };
+    return { ports, as, ada: as("ada"), ben: as("ben") };
+  }
+
+  it("gives each a collection of their own, and the same one again", async () => {
+    const { ada, ben } = shared();
+    const [adas, bens] = [await ada.ensure(), await ben.ensure()];
+    expect([adas.state, bens.state]).toEqual(["created", "created"]);
+    expect(bens.id).not.toBe(adas.id);
+    expect(await ada.ensure()).toEqual({ state: "found", id: adas.id });
+    expect(await ben.ensure()).toEqual({ state: "found", id: bens.id });
+  });
+
+  it("finds a person's through their agent", async () => {
+    const { ports, ada } = shared();
+    const { id } = await ada.ensure();
+    const agent = { type: "agent", app: "claude-code", id: "s1", onBehalfOf: "ada" } as const;
+    const { definition } = await createRuntime({ ...ports, actor: agent }).ops.database.ensureOwned(
+      { workspaceId: WS, owner: OWNER, plan: PLAN },
+    );
+    expect(definition.database.id).toBe(id);
+  });
+
+  it("never adds to one a colleague marked, whatever it is called and wherever it stands", async () => {
+    const { ports, ada, ben } = shared();
+    for (const space of [{ privateOwnerId: "ada" }, { teamspaceId: "general" }, {}]) {
+      const { database } = await ada.runtime.ops.database.create({
+        workspaceId: WS,
+        title: "Tasks",
+      });
+      await ada.runtime.ops.database.setOwner({ id: database.id, owner: { ...OWNER, roles: {} } });
+      ports.state.spaces.set(database.id, space);
+    }
+    expect(await ben.ensure()).toEqual({
+      state: "created",
+      id: ownedId(WS, "ben", OWNER, "database"),
+    });
+  });
+
+  // Made before the id had the person in it.
+  it("keeps an earlier one that is private to its person, and leaves one that others see alone", async () => {
+    const old = "01973200-0000-7000-8000-00000000000a";
+    for (const [space, expected] of [
+      [{ privateOwnerId: "ada" }, { state: "found", id: old }],
+      [{ teamspaceId: "general" }, { state: "created", id: ownedId(WS, "ada", OWNER, "database") }],
+    ] as const) {
+      const { ports, ada } = shared();
+      await ada.runtime.ops.database.create({ workspaceId: WS, id: old, title: "Tasks" });
+      await ada.runtime.ops.database.createRow({ databaseId: old, title: "Buy milk" });
+      await ada.runtime.ops.database.setOwner({ id: old, owner: { ...OWNER, roles: {} } });
+      ports.state.spaces.set(old, space);
+      expect(await ada.ensure()).toEqual(expected);
+      const { document } = await ada.runtime.ops.doc.get({ id: old });
+      expect(document.deletedAt).toBeNull();
+      expect(
+        (await ada.runtime.ops.doc.listChildren({ workspaceId: WS, parentId: old })).entries,
+      ).toHaveLength(1);
+    }
+  });
+
+  it("makes none for the system, which is nobody", async () => {
+    const { ports } = shared();
+    const system = createRuntime({ ...ports, actor: { type: "system", id: "jobs" } });
+    const run = system.ops.database.ensureOwned({ workspaceId: WS, owner: OWNER, plan: PLAN });
+    expect((await refused(run)).code).toBe("forbidden");
+    expect(ports.state.databases.size).toBe(0);
   });
 });
