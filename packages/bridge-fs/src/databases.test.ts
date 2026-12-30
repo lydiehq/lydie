@@ -164,6 +164,33 @@ describe("databases created in Lydie", () => {
     expect(read(folder, "Tasks/Read it.md")).toContain('"[[Library/Dune Messiah]]"');
   });
 
+  test("an embed by path still shows its collection, of two with one name, after a rename", async () => {
+    const folder = fixtureVault({ "Work.md": "", "Play.md": "", "Home.md": "" });
+    const vault = await openTestVault(folder);
+    const { ops } = vault.runtime;
+    const make = async (parent: string, title: string) =>
+      (
+        await ops.database.create({
+          workspaceId: vault.workspaceId,
+          parentId: await idOf(vault, parent),
+          title,
+        })
+      ).database.id;
+    await make("Play", "Library");
+    const books = await make("Work", "Books");
+    const home = await idOf(vault, "Home");
+    await ops.doc.update({ id: home, markdown: "![[Work/Books.base]]\n" });
+    await ops.doc.rename({ id: books, title: "Library" });
+    expect(read(folder, "Home.md")).toBe("![[Work/Library/Library.base]]\n");
+    // The same path in a page written by another program.
+    writeFileSync(join(folder, "Other.md"), "![[Work/Library/Library.base]]\n");
+    await vault.bridge.rescan(["Other.md"]);
+    for (const page of [home, await idOf(vault, "Other")]) {
+      const { links } = await ops.doc.outgoingLinks({ id: page });
+      expect(links.map((l) => l.target?.id)).toEqual([books]);
+    }
+  });
+
   test("turning a database into a page moves its .base to the trash; restoring writes it again", async () => {
     const folder = fixtureVault({});
     const vault = await openTestVault(folder);
