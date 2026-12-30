@@ -98,7 +98,7 @@ LiveQueries: "doc.children" | "doc.tree" | "doc.get" | "doc.ancestors" ({ id } �
   "doc.blockBacklinks" | "doc.unresolvedLinks" | "doc.withValue" ({ workspaceId, key, value } → the
   pages `doc.deletePropertyValue` changes) | "doc.unlinkedMentions" | "trash.list" | "attachment.list" |
   "database.get" ({ id } → 0/1 DatabaseDefinition) | "database.list" ({ workspaceId } → DatabaseSummaryRow) |
-  "database.view" (DatabaseViewParams { databaseId, viewId?, view?: { type?, config? }, window?, today? }: "me" in its
+  "database.view" (DatabaseViewParams { databaseId, viewId?, view?: { type?, config? }, window?, today?, timeZone? }: "me" in its
     filters is `info.userId`
     → DatabaseViewItem: rows in order, then group headers, then { kind: "meta", total, offset, viewType };
     `database.setValues` and `doc.rename` paint into it optimistically; windows linger 1 s, not 10) |

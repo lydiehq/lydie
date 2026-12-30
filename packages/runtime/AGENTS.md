@@ -223,7 +223,7 @@ rollupTarget(relation, targetId, ctx), isComputed(type), MAX_HOPS
 planRelated(properties, { targets, schemas }) → RelatedPlan   // relations each hop follows, from
 //   the relations themselves, rollups and what formulas read (refsIn)
 resolveSchemas(properties, targets, loadProperties) → DatabaseProperty[]  // ViewQuery.schemas
-viewQueryOf({ database, properties }, { config, window, me, now, today, aggregates? }, { byId, ofDatabases })
+viewQueryOf({ database, properties }, { config, window, me, now, today, timeZone?, aggregates? }, { byId, ofDatabases })
   → ViewQuery   // a view's query with its rollup targets and schemas; database.query and liveView
 loadRelated(rows, plan, load) → Map<id, RowDoc>   // one load (live docs among ids) per hop
 queryRelated(q: ViewQuery, rows, load), queryContext(q, related): ViewContext, schemaMap(props)
@@ -234,7 +234,7 @@ evaluate(expr, scope), DateValue, LinkValue, FileValue, parseDate, addDuration, 
 truthy, isEmptyValue, toJson, toText, EvalError, MAX_LIST, MAX_TEXT, MAX_STEPS
                                               // Bases expression evaluator (formulas, raw filters)
 pageFile(row, schema, ctx)                    // a page as Bases' file type (see "Formulas")
-definitionOf(tx, id), queryView(ctx, def, config, window, today), requireDatabase(tx, id)
+definitionOf(tx, id), queryView(ctx, def, config, window, today, timeZone?), requireDatabase(tx, id)
 targetKey(target)                             // link target → title key; "X.base" → "x"
 reconcileTwoWay({ forward, reverse }, rows, changed?) → Map<rowId, { key: ids | null }>
                                               // two-way pair agreement (see "Two-way relations")

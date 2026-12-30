@@ -12,7 +12,7 @@ import type {
   ViewGroup,
   ViewRow,
 } from "../database/index.ts";
-import { formatNumber, numberConfig, rowValue, valueText } from "./values.ts";
+import { formatNumber, isInstantType, numberConfig, rowValue, valueText } from "./values.ts";
 import { PAGE, windowFor } from "./virtual.ts";
 
 export const DEFAULT_WIDTH = 180;
@@ -275,7 +275,10 @@ export function formatSummary(
       return `${Math.round(Number(value) * 100)}%`;
     case "Earliest":
     case "Latest":
-      return valueText({ ...property, type: "date" }, value);
+      return valueText(
+        isInstantType(property.type) ? property : { ...property, type: "date" },
+        value,
+      );
     default:
       return String(value);
   }

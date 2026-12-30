@@ -268,6 +268,32 @@ export const data: HostCase[] = [
   },
   {
     global: "Intl",
+    name: "tells the time in a named zone, before and after its clocks change",
+    run({ Intl }) {
+      // As `localTime` (contract/src/dates.ts): the days of created and updated times are read by it.
+      const clock = new Intl.DateTimeFormat("en-US", {
+        timeZone: "America/New_York",
+        hour12: false,
+        year: "numeric",
+        month: "numeric",
+        day: "numeric",
+        hour: "numeric",
+        minute: "numeric",
+        second: "numeric",
+      });
+      const parts = (at: number) => clock.format(at).match(/\d+/g)!.map(Number);
+      return same(
+        [
+          parts(Date.UTC(2026, 2, 8, 6, 59, 59)),
+          parts(Date.UTC(2026, 2, 8, 7)),
+          typeof new Intl.DateTimeFormat().resolvedOptions().timeZone,
+        ],
+        [[3, 8, 2026, 1, 59, 59], [3, 8, 2026, 3, 0, 0], "string"],
+      );
+    },
+  },
+  {
+    global: "Intl",
     name: "writes numbers and days as English does",
     run() {
       const day = new Date(Date.UTC(2027, 0, 4));

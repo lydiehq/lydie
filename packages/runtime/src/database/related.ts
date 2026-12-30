@@ -201,7 +201,10 @@ export async function resolveSchemas<P extends PropertyLike & { databaseId: stri
 // (`resolveSchemas`). `load` reads live properties: by id, and of whole collections.
 export async function viewQueryOf(
   definition: { database: Database; properties: readonly DatabaseProperty[] },
-  view: Pick<ViewQuery, "config" | "window" | "rowId" | "me" | "now" | "today" | "aggregates">,
+  view: Pick<
+    ViewQuery,
+    "config" | "window" | "rowId" | "me" | "now" | "today" | "timeZone" | "aggregates"
+  >,
   load: {
     byId(ids: string[]): Promise<readonly DatabaseProperty[]>;
     ofDatabases(databaseIds: string[]): Promise<readonly DatabaseProperty[]>;
@@ -295,6 +298,7 @@ export function queryContext(q: ViewQuery, related: ReadonlyMap<string, RowDoc>)
     me: q.me,
     now: Date.parse(q.now),
     today: q.today,
+    ...(q.timeZone ? { timeZone: q.timeZone } : {}),
   };
 }
 
