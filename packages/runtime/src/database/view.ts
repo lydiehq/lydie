@@ -19,12 +19,17 @@
 // - Lists (multiSelect, person, files, relation): contains = has the item; in = has any of them.
 // - Sorting: empty values last in both directions; select/status by option order; multiSelect by
 //   its first option; relation by the titles of its live pages, in the order listed (none: empty);
-//   person/files by item count; text ASCII-case-insensitively; then (sortKey, id).
+//   person and created/updated by by name (the id of someone unknown); files by item count; text
+//   ASCII-case-insensitively; then (sortKey, id).
+// - A relation holds its live pages, as its cell shows: with none it is empty and in no page's group.
 // - Keys of different kinds (a formula's results) order as numbers, then text, then lists; lists
 //   compare item by item; text by code point.
 // - Grouping explodes list values (a row with two tags is in both groups; an item listed twice
-//   counts once). Groups are ordered like sorts with "no value" last, then by the key itself; select/status show every option (unless hideEmpty); dates group
-//   by bucket (default month; weeks start on Monday).
+//   counts once). Groups are ordered like sorts with "no value" last, then by the key itself; pages
+//   and people by the label shown for them; text in a number property after the numbers;
+//   select/status show every option (unless hideEmpty); dates group by bucket (default month;
+//   weeks start on Monday).
+// - Rollups order values as sorts do, and tell them apart by `equals` (evaluate.ts).
 import {
   engineSummarizes,
   ownValue,
@@ -55,6 +60,7 @@ import { completeFilter, dateText } from "@lydie/contract/collection";
 
 import {
   DateValue,
+  equals,
   EvalError,
   evaluate,
   fileField,
@@ -63,6 +69,7 @@ import {
   LinkValue,
   parseDate,
   toJson,
+  toText,
   truthy,
 } from "./evaluate.ts";
 import type { Scope, Value } from "./evaluate.ts";
@@ -90,6 +97,8 @@ export type ViewContext = {
   // rollup of (that target is evaluated in its own collection, LYD-487), and those whose pages a
   // formula reads as files (`link.asFile().properties`, typed by them). Absent: none.
   schemas?: ReadonlyMap<string, readonly PropertyLike[]>;
+  // Names of the workspace's people, by user id. Absent: people go by their id.
+  people?: ReadonlyMap<string, string>;
   // Hops from the view's rows to these rows, and the rollups being evaluated on the way (the
   // cycle guard). Absent: the view's own rows.
   depth?: number;
@@ -119,6 +128,7 @@ const TEXT = new Set([
   "button",
 ]);
 const DATES = new Set(["date", "createdTime", "updatedTime"]);
+export const PEOPLE: ReadonlySet<string> = new Set(["person", "createdBy", "updatedBy"]);
 
 // The stored or column value of a property, normalised to its type's shape.
 export function cellValue(row: RowDoc, p: PropertyLike): unknown {
@@ -247,39 +257,37 @@ export function rollupValue(row: RowDoc, p: PropertyLike, ctx: ViewContext): Val
   if (config.function === "count") return docs.length;
   const { target, schema } = rollupTarget(relation, config.targetPropertyId, ctx);
   if (!target) return null;
-  let values: Value[];
-  if (isComputed(target.type)) {
-    // A formula or rollup of the related collection, evaluated there: its own properties, and
-    // its own relations one hop further.
-    if (!schema) return null;
-    const sub: ViewContext = {
-      ...ctx,
-      properties: schema,
-      depth: depth + 1,
-      chain: new Set([...(ctx.chain ?? []), p.id]),
-    };
-    values = docs.map((d) =>
-      toJson(target.type === "rollup" ? rollupValue(d, target, sub) : formulaValue(d, target, sub)),
-    ) as Value[];
-  } else values = docs.map((d) => cellValue(d, target) as Value);
+  if (isComputed(target.type) && !schema) return null;
+  // The related collection's own properties, and its own relations one hop further.
+  const sub: ViewContext = {
+    ...ctx,
+    properties: schema ?? [],
+    depth: depth + 1,
+    chain: new Set([...(ctx.chain ?? []), p.id]),
+  };
+  const values = docs.map((d): Value => {
+    if (target.type === "relation") return linksOf(d, target, sub);
+    if (!isComputed(target.type)) return cellValue(d, target) as Value;
+    const v = target.type === "rollup" ? rollupValue(d, target, sub) : formulaValue(d, target, sub);
+    return typeof v === "number" && !Number.isFinite(v) ? null : v;
+  });
   const flat = values.flatMap((v) => (Array.isArray(v) ? v : empty(v) ? [] : [v]));
   const numbers = flat.filter((v): v is number => typeof v === "number");
   const n = docs.length;
   const ratio = (k: number) => (n === 0 ? null : k / n);
-  const textOf = (x: Value) =>
-    typeof x === "object" && x !== null ? JSON.stringify(x) : String(x);
-  const sorted = [...flat].sort((a, b) =>
-    textOf(a) < textOf(b) ? -1 : textOf(a) > textOf(b) ? 1 : 0,
-  );
+  // What min, max and range measure: numbers, or dates where there are none.
+  const dated = DATES.has(target.type);
+  const measured = dated ? [] : numbers;
+  const dates = dated ? flat : flat.filter((v) => v instanceof DateValue);
   switch (config.function) {
     case "showOriginal":
       return flat;
     case "showUnique":
-      return [...new Set(flat.map(String))];
+      return distinct(flat);
     case "countValues":
       return flat.length;
     case "countUnique":
-      return new Set(flat.map(String)).size;
+      return distinct(flat).length;
     case "countEmpty":
       return values.filter(empty).length;
     case "countNotEmpty":
@@ -299,24 +307,18 @@ export function rollupValue(row: RowDoc, p: PropertyLike, ctx: ViewContext): Val
       return s.length % 2 ? s[m]! : (s[m - 1]! + s[m]!) / 2;
     }
     case "min":
-      return numbers.length ? Math.min(...numbers) : null;
+      return measured.length ? Math.min(...measured) : first(dates);
     case "max":
-      return numbers.length ? Math.max(...numbers) : null;
+      return measured.length ? Math.max(...measured) : first(dates, -1);
     case "range": {
-      if (DATES.has(target.type)) {
-        const days = flat
-          .map((v) => parseDate(textOf(v))?.ms)
-          .filter((x): x is number => x !== undefined);
-        return days.length
-          ? Math.round((Math.max(...days) - Math.min(...days)) / 86_400_000)
-          : null;
-      }
-      return numbers.length ? Math.max(...numbers) - Math.min(...numbers) : null;
+      if (measured.length) return Math.max(...measured) - Math.min(...measured);
+      const days = dates.flatMap((v) => parseDate(toText(v))?.ms ?? []);
+      return days.length ? Math.round((Math.max(...days) - Math.min(...days)) / 86_400_000) : null;
     }
     case "earliest":
-      return sorted[0] ?? null;
+      return first(flat);
     case "latest":
-      return sorted.at(-1) ?? null;
+      return first(flat, -1);
     case "checked":
       return values.filter((v) => v === true).length;
     case "unchecked":
@@ -326,6 +328,32 @@ export function rollupValue(row: RowDoc, p: PropertyLike, ctx: ViewContext): Val
     case "percentUnchecked":
       return ratio(values.filter((v) => v !== true).length);
   }
+}
+
+function distinct(values: readonly Value[]): Value[] {
+  const seen = new Set<Value>();
+  const objects: Value[] = [];
+  return values.filter((v) => {
+    const held =
+      typeof v === "object" && v !== null ? objects.some((o) => equals(o, v)) : seen.has(v);
+    if (!held) {
+      if (typeof v === "object" && v !== null) objects.push(v);
+      else seen.add(v);
+    }
+    return !held;
+  });
+}
+
+// The value a sort puts first (last with -1); of values it ties ("Foo", "foo"), by their text.
+function first(values: readonly Value[], direction: 1 | -1 = 1): Value {
+  let best: { v: Value; key: Key } | null = null;
+  for (const v of values) {
+    if (v === null) continue;
+    const key = computedKey(toJson(v));
+    const c = best ? cmp(key, best.key) || compareText(toText(v), toText(best.v)) : -direction;
+    if (c * direction < 0) best = { v, key };
+  }
+  return best?.v ?? null;
 }
 
 const parsed = new Map<string, Expr | null>();
@@ -532,7 +560,10 @@ export function matchCondition(
   value: FilterValue | undefined,
   ctx: ViewContext,
 ): boolean {
-  const v = readValue(row, p, ctx);
+  const v =
+    p.type === "relation" && (op === "isEmpty" || op === "isNotEmpty")
+      ? relatedOf(row, p, ctx)
+      : readValue(row, p, ctx);
   const targets = scalarsOf(value).map((s) => resolveScalar(s, ctx));
   const first = targets[0];
   // A checkbox is on or off, also where nobody has touched it.
@@ -663,8 +694,8 @@ export function matchFilter(row: RowDoc, node: FilterNode, ctx: ViewContext): bo
 export type Key = number | string | readonly Key[];
 export type Rank = [number, Key];
 
-// Between the titles of a relation's sort key: below every character a title holds, so the key
-// compares title by title.
+// Between the titles or names of a sort key: below every character they hold, so the key compares
+// title by title.
 export const TITLE_SEPARATOR = "\u0001";
 
 const optionIndex = (p: PropertyLike, name: unknown) => {
@@ -689,6 +720,10 @@ export function sortRank(row: RowDoc, p: PropertyLike, ctx: ViewContext): Rank {
       return titles.length > 0 ? [0, titles.join(TITLE_SEPARATOR)] : [1, 0];
     }
     case "person":
+      return [0, (v as string[]).map((id) => personKey(id, ctx)).join(TITLE_SEPARATOR)];
+    case "createdBy":
+    case "updatedBy":
+      return [0, personKey(String(v), ctx)];
     case "files":
       return [0, (v as unknown[]).length];
     case "number":
@@ -700,6 +735,8 @@ export function sortRank(row: RowDoc, p: PropertyLike, ctx: ViewContext): Rank {
       return [0, computedKey(v)];
   }
 }
+
+const personKey = (id: string, ctx: ViewContext) => asciiLower(ctx.people?.get(id) ?? id);
 
 // The key of a formula's or rollup's value: a list by its items, a page by its title.
 function computedKey(v: unknown): Key {
@@ -765,18 +802,60 @@ export function bucketOf(value: string, bucket: DateBucket): string {
   }
 }
 
-// The group keys of a row (several for list values; [null] for no value).
-export function groupKeys(row: RowDoc, g: GroupBy, p: PropertyLike, ctx: ViewContext): GroupKey[] {
-  const v = readValue(row, p, ctx);
+// What is shown for a group whose key is an id: a live page's title, a known person's name.
+function labelOf(p: PropertyLike, key: string, ctx: Pick<ViewContext, "related" | "people">) {
+  if (p.type === "relation") return ctx.related.get(key)?.title;
+  return PEOPLE.has(p.type) ? ctx.people?.get(key) : undefined;
+}
+
+export type GroupLabels = ReadonlyMap<GroupKey, string>;
+
+// The labels of a view's groups: those `found` with its rows, and of the keys an explicit order
+// lists, which may have none.
+export function groupLabels(
+  g: GroupBy,
+  p: PropertyLike,
+  found: GroupLabels,
+  ctx: Pick<ViewContext, "related" | "people">,
+): GroupLabels {
+  const labels = new Map(found);
+  for (const key of g.order ?? []) {
+    const label = key === null || labels.has(key) ? undefined : labelOf(p, key, ctx);
+    if (label !== undefined) labels.set(key, label);
+  }
+  return labels;
+}
+
+const isLink = (v: unknown): v is RelatedRow =>
+  typeof v === "object" && v !== null && "id" in v && "title" in v;
+
+// The group keys of a row (several for list values; [null] for no value). The labels of keys that
+// are ids are added to `labels`.
+export function groupKeys(
+  row: RowDoc,
+  g: GroupBy,
+  p: PropertyLike,
+  ctx: ViewContext,
+  labels?: Map<GroupKey, string>,
+): GroupKey[] {
+  if (p.type === "relation") {
+    const pages = relatedOf(row, p, ctx);
+    for (const d of pages) labels?.set(d.id, d.title);
+    return pages.length > 0 ? [...new Set(pages.map((d) => d.id))] : [null];
+  }
+  const value = readValue(row, p, ctx);
+  const v = isLink(value) ? [value] : value;
   if (p.type === "checkbox") return [v === true ? "true" : "false"];
   if (empty(v)) return [null];
   if (Array.isArray(v)) {
-    const keys = [
-      ...new Set(
-        v.map((x) => (typeof x === "object" && x ? String((x as RelatedRow).id) : String(x))),
-      ),
-    ];
-    return keys.length > 0 ? keys : [null];
+    const keys = v.map((x) => {
+      const key =
+        typeof x === "object" && x ? (isLink(x) ? x.id : JSON.stringify(x)) : String(x as string);
+      const label = isLink(x) ? x.title : labelOf(p, key, ctx);
+      if (label !== undefined) labels?.set(key, label);
+      return key;
+    });
+    return [...new Set(keys)];
   }
   // What is not a date is in no period.
   if (DATES.has(p.type)) {
@@ -785,12 +864,31 @@ export function groupKeys(row: RowDoc, g: GroupBy, p: PropertyLike, ctx: ViewCon
   }
   if (typeof v === "number") return [String(v)];
   if (typeof v === "object") return [JSON.stringify(v)];
-  return [String(v as string | boolean)];
+  const key = String(v as string | boolean);
+  const label = labelOf(p, key, ctx);
+  if (label !== undefined) labels?.set(key, label);
+  return [key];
+}
+
+// A group key that is a number as JSON writes it, which is what SQLite's json_valid tells too.
+function keyNumber(key: string): number | null {
+  try {
+    const n: unknown = JSON.parse(key);
+    return typeof n === "number" ? n : null;
+  } catch {
+    return null;
+  }
 }
 
 // Order of a group key: [tier, key] with tier 0 for values, 1 for select values that are not an
-// option, 2 for no value. Returns null for keys an explicit order hides.
-export function groupRank(key: GroupKey, g: GroupBy, p: PropertyLike): Rank | null {
+// option and text in a number property, 2 for no value. Returns null for keys an explicit order
+// hides.
+export function groupRank(
+  key: GroupKey,
+  g: GroupBy,
+  p: PropertyLike,
+  labels?: GroupLabels,
+): Rank | null {
   if (g.order) {
     const i = g.order.indexOf(key);
     return i === -1 ? null : [0, i];
@@ -801,8 +899,11 @@ export function groupRank(key: GroupKey, g: GroupBy, p: PropertyLike): Rank | nu
     return i === (p.config.options ?? []).length ? [1, key] : [0, i];
   }
   if (p.type === "checkbox") return [0, key === "true" ? 1 : 0];
-  if (p.type === "number" || p.type === "uniqueId") return [0, Number(key)];
-  return [0, asciiLower(key)];
+  if (p.type === "number" || p.type === "uniqueId") {
+    const n = keyNumber(key);
+    return n === null ? [1, asciiLower(key)] : [0, n];
+  }
+  return [0, asciiLower(labels?.get(key) ?? key)];
 }
 
 type Ranked = { key: GroupKey; rank: Rank };
@@ -817,12 +918,20 @@ export function groupCmp(a: Ranked, b: Ranked, g: GroupBy | null): number {
 }
 
 // Every group to show: those with rows plus, for select/status, the empty options (unless
-// hideEmpty) and keys listed in an explicit order.
-export function allGroupKeys(g: GroupBy, p: PropertyLike, present: Iterable<GroupKey>): GroupKey[] {
+// hideEmpty) and keys listed in an explicit order, but for pages that are gone.
+export function allGroupKeys(
+  g: GroupBy,
+  p: PropertyLike,
+  present: Iterable<GroupKey>,
+  labels?: GroupLabels,
+): GroupKey[] {
   const keys = new Set<GroupKey>(present);
   if (!g.hideEmpty) {
-    if (g.order) for (const k of g.order) keys.add(k);
-    else if (p.type === "select" || p.type === "status" || p.type === "multiSelect") {
+    if (g.order) {
+      const gone = (k: GroupKey) =>
+        p.type === "relation" && k !== null && labels !== undefined && !labels.has(k);
+      for (const k of g.order) if (!gone(k)) keys.add(k);
+    } else if (p.type === "select" || p.type === "status" || p.type === "multiSelect") {
       for (const o of p.config.options ?? []) keys.add(o.name);
     } else if (p.type === "checkbox") {
       keys.add("false");
@@ -830,7 +939,7 @@ export function allGroupKeys(g: GroupBy, p: PropertyLike, present: Iterable<Grou
     }
   }
   return [...keys]
-    .map((key) => ({ key, rank: groupRank(key, g, p) }))
+    .map((key) => ({ key, rank: groupRank(key, g, p, labels) }))
     .filter((x): x is Ranked => x.rank !== null)
     .sort((a, b) => groupCmp(a, b, g))
     .map((x) => x.key);
@@ -948,16 +1057,21 @@ export function runView(
             : 0;
   };
 
+  const labels = new Map<GroupKey, string>();
+  const subLabels = new Map<GroupKey, string>();
   let entries: (Entry & { gr: Rank; sgr: Rank })[] = [];
   for (const row of matching) {
-    const gs = gp && config.groupBy ? groupKeys(row, config.groupBy, gp, ctx) : [null];
-    const sgs = sgp && config.subGroupBy ? groupKeys(row, config.subGroupBy, sgp, ctx) : [null];
+    const gs = gp && config.groupBy ? groupKeys(row, config.groupBy, gp, ctx, labels) : [null];
+    const sgs =
+      sgp && config.subGroupBy ? groupKeys(row, config.subGroupBy, sgp, ctx, subLabels) : [null];
     for (const g of gs) {
-      const gr = gp && config.groupBy ? groupRank(g, config.groupBy, gp) : ([0, 0] as Rank);
+      const gr = gp && config.groupBy ? groupRank(g, config.groupBy, gp, labels) : ([0, 0] as Rank);
       if (!gr) continue;
       for (const sg of sgs) {
         const sgr =
-          sgp && config.subGroupBy ? groupRank(sg, config.subGroupBy, sgp) : ([0, 0] as Rank);
+          sgp && config.subGroupBy
+            ? groupRank(sg, config.subGroupBy, sgp, subLabels)
+            : ([0, 0] as Rank);
         if (!sgr) continue;
         entries.push({ row, g, sg, gr, sgr });
       }
@@ -976,7 +1090,7 @@ export function runView(
   const counts = new Map<string, number>();
   for (const e of entries)
     counts.set(countKey(e.sg, e.g), (counts.get(countKey(e.sg, e.g)) ?? 0) + 1);
-  const groups = groupList(config, gp, sgp, counts);
+  const groups = groupList(config, gp, sgp, counts, { labels, subLabels, ctx });
 
   let selected = entries;
   if (window.group !== undefined) selected = selected.filter((e) => e.g === window.group);
@@ -1021,20 +1135,33 @@ export function runView(
 export const countKey = (sg: GroupKey, g: GroupKey) => JSON.stringify([sg, g]);
 
 // The group headers of a view: every group to show, in order, with its row count and the
-// position of its first row. `counts` is keyed by countKey(subGroup, group).
+// position of its first row. `counts` is keyed by countKey(subGroup, group). `shown`: the labels
+// found with the rows; without it groups have none and go by their key.
 export function groupList(
   config: ViewConfig,
   gp: PropertyLike | undefined,
   sgp: PropertyLike | undefined,
   counts: ReadonlyMap<string, number>,
+  shown?: {
+    labels: GroupLabels;
+    subLabels: GroupLabels;
+    ctx: Pick<ViewContext, "related" | "people">;
+  },
 ): ViewGroup[] {
   const groups: ViewGroup[] = [];
   if (!gp || !config.groupBy) return groups;
+  const labels = shown && groupLabels(config.groupBy, gp, shown.labels, shown.ctx);
+  const subLabels =
+    shown &&
+    sgp &&
+    config.subGroupBy &&
+    groupLabels(config.subGroupBy, sgp, shown.subLabels, shown.ctx);
   const present = [...counts.keys()].map((k) => JSON.parse(k) as [GroupKey, GroupKey]);
   const gKeys = allGroupKeys(
     config.groupBy,
     gp,
     present.map(([, g]) => g),
+    labels,
   );
   const sgKeys =
     sgp && config.subGroupBy
@@ -1042,6 +1169,7 @@ export function groupList(
           config.subGroupBy,
           sgp,
           present.map(([sg]) => sg),
+          subLabels || undefined,
         )
       : [null];
   let start = 0;
@@ -1049,7 +1177,16 @@ export function groupList(
     for (const g of gKeys) {
       const count = counts.get(countKey(sg, g)) ?? 0;
       if (count === 0 && config.groupBy.hideEmpty) continue;
-      groups.push({ key: g, subKey: sg, count, start });
+      const label = labels?.get(g);
+      const subLabel = subLabels ? subLabels.get(sg) : undefined;
+      groups.push({
+        key: g,
+        subKey: sg,
+        ...(label === undefined ? {} : { label }),
+        ...(subLabel === undefined ? {} : { subLabel }),
+        count,
+        start,
+      });
       start += count;
     }
   }
@@ -1126,7 +1263,7 @@ export function rollupPlan(
     result: "number",
   });
   if (!config) return none("count");
-  const fn = config.function;
+  let fn = config.function;
   const relation = ctx.properties.find((x) => x.id === config.relationPropertyId);
   if (!relation) return none(fn);
   // A relation stored in another type of property: rare, and not worth a second compiler.
@@ -1136,6 +1273,12 @@ export function rollupPlan(
   if (!target) return { relation, target: null, fn, source: "none", result: "number" };
   // A button has no value; JavaScript reads it as empty.
   if (isComputed(target.type) || target.type === "button") return null;
+  // Its values are the live pages, one hop further.
+  if (target.type === "relation") return null;
+  if (DATES.has(target.type)) {
+    if (fn === "min") fn = "earliest";
+    else if (fn === "max") fn = "latest";
+  }
   const source = LIST.has(target.type)
     ? "list"
     : target.type === "checkbox"

@@ -6,12 +6,13 @@
 import { refsIn, tryParseExpression } from "@lydie/contract";
 import type { Database, DatabaseProperty, Expr } from "@lydie/contract";
 
-import type { ViewQuery } from "../ports.ts";
+import type { PersonName, ViewQuery } from "../ports.ts";
 import {
   cellValue,
   FORMULA_LIKE,
   isComputed,
   MAX_HOPS,
+  PEOPLE,
   rollupTarget,
   STORED_SKIP,
 } from "./view.ts";
@@ -52,7 +53,11 @@ function needsOf(
       const step = follow(relation);
       if (config.function === "count") continue;
       const { target, schema: sub } = rollupTarget(relation, config.targetPropertyId, lookup);
-      if (target && !isComputed(target.type)) continue;
+      if (target && !isComputed(target.type)) {
+        if (target.type === "relation")
+          needsOf([target], [], lookup, depth + 1, chain, step.next, missing);
+        continue;
+      }
       if (!sub) {
         const databaseId = relation.config.relation?.databaseId;
         if (databaseId && !lookup.schemas?.has(databaseId)) missing?.add(databaseId);
@@ -208,6 +213,7 @@ export async function viewQueryOf(
   load: {
     byId(ids: string[]): Promise<readonly DatabaseProperty[]>;
     ofDatabases(databaseIds: string[]): Promise<readonly DatabaseProperty[]>;
+    people?(workspaceId: string): Promise<readonly PersonName[]>;
   },
 ): Promise<ViewQuery> {
   const { database, properties } = definition;
@@ -215,6 +221,10 @@ export async function viewQueryOf(
     p.type === "rollup" && p.config.rollup ? [p.config.rollup.targetPropertyId] : [],
   );
   const targets = targetIds.length > 0 ? [...(await load.byId(targetIds))] : [];
+  const { sorts, groupBy, subGroupBy } = view.config;
+  const ordering = new Set([...sorts, groupBy, subGroupBy].map((by) => by?.propertyId));
+  const named = properties.some((p) => PEOPLE.has(p.type) && ordering.has(p.id));
+  const people = named ? await load.people?.(database.workspaceId) : undefined;
   return {
     workspaceId: database.workspaceId,
     databaseId: database.id,
@@ -223,6 +233,7 @@ export async function viewQueryOf(
     schemas: await resolveSchemas(properties, targets, load.ofDatabases),
     databaseFilter: view.rowId ? null : database.config.filter,
     templateIds: view.rowId ? [] : database.config.templateIds,
+    ...(people ? { people } : {}),
     ...view,
     ...(view.rowId ? { config: { ...view.config, filter: null, limit: null } } : {}),
   };
@@ -295,6 +306,7 @@ export function queryContext(q: ViewQuery, related: ReadonlyMap<string, RowDoc>)
     related,
     targets: new Map(q.targets.map((t) => [t.id, t])),
     schemas: schemaMap(q.schemas ?? []),
+    ...(q.people ? { people: new Map(q.people.map(({ id, name }) => [id, name])) } : {}),
     me: q.me,
     now: Date.parse(q.now),
     today: q.today,
@@ -303,8 +315,8 @@ export function queryContext(q: ViewQuery, related: ReadonlyMap<string, RowDoc>)
 }
 
 // The related documents a native view query needs for `rows` (the window, or every row when the
-// view runs in JavaScript), through the engine's `load`.
-export function queryRelated(
+// view runs in JavaScript), and those an explicit order of groups names, through the engine's `load`.
+export async function queryRelated(
   q: ViewQuery,
   rows: readonly RowDoc[],
   load: (ids: string[]) => Promise<readonly RowDoc[]>,
@@ -313,5 +325,12 @@ export function queryRelated(
     targets: new Map(q.targets.map((t) => [t.id, t])),
     schemas: schemaMap(q.schemas ?? []),
   };
-  return loadRelated(rows, planRelated(q.properties, lookup), load);
+  const related = await loadRelated(rows, planRelated(q.properties, lookup), load);
+  const listed = [q.config.groupBy, q.config.subGroupBy].flatMap((g) =>
+    g?.order && q.properties.some((p) => p.id === g.propertyId && p.type === "relation")
+      ? g.order.filter((id): id is string => id !== null && !related.has(id))
+      : [],
+  );
+  if (listed.length > 0) for (const d of await load([...new Set(listed)])) related.set(d.id, d);
+  return related;
 }

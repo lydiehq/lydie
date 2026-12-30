@@ -2827,6 +2827,7 @@ export async function queryView(
           (p): p is DatabaseProperty => p !== null && !p.deletedAt,
         ),
       ofDatabases: async (ids) => (await Promise.all(ids.map((id) => port.properties(id)))).flat(),
+      ...(port.people ? { people: (id: string) => port.people!(id) } : {}),
     },
   );
   if (port.query) return port.query(query);

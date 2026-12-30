@@ -190,10 +190,14 @@ export function BoardView({ maxHeight }: { maxHeight?: number | undefined }) {
   const lanes: GroupKey[] = [];
   const present: GroupKey[] = [];
   const counts = new Map<string, number>();
+  const labels = new Map<GroupKey, string | undefined>();
+  const laneLabels = new Map<GroupKey, string | undefined>();
   for (const g of shape.groups) {
     if (!lanes.includes(g.subKey)) lanes.push(g.subKey);
     if (!present.includes(g.key)) present.push(g.key);
     counts.set(JSON.stringify([g.subKey, g.key]), g.count);
+    labels.set(g.key, g.label);
+    laneLabels.set(g.subKey, g.subLabel);
   }
   const laneTotal = (sub: GroupKey) =>
     shape.groups.filter((g) => g.subKey === sub).reduce((n, g) => n + g.count, 0);
@@ -230,13 +234,13 @@ export function BoardView({ maxHeight }: { maxHeight?: number | undefined }) {
       {lanes.map((sub) => (
         <section
           key={JSON.stringify(sub)}
-          aria-label={subProperty ? groupLabel(sub, subProperty) : "Board"}
+          aria-label={subProperty ? groupLabel(sub, subProperty, laneLabels.get(sub)) : "Board"}
           // As wide as its columns, so the scroller's right padding follows the last one.
           className="mb-6 w-max min-w-full last:mb-0"
         >
           {subProperty && (
             <h3 className="mb-1.5 flex h-7 items-center gap-2 px-2 text-sm font-medium text-gray-800">
-              {groupLabel(sub, subProperty)}
+              {groupLabel(sub, subProperty, laneLabels.get(sub))}
               <span className="text-xs font-normal text-gray-400 tabular-nums">
                 {laneTotal(sub)}
               </span>
@@ -250,6 +254,7 @@ export function BoardView({ maxHeight }: { maxHeight?: number | undefined }) {
                 <BoardColumn
                   key={JSON.stringify(key)}
                   groupKey={key}
+                  label={groupLabel(key, groupProperty, labels.get(key))}
                   subKey={subProperty ? sub : undefined}
                   count={count}
                   property={groupProperty}
@@ -279,6 +284,7 @@ export function BoardView({ maxHeight }: { maxHeight?: number | undefined }) {
 
 function BoardColumn({
   groupKey,
+  label,
   subKey,
   count,
   property,
@@ -290,6 +296,7 @@ function BoardColumn({
   arrange,
 }: {
   groupKey: GroupKey;
+  label: string;
   subKey: GroupKey | undefined;
   count: number;
   property: DatabaseProperty;
@@ -445,7 +452,6 @@ function BoardColumn({
     void ctx
       .createRow({ group: groupKey, ...(subKey !== undefined ? { subGroup: subKey } : {}) })
       .then((id) => ctx.peekRow(id));
-  const label = groupLabel(groupKey, property);
   // The drop line sits in the gap above (or, at the end, below) a card, drawn over it so the
   // cards do not move while dragging. Each card's wrapper has 4px of room around the card.
   // Sorted, the sort decides the place: the column says by its colour that it takes the card.

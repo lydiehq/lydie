@@ -39,8 +39,8 @@ export function moveCardScreen(
     const pick = (group: string) => {
       const open = source.now();
       const { groups } = reader.getSnapshot();
-      if (moving || !isOpenSheet(open) || !groups.some(({ key }) => sectionId(key) === group))
-        return;
+      const column = groups.find(({ key }) => sectionId(key) === group);
+      if (moving || !isOpenSheet(open) || !column) return;
       if (group === from) {
         send({ type: "close" });
         return;
@@ -49,7 +49,6 @@ export function moveCardScreen(
       const move = async () => {
         const [page] = await ports.reads.once("page", { id: card });
         if (!page || page.document.deletedAt) throw new Error("It is no longer here.");
-        const to = JSON.parse(group) as GroupKey;
         const { definition, view } = open;
         const by = definition.properties.find((p) => p.id === view.config.groupBy?.propertyId);
         const step = undo.step();
@@ -57,11 +56,11 @@ export function moveCardScreen(
           ports.writer,
           definition,
           open,
-          { row: page.document, group: to, from: JSON.parse(from) as GroupKey },
+          { row: page.document, group: column.key, from: JSON.parse(from) as GroupKey },
           { step },
         );
         // Another column is seldom on the same screen.
-        undo.offer(`Moved to ${groupLabel(to, by)}`, step, `moved ${card}`);
+        undo.offer(`Moved to ${groupLabel(column.key, by, column.label)}`, step, `moved ${card}`);
       };
       move()
         .then(() => send({ type: "close" }), failed(send, "Could not move the page"))
@@ -80,9 +79,9 @@ export function moveCardScreen(
         return {
           phase: groups.length > 0 ? "ready" : isLoading ? "loading" : error ? "failed" : "ready",
           message: groups.length === 0 && error ? failure(error) : null,
-          groups: groups.map(({ key }) => ({
+          groups: groups.map(({ key, label }) => ({
             id: sectionId(key),
-            label: groupLabel(key, by),
+            label: groupLabel(key, by, label),
             color: (by && key !== null && optionFor(by, key)?.color) || null,
             selected: sectionId(key) === from,
           })),

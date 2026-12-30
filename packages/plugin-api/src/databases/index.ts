@@ -53,6 +53,7 @@ export {
   fromRoot,
   gridDays,
   groupedValues,
+  groupChoices,
   groupEntries,
   groupLabel,
   groupMoveValues,

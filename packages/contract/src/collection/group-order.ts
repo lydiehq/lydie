@@ -5,6 +5,7 @@ import type {
   GroupBy,
   GroupKey,
   PropertyType,
+  ViewGroup,
 } from "../database/index.ts";
 
 const NOT_GROUPED = new Set<PropertyType>([
@@ -32,6 +33,28 @@ export function groupEntries(groupBy: GroupBy, automatic: readonly GroupKey[]): 
     ...order.map((key) => ({ key, shown: true })),
     ...all.filter((key) => !order.includes(key)).map((key) => ({ key, shown: false })),
   ];
+}
+
+// The same with the groups' labels. `listed`: the groups the view shows in its manual order, empty
+// ones included, for the labels of those `automatic` has no pages for. A page that is gone has none
+// in either, and is left out.
+export function groupChoices(
+  groupBy: GroupBy,
+  property: Pick<DatabaseProperty, "type">,
+  automatic: readonly ViewGroup[],
+  listed: readonly ViewGroup[],
+): (GroupEntry & { label?: string })[] {
+  const labels = new Map(
+    [...listed, ...automatic].flatMap(({ key, label }) =>
+      label === undefined ? [] : [[key, label]],
+    ),
+  );
+  const keys = [...new Set(automatic.map(({ key }) => key))];
+  return groupEntries(groupBy, keys).flatMap((entry) => {
+    const label = labels.get(entry.key);
+    if (label !== undefined) return [{ ...entry, label }];
+    return property.type === "relation" && entry.key !== null ? [] : [entry];
+  });
 }
 
 // `null` goes back to the automatic order (and shows every group).

@@ -33,8 +33,8 @@ import type {
 
 import type { DbRead } from "../ports.ts";
 import { resolver } from "./refs.ts";
-import { matchCondition } from "./view.ts";
-import type { ViewContext } from "./view.ts";
+import { cellValue, matchCondition } from "./view.ts";
+import type { RowDoc, ViewContext } from "./view.ts";
 
 // How many automations deep a chain may go: a change an automation makes may set off others, and
 // theirs others, up to this; past it the chain stops (recorded on the operation, not thrown).
@@ -275,7 +275,7 @@ export function triggers(
     return false;
   }
   if (!trigger.to) return true;
-  const row = {
+  const row: RowDoc = {
     id: change.rowId,
     title: "",
     sortKey: "",
@@ -283,10 +283,12 @@ export function triggers(
     createdAt: "",
     updatedAt: "",
   };
+  // Every linked page counts as live here: a change is matched by what it stored.
+  const links = p.type === "relation" ? cellValue(row, p) : null;
   return matchCondition(row, p, trigger.to.op, trigger.to.value, {
     ...ctx,
     properties,
-    related: new Map(),
+    related: new Map(Array.isArray(links) ? links.map((id: string) => [id, row]) : []),
     targets: new Map(),
   });
 }

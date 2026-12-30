@@ -715,6 +715,126 @@ describe("queries", () => {
     expect(await sorted(list.id)).toEqual(["review draft", "Write intro", "Ship it", "Plan"]);
   });
 
+  it("group by a relation's live pages, by title", async () => {
+    const f = await fixture();
+    const { ops } = f;
+    // Made first, so by id it comes before Boreal.
+    await ops.doc.rename({ id: f.atlas.id, title: "zulu" });
+    const gone = await ops.database.createRow({
+      databaseId: f.projects.database.id,
+      title: "Gone",
+    });
+    const unlinked = await ops.database.createRow({
+      databaseId: f.projects.database.id,
+      title: "Unlinked",
+    });
+    // "Ship it" links Boreal and Gone, "Plan" only Gone.
+    const link = (rowId: string, pages: string[]) =>
+      ops.database.setValues({ databaseId: f.db, rowIds: [rowId], set: { [f.project.id]: pages } });
+    await link(f.rows[2]!.id, [f.boreal.id, gone.id]);
+    await link(f.rows[3]!.id, [gone.id]);
+    await ops.doc.delete({ id: gone.id });
+
+    const groups = async (order?: (string | null)[]) =>
+      (
+        await ops.database.query({
+          databaseId: f.db,
+          view: {
+            type: "table",
+            config: { groupBy: { propertyId: f.project.id, ...(order ? { order } : {}) } },
+          },
+        })
+      ).groups.map(({ key, label, count }) => [key, label, count]);
+    expect(await groups()).toEqual([
+      [f.boreal.id, "Boreal", 1],
+      [f.atlas.id, "zulu", 2],
+      [null, undefined, 1],
+    ]);
+    // An order of one's own keeps a page without rows, not one in the trash.
+    expect(await groups([gone.id, unlinked.id, f.atlas.id])).toEqual([
+      [unlinked.id, "Unlinked", 0],
+      [f.atlas.id, "zulu", 2],
+    ]);
+    const empty = async (op: "isEmpty" | "isNotEmpty") =>
+      ids(
+        await ops.database.query({
+          databaseId: f.db,
+          view: {
+            type: "table",
+            config: { filter: { type: "condition", propertyId: f.project.id, op } },
+          },
+        }),
+      );
+    expect(await empty("isEmpty")).toEqual(["Plan"]);
+    expect(await empty("isNotEmpty")).toEqual(["Write intro", "review draft", "Ship it"]);
+  });
+
+  it("order people by name, and those unknown by id", async () => {
+    const f = await fixture();
+    f.ports.state.people.set(WS, [
+      { id: "me", name: "Zoe" },
+      { id: "ana", name: "bo" },
+    ]);
+    const { ops } = f;
+    await ops.database.setValues({
+      databaseId: f.db,
+      rowIds: [f.rows[1]!.id],
+      set: { [f.owner.id]: ["ana", "me"] },
+    });
+    await ops.database.setValues({
+      databaseId: f.db,
+      rowIds: [f.rows[3]!.id],
+      set: { [f.owner.id]: ["carl"] },
+    });
+    // Write intro: Zoe. review draft: bo, Zoe. Ship it: bo. Plan: carl.
+    const r = await ops.database.query({
+      databaseId: f.db,
+      view: {
+        type: "table",
+        config: { sorts: [{ propertyId: f.owner.id }], groupBy: null },
+      },
+    });
+    expect(ids(r)).toEqual(["Ship it", "review draft", "Plan", "Write intro"]);
+    const grouped = await ops.database.query({
+      databaseId: f.db,
+      view: { type: "table", config: { groupBy: { propertyId: f.owner.id } } },
+    });
+    expect(grouped.groups.map(({ key, label, count }) => [key, label, count])).toEqual([
+      ["ana", "bo", 2],
+      ["carl", undefined, 1],
+      ["me", "Zoe", 2],
+    ]);
+
+    const by = await ops.database.addProperty({ databaseId: f.db, name: "By", type: "createdBy" });
+    await f.runtime
+      .as({ type: "user", id: "ana" })
+      .database.createRow({ databaseId: f.db, title: "By ana" });
+    const authors = await ops.database.query({
+      databaseId: f.db,
+      view: {
+        type: "table",
+        config: { sorts: [{ propertyId: by.id }], groupBy: { propertyId: by.id } },
+      },
+    });
+    expect(ids(authors)[0]).toBe("By ana");
+    expect(authors.groups.map((g) => g.label)).toEqual(["bo", "Zoe"]);
+  });
+
+  it("group text in a number property after its numbers", async () => {
+    const f = await fixture();
+    const set = (i: number, value: string) =>
+      f.ops.doc.setProperties({ id: f.rows[i]!.id, set: { [f.estimate.key]: value } });
+    await set(0, "n/a");
+    await set(1, "12");
+    await set(3, "Later");
+    const r = await f.ops.database.query({
+      databaseId: f.db,
+      view: { type: "table", config: { groupBy: { propertyId: f.estimate.id } } },
+    });
+    // Ship it is 8.
+    expect(r.groups.map((g) => g.key)).toEqual(["8", "12", "Later", "n/a"]);
+  });
+
   it("computes relations, rollups and formulas", async () => {
     const f = await fixture();
     const rollup = await f.ops.database.addProperty({

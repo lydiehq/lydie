@@ -2,6 +2,7 @@
 // with a depth limit and a cycle guard.
 import { describe, expect, it } from "bun:test";
 
+import { rollupFormula } from "@lydie/contract";
 import type { DatabaseProperty, PropertyType, RollupFunction } from "@lydie/contract";
 
 import { createMemoryPorts } from "../memory/index.ts";
@@ -268,6 +269,101 @@ describe("rollups of rollups and formulas", () => {
       });
     await expect(to(r1.id)).rejects.toThrow("cannot roll up itself");
     await expect(to(r2.id)).rejects.toThrow("cannot roll up itself");
+  });
+});
+
+describe("rollups of typed values", () => {
+  async function linked() {
+    const t = setup();
+    const [tasks, projects] = [await t.collection("Tasks"), await t.collection("Projects")];
+    const people = await t.collection("People");
+    const rel = await t.relation(projects, "Tasks", tasks);
+    const value = async (id: string) => (await t.query(projects))[0]!.computed[id];
+    return { ...t, tasks, projects, people, rel, value };
+  }
+
+  it("order numbers as numbers and dates as dates", async () => {
+    const t = await linked();
+    const points = await t.add(t.tasks, "Points", "number");
+    const due = await t.add(t.tasks, "Due", "date", { range: true });
+    const next = await t.add(t.tasks, "Next", "formula", { expression: 'Due + "1d"' });
+    const rows = [];
+    for (const [n, day] of [
+      [9, "2026-03-10"],
+      [10, "2026-02-01/2026-02-03"],
+      [100, "2026-12-31"],
+    ] as const) {
+      rows.push(await t.row(t.tasks, `t${n}`, { [points.id]: n, [due.id]: day }));
+    }
+    await t.row(t.projects, "p", { [t.rel.id]: rows });
+    const of = async (target: { id: string }, fn: RollupFunction) =>
+      t.value((await t.rollup(t.projects, `${target.id} ${fn}`, t.rel.id, target.id, fn)).id);
+    expect([await of(points, "earliest"), await of(points, "latest")]).toEqual([9, 100]);
+    expect([await of(due, "min"), await of(due, "max")]).toEqual([
+      "2026-02-01/2026-02-03",
+      "2026-12-31",
+    ]);
+    expect([await of(next, "min"), await of(next, "latest")]).toEqual(["2026-02-02", "2027-01-01"]);
+    // From 2 February to 1 January.
+    expect(await of(next, "range")).toBe(333);
+  });
+
+  it("keep links, and count each page once", async () => {
+    const t = await linked();
+    const owners = await t.relation(t.tasks, "Owners", t.people);
+    const same = await t.add(t.tasks, "Same", "formula", { expression: "Owners" });
+    const zed = await t.row(t.people, "Zed");
+    // Another person of the same name.
+    const twin = await t.row(t.people, "Zed");
+    const amy = await t.row(t.people, "Amy");
+    const gone = await t.row(t.people, "Gone");
+    const a = await t.row(t.tasks, "a", { [owners.id]: [zed, amy] });
+    const b = await t.row(t.tasks, "b", { [owners.id]: [zed, twin] });
+    const c = await t.row(t.tasks, "c", { [owners.id]: [gone] });
+    await t.ops.doc.delete({ id: gone });
+    await t.row(t.projects, "p", { [t.rel.id]: [a, b, c] });
+    const link = (id: string, title: string) => ({ id, title });
+    for (const target of [owners, same]) {
+      const of = async (fn: RollupFunction) =>
+        t.value((await t.rollup(t.projects, `${target.id} ${fn}`, t.rel.id, target.id, fn)).id);
+      expect(await of("showOriginal")).toEqual([
+        link(zed, "Zed"),
+        link(amy, "Amy"),
+        link(zed, "Zed"),
+        link(twin, "Zed"),
+      ]);
+      expect(await of("showUnique")).toEqual([
+        link(zed, "Zed"),
+        link(amy, "Amy"),
+        link(twin, "Zed"),
+      ]);
+      expect(await of("countUnique")).toBe(3);
+      expect(await of("countEmpty")).toBe(1);
+      expect(await of("earliest")).toEqual(link(amy, "Amy"));
+    }
+  });
+
+  it("agree with the formula written for them in a .base file", async () => {
+    const t = await linked();
+    const points = await t.add(t.tasks, "Points", "number");
+    const due = await t.add(t.tasks, "Due", "date");
+    const rows = [];
+    for (const [n, day] of [
+      [10, "2026-03-10"],
+      [9, "2026-02-01"],
+      [100, "2026-12-31"],
+    ] as const) {
+      rows.push(await t.row(t.tasks, `t${n}`, { [points.id]: n, [due.id]: day }));
+    }
+    await t.row(t.projects, "p", { [t.rel.id]: rows });
+    for (const target of [points, due]) {
+      for (const fn of ["earliest", "latest", "min", "max"] as const) {
+        const rollup = await t.rollup(t.projects, `${target.id} ${fn}`, t.rel.id, target.id, fn);
+        const expression = rollupFormula(rollup, [t.rel], () => target);
+        const formula = await t.add(t.projects, `${rollup.id} written`, "formula", { expression });
+        expect(await t.value(formula.id)).toEqual(await t.value(rollup.id));
+      }
+    }
   });
 });
 

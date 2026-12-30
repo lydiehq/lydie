@@ -101,6 +101,27 @@ describe("series", () => {
       ["No Status", 1, null],
     ]);
   });
+  test("pages by title, two of one title apart", () => {
+    const points = series({
+      groups: [
+        { ...group("p1", 2), label: "Atlas" },
+        { ...group("p2", 1), label: "Atlas" },
+        group(null, 1),
+      ],
+      rows: [],
+      groupProperty: property("project", "relation"),
+      groupBy: { propertyId: "project", direction: "asc" },
+      measure: "count",
+      measureProperty: undefined,
+      fillDates: false,
+      cumulative: false,
+    });
+    expect(points.map((p) => [p.key, p.label, p.value])).toEqual([
+      ["p1", "Atlas", 2],
+      ["p2", "Atlas", 1],
+      [null, "No Project", 1],
+    ]);
+  });
   test("dates fill their gaps, leave out no date, and run cumulatively", () => {
     const date = property("date", "date");
     const points = series({

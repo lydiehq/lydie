@@ -126,9 +126,9 @@ export function listBody(ports: BodyPorts, kind: "list" | "table", first: Shown)
     );
     const sections = groups
       .filter((group) => group.count > 0)
-      .map(({ key, count, start }): CollectionSection => ({
+      .map(({ key, label, count, start }): CollectionSection => ({
         id: sectionId(key),
-        label: groupLabel(key, grouping),
+        label: groupLabel(key, grouping, label),
         color: key === null ? null : (colors.get(key) ?? null),
         count,
         start,
