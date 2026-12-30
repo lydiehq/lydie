@@ -3,28 +3,67 @@ import { describe, expect, test } from "bun:test";
 import type { ClipRule, DatabaseProperty } from "@lydie/plugin-api/databases";
 
 import {
-  fieldSelect,
+  destinationOf,
+  fieldChip,
+  fieldSummary,
   fieldTargets,
   missingFields,
-  takenElsewhere,
+  withDestination,
   withField,
   withoutStaleFields,
-  withType,
 } from "./clips-model.ts";
 import type { ClipCollection } from "./clips-model.ts";
 
 const property = (id: string, name: string, type = "text", deletedAt: string | null = null) =>
   ({ id, name, key: name, type, config: {}, deletedAt }) as unknown as DatabaseProperty;
 
-const collection = (id: string, createdAt: string, clips: ClipRule[]) =>
-  ({ id, title: id, createdAt, config: { clips } }) as unknown as ClipCollection;
+const collection = (id: string, createdAt: string, clips?: ClipRule[], title = id) =>
+  ({ id, title, parentId: null, createdAt, config: { clips } }) as unknown as ClipCollection;
 
-test("a type is listed once, and turning it off leaves the others", () => {
-  const rules: ClipRule[] = [{ type: "recipe", fields: { Site: null } }];
-  expect(withType(rules, "recipe", true)).toEqual(rules);
-  const both = withType(rules, "video", true);
-  expect(both).toEqual([...rules, { type: "video" }]);
-  expect(withType(both, "recipe", false)).toEqual([{ type: "video" }]);
+describe("destinationOf", () => {
+  test("the oldest collection that takes a type has it, by id when made at once", () => {
+    const list = [
+      collection("c", "2026-02-01", [{ type: "recipe" }, { type: "video" }]),
+      collection("b", "2026-01-01", [{ type: "recipe" }]),
+      collection("a", "2026-01-01", [{ type: "recipe" }]),
+    ];
+    expect(destinationOf(list, "recipe")?.id).toBe("a");
+    expect(destinationOf(list, "video")?.id).toBe("c");
+    expect(destinationOf(list, "post")).toBeNull();
+  });
+
+  test("an inbox that takes a type itself is still the inbox", () => {
+    const inbox = collection("i", "2026-01-01", [{ type: "post" }], "Inbox");
+    expect(destinationOf([inbox], "post")).toBeNull();
+  });
+});
+
+describe("withDestination", () => {
+  const site: ClipRule = { type: "recipe", fields: { Site: null } };
+  const list = [
+    collection("a", "2026-01-01", [site, { type: "video" }]),
+    collection("b", "2026-01-02", [{ type: "recipe" }]),
+    collection("c", "2026-01-03"),
+  ];
+
+  test("one collection takes the type and the others stop", () => {
+    expect(withDestination(list, "recipe", "c")).toEqual([
+      { id: "a", clips: [{ type: "video" }] },
+      { id: "b", clips: [] },
+      { id: "c", clips: [{ type: "recipe" }] },
+    ]);
+  });
+
+  test("a collection that takes the type keeps its fields", () => {
+    expect(withDestination(list, "recipe", "a")).toEqual([{ id: "b", clips: [] }]);
+  });
+
+  test("for the inbox no collection takes it", () => {
+    expect(withDestination(list, "recipe", null)).toEqual([
+      { id: "a", clips: [{ type: "video" }] },
+      { id: "b", clips: [] },
+    ]);
+  });
 });
 
 test("a field's choice is kept beside the others, and the last one to go takes `fields` along", () => {
@@ -49,25 +88,6 @@ test("fields of properties that are gone or hold no value are dropped before wri
   ]);
 });
 
-describe("takenElsewhere", () => {
-  const older = collection("older", "2026-01-01", [{ type: "recipe" }]);
-  const newer = collection("newer", "2026-02-01", [{ type: "recipe" }, { type: "video" }]);
-  const titles = (thisId: string) =>
-    [...takenElsewhere([newer, older], thisId)].map(([type, c]) => [type, c.id]);
-
-  test("the oldest collection that takes a type has it", () => {
-    expect(titles("third")).toEqual([
-      ["recipe", "older"],
-      ["video", "newer"],
-    ]);
-  });
-
-  test("a type both take is elsewhere for the newer one only", () => {
-    expect(titles("newer")).toEqual([["recipe", "older"]]);
-    expect(titles("older")).toEqual([["video", "newer"]]);
-  });
-});
-
 test("only properties that hold a value can take a field", () => {
   const properties = [
     property("p1", "Source"),
@@ -78,26 +98,29 @@ test("only properties that hold a value can take a field", () => {
   expect(fieldTargets(properties).map((p) => p.id)).toEqual(["p1"]);
 });
 
-test("missing are the automatic fields without a property, not those left out or chosen", () => {
+test("missing are the fields that stay on the page, not those left out", () => {
   const rule: ClipRule = { type: "video", fields: { Site: "p2", Author: null, Published: "gone" } };
   const properties = [property("p1", "link", "url"), property("p2", "Source")];
-  expect(missingFields(rule, properties)).toEqual([{ key: "Duration", type: "text" }]);
+  expect(missingFields(rule, properties)).toEqual([
+    { key: "Published", type: "date" },
+    { key: "Duration", type: "text" },
+  ]);
+  expect(fieldSummary(rule, properties)).toBe("2 of 5 fields fill a property");
 });
 
-test("a field's select shows its choice, and what automatic comes to", () => {
-  const properties = [property("p1", "servings"), property("p2", "People")];
+test("a field's chip says where it really goes", () => {
+  const properties = [property("p1", "servings"), property("p2", "People"), property("p3", "Site")];
   const rule: ClipRule = {
     type: "recipe",
     fields: { Servings: "p2", Author: null, Site: "gone" },
   };
-  expect(fieldSelect(rule, "Servings", properties)).toEqual({
-    selected: "p2",
-    automatic: "Automatic · servings",
-  });
-  expect(fieldSelect(rule, "Author", properties).selected).toBe("leaveOut");
-  expect(fieldSelect(rule, "Site", properties).selected).toBeNull();
-  expect(fieldSelect(rule, "Link", properties)).toEqual({
-    selected: "automatic",
-    automatic: "Automatic · kept on the page",
-  });
+  const chip = (key: string, r = rule) => {
+    const { label, selected } = fieldChip(r, key, properties);
+    return [label, selected];
+  };
+  expect(chip("Servings")).toEqual(["People", "p2"]);
+  expect(chip("Servings", { type: "recipe" })).toEqual(["servings", "byName"]);
+  expect(chip("Author")).toEqual(["Left out", "leaveOut"]);
+  expect(chip("Site")).toEqual(["Site", "byName"]);
+  expect(chip("Link")).toEqual(["On the page", "byName"]);
 });

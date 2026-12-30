@@ -10,6 +10,7 @@ import {
 } from "@lydie/plugin-api/ui";
 import { lazy, Suspense, useState } from "react";
 
+import { ClipperSettingsPage } from "./ClipperSettingsPage.tsx";
 import {
   COLLECTION_STATE_KEY,
   CollectionBody,
@@ -19,7 +20,7 @@ import {
 import { collectionEmbedTarget } from "./embed-target.ts";
 import { exportOpenView, hasOpenView } from "./export-target.ts";
 import { InlineDatabase, isBaseTarget } from "./InlineDatabase.tsx";
-import { AutomationsOverlay, ClipsOverlay, preloadDatabaseViews } from "./lazy.tsx";
+import { AutomationsOverlay, preloadDatabaseViews } from "./lazy.tsx";
 import { notifyError } from "./notify.ts";
 import { collectionSlashItems } from "./slash.ts";
 import type { Starter } from "./starters.ts";
@@ -228,7 +229,6 @@ export const databasesPlugin = definePlugin({
     ctx.overlays.register({ id: "databases.pick", component: CollectionPicker });
     // Props: `AutomationsProps` (AutomationsDialog.tsx).
     ctx.overlays.register({ id: "databases.automations", component: AutomationsOverlay });
-    ctx.overlays.register({ id: "databases.clips", component: ClipsOverlay });
     ctx.overlays.register({ id: "databases.starters", component: LazyStarterPicker });
     const app = ctx.app;
     ctx.editor.register({
@@ -300,6 +300,31 @@ export const databasesPlugin = definePlugin({
         await exportOpenView(app.activeTab()?.id ?? null);
       },
     });
+    ctx.settings.register({
+      id: "web-clipper",
+      group: "Integrations",
+      title: "Web clipper",
+      order: 20,
+      description: "Where pages saved with the web clipper land.",
+      keywords: ["clips", "extension", "browser", "save"],
+      sections: [
+        {
+          title: "Where clips land",
+          keywords: [
+            "inbox",
+            "collection",
+            "recipes",
+            "articles",
+            "videos",
+            "posts",
+            "bookmarks",
+            "selections",
+            "match fields",
+          ],
+        },
+      ],
+      component: ClipperSettingsPage,
+    });
     ctx.importers.register({
       id: "csv",
       name: "CSV",
@@ -365,15 +390,6 @@ export const databasesPlugin = definePlugin({
       order: 20,
       when: (doc) => databases.get(doc.id) !== undefined,
       run: (doc, app) => app.overlays.open("databases.automations", { databaseId: doc.id }),
-    });
-    ctx.documentMenu.register({
-      id: "databases.clips",
-      label: "Web clips…",
-      icon: <FileImportRegular />,
-      group: "database",
-      order: 30,
-      when: (doc) => databases.get(doc.id) !== undefined,
-      run: (doc, app) => app.overlays.open("databases.clips", { databaseId: doc.id }),
     });
 
     return () => databases.stop();

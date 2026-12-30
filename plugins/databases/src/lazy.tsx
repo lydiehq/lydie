@@ -33,13 +33,3 @@ export function AutomationsOverlay(props: ComponentProps<typeof Automations>) {
     </Suspense>
   );
 }
-
-const Clips = lazy(() => import("./ClipsDialog.tsx").then((m) => ({ default: m.ClipsDialog })));
-
-export function ClipsOverlay(props: ComponentProps<typeof Clips>) {
-  return (
-    <Suspense fallback={null}>
-      <Clips {...props} />
-    </Suspense>
-  );
-}
