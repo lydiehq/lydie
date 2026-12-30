@@ -372,7 +372,6 @@
         "micromark-extension-gfm": "3.0.0",
         "micromark-extension-math": "3.1.0",
         "micromark-util-character": "2.1.1",
-        "micromark-util-chunked": "2.0.1",
         "micromark-util-classify-character": "2.0.1",
         "micromark-util-resolve-all": "2.0.1",
         "prosemirror-model": "1.25.13",
@@ -583,7 +582,6 @@
         "@lydie/runtime": "workspace:*",
         "@powersync/common": "2.5.1",
         "@powersync/node": "1.4.1",
-        "@powersync/react": "2.3.1",
         "@powersync/web": "2.7.2",
         "better-sqlite3": "13.2.0",
       },
@@ -591,11 +589,6 @@
         "@happy-dom/global-registrator": "21.0.4",
         "@types/bun": "catalog:",
         "@types/node": "catalog:",
-        "@types/react": "catalog:",
-        "react": "catalog:",
-      },
-      "peerDependencies": {
-        "react": "catalog:",
       },
     },
     "packages/sync": {
@@ -1629,8 +1622,6 @@
     "@powersync/common": ["@powersync/common@2.5.1", "", {}, "sha512-u9ZmcW3X1IIQz5OGGDViEXhDejbrWnepYkb0HWriLxravaAdookVizvVa7UrXDVChkyqztdwM13cCEHn+VD2BA=="],
 
     "@powersync/node": ["@powersync/node@1.4.1", "", { "dependencies": { "@powersync/common": "2.5.1", "@powersync/shared-internals": "1.6.1", "comlink": "^4.4.2", "undici": ">=7.11.0 <9.0.0" }, "peerDependencies": { "better-sqlite3": "12.x || 13.x" }, "optionalPeers": ["better-sqlite3"] }, "sha512-uWu2zj9VgsjQ2KFLUcYleG3lb2Csyg68Ee6OikFm/zCu1yO6KNl3L8qUoLLTa08N8SNNZcCATQPzUJWdwXsN4A=="],
-
-    "@powersync/react": ["@powersync/react@2.3.1", "", { "peerDependencies": { "@powersync/common": "^2.5.1", "react": "*" } }, "sha512-jrr7oNLu3ngJWbNu+Z46vIRwPYFaQFNJS4vUzFPSlEZgf7RT9X5UIZXzptqgiWRG0ZRL9EyKq8ZxMEJ+Hi8KRw=="],
 
     "@powersync/shared-internals": ["@powersync/shared-internals@1.6.1", "", { "peerDependencies": { "@powersync/common": "^2.5.1" }, "optionalPeers": ["@powersync/common"] }, "sha512-ynrF6g9mrBSnYfcsNX54WL3vaSuAkm2jAvMbKnrZ82PlReU467xP4nyJ+TB4ikgJJztXSVmswS2UQtzU3FirLQ=="],
 
