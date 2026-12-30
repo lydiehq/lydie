@@ -58,6 +58,45 @@ final class ToastTests: XCTestCase {
         XCTAssertEqual(it.toasts.shown?.said.action, "second")
     }
 
+    // Of the phone's own: rows can be trashed one after the other, each with a way back.
+    func testUndoOfTheLastBringsTheOneBeforeWithItsOwn() {
+        var it = Setup()
+        func trashed(_ page: String) { it.toasts.show(ToastInput(message: "Moved “\(page)” to trash", button: "Undo", action: page, key: "trashed \(page)"), it.now) }
+        func undo() -> String? {
+            let said = it.toasts.shown
+            if let said { it.toasts.act(said.id, it.now) }
+            return said?.said.action
+        }
+        trashed("Packing")
+        it.pass(3_000)
+        trashed("Trip")
+        it.pass(3_000)
+        trashed("Tent")
+        XCTAssertEqual(it.toasts.shown?.said.message, "Moved “Tent” to trash")
+        XCTAssertEqual(undo(), "Tent")
+        XCTAssertEqual(it.toasts.shown?.said.message, "Moved “Trip” to trash")
+        // It has its whole time again.
+        it.pass(5_999)
+        XCTAssertEqual(undo(), "Trip")
+        XCTAssertEqual(undo(), "Packing")
+        XCTAssertNil(it.toasts.shown)
+    }
+    func testOneThatIsLetGoTakesThoseBeforeItAlong() {
+        for ending in 0..<3 {
+            var it = Setup()
+            for page in ["Packing", "Trip"] { it.toasts.show(ToastInput(message: "Moved “\(page)” to trash", button: "Undo", action: page, key: page), it.now) }
+            switch ending {
+            case 0: it.pass(6_000)
+            case 1: it.toasts.dismiss(it.toasts.shown!.id, it.now)
+            default: it.toasts.clear(it.now)
+            }
+            XCTAssertNil(it.toasts.shown)
+            it.toasts.show(ToastInput(message: "Moved", button: "Undo", action: "move", key: "moved"), it.now)
+            it.toasts.act(it.toasts.shown!.id, it.now)
+            XCTAssertNil(it.toasts.shown)
+        }
+    }
+
     // "its time stands still under a finger, and goes on from there"
     func testItsTimeStandsStillUnderAFingerAndGoesOnFromThere() {
         var it = Setup()

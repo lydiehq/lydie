@@ -43,7 +43,9 @@ const does = (action: RowActionsAction): Step => ({ do: "dispatch", action });
 
 export const readRowActions = (): string[] => [];
 
-const TRASHED = (step: number) => [`toast success Moved to trash [Undo ${step}]`];
+const TRASHED = (title: string, step: number) => [
+  `toast success Moved “${title}” to trash [Undo ${step}]`,
+];
 const ASKS =
   "confirm Move “Trip” to the trash? Move to trash destructive: You can restore it from the trash.";
 
@@ -76,9 +78,9 @@ export const rowActionsScripts: WrittenScript[] = [
       seed: [page(P.Trip, "Trip"), page(P.Packing, "Packing", P.Trip), page(P.Tent, "Tent")],
       start: [],
       steps: [
-        [choose(P.Tent, "trash"), undefined, TRASHED(1)],
+        [choose(P.Tent, "trash"), undefined, TRASHED("Tent", 1)],
         [choose(P.Trip, "trash"), undefined, [ASKS]],
-        [does({ type: "answer", ask: "1", yes: true }), undefined, TRASHED(2)],
+        [does({ type: "answer", ask: "1", yes: true }), undefined, TRASHED("Trip", 2)],
         [choose(P.Tent, "open")],
         [does({ type: "undoStep", step: "1" })],
         [choose(P.Tent, "open"), undefined, ["openPage Tent"]],
@@ -93,7 +95,7 @@ export const rowActionsScripts: WrittenScript[] = [
     seed: [page(P.Tent, "Tent")],
     start: [],
     steps: [
-      [choose(P.Tent, "trash"), undefined, TRASHED(1)],
+      [choose(P.Tent, "trash"), undefined, TRASHED("Tent", 1)],
       [change("doc.purge", { id: P.Tent })],
       [
         does({ type: "undoStep", step: "1" }),

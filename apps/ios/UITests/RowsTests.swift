@@ -28,7 +28,11 @@ final class RowsTests: XCTestCase {
         button.tap()
     }
     private func trash(_ title: String) {
-        choose("Move to trash", on: row(title))
+        // By a swipe: XCTest waits a minute after a menu closes, longer than a toast lasts.
+        row(title).swipeLeft()
+        let button = app.buttons["Move to trash"].firstMatch
+        XCTAssert(button.waitForExistence(timeout: 5), "the swipe offers it")
+        button.tap()
         // It has something written in it, so it is asked for.
         let yes = app.alerts.buttons["Move to trash"]
         XCTAssert(yes.waitForExistence(timeout: 5), "the question")
@@ -46,16 +50,16 @@ final class RowsTests: XCTestCase {
         }
     }
 
-    func testTwoInTheTrashOneAfterTheOther() {
+    func testTwoInTheTrashAreUndoneOneAfterTheOther() {
         trash("Packing")
         trash("Trip")
-        // The toast is of the last one, and so is its Undo.
         undo.tap()
-        XCTAssert(row("Trip").waitForExistence(timeout: 5))
+        XCTAssert(row("Trip").waitForExistence(timeout: 5), "the last one first")
         XCTAssertFalse(row("Packing").exists)
-        trash("Trip")
+        XCTAssert(app.staticTexts["Moved “Packing” to trash"].waitForExistence(timeout: 5), "then the one before it")
         undo.tap()
-        XCTAssert(row("Trip").waitForExistence(timeout: 5), "also a second time")
+        XCTAssert(row("Packing").waitForExistence(timeout: 5))
+        XCTAssert(undo.waitForNonExistence(timeout: 5), "and there are no more")
     }
 
     func testUndoAfterItsListWasLeft() {

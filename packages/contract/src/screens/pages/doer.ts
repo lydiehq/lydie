@@ -39,14 +39,18 @@ export function createPageDoer(
   ports: PagePorts,
   send: (effect: Asked) => void,
   questions: Questions,
-  on: { askName(id: string, title: string): void; trashed(id: string): void; done(): void },
+  on: {
+    askName(id: string, title: string): void;
+    trashed(id: string, title: string): void;
+    done(): void;
+  },
 ): (
   id: string,
   action: PageActionId,
   page: { title: string; favorite: boolean; link: string | null },
 ) => void {
-  const toTrash = (id: string) =>
-    trashPage(ports, id).then(() => on.trashed(id), failed(send, CHOICE_FAILED.trash));
+  const toTrash = (id: string, title: string) =>
+    trashPage(ports, id).then(() => on.trashed(id, title), failed(send, CHOICE_FAILED.trash));
   return (id, action, { title, favorite, link }) => {
     const fail = failed(send, CHOICE_FAILED[action]);
     switch (action) {
@@ -89,7 +93,7 @@ export function createPageDoer(
       case "trash":
         asksBeforeTrash(ports, id)
           .then((asks) => {
-            if (!asks) return toTrash(id);
+            if (!asks) return toTrash(id, title);
             const { message, confirmLabel } = trashQuestion(title);
             questions.ask(
               {
@@ -98,7 +102,7 @@ export function createPageDoer(
                 confirm: confirmLabel,
                 destructive: true,
               },
-              () => void toTrash(id),
+              () => void toTrash(id, title),
             );
             return undefined;
           })
