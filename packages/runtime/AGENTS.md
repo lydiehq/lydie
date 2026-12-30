@@ -352,7 +352,7 @@ Parity with Bases (help.obsidian.md/bases/functions, checked Nov 2026; added in 
   is undone (`exec`'s `keep`). `attachments` become
   `attachment.create` steps on the new page. Its steps run without their own scope check
   (`exec`): the composite's `inbox:write` authorises them. With that scope alone it adds only to the
-  page named Inbox and refuses a two-way relation's ids, which would write on the pages named.
+  page named Inbox, or to a collection set to take the clip (below), and refuses a two-way relation's ids, which would write on the pages named.
   A titled capture with a `type` goes to the collection that takes that type instead
   (`DatabaseConfig.clips`, set with `database.update`; the oldest live one when two do), unless
   `route` is false or another inbox is named: `doc.create` under it, then `database.setValues` for

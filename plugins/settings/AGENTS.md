@@ -53,7 +53,7 @@ folders, link format and path, and what keeps version history (snapshots, git or
 per device via `app.plugins`, applied on reload), Agents & API (local MCP server toggle under "On this computer", shown only in folder
 workspaces, hosted MCP URL with copyable client configs (`mcp-snippets.ts`: API token or OAuth),
 connected OAuth apps with Disconnect (the question names what the grant allowed), hosted API URL, personal API tokens of the hosted workspace:
-create with access (read and write, read only, or add to the inbox only: `inbox:write`) and
+create with access (read and write, read only, or only add to the inbox and to collections that take clips: `inbox:write`) and
 expiry, secret shown once and filled into the configs, revoke; for a Lydie admin (`AccountUser.admin`), an
 inbox-only token also shows a web clipper key (`encodeClipperKey`), marked Alpha), Import and export
 (`pages/ImportExport.tsx`, `/settings/import-export`; Import: the `importer` contributions by
