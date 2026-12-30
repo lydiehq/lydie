@@ -9,7 +9,6 @@ import { bodyLinks } from "./extract";
 import type { LinkRef } from "./extract";
 import { splitFrontmatter } from "./frontmatter";
 import type { Frontmatter, Properties } from "./frontmatter";
-import type { Defined } from "./linear";
 import { HTML_BREAK } from "./normalize";
 import { reparseFromRecent } from "./reparse";
 import { schema } from "./schema";
@@ -68,19 +67,21 @@ type Ctx = {
 };
 
 export function detectEol(source: string): "\n" | "\r\n" | "\r" {
-  // Without a JIT a loop over every character of a long text costs more than the rest of a
-  // save; counting with native search costs nothing for the usual text, which has no CR.
-  if (!source.includes("\r")) return "\n";
-  const crlf = occurrences(source, "\r\n");
-  const cr = occurrences(source, "\r") - crlf;
-  const lf = occurrences(source, "\n") - crlf;
+  let lf = 0;
+  let crlf = 0;
+  let cr = 0;
+  for (let i = 0; i < source.length; i++) {
+    const c = source.charCodeAt(i);
+    if (c === 13) {
+      if (source.charCodeAt(i + 1) === 10) {
+        crlf++;
+        i++;
+      } else cr++;
+    } else if (c === 10) lf++;
+  }
   if (crlf > lf && crlf >= cr) return "\r\n";
   if (cr > lf && cr > crlf) return "\r";
   return "\n";
-}
-
-function occurrences(text: string, of: string): number {
-  return text.split(of).length - 1;
 }
 
 // Results are shared with later parses of the same text: never mutate one.
@@ -105,48 +106,6 @@ const recent = new Map<string, ParseResult | (() => ParseResult)>();
 // told apart by block.
 export const bodyLinksOf = new WeakMap<ParseResult, LinkRef[]>();
 
-// The labels a parse's definitions give a meaning, for reading a part of its text as it reads there; null
-// where that takes the whole text.
-const definedIn = new WeakMap<ParseResult, Defined | null>();
-const NOTHING_DEFINED: Defined = { links: [], footnotes: [] };
-
-export function definitionsOf(parse: ParseResult): Defined | null {
-  const known = definedIn.get(parse);
-  if (known !== undefined) return known;
-  return mayDefine(parse.source, parse.body.from) ? null : NOTHING_DEFINED;
-}
-export const sameDefinitions = (parse: ParseResult, from: ParseResult) =>
-  void definedIn.set(parse, definitionsOf(from));
-
-// Whether a link or footnote definition may start in the text from `from` on: `[label]:` with nothing but
-// containers' markers before it on its line. A wiki link before a colon is none.
-export function mayDefine(source: string, from = 0): boolean {
-  for (let end = source.indexOf("]:", from); end >= 0; end = source.indexOf("]:", end + 1)) {
-    if (isEscaped(source, end)) continue;
-    // A label is at most 999 characters.
-    const least = Math.max(from, end - 1001);
-    let at = end - 1;
-    while (at >= least && !((source[at] === "[" || source[at] === "]") && !isEscaped(source, at)))
-      at--;
-    if (at < least || source[at] !== "[" || at === end - 1) continue;
-    let line = at;
-    while (
-      line > from &&
-      /[\s>*+\-\d.):]/.test(source[line - 1]!) &&
-      !/[\r\n]/.test(source[line - 1]!)
-    )
-      line--;
-    if (line === from || /[\r\n]/.test(source[line - 1]!)) return true;
-  }
-  return false;
-}
-
-function isEscaped(source: string, at: number): boolean {
-  let start = at;
-  while (start > 0 && source[start - 1] === "\\") start--;
-  return (at - start) % 2 === 1;
-}
-
 // For benchmarks, which time parsing itself.
 export function clearParseCache(): void {
   recent.clear();
@@ -158,194 +117,12 @@ export function recentTexts(): Iterable<string> {
 
 // Parses the whole text, whatever is known of it.
 export function parseAll(source: string): ParseResult {
-  return finished(parsing(source, PIECE_LENGTH));
-}
-
-function finished<T>(work: Generator<void, T>): T {
-  for (;;) {
-    const step = work.next();
-    if (step.done) return step.value;
-  }
-}
-
-// `parse` for a thread that others wait for: a long text is read a piece at a time, with `pause`
-// awaited in between. `parse` and `extract` of the text after it find the result.
-export async function parseInPieces(
-  source: string,
-  pause: () => Promise<unknown>,
-): Promise<ParseResult> {
-  const hit = cached(source);
-  if (hit) return hit;
-  const work = parsing(source, SMALL_PIECE_LENGTH);
-  for (;;) {
-    const step = work.next();
-    if (step.done) return step.value;
-    await pause();
-  }
-}
-
-// micromark takes time that grows with the square of a text's length where it has containers, so a
-// long text is parsed in pieces also when nobody waits.
-const PIECE_LENGTH = 8 * 1024;
-// About 10 ms without a JIT.
-const SMALL_PIECE_LENGTH = 512;
-
-function* parsing(source: string, size: number): Generator<void, ParseResult> {
   const frontmatter = splitFrontmatter(source);
   const bodyStart = frontmatter ? frontmatter.to : source.startsWith("\uFEFF") ? 1 : 0;
-  const result =
-    (yield* parsePieces(source, frontmatter, bodyStart, size)) ??
-    readWhole(source, frontmatter, bodyStart);
+  const result = fromTree(source, frontmatter, bodyStart, parseMdast(source.slice(bodyStart)));
   recent.delete(source);
   rememberParse(result);
   return result;
-}
-
-// A blank line with a line after it that is not indented: where a top-level block may start.
-const BLOCK_START = /(?:\r\n|\n|\r(?!\n))[ \t]*(?:\r\n|\n|\r(?!\n))(?=[^ \t\r\n])/g;
-// A block comment reads as text until its end is found, however far on.
-const COMMENT_START = /(?:^|[\r\n]) {0,3}%%/;
-const LONGEST_PROBE = 1000;
-
-type Piece = { from: number; to: number; probe: number; next: number; run: ParseResult };
-
-// The parse of a long text, put together from parses of parts of it; yields between them. Null for
-// a text to be parsed whole: a short one, or one with a definition in a directive.
-//
-// A part ends where the parse of it together with the line after it says that a top-level block
-// starts there. What comes before a block's start is read the same whatever follows it: the parser
-// goes from left to right, and only a comment is taken back. Link and footnote definitions count
-// for all of the text, but only within lines, never for where blocks are: the parts that may use
-// one are read again once all are known.
-function* parsePieces(
-  source: string,
-  frontmatter: Frontmatter | null,
-  bodyStart: number,
-  size: number,
-  elsewhere: Defined = NOTHING_DEFINED,
-): Generator<void, ParseResult | null> {
-  if (source.length - bodyStart < size * 2) return null;
-  const pieces: Piece[] = [];
-  const defined: Defined = {
-    links: [...elsewhere.links],
-    footnotes: [...elsewhere.footnotes],
-  };
-  const hasSome = source.includes("]:", bodyStart);
-  let from = bodyStart;
-  let length = size;
-  while (from < source.length) {
-    const end = pieceEnd(source, from + length);
-    const isLast = end === null || COMMENT_START.test(source.slice(from, end.at));
-    const to = isLast ? source.length : end.at;
-    const probe = isLast ? to : end.probe;
-    const tree = parseMdast(source.slice(from, probe));
-    let next = tree.children.length;
-    if (!isLast) {
-      next = tree.children.findIndex((child) => child.position!.start.offset === to - from);
-      if (next < 0) {
-        // The line belongs to what is before it. Longer each time, so that the text read again
-        // stays in proportion.
-        length *= 2;
-        yield;
-        continue;
-      }
-      tree.children.length = next;
-    }
-    if (hasSome && !collectDefinitions(tree, defined)) return null;
-    pieces.push({ from, to, probe, next, run: fromTree(source.slice(from, to), null, 0, tree) });
-    from = to;
-    length = size;
-    if (from < source.length) yield;
-  }
-  const mayUse = usesOf(defined);
-  for (const piece of pieces) {
-    const text = source.slice(piece.from, piece.to);
-    if (!mayUse(text)) continue;
-    yield;
-    const part = source.slice(piece.from, piece.probe);
-    const tree = parseMdast(part, undefined, defined);
-    tree.children.length = piece.next;
-    piece.run = fromTree(text, null, 0, tree);
-  }
-  const result = joined(source, frontmatter, bodyStart, pieces);
-  if (result) definedIn.set(result, defined);
-  return result;
-}
-
-// False when one is in a directive: micromark reads those last, and text outside does not see them.
-function collectDefinitions(node: M.Parent, defined: Defined, inDirective = false): boolean {
-  return node.children.every((child) => {
-    const isLink = child.type === "definition";
-    if (isLink || child.type === "footnoteDefinition") {
-      if (inDirective) return false;
-      defined[isLink ? "links" : "footnotes"].push(child.identifier.toUpperCase());
-    }
-    if (!("children" in child)) return true;
-    return collectDefinitions(child, defined, inDirective || child.type === "containerDirective");
-  });
-}
-
-// Above this many, looking for each in every piece costs more than reading the pieces again.
-const MOST_LOOKED_FOR = 100;
-
-// Whether a text may refer to one of `defined`. A label may be broken over lines, with a quote's
-// marker in between, so only its last word and what may be between it and the bracket are looked for.
-function usesOf(defined: Defined): (text: string) => boolean {
-  const labels = new Set([...defined.links, ...defined.footnotes]);
-  if (labels.size === 0) return () => false;
-  const words = [...labels].map((label) => label.slice(label.lastIndexOf(" ") + 1));
-  // The parser reads a NUL as U+FFFD.
-  if (words.length > MOST_LOOKED_FOR || words.some((word) => word.includes("\uFFFD")))
-    return (text) => text.includes("]");
-  const escaped = words.map((word) => word.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&"));
-  const reference = new RegExp(`(?:${escaped.join("|")})[\\t\\n\\r >]*\\]`);
-  return (text) => reference.test(text.toLowerCase().toUpperCase());
-}
-
-function joined(
-  source: string,
-  frontmatter: Frontmatter | null,
-  bodyStart: number,
-  pieces: Piece[],
-): ParseResult | null {
-  const blocks: Node[] = [];
-  const spans: Span[] = [];
-  const fallbacks: Fallback[] = [];
-  const links: LinkRef[] = [];
-  for (const { from, run } of pieces) {
-    for (const link of bodyLinksOf.get(run)!) {
-      const block = link.block < 0 ? -1 : blocks.length + link.block;
-      links.push({ ...link, from: link.from + from, to: link.to + from, block });
-    }
-    for (const f of run.fallbacks) fallbacks.push({ ...f, from: f.from + from, to: f.to + from });
-    if (run.body.children) {
-      run.doc.forEach((child) => void blocks.push(child));
-      for (const span of run.body.children) spans.push(shiftSpan(span, from));
-    }
-  }
-  if (blocks.length === 0) return null;
-  const result: ParseResult = {
-    source,
-    doc: schema.nodes.doc.create(null, blocks),
-    properties: frontmatter ? frontmatter.properties : null,
-    frontmatter,
-    body: { from: bodyStart, to: source.length, children: spans },
-    eol: detectEol(source),
-    fallbacks,
-  };
-  bodyLinksOf.set(result, links);
-  return result;
-}
-
-// The first place at or after `from` where a block may start, and the end of its line.
-function pieceEnd(source: string, from: number): { at: number; probe: number } | null {
-  BLOCK_START.lastIndex = from;
-  while (BLOCK_START.test(source)) {
-    const at = BLOCK_START.lastIndex;
-    const line = source.slice(at, at + LONGEST_PROBE).search(/[\r\n]/);
-    if (line >= 0) return { at, probe: at + line };
-  }
-  return null;
 }
 
 // A cache entry, made the most recent.
@@ -386,7 +163,6 @@ export function rememberParse(result: ParseResult): void {
           to: f.to - bodyStart,
         })),
       };
-      sameDefinitions(alone, result);
       const links = bodyLinksOf.get(result);
       if (links) {
         bodyLinksOf.set(
@@ -408,27 +184,9 @@ export function shiftSpan(span: Span, by: number): Span {
 }
 
 // A body on its own, as `parse` would read it after frontmatter: nothing at its start is taken
-// for a BOM or frontmatter. Not cached (a part of a document, to verify it). `defined`: what the rest of
-// the document defines.
-export function parseFragment(text: string, defined?: Defined): ParseResult {
-  return (
-    finished(parsePieces(text, null, 0, PIECE_LENGTH, defined)) ??
-    fromTree(text, null, 0, parseMdast(text, undefined, defined))
-  );
-}
-
-// The same in one go, which `parsePieces` must agree with.
-export function parseWhole(text: string): ParseResult {
-  return readWhole(text, null, 0);
-}
-
-function readWhole(source: string, frontmatter: Frontmatter | null, bodyStart: number) {
-  const tree = parseMdast(source.slice(bodyStart));
-  const defined: Defined = { links: [], footnotes: [] };
-  const isKnown = collectDefinitions(tree, defined);
-  const result = fromTree(source, frontmatter, bodyStart, tree);
-  definedIn.set(result, isKnown ? defined : null);
-  return result;
+// for a BOM or frontmatter. Not cached (a part of a document, to verify it).
+export function parseFragment(text: string): ParseResult {
+  return fromTree(text, null, 0, parseMdast(text));
 }
 
 function remember(source: string, parsed: ParseResult | (() => ParseResult)) {

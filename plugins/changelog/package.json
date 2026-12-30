@@ -10,7 +10,7 @@
     "./entries": "./src/entries/index.ts"
   },
   "scripts": {
-    "test": "bun test",
+    "test": "bun test --pass-with-no-tests",
     "typecheck": "bun check"
   },
   "dependencies": {

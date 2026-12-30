@@ -5,17 +5,17 @@ from `v1/packages/web/src/styles/tailwind.css`). Licence: MIT.
 
 ## May depend on
 
-nothing internal. `scripts/check-boundaries.ts` is authoritative and runs in CI.
+nothing internal. `client/scripts/check-boundaries.ts` is authoritative and runs in CI.
 
 ## Rules
 
 - Components take props only: no app state, routing, data access, SQL, filesystem or `node:*`.
 - No TipTap import. Editor chrome here is presentational; `@lydie/editor` supplies the behaviour and
-  the host (`@lydie/app`) wires the two together.
+  the host (later `@lydie/app`) wires the two together.
 - One positioning approach: react-aria's own overlays. No tippy.js or floating-ui here.
 - A button that shows only an icon has a tooltip: `<Button size="icon-…" aria-label>` shows its
   label by itself, a plain `<button>` goes inside `<WithTooltip label>`. The lint rule
-  `lydie/icon-button-tooltip` (`scripts/lint-plugin.ts`) enforces it.
+  `lydie/icon-button-tooltip` (`client/scripts/lint-plugin.ts`) enforces it.
 - Variants use `tailwind-variants` (`tv`); `compose()` in `components/utils.ts` replaces the cva beta's.
 - Icons: MingCute (Apache-2.0, licence in `src/icons/MINGCUTE-LICENSE`), its default line style
   ("core-regular"). Add one to `src/icons/mingcute.tsx` by copying its `elements` from
@@ -111,7 +111,6 @@ root (this monorepo), allow it in `server.fs.allow` or the Inter font 403s (see 
   buttons), Switch (on, the track is the primary button's flat gray; the handle is raised,
   `surface-depth` on `bg-elevated`, but round, in both states;
   disabled is `opacity-50`, on or off),
-  AdminBadge (marks what only Lydie admins see),
   Tabs/TabList/Tab/TabPanel, TextField, Toolbar, Tooltip/TooltipTrigger
   (fades and slides 4 px in and out, as in React Aria's docs; closes at once when its trigger stops
   being drawn, such as hover-only row actions, instead of jumping to the window's top left),
@@ -129,33 +128,16 @@ root (this monorepo), allow it in `server.fs.allow` or the Inter font 403s (see 
   `text-xs font-medium`, never uppercase), `sidebarItemStyles` (the `h-[30px]
 rounded-lg` recipe), Separator.
 - **Identity** (`src/identity`): the shape says what kind of thing it is (a person is a circle,
-  a place a squircle), the drawing who it is (people get doodles, places a notebook, agents a sparkle,
+  a place a squircle), the drawing who it is (people and places get doodles, agents a sparkle,
   Lydie its mark in its green). Pictures load through `useImageUrl` (`image-url.ts`: the
   `ImageLoaderContext` plugin-api provides; without one, as is; `useImageUrlOrPending` is undefined
   while the URL is on its way). `Avatar` (a person: `seed` = their user id; their `image` if they have one (always pass it, lint
   rule `lydie/person-avatar`; plugins draw people with plugin-api's `PersonAvatar`, which finds it),
-  else `ScribbleIcon` on a circle, blank paper while the picture loads; takes `style`), `SpaceIcon` (a workspace or teamspace:
-  its `image` cut to the squircle in SVG if it has one, else `NotebookIcon`;
+  else `ScribbleIcon` on a circle, blank paper while the picture loads; takes `style`), `SpaceIcon` (a workspace, teamspace or app:
+  its `image` cut to the squircle in SVG if it has one, else `ScribbleIcon` on a squircle;
   workspaces are seeded by name, because a desktop folder's id in the switcher is not its
-  workspace id; new cloud workspaces still get a random doodle as their `image` from the
-  core, so they show that until someone changes it), **notebooks** (`identity/notebooks.ts`, no
-  React; `Notebook.tsx`; `NotebookEditor.tsx`): a place's picture as a notebook that fills the
-  squircle, seen a little from above: a matte cover sewn round its edge, an emblem pressed into the
-  middle, a spine crease and an elastic band, the pages showing under the cover's bottom edge. A `NotebookLook` is { cover (one of `NOTEBOOK_COVERS`), band (one of
-  `NOTEBOOK_BANDS`; "match" is the cover's colour, deeper), emblem (a set icon without a colour,
-  `mingcute:pizza`, or null for Lydie's mark) }; `notebookLookFor(seed)` picks the cover.
-  `notebookSvg(look, emblemBody?)` is one static SVG in literal colours (the same in both
-  themes; a band too close to its cover in lightness is drawn deeper, and a media query on the
-  picture's own size leaves the stitching and other fine lines out under 32 px and draws the
-  emblem larger and deeper there, which is why `SpaceIcon` shows a saved
-  notebook, `isNotebookImage(image)`, in an `<img>` and not cut to the squircle in SVG), `notebookImage(...)` the same as a `data:` URL, built once per look and kept: what is
-  saved as a workspace's `image`, so every client, old ones too, shows it as any picture. The
-  look is written in the SVG's `data-notebook` attribute and `parseNotebookImage(image)` reads it
-  back (null for another picture). `NotebookIcon` ({ seed, look?, emblemBody?, size })
-  is one `<img>` of that picture: nothing is computed or laid out per icon, and the browser draws
-  each look once. `NotebookEditor` ({ seed, image, title, description, onSave(image), readOnly }:
-  a workspace's picture in Settings → General) picks the cover, the band and the emblem (the mark,
-  or an icon found by search in the MingCute set, its drawing baked into the saved picture), `AvatarEditor` (`AvatarEditor.tsx`: a picture at
+  workspace id; new accounts and cloud workspaces get a random doodle as their `image` from the
+  core, so the seeded one is only a fallback), `AvatarEditor` (`AvatarEditor.tsx`: a picture at
   96 px with "Choose a doodle" and "Draw your own"; props `seed`, `image`, `shape`, `title`,
   `description`, `onSave(image)` (a rejection keeps the editor open), `readOnly`; the
   account's avatar and a workspace's picture), `BotAvatar` (an agent: an MCP client, API token or the CLI;
@@ -275,10 +257,7 @@ pen, shape?)` make a picture as an SVG `data:` URL (to save as someone's or a wo
   the dev playground's "Empty states" (`apps/web`).
 - **SidebarNotice** (`src/layout/SidebarNotice.tsx`): a small card at the bottom of the sidebar
   (title, a line or two, at most two actions, dismiss), for what should not take room in the
-  content: the beta notice, the account plugin's local notice, the chats plugin's offer.
-  **SidebarNoticeStack** holds them as one stack (CSS only): the first child that renders
-  something is the card, the next two are edges behind it without their content, and dismissing
-  the card brings the next forward.
+  content: the beta notice, the account plugin's local notice.
 - **UI states** (`src/layout/States.tsx`): EmptyState (`illustration` above the title, or a
   small `icon`), LoadingState (hidden for its first 150 ms too, `animate-appear`; its indicator is
   `identity/RollingMark.tsx`, "Roll" from the logo brainstorm: the mark as a ball cut by a slab,
@@ -312,12 +291,10 @@ pen, shape?)` make a picture as an SVG `data:` URL (to save as someone's or a wo
   "Align" submenu; fills `@lydie/editor`'s
   `renderBlockMenu`; types BlockHandleMenuItem/Action); types EditorToolbarAction/Item, BlockTypeOption,
   CommandListItem.
-- **Icons**: the document icons, 16 px SVGs in the weight of the MingCute icons (1.25 stroke, no
-  fill, gray-950 at 60 %, so they follow the theme): DocumentThumbnailIcon (a page with a
-  folded corner and two lines; `showFoldDecoration`: a page with sub-pages, a shorter page with
-  another behind it, up and to the right; `size="lg"` is 20 px) and CollectionItemIcon (a
-  collection: a small table, a header row over two columns). `DocIcon` in plugin-api picks
-  between them.
+- **Icons**: v1's document icons, drawn in CSS (spans, so they sit inline): DocumentThumbnailIcon
+  (a page with lines; `showFoldDecoration`: a page with sub-pages, a shorter page with another
+  popping out up and to the right) and CollectionItemIcon (a collection: a small table, header row
+  over cells). Both are drawn on `bg-paper` (white; #262626 in dark mode, lighter than the sidebar) with `shadow-surface` for the edge and 25-30% gray-950 ink. `DocIcon` in plugin-api picks between them.
   CollapseArrow: v1's filled caret (the tree's and the properties panel's expand/collapse).
   Plus ~100 vendored MingCute icons (`src/icons/mingcute.tsx`,
   `AddRegular`, `FileRegular`, `Search2Regular`, `Heading1Regular`, …; types `Icon`, `IconProps`).
@@ -393,8 +370,8 @@ working. So:
 
 - Backgrounds: `bg-surface` for pages, cards and inputs (never `bg-white`); `bg-elevated` for
   popovers, menus, dialogs, toasts and floating cards; `bg-canvas` for the window behind the
-  content cards (the shell, standalone pages): the avatars' warm paper, `#0b0b0b` in dark mode, darker
-  than the cards (`surface`, `#101010`), with `elevated` lighter again.
+  content cards (the shell, standalone pages): the avatars' warm paper, `#0e0e0e` in dark mode, darker
+  than the cards (`surface`, `#131313`), with `elevated` lighter again.
   `apps/web/public/boot-shell.js` and the desktop window's `backgroundColor` repeat it.
 - Neutral overlays, borders and rings: `gray-950/N` (e.g. `hover:bg-gray-950/5`), never `black/N`.
 - Text on a solid dark-gray chip or button: `text-surface`, not `text-white`.

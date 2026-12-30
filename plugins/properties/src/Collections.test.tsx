@@ -120,7 +120,6 @@ const backend = {
 
 const host = {
   app: {
-    backend,
     storage: { get: () => null, set() {} },
     notify(options: unknown) {
       throw new Error(`notified: ${JSON.stringify(options)}`);

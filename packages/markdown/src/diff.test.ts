@@ -34,11 +34,10 @@ describe("diff", () => {
     const a = Array.from({ length: 20000 }, (_, i) => (i % 2 ? "" : `line ${i}`));
     const b = [...a];
     b.splice(10000, 1, "changed");
-    const before = process.cpuUsage();
+    const t0 = performance.now();
     expect(diff(a, b)).toEqual([{ aStart: 10000, aEnd: 10001, bStart: 10000, bEnd: 10001 }]);
-    const { user, system } = process.cpuUsage(before);
     // Loose on purpose: only quadratic behaviour (seconds here) should fail, not a slow runner.
-    expect((user + system) / 1000).toBeLessThan(2000);
+    expect(performance.now() - t0).toBeLessThan(2000);
   });
 });
 

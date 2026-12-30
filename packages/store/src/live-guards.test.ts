@@ -6,7 +6,7 @@ import { createRuntime } from "@lydie/runtime";
 
 import { queries } from "./queries.ts";
 import type { Store } from "./store.ts";
-import { closeTestStores, nextLive, openTestStore, waitFor } from "./test-utils.ts";
+import { closeTestStores, nextLive, openTestStore } from "./test-utils.ts";
 
 afterEach(closeTestStores);
 
@@ -148,35 +148,4 @@ test("guarded queries still see every change to their documents", async () => {
   await runtime.ops.doc.rename({ id: target.id, title: "Moved on" });
   await nextLive(links, (rows) => rows[0]?.target?.title === "Moved on");
   for (const live of [top, inFolder, links, doc]) await live.close();
-});
-
-// Moving X under Y takes X's own counter (two children made) out of the sum and puts one more on
-// the parent and one on Y in: a guard that adds them all up does not move.
-test("a page moved into its sibling leaves the level it was on", async () => {
-  const { store, runtime } = await openTestStore();
-  const page = (title: string, parentId: string | null) =>
-    runtime.ops.doc.create({ workspaceId: WS, title, parentId });
-  const parent = await page("Parent", null);
-  const x = await page("X", parent.id);
-  const y = await page("Y", parent.id);
-  await page("One", x.id);
-  await page("Two", x.id);
-  const levels = [
-    store.live(queries.children(WS, parent.id)),
-    store.live(queries.firstChildren(WS, parent.id, { limit: 10 })),
-  ];
-  for (const level of levels) await nextLive(level, (rows) => rows.length === 2);
-  // They compare with the counters of the write before.
-  const reads = track(store);
-  await page("Elsewhere", null);
-  while ((await reads.take()).guardReads === 0);
-  await runtime.ops.doc.move({ id: x.id, parentId: y.id });
-  for (const level of levels) {
-    const rows = await waitFor(
-      () => level.state.data,
-      (data) => data.length === 1,
-    );
-    expect(rows.map((row) => [row.title, row.childCount])).toEqual([["Y", 1]]);
-    await level.close();
-  }
 });

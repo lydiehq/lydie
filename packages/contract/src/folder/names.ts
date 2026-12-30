@@ -1,6 +1,5 @@
 // File names in the folder format. A document's file name is its title, made safe for every file
 // system Lydie and Obsidian run on; siblings are unique case-insensitively.
-import { cutText } from "../cut-text.ts";
 
 // Control characters are not portable in file names either.
 // oxlint-disable-next-line no-control-regex
@@ -16,13 +15,13 @@ const RESERVED = /^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(?=\s*(\.|$))/
 export function fileNameFor(title: string): string {
   let name = title.normalize("NFC").replace(ILLEGAL, "-").trim();
   name = name.replace(/^\.+/, "").replace(/[. ]+$/, "");
-  if (name.length > 200) name = cutText(name, 200).replace(/[.\s]+$/, "");
+  if (name.length > 200) name = name.slice(0, 200).replace(/[.\s]+$/, "");
   return name.replace(RESERVED, "$1-") || "Untitled";
 }
 
 // The title of a document named `name`, valid for the contract's `Title`.
 export function titleOf(name: string): string {
-  const title = cutText(name.normalize("NFC").trim(), 255).trim();
+  const title = name.normalize("NFC").trim().slice(0, 255).trim();
   return title || "Untitled";
 }
 

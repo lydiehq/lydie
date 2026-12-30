@@ -421,6 +421,7 @@ export function Chat({
   };
 
   const error = state.status === "error" ? state.error : null;
+  const keyName = list.find((a) => a.id === agentId)?.keyName ?? null;
   // The message being written is one of the chat's messages a moment before it stops being
   // "being written": it is shown once.
   const live = state.text && last?.text !== state.text.trim() ? state.text : "";
@@ -586,7 +587,21 @@ export function Chat({
           </div>
         )}
         {error && (
-          <StatusBanner kind="error" variant="card">
+          <StatusBanner
+            kind="error"
+            variant="card"
+            action={
+              error.kind === "auth" && keyName ? (
+                <Button
+                  size="xs"
+                  variant="secondary"
+                  onPress={() => app.overlays.open("settings", { page: "chats" })}
+                >
+                  Add an API key
+                </Button>
+              ) : undefined
+            }
+          >
             {error.message}
           </StatusBanner>
         )}
@@ -639,6 +654,8 @@ export function Chat({
 const stub = (id: string, name: string): AgentInfo => ({
   id,
   name,
+  keyName: null,
+  hasKey: false,
   signIn: "",
   options: [],
   account: null,

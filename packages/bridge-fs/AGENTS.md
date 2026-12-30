@@ -83,7 +83,7 @@ finishFolderFrom(source, vault, { layouts? }), FolderMismatchError
 ```
 
 The bridge's own code needs no Node: SHA-256 of files is WebCrypto (`hashOf`), the ids'
-(`deriveId`, synchronous) the runtime's `sha256Bytes`; extraction threads come in as
+(`deriveId`, synchronous) a small SHA-256 in `hash.ts`; extraction threads come in as
 `extractPool` (`StartExtractPool`); snapshots are written through a `VaultFiles` of their
 directory. `browser.test.ts` opens vaults that way on a fake of OPFS.
 
@@ -274,9 +274,6 @@ key)`. Only documents Lydie creates get `id:` (plan §3). Pristine notes are nev
     differ from what the database held, then one `database.setValues { exact }` per database with
     the rows that change. So an edit made while closed drives the other end, a rebuild is a union,
     and pairs an older version left one-sided are repaired on the next open.
-  - Unique ids that rows share (an older version gave every new row 1 under a key with a quote or a
-    backslash) are made different after the index (`repairUniqueIds`, in `finishOpening`): the oldest keeps its
-    number, and the files follow. The store's migration 14 leaves a folder's workspace to this.
   - Writing a row keeps the links its file has where they still name the same documents by
     Obsidian's reading (`fileProperties` with the file's frontmatter): a value that agrees is not
     rewritten (`Project: "[[Project X]]"` stays a scalar with a bare title), and a link added to a

@@ -9,7 +9,7 @@ import { AcpError, AUTH_REQUIRED, connectAcp, methodNotFound } from "./acp.ts";
 import type { AcpConnection } from "./acp.ts";
 import { BUILT_IN_AGENTS } from "./agents.ts";
 import type { AgentDef } from "./agents.ts";
-import { killTree, resolveCommand, spawnCommand } from "./command.ts";
+import { killTree, spawnCommand } from "./command.ts";
 import { terminalEnv } from "./env.ts";
 import { idleChat } from "./service.ts";
 import type {
@@ -67,6 +67,8 @@ export type AgentManagerOptions = {
   cwd(chatId: string): Promise<string>;
   agents?: readonly AgentDef[];
   env?: () => Promise<NodeJS.ProcessEnv>;
+  // The API key stored for an agent, if any.
+  key?: (agentId: string) => Promise<string | null>;
   // What agents last said they let a chat choose, kept between runs of the app, so a chat's
   // model can be picked before its agent has started.
   optionsCache?: {
@@ -81,9 +83,6 @@ export type AgentManagerOptions = {
 
 export type AgentManager = {
   agents(): Promise<AgentInfo[]>;
-  // The ids of the agents whose command is on this device's PATH. Nothing else is looked at: not
-  // their files, not whether they are signed in.
-  installed(): Promise<string[]>;
   // The workspace's chats, the most recently used first.
   chats(host: ChatHost): Promise<ChatSummary[]>;
   subscribeChats(host: ChatHost, listener: (chats: ChatSummary[]) => void): () => void;
@@ -302,6 +301,7 @@ function notInstalled(def: AgentDef) {
 export function createAgentManager(options: AgentManagerOptions): AgentManager {
   const defs = options.agents ?? BUILT_IN_AGENTS;
   const env = options.env ?? (() => terminalEnv());
+  const keyOf = options.key ?? (async () => null);
   const idleMs = options.idleMs ?? 15 * 60_000;
   const startTimeoutMs = options.startTimeoutMs ?? 3 * 60_000;
   const chats = new Map<string, Chat>();
@@ -686,8 +686,9 @@ export function createAgentManager(options: AgentManagerOptions): AgentManager {
 
   async function start(chat: Chat, host: ChatHost, def: AgentDef): Promise<Running> {
     const { chatId } = chat.state;
-    const [base, cwd] = await Promise.all([env(), options.cwd(chatId)]);
+    const [base, key, cwd] = await Promise.all([env(), keyOf(def.id), options.cwd(chatId)]);
     const childEnv: NodeJS.ProcessEnv = { ...base, ...def.env };
+    if (key && def.keyEnv) childEnv[def.keyEnv] = key;
 
     const child = spawnCommand(def.command, def.args, { cwd, env: childEnv });
     if (!child) throw notInstalled(def);
@@ -883,18 +884,13 @@ export function createAgentManager(options: AgentManagerOptions): AgentManager {
         defs.map(async (def) => ({
           id: def.id,
           name: def.name,
+          keyName: def.keyEnv,
+          hasKey: def.keyEnv ? Boolean(await keyOf(def.id).catch(() => null)) : false,
           signIn: def.signIn,
           options: offered.get(def.id) ?? [],
           account: accounts.get(def.id) ?? null,
         })),
       );
-    },
-
-    async installed() {
-      const path = await env();
-      return defs
-        .filter((def) => resolveCommand(def.detect ?? def.command, { env: path }) !== null)
-        .map((def) => def.id);
     },
 
     async chats(host) {

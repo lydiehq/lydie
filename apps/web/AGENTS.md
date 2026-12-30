@@ -6,7 +6,7 @@ AGPL-3.0-only.
 
 ## May depend on
 
-Internal packages per `scripts/check-boundaries.ts` (authoritative, runs in CI): it is a
+Internal packages per `client/scripts/check-boundaries.ts` (authoritative, runs in CI): it is a
 composition root.
 
 ## Composition (`src/compose.ts`, the only place that decides)
@@ -191,7 +191,7 @@ through `CollabApi.prefetch`. Test: `warm-bodies.test.ts`.
   (registers a global, starts a fetch) must be listed there instead. `createIcon` (`@lydie/ui`) is
   marked `/* @__NO_SIDE_EFFECTS__ */`, so icons nothing uses are dropped.
 - `src/plugins.ts`: `pluginsFor(services)` is the set `boot.ts` starts: plugins that are not out
-  yet (`PluginDef.adminOnly`: chats, the web clipper, quick capture, tasks) only for a Lydie admin (`AccountUser.admin`) and in the end-to-end
+  yet (`ADMIN_ONLY`: chats) only for a Lydie admin (`AccountUser.admin`) and in the end-to-end
   builds (`VITE_LYDIE_E2E`). Settings, team, sharing and publishing are `lazyPlugin`s (`src/lazy-plugin.ts`):
   id, name and permissions up front (the entry is what the host sees: the plugin gets the app its
   entry's permissions allow, and a loaded plugin that declares others is warned about), code in
@@ -309,7 +309,7 @@ through `CollabApi.prefetch`. Test: `warm-bodies.test.ts`.
   once mounted. The marketing site no longer frames it (it mounts the try-out instead).
   `frame-ancestors 'self' https://lydie.co http://localhost:4300` is part of the app's CSP.
 - `?seed=large` (dev, and builds with `VITE_LYDIE_SEED=1`): opens the workspace `bench` and, while
-  its folder is empty, seeds a database in memory with `scripts/seed` (10k notes, a folder
+  its folder is empty, seeds a database in memory with `client/scripts/seed` (10k notes, a folder
   with 5k children, a 2k-block document) and writes it into the folder (`writeFolderFrom`) before
   it is indexed.
 - `/playground` (dev only): the design-system and editor playground.
@@ -339,15 +339,6 @@ through `CollabApi.prefetch`. Test: `warm-bodies.test.ts`.
   the band cut straight through a ball, exactly the mark from the front) drawn in one colour with
   no light, always facing the viewer. Rapier moves them in the plane and turns them only within
   it; three.js draws them. Both are dev dependencies of this app only.
-  "Document icons" (`src/playground/doc-icons/`) compares looks for what a page, a page with
-  pages inside and a collection show without an icon of their own: the current ones, the ones before them
-  and five others (`icon-sets.tsx`, each drawn on `DocIcon`'s 16 px box), enlarged, in a sidebar in both
-  themes and inside a line of text.
-  "Workspace avatars" (`src/playground/workspace-avatars/`) tries changes to the notebook a
-  workspace without a picture shows (`@lydie/ui`'s `NotebookIcon`): the flat cover as the app
-  draws it, and versions with some depth, where the cover takes less of the squircle and the
-  pages show under it (`icons.tsx`), each in ten colours, at sidebar sizes and in both themes.
-  Above them is `NotebookEditor` itself, saving to this browser, to try without a cloud workspace.
 - Pages outside the app, lazy-loaded (`App.tsx`), sharing one session and an inline sign-in form
   (`src/standalone.tsx`): `/invite?token=` (accept an invitation), `/s/<slug>` (a public page: the server's HTML, whose code blocks `ShareCodeBlocks.tsx` frames
   as the editor does, with `@lydie/ui`'s `CodeBlockToolbar` for copying) and
@@ -399,10 +390,6 @@ images); folder and browser workspaces keep the header's `https:`, since there i
   opens the app. `BROWSER=webkit|firefox` runs
   the same suite in another engine (`bunx playwright install webkit firefox` once). Each test uses
   a fresh on-disk profile (WebKit only offers OPFS to persistent profiles).
-- `bun run test:e2e:screens`: the recordings of the shared screens (`packages/contract/src/screens`) on the real shell, for each
-  screen with a `Reading` in `e2e/screens/` (the trash, search, signing in, deleting the account, comments). The page is a window over a remote backend; the store, its seed and
-  what is held or fails are the recording's (`scripts/screens/harness.ts`), in the test.
-  Recordings altered in one place are played too, and each has to be caught.
 - `bun run test:perf`: `e2e/perf.e2e.ts` against the seeded workspace in a reused profile on a
   fixed port (`LYDIE_PERF_PORT`, default 5197); writes `/tmp/lydie-web-perf.json`.
 - `bun e2e/playground.ts [url]`: the old playground smoke check against a running dev server.

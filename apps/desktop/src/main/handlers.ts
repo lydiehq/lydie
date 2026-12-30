@@ -42,8 +42,6 @@ export type HandlerDeps = {
   apiUrl: string;
   downloads: DownloadTracker;
   appLock: AppLock;
-  // Shows a path in an app window on the panel's workspace, in front.
-  openInApp(panel: WindowContext, path: string): void;
 };
 
 export function registerHandlers(deps: HandlerDeps) {
@@ -119,17 +117,7 @@ export function registerHandlers(deps: HandlerDeps) {
     );
   });
 
-  // A panel's page closing it hides it: the window is kept for the next capture.
-  handle("window:close", (_input, c) => (c.panel ? windows.hidePanel(c, true) : c.win.close()));
-  handle("panel:open-in-app", ({ path }, c) => {
-    if (!c.panel) throw new PlatformError("permission-denied", "Not a panel");
-    deps.openInApp(c, path);
-  });
-  handle("panel:copied", (_input, c) => c.panel?.copied ?? null);
-  handle("panel:set-height", ({ height }, c) => {
-    if (!c.panel) throw new PlatformError("permission-denied", "Not a panel");
-    windows.setPanelHeight(c, height);
-  });
+  handle("window:close", (_input, c) => c.win.close());
   handle("window:set-title", ({ title }, c) => c.win.setTitle(title));
   handle("window:open", async ({ scope, replace, route }, context) => {
     if (scope.kind === "local") {

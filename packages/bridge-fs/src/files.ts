@@ -38,8 +38,6 @@ export type VaultChange =
   | { readonly type: "rescan" };
 
 export type VaultFiles = {
-  // Whose rules for names the disk has, as Node says it ("win32"). Omitted: none of its own.
-  readonly platform?: string;
   // Without following links. null when nothing is there.
   stat(path: VaultPath): Promise<VaultStat | null>;
   // The names directly inside `dir`, in no particular order. null when it is not a readable folder.

@@ -1,7 +1,0 @@
-{"name":"favorite.remove: refused","mode":"local","seed":"workspace","steps":[
-{"do":"execute","operation":"favorite.remove","input":{"documentId":"00000000-0000-7000-8000-000000000008"},"as":{"scopes":["docs:read"]},"expect":{"error":{"code":"forbidden","message":"favorite.remove requires docs:write"}}},
-{"do":"execute","operation":"favorite.remove","input":{},"expect":{"error":{"code":"invalid_input"}}},
-{"do":"execute","operation":"favorite.remove","input":{"documentId":null},"expect":{"error":{"code":"invalid_input"}}},
-{"do":"execute","operation":"favorite.remove","input":{"documentId":7},"expect":{"error":{"code":"invalid_input"}}},
-{"do":"execute","operation":"favorite.remove","input":{"documentId":"00000000-0000-7000-8000-ffffffffffff"},"expect":{"output":{"documentId":"00000000-0000-7000-8000-ffffffffffff","removed":false},"changes":{"history":{"set":[{"id":"00000000-0000-7000-9000-000000000006","operation":"favorite.remove","input":{"documentId":"00000000-0000-7000-8000-ffffffffffff"},"inverse":[],"touches":[],"actor":{"type":"user","id":"u1"},"groupId":"00000000-0000-7000-9000-000000000005","scope":"default","createdAt":"2027-01-05T09:00:05.000Z"}]}}}}
-]}

@@ -17,8 +17,6 @@ import {
 } from "./video.ts";
 
 const ID = "aircAruvnKk";
-// Parsing takes time by the word: long ones fill a clip with fewer.
-const WORD = "antidisestablishmentarianism ";
 const at = (t: number) => `https://www.youtube.com/watch?v=${ID}&t=${t}s`;
 
 function video(over: Partial<VideoData> = {}): VideoData {
@@ -186,11 +184,12 @@ describe("videoMarkdown", () => {
   });
 
   it("cuts a transcript that would not fit in a capture, and says where", () => {
-    const sentence = `A sentence that fills a paragraph of its own, ${WORD.repeat(30)}to its end.`;
-    const long = Array.from({ length: 250 }, (_, i) => ({ start: i * 30, text: sentence }));
+    const sentence =
+      "A sentence long enough to fill a paragraph of its own quickly, word after word.";
+    const long = Array.from({ length: 6000 }, (_, i) => ({ start: i * 3, text: sentence }));
     const markdown = videoMarkdown(
       video({
-        duration: 7500,
+        duration: 20000,
         transcript: { language: "en", label: "English", generated: false, cues: long },
       }),
     );
@@ -203,9 +202,9 @@ describe("videoMarkdown", () => {
 
 describe("a description longer than a clip", () => {
   it("is cut, with the link to the video", () => {
-    const markdown = videoMarkdown(video({ description: WORD.repeat(7_500) }));
+    const markdown = videoMarkdown(video({ description: "word ".repeat(41_000) }));
     expect(markdown.length).toBeLessThanOrEqual(CAPTURE_MARKDOWN_MAX);
-    expect(markdown).toContain(WORD.repeat(2));
+    expect(markdown).toContain("word word");
     expect(markdown.trimEnd().split("\n").at(-1)).toContain(
       `[on the page](https://www.youtube.com/watch?v=${ID})`,
     );

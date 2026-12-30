@@ -39,9 +39,7 @@ export { propertyLinks, relationKeysOf } from "./property-links.ts";
 export type { PropertyLink } from "./property-links.ts";
 export { placeKey } from "./position.ts";
 export type { Placement } from "./position.ts";
-export { isMisreadKey, renumbered, repairUniqueIds } from "./repair-unique-ids.ts";
 export { addAttachment, sha256Hex } from "./attachments.ts";
-export { sha256, sha256Bytes } from "./sha256.ts";
 export { BLOB_GRACE_MS, collectBlobs, scheduleBlobCollection } from "./blob-gc.ts";
 export type { CollectBlobsOptions, CollectBlobsResult } from "./blob-gc.ts";
 export { createGettingStarted } from "./getting-started.ts";
@@ -49,7 +47,6 @@ export type { CreateGettingStartedOptions, GettingStartedOps } from "./getting-s
 export type { AddAttachmentInput } from "./attachments.ts";
 export { applyEdits, bodyVersion, extract, extractLinks, linkKey } from "./text.ts";
 export {
-  isShortSearch,
   queryTrigrams,
   SIMILAR_TITLE,
   titleSimilarity,

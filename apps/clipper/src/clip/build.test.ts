@@ -40,9 +40,6 @@ afterEach(() => {
   else process.env.TZ = zone;
 });
 
-// Parsing takes time by the word: long ones fill a clip with fewer.
-const WORD = "antidisestablishmentarianism ";
-
 describe("typesFor", () => {
   it("puts the selection first, then a recipe, then the article", () => {
     expect(typesFor(page())).toEqual(["article", "bookmark"]);
@@ -120,24 +117,24 @@ describe("buildClip", () => {
 
   it("cuts a long article between blocks and says where the rest is", () => {
     const contentHtml = Array.from(
-      { length: 250 },
-      (_, i) => `<p>Paragraph ${i} ${WORD.repeat(30)}end.</p>`,
+      { length: 5000 },
+      (_, i) => `<p>Paragraph ${i} ${"word ".repeat(10)}end.</p>`,
     ).join("");
     const { markdown } = buildClip(page({ contentHtml }), "article", htmlToMarkdown);
     expect(markdown.length).toBeLessThanOrEqual(CAPTURE_MARKDOWN_MAX);
     expect(markdown.length).toBeGreaterThan(CAPTURE_MARKDOWN_MAX * 0.95);
     const [last, note] = markdown.trimEnd().split("\n\n").slice(-2);
-    expect(last).toMatch(/^Paragraph \d+ (?:antidis\w+ ){30}end\.$/);
+    expect(last).toMatch(/^Paragraph \d+ (?:word ){10}end\.$/);
     expect(note).toContain("[on the page](https://www.example.com/post)");
   });
 
   it.each([
     [
       "list",
-      `<ul>${`<li>${WORD.repeat(30)}end</li>`.repeat(250)}</ul>`,
-      /^- (?:antidis\w+ ){30}end$/,
+      `<ul>${`<li>${"item ".repeat(40)}end</li>`.repeat(1500)}</ul>`,
+      /^- (?:item ){40}end$/,
     ],
-    ["paragraph", `<p>${WORD.repeat(7_500)}</p>`, /^(?:antidis\w+ ?)+$/],
+    ["paragraph", `<p>${"word ".repeat(60_000)}</p>`, /^(?:word ?)+$/],
   ])("cuts inside a %s longer than a clip", (_, contentHtml, lastLine) => {
     const { markdown } = buildClip(page({ contentHtml }), "article", htmlToMarkdown);
     expect(markdown.length).toBeLessThanOrEqual(CAPTURE_MARKDOWN_MAX);

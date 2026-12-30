@@ -65,10 +65,3 @@ export function titleSimilarity(query: readonly string[], title: string): number
   const own = new Set(trigrams(title));
   return query.filter((g) => own.has(g)).length / query.length;
 }
-
-// Every word of the search has one or two letters. Such a search ranks nothing: titles with the words
-// first (the title that is the search, then the page changed last), then other pages, made last first.
-export function isShortSearch(query: string): boolean {
-  const words = query.match(/[\p{L}\p{N}]+/gu);
-  return words !== null && words.every((word) => [...word].length <= 2);
-}

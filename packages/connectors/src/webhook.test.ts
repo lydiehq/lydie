@@ -94,24 +94,4 @@ describe("webhook connector", () => {
     expect(permanent.retryable).toBe(false);
     await session.close();
   });
-
-  // Known to fail: the id is made from the document alone, so a receiver that drops ids it has seen,
-  // as Standard Webhooks says to, misses every removal but the first. A run would have to hand the
-  // connector something that is new each time and the same for its retries.
-  test.failing("a page taken down a second time is told under another id", async () => {
-    const ctx = testContext({
-      connector: webhookConnector as never,
-      settings: { url: receiver.url },
-      credentials: { secret },
-    });
-    const config = webhookConnector.configSchema.parse({});
-    const ids: string[] = [];
-    for (let run = 0; run < 2; run++) {
-      const session = await webhookConnector.open(ctx as never, config);
-      await session.unpublish([{ documentId: "d", externalId: "d" }]);
-      await session.close();
-      ids.push(receiver.deliveries.at(-1)!.id);
-    }
-    expect(ids[1]).not.toBe(ids[0]!);
-  });
 });

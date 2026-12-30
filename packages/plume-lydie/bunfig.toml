@@ -1,2 +1,0 @@
-[test]
-preload = ["../plume-web/test/setup.ts"]

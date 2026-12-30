@@ -68,7 +68,7 @@ export async function createAgentsApi(channel: ServiceChannel): Promise<AgentsAp
 
   return {
     list: () => plain(client.request("agents", null)),
-    installed: () => plain(client.request("installed", null)),
+    setKey: (agentId, key) => plain(client.request("setKey", { agentId, key })),
     chats: streamed<ChatSummary[]>([], (listener) =>
       client.subscribe("chats", null, listener, quiet),
     ),

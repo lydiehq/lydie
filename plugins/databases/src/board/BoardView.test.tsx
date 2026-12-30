@@ -72,16 +72,14 @@ const row = (i: number): ViewRow => ({
 });
 const rows = Array.from({ length: COUNT }, (_, i) => row(i));
 
-function setup(count = COUNT, shown = view) {
+function setup() {
   const handles = new Map<string, unknown>();
-  const executed: [string, unknown][] = [];
   const backend = {
-    execute: async (id: string, input: unknown) => void executed.push([id, input]),
     info: { mode: "local", workspaceId: "ws", persistent: true },
     live: (name: string, params: { window?: { limit: number } }) => {
       const key = JSON.stringify([name, params]);
       if (handles.has(key)) return handles.get(key);
-      const meta = { kind: "meta", key: "meta", total: count, offset: 0, viewType: "board" };
+      const meta = { kind: "meta", key: "meta", total: COUNT, offset: 0, viewType: "board" };
       const data: DatabaseViewItem[] =
         name !== "database.view"
           ? []
@@ -90,13 +88,13 @@ function setup(count = COUNT, shown = view) {
                 {
                   kind: "group",
                   key: "g",
-                  group: { key: "Todo", subKey: null, count, start: 0 },
+                  group: { key: "Todo", subKey: null, count: COUNT, start: 0 },
                 },
                 meta as DatabaseViewItem,
               ]
             : [
                 ...rows
-                  .slice(0, Math.min(count, params.window?.limit ?? 0))
+                  .slice(0, params.window?.limit ?? 0)
                   .map((r): DatabaseViewItem => ({ kind: "row", key: r.id, row: r })),
                 meta as DatabaseViewItem,
               ];
@@ -110,7 +108,6 @@ function setup(count = COUNT, shown = view) {
     app: {
       backend,
       storage: { get: () => null, set() {} },
-      historyScope: () => "default",
       href: (path: string) => path,
       linkClicks: "app",
       activeTab: () => null,
@@ -124,8 +121,8 @@ function setup(count = COUNT, shown = view) {
       <HostProvider host={host}>
         <ViewProvider
           definition={definition}
-          savedView={shown}
-          view={shown}
+          savedView={view}
+          view={view}
           overlay={{}}
           overlayKey="overlay"
           params={{ databaseId: "db", viewId: "v" }}
@@ -137,7 +134,6 @@ function setup(count = COUNT, shown = view) {
       </HostProvider>
     </BackendProvider>,
   );
-  return { executed };
 }
 
 const cards = () =>
@@ -190,40 +186,4 @@ test("a long column renders the cards near its viewport, and more as it scrolls"
   await dragTo(7800 + 35);
   expect(lineBefore("r100")).toBe(true);
   expect(lineBefore("r101")).toBe(false);
-});
-
-test("a card dragged within its column lands where the line was, whichever way it went", async () => {
-  // Cards 72 px high and 6 apart: the middle of card n is at 78n + 36.
-  const between = (n: number) => 78 * n + 36 + 39;
-  const drop = async (moving: number, y: number, shown = view) => {
-    const { executed } = setup(4, shown);
-    await act(async () => {});
-    const list = screen.getByTestId("column-cards");
-    const data = JSON.stringify({ row: row(moving), key: "Todo", sub: null });
-    for (const type of ["dragover", "drop"]) {
-      const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientY: y + 4 });
-      Object.defineProperty(event, "dataTransfer", {
-        value: {
-          types: ["application/x-lydie-db-card"],
-          getData: (kind: string) => (kind === "application/x-lydie-db-card" ? data : ""),
-        },
-      });
-      await act(async () => void list.dispatchEvent(event));
-    }
-    cleanup();
-    return executed.map(([id, input]) => {
-      const { beforeId, afterId } = input as { beforeId?: string; afterId?: string };
-      return `${id} ${beforeId ? `before ${beforeId}` : `after ${afterId}`}`;
-    });
-  };
-  expect(await drop(0, between(1))).toEqual(["database.moveRow before r2"]);
-  expect(await drop(3, between(0))).toEqual(["database.moveRow before r1"]);
-  expect(await drop(1, between(3))).toEqual(["database.moveRow after r3"]);
-  // The property it is sorted by is deleted: the cards are in their own order.
-  const sorts = [{ propertyId: "gone", direction: "asc" as const }];
-  const unsorted = { ...view, config: { ...view.config, sorts } };
-  expect(await drop(0, between(1), unsorted)).toEqual(["database.moveRow before r2"]);
-  // On either side of itself it stays: nothing to write, or to undo.
-  expect(await drop(1, between(0))).toEqual([]);
-  expect(await drop(1, between(1))).toEqual([]);
 });

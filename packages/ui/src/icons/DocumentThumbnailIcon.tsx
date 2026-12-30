@@ -1,44 +1,103 @@
 import clsx from "clsx";
+import { tv, type VariantProps } from "tailwind-variants";
 
-type Props = {
+// v1's document icon: a small page with lines of text. Spans, so it can sit inline (links, mentions).
+const wrapperStyles = tv({
+  base: "shadow-surface bg-paper flex flex-col z-1 relative justify-center",
+  variants: {
+    size: {
+      sm: "aspect-[12/14] w-3.5 rounded-[2.5px] p-[2px] gap-px",
+      md: "aspect-[12/15] w-3.5 rounded-[3px] p-[2px] gap-px",
+      lg: "aspect-[12/15] w-5 rounded-[4px] p-1 gap-0.5",
+    },
+  },
+  defaultVariants: {
+    size: "md",
+  },
+});
+
+const barStyles = tv({
+  base: "block transition-all duration-200 rounded-xs shrink-0 h-0.5",
+  variants: {
+    active: {
+      true: "bg-gray-950/30",
+      false: "bg-gray-950/30",
+    },
+  },
+  defaultVariants: {
+    active: false,
+  },
+});
+
+// A page with pages inside: the same page, shorter, with another popping out up and to the right.
+const stackStyles = tv({
+  slots: {
+    box: "relative block",
+    behind: "absolute top-0 shadow-surface bg-paper",
+    front: "absolute bottom-0 left-0 flex flex-col justify-center shadow-surface bg-paper",
+  },
+  variants: {
+    size: {
+      sm: {
+        box: "h-[15px] w-3.5",
+        behind: "-right-px left-[2px] h-[10px] rounded-[2.5px]",
+        front: "right-px h-[12px] rounded-[2.5px] p-[2px] gap-px",
+      },
+      md: {
+        box: "h-[15px] w-3.5",
+        behind: "-right-px left-[2px] h-[10px] rounded-[2.5px]",
+        front: "right-px h-[12px] rounded-[2.5px] p-[2px] gap-px",
+      },
+      lg: {
+        box: "h-[21px] w-5",
+        behind: "-right-px left-[3px] h-[14px] rounded-[4px]",
+        front: "right-px h-[17px] rounded-[4px] p-1 gap-0.5",
+      },
+    },
+  },
+  defaultVariants: {
+    size: "md",
+  },
+});
+
+export type DocumentThumbnailIconVariants = VariantProps<typeof wrapperStyles>;
+
+type Props = DocumentThumbnailIconVariants & {
   className?: string;
-  size?: "sm" | "md" | "lg";
-  // A page with pages inside: a shorter page with another behind it, up and to the right.
+  active?: boolean;
+  // A page with pages inside: a shorter page with another popping out behind it.
   showFoldDecoration?: boolean;
 };
 
+const bars = [75, 60, 90, 65];
+
 export function DocumentThumbnailIcon({
   className,
+  active = false,
   showFoldDecoration = false,
   size = "md",
 }: Props) {
+  if (showFoldDecoration) {
+    const stack = stackStyles({ size });
+    return (
+      <span aria-hidden className={clsx(stack.box(), className)}>
+        <span className={stack.behind()} />
+        <span className={stack.front()}>
+          {bars.slice(0, 3).map((bar) => (
+            <span key={bar} className={barStyles({ active })} style={{ width: `${bar}%` }} />
+          ))}
+        </span>
+      </span>
+    );
+  }
+
   return (
-    <svg
-      aria-hidden
-      viewBox="0 0 16 16"
-      className={clsx(
-        // Opacity on the drawing, not the colour, so strokes that cross do not show darker.
-        "block shrink-0 text-gray-950 opacity-60",
-        size === "lg" ? "size-5" : "size-4",
-        className,
-      )}
-    >
-      <g
-        fill="none"
-        stroke="currentColor"
-        strokeWidth={1.25}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      >
-        {showFoldDecoration ? (
-          <>
-            <path d="M5.25 1.75h7a1.5 1.5 0 0 1 1.5 1.5v8.5M4.75 8h3.5M4.75 10.5h2.25" />
-            <rect x={2.25} y={4.25} width={8.5} height={10} rx={1.5} />
-          </>
-        ) : (
-          <path d="M4.75 1.75H9l3.75 3.75v7.25a1.5 1.5 0 0 1-1.5 1.5h-6.5a1.5 1.5 0 0 1-1.5-1.5v-9.5a1.5 1.5 0 0 1 1.5-1.5ZM9 1.75v2.5a1.25 1.25 0 0 0 1.25 1.25h2.5M5.75 8.5h4.5M5.75 11h3" />
-        )}
-      </g>
-    </svg>
+    <span aria-hidden className={clsx("relative block", className)}>
+      <span className={wrapperStyles({ size })}>
+        {bars.map((bar) => (
+          <span key={bar} className={barStyles({ active })} style={{ width: `${bar}%` }} />
+        ))}
+      </span>
+    </span>
   );
 }

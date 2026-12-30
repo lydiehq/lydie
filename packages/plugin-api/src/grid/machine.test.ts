@@ -4,15 +4,11 @@ import { createGeometry } from "./geometry.ts";
 import { isTypingKey, keyCommand } from "./keys.ts";
 import type { KeyInput } from "./keys.ts";
 import { initialGridState, reduce, toggledRows } from "./machine.ts";
-import type { GridState, RowOrder } from "./machine.ts";
+import type { GridState } from "./machine.ts";
 import { single } from "./selection.ts";
 import { createGridStore } from "./store.ts";
 
-const rows = (...ids: string[]): RowOrder => ids.map((id) => ({ id, group: null }));
-const TEN = rows("r0", "r1", "r2", "r3", "r4", "r5", "r6", "r7", "r8", "r9");
-const base = (): GridState => initialGridState(TEN, 4);
-const layout = (state: GridState, order: RowOrder) =>
-  reduce(state, { type: "layout", order, cols: 4 });
+const base = (): GridState => ({ ...initialGridState({ rows: 10, cols: 4 }) });
 
 describe("state machine", () => {
   test("pointer selection: down, drag over, up", () => {
@@ -30,11 +26,7 @@ describe("state machine", () => {
   test("editing blocks other gestures until it ends", () => {
     let s = reduce(base(), { type: "select", selection: single({ row: 2, col: 1 }) });
     s = reduce(s, { type: "startEdit", initialText: "a" });
-    expect(s.mode).toMatchObject({
-      kind: "editing",
-      cell: { row: 2, col: 1 },
-      initialText: "a",
-    });
+    expect(s.mode).toEqual({ kind: "editing", cell: { row: 2, col: 1 }, initialText: "a" });
     expect(reduce(s, { type: "startFill" })).toBe(s);
     expect(reduce(s, { type: "select", selection: single({ row: 0, col: 0 }) })).toBe(s);
     s = reduce(s, { type: "endEdit" });
@@ -62,11 +54,7 @@ describe("state machine", () => {
     s = reduce(s, { type: "endResize" });
     s = reduce(s, { type: "startRowDrag", row: 3 });
     s = reduce(s, { type: "rowDragOver", item: 6, edge: "after" });
-    expect(s.mode).toMatchObject({
-      kind: "rowDragging",
-      row: 3,
-      over: { item: 6, edge: "after" },
-    });
+    expect(s.mode).toEqual({ kind: "rowDragging", row: 3, over: { item: 6, edge: "after" } });
     s = reduce(s, { type: "endDrag" });
     expect(s.mode.kind).toBe("idle");
   });
@@ -85,76 +73,17 @@ describe("state machine", () => {
     expect(s.selection).toBeNull();
   });
 
-  test("row picking toggles, Shift extends", () => {
-    const picked = new Set(["a"]);
-    expect([...toggledRows(picked, ["a"], false)]).toEqual([]);
-    expect([...toggledRows(picked, ["b", "c"], true)]).toEqual(["a", "b", "c"]);
-  });
-});
-
-describe("rows that move under the state", () => {
-  test("an edit stays on its page when the rows reorder", () => {
-    const s = layout(
-      reduce(base(), { type: "startEdit", cell: { row: 0, col: 1 } }),
-      rows("r2", "r1", "r0"),
-    );
-    expect(s.mode).toMatchObject({
-      kind: "editing",
-      ref: { id: "r0" },
-      cell: { row: 2, col: 1 },
-    });
-    expect(s.selection).toEqual(single({ row: 2, col: 1 }));
-  });
-
-  test("an edit ends when its page is gone, and no other page is selected", () => {
-    const s = layout(
-      reduce(base(), { type: "startEdit", cell: { row: 1, col: 1 } }),
-      rows("r0", "r2", "r3"),
-    );
+  test("a smaller grid clamps the selection and ends an edit outside it", () => {
+    let s = reduce(base(), { type: "startEdit", cell: { row: 9, col: 3 } });
+    s = reduce(s, { type: "setSize", size: { rows: 5, cols: 4 } });
     expect(s.mode.kind).toBe("idle");
-    expect(s.selection).toBeNull();
+    expect(s.selection!.focus).toEqual({ row: 4, col: 3 });
   });
 
-  test("a page in several groups is followed in its own, and to another one it moved to", () => {
-    const at = (id: string, group: string) => ({ id, group });
-    const start = layout(base(), [at("a", "x"), at("b", "x"), at("a", "y")]);
-    let s = reduce(start, { type: "startRowDrag", row: 2 });
-    s = layout(s, [at("a", "x"), at("a", "y"), at("b", "y")]);
-    expect(s.mode).toMatchObject({ row: 1, ref: at("a", "y") });
-    s = layout(s, [at("b", "y"), at("a", "z")]);
-    expect(s.mode).toMatchObject({ row: 1, ref: at("a", "z") });
-    expect(layout(s, [at("b", "y")]).mode.kind).toBe("idle");
-  });
-
-  test("a range moves whole, and is only its active cell once other rows are in it", () => {
-    const range = { anchor: { row: 1, col: 0 }, focus: { row: 3, col: 2 } };
-    const s = reduce(base(), { type: "select", selection: range });
-    expect(layout(s, rows("new", "r0", "r1", "r2", "r3")).selection).toEqual({
-      anchor: { row: 2, col: 0 },
-      focus: { row: 4, col: 2 },
-    });
-    expect(layout(s, rows("r0", "r1", "new", "r3")).selection).toEqual(single({ row: 3, col: 2 }));
-  });
-
-  test("a row scrolled out of the loaded rows is recognised when it loads again", () => {
-    let s = reduce(base(), { type: "select", selection: single({ row: 1, col: 1 }) });
-    s = layout(s, [undefined, undefined, undefined, ...TEN.slice(3)]);
-    expect(s.selection).toEqual(single({ row: 1, col: 1 }));
-    expect(layout(s, rows("r1", "r0", "r2")).selection).toEqual(single({ row: 0, col: 1 }));
-  });
-
-  test("Shift extends the picked rows from the same page", () => {
-    const s = reduce(base(), { type: "setRows", ids: new Set(["r1"]), anchor: 1 });
-    expect(layout(s, rows("r2", "r3", "r1")).rows.anchor?.row).toBe(2);
-    expect(layout(s, rows("r2", "r3")).rows.anchor).toBeNull();
-  });
-
-  test("a fill ends when other rows come under it", () => {
-    let s = reduce(base(), { type: "select", selection: single({ row: 1, col: 1 }) });
-    s = reduce(s, { type: "startFill" });
-    s = reduce(s, { type: "fillOver", cell: { row: 3, col: 1 } });
-    expect(layout(s, rows("r5", "r1", "r2", "r3")).mode.kind).toBe("filling");
-    expect(layout(s, rows("r0", "r1", "r3", "r2")).mode.kind).toBe("idle");
+  test("row picking toggles, Shift extends", () => {
+    const rows = { ids: new Set(["a"]), anchor: 0 };
+    expect([...toggledRows(rows, ["a"], 0, false).ids]).toEqual([]);
+    expect([...toggledRows(rows, ["b", "c"], 2, true).ids]).toEqual(["a", "b", "c"]);
   });
 });
 
@@ -267,11 +196,7 @@ describe("store", () => {
       rowToItem: Array.from({ length: 100 }, (_, i) => i),
     });
     const scroll = { top: 0, left: 0, width: 400, height: 360 };
-    store.setLayout(
-      g,
-      Array.from({ length: 100 }, () => undefined),
-      scroll,
-    );
+    store.setGeometry(g, scroll);
     expect(store.getState().size).toEqual({ rows: 100, cols: 2 });
     store.scrolled({ ...scroll, top: 31 });
     calls = 0;

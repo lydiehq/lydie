@@ -408,11 +408,6 @@ export function createHost(options: HostOptions): Host {
     openOptions: OpenOptions = {},
     settled?: (outcome: Navigation) => void,
   ) => {
-    // A panel has no pages of its own: the workspace's app window shows them.
-    if (platform.panel) {
-      platform.panel.openInApp(path);
-      return;
-    }
     const mode = openOptions.mode ?? "replace";
     const group = activeGroupOfWindow();
     const state = openOptions.state;
@@ -727,7 +722,6 @@ export function createHost(options: HostOptions): Host {
             description: p.description ?? null,
             enabled: pluginEnabled(storage, p),
             essential: Boolean(p.essential),
-            adminOnly: Boolean(p.adminOnly),
             permissions: p.permissions ?? [],
             ...(error ? { error } : {}),
           };
@@ -765,7 +759,6 @@ export function createHost(options: HostOptions): Host {
     },
     href: (path, title = null) => (links ? links.href(path, title) : path),
     ...(platform.net ? { net: { getText: (url: string) => platform.net!.getText(url) } } : {}),
-    ...(platform.panel ? { copied: () => platform.panel!.copied() } : {}),
     activeTab: activeTabStable,
     subscribeActiveTab,
     setTabState: (tabId, state) => layout.dispatch({ type: "setTabState", tabId, state }),
@@ -778,7 +771,6 @@ export function createHost(options: HostOptions): Host {
     runCommand: (id, args) => runCommand(id, args, "api"),
     formatKeybinding: (binding) => formatKeybinding(binding, mac),
     keyCaps: (binding) => keyCaps(binding, mac),
-    bindingWorks: (binding) => !browserTab || !isBrowserShortcut(binding, mac),
     keybindings: (id) => {
       const command = allCommands().find((c) => c.id === id);
       return command ? activeBindings(keymap.bindings(command.id, command.keybinding)) : [];
@@ -842,12 +834,8 @@ export function createHost(options: HostOptions): Host {
         ? pluginsApi
         : {
             ...pluginsApi,
-            // Its own switch is its own to flip.
-            setEnabled: (id: string, enabled: boolean) => {
-              if (id !== pluginId) {
-                throw new Error(`Plugin ${pluginId} has not declared the "plugins" permission`);
-              }
-              pluginsApi.setEnabled(id, enabled);
+            setEnabled: () => {
+              throw new Error(`Plugin ${pluginId} has not declared the "plugins" permission`);
             },
           },
     };
@@ -1066,11 +1054,8 @@ export function createHost(options: HostOptions): Host {
       group: "General",
       // Linear's G then S as well: a browser tab on macOS leaves Mod+, to the browser.
       keybinding: ["Mod+,", "G S"],
-      // The settings plugin's overlay. Its code may still be loading: the overlay shows once it is in.
-      when: () =>
-        contributions.list("overlay").some((o) => o.id === "settings") ||
-        (options.plugins.some((p) => p.id === "settings") &&
-          !pluginErrors.get().some((e) => e.pluginId === "settings")),
+      // The settings plugin's overlay.
+      when: () => contributions.list("overlay").some((o) => o.id === "settings"),
       run: () => overlay.set({ id: "settings", props: null }),
     },
   ];
@@ -1155,10 +1140,7 @@ export function createHost(options: HostOptions): Host {
   };
 
   const activated = new Set<string>();
-  // The plugins that run, then what the ones that are off show of themselves (`whenOff`).
-  const off = available.filter((p) => p.whenOff && !options.plugins.some((on) => on.id === p.id));
-  for (const plugin of [...options.plugins, ...off]) {
-    const run = off.includes(plugin) ? plugin.whenOff! : plugin.activate;
+  for (const plugin of options.plugins) {
     if (activated.has(plugin.id) || plugin.id === SHARED_STORAGE_AREA) {
       recordError(
         plugin,
@@ -1185,8 +1167,6 @@ export function createHost(options: HostOptions): Host {
       failed = true;
       rollback();
       recordError(plugin, error, "failed to start");
-      // Settings asked for while their code was loading: an overlay that never shows blocks bare keys.
-      if (plugin.id === "settings") shared.overlays.close("settings");
       // An essential plugin is part of the app the person relies on: say so. Others are quiet
       // (Settings → Plugins shows it).
       if (plugin.essential) {
@@ -1217,7 +1197,6 @@ export function createHost(options: HostOptions): Host {
       commands: { register: register("command") },
       views: { register: register("view") },
       sidebar: { register: register("sidebar") },
-      navigation: { register: register("navigation") },
       panels: { register: register("panel") },
       statusBar: { register: register("statusBar") },
       settings: { register: register("settings") },
@@ -1231,10 +1210,9 @@ export function createHost(options: HostOptions): Host {
       importers: { register: register("importer") },
       home: { register: register("home") },
       layers: { register: register("layer") },
-      notices: { register: register("notice") },
     };
     try {
-      const cleanup = run(ctx);
+      const cleanup = plugin.activate(ctx);
       if (typeof cleanup === "function") {
         if (failed) cleanup();
         else own.push(cleanup);

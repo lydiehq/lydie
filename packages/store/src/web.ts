@@ -71,6 +71,8 @@ export async function openWebStore(options: WebStoreOptions): Promise<WebStore> 
       storage?.setItem(versionKey(options.dbFilename), String(SCHEMA_VERSION));
       return Object.assign(store, { persistent: await persistent });
     } catch (error) {
+      // Closing releases the worker's file handles; it never deletes or rewrites the files.
+      await db.close().catch(() => {});
       if (error instanceof StoreVersionError) throw error;
       failure = error;
       if (attempt < attempts) await sleep(options.retryDelayMs ?? 1000);

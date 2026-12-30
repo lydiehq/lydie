@@ -134,24 +134,6 @@ describe.each(implementations)("%s files", (_name, make) => {
   });
 });
 
-test("handles: a file replaced while it is read gives its new contents", async () => {
-  let replace: (() => Promise<unknown>) | null = null;
-  const files = handleVaultFiles(
-    fakeDirectoryHandle({
-      async beforeRead() {
-        const run = replace;
-        replace = null;
-        await run?.();
-      },
-    }),
-  );
-  await files.write("Note.md", "old");
-  replace = () => files.write("Note.md", "newer");
-  expect(await readFileState(files, "Note.md")).toMatchObject({ text: "newer", size: 5 });
-  replace = () => files.write("Note.md", "newest");
-  expect(await files.readText("Note.md")).toBe("newest");
-});
-
 test("node files: contains holds for a root given through a link", async () => {
   // Another spelling of the same folder than the native realpath gives (a link here; on Windows
   // also an 8.3 short name such as RUNNER~1).

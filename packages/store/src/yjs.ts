@@ -89,12 +89,7 @@ export function createYjsStore(db: CommonPowerSyncDatabase): YjsStore {
     },
     async setDirty(docId, dirty) {
       await db.writeTransaction(async (tx) => {
-        const existing = await tx.getOptional<{ dirty: number | null }>(
-          "SELECT dirty FROM yjs_snapshots WHERE id = ?",
-          [docId],
-        );
-        // The whole page is in that row, and would be written again.
-        if (existing && Boolean(existing.dirty) === dirty) return;
+        const existing = await tx.getOptional("SELECT 1 FROM yjs_snapshots WHERE id = ?", [docId]);
         if (existing) {
           await tx.execute("UPDATE yjs_snapshots SET dirty = ?, updated_at = ? WHERE id = ?", [
             dirty ? 1 : 0,

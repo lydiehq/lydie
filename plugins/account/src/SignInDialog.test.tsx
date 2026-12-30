@@ -53,7 +53,6 @@ test("a second submit while signing in is refused", async () => {
   fireEvent.change(screen.getByRole("textbox", { name: /Email/ }), {
     target: { value: "a@example.com" },
   });
-  fireEvent.change(screen.getByLabelText(/^Password/), { target: { value: "password1234" } });
   const form = screen.getByRole("button", { name: "Sign in" }).closest("form")!;
   await act(async () => {
     fireEvent.submit(form);
@@ -68,7 +67,7 @@ test("a cancelled Google sign-in shows no error when it gives up", async () => {
   let fail!: (error: unknown) => void;
   show({
     signInWith: () => new Promise((_resolve, reject) => (fail = reject)),
-    cancelSignInWith: () => fail(Object.assign(new Error("Cancelled"), { code: "cancelled" })),
+    cancelSignInWith: () => fail(new Error("cancelled")),
   });
   await act(async () => {
     fireEvent.click(screen.getByRole("button", { name: "Continue with Google" }));
@@ -79,27 +78,4 @@ test("a cancelled Google sign-in shows no error when it gives up", async () => {
   });
   expect(screen.queryByText("Continue in your browser…")).toBeNull();
   expect(screen.queryByRole("alert")).toBeNull();
-});
-
-test("a code is asked for after the password, and what was typed of a wrong one goes", async () => {
-  const codes: unknown[] = [];
-  const refuse = (code: string) => Promise.reject(Object.assign(new Error(code), { code }));
-  show({
-    signIn: () => refuse("two_factor_required"),
-    verifySignIn: (input: unknown) => {
-      codes.push(input);
-      return refuse("INVALID_CODE");
-    },
-  });
-  fireEvent.change(screen.getByRole("textbox", { name: /Email/ }), {
-    target: { value: "a@example.com" },
-  });
-  fireEvent.change(screen.getByLabelText(/^Password/), { target: { value: "password1234" } });
-  await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Sign in" })));
-  const field = () => screen.getByLabelText<HTMLInputElement>(/^Code/);
-  fireEvent.change(field(), { target: { value: " 123456 " } });
-  await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Verify" })));
-  expect(codes).toEqual([{ code: "123456", method: "app" }]);
-  expect(screen.getByRole("alert").textContent).toContain("That code is not right.");
-  expect(field().value).toBe("");
 });

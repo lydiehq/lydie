@@ -1,6 +1,4 @@
 export * from "./entities.ts";
-export * from "./owned.ts";
-export * from "./tasks.ts";
 // `toBase` / `fromBase` (the file's text) are in `@lydie/contract/files`.
 export {
   BASE_FORMAT_VERSION,
@@ -59,7 +57,7 @@ export {
 export { rollupFormula } from "./rollup-formula.ts";
 export { engineSummarizes, SUMMARY_NAMES, summaryValue } from "./summaries.ts";
 export type { SummaryName, SummaryValue } from "./summaries.ts";
-export { operatorsFor, sortable, formatsNumbers } from "./types.ts";
+export { operatorsFor, groupable, sortable, formatsNumbers } from "./types.ts";
 export {
   checkValue,
   convertValue,

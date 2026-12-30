@@ -10,7 +10,7 @@
   },
   "scripts": {
     "test": "bun test ./src",
-    "typecheck": "bun check --no-script && bun check --no-script -p tsconfig.portable.json"
+    "typecheck": "bun check"
   },
   "dependencies": {
     "@lydie/connectors-sdk": "workspace:*",

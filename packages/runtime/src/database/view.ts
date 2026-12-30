@@ -9,27 +9,18 @@
 // Semantics, per property type:
 // - Text compares are exact for eq/neq/in and ASCII-case-insensitive for contains/startsWith/
 //   endsWith (SQLite's lower() folds ASCII only, so both engines do the same).
-// - A condition without the value its operator compares with (still being written) is left out.
 // - neq, notContains and notIn are the negation of eq, contains and in: rows without a value match.
 // - lt/lte/gt/gte/between never match a missing value. Dates compare by day (the first 10
 //   characters; a range compares its start) unless the filter value has a time.
 // - Checkboxes are true only when stored as true.
 // - Lists (multiSelect, person, files, relation): contains = has the item; in = has any of them.
 // - Sorting: empty values last in both directions; select/status by option order; multiSelect by
-//   its first option; relation by the titles of its live pages, in the order listed (none: empty);
-//   person/files by item count; text ASCII-case-insensitively; then (sortKey, id).
-// - Keys of different kinds (a formula's results) order as numbers, then text, then lists; lists
-//   compare item by item; text by code point.
-// - Grouping explodes list values (a row with two tags is in both groups; an item listed twice
-//   counts once). Groups are ordered like sorts with "no value" last, then by the key itself; select/status show every option (unless hideEmpty); dates group
+//   its first option; person/files/relation by item count; text ASCII-case-insensitively; then
+//   (sortKey, id).
+// - Grouping explodes list values (a row with two tags is in both groups). Groups are ordered like
+//   sorts with "no value" last; select/status show every option (unless hideEmpty); dates group
 //   by bucket (default month; weeks start on Monday).
-import {
-  engineSummarizes,
-  ownValue,
-  parseExpression,
-  parseUniqueId,
-  summaryValue,
-} from "@lydie/contract";
+import { engineSummarizes, parseExpression, parseUniqueId, summaryValue } from "@lydie/contract";
 import type {
   DatabaseConfig,
   DatabaseProperty,
@@ -49,7 +40,6 @@ import type {
   ViewSummaries,
   ViewWindow,
 } from "@lydie/contract";
-import { completeFilter } from "@lydie/contract/collection";
 
 import {
   DateValue,
@@ -134,7 +124,7 @@ export function cellValue(row: RowDoc, p: PropertyLike): unknown {
     case "button":
       return null;
   }
-  const raw = ownValue(row.properties, p.key);
+  const raw = row.properties[p.key];
   if (raw === undefined || raw === null) return null;
   if (LIST.has(p.type)) {
     const items = Array.isArray(raw) ? raw : [raw];
@@ -434,7 +424,7 @@ export function rowScope(row: RowDoc, ctx: ViewContext): Scope {
     today: ctx.today,
     note(name) {
       const p = byKey.get(name);
-      if (!p) return (ownValue(row.properties, name) ?? null) as Value;
+      if (!p) return (row.properties[name] ?? null) as Value;
       return noteValue(row, p, ctx);
     },
     file(name) {
@@ -531,8 +521,6 @@ export function matchCondition(
   const v = readValue(row, p, ctx);
   const targets = scalarsOf(value).map((s) => resolveScalar(s, ctx));
   const first = targets[0];
-  // A checkbox is on or off, also where nobody has touched it.
-  if (p.type === "checkbox" && (op === "isEmpty" || op === "isNotEmpty")) return op !== "isEmpty";
   if (op === "isEmpty") return empty(v);
   if (op === "isNotEmpty") return !empty(v);
   if (op === "neq") return !matchCondition(row, p, "eq", value, ctx);
@@ -655,13 +643,7 @@ export function matchFilter(row: RowDoc, node: FilterNode, ctx: ViewContext): bo
   }
 }
 
-// What a rank orders by: a number, text, or a list of those compared item by item.
-export type Key = number | string | readonly Key[];
-export type Rank = [number, Key];
-
-// Between the titles of a relation's sort key: below every character a title holds, so the key
-// compares title by title.
-export const TITLE_SEPARATOR = "\u0001";
+export type Rank = [number, number | string];
 
 const optionIndex = (p: PropertyLike, name: unknown) => {
   const options = p.config.options ?? [];
@@ -680,12 +662,9 @@ export function sortRank(row: RowDoc, p: PropertyLike, ctx: ViewContext): Rank {
       return [0, optionIndex(p, v)];
     case "multiSelect":
       return [0, optionIndex(p, (v as string[])[0])];
-    case "relation": {
-      const titles = relatedOf(row, p, ctx).map((d) => asciiLower(d.title));
-      return titles.length > 0 ? [0, titles.join(TITLE_SEPARATOR)] : [1, 0];
-    }
     case "person":
     case "files":
+    case "relation":
       return [0, (v as unknown[]).length];
     case "number":
     case "uniqueId":
@@ -693,52 +672,22 @@ export function sortRank(row: RowDoc, p: PropertyLike, ctx: ViewContext): Rank {
     default:
       if (TEXT.has(p.type)) return [0, asciiLower(String(v))];
       if (DATES.has(p.type)) return [0, String(v)];
-      return [0, computedKey(v)];
+      // Formulas and rollups.
+      if (typeof v === "number") return [0, v];
+      if (typeof v === "boolean") return [0, v ? 1 : 0];
+      if (Array.isArray(v)) return [0, v.length];
+      return [0, asciiLower(String(v))];
   }
 }
 
-// The key of a formula's or rollup's value: a list by its items, a page by its title.
-function computedKey(v: unknown): Key {
-  if (typeof v === "number") return v;
-  if (typeof v === "boolean") return v ? 1 : 0;
-  if (Array.isArray(v)) return v.map(computedKey);
-  if (typeof v === "object" && v !== null) {
-    const title = (v as { title?: unknown }).title;
-    return asciiLower(typeof title === "string" ? title : JSON.stringify(v));
-  }
-  return asciiLower(String(v));
-}
-
-// UTF-16 units in code point order: surrogates above the rest of the plane they follow.
-const unit = (u: number) => (u >= 0xe000 ? u - 0x800 : u >= 0xd800 ? u + 0x2000 : u);
-
-// Text by code point, as SQLite orders it (UTF-8 bytes); `<` on strings orders UTF-16 units.
-export function compareText(a: string, b: string): number {
-  const n = Math.min(a.length, b.length);
-  for (let i = 0; i < n; i++) {
-    const x = a.charCodeAt(i);
-    const y = b.charCodeAt(i);
-    if (x !== y) return unit(x) - unit(y);
-  }
-  return a.length - b.length;
-}
-
-const kind = (k: Key) => (typeof k === "number" ? 0 : typeof k === "string" ? 1 : 2);
-
-// A total order over keys: numbers, then text, then lists (SQLite puts numbers before text too).
-function cmp(a: Key, b: Key): number {
-  if (typeof a === "number" && typeof b === "number") return a - b;
-  if (typeof a === "string" && typeof b === "string") return compareText(a, b);
-  if (typeof a === "object" && typeof b === "object") {
-    const n = Math.min(a.length, b.length);
-    for (let i = 0; i < n; i++) {
-      const c = cmp(a[i]!, b[i]!);
-      if (c !== 0) return c;
-    }
-    return a.length - b.length;
-  }
-  return kind(a) - kind(b);
-}
+const cmp = (a: number | string, b: number | string) =>
+  typeof a === "number" && typeof b === "number"
+    ? a - b
+    : String(a) < String(b)
+      ? -1
+      : String(a) > String(b)
+        ? 1
+        : 0;
 
 function weekStart(day: string): string {
   const d = new Date(`${day}T00:00:00Z`);
@@ -774,9 +723,7 @@ export function groupKeys(row: RowDoc, g: GroupBy, p: PropertyLike, ctx: ViewCon
     ];
     return keys.length > 0 ? keys : [null];
   }
-  // What is not a date is in no period.
-  if (DATES.has(p.type))
-    return [typeof v === "string" ? bucketOf(v, g.dateBucket ?? "month") : null];
+  if (DATES.has(p.type) && typeof v === "string") return [bucketOf(v, g.dateBucket ?? "month")];
   if (typeof v === "number") return [String(v)];
   if (typeof v === "object") return [JSON.stringify(v)];
   return [String(v as string | boolean)];
@@ -799,15 +746,11 @@ export function groupRank(key: GroupKey, g: GroupBy, p: PropertyLike): Rank | nu
   return [0, asciiLower(key)];
 }
 
-type Ranked = { key: GroupKey; rank: Rank };
-
-// Direction applies within a tier; an explicit order is never reversed. Keys of one rank ("Foo",
-// "foo") are told apart by the key itself, so each group's rows stay together.
-export function groupCmp(a: Ranked, b: Ranked, g: GroupBy | null): number {
-  if (a.rank[0] !== b.rank[0]) return a.rank[0] - b.rank[0];
-  const c = cmp(a.rank[1], b.rank[1]);
-  if (c !== 0) return g && !g.order && g.direction === "desc" ? -c : c;
-  return a.key === null || b.key === null ? 0 : compareText(a.key, b.key);
+// Direction applies within a tier; an explicit order is never reversed.
+export function groupCmp(a: Rank, b: Rank, g: GroupBy | null): number {
+  if (a[0] !== b[0]) return a[0] - b[0];
+  const c = cmp(a[1], b[1]);
+  return g && !g.order && g.direction === "desc" ? -c : c;
 }
 
 // Every group to show: those with rows plus, for select/status, the empty options (unless
@@ -824,15 +767,11 @@ export function allGroupKeys(g: GroupBy, p: PropertyLike, present: Iterable<Grou
     }
   }
   return [...keys]
-    .map((key) => ({ key, rank: groupRank(key, g, p) }))
-    .filter((x): x is Ranked => x.rank !== null)
-    .sort((a, b) => groupCmp(a, b, g))
-    .map((x) => x.key);
+    .map((k) => ({ k, r: groupRank(k, g, p) }))
+    .filter((x): x is { k: GroupKey; r: Rank } => x.r !== null)
+    .sort((a, b) => groupCmp(a.r, b.r, g))
+    .map((x) => x.k);
 }
-
-// Rows stored before there were templates say nothing of them, and the server gives them as stored.
-export const templatesOf = (config: { templateIds?: readonly string[] }): readonly string[] =>
-  config.templateIds ?? [];
 
 // `database.templateIds`: row templates, left out of every view (rows, counts, groups) (LYD-209).
 // `aggregates`: compute the view's summaries (`config.summaries`) too.
@@ -858,7 +797,7 @@ function summaryInput(row: RowDoc, p: PropertyLike): unknown {
     case "button":
       return null;
     default:
-      return ownValue(row.properties, p.key) ?? null;
+      return row.properties[p.key] ?? null;
   }
 }
 
@@ -899,9 +838,7 @@ export function runView(
 ): ViewResult {
   const { config } = spec;
   const prop = (id: string | undefined) => ctx.properties.find((p) => p.id === id);
-  const filters = [spec.database?.filter, config.filter].flatMap(
-    (f) => (f && completeFilter(f)) || [],
-  );
+  const filters = [spec.database?.filter, config.filter].filter((f): f is FilterNode => !!f);
   const templates = new Set(spec.database?.templateIds ?? []);
   let matching = rows.filter(
     (row) => !templates.has(row.id) && filters.every((f) => matchFilter(row, f, ctx)),
@@ -959,8 +896,8 @@ export function runView(
   }
   entries.sort(
     (a, b) =>
-      groupCmp({ key: a.sg, rank: a.sgr }, { key: b.sg, rank: b.sgr }, config.subGroupBy) ||
-      groupCmp({ key: a.g, rank: a.gr }, { key: b.g, rank: b.gr }, config.groupBy) ||
+      groupCmp(a.sgr, b.sgr, config.subGroupBy) ||
+      groupCmp(a.gr, b.gr, config.groupBy) ||
       byRow(a.row, b.row),
   );
   if (config.limit !== null) entries = entries.slice(0, config.limit);

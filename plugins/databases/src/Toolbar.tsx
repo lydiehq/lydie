@@ -4,27 +4,11 @@
 // Changes to the view are personal until saved (`ViewContext.updateView`); the search is per tab
 // and never saved.
 import {
-  activeSorts,
-  allColumns,
-  canGroupBy,
-  chartKind,
-  chartMeasure,
   COLORS,
-  groupEntries,
-  groupLabel,
-  heatmapDateProperty,
-  MAX_WEEKS,
-  measureCandidates,
-  measureProperty,
-  movedColumns,
-  moveGroup,
-  showGroup,
+  groupable,
   sortable,
   TypeIcon,
   useDatabaseView,
-  withBucket,
-  withColumn,
-  withOrder,
 } from "@lydie/plugin-api/databases";
 import type {
   ChartKind,
@@ -53,11 +37,21 @@ import {
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { DragEvent, ReactNode } from "react";
 
+import {
+  chartKind,
+  chartMeasure,
+  heatmapDateProperty,
+  MAX_WEEKS,
+  measureCandidates,
+  measureProperty,
+} from "./chart/chart-model.ts";
 import { useDraft, useViewContext } from "./context.tsx";
 import { useDragState } from "./drag-state.ts";
 import { FILTER_MENU, useFilterUi } from "./filter-ui.tsx";
+import { groupEntries, moveGroup, showGroup, withOrder } from "./group-order.ts";
 import { NewButton } from "./NewButton.tsx";
 import { PopoverButton } from "./ui.tsx";
+import { allColumns, groupLabel, movedColumns, withColumn } from "./view-model.ts";
 import { FilterMenu } from "./ViewChips.tsx";
 
 // Select keys cannot be empty; this one stands for "no property".
@@ -255,13 +249,10 @@ function DisplaySection({ title, children }: { title: string; children: ReactNod
 
 function SortMenu() {
   const { definition, view, updateView } = useViewContext();
-  const [stored, setStored] = useDraft(view.config.sorts);
-  const sorts = activeSorts({ sorts: stored }, definition.properties);
-  const inactive = stored.filter((s) => !sorts.includes(s));
+  const [sorts, setSorts] = useDraft(view.config.sorts);
   const candidates = definition.properties.filter((p) => sortable(p.type));
-  const save = (shown: Sort[]) => {
-    const next = [...shown, ...inactive];
-    setStored(next);
+  const save = (next: Sort[]) => {
+    setSorts(next);
     updateView({ sorts: next }, { label: "Change sort" });
   };
   const unused = candidates.find((p) => !sorts.some((s) => s.propertyId === p.id));
@@ -339,7 +330,9 @@ function SortMenu() {
 
 function GroupMenu() {
   const { definition, view, updateView } = useViewContext();
-  const candidates = definition.properties.filter(canGroupBy);
+  const candidates = definition.properties.filter(
+    (p) => groupable(p.type) && p.type !== "title" && p.type !== "formula",
+  );
   return (
     <div className="flex flex-col gap-2" data-testid="group-menu">
       <GroupPicker
@@ -418,7 +411,7 @@ function GroupPicker({
                 aria-label="Date grouping"
                 selectedKey={value.dateBucket ?? "month"}
                 onSelectionChange={(key) =>
-                  onChange(withBucket(value, key as NonNullable<GroupBy["dateBucket"]>))
+                  onChange({ ...value, dateBucket: key as GroupBy["dateBucket"] })
                 }
               >
                 <SelectItem id="day">Day</SelectItem>

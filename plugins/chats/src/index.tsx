@@ -3,7 +3,6 @@
 // tab and a row in the sidebar's "Chats" section, and the desktop shell keeps it and starts the
 // agents (`app.services.agents`).
 import { definePlugin } from "@lydie/plugin-api";
-import type { SettingsPageDef } from "@lydie/plugin-api";
 import { AddRegular, Chat3Regular } from "@lydie/plugin-api/ui";
 
 import { chatIdOf, newChat, saveAsPage } from "./chat.ts";
@@ -17,35 +16,15 @@ import {
   preloadChatsUi,
   WritingView,
 } from "./lazy.tsx";
-import { ChatsOffer } from "./Offer.tsx";
 import { revealExtension } from "./reveal.ts";
 import { ChatsSection } from "./Sidebar.tsx";
 import { ChatTabTitle } from "./TabTitle.tsx";
 
-const settingsPage: SettingsPageDef = {
-  id: "chats",
-  group: "App",
-  title: "Chats",
-  order: 25,
-  description: "Chats with the agents on this computer.",
-  keywords: ["agent", "ai", "claude", "codex", "chatgpt", "gemini", "acp"],
-  when: (app) => Boolean(app.services?.agents),
-  component: ChatsSettingsPage,
-};
-
 export const chatsPlugin = definePlugin({
   id: "chats",
   name: "Chats",
-  adminOnly: true,
   description: "Talk to an agent on this computer about your notes, and watch it work in them.",
-  optIn: true,
   permissions: ["agents"],
-  // Off, it is still found: its page in Settings holds the switch, and the sidebar offers it
-  // where an agent is on this computer.
-  whenOff(ctx) {
-    ctx.settings.register(settingsPage);
-    ctx.notices.register({ id: "chats.offer", order: 20, component: ChatsOffer });
-  },
   activate(ctx) {
     if (ctx.app.services?.agents) preloadChatsUi();
     ctx.views.register({
@@ -116,7 +95,16 @@ export const chatsPlugin = definePlugin({
         );
       },
     });
-    ctx.settings.register(settingsPage);
+    ctx.settings.register({
+      id: "chats",
+      group: "App",
+      title: "Chats",
+      order: 25,
+      description: "The agents you can chat with, and their API keys.",
+      keywords: ["agent", "claude", "codex", "chatgpt", "gemini", "api key", "byok", "acp"],
+      when: (app) => Boolean(app.services?.agents),
+      component: ChatsSettingsPage,
+    });
   },
 });
 

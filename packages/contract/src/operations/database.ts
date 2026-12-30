@@ -1,11 +1,9 @@
 import { z } from "zod";
 
-import { ClipRules } from "../capture.ts";
 import {
   Automation,
   Database,
   DatabaseDefinition,
-  DatabaseOwner,
   DatabaseProperty,
   DatabaseSource,
   DatabaseView,
@@ -13,7 +11,6 @@ import {
   FilterNode,
   GroupKey,
   MAX_AUTOMATIONS,
-  NewPropertyKey,
   PageLayouts,
   PropertyConfigAgentInput,
   PropertyConfigInput,
@@ -27,7 +24,6 @@ import {
   ViewType,
   ViewWindow,
 } from "../database/entities.ts";
-import { OwnedDatabaseState, OwnedPlan, OwnerKey } from "../database/owned.ts";
 import { defineOperation, defineQuery } from "../define.ts";
 import {
   Document,
@@ -38,7 +34,6 @@ import {
   Uuid,
   WorkspaceId,
 } from "../entities.ts";
-import { LinkTargets } from "./doc.ts";
 
 // Databases (see database/entities.ts). Schema and view changes emit `database.changed`, which the
 // file bridge uses to rewrite the `.base` file; row values are document properties and emit
@@ -49,13 +44,6 @@ const placement = {
   beforeId: Uuid.optional().describe("Place directly before this sibling."),
   sortKey: SortKey.optional().describe("Explicit fractional key (recorded so replays converge)."),
 };
-
-// Settings that were valid once may not be now (a property they name is gone or has another type), and
-// checking or completing them again would refuse the undo or put something else back.
-const exact = z
-  .boolean()
-  .optional()
-  .describe("Put the settings back as given, without checking or completing them. Undo uses it.");
 
 const write = {
   scopes: ["docs:write"] as const,
@@ -113,8 +101,7 @@ export const databaseUpdate = defineOperation({
     "from (source; null disconnects, the rows stay) and the page layouts (which properties a " +
     "page pins, shows and hides, picked by a select or status value; null: every property " +
     "shown) and the automations (when a page is added or a value changes, set values or add a " +
-    "page; run inside the operation that set them off, by whoever made it) and the types of web " +
-    "clip that land here instead of the inbox (clips, with where each field goes).",
+    "page; run inside the operation that set them off, by whoever made it).",
   input: z.object({
     id: Uuid,
     filter: FilterNode.nullable().optional(),
@@ -128,10 +115,6 @@ export const databaseUpdate = defineOperation({
       .nullable()
       .optional()
       .describe("The collection's automations, all of them (null: none)."),
-    clips: ClipRules.nullable()
-      .optional()
-      .describe("The types of web clip that land here instead of the inbox (null: none)."),
-    exact,
   }),
   output: Database,
   ...write,
@@ -173,45 +156,6 @@ export const databaseRestore = defineOperation({
   cli: { command: ["db", "restore"], args: ["id"] },
 });
 
-export const databaseSetOwner = defineOperation({
-  id: "database.setOwner",
-  summary: "Set the plugin a database belongs to",
-  description:
-    "Marks a database as the one a plugin shows through a page of its own (owner: its plugin, " +
-    "key, the properties it reads by role, and whether the page tree leaves it out), or makes " +
-    "it an ordinary database again (null). While a database has an owner, the properties its " +
-    "roles name cannot be deleted or change type, and it cannot be turned back into a page; " +
-    "its rows, its other properties and its views stay free to change.",
-  input: z.object({ id: Uuid, owner: DatabaseOwner.nullable() }),
-  output: Database,
-  ...write,
-  destructive: false,
-  idempotent: true,
-  rest: { method: "PUT", path: "/databases/{id}/owner" },
-  mcp: { none: "Which plugin a database belongs to is set by the plugin, in the app." },
-  cli: { command: ["db", "owner"], args: ["id"] },
-});
-
-export const databaseEnsureOwned = defineOperation({
-  id: "database.ensureOwned",
-  summary: "Find or create a plugin's database",
-  description:
-    "Returns the database a plugin owns in a workspace, found by its owner and never by its " +
-    "title. Creates it from the plan when there is none (hosted: in the caller's private " +
-    "section), and adds a planned property back when its role has lost it. One that is in the " +
-    "trash is returned as trashed and nothing is created: restore it with doc.restore.",
-  input: z.object({ workspaceId: WorkspaceId, owner: OwnerKey, plan: OwnedPlan }),
-  output: z.object({ state: OwnedDatabaseState, definition: DatabaseDefinition }),
-  scopes: ["docs:write"],
-  destructive: false,
-  idempotent: true,
-  undo: "inverse",
-  composite: true,
-  rest: { method: "POST", path: "/workspaces/{workspaceId}/owned-databases" },
-  mcp: { none: "A plugin's database is made by the plugin's own tools." },
-  cli: { command: ["db", "ensure-owned"], args: ["workspaceId"] },
-});
-
 export const databaseSetDefinition = defineOperation({
   id: "database.setDefinition",
   summary: "Replace a database's schema and views",
@@ -220,20 +164,7 @@ export const databaseSetDefinition = defineOperation({
     "with a known id are updated, new ones created, live ones missing from it deleted. Row " +
     "values are not touched, except by a relation it adds or makes two-way (as " +
     "database.addProperty).",
-  input: z.object({
-    id: Uuid,
-    definition: DefinitionInput,
-    restore: z
-      .object({
-        sortKeys: z.record(Uuid, SortKey),
-        trashed: DefinitionInput.pick({ properties: true, views: true }),
-      })
-      .optional()
-      .describe(
-        "The definition is an earlier one: put it back as given, without checking or completing " +
-          "it, with the sort keys its parts had and what was in the trash. Undo uses it.",
-      ),
-  }),
+  input: z.object({ id: Uuid, definition: DefinitionInput }),
   output: DatabaseDefinition,
   ...write,
   emits: ["database.changed", "doc.propertiesChanged"],
@@ -333,7 +264,7 @@ export const databaseAddProperty = defineOperation({
     id: Uuid.optional(),
     name: z.string().trim().min(1).max(200),
     type: PropertyType,
-    key: NewPropertyKey.optional(),
+    key: PropertyKeyName.optional(),
     config: PropertyConfigInput.default({}),
     reverseName: z.string().trim().min(1).max(200).optional().describe("Two-way relations."),
     ...placement,
@@ -374,9 +305,8 @@ export const databaseUpdateProperty = defineOperation({
     "database to this one) as it, and fills both sides with every link either side holds.",
   input: z.object({
     id: Uuid,
-    key: NewPropertyKey.optional(),
+    key: PropertyKeyName.optional(),
     config: PropertyConfigInput.optional(),
-    exact,
   }),
   output: DatabaseProperty,
   ...write,
@@ -399,8 +329,6 @@ export const databaseChangePropertyType = defineOperation({
     type: PropertyType,
     config: PropertyConfigInput.optional(),
     convert: z.boolean().default(true),
-    exact,
-    key: PropertyKeyName.optional().describe("With exact: the key it had."),
   }),
   output: z.object({ property: DatabaseProperty, converted: z.number().int().min(0) }),
   ...write,
@@ -684,7 +612,6 @@ const RowUpdate = z.object({
   rowId: Uuid,
   set: RowValues.default({}),
   unset: z.array(Uuid).default([]),
-  linkTargets: LinkTargets.optional(),
 });
 
 export const databaseSetValues = defineOperation({
@@ -916,7 +843,7 @@ export const databaseChangeSchema = defineOperation({
         z.object({
           name: z.string().trim().min(1).max(200),
           type: PropertyType,
-          key: NewPropertyKey.optional(),
+          key: PropertyKeyName.optional(),
           config: PropertyConfigAgentInput.optional(),
         }),
       )
@@ -927,7 +854,7 @@ export const databaseChangeSchema = defineOperation({
           property: PropertyRef,
           name: z.string().trim().min(1).max(200).optional(),
           type: PropertyType.optional(),
-          key: NewPropertyKey.optional(),
+          key: PropertyKeyName.optional(),
           config: PropertyConfigAgentInput.optional(),
         }),
       )

@@ -1,6 +1,6 @@
 // The Activity page against a fake backend: rows as sentences under day headings, an agent's
 // session folded with its Undo, hosted windows reading the server, and an older server.
-import { afterEach, beforeEach, expect, setSystemTime, test } from "bun:test";
+import { afterEach, beforeEach, expect, test } from "bun:test";
 
 import { activityPathFor, actorRef, BackendProvider, HostProvider } from "@lydie/plugin-api";
 import type { Activity, Backend, HostBridge, LiveState } from "@lydie/plugin-api";
@@ -9,10 +9,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { activity } from "../activity/fixtures.ts";
 import { ActivityPage } from "./Activity.tsx";
 
-afterEach(() => {
-  cleanup();
-  setSystemTime();
-});
+afterEach(cleanup);
 
 const WS = "w1";
 const PAGE = "11111111-1111-4111-8111-111111111111";
@@ -27,8 +24,6 @@ let notes: { title: string; description?: string; kind?: string }[];
 let server: ((id: string, input: unknown) => Promise<unknown>) | null;
 
 beforeEach(() => {
-  // Midday: just after midnight, minutes ago is yesterday.
-  setSystemTime(new Date(2026, 10, 15, 12));
   items = [];
   calls = [];
   confirms = [];

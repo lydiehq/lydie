@@ -47,11 +47,7 @@ export function Overlays() {
   if (!def) return null;
   return (
     <ContributionBoundary pluginId={def.pluginId} label="Overlay">
-      <def.component
-        close={close}
-        props={overlay.props}
-        standalone={Boolean(host.platform.panel)}
-      />
+      <def.component close={close} props={overlay.props} />
     </ContributionBoundary>
   );
 }

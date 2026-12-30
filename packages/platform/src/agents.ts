@@ -4,7 +4,11 @@
 export type AgentInfo = {
   id: string;
   name: string;
-  // How to sign in to it, with the account or subscription the person uses it with.
+  // The environment variable an API key for it goes in (null: it has no such thing).
+  keyName: string | null;
+  // An API key is stored for it on this device (the key itself never leaves the main process).
+  hasKey: boolean;
+  // How to sign in to it with an account or subscription instead of a key.
   signIn: string;
   // What it lets a chat choose (its model, how hard it thinks), as it last reported them: empty
   // until it has run once on this device.

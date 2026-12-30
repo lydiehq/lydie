@@ -14,7 +14,7 @@ Licence: AGPL-3.0-only.
 ## May depend on
 
 `@lydie/contract`, `@lydie/runtime`, `@lydie/markdown`, `@lydie/connectors-sdk`.
-`scripts/check-boundaries.ts` is authoritative and runs in CI. External: `zod` (tests only,
+`client/scripts/check-boundaries.ts` is authoritative and runs in CI. External: `zod` (tests only,
 for the fake connector's schemas).
 
 ## Rules
@@ -36,14 +36,8 @@ for the fake connector's schemas).
 - A destination deleted there is never proposed (a pull request would put it back); keeping the
   deletion (`keepRemote`) leaves the item unpublished with a `keptAt` marker, and only manual runs
   publish it again.
-- Automatic runs (`auto`, `poll`) never put out what was taken down: a page unpublished with its
-  publication (pages added since included), one that left it (trashed, moved, no longer readable) or
-  one the destination refused to take down waits for a manual run. Only the publication's own
-  filter takes a page down and puts it out again by itself. `divergence.reason` on the item says
-  which (`left`, `filtered`, `refused`; null for the whole publication); a row without one counts
-  as taken down.
 - Time, ids and jitter come from the host (`clock`, `ids`, `random`), with the system's as
-  fallbacks. The engine uses no Node API.
+  fallbacks. The engine's only Node API is `node:crypto` (`createHash`, for the change hash).
 
 ## Public API
 

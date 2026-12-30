@@ -322,10 +322,7 @@ export type WorkspaceSummary = {
 
 export type HostedOperations = {
   // POST /account/delete: Delete your account
-  "account.delete": {
-    input: { password?: string; code?: string; appleAuthorizationCode?: string };
-    output: { ok: true };
-  };
+  "account.delete": { input: { password?: string; code?: string }; output: { ok: true } };
   // POST /workspaces/{workspaceId}/api-tokens: Create an API token
   "apiToken.create": {
     input: { workspaceId: WorkspaceId } & {
@@ -421,11 +418,6 @@ export type HostedOperations = {
     input: { id: Uuid } & { teamspaceId: string | null; sortKey?: SortKey };
     output: Document;
   };
-  // POST /workspaces/{workspaceId}/images/proxy-urls: Get proxied URLs for remote images
-  "image.proxyUrls": {
-    input: { workspaceId: WorkspaceId } & { urls: string[] };
-    output: { urls: (string | null)[]; expiresAt: Timestamp };
-  };
   // POST /workspaces/{workspaceId}/inbox/uploads: Get an upload URL for a file to capture
   "inbox.prepareUpload": {
     input: { workspaceId: WorkspaceId } & { contentType: string; size: number; sha256: string };
@@ -465,11 +457,6 @@ export type HostedOperations = {
   "member.setRole": {
     input: { workspaceId: WorkspaceId; userId: UserId } & { role: "admin" | "member" | "guest" };
     output: Member;
-  };
-  // POST /newsletter: Sign up for product updates by email
-  "newsletter.subscribe": {
-    input: { email: string; source?: "site" | "changelog" | "blog" };
-    output: { ok: true };
   };
   // POST /oauth/requests/{id}/decision: Approve or deny an OAuth authorization request
   "oauth.decide": {

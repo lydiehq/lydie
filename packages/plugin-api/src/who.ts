@@ -1,7 +1,7 @@
 import type { Actor } from "@lydie/contract";
+import type { AgentMark } from "@lydie/ui";
 
 import { appMark, appName } from "./actors.ts";
-import type { AppMark } from "./actors.ts";
 
 // Who did something, in words and as an avatar, the same in the activity log, comments and a
 // page's history. People come from the workspace's members (hosted); agents are named by their
@@ -26,7 +26,7 @@ export type WhoAvatar =
   | {
       kind: "agent";
       seed: string;
-      mark: AppMark | null;
+      mark: AgentMark | null;
       // The person it worked for, when more than one person could have asked.
       behalf: { seed: string; image: string | null } | null;
     }

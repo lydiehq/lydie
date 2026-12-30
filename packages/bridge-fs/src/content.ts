@@ -6,12 +6,6 @@ import type { Properties, PropertyValue } from "@lydie/contract";
 import { extract as extractMarkdown, splitFrontmatter } from "@lydie/markdown";
 import type { Extract, Extracted, ExtractedLink } from "@lydie/runtime";
 
-// What the bridge asks for when it has many bodies to extract: a pool, or null to extract them in
-// the calling thread.
-export type StartExtractPool = (
-  bodies: readonly string[],
-) => { extract(bodies: string[]): () => Promise<Extracted[]>; close(): Promise<void> } | null;
-
 // Length of the frontmatter block (with its closing line ending) and BOM: the body starts there.
 export function prefixLength(source: string): number {
   return splitFrontmatter(source)?.to ?? (source.startsWith("\uFEFF") ? 1 : 0);

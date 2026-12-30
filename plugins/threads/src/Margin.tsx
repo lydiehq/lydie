@@ -4,8 +4,8 @@
 // is gone, sit at the top. Where the page is too narrow for cards beside the text, each thread is
 // a small avatar marker that opens its card over the page.
 import { ActorAvatar, Portal, usePeople } from "@lydie/plugin-api";
+import type { Thread } from "@lydie/plugin-api";
 import type { Editor } from "@lydie/plugin-api/editor";
-import type { CommentsAction, CommentsThread } from "@lydie/plugin-api/screens";
 import { FloatingCard, WithTooltip } from "@lydie/plugin-api/ui";
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
@@ -14,7 +14,7 @@ import { threadsState } from "./extension.ts";
 import type { ThreadsState } from "./extension.ts";
 import { CARD_WIDTH, marginGeometry, stack } from "./margin.ts";
 import type { MarginGeometry } from "./margin.ts";
-import { avatarOf } from "./people.ts";
+import { authorOf } from "./people.ts";
 import type { Range } from "./text.ts";
 import { ThreadCard } from "./ThreadCard.tsx";
 
@@ -26,8 +26,7 @@ const LIFT = 10;
 const RESERVE_VAR = "--doc-margin";
 
 export type MarginItem = {
-  thread: CommentsThread;
-  resolved: boolean;
+  thread: Thread;
   // Its passage in the editor now; null for the page, or when the passage is gone.
   range: Range | null;
 };
@@ -41,7 +40,6 @@ type Props = {
   // and its field.
   draft: { onPage: boolean; key: number; content: ReactNode } | null;
   open: (id: string | null) => void;
-  dispatch: (action: CommentsAction) => void;
 };
 
 // The text column's widest with its 1rem padding, from the editor's CSS: null when the page or the
@@ -66,7 +64,7 @@ function rectOf(editor: Editor, range: Range): DOMRect | null {
   return new DOMRect(start.left, start.top, 1, Math.max(1, end.bottom - start.top));
 }
 
-export function Margin({ editor, items, active, draft, open, dispatch }: Props) {
+export function Margin({ editor, items, active, draft, open }: Props) {
   const members = usePeople();
   const root = editor.view.dom.closest<HTMLElement>("[data-lydie-editor]");
   const page = editor.view.dom.closest<HTMLElement>("[data-scroll-root]");
@@ -224,19 +222,19 @@ export function Margin({ editor, items, active, draft, open, dispatch }: Props) 
             className="absolute top-0 z-10"
             style={{ left: geometry.left, width: MARKER_HEIGHT }}
           >
-            {items.map(({ thread, resolved }) => {
-              const label = `Comment by ${thread.by}`;
+            {items.map(({ thread }) => {
+              const author = authorOf(thread.createdBy, members);
               return (
                 <div key={thread.id} ref={register(thread.id)} className={box}>
-                  <WithTooltip label={label} placement="left">
+                  <WithTooltip label={`Comment by ${author.name}`} placement="left">
                     <button
                       type="button"
-                      aria-label={label}
+                      aria-label={`Comment by ${author.name}`}
                       aria-expanded={thread.id === active}
                       onClick={() => open(thread.id === active ? null : thread.id)}
-                      className={`flex size-6 items-center justify-center rounded-full hover:bg-gray-950/5 aria-expanded:bg-yellow-200 ${resolved ? "opacity-50" : ""}`}
+                      className={`flex size-6 items-center justify-center rounded-full hover:bg-gray-950/5 aria-expanded:bg-yellow-200 ${thread.resolvedAt ? "opacity-50" : ""}`}
                     >
-                      <ActorAvatar avatar={avatarOf(thread.author, members)} size={18} />
+                      <ActorAvatar avatar={author.avatar} size={18} />
                     </button>
                   </WithTooltip>
                 </div>
@@ -257,8 +255,8 @@ export function Margin({ editor, items, active, draft, open, dispatch }: Props) 
           >
             <ThreadCard
               thread={activeItem.thread}
-              resolved={activeItem.resolved}
-              dispatch={dispatch}
+              open
+              detached={!!activeItem.thread.anchor && !activeItem.range}
               onClose={close}
             />
           </FloatingCard>
@@ -297,7 +295,7 @@ export function Margin({ editor, items, active, draft, open, dispatch }: Props) 
             {draft.content}
           </section>
         )}
-        {items.map(({ thread, resolved }) => {
+        {items.map(({ thread, range }) => {
           const isOpen = thread.id === active;
           return (
             <div
@@ -319,9 +317,14 @@ export function Margin({ editor, items, active, draft, open, dispatch }: Props) 
                 isOpen
                   ? "-translate-x-2 bg-elevated shadow-popover"
                   : "cursor-pointer bg-surface ring-1 ring-gray-950/8 hover:ring-gray-950/15"
-              } ${resolved && !isOpen ? "opacity-60" : ""}`}
+              } ${thread.resolvedAt && !isOpen ? "opacity-60" : ""}`}
             >
-              <ThreadCard thread={thread} resolved={resolved} dispatch={dispatch} onClose={close} />
+              <ThreadCard
+                thread={thread}
+                open={isOpen}
+                detached={!!thread.anchor && !range}
+                onClose={close}
+              />
             </div>
           );
         })}

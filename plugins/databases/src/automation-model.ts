@@ -1,7 +1,6 @@
 // Automations and buttons as people read and edit them (LYD-501): the sentence each one is
 // ("When Status changes to Done, set Completed to today") and the small edits the editor makes.
 // Pure, so it is tested without a DOM. What runs them is @lydie/runtime; here a rule is data.
-import { cutText } from "@lydie/plugin-api";
 import { formatDate, isStoredType, operatorsFor } from "@lydie/plugin-api/databases";
 import type {
   Automation,
@@ -359,7 +358,7 @@ export function newAutomation(
 // The name an automation gets when it is saved without one: its sentence, shortened.
 export function defaultName(automation: Pick<Automation, "trigger" | "actions">, names: Names) {
   const text = automationText(automation, names);
-  return text.length > 80 ? `${cutText(text, 79)}…` : text;
+  return text.length > 80 ? `${text.slice(0, 79)}…` : text;
 }
 
 // What stops an automation (or a button) from being saved, as one sentence; null when it can be.

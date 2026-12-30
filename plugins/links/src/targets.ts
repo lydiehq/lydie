@@ -218,6 +218,12 @@ export function sectionOf(
   return { nodes, found: true };
 }
 
+const IMAGE = /\.(png|jpe?g|gif|svg|webp|avif|bmp)$/i;
+
+export function isImageTarget(target: string): boolean {
+  return IMAGE.test(target.split("#")[0]!.trim());
+}
+
 // Where a note created from an unresolved link goes: beside the note that links to it, which is
 // also where link resolution looks first, so the link resolves to it.
 export function newNoteTitle(target: string): string {

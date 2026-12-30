@@ -129,7 +129,7 @@ describe("addresses", () => {
 
 describe("large and broken feeds", () => {
   const fast = (xml: string) => {
-    const started = cpuMs();
+    const started = performance.now();
     const entries = parseFeed(xml);
     for (const e of entries) {
       e.get("title");
@@ -139,12 +139,12 @@ describe("large and broken feeds", () => {
       htmlToText(e.get("description"));
       firstImage(e.get("description"));
     }
-    return cpuMs() - started;
+    return performance.now() - started;
   };
   const twoMb = (unit: string) => unit.repeat(Math.ceil((2 * 1024 * 1024) / unit.length));
 
   // Tens of milliseconds each on an idle machine. The limit is for backtracking, which takes
-  // far longer on this much. Of processor time, which a busy machine does not add to.
+  // far longer on this much, and leaves room for a busy CI runner.
   const LINEAR_MS = 3000;
 
   test("2 MB of unterminated tags parse in linear time", () => {
@@ -173,14 +173,9 @@ describe("large and broken feeds", () => {
 });
 
 function htmlBench(html: string) {
-  const started = cpuMs();
+  const started = performance.now();
   markdownText(htmlToText(html));
-  return cpuMs() - started;
-}
-
-function cpuMs() {
-  const { user, system } = process.cpuUsage();
-  return (user + system) / 1000;
+  return performance.now() - started;
 }
 
 test("decodeXml leaves unknown entities and keeps CDATA literal", () => {

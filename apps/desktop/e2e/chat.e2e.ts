@@ -47,8 +47,6 @@ const launch = () =>
     env: launchEnv({
       LYDIE_USER_DATA: join(base, "user-data"),
       LYDIE_WEB_DIST: webDist,
-      // Agents are looked for on the login shell's PATH, and a person's own shell can be slow.
-      SHELL: "/bin/sh",
       LYDIE_AGENTS: JSON.stringify([
         {
           id: "fake",
@@ -57,15 +55,14 @@ const launch = () =>
           command: process.execPath,
           args: [fakeAgent],
           env: { FAKE_HOLD_DIR: join(base, "hold") },
+          keyEnv: null,
           signIn: "",
         },
       ]),
     }),
   });
 
-if (!existsSync(webBuild)) throw new Error("No web build: run `bun run test:e2e`, which makes it");
-
-describe("a chat with an agent", () => {
+describe.skipIf(!existsSync(webBuild))("a chat with an agent", () => {
   beforeAll(async () => {
     base = await realpath(await mkdtemp(join(tmpdir(), "lydie-e2e-chat-")));
     folder = join(base, "vault");
@@ -75,26 +72,6 @@ describe("a chat with an agent", () => {
     app = await launch();
     page = await app.firstWindow();
     await page.getByTestId("app-shell").waitFor({ timeout: 30_000 });
-    // Chats is off until turned on. The sidebar offers it, as the agent's command is on this
-    // computer, and leads to its page in Settings; the switch there reloads the window.
-    const offer = page.getByTestId("chats-offer");
-    await offer.getByText("Use Fake in Lydie").waitFor({ timeout: 30_000 });
-    // One notice at a time: the beta notice waits behind it.
-    const beta = page.getByTestId("beta-notice");
-    expect(await beta.count()).toBe(1);
-    expect(await beta.isVisible()).toBe(false);
-    await page.screenshot({ path: join(tmpdir(), "lydie-desktop-chat-offer.png") });
-    await offer.getByRole("button", { name: "Set up" }).click();
-    const settings = page.getByRole("dialog", { name: "Settings" });
-    await settings.getByText("On this computer.", { exact: true }).waitFor({ timeout: 10_000 });
-    await page.screenshot({ path: join(tmpdir(), "lydie-desktop-chat-settings.png") });
-    await settings.getByRole("switch", { name: "Chats with agents" }).click({ force: true });
-    await page.getByTestId("sidebar").getByRole("button", { name: "New chat" }).waitFor({
-      state: "attached",
-      timeout: 30_000,
-    });
-    expect(await offer.count()).toBe(0);
-    await beta.waitFor();
   });
 
   afterAll(async () => {

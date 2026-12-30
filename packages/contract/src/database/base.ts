@@ -14,13 +14,9 @@
 // native statements are unchanged), so edits made in Obsidian are never lost.
 //
 // This module works on the parsed object; `./base-file.ts` reads and writes the YAML text.
-import { ClipRules } from "../capture.ts";
-import type { ClipRule } from "../capture.ts";
-import { NO_KEY, ownValue } from "../own-value.ts";
 import type {
   Automation,
   DatabaseConfig,
-  DatabaseOwner,
   DatabaseSource,
   DefinitionInput,
   FilterNode,
@@ -39,7 +35,6 @@ import type {
 import {
   Automation as AutomationSchema,
   DatabaseConfig as DatabaseConfigSchema,
-  DatabaseOwner as DatabaseOwnerSchema,
   DatabaseSource as DatabaseSourceSchema,
   MAX_AUTOMATIONS,
   PageLayouts as PageLayoutsSchema,
@@ -206,10 +201,11 @@ export function toBaseObject(def: BaseDefinition, options: ToBaseOptions = {}): 
   if (def.config.defaultTemplateId) lydie.defaultTemplate = def.config.defaultTemplateId;
   if (def.config.filter) lydie.filter = clone(def.config.filter);
   if (def.config.source) lydie.source = clone(def.config.source);
-  if (def.config.owner) lydie.owner = clone(def.config.owner);
   if (def.config.pageLayouts) lydie.pageLayouts = clone(def.config.pageLayouts);
   if (def.config.automations?.length) lydie.automations = clone(def.config.automations);
-  if (def.config.clips?.length) lydie.clips = clone(def.config.clips);
+  for (const [key, value] of Object.entries(def.config)) {
+    if (isUnknownSetting(key) && value !== undefined) lydie[key] = clone(value);
+  }
   lydie.properties = def.properties.map((p) => {
     const { extra: _extra, expression: _expression, ...config } = p.config;
     return { id: p.id, ref: propertyRefString(p), type: p.type, ...clone(config) };
@@ -218,27 +214,28 @@ export function toBaseObject(def: BaseDefinition, options: ToBaseOptions = {}): 
   return out;
 }
 
+// Keys `toBase` writes under `lydie` itself.
+const LYDIE_KEYS = new Set([
+  "version",
+  "id",
+  "templates",
+  "defaultTemplate",
+  "filter",
+  "source",
+  "pageLayouts",
+  "automations",
+  "properties",
+]);
+
+// A setting of the collection from a newer version, under the same name in the file and the config.
+const isUnknownSetting = (key: string) =>
+  !LYDIE_KEYS.has(key) && !Object.hasOwn(DatabaseConfigSchema.shape, key);
+
 // `lydie.source` as written by `toBase`; anything else (a hand edit gone wrong) disconnects
 // rather than failing the whole file.
 function readSource(value: unknown): DatabaseSource | null {
   const parsed = DatabaseSourceSchema.safeParse(value);
   return parsed.success ? parsed.data : null;
-}
-
-// `lydie.owner` as written by `toBase`. One that does not parse reads back as an ordinary
-// database, and a role whose property is gone from the file is dropped: the plugin binds it again.
-function readOwner(
-  value: unknown,
-  properties: readonly PropertyInput[],
-): { owner?: DatabaseOwner } {
-  if (value === undefined) return {};
-  const parsed = DatabaseOwnerSchema.safeParse(value);
-  if (!parsed.success) return {};
-  const ids = new Set(properties.map((p) => p.id));
-  const roles = Object.fromEntries(
-    Object.entries(parsed.data.roles).filter(([, id]) => ids.has(id)),
-  );
-  return { owner: { ...parsed.data, roles } };
 }
 
 // `lydie.pageLayouts` as written by `toBase`; a hand edit that no longer parses drops the layouts
@@ -260,12 +257,6 @@ function readAutomations(value: unknown, warnings: string[]): { automations?: Au
     else warnings.push("Skipped an automation that could not be read");
   }
   return automations.length > 0 ? { automations: automations.slice(0, MAX_AUTOMATIONS) } : {};
-}
-
-// `lydie.clips` as written by `toBase`; anything else (a hand edit) is none.
-function readClips(value: unknown): { clips?: ClipRule[] } {
-  const parsed = ClipRules.safeParse(value);
-  return parsed.success && parsed.data.length > 0 ? { clips: parsed.data } : {};
 }
 
 function viewToBase(
@@ -391,11 +382,11 @@ export function fromBaseObject(base: Obj, options: FromBaseOptions): FromBaseRes
     const type = raw.type as PropertyType;
     const ref = parseRefString(raw.ref);
     // A formula, rollup or by-property must still have its formula; a stored one is always valid.
-    if (ref.ns === "formula" && !Object.hasOwn(formulas, ref.name)) continue;
+    if (ref.ns === "formula" && !(ref.name in formulas)) continue;
     const { id, ref: _ref, type: _type, ...config } = raw;
     add({
       id: typeof id === "string" ? id : idForRef(raw.ref),
-      name: ref.ns === "file" ? (ownValue(FILE_NAMES, ref.name) ?? ref.name) : ref.name,
+      name: ref.ns === "file" ? (FILE_NAMES[ref.name] ?? ref.name) : ref.name,
       type,
       key: ref.ns === "file" ? keyForFileRef(ref.name) : ref.name,
       config: clone(config) as PropertyConfig,
@@ -404,7 +395,6 @@ export function fromBaseObject(base: Obj, options: FromBaseOptions): FromBaseRes
 
   const ensure = (refText: string): PropertyInput | null => {
     const ref = parseRefString(refText);
-    if (ref.name === NO_KEY) return null;
     const canonical = refString(ref);
     const found = byRef.get(canonical);
     if (found) return found;
@@ -415,7 +405,7 @@ export function fromBaseObject(base: Obj, options: FromBaseOptions): FromBaseRes
       if (!type) return null;
       const p: PropertyInput = {
         id: idForRef(canonical),
-        name: ownValue(FILE_NAMES, ref.name) ?? ref.name,
+        name: FILE_NAMES[ref.name] ?? ref.name,
         type,
         key: keyForFileRef(ref.name),
         config: {},
@@ -424,7 +414,7 @@ export function fromBaseObject(base: Obj, options: FromBaseOptions): FromBaseRes
       return p;
     }
     if (ref.ns === "formula") {
-      if (!Object.hasOwn(formulas, ref.name)) return null;
+      if (!(ref.name in formulas)) return null;
       const p: PropertyInput = {
         id: idForRef(canonical),
         name: ref.name,
@@ -441,9 +431,9 @@ export function fromBaseObject(base: Obj, options: FromBaseOptions): FromBaseRes
       : {
           id: options.newId(),
           name: ref.name,
-          type: OBSIDIAN_TYPES[ownValue(options.types, ref.name) ?? ""] ?? "text",
+          type: OBSIDIAN_TYPES[options.types?.[ref.name] ?? ""] ?? "text",
           key: ref.name,
-          config: ownValue(options.types, ref.name) === "datetime" ? { includeTime: true } : {},
+          config: options.types?.[ref.name] === "datetime" ? { includeTime: true } : {},
         };
     add(p);
     return p;
@@ -468,7 +458,7 @@ export function fromBaseObject(base: Obj, options: FromBaseOptions): FromBaseRes
   for (const p of properties) {
     const ref = propertyRefString(p);
     if (p.type === "formula") {
-      const expression = ownValue(formulas, p.key);
+      const expression = formulas[p.key];
       const text =
         typeof expression === "string"
           ? expression
@@ -477,7 +467,7 @@ export function fromBaseObject(base: Obj, options: FromBaseOptions): FromBaseRes
             : JSON.stringify(expression);
       p.config = { ...p.config, expression: text };
     }
-    const entry = ownValue(nativeProps, ref);
+    const entry = nativeProps[ref];
     if (isObj(entry)) {
       const { displayName, ...rest } = entry;
       if (typeof displayName === "string" && displayName.trim()) p.name = displayName.trim();
@@ -514,16 +504,20 @@ export function fromBaseObject(base: Obj, options: FromBaseOptions): FromBaseRes
     typeof lydie.defaultTemplate === "string" && templateIds.includes(lydie.defaultTemplate)
       ? { defaultTemplateId: lydie.defaultTemplate }
       : {};
+  const unknownSettings = Object.fromEntries(
+    Object.entries(lydie).flatMap(([key, value]) =>
+      isUnknownSetting(key) ? [[key, clone(value)]] : [],
+    ),
+  );
   const config: DatabaseConfig = DatabaseConfigSchema.parse({
+    ...unknownSettings,
     filter: dbFilter,
     templateIds,
     ...defaultTemplate,
     source: readSource(lydie.source),
-    ...readOwner(lydie.owner, properties),
     extra,
     ...readPageLayouts(lydie.pageLayouts),
     ...readAutomations(lydie.automations, warnings),
-    ...readClips(lydie.clips),
   });
 
   const usedViewIds = new Set<string>();
@@ -535,7 +529,7 @@ export function fromBaseObject(base: Obj, options: FromBaseOptions): FromBaseRes
     if (!id || usedViewIds.has(id)) id = options.newId();
     usedViewIds.add(id);
     const nativeType = typeof view.type === "string" ? view.type : "table";
-    let type: ViewType = ownValue(FROM_NATIVE, nativeType) ?? "table";
+    let type: ViewType = FROM_NATIVE[nativeType] ?? "table";
     if (
       type === "table" &&
       nativeType === "table" &&

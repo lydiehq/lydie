@@ -1,9 +1,0 @@
-{"name":"history.listBySession: refused","mode":"local","seed":"workspace","steps":[
-{"do":"execute","operation":"history.listBySession","input":{"sessionId":"none"},"as":{"scopes":["inbox:write"]},"expect":{"error":{"code":"forbidden","message":"history.listBySession requires docs:read"}}},
-{"do":"execute","operation":"history.listBySession","input":{},"expect":{"error":{"code":"invalid_input"}}},
-{"do":"execute","operation":"history.listBySession","input":{"sessionId":null},"expect":{"error":{"code":"invalid_input"}}},
-{"do":"execute","operation":"history.listBySession","input":{"sessionId":7},"expect":{"error":{"code":"invalid_input"}}},
-{"do":"execute","operation":"history.listBySession","input":{"sessionId":"none","limit":null},"expect":{"error":{"code":"invalid_input"}}},
-{"do":"execute","operation":"history.listBySession","input":{"sessionId":"none","limit":""},"expect":{"error":{"code":"invalid_input"}}},
-{"do":"execute","operation":"history.listBySession","input":{"sessionId":"none","limit":"no id"},"expect":{"error":{"code":"invalid_input"}}}
-]}

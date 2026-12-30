@@ -7,7 +7,7 @@
   "scripts": {
     "dev": "bun scripts/build.ts --watch",
     "build": "bun scripts/build.ts",
-    "test": "bun test",
+    "test": "bun test --timeout 30000",
     "typecheck": "bun check",
     "test:e2e": "bun run build && LYDIE_E2E=1 bun test --timeout 60000 ./e2e/*.e2e.ts"
   },

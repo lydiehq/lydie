@@ -60,20 +60,6 @@ const named = (error: unknown, ...names: string[]) =>
 // Lookups: nothing there, or a file where a folder was expected (or the other way round).
 const isMissing = (error: unknown) => named(error, "NotFoundError", "TypeMismatchError");
 
-const READ_TRIES = 5;
-
-// A file replaced after `getFile()` cannot be read through it (NotReadableError): get it again.
-async function contentsOf(handle: FileHandle): Promise<{ bytes: Uint8Array; mtime: number }> {
-  for (let attempt = 1; ; attempt++) {
-    const file = await handle.getFile();
-    try {
-      return { bytes: new Uint8Array(await file.arrayBuffer()), mtime: file.lastModified };
-    } catch (error) {
-      if (attempt === READ_TRIES || !named(error, "NotReadableError")) throw error;
-    }
-  }
-}
-
 function namesOf(path: VaultPath): string[] {
   const names = path.split("/").filter((name) => name !== "" && name !== ".");
   if (names.includes("..")) throw fsError("EINVAL", `outside the folder: ${path}`);
@@ -166,8 +152,8 @@ export function handleVaultFiles(root: DirectoryHandle): VaultFiles {
 
   async function copy(entry: Entry, parent: DirectoryHandle, name: string): Promise<void> {
     if (entry.kind === "file") {
-      const { bytes } = await contentsOf(entry.handle);
-      await writeTo(await parent.getFileHandle(name, { create: true }), bytes);
+      const data = new Uint8Array(await (await entry.handle.getFile()).arrayBuffer());
+      await writeTo(await parent.getFileHandle(name, { create: true }), data);
       return;
     }
     const dir = await parent.getDirectoryHandle(name, { create: true });
@@ -215,14 +201,15 @@ export function handleVaultFiles(root: DirectoryHandle): VaultFiles {
     async read(path): Promise<VaultFileData | null> {
       const handle = await fileAt(path);
       if (!handle) return null;
-      const { bytes, mtime } = await contentsOf(handle);
-      return { bytes, mtime, size: bytes.byteLength };
+      const file = await handle.getFile();
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      return { bytes, mtime: file.lastModified, size: bytes.byteLength };
     },
 
     async readText(path) {
       const handle = await fileAt(path);
       if (!handle) return null;
-      return lossy.decode((await contentsOf(handle)).bytes);
+      return lossy.decode(await (await handle.getFile()).arrayBuffer());
     },
 
     async write(path, data) {

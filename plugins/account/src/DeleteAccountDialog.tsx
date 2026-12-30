@@ -1,46 +1,62 @@
-import { useScreen } from "@lydie/plugin-api/screens";
-import { Button, Dialog, Heading, LoadingState, Modal, TextField } from "@lydie/plugin-api/ui";
+import { Button, Dialog, Heading, Modal, TextField } from "@lydie/plugin-api/ui";
 import { useState } from "react";
 import type { FormEvent } from "react";
 
-import { deleteAccount } from "./screens.ts";
+import { deleteAccountMessage, failureOf } from "./format.ts";
+
+type Props = {
+  email: string;
+  // null while unknown: the password field shows, since most accounts have one.
+  hasPassword: boolean | null;
+  twoFactor: boolean;
+  onDelete: (input: { password?: string; code?: string }) => Promise<void>;
+  close: () => void;
+};
 
 // Opened from the Account settings page, over it (not as an overlay, which would close Settings).
-export function DeleteAccountDialog({ close }: { close: () => void }) {
-  const [state, dispatch] = useScreen(deleteAccount, null);
-  const { notes, phase, message, retry, code: codeLabel, error, pending } = state;
+export function DeleteAccountDialog({ email, hasPassword, twoFactor, onDelete, close }: Props) {
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
-  // Nobody is signed in any more.
-  if (notes.length === 0) return null;
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const withPassword = hasPassword !== false;
 
-  const submit = (event: FormEvent) => {
+  const submit = async (event: FormEvent) => {
     event.preventDefault();
-    dispatch({
-      type: "deleteAccount",
-      ...(state.password ? { password } : {}),
-      ...(codeLabel ? { code } : {}),
-    });
+    setBusy(true);
+    setError(null);
+    const failed = await failureOf(
+      onDelete({
+        ...(withPassword ? { password } : {}),
+        ...(twoFactor ? { code: code.replace(/\s+/g, "") } : {}),
+      }),
+    );
+    setBusy(false);
+    if (failed) setError(deleteAccountMessage(failed.error));
   };
 
   return (
-    <Modal isOpen isDismissable={!pending} onOpenChange={(open) => !open && close()} size="sm">
+    <Modal isOpen isDismissable={!busy} onOpenChange={(open) => !open && close()} size="sm">
       <Dialog aria-label="Delete account" className="p-5">
-        <form onSubmit={submit} className="flex flex-col gap-3">
+        <form onSubmit={(event) => void submit(event)} className="flex flex-col gap-3">
           <Heading slot="title" className="text-base font-medium text-gray-900">
-            Delete account
+            Delete your account?
           </Heading>
           <div className="flex flex-col gap-2 text-sm text-gray-600">
-            {notes.map((note) => (
-              <p key={note}>{note}</p>
-            ))}
-            {phase === "ready" && !state.password && (
+            <p>
+              {email} is deleted, with the cloud workspaces only you are in, your sign-ins, API
+              tokens, connected apps and backups. This cannot be undone.
+            </p>
+            <p>
+              You leave the workspaces you share with others, and your private pages there are
+              deleted. Pages you wrote for others stay. If you own a workspace with other members,
+              transfer it or delete it first.
+            </p>
+            {!withPassword && (
               <p>You sign in with Google: this works within 10 minutes of signing in.</p>
             )}
-            {message && <p>{message}</p>}
           </div>
-          {phase === "loading" && <LoadingState />}
-          {state.password && (
+          {withPassword && (
             <TextField
               label="Password"
               type="password"
@@ -52,9 +68,9 @@ export function DeleteAccountDialog({ close }: { close: () => void }) {
               autoFocus
             />
           )}
-          {codeLabel && (
+          {twoFactor && (
             <TextField
-              label={codeLabel}
+              label="Code from your authenticator app, or a backup code"
               isRequired
               value={code}
               onChange={setCode}
@@ -67,25 +83,18 @@ export function DeleteAccountDialog({ close }: { close: () => void }) {
             </p>
           )}
           <div className="mt-1 flex justify-end gap-2">
-            <Button variant="secondary" size="sm" onPress={close} isDisabled={pending}>
+            <Button variant="secondary" size="sm" onPress={close} isDisabled={busy}>
               Cancel
             </Button>
-            {retry && (
-              <Button size="sm" onPress={() => dispatch({ type: "retry" })}>
-                {retry}
-              </Button>
-            )}
-            {phase === "ready" && (
-              <Button
-                type="submit"
-                size="sm"
-                variant="destructive"
-                isPending={pending}
-                isDisabled={(state.password && !password) || (codeLabel !== null && !code.trim())}
-              >
-                {state.button}
-              </Button>
-            )}
+            <Button
+              type="submit"
+              size="sm"
+              variant="destructive"
+              isPending={busy}
+              isDisabled={(withPassword && !password) || (twoFactor && !code.trim())}
+            >
+              Delete account
+            </Button>
           </div>
         </form>
       </Dialog>

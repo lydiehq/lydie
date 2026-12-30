@@ -127,10 +127,7 @@ async function timeToPaint(change: Change): Promise<Timing> {
 
 const median = (values: number[]) => [...values].sort((a, b) => a - b)[values.length >> 1]!;
 
-if (!existsSync(join(webBuild, "index.html")))
-  throw new Error("No web build: run `bun run test:e2e`, which makes it");
-
-describe("desktop optimistic paint", () => {
+describe.skipIf(!existsSync(join(webBuild, "index.html")))("desktop optimistic paint", () => {
   beforeAll(async () => {
     base = await realpath(await mkdtemp(join(tmpdir(), "lydie-e2e-optimistic-")));
     const folder = join(base, "vault");
@@ -337,7 +334,7 @@ describe("desktop optimistic paint", () => {
       }
       await settings
         .getByRole("navigation")
-        .getByRole("button", { name: "Preferences", exact: true })
+        .getByRole("button", { name: "General", exact: true })
         .click();
       const toggle = settings.getByRole("switch", { name: "Hide from screen sharing" });
       await toggle.click({ force: true });
@@ -356,7 +353,7 @@ describe("desktop optimistic paint", () => {
     }
     await settings
       .getByRole("navigation")
-      .getByRole("button", { name: "Preferences", exact: true })
+      .getByRole("button", { name: "General", exact: true })
       .click();
     await settings.getByRole("button", { name: "Turn on…" }).click();
     const setup = page.getByRole("dialog", { name: "Turn on the app lock" });
@@ -399,7 +396,7 @@ describe("desktop optimistic paint", () => {
     await page.evaluate(() => (window as any).__lydie.host.app.runCommand("core.openSettings"));
     await settings
       .getByRole("navigation")
-      .getByRole("button", { name: "Preferences", exact: true })
+      .getByRole("button", { name: "General", exact: true })
       .click();
     await settings.getByRole("button", { name: "Turn off…" }).click();
     const off = page.getByRole("dialog", { name: "Turn off the app lock" });

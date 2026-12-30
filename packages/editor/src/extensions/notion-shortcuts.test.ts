@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it, mock } from "bun:test";
 
-import { BlockSelection } from "@lydie/plume";
 import { waitFor } from "@testing-library/react";
 import { Editor, isMacOS } from "@tiptap/core";
 import type { JSONContent } from "@tiptap/core";
+import { NodeSelection } from "@tiptap/pm/state";
 
 import { createLydieExtensions } from "./index";
 import type { LydieExtensionsOptions } from "./index";
@@ -348,9 +348,8 @@ describe("Escape", () => {
     target.commands.setTextSelection(posOf(target, "item") + 2);
     press(target, "Escape");
     const { selection } = target.state;
-    expect(selection).toBeInstanceOf(BlockSelection);
-    expect(selection.$from.nodeAfter?.type.name).toBe("bulletList");
-    expect(selection.$to.nodeAfter?.type.name).not.toBe("bulletList");
+    expect(selection).toBeInstanceOf(NodeSelection);
+    expect((selection as NodeSelection).node.type.name).toBe("bulletList");
     // Already selected: the key goes on to the host.
     expect(press(target, "Escape")).toBe(false);
   });
@@ -364,13 +363,12 @@ describe("Escape", () => {
     expect(press(target, "Escape")).toBe(false);
   });
 
-  it("typing with the block selected changes nothing", () => {
+  it("typing over the selected block adds to its end instead of replacing it", () => {
     const target = createEditor(doc(p("keep"), p()));
     target.commands.setTextSelection(posOf(target, "keep") + 1);
     press(target, "Escape");
     type(target, "s");
-    expect(blocks(target)[0]).toEqual(p("keep"));
-    expect(target.state.selection).toBeInstanceOf(BlockSelection);
+    expect(blocks(target)[0]).toEqual(p("keeps"));
   });
 
   it("closes an open suggestion menu without selecting the block", () => {
@@ -379,7 +377,7 @@ describe("Escape", () => {
     });
     type(target, " /");
     press(target, "Escape");
-    expect(target.state.selection).not.toBeInstanceOf(BlockSelection);
+    expect(target.state.selection).not.toBeInstanceOf(NodeSelection);
   });
 });
 

@@ -122,3 +122,15 @@ async function resolveUncached(
   if (local) return local.id;
   return matching.sort((a, b) => a.folder.length - b.folder.length)[0]!.id;
 }
+
+// The titles above a document, top first (for breadcrumbs).
+export async function breadcrumbOf(backend: Backend, parentId: string | null): Promise<string[]> {
+  const out: string[] = [];
+  for (let id = parentId; id && out.length < 8;) {
+    const doc = await getDoc(backend, id);
+    if (!doc) break;
+    out.unshift(doc.title);
+    id = doc.parentId;
+  }
+  return out;
+}

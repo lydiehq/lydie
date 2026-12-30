@@ -1,11 +1,9 @@
 import {
-  cutText,
   definePlugin,
   docIdOf,
   docPath,
   docPreviewTarget,
   PageLink,
-  snippetParts,
   useApp,
   useHoverPreview,
   useQuery,
@@ -34,14 +32,14 @@ function Section({
   children,
 }: {
   title: string;
-  count?: number | string;
+  count?: number;
   children: ReactNode;
 }) {
   return (
-    <section aria-label={title} className="flex flex-col gap-1.5 px-3 pt-2.5 pb-2">
-      <h3 className={sidebarSectionTitleClass}>
+    <section aria-label={title} className="flex flex-col gap-1 px-3 py-3">
+      <h3 className={`px-1 ${sidebarSectionTitleClass}`}>
         {title}
-        {count ? ` · ${count}` : ""}
+        {count !== undefined && count > 0 ? ` · ${count}` : ""}
       </h3>
       {children}
     </section>
@@ -57,7 +55,7 @@ function DocButton({ id, title }: { id: string; title: string }) {
         path={docPath(id)}
         title={title}
         {...trigger}
-        className="-mx-1 max-w-full truncate rounded-md px-1 text-left text-sm font-medium text-gray-800 hover:bg-gray-950/5"
+        className="max-w-full truncate rounded-md px-1 text-left text-sm font-medium text-gray-800 hover:bg-gray-950/5"
       >
         {title || "Untitled"}
       </PageLink>
@@ -67,13 +65,24 @@ function DocButton({ id, title }: { id: string; title: string }) {
 }
 
 // Text with the links to the page (or the words found) marked.
-type Part = { text: string; mark: boolean };
+type Part = { text: string; marked: boolean };
+
+// The search's snippets mark what they found with <mark>.
+function partsOfMarked(text: string): Part[] {
+  return text
+    .split(/(<mark>.*?<\/mark>)/g)
+    .map((part) =>
+      part.startsWith("<mark>")
+        ? { text: part.slice(6, -7), marked: true }
+        : { text: part, marked: false },
+    );
+}
 
 function Snippet({ parts }: { parts: readonly Part[] }) {
   return (
-    <span className="line-clamp-3 text-sm text-gray-500">
+    <span className="line-clamp-3 text-xs text-gray-500">
       {parts.map((part, i) =>
-        part.mark ? (
+        part.marked ? (
           <mark key={i} className="rounded bg-yellow-100 px-0.5 text-gray-900">
             {part.text}
           </mark>
@@ -92,17 +101,17 @@ function blockParts(node: JSONContent, title: string): Part[] {
   if (node.type === "wikiLink") {
     const a = node.attrs as { target: string; alias: string | null; heading: string | null };
     const label = a.alias ?? [a.target, a.heading].filter(Boolean).join(" > ");
-    return [{ text: label, mark: key(a.target) === key(title) }];
+    return [{ text: label, marked: key(a.target) === key(title) }];
   }
   if (node.text !== undefined) {
     const link = node.marks?.find((m) => m.type === "link");
     const href = typeof link?.attrs?.href === "string" ? decodeURIComponent(link.attrs.href) : "";
-    return [{ text: node.text, mark: Boolean(href) && key(href.split("#")[0]!) === key(title) }];
+    return [{ text: node.text, marked: Boolean(href) && key(href.split("#")[0]!) === key(title) }];
   }
   const sep = node.type === "paragraph" || node.type === "heading" ? "" : " ";
   return (node.content ?? []).flatMap((c, i) => {
     const parts = blockParts(c, title);
-    return i > 0 && sep ? [{ text: sep, mark: false }, ...parts] : parts;
+    return i > 0 && sep ? [{ text: sep, marked: false }, ...parts] : parts;
   });
 }
 
@@ -113,7 +122,7 @@ function truncated(parts: readonly Part[]): Part[] {
   let room = SNIPPET_LENGTH;
   for (const part of parts) {
     if (room <= 0) break;
-    out.push(part.text.length > room ? { ...part, text: cutText(part.text, room) } : part);
+    out.push(part.text.length > room ? { ...part, text: part.text.slice(0, room) } : part);
     room -= part.text.length;
   }
   return out;
@@ -137,7 +146,7 @@ function snippetsOf(
   } else {
     found = (app.editor.fromMarkdown(body.markdown).content.content ?? [])
       .map((b) => blockParts(b, title))
-      .filter((parts) => parts.some((part) => part.mark))
+      .filter((parts) => parts.some((part) => part.marked))
       .slice(0, 3)
       .map(truncated);
     if (snippets.size >= SNIPPETS_KEPT) snippets.delete(snippets.keys().next().value!);
@@ -170,7 +179,7 @@ function Context({ sourceId, title }: { sourceId: string; title: string }) {
   const ref = useRef<HTMLDivElement>(null);
   const near = useNearView(ref);
   return (
-    <div ref={ref} className="flex min-h-4 flex-col gap-0.5">
+    <div ref={ref} className="flex min-h-4 flex-col gap-0.5 pl-1">
       {near && <ContextSnippets sourceId={sourceId} title={title} />}
     </div>
   );
@@ -214,11 +223,8 @@ function PartBadge({ link, targetId }: { link: Backlink; targetId: string }) {
 }
 
 function Linked({ id, title }: { id: string; title: string }) {
+  const backlinks = useQuery("doc.backlinks", { id });
   const [shown, setShown] = useState(PAGE);
-  // One more than is shown says whether there are more. The shorter list stands until a longer one is there.
-  const wanted = useQuery("doc.backlinks", { id, limit: shown + 1 });
-  const before = useQuery("doc.backlinks", shown > PAGE ? { id, limit: shown - PAGE + 1 } : null);
-  const backlinks = wanted.isLoading && shown > PAGE ? before : wanted;
   // One row per linking document, however many links it has.
   const sources = new Map<string, { id: string; title: string; links: Backlink[] }>();
   for (const link of backlinks.data) {
@@ -228,15 +234,15 @@ function Linked({ id, title }: { id: string; title: string }) {
   }
   const rows = [...sources.values()];
   return (
-    <Section title="Linked mentions" count={rows.length > shown ? `${shown}+` : rows.length}>
+    <Section title="Linked mentions" count={rows.length}>
       {backlinks.error ? (
-        <p className="text-sm text-red-600">Could not load backlinks.</p>
+        <p className="px-1 text-xs text-red-600">Could not load backlinks.</p>
       ) : backlinks.isLoading && rows.length === 0 ? (
         <LoadingState />
       ) : rows.length === 0 ? (
-        <p className="text-sm text-gray-400">No documents link here</p>
+        <p className="px-1 text-xs text-gray-400">No documents link here</p>
       ) : (
-        <ul aria-label="Backlinks" className="flex flex-col gap-3">
+        <ul aria-label="Backlinks" className="flex flex-col gap-2">
           {rows.slice(0, shown).map((s) => (
             <li key={s.id} className="flex flex-col gap-0.5" data-testid="backlink">
               <div className="flex min-w-0 flex-wrap items-center gap-1">
@@ -250,7 +256,7 @@ function Linked({ id, title }: { id: string; title: string }) {
                 ))}
               </div>
               {s.links.some((l) => l.sourceProperty) && (
-                <span className="text-xs text-gray-400">
+                <span className="pl-1 text-xs text-gray-400">
                   in {s.links.find((l) => l.sourceProperty)!.sourceProperty}
                 </span>
               )}
@@ -261,7 +267,7 @@ function Linked({ id, title }: { id: string; title: string }) {
       )}
       {rows.length > shown && (
         <Button size="xs" variant="ghost" onPress={() => setShown(shown + PAGE)}>
-          Show more
+          Show {Math.min(PAGE, rows.length - shown)} more
         </Button>
       )}
     </Section>
@@ -298,11 +304,11 @@ function Unlinked({ id, title }: { id: string; title: string }) {
   return (
     <Section title="Unlinked mentions" count={mentions.data.length}>
       {mentions.data.length === 0 ? (
-        <p className="text-sm text-gray-400">
+        <p className="px-1 text-xs text-gray-400">
           {mentions.isLoading ? "Looking…" : "No unlinked mentions"}
         </p>
       ) : (
-        <ul aria-label="Unlinked mentions" className="flex flex-col gap-3">
+        <ul aria-label="Unlinked mentions" className="flex flex-col gap-2">
           {mentions.data.map((m) => (
             <li key={m.source.id} className="flex flex-col gap-0.5" data-testid="unlinked-mention">
               <div className="flex min-w-0 items-center gap-1">
@@ -336,7 +342,9 @@ function Unlinked({ id, title }: { id: string; title: string }) {
                   Link
                 </Button>
               </div>
-              <Snippet parts={snippetParts(m.snippet)} />
+              <div className="pl-1">
+                <Snippet parts={partsOfMarked(m.snippet)} />
+              </div>
             </li>
           ))}
         </ul>

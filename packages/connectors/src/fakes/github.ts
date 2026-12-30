@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -31,8 +31,6 @@ export type FakeGitHub = {
   commitCount(ref?: string): Promise<number>;
   branches(): Promise<string[]>;
   edit(path: string, content: string | null, message?: string): Promise<void>;
-  // Commits a symbolic link.
-  link(path: string, target: string): Promise<void>;
   stop(): Promise<void>;
 };
 
@@ -76,14 +74,7 @@ export async function createFakeGitHub(
   const pulls: FakeGitHub["pulls"] = [];
   const requests: FakeGitHub["requests"] = [];
 
-  const edit = (path: string, content: string | null, message?: string) =>
-    commit(path, content === null ? null : (at) => writeFile(at, content), message);
-
-  async function commit(
-    path: string,
-    write: ((at: string) => Promise<void>) | null,
-    message = "Edit on GitHub",
-  ) {
+  async function edit(path: string, content: string | null, message = "Edit on GitHub") {
     const work = await mkdtemp(join(root, "work-"));
     try {
       const heads = await git(root, ["ls-remote", "--heads", bare, branch]);
@@ -92,10 +83,10 @@ export async function createFakeGitHub(
         await git(work, ["init", "-q", "-b", branch]);
         await git(work, ["remote", "add", "origin", bare]);
       }
-      if (!write) await git(work, ["rm", "-q", "--", path]);
+      if (content === null) await git(work, ["rm", "-q", "--", path]);
       else {
         await mkdir(dirname(join(work, path)), { recursive: true });
-        await write(join(work, path));
+        await writeFile(join(work, path), content);
         await git(work, ["add", "--", path]);
       }
       await git(work, ["commit", "-q", "-m", message]);
@@ -243,7 +234,6 @@ export async function createFakeGitHub(
         .filter(Boolean);
     },
     edit,
-    link: (path, target) => commit(path, (at) => symlink(target, at)),
     async stop() {
       await server.stop(true);
       await rm(root, { recursive: true, force: true });

@@ -1,6 +1,0 @@
-{"name":"database.list: refused","mode":"local","seed":"workspace","steps":[
-{"do":"execute","operation":"database.list","input":{"workspaceId":"ws1"},"as":{"scopes":["inbox:write"]},"expect":{"error":{"code":"forbidden","message":"database.list requires docs:read"}}},
-{"do":"execute","operation":"database.list","input":{},"expect":{"error":{"code":"invalid_input"}}},
-{"do":"execute","operation":"database.list","input":{"workspaceId":null},"expect":{"error":{"code":"invalid_input"}}},
-{"do":"execute","operation":"database.list","input":{"workspaceId":7},"expect":{"error":{"code":"invalid_input"}}}
-]}

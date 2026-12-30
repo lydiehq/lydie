@@ -30,10 +30,7 @@ export const TaskItem = BaseTaskItem.extend({
         view.dom instanceof HTMLElement
           ? view.dom.querySelector(':scope > label > input[type="checkbox"]')
           : null;
-      // `extend()` copies this wrapper into the new extension, which then runs it around itself.
-      if (input && !input.parentElement?.querySelector(":scope > [data-checkbox-mark]")) {
-        input.after(checkboxMark());
-      }
+      input?.after(checkboxMark());
       return view;
     };
   },

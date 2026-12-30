@@ -17,7 +17,6 @@ import {
   LydieError,
   MAX_AUTOMATIONS,
   operatorsFor,
-  ownValue,
 } from "@lydie/contract";
 import type {
   Automation,
@@ -269,8 +268,7 @@ export function triggers(
   const p = properties.find((x) => x.id === trigger.propertyId);
   if (!p || !isStoredType(p.type)) return false;
   if (
-    JSON.stringify(ownValue(change.before, p.key) ?? null) ===
-    JSON.stringify(ownValue(change.after, p.key) ?? null)
+    JSON.stringify(change.before[p.key] ?? null) === JSON.stringify(change.after[p.key] ?? null)
   ) {
     return false;
   }
@@ -350,7 +348,7 @@ function sourceValue(
     }
   }
   if (!isStoredType(p.type)) return null;
-  return { value: (ownValue(row.properties, p.key) ?? null) as PropertyValue, type: p.type };
+  return { value: (row.properties[p.key] ?? null) as PropertyValue, type: p.type };
 }
 
 // What an action writes into `p` on `target` (null: clear it). undefined: leave it alone.
@@ -370,7 +368,7 @@ function valueFor(
     return p.type === "person" ? [ctx.me] : ctx.me;
   }
   if ("add" in spec) {
-    const current = Number(ownValue(target?.properties, p.key) ?? 0);
+    const current = Number(target?.properties[p.key] ?? 0);
     return (Number.isFinite(current) ? current : 0) + spec.add;
   }
   const copied = sourceValue(source, spec.copy);
@@ -394,10 +392,10 @@ function valuesFor(
     if (!p || !isStoredType(p.type) || p.type === "uniqueId") continue;
     const value = valueFor(spec, p, target, source, ctx);
     if (value === undefined) continue;
-    const current = ownValue(target?.properties, p.key) ?? null;
+    const current = target?.properties[p.key] ?? null;
     if (JSON.stringify(value) === JSON.stringify(current)) continue;
     if (value === null || (Array.isArray(value) && value.length === 0)) {
-      if (target && Object.hasOwn(target.properties, p.key)) unset.push(id);
+      if (target && p.key in target.properties) unset.push(id);
     } else set[id] = value;
   }
   return { set, unset };
@@ -455,11 +453,7 @@ export async function runActions(
         if (!relation || !target || !loaded) continue;
         databaseId = target;
         properties = loaded;
-        targets = await liveRows(
-          ctx.tx,
-          listOf(ownValue(source.row.properties, relation.key)),
-          target,
-        );
+        targets = await liveRows(ctx.tx, listOf(source.row.properties[relation.key]), target);
       } else {
         // Earlier actions may have changed the page.
         targets = (await liveRows(ctx.tx, [source.row.id], databaseId)).slice(0, 1);

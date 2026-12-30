@@ -2,8 +2,9 @@
 // collection listed in `config.templateIds` (left out of every view); `defaultTemplateId` is the
 // one the app's "New" uses. Every change here is one undo step.
 import type { Backend } from "@lydie/plugin-api";
-import { copyName, withTemplate } from "@lydie/plugin-api/databases";
-import type { TemplateRef } from "@lydie/plugin-api/databases";
+
+import { copyName, withTemplate } from "./templates-model.ts";
+import type { TemplateRef } from "./templates-model.ts";
 
 type Options = { scope: string };
 

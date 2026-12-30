@@ -1,7 +1,6 @@
 // A view as a CSV file: its visible properties in order, a line per page as the view sorts and
 // filters them (groups flattened), each value as the table copies it. RFC 4180, CRLF, with a BOM
 // so Excel reads it as UTF-8.
-import { cutText } from "@lydie/plugin-api";
 import type { AppApi, Backend } from "@lydie/plugin-api";
 import type {
   DatabaseDefinition,
@@ -9,13 +8,13 @@ import type {
   DatabaseViewParams,
   ViewRow,
 } from "@lydie/plugin-api/databases";
-import { queriedGroups, visibleColumns } from "@lydie/plugin-api/databases";
 import type { Matrix } from "@lydie/plugin-api/grid";
 
 import { notifyError } from "./notify.ts";
 import { mergeOverlay } from "./overlay.ts";
 import type { ViewOverlay } from "./overlay.ts";
 import { cellText } from "./table/cell-values.ts";
+import { visibleColumns } from "./view-model.ts";
 
 const BOM = "﻿";
 const PAGE = 1000;
@@ -50,30 +49,24 @@ export function csvFileName(collection: string, view: string): string {
   const name = `${collection.trim() || "Untitled"} - ${view.trim() || "View"}`
     .replace(/[\\/:*?"<>|]|\p{Cc}/gu, "-")
     .replace(/\s+/g, " ")
-    .trim();
-  return `${cutText(name, 200)}.csv`;
+    .trim()
+    .slice(0, 200);
+  return `${name}.csv`;
 }
 
-// Every page of the view with the overlay on top, in its order, read in pages of 1,000. A page in
-// several groups (a multi-select grouping) is written once.
+// Every page of the view with the overlay on top, read in pages of 1,000. A page in several
+// groups (a multi-select grouping) is written once.
 export async function readViewRows(
   backend: Pick<Backend, "query">,
   definition: DatabaseDefinition,
   view: DatabaseView,
   overlay: ViewOverlay,
 ): Promise<ViewRow[]> {
-  // A calendar never groups, but keeps the grouping (and its hidden groups) of the view it was before.
-  const config =
-    view.type === "calendar"
-      ? { ...overlay, groupBy: null, subGroupBy: null }
-      : {
-          ...overlay,
-          ...queriedGroups({ type: view.type, config: mergeOverlay(view.config, overlay) }, true),
-        };
   const params: DatabaseViewParams = {
     databaseId: definition.database.id,
     viewId: view.id,
-    view: { config },
+    me: "local",
+    view: { config: { ...overlay, groupBy: null, subGroupBy: null } },
   };
   const out: ViewRow[] = [];
   const seen = new Set<string>();

@@ -1,4 +1,4 @@
-import { actorRef, cutText, parseActorRef } from "@lydie/plugin-api";
+import { actorRef, parseActorRef } from "@lydie/plugin-api";
 import type { Activity, Actor, Person } from "@lydie/plugin-api";
 
 type ActivityType = Activity["type"];
@@ -188,7 +188,7 @@ export function toQuery(
   limit = 50,
 ): ActivityQuery {
   const query: ActivityQuery = { workspaceId, limit };
-  const search = cutText(filters.search.trim(), 200);
+  const search = filters.search.trim().slice(0, 200);
   if (search) query.search = search;
   if (filters.people.length > 0) {
     const refs = new Set<string>();

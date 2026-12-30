@@ -38,10 +38,7 @@ export {
   moveBlocks,
 } from "./extensions/columns";
 export type { BlockRange, ColumnAttrs, SideTarget } from "./extensions/columns";
-export { blocksBetween } from "@lydie/plume";
-export { onButtonPress, onTextClick } from "@lydie/plume-web";
-export { isImageTarget } from "@lydie/plume-lydie";
-export { BlockSelect, BlockSelection } from "./extensions/block-selection";
+export { blocksBetween, BlockSelect, BlockSelection } from "./extensions/block-selection";
 export { lowlight } from "./extensions/code-highlight";
 export { CodeBlock, Image, Link, OrderedList } from "./extensions/core-overrides";
 export { isDiagramLanguage, mountDiagram } from "./diagram";
@@ -52,12 +49,12 @@ export { Embed } from "./extensions/embed";
 export type { EmbedAttrs } from "./extensions/embed";
 export { FootnoteDefinition, FootnoteReference } from "./extensions/footnote";
 export type { FootnoteAttrs } from "./extensions/footnote";
+export { IndentHandler } from "./extensions/indent-handler";
 export { KeyboardShortcuts } from "./extensions/keyboard-shortcuts";
 export type { KeyboardShortcutsOptions } from "./extensions/keyboard-shortcuts";
 export { MathBlock, MathInline } from "./extensions/math";
-export { NotionShortcuts } from "./extensions/notion-shortcuts";
+export { blockRangeOf, EscapeSelectsBlock, NotionShortcuts } from "./extensions/notion-shortcuts";
 export type { NotionShortcutsOptions } from "./extensions/notion-shortcuts";
-export { editorFormat, editorPreset, Plume, plumeCommand } from "./extensions/plume";
 export { RawBlock, RawInline } from "./extensions/raw";
 export { Toggle } from "./extensions/toggle";
 export { startUndoStep } from "./extensions/undo-step";

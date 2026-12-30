@@ -5,15 +5,24 @@
 // `worker-src 'self'`; pdf.js 6 compiles nothing with eval, so the CSP needs nothing else.
 import type * as PdfJs from "pdfjs-dist";
 
-import { loadOnce } from "../../load-once";
-
 export type PdfJsModule = typeof PdfJs;
 
-export const loadPdfJs = loadOnce(async (): Promise<PdfJsModule> => {
-  const [pdfjs, worker] = await Promise.all([
-    import("pdfjs-dist"),
-    import("pdfjs-dist/build/pdf.worker.min.mjs?url"),
-  ]);
-  pdfjs.GlobalWorkerOptions.workerSrc = worker.default;
-  return pdfjs;
-});
+let loading: Promise<PdfJsModule> | null = null;
+
+export function loadPdfJs(): Promise<PdfJsModule> {
+  if (!loading) {
+    const started = Promise.all([
+      import("pdfjs-dist"),
+      import("pdfjs-dist/build/pdf.worker.min.mjs?url"),
+    ]).then(([pdfjs, worker]) => {
+      pdfjs.GlobalWorkerOptions.workerSrc = worker.default;
+      return pdfjs;
+    });
+    // A failed chunk load (offline, a deploy in between) is tried again next time.
+    started.catch(() => {
+      if (loading === started) loading = null;
+    });
+    loading = started;
+  }
+  return loading;
+}

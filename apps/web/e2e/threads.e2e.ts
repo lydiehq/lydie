@@ -91,26 +91,14 @@ async function draftField() {
   return field;
 }
 
-// The selection toolbar's: the field of a new comment has a button of that name too.
-const toolbarComment = () =>
-  page
-    .getByRole("button", { name: "Comment", exact: true })
-    .and(page.locator(":not([aria-label='New comment'] *)"));
-
-const send = () =>
-  page
-    .getByRole("region", { name: "New comment" })
-    .getByRole("button", { name: "Comment", exact: true })
-    .click();
-
 describe("comments", () => {
   test("comment on a passage beside the text, reply, and resolve", async () => {
     await createDoc(page, "Plan", "This is a filter on the cloud sync peer, not a new mechanism.");
     await select("cloud sync peer");
-    await toolbarComment().click();
+    await page.getByRole("button", { name: "Comment", exact: true }).click();
     await (await draftField()).fill("Which peer exactly?");
     await shot("draft");
-    await send();
+    await page.getByRole("button", { name: "Add comment" }).click();
 
     // The passage is marked, and the body is not changed by the comment.
     await passage().waitFor();
@@ -150,9 +138,9 @@ describe("comments", () => {
   test("a comment stays on its passage while the text around and inside it is edited", async () => {
     await createDoc(page, "Notes", "Alpha beta gamma delta.");
     await select("beta gamma");
-    await toolbarComment().click();
+    await page.getByRole("button", { name: "Comment", exact: true }).click();
     await (await draftField()).fill("Checked against the plan.");
-    await send();
+    await page.getByRole("button", { name: "Add comment" }).click();
     await passage().waitFor();
 
     // Type before the passage, then inside it.
@@ -188,25 +176,14 @@ describe("comments", () => {
     await page.keyboard.press("ControlOrMeta+Enter");
     await margin().getByText("Source: a review.").waitFor();
 
-    // It has no passage to click on, and is open all the same: an answer, deleted and brought back.
-    const reply = margin().getByRole("textbox", { name: "Reply" });
-    await reply.fill("Which one?");
-    await page.keyboard.press("ControlOrMeta+Enter");
-    const answer = margin().getByRole("listitem").filter({ hasText: "Which one?" });
-    await answer.getByText("You", { exact: true }).waitFor();
-    await answer.getByRole("button", { name: "Delete" }).click();
-    await answer.waitFor({ state: "detached" });
-    await page.getByLabel("Notifications").getByRole("button", { name: "Undo" }).click();
-    await answer.waitFor();
-
     // A draft left open moves to the next passage commented on, with an empty field.
     await select("paragraph of text");
-    await toolbarComment().click();
+    await page.getByRole("button", { name: "Comment", exact: true }).click();
     await (await draftField()).fill("Not this one.");
     await activeEditor(page).click();
     await select("further down");
     // The editor has the selection once its toolbar shows.
-    await toolbarComment().waitFor();
+    await page.getByRole("button", { name: "Comment", exact: true }).waitFor();
     await page.keyboard.press("ControlOrMeta+Alt+M");
     const field = await draftField();
     expect(await field.inputValue()).toBe("");
@@ -234,20 +211,16 @@ describe("comments", () => {
     await page.setViewportSize({ width: 820, height: 700 });
     await createDoc(page, "Narrow", "A short page to comment on.");
     await select("short page");
-    await toolbarComment().click();
+    await page.getByRole("button", { name: "Comment", exact: true }).click();
     const field = page.getByRole("dialog", { name: "New comment" }).getByRole("textbox");
     await field.waitFor();
     await until(() => field.evaluate((el) => el === document.activeElement), 2000, "focus");
     await field.fill("Too short?");
     await page.keyboard.press("ControlOrMeta+Enter");
-    // It is open once it is sent; its marker closes and opens it.
-    const card = page.getByRole("dialog", { name: "Comment", exact: true });
-    await card.getByText("Too short?").waitFor();
-    const marker = margin().getByRole("button", { name: /^Comment by/ });
-    await marker.click();
-    await card.waitFor({ state: "detached" });
-    await marker.click();
-    await card.getByText("Too short?").waitFor();
+    await margin()
+      .getByRole("button", { name: /^Comment by/ })
+      .click();
+    await page.getByRole("dialog", { name: "Comment" }).getByText("Too short?").waitFor();
     await shot("narrow");
   });
 });

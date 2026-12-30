@@ -8,14 +8,13 @@ import type {
   ViewType,
 } from "@lydie/contract";
 import { uuidFloor } from "@lydie/contract";
-import type { ViewParams } from "@lydie/contract/collection";
 import type { Db, Search, VersionStore } from "@lydie/runtime";
 import type { CommonPowerSyncDatabase } from "@powersync/common";
 
 import { createChanges } from "./changes.ts";
 import { coalescedRerun, DEFAULT_COALESCE_MS } from "./coalesce.ts";
 import { createViews } from "./live-view.ts";
-import type { LiveView } from "./live-view.ts";
+import type { LiveView, ViewParams } from "./live-view.ts";
 import { migrate } from "./migrations.ts";
 import { createDbPort, createSearchPort } from "./ports.ts";
 import { queries } from "./queries.ts";
@@ -132,8 +131,7 @@ export type Store = {
 
   oplog: {
     // Oldest first.
-    // `operation`: only those of this kind.
-    list(options?: { limit?: number; operation?: string }): Promise<AppliedOperation[]>;
+    list(options?: { limit?: number }): Promise<AppliedOperation[]>;
     remove(ids: readonly string[]): Promise<void>;
     // Whether the queue is empty, without reading an entry (the sync connector asks between
     // batches).
@@ -151,8 +149,7 @@ export type Store = {
   // peer moves them along.
   uploads: {
     get(id: string): Promise<AttachmentUpload | null>;
-    // "pending": those still to be sent.
-    list(options?: { state?: UploadState | "pending" }): Promise<AttachmentUpload[]>;
+    list(options?: { state?: UploadState }): Promise<AttachmentUpload[]>;
     set(id: string, state: UploadState, error?: string | null): Promise<void>;
     remove(id: string): Promise<void>;
   };
@@ -279,33 +276,15 @@ async function maintain(
   if (mode === "local") await db.execute("DELETE FROM operation_log");
 }
 
-// `close` first waits for the opening, and so gives up on a database whose opening failed: its connection
-// stayed open, and a timer went on writing to it every two minutes.
-async function closeUnopened(db: CommonPowerSyncDatabase): Promise<void> {
-  const parts = db as unknown as { triggersImpl?: { dispose(): void } };
-  parts.triggersImpl?.dispose();
-  try {
-    await db.close();
-  } catch {
-    await Promise.resolve(db.database.close()).catch(() => {});
-  }
-}
-
 // Wraps an opened PowerSync database (from `@lydie/store/node` or `@lydie/store/web`) whose schema
 // came from `createSchema`. Runs the migrations, which also keep the derived tables current.
-// The database is closed when that fails.
 // Never calls `connect()`.
 export async function createStore(
   db: CommonPowerSyncDatabase,
   options: CreateStoreOptions = {},
 ): Promise<Store> {
-  try {
-    await db.init();
-    await migrate(db);
-  } catch (error) {
-    await closeUnopened(db);
-    throw error;
-  }
+  await db.init();
+  await migrate(db);
   const mode: StoreMode = db.schema.tables.find((t) => t.name === "documents")?.localOnly
     ? "local"
     : "synced";
@@ -528,9 +507,8 @@ export async function createStore(
       async list(listOptions) {
         const rows = await db.getAll<Record<string, unknown>>(
           `SELECT id, operation, input, actor, session_id, workspace_id, created_at, version
-           FROM operation_log ${listOptions?.operation ? "WHERE operation = ?" : ""}
-           ORDER BY id LIMIT ?`,
-          [...(listOptions?.operation ? [listOptions.operation] : []), listOptions?.limit ?? -1],
+           FROM operation_log ORDER BY id LIMIT ?`,
+          [listOptions?.limit ?? -1],
         );
         return rows.map(toAppliedOperation);
       },
@@ -558,13 +536,11 @@ export async function createStore(
         const where =
           state === undefined
             ? ""
-            : state === "pending"
-              ? `WHERE state != 'uploaded' AND NOT ${IS_REJECTED}`
-              : state === "rejected"
-                ? `WHERE ${IS_REJECTED}`
-                : state === "failed"
-                  ? `WHERE state = 'failed' AND NOT ${IS_REJECTED}`
-                  : "WHERE state = ?";
+            : state === "rejected"
+              ? `WHERE ${IS_REJECTED}`
+              : state === "failed"
+                ? `WHERE state = 'failed' AND NOT ${IS_REJECTED}`
+                : "WHERE state = ?";
         const rows = await db.getAll<Record<string, unknown>>(
           `SELECT id, state, error, attempts, updated_at FROM attachment_uploads
            ${where} ORDER BY updated_at, id`,

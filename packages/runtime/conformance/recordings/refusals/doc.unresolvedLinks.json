@@ -1,6 +1,0 @@
-{"name":"doc.unresolvedLinks: refused","mode":"local","seed":"workspace","steps":[
-{"do":"execute","operation":"doc.unresolvedLinks","input":{"workspaceId":"ws1"},"as":{"scopes":["inbox:write"]},"expect":{"error":{"code":"forbidden","message":"doc.unresolvedLinks requires docs:read"}}},
-{"do":"execute","operation":"doc.unresolvedLinks","input":{},"expect":{"error":{"code":"invalid_input"}}},
-{"do":"execute","operation":"doc.unresolvedLinks","input":{"workspaceId":null},"expect":{"error":{"code":"invalid_input"}}},
-{"do":"execute","operation":"doc.unresolvedLinks","input":{"workspaceId":7},"expect":{"error":{"code":"invalid_input"}}}
-]}

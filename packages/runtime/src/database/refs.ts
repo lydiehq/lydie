@@ -1,7 +1,7 @@
 // References to a database's parts as people and agents write them: a property by id, frontmatter
 // key or name, a view by id or name, a row by id or unique id ("LYD-12"). One resolver for every
 // operation that takes them, so they all agree; ids are what gets stored.
-import { formatUniqueId, isUuid, LydieError, ownValue, parseUniqueId } from "@lydie/contract";
+import { formatUniqueId, isUuid, LydieError, parseUniqueId } from "@lydie/contract";
 import type {
   DatabaseProperty,
   DatabaseView,
@@ -149,7 +149,7 @@ export function rowResolver(
       const map = new Map<string, string>();
       for (const row of all) {
         for (const p of unique) {
-          const n = ownValue(row.properties, p.key);
+          const n = row.properties[p.key];
           if (typeof n === "number") map.set(`${p.id}:${n}`, row.id);
         }
       }

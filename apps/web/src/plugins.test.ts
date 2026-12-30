@@ -17,16 +17,12 @@ const user = (admin?: boolean) => ({
 const ids = (services: HostServices) => pluginsFor(services).map((plugin) => plugin.id);
 
 describe("the built-in plugins", () => {
-  // The chats plugin's offer in the sidebar and its page in Settings are its own (`whenOff`):
-  // not there either.
-  it("leave what is not out yet out for everyone but a Lydie admin", () => {
-    for (const id of ["chats", "web-clipper", "quick-capture", "tasks"]) {
-      expect(ids({})).not.toContain(id);
-      expect(ids(withAccount({ status: "signed-out" }))).not.toContain(id);
-      expect(ids(withAccount({ status: "signed-in", user: user() }))).not.toContain(id);
-      expect(ids(withAccount({ status: "signed-in", user: user(true) }))).toContain(id);
-      expect(ids(withAccount({ status: "expired", user: user(true) }))).toContain(id);
-    }
+  it("leave chats out for everyone but a Lydie admin", () => {
+    expect(ids({})).not.toContain("chats");
+    expect(ids(withAccount({ status: "signed-out" }))).not.toContain("chats");
+    expect(ids(withAccount({ status: "signed-in", user: user() }))).not.toContain("chats");
+    expect(ids(withAccount({ status: "signed-in", user: user(true) }))).toContain("chats");
+    expect(ids(withAccount({ status: "expired", user: user(true) }))).toContain("chats");
   });
 
   it("leave out of a template's try-out what needs an account or brings notes in", () => {

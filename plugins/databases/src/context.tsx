@@ -3,26 +3,20 @@
 // and the actions that go through operations.
 import { useApp, useBackend, useDeviceSetting, useOps, useQuery, useTab } from "@lydie/plugin-api";
 import type { OpenGesture, TransactionOps } from "@lydie/plugin-api";
-import {
-  effectiveDefault,
-  groupedValues,
-  groupMoveValues,
-  impliedValues,
-  renameOptionInView,
-} from "@lydie/plugin-api/databases";
+import { renameOptionInView } from "@lydie/plugin-api/databases";
 import type {
   DatabaseDefinition,
   DatabaseView,
   DatabaseViewParams,
   GroupKey,
   PropertyValue,
-  TemplateRef,
   ViewConfig,
   ViewRow,
 } from "@lydie/plugin-api/databases";
 import { createContext, use, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
+import { groupedValues, groupMoveValues, impliedValues } from "./implied.ts";
 import { notifyError } from "./notify.ts";
 import {
   changesRows,
@@ -36,6 +30,8 @@ import {
 } from "./overlay.ts";
 import type { ViewOverlay } from "./overlay.ts";
 import { usePeekActions } from "./peek.ts";
+import { effectiveDefault } from "./templates-model.ts";
+import type { TemplateRef } from "./templates-model.ts";
 
 export type CreateRowInput = {
   group?: GroupKey;
@@ -207,7 +203,7 @@ export function ViewProvider({
       // A personal filter or grouping: the page gets what the effective view implies (the
       // operation would read the saved view's), so it does not vanish from what the user sees.
       if (changesRows(overlay)) {
-        const values = impliedValues(effective.filter, definition.properties, backend.info.userId);
+        const values = impliedValues(effective.filter, definition.properties, params.me ?? null);
         groupedValues(
           definition.properties,
           [

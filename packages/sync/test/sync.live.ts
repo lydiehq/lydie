@@ -1,5 +1,5 @@
 // Live tests against a running hosted core (API, PowerSync Service, collab). Self-contained: every
-// run signs up its own users and creates its own workspaces. Fails when the stack is down.
+// run signs up its own users and creates its own workspaces. Skipped when the stack is down.
 // Run: `bun --filter=@lydie/sync run test:live` (LYDIE_API_URL overrides http://localhost:4100).
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -47,7 +47,12 @@ async function stackStatus(): Promise<string | null> {
 }
 
 const down = await stackStatus();
-if (down) throw new Error(`The hosted core is not running (${down}): start it first`);
+if (down) {
+  console.warn(
+    `\n[@lydie/sync test:live] SKIPPED: the hosted core is not running (${down}).\n` +
+      "Start the hosted core, then run `bun run test:live` again.\n",
+  );
+}
 
 const run = Date.now().toString(36);
 const dirs: string[] = [];
@@ -132,7 +137,7 @@ afterAll(async () => {
   for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
 });
 
-describe("hosted sync (live)", () => {
+describe.skipIf(down !== null)("hosted sync (live)", () => {
   let ada: Session;
   let gus: Session;
   let workspaceId: string;

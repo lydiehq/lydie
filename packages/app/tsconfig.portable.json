@@ -1,5 +1,0 @@
-{
-  "extends": "../runtime/host/tsconfig.json",
-  "include": ["src/backend", "../runtime/host"],
-  "exclude": ["src/**/*.test.ts", "src/backend/index.ts", "src/backend/page.ts"]
-}

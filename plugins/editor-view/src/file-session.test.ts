@@ -55,7 +55,6 @@ describe("an open file", () => {
   function setup(answers: { stale?: boolean }[] = []) {
     const calls: string[] = [];
     const pending: (() => void)[] = [];
-    let arrived = () => {};
     let seq = 0;
     const session: DocumentSession = {
       source: "",
@@ -66,7 +65,6 @@ describe("an open file", () => {
         const s = ++seq;
         return new Promise((resolve) => {
           pending.push(() => resolve({ changed: true, seq: s, ...answer }));
-          arrived();
         });
       },
       subscribe: () => () => {},
@@ -82,7 +80,7 @@ describe("an open file", () => {
       1,
     );
     const answer = async () => {
-      if (!pending.length) await new Promise<void>((resolve) => (arrived = resolve));
+      for (let i = 0; i < 10 && pending.length === 0; i++) await Promise.resolve();
       pending.shift()!();
     };
     return { open, calls, answer };
@@ -114,12 +112,15 @@ describe("an open file", () => {
       { stale: true },
       { stale: true },
     ]);
-    // Not `expect(...).rejects` held across the answers: Bun 1.4.4 hangs on that.
+    // Not `expect(...).rejects` held across the sleeps: Bun 1.4.4 hangs on that.
     const failed = open.save().then(
       () => null,
       (error: unknown) => error,
     );
-    for (let i = 0; i < 4; i++) await answer();
+    for (let i = 0; i < 4; i++) {
+      await answer();
+      await Bun.sleep(5);
+    }
     expect(await failed).toBeInstanceOf(Error);
     expect(String(await failed)).toContain("kept changing");
   });

@@ -39,10 +39,7 @@ const scopeOf = (page: Page) =>
     () => (window as unknown as { lydiePlatform: Platform }).lydiePlatform.scope,
   ) as Promise<WorkspaceScope>;
 
-if (!existsSync(join(webDist, "index.html")))
-  throw new Error("No web build: run `bun run test:e2e`, which makes it");
-
-describe("reopening the last workspace", () => {
+describe.skipIf(!existsSync(join(webDist, "index.html")))("reopening the last workspace", () => {
   beforeAll(async () => {
     base = await realpath(await mkdtemp(join(tmpdir(), "lydie-e2e-restore-")));
     folder = join(base, "vault");

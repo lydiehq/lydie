@@ -86,8 +86,9 @@ describe("hosted version history", () => {
       });
     const api = createApiClient({ baseUrl: "http://core.test", token: () => "t", fetch: stalled });
     const versions = createHostedVersions(api, { timeoutMs: 50 });
-    // Nothing else would end this request.
+    const started = Date.now();
     expect(await caught(versions.get(DOC, "v1"))).toMatchObject({ message: VERSIONS_OFFLINE });
+    expect(Date.now() - started).toBeLessThan(2000);
   });
 
   test("passes the server's own errors on", async () => {

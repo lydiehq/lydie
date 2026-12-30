@@ -1,6 +1,6 @@
 // Evaluates Obsidian Bases expressions (the subset @lydie/contract parses) over one row. Used for
 // formula columns and for filter statements Lydie does not model as conditions.
-import { ownValue, refOf } from "@lydie/contract";
+import { refOf } from "@lydie/contract";
 import type { Expr, PropertyRef } from "@lydie/contract";
 
 export class DateValue {
@@ -263,7 +263,7 @@ function ev(e: Expr, scope: Scope, locals: Locals): Value {
     case "literal":
       return e.value;
     case "ident":
-      if (Object.hasOwn(locals, e.name)) return locals[e.name]!;
+      if (e.name in locals) return locals[e.name]!;
       if (e.name === "file" && scope.self) return scope.self();
       throw new EvalError(`Unknown name "${e.name}"`);
     case "list":
@@ -361,7 +361,7 @@ function member(o: Value, name: string): Value {
       second: d.getUTCSeconds(),
       millisecond: d.getUTCMilliseconds(),
     };
-    return ownValue(fields, name) ?? null;
+    return fields[name] ?? null;
   }
   if (o instanceof FileValue) return fileField(o, name);
   if (name === "length" && (typeof o === "string" || Array.isArray(o))) return o.length;
@@ -389,11 +389,7 @@ export const LAMBDA_METHODS: ReadonlySet<string> = new Set(["map", "filter", "re
 
 function call(e: Extract<Expr, { kind: "call" }>, scope: Scope, locals: Locals): Value {
   const args = () => e.args.map((a) => ev(a, scope, locals));
-  if (
-    e.callee.kind === "ident" &&
-    GLOBAL.has(e.callee.name) &&
-    !Object.hasOwn(locals, e.callee.name)
-  ) {
+  if (e.callee.kind === "ident" && GLOBAL.has(e.callee.name) && !(e.callee.name in locals)) {
     switch (e.callee.name) {
       case "if": {
         const [c, a, b] = e.args;

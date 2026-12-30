@@ -2,7 +2,7 @@ import type { Operations } from "@lydie/contract";
 
 import type { DbRead, FavoritesRead } from "../ports.ts";
 import type { Handlers } from "../runtime.ts";
-import { requireDoc, requireLive, unsupported } from "./doc.ts";
+import { requireLive, unsupported } from "./doc.ts";
 
 function favoritesOf(tx: DbRead): FavoritesRead {
   return tx.favorites ?? unsupported("Favorites");
@@ -13,9 +13,7 @@ export const favoriteHandlers: Handlers<Operations> = {
     const favorites = ctx.tx.favorites ?? unsupported("Favorites");
     const existing = await favorites.get(input.documentId);
     if (existing) return existing;
-    // A page keeps its place among the favorites while it is in the trash, so undo (which gives the
-    // id it had) may put it back there.
-    const doc = await (input.id ? requireDoc : requireLive)(ctx.tx, input.documentId);
+    const doc = await requireLive(ctx.tx, input.documentId);
     const favorite = {
       id: input.id ?? ctx.ids.uuid(),
       workspaceId: doc.workspaceId,

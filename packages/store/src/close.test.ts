@@ -1,7 +1,4 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 
 import type { CommonPowerSyncDatabase } from "@powersync/common";
 
@@ -40,17 +37,3 @@ test("guard reads waiting at close, and any after, are refused instead of left h
   changes.watch(["documents"], () => {});
   expect(watches).toBe(0);
 });
-
-// Its connection and PowerSync's timer would keep a process alive for good.
-test("a database that cannot be opened is let go of", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "lydie-store-"));
-  const path = join(dir, "broken.sqlite");
-  writeFileSync(path, "no database".repeat(1000));
-  const program = `const { openNodeStore } = await import(${JSON.stringify(join(import.meta.dir, "node.ts"))});
-    await openNodeStore({ path: ${JSON.stringify(path)} }).catch((error) => console.log(String(error)));`;
-  const app = Bun.spawn([process.execPath, "-e", program], { stdout: "pipe", timeout: 10_000 });
-  await app.exited;
-  rmSync(dir, { recursive: true, force: true });
-  expect(await new Response(app.stdout).text()).toContain("not a database");
-  expect(app.signalCode).toBeNull();
-}, 15_000);

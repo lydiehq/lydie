@@ -38,8 +38,6 @@ import type {
   WorkspaceMemberRow,
   WorkspaceRow,
 } from "@lydie/contract";
-import type { ViewItem, ViewParams } from "@lydie/contract/collection";
-import type { PageSpace, PathEntry } from "@lydie/contract/screens";
 
 export type OperationOptions = {
   // Undo stack to record on (the active tab's scope, see `historyScope`). Default "default".
@@ -108,15 +106,6 @@ export type LiveQueries = {
   };
   // Zero or one row.
   "doc.get": { params: { id: string; includeBody?: boolean }; row: DocWithBody };
-  // The first pages of a level, of one section of a hosted workspace where `space` says it.
-  "doc.firstChildren": {
-    params: { workspaceId: string; parentId: string | null; limit: number; space?: PageSpace };
-    row: ChildEntry;
-  };
-  // Those that are here, trashed ones too, in no order.
-  "doc.byId": { params: { ids: readonly string[] }; row: Document };
-  // Each page and those above it, from the page up.
-  "doc.paths": { params: { ids: readonly string[] }; row: PathEntry & { up: number } };
   // The pages above a document, from the top down to its parent (trashed ones included), as far up
   // as this device has them.
   "doc.ancestors": { params: { id: string }; row: Pick<Document, "id" | "title"> };
@@ -126,8 +115,7 @@ export type LiveQueries = {
   "doc.search": { params: { workspaceId: string; text: string; limit?: number }; row: SearchHit };
   // The pages doc.deletePropertyValue would change (outside collections that own the key).
   "doc.withValue": { params: { workspaceId: string; key: string; value: string }; row: Document };
-  // `limit`: of the pages that link there, by title. Default: all.
-  "doc.backlinks": { params: { id: string; limit?: number }; row: Backlink };
+  "doc.backlinks": { params: { id: string }; row: Backlink };
   // The links in one document as written, each with the live document it resolves to (or null).
   "doc.links": { params: { id: string }; row: OutgoingLink };
   "doc.blockBacklinks": { params: { id: string; blockId: string }; row: Backlink };
@@ -173,8 +161,6 @@ export type LiveQueries = {
     row: TeamspaceMemberRow;
   };
   "doc.access": { params: { id: string }; row: DocumentAccess };
-  // The same for many pages at once, in no order; none for a page that is not here.
-  "doc.accessOf": { params: { ids: readonly string[] }; row: DocumentAccess };
   "doc.grants": { params: { id: string }; row: DocumentGrantRow };
   // Hosted only (empty in local mode): pages on the web through a public link. Pages with live
   // links of their own, and zero or one row for why a page is public (its own link or one on a
@@ -187,9 +173,34 @@ export type LiveQueries = {
 
 export type DatabaseSummaryRow = Database & { title: string; parentId: string | null };
 
-// Without `me`: the backend fills in its own user (`BackendInfo.userId`).
-export type DatabaseViewParams = Omit<ViewParams, "me">;
-export type DatabaseViewItem = ViewItem;
+export type DatabaseViewParams = {
+  databaseId: string;
+  // A saved view; default the database's first view.
+  viewId?: string;
+  // Ad-hoc changes over the saved view (a search, an unsaved filter).
+  view?: { type?: ViewType; config?: Partial<ViewConfigInput> };
+  window?: ViewWindowInput;
+  // The signed-in user's id, for "me" filters.
+  me?: string | null;
+  // The user's local date (YYYY-MM-DD) for relative date filters; default the device's.
+  today?: string;
+  // Also compute the view's summaries (`config.summaries`): on the meta item over the whole view,
+  // and on each group when the view is grouped but not sub-grouped. A backend may leave some or
+  // all out; compute those from the rows.
+  aggregates?: boolean;
+};
+
+export type DatabaseViewItem =
+  | { kind: "row"; key: string; row: ViewRow }
+  | { kind: "group"; key: string; group: ViewGroup }
+  | {
+      kind: "meta";
+      key: "meta";
+      total: number;
+      offset: number;
+      viewType: ViewType;
+      summaries?: ViewSummaries;
+    };
 
 export type LiveQueryName = keyof LiveQueries;
 export type LiveParams<N extends LiveQueryName> = LiveQueries[N]["params"];
@@ -363,8 +374,6 @@ export type BackendInfo = {
   // "local": local-only database (browser-private or a folder); "synced": attached to the cloud.
   mode: "local" | "synced";
   workspaceId: string;
-  // Who this window's operations run as, and who "me" is in filters: `LOCAL_USER_ID` outside the cloud.
-  userId: string;
   // false when the database only lives in memory (no OPFS); the UI must say so.
   persistent: boolean;
   // In memory on purpose (the marketing site's try-out), whose window says so itself.

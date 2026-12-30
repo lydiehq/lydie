@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it } from "bun:test";
 
-import { runCommand } from "@lydie/plume-web";
-import { Editor, isMacOS } from "@tiptap/core";
+import { Editor } from "@tiptap/core";
 import type { JSONContent } from "@tiptap/core";
 import { NodeSelection } from "@tiptap/pm/state";
 
@@ -83,20 +82,6 @@ describe("selected blocks and the keyboard", () => {
     expect(selected(e)).toEqual(["A", "B"]);
   });
 
-  it("a Shift-click reaches back and forth from the anchor block, over whole items", () => {
-    const e = createEditor(p("A"), bullets(item("B"), item("C")), p("D"));
-    const clicked = (value: string) => {
-      runCommand(e.view, "extendBlocks", { pos: find(e, value) + 1 });
-      return selected(e);
-    };
-    e.view.dispatch(
-      e.state.tr.setSelection(NodeSelection.create(e.state.doc, find(e, "B", "listItem"))),
-    );
-    expect(clicked("C")).toEqual(["B", "C"]);
-    expect(clicked("A")).toEqual(["A", "BC"]);
-    expect(e.state.selection).toMatchObject({ backward: true });
-  });
-
   it("grows past the end of a list by taking the list as a whole", () => {
     const e = createEditor(p("A"), bullets(item("One"), item("Two")), p("B"));
     selectBlock(e, find(e, "Two", "listItem"));
@@ -137,34 +122,6 @@ describe("selected blocks and the keyboard", () => {
       expect(press(e, key)).toBe(true);
     }
     expect(content(e)).toEqual([p("A"), p("B"), p("C")]);
-  });
-
-  it("Mod-d and Mod-Shift-ArrowDown act on the blocks and keep them selected as blocks", () => {
-    const e = createEditor(p("A"), p("B"), p("C"));
-    e.view.dispatch(e.state.tr.setSelection(BlockSelection.create(e.state.doc, 0, find(e, "C"))));
-    const mod = { [isMacOS() ? "metaKey" : "ctrlKey"]: true };
-    const key = (init: KeyboardEventInit) =>
-      e.view.someProp("handleKeyDown", (f) => f(e.view, new KeyboardEvent("keydown", init)));
-    key({ key: "d", ...mod });
-    expect(content(e)).toEqual([p("A"), p("B"), p("A"), p("B"), p("C")]);
-    expect(selected(e)).toEqual(["A", "B"]);
-    key({ key: "ArrowDown", shiftKey: true, ...mod });
-    expect(content(e)).toEqual([p("A"), p("B"), p("C"), p("A"), p("B")]);
-    expect(selected(e)).toEqual(["A", "B"]);
-  });
-
-  it("Tab nests selected list items, which stay selected", () => {
-    const e = createEditor(bullets(item("One"), item("Two"), item("Three")));
-    const from = find(e, "Two", "listItem");
-    const to =
-      find(e, "Three", "listItem") + e.state.doc.nodeAt(find(e, "Three", "listItem"))!.nodeSize;
-    e.view.dispatch(e.state.tr.setSelection(BlockSelection.create(e.state.doc, from, to)));
-    expect(press(e, "Tab")).toBe(true);
-    expect(content(e)).toEqual([
-      bullets(item("One", bullets(item("Two"), item("Three")))),
-      { type: "paragraph" },
-    ]);
-    expect(selected(e)).toEqual(["Two", "Three"]);
   });
 
   it("stays on its blocks through an edit above them, and survives undo", () => {

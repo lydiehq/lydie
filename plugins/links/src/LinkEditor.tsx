@@ -1,13 +1,6 @@
 // Editing a link (or making one from the selection): its text and its target, with suggestions
 // for documents, `#` headings and `^` blocks. A block without an id gets one when chosen.
-import {
-  cutText,
-  fuzzyScore,
-  linkStyleOf,
-  linkTargetFor,
-  useApp,
-  useBackend,
-} from "@lydie/plugin-api";
+import { fuzzyScore, linkStyleOf, linkTargetFor, useApp, useBackend } from "@lydie/plugin-api";
 import type { AppApi, Backend } from "@lydie/plugin-api";
 import type { Editor } from "@lydie/plugin-api/editor";
 import { Button, Input } from "@lydie/plugin-api/ui";
@@ -59,7 +52,7 @@ export async function suggestTargets(
         .slice(0, 30)
         .map((b) => ({
           key: `b${b.index}`,
-          label: cutText(b.text.replace(/\s\^[A-Za-z0-9-]+$/, ""), 80),
+          label: b.text.replace(/\s\^[A-Za-z0-9-]+$/, "").slice(0, 80),
           detail: b.id ? `^${b.id}` : b.type,
           value: b.id ? `${docPart}#^${b.id}` : `${docPart}#^`,
           ...(b.id ? {} : { assign: { docId: targetId, index: b.index, doc: docPart } }),

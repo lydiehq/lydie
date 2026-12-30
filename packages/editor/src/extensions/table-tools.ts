@@ -1,5 +1,4 @@
 import { tableColumnWidths } from "@lydie/markdown/table-widths";
-import { copyOf } from "@lydie/plume";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import type { EditorState, Selection, Transaction } from "@tiptap/pm/state";
 import {
@@ -13,6 +12,8 @@ import {
   TableMap,
 } from "@tiptap/pm/tables";
 import type { TableRect } from "@tiptap/pm/tables";
+
+import { copyOf } from "./copy-of";
 
 // Edits on one row or column of a table, addressed by the table's position and an index rather
 // than by the selection, so the table handles can act on the row or column under the pointer.

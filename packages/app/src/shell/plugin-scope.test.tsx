@@ -8,7 +8,6 @@ import {
   definePlugin,
   docPath,
   DocumentSlots,
-  HOME_PATH,
   useApp,
 } from "@lydie/plugin-api";
 import type {
@@ -21,13 +20,13 @@ import type {
 } from "@lydie/plugin-api";
 import { createRuntime } from "@lydie/runtime";
 import { openNodeStore } from "@lydie/store/node";
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, render, screen } from "@testing-library/react";
 import { useEffect } from "react";
 
 import { removeTempDatabases, tempDatabase } from "../../test/temp.ts";
 import { createEventHub, createLocalBackend } from "../backend/local.ts";
 import { handledOperations } from "../backend/registry.ts";
-import { createMemoryStorage, pluginEnabled, setPluginEnabled } from "../host/stores.ts";
+import { createMemoryStorage } from "../host/stores.ts";
 import type { DeviceStorage } from "../host/stores.ts";
 import { startApp } from "../start.ts";
 import { LydieApp } from "./LydieApp.tsx";
@@ -51,7 +50,7 @@ const hush = () => {
 
 async function setup(
   plugins: readonly PluginDef[],
-  options: { storage?: DeviceStorage; services?: HostServices; holdMs?: number } = {},
+  options: { storage?: DeviceStorage; services?: HostServices } = {},
 ) {
   const store = await openNodeStore({ path: tempDatabase() });
   const hub = createEventHub();
@@ -75,7 +74,6 @@ async function setup(
     storage,
     layoutDebounceMs: 0,
     ...(options.services ? { services: options.services } : {}),
-    ...(options.holdMs !== undefined ? { holdMs: options.holdMs } : {}),
   });
   closers.push(async () => {
     host.dispose();
@@ -365,74 +363,6 @@ describe("a plugin's own app", () => {
   });
 });
 
-describe("a plugin that is off", () => {
-  const Offer = () => <p>Use Extra</p>;
-  const extra = () => {
-    const off: { ctx: PluginContext | null } = { ctx: null };
-    const { plugin, seen } = capturing("extra", {
-      optIn: true,
-      whenOff(ctx) {
-        off.ctx = ctx;
-        ctx.notices.register({ id: "extra.offer", component: Offer });
-      },
-    });
-    return { plugin, seen, off };
-  };
-
-  test("shows what it registers for that, and nothing else of itself", async () => {
-    const { plugin, seen, off } = extra();
-    const { host } = await setup([plugin]);
-    expect(seen.ctx).toBeNull();
-    expect(off.ctx).not.toBeNull();
-    render(<LydieApp host={host} />);
-    const notices = await screen.findByTestId("sidebar-notices");
-    expect(notices.textContent).toContain("Use Extra");
-  });
-
-  test("turns itself on, and no other plugin", async () => {
-    const { plugin, off } = extra();
-    const other = capturing("other");
-    const { storage } = await setup([plugin, other.plugin]);
-    const app = off.ctx!.app;
-    expect(() => app.plugins!.setEnabled("other", false)).toThrow(/permission/);
-    app.plugins!.setEnabled("extra", true);
-    expect(pluginEnabled(storage, plugin)).toBe(true);
-    expect(pluginEnabled(storage, other.plugin)).toBe(true);
-  });
-
-  test("runs as any other once it is on", async () => {
-    const { plugin, seen, off } = extra();
-    const storage = createMemoryStorage();
-    setPluginEnabled(storage, plugin, true);
-    await setup([plugin], { storage });
-    expect(seen.ctx).not.toBeNull();
-    expect(off.ctx).toBeNull();
-  });
-});
-
-describe("the sidebar's notices", () => {
-  test("are one stack, the lowest order first, with the beta notice among them", async () => {
-    const notice = (id: string, order: number) =>
-      definePlugin({
-        id,
-        name: id,
-        activate(ctx) {
-          ctx.notices.register({ id: `${id}.notice`, order, component: () => <p>{id}</p> });
-        },
-      });
-    const { host } = await setup([notice("late", 900), notice("early", 1)]);
-    render(<LydieApp host={host} />);
-    const stack = await screen.findByTestId("sidebar-notices");
-    expect([...stack.children].map((slot) => slot.textContent)).toEqual([
-      "early",
-      expect.stringContaining("Lydie is in beta"),
-      "late",
-    ]);
-    fireEvent.click(within(stack).getByRole("button", { name: "Dismiss" }));
-    expect([...stack.children].map((slot) => slot.textContent)).toEqual(["early", "", "late"]);
-  });
-});
-
 describe("plugins that fail", () => {
   test("a throwing activate removes what it registered and shows in the plugin list", async () => {
     hush();
@@ -484,32 +414,6 @@ describe("plugins that fail", () => {
     });
   });
 
-  test("settings asked for before their plugin is in open once it is, or not at all if it fails", async () => {
-    hush();
-    let late: PluginContext | null = null;
-    const settings = definePlugin({
-      id: "settings",
-      name: "Settings",
-      essential: true,
-      activate: (ctx) => void (late = ctx),
-    });
-    const { host } = await setup([settings]);
-    render(<LydieApp host={host} />);
-    await act(() => host.app.runCommand("core.openSettings"));
-    expect(screen.queryByText("The settings")).toBeNull();
-    await act(async () => {
-      late!.overlays.register({ id: "settings", component: () => <p>The settings</p> });
-    });
-    screen.getByText("The settings");
-
-    const { host: failing } = await setup([settings]);
-    await failing.app.runCommand("core.openSettings");
-    late!.fail(new Error("Chunk failed to load"));
-    expect(failing.overlay.get()).toBeNull();
-    await failing.app.runCommand("core.openSettings");
-    expect(failing.overlay.get()).toBeNull();
-  });
-
   test("a second plugin with an id already taken is not started", async () => {
     hush();
     let started = 0;
@@ -548,114 +452,6 @@ describe("plugins that fail", () => {
     expect(host.pluginErrors.get().map((e) => `${e.pluginId}: ${e.error.message}`)).toEqual([
       "second: Its overlay picker is already registered by first",
       "second: Command first.steal is not named after its plugin (second.…)",
-    ]);
-  });
-});
-
-describe("navigation entries", () => {
-  const home = definePlugin({
-    id: "home",
-    name: "Home",
-    activate(ctx) {
-      ctx.sidebar.register({ id: "home", order: 2, component: () => <a href="/">Home</a> });
-    },
-  });
-  const rows = () =>
-    within(screen.getByTestId("sidebar"))
-      .getAllByRole("link")
-      .map((row) => row.textContent);
-
-  test("rows stand between Home and Search by order, and leave nothing behind when disposed", async () => {
-    const owner = capturing("owner");
-    const { host } = await setup([home, owner.plugin]);
-    render(<LydieApp host={host} />);
-    const sidebar = screen.getByTestId("sidebar");
-    const homeRow = within(sidebar).getByRole("region", { name: "home" });
-    const search = within(sidebar).getByRole("button", { name: /^Search/ });
-    expect(homeRow.nextElementSibling).toBe(search.parentElement);
-    const before = sidebar.innerHTML;
-
-    const { navigation } = owner.seen.ctx!;
-    const offs: (() => void)[] = [];
-    await act(async () => {
-      offs.push(
-        navigation.register({ id: "clips", title: "Clips", icon: <svg />, path: "/clips" }),
-        navigation.register({
-          id: "tasks",
-          title: "Tasks",
-          icon: <svg />,
-          path: "/tasks",
-          order: 1,
-          badge: () => <>3</>,
-        }),
-        navigation.register({ id: "chats", title: "Chats", icon: <svg />, path: "/chats" }),
-      );
-    });
-    expect(rows()).toEqual(["Home", "Tasks3", "Clips", "Chats"]);
-    const last = within(sidebar).getByRole("link", { name: "Chats" });
-    expect(last.nextElementSibling).toBe(search.parentElement);
-
-    await act(async () => offs[1]!());
-    expect(rows()).toEqual(["Home", "Clips", "Chats"]);
-    await act(async () => offs.forEach((off) => off()));
-    expect(sidebar.innerHTML).toBe(before);
-  });
-
-  test("a row opens its page as Home's does, and is current from the moment the tab goes there", async () => {
-    const gate = Promise.withResolvers<void>();
-    const owner = capturing("owner", {
-      activate(ctx) {
-        ctx.views.register({ path: HOME_PATH, component: () => null });
-        ctx.views.register({ path: "/tasks", component: () => null, preload: () => gate.promise });
-        ctx.navigation.register({ id: "tasks", title: "Tasks", icon: <svg />, path: "/tasks" });
-      },
-    });
-    const { host } = await setup([owner.plugin], { holdMs: 60_000 });
-    render(<LydieApp host={host} />);
-    const row = screen.getByRole("link", { name: "Tasks" });
-    expect(row.getAttribute("href")).toBe(host.app.href("/tasks"));
-    expect(row.getAttribute("aria-current")).toBeNull();
-
-    await act(async () => void fireEvent.click(row));
-    expect(host.app.activeTab()).toMatchObject({ path: HOME_PATH, opening: "/tasks" });
-    expect(row.getAttribute("aria-current")).toBe("page");
-    await act(async () => gate.resolve());
-    expect(host.app.activeTab()?.path).toBe("/tasks");
-    expect(row.getAttribute("aria-current")).toBe("page");
-
-    await act(async () => host.app.open(HOME_PATH));
-    expect(row.getAttribute("aria-current")).toBeNull();
-    const tabs = host.app.tabs().length;
-    await act(async () => void fireEvent.click(row, { ctrlKey: true }));
-    expect(host.app.tabs()).toHaveLength(tabs + 1);
-  });
-
-  test("the row of a plugin that is not out yet carries the Admin badge", async () => {
-    const entry = (id: string, title: string) => ({ id, title, icon: <svg />, path: `/${id}` });
-    const out = capturing("out", {
-      activate: (ctx) => void ctx.navigation.register(entry("clips", "Clips")),
-    });
-    const early = capturing("early", {
-      adminOnly: true,
-      activate: (ctx) => void ctx.navigation.register(entry("tasks", "Tasks")),
-    });
-    const { host } = await setup([out.plugin, early.plugin]);
-    render(<LydieApp host={host} />);
-    expect(rows()).toEqual(["Clips", "TasksAdmin"]);
-  });
-
-  test("a second entry with a taken id is refused; the first stays", async () => {
-    hush();
-    const entry = (title: string) => ({ id: "tasks", title, icon: <svg />, path: "/tasks" });
-    const first = capturing("first", { activate: (ctx) => ctx.navigation.register(entry("One")) });
-    const second = capturing("second", {
-      activate: (ctx) => ctx.navigation.register(entry("Two"))(),
-    });
-    const { host } = await setup([first.plugin, second.plugin]);
-    render(<LydieApp host={host} />);
-    expect(rows()).toEqual(["One"]);
-    expect(host.pluginErrors.get().map((e) => `${e.pluginId}: ${e.error.message}`)).toEqual([
-      "second: Its navigation tasks is already registered by first",
     ]);
   });
 });

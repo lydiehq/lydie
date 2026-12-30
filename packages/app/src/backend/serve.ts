@@ -1,7 +1,6 @@
 import { isLydieError } from "@lydie/contract";
 import type { ServiceHandlers } from "@lydie/platform";
-import type { LiveQueryName, TransactionOps } from "@lydie/plugin-api/core";
-import { uuid } from "@lydie/runtime";
+import type { LiveQueryName, TransactionOps } from "@lydie/plugin-api";
 
 import type { LocalBackend } from "./local.ts";
 import type { BackendContract, LiveEvent, Result, RowSegment, WireError } from "./service.ts";
@@ -103,7 +102,7 @@ export function serveBackend(
         result(
           () =>
             new Promise<string>((resolveBegin, rejectBegin) => {
-              const id = uuid();
+              const id = crypto.randomUUID();
               const done: Promise<unknown> = backend.transaction(
                 label,
                 (ops) =>

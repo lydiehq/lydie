@@ -1,22 +1,13 @@
-import { readFileSync, statSync } from "node:fs";
+import { statSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { Worker } from "node:worker_threads";
 
 // electron-vite's `?modulePath`: the built file's path, a default export oxlint cannot see.
 // oxlint-disable-next-line import/default
 import extractWorkerPath from "@lydie/bridge-fs/extract-worker?modulePath";
-import { DEFAULT_QUICK_CAPTURE, openAction, QUICK_CAPTURE_ACTION } from "@lydie/platform";
+import { DEFAULT_QUICK_CAPTURE, QUICK_CAPTURE_ACTION } from "@lydie/platform";
 import type { AppInfo, Capabilities, OperatingSystem, WorkspaceScope } from "@lydie/platform";
-import {
-  app,
-  BrowserWindow,
-  clipboard,
-  dialog,
-  globalShortcut,
-  Menu,
-  session,
-  shell,
-} from "electron";
+import { app, BrowserWindow, dialog, globalShortcut, Menu, session, shell } from "electron";
 
 import { APP_SCHEME, DEEP_LINK_SCHEME, DIAGNOSTICS_HOST, WEB_HOST } from "../shared/bootstrap.ts";
 import { agentsFromEnv, chatHost, createAgents, registerAgentsService } from "./agents.ts";
@@ -29,7 +20,6 @@ import { saveExportDialog } from "./export-dialog.ts";
 import { flatpakAppId } from "./flatpak.ts";
 import { registerHandlers } from "./handlers.ts";
 import { HostedManager } from "./hosted.ts";
-import { allInTime } from "./in-time.ts";
 import { checkDownloadUrl, createOriginPolicy } from "./ipc-validation.ts";
 import { KeepRunning } from "./keep-running.ts";
 import { parseLaunchArgs } from "./launch-args.ts";
@@ -92,7 +82,6 @@ registerAppScheme();
 // Quitting closes databases and watchers and waits for queued file writes: `will-quit` lets the
 // app exit only once that is done.
 type AppPhase = "running" | "closing" | "closed";
-const QUIT_MS = 15_000;
 
 // `restoring`: the folder is the last workspace, not one the user asked for; if it cannot be opened,
 // the start screen shows instead of an error.
@@ -271,6 +260,7 @@ async function start() {
   const agents = createAgents({
     dataDir: app.getPath("userData"),
     version: app.getVersion(),
+    secrets,
     ...(!app.isPackaged && process.env.LYDIE_AGENTS
       ? { agents: agentsFromEnv(process.env.LYDIE_AGENTS) }
       : {}),
@@ -365,7 +355,6 @@ async function start() {
 
   const menuActions = {
     newWindow: () => void openWindow({ kind: "none" }, "app"),
-    quickCapture: () => quickCapture(),
     openFolder: async () => {
       const result = await dialog.showOpenDialog({
         properties: ["openDirectory", "createDirectory"],
@@ -393,16 +382,6 @@ async function start() {
   // An unpackaged run is `electron <app path>`: the jump list starts it the same way.
   setDockMenu(menuActions.newWindow, process.defaultApp ? [app.getAppPath()] : []);
 
-  // Tests name a file that stands in for the clipboard, so a run never touches the real one.
-  const clipboardFile = app.isPackaged ? undefined : process.env.LYDIE_CLIPBOARD;
-  const readClipboard = () => {
-    if (!clipboardFile) return clipboard.readText();
-    try {
-      return readFileSync(clipboardFile, "utf8");
-    } catch {
-      return "";
-    }
-  };
   windows = new WindowManager({
     store,
     preload: preloadPath(mainDir),
@@ -411,7 +390,6 @@ async function start() {
     appInfo,
     updateState: () => updater.state(),
     background,
-    readClipboard,
     trackpad,
     onFocus: rememberWorkspace,
     // Start indexing while the page loads.
@@ -427,9 +405,6 @@ async function start() {
       void vaults.release(context.id);
       void hosted.forget(context.id);
       clipper?.refresh();
-      const key = context.key;
-      if (context.kind === "app" && !windows?.all().some((c) => c.kind === "app" && c.key === key))
-        windows?.closePanels(key);
     },
   });
   registerVaultServices(
@@ -442,14 +417,19 @@ async function start() {
     },
     (caller) => hosted.backendFor(caller.windowId),
   );
-  registerAgentsService(services, agents, async (caller) => {
-    const context = windows?.all().find((c) => c.id === caller.windowId);
-    if (!context || context.scope.kind !== "local") noFolder();
-    return chatHost(
-      await vaults.acquireServing(context.scope.folder.id, context.id),
-      app.getPath("userData"),
-    );
-  });
+  registerAgentsService(
+    services,
+    agents,
+    async (caller) => {
+      const context = windows?.all().find((c) => c.id === caller.windowId);
+      if (!context || context.scope.kind !== "local") noFolder();
+      return chatHost(
+        await vaults.acquireServing(context.scope.folder.id, context.id),
+        app.getPath("userData"),
+      );
+    },
+    secrets,
+  );
   hosted.register(services, {
     platformScopeOf: (windowId) => windows?.all().find((c) => c.id === windowId)?.scope ?? null,
     // "Copy to cloud" from a folder window copies the folder's workspace (read only).
@@ -476,56 +456,13 @@ async function start() {
   // Quick capture from anywhere, and the Help menu: the last window (or the last workspace,
   // reopened) gets the action; a window still loading gets it once it listens.
   const lastAppWindow = async () => windows?.lastFocused("app") ?? reopenLast();
-  const captureInApp = () => {
+  const quickCapture = () => {
     void lastAppWindow().then((target) => {
       if (!target || target.win.isDestroyed()) return;
       if (process.platform === "darwin") app.focus({ steal: true });
       bringToFront(target.win);
       windows?.deliverAction(target, QUICK_CAPTURE_ACTION);
     });
-  };
-  // With a workspace open, capture is a panel over whatever is in front, and Lydie's windows stay
-  // where they are; pressed again, the panel goes. Otherwise (no window, the start screen, a
-  // locked app) the app window comes forward with the box in it.
-  const quickCapture = () => {
-    // Quick capture is not out yet (the plugin is `adminOnly`): for anyone else the page has no
-    // box to open. Unpackaged runs load every plugin.
-    const session = hosted.session.state.get();
-    const admin = session.status !== "signed-out" && session.user.admin === true;
-    if (app.isPackaged && !admin) return;
-    const target = windows?.lastFocused("app");
-    const open =
-      target &&
-      !target.win.isDestroyed() &&
-      (target.scope.kind === "local" || hosted.showsSynced(target.id));
-    if (!windows || !target || !open || appLock.state().locked || phase !== "running") {
-      captureInApp();
-      return;
-    }
-    const shown = windows
-      .all()
-      .find((c) => c.panel && c.key === target.key && c.win.isVisible() && c.win.isFocused());
-    if (shown) {
-      windows.hidePanel(shown);
-      return;
-    }
-    windows.showPanel(target.scope, QUICK_CAPTURE_ACTION).catch((error: unknown) => {
-      console.error("[lydie] could not open the capture panel", error);
-      captureInApp();
-    });
-  };
-  const openInApp = (panel: WindowContext, path: string) => {
-    const target = windows
-      ?.all()
-      .filter((c) => c.kind === "app" && c.key === panel.key && !c.win.isDestroyed());
-    const last = windows?.lastFocused("app");
-    const context = target?.find((c) => c.id === last?.id) ?? target?.at(-1);
-    if (!context) return;
-    if (!background) {
-      if (process.platform === "darwin") app.focus({ steal: true });
-      bringToFront(context.win);
-    }
-    windows?.deliverAction(context, openAction(path));
   };
   const shortcuts = new ShortcutRegistry(globalShortcut, quickCapture);
   const savedShortcut = store.quickCaptureShortcut();
@@ -576,7 +513,6 @@ async function start() {
     apiUrl,
     downloads,
     appLock,
-    openInApp,
   });
   updater.startAutomaticChecks();
 
@@ -619,15 +555,10 @@ async function start() {
     // state.json is written here, after the windows have closed and saved their bounds, and
     // awaited: exiting in the middle of the write would leave it half written.
     const busy = vaults.busy() || hosted.busy();
-    const work = {
-      "Saving the state": store.flush(),
-      "Closing the folders": vaults.closeAll(),
-      "Closing the cloud workspaces": hosted.closeAll(),
-    };
-    // An app that never ends keeps its lock, and Lydie could not be started again.
-    void allInTime(work, QUIT_MS).then((errors) => {
-      for (const error of errors) console.error("[lydie] quitting:", error);
-      if (busy && errors.length === 0) console.info("[lydie] databases closed");
+    const databases = Promise.all([vaults.closeAll(), hosted.closeAll()]).then(() => {
+      if (busy) console.info("[lydie] databases closed");
+    });
+    void Promise.allSettled([store.flush(), databases]).finally(() => {
       phase = "closed";
       app.quit();
     });

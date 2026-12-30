@@ -7,15 +7,10 @@ import {
   isStoredType,
   isUuid,
   LydieError,
-  NO_KEY,
   optionIndex,
-  ownedId,
-  ownerRoleOf,
-  ownValue,
   parseExpression,
   renameOptionInFilter,
   renameOptionInView,
-  sameOwner,
   ViewConfig,
 } from "@lydie/contract";
 import type {
@@ -23,7 +18,6 @@ import type {
   Database,
   DatabaseConfig,
   DatabaseDefinition,
-  DatabaseOwner,
   DatabaseProperty,
   DatabaseView,
   Document,
@@ -43,13 +37,6 @@ import type {
   ViewType,
   WrittenRow,
 } from "@lydie/contract";
-import {
-  groupedValues,
-  groupMoveValues,
-  impliedValues,
-  removeOptionInFilter,
-  removeOptionInView,
-} from "@lydie/contract/collection";
 import { generateKeyBetween, generateNKeysBetween } from "fractional-indexing";
 
 import type { ActivityHint } from "../activity.ts";
@@ -65,16 +52,13 @@ import {
 } from "../database/refs.ts";
 import { queryContext, queryRelated, viewQueryOf } from "../database/related.ts";
 import { reconcileTwoWay } from "../database/two-way.ts";
-import { bucketOf, runView, templatesOf } from "../database/view.ts";
+import { bucketOf, runView } from "../database/view.ts";
 import type { ViewContext } from "../database/view.ts";
-import { plain } from "../places.ts";
 import type { DatabasesRead, DatabasesWrite, DbRead, DbTx } from "../ports.ts";
 import { placeKey } from "../position.ts";
-import { relationKeysIn } from "../property-links.ts";
-import { relinkRelations, renameLinkProperty } from "../relation-links.ts";
 import type { Handlers, MutationContext, QueryContext } from "../runtime.ts";
 import { linkKey } from "../text.ts";
-import { relinkProperties, requireDoc, requireLive, unsupported, withTargets } from "./doc.ts";
+import { relinkProperties, requireDoc, requireLive, unsupported } from "./doc.ts";
 
 type Tx = DbRead | DbTx;
 
@@ -92,15 +76,6 @@ export async function requireDatabase(
   if (!database || database.deletedAt)
     throw new LydieError("not_found", `Database ${id} not found`);
   const doc = await requireLive(tx, id);
-  return { database, doc };
-}
-
-// The same for what undo puts back: the collection may be a page again or in the trash by now, and
-// what it held comes back with it.
-async function anyDatabase(tx: Tx, id: string): Promise<{ database: Database; doc: Document }> {
-  const database = await dbs(tx).get(id);
-  const doc = await tx.docs.get(id);
-  if (!database || !doc) throw new LydieError("not_found", `Database ${id} not found`);
   return { database, doc };
 }
 
@@ -126,34 +101,11 @@ export async function definitionOf(tx: Tx, id: string): Promise<DatabaseDefiniti
   return { database, properties, views };
 }
 
-// What an owned database refuses (LYD-712): losing a property its plugin reads, or its being a
-// database. Against accidents, not a boundary: setOwner lifts it. The file bridge writes what the
-// folder says, and the owner's next ensureOwned repairs it.
-const guarded = (ctx: MutationContext) => ctx.actor.type !== "system";
-
-function refuseBound(
-  ctx: MutationContext,
-  database: Database | null,
-  p: Pick<DatabaseProperty, "id" | "name">,
-  what: string,
-) {
-  const owner = database?.config.owner;
-  if (!owner || !guarded(ctx) || !ownerRoleOf(owner, p.id)) return;
-  throw new LydieError(
-    "forbidden",
-    `${p.name} cannot ${what}: the ${owner.plugin} plugin reads it`,
-    {
-      hint: "Give the plugin another property for this (database.setOwner), or remove the owner.",
-      details: { owner: { plugin: owner.plugin, key: owner.key }, propertyId: p.id },
-    },
-  );
-}
-
 const stamp = (ctx: MutationContext) => ({ updatedAt: ctx.now, updatedBy: ctx.actorRef });
 
 function changedKeys(before: Document["properties"], after: Document["properties"]): string[] {
   return [...new Set([...Object.keys(before), ...Object.keys(after)])].filter(
-    (key) => JSON.stringify(ownValue(before, key)) !== JSON.stringify(ownValue(after, key)),
+    (key) => JSON.stringify(before[key]) !== JSON.stringify(after[key]),
   );
 }
 
@@ -186,32 +138,16 @@ function placeAmong(
     if (i === -1) throw new LydieError("invalid_input", `${field} ${id} is not in this database`);
     return i;
   };
-  // Two devices can give two of them one key: the neighbour is the next one with another key.
   if (placement.afterId) {
-    const key = list[at(placement.afterId, "afterId")]!.sortKey;
-    return generateKeyBetween(key, list.find((x) => x.sortKey > key)?.sortKey ?? null);
+    const i = at(placement.afterId, "afterId");
+    return generateKeyBetween(list[i]!.sortKey, list[i + 1]?.sortKey ?? null);
   }
   if (placement.beforeId) {
-    const key = list[at(placement.beforeId, "beforeId")]!.sortKey;
-    return generateKeyBetween(list.filter((x) => x.sortKey < key).at(-1)?.sortKey ?? null, key);
+    const i = at(placement.beforeId, "beforeId");
+    return generateKeyBetween(list[i - 1]?.sortKey ?? null, list[i]!.sortKey);
   }
   return generateKeyBetween(list.at(-1)?.sortKey ?? null, null);
 }
-
-// Properties and views as a definition has them.
-const partsOf = (parts: {
-  properties: readonly DatabaseProperty[];
-  views: readonly DatabaseView[];
-}) => ({
-  properties: parts.properties.map(({ id, name, type, key, config }): PropertyInput => ({
-    id,
-    name,
-    type,
-    key,
-    config,
-  })),
-  views: parts.views.map(({ id, name, type, config }): ViewInput => ({ id, name, type, config })),
-});
 
 const FILE_KEYS: Partial<Record<PropertyType, string>> = {
   title: "name",
@@ -355,7 +291,7 @@ function uniqueKey(wanted: string, taken: ReadonlySet<string>): string {
       .slice(0, 120)
       .replace(/[\uD800-\uDBFF]$/, "")
       .trim() || "property";
-  if (!taken.has(base) && base !== NO_KEY) return base;
+  if (!taken.has(base)) return base;
   for (let n = 2; ; n++) if (!taken.has(`${base} ${n}`)) return `${base} ${n}`;
 }
 
@@ -378,48 +314,12 @@ function takenKeys(
   );
 }
 
-// Ids are one namespace for all databases, and a store refuses a second row with one.
-async function requireFreeProperty(ctx: MutationContext, id: string): Promise<void> {
-  if (await dbs(ctx.tx).property(id))
-    throw new LydieError("conflict", `Property ${id} already exists`);
-}
-
-async function requireFreeView(ctx: MutationContext, id: string): Promise<void> {
-  if (await dbs(ctx.tx).view(id)) throw new LydieError("conflict", `View ${id} already exists`);
-}
-
-// Which values of rows are links to pages follows from the schema: called before a change to it,
-// and what it returns after.
-async function watchRelations(
-  ctx: MutationContext,
-  databaseIds: readonly (string | undefined)[],
-): Promise<() => Promise<void>> {
-  const ids = [...new Set(databaseIds.filter((id) => id !== undefined))];
-  const before = new Map<string, Set<string>>();
-  for (const id of ids) before.set(id, await relationKeysIn(ctx.tx, id));
-  return async () => {
-    for (const [id, was] of before) {
-      const is = await relationKeysIn(ctx.tx, id);
-      const on = [...is].filter((key) => !was.has(key));
-      const off = [...was].filter((key) => !is.has(key));
-      if (on.length === 0 && off.length === 0) continue;
-      const doc = await ctx.tx.docs.get(id);
-      if (!doc) continue;
-      const rows = await ctx.tx.docs.children(doc.workspaceId, id, { includeDeleted: true });
-      await relinkRelations(ctx, rows, { on, off });
-    }
-  };
-}
-
 type Pending = Map<
   string,
   {
     doc: Document;
     next: Record<string, unknown>;
     changes: Map<string, { propertyId: string; key: string }>;
-    // Where links in the values lead that are put back (`given`), and where those led that are gone.
-    given?: Record<string, string> | undefined;
-    unlinked?: Record<string, string>;
   }
 >;
 
@@ -439,14 +339,8 @@ async function writeRows(ctx: MutationContext, pending: Pending): Promise<string
   }
   await ctx.tx.docs.updateMany(updates);
   for (const u of updates) {
-    const entry = pending.get(u.id)!;
-    const { doc } = entry;
-    entry.unlinked = await relinkProperties(
-      ctx,
-      { ...doc, ...u.patch },
-      doc.properties,
-      entry.given,
-    );
+    const doc = pending.get(u.id)!.doc;
+    await relinkProperties(ctx, { ...doc, ...u.patch }, doc.properties);
     ctx.emit(
       "doc.propertiesChanged",
       doc.workspaceId,
@@ -487,8 +381,7 @@ function rowHint(ctx: MutationContext, keys: string[], title?: string): Activity
 
 // Records `database.setValues` inverses (exact) restoring the previous values of every change,
 // one per database. Rows changed by a schema rewrite get their own step, tagged with it, so undo
-// restores them the same way (`rewriteOf`; default: the rewrite being undone, if any). After the
-// rows are written, which tells where their links led.
+// restores them the same way (`rewriteOf`; default: the rewrite being undone, if any).
 function recordValuesInverse(
   ctx: MutationContext,
   pending: Pending,
@@ -496,28 +389,22 @@ function recordValuesInverse(
 ) {
   const byDatabase = new Map<
     string,
-    {
-      rowId: string;
-      set: Record<string, PropertyValue>;
-      unset: string[];
-      linkTargets?: Record<string, string>;
-    }[]
+    { rowId: string; set: Record<string, PropertyValue>; unset: string[] }[]
   >();
   const rewrites = new Map<string, SchemaRewrite>();
-  for (const [id, { doc, next, changes, unlinked }] of pending) {
+  for (const [id, { doc, next, changes }] of pending) {
     const set: Record<string, PropertyValue> = {};
     const unset: string[] = [];
     for (const { propertyId, key } of changes.values()) {
-      if (JSON.stringify(ownValue(doc.properties, key)) === JSON.stringify(ownValue(next, key)))
-        continue;
-      if (Object.hasOwn(doc.properties, key)) set[propertyId] = ownValue(doc.properties, key)!;
+      if (JSON.stringify(doc.properties[key]) === JSON.stringify(next[key])) continue;
+      if (key in doc.properties) set[propertyId] = doc.properties[key]!;
       else unset.push(propertyId);
     }
     if (Object.keys(set).length === 0 && unset.length === 0) continue;
     const rewrite = rewriteOf(id);
     const group = `${doc.parentId!}\u0000${rewrite ? JSON.stringify(rewrite) : ""}`;
     const list = byDatabase.get(group) ?? [];
-    list.push({ rowId: id, set, unset, ...withTargets(unlinked ?? {}) });
+    list.push({ rowId: id, set, unset });
     byDatabase.set(group, list);
     if (rewrite) rewrites.set(group, rewrite);
   }
@@ -599,7 +486,7 @@ async function adoptRelation(ctx: MutationContext, p: DatabaseProperty): Promise
   });
   const own = info(p.databaseId, p.id);
   const other = info(relation.databaseId, reverse?.id ?? p.id);
-  const { doc } = await anyDatabase(ctx.tx, p.databaseId);
+  const { doc } = await requireDatabase(ctx.tx, p.databaseId);
   const rowsOf = (databaseId: string, rewrite: SchemaRewrite) =>
     rewriting(ctx, rewrite, () => ctx.tx.docs.children(doc.workspaceId, databaseId));
   const rows = await rowsOf(p.databaseId, own);
@@ -610,7 +497,7 @@ async function adoptRelation(ctx: MutationContext, p: DatabaseProperty): Promise
   const values = new Map<string, Document>();
   const resolve = (list: readonly Document[], q: DatabaseProperty, by: Map<string, string>) => {
     for (const row of list) {
-      const value = ownValue(row.properties, q.key);
+      const value = row.properties[q.key];
       if (value === undefined) continue;
       const next = resolveRelationValue(value, by);
       if (next === value) continue;
@@ -639,6 +526,7 @@ async function adoptRelation(ctx: MutationContext, p: DatabaseProperty): Promise
   }
   if (pending.size === 0) return;
   const rewriteOf = (id: string) => (pending.get(id)?.doc.parentId === p.databaseId ? own : other);
+  recordValuesInverse(ctx, pending, rewriteOf);
   const byRewrite = new Map<SchemaRewrite, Pending>([
     [own, new Map()],
     [other, new Map()],
@@ -647,7 +535,6 @@ async function adoptRelation(ctx: MutationContext, p: DatabaseProperty): Promise
   for (const [rewrite, batch] of byRewrite) {
     if (batch.size > 0) await rewriting(ctx, rewrite, () => writeRows(ctx, batch));
   }
-  recordValuesInverse(ctx, pending, rewriteOf);
 }
 
 const wholeNumber = (v: unknown): v is number =>
@@ -664,13 +551,10 @@ function nextUniqueId(ctx: MutationContext, databaseId: string, key: string) {
 async function numberRows(
   ctx: MutationContext,
   p: DatabaseProperty,
+  reason: SchemaRewrite["reason"],
   keep: boolean,
 ): Promise<number> {
-  const info: SchemaRewrite = {
-    databaseId: p.databaseId,
-    propertyId: p.id,
-    reason: "uniqueId",
-  };
+  const info: SchemaRewrite = { databaseId: p.databaseId, propertyId: p.id, reason };
   return rewriting(ctx, info, async () => {
     const { doc } = await requireDatabase(ctx.tx, p.databaseId);
     const rows = await ctx.tx.docs.children(doc.workspaceId, p.databaseId, {
@@ -684,7 +568,7 @@ async function numberRows(
     let next = 1;
     if (keep) {
       for (const row of rows) {
-        const v = ownValue(row.properties, p.key);
+        const v = row.properties[p.key];
         if (!wholeNumber(v) || used.has(v)) continue;
         used.add(v);
         kept.add(row.id);
@@ -695,11 +579,10 @@ async function numberRows(
     for (const row of rows) {
       if (kept.has(row.id)) continue;
       const value = next++;
-      if (ownValue(row.properties, p.key) !== value) track(pending, row, p)[p.key] = value;
+      if (row.properties[p.key] !== value) track(pending, row, p)[p.key] = value;
     }
-    const written = await writeRows(ctx, pending);
     recordValuesInverse(ctx, pending, () => info);
-    return written.length;
+    return (await writeRows(ctx, pending)).length;
   });
 }
 
@@ -715,13 +598,86 @@ function checkUniqueIdKey(type: PropertyType, key: string) {
 const listOf = (v: unknown): string[] =>
   Array.isArray(v) ? v.map(String) : typeof v === "string" ? [v] : [];
 
+// The value that puts a row in a group (Notion's "drag to column" / "new in column").
+function groupValue(
+  p: DatabaseProperty,
+  key: GroupKey,
+  bucket: "day" | "week" | "month" | "year" = "month",
+): PropertyValue | undefined {
+  if (key === null) return null;
+  switch (p.type) {
+    case "select":
+    case "status":
+    case "text":
+    case "url":
+    case "email":
+    case "phone":
+      return key;
+    case "number":
+      return Number.isFinite(Number(key)) ? Number(key) : undefined;
+    case "checkbox":
+      return key === "true";
+    case "date":
+      return bucket === "year" ? `${key}-01-01` : bucket === "month" ? `${key}-01` : key;
+    case "multiSelect":
+    case "person":
+    case "relation":
+      return [key];
+    default:
+      return undefined;
+  }
+}
+
+// Values implied by a filter (Notion fills in what a new row needs to show up in the view): only
+// conditions joined by "and" that pin one value.
+function impliedValues(
+  node: FilterNode | null,
+  properties: readonly DatabaseProperty[],
+  me: string | null,
+  out: Record<string, PropertyValue>,
+) {
+  if (!node) return;
+  if (node.type === "group") {
+    if (node.combinator === "and")
+      for (const c of node.children) impliedValues(c, properties, me, out);
+    return;
+  }
+  if (node.type !== "condition") return;
+  const p = properties.find((x) => x.id === node.propertyId);
+  // Unique ids are assigned, never implied.
+  if (!p || !isStoredType(p.type) || p.type === "uniqueId") return;
+  const values =
+    node.value === undefined || node.value === null
+      ? []
+      : Array.isArray(node.value)
+        ? node.value
+        : [node.value];
+  const first = values[0];
+  const scalar = (v: unknown): string | number | boolean | null =>
+    typeof v === "object" && v !== null
+      ? "me" in v
+        ? me
+        : null
+      : (v as string | number | boolean);
+  const v = scalar(first);
+  if (v === null || v === undefined) return;
+  const list =
+    p.type === "multiSelect" || p.type === "person" || p.type === "relation" || p.type === "files";
+  if ((node.op === "eq" || (node.op === "in" && values.length === 1)) && !list)
+    out[p.id] = v as PropertyValue;
+  else if ((node.op === "contains" || (node.op === "in" && values.length === 1)) && list)
+    out[p.id] = [String(v)];
+  else if (node.op === "eq" && p.type === "checkbox") out[p.id] = v === true;
+}
+
 function userOf(ctx: { actor: MutationContext["actor"] }): string | null {
   if (ctx.actor.type === "user") return ctx.actor.id;
   if (ctx.actor.type === "agent") return ctx.actor.onBehalfOf;
   return null;
 }
 
-function localDay(d: Date): string {
+function localToday(): string {
+  const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
@@ -771,14 +727,7 @@ type SetValuesInput = {
   rowIds?: string[] | undefined;
   set: Record<string, PropertyValue>;
   unset: string[];
-  updates?:
-    | {
-        rowId: string;
-        set: Record<string, PropertyValue>;
-        unset: string[];
-        linkTargets?: Record<string, string> | undefined;
-      }[]
-    | undefined;
+  updates?: { rowId: string; set: Record<string, PropertyValue>; unset: string[] }[] | undefined;
   exact: boolean;
   newOptions?: Record<string, SelectOption[]> | undefined;
 };
@@ -787,19 +736,11 @@ async function setValues(
   ctx: MutationContext,
   input: SetValuesInput,
 ): Promise<{ updated: string[] }> {
-  const { database, doc: dbDoc } = await (input.exact ? anyDatabase : requireDatabase)(
-    ctx.tx,
-    input.databaseId,
-  );
+  const { database, doc: dbDoc } = await requireDatabase(ctx.tx, input.databaseId);
   const properties = new Map((await dbs(ctx.tx).properties(database.id)).map((p) => [p.id, p]));
   const updates =
     input.updates ??
-    (input.rowIds ?? []).map((rowId) => ({
-      rowId,
-      set: input.set,
-      unset: input.unset,
-      linkTargets: undefined,
-    }));
+    (input.rowIds ?? []).map((rowId) => ({ rowId, set: input.set, unset: input.unset }));
   const rows = await loadDocs(
     ctx.tx,
     updates.map((u) => u.rowId),
@@ -831,8 +772,6 @@ async function setValues(
     }
     for (const [propertyId, raw] of Object.entries(u.set)) {
       const p = propertyFor(propertyId);
-      // Unset wins, as in doc.setProperties: on both ends of a relation.
-      if (u.unset.includes(propertyId)) continue;
       let value: PropertyValue = raw;
       if (!input.exact) {
         const check = checkValue(p, raw);
@@ -866,12 +805,11 @@ async function setValues(
         relationChanges.push({
           row,
           p,
-          before: listOf(ownValue(row.properties, p.key)).filter(isUuid),
+          before: listOf(row.properties[p.key]).filter(isUuid),
           after: listOf(value),
         });
       }
-      // Undo puts a null back as the null it was.
-      if (value === null && !input.exact) delete next[p.key];
+      if (value === null) delete next[p.key];
       else next[p.key] = value;
     }
     for (const propertyId of u.unset) {
@@ -881,17 +819,12 @@ async function setValues(
         relationChanges.push({
           row,
           p,
-          before: listOf(ownValue(row.properties, p.key)).filter(isUuid),
+          before: listOf(row.properties[p.key]).filter(isUuid),
           after: [],
         });
       }
       delete next[p.key];
     }
-  }
-
-  for (const { rowId, linkTargets } of updates) {
-    const entry = linkTargets && pending.get(rowId);
-    if (entry) entry.given = linkTargets;
   }
 
   const reassigned = await syncTwoWay(ctx, pending, relationChanges, rows);
@@ -902,10 +835,11 @@ async function setValues(
     for (const option of added) options.splice(optionIndex(p.type, options, option), 0, option);
     const config = { ...p.config, options };
     await dbs(ctx.tx).updateProperty(p.id, { config, ...stamp(ctx) });
-    ctx.inverse("database.updateProperty", { id: p.id, config: p.config, exact: true });
+    ctx.inverse("database.updateProperty", { id: p.id, config: p.config });
     changed(ctx, dbDoc.workspaceId, database.id, "options");
   }
   if (newOptions.size > 0) ctx.pin({ newOptions: Object.fromEntries(newOptions) });
+  recordValuesInverse(ctx, pending, (id) => reassigned.get(id) ?? ctx.rewrite);
   // Values people and agents set may set off automations; restored ones (undo) and rewrites do not.
   const updated = await writeSynced(
     ctx,
@@ -913,7 +847,6 @@ async function setValues(
     reassigned,
     !input.exact && !activeRewrites.has(ctx),
   );
-  recordValuesInverse(ctx, pending, (id) => reassigned.get(id) ?? ctx.rewrite);
   return { updated };
 }
 
@@ -949,8 +882,6 @@ async function syncTwoWay(
     if (!config?.twoWay || !config.reversePropertyId) continue;
     const reverse = reverses.get(config.reversePropertyId);
     if (!reverse || reverse.deletedAt || reverse.type !== "relation") continue;
-    // It was aimed at another collection since: its values are not pages of this one.
-    if (reverse.config.relation?.databaseId !== change.p.databaseId) continue;
     const removed = change.before.filter((id) => !change.after.includes(id));
     const ends = new Set([...change.after, ...removed]);
     const docOf = (id: string) =>
@@ -960,7 +891,7 @@ async function syncTwoWay(
       const target = docOf(id);
       if (!target || target.deletedAt || target.parentId !== reverse.databaseId) continue;
       const adding = change.after.includes(id);
-      const current = listOf(ownValue(pending.get(id)?.next ?? target.properties, reverse.key));
+      const current = listOf((pending.get(id)?.next ?? target.properties)[reverse.key]);
       if (current.includes(rowId) === adding) continue;
       const next = track(pending, target, reverse);
       let list = adding ? [...current, rowId] : current.filter((x) => x !== rowId);
@@ -978,18 +909,11 @@ async function syncTwoWay(
           if (!other || other.deletedAt || other.parentId !== change.p.databaseId) continue;
           if (!seen) reassigned.set(other.id, reassign);
           const otherNext = track(pending, other, change.p);
-          const remaining = listOf(ownValue(otherNext, change.p.key)).filter(
-            (x) => x !== target.id,
-          );
+          const remaining = listOf(otherNext[change.p.key]).filter((x) => x !== target.id);
           if (remaining.length > 0) otherNext[change.p.key] = remaining;
           else delete otherNext[change.p.key];
         }
         list = [rowId];
-        // An earlier change of these may have taken it from this row: the last one has it.
-        const own = track(pending, change.row, change.p);
-        const has = listOf(ownValue(own, change.p.key));
-        if (!has.includes(id))
-          own[change.p.key] = change.after.filter((x) => x === id || has.includes(x));
       }
       if (list.length > 0) next[reverse.key] = list;
       else delete next[reverse.key];
@@ -1051,8 +975,8 @@ export async function syncRowRelations(
   const was = before?.properties ?? {};
   const keys = [...new Set([...Object.keys(was), ...Object.keys(after.properties)])].filter(
     (k) =>
-      JSON.stringify(ownValue(was, k)) !== JSON.stringify(ownValue(after.properties, k)) &&
-      (listOf(ownValue(was, k)).some(isUuid) || listOf(ownValue(after.properties, k)).some(isUuid)),
+      JSON.stringify(was[k]) !== JSON.stringify(after.properties[k]) &&
+      (listOf(was[k]).some(isUuid) || listOf(after.properties[k]).some(isUuid)),
   );
   if (keys.length === 0) return covered;
   const database = await dbs(ctx.tx).get(after.parentId);
@@ -1073,8 +997,8 @@ export async function syncRowRelations(
     changes.push({
       row: after,
       p,
-      before: listOf(ownValue(was, p.key)).filter(isUuid),
-      after: listOf(ownValue(after.properties, p.key)).filter(isUuid),
+      before: listOf(was[p.key]).filter(isUuid),
+      after: listOf(after.properties[p.key]).filter(isUuid),
     });
   }
   const reassigned = await syncTwoWay(ctx, pending, changes, new Map([[after.id, after]]));
@@ -1102,16 +1026,15 @@ async function rewriteRows(
     const rows = await ctx.tx.docs.children(dbDoc.workspaceId, p.databaseId);
     const pending: Pending = new Map();
     for (const row of rows) {
-      if (!Object.hasOwn(row.properties, p.key) && key === p.key) continue;
-      const result = rewrite(ownValue(row.properties, p.key), row);
+      if (!(p.key in row.properties) && key === p.key) continue;
+      const result = rewrite(row.properties[p.key], row);
       if (!result) continue;
       const next = track(pending, row, { id: p.id, key: p.key });
       delete next[p.key];
       if (result.value !== null && result.value !== undefined) next[key] = result.value;
     }
-    const written = await writeRows(ctx, pending);
     recordValuesInverse(ctx, pending, () => info);
-    return written.length;
+    return (await writeRows(ctx, pending)).length;
   });
 }
 
@@ -1125,7 +1048,7 @@ async function changePropertyType(
     throw new LydieError("invalid_input", "The title property keeps its type");
   }
   const store = dbs(ctx.tx);
-  const { doc } = await (input.exact ? anyDatabase : requireDatabase)(ctx.tx, p.databaseId);
+  const { doc } = await requireDatabase(ctx.tx, p.databaseId);
   const rows = await ctx.tx.docs.children(doc.workspaceId, p.databaseId);
   // A new uniqueId numbers the rows afresh (below) instead of converting their values.
   const convert =
@@ -1143,7 +1066,7 @@ async function changePropertyType(
     const names: string[] = [];
     if (convert) {
       for (const row of rows) {
-        const v = convertValue(source(ownValue(row.properties, p.key)), from, input.type);
+        const v = convertValue(source(row.properties[p.key]), from, input.type);
         for (const n of listOf(v)) if (!names.includes(n)) names.push(n);
       }
     }
@@ -1162,17 +1085,13 @@ async function changePropertyType(
   const info: SchemaRewrite = { databaseId: p.databaseId, propertyId: p.id, reason: "type" };
   const restoring =
     ctx.rewrite?.reason === "type" && ctx.rewrite.propertyId === p.id && input.config !== undefined;
-  const exact = input.exact && input.config !== undefined;
-  const normalised =
-    exact || restoring
-      ? (input.config as PropertyConfig)
-      : await normaliseConfig(ctx, p.databaseId, input.type, config, p.id);
-  const taken = takenKeys(await store.properties(p.databaseId), input.type, p.id);
-  const given = input.exact ? input.key : undefined;
-  if (given !== undefined && taken.has(given) && !FILE_KEYS[input.type])
-    throw new LydieError("conflict", `Another property uses the key "${given}"`);
+  const normalised = restoring
+    ? (input.config as PropertyConfig)
+    : await normaliseConfig(ctx, p.databaseId, input.type, config, p.id);
   const key =
-    given ?? (isStoredType(input.type) === isStoredType(p.type) ? p.key : uniqueKey(p.key, taken));
+    isStoredType(input.type) === isStoredType(p.type)
+      ? p.key
+      : uniqueKey(p.key, takenKeys(await store.properties(p.databaseId), input.type, p.id));
   if (p.type !== "uniqueId") checkUniqueIdKey(input.type, key);
 
   let converted = 0;
@@ -1183,7 +1102,7 @@ async function changePropertyType(
       ? rowsByTitle(await ctx.tx.docs.children(doc.workspaceId, target))
       : new Map<string, string>();
     if (p.type === "relation") {
-      const ids = rows.flatMap((r) => listOf(ownValue(r.properties, p.key)));
+      const ids = rows.flatMap((r) => listOf(r.properties[p.key]));
       for (const d of (await loadDocs(ctx.tx, ids)).values()) titles.set(d.id, d.title);
     }
     // Record the exact values first so undo restores them after the type is back.
@@ -1195,78 +1114,25 @@ async function changePropertyType(
       return JSON.stringify(next) === JSON.stringify(value ?? null) ? null : { value: next };
     });
   }
-  if (converted === 0 && !saysMore(p, { type: input.type, key, config: normalised })) {
-    ctx.pin({ config: normalised });
-    return { property: p, converted };
-  }
-  const relink = await watchRelations(ctx, [p.databaseId]);
   await store.updateProperty(p.id, { type: input.type, key, config: normalised, ...stamp(ctx) });
-  await relink();
   ctx.inverse(
     "database.changePropertyType",
-    {
-      id: p.id,
-      type: p.type,
-      config: p.config,
-      convert: false,
-      exact: true,
-      ...(key !== p.key ? { key: p.key } : {}),
-    },
+    { id: p.id, type: p.type, config: p.config, convert: false },
     { rewrite: info },
   );
+  if (key !== p.key) ctx.inverse("database.updateProperty", { id: p.id, key: p.key });
   const property = { ...p, type: input.type, key, config: normalised, ...stamp(ctx) };
   // After the type change, so undo restores the previous values while the property can hold them.
-  // Not with `convert: false`, which keeps the numbers rows have (undo).
-  if (input.convert && input.type === "uniqueId" && p.type !== "uniqueId") {
-    converted = await numberRows(ctx, property, false);
+  if (input.type === "uniqueId" && p.type !== "uniqueId") {
+    converted = await numberRows(ctx, property, "type", false);
   }
   ctx.pin({ config: normalised });
   changed(ctx, p.workspaceId, p.databaseId, "properties");
   return { property, converted };
 }
 
-const isSame = (a: unknown, b: unknown) => JSON.stringify(plain(a)) === JSON.stringify(plain(b));
-
-// Whether a definition changes this part. One that does not leaves no trace on it: who wrote it last counts
-// when someone undoes what they made.
-const saysMore = (part: DatabaseProperty | DatabaseView, fields: object) =>
-  part.deletedAt !== null ||
-  Object.entries(fields).some(([key, value]) => !isSame(part[key as "name"], value));
-
-// Parts that stay in their order keep their places.
-function sortKeysFor(
-  wanted: readonly { id: string }[],
-  before: readonly { id: string; sortKey: string }[],
-): string[] {
-  const known = new Map(before.map(({ id, sortKey }) => [id, sortKey]));
-  const keys = wanted.flatMap(({ id }) => known.get(id) ?? []);
-  const isInOrder =
-    keys.length === wanted.length && keys.every((key, i) => !i || keys[i - 1]! < key);
-  return isInOrder ? keys : generateNKeysBetween(null, null, wanted.length);
-}
-
-const settingsOf = (config: DatabaseConfig) => ({
-  filter: config.filter,
-  templateIds: config.templateIds,
-  defaultTemplateId: config.defaultTemplateId ?? null,
-  source: config.source ?? null,
-  pageLayouts: config.pageLayouts ?? null,
-  automations: config.automations ?? null,
-  clips: config.clips ?? null,
-});
-
-// The fields of `before` that `after` has otherwise.
-const differing = <T extends object>(before: T, after: T): Partial<T> =>
-  Object.fromEntries(
-    Object.entries(before).filter(
-      ([key, value]) => JSON.stringify(value) !== JSON.stringify(after[key as keyof T]),
-    ),
-  ) as Partial<T>;
-
 export const databaseHandlers: Handlers<Operations> = {
   async "database.create"(ctx, input) {
-    if (input.titlePropertyId) await requireFreeProperty(ctx, input.titlePropertyId);
-    if (input.viewId) await requireFreeView(ctx, input.viewId);
     let doc: Document;
     if (input.documentId) {
       doc = await requireLive(ctx.tx, input.documentId);
@@ -1276,9 +1142,7 @@ export const databaseHandlers: Handlers<Operations> = {
       if (existing && !existing.deletedAt)
         throw new LydieError("conflict", `${doc.id} is already a database`);
       if (existing) {
-        const relink = await watchRelations(ctx, [doc.id]);
         await dbs(ctx.tx).update(doc.id, { deletedAt: null, ...stamp(ctx) });
-        await relink();
         ctx.inverse("database.delete", { id: doc.id });
         changed(ctx, doc.workspaceId, doc.id, "database");
         return definitionOf(ctx.tx, doc.id);
@@ -1358,31 +1222,19 @@ export const databaseHandlers: Handlers<Operations> = {
   },
 
   async "database.update"(ctx, input) {
-    const { database } = await (input.exact ? anyDatabase : requireDatabase)(ctx.tx, input.id);
+    const { database } = await requireDatabase(ctx.tx, input.id);
     const properties = await dbs(ctx.tx).properties(database.id);
-    const { exact } = input;
-    const filter = exact ? input.filter : resolveFilterRefs(input.filter, properties);
+    const filter = resolveFilterRefs(input.filter, properties);
     if (filter !== input.filter) ctx.pin({ filter });
-    const pageLayouts = exact
-      ? input.pageLayouts
-      : input.pageLayouts && resolvePageLayouts(input.pageLayouts, properties);
+    const pageLayouts = input.pageLayouts && resolvePageLayouts(input.pageLayouts, properties);
     if (pageLayouts) ctx.pin({ pageLayouts });
-    const automations = exact
-      ? input.automations
-      : input.automations &&
-        (await resolveAutomations(input.automations, properties, (id) =>
-          collectionProperties(ctx, id),
-        ));
+    const automations =
+      input.automations &&
+      (await resolveAutomations(input.automations, properties, (id) =>
+        collectionProperties(ctx, id),
+      ));
     if (automations) ctx.pin({ automations });
-    // A field can only go to a property this collection has, of a kind that holds a value.
-    for (const id of (input.clips ?? []).flatMap((rule) => Object.values(rule.fields ?? {}))) {
-      if (id === null || exact) continue;
-      const property = properties.find((p) => p.id === id);
-      if (!property || !isStoredType(property.type)) {
-        throw new LydieError("invalid_input", `Property ${id} cannot take a clip's field`);
-      }
-    }
-    const templateIds = input.templateIds ?? templatesOf(database.config);
+    const templateIds = input.templateIds ?? database.config.templateIds;
     if (input.defaultTemplateId && !templateIds.includes(input.defaultTemplateId)) {
       throw new LydieError("invalid_input", "The default template must be one of the templates");
     }
@@ -1400,20 +1252,21 @@ export const databaseHandlers: Handlers<Operations> = {
       ...(input.source !== undefined ? { source: input.source } : {}),
       ...(pageLayouts ? { pageLayouts } : {}),
       ...(automations ? { automations } : {}),
-      ...(input.clips ? { clips: input.clips } : {}),
     };
-    if (input.clips === null || input.clips?.length === 0) delete config.clips;
     if (input.pageLayouts === null) delete config.pageLayouts;
     // None is stored as none (configs without automations stay as they were).
     if (input.automations === null || automations?.length === 0) delete config.automations;
     if (!defaultTemplateId) delete config.defaultTemplateId;
     if (JSON.stringify(config) === JSON.stringify(database.config)) return database;
     await dbs(ctx.tx).update(database.id, { config, ...stamp(ctx) });
-    // Only what changed, so that undo leaves the settings someone else changes meanwhile.
     ctx.inverse("database.update", {
       id: database.id,
-      ...differing(settingsOf(database.config), settingsOf(config)),
-      exact: true,
+      filter: database.config.filter,
+      templateIds: database.config.templateIds,
+      defaultTemplateId: database.config.defaultTemplateId ?? null,
+      source: database.config.source ?? null,
+      pageLayouts: database.config.pageLayouts ?? null,
+      automations: database.config.automations ?? null,
     });
     changed(ctx, database.workspaceId, database.id, "database");
     return { ...database, config, ...stamp(ctx) };
@@ -1423,18 +1276,8 @@ export const databaseHandlers: Handlers<Operations> = {
     const database = await dbs(ctx.tx).get(input.id);
     if (!database) throw new LydieError("not_found", `Database ${input.id} not found`);
     if (database.deletedAt) return database;
-    const owner = database.config.owner;
-    if (owner && guarded(ctx)) {
-      throw new LydieError(
-        "forbidden",
-        `This database belongs to the ${owner.plugin} plugin and cannot be turned back into a page`,
-        { hint: "Remove the owner first (database.setOwner with owner: null)." },
-      );
-    }
     const patch = { deletedAt: ctx.now, ...stamp(ctx) };
-    const relink = await watchRelations(ctx, [database.id]);
     await dbs(ctx.tx).update(database.id, patch);
-    await relink();
     ctx.inverse("database.restore", { id: database.id });
     changed(ctx, database.workspaceId, database.id, "database");
     return { ...database, ...patch };
@@ -1444,125 +1287,12 @@ export const databaseHandlers: Handlers<Operations> = {
     const database = await dbs(ctx.tx).get(input.id);
     if (!database) throw new LydieError("not_found", `Database ${input.id} not found`);
     if (!database.deletedAt) return database;
+    await requireLive(ctx.tx, database.id);
     const patch = { deletedAt: null, ...stamp(ctx) };
-    const relink = await watchRelations(ctx, [database.id]);
     await dbs(ctx.tx).update(database.id, patch);
-    await relink();
     ctx.inverse("database.delete", { id: database.id });
     changed(ctx, database.workspaceId, database.id, "database");
     return { ...database, ...patch };
-  },
-
-  async "database.setOwner"(ctx, input) {
-    const { database } = await requireDatabase(ctx.tx, input.id);
-    if (input.owner) {
-      const live = await dbs(ctx.tx).properties(database.id);
-      for (const [role, id] of Object.entries(input.owner.roles)) {
-        if (!live.some((p) => p.id === id)) {
-          throw new LydieError(
-            "invalid_input",
-            `The ${role} role names a property this database does not have`,
-          );
-        }
-      }
-    }
-    const config: DatabaseConfig = { ...database.config };
-    if (input.owner) config.owner = input.owner;
-    else delete config.owner;
-    if (JSON.stringify(config) === JSON.stringify(database.config)) return database;
-    await dbs(ctx.tx).update(database.id, { config, ...stamp(ctx) });
-    ctx.inverse("database.setOwner", { id: database.id, owner: database.config.owner ?? null });
-    changed(ctx, database.workspaceId, database.id, "database");
-    return { ...database, config, ...stamp(ctx) };
-  },
-
-  // Composite: its steps are logged and replayed on their own, with the ids derived here.
-  async "database.ensureOwned"(ctx, input) {
-    const store = dbs(ctx.tx);
-    const { workspaceId: ws, owner: key, plan } = input;
-    const derived = ownedId(ws, key, "database");
-    const marked = (await store.list(ws))
-      .filter((d) => !d.deletedAt && sameOwner(d.config.owner, key))
-      .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
-    // An app from before owners rewrites the settings without the marker: the derived id still
-    // says whose it is.
-    const unmarked = await store.get(derived);
-    if (unmarked && !unmarked.deletedAt && !unmarked.config.owner) marked.push(unmarked);
-    let found: Database | undefined;
-    let trashed: Database | undefined;
-    for (const database of marked) {
-      const doc = await ctx.tx.docs.get(database.id);
-      if (!doc || doc.workspaceId !== ws) continue;
-      if (!doc.deletedAt) {
-        found = database;
-        break;
-      }
-      trashed ??= database;
-    }
-    if (!found && trashed) {
-      const [properties, views] = await Promise.all([
-        store.properties(trashed.id),
-        store.views(trashed.id),
-      ]);
-      return { state: "trashed" as const, definition: { database: trashed, properties, views } };
-    }
-
-    const id = found?.id ?? ((await ctx.tx.docs.get(derived)) ? ctx.ids.uuid() : derived);
-    if (!found) {
-      const fresh = id === derived;
-      await ctx.exec("database.create", {
-        workspaceId: ws,
-        id,
-        title: plan.title,
-        teamspaceId: null,
-        viewType: plan.viewType,
-        ...(fresh
-          ? { titlePropertyId: ownedId(ws, key, "title"), viewId: ownedId(ws, key, "view") }
-          : {}),
-      });
-    }
-
-    const roles: DatabaseOwner["roles"] = { ...found?.config.owner?.roles };
-    const live = await store.properties(id);
-    for (const planned of plan.properties) {
-      const bound = roles[planned.role];
-      if (bound && live.some((p) => p.id === bound)) continue;
-      const wanted = ownedId(ws, key, `role:${planned.role}`);
-      const earlier = await store.property(wanted);
-      if (earlier?.databaseId === id && earlier.type === planned.type) {
-        const keyFree = !live.some((p) => p.id !== earlier.id && p.key === earlier.key);
-        if (!earlier.deletedAt || keyFree) {
-          if (earlier.deletedAt) await ctx.exec("database.restoreProperty", { id: wanted });
-          roles[planned.role] = wanted;
-          continue;
-        }
-      }
-      const propertyId = earlier ? ctx.ids.uuid() : wanted;
-      const keyTaken = planned.key !== undefined && live.some((p) => p.key === planned.key);
-      const added = (await ctx.exec("database.addProperty", {
-        databaseId: id,
-        id: propertyId,
-        name: planned.name,
-        type: planned.type,
-        ...(planned.key !== undefined && !keyTaken ? { key: planned.key } : {}),
-        ...(planned.config ? { config: planned.config } : {}),
-      })) as DatabaseProperty;
-      live.push(added);
-      roles[planned.role] = propertyId;
-    }
-
-    const owner: DatabaseOwner = {
-      ...key,
-      roles,
-      hidden: found?.config.owner?.hidden ?? true,
-    };
-    if (JSON.stringify(owner) !== JSON.stringify(found?.config.owner)) {
-      await ctx.exec("database.setOwner", { id, owner });
-    }
-    return {
-      state: found ? ("found" as const) : ("created" as const),
-      definition: await definitionOf(ctx.tx, id),
-    };
   },
 
   async "database.setDefinition"(ctx, input) {
@@ -1586,41 +1316,27 @@ export const databaseHandlers: Handlers<Operations> = {
         seen.add(ns);
       }
     };
-    const { restore } = input;
-    if (!restore) keys(input.definition.properties);
-    const views = await store.views(database.id, { includeDeleted: true });
-    for (const { id } of input.definition.properties)
-      if (!all.some((x) => x.id === id) && (await store.property(id)))
-        throw new LydieError("invalid_input", `${id} belongs to another database`);
-    for (const { id } of input.definition.views)
-      if (!views.some((x) => x.id === id) && (await store.view(id)))
-        throw new LydieError("invalid_input", `${id} belongs to another database`);
-    for (const p of before.properties) {
-      const next = input.definition.properties.find((x) => x.id === p.id);
-      if (!next) refuseBound(ctx, database, p, "be deleted");
-      else if (next.type !== p.type) refuseBound(ctx, database, p, "change type");
-    }
+    keys(input.definition.properties);
 
     // Properties: update, restore or create in the given order; delete the rest.
-    const relink = await watchRelations(ctx, [database.id]);
-    const propKeys = sortKeysFor(input.definition.properties, before.properties);
+    const propKeys = generateNKeysBetween(null, null, input.definition.properties.length);
     const wanted = new Set(input.definition.properties.map((p) => p.id));
     const normalised: PropertyInput[] = [];
     for (const [i, p] of input.definition.properties.entries()) {
       const existing = all.find((x) => x.id === p.id);
-      const config = restore ? p.config : await normaliseConfigLoose(ctx, database.id, p);
+      if (existing && existing.databaseId !== database.id)
+        throw new LydieError("invalid_input", `${p.id} belongs to another database`);
+      const config = await normaliseConfigLoose(ctx, database.id, p);
       normalised.push({ ...p, config });
       const fields = {
         name: p.name,
         type: p.type,
-        key: restore ? p.key : (FILE_KEYS[p.type] ?? p.key),
+        key: FILE_KEYS[p.type] ?? p.key,
         config,
-        sortKey: restore?.sortKeys[p.id] ?? propKeys[i]!,
+        sortKey: propKeys[i]!,
       };
-      if (existing) {
-        if (saysMore(existing, fields))
-          await store.updateProperty(p.id, { ...fields, deletedAt: null, ...stamp(ctx) });
-      } else {
+      if (existing) await store.updateProperty(p.id, { ...fields, deletedAt: null, ...stamp(ctx) });
+      else {
         await store.insertProperty({
           id: p.id,
           workspaceId: ws,
@@ -1638,16 +1354,16 @@ export const databaseHandlers: Handlers<Operations> = {
         await store.updateProperty(p.id, { deletedAt: ctx.now, ...stamp(ctx) });
     }
 
-    const viewKeys = sortKeysFor(input.definition.views, before.views);
+    const views = await store.views(database.id, { includeDeleted: true });
+    const viewKeys = generateNKeysBetween(null, null, input.definition.views.length);
     const wantedViews = new Set(input.definition.views.map((v) => v.id));
     for (const [i, v] of input.definition.views.entries()) {
       const existing = views.find((x) => x.id === v.id);
-      const sortKey = restore?.sortKeys[v.id] ?? viewKeys[i]!;
-      const fields = { name: v.name, type: v.type, config: v.config, sortKey };
-      if (existing) {
-        if (saysMore(existing, fields))
-          await store.updateView(v.id, { ...fields, deletedAt: null, ...stamp(ctx) });
-      } else {
+      if (existing && existing.databaseId !== database.id)
+        throw new LydieError("invalid_input", `${v.id} belongs to another database`);
+      const fields = { name: v.name, type: v.type, config: v.config, sortKey: viewKeys[i]! };
+      if (existing) await store.updateView(v.id, { ...fields, deletedAt: null, ...stamp(ctx) });
+      else {
         await store.insertView({
           id: v.id,
           workspaceId: ws,
@@ -1664,40 +1380,34 @@ export const databaseHandlers: Handlers<Operations> = {
       if (!wantedViews.has(v.id))
         await store.updateView(v.id, { deletedAt: ctx.now, ...stamp(ctx) });
     }
-    const back = { deletedAt: ctx.now, ...stamp(ctx) };
-    for (const { id, ...fields } of restore?.trashed.properties ?? []) {
-      const sortKey = restore?.sortKeys[id] ?? all.find((x) => x.id === id)?.sortKey;
-      if (sortKey) await store.updateProperty(id, { ...fields, sortKey, ...back });
-    }
-    for (const { id, ...fields } of restore?.trashed.views ?? []) {
-      const sortKey = restore?.sortKeys[id] ?? views.find((x) => x.id === id)?.sortKey;
-      if (sortKey) await store.updateView(id, { ...fields, sortKey, ...back });
-    }
-    if (!isSame(database.config, input.definition.config))
-      await store.update(database.id, { config: input.definition.config, ...stamp(ctx) });
-    const live = restore ? [] : await store.properties(database.id);
+    await store.update(database.id, { config: input.definition.config, ...stamp(ctx) });
+    const live = await store.properties(database.id);
     for (const p of live) {
       if (p.type !== "relation") continue;
       const was = before.properties.find((x) => x.id === p.id);
       if (!was || was.type !== "relation" || pairs(was.config, p.config))
         await adoptRelation(ctx, p);
     }
-    await relink();
     // Option ids minted while normalising must replay identically.
     ctx.pin({ definition: { ...input.definition, properties: normalised } });
 
-    // What the definition takes out of the trash goes back there as it was.
-    const trashed = {
-      properties: all.filter((p) => p.deletedAt && wanted.has(p.id)),
-      views: views.filter((v) => v.deletedAt && wantedViews.has(v.id)),
-    };
-    const kept = [...before.properties, ...before.views, ...trashed.properties, ...trashed.views];
     ctx.inverse("database.setDefinition", {
       id: database.id,
-      definition: { config: database.config, ...partsOf(before) },
-      restore: {
-        sortKeys: Object.fromEntries(kept.map(({ id, sortKey }) => [id, sortKey])),
-        trashed: partsOf(trashed),
+      definition: {
+        config: database.config,
+        properties: before.properties.map(({ id, name, type, key, config }): PropertyInput => ({
+          id,
+          name,
+          type,
+          key,
+          config,
+        })),
+        views: before.views.map(({ id, name, type, config }): ViewInput => ({
+          id,
+          name,
+          type,
+          config,
+        })),
       },
     });
     changed(ctx, ws, database.id, "database");
@@ -1725,13 +1435,7 @@ export const databaseHandlers: Handlers<Operations> = {
     const patch = resolveViewConfig(input.view?.config, def.properties);
     const config = ViewConfig.parse({ ...saved?.config, ...patch });
     const window = resolveWindow(input.window, def.properties);
-    const result = await queryView(
-      ctx,
-      def,
-      config,
-      window,
-      input.today ?? localDay(ctx.now ? new Date(ctx.now) : new Date()),
-    );
+    const result = await queryView(ctx, def, config, window, input.today ?? localToday());
     return { ...result, hasMore: hasMore(result, window) };
   },
 
@@ -1742,7 +1446,7 @@ export const databaseHandlers: Handlers<Operations> = {
     if (input.type === "title")
       throw new LydieError("invalid_input", "A database has exactly one title property");
     const id = input.id ?? ctx.ids.uuid();
-    await requireFreeProperty(ctx, id);
+    if (await store.property(id)) throw new LydieError("conflict", `Property ${id} already exists`);
     const taken = takenKeys(all, input.type);
     if (input.key) checkUniqueIdKey(input.type, input.key);
     else if (input.type === "uniqueId") taken.add("id");
@@ -1764,7 +1468,6 @@ export const databaseHandlers: Handlers<Operations> = {
     const relation = config.relation;
     if (input.type === "relation" && relation?.twoWay) {
       const reverseId = relation.reversePropertyId ?? ctx.ids.uuid();
-      await requireFreeProperty(ctx, reverseId);
       config = { ...config, relation: { ...relation, reversePropertyId: reverseId } };
       const target = await requireDatabase(ctx.tx, relation.databaseId);
       // A self-relation's other side lives in this database, after the new property.
@@ -1799,7 +1502,6 @@ export const databaseHandlers: Handlers<Operations> = {
       sortKey,
       ...base,
     };
-    const relink = await watchRelations(ctx, [database.id, relation?.databaseId]);
     await store.insertProperty(property);
     ctx.inverse("database.deleteProperty", { id });
     if (reverse) {
@@ -1808,10 +1510,9 @@ export const databaseHandlers: Handlers<Operations> = {
       changed(ctx, reverse.workspaceId, reverse.databaseId, "properties");
     }
     // Existing rows get numbers; undo (recorded later, so run first) takes them away again.
-    if (input.type === "uniqueId") await numberRows(ctx, property, true);
+    if (input.type === "uniqueId") await numberRows(ctx, property, "uniqueId", true);
     // Values already under the key (frontmatter written elsewhere) become the relation's.
     if (input.type === "relation") await adoptRelation(ctx, property);
-    await relink();
     ctx.pin({ id, key, config, sortKey });
     changed(ctx, doc.workspaceId, database.id, "properties");
     return property;
@@ -1828,48 +1529,18 @@ export const databaseHandlers: Handlers<Operations> = {
 
   async "database.updateProperty"(ctx, input) {
     const p = await requireProperty(ctx.tx, input.id);
-    await (input.exact ? anyDatabase : requireDatabase)(ctx.tx, p.databaseId);
+    await requireDatabase(ctx.tx, p.databaseId);
     const store = dbs(ctx.tx);
     // A config without the button (change_database_schema cannot set one) keeps its actions.
     const given =
       input.config && p.type === "button" && !input.config.button && p.config.button
         ? { ...input.config, button: p.config.button }
         : input.config;
-    let config = !given
-      ? p.config
-      : input.exact
-        ? (given as PropertyConfig)
-        : await normaliseConfig(ctx, p.databaseId, p.type, given, p.id);
-    // With the ids it gave new options, and what a button names.
-    if (given && !input.exact) ctx.pin({ config });
-    const was = p.config.relation;
-    const aimed = config.relation;
-    // Aimed at another collection, a two-way relation gets its other side there. The one it had
-    // is of the collection it leaves.
-    const leaving =
-      !input.exact && was?.twoWay && aimed && aimed.databaseId !== was.databaseId
-        ? was.reversePropertyId
-        : null;
-    if (aimed && leaving && aimed.reversePropertyId === leaving)
-      config = { ...config, relation: { ...aimed, reversePropertyId: null } };
-    const left = leaving ? await store.property(leaving) : null;
-    if (left && !left.deletedAt && left.config.relation?.reversePropertyId === p.id) {
-      const alone = { ...left.config.relation, twoWay: false, reversePropertyId: null };
-      await store.updateProperty(left.id, {
-        config: { ...left.config, relation: alone },
-        ...stamp(ctx),
-      });
-      ctx.inverse("database.updateProperty", { id: left.id, config: left.config, exact: true });
-      changed(ctx, left.workspaceId, left.databaseId, "properties");
-    }
+    let config = given ? await normaliseConfig(ctx, p.databaseId, p.type, given, p.id) : p.config;
+    if (p.type === "button" && given) ctx.pin({ config });
     // Turning a relation two-way creates the other side.
     const relation = config.relation;
-    const relink = await watchRelations(ctx, [relation && p.databaseId, relation?.databaseId]);
-    if (
-      !input.exact &&
-      relation?.twoWay &&
-      (!was?.twoWay || was.databaseId !== relation.databaseId)
-    ) {
+    if (p.type === "relation" && relation?.twoWay && !p.config.relation?.twoWay) {
       const existing = relation.reversePropertyId
         ? await store.property(relation.reversePropertyId)
         : null;
@@ -1924,11 +1595,7 @@ export const databaseHandlers: Handlers<Operations> = {
             },
             ...stamp(ctx),
           });
-          ctx.inverse("database.updateProperty", {
-            id: existing.id,
-            config: existing.config,
-            exact: true,
-          });
+          ctx.inverse("database.updateProperty", { id: existing.id, config: existing.config });
           changed(ctx, existing.workspaceId, existing.databaseId, "properties");
         }
       }
@@ -1946,20 +1613,18 @@ export const databaseHandlers: Handlers<Operations> = {
       // old key, itself a rewrite) restores them.
       const info: SchemaRewrite = { databaseId: p.databaseId, propertyId: p.id, reason: "key" };
       await rewriting(ctx, info, async () => {
-        const { doc } = await anyDatabase(ctx.tx, p.databaseId);
+        const { doc } = await requireDatabase(ctx.tx, p.databaseId);
         const rows = await ctx.tx.docs.children(doc.workspaceId, p.databaseId);
-        if (rows.some((r) => Object.hasOwn(r.properties, newKey))) {
+        if (rows.some((r) => newKey in r.properties)) {
           throw new LydieError("conflict", `Rows already have values under "${newKey}"`);
         }
-        const moved = rows.filter((r) => Object.hasOwn(r.properties, p.key));
+        const moved = rows.filter((r) => p.key in r.properties);
         const updates = moved.map((r) => {
-          const next = { ...r.properties, [newKey]: ownValue(r.properties, p.key)! };
+          const next = { ...r.properties, [newKey]: r.properties[p.key]! };
           delete next[p.key];
           return { id: r.id, patch: { properties: next, ...stamp(ctx) } };
         });
         await ctx.tx.docs.updateMany(updates);
-        const ids = updates.map((u) => u.id);
-        await renameLinkProperty(ctx, ids, p.key, newKey);
         for (const u of updates)
           ctx.emit(
             "doc.propertiesChanged",
@@ -1981,11 +1646,9 @@ export const databaseHandlers: Handlers<Operations> = {
       id: p.id,
       ...(key !== p.key ? { key: p.key } : {}),
       config: p.config,
-      exact: true,
     });
     const updated = { ...p, key, config, ...stamp(ctx) };
-    if (!input.exact && pairs(p.config, config)) await adoptRelation(ctx, updated);
-    await relink();
+    if (p.type === "relation" && pairs(p.config, config)) await adoptRelation(ctx, updated);
     changed(ctx, p.workspaceId, p.databaseId, "properties");
     return updated;
   },
@@ -1993,8 +1656,6 @@ export const databaseHandlers: Handlers<Operations> = {
   async "database.changePropertyType"(ctx, input) {
     const p = await requireProperty(ctx.tx, input.id);
     if (p.type === input.type && !input.config) return { property: p, converted: 0 };
-    if (p.type !== input.type)
-      refuseBound(ctx, await dbs(ctx.tx).get(p.databaseId), p, "change type");
     // Reads every row (options built from their values) and converts them: one rewrite.
     const info: SchemaRewrite = { databaseId: p.databaseId, propertyId: p.id, reason: "type" };
     return rewriting(ctx, info, () => changePropertyType(ctx, p, input));
@@ -2017,10 +1678,7 @@ export const databaseHandlers: Handlers<Operations> = {
     if (p.deletedAt) return p;
     if (p.type === "title")
       throw new LydieError("invalid_input", "The title property cannot be deleted");
-    refuseBound(ctx, await dbs(ctx.tx).get(p.databaseId), p, "be deleted");
-    const relink = await watchRelations(ctx, [p.type === "relation" ? p.databaseId : undefined]);
     await dbs(ctx.tx).updateProperty(p.id, { deletedAt: ctx.now, ...stamp(ctx) });
-    await relink();
     ctx.inverse("database.restoreProperty", { id: p.id });
     changed(ctx, p.workspaceId, p.databaseId, "properties");
     return { ...p, deletedAt: ctx.now, ...stamp(ctx) };
@@ -2033,13 +1691,11 @@ export const databaseHandlers: Handlers<Operations> = {
     if (takenKeys(live, p.type).has(p.key) && !FILE_KEYS[p.type]) {
       throw new LydieError("conflict", `Another property now uses the key "${p.key}"`);
     }
-    const relink = await watchRelations(ctx, [p.type === "relation" ? p.databaseId : undefined]);
     await dbs(ctx.tx).updateProperty(p.id, { deletedAt: null, ...stamp(ctx) });
     ctx.inverse("database.deleteProperty", { id: p.id });
     const restored = { ...p, deletedAt: null, ...stamp(ctx) };
     // Both sides of a two-way relation are live again: they agree from here.
     if (p.type === "relation" && p.config.relation?.twoWay) await adoptRelation(ctx, restored);
-    await relink();
     changed(ctx, p.workspaceId, p.databaseId, "properties");
     return restored;
   },
@@ -2089,10 +1745,7 @@ export const databaseHandlers: Handlers<Operations> = {
       });
       await renameLayoutMatch(ctx, p, option.name, name);
       await renameAutomationValues(ctx, p, option.name, name);
-      await rewriteViewSettings(ctx, p, {
-        filter: (filter) => renameOptionInFilter(filter, p.id, option.name, name),
-        view: (config) => renameOptionInView(config, p.id, option.name, name),
-      });
+      await renameFilterValues(ctx, p, option.name, name);
     }
     await setOptions(
       ctx,
@@ -2133,10 +1786,6 @@ export const databaseHandlers: Handlers<Operations> = {
       }
       return null;
     });
-    await rewriteViewSettings(ctx, p, {
-      filter: (filter) => removeOptionInFilter(filter, p, option.name),
-      view: (config) => removeOptionInView(config, p, option.name),
-    });
     const next = options.filter((o) => o.id !== option.id);
     await setOptions(ctx, p, next);
     return { property: { ...p, config: { ...p.config, options: next } }, rewritten };
@@ -2146,7 +1795,7 @@ export const databaseHandlers: Handlers<Operations> = {
     const { database, doc } = await requireDatabase(ctx.tx, input.databaseId);
     const store = dbs(ctx.tx);
     const id = input.id ?? ctx.ids.uuid();
-    await requireFreeView(ctx, id);
+    if (await store.view(id)) throw new LydieError("conflict", `View ${id} already exists`);
     const views = await store.views(database.id);
     const sortKey = placeAmong(views, input);
     const properties = await store.properties(database.id);
@@ -2188,7 +1837,7 @@ export const databaseHandlers: Handlers<Operations> = {
     const v = await requireView(ctx.tx, input.id);
     const store = dbs(ctx.tx);
     const id = input.newId ?? ctx.ids.uuid();
-    await requireFreeView(ctx, id);
+    if (await store.view(id)) throw new LydieError("conflict", `View ${id} already exists`);
     const sortKey = placeAmong(await store.views(v.databaseId), {
       afterId: v.id,
       sortKey: input.sortKey,
@@ -2236,23 +1885,8 @@ export const databaseHandlers: Handlers<Operations> = {
     }
     if (type === v.type && JSON.stringify(config) === JSON.stringify(v.config)) return v;
     await dbs(ctx.tx).updateView(v.id, { type, config, ...stamp(ctx) });
-    // What was filled in depends on the properties there. An undo leaves nothing to fill in: it names what
-    // it writes, and no more.
-    if (config !== merged) ctx.pin({ config });
-    ctx.inverse("database.updateView", {
-      id: v.id,
-      // A change of type fills in these two where they are not given.
-      ...(type !== v.type
-        ? {
-            type: v.type,
-            config: {
-              ...differing(v.config, config),
-              groupBy: v.config.groupBy,
-              layout: v.config.layout,
-            },
-          }
-        : { config: differing(v.config, config) }),
-    });
+    if (type !== v.type) ctx.pin({ config });
+    ctx.inverse("database.updateView", { id: v.id, type: v.type, config: v.config });
     changed(ctx, v.workspaceId, v.databaseId, "views");
     return { ...v, type, config, ...stamp(ctx) };
   },
@@ -2292,14 +1926,15 @@ export const databaseHandlers: Handlers<Operations> = {
     const view = input.viewId ? await requireView(ctx.tx, input.viewId) : null;
     if (view) {
       impliedValues(view.config.filter, properties, userOf(ctx), values);
-      groupedValues(
-        properties,
-        [
-          [view.config.groupBy, input.group],
-          [view.config.subGroupBy, input.subGroup],
-        ],
-        values,
-      );
+      for (const [g, key] of [
+        [view.config.groupBy, input.group],
+        [view.config.subGroupBy, input.subGroup],
+      ] as const) {
+        if (!g || key === undefined) continue;
+        const p = properties.find((x) => x.id === g.propertyId);
+        const v = p && isStoredType(p.type) ? groupValue(p, key, g.dateBucket) : undefined;
+        if (p && v !== undefined) values[p.id] = v;
+      }
     }
     Object.assign(values, input.values);
     // A new row gets the next unique ids (never the template's), unless the caller gave them.
@@ -2331,8 +1966,8 @@ export const databaseHandlers: Handlers<Operations> = {
 
   async "database.listTemplates"(ctx, input) {
     const { database } = await requireDatabase(ctx.tx, input.databaseId);
-    const docs = await loadDocs(ctx.tx, templatesOf(database.config));
-    const templates = templatesOf(database.config).flatMap((id) => {
+    const docs = await loadDocs(ctx.tx, database.config.templateIds);
+    const templates = database.config.templateIds.flatMap((id) => {
       const d = docs.get(id);
       return d && !d.deletedAt ? [d] : [];
     });
@@ -2374,17 +2009,37 @@ export const databaseHandlers: Handlers<Operations> = {
     if (input.viewId && (input.group !== undefined || input.subGroup !== undefined)) {
       const view = await requireView(ctx.tx, input.viewId);
       const properties = await dbs(ctx.tx).properties(database.id);
-      const moved = groupMoveValues(properties, row.properties, [
-        { groupBy: view.config.groupBy, key: input.group, from: input.fromGroup },
-        { groupBy: view.config.subGroupBy, key: input.subGroup, from: input.fromSubGroup },
-      ]);
-      if (!moved) {
-        throw new LydieError(
-          "invalid_input",
-          "Rows cannot be moved between groups of a computed property",
-        );
+      const set: Record<string, PropertyValue> = {};
+      const unset: string[] = [];
+      for (const [g, key, from] of [
+        [view.config.groupBy, input.group, input.fromGroup],
+        [view.config.subGroupBy, input.subGroup, input.fromSubGroup],
+      ] as const) {
+        if (!g || key === undefined) continue;
+        const p = properties.find((x) => x.id === g.propertyId);
+        if (!p || !isStoredType(p.type)) {
+          throw new LydieError(
+            "invalid_input",
+            "Rows cannot be moved between groups of a computed property",
+          );
+        }
+        if (p.type === "multiSelect" || p.type === "person" || p.type === "relation") {
+          const current = listOf(row.properties[p.key]).filter((x) => x !== from);
+          const next =
+            key === null
+              ? from === undefined
+                ? []
+                : current
+              : [...current.filter((x) => x !== key), key];
+          if (next.length > 0) set[p.id] = next;
+          else unset.push(p.id);
+        } else {
+          const v = groupValue(p, key, g.dateBucket);
+          if (v === undefined) continue;
+          if (v === null) unset.push(p.id);
+          else set[p.id] = v;
+        }
       }
-      const { set, unset } = moved;
       if (Object.keys(set).length > 0 || unset.length > 0) {
         await ctx.exec("database.setValues", {
           databaseId: database.id,
@@ -2421,8 +2076,7 @@ export const databaseHandlers: Handlers<Operations> = {
       })) as Document;
       const set: Record<string, PropertyValue> = {};
       for (const p of relations)
-        if (Array.isArray(ownValue(row.properties, p.key)))
-          set[p.id] = ownValue(row.properties, p.key)!;
+        if (Array.isArray(row.properties[p.key])) set[p.id] = row.properties[p.key]!;
       for (const p of uniqueIds) set[p.id] = await nextUniqueId(ctx, database.id, p.key);
       if (Object.keys(set).length > 0) {
         await ctx.exec("database.setValues", { databaseId: database.id, rowIds: [copy.id], set });
@@ -2524,7 +2178,7 @@ export const databaseHandlers: Handlers<Operations> = {
     const rows: WrittenRow[] = [];
     for (const { id, action } of written) {
       const doc = await requireDoc(ctx.tx, id);
-      const n = unique ? ownValue(doc.properties, unique.key) : undefined;
+      const n = unique ? doc.properties[unique.key] : undefined;
       rows.push({
         id,
         title: doc.title,
@@ -2676,7 +2330,7 @@ async function renameLayoutMatch(
     config: { ...database.config, pageLayouts },
     ...stamp(ctx),
   });
-  ctx.inverse("database.update", { id: database.id, pageLayouts: layouts, exact: true });
+  ctx.inverse("database.update", { id: database.id, pageLayouts: layouts });
   changed(ctx, database.workspaceId, database.id, "database");
 }
 
@@ -2696,7 +2350,7 @@ async function renameAutomationValues(
     (value === from
       ? to
       : Array.isArray(value)
-        ? [...new Set(value.map((v: unknown) => (v === from ? to : v)))]
+        ? value.map((v: unknown) => (v === from ? to : v))
         : value) as T;
   const next = automations.map((a) => ({
     ...a,
@@ -2715,39 +2369,33 @@ async function renameAutomationValues(
     config: { ...database.config, automations: next },
     ...stamp(ctx),
   });
-  ctx.inverse("database.update", { id: database.id, automations, exact: true });
+  ctx.inverse("database.update", { id: database.id, automations });
   changed(ctx, database.workspaceId, database.id, "database");
 }
 
-// Filters and groups name options as well: a renamed or deleted one is so in the collection's filter
-// and its views. Filters of relations in other collections are left alone: changing those needs edit
-// access there, which whoever changes an option here may not have.
-async function rewriteViewSettings(
+// Filters and groups name options as well: the collection's filter and its views keep showing the
+// same pages. Filters of relations in other collections are left alone: changing those needs edit
+// access there, which whoever renames an option here may not have.
+async function renameFilterValues(
   ctx: MutationContext,
   p: DatabaseProperty,
-  rewrite: {
-    filter: (filter: FilterNode | null) => FilterNode | null;
-    view: (config: ViewConfig) => ViewConfig;
-  },
+  from: string,
+  to: string,
 ) {
   const store = dbs(ctx.tx);
   const database = await store.get(p.databaseId);
-  const filter = rewrite.filter(database?.config.filter ?? null);
+  const filter = renameOptionInFilter(database?.config.filter ?? null, p.id, from, to);
   if (database && filter !== (database.config.filter ?? null)) {
     await store.update(database.id, { config: { ...database.config, filter }, ...stamp(ctx) });
-    ctx.inverse("database.update", {
-      id: database.id,
-      filter: database.config.filter,
-      exact: true,
-    });
+    ctx.inverse("database.update", { id: database.id, filter: database.config.filter });
     changed(ctx, database.workspaceId, database.id, "database");
   }
   let views = false;
   for (const v of await store.views(p.databaseId)) {
-    const config = rewrite.view(v.config);
+    const config = renameOptionInView(v.config, p.id, from, to);
     if (config === v.config) continue;
     await store.updateView(v.id, { config, ...stamp(ctx) });
-    ctx.inverse("database.updateView", { id: v.id, config: differing(v.config, config) });
+    ctx.inverse("database.updateView", { id: v.id, config: v.config });
     views = true;
   }
   if (views) changed(ctx, p.workspaceId, p.databaseId, "views");
@@ -2756,7 +2404,7 @@ async function rewriteViewSettings(
 async function setOptions(ctx: MutationContext, p: DatabaseProperty, options: SelectOption[]) {
   const config = { ...p.config, options };
   await dbs(ctx.tx).updateProperty(p.id, { config, ...stamp(ctx) });
-  ctx.inverse("database.updateProperty", { id: p.id, config: p.config, exact: true });
+  ctx.inverse("database.updateProperty", { id: p.id, config: p.config });
   changed(ctx, p.workspaceId, p.databaseId, "options");
 }
 
@@ -2768,7 +2416,7 @@ export async function queryView(
   today: string,
 ) {
   const { database } = def;
-  const now = ctx.now ? Date.parse(ctx.now) : Date.now();
+  const now = Date.now();
   const port = dbs(ctx.tx);
   const query = await viewQueryOf(
     def,

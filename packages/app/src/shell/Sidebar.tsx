@@ -1,16 +1,12 @@
 import {
   ContributionBoundary,
-  matchesPath,
-  PageLink,
-  useActiveTab,
   useContributions,
+  useDeviceSetting,
   useShortcut,
   useStatus,
 } from "@lydie/plugin-api";
-import type { Contributed } from "@lydie/plugin-api";
 import {
   AddRegular,
-  AdminBadge,
   Button,
   DownRegular,
   FileNewRegular,
@@ -20,7 +16,7 @@ import {
   MenuTrigger,
   Search2Regular,
   sidebarItemStyles,
-  SidebarNoticeStack,
+  SidebarNotice,
   sidebarSectionTitleClass,
   StatusBanner,
   SyncIndicator,
@@ -62,31 +58,6 @@ function ActionRow({
         />
       )}
     </button>
-  );
-}
-
-function NavigationRow({ entry, admin }: { entry: Contributed<"navigation">; admin: boolean }) {
-  const tab = useActiveTab();
-  const current = tab !== null && matchesPath(entry.path, tab.opening ?? tab.path);
-  return (
-    <PageLink
-      path={entry.path}
-      aria-current={current ? "page" : undefined}
-      className={sidebarItemStyles({ isCurrent: current, className: "mx-2 gap-1.5 px-1.5" })}
-    >
-      <span aria-hidden className="flex size-4 shrink-0 text-gray-500 [&_svg]:size-4">
-        {entry.icon}
-      </span>
-      <span className="min-w-0 truncate">{entry.title}</span>
-      {admin && <AdminBadge />}
-      {entry.badge && (
-        <span className="ml-auto shrink-0 pr-0.5 text-xs font-normal text-gray-500 tabular-nums empty:hidden">
-          <ContributionBoundary pluginId={entry.pluginId} label="Navigation badge" fallback={null}>
-            <entry.badge />
-          </ContributionBoundary>
-        </span>
-      )}
-    </PageLink>
   );
 }
 
@@ -138,6 +109,23 @@ function NewRow() {
   );
 }
 
+// Shown until dismissed, once per device.
+function BetaNotice() {
+  const [dismissed, setDismissed] = useDeviceSetting("shell.betaNoticeDismissed", false);
+  if (dismissed) return null;
+  return (
+    <div className="mb-2 flex shrink-0 flex-col">
+      <SidebarNotice
+        title="Lydie is in beta"
+        onDismiss={() => setDismissed(true)}
+        testId="beta-notice"
+      >
+        It is under active development, so expect rough edges and frequent changes.
+      </SidebarNotice>
+    </div>
+  );
+}
+
 // Sections that are each a single row (Trash, Playground) stand together without the gap
 // between sections, as Home does with Search and New document.
 function groupRows<T extends { title?: string; fill?: boolean }>(sections: T[]): T[][] {
@@ -157,21 +145,13 @@ export function Sidebar() {
   const contributed = useContributions("sidebar");
   const replaced = new Set(contributed.flatMap((s) => s.replaces ?? []));
   const sections = contributed.filter((s) => !replaced.has(s.id));
-  const navigation = useContributions("navigation");
-  const adminOnly = new Set(
-    host.app.plugins
-      ?.list()
-      .filter((p) => p.adminOnly)
-      .map((p) => p.id),
-  );
   const statusItems = useContributions("statusBar");
-  const notices = useContributions("notice");
   const status = useStatus();
   // Search opens the command palette, which finds documents by title and content as well as
   // commands.
   const searchKeys = useShortcut("core.palette");
   // Search and New document are rows of their own. They follow a leading section that is
-  // itself a row (Home) and the navigation entries, as one group; without any they lead the column.
+  // itself a row (Home), as one group with it; without one they lead the column.
   const lead = sections[0] && !sections[0].title && !sections[0].fill ? sections[0] : null;
   const actions = (
     <div className="flex shrink-0 flex-col">
@@ -204,10 +184,7 @@ export function Sidebar() {
     >
       {section.title && (
         <div className="flex items-center gap-px pr-3 pb-1 pl-4">
-          <h2 className={`grow ${sidebarSectionTitleClass}`}>
-            {section.title}
-            {adminOnly.has(section.pluginId) && <AdminBadge className="ml-1.5" />}
-          </h2>
+          <h2 className={`grow ${sidebarSectionTitleClass}`}>{section.title}</h2>
           {/* The tree rows' hover actions, at the same size. */}
           {section.actions?.map((action) => (
             <Button
@@ -280,9 +257,6 @@ export function Sidebar() {
       <div className="flex min-h-0 grow flex-col gap-3 overflow-hidden py-2">
         <div className="flex shrink-0 flex-col">
           {lead && renderSection(lead)}
-          {navigation.map((entry) => (
-            <NavigationRow key={entry.id} entry={entry} admin={adminOnly.has(entry.pluginId)} />
-          ))}
           {actions}
         </div>
         {groupRows(sections.filter((section) => section !== lead)).map((group) =>
@@ -295,18 +269,7 @@ export function Sidebar() {
           ),
         )}
       </div>
-      <SidebarNoticeStack>
-        {notices.map((notice) => (
-          <ContributionBoundary
-            key={`${notice.pluginId}:${notice.id}`}
-            pluginId={notice.pluginId}
-            label="Notice"
-            fallback={null}
-          >
-            <notice.component />
-          </ContributionBoundary>
-        ))}
-      </SidebarNoticeStack>
+      <BetaNotice />
       <div className="flex shrink-0 flex-col gap-1 px-3 py-2">
         {/* One row of icons, lined up with the sidebar's own (the sync state is an icon too, its
             label in a tooltip). Wraps rather than squeezing: on a narrow sidebar the right-hand

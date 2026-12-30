@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import {
   type AnyConnector,
   type AssetRef,
@@ -14,7 +16,7 @@ import {
 } from "@lydie/connectors-sdk";
 import { attachmentForPage } from "@lydie/contract";
 import { extract, merge3 } from "@lydie/markdown";
-import { type Clock, type Ids, linkKey, sha256, uuid } from "@lydie/runtime";
+import { type Clock, type Ids, linkKey, uuid } from "@lydie/runtime";
 
 import type { PublishingHost, RunActor } from "./host";
 import type {
@@ -38,6 +40,8 @@ export type RunOutcome = { status: RunStatus | "retry" | "skipped"; retryAt?: Da
 
 const systemClock: Clock = { now: () => new Date() };
 const randomIds: Ids = { uuid };
+
+const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
 
 function stableJson(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(stableJson).join(",")}]`;
@@ -263,26 +267,6 @@ const deletionKept = (item: PublicationItem) =>
   item.divergence?.reason === "remote_deleted" &&
   typeof item.divergence.keptAt === "string";
 
-// Why an item is not out, kept in `divergence` when that is not a person's choice for the whole
-// publication: `filtered` by the publication's filter, `left` it (trashed, moved, no longer
-// readable), or `refused`, still out there because the destination would not take it down.
-const notOut = (reason: "filtered" | "left" | "refused") => ({ reason });
-
-// What only someone publishing on purpose puts out again, not a run started by an edit or a poll.
-// The filter is the exception: it is set to put pages out and take them down.
-const takenDown = (item: PublicationItem) =>
-  (item.state === "unpublished" && item.divergence?.reason !== "filtered") ||
-  (item.state === "failed" && item.divergence?.reason === "refused");
-
-// Everything taken down by `unpublish`, so a page added since stays in as well.
-const allTakenDown = (items: PublicationItem[]) => {
-  const pages = items.filter((i) => !isContainer(i.externalId));
-  return (
-    pages.length > 0 &&
-    pages.every((i) => takenDown(i) && i.divergence?.reason !== "left" && !deletionKept(i))
-  );
-};
-
 // Documents one run creates from what the destination already has, at most.
 const IMPORT_LIMIT = 500;
 
@@ -376,12 +360,11 @@ class Runner {
     this.readAt = this.now();
     let items = await loadItems();
     if (this.run.action === "unpublish") {
-      await this.takeDown(items);
-      return this.summary;
-    }
-    const automatic = this.run.trigger !== "manual";
-    if (automatic && allTakenDown(items)) {
-      this.step("taken_down", "skipped");
+      await this.unpublish(
+        items.filter(
+          (i) => i.externalId && !isContainer(i.externalId) && i.state !== "unpublished",
+        ),
+      );
       return this.summary;
     }
     if (this.run.action === "publish" && this.run.options.import === true) {
@@ -395,8 +378,9 @@ class Runner {
       items.filter((i) => isContainer(i.externalId)).map((i) => i.documentId),
     );
     // The documents the publication covers that its requester may read, root first.
-    const covered = await this.host.documents.scope(this.publication, this.run.requestedBy);
-    const everything = covered.filter((doc) => inFilter(this.publication.filter, doc));
+    const everything = (
+      await this.host.documents.scope(this.publication, this.run.requestedBy)
+    ).filter((doc) => inFilter(this.publication.filter, doc));
     const docs = everything.filter(
       (d) => !(container && d.id === this.publication.documentId) && !folders.has(d.id),
     );
@@ -449,15 +433,7 @@ class Runner {
       const remove = gone.filter(
         (i) => i.externalId && !isContainer(i.externalId) && i.state !== "unpublished",
       );
-      const filtered = new Set(covered.map((d) => d.id));
-      await this.unpublish(
-        remove.filter((i) => filtered.has(i.documentId)),
-        "filtered",
-      );
-      await this.unpublish(
-        remove.filter((i) => !filtered.has(i.documentId)),
-        "left",
-      );
+      if (remove.length) await this.unpublish(remove);
     }
     return this.summary;
   }
@@ -852,10 +828,10 @@ class Runner {
     const { item, rendered } = p;
     const resolution = this.resolutions?.get(item.documentId) ?? null;
     const force = this.run.options.force === true || resolution === "overwrite";
-    if (takenDown(item) && this.run.trigger !== "manual") {
-      this.step(deletionKept(item) ? "deleted_there" : "taken_down", "skipped", {
-        documentId: item.documentId,
-      });
+    // Deleted there, and the deletion was kept: only someone publishing on purpose brings it
+    // back, not a run started by an edit or a poll.
+    if (deletionKept(item) && this.run.trigger !== "manual") {
+      this.step("deleted_there", "skipped", { documentId: item.documentId });
       this.summary.unchanged++;
       this.summary.ok++;
       return null;
@@ -1205,7 +1181,6 @@ class Runner {
         state: "publishing",
         pendingSince: p.item.externalId ? p.item.pendingSince : this.now(),
         pendingHash: p.localHash,
-        ...(takenDown(p.item) ? { divergence: null } : {}),
       } satisfies ItemPatch,
       from: expectedStates(p.item),
     }));
@@ -1263,39 +1238,7 @@ class Runner {
     }
   }
 
-  // Someone took the publication down: what is out there goes, and what is not (never published,
-  // failed, filtered out) is recorded as taken down too, so no automatic run puts it out later.
-  private async takeDown(items: PublicationItem[]) {
-    const pages = items.filter((i) => !isContainer(i.externalId));
-    await this.unpublish(pages.filter((i) => i.externalId && i.state !== "unpublished"));
-    if (pages.length === 0) {
-      const container = this.connector.rootIsContainer?.(this.config) === true;
-      const folders = new Set(items.map((i) => i.documentId));
-      const docs = await this.host.documents.scope(this.publication, this.run.requestedBy);
-      const doc = docs.find(
-        (d) => !(container && d.id === this.publication.documentId) && !folders.has(d.id),
-      );
-      if (doc) pages.push(await this.host.items.ensure(this.publication, doc.id));
-    }
-    for (const item of pages) {
-      if (item.state !== "unpublished") {
-        if (item.externalId) continue;
-        // A create that crashed: only a run that publishes looks for what it made.
-        if (item.pendingSince) {
-          const error = new ConnectorError(
-            "remote",
-            "It may still be there: publish, then unpublish",
-          );
-          await this.itemFailed(item, error, notOut("refused"));
-          continue;
-        }
-      } else if (item.divergence === null) continue;
-      await this.move(item, { state: "unpublished", divergence: null, lastError: null });
-    }
-  }
-
-  // `why`: the page left the publication; without it, someone took the publication down.
-  private async unpublish(items: PublicationItem[], why?: "filtered" | "left") {
+  private async unpublish(items: PublicationItem[]) {
     if (items.length === 0) return;
     try {
       await this.session.unpublish(
@@ -1304,7 +1247,7 @@ class Runner {
     } catch (error) {
       const e = asConnectorError(error);
       if (e.retryable) throw e;
-      for (const item of items) await this.itemFailed(item, e, notOut("refused"));
+      for (const item of items) await this.itemFailed(item, e);
       return;
     }
     const deletes = this.connector.capabilities.unpublish === "delete";
@@ -1324,7 +1267,7 @@ class Runner {
         ...(deletes ? { externalId: null, externalUrl: null, lastRemoteHash: null } : {}),
         ...(remote ? { lastRemoteHash: remote.hash, lastPublishedContent: remote.content } : {}),
         lastPublishedHash: null,
-        divergence: why ? notOut(why) : null,
+        divergence: null,
         lastError: null,
       });
       if (!moved) continue;
@@ -1334,17 +1277,12 @@ class Runner {
     }
   }
 
-  private async itemFailed(
-    item: PublicationItem,
-    error: unknown,
-    divergence?: Record<string, unknown>,
-  ) {
+  private async itemFailed(item: PublicationItem, error: unknown) {
     const e = asConnectorError(error);
     if (e.retryable) throw e;
     const moved = await this.move(item, {
       state: "failed",
       lastError: { kind: e.kind, message: e.message, status: e.status ?? null },
-      ...(divergence ? { divergence } : {}),
     });
     if (!moved) return;
     this.step("item_failed", "error", {

@@ -201,7 +201,7 @@ export async function resolveSchemas<P extends PropertyLike & { databaseId: stri
 // (`resolveSchemas`). `load` reads live properties: by id, and of whole collections.
 export async function viewQueryOf(
   definition: { database: Database; properties: readonly DatabaseProperty[] },
-  view: Pick<ViewQuery, "config" | "window" | "rowId" | "me" | "now" | "today" | "aggregates">,
+  view: Pick<ViewQuery, "config" | "window" | "me" | "now" | "today" | "aggregates">,
   load: {
     byId(ids: string[]): Promise<readonly DatabaseProperty[]>;
     ofDatabases(databaseIds: string[]): Promise<readonly DatabaseProperty[]>;
@@ -218,10 +218,9 @@ export async function viewQueryOf(
     properties,
     targets,
     schemas: await resolveSchemas(properties, targets, load.ofDatabases),
-    databaseFilter: view.rowId ? null : database.config.filter,
-    templateIds: view.rowId ? [] : database.config.templateIds,
+    databaseFilter: database.config.filter,
+    templateIds: database.config.templateIds,
     ...view,
-    ...(view.rowId ? { config: { ...view.config, filter: null, limit: null } } : {}),
   };
 }
 

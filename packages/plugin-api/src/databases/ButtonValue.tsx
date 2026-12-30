@@ -1,5 +1,3 @@
-import { buttonLabel } from "@lydie/contract/collection";
-import type { PropertyLike } from "@lydie/contract/collection";
 // A button property on one page (table cell, card, list, the page's properties): pressing it runs
 // the button's actions on that page with `database.pressButton`, one undo step. PropertyValueView
 // is display only and knows no row, so this is its own component.
@@ -8,6 +6,7 @@ import { useState } from "react";
 import type { SyntheticEvent } from "react";
 
 import { useApp } from "../react.tsx";
+import type { PropertyLike } from "./values.ts";
 
 type Props = {
   property: PropertyLike;
@@ -18,6 +17,10 @@ type Props = {
 
 // Keeps the press to the button: a table cell would start editing or selecting, a card dragging.
 const stop = (event: SyntheticEvent) => event.stopPropagation();
+
+export function buttonLabel(property: Pick<PropertyLike, "name" | "config">): string {
+  return property.config.button?.label?.trim() || property.name;
+}
 
 export function ButtonValue({ property, rowId, isDisabled = false }: Props) {
   const app = useApp();

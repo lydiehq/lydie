@@ -40,9 +40,6 @@ import type { HistoryRow, LinkRow, ThreadRow } from "@lydie/runtime";
 
 type Row = Record<string, unknown>;
 
-// The JSON path of a frontmatter key, whatever characters it has.
-export const keyPath = (key: string) => `$.${JSON.stringify(key)}`;
-
 export type DocumentRow = {
   id: string;
   workspace_id: string;
@@ -486,3 +483,6 @@ export function toDocumentAccess(row: Row): DocumentAccess {
     level: (str(row.level) as DocumentAccess["level"]) ?? null,
   };
 }
+
+// The JSON path of a frontmatter key, whatever characters it has.
+export const keyPath = (key: string) => `$.${JSON.stringify(key)}`;

@@ -10,7 +10,7 @@ Licence: MIT.
 ## May depend on
 
 nothing internal (external: `zod`, and `yaml` for `.base` files and frontmatter, only from
-`src/files.ts`'s modules). `scripts/check-boundaries.ts` is
+`src/files.ts`'s modules). `client/scripts/check-boundaries.ts` is
 authoritative and runs in CI.
 
 ## Rules
@@ -34,11 +34,8 @@ authoritative and runs in CI.
   secret, apiKey, also as a suffix) that is neither declared nor allow-listed with a reason.
   Also exported: `inputKeys(schema)`, `undeclaredSecrets(op)`.
 - The projections (OpenAPI, MCP tools, CLI commands) are built from the registry at runtime; none
-  is committed. `generated/` holds the templates (`scripts/templates.ts`) and the screens'
-  types and recordings (`scripts/screens`); regenerate, do not hand-edit.
-- `src/screens/` (`@lydie/contract/screens`) is what screens show and do on every platform: State,
-  Action and Effect as schemas, and a driver over ports. No React, SQL or platform code. Read its
-  README.md before changing one; `bun run screens` writes the generated files again.
+  is committed. `generated/` holds the templates (`client/scripts/templates.ts`); regenerate, do
+  not hand-edit.
 - Tests: `bun test` (`bun --filter=@lydie/contract run test`).
 
 ## Public API (`src/index.ts`)
@@ -61,12 +58,6 @@ SCOPES, type Scope, hasScope(granted, scope) // "docs:read" | "docs:write" | "in
                                           // docs:write covers inbox:write
 CAPTURE_TYPES, CaptureType                // inbox.capture's `type`: article | selection |
                                           // bookmark | recipe | video | post (the inbox's Type options)
-CAPTURE_FIELDS, ClipRule, clipProperty(key, rule, properties)
-                                          // what a clip of each type carries ({ key, type }), a
-                                          // collection taking a type (`DatabaseConfig.clips`:
-                                          // { type, fields?: key → property id | null }), and the
-                                          // property a field goes to there (src/capture.ts,
-                                          // src/database/clips.ts)
 CaptureAttachment, MAX_CAPTURE_ATTACHMENTS // inbox.capture's `attachments` (≤ 20, titled
                                           // captures only, filenames unique ignoring case):
                                           // { filename, contentType, size, sha256 }, bytes
@@ -136,7 +127,7 @@ InverseStep { op, input }, HistoryEntry, HistorySession, Warning, BodyEdit
 // Filters ⇄ Bases statements: toBaseFilter(Root), fromBaseFilter, conditionExpr, exprCondition,
 //   propertyRef, propertyRefString, ME_TOKEN ("@me"), rollupFormula
 // Values: checkValue, convertValue (type changes), toFileValue / fromFileValue (ids ⇄ links),
-//   operatorsFor(type), sortable(type), formatsNumbers(type)
+//   operatorsFor(type), groupable(type), sortable(type), formatsNumbers(type)
 // Team rows synced from the core (empty locally): WorkspaceMemberRow, TeamspaceRow, TeamspaceMemberRow,
 //   DocumentGrantRow, DocumentAccess, AccessLevelValue, ACCESS_LEVELS
 
@@ -166,29 +157,6 @@ planFolder(snapshot): FolderPlan
 Import it statically where files are read or written (the file bridge), or `await import()` it on
 first use from code that is on a startup path (`@lydie/runtime`'s `exportWorkspace`).
 
-`@lydie/contract/collection` (`src/collection/`): what showing and editing a database's views needs,
-free of the DOM and React, so the web plugin and the phone app share one implementation. Not in the
-main entry point, which servers load.
-
-```ts
-// values.ts: rowValue, relatedRows, valueText, formatDate, formatNumber, parseDateValue, optionFor, …
-// parse.ts: numbers, dates, checkboxes and lists typed or pasted as text
-// view-model.ts: allColumns, visibleColumns, tableItems, dataWindow, shapeOf, groupLabel, summaries
-// virtual.ts: windowFor, visibleRange, prefixSums, columnsInView
-// window.ts: ViewParams, ViewItem (what a live view is asked and answers), createWindowCache,
-//   pageRowViewParams(definition, { id }) (a page's own row, for its computed values)
-// implied.ts: impliedValues, groupedValues, groupMoveValues (@lydie/runtime's createRow and moveRow
-//   use them too)
-// page-layout.ts: layoutOfPage, placeProperties (pinned, shown, hidden); calendar-model.ts: month
-//   and week grids, day arithmetic
-// chart-model.ts: chartQuery and chartSource (what a chart asks its view for, and whether that
-//   answered it), series, heatmap, measureText, axes
-// filter-model.ts: a filter as nested groups edited by path, operator and relative date labels;
-//   chips-model.ts: the same as a row of conditions, whose operators follow the number of values
-// group-order.ts: what can be grouped by, and a manual order of the groups
-// search.ts: withSearch; templates-model.ts: effectiveDefault and the "New" menu's items
-```
-
 `Document` mirrors the synced `documents` table: `id` (a UUID, minted client-side), `workspaceId`,
 `parentId` (nullable), `title`, `sortKey` (fractional index, siblings sort by `(sortKey, id)` in byte
 order), `properties` (typed frontmatter), `createdAt`, `updatedAt`, `deletedAt` (nullable, set while in
@@ -215,12 +183,6 @@ plus `syntax` (`wikilink`/`markdown`). `@lydie/store` reads old rows correctly.
   reference): read ids out of text with `normalizeId`.
 - Ids derived by hashing (`starterId`, bridge-fs `deriveId`) hash the workspace id in its ULID
   spelling (`hashSpelling`), so they are the ids they were before the change.
-
-`recordOpen` and `jumpList` (`src/recents.ts`) keep the pages opened on a device and make "Jump back
-in" of them.
-
-`hasContent` and `trashQuestion` (`src/trash-rule.ts`) say whether an app asks before a page goes to
-the trash, and in what words.
 
 `slugify(text, fallback?)` (`src/slug.ts`) makes the readable part of a URL: a workspace's slug
 (`WORKSPACE_SLUG` is what one may be) and the title in a document's URL.
@@ -265,20 +227,6 @@ collection's pages are synced from (plugins/connectors: "letterboxd", "rss", "op
 `.base` file as `lydie.source`, and a `lydie.source` that does not parse reads back as null. The
 contract only stores it: what a connector does is client code, and settings are not secret
 (they sync and sit in the folder).
-
-`config.owner` (`DatabaseOwner { plugin, key, roles, hidden }`, absent by default) marks the
-collection a plugin shows through a page of its own (Tasks, Clips; LYD-712). The plugin finds it
-by this, never by its title, and reads properties through `roles` (role → property id), so
-everything can be renamed. `database.ensureOwned({ workspaceId, owner, plan })` finds it or makes
-it from an `OwnedPlan` (`database/owned.ts`) with ids derived from the workspace (`ownedId`), adds
-back a planned property a role has lost, and returns one in the trash as `trashed` without making
-a second. `database.setOwner` binds, rebinds or releases. While owned, a property a role names
-cannot be deleted or change type and the collection cannot be turned back into a page
-(`forbidden`); rows, other properties and views stay free. The guard is against accidents, not a
-boundary, and does not apply to `system` actors: the file bridge writes what the folder says and
-the next `ensureOwned` repairs it. Written to the `.base` file as `lydie.owner`; one that does not
-parse reads back as an ordinary collection, and a role whose property is not in the file is
-dropped.
 
 `key` is the frontmatter key (default: the name as typed); renaming a property changes only its display
 name (`displayName` in the .base file). Rows store option _names_ (readable files); renaming an option
@@ -474,10 +422,10 @@ docUrl? }`). Don't copy this logic into a server.
 - Workspace templates (LYD-502, `src/templates.ts`): a few pages, usually with a collection, added
   to a workspace in one step. Not a collection's row templates (below). The source of each is a
   folder in the folder format, `client/templates/<slug>/content/` (one top page, everything under
-  it) plus `template.json` (`{ description }`); `scripts/templates.ts` reads it through the
+  it) plus `template.json` (`{ description }`); `client/scripts/templates.ts` reads it through the
   file bridge into `generated/templates.ts` (`TemplateBundle`: `TemplateSummary` + `rootId`,
   `pages` parents first, `databases` with `DefinitionInput`s) and `generated/template-catalog.ts`.
-  Never hand-edit those: run `bun scripts/templates.ts` (`scripts/templates.test.ts`
+  Never hand-edit those: run `bun client/scripts/templates.ts` (`client/scripts/templates.test.ts`
   fails on drift). Main entry: `TEMPLATES` (summaries: slug, title, description, icon,
   pageCount), `TemplateSlug` (an enum of the slugs), `templateSummary(slug)`. The pages are only in
   `@lydie/contract/templates` (`templateBundle(slug)`, `TEMPLATE_BUNDLES`), so the main entry does

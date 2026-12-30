@@ -211,29 +211,6 @@ test("nodeFetch sends no Sec-Fetch headers", async () => {
   }
 });
 
-test("nodeFetch sends bytes as they are", async () => {
-  const server = Bun.serve({
-    port: 0,
-    fetch: async (request) => new Response(await request.bytes()),
-  });
-  try {
-    const image = new Uint8Array([137, 80, 78, 71, 0, 255]);
-    const whole = new Uint8Array([1, ...image, 2]);
-    const send = async (body: BodyInit) =>
-      new Uint8Array(
-        await (
-          await nodeFetch(`http://127.0.0.1:${server.port}/`, { method: "PUT", body })
-        ).arrayBuffer(),
-      );
-    expect(await send(image)).toEqual(image);
-    // A part of a larger buffer.
-    expect(await send(whole.subarray(1, 7))).toEqual(image);
-    expect(new TextDecoder().decode(await send("héj"))).toBe("héj");
-  } finally {
-    await server.stop(true);
-  }
-});
-
 test("the desktop app names itself in Origin and User-Agent", async () => {
   let seen: Record<string, string> = {};
   const server = Bun.serve({

@@ -135,17 +135,6 @@ test("syncs a feed into a collection without touching what is the person's", asy
   expect(rows.find((r) => r.id === heat.id)!.properties.Year).toBe(1995);
 });
 
-test("an entry with a very long title comes in with it cut, and does not stop the others", async () => {
-  const backend = await open();
-  const { database } = await backend.ops.database.create({ workspaceId: WS, title: "Posts" });
-  // As a feed of a service without titles has them: the whole post.
-  const post = `a${"😀".repeat(200)}`;
-  const items = [item("post", post, 2026, []), item("heat", "Heat", 1995, [])];
-  expect(await syncFeed(backend, database.id, films, items)).toMatchObject({ created: 2 });
-  const titles = (await readRows(backend, database.id)).map((row) => row.title);
-  expect(titles.toSorted()).toEqual(["Heat", `a${"😀".repeat(127)}`]);
-});
-
 test("a sync that runs by itself is not an undo step", async () => {
   const backend = await open();
   const { database } = await backend.ops.database.create({ workspaceId: WS, title: "Films" });

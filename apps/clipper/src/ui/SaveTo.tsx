@@ -9,7 +9,6 @@ import {
   Select,
   SelectItem,
 } from "@lydie/ui";
-import type { ReactNode } from "react";
 
 import type { Destination } from "../destinations.ts";
 import { destinationText, ON_THIS_COMPUTER } from "../destinations.ts";
@@ -52,10 +51,9 @@ export function folderNote(
 type Props = {
   destinations: Destinations;
   onError: (message: string | null) => void;
-  children?: ReactNode;
 };
 
-export function SaveTo({ destinations, onError, children }: Props) {
+export function SaveTo({ destinations, onError }: Props) {
   const { list, selected, native } = destinations;
   const note = folderNote(native, selected);
   return (
@@ -99,7 +97,6 @@ export function SaveTo({ destinations, onError, children }: Props) {
           <span className="text-gray-600">Add a workspace…</span>
         </SelectItem>
       </Select>
-      {children}
       {note && (
         <p className="text-xs text-gray-500">
           {note}

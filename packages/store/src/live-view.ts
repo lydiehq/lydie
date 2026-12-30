@@ -2,8 +2,15 @@
 // when documents or the database's schema or views change, and keeps unchanged rows and groups as
 // the same objects, so `memo` row components skip re-rendering.
 import { ViewConfig, ViewWindow } from "@lydie/contract";
-import type { ViewResult, ViewRow, ViewType } from "@lydie/contract";
-import type { ViewItem, ViewParams } from "@lydie/contract/collection";
+import type {
+  ViewConfigInput,
+  ViewGroup,
+  ViewResult,
+  ViewRow,
+  ViewSummaries,
+  ViewType,
+  ViewWindowInput,
+} from "@lydie/contract";
 import { viewQueryOf } from "@lydie/runtime";
 import type { ViewQuery } from "@lydie/runtime";
 import type { CommonPowerSyncDatabase } from "@powersync/common";
@@ -20,6 +27,35 @@ import {
 import type { LiveQuery, LiveState } from "./store.ts";
 import { runViewQuery } from "./views.ts";
 
+export type ViewParams = {
+  databaseId: string;
+  // A saved view; default the database's first view.
+  viewId?: string;
+  // Ad-hoc changes over the saved view (an unsaved filter, a search, another type).
+  view?: { type?: ViewType; config?: Partial<ViewConfigInput> };
+  window?: ViewWindowInput;
+  // The signed-in user's id, for "me" filters.
+  me?: string | null;
+  // The user's local date (YYYY-MM-DD) for relative date filters; default the device's.
+  today?: string;
+  // Also compute the view's summaries (on the meta item, and on each group when grouped once).
+  aggregates?: boolean;
+};
+
+// What a live view holds, flattened so it fits a plain live query: the window's rows in order,
+// then every group header, then one meta item with the total (and the summaries, when asked for).
+export type ViewItem =
+  | { kind: "row"; key: string; row: ViewRow }
+  | { kind: "group"; key: string; group: ViewGroup }
+  | {
+      kind: "meta";
+      key: "meta";
+      total: number;
+      offset: number;
+      viewType: ViewType;
+      summaries?: ViewSummaries;
+    };
+
 export type LiveView = LiveQuery<ViewItem> & {
   // The same data as a ViewResult (rows keep their identity), or null while loading.
   readonly result: ViewResult | null;
@@ -27,40 +63,11 @@ export type LiveView = LiveQuery<ViewItem> & {
 
 type Row = Record<string, unknown>;
 
-const MINUTE_MS = 60_000;
-
 const TABLES = ["documents", "databases", "database_properties", "database_views"];
 
-export function localToday(d = new Date()): string {
+export function localToday(): string {
+  const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-}
-
-// What relative dates are relative to. Read on every run: a definition outlives the day.
-function clockOf(params: ViewParams): Pick<ViewQuery, "now" | "today"> {
-  const now = new Date();
-  return { now: now.toISOString(), today: params.today ?? localToday(now) };
-}
-
-// Calls `changed` when the local date does. Looks every minute, on the minute, instead of waiting
-// for midnight: timers stop while the computer sleeps, and the time zone can change.
-function watchToday(changed: () => void): () => void {
-  let today = localToday();
-  let timer: ReturnType<typeof setTimeout>;
-  const wait = () => {
-    timer = setTimeout(
-      () => {
-        const next = localToday();
-        if (next !== today) {
-          today = next;
-          changed();
-        }
-        wait();
-      },
-      MINUTE_MS - (Date.now() % MINUTE_MS),
-    );
-  };
-  wait();
-  return () => clearTimeout(timer);
 }
 
 export function rowKey(row: Pick<ViewRow, "id" | "group" | "subGroup">): string {
@@ -106,9 +113,9 @@ export function createViews(db: CommonPowerSyncDatabase) {
         {
           config,
           window: ViewWindow.parse(params.window ?? {}),
-          ...(params.rowId ? { rowId: params.rowId } : {}),
           me: params.me ?? null,
-          ...clockOf(params),
+          now: new Date().toISOString(),
+          today: params.today ?? localToday(),
           ...(params.aggregates ? { aggregates: true } : {}),
         },
         { byId: ofIds("id"), ofDatabases: ofIds("database_id") },
@@ -164,16 +171,18 @@ export function createViews(db: CommonPowerSyncDatabase) {
           schemaChanged = false;
           resolved = await resolve(params);
         }
-        const query = { ...resolved.query, ...clockOf(params) };
-        const { now: _, ...stable } = query;
+        const { now: _, ...stable } = resolved.query;
         const nextDefinition = JSON.stringify([resolved.type, stable]);
         // Read before the view, so a write in between only causes one more run.
-        const current = await versionsOf(query);
+        const current = await versionsOf(resolved.query);
         const settled = !state.isLoading && state.error === undefined;
         if (settled && nextDefinition === definition && current === versions) return;
         definition = nextDefinition;
         versions = current;
-        const next = await queryView(params, { type: resolved.type, query });
+        const next = await queryView(params, {
+          type: resolved.type,
+          query: { ...resolved.query, now: new Date().toISOString() },
+        });
         if (closed) return;
         const fresh: ViewItem[] = [
           ...next.rows.map((row): ViewItem => ({ kind: "row", key: rowKey(row), row })),
@@ -242,7 +251,6 @@ export function createViews(db: CommonPowerSyncDatabase) {
       },
       { tables: TABLES, throttleMs: 0 },
     );
-    const stopWatchingToday = params.today ? null : watchToday(rerun.changed);
     rerun.changed();
 
     return {
@@ -258,7 +266,6 @@ export function createViews(db: CommonPowerSyncDatabase) {
       },
       async close() {
         closed = true;
-        stopWatchingToday?.();
         rerun.dispose();
         dispose();
         listeners.clear();
