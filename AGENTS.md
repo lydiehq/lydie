@@ -96,8 +96,8 @@ version used locally (`BUN_VERSION`; bump it with Bun). No secrets.
 - Speed: the Linux jobs turn `fsync()` into a no-op (`eatmydata`; the runner is thrown away), the
   Windows jobs keep Defender's real-time scanning out of the workspace.
 - `web-e2e`: `apps/web` `test:e2e`, `test:e2e:links`, `test:e2e:screens` and `test:e2e:try` in Chromium. `apps/clipper` `test:e2e` (the
-  extension loaded in Chromium). The databases suites (performance
-  budgets) and `test:e2e:settings` (needs a hosted core) are not run.
+  extension loaded in Chromium). Also `test:e2e:databases` (collections) and `test:e2e:settings`. Not run:
+  `test:perf:databases` (performance budgets) and `test:e2e:hosted` (needs a hosted core).
 - `windows-tests`: the same tests as `checks` on Windows (`.gitattributes` gives every checkout
   LF, whatever `core.autocrlf` says).
 - `desktop-e2e`: `apps/desktop` `test:e2e` against the built Electron app on Linux (under

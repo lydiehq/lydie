@@ -4,7 +4,7 @@ import { createHmac } from "node:crypto";
 // Hosted mode against the live core: sign-up, the hand-off of local notes,
 // two browsers syncing and editing together, offline edits, and team management and sharing.
 // Self-contained: every test signs up its own users. Fails when the stack is down.
-// Run: `bun run test:e2e:settings` (builds .e2e/settings first). BROWSER=firefox|webkit works.
+// Run: `bun run test:e2e:hosted` (builds .e2e/settings first). BROWSER=firefox|webkit works.
 import type { Browser, BrowserContext, Page } from "playwright";
 
 import { activeEditor, activeTitle, browserType, launch, MOD, until } from "./helpers.ts";

@@ -443,5 +443,5 @@ chip, invisible hit areas) and takes the shared recipes (`buttonStyles`, `Checkb
 `bun test` (DOM preload from `@lydie/ui`'s `test/setup.ts`, see `bunfig.toml`): the row menu, automation
 sentences and editor model, embed targets and unique titles (`embed-target`), filter model, chips model, overlays, slash items, starters, cell values (paste parsing, fill), calendar arithmetic,
 CSV import/export (`table-import`, `table-export`, `table-plan`). End to end:
-`apps/web/e2e/databases.e2e.ts` and `databases-perf.e2e.ts` (`bun run test:e2e:databases` in
-`apps/web`).
+`apps/web/e2e/databases.e2e.ts` (`bun run test:e2e:databases` in `apps/web`, in CI) and
+`databases-perf.e2e.ts` (`bun run test:perf:databases`, by hand).

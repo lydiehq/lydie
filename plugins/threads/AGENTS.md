@@ -80,5 +80,5 @@ and people always create `comment`.
 `bun --filter=@lydie/plugin-threads run test` (`text.test.ts`, `people.test.ts`,
 `margin.test.ts`, `extension.test.ts`). In a browser: `bun run test:e2e:threads` in `apps/web` (`e2e/threads.e2e.ts`,
 local mode: the margin, focus, a second draft, the page, hiding, a narrow page) and
-`bun run test:e2e:threads:hosted` (`e2e/threads-hosted.e2e.ts`: a guest with comment access,
+`bun run test:e2e:hosted` (`e2e/threads-hosted.e2e.ts`: a guest with comment access,
 against the running core).

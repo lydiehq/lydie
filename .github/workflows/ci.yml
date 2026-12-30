@@ -150,7 +150,7 @@ jobs:
   web-e2e:
     name: Web end-to-end (Chromium)
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -190,8 +190,7 @@ jobs:
         if: steps.playwright-cache.outputs.cache-hit == 'true'
         run: bunx playwright install-deps chromium
 
-      # The databases suites include performance budgets and the settings suite needs a hosted
-      # core, so they are not run here.
+      # What needs a hosted core (test:e2e:hosted) is not run here.
       - name: Main flows
         id: flows
         working-directory: apps/web
@@ -200,6 +199,14 @@ jobs:
         if: ${{ !cancelled() && steps.flows.conclusion != 'skipped' }}
         working-directory: apps/web
         run: bun run test:e2e:links
+      - name: Collections
+        if: ${{ !cancelled() && steps.flows.conclusion != 'skipped' }}
+        working-directory: apps/web
+        run: bun run test:e2e:databases
+      - name: Settings window
+        if: ${{ !cancelled() && steps.flows.conclusion != 'skipped' }}
+        working-directory: apps/web
+        run: bun run test:e2e:settings
       - name: Screen recordings through the web app
         if: ${{ !cancelled() && steps.flows.conclusion != 'skipped' }}
         working-directory: apps/web
@@ -218,7 +225,10 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: web-e2e-screenshots
-          path: /tmp/lydie-web-*.png
+          path: |
+            /tmp/lydie-web-*.png
+            /tmp/lydie-databases-e2e-*.png
+            /tmp/lydie-settings-*.png
           if-no-files-found: ignore
           retention-days: 7
 
