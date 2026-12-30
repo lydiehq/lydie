@@ -23,8 +23,9 @@ export type {
 
 export type AgentsApi = {
   list(): Promise<AgentInfo[]>;
-  // Stores an API key for an agent in the OS keychain, or removes it (null).
-  setKey(agentId: string, key: string | null): Promise<AgentInfo[]>;
+  // The ids of the agents found on this device: their command is on its PATH, and nothing else
+  // is looked at. Slower than `list`, which does not wait for it.
+  installed(): Promise<string[]>;
   // The workspace's chats, live, the most recently used first.
   chats: Observable<ChatSummary[]>;
   create(agentId: string, options?: Record<string, string>): Promise<ChatSummary>;

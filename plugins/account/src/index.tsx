@@ -228,7 +228,7 @@ export const accountPlugin = definePlugin({
     // After the settings plugin's row (order 90), so signing out is the menu's last row.
     ctx.workspaceMenu.register({ id: "account", order: 95, component: AccountSection });
     // Last in the sidebar, above the footer; takes no room without a notice.
-    ctx.sidebar.register({ id: "account.notice", order: 2000, component: LocalNotice });
+    ctx.notices.register({ id: "account.notice", order: 10, component: LocalNotice });
     ctx.statusBar.register({
       id: "account",
       align: "right",
