@@ -52,7 +52,7 @@ export async function startServer(fixedPort?: number, outDir = ".e2e/main"): Pro
     } catch {
       // not up yet
     }
-    if (Date.now() - started > 20_000) {
+    if (Date.now() - started > 60_000) {
       proc.kill();
       throw new Error("vite preview did not start");
     }
@@ -78,10 +78,11 @@ export async function launch(): Promise<Browser> {
 
 // A fresh profile on disk per test: like a real browser (WebKit only offers OPFS to persistent
 // profiles), and nothing leaks between tests.
-export async function newProfile(): Promise<BrowserContext> {
+export async function newProfile(options: { bypassCSP?: boolean } = {}): Promise<BrowserContext> {
   const dir = mkdtempSync(join(tmpdir(), "lydie-e2e-"));
   const context = await browserType().launchPersistentContext(dir, {
     viewport: { width: 1400, height: 900 },
+    ...options,
   });
   context.on("close", () => rmSync(dir, { recursive: true, force: true }));
   return context;

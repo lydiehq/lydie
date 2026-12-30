@@ -312,6 +312,12 @@ through `CollabApi.prefetch`. Test: `warm-bodies.test.ts`.
   its folder is empty, seeds a database in memory with `scripts/seed` (10k notes, a folder
   with 5k children, a 2k-block document) and writes it into the folder (`writeFolderFrom`) before
   it is indexed.
+- `?relay=<ws url>?user=<name>` (dev and `VITE_LYDIE_E2E=1` builds; not in the code of any other,
+  see `src/boot.ts`): page bodies are edited over `@lydie/relay` and that relay instead of the collab
+  service or the folder (`src/relay.ts`), in any window. URL-encode the value. Titles and the tree stay the
+  window's own, so two windows share a page only when it has the same id in both, and what a page
+  already held in a folder is not shown. The app's policy names no relay: outside the dev server a
+  browser has to bypass it. Test: `e2e/relay.e2e.ts`.
 - `/playground` (dev only): the design-system and editor playground.
 - In-app "Playground" view (dev only, `src/playground/playground-plugin.tsx`, linked at the bottom
   of the sidebar): design explorations, switched at the top (`src/playground/Explorations.tsx`).
@@ -385,7 +391,8 @@ images); folder and browser workspaces keep the header's `https:`, since there i
   backlinks, trash, palette, sidebar, two pages at once, embed) and `e2e/local-folder.e2e.ts`
   (notes are `.md` files in the OPFS folder and survive a reload; a workspace from before folders
   moves into one and its old database goes at the next start; one tab hands over to the next
-  without losing what was just typed). `?legacy[=<n>]` in E2E builds (`src/e2e-legacy.ts`, loaded
+  without losing what was just typed) and `e2e/relay.e2e.ts` (two browsers in one page over a relay
+  for tests; `e2e/relay-typing.ts`, by hand, measures a key). `?legacy[=<n>]` in E2E builds (`src/e2e-legacy.ts`, loaded
   by `main.tsx` only there) writes a workspace as it was before folders, with `n` more notes, then
   opens the app. `BROWSER=webkit|firefox` runs
   the same suite in another engine (`bunx playwright install webkit firefox` once). Each test uses
