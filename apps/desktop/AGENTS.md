@@ -124,7 +124,7 @@ e2e/                          Playwright-on-Electron tests against the built app
 
 - The agents service ("lydie-agents", `@lydie/agents/service`) in folder windows: the chats
   (`chats`, `create`, `rename`, `remove`, `messages`), a turn (`send`, `cancel`, `permit`),
-  `agents`, `setKey`, and the `chats`, `chat` and `messages` streams, routed to the calling
+  `agents`, `installed`, and the `chats`, `chat` and `messages` streams, routed to the calling
   window's vault (`chatHost`). The manager (`@lydie/agents`) is made with the first request, so
   nothing of it is evaluated at start. A window on a cloud workspace has no chats yet.
 - A chat is not a page. A folder's chats are JSON files in `userData/chats/<hash of the folder's
@@ -148,9 +148,7 @@ canonical path>/` (`chatsDirectory`, mode 0600): on this device, not in the fold
   `database.get`), so a chat counts it on the collection.
 - What agents last said they offer (their models) is `userData/agents/options.json`
   (`optionsCache`), so a model can be picked before an agent has started.
-- API keys: `secrets.json` under `agent-key:<agent id>` (the OS keychain encrypts it), read when an
-  agent starts and put in that process's environment (`ANTHROPIC_API_KEY`, …). `setKey` and the
-  agent list never return a key.
+- No API keys: an agent runs on the sign-in it has in a terminal.
 - `LYDIE_AGENTS` (unpackaged only): a JSON list of agents instead of the built-in ones; the tests
   use a scripted agent.
 

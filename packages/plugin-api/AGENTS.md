@@ -120,6 +120,9 @@ BackendStatus = { sync: "local-only" | "signed-out" | "auth-expired" | "offline"
 // Plugins (src/plugin.ts)
 definePlugin({ id, name, description?, essential?, optIn?, adminOnly? /* not out yet: loaded for Lydie
   admins only, and the host badges what it adds to the sidebar and the settings (`AdminBadge`) */,
+  whenOff?(ctx) → void | cleanup /* runs in place of `activate` while an `optIn` plugin is off, for
+  the way in only (a settings page with its switch, a notice); `app.plugins.setEnabled` takes the
+  plugin's own id */,
   permissions?, activate(ctx) → void | cleanup })
 //   id: kebab-case, unique ("core" is the shell's, "shared" is taken). A second plugin with an id
 //   already started is not started. activate throwing removes everything it registered.
@@ -131,7 +134,7 @@ PluginPermission = "account" | "vault" | "device" | "plugins" | "agents"   // wh
 ctx: { plugin, app /* this plugin's */, fail(error) /* a lazily loaded plugin could not start:
   its registrations are removed, Settings → Plugins shows the error */, commands, views, sidebar,
   panels, statusBar, settings, overlays, documentMenu, links, editor, documents, workspaceMenu,
-  documentTree, importers, home, layers }    // each .register(def) → disposer
+  documentTree, importers, home, layers, notices }    // each .register(def) → disposer
 //   Ids are unique per kind: a second registration of an id is refused (a no-op disposer, recorded
 //   in the plugin's errors), the first stays. Command ids start with "<plugin id>.".
 //   Every callback that takes an `app` (CommandDef.run/when/paletteTitle/choices.list,
@@ -239,6 +242,9 @@ HomeLeadDef { id, order?, when?(app), component({ tab }) }   // what the home pa
   //   place of its box to find or create a page (the first whose `when` allows it); kind "home"
 LayerDef { id, component }   // over the whole window, always there (docked chats); it places
   //   itself (`fixed`) and takes no room while it has nothing to show; kind "layer"
+NoticeDef { id, order?, component }   // a `SidebarNotice` at the bottom of the sidebar; the sidebar
+  //   shows one at a time, the lowest order in front; renders nothing while it has nothing to
+  //   say; kind "notice"
 DRAG_TYPES { doc, tab }    // drag-and-drop MIME types shared with the host
 
 // React (src/react.tsx)
@@ -550,9 +556,8 @@ CollabApi { open(docId) → CollabSession { ydoc, awareness, user, state, loaded
   seconds; nothing when it is here, else a promise for when it is (`prefetchDoc` calls it) */ }
 VaultApi { folder, mcp: { status, setEnabled } | null, settings: { get, current, set(FolderSettingsPatch),
   subscribe } | null }   // a folder workspace (desktop); FolderSettings, McpServerStatus
-AgentsApi { list() → AgentInfo[] { id, name, keyName, hasKey, signIn, options: ChatOption[] { id,
+AgentsApi { installed() → ids of the agents whose command is on this device's PATH, list() → AgentInfo[] { id, name, signIn, options: ChatOption[] { id,
   name, category, value, choices } /* its models, once it has run here */ },
-  setKey(agentId, key | null),
   chats: Observable<ChatSummary[] { id, title, agentId, updatedAt, options }>,
   create(agentId, options?) → ChatSummary, setOption(chatId, optionId, value),
   rename(chatId, title), remove(chatId), chat(chatId) → Observable<ChatState>,

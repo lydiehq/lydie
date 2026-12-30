@@ -1,10 +1,4 @@
-import {
-  ContributionBoundary,
-  useContributions,
-  useDeviceSetting,
-  useShortcut,
-  useStatus,
-} from "@lydie/plugin-api";
+import { ContributionBoundary, useContributions, useShortcut, useStatus } from "@lydie/plugin-api";
 import {
   AddRegular,
   AdminBadge,
@@ -17,7 +11,7 @@ import {
   MenuTrigger,
   Search2Regular,
   sidebarItemStyles,
-  SidebarNotice,
+  SidebarNoticeStack,
   sidebarSectionTitleClass,
   StatusBanner,
   SyncIndicator,
@@ -110,23 +104,6 @@ function NewRow() {
   );
 }
 
-// Shown until dismissed, once per device.
-function BetaNotice() {
-  const [dismissed, setDismissed] = useDeviceSetting("shell.betaNoticeDismissed", false);
-  if (dismissed) return null;
-  return (
-    <div className="mb-2 flex shrink-0 flex-col">
-      <SidebarNotice
-        title="Lydie is in beta"
-        onDismiss={() => setDismissed(true)}
-        testId="beta-notice"
-      >
-        It is under active development, so expect rough edges and frequent changes.
-      </SidebarNotice>
-    </div>
-  );
-}
-
 // Sections that are each a single row (Trash, Playground) stand together without the gap
 // between sections, as Home does with Search and New document.
 function groupRows<T extends { title?: string; fill?: boolean }>(sections: T[]): T[][] {
@@ -153,6 +130,7 @@ export function Sidebar() {
       .map((p) => p.id),
   );
   const statusItems = useContributions("statusBar");
+  const notices = useContributions("notice");
   const status = useStatus();
   // Search opens the command palette, which finds documents by title and content as well as
   // commands.
@@ -279,7 +257,18 @@ export function Sidebar() {
           ),
         )}
       </div>
-      <BetaNotice />
+      <SidebarNoticeStack>
+        {notices.map((notice) => (
+          <ContributionBoundary
+            key={`${notice.pluginId}:${notice.id}`}
+            pluginId={notice.pluginId}
+            label="Notice"
+            fallback={null}
+          >
+            <notice.component />
+          </ContributionBoundary>
+        ))}
+      </SidebarNoticeStack>
       <div className="flex shrink-0 flex-col gap-1 px-3 py-2">
         {/* One row of icons, lined up with the sidebar's own (the sync state is an icon too, its
             label in a tooltip). Wraps rather than squeezing: on a narrow sidebar the right-hand

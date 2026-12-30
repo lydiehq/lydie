@@ -1,6 +1,6 @@
 // The agents Lydie knows how to start. Each speaks the Agent Client Protocol on stdin/stdout and
-// signs in by itself (an account, a subscription or an API key in its environment), so Lydie
-// never talks to a model provider. Commands follow the ACP registry
+// signs in by itself (the account or subscription the person uses it with), so Lydie never talks
+// to a model provider and holds no key. Commands follow the ACP registry
 // (https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json).
 
 export type AgentDef = {
@@ -8,10 +8,11 @@ export type AgentDef = {
   name: string;
   command: string;
   args: readonly string[];
+  // The command that tells whether the person has the agent, when `command` only fetches it
+  // (`npx` is there without Claude Code).
+  detect?: string;
   env?: Readonly<Record<string, string>>;
-  // The environment variable it reads an API key from, when the person stores one in Lydie.
-  keyEnv: string | null;
-  // How to sign in with an account instead; shown when the agent says it is not signed in.
+  // How to sign in; shown when the agent says it is not signed in.
   signIn: string;
 };
 
@@ -35,32 +36,30 @@ export const BUILT_IN_AGENTS: readonly AgentDef[] = [
     name: "Claude Code",
     command: "npx",
     args: npx("@agentclientprotocol/claude-agent-acp"),
-    keyEnv: "ANTHROPIC_API_KEY",
-    signIn: "Run `claude` in a terminal and sign in with your Claude account, or add an API key.",
+    detect: "claude",
+    signIn: "Run `claude` in a terminal and sign in with your Claude account.",
   },
   {
     id: "codex",
     name: "Codex",
     command: "npx",
     args: npx("@agentclientprotocol/codex-acp"),
-    keyEnv: "OPENAI_API_KEY",
-    signIn:
-      "Run `codex login` in a terminal and sign in with your ChatGPT account, or add an API key.",
+    detect: "codex",
+    signIn: "Run `codex login` in a terminal and sign in with your ChatGPT account.",
   },
   {
     id: "gemini",
     name: "Gemini CLI",
     command: "npx",
     args: npx("@google/gemini-cli", "--acp"),
-    keyEnv: "GEMINI_API_KEY",
-    signIn: "Run `gemini` in a terminal and sign in with your Google account, or add an API key.",
+    detect: "gemini",
+    signIn: "Run `gemini` in a terminal and sign in with your Google account.",
   },
   {
     id: "opencode",
     name: "OpenCode",
     command: "opencode",
     args: ["acp"],
-    keyEnv: null,
     signIn: "Run `opencode auth login` in a terminal and connect a provider.",
   },
 ];

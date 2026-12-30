@@ -94,7 +94,7 @@ export function checkExternalUrl(url: string): URL {
 }
 
 // What `secrets:*` reaches: keys of the renderer's own, apart from those the main process keeps in
-// the same store (session tokens, agents' API keys), which page script must never read or replace.
+// the same store (session tokens), which page script must never read or replace.
 export function rendererSecrets(store: SecretStorage): SecretStorage {
   const own = (key: string) => `renderer:${key}`;
   return {
