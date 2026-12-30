@@ -380,6 +380,11 @@ belowBase(base, pathname)
   hovered) the fade ends a few px before its left edge (`--tab-fade-end`), so it lies over the
   title with a gap. As in Dia, its × is as tall as the title's capitals and centred on them,
   as the icon is.
+- **Title marquee** (`shell/tab-marquee.ts`): the pointer resting on a tab for 1 s runs a title
+  that is cut short through to its end (45 px/s), and it goes back when the pointer leaves or
+  the tab is pressed. It moves the text indent of the innermost element in the label that is cut
+  short, so a plugin's `tabTitle` gets it too; what has passed the left edge fades out there.
+  Not under reduced motion. Test: `tab-marquee.test.ts`.
 - **Opening a tab**: a tab that joins a row grows in from no width and fades in (CSS
   `@starting-style`), pushing what follows along. The growth is 160ms on `ease`, which starts
   gently, so the new tab button glides over rather than jumps (an ease-out did); the fade waits
