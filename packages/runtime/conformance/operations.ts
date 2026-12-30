@@ -359,11 +359,20 @@ export function operationTrials({
             layouts: [{ id: NEW(18), name: "Done", match: ["Done"], pinned: ["Due"] }],
           },
           automations: [automation({})],
+          clips: [{ type: "recipe", fields: { Calories: null } }, { type: "video" }],
         },
         { id: s.db, templateIds: [] },
-        { id: s.db, filter: null, source: null, automations: null, pageLayouts: null },
+        {
+          id: s.db,
+          filter: null,
+          source: null,
+          automations: null,
+          pageLayouts: null,
+          clips: null,
+        },
       ],
       refuses: [
+        { id: s.db, clips: [{ type: "recipe", fields: { Servings: NEW(902) } }] },
         { id: s.db, pageLayouts: { by: "Due", layouts: [] } },
         { id: s.db, defaultTemplateId: s.write },
         { id: s.wasDb, filter: null },
@@ -866,7 +875,9 @@ export function operationTrials({
           attachments: [upload],
         },
         { workspaceId: WS, markdown: "A note", title: "Plain", inbox: "journal" },
+        { workspaceId: WS, markdown: "Kept", title: "In the inbox", type: "recipe", route: false },
       ],
     },
+    "inbox.destinations": { takes: [{ workspaceId: WS }] },
   };
 }
