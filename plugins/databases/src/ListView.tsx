@@ -6,6 +6,7 @@ import {
   ButtonValue,
   dataWindow,
   FIRST_WINDOW,
+  groupsSpanYears,
   isEmptyValue,
   PENDING_SHAPE,
   placeholderItems,
@@ -88,6 +89,10 @@ export function ListView({ flow = false }: { flow?: boolean }) {
   const [shape, setShape] = useState<ViewShape>(PENDING_SHAPE);
   const grouped = view.config.groupBy !== null;
   const groupProperty = definition.properties.find((p) => p.id === view.config.groupBy?.propertyId);
+  const spansYears = groupsSpanYears(
+    groupProperty,
+    shape.groups.map((g) => g.key),
+  );
   const items = shape.pending
     ? placeholderItems(PLACEHOLDERS)
     : tableItems(shape.total, shape.groups, grouped, view.config.groupBy?.collapsed ?? []);
@@ -139,7 +144,7 @@ export function ListView({ flow = false }: { flow?: boolean }) {
                 className="absolute inset-x-0 flex items-end"
                 style={{ top, height: BASE_ROW }}
               >
-                <GroupToggle item={item} property={groupProperty} />
+                <GroupToggle item={item} property={groupProperty} spansYears={spansYears} />
               </div>
             );
           }

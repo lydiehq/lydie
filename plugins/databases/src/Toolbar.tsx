@@ -11,6 +11,7 @@ import {
   chartMeasure,
   COLORS,
   groupChoices,
+  groupsSpanYears,
   heatmapDateProperty,
   MAX_WEEKS,
   measureCandidates,
@@ -513,6 +514,10 @@ function GroupOrderList({
   const groupLabel = useGroupLabel();
   const entries = groupChoices(value, property, automatic, listed);
   const order = entries.flatMap(({ key, shown }) => (shown ? [key] : []));
+  const spansYears = groupsSpanYears(
+    property,
+    entries.map(({ key }) => key),
+  );
   const [over, setOver] = useDragState<string>();
   const set = (next: GroupKey[]) => onChange(withOrder(value, next));
   return (
@@ -520,7 +525,7 @@ function GroupOrderList({
       <ul aria-label="Groups in this view">
         {entries.map(({ key, label: name, shown }, i) => {
           const id = JSON.stringify(key);
-          const label = groupLabel(key, property, name);
+          const label = groupLabel(key, property, name, spansYears);
           return (
             <li
               key={id}

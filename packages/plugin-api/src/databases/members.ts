@@ -44,10 +44,11 @@ export function personLabel(type: PropertyType, ref: string, members: Members): 
 export function useGroupLabel(): (
   key: GroupKey,
   property: DatabaseProperty | undefined,
-  label?: string,
+  label: string | undefined,
+  spansYears: boolean,
 ) => string {
   const members = useMembers();
-  return (key, property, label) =>
+  return (key, property, label, spansYears) =>
     groupLabel(
       key,
       property,
@@ -55,6 +56,7 @@ export function useGroupLabel(): (
         (key !== null && property && PEOPLE.has(property.type)
           ? personLabel(property.type, key, members)
           : undefined),
+      spansYears,
     );
 }
 

@@ -1,8 +1,15 @@
-import { afterEach, describe, expect, it, mock } from "bun:test";
+import { afterEach, describe, expect, it, mock, spyOn } from "bun:test";
 
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 
-import { BoldRegular, Button, ConfirmDialog, formatTimelineTime, WithTooltip } from "./index";
+import {
+  BoldRegular,
+  Button,
+  ConfirmDialog,
+  formatTimelineTime,
+  SyncIndicator,
+  WithTooltip,
+} from "./index";
 
 afterEach(() => cleanup());
 
@@ -62,6 +69,18 @@ describe("@lydie/ui", () => {
     expect(iconTip.textContent).toBe("New tab");
     await focusByKeyboard(screen.getByRole("button", { name: /Save now/ }));
     await waitFor(() => expect(screen.getByRole("tooltip").textContent).toBe("Saves the page"));
+  });
+
+  it("the compact sync status takes focus for its tooltip without a warning", async () => {
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      render(<SyncIndicator state="offline" compact />);
+      const icon = within(screen.getByRole("status")).getByRole("img", { name: /^Sync status/ });
+      expect((await focusByKeyboard(icon)).textContent).toContain("Offline");
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it("WithTooltip labels a plain button and leaves its props alone", async () => {

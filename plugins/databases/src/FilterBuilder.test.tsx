@@ -99,6 +99,14 @@ test("a range of numbers takes both ends, written as in a cell", () => {
   expect(applied).toHaveLength(2);
 });
 
+// No layout here: what wraps is the parts of the condition, and the button is not among them.
+test("the remove button stays beside a condition that wraps", () => {
+  setup(group("and", condition("Points", "between", [1, 2])));
+  const wrapping = screen.getByLabelText("To").closest(".flex-wrap")!;
+  expect(wrapping).not.toBeNull();
+  expect(wrapping.contains(screen.getByRole("button", { name: "Remove filter" }))).toBe(false);
+});
+
 test("a person is picked by name and kept by id", () => {
   const applied = setup(group("and", condition("Owner", "contains", { me: true })));
   fireEvent.click(screen.getByRole("button", { name: "Value: Me" }));

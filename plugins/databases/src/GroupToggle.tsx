@@ -7,10 +7,11 @@ import { useViewContext } from "./context.tsx";
 type Props = {
   item: Extract<TableItem, { kind: "group" }>;
   property: DatabaseProperty | undefined;
+  spansYears: boolean;
 };
 
 // A group's heading in the table and the list, which folds its pages away.
-export function GroupToggle({ item, property }: Props) {
+export function GroupToggle({ item, property, spansYears }: Props) {
   const { view, updateView } = useViewContext();
   const groupLabel = useGroupLabel();
   const groupBy = view.config.groupBy;
@@ -39,7 +40,7 @@ export function GroupToggle({ item, property }: Props) {
         aria-hidden
         className={`size-2.5 text-gray-500 transition-transform ${item.collapsed ? "" : "rotate-90"}`}
       />
-      {groupLabel(key, property, item.group.label)}
+      {groupLabel(key, property, item.group.label, spansYears)}
       <span className="text-xs font-normal text-gray-500">{item.group.count}</span>
     </Button>
   );

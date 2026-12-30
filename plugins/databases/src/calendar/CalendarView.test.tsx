@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 
 import { BackendProvider, HostProvider } from "@lydie/plugin-api";
 import type { Backend, DatabaseViewItem, HostBridge, LiveState } from "@lydie/plugin-api";
-import { todayIso } from "@lydie/plugin-api/databases";
+import { addDays, gridDays, todayIso } from "@lydie/plugin-api/databases";
 import type {
   DatabaseDefinition,
   DatabaseProperty,
@@ -176,4 +176,25 @@ test("pages stand on the local day they were made, which nothing here can change
   expect(event("r1").closest("[data-day]")!.getAttribute("data-day")).toBe(today);
   expect(event("r1").getAttribute("draggable")).toBe("false");
   expect(screen.queryByRole("button", { name: `New on ${today}` })).toBeNull();
+});
+
+// No layout here: a bar as tall on every day is one that holds the same text on every day.
+test("a range is a bar on each of its days, named on the first", async () => {
+  const [monday] = gridDays(today, "week");
+  const days = [0, 1, 2].map((n) => addDays(monday!, n));
+  setup([{ propertyId: "place", visible: true }], "when", [
+    row("r1", "Trip", { when: `${days[0]}/${days[2]}`, place: "Room 4" }),
+  ]);
+  await act(async () => {});
+  const bars = [...document.querySelectorAll<HTMLElement>("[data-event=r1]")];
+  expect(bars.map((el) => el.closest("[data-day]")!.getAttribute("data-day"))).toEqual(days);
+  expect(bars.map((el) => el.textContent)).toEqual(["TripRoom 4", "TripRoom 4", "TripRoom 4"]);
+  const isUnseen = (el: HTMLElement) => within(el).getByText("Trip").matches(".invisible");
+  expect(bars.map(isUnseen)).toEqual([false, true, true]);
+});
+
+test("only the days stretch to the calendar's height, not the weekdays above them", async () => {
+  setup([]);
+  await act(async () => {});
+  expect(screen.getByRole("grid").style.gridTemplateRows).toBe("max-content");
 });

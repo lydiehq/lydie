@@ -3,6 +3,7 @@ import { ViewConfig } from "../database/index.ts";
 import type {
   DatabaseDefinition,
   FilterNode,
+  GroupBy,
   ViewConfigInput,
   ViewGroup,
   ViewRow,
@@ -66,7 +67,8 @@ export type ViewWindowState = {
   // With `aggregates`: the view's summaries the backend computed (null: none, compute them from
   // the rows); each group carries its own in `summaries` when the view is grouped once.
   summaries: ViewSummaries | null;
-  // The query this result answers: the previous one while a new one loads, null before the first.
+  // The query this result answers: the previous one while a new one of the same groups loads
+  // (`canStandIn`), null before the first.
   answers: ViewParams | null;
   // Nothing to show yet (first load).
   isLoading: boolean;
@@ -115,24 +117,43 @@ export function toWindow(state: ViewItemsState, params: ViewParams | null): View
   };
 }
 
-// The window for a handle's state: the same object while the state is, and while a new query of the same database loads the last result that had data.
+const grouping = (by: Pick<GroupBy, "propertyId" | "dateBucket"> | null | undefined) =>
+  by === undefined ? "as saved" : by && [by.propertyId, by.dateBucket ?? "month"];
+
+const groupsAsked = ({ databaseId, viewId, rowId, view }: ViewParams) =>
+  JSON.stringify([
+    databaseId,
+    viewId,
+    rowId,
+    grouping(view?.config?.groupBy),
+    grouping(view?.config?.subGroupBy),
+  ]);
+
+// Whether the answer to `before` may show while `next` loads: both ask for the same groups of one
+// view (another window, search, sort or fold of them). In other groups a page has other places, and
+// a page in two of them would be listed twice where nothing is grouped.
+export function canStandIn(before: ViewParams | null, next: ViewParams | null): boolean {
+  return before !== null && next !== null && groupsAsked(before) === groupsAsked(next);
+}
+
+// The window for a handle's state: the same object while the state is, and while a new query loads
+// the last result that can stand in for it.
 export function createWindowCache() {
   let key = "";
   let state: ViewItemsState | null = null;
   let result = EMPTY;
-  let ready: { databaseId: string | null; window: ViewWindowState } | null = null;
+  let ready: ViewWindowState | null = null;
   return (handle: ViewHandle, params: ViewParams | null): ViewWindowState => {
-    const databaseId = params?.databaseId ?? null;
     const next = handle.getSnapshot();
     if (key === handle.key && state === next) return result;
     key = handle.key;
     state = next;
-    if (ready && ready.databaseId !== databaseId) ready = null;
+    if (ready && !canStandIn(ready.answers, params)) ready = null;
     if (next.isLoading && ready) {
-      result = ready.window;
+      result = ready;
     } else {
       result = toWindow(next, params);
-      if (!next.isLoading && !next.error) ready = { databaseId, window: result };
+      if (!next.isLoading && !next.error) ready = result;
     }
     return result;
   };

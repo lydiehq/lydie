@@ -12,6 +12,7 @@ export function ExtraItem({
   top,
   height,
   groupProperty,
+  spansYears,
   onAdd,
 }: {
   item: Exclude<TableItem, { kind: "row" }>;
@@ -19,6 +20,7 @@ export function ExtraItem({
   top: number;
   height: number;
   groupProperty: DatabaseProperty | undefined;
+  spansYears: boolean;
   onAdd: (group: GroupKey | undefined) => void;
 }) {
   if (item.kind === "add") {
@@ -54,7 +56,7 @@ export function ExtraItem({
       <div aria-hidden className="shrink-0" style={{ width: "var(--inset)" }} />
       <div className="flex grow items-end border-b border-gray-100">
         <div role="gridcell" aria-colindex={1} className="sticky left-0 z-[12] shrink-0">
-          <GroupToggle item={item} property={groupProperty} />
+          <GroupToggle item={item} property={groupProperty} spansYears={spansYears} />
         </div>
       </div>
     </div>
