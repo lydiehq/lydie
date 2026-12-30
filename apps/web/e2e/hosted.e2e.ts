@@ -1323,7 +1323,7 @@ describe("account security", () => {
     const email = uniqueEmail("twofa");
     const a = await newPage();
     await signUpAndHandOff(a, email);
-    let settings = await openSettingsPage(a, "Account");
+    let settings = await openSettingsPage(a, "Security & access");
     await settings.getByTestId("two-factor-status").filter({ hasText: "off" }).waitFor();
     await settings.getByRole("button", { name: "Turn on…" }).click();
     const setup = a.getByRole("dialog", { name: "Turn on two-step verification" });
@@ -1368,7 +1368,7 @@ describe("account security", () => {
 
     // The first browser lists both and signs the other one out.
     await closeSettings(a);
-    settings = await openSettingsPage(a, "Account");
+    settings = await openSettingsPage(a, "Security & access");
     const devices = settings.getByTestId("signed-in-device");
     await until(async () => (await devices.count()) === 2, 10_000, "two devices");
     await devices.filter({ hasText: "This device" }).waitFor();
@@ -1451,6 +1451,8 @@ describe("passwords", () => {
     await reset.getByRole("button", { name: "Set new password" }).click();
     await reset.getByRole("heading", { name: "Your password is changed" }).waitFor();
     expect(new URL(page.url()).search).toBe("");
+    // A reset ends the devices only, says so, and links to where the rest is ended.
+    await reset.getByText("API tokens and connected apps were not ended.").waitFor();
     expect(await passwordWorks(email, PASSWORD)).toBe(false);
     expect(await passwordWorks(email, "a brand new password")).toBe(true);
 
@@ -1468,12 +1470,16 @@ describe("passwords", () => {
     await reset.getByRole("heading", { name: "This link does not work" }).waitFor();
     expect(await passwordWorks(email, "a brand new password")).toBe(true);
 
+    await page.goto(new URL("settings/security", server.url).href);
+    await page.getByRole("dialog", { name: "Settings" }).getByText("Signed-in devices").waitFor();
+    await page.screenshot({ path: "/tmp/lydie-security-and-access.png", fullPage: true });
+
     await page.goto(server.url);
     await page.getByTestId("app-shell").waitFor({ timeout: 30_000 });
     // From the workspace menu: the Home page's search field has the focus, and the shortcut.
     await page.getByRole("button", { name: /^Workspace:/ }).click();
     await page.getByRole("button", { name: /^Settings/ }).click();
-    const settings = await openSettingsPage(page, "Account");
+    const settings = await openSettingsPage(page, "Security & access");
     await settings.getByRole("button", { name: "Change password…" }).click();
     const change = page.getByRole("dialog", { name: "Change password" });
     await change.getByLabel("Current password").fill("not it at all");

@@ -1,5 +1,11 @@
 import { encodeClipperKey, useApp, useObservable } from "@lydie/plugin-api";
-import { useAccount, useHostedQuery } from "@lydie/plugin-api/hosted";
+import {
+  accessLabel,
+  lostAccess,
+  TOKEN_ACCESS,
+  useAccount,
+  useHostedQuery,
+} from "@lydie/plugin-api/hosted";
 import type { AccountApi, VaultApi } from "@lydie/plugin-api/hosted";
 import {
   Button,
@@ -92,27 +98,6 @@ function LocalMcp({ mcp }: { mcp: NonNullable<VaultApi["mcp"]> }) {
 
 const EXPIRY = { never: null, d30: 30, d90: 90, d365: 365 } as const;
 
-// What a token may do. "inbox": only add to the inbox and to collections set to take clips
-// (inbox.capture), for a web clipper or an automation. It reads those collections' names and
-// nothing else.
-const ACCESS = {
-  write: { scopes: ["docs:read", "docs:write"], label: "Read and write" },
-  read: { scopes: ["docs:read"], label: "Read only" },
-  inbox: { scopes: ["inbox:write"], label: "Add to the inbox and clip collections" },
-} as const;
-
-function accessLabel(scopes: readonly string[]): string {
-  if (scopes.includes("docs:write")) return ACCESS.write.label;
-  if (scopes.includes("docs:read")) return ACCESS.read.label;
-  return ACCESS.inbox.label;
-}
-
-function lostAccess(scopes: readonly string[]): string {
-  if (scopes.includes("docs:write")) return "It can no longer read or change your pages.";
-  if (scopes.includes("docs:read")) return "It can no longer read your pages.";
-  return "It can no longer add to your inbox or to collections that take clips.";
-}
-
 // Personal API tokens for the open hosted workspace: the secret is shown once, at creation.
 function ApiTokens({ onSecret }: { onSecret: (secret: string) => void }) {
   const app = useApp();
@@ -123,7 +108,7 @@ function ApiTokens({ onSecret }: { onSecret: (secret: string) => void }) {
   const workspaceId = app.workspace.workspaceId;
   const tokens = useHostedQuery("apiToken.list", { workspaceId });
   const [name, setName] = useState("");
-  const [access, setAccess] = useState<keyof typeof ACCESS>("write");
+  const [access, setAccess] = useState<keyof typeof TOKEN_ACCESS>("write");
   const [expiry, setExpiry] = useState<keyof typeof EXPIRY>("d90");
   const [secret, setSecret] = useState<string | null>(null);
   const [clipperKey, setClipperKey] = useState<string | null>(null);
@@ -138,7 +123,7 @@ function ApiTokens({ onSecret }: { onSecret: (secret: string) => void }) {
       const result = await api.call("apiToken.create", {
         workspaceId,
         name: name.trim(),
-        scopes: [...ACCESS[access].scopes],
+        scopes: [...TOKEN_ACCESS[access].scopes],
         ...(days ? { expiresInDays: days } : {}),
       });
       setSecret(result.secret);
@@ -247,11 +232,11 @@ function ApiTokens({ onSecret }: { onSecret: (secret: string) => void }) {
           size="sm"
           className="w-48"
           selectedKey={access}
-          onSelectionChange={(key) => setAccess(key as keyof typeof ACCESS)}
+          onSelectionChange={(key) => setAccess(key as keyof typeof TOKEN_ACCESS)}
         >
-          <SelectItem id="write">{ACCESS.write.label}</SelectItem>
-          <SelectItem id="read">{ACCESS.read.label}</SelectItem>
-          <SelectItem id="inbox">{ACCESS.inbox.label}</SelectItem>
+          <SelectItem id="write">{TOKEN_ACCESS.write.label}</SelectItem>
+          <SelectItem id="read">{TOKEN_ACCESS.read.label}</SelectItem>
+          <SelectItem id="inbox">{TOKEN_ACCESS.inbox.label}</SelectItem>
         </Select>
         <Button size="sm" isDisabled={!name.trim()} isPending={busy} onPress={() => void create()}>
           Create token

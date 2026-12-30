@@ -2,34 +2,55 @@ import { formatRelativeTime, useApp } from "@lydie/plugin-api";
 import { useAccount, useHostedQuery } from "@lydie/plugin-api/hosted";
 import {
   Button,
+  EmptyState,
   SettingsCard,
   SettingsCardBlock,
   SettingsCardEmpty,
   SettingsListItem,
   SettingsRow,
   SettingsSection,
+  SettingsSections,
 } from "@lydie/plugin-api/ui";
 import { useEffect, useState } from "react";
 
+import { AccessSections } from "./Access.tsx";
 import { ChangePasswordDialog } from "./ChangePasswordDialog.tsx";
 import { errorMessage } from "./format.ts";
 import { TwoFactorDialog } from "./TwoFactorDialog.tsx";
 import type { TwoFactorAction } from "./TwoFactorDialog.tsx";
 
-// The password, two-step verification and where the account is signed in (hosted accounts,
-// signed in).
-export function SecuritySections({ hasPassword }: { hasPassword: boolean | null }) {
+// Everything that can get at the account, each ended where it is listed: signing out devices or a new
+// password ends no token and no app.
+export function SecurityPage() {
+  const app = useApp();
+  const { api, state } = useAccount();
+  const hasPassword = useHasPassword();
+  if (!api) return <EmptyState title="Accounts are not available in this window" />;
+  if (state.status !== "signed-in") {
+    return (
+      <EmptyState
+        title="Not signed in"
+        description="Sign in to see what has access to your account."
+        action={
+          <Button size="sm" onPress={() => app.overlays.open("account.signIn")}>
+            Sign in
+          </Button>
+        }
+      />
+    );
+  }
   return (
-    <>
+    <SettingsSections>
       <PasswordSection hasPassword={hasPassword} />
       <DevicesSection />
-    </>
+      <AccessSections key={state.user.id} api={api} />
+    </SettingsSections>
   );
 }
 
 // Whether the account has a password (one made with Google may not): null while unknown (or
 // offline), when the rows offer nothing they might have to take back.
-export function useHasPassword(): boolean | null {
+function useHasPassword(): boolean | null {
   const { api, state } = useAccount();
   const twoFactor = api?.twoFactor ?? null;
   const user = state.status === "signed-in" ? state.user.id : null;
@@ -55,7 +76,7 @@ function PasswordSection({ hasPassword }: { hasPassword: boolean | null }) {
   if (!twoFactor || state.status !== "signed-in") return null;
   const on = state.user.twoFactorEnabled === true;
   return (
-    <SettingsSection title="Security">
+    <SettingsSection title="Signing in">
       <SettingsCard>
         {/* An account that signs in only with Google has no password to change. */}
         {hasPassword && (
@@ -177,7 +198,7 @@ function DevicesSection() {
             />
           ))
         )}
-        {(others.length > 1 || error) && (
+        {(others.length > 0 || error) && (
           <SettingsCardBlock className="flex items-center justify-between gap-2">
             {error ? (
               <p role="alert" className="text-xs text-red-600">
@@ -186,7 +207,7 @@ function DevicesSection() {
             ) : (
               <span />
             )}
-            {others.length > 1 && (
+            {others.length > 0 && (
               <Button
                 size="sm"
                 variant="secondary"

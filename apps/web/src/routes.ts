@@ -18,9 +18,10 @@ export function routeOf(pathname: string): Route {
 
 // Pages any workspace can show, whose bare URL (no `w/<slug>/`) does not name this browser's
 // workspace: the window opens the workspace opened last, as at the base. `template/<slug>`: the
-// "Open in Lydie" link of a template (plugins/templates).
+// "Open in Lydie" link of a template (plugins/templates). `settings/security`: from the password
+// reset page and mail.
 export function opensLastWorkspace(below: string): boolean {
-  return /^template\/[^/]+\/?$/.test(below);
+  return /^(template\/[^/]+|settings\/security)\/?$/.test(below);
 }
 
 // Pages every workspace has. A document or a chat belongs to one workspace: its path says nothing in

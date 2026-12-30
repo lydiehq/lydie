@@ -8,3 +8,4 @@ export type * from "./hosted.ts";
 export type * from "./hosted-operations.ts";
 export * from "./hosted-react.tsx";
 export * from "./teamspaces.ts";
+export * from "./token-access.ts";

@@ -36,6 +36,8 @@ describe("the workspace a window opens", () => {
     // A template's link names no workspace: it opens the one opened last.
     expect(linkedScope("/", "/template/reading-list")).toBeNull();
     expect(urlNamesHosted("/", "/template/reading-list")).toBeNull();
+    expect(linkedScope("/", "/settings/security")).toBeNull();
+    expect(urlNamesHosted("/", "/settings/security")).toBeNull();
     expect(linkedScope("/", "/w/acme/template/reading-list")).toEqual(hosted("acme"));
   });
 
