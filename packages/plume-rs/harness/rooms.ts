@@ -451,8 +451,9 @@ export function runRoom(engines: Engines, room: Room): RoomEnd {
     // Where some of the blocks of one parent were selected, one that has come since is told from what came in them.
     const paths = own.map(({ path, id }) => [...path, id]);
     let depth = 0;
-    while (paths.every((path) => path.length > depth + 1 && path[depth] === paths[0]?.[depth]))
-      depth++;
+    const isShared = (path: readonly string[]) =>
+      path.length > depth + 1 && path[depth] === paths[0]![depth];
+    while (paths.length && paths.every(isShared)) depth++;
     const blocks = new Set(paths.map((path) => path[depth]));
     const parent = paths[0]?.[depth - 1];
     const all = parent ? lines.filter(({ path }) => path.includes(parent)) : lines;
