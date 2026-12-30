@@ -43,6 +43,7 @@ import {
   runView,
   scalarsOf,
   schemaMap,
+  TITLE_SEPARATOR,
   viewSummaries,
 } from "@lydie/runtime";
 import type { PropertyLike, RollupPlan, RowDoc, ViewContext, ViewQuery } from "@lydie/runtime";
@@ -443,13 +444,25 @@ function optionCase(p: DatabaseProperty, v: Frag): Frag {
   )} ELSE ${raw(String(options.length))} END)`;
 }
 
-// Sorts whose [emptiness, key] depend on the property's scalar value only: the view stores that
+// Sorts whose [emptiness, key] depend on one value of the row (sortValue): the view stores that
 // value once per row and derives both while ordering (no JSON reads in the sort).
-const scalarSort = (p: DatabaseProperty) => !LIST.has(p.type) && p.type !== "checkbox";
+const scalarSort = (p: DatabaseProperty) =>
+  p.type === "relation" || (!LIST.has(p.type) && p.type !== "checkbox");
+
+// The titles of a relation's live pages in the order listed, as sortRank joins them; NULL with
+// none. An ordered subquery, not `group_concat(… ORDER BY …)`: a phone's SQLite may predate it.
+const relationTitles = (p: DatabaseProperty) =>
+  sql`(SELECT group_concat(t, ${TITLE_SEPARATOR}) FROM (SELECT lower(r.title) AS t
+    FROM ${items(p)} AS ri JOIN doc_props r ON r.id = ri.value AND r.deleted_at IS NULL
+    ORDER BY ri.key))`;
+
+// What a sort reads of a row: the one value its [emptiness, key] are derived from.
+const sortValue = (p: DatabaseProperty) => (p.type === "relation" ? relationTitles(p) : value(p));
 
 // [emptiness, key] of a sort, as runView's sortRank. `v`: the value (default: read from the row).
-function sortKey(p: DatabaseProperty, v: Frag = value(p)): [Frag, Frag] {
+function sortKey(p: DatabaseProperty, v: Frag = sortValue(p)): [Frag, Frag] {
   if (p.type === "checkbox") return [raw("0"), sql`${isTrue(p)}`];
+  if (p.type === "relation") return [sql`(${v} IS NULL)`, v];
   const empty = emptiness(p, v);
   switch (p.type) {
     case "select":
@@ -462,7 +475,6 @@ function sortKey(p: DatabaseProperty, v: Frag = value(p)): [Frag, Frag] {
       ];
     case "person":
     case "files":
-    case "relation":
       return [empty, sql`(SELECT count(*) FROM ${items(p)})`];
     case "number":
     case "uniqueId": {
@@ -808,7 +820,7 @@ export function compileView(q: ViewQuery): CompiledView {
       : (v?: Frag) => sortKey(p, v);
     return [
       {
-        value: rollup ? rollup.v : value(p),
+        value: rollup ? rollup.v : sortValue(p),
         key,
         scalar: !!rollup || scalarSort(p),
         desc: s.direction === "desc",

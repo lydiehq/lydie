@@ -15,8 +15,8 @@
 // - Checkboxes are true only when stored as true.
 // - Lists (multiSelect, person, files, relation): contains = has the item; in = has any of them.
 // - Sorting: empty values last in both directions; select/status by option order; multiSelect by
-//   its first option; person/files/relation by item count; text ASCII-case-insensitively; then
-//   (sortKey, id).
+//   its first option; relation by the titles of its live pages, in the order listed (none: empty);
+//   person/files by item count; text ASCII-case-insensitively; then (sortKey, id).
 // - Grouping explodes list values (a row with two tags is in both groups). Groups are ordered like
 //   sorts with "no value" last; select/status show every option (unless hideEmpty); dates group
 //   by bucket (default month; weeks start on Monday).
@@ -653,6 +653,10 @@ export function matchFilter(row: RowDoc, node: FilterNode, ctx: ViewContext): bo
 
 export type Rank = [number, number | string];
 
+// Between the titles of a relation's sort key: below every character a title holds, so the key
+// compares title by title.
+export const TITLE_SEPARATOR = "\u0001";
+
 const optionIndex = (p: PropertyLike, name: unknown) => {
   const options = p.config.options ?? [];
   const i = options.findIndex((o) => o.name === name);
@@ -670,9 +674,12 @@ export function sortRank(row: RowDoc, p: PropertyLike, ctx: ViewContext): Rank {
       return [0, optionIndex(p, v)];
     case "multiSelect":
       return [0, optionIndex(p, (v as string[])[0])];
+    case "relation": {
+      const titles = relatedOf(row, p, ctx).map((d) => asciiLower(d.title));
+      return titles.length > 0 ? [0, titles.join(TITLE_SEPARATOR)] : [1, 0];
+    }
     case "person":
     case "files":
-    case "relation":
       return [0, (v as unknown[]).length];
     case "number":
     case "uniqueId":
