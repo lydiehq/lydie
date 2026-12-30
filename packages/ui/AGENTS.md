@@ -207,9 +207,7 @@ pen, shape?)` make a picture as an SVG `data:` URL (to save as someone's or a wo
   Never give a React Aria field an `onKeyDown` that does not call `e.continuePropagation()`: its
   handler stops every key it gets, Escape included (the bug that kept this picker open).
 - **PickerTab** (`components/PickerTab.tsx`): the small tab at the top of a picker's popover (the
-  icon picker's, the cover picker's), in `TabList`.
-- **SwatchGrid** (`components/SwatchGrid.tsx`): colours, gradients or pictures as tiles to pick from
-  (`items` { id, name, className?, style? }, `columns`, `value`, `onPick(id)`), a grid `ListBox`.
+  icon picker's), in `TabList`.
 - **QrCode** (`src/components/QrCode.tsx`): `value`, `label`, `size`; an `<img>` of an SVG built
   with `uqr`, dark on white in both themes.
 - **PdfViewer** (`src/components/PdfViewer.tsx`, `src/components/pdf/`): `data` (bytes; copied,

@@ -1108,23 +1108,13 @@ describe("outline and backlinks", () => {
   });
 });
 
-describe("page covers", () => {
+describe("the button above the title", () => {
   const view = () => page.locator("[data-testid=tab-view][data-focused]");
-  const cover = () => view().getByTestId("page-cover");
-  const picker = () => page.getByTestId("cover-picker");
-  const png = Buffer.from(PNG, "base64");
   const button = (name: string) => view().getByRole("button", { name, exact: true });
   const opacity = (name: string) =>
     button(name).evaluate((el) => Number(getComputedStyle(el.parentElement!).opacity));
-  const image = () => cover().locator("img");
 
-  async function openPicker() {
-    await activeTitle(page).hover();
-    await button("Add cover").click();
-    await picker().waitFor();
-  }
-
-  test("the buttons above the title stay while the pointer goes to them from anywhere on it", async () => {
+  test("it stays while the pointer goes to it from anywhere on it", async () => {
     await note("Hover", "Text");
     const title = (await activeTitle(page).boundingBox())!;
     const row = (await button("Add icon").boundingBox())!;
@@ -1141,7 +1131,7 @@ describe("page covers", () => {
             }),
           ),
       );
-    // Up from the title's far end, which is not under the buttons, and beside the column.
+    // Up from the title's far end, which is not under the button, and beside the column.
     for (const x of [title.x + 20, title.x + title.width - 20, title.x - 60]) {
       await page.mouse.move(title.x + 20, title.y + title.height + 250);
       await until(async () => (await opacity("Add icon")) === 0, 2000, "hidden away from them");
@@ -1150,113 +1140,11 @@ describe("page covers", () => {
       for (let y = title.y - 1; y >= row.y; y -= 4) {
         await page.mouse.move(x, y);
         // Hiding is a delayed CSS transition, which shows in getAnimations() as soon as it is
-        // scheduled: none after the move's frame means the buttons are not on their way out.
+        // scheduled: none after the move's frame means the button is not on its way out.
         expect(await barAfterFrame()).toEqual({ opacity: 1, transitions: 0 });
         expect((await button("Add icon").boundingBox())!.y).toBe(row.y);
       }
     }
-  });
-
-  test("a color or gradient is set at once, the picker stays open, and Mod+Z goes back", async () => {
-    await note("Colors", "Text");
-    await openPicker();
-    await picker().getByRole("option", { name: "Teal", exact: true }).click();
-    await page.locator("[data-cover-color=teal]").waitFor();
-    await picker().getByRole("option", { name: "Dusk", exact: true }).click();
-    await until(
-      async () =>
-        (await cover().evaluate((el) => getComputedStyle(el).backgroundImage)).includes("gradient"),
-      3000,
-      "gradient",
-    );
-    await picker().getByRole("option", { name: "Dusk", selected: true }).waitFor();
-    await shot("cover-gallery");
-    await page.keyboard.press("Escape");
-    await picker().waitFor({ state: "detached" });
-    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-    await page.keyboard.press(`${MOD}+z`);
-    await page.locator("[data-cover-color=teal]").waitFor();
-    await cover().hover();
-    await button("Change cover").click();
-    await picker().getByRole("button", { name: "Remove" }).click();
-    await cover().waitFor({ state: "detached" });
-    await button("Add cover").waitFor();
-  });
-
-  test("an uploaded image is the page's cover, also when its name is taken", async () => {
-    await note("First", "Text");
-    for (const name of ["First", "Second"]) {
-      if (name === "Second") await note(name, "Text");
-      await openPicker();
-      await picker().getByRole("tab", { name: "Upload" }).click();
-      const choosing = page.waitForEvent("filechooser");
-      await picker().getByRole("button", { name: "Choose image…" }).click();
-      const chooser = await choosing;
-      await chooser.setFiles({ name: "notes.pdf", mimeType: "application/pdf", buffer: png });
-      await picker().getByRole("alert").filter({ hasText: "PNG" }).waitFor();
-      const again = page.waitForEvent("filechooser");
-      await picker().getByRole("button", { name: "Choose image…" }).click();
-      await (await again).setFiles({ name: "image.png", mimeType: "image/png", buffer: png });
-      await picker().waitFor({ state: "detached" });
-      await until(
-        () => image().evaluate((el) => (el as HTMLImageElement).naturalWidth > 0),
-        5000,
-        "image shown",
-      );
-      const shown = await cover().getAttribute("data-cover");
-      expect(shown).toBe(name === "First" ? "image.png" : "image 2.png");
-    }
-    await cover().hover();
-    await button("Reposition").click();
-    const box = (await cover().boundingBox())!;
-    await page.mouse.move(box.x + 300, box.y + 150);
-    await page.mouse.down();
-    await page.mouse.move(box.x + 300, box.y + 100, { steps: 4 });
-    await page.mouse.up();
-    await button("Save position").click();
-    await until(
-      async () => (await image().evaluate((el) => el.style.objectPosition)) !== "50% 50%",
-      3000,
-      "repositioned",
-    );
-  });
-
-  test("a link to an image is the cover; one that shows nothing is refused", async () => {
-    await context.route("https://images.example.com/**", (route) =>
-      route.request().url().endsWith("/peak.png")
-        ? route.fulfill({ contentType: "image/png", body: png })
-        : route.fulfill({ contentType: "text/html", body: "<p>A page</p>" }),
-    );
-    await note("Linked", "Text");
-    // From the palette, which opens the picker on the page at that tab.
-    await page.keyboard.press(`${MOD}+k`);
-    await page.keyboard.type("Set page cover");
-    await page.getByRole("option", { name: "Set page cover" }).click();
-    await page.keyboard.type("link to");
-    await page.getByRole("option", { name: "Link to an image…" }).click();
-    const field = picker().getByRole("textbox", { name: "Link to an image" });
-    await field.waitFor();
-    await until(
-      () => field.evaluate((el) => el === document.activeElement),
-      2000,
-      "focus in the field",
-    );
-    await page.keyboard.type("https://images.example.com/about");
-    await page.keyboard.press("Enter");
-    await picker().getByRole("alert").filter({ hasText: "No image" }).waitFor();
-    await field.fill("https://images.example.com/peak.png");
-    await page.keyboard.press("Enter");
-    await picker().waitFor({ state: "detached" });
-    expect(await image().getAttribute("src")).toBe("https://images.example.com/peak.png");
-    // Opened with a press on its tab, the field has focus too.
-    await cover().hover();
-    await button("Change cover").click();
-    await picker().getByRole("tab", { name: "Link" }).click();
-    await until(
-      () => field.evaluate((el) => el === document.activeElement),
-      2000,
-      "focus in the field after a press",
-    );
   });
 });
 

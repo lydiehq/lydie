@@ -1,7 +1,5 @@
 ---
 id: 01a231cd-aff0-7137-a397-23dd748f2d43
-Cover:
-  - https://covers.openlibrary.org/b/id/10618463-L.jpg
 Author: Ursula K. Le Guin
 Status: Read
 Rating: ★★★★★

@@ -40,14 +40,6 @@ function random(seed: number) {
   };
 }
 
-// Covers from Unsplash (free to use); a page shows them as its cover image.
-const COVERS = {
-  life: "https://images.unsplash.com/photo-1470770841072-f978cf4d019e?w=2000&q=80",
-  reading: "https://images.unsplash.com/photo-1481627834876-b7833e8f5570?w=2000&q=80",
-  studio: "https://images.unsplash.com/photo-1497436072909-60f360e1d4b1?w=2000&q=80",
-  semester: "https://images.unsplash.com/photo-1519681393784-d120267933ba?w=2000&q=80",
-};
-
 export async function seedDashboards(
   ops: DashboardOps,
   options: DashboardOptions,
@@ -120,7 +112,7 @@ export async function seedDashboards(
   {
     const rand = random(7);
     const home = await page("Life OS", "Loading…", {
-      properties: { icon: "🌱", cover: COVERS.life, "full-width": true },
+      properties: { icon: "🌱", "full-width": true },
     });
     const log = await collection("Habit log", home);
     const date = await property(log.id, "Date", "date", "date");
@@ -277,7 +269,7 @@ export async function seedDashboards(
   {
     const rand = random(11);
     const home = await page("Reading 2026", "Loading…", {
-      properties: { icon: "📚", cover: COVERS.reading, "full-width": true },
+      properties: { icon: "📚", "full-width": true },
     });
     const books = await collection("Books", home);
     await property(books.id, "Author", "author", "text");
@@ -510,7 +502,7 @@ Forty books this year, or bust. Every book is a page in **Books** (its frontmatt
   {
     const rand = random(23);
     const home = await page("Studio HQ", "Loading…", {
-      properties: { icon: "💼", cover: COVERS.studio, "full-width": true },
+      properties: { icon: "💼", "full-width": true },
     });
     const invoices = await collection("Invoices", home);
     const client = await property(invoices.id, "Client", "client", "select", {
@@ -689,7 +681,7 @@ Forty books this year, or bust. Every book is a page in **Books** (its frontmatt
   {
     const rand = random(31);
     const home = await page("Autumn semester", "Loading…", {
-      properties: { icon: "🎓", cover: COVERS.semester, "full-width": true },
+      properties: { icon: "🎓", "full-width": true },
     });
     const courses = [
       { name: "Linear Algebra", color: "blue" as const },

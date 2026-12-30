@@ -1245,12 +1245,6 @@ describe("templates and starters", () => {
     const banner = focused().getByTestId("template-banner");
     await banner.getByRole("button", { name: "Set as default" }).click();
     await banner.getByRole("button", { name: "Default", exact: true }).waitFor();
-    // Clear of the page's bar with a cover too.
-    await api(
-      `(host) => host.backend.ops.doc.setProperties({ id: host.app.activeTab().path.slice(3), set: { cover: "blue" } })`,
-    );
-    await focused().getByTestId("page-cover").waitFor();
-    await shot("banner-cover");
     await banner.getByRole("button", { name: "Done" }).click();
     await database().waitFor();
     expect(await database().getAttribute("data-database-id")).toBe(id);

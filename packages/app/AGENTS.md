@@ -185,7 +185,7 @@ belowBase(base, pathname)
   Typing: up to 4 commands whose title contains the query lead without a heading (group as a
   breadcrumb), then full-text document hits (`doc.search`, 8), then the other matches by group. A
   document opens like the quick switcher (Mod+Enter: new tab). A command with `choices` ("Set
-  page icon", "Set page cover") opens a page of them in the same dialog, the command as its pill
+  page icon") opens a page of them in the same dialog, the command as its pill
   in place of the document's; Escape, Backspace in the empty search or the pill's button go back,
   and the chosen id runs the command as `args` (`useChoices`, `nestedId` in `CommandPalette`).
   A command's `keywords` find it as its title does, ranked a little lower (`keywordScore`).
