@@ -115,6 +115,8 @@ async function present(tx: DbRead, op: string, input: Input): Promise<unknown> {
         Object.keys(input).filter((key) => key !== "id" && key !== "exact"),
       );
     }
+    case "database.setOwner":
+      return from(read("database", await tx.databases?.get(id))?.config as Row, ["owner"]);
     case "database.setDefinition": {
       const store = tx.databases;
       return {

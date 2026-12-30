@@ -128,6 +128,15 @@ const kinds: Record<string, (world: World, value: "first" | "second") => Promise
         layouts: [{ id: "01970000-0000-7000-8000-0000000000aa", name: value }],
       },
     }),
+  "a collection's owner": ({ device, database, kind, size }, value) =>
+    device.ops.database.setOwner({
+      id: database.id,
+      owner: {
+        plugin: "tasks",
+        key: value,
+        roles: value === "first" ? { a: kind.id, b: size.id } : {},
+      },
+    }),
   "a property's name": ({ device, kind }, name) =>
     device.ops.database.renameProperty({ id: kind.id, name }),
   "a property's place": ({ device, size, kind }, value) =>

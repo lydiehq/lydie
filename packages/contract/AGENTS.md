@@ -266,6 +266,20 @@ collection's pages are synced from (plugins/connectors: "letterboxd", "rss", "op
 contract only stores it: what a connector does is client code, and settings are not secret
 (they sync and sit in the folder).
 
+`config.owner` (`DatabaseOwner { plugin, key, roles, hidden }`, absent by default) marks the
+collection a plugin shows through a page of its own (Tasks, Clips; LYD-712). The plugin finds it
+by this, never by its title, and reads properties through `roles` (role → property id), so
+everything can be renamed. `database.ensureOwned({ workspaceId, owner, plan })` finds it or makes
+it from an `OwnedPlan` (`database/owned.ts`) with ids derived from the workspace (`ownedId`), adds
+back a planned property a role has lost, and returns one in the trash as `trashed` without making
+a second. `database.setOwner` binds, rebinds or releases. While owned, a property a role names
+cannot be deleted or change type and the collection cannot be turned back into a page
+(`forbidden`); rows, other properties and views stay free. The guard is against accidents, not a
+boundary, and does not apply to `system` actors: the file bridge writes what the folder says and
+the next `ensureOwned` repairs it. Written to the `.base` file as `lydie.owner`; one that does not
+parse reads back as an ordinary collection, and a role whose property is not in the file is
+dropped.
+
 `key` is the frontmatter key (default: the name as typed); renaming a property changes only its display
 name (`displayName` in the .base file). Rows store option _names_ (readable files); renaming an option
 rewrites the rows that use it in one undoable step. Deleting a property keeps the values in the rows.

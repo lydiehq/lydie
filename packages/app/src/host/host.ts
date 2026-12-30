@@ -1217,6 +1217,7 @@ export function createHost(options: HostOptions): Host {
       commands: { register: register("command") },
       views: { register: register("view") },
       sidebar: { register: register("sidebar") },
+      navigation: { register: register("navigation") },
       panels: { register: register("panel") },
       statusBar: { register: register("statusBar") },
       settings: { register: register("settings") },

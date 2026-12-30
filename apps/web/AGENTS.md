@@ -191,7 +191,7 @@ through `CollabApi.prefetch`. Test: `warm-bodies.test.ts`.
   (registers a global, starts a fetch) must be listed there instead. `createIcon` (`@lydie/ui`) is
   marked `/* @__NO_SIDE_EFFECTS__ */`, so icons nothing uses are dropped.
 - `src/plugins.ts`: `pluginsFor(services)` is the set `boot.ts` starts: plugins that are not out
-  yet (`PluginDef.adminOnly`: chats, the web clipper, quick capture) only for a Lydie admin (`AccountUser.admin`) and in the end-to-end
+  yet (`PluginDef.adminOnly`: chats, the web clipper, quick capture, tasks) only for a Lydie admin (`AccountUser.admin`) and in the end-to-end
   builds (`VITE_LYDIE_E2E`). Settings, team, sharing and publishing are `lazyPlugin`s (`src/lazy-plugin.ts`):
   id, name and permissions up front (the entry is what the host sees: the plugin gets the app its
   entry's permissions allow, and a loaded plugin that declares others is warned about), code in

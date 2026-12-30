@@ -308,7 +308,8 @@ belowBase(base, pathname)
   holds the window buttons above the workspace row; otherwise (web, native frame, full screen) the workspace
   row is level with the tab row. Search (the command palette) and New document are rows in the
   sidebar (`ActionRow` in `Sidebar.tsx`) with their shortcuts at the end, grouped under a leading
-  section that is itself a row (Home). While any command has `newMenu`, hovering "New document"
+  section that is itself a row (Home) and the plugins' `navigation` entries (`NavigationRow`, by
+  `order`, between Home and Search). While any command has `newMenu`, hovering "New document"
   shows a menu button in the shortcut's place (`NewRow`; always there on touch): Document, then
   those commands by their `newMenu` name (Collection).
   With the sidebar

@@ -268,6 +268,32 @@ const databaseScenarios: Record<string, Scenario> = {
       return () => ctx.ops.database.restore({ id: t.db });
     },
   },
+  "database.setOwner": {
+    async arrange(ctx) {
+      const t = await tasksDb(ctx);
+      return () =>
+        ctx.ops.database.setOwner({
+          id: t.db,
+          owner: { plugin: "tasks", key: "tasks", roles: { estimate: t.estimate.id } },
+        });
+    },
+  },
+  "database.ensureOwned": {
+    async arrange(ctx) {
+      return () =>
+        ctx.ops.database.ensureOwned({
+          workspaceId: WS,
+          owner: { plugin: "tasks", key: "tasks" },
+          plan: {
+            title: "Tasks",
+            properties: [
+              { role: "status", name: "Status", type: "status" },
+              { role: "due", name: "Due", type: "date" },
+            ],
+          },
+        });
+    },
+  },
   "database.setDefinition": {
     async arrange(ctx) {
       const t = await tasksDb(ctx);

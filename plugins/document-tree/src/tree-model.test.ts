@@ -254,6 +254,29 @@ describe("tree model", () => {
     off();
   });
 
+  test("a collection a plugin owns is left out where the plugin is on, unless shown", async () => {
+    const { backend, set } = fakeBackend(
+      { root: [entry("tasks", null, 0), entry("notes", null)] },
+      { tasks: [{ id: "v1", name: "All", type: "table" }] },
+    );
+    const owned = (hidden?: boolean) => [
+      { id: "tasks", config: { owner: { plugin: "tasks", key: "tasks", hidden } } },
+    ];
+    const rowsOf = async (pluginOn: (id: string) => boolean, data: unknown[]) => {
+      const model = createTreeModel(backend, "ws", [], () => {}, { pluginOn });
+      const off = model.subscribe(() => {});
+      set("databases", data);
+      await tick();
+      const ids = model.rows().map((r) => r.id);
+      off();
+      return ids;
+    };
+    expect(await rowsOf((id) => id === "tasks", owned())).toEqual(["notes"]);
+    expect(await rowsOf((id) => id === "tasks", owned(false))).toEqual(["tasks", "notes"]);
+    expect(await rowsOf(() => false, owned())).toEqual(["tasks", "notes"]);
+    expect(await rowsOf((id) => id === "tasks", [{ id: "tasks" }])).toEqual(["tasks", "notes"]);
+  });
+
   test("reveal stops at the outermost collection a page is in", async () => {
     const { backend } = fakeBackend(
       {

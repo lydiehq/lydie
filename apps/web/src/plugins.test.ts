@@ -19,8 +19,8 @@ const ids = (services: HostServices) => pluginsFor(services).map((plugin) => plu
 describe("the built-in plugins", () => {
   // The chats plugin's offer in the sidebar and its page in Settings are its own (`whenOff`):
   // not there either.
-  it("leave chats, the web clipper and quick capture out for everyone but a Lydie admin", () => {
-    for (const id of ["chats", "web-clipper", "quick-capture"]) {
+  it("leave what is not out yet out for everyone but a Lydie admin", () => {
+    for (const id of ["chats", "web-clipper", "quick-capture", "tasks"]) {
       expect(ids({})).not.toContain(id);
       expect(ids(withAccount({ status: "signed-out" }))).not.toContain(id);
       expect(ids(withAccount({ status: "signed-in", user: user() }))).not.toContain(id);

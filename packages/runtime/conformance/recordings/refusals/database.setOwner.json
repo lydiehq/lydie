@@ -1,0 +1,11 @@
+{"name":"database.setOwner: refused","mode":"local","seed":"workspace","steps":[
+{"do":"execute","operation":"database.setOwner","input":{"id":"00000000-0000-7000-8000-000000000104","owner":{"plugin":"tasks","key":"tasks","roles":{"due":"00000000-0000-7000-8000-ffffffffffff"}}},"expect":{"error":{"code":"invalid_input","message":"The due role names a property this database does not have"}}},
+{"do":"execute","operation":"database.setOwner","input":{"id":"00000000-0000-7000-8000-000000000104","owner":{"plugin":"tasks","key":"tasks","roles":{"status":"00000000-0000-7000-8000-000000000117"}}},"as":{"scopes":["docs:read"]},"expect":{"error":{"code":"forbidden","message":"database.setOwner requires docs:write"}}},
+{"do":"execute","operation":"database.setOwner","input":{"owner":{"plugin":"tasks","key":"tasks","roles":{"status":"00000000-0000-7000-8000-000000000117"}}},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"database.setOwner","input":{"id":null,"owner":{"plugin":"tasks","key":"tasks","roles":{"status":"00000000-0000-7000-8000-000000000117"}}},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"database.setOwner","input":{"id":7,"owner":{"plugin":"tasks","key":"tasks","roles":{"status":"00000000-0000-7000-8000-000000000117"}}},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"database.setOwner","input":{"id":"00000000-0000-7000-8000-000000000104"},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"database.setOwner","input":{"id":"00000000-0000-7000-8000-000000000104","owner":7},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"database.setOwner","input":{"id":"00000000-0000-7000-8000-000000000104","owner":""},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"database.setOwner","input":{"id":"00000000-0000-7000-8000-ffffffffffff","owner":{"plugin":"tasks","key":"tasks","roles":{"status":"00000000-0000-7000-8000-000000000117"}}},"expect":{"error":{"code":"not_found","message":"Database 00000000-0000-7000-8000-ffffffffffff not found"}}}
+]}

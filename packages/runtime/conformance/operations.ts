@@ -417,6 +417,28 @@ export function operationTrials({
       takes: [{ id: s.wasDb }, { id: s.db }],
       refuses: [{ id: s.atlas }],
     },
+    "database.setOwner": {
+      takes: [
+        { id: s.db, owner: { plugin: "tasks", key: "tasks", roles: { status: s.status } } },
+        { id: s.db, owner: null },
+      ],
+      refuses: [{ id: s.db, owner: { plugin: "tasks", key: "tasks", roles: { due: UNKNOWN } } }],
+    },
+    "database.ensureOwned": {
+      takes: [
+        {
+          workspaceId: WS,
+          owner: { plugin: "tasks", key: "tasks" },
+          plan: {
+            title: "Tasks",
+            properties: [
+              { role: "status", name: "Status", type: "status" },
+              { role: "due", name: "Due", type: "date" },
+            ],
+          },
+        },
+      ],
+    },
     "database.setDefinition": {
       takes: [
         { id: s.db, definition: stored },
