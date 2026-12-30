@@ -562,6 +562,20 @@ describe("navigation entries", () => {
     expect(host.app.tabs()).toHaveLength(tabs + 1);
   });
 
+  test("the row of a plugin that is not out yet carries the Admin badge", async () => {
+    const entry = (id: string, title: string) => ({ id, title, icon: <svg />, path: `/${id}` });
+    const out = capturing("out", {
+      activate: (ctx) => void ctx.navigation.register(entry("clips", "Clips")),
+    });
+    const early = capturing("early", {
+      adminOnly: true,
+      activate: (ctx) => void ctx.navigation.register(entry("tasks", "Tasks")),
+    });
+    const { host } = await setup([out.plugin, early.plugin]);
+    render(<LydieApp host={host} />);
+    expect(rows()).toEqual(["Clips", "TasksAdmin"]);
+  });
+
   test("a second entry with a taken id is refused; the first stays", async () => {
     hush();
     const entry = (title: string) => ({ id: "tasks", title, icon: <svg />, path: "/tasks" });

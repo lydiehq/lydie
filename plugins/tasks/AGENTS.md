@@ -1,7 +1,8 @@
 # AGENTS.md - @lydie/plugin-tasks
 
 Built-in plugin: a page for the person's tasks, kept in a collection the plugin owns (LYD-712). Off
-until turned on in Settings → Plugins (`optIn`).
+until turned on in Settings → Plugins (`optIn`). Not out yet: `adminOnly`, so only Lydie admins get it, and its
+row in the sidebar shows the Admin badge.
 
 Licence: AGPL-3.0-only.
 

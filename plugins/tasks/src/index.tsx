@@ -22,6 +22,7 @@ export const tasksPlugin = definePlugin({
   name: "Tasks",
   description: "A page for your tasks. They are kept as pages in a collection.",
   optIn: true,
+  adminOnly: true,
   activate(ctx) {
     ctx.views.register({
       path: TASKS_PATH,
