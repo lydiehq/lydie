@@ -10,6 +10,7 @@ import { lazyChunk } from "../lazy-chunk";
 import { BlockSelect } from "./block-selection";
 import { Callout } from "./callout";
 import { CaretBelow } from "./caret-below";
+import { CaretInStep } from "./caret-in-step";
 import { CellDrag } from "./cell-drag";
 import { Column, ColumnList } from "./columns";
 import { Code, CodeBlock, Image, Link, OrderedList } from "./core-overrides";
@@ -208,6 +209,7 @@ export function createLydieExtensions(options: LydieExtensionsOptions = {}): Any
     SeparateCopies,
     PlumeTableTab,
     CellDrag,
+    CaretInStep,
     KeyboardShortcuts.configure({ onOpenLink: options.onOpenLink ?? null }),
     NotionShortcuts.configure({ createSubPage: options.createSubPage ?? null }),
     Toggle,
