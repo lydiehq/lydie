@@ -61,6 +61,12 @@ SCOPES, type Scope, hasScope(granted, scope) // "docs:read" | "docs:write" | "in
                                           // docs:write covers inbox:write
 CAPTURE_TYPES, CaptureType                // inbox.capture's `type`: article | selection |
                                           // bookmark | recipe | video | post (the inbox's Type options)
+CAPTURE_FIELDS, ClipRule, clipProperty(key, rule, properties)
+                                          // what a clip of each type carries ({ key, type }), a
+                                          // collection taking a type (`DatabaseConfig.clips`:
+                                          // { type, fields?: key → property id | null }), and the
+                                          // property a field goes to there (src/capture.ts,
+                                          // src/database/clips.ts)
 CaptureAttachment, MAX_CAPTURE_ATTACHMENTS // inbox.capture's `attachments` (≤ 20, titled
                                           // captures only, filenames unique ignoring case):
                                           // { filename, contentType, size, sha256 }, bytes
