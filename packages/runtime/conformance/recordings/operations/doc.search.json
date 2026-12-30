@@ -3,5 +3,6 @@
 {"do":"execute","operation":"doc.search","input":{"workspaceId":"ws1","query":"goals ye"},"expect":{"output":{"hits":[{"id":"00000000-0000-7000-8000-000000000008","title":"Atlas"}]}}},
 {"do":"execute","operation":"doc.search","input":{"workspaceId":"ws1","query":"TSK-1","limit":1},"expect":{"output":{"hits":[{"id":"00000000-0000-7000-8000-000000000177","title":"Write"}]}}},
 {"do":"execute","operation":"doc.search","input":{"workspaceId":"ws1","query":"Jurnal"},"expect":{"output":{"hits":[{"id":"00000000-0000-7000-8000-000000000032","title":"Journal"}]}}},
-{"do":"execute","operation":"doc.search","input":{"workspaceId":"ws1","query":"nothing like it"},"expect":{"output":{"hits":[]}}}
+{"do":"execute","operation":"doc.search","input":{"workspaceId":"ws1","query":"nothing like it"},"expect":{"output":{"hits":[]}}},
+{"do":"execute","operation":"doc.search","input":{"workspaceId":"ws1","query":"atlas","cursor":"o1"},"expect":{"output":{"hits":[{"id":"00000000-0000-7000-8000-000000000023","title":"Notes"},{"id":"00000000-0000-7000-8000-000000000032","title":"Journal"}]}}}
 ]}

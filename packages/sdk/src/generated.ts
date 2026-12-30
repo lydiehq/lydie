@@ -276,7 +276,7 @@ export type CaptureAttachmentInput = {
   sha256: string;
 };
 
-export type CaptureType = "article" | "selection" | "bookmark" | "recipe" | "post";
+export type CaptureType = "article" | "selection" | "bookmark" | "recipe" | "video" | "post";
 
 export type ChartKind = "bar" | "line" | "donut" | "number" | "heatmap";
 
@@ -1106,7 +1106,13 @@ export type ViewConfigPatchInput = {
   extra?: Record<string, unknown>;
 };
 
-export type ViewGroup = { key: string | null; subKey: string | null; count: number; start: number };
+export type ViewGroup = {
+  key: string | null;
+  subKey: string | null;
+  count: number;
+  start: number;
+  summaries?: ViewSummaries;
+};
 
 export type ViewLayout = {
   rowHeight?: "short" | "medium" | "tall" | "extra";
@@ -1148,6 +1154,7 @@ export type ViewResult = {
   offset: number;
   rows: ViewRow[];
   groups: ViewGroup[];
+  summaries?: ViewSummaries;
   hasMore?: boolean;
 };
 
@@ -1164,6 +1171,8 @@ export type ViewRow = {
   subGroup: string | null;
   computed: Record<string, unknown>;
 };
+
+export type ViewSummaries = Record<string, number | string | null>;
 
 export type ViewType = "table" | "board" | "list" | "calendar" | "chart";
 
@@ -1189,7 +1198,10 @@ export type WorkspaceSummary = {
 
 export type ApiOperations = {
   // POST /account/delete: Delete your account
-  "account.delete": { input: { password?: string; code?: string }; output: { ok: true } };
+  "account.delete": {
+    input: { password?: string; code?: string; appleAuthorizationCode?: string };
+    output: { ok: true };
+  };
   // POST /workspaces/{workspaceId}/activity/query: List workspace activity
   "activity.list": {
     input: { workspaceId: WorkspaceId } & {
@@ -1761,6 +1773,11 @@ export type ApiOperations = {
       }[];
     };
   };
+  // POST /workspaces/{workspaceId}/images/proxy-urls: Get proxied URLs for remote images
+  "image.proxyUrls": {
+    input: { workspaceId: WorkspaceId } & { urls: string[] };
+    output: { urls: (string | null)[]; expiresAt: Timestamp };
+  };
   // POST /workspaces/{workspaceId}/inbox: Add to the inbox
   "inbox.capture": {
     input: { workspaceId: WorkspaceId } & {
@@ -1814,6 +1831,11 @@ export type ApiOperations = {
   "member.setRole": {
     input: { workspaceId: WorkspaceId; userId: UserId } & { role: "admin" | "member" | "guest" };
     output: Member;
+  };
+  // POST /newsletter: Sign up for product updates by email
+  "newsletter.subscribe": {
+    input: { email: string; source?: "site" | "changelog" | "blog" };
+    output: { ok: true };
   };
   // POST /oauth/requests/{id}/decision: Approve or deny an OAuth authorization request
   "oauth.decide": {
@@ -2257,6 +2279,11 @@ export const apiRoutes = {
     query: ["workspaceId", "limit"],
   },
   "history.undoSession": { method: "POST", path: "/history/sessions/{sessionId}/undo", query: [] },
+  "image.proxyUrls": {
+    method: "POST",
+    path: "/workspaces/{workspaceId}/images/proxy-urls",
+    query: [],
+  },
   "inbox.capture": { method: "POST", path: "/workspaces/{workspaceId}/inbox", query: [] },
   "inbox.prepareUpload": {
     method: "POST",
@@ -2282,6 +2309,7 @@ export const apiRoutes = {
     path: "/workspaces/{workspaceId}/members/{userId}/role",
     query: [],
   },
+  "newsletter.subscribe": { method: "POST", path: "/newsletter", query: [] },
   "oauth.decide": { method: "POST", path: "/oauth/requests/{id}/decision", query: [] },
   "oauth.getRequest": { method: "GET", path: "/oauth/requests/{id}", query: [] },
   "oauthGrant.list": { method: "GET", path: "/workspaces/{workspaceId}/oauth-grants", query: [] },

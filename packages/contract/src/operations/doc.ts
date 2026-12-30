@@ -370,17 +370,30 @@ export const docGet = defineQuery({
   cli: { command: ["doc", "get"], args: ["id"] },
 });
 
+const PageCursor = z
+  .string()
+  .min(1)
+  .optional()
+  .describe("nextCursor of the previous page. Pass the same input otherwise.");
+const NextCursor = z
+  .string()
+  .optional()
+  .describe("There is more: pass as `cursor` for the next page.");
+
 export const docListTree = defineQuery({
   id: "doc.listTree",
   summary: "List the document tree",
   description:
-    "Lists documents depth-first in tree order. With rootId, lists that document's descendants only.",
+    "Lists documents depth-first in tree order. With rootId, lists that document's descendants only. " +
+    "With limit, a page of them: go on with `cursor`.",
   input: z.object({
     workspaceId: WorkspaceId,
     rootId: Uuid.optional(),
     includeDeleted: z.boolean().default(false),
+    limit: z.int().min(1).max(1000).optional().describe("At most so many documents. Default: all."),
+    cursor: PageCursor,
   }),
-  output: z.object({ entries: z.array(TreeEntry) }),
+  output: z.object({ entries: z.array(TreeEntry), nextCursor: NextCursor }),
   scopes: ["docs:read"],
   rest: { method: "GET", path: "/workspaces/{workspaceId}/tree" },
   mcp: { name: "list_docs", title: "List documents" },
@@ -412,13 +425,14 @@ export const docSearch = defineQuery({
     "Full-text search over titles and bodies. Words are matched as prefixes; all words must match. " +
     "A title equal to the query comes first. When nothing matches, titles similar to the query " +
     "(sharing most of its letter trigrams, so typos still find them) are returned instead, " +
-    "without <mark> highlights.",
+    "without <mark> highlights. Page with `cursor`.",
   input: z.object({
     workspaceId: WorkspaceId,
     query: z.string().trim().min(1).max(500),
     limit: z.number().int().min(1).max(50).default(20),
+    cursor: PageCursor,
   }),
-  output: z.object({ hits: z.array(SearchHit) }),
+  output: z.object({ hits: z.array(SearchHit), nextCursor: NextCursor }),
   scopes: ["docs:read"],
   rest: { method: "GET", path: "/workspaces/{workspaceId}/search" },
   mcp: { name: "search", title: "Search documents", outputSchema: true },

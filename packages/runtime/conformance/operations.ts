@@ -175,7 +175,10 @@ export function operationTrials({
         { workspaceId: WS, includeDeleted: true },
         { workspaceId: WS, rootId: s.projects },
         { workspaceId: "nobody" },
+        { workspaceId: WS, limit: 2 },
+        { workspaceId: WS, limit: 2, cursor: "o2" },
       ],
+      refuses: [{ workspaceId: WS, cursor: "not one" }],
     },
     "doc.listChildren": {
       takes: [
@@ -191,7 +194,9 @@ export function operationTrials({
         { workspaceId: WS, query: "TSK-1", limit: 1 },
         { workspaceId: WS, query: "Jurnal" },
         { workspaceId: WS, query: "nothing like it" },
+        { workspaceId: WS, query: "atlas", cursor: "o1" },
       ],
+      refuses: [{ workspaceId: WS, query: "atlas", cursor: "not one" }],
     },
     "doc.backlinks": { takes: [{ id: s.atlas }, { id: s.acme }, { id: s.twinA }] },
     "doc.blockBacklinks": {

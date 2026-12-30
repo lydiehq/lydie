@@ -153,9 +153,9 @@ test("the vault is the default workspace, whoami names it, and sessions default 
   expect((await call("list_databases", { workspaceId: "01NOTAWORKSPACE" })).error).toMatchObject({
     code: "not_found",
   });
-  expect((await call("list_docs", { limit: 5 })).error).toMatchObject({
+  expect((await call("list_docs", { depth: 5 })).error).toMatchObject({
     code: "invalid_input",
-    message: 'Unknown input key "limit"',
+    message: 'Unknown input key "depth"',
   });
   const changes = await call("list_session_changes", {});
   expect(

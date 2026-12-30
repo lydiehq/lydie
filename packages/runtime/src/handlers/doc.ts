@@ -60,6 +60,19 @@ const writtenAs = (l: {
   sourceProperty?: string | null | undefined;
 }) => `${l.kind}\u0000${l.syntax ?? ""}\u0000${l.targetRef}\u0000${l.sourceProperty ?? ""}`;
 
+// A cursor is how many came before it ("o20").
+function offsetOf(cursor: string | undefined): number {
+  if (cursor === undefined) return 0;
+  const offset = /^o(\d{1,6})$/.exec(cursor)?.[1];
+  if (!offset) throw new LydieError("invalid_input", "This is not a cursor of an earlier page");
+  return Number(offset);
+}
+
+function pageOf<T>(all: readonly T[], from: number, limit: number | undefined) {
+  const to = limit === undefined ? all.length : from + limit;
+  return { items: all.slice(from, to), ...(to < all.length ? { nextCursor: `o${to}` } : {}) };
+}
+
 type LinkTargets = Record<string, string>;
 
 // For an inverse that puts text back.
@@ -823,7 +836,8 @@ export const docHandlers: Handlers<Operations> = {
       includeDeleted: input.includeDeleted,
       ...(input.rootId ? { rootId: input.rootId } : {}),
     });
-    return { entries };
+    const { items, ...next } = pageOf(entries, offsetOf(input.cursor), input.limit);
+    return { entries: items, ...next };
   },
 
   async "doc.listChildren"(ctx, input) {
@@ -834,7 +848,16 @@ export const docHandlers: Handlers<Operations> = {
   },
 
   async "doc.search"(ctx, input) {
-    return { hits: await (ctx.tx.search ?? ctx.search).query(input) };
+    const { workspaceId, query, limit } = input;
+    const from = offsetOf(input.cursor);
+    // One more than is asked for tells whether there is another page.
+    const found = await (ctx.tx.search ?? ctx.search).query({
+      workspaceId,
+      query,
+      limit: from + limit + 1,
+    });
+    const { items, ...next } = pageOf(found, from, limit);
+    return { hits: items, ...next };
   },
 
   async "doc.backlinks"(ctx, input) {
