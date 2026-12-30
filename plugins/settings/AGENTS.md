@@ -61,7 +61,7 @@ inbox-only token also shows a web clipper key (`encodeClipperKey`), marked Alpha
 importer is the page's path, `/settings/import-export/notion`, so Home can open one directly): the
 importer's instructions, a drop zone and "Choose file…", reading with progress (Stop), a summary
 (`import-summary.ts`: pages, collections with their pages, files and their size) with what did not
-carry over (files the workspace cannot attach are skipped after reading and named once), then `runImport` with a progress bar per phase (Stop keeps what was written), and the
+carry over (files the workspace cannot attach are skipped after reading and named once), then `runImport` with a progress bar per phase (Stop keeps what was written; `import-run.ts` holds the run, so the dialog can be closed meanwhile and a notice tells the end), and the
 result with "Open" (closes Settings, opens the root page); a cloud workspace is told the pages
 upload in the background. Export: "Export workspace" runs `workspace.export` through `export.ts`, on the
 hosted API for synced workspaces (`account.callContract`), else the window's runtime; a local
