@@ -84,6 +84,14 @@ import { scan } from "./scan.ts";
 import type { DiskEntry } from "./scan.ts";
 import type { ExternalChange, FileConflict, IndexReport, VaultStatus } from "./service.ts";
 import type { LinkFormat } from "./settings.ts";
+import {
+  isVaultFile,
+  listVaultFiles,
+  vaultFileId,
+  vaultFileNames,
+  vaultFileType,
+} from "./vault-files.ts";
+import type { VaultFile } from "./vault-files.ts";
 import { watchFolder } from "./watch.ts";
 import type { FolderWatcher, WatchBatch, WatchOptions } from "./watch.ts";
 
@@ -225,6 +233,9 @@ const WRITE_CONCURRENCY = 8;
 // Chunks of the index (500 files) extracted ahead of the one being written.
 const EXTRACT_AHEAD = 3;
 
+// Files of the vault hashed before their attachment rows are written.
+const FILES_AT_ONCE = 50;
+
 export class Bridge {
   readonly root: string;
   readonly workspaceId: string;
@@ -240,6 +251,8 @@ export class Bridge {
   private loaded = false;
   private indexed = false;
   private excluded: (key: string) => boolean;
+  // `excluded` without the attachments folder.
+  private skipped: (path: string) => boolean;
   private attachmentsFolder: string;
   private _linkFormat: LinkFormat;
   private watcher: FolderWatcher | null = null;
@@ -253,6 +266,13 @@ export class Bridge {
   // in the attachments folder as an ordinary file.
   private readonly purgedBytes = new Map<string, { path: string; at: number }>();
   private blobCollection: { stop(): Promise<void> } | null = null;
+  // Files of the vault that Lydie did not add, by attachment id. Their rows are the database's
+  // only: `.lydie/attachments.json` has just the files Lydie added or changed.
+  private readonly found = new Map<string, { path: string; sha256: string }>();
+  private finding: Promise<void> | null = null;
+  private findAgain = false;
+  // Settles once the files the database already knew are in `found`.
+  private readonly foundKnown = signal();
   // Properties of each live database (id = its document), for typing row values and rollups.
   private readonly schemas = new Map<string, DatabaseProperty[]>();
   // Databases whose .base file must be (re)written, with the file name it had before a move.
@@ -313,6 +333,7 @@ export class Bridge {
     this.attachmentsFolder = options.attachmentsFolder;
     this._linkFormat = options.linkFormat ?? "wiki";
     this.excluded = exclusions(options.attachmentsFolder, options.exclude ?? []);
+    this.skipped = globMatcher(options.exclude ?? []);
     this.onError = options.onError ?? ((error) => console.error("[bridge-fs]", error));
     this._status = {
       state: "opening",
@@ -362,6 +383,7 @@ export class Bridge {
   async idle(): Promise<void> {
     for (let i = 0; i < 100; i++) {
       await this.queue.idle();
+      await this.finding;
       if (!this.watcher?.pending()) {
         await this.queue.idle();
         return;
@@ -539,7 +561,12 @@ export class Bridge {
   // everything queued meanwhile (watcher batches, operations' writes, open documents, rescans)
   // waits for them.
   // `after`: the task holds the queue from now but starts once this settles.
-  async open(options: { watch: boolean; after?: Promise<unknown> }): Promise<IndexReport> {
+  // `background`: the files that are not notes are found after this resolves.
+  async open(options: {
+    watch: boolean;
+    after?: Promise<unknown>;
+    background?: boolean;
+  }): Promise<IndexReport> {
     if (!this.loaded) await this.load();
     let report: IndexReport;
     // A folder that cannot be watched is still indexed, then opening fails.
@@ -558,6 +585,7 @@ export class Bridge {
         return [done, failed] as const;
       });
     } catch (error) {
+      this.foundKnown.resolve();
       this.fail(error);
       // A close that came meanwhile has the last word.
       if (!this.closed) this.setStatus({ state: "error" });
@@ -566,6 +594,8 @@ export class Bridge {
     }
     // Closed while indexing (a window that went away at once).
     if (this.closed) return report;
+    const finding = this.findFiles();
+    if (!options.background) await finding;
     // Deletes bytes no attachment uses (staged uploads that never became one, purged files):
     // now and every few minutes.
     this.blobCollection = scheduleBlobCollection(
@@ -625,6 +655,8 @@ export class Bridge {
     await this.blobCollection?.stop();
     this.blobCollection = null;
     await this.stopWatching();
+    this.foundKnown.resolve();
+    await this.finding;
     await this.queue.idle();
     for (const id of [...this.sessions.keys()]) this.endSessions(id);
     this.setStatus({ state: "closed", watching: false });
@@ -1666,7 +1698,7 @@ export class Bridge {
   private linkFor(id: string): string | null {
     const entry = this.entries.get(id);
     if (entry && !entry.trashed) return entry.key;
-    return this.meta.files.attachments[id]?.path ?? null;
+    return this.blob.folder.pathOf(id);
   }
 
   private idForLink(target: string): string | null {
@@ -1928,6 +1960,7 @@ export class Bridge {
     await this.queue.run(async () => {
       this.attachmentsFolder = attachmentsFolder;
       this.excluded = exclusions(attachmentsFolder, exclude);
+      this.skipped = globMatcher(exclude);
       await this.syncPaths([""]);
     });
   }
@@ -1946,6 +1979,10 @@ export class Bridge {
     let trashTouched = false;
     for (const raw of rawPaths) {
       const path = raw.replace(/\/+$/, "");
+      // Anything but a note may be a folder with files in it. With `gone`, the folder is only
+      // looked at again for notes.
+      if (gone.size === 0 && (isVaultFile(path) || !/\.(?:md|base)$/i.test(path)))
+        this.findFilesLater();
       if (path.startsWith(`${META_DIR}/`) || path === META_DIR) continue;
       if (isTrashKey(path)) {
         trashTouched = true;
@@ -3092,7 +3129,10 @@ export class Bridge {
     const from = entry.key;
     const oldFolder = parentKey(from);
     if (entry.file) await this.files.move(filePath(from), filePath(target));
-    if (entry.dir) await this.files.move(from, target);
+    if (entry.dir) {
+      await this.files.move(from, target);
+      this.findFilesLater();
+    }
     const moved = this.rekey(from, target);
     const oldKeys = new Map(moved.map((e) => [e.id, rebase(e.key, target, from)]));
     for (const e of moved) this.noteId(e, oldKeys.get(e.id));
@@ -3167,7 +3207,10 @@ export class Bridge {
     }
     const target = joinKey(trashFolder, name);
     if (entry.file) await this.files.move(filePath(from), filePath(target));
-    if (entry.dir) await this.files.move(from, target);
+    if (entry.dir) {
+      await this.files.move(from, target);
+      this.findFilesLater();
+    }
     const moved = this.rekey(from, target);
     const deletedAt = doc.deletedAt!;
     for (const e of moved) {
@@ -3201,7 +3244,10 @@ export class Bridge {
     const name = uniqueName(fileNameFor(doc.title), siblings);
     const target = joinKey(folder, name);
     if (entry.file) await this.files.move(filePath(from), filePath(target));
-    if (entry.dir) await this.files.move(from, target);
+    if (entry.dir) {
+      await this.files.move(from, target);
+      this.findFilesLater();
+    }
     const moved = this.rekey(from, target);
     for (const e of moved) {
       delete this.meta.files.trash[e.id];
@@ -3353,8 +3399,13 @@ export class Bridge {
       }
       const existing = records[id];
       let path = existing?.path;
+      if (!path && e.type !== "attachment.created") {
+        await this.foundKnown.promise;
+        path = this.found.get(id)?.path;
+      }
       if (!path) path = await this.placeAttachment(row);
       records[id] = recordOf(row, path);
+      this.found.delete(id);
     }
   }
 
@@ -3389,8 +3440,144 @@ export class Bridge {
       console.warn(`[bridge-fs] attachments folder ${configured} is outside the vault`);
     } else if (await exists(this.files, staged)) {
       await this.files.move(staged, target);
+    } else {
+      // The same bytes are a file of the person's own: that one stays theirs, so deleting this
+      // attachment later does not delete it.
+      const own = this.foundPath(row.sha256);
+      const data = own && (await this.files.read(own));
+      if (data) await this.files.write(target, data.bytes);
     }
     return path;
+  }
+
+  private findFilesLater(): void {
+    if (this.indexed) void this.findFiles();
+  }
+
+  // Brings the attachment rows of the vault's own files in step with the folder. Hashing them can
+  // take long, so only writing the rows waits its turn on the queue.
+  private findFiles(): Promise<void> {
+    this.findAgain = true;
+    this.finding ??= (async () => {
+      try {
+        while (this.findAgain && !this.closed) {
+          this.findAgain = false;
+          await this.findFilesOnce();
+        }
+      } catch (error) {
+        this.onError(error);
+      } finally {
+        this.finding = null;
+        this.foundKnown.resolve();
+      }
+    })();
+    return this.finding;
+  }
+
+  private async findFilesOnce(): Promise<void> {
+    const [listed, rows] = await Promise.all([
+      listVaultFiles(this.files, this.skipped),
+      this.store.ports.db.read(
+        async (tx) =>
+          (await tx.attachments?.list(this.workspaceId, { includeDeleted: true })) ?? [],
+      ),
+    ]);
+    const known = new Map(rows.map((row) => [row.id, row]));
+    const recorded = this.recordedPaths();
+    const own = listed.filter((f) => !recorded.has(f.path));
+    const names = vaultFileNames(
+      own.map((f) => f.path),
+      Object.values(this.meta.files.attachments).map((r) => r.filename),
+    );
+    const ids = new Set<string>();
+    const changed: { file: VaultFile; row: Attachment; sha256: string | null }[] = [];
+    for (const file of own) {
+      const id = vaultFileId(this.workspaceId, file.path);
+      ids.add(id);
+      const before = known.get(id);
+      const at = new Date(file.mtime).toISOString();
+      const same = before?.size === file.size && before.updatedAt === at;
+      if (same) this.found.set(id, { path: file.path, sha256: before.sha256 });
+      const filename = names.get(file.path)!;
+      if (same && before.filename === filename) continue;
+      const row: Attachment = {
+        id,
+        workspaceId: this.workspaceId,
+        documentId: null,
+        filename,
+        contentType: vaultFileType(file.path),
+        size: file.size,
+        sha256: "",
+        createdAt: before?.createdAt ?? at,
+        updatedAt: at,
+        deletedAt: null,
+        createdBy: BRIDGE_REF,
+        updatedBy: BRIDGE_REF,
+      };
+      changed.push({ file, row, sha256: same ? before.sha256 : null });
+    }
+    this.foundKnown.resolve();
+    const gone = rows
+      .filter((row) => row.createdBy === BRIDGE_REF && !ids.has(row.id))
+      .map((row) => row.id);
+    if (gone.length) await this.putFound([], gone);
+    for (let i = 0; i < changed.length && !this.closed; i += FILES_AT_ONCE) {
+      const read = await mapLimit(
+        changed.slice(i, i + FILES_AT_ONCE),
+        4,
+        async ({ file, row, sha256 }) => {
+          if (this.closed) return null;
+          try {
+            if (sha256) return { path: file.path, row: { ...row, sha256 } };
+            const data = await this.files.read(file.path);
+            if (!data) return null;
+            const updatedAt = new Date(data.mtime).toISOString();
+            const hash = await hashOf(data.bytes);
+            return { path: file.path, row: { ...row, size: data.size, updatedAt, sha256: hash } };
+          } catch (error) {
+            this.onError(error);
+            return null;
+          }
+        },
+      );
+      await this.putFound(read.filter((r) => r !== null));
+    }
+  }
+
+  private async putFound(
+    files: readonly { path: string; row: Attachment }[],
+    gone: readonly string[] = [],
+  ): Promise<void> {
+    await this.queue.run(async () => {
+      // Recorded while they were read: Lydie put the file there.
+      const records = this.meta.files.attachments;
+      const recorded = this.recordedPaths();
+      const put = files.filter((f) => !recorded.has(f.path));
+      const drop = gone.filter((id) => !Object.hasOwn(records, id));
+      await this.store.ports.db.write(async (tx) => {
+        if (!tx.attachments) return;
+        for (const id of drop) await tx.attachments.purge(id);
+        for (const { row } of put) {
+          if (await tx.attachments.get(row.id)) await tx.attachments.purge(row.id);
+          await tx.attachments.insert(row);
+        }
+      });
+      for (const id of drop) this.found.delete(id);
+      for (const { path, row } of put) this.found.set(row.id, { path, sha256: row.sha256 });
+    });
+  }
+
+  // Files that have a record, or had one and wait for the blob collector to delete them.
+  private recordedPaths(): Set<string> {
+    return new Set([
+      ...Object.values(this.meta.files.attachments).map((r) => r.path),
+      ...[...this.purgedBytes.values()].map((p) => p.path),
+    ]);
+  }
+
+  private foundPath(sha256: string): string | null {
+    for (const f of this.found.values()) if (f.sha256 === sha256) return f.path;
+    return null;
   }
 
   // Blob keys are SHA-256 hex (the contract's attachment schema); anything else names no file.
@@ -3428,12 +3615,18 @@ export class Bridge {
       const found = path ? await this.blobFile(path) : null;
       if (found) return found;
     }
-    return null;
+    await this.foundKnown.promise;
+    return this.foundPath(sha256);
   }
 
-  // The runtime's Blob port on the vault: bytes are files in the attachments folder (or staged
-  // under `.lydie/staging/` until `attachment.create` names them).
+  // The runtime's Blob port on the vault: bytes are files of the folder (or staged under
+  // `.lydie/staging/` until `attachment.create` names them).
   readonly blob = {
+    folder: {
+      attachmentsFolder: () => this.attachmentsFolder,
+      pathOf: (id: string) =>
+        this.meta.files.attachments[id]?.path ?? this.found.get(id)?.path ?? null,
+    },
     put: async (key: string, data: Uint8Array): Promise<void> => {
       await this.queue.run(async () => {
         if (await this.blob.has(key)) return;
@@ -3582,6 +3775,12 @@ export class Bridge {
 }
 
 // ---- Helpers
+
+function signal(): { promise: Promise<void>; resolve(): void } {
+  let resolve!: () => void;
+  const promise = new Promise<void>((done) => (resolve = done));
+  return { promise, resolve };
+}
 
 function exclusions(attachmentsFolder: string, exclude: readonly string[]) {
   const attachments = attachmentsFolder.replace(/^\/+|\/+$/g, "");

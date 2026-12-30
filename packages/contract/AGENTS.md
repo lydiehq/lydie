@@ -371,7 +371,7 @@ The published spec is developers.lydie.co/folder-format, checked against the exa
 
 The one writer of the local folder layout, shared by the file bridge and every export
 (`planFolder` and `frontmatterBlock` are in `@lydie/contract/files`; the rest in the main entry):
-`planFolder({ workspaceId, documents, databases, attachments, attachmentsFolder? })` → `{ entries,
+`planFolder({ workspaceId, documents, databases, attachments, attachmentsFolder?, attachmentPath? })` → `{ entries,
 keyOf(id), attachmentLink(documentId, link), databaseLink(link), meta(written?) }`. Entries are notes (`<key>.md`, `head` = frontmatter with `id:`; a
 database's own note is `optional`), `.base` files, attachments (once per SHA-256) and empty database
 folders; `meta()` gives `.lydie/workspace.json`, `ids.json`, `order.json` and `attachments.json`.
@@ -429,7 +429,9 @@ docUrl? }`). Don't copy this logic into a server.
 - `attachmentForPage(candidates, documentId)` (`src/attachment-names.ts`): which of the
   attachments of one file name `![[name]]` on a page means: the page's own, else a workspace file,
   else another page's, in `candidates` order within each. File names are not unique, so every
-  by-name lookup (embeds, covers, publishing, exports) goes through it.
+  by-name lookup (embeds, covers, publishing, exports) goes through it. `attachmentAt(candidates,
+target, documentId)` first takes the one at the path the target names (keyed by
+  `attachmentNameKey`); `relativeFileOf(href)` is the file a Markdown link or image names, or null.
 - `webDocUrl(webUrl, workspace, { id, title })` (`src/web-url.ts`): a hosted document's link,
   `<webUrl>/w/<slug or id>/d/<title>-<id as 32 hex digits>`; `docUrlSegment(id, title)` is the
   `d/…` part, which @lydie/app's `appUrl` uses too. Build document links with these, never by hand.

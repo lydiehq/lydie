@@ -182,6 +182,14 @@ key)`. Only documents Lydie creates get `id:` (plan §3). Pristine notes are nev
   to the attachments folder (`workspace.json` `attachmentsFolder`, else Obsidian's
   `attachmentFolderPath`, else `attachments/`) under the file name. Bytes with the same SHA-256 are
   stored once. `.lydie/attachments.json` holds the rows. Purge deletes the file when no row uses it.
+- **The vault's own files** (`vault-files.ts`): every image, PDF, recording and document of a known type
+  outside hidden folders and `exclude` has an attachment row too (a derived id, no page, up to
+  512 MB). `.lydie/attachments.json` gets no record until someone changes one, so opening a vault
+  writes nothing. They are found after the index (awaited unless `indexInBackground`) and after
+  watcher batches that name anything but notes; an unchanged file (size, mtime) is not read
+  again. A row is called by its path where another file has its name. Exports leave them where they
+  are (`Blob.folder`). A relation or files property that links one keeps the link as text: its id
+  follows its path. Tests: `vault-files.test.ts`.
 - **`.lydie/`**: `workspace.json` (version, workspaceId; written on first open), `ids.json`,
   `order.json`, `trash.json`, `attachments.json`, `staging/`. All small and vault-relative.
 - **Writes** are atomic (hidden temp file + fsync + rename); leftovers of a crash are deleted on open.

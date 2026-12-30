@@ -4,7 +4,12 @@ import type { Attachment } from "@lydie/contract";
 import { useImageUrl } from "@lydie/ui";
 import { renderToString } from "react-dom/server";
 
-import { loadAttachmentBytes, loadAttachmentUrl, useAttachmentNamed } from "./attachments.ts";
+import {
+  loadAttachmentBytes,
+  loadAttachmentUrl,
+  useAttachmentNamed,
+  watchImageFile,
+} from "./attachments.ts";
 import type { Backend, LiveState } from "./backend.ts";
 import { BackendProvider } from "./react.tsx";
 
@@ -61,6 +66,46 @@ test("two pages with an image.png each show their own, then a workspace file's",
   expect(show(state, "image.png", "page-a")).toBe("a");
   expect(show(state, "image.png", "page-b")).toBe("b");
   expect(show(state, "image.png", "page-c")).toBe("shared");
+});
+
+test("files of a folder that share a name are told apart by the path a link names", () => {
+  const state: LiveState<Attachment> = {
+    data: [attachment("a", "A/image.png"), attachment("b", "Trips/B/image.png")],
+    isLoading: false,
+    error: undefined,
+  };
+  expect(show(state, "A/image.png")).toBe("a");
+  expect(show(state, "b/image.png")).toBe("b");
+  expect(show(state, "image.png")).toBe("a");
+});
+
+test("a Markdown image's relative path finds the workspace's file, also one that arrives later", () => {
+  let state: LiveState<Attachment> = { data: [], isLoading: true, error: undefined };
+  let changed = () => {};
+  const backend = {
+    info: { mode: "local", workspaceId: "ws", persistent: true },
+    live: () => ({
+      key: "attachment.list",
+      getSnapshot: () => state,
+      subscribe: (listener: () => void) => {
+        changed = listener;
+        return () => (changed = () => {});
+      },
+    }),
+  } as unknown as Backend;
+  const found: (string | null)[] = [];
+  const stop = watchImageFile(backend, "../assets/old%20map.png", null, (id) => found.push(id));
+  expect(found).toEqual([]);
+  state = { data: [], isLoading: false, error: undefined };
+  changed();
+  state = { ...state, data: [attachment("map", "old map.png")] };
+  changed();
+  changed();
+  expect(found).toEqual([null, "map"]);
+  stop();
+  const elsewhere: (string | null)[] = [];
+  watchImageFile(backend, "https://example.com/old%20map.png", null, (id) => elsewhere.push(id));
+  expect(elsewhere).toEqual([null]);
 });
 
 function deferred() {

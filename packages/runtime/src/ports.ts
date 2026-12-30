@@ -487,6 +487,8 @@ export type Blob = {
   // the store keeps elsewhere until released, when they were released). Without it nothing is
   // collected.
   list?(): Promise<BlobEntry[]>;
+  // A workspace that is a folder: its attachments folder, and where an attachment's file is.
+  folder?: { attachmentsFolder(): string; pathOf(attachmentId: string): string | null };
 };
 
 export type BlobEntry = { key: string; modifiedAt: number };
