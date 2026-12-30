@@ -1,8 +1,0 @@
-{"name":"database.deleteView: refused","mode":"local","seed":"workspace","steps":[
-{"do":"execute","operation":"database.deleteView","input":{"id":"00000000-0000-7000-8000-000000000094"},"expect":{"error":{"code":"conflict","message":"A database keeps at least one view"}}},
-{"do":"execute","operation":"database.deleteView","input":{"id":"00000000-0000-7000-8000-000000000107"},"as":{"scopes":["docs:read"]},"expect":{"error":{"code":"forbidden","message":"database.deleteView requires docs:write"}}},
-{"do":"execute","operation":"database.deleteView","input":{},"expect":{"error":{"code":"invalid_input"}}},
-{"do":"execute","operation":"database.deleteView","input":{"id":null},"expect":{"error":{"code":"invalid_input"}}},
-{"do":"execute","operation":"database.deleteView","input":{"id":7},"expect":{"error":{"code":"invalid_input"}}},
-{"do":"execute","operation":"database.deleteView","input":{"id":"00000000-0000-7000-8000-ffffffffffff"},"expect":{"error":{"code":"not_found","message":"Database view 00000000-0000-7000-8000-ffffffffffff not found"}}}
-]}

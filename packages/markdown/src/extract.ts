@@ -74,10 +74,10 @@ export function extract(source: string): Extracted {
   const { result, body } = parsed(source);
   const spans = result.body.children ?? [];
   const links: LinkRef[] = [...frontmatterLinks(result), ...body];
-  const tags = new Set<string>();
+  const tags: string[] = [];
   const addTag = (t: string) => {
     const tag = t.replace(/^#/, "");
-    if (tag && /[^\p{N}]/u.test(tag)) tags.add(tag);
+    if (tag && /[^\p{N}]/u.test(tag) && !tags.includes(tag)) tags.push(tag);
   };
   const fmTags = result.properties?.tags;
   if (typeof fmTags === "string") fmTags.split(/[,\s]+/).forEach(addTag);
@@ -128,7 +128,7 @@ export function extract(source: string): Extracted {
     links,
     blocks,
     headings,
-    tags: [...tags],
+    tags,
     blockIds,
     text: texts.join("\n"),
   };
@@ -367,14 +367,10 @@ export function rewriteLinks(
       edits.push({ from: dest.from, to: pathEnd, text });
     }
   }
-  edits.sort((a, b) => a.from - b.from);
-  let out = "";
-  let at = 0;
-  for (const e of edits) {
-    out += source.slice(at, e.from) + e.text;
-    at = e.to;
-  }
-  return out + source.slice(at);
+  edits.sort((a, b) => b.from - a.from);
+  let out = source;
+  for (const e of edits) out = out.slice(0, e.from) + e.text + out.slice(e.to);
+  return out;
 }
 
 // Gives top-level block `index` (a `doc.child` index) a `^id` if it has none, touching only that

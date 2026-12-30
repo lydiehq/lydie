@@ -6,7 +6,7 @@ Licence: AGPL-3.0-only.
 
 ## May depend on
 
-`@lydie/plugin-api` only (plus `react` and files inside this plugin). `scripts/check-boundaries.ts`
+`@lydie/plugin-api` only (plus `react` and files inside this plugin). `client/scripts/check-boundaries.ts`
 is authoritative and runs in CI.
 
 ## Rules

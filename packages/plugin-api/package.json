@@ -8,20 +8,18 @@
   "exports": {
     ".": "./src/index.ts",
     "./backend": "./src/backend.ts",
-    "./core": "./src/core.ts",
     "./ui": "./src/ui.ts",
     "./editor": "./src/editor.ts",
     "./databases": "./src/databases/index.ts",
     "./grid": "./src/grid/index.ts",
     "./hosted": "./src/hosted-entry.ts",
     "./import": "./src/import/index.ts",
-    "./screens": "./src/screens/index.ts",
     "./sources": "./src/sources/index.ts",
     "./templates": "./src/templates.ts"
   },
   "scripts": {
     "test": "bun test",
-    "typecheck": "bun check --no-script && bun check --no-script -p tsconfig.portable.json"
+    "typecheck": "bun check"
   },
   "dependencies": {
     "@lydie/contract": "workspace:*",

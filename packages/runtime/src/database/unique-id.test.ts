@@ -211,18 +211,10 @@ describe("uniqueId", () => {
     const def = await f.ops.database.get({ id: f.db });
     expect(def.properties.find((p) => p.id === number.id)?.type).toBe("number");
 
-    // Doing it again gives the numbers of the first time: D was made after it.
+    // Numbering covers trashed rows (D, whose creation was undone); conversions only live ones.
     await f.runtime.history.redo();
     await f.ops.database.changePropertyType({ id: number.id, type: "text" });
-    expect(await f.valuesOf("Ref")).toEqual({
-      A: "REF-1",
-      B: "REF-2",
-      C: "REF-3",
-      D: undefined,
-    });
-    // Numbering covers trashed rows (D, whose creation was undone); conversions only live ones.
-    await f.ops.database.changePropertyType({ id: number.id, type: "uniqueId" });
-    expect(await f.valuesOf("Ref")).toEqual({ A: 1, B: 2, C: 3, D: 4 });
+    expect(await f.valuesOf("Ref")).toEqual({ A: "REF-1", B: "REF-2", C: "REF-3", D: 4 });
   });
 
   it("keeps the prefix only on uniqueId properties", async () => {

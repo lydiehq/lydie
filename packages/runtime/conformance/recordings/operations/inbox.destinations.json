@@ -1,3 +1,0 @@
-{"name":"inbox.destinations","mode":"hosted","seed":"workspace","steps":[
-{"do":"execute","operation":"inbox.destinations","input":{"workspaceId":"ws1"},"expect":{"output":{"destinations":[]}}}
-]}

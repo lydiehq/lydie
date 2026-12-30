@@ -52,7 +52,7 @@ export type StarterNode = StarterPage | StarterDatabase;
 
 // cyrb128: four 32-bit lanes, enough spread that a derived id never meets a minted one. Not a
 // security boundary: the worst a collision does is skip the page.
-export function hash128(text: string): bigint {
+function hash128(text: string): bigint {
   let h1 = 1779033703;
   let h2 = 3144134277;
   let h3 = 1013904242;

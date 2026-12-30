@@ -9,27 +9,34 @@
     ".": "./src/index.ts",
     "./node": "./src/node.ts",
     "./web": "./src/web.ts",
+    "./react-native": "./src/react-native.ts",
     "./vite": "./src/vite.ts"
   },
   "scripts": {
     "test": "bun test --timeout 30000 ./src",
-    "test:conformance": "bun test --timeout 30000 ./src/conformance.test.ts",
-    "fuzz": "bun test/fuzz.ts",
-    "typecheck": "bun check --no-script && bun check --no-script -p tsconfig.portable.json",
+    "typecheck": "bun check",
     "bench": "bun test ../../scripts/bench/store.bench.ts --timeout 600000"
   },
   "dependencies": {
     "@journeyapps/wa-sqlite": "2.0.11",
     "@lydie/contract": "workspace:*",
     "@lydie/runtime": "workspace:*",
+    "@op-engineering/op-sqlite": "18.2.5",
     "@powersync/common": "2.5.1",
     "@powersync/node": "1.4.1",
+    "@powersync/react": "2.3.1",
+    "@powersync/react-native": "2.4.4",
     "@powersync/web": "2.7.2",
     "better-sqlite3": "13.2.0"
   },
   "devDependencies": {
     "@happy-dom/global-registrator": "21.0.4",
     "@types/bun": "catalog:",
-    "@types/node": "catalog:"
+    "@types/node": "catalog:",
+    "@types/react": "catalog:",
+    "react": "catalog:"
+  },
+  "peerDependencies": {
+    "react": "catalog:"
   }
 }

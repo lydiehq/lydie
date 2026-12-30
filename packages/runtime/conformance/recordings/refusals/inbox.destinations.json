@@ -1,6 +1,0 @@
-{"name":"inbox.destinations: refused","mode":"local","seed":"workspace","steps":[
-{"do":"execute","operation":"inbox.destinations","input":{"workspaceId":"ws1"},"as":{"scopes":["docs:read"]},"expect":{"error":{"code":"forbidden","message":"inbox.destinations requires inbox:write"}}},
-{"do":"execute","operation":"inbox.destinations","input":{},"expect":{"error":{"code":"invalid_input"}}},
-{"do":"execute","operation":"inbox.destinations","input":{"workspaceId":null},"expect":{"error":{"code":"invalid_input"}}},
-{"do":"execute","operation":"inbox.destinations","input":{"workspaceId":7},"expect":{"error":{"code":"invalid_input"}}}
-]}

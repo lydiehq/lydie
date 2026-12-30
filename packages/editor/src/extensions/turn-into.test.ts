@@ -425,14 +425,10 @@ describe("below the last block of a container", () => {
     const box = (top: number, bottom: number) => () => new DOMRect(0, top, 600, bottom - top);
     (target.view.nodeDOM(0) as HTMLElement).getBoundingClientRect = box(0, 140);
     (target.view.nodeDOM(tablePos) as HTMLElement).getBoundingClientRect = box(30, 120);
-    const click = (y: number) => {
-      const at = { clientX: 40, clientY: y };
-      document.dispatchEvent(new MouseEvent("mousedown", at));
-      const event = new MouseEvent("click", at);
-      return (
-        target.view.someProp("handleClick", (f) => f(target.view, tablePos + 5, event)) ?? false
-      );
-    };
+    const click = (y: number) =>
+      target.view.someProp("handleClick", (f) =>
+        f(target.view, tablePos + 5, new MouseEvent("click", { clientX: 40, clientY: y })),
+      ) ?? false;
     // On the table itself: left alone.
     expect(click(100)).toBe(false);
     expect(click(125)).toBe(true);

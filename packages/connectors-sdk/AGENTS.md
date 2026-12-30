@@ -10,7 +10,7 @@ Licence: MIT.
 
 ## May depend on
 
-`@lydie/contract`, `@lydie/markdown`. `scripts/check-boundaries.ts` is authoritative and runs
+`@lydie/contract`, `@lydie/markdown`. `client/scripts/check-boundaries.ts` is authoritative and runs
 in CI. External: `yaml`, `zod` (schemas in the manifest), `prosemirror-model` (types).
 
 ## Rules

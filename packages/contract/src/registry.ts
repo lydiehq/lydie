@@ -25,7 +25,6 @@ import {
   databaseDeleteView,
   databaseDuplicateRows,
   databaseDuplicateView,
-  databaseEnsureOwned,
   databaseGet,
   databaseList,
   databaseListTemplates,
@@ -42,7 +41,6 @@ import {
   databaseRestoreRows,
   databaseRestoreView,
   databaseSetDefinition,
-  databaseSetOwner,
   databaseSetValues,
   databaseUpdate,
   databaseUpdateOption,
@@ -80,7 +78,7 @@ import {
   historyListSessions,
   historyUndoSession,
 } from "./operations/history.ts";
-import { inboxCapture, inboxDestinations } from "./operations/inbox.ts";
+import { inboxCapture } from "./operations/inbox.ts";
 import { templateInstall } from "./operations/template.ts";
 import {
   threadCreate,
@@ -175,8 +173,6 @@ export const operations = createRegistry(
   databaseUpdate,
   databaseDelete,
   databaseRestore,
-  databaseSetOwner,
-  databaseEnsureOwned,
   databaseSetDefinition,
   databaseGet,
   databaseListTemplates,
@@ -214,7 +210,6 @@ export const operations = createRegistry(
   workspaceExport,
   templateInstall,
   inboxCapture,
-  inboxDestinations,
 );
 
 export type Operations = typeof operations;

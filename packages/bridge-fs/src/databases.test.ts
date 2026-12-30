@@ -242,6 +242,31 @@ describe(".base files from disk", () => {
     expect(existsSync(join(folder, "Tasks/Read it.md"))).toBe(true);
   });
 
+  test("a collection setting from a newer version survives edits and a reopen", async () => {
+    const folder = fixtureVault({ "Home.md": "Home.\n" });
+    const vault = await openTestVault(folder);
+    const s = await seed(vault);
+    const id = s.tasks.database.id;
+    await vault.bridge.idle();
+    const path = join(folder, "Tasks/Tasks.base");
+    const clips = [{ type: "recipe", fields: { author: s.status.id, url: null } }];
+    const settings = () => (parseYaml(read(folder, "Tasks/Tasks.base")) as { lydie: object }).lydie;
+    const file = parseYaml(read(folder, "Tasks/Tasks.base")) as { lydie: object };
+    writeFileSync(path, stringifyYaml({ ...file, lydie: { ...file.lydie, clips } }));
+    await vault.bridge.rescan([""]);
+    expect((await definitionOf(vault, id)).config).toMatchObject({ clips });
+
+    await vault.runtime.ops.database.addProperty({ databaseId: id, name: "Due", type: "date" });
+    await vault.runtime.ops.database.update({ id, templateIds: [s.write.id] });
+    await vault.bridge.idle();
+    expect(settings()).toMatchObject({ clips, templates: [s.write.id] });
+    await vault.close();
+
+    const again = await openTestVault(folder);
+    expect((await definitionOf(again, id)).config).toMatchObject({ clips });
+    expect(settings()).toMatchObject({ clips });
+  });
+
   test("a database folder renamed by another program keeps its database and gets its .base renamed", async () => {
     const folder = fixtureVault({});
     const vault = await openTestVault(folder);
@@ -536,52 +561,4 @@ describe("rebuild rule with databases", () => {
     expect(await target(tasksId, book.id)).toBe(booksId);
     expect(await target(booksId, reverseId)).toBe(tasksId);
   });
-});
-
-test("rows that share a unique id get their own when the folder is opened, in their files too, once", async () => {
-  const folder = fixtureVault({});
-  const vault = await openTestVault(folder);
-  const { ops } = vault.runtime;
-  const { database } = await ops.database.create({
-    workspaceId: vault.workspaceId,
-    title: "Tasks",
-  });
-  const key = 'the "no"';
-  const number = await ops.database.addProperty({
-    databaseId: database.id,
-    name: "Number",
-    type: "uniqueId",
-    key,
-  });
-  const make = async (from: Vault, title: string) =>
-    (await from.runtime.ops.database.createRow({ databaseId: database.id, title })).id;
-  const rowIds = [await make(vault, "A"), await make(vault, "B"), await make(vault, "C")];
-  await ops.doc.delete({ id: rowIds[1]! });
-  // As versions before the repair numbered them.
-  await ops.database.setValues({
-    databaseId: database.id,
-    updates: rowIds.map((rowId) => ({ rowId, set: { [number.id]: 1 } })),
-    exact: true,
-  });
-  await vault.bridge.idle();
-  await vault.close();
-  const inFile = (title: string) =>
-    (parseYaml(read(folder, `Tasks/${title}.md`).split("---")[1]!) as Record<string, unknown>)[key];
-  expect([inFile("A"), inFile("C")]).toEqual([1, 1]);
-
-  const reopened = await openTestVault(folder);
-  await reopened.indexed;
-  await reopened.bridge.idle();
-  expect([inFile("A"), inFile("C")]).toEqual([1, 3]);
-  // The one in the trash has 2.
-  await make(reopened, "D");
-  await reopened.bridge.idle();
-  expect(inFile("D")).toBe(4);
-  await reopened.close();
-
-  const before = hashes(folder);
-  const again = await openTestVault(folder);
-  await again.indexed;
-  await again.bridge.idle();
-  expect(hashes(folder)).toEqual(before);
 });

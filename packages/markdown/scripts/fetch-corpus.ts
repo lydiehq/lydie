@@ -20,8 +20,6 @@ const COMMONMARK_VERSION = "0.31.2";
 const COMMONMARK_URL = `https://spec.commonmark.org/${COMMONMARK_VERSION}/spec.json`;
 const GFM_URL = "https://raw.githubusercontent.com/github/cmark-gfm/master/test/spec.txt";
 const VAULT_REPO = "https://github.com/obsidianmd/obsidian-help.git";
-// So that a page Obsidian writes tomorrow cannot fail a change made here.
-const VAULT_COMMIT = "470806064063320db1336cf748d74d2479edc650";
 
 type Example = { example: number; section: string; markdown: string };
 
@@ -89,11 +87,9 @@ async function vault() {
     const r = spawnSync("git", a, { stdio: "inherit" });
     if (r.status !== 0) throw new Error(`git ${a.join(" ")} failed`);
   };
-  git("init", "-q", clone);
-  git("-C", clone, "remote", "add", "origin", VAULT_REPO);
-  git("-C", clone, "fetch", "-q", "--depth=1", "--filter=blob:none", "origin", VAULT_COMMIT);
+  git("clone", "--depth=1", "--filter=blob:none", "--no-checkout", VAULT_REPO, clone);
   git("-C", clone, "sparse-checkout", "set", "--no-cone", "*.md");
-  git("-C", clone, "checkout", "-q", VAULT_COMMIT);
+  git("-C", clone, "checkout");
   rmSync(join(clone, ".git"), { recursive: true, force: true });
   if (existsSync(target)) rmSync(target, { recursive: true, force: true });
   renameSync(clone, target);

@@ -7,7 +7,7 @@ Licence: AGPL-3.0-only.
 ## May depend on
 
 `@lydie/plugin-api` only (plus `react`, `react/jsx-runtime` and files inside this plugin).
-`scripts/check-boundaries.ts` is authoritative and runs in CI.
+`client/scripts/check-boundaries.ts` is authoritative and runs in CI.
 
 ## Rules
 
@@ -17,7 +17,4 @@ Licence: AGPL-3.0-only.
 
 ## What it does
 
-The view is the shared screen `trash` (`@lydie/plugin-api/screens`, `useScreen`): what it shows, asks and refuses is decided by
-its driver in `@lydie/contract/screens`, for the phones too. Change it there, with its recordings; here is only how it is drawn.
-The web's own: it follows the live `trash.list`, writes dates with the time, and opens a page it restored. Sidebar link and
-command `trash.open`.
+`view:trash` with a live `trash.list`: restore (opens it), delete forever, empty trash (with confirmation). Sidebar link and command `trash.open`. In synced (hosted) workspaces it says that pages in the trash are deleted forever after 30 days, which the hosted service does on its own; local and folder workspaces keep their trash until it is emptied.

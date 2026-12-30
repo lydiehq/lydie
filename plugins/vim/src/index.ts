@@ -37,7 +37,6 @@ export const vimPlugin = definePlugin({
       id: "vim",
       group: "App",
       title: "Vim",
-      order: 30,
       description: "Mappings and options for the Vim plugin, as a vimrc.",
       keywords: ["vim", "vimrc", "jk", "escape", "mapping", "leader", "clipboard"],
       component: VimSettingsPage,

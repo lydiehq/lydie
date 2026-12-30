@@ -1,6 +1,6 @@
 // In-memory implementations of every port, for tests and for code that needs a runtime without a
 // database. Not optimised; fine for a few thousand documents.
-import { actorRef, ownValue, splitUniqueId } from "@lydie/contract";
+import { actorRef, splitUniqueId } from "@lydie/contract";
 import type {
   Activity,
   AppliedOperation,
@@ -33,9 +33,8 @@ import type {
   WorkspaceRecord,
 } from "../ports.ts";
 import { linkKey } from "../text.ts";
-import { isShortSearch, queryTrigrams, SIMILAR_TITLE, titleSimilarity } from "../trigrams.ts";
-import { createSnapshotVersions } from "../versions.ts";
-import type { VersionRecord, VersionStore } from "../versions.ts";
+import { queryTrigrams, SIMILAR_TITLE, titleSimilarity } from "../trigrams.ts";
+import { createMemoryVersionStore, createSnapshotVersions } from "../versions.ts";
 
 export type MemoryState = {
   docs: Map<string, Document>;
@@ -53,8 +52,6 @@ export type MemoryState = {
   oplog: AppliedOperation[];
   history: HistoryRow[];
   activity: Activity[];
-  // Saved bodies by document id, oldest first.
-  versions: Map<string, { record: VersionRecord; markdown: string }[]>;
 };
 
 export type MemoryEvents = Events & {
@@ -71,7 +68,6 @@ export type MemoryPorts = {
   events: MemoryEvents;
   // Snapshot version history kept in memory.
   versions: Versions;
-  versionStore: VersionStore;
   state: MemoryState;
 };
 
@@ -99,7 +95,6 @@ function emptyState(): MemoryState {
     oplog: [],
     history: [],
     activity: [],
-    versions: new Map(),
   };
 }
 
@@ -202,7 +197,7 @@ export function createMemoryPorts(): MemoryPorts {
         return [...state.docs.values()]
           .filter((d) => {
             if (d.workspaceId !== workspaceId || d.deletedAt) return false;
-            const current = ownValue(d.properties, key);
+            const current = d.properties[key];
             return Array.isArray(current) ? current.includes(value) : current === value;
           })
           .map(clone);
@@ -214,7 +209,6 @@ export function createMemoryPorts(): MemoryPorts {
             const parent = d.parentId ? state.docs.get(d.parentId) : undefined;
             return parent?.deletedAt !== d.deletedAt;
           })
-          .sort((a, b) => binary(b.deletedAt!, a.deletedAt!) || binary(a.id, b.id))
           .map((d) => {
             let descendantCount = 0;
             const visit = (id: string) => {
@@ -236,7 +230,7 @@ export function createMemoryPorts(): MemoryPorts {
         });
       },
       async insert(doc) {
-        add(state.docs, doc);
+        state.docs.set(doc.id, clone(doc));
       },
       async updateMany(updates) {
         for (const { id, patch } of updates) await tx.docs.update(id, patch);
@@ -250,7 +244,6 @@ export function createMemoryPorts(): MemoryPorts {
           state.docs.delete(id);
           state.bodies.delete(id);
           state.blocks.delete(id);
-          state.versions.delete(id);
         }
         const gone = new Set(ids);
         for (const id of ids) state.databases.delete(id);
@@ -287,16 +280,6 @@ export function createMemoryPorts(): MemoryPorts {
       },
       async from(sourceId) {
         return [...state.links.values()].filter((l) => l.sourceId === sourceId).map(clone);
-      },
-      async fromMany(sourceIds) {
-        const wanted = new Set(sourceIds);
-        return [...state.links.values()].filter((l) => wanted.has(l.sourceId)).map(clone);
-      },
-      async danglingFrom(workspaceId, key) {
-        const found = [...state.links.values()].filter(
-          (l) => l.workspaceId === workspaceId && l.targetId === null && l.targetKey === key,
-        );
-        return [...new Set(found.map((l) => l.sourceId))].sort();
       },
       async unresolved(workspaceId) {
         return [...state.links.values()]
@@ -343,11 +326,7 @@ export function createMemoryPorts(): MemoryPorts {
       },
       async replaceFor(docId, _workspaceId, blocks) {
         if (blocks.length === 0) state.blocks.delete(docId);
-        else {
-          // A duplicated ^id keeps its first block, as in @lydie/store.
-          const first = new Map([...blocks].reverse().map((block) => [block.blockId, block]));
-          state.blocks.set(docId, clone(blocks.filter((b) => first.get(b.blockId) === b)));
-        }
+        else state.blocks.set(docId, clone([...blocks]));
       },
     },
     attachments: {
@@ -369,7 +348,7 @@ export function createMemoryPorts(): MemoryPorts {
         return [...state.attachments.values()].filter((a) => a.sha256 === sha256).length;
       },
       async insert(attachment) {
-        add(state.attachments, attachment);
+        state.attachments.set(attachment.id, clone(attachment));
       },
       async update(id, patch) {
         const row = state.attachments.get(id);
@@ -399,7 +378,7 @@ export function createMemoryPorts(): MemoryPorts {
           .map(clone);
       },
       async insert(row) {
-        add(state.threads, row);
+        state.threads.set(row.id, clone(row));
       },
       async update(id, patch) {
         const row = state.threads.get(id);
@@ -422,8 +401,6 @@ export function createMemoryPorts(): MemoryPorts {
           .map(clone);
       },
       async insert(favorite) {
-        if ([...state.favorites.values()].some((f) => f.id === favorite.id))
-          throw taken(favorite.id);
         state.favorites.set(favorite.documentId, clone(favorite));
       },
       async remove(documentId) {
@@ -552,41 +529,30 @@ export function createMemoryPorts(): MemoryPorts {
         return clone(state.views.get(id) ?? null);
       },
       async insert(database) {
-        add(state.databases, database);
+        state.databases.set(database.id, clone(database));
       },
       async update(id, patch) {
         const row = state.databases.get(id);
         if (row) state.databases.set(id, { ...row, ...clone(patch) });
       },
       async insertProperty(property) {
-        add(state.properties, property);
+        state.properties.set(property.id, clone(property));
       },
       async updateProperty(id, patch) {
         const row = state.properties.get(id);
         if (row) state.properties.set(id, { ...row, ...clone(patch) });
       },
       async insertView(view) {
-        add(state.views, view);
+        state.views.set(view.id, clone(view));
       },
       async updateView(id, patch) {
         const row = state.views.get(id);
         if (row) state.views.set(id, { ...row, ...clone(patch) });
       },
-      async column(databaseId, key, limit) {
-        return [...state.docs.values()]
-          .filter((doc) => doc.parentId === databaseId && !doc.deletedAt)
-          .map((doc) => ({
-            id: doc.id,
-            value: JSON.stringify(ownValue(doc.properties, key) ?? ""),
-          }))
-          .filter(({ value }) => value !== '""' && value !== "[]")
-          .sort((a, b) => (a.id < b.id ? -1 : 1))
-          .slice(0, limit);
-      },
       async nextUniqueId(databaseId, key) {
         let max = 0;
         for (const doc of state.docs.values()) {
-          const v = doc.parentId === databaseId ? ownValue(doc.properties, key) : undefined;
+          const v = doc.parentId === databaseId ? doc.properties[key] : undefined;
           if (typeof v === "number" && Number.isSafeInteger(v) && v > max) max = v;
         }
         return max + 1;
@@ -627,45 +593,10 @@ export function createMemoryPorts(): MemoryPorts {
   };
 
   const textOf = (doc: Document) => state.bodies.get(doc.id)?.markdown ?? "";
-  function shortSearch(workspaceId: string, query: string, limit: number): SearchHit[] {
-    const terms = tokens(query);
-    const holds = (text: string) => {
-      const words = tokens(text);
-      return terms.every((term) => words.some((word) => word.startsWith(term)));
-    };
-    const live = [...state.docs.values()].filter(
-      (doc) => doc.workspaceId === workspaceId && !doc.deletedAt,
-    );
-    const isExact = (doc: Document) =>
-      asciiLower(trimSpaces(doc.title)) === asciiLower(query.trim());
-    const titles = live
-      .filter((doc) => isExact(doc) || holds(doc.title))
-      .sort(
-        (a, b) =>
-          Number(isExact(b)) - Number(isExact(a)) ||
-          binary(b.updatedAt, a.updatedAt) ||
-          binary(b.id, a.id),
-      );
-    const texts = live
-      .filter((doc) => !titles.includes(doc) && holds(`${doc.title} ${textOf(doc)}`))
-      .reverse();
-    return [
-      ...titles.map(({ id, title }, i) => ({ id, title, snippet: title, score: i / 1e6 - 2 })),
-      ...texts.map((doc, i) => ({
-        id: doc.id,
-        title: doc.title,
-        snippet: snippet(textOf(doc), terms),
-        score: i / 1e6 - 1,
-      })),
-    ].slice(0, limit);
-  }
-
   const search: Search = {
     async query({ workspaceId, query, limit }) {
       const terms = tokens(query);
       if (terms.length === 0) return [];
-      if (isShortSearch(query) && !splitUniqueId(query))
-        return shortSearch(workspaceId, query, limit);
       const hits: SearchHit[] = [];
       for (const doc of state.docs.values()) {
         if (doc.workspaceId !== workspaceId || doc.deletedAt) continue;
@@ -696,11 +627,7 @@ export function createMemoryPorts(): MemoryPorts {
           if (!prefix || prefix.toLowerCase() !== id.prefix.toLowerCase()) continue;
           if (state.databases.get(p.databaseId)?.deletedAt !== null) continue;
           for (const doc of state.docs.values()) {
-            if (
-              doc.parentId !== p.databaseId ||
-              doc.deletedAt ||
-              ownValue(doc.properties, p.key) !== id.n
-            )
+            if (doc.parentId !== p.databaseId || doc.deletedAt || doc.properties[p.key] !== id.n)
               continue;
             const i = hits.findIndex((h) => h.id === doc.id);
             if (i !== -1) hits.splice(i, 1);
@@ -743,26 +670,6 @@ export function createMemoryPorts(): MemoryPorts {
         if (hit) out.push({ source: source(doc), snippet: snippet(textOf(doc), hit) });
       }
       return out.sort(byTitle).slice(0, limit);
-    },
-  };
-
-  const versionStore: VersionStore = {
-    async list(documentId) {
-      return clone((state.versions.get(documentId) ?? []).map((v) => v.record));
-    },
-    async read(documentId, versionId) {
-      const version = state.versions.get(documentId)?.find((v) => v.record.id === versionId);
-      return version?.markdown ?? null;
-    },
-    async save(documentId, records, contents) {
-      const old = new Map(state.versions.get(documentId)?.map((v) => [v.record.id, v.markdown]));
-      state.versions.set(
-        documentId,
-        records.flatMap((record) => {
-          const markdown = contents[record.id] ?? old.get(record.id);
-          return markdown === undefined ? [] : [{ record: clone(record), markdown }];
-        }),
-      );
     },
   };
 
@@ -809,19 +716,11 @@ export function createMemoryPorts(): MemoryPorts {
     search,
     blob,
     events,
-    versions: createSnapshotVersions(versionStore),
-    versionStore,
+    versions: createSnapshotVersions(createMemoryVersionStore()),
     get state() {
       return state;
     },
   };
-}
-
-const taken = (id: string) => new Error(`There is already a row with the id ${id}`);
-
-function add<T extends { id: string }>(rows: Map<string, T>, row: T): void {
-  if (rows.has(row.id)) throw taken(row.id);
-  rows.set(row.id, clone(row));
 }
 
 function clone<T>(value: T): T {
@@ -831,17 +730,13 @@ function clone<T>(value: T): T {
 // SQLite's trim(), which @lydie/store's search uses.
 const trimSpaces = (text: string) => text.replace(/^ +| +$/g, "");
 
-// Without accents, as SQLite's index has words.
-const folded = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
-
 function tokens(text: string): string[] {
-  return folded(text).match(/[\p{L}\p{N}]+/gu) ?? [];
+  return text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
 }
 
 function snippet(body: string, terms: string[]): string {
   const lower = body.toLowerCase();
-  const found = terms.map((t) => lower.indexOf(t)).filter((i) => i >= 0);
-  const at = found.length ? Math.min(...found) : 0;
+  const at = Math.max(0, Math.min(...terms.map((t) => lower.indexOf(t)).filter((i) => i >= 0)));
   const start = Math.max(0, at - 40);
   let excerpt = body.slice(start, start + 120);
   for (const t of terms) {

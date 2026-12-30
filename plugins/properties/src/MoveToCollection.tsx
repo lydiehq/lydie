@@ -1,7 +1,7 @@
 // "Move to a collection…" under a page's own properties: the page goes under the chosen
 // collection, whose properties it then has (its own keys show under "Not in {Collection}").
 // Collections are made as collections; a page is never turned into one from here.
-import { confirmMove, useApp, useOps, useQuery } from "@lydie/plugin-api";
+import { useApp, useOps, useQuery } from "@lydie/plugin-api";
 import type { AppApi, Document } from "@lydie/plugin-api";
 import { PickerDialog } from "@lydie/plugin-api/ui";
 import { useState } from "react";
@@ -38,15 +38,8 @@ export function MoveToCollection({ doc, onClose }: { doc: Document; onClose: () 
       onClose={onClose}
       onSelect={(item) => {
         onClose();
-        confirmMove(app, [doc.id], { parentId: item.id })
-          .then((yes) => {
-            if (yes)
-              return ops.doc.move(
-                { id: doc.id, parentId: item.id },
-                { label: `Move to ${item.title}` },
-              );
-            return undefined;
-          })
+        ops.doc
+          .move({ id: doc.id, parentId: item.id }, { label: `Move to ${item.title}` })
           .catch(notifyFailure(app));
       }}
     />

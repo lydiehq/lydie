@@ -7,7 +7,7 @@ Licence: AGPL-3.0-only.
 ## May depend on
 
 `@lydie/plugin-api` only (plus `react`, `react/jsx-runtime` and files inside this plugin).
-`scripts/check-boundaries.ts` is authoritative and runs in CI.
+`client/scripts/check-boundaries.ts` is authoritative and runs in CI.
 
 ## Rules
 
@@ -28,11 +28,6 @@ Components use `failureOf` (`format.ts`) instead of `try`: the React Compiler sk
 whose `try` has a `finally`, a `throw` or a condition in it.
 
 ## What it does
-
-Signing in (with its code step) and deleting the account are the shared screens `signIn` and `deleteAccount`
-(`@lydie/plugin-api/screens`), over this window's `AccountApi` in `src/screens.ts`: steps, what is asked for and what is said when
-it fails are their drivers'. Creating an account and resetting a password are only here. The workspace menu is not the phones'
-screen `workspaces`: it lists this device's workspaces and folders too, and signing out is a row of another menu.
 
 Only active when the composition offers `app.services.account`. Sign in / create account dialog
 (`account.signIn`, email + password), the workspace menu section (`WorkspaceSection`: this
@@ -108,7 +103,7 @@ for a folder (`toCloud(api)` in `sign-up.ts`: a move where `handoff.discard` exi
 workspace dialog and under Plan on the Account page.
 
 Local notice (`local-notice.ts`, `LocalNotice` in `index.tsx`, a `SidebarNotice` card registered as
-a sidebar notice (`ctx.notices`), not a banner over the content): so nobody writes in this browser's workspace believing it is their cloud one. The device
+the last sidebar section, not a banner over the content): so nobody writes in this browser's workspace believing it is their cloud one. The device
 remembers the cloud workspace opened last and when (`cloud`, set when a hosted window opens) and
 where each local workspace was copied to (`copied`, set when a hand-off succeeds). With
 either, this browser's workspace (not a folder) shows the card: signed out, "Signed out… What you

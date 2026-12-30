@@ -56,16 +56,11 @@ function bare(target: string) {
 }
 
 // Frontmatter keys of a document's relation properties (when it is a row of a live database).
-export function relationKeysOf(tx: DbRead, doc: Document): Promise<Set<string>> {
-  return relationKeysIn(tx, doc.parentId);
-}
-
-// The same for the rows of `databaseId`.
-export async function relationKeysIn(tx: DbRead, databaseId: string | null): Promise<Set<string>> {
-  if (!databaseId || !tx.databases) return new Set();
-  const database = await tx.databases.get(databaseId);
+export async function relationKeysOf(tx: DbRead, doc: Document): Promise<Set<string>> {
+  if (!doc.parentId || !tx.databases) return new Set();
+  const database = await tx.databases.get(doc.parentId);
   if (!database || database.deletedAt) return new Set();
-  const props = await tx.databases.properties(databaseId);
+  const props = await tx.databases.properties(doc.parentId);
   return new Set(props.filter((p) => p.type === "relation").map((p) => p.key));
 }
 

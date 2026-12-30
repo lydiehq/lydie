@@ -33,8 +33,7 @@ export async function decide(api: ConsentApi, id: string, decision: Decision): P
 const SCOPES: Record<string, string> = {
   "docs:read": "Read the pages you can see",
   "docs:write": "Create, change and delete pages for you",
-  "inbox:write":
-    "Add to your inbox and to collections set to take clips, and see those collections' names",
+  "inbox:write": "Add to your inbox",
   mcp: "Use Lydie's tools for agents",
   "mcp:tools": "Use Lydie's tools for agents",
   profile: "See your name",

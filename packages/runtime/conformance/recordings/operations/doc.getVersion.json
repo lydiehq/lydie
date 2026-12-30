@@ -1,3 +1,0 @@
-{"name":"doc.getVersion","mode":"hosted","seed":"workspace","steps":[
-{"do":"execute","operation":"doc.getVersion","input":{"id":"00000000-0000-7000-8000-000000000023","versionId":"00000000-0000-7000-8000-000000000029"},"expect":{"output":{"version":{"id":"00000000-0000-7000-8000-000000000029","documentId":"00000000-0000-7000-8000-000000000023","kind":"auto","authors":["u1"],"restoredFrom":null,"sizeBytes":17,"createdAt":"2027-01-01T08:04:00.000Z"},"markdown":"Under [[Atlas]].\n"}}}
-]}

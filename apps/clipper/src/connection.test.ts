@@ -3,7 +3,7 @@ import { describe, expect, it } from "bun:test";
 import { inboxCapture } from "@lydie/contract";
 
 import type { Clip } from "./clip/build.ts";
-import { capture, CaptureError, captureInput, landedIn } from "./connection.ts";
+import { capture, CaptureError, captureInput } from "./connection.ts";
 
 const connection = {
   apiUrl: "https://api.lydie.co",
@@ -60,30 +60,6 @@ describe("capture", () => {
     expect(JSON.parse(calls[0]?.init.body as string)).not.toHaveProperty("workspaceId");
   });
 
-  it("sends `route` only to keep a clip in the inbox: older servers refuse it", async () => {
-    const bodies: Record<string, unknown>[] = [];
-    const fetcher = async (_url: string, init?: RequestInit) => {
-      bodies.push(JSON.parse(init?.body as string));
-      return Response.json({ inboxId: "i", documentId: "d", created: true });
-    };
-    await capture(connection, clip, fetcher);
-    await capture(connection, clip, fetcher, { useInbox: false });
-    await capture(connection, clip, fetcher, { useInbox: true });
-    expect(bodies.map((body) => ("route" in body ? body.route : "absent"))).toEqual([
-      "absent",
-      "absent",
-      false,
-    ]);
-  });
-
-  it("names where the clip went, the inbox when the server doesn't say", () => {
-    const output = { inboxId: "i", documentId: "d", created: true };
-    expect(landedIn({ ...output, destination: { id: "c", title: "Recipes" } })).toBe("Recipes");
-    expect(landedIn({ ...output, destination: { id: "c", title: "" } })).toBe("Untitled");
-    expect(landedIn(output)).toBe("Inbox");
-    expect(landedIn({ ...output, destination: "Recipes" } as never)).toBe("Inbox");
-  });
-
   it("explains a refused key", async () => {
     const fetcher = (async () =>
       Response.json(
@@ -92,6 +68,6 @@ describe("capture", () => {
       )) as unknown as typeof fetch;
     const error = await capture(connection, clip, fetcher).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(CaptureError);
-    expect((error as CaptureError).message).toContain("Add to the inbox and clip collections");
+    expect((error as CaptureError).message).toContain("Add to the inbox only");
   });
 });

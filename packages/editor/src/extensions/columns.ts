@@ -1,4 +1,3 @@
-import { MAX_COLUMNS } from "@lydie/plume-lydie";
 import { mergeAttributes, Node } from "@tiptap/core";
 import { Fragment } from "@tiptap/pm/model";
 import type { Node as ProseMirrorNode, Slice } from "@tiptap/pm/model";
@@ -11,7 +10,6 @@ import { sideHit } from "./column-layout";
 import type { Box, LayoutBlock, Point, Side } from "./column-layout";
 import { columnResize, columnsStacked, columnStacking, columnWidths } from "./column-resize";
 import { dropTargetAt } from "./drop-target";
-import { plumeCommand } from "./plume";
 
 // Blocks side by side, as in Notion: a `columnList` row of `column`s, stored in Markdown as
 // `::::columns` / `:::column{width="40%"}` directives (@lydie/markdown). Rows are made by dropping
@@ -21,7 +19,8 @@ export type ColumnAttrs = { width: number | null };
 export type BlockRange = { from: number; to: number };
 export type SideTarget = { pos: number; side: Side };
 
-export { MAX_COLUMNS };
+// More would leave each column too narrow for text in the page's width.
+export const MAX_COLUMNS = 5;
 
 declare module "@tiptap/core" {
   interface Commands<ReturnType> {
@@ -328,7 +327,30 @@ export const ColumnList = Node.create({
 
   addCommands() {
     return {
-      insertColumns: (count) => plumeCommand("insertColumns", count),
+      insertColumns:
+        (count) =>
+        ({ state, tr, dispatch }) => {
+          const { column, columnList, paragraph } = state.schema.nodes;
+          const n = Math.min(Math.max(Math.round(count), 2), MAX_COLUMNS);
+          const row = columnList!.create(
+            null,
+            Array.from({ length: n }, () => column!.create(null, paragraph!.create())),
+          );
+          const { selection } = state;
+          const { $from } = selection;
+          // Rows live at the top level: next to the top-level block the caret is in.
+          const from = $from.depth === 0 ? selection.from : $from.before(1);
+          const block = state.doc.nodeAt(from);
+          if (!block) return false;
+          if (!dispatch) return true;
+          const empty = block.type === paragraph && block.content.size === 0;
+          const at = empty ? from : from + block.nodeSize;
+          if (empty) tr.replaceWith(from, from + block.nodeSize, row);
+          else tr.insert(at, row);
+          // Inside the row, the first column, its paragraph.
+          tr.setSelection(TextSelection.create(tr.doc, at + 3)).scrollIntoView();
+          return true;
+        },
     };
   },
 

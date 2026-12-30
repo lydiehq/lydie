@@ -75,7 +75,7 @@ test("a template's try-out opens on the template, and leaves the page alone", as
   const shell = box.getByTestId("app-shell");
   expect(await shell.evaluate((e) => [e.clientWidth, e.clientHeight])).toEqual([960, 600]);
   const canvas = await shell.evaluate((e) => getComputedStyle(e).backgroundColor);
-  expect(canvas).toBe("rgb(11, 11, 11)");
+  expect(canvas).toBe("rgb(14, 14, 14)");
 
   // What it puts in the body is the app's too.
   await box.getByRole("button", { name: "Display" }).click();

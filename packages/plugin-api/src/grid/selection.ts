@@ -47,6 +47,13 @@ export function sameSelection(a: GridSelection | null, b: GridSelection | null):
 
 const clamp = (n: number, max: number) => Math.max(0, Math.min(max, n));
 
+export function clampSelection(selection: GridSelection, size: GridSize): GridSelection | null {
+  if (size.rows === 0 || size.cols === 0) return null;
+  const fit = (c: Cell) => ({ row: clamp(c.row, size.rows - 1), col: clamp(c.col, size.cols - 1) });
+  const next = { anchor: fit(selection.anchor), focus: fit(selection.focus) };
+  return sameSelection(next, selection) ? selection : next;
+}
+
 // Every cell of rows [from, to] (whole-row selection); the active cell goes to the first column.
 export function rowsSelection(from: number, to: number, size: GridSize): GridSelection {
   return { anchor: { row: from, col: Math.max(0, size.cols - 1) }, focus: { row: to, col: 0 } };

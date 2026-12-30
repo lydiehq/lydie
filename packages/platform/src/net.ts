@@ -13,7 +13,7 @@ export function isPublicHttpsUrl(url: string): boolean {
   } catch {
     return false;
   }
-  if (parsed.protocol !== "https:" || /^https:\/\/[^/?#]*@/.test(parsed.href)) return false;
+  if (parsed.protocol !== "https:" || parsed.username || parsed.password) return false;
   const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "");
   if (!host.includes(".") && !host.includes(":")) return false; // "localhost", "intranet"
   if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local")) return false;

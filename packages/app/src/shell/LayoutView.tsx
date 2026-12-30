@@ -9,6 +9,7 @@ import {
   useStatus,
 } from "@lydie/plugin-api";
 import type { TabFill, TabInfo, TabTint } from "@lydie/plugin-api";
+import { groupsOf } from "@lydie/runtime/layout";
 import type { Side } from "@lydie/runtime/layout";
 import {
   AddRegular,
@@ -45,7 +46,6 @@ import { ResizeHandle } from "./ResizeHandle.tsx";
 import { SidebarIcon } from "./SidebarIcon.tsx";
 import { hideDragImage, prepareDragImage, tabDrag } from "./tab-drag.ts";
 import type { ActiveTabDrag } from "./tab-drag.ts";
-import { enterTab, leaveTab } from "./tab-marquee.ts";
 import {
   dragStyle,
   noDragStyle,
@@ -1189,9 +1189,6 @@ function TabButton({
           host.dispatch({ type: "close", tabId });
         }}
         onClick={() => host.dispatch({ type: "activate", tabId })}
-        onPointerEnter={(event) => enterTab(event.currentTarget)}
-        onPointerLeave={(event) => leaveTab(event.currentTarget)}
-        onPointerDown={(event) => leaveTab(event.currentTarget)}
         onTransitionEnd={(event) => {
           if (event.target !== event.currentTarget) return;
           // A pinned tab has no set width: it collapses through its max-width.
@@ -1532,4 +1529,8 @@ function TabSide({
       <path d={outline} fill="none" stroke={`url(#${shine})`} />
     </svg>
   );
+}
+
+export function allTabIds(layout: Layout, windowId: string): string[] {
+  return [...groupsOf(windowOf(layout, windowId).root)].flatMap((g) => g.tabs.map((t) => t.id));
 }

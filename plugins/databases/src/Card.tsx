@@ -1,5 +1,5 @@
 // A row as a card on the board: optional cover, title and the view's visible properties.
-import { cutText, useImageUrl, useQuery } from "@lydie/plugin-api";
+import { useImageUrl, useQuery } from "@lydie/plugin-api";
 import {
   ButtonValue,
   isEmptyValue,
@@ -9,13 +9,14 @@ import {
   relatedRows,
   rowValue,
 } from "@lydie/plugin-api/databases";
-import type { Column, ViewLayout, ViewRow } from "@lydie/plugin-api/databases";
+import type { ViewLayout, ViewRow } from "@lydie/plugin-api/databases";
 import { memo } from "react";
 
 import { useViewContext } from "./context.tsx";
 import { CoverObject } from "./CoverObject.tsx";
 import type { CoverStyle } from "./CoverObject.tsx";
 import { FRESH_ROW, useFreshRow } from "./fresh-row.ts";
+import type { Column } from "./view-model.ts";
 
 export const Card = memo(function Card({
   row,
@@ -155,7 +156,7 @@ function PageCover({ rowId, fit }: { rowId: string; fit: string }) {
   const found = MARKDOWN_IMAGE.exec(markdown)?.[1] ?? null;
   const src = useImageUrl(found);
   if (!found) {
-    const text = cutText(markdown.replace(/^---[\s\S]*?---\s*/, ""), 280);
+    const text = markdown.replace(/^---[\s\S]*?---\s*/, "").slice(0, 280);
     return <p className="p-2 text-[10px] leading-snug whitespace-pre-wrap text-gray-500">{text}</p>;
   }
   return src ? (

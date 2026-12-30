@@ -8,7 +8,7 @@ Licence: AGPL-3.0-only.
 
 ## May depend on
 
-contract, runtime, store, markdown, editor, ui, platform, plugin-api. `scripts/check-boundaries.ts`
+contract, runtime, store, markdown, editor, ui, platform, plugin-api. `client/scripts/check-boundaries.ts`
 is authoritative and runs in CI.
 
 ## Rules
@@ -16,8 +16,7 @@ is authoritative and runs in CI.
 - UI package: never writes SQL, never touches the filesystem, never imports `node:*`, `fs`, SQLite
   drivers or `@powersync/*`. Data goes through a `Backend`.
 - `src/backend/**` (`@lydie/app/backend`) has no React, DOM or Node imports: the Electron main
-  process imports it to serve the renderer. `page.ts` alone is for a page: it makes object URLs.
-  `tsconfig.portable.json` holds the rest to it.
+  process imports it to serve the renderer.
 - Shell components never test for a platform: title-bar metrics come from `@lydie/platform`
   (`useTitleBarInset`), behaviour from `capabilities`.
 - Features live in `plugins/*`. The host's own contributions (`src/shell/core-plugin.tsx`: the
@@ -55,9 +54,7 @@ markdownExtract                      // @lydie/markdown's extractor for createRu
 // "@lydie/app"
 startApp({ backend, platform, plugins, storage?, poolSize?, holdMs?, layoutDebounceMs?, services? }): Promise<Host>
   // services → app.services; plugins turned off in Settings → Plugins (DISABLED_PLUGINS_KEY) are
-  // not activated unless `essential`; `optIn` ones only when turned on (ENABLED_PLUGINS_KEY), and
-  // while off only their `whenOff` runs. The sidebar's notices (`ctx.notices`, the beta notice
-  // among them) are one stack: the lowest order in front, the rest behind it
+  // not activated unless `essential`; `optIn` ones only when turned on there (ENABLED_PLUGINS_KEY)
 <LydieApp host banner? framed? />
 syncUrl(host, { base, workspaceId?, slug?, titles?, history? }): () => void   // see "URLs"
 syncBrowserTab(host): () => void     // see "Browser tab"
@@ -100,8 +97,7 @@ belowBase(base, pathname)
   later (`lazyPlugin` in the web app, when its chunk or its activate fails), disposes everything
   the plugin registered. All of these land in `host.pluginErrors` and in Settings → Plugins
   (`PluginInfo.error`, live through `plugins.subscribe`); an essential plugin that fails also
-  shows an error toast. `core.openSettings` works before the settings plugin's code is in: the
-  overlay shows when it arrives. Test: `shell/plugin-scope.test.tsx`.
+  shows an error toast. Test: `shell/plugin-scope.test.tsx`.
 - **Other windows**: `DeviceStorage.subscribe` (localStorage's `storage` event, which every
   other tab or desktop window of the origin gets) hands a key another window changed to this
   window's `app.storage` listeners and the keymap, so a theme, a shortcut or a plugin's setting
@@ -119,8 +115,8 @@ belowBase(base, pathname)
   previous rows or new rows), so unchanged rows keep identity in the renderer, and delivers once per
   animation frame; a query's first result and an optimistic patch are delivered at once (`emit(state, { now: true })`), so it
   paints in the task of the input that made it (LYD-319).
-- **Databases** (`src/backend/databases.ts`): `database.get` is the store's
-  `liveDefinition`; `database.view` wraps `store.liveView` and patches `database.setValues`
+- **Databases** (`src/backend/databases.ts`): `database.get` combines the store's three definition
+  queries into one row; `database.view` wraps `store.liveView` and patches `database.setValues`
   (and row renames) into the window before the write commits; one-shot `query` runs `queryView`.
   View windows linger 1 s: every live window re-runs on each change, and a scrolled table leaves many.
 - **Optimistic paint**: `doc.rename` and `doc.move` patch the cached results of the live queries
@@ -199,12 +195,6 @@ belowBase(base, pathname)
   pauses every timer. The newest three stack at the bottom right, older ones peeking 14 px above
   and scaled down; hovering fans them out. Swipe right or down (45 px or a flick) or the hover
   close button dismisses. CSS transitions only, positions from measured heights.
-- **Panel** (`PanelApp`, `shell/PanelApp.tsx`): the app in a window that is one overlay
-  (`platform.panel`, the desktop's quick-capture panel). It renders the open overlay with
-  `standalone` and nothing else, reports its height (`panel.setHeight`, with room for a menu under the caret while one is open), runs the commands the
-  shell sends as menu actions, and closes the window when the overlay closes (Escape too). In
-  such a window `app.open` goes to the app window (`panel.openInApp`), which reads the menu
-  action back in `LydieApp` (`pathOfOpenAction`).
 - **Confirm** (`Confirms` in `shell/Overlays.tsx`): `app.confirm` appends to `host.confirms` and
   returns a promise; the shell shows the first request in `@lydie/ui`'s ConfirmDialog, above any
   overlay, and answering it removes it. Keybindings are off while one is open (like
@@ -281,9 +271,8 @@ belowBase(base, pathname)
   `apps/web/public/favicon.svg`: change both.
 
 - **Shell layout** (as in v1): the sidebar flush on the window background; per tab group a row of
-  tabs on the background over a card (`tab-group-card`); the right panel flush on the
-  background like the sidebar, its panel tabs in the same row and every panel's text on one edge,
-  12 px in, under the tab labels (rows run the panel's width). As in Dia, the active tab is cut from its card
+  tabs on the background over a card (`tab-group-card`); the right panel as a card of its own
+  with its panel tabs in the same row. As in Dia, the active tab is cut from its card
   (`ActiveTabShape`: the card's colour and hairline run up around it, and its feet curve out into
   the card's top edge; the tab list runs 2px into the card to cover its hairline and, in dark
   mode, the inset highlight under it; its top edge catches the light, `--depth-shine`, fading
@@ -308,8 +297,7 @@ belowBase(base, pathname)
   holds the window buttons above the workspace row; otherwise (web, native frame, full screen) the workspace
   row is level with the tab row. Search (the command palette) and New document are rows in the
   sidebar (`ActionRow` in `Sidebar.tsx`) with their shortcuts at the end, grouped under a leading
-  section that is itself a row (Home) and the plugins' `navigation` entries (`NavigationRow`, by
-  `order`, between Home and Search). While any command has `newMenu`, hovering "New document"
+  section that is itself a row (Home). While any command has `newMenu`, hovering "New document"
   shows a menu button in the shortcut's place (`NewRow`; always there on touch): Document, then
   those commands by their `newMenu` name (Collection).
   With the sidebar
@@ -332,7 +320,7 @@ belowBase(base, pathname)
   sits in a bottom corner takes the radius concentric with the window's (`--window-corner`, the
   window's less the 6 px gap, set on the shell): the layout's bottom-left and bottom-right cards
   (`corners()`; `--corner-bl` while the sidebar is closed, `--corner-br` while the right panel
-  is), or the banner when one shows under them. Unset elsewhere, so
+  is), the right panel's card, or the banner when one shows under them. Unset elsewhere, so
   every corner falls back to `rounded-lg`.
 - **What follows the sidebar's edge** (`followSidebar` in `LydieApp.tsx`, `useElasticPanel`'s
   `onWidth`): closed, the sidebar leaves a 6 px gap left of the content and, with a drawn title
@@ -390,11 +378,6 @@ belowBase(base, pathname)
   hovered) the fade ends a few px before its left edge (`--tab-fade-end`), so it lies over the
   title with a gap. As in Dia, its × is as tall as the title's capitals and centred on them,
   as the icon is.
-- **Title marquee** (`shell/tab-marquee.ts`): the pointer resting on a tab for 1 s runs a title
-  that is cut short through to its end (45 px/s), and it goes back when the pointer leaves or
-  the tab is pressed. It moves the text indent of the innermost element in the label that is cut
-  short, so a plugin's `tabTitle` gets it too; what has passed the left edge fades out there.
-  Not under reduced motion. Test: `tab-marquee.test.ts`.
 - **Opening a tab**: a tab that joins a row grows in from no width and fades in (CSS
   `@starting-style`), pushing what follows along. The growth is 160ms on `ease`, which starts
   gently, so the new tab button glides over rather than jumps (an ease-out did); the fade waits
@@ -415,8 +398,8 @@ belowBase(base, pathname)
   place of the app. Test: `file-drop-guard.test.ts`.
 - **Workspace menu**: the sidebar's workspace button opens a popover of `workspaceMenu`
   contributions (`shell/WorkspaceMenu.tsx`); without any it runs `core.openSettings`, which opens
-  the settings plugin's overlay. The button is one line, the picture at 20 px and the name; its
-  tooltip and accessible name say where the notes are kept (`shell/workspace-place.ts`: "Lydie Cloud", "On this Mac" / "On this computer" for a
+  the settings plugin's overlay. Under the workspace's name the button says where the notes are
+  kept (`shell/workspace-place.ts`: "Lydie Cloud", "On this Mac" / "On this computer" for a
   folder, "In this browser"). Nothing is said in a window that keeps nothing (the try-out, no OPFS).
 
 ## Tests

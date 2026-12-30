@@ -1,7 +1,7 @@
 // The sync engine for connectors (`./types.ts`): plans what a source's items change in a
 // collection (pure, tested), then writes it through operations in one transaction, so a sync is
 // one undo step.
-import { checkValue, titleOf } from "@lydie/contract";
+import { checkValue } from "@lydie/contract";
 import type { DatabaseProperty, PropertyValue } from "@lydie/contract";
 
 import type { Backend, TransactionOps } from "../backend.ts";
@@ -146,7 +146,7 @@ export function planSync(input: {
       continue;
     }
     plan.writes.push({
-      title: titleOf(item.title),
+      title: item.title.trim().slice(0, 500) || "Untitled",
       values: { ...defaults, ...changedValues(keys, item, {}) },
       ...(item.markdown ? { markdown: item.markdown } : {}),
     });
@@ -194,7 +194,7 @@ export function titleKey(title: string): string {
     .replace(/[̀-ͯ]/g, "")
     .toLowerCase()
     .replace(/^(the|a|an)\s+/, "")
-    .replace(/[^\p{L}\p{M}\p{N}]+/gu, " ")
+    .replace(/[^a-z0-9]+/g, " ")
     .trim();
 }
 

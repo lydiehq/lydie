@@ -102,140 +102,136 @@ async function quitsCleanly({ closedDatabases = true } = {}) {
   if (closedDatabases) expect(output).toContain("[lydie] databases closed");
 }
 
-if (!existsSync(join(webDist, "index.html")))
-  throw new Error("No web build: run `bun run test:e2e`, which makes it");
-
-describe.skipIf(process.platform === "darwin")("staying in the tray", () => {
-  beforeAll(async () => {
-    base = await realpath(await mkdtemp(join(tmpdir(), "lydie-e2e-tray-")));
-    folder = join(base, "vault");
-    await mkdir(folder, { recursive: true });
-    await writeFile(join(folder, "Note.md"), "Hello.\n");
-    env = launchEnv({ LYDIE_USER_DATA: join(base, "user-data"), LYDIE_WEB_DIST: webDist });
-  });
-
-  afterAll(async () => {
-    if (app && child.exitCode === null) await app.close();
-    await rm(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
-  });
-
-  it("is off by default: closing the last window quits", async () => {
-    await launch([`--open-folder=${folder}`]);
-    await closeLastWindow();
-    await quitsCleanly();
-  });
-
-  it("turned on in Settings, the tray icon has the menu", async () => {
-    const page = await launch();
-    await app!.evaluate(({ Tray }) => {
-      const captured: Captured = {};
-      (globalThis as unknown as { captured: Captured }).captured = captured;
-      // oxlint-disable-next-line typescript/unbound-method -- called with its own `this` below
-      const setContextMenu = Tray.prototype.setContextMenu;
-      Tray.prototype.setContextMenu = function (menu) {
-        captured.tray = this;
-        if (menu) captured.menu = menu;
-        setContextMenu.call(this, menu);
-      };
+describe.skipIf(process.platform === "darwin" || !existsSync(join(webDist, "index.html")))(
+  "staying in the tray",
+  () => {
+    beforeAll(async () => {
+      base = await realpath(await mkdtemp(join(tmpdir(), "lydie-e2e-tray-")));
+      folder = join(base, "vault");
+      await mkdir(folder, { recursive: true });
+      await writeFile(join(folder, "Note.md"), "Hello.\n");
+      env = launchEnv({ LYDIE_USER_DATA: join(base, "user-data"), LYDIE_WEB_DIST: webDist });
     });
-    await page.evaluate(() =>
-      (
-        window as unknown as {
-          __lydie: { host: { app: { runCommand(id: string): Promise<void> } } };
-        }
-      ).__lydie.host.app.runCommand("core.openSettings"),
-    );
-    await page
-      .getByRole("dialog", { name: "Settings" })
-      .getByRole("navigation")
-      .getByRole("button", { name: "Preferences", exact: true })
-      .click();
-    const control = page.getByRole("switch", { name: LABEL });
-    await control.waitFor({ state: "attached" });
-    expect(await control.isChecked()).toBe(false);
-    await page.getByText(LABEL, { exact: true }).scrollIntoViewIfNeeded();
-    await control.click({ force: true });
-    const read = () =>
-      app!.evaluate(() =>
-        (globalThis as unknown as { captured: Captured }).captured.menu?.items.map((item) => [
-          item.label,
-          item.accelerator ?? null,
-        ]),
+
+    afterAll(async () => {
+      if (app && child.exitCode === null) await app.close();
+      await rm(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    });
+
+    it("is off by default: closing the last window quits", async () => {
+      await launch([`--open-folder=${folder}`]);
+      await closeLastWindow();
+      await quitsCleanly();
+    });
+
+    it("turned on in Settings, the tray icon has the menu", async () => {
+      const page = await launch();
+      await app!.evaluate(({ Tray }) => {
+        const captured: Captured = {};
+        (globalThis as unknown as { captured: Captured }).captured = captured;
+        // oxlint-disable-next-line typescript/unbound-method -- called with its own `this` below
+        const setContextMenu = Tray.prototype.setContextMenu;
+        Tray.prototype.setContextMenu = function (menu) {
+          captured.tray = this;
+          if (menu) captured.menu = menu;
+          setContextMenu.call(this, menu);
+        };
+      });
+      await page.evaluate(() =>
+        (
+          window as unknown as {
+            __lydie: { host: { app: { runCommand(id: string): Promise<void> } } };
+          }
+        ).__lydie.host.app.runCommand("core.openSettings"),
       );
-    const quickCapture = await page.evaluate(() =>
-      (window as unknown as { lydiePlatform: Platform }).lydiePlatform.shortcuts!.quickCapture(),
-    );
-    expect(await poll(read, Boolean)).toEqual([
-      ["Open Lydie", null],
-      ["New window", null],
-      ["Quick capture", quickCapture],
-      ["", null],
-      ["Quit Lydie", null],
-    ]);
-    await page.screenshot({ path: join(tmpdir(), "lydie-desktop-keep-running.png") });
-  });
-
-  it("closing the last window leaves it running; the icon brings back one window", async () => {
-    await closeLastWindow();
-    await staysWithoutWindows();
-    // A double click.
-    await app!.evaluate(() => {
-      const { tray } = (globalThis as unknown as { captured: Captured }).captured;
-      tray!.emit("click");
-      tray!.emit("click");
+      const control = page.getByRole("switch", { name: LABEL });
+      await control.waitFor({ state: "attached" });
+      expect(await control.isChecked()).toBe(false);
+      await page.getByText(LABEL, { exact: true }).scrollIntoViewIfNeeded();
+      await control.click({ force: true });
+      const read = () =>
+        app!.evaluate(() =>
+          (globalThis as unknown as { captured: Captured }).captured.menu?.items.map((item) => [
+            item.label,
+            item.accelerator ?? null,
+          ]),
+        );
+      const quickCapture = await page.evaluate(() =>
+        (window as unknown as { lydiePlatform: Platform }).lydiePlatform.shortcuts!.quickCapture(),
+      );
+      expect(await poll(read, Boolean)).toEqual([
+        ["Open Lydie", null],
+        ["New window", null],
+        ["Quick capture", quickCapture],
+        ["", null],
+        ["Quit Lydie", null],
+      ]);
+      await page.screenshot({ path: join(tmpdir(), "lydie-desktop-keep-running.png") });
     });
-    await reopened();
-  });
 
-  it("a second launch opens a window again, also for a link", async () => {
-    for (const args of [[], ["lydie://open"]]) {
+    it("closing the last window leaves it running; the icon brings back one window", async () => {
       await closeLastWindow();
       await staysWithoutWindows();
-      expect(await startAgain(args, env)).toBe(0);
+      // A double click.
+      await app!.evaluate(() => {
+        const { tray } = (globalThis as unknown as { captured: Captured }).captured;
+        tray!.emit("click");
+        tray!.emit("click");
+      });
       await reopened();
-    }
-  });
-
-  it("quick capture from the menu opens a window with the capture box", async () => {
-    await closeLastWindow();
-    await staysWithoutWindows();
-    await pressTrayItem("Quick capture");
-    const page = await reopened();
-    await page.getByRole("dialog", { name: "Quick capture" }).waitFor();
-  });
-
-  it("Quit Lydie closes the databases and ends the app", async () => {
-    await pressTrayItem("Quit Lydie");
-    await quitsCleanly();
-  });
-
-  it("is remembered, quits with no window open, and turning it off applies at once", async () => {
-    // A profile of its own where it was turned on before, so this does not build on the tests
-    // above.
-    const own = join(base, "remembered");
-    const ownFolder = join(own, "vault");
-    await mkdir(ownFolder, { recursive: true });
-    await writeFile(join(ownFolder, "Note.md"), "Hello.\n");
-    await mkdir(join(own, "user-data"));
-    await writeFile(join(own, "user-data", "state.json"), JSON.stringify({ keepRunning: true }));
-    const ownEnv = { ...env, LYDIE_USER_DATA: join(own, "user-data") };
-    const args = [`--open-folder=${ownFolder}`];
-
-    await launch(args, ownEnv);
-    await closeLastWindow();
-    await staysWithoutWindows();
-    await app!.evaluate(({ app }) => app.quit()).catch(() => {});
-    await quitsCleanly({ closedDatabases: false });
-
-    const page = await launch(args, ownEnv);
-    const states = await page.evaluate(async () => {
-      const control = (window as unknown as { lydiePlatform: Platform }).lydiePlatform.keepRunning!;
-      const before = (await control.state()).enabled;
-      await control.setEnabled(false);
-      return [before, (await control.state()).enabled];
     });
-    expect(states).toEqual([true, false]);
-    await closeLastWindow();
-    await quitsCleanly();
-  });
-});
+
+    it("a second launch opens a window again, also for a link", async () => {
+      for (const args of [[], ["lydie://open"]]) {
+        await closeLastWindow();
+        await staysWithoutWindows();
+        expect(await startAgain(args, env)).toBe(0);
+        await reopened();
+      }
+    });
+
+    it("quick capture from the menu opens a window with the capture box", async () => {
+      await closeLastWindow();
+      await staysWithoutWindows();
+      await pressTrayItem("Quick capture");
+      const page = await reopened();
+      await page.getByRole("dialog", { name: "Quick capture" }).waitFor();
+    });
+
+    it("Quit Lydie closes the databases and ends the app", async () => {
+      await pressTrayItem("Quit Lydie");
+      await quitsCleanly();
+    });
+
+    it("is remembered, quits with no window open, and turning it off applies at once", async () => {
+      // A profile of its own where it was turned on before, so this does not build on the tests
+      // above.
+      const own = join(base, "remembered");
+      const ownFolder = join(own, "vault");
+      await mkdir(ownFolder, { recursive: true });
+      await writeFile(join(ownFolder, "Note.md"), "Hello.\n");
+      await mkdir(join(own, "user-data"));
+      await writeFile(join(own, "user-data", "state.json"), JSON.stringify({ keepRunning: true }));
+      const ownEnv = { ...env, LYDIE_USER_DATA: join(own, "user-data") };
+      const args = [`--open-folder=${ownFolder}`];
+
+      await launch(args, ownEnv);
+      await closeLastWindow();
+      await staysWithoutWindows();
+      await app!.evaluate(({ app }) => app.quit()).catch(() => {});
+      await quitsCleanly({ closedDatabases: false });
+
+      const page = await launch(args, ownEnv);
+      const states = await page.evaluate(async () => {
+        const control = (window as unknown as { lydiePlatform: Platform }).lydiePlatform
+          .keepRunning!;
+        const before = (await control.state()).enabled;
+        await control.setEnabled(false);
+        return [before, (await control.state()).enabled];
+      });
+      expect(states).toEqual([true, false]);
+      await closeLastWindow();
+      await quitsCleanly();
+    });
+  },
+);

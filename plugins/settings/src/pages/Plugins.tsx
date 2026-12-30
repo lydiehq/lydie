@@ -1,7 +1,6 @@
 import { useApp } from "@lydie/plugin-api";
 import type { PluginInfo, PluginPermission } from "@lydie/plugin-api";
 import {
-  AdminBadge,
   Button,
   EmptyState,
   settingsBoxBleedClass,
@@ -58,16 +57,7 @@ export function PluginsPage() {
             // The search finds and scrolls to it by name (`sections` in index.tsx).
             data-settings-section={plugin.name}
             className="scroll-mt-8"
-            title={
-              plugin.adminOnly ? (
-                <span className="flex items-center gap-1.5">
-                  {plugin.name}
-                  <AdminBadge />
-                </span>
-              ) : (
-                plugin.name
-              )
-            }
+            title={plugin.name}
             meta={[plugin.description, plugin.essential ? "Always on" : null]}
             note={
               plugin.permissions.length > 0 || plugin.error ? <PluginNote plugin={plugin} /> : null

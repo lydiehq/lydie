@@ -4,7 +4,7 @@
 import { EMPTY_VIEWPORT, nextViewport, reveal, sameViewport } from "./geometry.ts";
 import type { Geometry, Scroll, Viewport } from "./geometry.ts";
 import { initialGridState, reduce } from "./machine.ts";
-import type { GridEvent, GridState, RowOrder } from "./machine.ts";
+import type { GridEvent, GridState } from "./machine.ts";
 import type { Cell } from "./selection.ts";
 
 export type Store<S> = {
@@ -39,9 +39,8 @@ export type GridStoreState = GridState & {
 
 export type GridStore = Store<GridStoreState> & {
   dispatch: (event: GridEvent) => void;
-  // What the grid shows after a result or a layout change (`order` has a row per navigable row of
-  // the geometry): the window follows, and what the state holds stays on its rows.
-  setLayout: (geometry: Geometry, order: RowOrder, scroll: Scroll) => void;
+  // New geometry (columns, rows, heights): the size and the window follow.
+  setGeometry: (geometry: Geometry, scroll: Scroll) => void;
   // A scroll or resize of the viewport: changes the window only when it must move.
   scrolled: (scroll: Scroll) => void;
   // The scroll position that shows `cell`, or null when it is already in view.
@@ -63,13 +62,16 @@ export function createGridStore(): GridStore {
         const next = reduce(state, event);
         return next === state ? state : { ...state, ...next };
       }),
-    setLayout: (geometry, order, scroll) =>
+    setGeometry: (geometry, scroll) =>
       store.setState((state) => {
-        if (state.geometry === geometry && state.order === order) return state;
-        const cols = geometry.columnWidths.length;
+        if (state.geometry === geometry) return state;
+        const sized = reduce(state, {
+          type: "setSize",
+          size: { rows: geometry.rowToItem.length, cols: geometry.columnWidths.length },
+        });
         return {
           ...state,
-          ...reduce(state, { type: "layout", order, cols }),
+          ...sized,
           geometry,
           viewport: nextViewport(geometry, scroll, state.viewport),
         };

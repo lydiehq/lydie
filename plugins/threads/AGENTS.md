@@ -8,7 +8,7 @@ Licence: AGPL-3.0-only.
 ## May depend on
 
 `@lydie/plugin-api` only (plus `react`, `react/jsx-runtime` and files inside this plugin).
-`scripts/check-boundaries.ts` is authoritative and runs in CI.
+`client/scripts/check-boundaries.ts` is authoritative and runs in CI.
 
 ## Rules
 
@@ -25,11 +25,6 @@ To a person there are only comments. The model's `kind` stays (an agent's `note`
 never asks for an answer, and will not notify once mentions exist), but the UI shows both alike
 and people always create `comment`.
 
-- **What they say and who may do what** is the shared screen `comments` (`@lydie/plugin-api/screens`), for the phones too:
-  names ("You"), times, which buttons there are, deleting with Undo, what is written until it is sent. Its driver is opened over
-  the editor (`screen.ts`), which tells it the draft's passage, the open card and the passages that are gone. Where a passage
-  is stays here: the margin joins the State's threads with the editor's ranges by id. `Layer.tsx` publishes State and
-  `dispatch` per tab (`store.ts`) for the top bar.
 - **In the text** (`extension.ts`): each open thread with an anchor highlights its passage
   (`[data-thread]`, `data-thread-kind`); a click on it opens its card.
 - **The margin** (`Margin.tsx`, `margin.ts`; mounted by the editor overlay `Layer.tsx`): an
@@ -39,9 +34,9 @@ and people always create `comment`.
   around it, as in Google Docs. Comments on the page, and ones whose passage is gone (shown with
   the quote and "No longer in the page"), sit at the top. A closed card shows the first message
   (three lines) and the reply count; a click or focus opens it: every reply, the reply field,
-  Resolve and Delete (a reply has its own). Messages are a small timeline: the author's avatar (`ActorAvatar` from the plugin API, the
+  Resolve and Delete. Messages are a small timeline: the author's avatar (`ActorAvatar` from the plugin API, the
   activity log's: `Avatar`, `BotAvatar` with the person an agent acted for, `LydieAvatar`;
-  `avatarOf` in `people.ts` uses the same seeds) joined by a hairline. Escape closes it.
+  `authorOf` in `people.ts` uses the same seeds) joined by a hairline. Escape closes it.
 - **Room for it** (`marginGeometry`): the margin takes room on the right only while it has
   something in it, by setting `--doc-margin` on the doc view's scroll container (its right
   padding). The text column moves left only as far as the cards need. Below about 440 px of
@@ -65,7 +60,7 @@ and people always create `comment`.
   from here.
 - **The top bar** (`documents` "actions" slot): a Comments button with the count of open
   threads, and a menu: "Comment on this page", "Show comments" (device setting `shown`:
-  highlights and margin) and "Show resolved (n)" (per tab, the driver's).
+  highlights and margin) and "Show resolved (n)" (per tab, `store.ts`).
 - Commands: "Add a comment" (Mod+Alt+M), "Show or hide comments".
 - Edit threads (`kind: "edit"`, left over from earlier versions) are never shown (`commentsOf`).
 

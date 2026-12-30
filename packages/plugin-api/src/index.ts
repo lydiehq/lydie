@@ -31,7 +31,6 @@ export * from "./paths.ts";
 export * from "./entities.ts";
 export * from "./routes.ts";
 export * from "./placement.ts";
-export * from "./recents.ts";
 export * from "./trash.ts";
 export * from "./document-menu.ts";
 export * from "./actors.ts";
@@ -62,7 +61,7 @@ export type {
   Attachment,
 } from "@lydie/contract";
 // Ids, in either spelling.
-export { createUnsavedText, cutText, normalizeId, ownValue } from "@lydie/contract";
+export { normalizeId } from "@lydie/contract";
 // The attachment an image or link points at by id (`attachment:<id>`, an API attachment URL).
 export { attachmentIdIn } from "@lydie/contract";
 // Pages by path.

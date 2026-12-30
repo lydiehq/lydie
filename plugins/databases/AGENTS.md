@@ -21,7 +21,7 @@ Licence: AGPL-3.0-only.
 ## May depend on
 
 `@lydie/plugin-api` only (plus `react`, `react/jsx-runtime` and files inside this plugin).
-`scripts/check-boundaries.ts` is authoritative and runs in CI.
+`client/scripts/check-boundaries.ts` is authoritative and runs in CI.
 
 ## Rules
 
@@ -35,8 +35,8 @@ Licence: AGPL-3.0-only.
   (`PropertyEditor`, `PropertyValueView`); do not fork them here.
 - Lists that can grow are virtualised (`virtual.ts`, re-exported from `@lydie/plugin-api/grid`):
   windows of the view are fetched as the user scrolls (`windowFor`, pages of 100, at most 1,000
-  rows per window). Which window is `dataWindow` in the contract, shared with
-  the phone's driver; `useNextWindow` moves to it once per frame, since the total or groups it goes by may be old.
+  rows per window). `useNextWindow` moves to the window `dataWindow` wants once per frame, since the total or
+  groups it goes by may be old.
 - Select elements in tests by role, label or test id.
 
 ## Contributions
@@ -147,7 +147,7 @@ Licence: AGPL-3.0-only.
   `ctx.createRow` applies the default everywhere the UI adds a page (toolbar, table, board, list,
   calendar; what the group, filter or day implies wins over the template's values); pass
   `templateId: null` for an empty page. `ctx.rowInput` (paste) and API/MCP calls apply none.
-  The model is `@lydie/contract/collection`'s `templates-model.ts`, `templates.ts` the operations, each one undo step. A
+  `templates-model.ts` is pure and tested, `templates.ts` the operations, each one undo step. A
   template is made with `doc.create`, so it takes no unique id. Deleting the default clears it; the
   page stays in `templateIds`, so restoring it from the trash brings back a template.
   A template's page shows `TemplateBanner.tsx` (documents slot `top`, before page-decor's cover):
@@ -198,11 +198,6 @@ Obsidian and read by the file bridge) set nothing off.
   editing). A new button opens its settings at once; the column menu says how many actions it runs
   and has "Edit button…" (label and actions, saved with `database.updateProperty`).
 
-## Web clips
-
-A collection can take types of web clip (`config.clips`), which then land in it instead of the
-inbox (`inbox.capture`). The setting is `@lydie/plugin-web-clipper`'s page, not here.
-
 ## Personal view changes (`overlay.ts`, `context.tsx`)
 
 - `updateView` writes filter, sorts, groupBy, subGroupBy, columns, summaries, limit and layout to a
@@ -218,11 +213,11 @@ inbox (`inbox.capture`). The setting is `@lydie/plugin-web-clipper`'s page, not 
   `database.updateView` (one undo step) then clears the overlay; without edit access (hosted
   view/comment) it reads "Only you see this".
 - New pages and group moves follow the effective view: with a personal filter or grouping,
-  `ctx.createRow` computes the implied values itself (`impliedValues`, which the runtime uses too) instead
+  `ctx.createRow` computes the implied values itself (`implied.ts`, mirroring the runtime) instead
   of passing `viewId`, and `ctx.moveRow` sets the effective group's value with `database.setValues`
   in one transaction. Use `ctx.moveRow` rather than `database.moveRow` directly.
 
-## Filters as chips (`ViewChips.tsx`, `filter-ui.tsx`; `chips-model.ts` in the contract)
+## Filters as chips (`ViewChips.tsx`, `chips-model.ts`, `filter-ui.tsx`)
 
 - Under the toolbar, only while the view has filters or personal changes: each filter as
   "Property · operator · value" (each part a picker, × removes), then a "+" that opens the Filter
@@ -241,9 +236,6 @@ inbox (`inbox.capture`). The setting is `@lydie/plugin-web-clipper`'s page, not 
 
 ## Layout of the code
 
-- What the phone app shares (columns, table items, group labels, summaries, implied values, the
-  search filter, the templates model, value formatting) is in `@lydie/contract/collection` and
-  comes through `@lydie/plugin-api/databases`. Its tests are there.
 - `DatabaseScreen.tsx`: view tabs, toolbar, chips, the active view; per-tab view choice
   (`useTabState`), the overlay (`useViewOverlay`), the `F` key.
 - `context.tsx`: `ViewContext` (definition, effective view, params with overlay and search,
@@ -311,7 +303,7 @@ inbox (`inbox.capture`). The setting is `@lydie/plugin-web-clipper`'s page, not 
   groups (exact at any size) and other measures from the view's summaries per group
   (`aggregates: true`). The table's summary row (`SummaryRow.tsx`) reads the same field. Both read
   every page of the view (`useViewRows`; a heatmap only its weeks) for what the backend leaves
-  out: formulas, rollups, a backend without summaries, and titles of relation groups. `chart-model.ts` in the contract (what to ask the view for, the figures, axes) is pure and tested; `ChartView.tsx`
+  out: formulas, rollups, a backend without summaries, and titles of relation groups. `chart-model.ts` is pure and tested; `ChartView.tsx`
   draws in SVG by hand, marks in `currentColor` with literal `text-*` classes (option colours, or
   the chart's one colour), and animates in with `--animate-chart-*` from @lydie/ui. Display for a
   chart is only "Chart" (draw as, measure, of, days from, weeks, goal, running total, colour) and
@@ -336,7 +328,7 @@ inbox (`inbox.capture`). The setting is `@lydie/plugin-web-clipper`'s page, not 
   shrinks back into, New with its templates; keep the
   toolbar to these, new settings go inside Display; row height and board column colours have no
   UI), `ViewChips.tsx`, `FilterBuilder.tsx` (advanced; its `FilterEditor` takes any properties, filter and onChange, so relation settings reuse it) over
-  `filter-model.ts` (in the contract, pure, tested), `PropertyMenu.tsx` (column settings; `TypePicker`: every type in a grouped
+  `filter-model.ts` (pure, tested), `PropertyMenu.tsx` (column settings; `TypePicker`: every type in a grouped
   two-column list, used to add a property in one click and to change a type; type config: relation target
   with "Also show on {Collection}" on by default and "Offer" (`relation.filter`, LYD-485: which
   pages the picker offers, edited with `FilterEditor` over the other collection's properties;
@@ -395,7 +387,7 @@ inbox (`inbox.capture`). The setting is `@lydie/plugin-web-clipper`'s page, not 
   Cmd/Ctrl+R fill down / right (the range's top row or leftmost column, or the cell above / to the
   left of a single cell; through `fill`, so one undo step, values converted per column type and
   computed columns skipped).
-- Group order (`group-order.ts` in the contract, pure, tested): a group's "Order" in Display can be "Manual", the
+- Group order (`group-order.ts`, pure, tested): a group's "Order" in Display can be "Manual", the
   view's `groupBy.order` (Bases `groupOrder`: only the listed groups show, in that order). Display
   then lists every group (the shown ones in order, then the rest, "No value" always among them; the
   full list comes from a query of the view without the order, `useAutomaticGroups`) with a switch,
@@ -408,7 +400,7 @@ inbox (`inbox.capture`). The setting is `@lydie/plugin-web-clipper`'s page, not 
   are measured as they render (`ResizeObserver`; an estimate before), spacers take the rest's
   room, and a drop's place comes from those heights by binary search (`board-layout.ts`, pure,
   tested), not from every card's box, `ListView.tsx`, `calendar/` (month/week, drag to move,
-  drag edges for ranges, click a day to create; `calendar-model.ts` in the contract, pure, tested). A calendar
+  drag edges for ranges, click a day to create; `calendar-model.ts` pure, tested). A calendar
   item shows the view's visible properties that have a value under its title (one line in a
   month, up to three in a week), leaving out the date that places it and buttons
   (`calendarColumns`). Unlike the other views, a calendar counts a property it does not list in
@@ -430,8 +422,7 @@ inbox (`inbox.capture`). The setting is `@lydie/plugin-web-clipper`'s page, not 
 - `table-write.ts`: writes such a table into a collection that has only its title, inside the
   caller's transaction (`changeSchema` then `writeRows` in calls of 1,000).
 - `table-export.ts` (pure parts tested): the view as this device shows it (saved view plus overlay,
-  not the search) read in pages of 1,000, in its groups' order and without the groups it hides (a
-  calendar has no groups), each page once; the visible columns in
+  not the search) read in pages of 1,000 with groups off, each page once; the visible columns in
   order; values as `cellText` copies them; RFC 4180, CRLF, UTF-8 with a BOM; named
   "<Collection> - <View>.csv"; saved with `app.saveFile`. Import of an export round-trips (test).
   The view's menu "Export as CSV" exports that view (also another tab's view, right-clicked).
@@ -447,7 +438,7 @@ chip, invisible hit areas) and takes the shared recipes (`buttonStyles`, `Checkb
 ## Tests
 
 `bun test` (DOM preload from `@lydie/ui`'s `test/setup.ts`, see `bunfig.toml`): the row menu, automation
-sentences and editor model, web clips (`clips-model`, the settings page), embed targets and unique titles (`embed-target`), filter model, chips model, overlays, slash items, starters, cell values (paste parsing, fill), calendar arithmetic,
-CSV import/export (`table-import`, `table-export`, `table-plan`). End to end:
+sentences and editor model, embed targets and unique titles (`embed-target`), filter model, chips model, overlays, implied values, slash items, starters, templates and the "New" menu, cell values (paste parsing, fill), calendar arithmetic,
+columns/items/summaries/windowing, CSV import/export (`table-import`, `table-export`, `table-plan`). End to end:
 `apps/web/e2e/databases.e2e.ts` and `databases-perf.e2e.ts` (`bun run test:e2e:databases` in
 `apps/web`).

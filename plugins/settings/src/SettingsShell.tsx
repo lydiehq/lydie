@@ -6,7 +6,6 @@ import {
 } from "@lydie/plugin-api";
 import type { Contributed } from "@lydie/plugin-api";
 import {
-  AdminBadge,
   Button,
   CloseRegular,
   createEscapeStack,
@@ -41,12 +40,6 @@ type Page = Contributed<"settings">;
 // page has a back button to it.
 export function SettingsShell({ close, props }: { close: () => void; props: unknown }) {
   const app = useApp();
-  const adminOnly = new Set(
-    app.plugins
-      ?.list()
-      .filter((plugin) => plugin.adminOnly)
-      .map((plugin) => plugin.id),
-  );
   const options = (props ?? {}) as SettingsOverlayProps;
   const all = useContributions("settings");
   const pages = all
@@ -298,7 +291,6 @@ export function SettingsShell({ close, props }: { close: () => void; props: unkn
                             >
                               {p.icon}
                               <span className="truncate">{p.title}</span>
-                              {adminOnly.has(p.pluginId) && <AdminBadge />}
                               <RightRegular
                                 aria-hidden
                                 className="ml-auto size-4 shrink-0 text-gray-400 md:hidden"

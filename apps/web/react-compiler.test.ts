@@ -15,19 +15,15 @@ const root = join(import.meta.dir, "../..");
 // The files vite.shared.ts gives the compiler: client code with a component or hook.
 const CODE_FILTER = /forwardRef|memo|\b(?:[A-Z]|use[A-Z0-9])/;
 
-// By package: all of them at once take minutes on a busy machine, which no time limit fits.
-function sources(): Map<string, string[]> {
-  const packages = new Map<string, string[]>();
+function sources(): string[] {
+  const files: string[] = [];
   for (const dir of ["apps", "packages", "plugins"]) {
     for (const file of new Bun.Glob("**/src/**/*.{ts,tsx}").scanSync({ cwd: join(root, dir) })) {
       if (/\.(test|e2e)\.tsx?$|\.d\.ts$|\/(main|preload)\//.test(file)) continue;
-      const name = `${dir}/${file.split(/[\\/]/)[0]}`;
-      const files = packages.get(name);
-      if (files) files.push(join(root, dir, file));
-      else packages.set(name, [join(root, dir, file)]);
+      files.push(join(root, dir, file));
     }
   }
-  return packages;
+  return files;
 }
 
 async function skipped(file: string): Promise<string[]> {
@@ -68,17 +64,8 @@ afterAll(() => {
 });
 
 describe("React Compiler", () => {
-  for (const [name, files] of sources()) {
-    test(`compiles every component and hook of ${name}`, async () => {
-      const skips: string[] = [];
-      for (const file of files) skips.push(...(await skipped(file)));
-      expect(skips).toEqual([]);
-    }, 120_000);
-  }
-
-  test("finds the packages, and a component that it skips", async () => {
-    expect([...sources().keys()]).toEqual(
-      expect.arrayContaining(["apps/web", "packages/ui", "plugins/databases"]),
-    );
-  });
+  test("compiles every component and hook", async () => {
+    const skips = (await Promise.all(sources().map(skipped))).flat();
+    expect(skips).toEqual([]);
+  }, 120_000);
 });

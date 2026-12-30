@@ -1,4 +1,0 @@
-{"name":"doc.blockBacklinks","mode":"hosted","seed":"workspace","steps":[
-{"do":"execute","operation":"doc.blockBacklinks","input":{"id":"00000000-0000-7000-8000-000000000008","blockId":"goals"},"expect":{"output":{"backlinks":[{"source":{"id":"00000000-0000-7000-8000-000000000032","title":"Journal","parentId":null,"workspaceId":"ws1"},"kind":"link","syntax":"wikilink","targetRef":"Atlas","sourceBlockId":null,"targetHeading":null,"targetBlockId":"goals","sourceProperty":null}]}}},
-{"do":"execute","operation":"doc.blockBacklinks","input":{"id":"00000000-0000-7000-8000-000000000008","blockId":"none"},"expect":{"output":{"backlinks":[]}}}
-]}

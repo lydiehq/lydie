@@ -35,8 +35,8 @@
     } catch (_) {}
 
     var dark = document.documentElement.classList.contains("dark");
-    var background = dark ? "#0b0b0b" : "#faf9f6";
-    var card = dark ? "#101010" : "#fffefc";
+    var background = dark ? "#0e0e0e" : "#faf9f6";
+    var card = dark ? "#131313" : "#fffefc";
     var border = dark ? "rgb(255 255 255 / 0.07)" : "rgb(0 0 0 / 0.05)";
 
     var el = document.createElement("div");

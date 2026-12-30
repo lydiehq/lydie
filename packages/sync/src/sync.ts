@@ -1,6 +1,4 @@
-import { syncStateOf } from "@lydie/store";
 import type { Store, StoreStatus } from "@lydie/store";
-import type { SyncStatus as SyncStatusOfPowerSync } from "@powersync/common";
 
 import { createAttachmentSync } from "./attachments.ts";
 import type { AttachmentProgress, AttachmentSync, PutTransport } from "./attachments.ts";
@@ -8,8 +6,6 @@ import { AbortedError, backoffDelay, createMutex } from "./backoff.ts";
 import type { BackoffOptions } from "./backoff.ts";
 import { createConnector } from "./connector.ts";
 import type { LydieConnector } from "./connector.ts";
-import { createDownloadWatch } from "./download.ts";
-import type { DownloadState } from "./download.ts";
 import { isApiError, messageOf } from "./http.ts";
 import type { ApiClient } from "./http.ts";
 import type { SessionState } from "./session.ts";
@@ -30,26 +26,8 @@ export type SyncPhase =
   | "synced"
   | "error";
 
-// Why the state is "error", or "auth-expired" with a session that is good; null in every other.
-export type SyncReason =
-  // The core refuses this build as too old.
-  | "outdated"
-  // PowerSync did not start: most often another tab of this browser is in the way.
-  | "stalled"
-  // This device has no room left for what comes down.
-  | "storage-full"
-  // The service refuses also a token made just now.
-  | "token-refused"
-  // Changes or files could not be sent, though the server was reached.
-  | "upload"
-  // The download failed again and again, though the server can be reached.
-  | "download"
-  // The changes were sent, and the server was not told what this device waits for.
-  | "checkpoint";
-
 export type SyncStatus = {
   state: SyncPhase;
-  reason: SyncReason | null;
   // Operations applied on this device and not yet confirmed by the server.
   pendingOperations: number;
   // Attachments whose bytes have not reached the server.
@@ -117,9 +95,6 @@ type EngineFacts = {
   // Whether the core answered since PowerSync reported an error. PowerSync reports a device
   // with no connection the same way as a refusal, so the engine asks the core itself.
   reach?: Reach;
-  download?: DownloadState;
-  // Whether that error is of the download, and not of the write checkpoint after an upload.
-  isDownloadError?: boolean;
 };
 
 type Reach = "reachable" | "unreachable";
@@ -128,7 +103,6 @@ export const OUTDATED_MESSAGE =
   "This version of Lydie is too old to sync. Update Lydie to send your changes; they are kept on this device until then.";
 
 const REACH_TIMEOUT_MS = 10_000;
-const LOG_THROTTLE_MS = 100;
 
 export const STALLED_MESSAGE =
   "Sync is not starting. Another Lydie tab in this browser may have stopped responding.";
@@ -137,33 +111,19 @@ export function deriveStatus(facts: EngineFacts): SyncStatus {
   const { store } = facts;
   let state: SyncPhase;
   let error: string | null = null;
-  let reason: SyncReason | null = null;
   let stalled = false;
   if (facts.session === "signed-out") state = "signed-out";
   else if (facts.session === "expired") state = "auth-expired";
   else if (!facts.started) state = "offline";
   else if (facts.outdated) {
     state = "error";
-    reason = "outdated";
     error = OUTDATED_MESSAGE;
   } else if (facts.uploadError) {
     state = facts.uploadError.offline ? "offline" : "error";
-    if (state === "error") reason = "upload";
     error = facts.uploadError.message;
-  } else if (facts.download === "refused") {
-    state = "auth-expired";
-    reason = "token-refused";
-    error = store.error;
-  } else if (facts.download === "retrying" && facts.reach !== "unreachable") {
-    state = "connecting";
   } else if (store.sync === "error") {
     if (facts.reach === "reachable") {
       state = "error";
-      reason = isStorageFull(store.error)
-        ? "storage-full"
-        : facts.isDownloadError === false
-          ? "checkpoint"
-          : "download";
       error = store.error;
     } else if (facts.reach === "unreachable") {
       state = "offline";
@@ -182,14 +142,12 @@ export function deriveStatus(facts: EngineFacts): SyncStatus {
     // of "offline" for good.
     if (facts.stalled && state !== "synced" && state !== "syncing") {
       state = "error";
-      reason = "stalled";
       error = STALLED_MESSAGE;
       stalled = true;
     }
   }
   return {
     state,
-    reason,
     pendingOperations: store.pendingOperations,
     pendingUploads: store.pendingUploads,
     uploading: facts.uploading,
@@ -211,9 +169,6 @@ export function deriveStatus(facts: EngineFacts): SyncStatus {
     outdated: facts.session === "signed-in" && facts.started && facts.outdated === true,
   };
 }
-
-const isStorageFull = (error: string | null) =>
-  error !== null && /database or disk is full|SQLITE_FULL/i.test(error);
 
 // PowerSync's timestamps can be whole seconds, so the comparison is too.
 function syncedSince(lastSyncedAt: string | null, since: number): boolean {
@@ -259,12 +214,7 @@ export type HostedSync = {
   flush(): Promise<void>;
 };
 
-export const REJECTED_KEY = "sync_rejected";
-// A `RejectedChange` that is a file's bytes and no operation of the contract.
-const UPLOAD_OPERATION = "attachment.upload";
-
-const userIdOf = (session: SessionState) =>
-  session.status === "signed-out" ? null : session.user.id;
+const REJECTED_KEY = "sync_rejected";
 
 function parseRejected(saved: string | null): RejectedChange[] {
   if (!saved) return [];
@@ -288,42 +238,9 @@ export function createHostedSync(options: HostedSyncOptions): HostedSync {
   const rejectedLimit = options.rejectedLimit ?? 200;
   const rejected = createObservable<readonly RejectedChange[]>([]);
   const warnings = createObservable<readonly UploadWarning[]>([]);
-  // Whose changes this queue holds. Another account's session is no session to this engine.
-  let owner = userIdOf(options.session.get());
-  const sessionStatus = (session: SessionState): SessionState["status"] => {
-    owner ??= userIdOf(session);
-    return userIdOf(session) === owner ? session.status : "signed-out";
-  };
-  // PowerSync keeps the error of a write checkpoint it could not ask for until its next upload, also
-  // once it asked again and synced: what synced after an error is over it. Uploads that fail are
-  // `uploadError` here.
-  let failed: { error: unknown; syncedAt: number | undefined } | null = null;
-  // The one it had while there was no connection went with that. Connected again, it asks once more, and what
-  // comes of that is a new error.
-  let cutOff: unknown;
-  const storeStatus = (): StoreStatus => {
-    const next = store.status.get();
-    const { connected, connecting, hasSynced, lastSyncedAt, dataFlowStatus } =
-      store.db.currentStatus;
-    const { uploadError, ...flow } = {
-      downloadError: dataFlowStatus.downloadError,
-      uploadError: dataFlowStatus.uploadError,
-      downloading: dataFlowStatus.downloading,
-      uploading: dataFlowStatus.uploading,
-    };
-    const syncedAt = lastSyncedAt?.getTime();
-    if (!connected || flow.downloadError) cutOff = uploadError;
-    if (!uploadError) failed = null;
-    else if (failed?.error !== uploadError) failed = { error: uploadError, syncedAt };
-    if (!failed || flow.downloadError) return next;
-    if (syncedAt === failed.syncedAt)
-      return uploadError === cutOff ? { ...next, sync: "connecting", error: null } : next;
-    const now = { connected, connecting, hasSynced, dataFlowStatus: flow } as SyncStatusOfPowerSync;
-    return { ...next, sync: syncStateOf(store.mode, now), error: null };
-  };
   let facts: EngineFacts = {
-    session: sessionStatus(options.session.get()),
-    store: storeStatus(),
+    session: options.session.get().status,
+    store: store.status.get(),
     uploadError: null,
     retryAt: null,
     uploading: {},
@@ -344,14 +261,10 @@ export function createHostedSync(options: HostedSyncOptions): HostedSync {
   const setRejected = (next: readonly RejectedChange[]) => {
     rejected.set(next);
     update({ rejected: next.length });
-    const saved = saving.then(() => store.meta.set(REJECTED_KEY, JSON.stringify(next)));
-    saving = saved.catch(() => {});
-    return saved;
+    saving = saving.then(() => store.meta.set(REJECTED_KEY, JSON.stringify(next))).catch(() => {});
   };
   const dismiss = (ids: readonly string[] | undefined) =>
-    void setRejected(ids ? rejected.get().filter((r) => !ids.includes(r.operationId)) : []).catch(
-      () => {},
-    );
+    setRejected(ids ? rejected.get().filter((r) => !ids.includes(r.operationId)) : []);
   // The saved list goes before anything rejected since this engine started.
   let isRestored = false;
   const restored = store.meta
@@ -361,7 +274,7 @@ export function createHostedSync(options: HostedSyncOptions): HostedSync {
       const current = rejected.get();
       const seen = new Set(current.map((r) => r.operationId));
       const earlier = parseRejected(saved).filter((r) => !seen.has(r.operationId));
-      if (earlier.length > 0) return setRejected([...earlier, ...current].slice(-rejectedLimit));
+      if (earlier.length > 0) setRejected([...earlier, ...current].slice(-rejectedLimit));
     })
     .catch(() => {});
 
@@ -369,10 +282,7 @@ export function createHostedSync(options: HostedSyncOptions): HostedSync {
     api,
     oplog: store.oplog,
     onRejected(changes) {
-      // Not saved: this fails, the changes stay in the queue, and the server says the same once more.
-      const ids = new Set(changes.map((change) => change.operationId));
-      const others = rejected.get().filter((change) => !ids.has(change.operationId));
-      return setRejected([...others, ...changes].slice(-rejectedLimit));
+      setRejected([...rejected.get(), ...changes].slice(-rejectedLimit));
     },
     onWarnings(list) {
       warnings.set([...warnings.get(), ...list].slice(-rejectedLimit));
@@ -386,24 +296,6 @@ export function createHostedSync(options: HostedSyncOptions): HostedSync {
         store,
         blob: options.blob,
         ...(options.put ? { put: options.put } : {}),
-        // Among the changes the server refused, under the file's id: that is where each app says so.
-        onRefused({ id, workspaceId, documentId, filename, reason }) {
-          const now = new Date().toISOString();
-          const refused: RejectedChange = {
-            operationId: id,
-            operation: UPLOAD_OPERATION,
-            input: { id, documentId, filename },
-            workspaceId,
-            createdAt: now,
-            reason: { ...reason, message: `“${filename}” was not sent: ${reason.message}` },
-            rejectedAt: now,
-          };
-          const others = rejected.get().filter((r) => r.operationId !== id);
-          void setRejected([...others, refused].slice(-rejectedLimit)).catch(() => {});
-        },
-        onUploaded(id) {
-          if (rejected.get().some((r) => r.operationId === id)) dismiss([id]);
-        },
       })
     : null;
   // Lives as long as the engine (both are dropped together).
@@ -424,13 +316,11 @@ export function createHostedSync(options: HostedSyncOptions): HostedSync {
     });
   }
 
-  let tokenEndsAt: number | null = null;
   const connector = createConnector({
     api,
     uploader,
     oplog: store.oplog,
     mutex,
-    onToken: (endsAt) => (tokenEndsAt = Number.isNaN(endsAt) ? null : endsAt),
     onUploadError: noteError,
     onUploaded: () => update({ uploadError: null, retryAt: null }),
   });
@@ -444,7 +334,7 @@ export function createHostedSync(options: HostedSyncOptions): HostedSync {
     again: boolean;
     attempt: number;
     retryTimer: ReturnType<typeof setTimeout> | null;
-    lastPending: string;
+    lastPending: number;
     reach: { asking: boolean; attempt: number; timer: ReturnType<typeof setTimeout> | null };
   };
   type Lifecycle =
@@ -454,21 +344,6 @@ export function createHostedSync(options: HostedSyncOptions): HostedSync {
     | { kind: "stopped" };
   let lifecycle: Lifecycle = { kind: "idle" };
   const isCurrent = (run: Run) => lifecycle.kind === "running" && lifecycle.run === run;
-
-  const download = createDownloadWatch({
-    tokenEndsAt: () => tokenEndsAt,
-    renew() {
-      if (lifecycle.kind !== "running" || facts.session !== "signed-in") return;
-      const { run } = lifecycle;
-      void connect(run).catch((error: unknown) => {
-        if (isCurrent(run)) noteError(error);
-      });
-    },
-    onChange() {
-      if (!isHearing) update({ download: download.state });
-    },
-  });
-  let isHearing = false;
 
   async function pumpOnce(signal: AbortSignal) {
     await connector.drain(signal);
@@ -515,20 +390,7 @@ export function createHostedSync(options: HostedSyncOptions): HostedSync {
       } while (run.again && isCurrent(run));
     })().finally(() => {
       run.pumping = null;
-      // It came after the last look, and nothing else would send it.
-      if (run.again && !run.retryTimer) pump(run);
     });
-  }
-
-  // The status only says how many are waiting: one sent and one made between two counts look like
-  // nothing new. PowerSync wakes only for changes that wrote a synced row.
-  const hasNewFile = async () =>
-    attachments !== null && (await store.uploads.list({ state: "local" })).length > 0;
-  async function pumpNew(run: Run) {
-    if (run.retryTimer || !isCurrent(run)) return;
-    // Files that failed wait for their retry.
-    const isNew = !(await store.oplog.isEmpty()) || (await hasNewFile());
-    if (isNew) pump(run);
   }
 
   // Asks the core whether it can be reached, for as long as PowerSync reports an error: that
@@ -556,8 +418,7 @@ export function createHostedSync(options: HostedSyncOptions): HostedSync {
         reach.asking = false;
         if (!isCurrent(run) || run.abort.signal.aborted) return;
         if (facts.store.sync !== "error" || facts.session !== "signed-in") return checkReach(run);
-        // One question that got no answer may have been cut off with the rest, as the app was suspended.
-        if (answer === "reachable" || reach.attempt > 0) update({ reach: answer });
+        update({ reach: answer });
         reach.timer = setTimeout(
           () => {
             reach.timer = null;
@@ -566,20 +427,6 @@ export function createHostedSync(options: HostedSyncOptions): HostedSync {
           backoffDelay(reach.attempt++, options.backoff),
         );
       });
-  }
-
-  // In one update: a stream that ended to be taken up again would be "offline" between two.
-  function hear(run: Run) {
-    if (!isCurrent(run)) return;
-    isHearing = true;
-    if (facts.session === "signed-in") download.see(store.db.currentStatus);
-    isHearing = false;
-    update({
-      store: storeStatus(),
-      download: download.state,
-      isDownloadError: Boolean(store.db.currentStatus.dataFlowStatus.downloadError),
-    });
-    checkReach(run);
   }
 
   // Which connect call is current: a stuck one that returns after a later one must not clear
@@ -619,50 +466,38 @@ export function createHostedSync(options: HostedSyncOptions): HostedSync {
       again: false,
       attempt: 0,
       retryTimer: null,
-      lastPending: "",
+      lastPending: -1,
       reach: { asking: false, attempt: 0, timer: null },
     };
     lifecycle = { kind: "running", run };
     // An error from before a stop is not this run's.
     update({
       started: true,
-      session: sessionStatus(options.session.get()),
+      session: options.session.get().status,
       uploadError: null,
       reach: undefined,
     });
     run.offs.push(
       store.status.subscribe((next) => {
         if (!isCurrent(run)) return;
-        hear(run);
-        // Both, not their sum: one file more and one operation less is news.
-        const pending = `${next.pendingOperations} ${next.pendingUploads}`;
-        const isWaiting = next.pendingOperations + next.pendingUploads > 0;
-        if (isWaiting && pending !== run.lastPending) pump(run);
+        update({ store: next });
+        checkReach(run);
+        const pending = next.pendingOperations + next.pendingUploads;
+        if (pending > 0 && pending !== run.lastPending) pump(run);
         run.lastPending = pending;
-      }),
-      store.db.onChange(
-        // Closing: what is in the log goes with the next start.
-        { onChange: () => pumpNew(run).catch(() => {}) },
-        { tables: ["operation_log", "attachment_uploads"], throttleMs: LOG_THROTTLE_MS },
-      ),
-      store.db.registerListener({
-        statusChanged: () => hear(run),
       }),
       options.session.subscribe((session) => {
         if (!isCurrent(run)) return;
         const was = facts.session;
-        const is = sessionStatus(session);
-        update({ session: is });
+        update({ session: session.status });
         checkReach(run);
-        if (is === "signed-in" && was !== "signed-in") {
-          download.reset();
+        if (session.status === "signed-in" && was !== "signed-in") {
           // Signed in again: PowerSync needs fresh credentials, and the queue can move.
           void connect(run).catch((error: unknown) => {
             if (isCurrent(run)) noteError(error);
           });
           pump(run);
-        } else if (is !== "signed-in" && was === "signed-in") {
-          download.reset();
+        } else if (session.status !== "signed-in" && was === "signed-in") {
           if (options.powersync !== false) void store.db.disconnect();
         }
       }),
@@ -693,7 +528,6 @@ export function createHostedSync(options: HostedSyncOptions): HostedSync {
     for (const off of run.offs.splice(0)) off();
     await run.pumping?.catch(() => {});
     connecting++;
-    download.reset();
     if (options.powersync !== false) await store.db.disconnect();
     update({ started: false, retryAt: null, stalled: false, reach: undefined });
   }
@@ -732,14 +566,13 @@ export function createHostedSync(options: HostedSyncOptions): HostedSync {
       if (lifecycle.kind === "stopping" || lifecycle.kind === "stopped") {
         throw new Error("Sync is stopped");
       }
-      if (sessionStatus(options.session.get()) !== "signed-in") throw new Error("Not signed in");
+      if (options.session.get().status !== "signed-in") throw new Error("Not signed in");
       const signal = lifecycle.kind === "running" ? lifecycle.run.abort.signal : undefined;
       if (lifecycle.kind === "running") {
         const { run } = lifecycle;
         if (run.reach.timer) clearTimeout(run.reach.timer);
         run.reach.timer = null;
         checkReach(run);
-        download.look();
       }
       await connector.drain(signal);
       if (attachments) await mutex.run(() => attachments.run(signal));

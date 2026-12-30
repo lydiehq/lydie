@@ -12,7 +12,7 @@
     "generate": "bun scripts/generate.ts",
     "generate:check": "bun scripts/generate.ts --check",
     "test": "bun test ./src && bun scripts/generate.ts --check",
-    "typecheck": "bun check --no-script && bun check --no-script -p tsconfig.portable.json"
+    "typecheck": "bun check"
   },
   "devDependencies": {
     "@lydie/contract": "workspace:*",

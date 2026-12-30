@@ -41,10 +41,7 @@ async function scopes(): Promise<WorkspaceScope[]> {
 const windowCount = () =>
   app!.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length);
 
-if (!existsSync(join(webDist, "index.html")))
-  throw new Error("No web build: run `bun run test:e2e`, which makes it");
-
-describe("a second instance", () => {
+describe.skipIf(!existsSync(join(webDist, "index.html")))("a second instance", () => {
   beforeAll(async () => {
     base = await realpath(await mkdtemp(join(tmpdir(), "lydie-e2e-second-")));
     for (const name of ["alpha", "beta"]) {

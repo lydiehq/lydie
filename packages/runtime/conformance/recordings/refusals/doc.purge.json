@@ -1,8 +1,0 @@
-{"name":"doc.purge: refused","mode":"local","seed":"workspace","steps":[
-{"do":"execute","operation":"doc.purge","input":{"id":"00000000-0000-7000-8000-000000000008"},"expect":{"error":{"code":"invalid_input","message":"Document 00000000-0000-7000-8000-000000000008 is not in the trash"}}},
-{"do":"execute","operation":"doc.purge","input":{"id":"00000000-0000-7000-8000-000000000062"},"as":{"scopes":["docs:read"]},"expect":{"error":{"code":"forbidden","message":"doc.purge requires docs:write"}}},
-{"do":"execute","operation":"doc.purge","input":{},"expect":{"error":{"code":"invalid_input"}}},
-{"do":"execute","operation":"doc.purge","input":{"id":null},"expect":{"error":{"code":"invalid_input"}}},
-{"do":"execute","operation":"doc.purge","input":{"id":7},"expect":{"error":{"code":"invalid_input"}}},
-{"do":"execute","operation":"doc.purge","input":{"id":"00000000-0000-7000-8000-ffffffffffff"},"expect":{"output":{"purgedIds":[]},"changes":{"history":{"set":[{"id":"00000000-0000-7000-9000-000000000008","operation":"doc.purge","input":{"id":"00000000-0000-7000-8000-ffffffffffff"},"touches":["00000000-0000-7000-8000-ffffffffffff|*"],"actor":{"type":"user","id":"u1"},"groupId":"00000000-0000-7000-9000-000000000007","scope":"default","createdAt":"2027-01-05T09:00:06.000Z"}]}}}}
-]}

@@ -98,8 +98,6 @@ export type DocsRead = {
   // Live documents whose `properties[key]` is `value` or a list holding it. May include more
   // (the caller checks); order is unspecified.
   withPropertyValue?(workspaceId: string, key: string, value: string): Promise<Document[]>;
-  // Which of these documents the caller may edit. Absent where everything readable is editable.
-  editable?(ids: readonly string[]): Promise<ReadonlySet<string>>;
 };
 
 export type DocsWrite = {
@@ -136,22 +134,13 @@ export type BodiesWrite = {
   ): Promise<void>;
 };
 
-export type BacklinksPage = { limit?: number | undefined; offset?: number | undefined };
-
 export type LinksRead = {
   // Links from live documents to `targetId`.
   backlinks(targetId: string): Promise<Backlink[]>;
-  // Of `limit` of the documents that link there, after the first `offset`, by title.
-  backlinksPage?(targetId: string, page: BacklinksPage): Promise<Backlink[]>;
   // Links from live documents to one block of `targetId`.
   blockBacklinks?(targetId: string, blockId: string): Promise<Backlink[]>;
   // Outgoing links of a document.
   from?(sourceId: string): Promise<LinkRow[]>;
-  // `from` for several documents, in one read.
-  fromMany?(sourceIds: readonly string[]): Promise<LinkRow[]>;
-  // Documents, trashed ones too, with a link that has no target and this key (LinkRow.targetKey).
-  // Without it, undoing a rename leaves the links it caught.
-  danglingFrom?(workspaceId: string, key: string): Promise<string[]>;
   // The same with each target resolved to a live document, in one read (doc.outgoingLinks).
   outgoing?(sourceId: string): Promise<OutgoingLink[]>;
   // Links from live documents that resolve to nothing or to a trashed document.
@@ -364,8 +353,6 @@ export type ViewQuery = {
   templateIds?: readonly string[];
   config: ViewConfig;
   window: ViewWindow;
-  // Only this row: `viewQueryOf` has dropped the filters. Never set by `database.query`.
-  rowId?: string;
   me: string | null;
   now: string;
   today: string;
@@ -386,14 +373,6 @@ export type DatabasesRead = {
   property(id: string): Promise<DatabaseProperty | null>;
   views(databaseId: string, options?: { includeDeleted?: boolean }): Promise<DatabaseView[]>;
   view(id: string): Promise<DatabaseView | null>;
-  // What live rows hold under a key, by id, as text that is the same for the same value; not null, an empty
-  // text or an empty list. With `limit`, that many of them. Without it, an undo that takes a property away does
-  // not see what others filled in.
-  column?(
-    databaseId: string,
-    key: string,
-    limit?: number,
-  ): Promise<{ id: string; value: string }[]>;
   // Runs a view natively. Without it, the runtime evaluates views in JavaScript over the rows.
   query?(query: ViewQuery): Promise<ViewResult>;
 };

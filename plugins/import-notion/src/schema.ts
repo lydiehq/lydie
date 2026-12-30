@@ -3,7 +3,7 @@
 // in) and its CSV (properties the others hide), then each row's values. What has no equivalent becomes the closest type that
 // keeps the values, with a warning: formulas and rollups keep their results, people their names.
 
-import { cutText, plural } from "@lydie/plugin-api";
+import { plural } from "@lydie/plugin-api";
 import type { PropertyConfigInput, PropertyType, PropertyValue } from "@lydie/plugin-api/databases";
 import { inferColumn, parseNumberText } from "@lydie/plugin-api/grid";
 import { importFileRef, importName, newImportId } from "@lydie/plugin-api/import";
@@ -172,7 +172,7 @@ function computedType(cells: readonly PropertyCell[]): PropertyType {
 }
 
 function uniqueKey(name: string, taken: Set<string>): string {
-  let base = cutText(name, 120).trim() || "Property";
+  let base = name.slice(0, 120).trim() || "Property";
   if (RESERVED_KEYS.has(base.toLowerCase()) || /^(file|formula|note|this)\./i.test(base)) {
     base = `${base} (Notion)`;
   }

@@ -32,8 +32,6 @@ export type SaveRecord = {
   url: string;
   title: string;
   type: CaptureType;
-  // The person kept it in the inbox, though a collection takes its type.
-  useInbox?: boolean;
   state: SaveState;
 };
 
@@ -43,9 +41,7 @@ export type SaveMessage = {
   tabId: number;
   url: string;
   // A connection's id (its tokens stay in storage), or a folder as the app listed it.
-  destination:
-    | { kind: "cloud"; id: string; useInbox?: boolean }
-    | { kind: "folder"; folder: FolderDestination };
+  destination: { kind: "cloud"; id: string } | { kind: "folder"; folder: FolderDestination };
   clip: Clip;
   // Set when a video is saved before its transcript arrived: the worker gets it from the tab.
   awaitsTranscript?: PageData;
@@ -69,7 +65,7 @@ const PREFIX = "save:";
 export const saveKey = (tabId: number) => `${PREFIX}${tabId}`;
 
 const INTERRUPTED =
-  "The browser stopped this save before it finished. Look for the page in Lydie, then save again if it isn’t there.";
+  "The browser stopped this save before it finished. Check your inbox, then save again if the page isn’t there.";
 
 export type SaverDeps = {
   store: Store & { all(): Promise<Record<string, unknown>> };
@@ -109,7 +105,7 @@ export function createSaver(deps: SaverDeps): Saver {
       return record?.url === url ? record : null;
     },
     start(message) {
-      const { id, tabId, url, clip, destination } = message;
+      const { id, tabId, url, clip } = message;
       const current = running.get(tabId);
       if (current?.record.url === url) {
         return { accepted: Promise.resolve(current.record), finished: current.finished };
@@ -121,7 +117,6 @@ export function createSaver(deps: SaverDeps): Saver {
           url,
           title: clip.title,
           type: clip.type,
-          ...(destination.kind === "cloud" && destination.useInbox ? { useInbox: true } : {}),
           state: { kind: "saving" },
         } as SaveRecord,
         finished: Promise.resolve(),
@@ -218,8 +213,5 @@ export async function runSave(
       ? { fetcher: refreshingFetch(destination.connection) as typeof fetch }
       : {}),
   };
-  const { destination: to } = message;
-  return saveTo(destination, clip, images, {
-    useInbox: to.kind === "cloud" && to.useInbox === true,
-  });
+  return saveTo(destination, clip, images);
 }

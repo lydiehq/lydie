@@ -61,8 +61,6 @@ export function passwordMessage(error: unknown): string {
 // The error code of a password sign-in that also needs a code (AccountApi.signIn).
 export const TWO_FACTOR_REQUIRED = "two_factor_required";
 
-const START_OVER = "The sign-in took too long. Sign in again.";
-
 // Two-step verification failures (setting it up, or the code step of a sign-in), in plain words.
 export function twoFactorMessage(error: unknown): string {
   const e = error as HostedApiError | null;
@@ -71,9 +69,9 @@ export function twoFactorMessage(error: unknown): string {
   if (code === "INVALID_CODE") return "That code is not right. Check the app and try again.";
   if (code === "INVALID_BACKUP_CODE") return "That backup code is not right, or was used already.";
   if (code === "TOO_MANY_ATTEMPTS_REQUEST_NEW_CODE" || code === "TWO_FACTOR_EXPIRED") {
-    return START_OVER;
+    return "This sign-in has expired. Sign in again.";
   }
-  if (code === "INVALID_TWO_FACTOR_COOKIE") return START_OVER;
+  if (code === "INVALID_TWO_FACTOR_COOKIE") return "This sign-in has expired. Sign in again.";
   if (code === "ACCOUNT_TEMPORARILY_LOCKED") {
     return "Too many wrong codes. Wait 15 minutes and try again.";
   }
@@ -118,8 +116,6 @@ const VERBS: Record<string, string> = {
 
 // "Your rename of a page could not be saved: no edit access".
 export function describeRejected(change: RejectedChange): string {
-  // A file's says it all, with the file's name.
-  if (change.operation === "attachment.upload") return change.reason.message;
   const verb = VERBS[change.operation] ?? change.operation;
   const reason =
     change.reason.code === "forbidden" ? "you no longer have access" : change.reason.message;

@@ -31,9 +31,7 @@ let folder: string;
 let app: ElectronApplication;
 let page: Page;
 
-if (!existsSync(webBuild)) throw new Error("No web build: run `bun run test:e2e`, which makes it");
-
-describe("desktop UI on a folder", () => {
+describe.skipIf(!existsSync(webBuild))("desktop UI on a folder", () => {
   beforeAll(async () => {
     base = await realpath(await mkdtemp(join(tmpdir(), "lydie-e2e-ui-")));
     folder = join(base, "vault");

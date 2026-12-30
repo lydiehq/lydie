@@ -80,7 +80,7 @@ describe("bugReportUrl", () => {
 describe("emailUrl", () => {
   test("drafts a mail with the version under the message", () => {
     const url = emailUrl(context());
-    expect(url.startsWith("mailto:contact@lydie.co?")).toBe(true);
+    expect(url.startsWith("mailto:hello@lydie.co?")).toBe(true);
     const params = new URLSearchParams(url.slice(url.indexOf("?") + 1));
     expect(params.get("subject")).toBe("Feedback on Lydie");
     expect(params.get("body")).toBe("\n\n--\nLydie 2.0.0-alpha.4, web, Chrome on macOS, browser");

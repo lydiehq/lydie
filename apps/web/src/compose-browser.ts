@@ -547,7 +547,7 @@ async function composeHosted(options: {
 }): Promise<Composition> {
   const { platform, session, scope } = options;
   restrictImages(document, session.api.baseUrl);
-  const [{ colourFor, createHostedBackendParts, pageLifecycle, xhrPut }, blob] = await Promise.all([
+  const [{ colourFor, createHostedBackendParts }, blob] = await Promise.all([
     import("./hosted-lazy.ts"),
     createBrowserBlob(),
   ]);
@@ -584,8 +584,6 @@ async function composeHosted(options: {
         blob,
         // Offline edits to bodies live in the same database as everything else.
         yjs: (_user, store) => store.yjs,
-        put: xhrPut,
-        lifecycle: pageLifecycle,
       });
       performance.measure("lydie:open-hosted", { start: t0 });
       const backend = createLocalBackend({
@@ -595,7 +593,6 @@ async function composeHosted(options: {
         events: hub,
         info: {
           mode: "synced",
-          userId: parts.user.id,
           workspaceId: scope.workspaceId,
           persistent: (parts.store as { persistent?: boolean }).persistent ?? true,
         },

@@ -10,7 +10,6 @@ import {
   Extension,
   getMarkRange,
   NodeSelection,
-  onTextClick,
   Plugin,
   PluginKey,
 } from "@lydie/plugin-api/editor";
@@ -450,26 +449,18 @@ export const LinkInteractions = Extension.create({
             },
           },
           // Read-only editors follow on a plain click.
-          handleClickOn: onTextClick(
-            (
-              view: EditorView,
-              _pos: number,
-              node: ProseMirrorNode,
-              nodePos: number,
-              event: MouseEvent,
-            ) => {
-              if (node.type.name !== "wikiLink" || view.editable) return false;
-              follow({ kind: "wiki", pos: nodePos, attrs: node.attrs as WikiTarget }, event);
-              return true;
-            },
-          ),
-          handleClick: onTextClick((view: EditorView, _pos: number, event: MouseEvent) => {
+          handleClickOn: (view, _pos, node, nodePos, event) => {
+            if (node.type.name !== "wikiLink" || view.editable) return false;
+            follow({ kind: "wiki", pos: nodePos, attrs: node.attrs as WikiTarget }, event);
+            return true;
+          },
+          handleClick: (view, _pos, event) => {
             if (view.editable) return false;
             const found = hitAt(view, event.target as Element);
             if (!found || found.hit.kind !== "href") return false;
             follow(found.hit, event);
             return true;
-          }),
+          },
         },
       }),
     ];

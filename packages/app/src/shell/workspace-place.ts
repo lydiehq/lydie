@@ -1,7 +1,7 @@
 import type { Platform } from "@lydie/platform";
 import type { BackendInfo } from "@lydie/plugin-api";
 
-// Where this window's notes are kept, for the workspace button's tooltip; null where the window says
+// Where this window's notes are kept, for under the workspace's name; null where the window says
 // so itself (the site's try-out, a browser that keeps nothing).
 export function workspacePlace(
   info: Pick<BackendInfo, "mode" | "persistent" | "ephemeral">,

@@ -8,19 +8,11 @@
   "exports": {
     ".": "./src/index.ts",
     "./memory": "./src/memory/index.ts",
-    "./layout": "./src/layout/index.ts",
-    "./conformance": "./conformance/index.ts",
-    "./conformance/host": "./conformance/host/index.ts",
-    "./conformance/files": "./conformance/files.ts",
-    "./conformance/scripts": "./conformance/scripts.ts",
-    "./conformance/fuzz": "./conformance/fuzz/index.ts"
+    "./layout": "./src/layout/index.ts"
   },
   "scripts": {
-    "test": "bun test ./src ./conformance",
-    "test:conformance": "bun test ./conformance",
-    "test:gate": "bun conformance/fuzz/gate.ts",
-    "conformance": "bun conformance/record.ts",
-    "typecheck": "bun check --no-script && bun check --no-script -p tsconfig.portable.json"
+    "test": "bun test ./src",
+    "typecheck": "bun check"
   },
   "dependencies": {
     "@lydie/contract": "workspace:*",

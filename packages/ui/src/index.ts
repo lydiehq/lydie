@@ -1,4 +1,3 @@
-export * from "./components/AdminBadge";
 export * from "./components/Autocomplete";
 export * from "./components/Breadcrumbs";
 export * from "./components/Button";
@@ -72,9 +71,6 @@ export * from "./identity/AvatarEditor";
 export * from "./identity/cut";
 export * from "./identity/Doodle";
 export * from "./identity/doodles";
-export * from "./identity/Notebook";
-export * from "./identity/NotebookEditor";
-export * from "./identity/notebooks";
 export * from "./identity/Scribble";
 export * from "./identity/scribbles";
 export * from "./identity/ScribbleCanvas";

@@ -8,7 +8,7 @@ Shells (`apps/*`) implement it. Licence: AGPL-3.0-only.
 
 ## May depend on
 
-Nothing internal. `scripts/check-boundaries.ts` is authoritative and runs in CI. No Node,
+Nothing internal. `client/scripts/check-boundaries.ts` is authoritative and runs in CI. No Node,
 Electron or DOM-specific APIs: both the web app and the Electron preload import it. React is an
 optional peer dependency, used only by the `./react` entry.
 
@@ -111,10 +111,6 @@ url }`, an https GET made by the shell, outside the page's CORS rules (feeds suc
   the shell and defaults to `DEFAULT_QUICK_CAPTURE`; pressing it sends the menu action
   `QUICK_CAPTURE_ACTION` ("quick-capture.open"). `isAccelerator` checks Electron syntax (at least
   one modifier). The browser has none.
-- `Platform.panel?: Panel | null`: set in a window that shows one overlay over other apps and has
-  no pages of its own (the desktop's quick-capture panel). `openInApp(path)` shows a path in the
-  workspace's app window, which gets the menu action `openAction(path)` (`pathOfOpenAction(id)`
-  reads it back); `setHeight(px)` is how tall the content is; `copied()` is text copied since the panel was last shown, or null. `windows.close()` hides it.
 - `windows.open({ scope, route })` always opens a new window, even for a scope that already has one. The
   new window reads the route as `windows.initialRoute` (a JSON object the app defines). The app
   does not use it at present ("Open in new window" was removed on 2026-11-13).

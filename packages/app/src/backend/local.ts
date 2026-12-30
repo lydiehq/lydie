@@ -1,4 +1,4 @@
-import { cutText, isLydieError, LydieError } from "@lydie/contract";
+import { isLydieError, LydieError } from "@lydie/contract";
 import type {
   Attachment,
   DatabaseDefinition,
@@ -9,7 +9,6 @@ import type {
   OutputOf,
   SearchHit,
 } from "@lydie/contract";
-import type { ViewParams } from "@lydie/contract/collection";
 import type {
   Backend,
   BackendInfo,
@@ -20,14 +19,13 @@ import type {
   LiveRow,
   LiveState,
   OperationOptions,
-} from "@lydie/plugin-api/core";
-import { LOCAL_USER_ID } from "@lydie/plugin-api/core";
+} from "@lydie/plugin-api";
 import { addAttachment, BLOB_GRACE_MS, scheduleBlobCollection, uuid } from "@lydie/runtime";
 import type { Blob as BlobPort, Events, Runtime } from "@lydie/runtime";
-import { liveDefinition, queries, queryDefinition } from "@lydie/store";
+import { queries } from "@lydie/store";
 import type { LiveQuery, Store, StoreQuery } from "@lydie/store";
 
-import { liveView, viewItems } from "./databases.ts";
+import { liveDefinition, liveView, queryDefinition, viewItems } from "./databases.ts";
 import type { PropertyIndex } from "./databases.ts";
 import { createLiveRegistry, liveKey, stabilize } from "./live-registry.ts";
 import {
@@ -46,16 +44,12 @@ import type { LiveSource } from "./live-registry.ts";
 export type LocalBackendOptions = {
   store: Store;
   runtime: Runtime<Operations>;
-  // `userId`: the account the runtime acts as.
-  info: Omit<BackendInfo, "mode" | "userId"> &
-    ({ mode?: "local" } | { mode: "synced"; userId: string });
+  info: Omit<BackendInfo, "mode"> & { mode?: BackendInfo["mode"] };
   // Where attachment bytes live (the runtime's blob port). Without it attachments cannot be added.
   blob?: BlobPort;
   // Domain events published after commit (see `createEventHub`); re-runs queries the store cannot
   // watch by itself (the trash list). Without it they re-run after this backend's own mutations.
   events?: EventHub;
-  // An address for bytes on this device, which only a page can make (`page.ts` gives it).
-  objectUrl?: (data: Uint8Array, contentType: string) => string;
   lingerMs?: number;
   // Replaces the store's status, e.g. a hosted window's sync status (`@lydie/sync`'s
   // `parts.backendStatus`).
@@ -167,13 +161,6 @@ const storeQueries: StoreBacked = {
       ...(p.expanded ? { expanded: p.expanded } : {}),
       ...spaceOf(p),
     }),
-  "doc.firstChildren": (p) =>
-    queries.firstChildren(p.workspaceId, p.parentId, {
-      limit: p.limit,
-      ...(p.space ? { space: p.space } : {}),
-    }),
-  "doc.byId": (p) => queries.documentsById(p.ids),
-  "doc.paths": (p) => queries.paths(p.ids),
   "doc.get": (p) => queries.getDoc(p.id, { includeBody: p.includeBody ?? false }),
   "doc.ancestors": (p) => queries.ancestors(p.id),
   "doc.recent": (p) =>
@@ -181,7 +168,7 @@ const storeQueries: StoreBacked = {
   "doc.search": (p) =>
     queries.search(p.workspaceId, p.text, p.limit === undefined ? {} : { limit: p.limit }),
   "doc.withValue": (p) => queries.pagesWithValue(p.workspaceId, p.key, p.value),
-  "doc.backlinks": (p) => queries.backlinks(p.id, p.limit === undefined ? {} : { limit: p.limit }),
+  "doc.backlinks": (p) => queries.backlinks(p.id),
   // With the targets' page icons, which editors draw on wiki links (`target.icon`).
   "doc.links": (p) => queries.outgoingLinks(p.id),
   "doc.blockBacklinks": (p) => queries.blockBacklinks(p.id, p.blockId),
@@ -209,7 +196,6 @@ const storeQueries: StoreBacked = {
   "teamspace.members": (p) => queries.teamspaceMembers(p.teamspaceId),
   "teamspace.memberships": (p) => queries.teamspaceMemberships(p.workspaceId, p.userId),
   "doc.access": (p) => queries.myAccess(p.id),
-  "doc.accessOf": (p) => queries.accessOf(p.ids),
   "doc.grants": (p) => queries.grants(p.id),
   "doc.publicAccess": (p) => queries.publicAccess(p.id),
   "workspace.publicPages": (p) => queries.publicPages(p.workspaceId),
@@ -217,14 +203,7 @@ const storeQueries: StoreBacked = {
 
 export function createLocalBackend(options: LocalBackendOptions): LocalBackend {
   const { store, runtime } = options;
-  const info: BackendInfo =
-    options.info.mode === "synced"
-      ? options.info
-      : { ...options.info, mode: "local", userId: LOCAL_USER_ID };
-  const viewParams = (params: LiveParams<"database.view">): ViewParams => ({
-    ...params,
-    me: info.userId,
-  });
+  const info: BackendInfo = { mode: store.mode, ...options.info };
   const registry = createLiveRegistry({
     ...(options.lingerMs !== undefined ? { lingerMs: options.lingerMs } : {}),
   });
@@ -420,7 +399,7 @@ export function createLocalBackend(options: LocalBackendOptions): LocalBackend {
         void publish();
       });
       const controller = new AbortController();
-      const query = cutText(params.text.trim(), 500);
+      const query = params.text.trim().slice(0, 500);
       // Every keystroke settles into a query of its own and closes the one before: waiting a
       // moment sends only the one the person stopped at.
       const timer =
@@ -509,7 +488,7 @@ export function createLocalBackend(options: LocalBackendOptions): LocalBackend {
             >;
           }
           if (name === "database.view") {
-            const p = viewParams(params as LiveParams<"database.view">);
+            const p = params as LiveParams<"database.view">;
             const index: PropertyIndex = { byId: new Map() };
             return storeSource(
               () => liveView(store, p, index),
@@ -544,7 +523,7 @@ export function createLocalBackend(options: LocalBackendOptions): LocalBackend {
       if (name === "doc.search" && options.remoteSearch) {
         const p = params as LiveParams<"doc.search">;
         const limit = p.limit ?? 20;
-        const query = cutText(p.text.trim(), 500);
+        const query = p.text.trim().slice(0, 500);
         const [local, remote] = await Promise.all([
           store.query(storeQueries["doc.search"]!(p)),
           query
@@ -565,7 +544,7 @@ export function createLocalBackend(options: LocalBackendOptions): LocalBackend {
         )) as unknown as readonly LiveRow<N>[];
       }
       if (name === "database.view") {
-        const result = await store.queryView(viewParams(params as LiveParams<"database.view">));
+        const result = await store.queryView(params as LiveParams<"database.view">);
         return viewItems(result) as unknown as readonly LiveRow<N>[];
       }
       const build = storeQueries[name] as
@@ -613,8 +592,7 @@ export function createLocalBackend(options: LocalBackendOptions): LocalBackend {
       async url(id) {
         const found = await backend.readAttachment(id);
         if (!found) return backend.remoteAttachmentUrl(id);
-        if (!options.objectUrl) throw new LydieError("internal", "There is no page to show it in");
-        return options.objectUrl(found.data, found.contentType);
+        return URL.createObjectURL(new Blob([found.data as BlobPart], { type: found.contentType }));
       },
       async read(id) {
         return (await backend.readAttachment(id))?.data ?? null;
@@ -706,9 +684,8 @@ const ONE_SHOT_SEARCH_TIMEOUT_MS = 3000;
 
 // The device's hits, then the server's for pages it did not find (their text is not here, or
 // changed elsewhere), as this device knows them: pages trashed here or not synced down yet are
-// left out, and the title is the one shown everywhere else. Each side keeps its own order: their
-// scores are on different scales. Only the sign means the same on both: a real match is below zero,
-// a title that only looks like the query (the typo fallback) is not, and comes after.
+// left out, and the title is the one shown everywhere else. A real match comes before a title
+// that only looks like the query (the typo fallback, without <mark>), from either side.
 async function withRemoteHits(
   store: Pick<Store, "query">,
   workspaceId: string,
@@ -726,11 +703,8 @@ async function withRemoteHits(
     if (!doc || doc.deletedAt || doc.workspaceId !== workspaceId) continue;
     added.push({ ...hit, title: doc.title });
   }
-  const hits = [...local, ...added];
-  return [...hits.filter((hit) => hit.score < 0), ...hits.filter((hit) => hit.score >= 0)].slice(
-    0,
-    limit,
-  );
+  const marked = (hit: SearchHit) => Number(hit.snippet.includes("<mark>"));
+  return [...local, ...added].sort((a, b) => marked(b) - marked(a)).slice(0, limit);
 }
 
 // Windows of a database view come and go as a list scrolls; each live one re-runs on every

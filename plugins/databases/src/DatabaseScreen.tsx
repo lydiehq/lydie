@@ -14,7 +14,6 @@ import type {
   DatabaseView,
   DatabaseViewParams,
 } from "@lydie/plugin-api/databases";
-import { queriedGroups, titleProperty, withSearch } from "@lydie/plugin-api/databases";
 import { EmptyState, StatusBanner } from "@lydie/plugin-api/ui";
 import { useEffect, useState } from "react";
 import type { ReactNode, RefObject } from "react";
@@ -24,6 +23,7 @@ import { CalendarView } from "./calendar/CalendarView.tsx";
 import { ChartView } from "./chart/ChartView.tsx";
 import { useViewContext, useViewOverlay, ViewProvider } from "./context.tsx";
 import { setExportTarget } from "./export-target.ts";
+import { withSearch } from "./filter-model.ts";
 import { FILTER_MENU, FilterUiProvider, isFilterKey, useFilterUi } from "./filter-ui.tsx";
 import { FoldedTitle } from "./FoldedTitle.tsx";
 import { ListView } from "./ListView.tsx";
@@ -33,6 +33,7 @@ import { PageSheetHost } from "./PageSheet.tsx";
 import { saveViewCsv } from "./table-export.ts";
 import { TableView } from "./table/TableView.tsx";
 import { Toolbar } from "./Toolbar.tsx";
+import { titleProperty } from "./view-model.ts";
 import { ViewChips } from "./ViewChips.tsx";
 import { ViewTabs } from "./ViewTabs.tsx";
 
@@ -79,15 +80,13 @@ export function DatabaseScreen({
   const [search, setSearch] = useState("");
   const title = titleProperty(definition);
   const params = ((): DatabaseViewParams => {
-    const base: DatabaseViewParams = { databaseId: definition.database.id };
+    const base: DatabaseViewParams = { databaseId: definition.database.id, me: "local" };
     if (!view) return base;
     // The query takes the saved view by id and the personal changes (and search) over it.
     const uniqueIds = definition.properties.filter((p) => p.type === "uniqueId");
     const filter = withSearch(view.config.filter, title?.id ?? null, search, uniqueIds);
     const config: NonNullable<DatabaseViewParams["view"]>["config"] = { ...overlay };
     if (filter !== view.config.filter) config.filter = filter;
-    const { subGroupBy } = queriedGroups(view, true);
-    if (subGroupBy !== view.config.subGroupBy) config.subGroupBy = subGroupBy;
     return {
       ...base,
       viewId: view.id,

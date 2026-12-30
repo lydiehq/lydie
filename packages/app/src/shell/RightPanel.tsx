@@ -10,6 +10,7 @@ import {
   TOP_ROW_HEIGHT,
   topRowPad,
   useTitleBarInset,
+  windowCorner,
 } from "./title-bar.ts";
 
 // The right panel: one plugin panel at a time, chosen by a small tab strip. Panels get the
@@ -29,7 +30,8 @@ export function RightPanel() {
       className="flex h-full min-h-0 flex-col"
       data-testid="right-panel"
     >
-      {/* Panel tabs in line with the tab bars. The panel's toggle sits over the row's end. */}
+      {/* Panel tabs on the window background, in line with the tab bars; the panel in a card.
+          The panel's toggle sits over the row's end. */}
       <div
         className="flex shrink-0 items-center"
         style={{
@@ -44,9 +46,8 @@ export function RightPanel() {
           aria-label="Panels"
           // Scrolls rather than run under the toggle and the window buttons, which leave a
           // narrow panel little room on Windows and Linux. As tall as the row, with room either
-          // side, so focus rings are not clipped. The extra pixel on the left puts the labels on
-          // the panels' 12 px text edge.
-          className="-mx-1 flex min-w-0 items-center gap-0.5 self-stretch overflow-x-auto pr-1 pl-[5px] [scrollbar-width:none]"
+          // side, so focus rings are not clipped.
+          className="-mx-1 flex min-w-0 items-center gap-0.5 self-stretch overflow-x-auto px-1 [scrollbar-width:none]"
           style={noDragStyle}
         >
           {/* Plain buttons with the shared look: react-aria's Button does not take role="tab". */}
@@ -65,7 +66,12 @@ export function RightPanel() {
           ))}
         </div>
       </div>
-      <div role="tabpanel" aria-label={current?.title} className="min-h-0 grow overflow-y-auto">
+      <div
+        role="tabpanel"
+        aria-label={current?.title}
+        className="surface-depth min-h-0 grow overflow-y-auto rounded-[10px] bg-surface"
+        style={{ borderBottomRightRadius: windowCorner }}
+      >
         {current && (
           <ContributionBoundary pluginId={current.pluginId} label="Panel" resetKey={current.id}>
             <current.component activeTab={activeTab} />

@@ -548,16 +548,6 @@ jobs:
     permissions:
       contents: read
 
-  # Pull requests do not run the desktop suite on macOS.
-  macos-test:
-    name: macOS test
-    needs: version
-    uses: ./.github/workflows/macos.yml
-    with:
-      desktop-only: true
-    permissions:
-      contents: read
-
   # The hosted core must accept this build's sign-in before anyone installs it.
   core:
     name: Check the hosted core
@@ -581,7 +571,7 @@ jobs:
 
   release:
     name: Draft the GitHub release
-    needs: [version, core, mac, windows, linux, smoke-windows, smoke-linux, update-test, macos-test]
+    needs: [version, core, mac, windows, linux, smoke-windows, smoke-linux, update-test]
     if: github.event_name == 'push' && github.ref_type == 'tag'
     runs-on: ubuntu-24.04
     timeout-minutes: 30

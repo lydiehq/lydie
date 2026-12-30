@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, setSystemTime } from "bun:test";
+import { afterEach, describe, expect, it } from "bun:test";
 
 import { SUMMARY_NAMES } from "@lydie/contract";
 import type {
@@ -10,12 +10,10 @@ import type {
   ViewRow,
   ViewWindowInput,
 } from "@lydie/contract";
-import type { ViewItem } from "@lydie/contract/collection";
 import { createRuntime } from "@lydie/runtime";
 import type { Runtime } from "@lydie/runtime";
 import { createMemoryPorts } from "@lydie/runtime/memory";
 
-import { liveDefinition } from "./live-definition.ts";
 import { queries } from "./queries.ts";
 import { closeTestStores, nextLive, openTestStore, waitFor } from "./test-utils.ts";
 
@@ -128,11 +126,6 @@ async function scenario(runtime: Runtime) {
   });
   await ops.doc.setProperties({ id: rows[1]!.id, set: { Tags: "a", Due: "", Priority: 5 } });
   await ops.doc.setProperties({ id: rows[2]!.id, set: { Owner: "solo", Done: "true" } });
-  // An item listed twice, and text that differs from another row's only in case.
-  await ops.doc.setProperties({
-    id: rows[4]!.id,
-    set: { Tags: ["a", "a"], Owner: [ME, ME], Notes: "ALPHA" },
-  });
   await ops.doc.delete({ id: rows[3]!.id });
   // A row created by an agent, for createdBy filters.
   await runtime
@@ -1140,41 +1133,6 @@ describe("live views", () => {
     }
   });
 
-  it("move on to the next day's rows at midnight, with nothing written", async () => {
-    const { store, runtime } = await openTestStore();
-    const { ops } = runtime;
-    const { database } = await ops.database.create({ workspaceId: WS, title: "Tasks" });
-    const databaseId = database.id;
-    const due = await ops.database.addProperty({ databaseId, name: "Due", type: "date" });
-    for (const day of ["2026-03-01", "2026-03-02"])
-      await ops.database.createRow({ databaseId, title: day, values: { [due.id]: day } });
-    const titles = (items: readonly ViewItem[]) =>
-      items.flatMap((i) => (i.kind === "row" ? [i.row.title] : []));
-    setSystemTime(new Date(2026, 2, 1, 23, 59, 59, 950));
-    const view = store.liveView({
-      databaseId,
-      view: {
-        config: {
-          filter: {
-            type: "condition",
-            propertyId: due.id,
-            op: "eq",
-            value: { relative: "today" },
-          },
-        },
-      },
-    });
-    try {
-      expect(titles(await nextLive(view, (items) => items.length > 0))).toEqual(["2026-03-01"]);
-      setSystemTime(new Date(2026, 2, 2));
-      const next = await nextLive(view, (items) => !titles(items).includes("2026-03-01"));
-      expect(titles(next)).toEqual(["2026-03-02"]);
-    } finally {
-      setSystemTime();
-      await view.close();
-    }
-  });
-
   it("re-emit their summaries when a value changes, without reading rows", async () => {
     const { store, runtime } = await openTestStore();
     const { db, P } = await scenario(runtime);
@@ -1201,51 +1159,6 @@ describe("live views", () => {
       expect(after.filter((i) => i.kind === "row")).toHaveLength(0);
     } finally {
       await view.close();
-    }
-  });
-
-  it("read one row by its id, past the filters and as a template, in SQL and JavaScript", async () => {
-    const { store, runtime } = await openTestStore();
-    const { ops } = runtime;
-    const { database, properties } = await ops.database.create({ workspaceId: WS, title: "Tasks" });
-    const db = database.id;
-    const n = await ops.database.addProperty({ databaseId: db, name: "N", type: "number" });
-    const twice = await ops.database.addProperty({
-      databaseId: db,
-      name: "Twice",
-      type: "formula",
-      config: { expression: "N * 2" },
-    });
-    const add = (value: number) =>
-      ops.database.createRow({ databaseId: db, title: "Untitled", values: { [n.id]: value } });
-    await add(1);
-    const wanted = await add(2);
-    await ops.database.update({
-      id: db,
-      templateIds: [wanted.id],
-      filter: { type: "condition", propertyId: properties[0]!.id, op: "eq", value: "Other" },
-    });
-    for (const sort of [n, twice]) {
-      const result = await store.queryView({
-        databaseId: db,
-        rowId: wanted.id,
-        view: { config: { sorts: [{ propertyId: sort.id }] } },
-      });
-      expect(result.rows.map((r) => [r.id, r.computed[twice.id]])).toEqual([[wanted.id, 4]]);
-      expect(result.total).toBe(1);
-    }
-  });
-
-  it("follow a database's definition until it is turned back into a page", async () => {
-    const { store, runtime } = await openTestStore();
-    const { database } = await runtime.ops.database.create({ workspaceId: WS, title: "Tasks" });
-    const definition = liveDefinition(store, database.id);
-    try {
-      await nextLive(definition, (d) => d[0]?.views.length === 1);
-      await runtime.ops.database.delete({ id: database.id });
-      await nextLive(definition, (d) => d.length === 0);
-    } finally {
-      await definition.close();
     }
   });
 

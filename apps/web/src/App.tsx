@@ -4,7 +4,6 @@ import { lazy, Suspense, useEffect } from "react";
 import { AppLockGate } from "./AppLock.tsx";
 import { removeBootShell } from "./boot-shell.ts";
 import { LydieWeb } from "./LydieWeb.tsx";
-import { PanelWindow } from "./PanelWindow.tsx";
 import { routeOf } from "./routes.ts";
 
 const Playground = import.meta.env.DEV ? lazy(() => import("./playground/Playground.tsx")) : null;
@@ -47,7 +46,6 @@ export function App() {
       </Suspense>
     );
   }
-  if (getInjectedPlatform()?.panel) return <PanelWindow />;
   // The desktop app's lock (LYD-383) covers the workspace before it shows anything.
   const lock = getInjectedPlatform()?.appLock ?? null;
   return lock ? (

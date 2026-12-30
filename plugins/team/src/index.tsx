@@ -45,9 +45,9 @@ export const teamPlugin = definePlugin({
     syncSpaces();
     ctx.settings.register({
       id: "members",
-      group: "Workspace",
+      group: "Team",
       title: "Members",
-      order: 20,
+      order: 10,
       description: "Who is in this workspace, their roles, and invitations.",
       keywords: ["people", "roles", "admin", "guest", "owner", "transfer"],
       sections: [{ title: "Invitations", keywords: ["invite people", "pending"] }],
@@ -55,9 +55,9 @@ export const teamPlugin = definePlugin({
     });
     ctx.settings.register({
       id: "teamspaces",
-      group: "Workspace",
+      group: "Team",
       title: "Teamspaces",
-      order: 30,
+      order: 20,
       description: "Groups of pages and the people who work on them.",
       keywords: ["teams", "spaces", "visibility", "open", "closed", "private"],
       when: shown,

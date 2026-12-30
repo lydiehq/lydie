@@ -23,7 +23,6 @@ export type {
 export type AgentsServiceContract = {
   requests: {
     agents: { input: null; output: AgentInfo[] };
-    installed: { input: null; output: string[] };
     // This workspace's chats, the most recently used first.
     chats: { input: null; output: ChatSummary[] };
     create: { input: { agentId: string; options?: Record<string, string> }; output: ChatSummary };
@@ -43,6 +42,7 @@ export type AgentsServiceContract = {
     // `optionId` null: dismissed (the agent is told the request was cancelled).
     permit: { input: { chatId: string; requestId: string; optionId: string | null }; output: null };
     // `key` null removes it.
+    setKey: { input: { agentId: string; key: string | null }; output: AgentInfo[] };
   };
   streams: {
     // The list of chats, whenever it changes (the current one first).

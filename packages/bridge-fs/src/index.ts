@@ -57,4 +57,4 @@ export {
   isGitRepository,
   openGitVersions,
 } from "./git-versions.ts";
-export type { GitVersions, GitVersionsOptions } from "./open-vault.ts";
+export type { GitVersions, GitVersionsOptions } from "./git-versions.ts";

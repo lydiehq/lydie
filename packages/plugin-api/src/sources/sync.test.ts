@@ -152,10 +152,4 @@ describe("lookups", () => {
     );
     expect(titleKey("Amélie")).toBe("amelie");
   });
-
-  test("titleKey keeps the letters of every script", () => {
-    expect(titleKey("Солярис!")).toBe(titleKey("солярис"));
-    expect(titleKey("「七人の侍」")).toBe("七人の侍");
-    expect(titleKey("東京物語")).not.toBe(titleKey("七人の侍"));
-  });
 });

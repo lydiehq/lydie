@@ -228,7 +228,7 @@ export const accountPlugin = definePlugin({
     // After the settings plugin's row (order 90), so signing out is the menu's last row.
     ctx.workspaceMenu.register({ id: "account", order: 95, component: AccountSection });
     // Last in the sidebar, above the footer; takes no room without a notice.
-    ctx.notices.register({ id: "account.notice", order: 10, component: LocalNotice });
+    ctx.sidebar.register({ id: "account.notice", order: 2000, component: LocalNotice });
     ctx.statusBar.register({
       id: "account",
       align: "right",
@@ -240,7 +240,7 @@ export const accountPlugin = definePlugin({
     const signedIn = () => api.state.get().status === "signed-in";
     ctx.settings.register({
       id: "account",
-      group: "Personal",
+      group: "Account",
       title: "Account",
       order: 10,
       description: "Your account, sync and this device.",

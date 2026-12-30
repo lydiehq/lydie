@@ -7,7 +7,7 @@ Licence: AGPL-3.0-only.
 ## May depend on
 
 `@lydie/plugin-api` only (plus `react`, `react/jsx-runtime` and files inside this plugin).
-`scripts/check-boundaries.ts` is authoritative and runs in CI.
+`client/scripts/check-boundaries.ts` is authoritative and runs in CI.
 
 ## Rules
 
@@ -104,8 +104,7 @@ and formulas are not suggested (their settings point at other properties).
 
 - `PropertiesPanel.tsx`: the slot, the four situations, `PropertyRow`, property menus.
 - `MoveToCollection.tsx`: "Move to a collection…", `notifyFailure`, `TYPES_KEY`.
-- `Layouts.tsx`: page layouts: `LayoutButton`, `LayoutEditor` (`layoutOfPage`, `placeProperties`: the
-  contract's collection model, shared with the phone).
+- `Layouts.tsx`: page layouts: `layoutOfPage`, `placeProperties`, `LayoutButton`, `LayoutEditor`.
 - `PropertyForm.tsx`: name + type + catalogue suggestions.
 - `ui.tsx`: the tree-row classes, `IconBox`, `TypeGrid`, menu parts.
 - `collection.ts` (pure): stray keys, `canAdopt`, `adoptedProperty`, catalogue helpers.

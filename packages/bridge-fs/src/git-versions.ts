@@ -20,10 +20,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import type { DocumentVersion } from "@lydie/contract";
-import type { BodyChange } from "@lydie/runtime";
+import type { BodyChange, Versions } from "@lydie/runtime";
 
 import { readContent, withEndingsOf } from "./content.ts";
-import type { GitVersions, GitVersionsOptions } from "./open-vault.ts";
 import { META_DIR, TEMP_MARKER } from "./paths.ts";
 
 export class GitError extends Error {
@@ -161,6 +160,28 @@ export async function filterOverrides(folder: string): Promise<string[]> {
     });
   });
 }
+
+export type GitVersionsOptions = {
+  folder: string;
+  // A document's vault-relative Markdown file ("Notes/Idea.md"), or null when it has none.
+  pathOf(id: string): string | null;
+  // Resolves when the files of finished operations are written (the bridge is idle).
+  settled?(): Promise<void>;
+  // A checkpoint follows this long after the last change. Default 60 s.
+  idleMs?: number;
+  // While changes keep coming, a checkpoint is taken at least this often. Default 10 minutes.
+  maxWaitMs?: number;
+  onError?: (error: unknown) => void;
+};
+
+export type GitVersions = Required<Versions> & {
+  // Something in the folder changed (any operation, an edit by another program).
+  touch(actors?: readonly string[]): void;
+  // Takes a checkpoint now if anything changed. Resolves to the commit, or null.
+  flush(): Promise<string | null>;
+  // Takes a last checkpoint and stops.
+  close(): Promise<void>;
+};
 
 const SEP = "\x1f";
 const RECORD = "\x1e";

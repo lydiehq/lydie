@@ -1,3 +1,0 @@
-{"name":"history.listBySession","mode":"hosted","seed":"workspace","steps":[
-{"do":"execute","operation":"history.listBySession","input":{"sessionId":"none"},"expect":{"output":{"entries":[]}}}
-]}

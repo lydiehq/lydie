@@ -18,7 +18,6 @@ import { FilesAndLinksPage } from "./pages/FilesAndLinks.tsx";
 import { GeneralPage } from "./pages/General.tsx";
 import { ImportExportPage } from "./pages/ImportExport.tsx";
 import { PluginsPage } from "./pages/Plugins.tsx";
-import { PreferencesPage } from "./pages/Preferences.tsx";
 import { ShortcutsPage } from "./pages/Shortcuts.tsx";
 import { applyPreferences, DEFAULTS, PREFS } from "./preferences.ts";
 import type { Theme } from "./preferences.ts";
@@ -140,27 +139,11 @@ export const settingsPlugin = definePlugin({
 
     ctx.settings.register({
       id: "general",
-      group: "Workspace",
       title: "General",
       order: 10,
-      description: "This workspace's name, its picture and where it is kept.",
+      description: "Workspace name, appearance and the editor.",
       sections: [
         { title: "Workspace", keywords: ["workspace name", "picture", "stored", "sync"] },
-        {
-          title: "Delete workspace",
-          keywords: ["delete workspace", "remove workspace"],
-          when: (app) => app.services?.account?.scope.kind === "hosted",
-        },
-      ],
-      component: GeneralPage,
-    });
-    ctx.settings.register({
-      id: "preferences",
-      group: "Personal",
-      title: "Preferences",
-      order: 20,
-      description: "How Lydie looks and behaves on this device.",
-      sections: [
         {
           title: "Appearance",
           keywords: [
@@ -204,23 +187,26 @@ export const settingsPlugin = definePlugin({
           ],
           when: (app) => Boolean(app.appLock || app.screenCapture),
         },
+        {
+          title: "Delete workspace",
+          keywords: ["delete workspace", "remove workspace"],
+          when: (app) => app.services?.account?.scope.kind === "hosted",
+        },
       ],
-      component: PreferencesPage,
+      component: GeneralPage,
     });
     ctx.settings.register({
       id: "shortcuts",
-      group: "Personal",
       title: "Keyboard shortcuts",
-      order: 30,
+      order: 20,
       description: "Change the keys for any command.",
       keywords: ["keymap", "keys", "hotkeys", "bindings"],
       component: ShortcutsPage,
     });
     ctx.settings.register({
       id: "files",
-      group: "Workspace",
       title: "Files & links",
-      order: 40,
+      order: 30,
       description: "The folder this workspace is kept in, and how links are written.",
       keywords: ["vault"],
       sections: [
@@ -240,9 +226,8 @@ export const settingsPlugin = definePlugin({
     });
     ctx.settings.register({
       id: "import-export",
-      group: "Workspace",
       title: "Import and export",
-      order: 50,
+      order: 40,
       description:
         "Bring pages in from Notion and other apps, download everything as Markdown files, and keep automatic backups.",
       sections: [
@@ -256,7 +241,7 @@ export const settingsPlugin = definePlugin({
       id: "activity",
       group: "Workspace",
       title: "Activity",
-      order: 70,
+      order: 10,
       description: "What people, agents and file sync changed in this workspace.",
       keywords: ["activity", "history", "log", "audit", "changes", "agent", "session", "undo"],
       component: ActivityPage,

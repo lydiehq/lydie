@@ -648,7 +648,13 @@ function replaceContent(editor: Editor, content: JSONContent, atStart: boolean) 
   }
   if (atStart) tr.setSelection(TextSelection.atStart(tr.doc));
   if (!tr.docChanged && !atStart) return;
-  editor.view.dispatch(tr.setMeta("addToHistory", false).setMeta("preventUpdate", true));
+  editor.view.dispatch(
+    tr
+      .setMeta("addToHistory", false)
+      .setMeta("preventUpdate", true)
+      // Opening a page is not typing: its bare URLs stay as the file has them.
+      .setMeta("preventAutolink", true),
+  );
 }
 
 // A collaborative document (a Y.Doc) needs the Yjs binding, loaded on first use: until it is in,

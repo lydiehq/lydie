@@ -11,15 +11,6 @@ import type { OplogPort, Uploader } from "./upload.ts";
 // What `/v1/sync/token` returns.
 export type SyncToken = { endpoint: string; token: string; expiresAt: string };
 
-// A service address the API hands out. From an API reached over TLS it is never one without, or a
-// token would travel in the clear.
-export function requireSecure(address: string, api: Pick<ApiClient, "baseUrl">): string {
-  if (/^https:/i.test(api.baseUrl) && !/^(?:https|wss):/i.test(address)) {
-    throw new Error("The server named an address that is not secure");
-  }
-  return address;
-}
-
 export type ConnectorOptions = {
   api: ApiClient;
   uploader: Uploader;
@@ -32,8 +23,6 @@ export type ConnectorOptions = {
   endpoint?: (endpoint: string) => string;
   onUploadError?: (error: unknown) => void;
   onUploaded?: () => void;
-  // PowerSync was given a token, which ends then (milliseconds; NaN when the server does not say).
-  onToken?: (endsAt: number) => void;
 };
 
 export type LydieConnector = PowerSyncBackendConnector & {
@@ -58,15 +47,14 @@ export function createConnector(options: ConnectorOptions): LydieConnector {
 
   return {
     async fetchCredentials(): Promise<PowerSyncCredentials | null> {
-      // Good for a few minutes. PowerSync keeps it, also past its end: download.ts.
+      // Credentials are short-lived (15 min); PowerSync calls this again when they expire or the
+      // service rejects them, so nothing is cached here.
       const token = await options.api.get<SyncToken>("/v1/sync/token");
-      const expiresAt = new Date(token.expiresAt);
-      const endpoint = requireSecure(
-        options.endpoint ? options.endpoint(token.endpoint) : token.endpoint,
-        options.api,
-      );
-      options.onToken?.(expiresAt.getTime());
-      return { endpoint, token: token.token, expiresAt };
+      return {
+        endpoint: options.endpoint ? options.endpoint(token.endpoint) : token.endpoint,
+        token: token.token,
+        expiresAt: new Date(token.expiresAt),
+      };
     },
 
     async uploadData(database: CommonPowerSyncDatabase) {

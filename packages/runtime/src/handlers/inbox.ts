@@ -1,17 +1,6 @@
-import { checkValue, clipProperty, isUuid, LydieError } from "@lydie/contract";
-import type {
-  CaptureType,
-  ClipRule,
-  Color,
-  Database,
-  DatabaseProperty,
-  Document,
-  Operations,
-  Properties,
-  PropertyValue,
-} from "@lydie/contract";
+import type { CaptureType, Color, Document, Operations } from "@lydie/contract";
 
-import type { Handlers, MutationContext, QueryContext } from "../runtime.ts";
+import type { Handlers, MutationContext } from "../runtime.ts";
 
 // One capture appended to the inbox: a list item (after `time` when given), extra lines indented.
 export function captureLine(text: string, time?: string): string {
@@ -69,158 +58,15 @@ async function ensureTypeOption(ctx: MutationContext, inboxId: string, type: Cap
   );
 }
 
-// Whether all the caller may do is add to the inbox (inbox:write without docs:write).
-const isNarrow = (ctx: QueryContext) => ctx.may?.("docs:write") === false;
-
-const beyondInbox = (message: string) =>
-  new LydieError("forbidden", message, { hint: "Ask for a token with docs:write." });
-
-// A value of a two-way relation is also written on the page it names.
-async function refuseBackLinks(
-  ctx: MutationContext,
-  inboxId: string,
-  properties: Record<string, unknown>,
-) {
-  const linking = Object.keys(properties).filter((key) => [properties[key]].flat().some(isUuid));
-  if (linking.length === 0) return;
-  const relation = (await ctx.tx.databases?.properties(inboxId))?.find(
-    (p) => p.type === "relation" && p.config.relation?.twoWay && linking.includes(p.key),
-  );
-  if (relation) {
-    throw beyondInbox(`"${relation.name}" links other pages back, which requires docs:write`);
-  }
-}
-
-type Taker = { database: Database; doc: Document; rule: ClipRule };
-
-// The collections that take a type of clip, the oldest first: the one a clip of that type goes
-// to. Two can take the same type when it was set on two devices before they synced. Only those the
-// caller may edit. Setting one to take clips is what lets inbox:write alone add to it: the caller
-// cannot name one.
-async function takers(ctx: QueryContext, workspaceId: string): Promise<Taker[]> {
-  const { tx } = ctx;
-  const out: Taker[] = [];
-  const all = (await tx.databases?.list(workspaceId)) ?? [];
-  const taking = all.filter((d) => !d.deletedAt && d.config.clips?.length);
-  if (taking.length === 0) return out;
-  const editable = await tx.docs.editable?.(taking.map((d) => d.id));
-  const databases = taking.filter((d) => !editable || editable.has(d.id));
-  databases.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
-  for (const database of databases) {
-    const doc = await tx.docs.get(database.id);
-    if (!doc || doc.deletedAt) continue;
-    for (const rule of database.config.clips ?? []) {
-      if (!out.some((taker) => taker.rule.type === rule.type)) out.push({ database, doc, rule });
-    }
-  }
-  return out;
-}
-
-// Where each field of a clip goes in a collection: `values` by property id, for the properties
-// that take them, and `own` for what stays on the page under its own name.
-export function placeFields(
-  fields: Properties,
-  rule: ClipRule,
-  properties: readonly DatabaseProperty[],
-): { values: Record<string, PropertyValue>; own: Properties } {
-  const values: Record<string, PropertyValue> = {};
-  const own: Properties = {};
-  for (const [key, value] of Object.entries(fields)) {
-    const property = clipProperty(key, rule, properties);
-    if (property === null) continue;
-    const checked = property ? checkValue(property, value) : null;
-    if (property && checked?.ok) values[property.id] = checked.value;
-    // The clip's type is the collection: only a property that asks for it gets it.
-    else if (key !== "Type") own[key] = value;
-  }
-  return { values, own };
-}
-
 export const inboxHandlers: Handlers<Operations> = {
-  async "inbox.destinations"(ctx, input) {
-    const found = await takers(ctx, input.workspaceId);
-    return {
-      destinations: found.map(({ rule, doc }) => ({
-        type: rule.type,
-        id: doc.id,
-        title: doc.title,
-      })),
-    };
-  },
-
   // Composite: its steps (doc.create, doc.updateBody) are logged and replayed on their own, with
   // the ids minted here, so a hosted replay lands in the same pages.
   async "inbox.capture"(ctx, input) {
     const name = input.inbox.toLowerCase();
-    // inbox:write alone reaches the inbox, and the collections set to take clips.
-    const narrow = isNarrow(ctx);
-    if (narrow && name !== "inbox") {
-      throw beyondInbox("Adding to another page than the inbox requires docs:write");
-    }
-    const markdown = input.markdown.endsWith("\n") ? input.markdown : `${input.markdown}\n`;
-    // Someone who names another inbox chose where it goes.
-    const taker =
-      input.title && input.type && input.route && name === "inbox"
-        ? (await takers(ctx, input.workspaceId)).find((t) => t.rule.type === input.type)
-        : undefined;
-    if (taker && input.title && ctx.tx.databases) {
-      const { database, doc, rule } = taker;
-      const properties = await ctx.tx.databases.properties(database.id);
-      const { values, own } = placeFields(
-        {
-          ...input.properties,
-          ...(input.url ? { Link: input.url } : {}),
-          ...(input.type ? { Type: input.type } : {}),
-        },
-        rule,
-        properties,
-      );
-      if (narrow) {
-        const byKey = properties.map((p) => [p.key, values[p.id]] as const);
-        await refuseBackLinks(ctx, database.id, { ...own, ...Object.fromEntries(byKey) });
-      }
-      const page = (await ctx.exec("doc.create", {
-        workspaceId: input.workspaceId,
-        parentId: database.id,
-        title: input.title,
-        markdown,
-        ...(Object.keys(own).length ? { properties: own } : {}),
-      })) as Document;
-      for (const p of properties) {
-        if (p.type === "uniqueId") {
-          values[p.id] = await ctx.tx.databases.nextUniqueId(database.id, p.key);
-        }
-      }
-      if (Object.keys(values).length > 0) {
-        await ctx.exec("database.setValues", {
-          databaseId: database.id,
-          rowIds: [page.id],
-          set: values,
-        });
-      }
-      for (const file of input.attachments ?? []) {
-        await ctx.exec("attachment.create", {
-          workspaceId: input.workspaceId,
-          documentId: page.id,
-          ...file,
-        });
-      }
-      return {
-        inboxId: database.id,
-        documentId: page.id,
-        created: true,
-        destination: { id: database.id, title: doc.title },
-      };
-    }
-
     const topLevel = await ctx.tx.docs.children(input.workspaceId, null, {
       includeDeleted: false,
     });
-    const named = topLevel.filter((doc) => doc.title.trim().toLowerCase() === name);
-    // Someone else's may come first, shared to read only.
-    const editable =
-      named.length > 1 ? await ctx.tx.docs.editable?.(named.map((doc) => doc.id)) : undefined;
-    let inbox = named.find((doc) => editable?.has(doc.id)) ?? named[0];
+    let inbox = topLevel.find((doc) => doc.title.trim().toLowerCase() === name);
     inbox ??= (await ctx.exec("doc.create", {
       workspaceId: input.workspaceId,
       parentId: null,
@@ -249,12 +95,11 @@ export const inboxHandlers: Handlers<Operations> = {
         ...(input.url ? { Link: input.url } : {}),
         ...(input.type ? { Type: input.type } : {}),
       };
-      if (narrow) await refuseBackLinks(ctx, inbox.id, properties);
       const page = (await ctx.exec("doc.create", {
         workspaceId: input.workspaceId,
         parentId: inbox.id,
         title: input.title,
-        markdown,
+        markdown: input.markdown.endsWith("\n") ? input.markdown : `${input.markdown}\n`,
         ...(Object.keys(properties).length ? { properties } : {}),
       })) as Document;
       for (const file of input.attachments ?? []) {
@@ -264,12 +109,7 @@ export const inboxHandlers: Handlers<Operations> = {
           ...file,
         });
       }
-      return {
-        inboxId: inbox.id,
-        documentId: page.id,
-        created: true,
-        destination: { id: inbox.id, title: inbox.title },
-      };
+      return { inboxId: inbox.id, documentId: page.id, created: true };
     }
 
     const text = input.url ? `${input.markdown} ${input.url}` : input.markdown;
@@ -278,11 +118,6 @@ export const inboxHandlers: Handlers<Operations> = {
       id: inbox.id,
       markdown: appendTo(body, captureLine(text, input.time)),
     });
-    return {
-      inboxId: inbox.id,
-      documentId: inbox.id,
-      created: false,
-      destination: { id: inbox.id, title: inbox.title },
-    };
+    return { inboxId: inbox.id, documentId: inbox.id, created: false };
   },
 };

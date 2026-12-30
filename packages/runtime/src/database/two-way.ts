@@ -1,4 +1,3 @@
-import { ownValue } from "@lydie/contract";
 import type { DatabaseProperty, Document, PropertyValue } from "@lydie/contract";
 
 export type TwoWaySide = Pick<DatabaseProperty, "id" | "key" | "databaseId" | "config">;
@@ -26,7 +25,7 @@ export function reconcileTwoWay(
     const lists = new Map<string, string[]>();
     for (const row of rows) {
       if (row.deletedAt || row.parentId !== p.databaseId) continue;
-      lists.set(row.id, listOf(ownValue(row.properties, p.key)));
+      lists.set(row.id, listOf(row.properties[p.key]));
     }
     return { p, rows: lists, own: new Map() };
   };
@@ -43,7 +42,7 @@ export function reconcileTwoWay(
     for (const [id, before] of changed) {
       const now = from.rows.get(id);
       if (!now) continue;
-      for (const other of listOf(ownValue(before, from.p.key))) {
+      for (const other of listOf(before[from.p.key])) {
         if (now.includes(other)) continue;
         const list = to.rows.get(other);
         if (!list?.includes(id)) continue;

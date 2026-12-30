@@ -4,7 +4,7 @@
 
 export const REPO_URL = "https://github.com/lydiehq/lydie";
 export const IDEAS_URL = `${REPO_URL}/discussions/new?category=ideas`;
-export const FEEDBACK_EMAIL = "contact@lydie.co";
+export const FEEDBACK_EMAIL = "hello@lydie.co";
 
 export type FeedbackContext = {
   // `AboutInfo.version` and `.shell` ("web", "desktop"), when the shell says.

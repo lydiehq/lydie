@@ -6,9 +6,9 @@ import {
   ErrorState,
   Heading,
   LoadingState,
-  ScribbleIcon,
   Select,
   SelectItem,
+  SpaceIcon,
 } from "@lydie/ui";
 import { useEffect, useRef, useState } from "react";
 
@@ -174,7 +174,7 @@ function Consent({ request: req, email }: { request: ConsentRequest; email: stri
         {logo ? (
           <img src={logo} alt="" className="size-10 shrink-0 rounded-lg" />
         ) : (
-          <ScribbleIcon seed={req.client.name} size={40} shape="squircle" />
+          <SpaceIcon seed={req.client.name} size={40} />
         )}
         <div className="min-w-0">
           <Heading level={1} className="text-lg font-medium text-gray-900">

@@ -1,7 +1,0 @@
-{"name":"attachment.delete: refused","mode":"local","seed":"workspace","steps":[
-{"do":"execute","operation":"attachment.delete","input":{"id":"00000000-0000-7000-8000-000000000280"},"as":{"scopes":["docs:read"]},"expect":{"error":{"code":"forbidden","message":"attachment.delete requires docs:write"}}},
-{"do":"execute","operation":"attachment.delete","input":{},"expect":{"error":{"code":"invalid_input"}}},
-{"do":"execute","operation":"attachment.delete","input":{"id":null},"expect":{"error":{"code":"invalid_input"}}},
-{"do":"execute","operation":"attachment.delete","input":{"id":7},"expect":{"error":{"code":"invalid_input"}}},
-{"do":"execute","operation":"attachment.delete","input":{"id":"00000000-0000-7000-8000-ffffffffffff"},"expect":{"error":{"code":"not_found","message":"Attachment 00000000-0000-7000-8000-ffffffffffff not found"}}}
-]}

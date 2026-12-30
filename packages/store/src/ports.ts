@@ -59,7 +59,6 @@ import {
   documentColumns,
   FAVORITE_COLUMNS,
   HISTORY_COLUMNS,
-  keyPath,
   PROPERTY_COLUMNS,
   THREAD_COLUMNS,
   toActivity,
@@ -79,7 +78,6 @@ import {
   toWorkspace,
   VIEW_COLUMNS,
 } from "./rows.ts";
-import { nextUniqueNumber } from "./unique-numbers.ts";
 import { runViewQuery } from "./views.ts";
 
 // Writes go to PowerSync's views (never the internal tables) so the same statements work with sync
@@ -153,7 +151,7 @@ function docsRead(tx: LockContext): DocsRead {
            UNION ALL
            SELECT d.id FROM documents d JOIN sub ON d.parent_id = sub.id
          )
-         SELECT ${documentColumns("d")} FROM sub CROSS JOIN documents d ON d.id = sub.id`,
+         SELECT ${documentColumns("d")} FROM sub JOIN documents d ON d.id = sub.id`,
         [id],
       );
       return rows.map(toDocument);
@@ -262,12 +260,11 @@ function docsRead(tx: LockContext): DocsRead {
       return (await tx.getAll<Row>(q.sql, [...q.parameters])).map(toDocument);
     },
     async trashed(workspaceId, options) {
-      // The roots first (limited; doc_props has an index of the trash), then what was deleted together
-      // with each, in one statement. CROSS JOIN: from these few, not through every document.
+      // The roots first (limited), then what was deleted together with each, in one statement.
       const rows = await tx.getAll<Row>(
         `WITH RECURSIVE roots AS (
-           SELECT d.id, d.deleted_at FROM doc_props d
-           LEFT JOIN doc_props p ON p.id = d.parent_id
+           SELECT d.id, d.deleted_at FROM documents d
+           LEFT JOIN documents p ON p.id = d.parent_id
            WHERE d.workspace_id = ? AND d.deleted_at IS NOT NULL
              AND (p.id IS NULL OR p.deleted_at IS NOT d.deleted_at)
            ORDER BY d.deleted_at DESC, d.id
@@ -275,14 +272,14 @@ function docsRead(tx: LockContext): DocsRead {
          ),
          sub(root, id, at) AS (
            SELECT r.id, c.id, r.deleted_at FROM roots r
-           CROSS JOIN documents c ON c.parent_id = r.id AND c.deleted_at = r.deleted_at
+           JOIN documents c ON c.parent_id = r.id AND c.deleted_at = r.deleted_at
            UNION ALL
            SELECT sub.root, d.id, sub.at FROM sub
-           CROSS JOIN documents d ON d.parent_id = sub.id AND d.deleted_at = sub.at
+           JOIN documents d ON d.parent_id = sub.id AND d.deleted_at = sub.at
          ),
          counts AS (SELECT root, count(*) AS n FROM sub GROUP BY root)
          SELECT ${documentColumns("d")}, coalesce(c.n, 0) AS descendant_count
-         FROM roots r CROSS JOIN documents d ON d.id = r.id LEFT JOIN counts c ON c.root = r.id
+         FROM roots r JOIN documents d ON d.id = r.id LEFT JOIN counts c ON c.root = r.id
          ORDER BY d.deleted_at DESC, d.id`,
         [workspaceId, options?.limit ?? -1],
       );
@@ -462,31 +459,12 @@ function linksRead(tx: LockContext): LinksRead {
     (await tx.getAll<Row>(q.sql, [...q.parameters])).map(q.map);
   return {
     backlinks: (targetId) => run(backlinks(targetId)),
-    backlinksPage: (targetId, { limit = -1, offset = 0 }) =>
-      run(backlinks(targetId, { limit, offset })),
     blockBacklinks: (targetId, blockId) => run(blockBacklinks(targetId, blockId)),
     async from(sourceId) {
       const rows = await tx.getAll<Row>(`SELECT ${LINK_COLUMNS} FROM links WHERE source_id = ?`, [
         sourceId,
       ]);
       return rows.map(toLinkRow);
-    },
-    async fromMany(sourceIds) {
-      if (sourceIds.length === 0) return [];
-      const rows = await tx.getAll<Row>(
-        `SELECT ${LINK_COLUMNS} FROM links
-         WHERE source_id IN (SELECT value FROM json_each(?)) ORDER BY id`,
-        [json(sourceIds)],
-      );
-      return rows.map(toLinkRow);
-    },
-    async danglingFrom(workspaceId, key) {
-      const rows = await tx.getAll<{ source_id: string }>(
-        `SELECT DISTINCT source_id FROM links
-         WHERE workspace_id = ? AND target_id IS NULL AND target_key = ? ORDER BY source_id`,
-        [workspaceId, key],
-      );
-      return rows.map((row) => row.source_id);
     },
     outgoing: (sourceId) => run(outgoingLinks(sourceId)),
     unresolved: (workspaceId) => run(unresolvedLinks(workspaceId)),
@@ -943,14 +921,15 @@ function databases(tx: LockContext): DatabasesRead & DatabasesWrite {
       );
     },
     updateView: (id, patch) => patchRow(tx, "database_views", VIEW_PATCH, id, patch),
-    column: (databaseId, key, limit = -1) =>
-      tx.getAll<{ id: string; value: string }>(
-        `SELECT id, props -> ? AS value FROM doc_props
-         WHERE parent_id = ? AND deleted_at IS NULL AND props -> ? NOT IN ('null', '""', '[]')
-         ORDER BY id LIMIT ?`,
-        [keyPath(key), databaseId, keyPath(key), limit],
-      ),
-    nextUniqueId: (databaseId, key) => nextUniqueNumber(tx, databaseId, key),
+    async nextUniqueId(databaseId, key) {
+      const path = `$."${key.replace(/["\\]/g, "")}"`;
+      const row = await tx.getOptional<Row>(
+        `SELECT coalesce(max(props ->> ?), 0) + 1 AS n FROM doc_props
+         WHERE parent_id = ? AND json_type(props, ?) = 'integer'`,
+        [path, databaseId, path],
+      );
+      return Math.max(1, Number(row?.n ?? 1));
+    },
   };
 }
 

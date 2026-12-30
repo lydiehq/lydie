@@ -19,7 +19,7 @@ import type {
   LiveQueryName,
   LiveRow,
   LiveState,
-} from "@lydie/plugin-api/core";
+} from "@lydie/plugin-api";
 
 import type { LiveSource } from "./live-registry.ts";
 

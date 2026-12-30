@@ -1068,44 +1068,6 @@ describe("outline and backlinks", () => {
     await page.keyboard.press(`${MOD}+z`);
     await panel.getByTestId("unlinked-mention").filter({ hasText: "Plans" }).waitFor();
   });
-
-  test("a page many pages link to lists fifty of them, says there are more, and shows them", async () => {
-    await note("Hub", "Everything leads here.");
-    await page.evaluate(async () => {
-      // oxlint-disable-next-line typescript/no-explicit-any -- the page's own handle for these suites
-      const { host } = (window as any).__lydie;
-      const { workspaceId } = host.backend.info;
-      for (let i = 1; i <= 60; i++)
-        await host.backend.ops.doc.create({
-          workspaceId,
-          title: `Source ${String(i).padStart(2, "0")}`,
-          markdown: "See [[Hub]].\n",
-        });
-    });
-    await treeItem(page, "Hub").click();
-    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-    await page.keyboard.press(`${MOD}+Alt+]`);
-    const panel = page.getByTestId("links-panel");
-    await panel.getByRole("heading", { name: "Linked mentions · 50+" }).waitFor();
-    const rows = panel.getByTestId("backlink");
-    expect(await rows.count()).toBe(50);
-    // The list never empties while the longer one is read.
-    await rows.first().evaluate((row) => {
-      const list = row.parentElement!;
-      const seen = window as unknown as { fewest: number };
-      seen.fewest = list.childElementCount;
-      new MutationObserver(() => {
-        seen.fewest = Math.min(seen.fewest, list.isConnected ? list.childElementCount : 0);
-      }).observe(document.body, { childList: true, subtree: true });
-    });
-    await panel.getByRole("button", { name: "Show more" }).click();
-    await panel.getByRole("heading", { name: "Linked mentions · 60" }).waitFor();
-    expect(await rows.count()).toBe(60);
-    expect(await panel.getByRole("button", { name: "Show more" }).count()).toBe(0);
-    expect(
-      await page.evaluate(() => (window as unknown as { fewest: number }).fewest),
-    ).toBeGreaterThanOrEqual(50);
-  });
 });
 
 describe("page covers", () => {
@@ -1367,43 +1329,12 @@ describe("page icons and quick capture", () => {
     await palette.press("Enter");
     const box = page.getByRole("textbox", { name: "Capture" });
     await box.fill("Idea: tiny app");
-    await box.press(`${MOD}+Enter`);
+    await box.press("Enter");
     await treeItem(page, "Inbox").click();
     await activeEditor(page)
       .getByText(/\d\d:\d\d Idea: tiny app/)
       .waitFor();
     await shot("capture");
-  });
-
-  test("quick capture makes a page, then adds to the page that is picked", async () => {
-    const dialog = page.getByRole("dialog", { name: "Quick capture" });
-    const box = dialog.getByRole("textbox", { name: "Capture" });
-    const open = () =>
-      page.evaluate(() => (window as any).__lydie.host.app.runCommand("quick-capture.open"));
-
-    await open();
-    await dialog.getByRole("button", { name: "New page" }).click();
-    await box.fill("Trip to Oslo");
-    await box.press("Enter");
-    await box.pressSequentially("Book the train");
-    // Sends and keeps the box open for the next one.
-    await box.press(`${MOD}+Alt+Enter`);
-    await treeItem(page, "Trip to Oslo").waitFor();
-    await until(async () => (await box.textContent()) === "", 5000, "the box emptied");
-
-    await dialog.getByRole("button", { name: "Add to a page" }).click();
-    await box.pressSequentially("Pack a **raincoat**");
-    // No page chosen yet: sending asks for one, and keeps the text.
-    await box.press(`${MOD}+Enter`);
-    await dialog.getByLabel("Add to the page").fill("oslo");
-    await dialog.getByRole("option", { name: "Trip to Oslo" }).waitFor();
-    await page.keyboard.press("Enter");
-    await box.press(`${MOD}+Enter`);
-    await dialog.waitFor({ state: "detached" });
-
-    await treeItem(page, "Trip to Oslo").click();
-    await activeEditor(page).getByText("Book the train").waitFor();
-    await activeEditor(page).locator("strong", { hasText: "raincoat" }).waitFor();
   });
 });
 

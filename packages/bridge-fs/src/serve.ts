@@ -1,15 +1,16 @@
 // Serves a vault's bridge to a UI in another process (see ./service.ts). The host registers the
 // returned handlers on its service channel next to @lydie/app's `serveBackend`.
+import { randomUUID } from "node:crypto";
+
 import { importDoc, parse, schema } from "@lydie/markdown";
 import type { DocInput, ReplaceStepJSON } from "@lydie/markdown";
-import { uuid } from "@lydie/runtime";
 import type { Node } from "prosemirror-model";
 import { Fragment, Slice } from "prosemirror-model";
 import { Transform } from "prosemirror-transform";
 
 import type { OpenDocument } from "./bridge.ts";
-import type { Vault } from "./open-vault.ts";
 import type { DocumentEvent, DocumentPatch, McpStatus, VaultServiceContract } from "./service.ts";
+import type { Vault } from "./vault.ts";
 
 type Contract = VaultServiceContract;
 
@@ -79,7 +80,7 @@ export function serveVault(
         return vault.bridge.pathOf(id);
       },
       openDocument: async ({ id }) => {
-        const key = uuid();
+        const key = randomUUID();
         const session: Session = {
           open: null,
           doc: schema.nodes.doc.createAndFill()!,

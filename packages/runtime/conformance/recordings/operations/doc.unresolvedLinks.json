@@ -1,4 +1,0 @@
-{"name":"doc.unresolvedLinks","mode":"hosted","seed":"workspace","steps":[
-{"do":"execute","operation":"doc.unresolvedLinks","input":{"workspaceId":"ws1"},"expect":{"output":{"links":[{"source":{"id":"00000000-0000-7000-8000-000000000008","title":"Atlas","parentId":"00000000-0000-7000-8000-000000000003","workspaceId":"ws1"},"kind":"link","syntax":"wikilink","targetRef":"Missing"}]}}},
-{"do":"execute","operation":"doc.unresolvedLinks","input":{"workspaceId":"ws2"},"expect":{"output":{"links":[]}}}
-]}

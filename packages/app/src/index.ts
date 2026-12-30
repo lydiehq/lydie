@@ -5,4 +5,3 @@ export { createMemoryStorage } from "./host/stores.ts";
 export { syncBrowserTab } from "./host/browser-tab.ts";
 export { syncUrl } from "./host/url-sync.ts";
 export { LydieApp } from "./shell/LydieApp.tsx";
-export { PanelApp } from "./shell/PanelApp.tsx";

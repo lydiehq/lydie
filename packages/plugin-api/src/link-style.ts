@@ -3,14 +3,14 @@
 // moment a link is made, so a change in Settings applies to the next link. Windows without folder
 // settings (web, hosted) get null: callers keep writing the title as a wiki link.
 import type { Backend } from "./backend.ts";
-import type { AppCore } from "./plugin-core.ts";
+import type { AppApi } from "./plugin.ts";
 
 export type LinkStyle = {
   format: "wiki" | "markdown";
   path: "shortest" | "relative" | "absolute";
 };
 
-export function linkStyleOf(app: Pick<AppCore, "services">): LinkStyle | null {
+export function linkStyleOf(app: Pick<AppApi, "services">): LinkStyle | null {
   const settings = app.services?.vault?.settings?.current();
   if (!settings) return null;
   return { format: settings.linkFormat, path: settings.linkPath };

@@ -54,8 +54,7 @@ export type UploaderOptions = {
   batchSize?: number;
   // Request size per batch (JSON characters of the entries). Default MAX_BATCH_BYTES.
   batchBytes?: number;
-  // Waited for before they leave the queue. After a crash in between they come once more.
-  onRejected?: (changes: readonly RejectedChange[]) => unknown;
+  onRejected?: (changes: readonly RejectedChange[]) => void;
   onWarnings?: (warnings: readonly UploadWarning[]) => void;
   // Called with how many entries left the queue after each batch.
   onProgress?: (progress: { uploaded: number; rejected: number }) => void;
@@ -121,11 +120,11 @@ export function createUploader(options: UploaderOptions): Uploader {
           const outcome = settle(batch, results);
           // Only now do entries leave the queue. A crash before this line re-sends them, and the
           // server answers `duplicate` with the first outcome (dedupe by operation id).
-          if (outcome.rejected.length > 0) await options.onRejected?.(outcome.rejected);
           await options.oplog.remove(outcome.done);
           total.batches++;
           total.uploaded += outcome.done.length - outcome.rejected.length;
           total.rejected += outcome.rejected.length;
+          if (outcome.rejected.length > 0) options.onRejected?.(outcome.rejected);
           if (outcome.warnings.length > 0) options.onWarnings?.(outcome.warnings);
           options.onProgress?.({
             uploaded: outcome.done.length - outcome.rejected.length,

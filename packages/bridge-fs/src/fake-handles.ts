@@ -1,7 +1,6 @@
 // An in-memory `FileSystemDirectoryHandle`, for running the handle files (`handle-files.ts`) under
 // Bun, which has no OPFS. It follows the spec where the port depends on it: DOMException names,
-// `createWritable` replacing the file only on `close`, a file that was replaced since `getFile`
-// refusing to be read, `removeEntry` refusing a non-empty folder
+// `createWritable` replacing the file only on `close`, `removeEntry` refusing a non-empty folder
 // without `recursive`, and `move` (left out with `move: false`, as in browsers without it).
 import type { DirectoryHandle, FileHandle, WritableFile } from "./handle-files.ts";
 
@@ -22,10 +21,7 @@ export type FakeDirectory = DirectoryHandle & {
   snapshot(): Record<string, string>;
 };
 
-export function fakeDirectoryHandle(
-  // `beforeRead` runs between `getFile` and the read of its contents.
-  options: { move?: boolean; beforeRead?: () => Promise<void> } = {},
-): FakeDirectory {
+export function fakeDirectoryHandle(options: { move?: boolean } = {}): FakeDirectory {
   let clock = 0;
   const now = () => (clock = Math.max(Date.now(), clock + 1));
   const decoder = new TextDecoder();
@@ -66,15 +62,11 @@ export function fakeDirectoryHandle(
       name,
       async getFile() {
         locate(node);
-        const { bytes, mtime } = node;
+        const bytes = node.bytes.slice();
         return {
-          lastModified: mtime,
+          lastModified: node.mtime,
           size: bytes.byteLength,
-          async arrayBuffer() {
-            await options.beforeRead?.();
-            if (node.bytes !== bytes) throw fail("NotReadableError", "the file was replaced");
-            return bytes.slice().buffer as ArrayBuffer;
-          },
+          arrayBuffer: async () => bytes.buffer as ArrayBuffer,
         };
       },
       isSameEntry: async (other) => nodes.get(other) === node,

@@ -2,8 +2,6 @@ import type { CommonPowerSyncDatabase, LockContext } from "@powersync/common";
 
 import { ensureDerivedIn, internalNames, readMeta } from "./derived.ts";
 import type { StoreMeta } from "./derived.ts";
-import { repairRelationLinks } from "./repair-links.ts";
-import { renumberDuplicates } from "./repair-unique-ids.ts";
 import type { StoreMode } from "./schema.ts";
 import { createUniqueNumbers } from "./unique-numbers.ts";
 
@@ -195,15 +193,8 @@ export const MIGRATIONS: readonly Migration[] = [
     name: "favorites: a person's favorite documents",
     async up() {},
   },
-  {
-    version: 14,
-    name: "links of relations say what the rows say, and every row has a unique id of its own",
-    async up(tx, { mode }) {
-      if (mode !== "local") return;
-      await repairRelationLinks(tx);
-      await renumberDuplicates(tx);
-    },
-  },
+  // 14 and 15 are 2.0.0-alpha.16's, so that this build opens what it has opened.
+  { version: 14, name: "alpha.16's repairs, left to it", async up() {} },
   {
     version: 15,
     name: "the numbers of unique ids, in order",

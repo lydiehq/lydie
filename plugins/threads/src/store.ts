@@ -1,16 +1,10 @@
-// What the top bar, the commands and the selection action share with the margin: each tab's editor
-// and its comments. The margin (an editor overlay) publishes them per tab.
+// What the top bar, the commands and the selection action share with the margin: each tab's
+// editor and whether resolved ones are shown. The margin (an editor overlay) publishes its editor
+// per tab.
 import type { Editor } from "@lydie/plugin-api/editor";
-import type { CommentsAction, CommentsState } from "@lydie/plugin-api/screens";
-
-// The shared screen beside an editor (screen.ts): what it shows, and what can be done.
-export type Comments = {
-  state: CommentsState;
-  dispatch: (action: CommentsAction) => void;
-};
 
 const editors = new Map<string, Editor>();
-const screens = new Map<string, Comments>();
+const resolvedShown = new Set<string>();
 const listeners = new Set<() => void>();
 let seq = 0;
 
@@ -34,13 +28,13 @@ export const editorOf = (tabId: string | null) => (tabId ? editors.get(tabId) : 
 // A new draft starts with an empty field: its own key.
 export const nextDraftSeq = () => ++seq;
 
-export function setComments(tabId: string, comments: Comments | null): void {
-  if (comments) screens.set(tabId, comments);
-  else screens.delete(tabId);
+export function setResolvedShown(tabId: string, shown: boolean): void {
+  if (shown) resolvedShown.add(tabId);
+  else resolvedShown.delete(tabId);
   emit();
 }
 
-export const commentsIn = (tabId: string | null) => (tabId ? screens.get(tabId) : undefined);
+export const resolvedShownIn = (tabId: string | null) => !!tabId && resolvedShown.has(tabId);
 
 // Device setting: whether comments are shown, in the text and beside it.
 export const SHOWN_KEY = "shown";

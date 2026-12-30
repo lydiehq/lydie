@@ -7,7 +7,6 @@
 //   - the collab server's store: a 2,000-block page with links and inline code from a
 //     Y.Doc, the previous Markdown as a string, the document as JSON, one edit per store; verified
 //     only where it changed and, for comparison, in full
-//   - a letter saved in a page that is one long list, one table, or has a definition, each against a budget (exits 1 over it)
 //   - parse + no-op save for every file of the Obsidian help vault (if downloaded)
 //   - a ~5k-line file: parse, no-op save, one-block edit save, extract, reconcile
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
@@ -16,8 +15,7 @@ import { dirname, join } from "node:path";
 import { Fragment, Node, Schema } from "prosemirror-model";
 
 import { longMarkdown } from "../../../scripts/seed/text.ts";
-import { extract, parse, reconcile, save, saveChanges, schema, serialize } from "../src/index";
-import type { BlockReplacement } from "../src/index";
+import { extract, parse, reconcile, save, schema, serialize } from "../src/index";
 import { clearParseCache } from "../src/parse";
 import { saveVerifiedInFull } from "../src/save";
 
@@ -125,44 +123,6 @@ median(
   5,
 );
 median(`app: session, ${SESSION} saves (original as string)`, () => session((r) => r.source), 5);
-// The phone: its native editor runs in another JavaScript context, so a save gets text. Today
-// the whole document as JSON; with Plume's `changes()`, only the replaced top-level blocks.
-const wholeTexts = docs.map((doc) => JSON.stringify(doc));
-const changeTexts = docs.map((doc, k) => {
-  const at = paragraphs[(k * 37) % paragraphs.length]!;
-  return JSON.stringify([{ from: at, to: at + 1, nodes: [doc.content![at]] }]);
-});
-median(
-  `phone: ${SESSION} saves, whole document JSON`,
-  () => {
-    let original = seedParse;
-    for (const text of wholeTexts)
-      original = save({ original, doc: JSON.parse(text) as Json }).parse;
-  },
-  5,
-  () => {},
-);
-median(
-  `phone: ${SESSION} saves, changed blocks only`,
-  () => {
-    let original = seedParse;
-    let doc = seedParse.doc;
-    for (const text of changeTexts) {
-      const result = saveChanges({
-        original,
-        doc,
-        replacements: JSON.parse(text) as BlockReplacement[],
-      });
-      original = result.parse;
-      doc = result.doc;
-    }
-  },
-  5,
-  () => {},
-);
-console.log(
-  `phone: JSON per save, whole ${(wholeTexts[0]!.length / 1e3).toFixed(0)} KB, changes ${changeTexts[0]!.length} B`,
-);
 // The editor's own nodes, which share the blocks an edit left alone: only those convert again.
 const editorSchema = new Schema(schema.spec);
 const opened = Node.fromJSON(editorSchema, seedJson);
@@ -254,51 +214,6 @@ median(
     save({ original: collab, doc: collabEdit });
   },
 );
-console.log();
-
-// A page of paragraphs says nothing of these: each was saved whole for one letter. 1,000 lines each.
-const LINES = Array.from(
-  { length: 1000 },
-  (_, i) => `${i} The quick brown fox jumps over the dog.`,
-);
-const paged = LINES.join("\n\n");
-const SHAPES: Record<string, [source: string, budget: number]> = {
-  paragraphs: [`${paged}\n`, 15],
-  "one list": [`${LINES.map((line) => `- ${line}`).join("\n")}\n`, 25],
-  "one task list": [`${LINES.map((line) => `- [ ] ${line}`).join("\n")}\n`, 25],
-  "a footnote": [`${paged}\n\nA note[^1].\n\n[^1]: The note.\n`, 15],
-  // Read and written whole: one row at a time is still to be made.
-  "one table": [
-    `| a | b |\n| --- | --- |\n${LINES.map((line) => `| ${line} | fox |`).join("\n")}\n`,
-    150,
-  ],
-};
-for (const [name, [source, budget]] of Object.entries(SHAPES)) {
-  let original = parse(source);
-  let { doc } = original;
-  const times = Array.from({ length: 15 }, (_, k) => {
-    const at = doc.childCount >> 1;
-    const block = doc.child(at).toJSON() as Json;
-    let inner = block;
-    while (inner.type !== "text") inner = inner.content![inner.content!.length >> 1]!;
-    inner.text = `${inner.text}${k % 10}`;
-    const t0 = performance.now();
-    const result = saveChanges({
-      original,
-      doc,
-      replacements: [{ from: at, to: at + 1, nodes: [block] }],
-    });
-    const took = performance.now() - t0;
-    original = result.parse;
-    doc = result.doc;
-    return took;
-  });
-  const ms = times.sort((a, b) => a - b)[times.length >> 1]!;
-  if (ms > budget) process.exitCode = 1;
-  console.log(
-    `${`phone: a letter saved, ${name}`.padEnd(48)} ${ms.toFixed(1).padStart(8)} ms  budget ${budget} ms  ${ms <= budget ? "ok" : "OVER"}`,
-  );
-}
 console.log();
 
 const vault = join(root, ".cache/obsidian-help");

@@ -30,7 +30,6 @@ import type {
   ViewRow,
   ViewSummaries,
 } from "@lydie/contract";
-import { completeFilter } from "@lydie/contract/collection";
 import {
   computeCells,
   countKey,
@@ -44,12 +43,9 @@ import {
   runView,
   scalarsOf,
   schemaMap,
-  TITLE_SEPARATOR,
   viewSummaries,
 } from "@lydie/runtime";
 import type { PropertyLike, RollupPlan, RowDoc, ViewContext, ViewQuery } from "@lydie/runtime";
-
-import { keyPath } from "./rows.ts";
 
 type Row = Record<string, unknown>;
 export type Read = (sql: string, params: unknown[]) => Promise<Row[]>;
@@ -102,19 +98,20 @@ const COLUMNS: Record<string, string> = {
   updatedBy: "d.updated_by",
 };
 
+// JSON path of a frontmatter key (double quotes cannot be expressed in a SQLite JSON path).
+const pathOf = (key: string) => `$."${key.replace(/["\\]/g, "")}"`;
+
 // The scalar value of a property (stored or column), as SQLite reads it.
 function value(p: DatabaseProperty): Frag {
   const column = COLUMNS[p.type];
-  return column ? raw(column) : sql`(d.props ->> ${keyPath(p.key)})`;
+  return column ? raw(column) : sql`(d.props ->> ${pathOf(p.key)})`;
 }
-const items = (p: DatabaseProperty) => sql`json_each(d.props, ${keyPath(p.key)})`;
+const items = (p: DatabaseProperty) => sql`json_each(d.props, ${pathOf(p.key)})`;
 const text = (p: DatabaseProperty, v: Frag = value(p)) => sql`CAST(${v} AS TEXT)`;
-// A number as JavaScript writes it: `->` keeps what JSON.stringify wrote, and CAST does not.
-const digits = (p: DatabaseProperty) => sql`(d.props -> ${keyPath(p.key)})`;
-const isTrue = (p: DatabaseProperty) => sql`(json_type(d.props, ${keyPath(p.key)}) IS 'true')`;
+const isTrue = (p: DatabaseProperty) => sql`(json_type(d.props, ${pathOf(p.key)}) IS 'true')`;
 
 function emptiness(p: DatabaseProperty, v: Frag = value(p)): Frag {
-  if (LIST.has(p.type)) return sql`(NOT EXISTS (SELECT 1 FROM ${items(p)} WHERE type <> 'null'))`;
+  if (LIST.has(p.type)) return sql`(NOT EXISTS (SELECT 1 FROM ${items(p)}))`;
   if (p.type === "checkbox") return raw("0");
   return sql`(${v} IS NULL OR ${v} = '')`;
 }
@@ -149,7 +146,7 @@ const itemKey = (item: string, doc: string) =>
 // earliest/latest.
 function rollupValueSql(plan: RollupPlan): Frag {
   if (plan.source === "none") return raw("NULL");
-  const from = sql`json_each(d.props, ${keyPath(plan.relation.key)}) AS ri
+  const from = sql`json_each(d.props, ${pathOf(plan.relation.key)}) AS ri
     JOIN doc_props r ON r.id = ri.value AND r.deleted_at IS NULL`;
   const agg = (e: Frag) => sql`(SELECT ${e} FROM ${from})`;
   const ratio = (k: Frag) =>
@@ -157,7 +154,7 @@ function rollupValueSql(plan: RollupPlan): Frag {
   const t = plan.target;
   const fn = plan.fn;
   if (plan.source === "count" || !t) return agg(raw("count(*)"));
-  const tp = keyPath(t.key);
+  const tp = pathOf(t.key);
   if (plan.source === "list") {
     const items = sql`json_each(r.props, ${tp})`;
     const n = sql`(SELECT count(*) FROM ${items} WHERE type <> 'null')`;
@@ -381,7 +378,7 @@ function condition(
         targets.map((x) => sql`${n(x)}`),
         ", ",
       )}))`;
-    return sql`(${numeric} AND ${textCondition(digits(p), op, targets)})`;
+    return raw("0");
   }
   return textCondition(text(p), op, targets);
 }
@@ -445,25 +442,13 @@ function optionCase(p: DatabaseProperty, v: Frag): Frag {
   )} ELSE ${raw(String(options.length))} END)`;
 }
 
-// Sorts whose [emptiness, key] depend on one value of the row (sortValue): the view stores that
+// Sorts whose [emptiness, key] depend on the property's scalar value only: the view stores that
 // value once per row and derives both while ordering (no JSON reads in the sort).
-const scalarSort = (p: DatabaseProperty) =>
-  p.type === "relation" || (!LIST.has(p.type) && p.type !== "checkbox");
-
-// The titles of a relation's live pages in the order listed, as sortRank joins them; NULL with
-// none. An ordered subquery, not `group_concat(… ORDER BY …)`: a phone's SQLite may predate it.
-const relationTitles = (p: DatabaseProperty) =>
-  sql`(SELECT group_concat(t, ${TITLE_SEPARATOR}) FROM (SELECT lower(r.title) AS t
-    FROM ${items(p)} AS ri JOIN doc_props r ON r.id = ri.value AND r.deleted_at IS NULL
-    ORDER BY ri.key))`;
-
-// What a sort reads of a row: the one value its [emptiness, key] are derived from.
-const sortValue = (p: DatabaseProperty) => (p.type === "relation" ? relationTitles(p) : value(p));
+const scalarSort = (p: DatabaseProperty) => !LIST.has(p.type) && p.type !== "checkbox";
 
 // [emptiness, key] of a sort, as runView's sortRank. `v`: the value (default: read from the row).
-function sortKey(p: DatabaseProperty, v: Frag = sortValue(p)): [Frag, Frag] {
+function sortKey(p: DatabaseProperty, v: Frag = value(p)): [Frag, Frag] {
   if (p.type === "checkbox") return [raw("0"), sql`${isTrue(p)}`];
-  if (p.type === "relation") return [sql`(${v} IS NULL)`, v];
   const empty = emptiness(p, v);
   switch (p.type) {
     case "select":
@@ -472,11 +457,12 @@ function sortKey(p: DatabaseProperty, v: Frag = sortValue(p)): [Frag, Frag] {
     case "multiSelect":
       return [
         empty,
-        sql`(SELECT ${optionCase(p, raw("CAST(value AS TEXT)"))} FROM ${items(p)} WHERE type <> 'null' ORDER BY key LIMIT 1)`,
+        sql`(SELECT ${optionCase(p, raw("CAST(value AS TEXT)"))} FROM ${items(p)} ORDER BY key LIMIT 1)`,
       ];
     case "person":
     case "files":
-      return [empty, sql`(SELECT count(*) FROM ${items(p)} WHERE type <> 'null')`];
+    case "relation":
+      return [empty, sql`(SELECT count(*) FROM ${items(p)})`];
     case "number":
     case "uniqueId": {
       return [
@@ -507,11 +493,7 @@ function grouping(g: GroupBy, p: DatabaseProperty, alias: string, rollup?: Rollu
   if (rollup) {
     key = rollupGroupKey(rollup);
   } else if (LIST.has(p.type)) {
-    // Each item once and no nulls, as groupKeys: an item joins where it is first listed.
-    const a = raw(alias);
-    joinFrag = sql`LEFT JOIN ${items(p)} AS ${a}
-      ON ${a}.type <> 'null' AND ${a}.key IS (SELECT min(x.key) FROM ${items(p)} AS x
-        WHERE x.type <> 'null' AND CAST(x.value AS TEXT) = CAST(${a}.value AS TEXT))`;
+    joinFrag = sql`LEFT JOIN json_each(d.props, ${pathOf(p.key)}) AS ${raw(alias)}`;
     key = raw(`CAST(${alias}.value AS TEXT)`);
   } else if (p.type === "checkbox") {
     key = sql`(CASE WHEN ${isTrue(p)} THEN 'true' ELSE 'false' END)`;
@@ -524,9 +506,6 @@ function grouping(g: GroupBy, p: DatabaseProperty, alias: string, rollup?: Rollu
         : bucket === "week"
           ? sql`date(${day}, '-6 days', 'weekday 1')`
           : sql`substr(${day}, 1, ${bucket === "year" ? 4 : 7})`;
-  } else if (p.type === "number" || p.type === "uniqueId") {
-    key = sql`(CASE WHEN typeof(${value(p)}) IN ('integer', 'real') THEN ${digits(p)}
-      ELSE NULLIF(${text(p)}, '') END)`;
   } else {
     key = sql`NULLIF(${text(p)}, '')`;
   }
@@ -602,7 +581,7 @@ function summaryParts(p: PropertyLike, i: number): SummaryParts {
       text: v,
     };
   }
-  const path = keyPath(p.key);
+  const path = pathOf(p.key);
   const n = raw(String(i));
   const real = sql`CAST(${v} AS REAL)`;
   const tail = sql`instr(substr(${v}, 11), '/')`;
@@ -825,7 +804,7 @@ export function compileView(q: ViewQuery): CompiledView {
       : (v?: Frag) => sortKey(p, v);
     return [
       {
-        value: rollup ? rollup.v : sortValue(p),
+        value: rollup ? rollup.v : value(p),
         key,
         scalar: !!rollup || scalarSort(p),
         desc: s.direction === "desc",
@@ -834,14 +813,11 @@ export function compileView(q: ViewQuery): CompiledView {
   });
 
   const where: Frag[] = [sql`d.parent_id = ${q.databaseId}`, raw("d.deleted_at IS NULL")];
-  if (q.rowId) where.push(sql`d.id = ${q.rowId}`);
-  for (const f of [q.databaseFilter, c.filter]) {
-    const complete = f && completeFilter(f);
-    if (complete) where.push(filter(complete, q.properties, ctx));
-  }
+  if (q.databaseFilter) where.push(filter(q.databaseFilter, q.properties, ctx));
   if (q.templateIds?.length) {
     where.push(sql`d.id NOT IN (SELECT value FROM json_each(${JSON.stringify(q.templateIds)}))`);
   }
+  if (c.filter) where.push(filter(c.filter, q.properties, ctx));
 
   const nulls =
     "NULL AS id, NULL AS title, NULL AS sort_key, NULL AS props, NULL AS created_at, " +
@@ -878,15 +854,8 @@ export function compileView(q: ViewQuery): CompiledView {
   const order = (a: string): Frag => {
     const col = (name: string) => raw(`${a}.${name}`);
     const parts: Frag[] = [];
-    // The key last, as groupCmp: keys of one rank stay apart.
-    if (sg) {
-      parts.push(
-        sg.tier(col("sg")),
-        sql`${sg.rank(col("sg"))}${raw(dir(c.subGroupBy))}`,
-        col("sg"),
-      );
-    }
-    if (g) parts.push(g.tier(col("g")), sql`${g.rank(col("g"))}${raw(dir(c.groupBy))}`, col("g"));
+    if (sg) parts.push(sg.tier(col("sg")), sql`${sg.rank(col("sg"))}${raw(dir(c.subGroupBy))}`);
+    if (g) parts.push(g.tier(col("g")), sql`${g.rank(col("g"))}${raw(dir(c.groupBy))}`);
     sorts.forEach((s, i) => {
       const desc = raw(s.desc ? " DESC" : "");
       const [empty, key] = s.scalar ? s.key(col(`s${i}`)) : [col(`e${i}`), col(`k${i}`)];
@@ -1005,9 +974,8 @@ export async function runViewQuery(read: Read, q: ViewQuery): Promise<ViewResult
   if (needsEvaluation(spec, q.properties, lookup)) {
     const rows = (
       await read(
-        `SELECT ${ROW_COLUMNS} FROM doc_props
-         WHERE parent_id = ? AND deleted_at IS NULL${q.rowId ? " AND id = ?" : ""}`,
-        [q.databaseId, ...(q.rowId ? [q.rowId] : [])],
+        `SELECT ${ROW_COLUMNS} FROM doc_props WHERE parent_id = ? AND deleted_at IS NULL`,
+        [q.databaseId],
       )
     ).map(toRowDoc);
     return runView(rows, spec, q.window, queryContext(q, await queryRelated(q, rows, load)));

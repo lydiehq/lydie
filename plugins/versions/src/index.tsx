@@ -74,7 +74,7 @@ function VersionsPanel({ activeTab }: { activeTab: TabInfo | null }) {
     );
   }
   if (!loaded || loaded.id !== id)
-    return <p className="px-3 pt-2.5 text-sm text-gray-400">Loading…</p>;
+    return <p className="px-3 py-2 text-xs text-gray-400">Loading…</p>;
   if ("error" in loaded) {
     return <EmptyState title="No version history" description={loaded.error} />;
   }
@@ -139,11 +139,7 @@ function VersionsPanel({ activeTab }: { activeTab: TabInfo | null }) {
   };
 
   return (
-    <ul
-      aria-label="Versions"
-      className="flex flex-col gap-0.5 pt-1 pb-2"
-      data-testid="versions-panel"
-    >
+    <ul aria-label="Versions" className="flex flex-col gap-0.5 p-1" data-testid="versions-panel">
       {loaded.versions.map((version) => {
         const expanded = open?.versionId === version.id;
         return (
@@ -151,7 +147,7 @@ function VersionsPanel({ activeTab }: { activeTab: TabInfo | null }) {
             <button
               type="button"
               aria-expanded={expanded}
-              className={`${focusRingInsetClass} flex w-full flex-col items-start rounded-lg px-3 py-1 text-left text-gray-600 hover:bg-gray-950/3 aria-expanded:bg-gray-950/5`}
+              className={`${focusRingInsetClass} flex w-full flex-col items-start rounded-lg px-2 py-1 text-left text-gray-600 hover:bg-gray-950/3 aria-expanded:bg-gray-950/5`}
               onClick={() => show(version)}
             >
               <span className="w-full truncate text-sm font-medium">
@@ -160,7 +156,7 @@ function VersionsPanel({ activeTab }: { activeTab: TabInfo | null }) {
               <span className="text-xs text-gray-500">{formatDateTime(version.createdAt)}</span>
             </button>
             {expanded && (
-              <div className="flex flex-col gap-2 px-3 pt-1 pb-2">
+              <div className="flex flex-col gap-2 px-2 pb-2">
                 <pre className="max-h-64 overflow-auto rounded-md bg-gray-950/5 p-2 text-xs whitespace-pre-wrap">
                   {open.markdown ?? "Loading…"}
                 </pre>

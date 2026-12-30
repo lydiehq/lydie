@@ -3,17 +3,16 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
 import { createLocalServiceChannel } from "@lydie/platform";
-import type { DatabaseViewItem, LiveHandle, LiveState } from "@lydie/plugin-api";
+import type { LiveHandle, LiveState } from "@lydie/plugin-api";
 import { createRuntime } from "@lydie/runtime";
 import type { Exports } from "@lydie/runtime";
 import { createMemoryPorts } from "@lydie/runtime/memory";
 import { openNodeStore } from "@lydie/store/node";
 
 import { removeTempDatabases, tempDatabase } from "../../test/temp.ts";
-import { createEventHub } from "./local.ts";
-import { createLocalBackend, createRemoteBackend } from "./page.ts";
+import { createEventHub, createLocalBackend } from "./local.ts";
 import { handledOperations } from "./registry.ts";
-import { applyLiveEvent } from "./remote.ts";
+import { applyLiveEvent, createRemoteBackend } from "./remote.ts";
 import { encodeRows, serveBackend } from "./serve.ts";
 import { backendService } from "./service.ts";
 
@@ -33,7 +32,6 @@ async function openLocal(
     resolveRemoteUrl?: (id: string) => Promise<string | null>;
     remoteSearch?: Parameters<typeof createLocalBackend>[0]["remoteSearch"];
     exports?: Exports;
-    info?: Parameters<typeof createLocalBackend>[0]["info"];
   } = {},
 ) {
   const { exports, ...backendExtra } = extra;
@@ -560,44 +558,6 @@ describe("hosted seams", () => {
   }
 });
 
-test("in a cloud workspace, me is the signed-in account", async () => {
-  const backend = await openRemote({
-    info: { mode: "synced", workspaceId: WS, persistent: true, userId: "u1" },
-  });
-  const { database } = await backend.ops.database.create({ workspaceId: WS, title: "Tasks" });
-  const databaseId = database.id;
-  const owner = await backend.ops.database.addProperty({
-    databaseId,
-    name: "Owner",
-    type: "person",
-  });
-  for (const user of ["u1", "u2"])
-    await backend.ops.database.createRow({
-      databaseId,
-      title: `Of ${user}`,
-      values: { [owner.id]: [user] },
-    });
-  const params = {
-    databaseId,
-    view: {
-      config: {
-        filter: {
-          type: "condition" as const,
-          propertyId: owner.id,
-          op: "contains" as const,
-          value: { me: true as const },
-        },
-      },
-    },
-  };
-  const titles = (items: readonly DatabaseViewItem[]) =>
-    items.flatMap((i) => (i.kind === "row" ? [i.row.title] : []));
-  const live = await waitFor(backend.live("database.view", params), () => true);
-  expect(titles(live.data)).toEqual(["Of u1"]);
-  expect(titles(await backend.query("database.view", params))).toEqual(["Of u1"]);
-  expect(backend.info.userId).toBe("u1");
-});
-
 describe("hosted search", () => {
   const hit = (id: string, title: string) => ({
     id,
@@ -649,26 +609,6 @@ describe("hosted search", () => {
         { workspaceId: WS, query: "brown", limit: 20 },
         { workspaceId: WS, query: "brown", limit: 5 },
       ]);
-    });
-
-    test(`${kind}: a short search keeps titles before texts`, async () => {
-      const backend = await open({ remoteSearch: async () => [] });
-      for (const title of ["Note 0", "Note 1"])
-        await backend.ops.doc.create({ workspaceId: WS, title, markdown: "about ai" });
-      for (const title of ["AI strategy", "AI"])
-        await backend.ops.doc.create({ workspaceId: WS, title });
-      const once = await backend.query("doc.search", { workspaceId: WS, text: "ai" });
-      expect(once.map((h) => h.title)).toEqual(["AI", "AI strategy", "Note 1", "Note 0"]);
-    });
-
-    test(`${kind}: the server's match comes before a title that only looks like the query`, async () => {
-      let server: ReturnType<typeof hit>[] = [];
-      const backend = await open({ remoteSearch: async () => server });
-      await backend.ops.doc.create({ workspaceId: WS, title: "Browne" });
-      const elsewhere = await backend.ops.doc.create({ workspaceId: WS, title: "Plans" });
-      server = [hit(elsewhere.id, "Plans")];
-      const once = await backend.query("doc.search", { workspaceId: WS, text: "browni" });
-      expect(once.map((h) => h.title)).toEqual(["Plans", "Browne"]);
     });
 
     test(`${kind}: offline, search shows what this device has`, async () => {

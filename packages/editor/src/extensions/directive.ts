@@ -1,6 +1,4 @@
-import { mergeAttributes, Node } from "@tiptap/core";
-
-import { plumeCommand } from "./plume";
+import { mergeAttributes, Node, wrappingInputRule } from "@tiptap/core";
 
 // A `:::name{key=val}` container directive: Lydie-only blocks that degrade to readable text in
 // other Markdown tools. `attrs` holds the `{…}` attributes as strings.
@@ -77,7 +75,20 @@ export const Directive = Node.create({
 
   addCommands() {
     return {
-      setDirective: (attrs) => plumeCommand("directive", attrs),
+      setDirective:
+        (attrs) =>
+        ({ commands }) =>
+          commands.wrapIn(this.name, { attrs: {}, ...attrs }),
     };
+  },
+
+  addInputRules() {
+    return [
+      wrappingInputRule({
+        find: /^:::([\w-]+)\s$/,
+        type: this.type,
+        getAttributes: (match) => ({ name: match[1] ?? "", attrs: {} }),
+      }),
+    ];
   },
 });

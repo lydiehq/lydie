@@ -4,8 +4,9 @@ Chats with coding agents: starts an agent the person has installed (Claude Code,
 OpenCode) as a process of its own, speaks the Agent Client Protocol (ACP) to it on stdin/stdout, and
 keeps the workspace's chats. Node only, except `./service`. Licence: AGPL-3.0-only.
 
-Lydie never talks to a model provider. An agent signs in by itself, with the account or
-subscription the person uses it with in a terminal; Lydie takes and keeps no API key. What the agent does to the workspace goes through an MCP server the host gives it, so
+Lydie never talks to a model provider. An agent signs in by itself: with the account or
+subscription the person uses it with in a terminal, or with an API key the shell passes in its
+environment. What the agent does to the workspace goes through an MCP server the host gives it, so
 every change is an operation by an agent actor, in a history session that can be undone.
 
 A chat is not a page. It is a record of its own (`ChatRecord`: id, title, the agent it last ran
@@ -14,7 +15,7 @@ database or its sync.
 
 ## May depend on
 
-`@lydie/platform` (`defineService`). `scripts/check-boundaries.ts` is authoritative. No
+`@lydie/platform` (`defineService`). `client/scripts/check-boundaries.ts` is authoritative. No
 external dependencies: the ACP SDK is not used (its wire format is a line of JSON-RPC 2.0 per
 message, `src/acp.ts`).
 
@@ -23,10 +24,9 @@ message, `src/acp.ts`).
 `@lydie/agents` (`src/index.ts`, Node):
 
 ```ts
-createAgentManager({ client: { name, version }, cwd(chatId), agents?, env?,
+createAgentManager({ client: { name, version }, cwd(chatId), agents?, env?, key?(agentId),
   optionsCache? { read(), write(all) }, idleMs? (15 min), startTimeoutMs? (3 min) }): AgentManager
 AgentManager { agents() → AgentInfo[],
-  installed() → ids,   // the agents whose command is on the PATH; nothing else is looked at
   chats(host) → ChatSummary[], subscribeChats(host, listener) → off,
   create(host, { agentId, options? }) → ChatSummary, rename(host, chatId, title),
   remove(host, chatId), setOption(host, chatId, optionId, value),
@@ -40,15 +40,14 @@ ChatHost { key, workspace, store: ChatStore, mcp(chatId) → ChatMcp,
 ChatStore { list() → ChatRecord[], write(record), remove(id) }
 createFileChatStore(dir)   // one JSON file per chat (mode 0600), written through a temp file
 ChatMcp { url, token, sessions(), close() }   // the MCP server one chat's agent connects to
-BUILT_IN_AGENTS, AgentDef { id, name, command, args, detect?, env?, signIn }
-//   detect: the command that tells the person has the agent, where `command` only fetches it (npx)
+BUILT_IN_AGENTS, AgentDef { id, name, command, args, env?, keyEnv, signIn }
 terminalEnv()   // process.env with the login shell's PATH (an app started from the Dock has none)
 chatTitle(message), NEW_CHAT_TITLE, preamble({ workspace, earlier: ChatMessage[] })
 ```
 
 `@lydie/agents/service` (`src/service.ts`, no Node; the web bundle imports it): `agentsService`
-("lydie-agents"), `AgentsServiceContract` (requests `agents`, `installed`, `chats`, `create`, `rename`,
-`remove`, `messages`, `state`, `send`, `cancel`, `permit`; streams `chats`, `chat`,
+("lydie-agents"), `AgentsServiceContract` (requests `agents`, `chats`, `create`, `rename`,
+`remove`, `messages`, `state`, `send`, `cancel`, `permit`, `setKey`; streams `chats`, `chat`,
 `messages`), `idleChat(chatId)`, and the chat types (`ChatState`, `ChatMessage`, `ChatSummary`,
 `AgentInfo`, …), which live in `@lydie/platform` (`src/agents.ts`) so that `@lydie/plugin-api`'s
 `AgentsApi` uses the same ones.
@@ -132,6 +131,8 @@ chatTitle(message), NEW_CHAT_TITLE, preamble({ workspace, earlier: ChatMessage[]
 ## Rules
 
 - Nothing here knows Electron, the database or the runtime: the host passes them in as `ChatHost`.
+- An API key is read when a process starts and goes into that process's environment only; it is
+  never part of `AgentInfo` or `ChatState`.
 - Agents started with `npx` run the exact ACP adapter version in `ADAPTER_VERSIONS` (`src/agents.ts`),
   never the newest published one. Bump a version there on purpose, after reading what changed.
 

@@ -1,7 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
 
-import { BackendProvider, HostProvider } from "@lydie/plugin-api";
-import type { Backend, HostBridge } from "@lydie/plugin-api";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 
 import { DeleteAccountDialog } from "./DeleteAccountDialog.tsx";
@@ -11,72 +9,49 @@ afterEach(cleanup);
 
 type Input = { password?: string; code?: string };
 
-function show(options: { hasPassword?: boolean; twoFactor?: boolean; refuse?: string }) {
+function show(options: { hasPassword?: boolean | null; twoFactor?: boolean; refuse?: string }) {
   const sent: Input[] = [];
-  const state = {
-    status: "signed-in",
-    user: { id: "u1", email: "ada@example.com", twoFactorEnabled: options.twoFactor ?? false },
-  };
-  const info = { mode: "synced", workspaceId: "w1", persistent: true };
-  const backend = { info } as unknown as Backend;
-  const account = {
-    state: { get: () => state, subscribe: () => () => {} },
-    twoFactor: { hasPassword: async () => options.hasPassword ?? true },
-    deleteAccount: async (input: Input) => {
-      sent.push(input);
-      if (options.refuse) throw Object.assign(new Error("refused"), { code: options.refuse });
-    },
-  };
-  const app = {
-    backend,
-    notify() {},
-    // The person is sure.
-    confirm: async () => true,
-    historyScope: () => "default",
-    services: { account },
-  };
-  const host = { app } as unknown as HostBridge;
   render(
-    <BackendProvider backend={backend}>
-      <HostProvider host={host}>
-        <DeleteAccountDialog close={() => {}} />
-      </HostProvider>
-    </BackendProvider>,
+    <DeleteAccountDialog
+      email="ada@example.com"
+      hasPassword={options.hasPassword ?? true}
+      twoFactor={options.twoFactor ?? false}
+      onDelete={async (input) => {
+        sent.push(input);
+        if (options.refuse) throw Object.assign(new Error("refused"), { code: options.refuse });
+      }}
+      close={() => {}}
+    />,
   );
   return sent;
 }
 
-const button = () => screen.findByRole<HTMLButtonElement>("button", { name: "Delete account" });
+const button = () => screen.getByRole<HTMLButtonElement>("button", { name: "Delete account" });
 const type = (label: RegExp, value: string) =>
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
 
 test("takes the password, and a code with two-step verification", async () => {
   const sent = show({ twoFactor: true });
-  expect((await button()).disabled).toBe(true);
+  expect(button().disabled).toBe(true);
   type(/^Password/, "password1234");
-  expect((await button()).disabled).toBe(true);
+  expect(button().disabled).toBe(true);
   type(/authenticator app/, "123 456");
-  const press = await button();
-  await act(async () => void fireEvent.click(press));
+  await act(async () => void fireEvent.click(button()));
   expect(sent).toEqual([{ password: "password1234", code: "123456" }]);
 });
 
 test("an account without a password confirms with a recent sign-in", async () => {
   const sent = show({ hasPassword: false });
-  await button();
   expect(screen.queryByLabelText(/^Password/)).toBeNull();
   expect(screen.getByText(/within 10 minutes of signing in/)).toBeTruthy();
-  const press = await button();
-  await act(async () => void fireEvent.click(press));
+  await act(async () => void fireEvent.click(button()));
   expect(sent).toEqual([{}]);
 });
 
 test("a refusal says what to do", async () => {
   show({ refuse: "invalid_password" });
-  await button();
   type(/^Password/, "wrong");
-  const press = await button();
-  await act(async () => void fireEvent.click(press));
+  await act(async () => void fireEvent.click(button()));
   expect(screen.getByRole("alert").textContent).toBe("That password is not right.");
 });
 

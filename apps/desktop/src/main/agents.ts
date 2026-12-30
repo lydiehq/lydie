@@ -23,6 +23,9 @@ import { z } from "zod";
 import type { ServiceCaller, ServiceRegistry } from "./services.ts";
 import type { VaultHost } from "./vaults.ts";
 
+// Where an agent's API key is kept in the keychain-backed secret store.
+export const agentKeySecret = (agentId: string) => `agent-key:${agentId}`;
+
 // The directory a chat's agent starts in: empty, outside the folder, so the agent reaches the
 // notes through MCP (recorded, shown as suggestions, undoable) and not as files.
 export async function chatDirectory(dataDir: string, chatId: string): Promise<string> {
@@ -43,6 +46,7 @@ export function agentsFromEnv(value: string | undefined): AgentDef[] | undefined
         command: z.string().min(1),
         args: z.array(z.string()),
         env: z.record(z.string(), z.string()).optional(),
+        keyEnv: z.string().nullable(),
         signIn: z.string(),
       }),
     )
@@ -164,6 +168,13 @@ async function said<T>(run: () => Promise<T>): Promise<T> {
   }
 }
 
+// The keychain-backed store (`SecretStore`), as far as agents need it.
+export type AgentSecrets = {
+  get(key: string): Promise<string | null>;
+  set(key: string, value: string): Promise<void>;
+  delete(key: string): Promise<void>;
+};
+
 // What agents last said they offer (their models), so a chat can pick before its agent starts.
 // A file that is missing or unreadable is an empty cache.
 export function optionsCache(file: string): NonNullable<AgentManagerOptions["optionsCache"]> {
@@ -194,6 +205,7 @@ export type Agents = {
 export function createAgents(options: {
   dataDir: string;
   version: string;
+  secrets: AgentSecrets;
   // Instead of the built-in agents (tests).
   agents?: readonly AgentDef[];
 }): Agents {
@@ -205,6 +217,8 @@ export function createAgents(options: {
           client: { name: "lydie", version: options.version },
           ...(options.agents ? { agents: options.agents } : {}),
           cwd: (chatId) => chatDirectory(options.dataDir, chatId),
+          // No keychain (a Linux session without one): agents still run on their own sign-in.
+          key: (agentId) => options.secrets.get(agentKeySecret(agentId)).catch(() => null),
           optionsCache: optionsCache(join(options.dataDir, "agents", "options.json")),
         }),
       );
@@ -220,6 +234,7 @@ export function registerAgentsService(
   services: ServiceRegistry,
   agents: Agents,
   hostFor: (caller: ServiceCaller) => Promise<ChatHost>,
+  secrets: AgentSecrets,
 ): void {
   // A stream that needs the manager, and maybe the window's workspace, before it can start.
   const later =
@@ -255,7 +270,6 @@ export function registerAgentsService(
   services.register<AgentsServiceContract>(agentsService, {
     requests: {
       agents: { input: z.null(), handle: async () => (await agents.manager()).agents() },
-      installed: { input: z.null(), handle: async () => (await agents.manager()).installed() },
       chats: {
         input: z.null(),
         handle: (_, caller) =>
@@ -349,6 +363,19 @@ export function registerAgentsService(
           (await agents.manager()).permit(chatId, requestId, optionId);
           return null;
         },
+      },
+      setKey: {
+        input: z.object({ agentId, key: z.string().trim().min(1).max(500).nullable() }),
+        handle: ({ agentId, key }) =>
+          said(async () => {
+            const manager = await agents.manager();
+            if (!(await manager.agents()).some((a) => a.id === agentId && a.keyName)) {
+              throw new Error(`${agentId} takes no API key`);
+            }
+            if (key === null) await secrets.delete(agentKeySecret(agentId));
+            else await secrets.set(agentKeySecret(agentId), key);
+            return manager.agents();
+          }),
       },
     },
     streams: {
