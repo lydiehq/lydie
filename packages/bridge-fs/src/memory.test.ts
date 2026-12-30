@@ -721,6 +721,66 @@ describe("external changes", () => {
     expect(next.lists).toBe(1);
   });
 
+  // `during` runs once, right before the file is read for the `nth` time from now.
+  function beforeRead(files: MemoryVaultFiles) {
+    const next = { path: "", nth: 0, during: null as (() => Promise<unknown>) | null };
+    const port: VaultFiles = {
+      ...files,
+      async read(path) {
+        if (path === next.path && next.nth > 0 && --next.nth === 0) await next.during?.();
+        return files.read(path);
+      },
+    };
+    return { port, next };
+  }
+
+  test("a note deleted while an edit of it by another program is applied stays deleted", async () => {
+    const files = memoryVaultFiles({ "Note.md": "---\na: 1\n---\nbody\n", "Other.md": "other\n" });
+    const { port, next } = beforeRead(files);
+    const vault = await openTestVault(join(tempDir(), "not-on-disk"), { files: port });
+    await files.write("Note.md", "---\na: 2\n---\nbody\n");
+    // Read once to apply the edit, then again to see whether the file needs writing.
+    Object.assign(next, { path: "Note.md", nth: 2, during: () => files.remove("Note.md") });
+    await vault.bridge.rescan(["Note.md"]);
+    expect(next.nth).toBe(0);
+    expect(Object.keys(files.snapshot())).toEqual(["Other.md"]);
+    await vault.bridge.rescan(["Note.md"]);
+    expect(await titles(vault)).toEqual(["Other"]);
+  });
+
+  test("a row moved by another program while its relation is written again is not doubled", async () => {
+    const files = memoryVaultFiles();
+    const { port, next } = beforeRead(files);
+    const vault = await openTestVault(join(tempDir(), "not-on-disk"), { files: port });
+    const { ops } = vault.runtime;
+    const ws = vault.workspaceId;
+    const books = (await ops.database.create({ workspaceId: ws, title: "Books" })).database.id;
+    const dune = await ops.database.createRow({ databaseId: books, title: "Dune" });
+    const tasks = (await ops.database.create({ workspaceId: ws, title: "Tasks" })).database.id;
+    const book = await ops.database.addProperty({
+      databaseId: tasks,
+      name: "Book",
+      type: "relation",
+      config: { relation: { databaseId: books } },
+    });
+    const row = await ops.database.createRow({
+      databaseId: tasks,
+      title: "Read",
+      values: { [book.id]: [dune.id] },
+    });
+    Object.assign(next, {
+      path: "Tasks/Read.md",
+      nth: 1,
+      during: () => files.move("Tasks/Read.md", "Tasks/Moved.md"),
+    });
+    await ops.doc.rename({ id: dune.id, title: "Dune II" });
+    expect(next.nth).toBe(0);
+    await vault.bridge.rescan(["Tasks/Read.md", "Tasks/Moved.md"]);
+    expect(vault.bridge.pathOf(row.id)).toBe("Tasks/Moved.md");
+    expect(await text(files, "Tasks/Read.md")).toBeNull();
+    expect(await text(files, "Tasks/Moved.md")).toContain("[[Books/Dune II]]");
+  });
+
   test("a new file is indexed though the note it would follow moves away meanwhile", async () => {
     const files = memoryVaultFiles({ "A.md": "a\n", "Folder/Stays.md": "stays\n" });
     const errors: unknown[] = [];
