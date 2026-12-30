@@ -27,18 +27,18 @@ crosses the boundary; that part is ours.
 
 Each screen has a folder: `contract.ts` has the schemas, `screen.ts` the driver.
 
-| Screens                                | What they are                                                                                                  |
-| -------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| collection                             | the views of a collection; a `*-body.ts` is the state of each way to draw one                                  |
-| collectionViews, viewOptions, moveCard | the sheets over it (`collection-sheets/`): its views, what one shows, a card's column                          |
-| home                                   | the page tree in its sections                                                                                  |
-| pageMenu                               | what can be done with the page that is open, and where it is                                                   |
-| rowActions                             | what is chosen from the menu or a swipe of a row, whichever list shows it                                      |
-| pageHead, pageProperties, editProperty | what stands over a page's text, every property, and the editor of one (`page-head/`). The text is the editor's |
-| movePage, trash, search                | picking where a page goes, what was deleted, the pages to go back to and what is found                         |
-| inbox, comments                        | what others said to the person, and the comments of a page                                                     |
-| workspaces, signIn, deleteAccount      | the account on a phone (`account/`)                                                                            |
-| captures                               | what other apps sent and is not saved yet                                                                      |
+| Screens                                | What they are                                                                                                   |
+| -------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| collection                             | the views of a collection; a `*-body.ts` is the state of each way to draw one                                   |
+| collectionViews, viewOptions, moveCard | the sheets over it (`collection-sheets/`): its views, what one shows, a card's column                           |
+| home                                   | the page tree in its sections                                                                                   |
+| pageMenu                               | what can be done with the page that is open, and where it is                                                    |
+| rowActions                             | what is chosen from the menu or a swipe of a row, whichever list shows it                                       |
+| pageHead, pageProperties, editProperty | what stands over a page's text, every property, and the editor of one (`page-head/`). The text is the editor's  |
+| movePage, trash, search                | picking where a page goes, what was deleted, the pages to go back to and what is found                          |
+| inbox, comments                        | what others said to the person, and the comments of a page                                                      |
+| workspaces, signIn, deleteAccount      | the account (`account/`): a phone's workspaces, signing in, and deleting the account, which only the web offers |
+| captures                               | what other apps sent and is not saved yet                                                                       |
 
 A sheet is a screen of its own. A row's menu is not.
 

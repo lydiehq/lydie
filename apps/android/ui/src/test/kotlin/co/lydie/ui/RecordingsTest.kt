@@ -33,7 +33,7 @@ class RecordingsTest(private val name: String) {
             .associate { reading -> reading.contract.name to { _: String -> reading } } +
             mapOf("movePage" to ::MovePageReading, "moveCard" to ::MoveCardReading, "editProperty" to ::EditPropertyReading, "collection" to ::CollectionReading) +
             mapOf("comments" to ::CommentsReading, "collectionViews" to ::CollectionViewsReading, "viewOptions" to ::ViewOptionsReading) +
-            mapOf("captures" to ::CapturesReading, "deleteAccount" to ::DeleteAccountReading) +
+            mapOf("captures" to ::CapturesReading) +
             mapOf("pageHead" to ::PageHeadReading, "pageProperties" to ::PagePropertiesReading, "pageMenu" to ::PageMenuReading)
 
         @JvmStatic

@@ -289,10 +289,12 @@ pen, shape?)` make a picture as an SVG `data:` URL (to save as someone's or a wo
   "Align" submenu; fills `@lydie/editor`'s
   `renderBlockMenu`; types BlockHandleMenuItem/Action); types EditorToolbarAction/Item, BlockTypeOption,
   CommandListItem.
-- **Icons**: v1's document icons, drawn in CSS (spans, so they sit inline): DocumentThumbnailIcon
-  (a page with lines; `showFoldDecoration`: a page with sub-pages, a shorter page with another
-  popping out up and to the right) and CollectionItemIcon (a collection: a small table, header row
-  over cells). Both are drawn on `bg-paper` (white; #232323 in dark mode, lighter than the sidebar) with `shadow-surface` for the edge and 25-30% gray-950 ink. `DocIcon` in plugin-api picks between them.
+- **Icons**: the document icons, 16 px SVGs in the weight of the MingCute icons (1.25 stroke, no
+  fill, gray-950 at 60 %, so they follow the theme): DocumentThumbnailIcon (a page with a
+  folded corner and two lines; `showFoldDecoration`: a page with sub-pages, a shorter page with
+  another behind it, up and to the right; `size="lg"` is 20 px) and CollectionItemIcon (a
+  collection: a small table, a header row over two columns). `DocIcon` in plugin-api picks
+  between them.
   CollapseArrow: v1's filled caret (the tree's and the properties panel's expand/collapse).
   Plus ~100 vendored MingCute icons (`src/icons/mingcute.tsx`,
   `AddRegular`, `FileRegular`, `Search2Regular`, `Heading1Regular`, …; types `Icon`, `IconProps`).

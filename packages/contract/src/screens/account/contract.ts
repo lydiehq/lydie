@@ -1,4 +1,4 @@
-// The account on a phone: which notes are open, signing in, and deleting the account. What is secret (a
+// The account: which notes are open on a phone, signing in, and deleting the account (the web only). What is secret (a
 // password, a code) goes to the core in one action and is never in a State; tokens never leave the core's
 // host. What a provider's sign-in shows, its browser or system sheet, is the platform's.
 import { z } from "zod";
@@ -46,7 +46,6 @@ export const WorkspacesState = named(
     signIn: maybe(z.string()).describe("What the button says that signs in, or in again."),
     canSignOut: z.boolean(),
     signingOut: z.boolean(),
-    canDelete: z.boolean().describe("Off while signing out."),
     diagnostics: z
       .array(z.string())
       .describe(
@@ -71,7 +70,6 @@ export const WorkspacesAction = named(
     act("deleteText", { text: z.string() }),
     act("signIn", {}),
     act("signOut", {}),
-    act("deleteAccount", {}),
     act("openCaptures", {}),
     answer,
   ]),
@@ -83,7 +81,6 @@ export const WorkspacesEffect = named(
   z.discriminatedUnion("type", [
     act("goHome", {}).describe("Every screen over Home closes."),
     act("signIn", {}),
-    act("deleteAccount", {}),
     act("openCaptures", {}),
     act("openStore", {}),
     act("share", { text: z.string() }),
@@ -95,7 +92,7 @@ export type WorkspacesEffect = z.output<typeof WorkspacesEffect>;
 
 export const workspacesContract = {
   name: "workspaces",
-  version: 1,
+  version: 2,
   state: WorkspacesState,
   action: WorkspacesAction,
   effect: WorkspacesEffect,

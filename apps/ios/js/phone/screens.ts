@@ -4,7 +4,6 @@ import {
   capturesScreen,
   collectionViewsScreen,
   commentsScreen,
-  deleteAccountScreen,
   editPropertyScreen,
   homeScreen,
   inboxScreen,
@@ -23,7 +22,6 @@ import {
   workspacesScreen,
 } from "@lydie/contract/screens";
 import type {
-  AccountConfirmation,
   CommentsOpen,
   EditPropertyOpen,
   LiveEntry,
@@ -34,9 +32,6 @@ import type {
 } from "@lydie/contract/screens";
 import {
   clock,
-  confirmationFor,
-  deleteAccount,
-  deletionFailure,
   msLeftToday,
   openCollection,
   pagePorts,
@@ -45,7 +40,7 @@ import {
   signInFailure,
   UnsentChangesError,
 } from "@lydie/host";
-import type { Core, Proof } from "@lydie/host";
+import type { Core } from "@lydie/host";
 import { localToday, pageReads, queries } from "@lydie/store";
 import type { SyncStatus } from "@lydie/sync";
 
@@ -156,20 +151,6 @@ export function openScreen(app: App, core: Core, name: string, open: unknown) {
     if (!(await attempt())) return false;
     await app.accountChanged(before);
     return true;
-  }
-
-  async function confirmAs(
-    userId: string,
-    confirmation: AccountConfirmation,
-    password: string | null,
-  ): Promise<Proof | null> {
-    const again = { sameUserAs: userId };
-    if (confirmation === "password") return { password: password ?? "" };
-    if (confirmation === "google") return (await app.googleSignIn(again)) ? {} : null;
-    if (confirmation === null) return {};
-    const signed = await app.appleSignIn(again);
-    if (!signed) return null;
-    return signed.authorizationCode ? { appleAuthorizationCode: signed.authorizationCode } : {};
   }
 
   function make(): AnyScreen {
@@ -298,35 +279,6 @@ export function openScreen(app: App, core: Core, name: string, open: unknown) {
           signIn: (input) => enter(() => cloud!.session.signIn(input)),
           verify: (input) => enter(() => cloud!.session.verifySignIn(input)),
           failure: signInFailure,
-        });
-      case "deleteAccount":
-        return deleteAccountScreen({
-          context: following([session, cloud?.session.outdated], () => {
-            const now = account();
-            return {
-              account:
-                now.status === "signed-in"
-                  ? { email: now.user.email, twoFactor: now.user.twoFactorEnabled === true }
-                  : null,
-              outdated: outdated.getSnapshot(),
-            };
-          }),
-          confirmation: async () => confirmationFor(await cloud!.session.signInMethods(), true),
-          async deleteAccount({ confirmation, password, code }) {
-            const userId = cloud!.session.user()?.id;
-            if (!userId) return false;
-            return deleteAccount({
-              session: cloud!.session,
-              kv: cloud!.kv,
-              confirm: () => confirmAs(userId, confirmation, password),
-              ...(code ? { code } : {}),
-              async leave(id) {
-                await app.accountChanged(id);
-                await app.signOutHere();
-              },
-            });
-          },
-          failure: deletionFailure,
         });
       case "captures":
         return capturesScreen(app.captures.ports());

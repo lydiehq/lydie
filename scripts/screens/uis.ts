@@ -36,7 +36,6 @@ export const uis: readonly Ui[] = [
       pageProperties: [`${IOS}/Screens/Page/PropertyLineRow.swift`],
       workspaces: [`${IOS}/Screens/Workspaces`],
       signIn: [`${IOS}/Screens/SignIn`],
-      deleteAccount: [`${IOS}/Screens/DeleteAccount`],
       movePage: [`${IOS}/Screens/MovePage`],
       trash: [`${IOS}/Screens/Trash`],
       captures: [`${IOS}/Screens/Captures`],
@@ -77,7 +76,6 @@ export const uis: readonly Ui[] = [
       viewOptions: [`${ANDROID}/screens/views/ViewOptionsSheet.kt`],
       comments: [`${ANDROID}/screens/comments`],
       captures: [`${ANDROID}/screens/captures`],
-      deleteAccount: [`${ANDROID}/screens/account`],
     },
     elsewhere: { collection: { openView: "collectionViews" } },
     except: {
