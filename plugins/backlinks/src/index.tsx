@@ -38,8 +38,8 @@ function Section({
   children: ReactNode;
 }) {
   return (
-    <section aria-label={title} className="flex flex-col gap-1 px-3 py-3">
-      <h3 className={`px-1 ${sidebarSectionTitleClass}`}>
+    <section aria-label={title} className="flex flex-col gap-1.5 px-3 pt-2.5 pb-2">
+      <h3 className={sidebarSectionTitleClass}>
         {title}
         {count ? ` · ${count}` : ""}
       </h3>
@@ -57,7 +57,7 @@ function DocButton({ id, title }: { id: string; title: string }) {
         path={docPath(id)}
         title={title}
         {...trigger}
-        className="max-w-full truncate rounded-md px-1 text-left text-sm font-medium text-gray-800 hover:bg-gray-950/5"
+        className="-mx-1 max-w-full truncate rounded-md px-1 text-left text-sm font-medium text-gray-800 hover:bg-gray-950/5"
       >
         {title || "Untitled"}
       </PageLink>
@@ -71,7 +71,7 @@ type Part = { text: string; mark: boolean };
 
 function Snippet({ parts }: { parts: readonly Part[] }) {
   return (
-    <span className="line-clamp-3 text-xs text-gray-500">
+    <span className="line-clamp-3 text-sm text-gray-500">
       {parts.map((part, i) =>
         part.mark ? (
           <mark key={i} className="rounded bg-yellow-100 px-0.5 text-gray-900">
@@ -170,7 +170,7 @@ function Context({ sourceId, title }: { sourceId: string; title: string }) {
   const ref = useRef<HTMLDivElement>(null);
   const near = useNearView(ref);
   return (
-    <div ref={ref} className="flex min-h-4 flex-col gap-0.5 pl-1">
+    <div ref={ref} className="flex min-h-4 flex-col gap-0.5">
       {near && <ContextSnippets sourceId={sourceId} title={title} />}
     </div>
   );
@@ -230,13 +230,13 @@ function Linked({ id, title }: { id: string; title: string }) {
   return (
     <Section title="Linked mentions" count={rows.length > shown ? `${shown}+` : rows.length}>
       {backlinks.error ? (
-        <p className="px-1 text-xs text-red-600">Could not load backlinks.</p>
+        <p className="text-sm text-red-600">Could not load backlinks.</p>
       ) : backlinks.isLoading && rows.length === 0 ? (
         <LoadingState />
       ) : rows.length === 0 ? (
-        <p className="px-1 text-xs text-gray-400">No documents link here</p>
+        <p className="text-sm text-gray-400">No documents link here</p>
       ) : (
-        <ul aria-label="Backlinks" className="flex flex-col gap-2">
+        <ul aria-label="Backlinks" className="flex flex-col gap-3">
           {rows.slice(0, shown).map((s) => (
             <li key={s.id} className="flex flex-col gap-0.5" data-testid="backlink">
               <div className="flex min-w-0 flex-wrap items-center gap-1">
@@ -250,7 +250,7 @@ function Linked({ id, title }: { id: string; title: string }) {
                 ))}
               </div>
               {s.links.some((l) => l.sourceProperty) && (
-                <span className="pl-1 text-xs text-gray-400">
+                <span className="text-xs text-gray-400">
                   in {s.links.find((l) => l.sourceProperty)!.sourceProperty}
                 </span>
               )}
@@ -298,11 +298,11 @@ function Unlinked({ id, title }: { id: string; title: string }) {
   return (
     <Section title="Unlinked mentions" count={mentions.data.length}>
       {mentions.data.length === 0 ? (
-        <p className="px-1 text-xs text-gray-400">
+        <p className="text-sm text-gray-400">
           {mentions.isLoading ? "Looking…" : "No unlinked mentions"}
         </p>
       ) : (
-        <ul aria-label="Unlinked mentions" className="flex flex-col gap-2">
+        <ul aria-label="Unlinked mentions" className="flex flex-col gap-3">
           {mentions.data.map((m) => (
             <li key={m.source.id} className="flex flex-col gap-0.5" data-testid="unlinked-mention">
               <div className="flex min-w-0 items-center gap-1">
@@ -336,9 +336,7 @@ function Unlinked({ id, title }: { id: string; title: string }) {
                   Link
                 </Button>
               </div>
-              <div className="pl-1">
-                <Snippet parts={snippetParts(m.snippet)} />
-              </div>
+              <Snippet parts={snippetParts(m.snippet)} />
             </li>
           ))}
         </ul>

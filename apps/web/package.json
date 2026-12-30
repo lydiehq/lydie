@@ -1,6 +1,6 @@
 {
   "name": "@lydie/web",
-  "version": "2.0.0-alpha.15",
+  "version": "2.0.0-alpha.16",
   "private": true,
   "license": "AGPL-3.0-only",
   "type": "module",
@@ -66,6 +66,7 @@
     "@lydie/plugin-settings": "workspace:*",
     "@lydie/plugin-sharing": "workspace:*",
     "@lydie/plugin-slash-menu": "workspace:*",
+    "@lydie/plugin-tasks": "workspace:*",
     "@lydie/plugin-team": "workspace:*",
     "@lydie/plugin-templates": "workspace:*",
     "@lydie/plugin-threads": "workspace:*",

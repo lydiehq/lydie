@@ -18,9 +18,9 @@ export const publishingPlugin = definePlugin({
     // The OAuth return address is /settings/connections, so the page id is fixed.
     ctx.settings.register({
       id: "connections",
-      group: "Integrations",
+      group: "Workspace",
       title: "Publishing",
-      order: 10,
+      order: 60,
       description: "Destinations your documents are published to.",
       keywords: ["github", "wordpress", "webhook", "connect", "oauth", "token"],
       sections: [

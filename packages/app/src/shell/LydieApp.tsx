@@ -57,7 +57,7 @@ function useMediaQuery(query: string): boolean {
 }
 
 // The whole window: sidebar flush on the window background, then per tab group a tab bar on the
-// background over a content card, and the right panel as a card of its own. Sidebar and right
+// background over a content card, and the right panel flush on the background. Sidebar and right
 // panel resize and collapse elastically (use-elastic-panel.ts). Owns window-wide keyboard handling
 // (commands, global undo).
 export function LydieApp({ host, banner, framed = false }: Props) {

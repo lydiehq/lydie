@@ -633,6 +633,42 @@ export const DatabaseSource = z
   .meta({ id: "DatabaseSource" });
 export type DatabaseSource = z.infer<typeof DatabaseSource>;
 
+// A plugin that shows this database through a page of its own (Tasks, Clips) and finds it again by
+// this, never by its title (`.base`: `lydie.owner`). `roles` name the properties the plugin reads,
+// by id, so they can be renamed; those are the ones that cannot be deleted or change type while
+// the database is owned (LYD-712).
+export const DatabaseOwner = z
+  .object({
+    plugin: z
+      .string()
+      .regex(/^[a-z0-9][a-z0-9-]{0,63}$/)
+      .describe('The plugin\'s id, e.g. "tasks".'),
+    key: z
+      .string()
+      .regex(/^[a-z0-9][a-z0-9-]{0,63}$/)
+      .describe("Which of the plugin's databases this is; a plugin may own several."),
+    roles: z
+      .record(z.string().regex(/^[a-z][A-Za-z0-9]{0,63}$/), Uuid)
+      .refine((r) => Object.keys(r).length <= 40, "At most 40 roles")
+      .default({})
+      .describe("What the plugin reads, by role: { due: <property id>, … }."),
+    hidden: z
+      .boolean()
+      .default(true)
+      .describe("Left out of the page tree where the plugin is on. Its pages stay findable."),
+  })
+  .meta({ id: "DatabaseOwner" });
+export type DatabaseOwner = z.infer<typeof DatabaseOwner>;
+
+// The role a property has for the database's owner, if any.
+export function ownerRoleOf(
+  owner: DatabaseOwner | null | undefined,
+  propertyId: string,
+): string | null {
+  for (const [role, id] of Object.entries(owner?.roles ?? {})) if (id === propertyId) return role;
+  return null;
+}
+
 // How a page of the database lays out its properties (LYD-488): some pinned in a compact row at
 // the top that stays when the properties are collapsed, some hidden behind "more", the rest in
 // order. Pages of different kinds (a bug, a feature) get different layouts by the value of one
@@ -693,6 +729,8 @@ export const DatabaseConfig = z
     filter: FilterNode.nullable().default(null),
     // The connector rows are synced from, if any.
     source: DatabaseSource.nullable().default(null),
+    // Absent: an ordinary database.
+    owner: DatabaseOwner.optional(),
     // Documents new rows can be created from (their properties and body are copied).
     templateIds: z.array(Uuid).default([]),
     // The template the app's "New" uses (one of templateIds). Absent: a blank page. API and MCP

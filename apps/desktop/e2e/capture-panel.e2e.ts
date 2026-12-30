@@ -21,6 +21,8 @@ let base: string;
 let folder: string;
 let app: ElectronApplication;
 let page: Page;
+let panel: Page;
+let clipboard: string;
 
 // What the system-wide shortcut does (a key press at OS level cannot be simulated here).
 const quickCapture = () =>
@@ -40,10 +42,17 @@ describe("quick-capture panel", () => {
     folder = join(base, "vault");
     await mkdir(folder, { recursive: true });
     await writeFile(join(folder, "Note.md"), "A note.\n");
+    // Stands in for the clipboard, so the run leaves the real one alone.
+    clipboard = join(base, "clipboard.txt");
+    await writeFile(clipboard, "copied before Lydie started");
     app = await electron.launch({
       executablePath: electronBinary,
       args: [mainScript, `--open-folder=${folder}`],
-      env: launchEnv({ LYDIE_USER_DATA: join(base, "user-data"), LYDIE_WEB_DIST: webDist }),
+      env: launchEnv({
+        LYDIE_USER_DATA: join(base, "user-data"),
+        LYDIE_WEB_DIST: webDist,
+        LYDIE_CLIPBOARD: clipboard,
+      }),
     });
     page = await app.firstWindow();
     await page.getByTestId("app-shell").waitFor({ timeout: 30_000 });
@@ -57,7 +66,7 @@ describe("quick-capture panel", () => {
   it("captures a page from the panel, opens it in the app window, and comes back", async () => {
     const opened = app.waitForEvent("window");
     await quickCapture();
-    const panel = await opened;
+    panel = await opened;
     const box = panel.getByRole("textbox", { name: "Capture" });
     await box.waitFor({ timeout: 30_000 });
     // Only the box: no app shell in the panel, and the window is as tall as the box.
@@ -90,6 +99,38 @@ describe("quick-capture panel", () => {
     await box.waitFor();
     expect(await poll(panelVisible, (visible) => visible)).toBe(true);
     expect(await box.textContent()).toBe("");
+    await panel.keyboard.press("Escape");
+    expect(await poll(panelVisible, (visible) => !visible)).toBe(false);
+  });
+
+  it("offers what was copied since the panel was last up, once", async () => {
+    const box = panel.getByRole("textbox", { name: "Capture" });
+    const offer = panel.getByRole("button", { name: /Add what you copied/ });
+    // What was on the clipboard before the app started was never offered.
+    expect(await offer.count()).toBe(0);
+
+    await writeFile(clipboard, "Ferry leaves at 9:40");
+    await quickCapture();
+    await offer.waitFor();
+    await panel.getByRole("button", { name: "Add to the inbox" }).click();
+    await box.press("Tab");
+    await box.getByText("Ferry leaves at 9:40").waitFor();
+    await box.press("ControlOrMeta+Enter");
+    const inbox = join(folder, "Inbox.md");
+    const saved = await poll(
+      async () => (existsSync(inbox) ? await readFile(inbox, "utf8") : ""),
+      (text) => text.includes("Ferry leaves at 9:40"),
+    );
+    expect(saved).toContain("Ferry leaves at 9:40");
+    expect(await poll(panelVisible, (visible) => !visible)).toBe(false);
+
+    // Up again with nothing new copied: no offer, and the capture is listed under the box.
+    await quickCapture();
+    await panel
+      .getByRole("region", { name: "Latest in the inbox" })
+      .getByText("Ferry leaves at 9:40")
+      .waitFor();
+    expect(await offer.count()).toBe(0);
     await panel.keyboard.press("Escape");
     expect(await poll(panelVisible, (visible) => !visible)).toBe(false);
   });

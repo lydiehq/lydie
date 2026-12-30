@@ -49,6 +49,9 @@ export type TreeModelOptions = {
   // One hosted space: its top-level pages only (subpages follow their parent).
   space?: DocumentTreeSpace;
   rootFilter?: ((doc: ChildEntry) => boolean) | null;
+  // Whether a plugin is on in this window. A collection it owns is then reached through the
+  // plugin's page and left out here, unless its owner says shown (LYD-712).
+  pluginOn?: (id: string) => boolean;
 };
 
 // The trees on screen, for "Collapse all documents".
@@ -67,6 +70,8 @@ type Level =
     };
 
 const NO_COLLECTIONS: ReadonlySet<string> = new Set();
+
+type OwnedEntry = { id: string; config?: { owner?: { plugin: string; hidden?: boolean } } };
 
 // What a row shows or acts on. Saving a page changes its `updatedAt`, which no row draws, so its
 // row keeps its identity (and does not render); the hover card reads the page itself.
@@ -93,10 +98,11 @@ export function createTreeModel(
   let rowCache = new Map<string, TreeRow>();
   let scheduled = false;
   let wasLoading = true;
-  let collectionsHandle: LiveHandle<{ id: string }> | null = null;
+  let collectionsHandle: LiveHandle<OwnedEntry> | null = null;
   let offCollections: (() => void) | null = null;
   let collections = NO_COLLECTIONS;
-  let collectionsData: readonly { id: string }[] | null = null;
+  let ownedHidden = NO_COLLECTIONS;
+  let collectionsData: readonly OwnedEntry[] | null = null;
 
   // Which pages are collections is known once `database.list` has answered; until then the
   // tree waits rather than list a collection's pages for a moment.
@@ -120,6 +126,7 @@ export function createTreeModel(
       if (level?.kind !== "children") return;
       for (const doc of level.handle.getSnapshot().data) {
         if (parentId === null && rootFilter && !rootFilter(doc)) continue;
+        if (ownedHidden.has(doc.id)) continue;
         const collection = collections.has(doc.id);
         const expandable = collection || doc.childCount > 0;
         const open = expanded.has(doc.id) && expandable;
@@ -201,6 +208,14 @@ export function createTreeModel(
     if (snapshot && !snapshot.isLoading && snapshot.data !== collectionsData) {
       collectionsData = snapshot.data;
       collections = new Set(snapshot.data.map((d) => d.id));
+      ownedHidden = new Set(
+        snapshot.data
+          .filter(({ config }) => {
+            const owner = config?.owner;
+            return owner && owner.hidden !== false && options.pluginOn?.(owner.plugin);
+          })
+          .map((d) => d.id),
+      );
       for (const id of expanded) watch(id);
     }
     schedule();

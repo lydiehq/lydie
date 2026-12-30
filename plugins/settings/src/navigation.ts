@@ -17,15 +17,19 @@ export type PageEntry = {
 // What placing a page in the navigation needs.
 type Placed = Pick<PageEntry, "id" | "title" | "order" | "group">;
 
-// Groups in navigation order; a page's own group outside this list comes after them.
-export const GROUP_ORDER = ["General", "Workspace", "Team", "Account", "Integrations", "App"];
+// Groups in navigation order, by what a setting belongs to: "Workspace" is the workspace that is
+// open, the same for everyone in it; "Personal" is the person, whatever workspace is open (their
+// account, how Lydie looks and its keys); "App" is Lydie itself and what plugs into it. A page's
+// own group outside this list comes after them.
+export const GROUP_ORDER = ["Workspace", "Personal", "App"];
+const DEFAULT_GROUP = "App";
 
 export type PageGroup<P extends Placed> = { title: string; pages: P[] };
 
 export function groupPages<P extends Placed>(pages: readonly P[]): PageGroup<P>[] {
   const groups = new Map<string, P[]>();
   for (const page of pages) {
-    const title = page.group ?? "General";
+    const title = page.group ?? DEFAULT_GROUP;
     let list = groups.get(title);
     if (!list) groups.set(title, (list = []));
     list.push(page);

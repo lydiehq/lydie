@@ -41,13 +41,25 @@ one per plugin, so "templates" finds Plugins › Templates). The command palette
 instead of opening the palette; a field that records a shortcut has `data-records-keys` and gets
 the key itself. Escape closes the innermost
 layer first. Closing fades out like the other dialogs: the Modal closes, and the overlay is
-closed once the content has unmounted (`CloseWhenGone`); the host closing it (Back) is instant. Pages: General (a synced workspace's picture, `AvatarEditor` on a squircle saved with
+closed once the content has unmounted (`CloseWhenGone`); the host closing it (Back) is instant.
+
+The navigation has three groups (`GROUP_ORDER` in `navigation.ts`), by what a setting belongs to.
+Put a page where its reason holds, and do not add a group for one page:
+
+- **Workspace**: the workspace that is open, the same for everyone in it. General, Members,
+  Teamspaces, Files & links, Import and export, Publishing, Activity.
+- **Personal**: the person, whatever workspace is open. Account, Preferences, Keyboard shortcuts.
+- **App**: Lydie itself and what plugs into it. Plugins, Agents & API, Chats, Vim, About. A page
+  that names no group lands here.
+
+Pages: General (group "Workspace": a synced workspace's picture, `NotebookEditor` saved with
 `workspace.setImage`, owners and admins only; "Delete workspace" for a cloud workspace's owner,
 `DeleteWorkspace.tsx`: type the name, `workspace.delete`, then the window opens another cloud
 workspace or this device's own; workspace name, `workspace.rename` (not in a folder
-window, whose name is its folder's; owners and admins in a cloud workspace), theme, reduce motion, editor font (Default, Serif, Mono; each choice drawn in itself)/font size/line width/spellcheck, on Windows and Linux desktops "Keep Lydie running when its windows are closed" (`KeepRunningSetting.tsx` over `app.keepRunning`), and on desktop a Privacy section, `PrivacySetting.tsx`: the app lock
+window, whose name is its folder's; owners and admins in a cloud workspace)), Preferences (group
+"Personal", `pages/Preferences.tsx`, what applies to this device whatever workspace is open: theme, reduce motion, editor font (Default, Serif, Mono; each choice drawn in itself)/font size/line width/spellcheck, on Windows and Linux desktops "Keep Lydie running when its windows are closed" (`KeepRunningSetting.tsx` over `app.keepRunning`), and on desktop a Privacy section, `PrivacySetting.tsx`: the app lock
 (`AppLockSetting.tsx` over `app.appLock`: turn on, lock now, change, turn off, idle time, Touch ID)
-and "Hide from screen sharing" over `app.screenCapture`), Keyboard shortcuts (record, conflict detection with "Use it here", clear, reset,
+and "Hide from screen sharing" over `app.screenCapture`), Keyboard shortcuts (group "Personal"; record, conflict detection with "Use it here", clear, reset,
 reset all, filter; commands with `bindable: false` are left out unless they still have a key), Files & links (listed only in folder windows, `app.services.vault`: attachments folder, excluded
 folders, link format and path, and what keeps version history (snapshots, git or off), kept in the folder's `.lydie/workspace.json`), Plugins (on/off
 per device via `app.plugins`, applied on reload), Agents & API (local MCP server toggle under "On this computer", shown only in folder

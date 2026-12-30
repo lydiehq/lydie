@@ -13,6 +13,9 @@ const THROUGH_HELPER = /\b(?:useImageUrl|useImageUrlOrPending|loadImageUrl)\(/;
 
 const NOT_FROM_CONTENT: Record<string, string> = {
   "packages/ui/src/components/QrCode.tsx": "a data: URL it draws itself",
+  "packages/ui/src/identity/Notebook.tsx": "a data: URL it draws itself",
+  "packages/ui/src/identity/notebooks.ts": "builds that data: URL; draws nothing",
+  "packages/ui/src/identity/NotebookEditor.tsx": "a gradient for the matching band's swatch",
   "packages/plugin-api/src/sources/feeds.ts": "reads <img> out of feed HTML; draws nothing",
   "packages/app/src/shell/tab-drag.ts": "a blank GIF constant",
   "packages/plugin-api/src/databases/OptionList.tsx": "a blank GIF constant",

@@ -191,7 +191,7 @@ through `CollabApi.prefetch`. Test: `warm-bodies.test.ts`.
   (registers a global, starts a fetch) must be listed there instead. `createIcon` (`@lydie/ui`) is
   marked `/* @__NO_SIDE_EFFECTS__ */`, so icons nothing uses are dropped.
 - `src/plugins.ts`: `pluginsFor(services)` is the set `boot.ts` starts: plugins that are not out
-  yet (`PluginDef.adminOnly`: chats, the web clipper, quick capture) only for a Lydie admin (`AccountUser.admin`) and in the end-to-end
+  yet (`PluginDef.adminOnly`: chats, the web clipper, quick capture, tasks) only for a Lydie admin (`AccountUser.admin`) and in the end-to-end
   builds (`VITE_LYDIE_E2E`). Settings, team, sharing and publishing are `lazyPlugin`s (`src/lazy-plugin.ts`):
   id, name and permissions up front (the entry is what the host sees: the plugin gets the app its
   entry's permissions allow, and a loaded plugin that declares others is warned about), code in
@@ -337,6 +337,15 @@ through `CollabApi.prefetch`. Test: `warm-bodies.test.ts`.
   the band cut straight through a ball, exactly the mark from the front) drawn in one colour with
   no light, always facing the viewer. Rapier moves them in the plane and turns them only within
   it; three.js draws them. Both are dev dependencies of this app only.
+  "Document icons" (`src/playground/doc-icons/`) compares looks for what a page, a page with
+  pages inside and a collection show without an icon of their own: the current ones, the ones before them
+  and five others (`icon-sets.tsx`, each drawn on `DocIcon`'s 16 px box), enlarged, in a sidebar in both
+  themes and inside a line of text.
+  "Workspace avatars" (`src/playground/workspace-avatars/`) tries changes to the notebook a
+  workspace without a picture shows (`@lydie/ui`'s `NotebookIcon`): the flat cover as the app
+  draws it, and versions with some depth, where the cover takes less of the squircle and the
+  pages show under it (`icons.tsx`), each in ten colours, at sidebar sizes and in both themes.
+  Above them is `NotebookEditor` itself, saving to this browser, to try without a cloud workspace.
 - Pages outside the app, lazy-loaded (`App.tsx`), sharing one session and an inline sign-in form
   (`src/standalone.tsx`): `/invite?token=` (accept an invitation), `/s/<slug>` (a public page: the server's HTML, whose code blocks `ShareCodeBlocks.tsx` frames
   as the editor does, with `@lydie/ui`'s `CodeBlockToolbar` for copying) and

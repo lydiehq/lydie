@@ -20,6 +20,7 @@ import { NO_KEY, ownValue } from "../own-value.ts";
 import type {
   Automation,
   DatabaseConfig,
+  DatabaseOwner,
   DatabaseSource,
   DefinitionInput,
   FilterNode,
@@ -38,6 +39,7 @@ import type {
 import {
   Automation as AutomationSchema,
   DatabaseConfig as DatabaseConfigSchema,
+  DatabaseOwner as DatabaseOwnerSchema,
   DatabaseSource as DatabaseSourceSchema,
   MAX_AUTOMATIONS,
   PageLayouts as PageLayoutsSchema,
@@ -204,6 +206,7 @@ export function toBaseObject(def: BaseDefinition, options: ToBaseOptions = {}): 
   if (def.config.defaultTemplateId) lydie.defaultTemplate = def.config.defaultTemplateId;
   if (def.config.filter) lydie.filter = clone(def.config.filter);
   if (def.config.source) lydie.source = clone(def.config.source);
+  if (def.config.owner) lydie.owner = clone(def.config.owner);
   if (def.config.pageLayouts) lydie.pageLayouts = clone(def.config.pageLayouts);
   if (def.config.automations?.length) lydie.automations = clone(def.config.automations);
   if (def.config.clips?.length) lydie.clips = clone(def.config.clips);
@@ -220,6 +223,22 @@ export function toBaseObject(def: BaseDefinition, options: ToBaseOptions = {}): 
 function readSource(value: unknown): DatabaseSource | null {
   const parsed = DatabaseSourceSchema.safeParse(value);
   return parsed.success ? parsed.data : null;
+}
+
+// `lydie.owner` as written by `toBase`. One that does not parse reads back as an ordinary
+// database, and a role whose property is gone from the file is dropped: the plugin binds it again.
+function readOwner(
+  value: unknown,
+  properties: readonly PropertyInput[],
+): { owner?: DatabaseOwner } {
+  if (value === undefined) return {};
+  const parsed = DatabaseOwnerSchema.safeParse(value);
+  if (!parsed.success) return {};
+  const ids = new Set(properties.map((p) => p.id));
+  const roles = Object.fromEntries(
+    Object.entries(parsed.data.roles).filter(([, id]) => ids.has(id)),
+  );
+  return { owner: { ...parsed.data, roles } };
 }
 
 // `lydie.pageLayouts` as written by `toBase`; a hand edit that no longer parses drops the layouts
@@ -500,6 +519,7 @@ export function fromBaseObject(base: Obj, options: FromBaseOptions): FromBaseRes
     templateIds,
     ...defaultTemplate,
     source: readSource(lydie.source),
+    ...readOwner(lydie.owner, properties),
     extra,
     ...readPageLayouts(lydie.pageLayouts),
     ...readAutomations(lydie.automations, warnings),

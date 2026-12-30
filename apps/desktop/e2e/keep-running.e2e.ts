@@ -145,6 +145,11 @@ describe.skipIf(process.platform === "darwin")("staying in the tray", () => {
         }
       ).__lydie.host.app.runCommand("core.openSettings"),
     );
+    await page
+      .getByRole("dialog", { name: "Settings" })
+      .getByRole("navigation")
+      .getByRole("button", { name: "Preferences", exact: true })
+      .click();
     const control = page.getByRole("switch", { name: LABEL });
     await control.waitFor({ state: "attached" });
     expect(await control.isChecked()).toBe(false);

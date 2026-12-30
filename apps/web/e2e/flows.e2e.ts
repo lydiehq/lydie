@@ -940,7 +940,7 @@ describe("settings", () => {
     const toggle = () => page.getByRole("switch", { name: "Reduce motion" });
     expect(await moving()).toBeGreaterThan(0);
 
-    await page.goto(new URL("/settings/general", server.url).toString());
+    await page.goto(new URL("/settings/preferences", server.url).toString());
     await toggle().waitFor();
     await screenshot(page, "e2e-reduce-motion");
     await toggle().press("Space");

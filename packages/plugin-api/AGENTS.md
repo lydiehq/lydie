@@ -133,7 +133,7 @@ PluginPermission = "account" | "vault" | "device" | "plugins" | "agents"   // wh
 //   permission the member is absent. services.collab and services.about are everyone's.
 ctx: { plugin, app /* this plugin's */, fail(error) /* a lazily loaded plugin could not start:
   its registrations are removed, Settings → Plugins shows the error */, commands, views, sidebar,
-  panels, statusBar, settings, overlays, documentMenu, links, editor, documents, workspaceMenu,
+  navigation, panels, statusBar, settings, overlays, documentMenu, links, editor, documents, workspaceMenu,
   documentTree, importers, home, layers, notices }    // each .register(def) → disposer
 //   Ids are unique per kind: a second registration of an id is refused (a no-op disposer, recorded
 //   in the plugin's errors), the first stays. Command ids start with "<plugin id>.".
@@ -166,6 +166,11 @@ SidebarSectionDef { id, order?, title?, fill?, replaces?, actions? [{ label, ico
 //   actions: small buttons beside the title, shown while the section is hovered or focused; titles
 //   use `sidebarSectionTitleClass` from @lydie/ui (sentence case, font-medium), as should a plugin's own;
 //   a component that renders nothing hides the whole section, title included (Favorites with none)
+NavigationEntryDef { id, title, icon, path /* a view path the plugin also registers: "/tasks" */,
+  order? /* among the entries */, badge? /* component: a small count at the right, or nothing */ }
+//   a row directly under Home in the sidebar, for a plugin with a page of its own: a link like
+//   Home's, current while the focused tab is on (or going to) `path`. The shell draws it; kind
+//   "navigation"
    PanelDef { id, title, order?, component({ activeTab }) }
 StatusItemDef, SettingsPageDef, OverlayDef { id, component({ close, props, standalone? /* the overlay is the whole window (a
 panel): no dialog around it */ }), url?: { path(props), parse(path) } /* its place in
@@ -209,6 +214,7 @@ AppApi { backend, workspace, open(path, { mode: replace|tab|background|split, si
   historyScope(), runCommand(id), commands(), formatKeybinding(binding), keymap: { set, subscribe },
   keyCaps(binding) → [["⌘", "K"]] | [["G"], ["H"]], keybindings(commandId) /* the ones that work here */,
   bindingWorks(binding) /* false for the browser's own in a browser tab */,
+  copied?() /* text copied since the window was last brought up (the desktop's capture panel), or null */,
   overlays: { open, close }, panels: { toggle, show },
   documentSelection: { get, subscribe, publish(selection) → withdraw }   // one per window: a
   //   list publishes while two or more are selected; with several published, the latest is current.
@@ -490,6 +496,7 @@ PropertyLike { id, name, type, key, config, databaseId? }; rowValue(property, ro
 // parseExpression, ExpressionError, tryParseExpression, isStoredType, isUuid, normalizeId, COLORS, PROPERTY_TYPES,
 // VIEW_TYPES, ROLLUP_FUNCTIONS, SUMMARY_FUNCTIONS, LIST_TYPES, STORED_TYPES + database entity types,
 // CAPTURE_TYPES, CAPTURE_FIELDS, clipProperty (web clips a collection takes: ClipRule)
+// for a collection a plugin owns: sameOwner, ownedId, statusGroupOf, TASKS_OWNER, TASKS_PLAN
 ```
 
 ## Adding a feature as a plugin
