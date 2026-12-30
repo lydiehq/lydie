@@ -5,7 +5,7 @@ import { Worker } from "node:worker_threads";
 // electron-vite's `?modulePath`: the built file's path, a default export oxlint cannot see.
 // oxlint-disable-next-line import/default
 import extractWorkerPath from "@lydie/bridge-fs/extract-worker?modulePath";
-import { DEFAULT_QUICK_CAPTURE, QUICK_CAPTURE_ACTION } from "@lydie/platform";
+import { QUICK_CAPTURE_ACTION } from "@lydie/platform";
 import type { AppInfo, Capabilities, OperatingSystem, WorkspaceScope } from "@lydie/platform";
 import { app, BrowserWindow, dialog, globalShortcut, Menu, session, shell } from "electron";
 
@@ -33,7 +33,7 @@ import { handleAppScheme, registerAppScheme } from "./protocol.ts";
 import { SecretStore } from "./secrets.ts";
 import { hardenSessions } from "./security.ts";
 import { ServiceRegistry } from "./services.ts";
-import { ShortcutRegistry } from "./shortcuts.ts";
+import { quickCaptureAtStart, ShortcutRegistry } from "./shortcuts.ts";
 import { listenForReturn } from "./sign-in-return.ts";
 import { spellCheckerLanguages } from "./spellcheck.ts";
 import { StateStore } from "./state-store.ts";
@@ -468,14 +468,14 @@ async function start() {
     });
   };
   const shortcuts = new ShortcutRegistry(globalShortcut, quickCapture);
-  const savedShortcut = store.quickCaptureShortcut();
-  if (
-    savedShortcut !== null &&
-    !shortcuts.setQuickCapture(savedShortcut ?? DEFAULT_QUICK_CAPTURE)
-  ) {
-    console.warn(
-      `[lydie] quick-capture shortcut ${savedShortcut ?? DEFAULT_QUICK_CAPTURE} is taken`,
-    );
+  const shortcut = quickCaptureAtStart(store.quickCaptureShortcut(), {
+    firstRun: store.firstRun,
+    asks: process.platform === "linux" && onWayland(),
+  });
+  // Kept, so that the next start does not ask either.
+  if (shortcut === null) store.setQuickCaptureShortcut(null);
+  else if (!shortcuts.setQuickCapture(shortcut)) {
+    console.warn(`[lydie] quick-capture shortcut ${shortcut} is taken`);
   }
 
   // Lydie started again with nothing to open, and the tray icon.
