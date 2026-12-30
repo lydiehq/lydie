@@ -11,6 +11,8 @@ import { localKv, toHostedError, webBase } from "./hosted.ts";
 import { newPasswordProblem, PASSWORD_MIN, resetFailure } from "./password.ts";
 import { AuthForm, session, useSessionState } from "./standalone.tsx";
 
+const SECURITY = "settings/security";
+
 type Step = "choose" | "done" | "link-spent";
 
 export function ResetPasswordPage() {
@@ -139,12 +141,34 @@ function ChoosePassword({
   );
 }
 
+// A reset signs out devices and nothing else. `onOpen`: goes there in place of the link.
+function AccessNote({ onOpen }: { onOpen?: () => void }) {
+  return (
+    <p className="text-sm text-gray-600">
+      API tokens and connected apps were not ended. Check them under{" "}
+      <a
+        className="font-medium text-gray-900 underline underline-offset-2"
+        href={`${webBase()}${SECURITY}`}
+        onClick={(event) => {
+          if (!onOpen || event.metaKey || event.ctrlKey || event.shiftKey) return;
+          event.preventDefault();
+          onOpen();
+        }}
+      >
+        Security & access
+      </a>
+      .
+    </p>
+  );
+}
+
 function Done() {
   const state = useSessionState();
   const [opening, setOpening] = useState(false);
 
-  // Opens the cloud workspace this browser used last, or the account's first one.
-  const open = async () => {
+  // Opens the cloud workspace this browser used last, or the account's first one: without one, the
+  // app would start with this browser's own notes.
+  const open = async (path = "") => {
     setOpening(true);
     const preference = createScopePreference(localKv);
     const [list, current] = await Promise.all([
@@ -154,13 +178,14 @@ function Done() {
     const kept = current?.kind === "hosted" && list.some((w) => w.id === current.workspaceId);
     const first = list[0];
     if (!kept && first) await preference.set({ kind: "hosted", workspaceId: first.id });
-    window.location.assign(webBase());
+    window.location.assign(webBase() + path);
   };
 
   if (state.status === "signed-in") {
     return (
       <div className="flex flex-col gap-4">
         <Title intro={`You are signed in as ${state.user.email}.`}>Your password is changed</Title>
+        <AccessNote onOpen={() => void open(SECURITY)} />
         <div className="flex flex-col gap-2">
           <Button onPress={() => void open()} isPending={opening}>
             Open Lydie
@@ -175,6 +200,7 @@ function Done() {
   return (
     <div className="flex flex-col gap-4">
       <Title intro="Sign in with your new password.">Your password is changed</Title>
+      <AccessNote />
       <AuthForm initialMode="sign-in" />
     </div>
   );

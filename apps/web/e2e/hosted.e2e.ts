@@ -1428,6 +1428,12 @@ describe("passwords", () => {
       body: JSON.stringify({ email, password: PASSWORD }),
     });
     expect(created.ok).toBe(true);
+    const { token: signedIn } = (await created.json()) as { token: string };
+    await fetch(`${CORE_URL}/v1/workspaces`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${signedIn}` },
+      body: JSON.stringify({ name: "Studio" }),
+    });
 
     const page = await newPage();
     await page.getByRole("button", { name: /^Workspace:/ }).click();
@@ -1461,6 +1467,13 @@ describe("passwords", () => {
     await reset.getByLabel("Password").fill("a brand new password");
     await reset.getByRole("button", { name: "Sign in" }).click();
     await reset.getByRole("button", { name: "Open Lydie" }).waitFor();
+    await reset.getByRole("link", { name: "Security & access" }).click();
+    const security = page.getByRole("dialog", { name: "Settings" });
+    await security.getByTestId("signed-in-device").first().waitFor({ timeout: 30_000 });
+    await security.getByText("No API tokens.").waitFor();
+    await security.getByText("No apps connected.").waitFor();
+    await page.screenshot({ path: "/tmp/lydie-security-and-access.png" });
+    expect(new URL(page.url()).pathname).toMatch(/\/w\/[^/]+\/settings\/security$/);
 
     // The link works once.
     await page.goto(new URL(`reset-password?token=${encodeURIComponent(token)}`, server.url).href);
@@ -1469,10 +1482,6 @@ describe("passwords", () => {
     await reset.getByRole("button", { name: "Set new password" }).click();
     await reset.getByRole("heading", { name: "This link does not work" }).waitFor();
     expect(await passwordWorks(email, "a brand new password")).toBe(true);
-
-    await page.goto(new URL("settings/security", server.url).href);
-    await page.getByRole("dialog", { name: "Settings" }).getByText("Signed-in devices").waitFor();
-    await page.screenshot({ path: "/tmp/lydie-security-and-access.png", fullPage: true });
 
     await page.goto(server.url);
     await page.getByTestId("app-shell").waitFor({ timeout: 30_000 });
