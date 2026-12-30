@@ -34,7 +34,7 @@ const UPDATE = "! Update Lydie";
 
 export function readWorkspaces(state: WorkspacesState): string[] {
   const { workspaces, heading, loading, message, retry, update, sync, refused, kept } = state;
-  const { account, signIn, canSignOut, signingOut, canDelete, waiting, diagnostics } = state;
+  const { account, signIn, canSignOut, signingOut, waiting, diagnostics } = state;
   const line = ({ name, selected }: WorkspacesState["workspaces"][number]) =>
     `${name}${selected ? " ✓" : ""}`;
   return [
@@ -52,7 +52,6 @@ export function readWorkspaces(state: WorkspacesState): string[] {
     [
       ...(signIn ? [signIn] : []),
       ...(canSignOut ? [`Sign out${signingOut ? " …" : ""}`] : []),
-      ...(canDelete ? ["Delete account"] : []),
     ].join(", "),
     ...(waiting ? [`<${waiting}>`] : []),
     ...diagnostics.map((line) => `| ${line}`),
@@ -78,7 +77,7 @@ const both = {
     { id: "w2", name: "Home" },
   ],
 };
-const OUT = "Sign out, Delete account";
+const OUT = "Sign out";
 const ADA = "Signed in as ada@example.com";
 const inAcme = (...between: string[]) => [
   "Notes on this phone",
@@ -129,7 +128,6 @@ export const workspacesScripts: WrittenScript[] = [
           "| 2026-12-28 21:58:03  download  401 PSYNC_S2103  2 waiting",
         ],
       ],
-      [workspaces({ type: "deleteAccount" }), undefined, ["deleteAccount"]],
     ],
   }),
   writtenScript("workspaces", "signed-out", "nobody signed in, then somebody, then no more", {
@@ -202,7 +200,7 @@ export const workspacesScripts: WrittenScript[] = [
       [hold],
       [
         workspaces({ type: "answer", ask: "2", yes: true }),
-        [...inAcme("Synced").slice(0, -1), "Sign out …, Delete account"],
+        [...inAcme("Synced").slice(0, -1), "Sign out …"],
       ],
       [release, ["Notes on this phone ✓", "Sign in to Lydie Cloud"]],
     ],

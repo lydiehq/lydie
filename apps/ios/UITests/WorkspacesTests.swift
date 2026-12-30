@@ -21,7 +21,6 @@ private struct WorkspacesReading: Reading {
         case .deleteText(let delete): return press("delete:\(delete.text)", hand)
         case .signIn: return press("signIn", hand)
         case .signOut: return press("signOut", hand)
-        case .deleteAccount: return press("deleteAccount", hand)
         case .openCaptures: return press("captures", hand)
         case .answer(let answer): return hand.answer(answer.yes)
         case .unknown: return nil
@@ -35,7 +34,6 @@ private struct WorkspacesReading: Reading {
     func performed(_ effect: WorkspacesEffect, _: WorkspacesState, _ hand: Hand) {
         switch effect {
         case .signIn: hand.shows("signIn", sheet: true)
-        case .deleteAccount: hand.shows("deleteAccount", sheet: true)
         case .openCaptures: hand.shows("Shared to Lydie", sheet: true)
         case .share(let share):
             let sheet = hand.app.otherElements["ActivityListView"]
@@ -68,7 +66,6 @@ private struct WorkspacesReading: Reading {
             ("heading", state.heading), ("message", state.message), ("retry", state.retry), ("update", state.update?.text),
             ("openStore", state.update?.button), ("sync", state.sync), ("dismiss", state.refused?.button), ("account", state.account),
             ("signIn", state.signIn), ("signOut", state.canSignOut ? "Sign out" : nil),
-            ("deleteAccount", state.canDelete ? "Delete account…" : nil),
             ("loading", state.loading ? "Loading" : nil),
         ]
         // Last, so below the screen when there is much above it.
@@ -79,12 +76,11 @@ private struct WorkspacesReading: Reading {
         }
         // What is under the edge of the screen is not there to read.
         let isCut = seen.byId["sharing"] == nil
-        for (id, text) in texts where !(isCut && ["account", "signOut", "deleteAccount"].contains(id) && seen.byId[id] == nil) { seen.says(id, text) }
+        for (id, text) in texts where !(isCut && ["account", "signOut"].contains(id) && seen.byId[id] == nil) { seen.says(id, text) }
         seen.piece((state.refused?.reasons ?? []).indices.map { "refused:\($0)" }, ["refused:"])
         for (at, reason) in (state.refused?.reasons ?? []).enumerated() { seen.says("refused:\(at)", reason) }
         seen.piece(state.kept.map { "kept:\($0.id)" }, ["kept:"])
         for kept in state.kept { seen.says("kept:\(kept.id)", kept.text) }
         if let button = seen.byId["signOut"] { seen.want(button.isEnabled != state.signingOut, "whether sign out can be pressed") }
-        if let button = seen.byId["deleteAccount"] { seen.want(button.isEnabled == (state.canDelete && !state.signingOut), "whether the account can be deleted") }
     }
 }

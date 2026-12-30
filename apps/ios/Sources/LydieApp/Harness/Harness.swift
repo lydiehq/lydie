@@ -107,7 +107,6 @@ enum Harness {
         case "captures": CapturesScreen()
         case "workspaces": WorkspacesScreen()
         case "signIn": SignInScreen()
-        case "deleteAccount": DeleteAccountScreen()
         case "editProperty": ClosingHost { EditPropertyScreen(open: open, close: $0) }
         case "collectionViews": ClosingHost { CollectionViewsScreen(id: open.string, close: $0) }
         case "viewOptions": ViewOptionsScreen(open: open)
