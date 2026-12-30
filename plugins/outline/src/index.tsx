@@ -168,7 +168,7 @@ function OutlinePanel({ activeTab }: { activeTab: TabInfo | null }) {
     );
   const min = Math.min(...entry.headings.map((h) => h.level));
   return (
-    <nav aria-label="Outline" className="px-2 py-2" data-testid="outline">
+    <nav aria-label="Outline" className="pt-1 pb-2" data-testid="outline">
       <ul>
         {entry.headings.map((h, i) => (
           // By index, as the headings carry no position: typing above one changes no row.
@@ -185,9 +185,9 @@ function OutlinePanel({ activeTab }: { activeTab: TabInfo | null }) {
               }}
               className={sidebarItemStyles({
                 isCurrent: i === entry.current,
-                className: `w-full pr-2 text-left aria-[current]:text-gray-900 ${focusRingInsetClass}`,
+                className: `w-full pr-3 text-left aria-[current]:text-gray-900 ${focusRingInsetClass}`,
               })}
-              style={{ paddingLeft: 8 + (h.level - min) * 12 }}
+              style={{ paddingLeft: 12 + (h.level - min) * 12 }}
             >
               <span className="min-w-0 truncate">{h.text || "Untitled heading"}</span>
             </button>

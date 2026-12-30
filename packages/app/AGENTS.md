@@ -281,8 +281,9 @@ belowBase(base, pathname)
   `apps/web/public/favicon.svg`: change both.
 
 - **Shell layout** (as in v1): the sidebar flush on the window background; per tab group a row of
-  tabs on the background over a card (`tab-group-card`); the right panel as a card of its own
-  with its panel tabs in the same row. As in Dia, the active tab is cut from its card
+  tabs on the background over a card (`tab-group-card`); the right panel flush on the
+  background like the sidebar, its panel tabs in the same row and every panel's text on one edge,
+  12 px in, under the tab labels (rows run the panel's width). As in Dia, the active tab is cut from its card
   (`ActiveTabShape`: the card's colour and hairline run up around it, and its feet curve out into
   the card's top edge; the tab list runs 2px into the card to cover its hairline and, in dark
   mode, the inset highlight under it; its top edge catches the light, `--depth-shine`, fading
@@ -330,7 +331,7 @@ belowBase(base, pathname)
   sits in a bottom corner takes the radius concentric with the window's (`--window-corner`, the
   window's less the 6 px gap, set on the shell): the layout's bottom-left and bottom-right cards
   (`corners()`; `--corner-bl` while the sidebar is closed, `--corner-br` while the right panel
-  is), the right panel's card, or the banner when one shows under them. Unset elsewhere, so
+  is), or the banner when one shows under them. Unset elsewhere, so
   every corner falls back to `rounded-lg`.
 - **What follows the sidebar's edge** (`followSidebar` in `LydieApp.tsx`, `useElasticPanel`'s
   `onWidth`): closed, the sidebar leaves a 6 px gap left of the content and, with a drawn title
