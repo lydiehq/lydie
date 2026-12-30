@@ -800,9 +800,16 @@ describe("publishing", () => {
 
   async function openPanel(page: Page, title: string) {
     await item(page, title).first().click();
+    // The command is there only while a document is open.
+    await until(async () => (await activeTitle(page).inputValue()) === title, 30_000, "the page");
     await page.keyboard.press(`${MOD}+K`);
-    await page.getByRole("combobox").fill("Publish this document");
-    await page.keyboard.press("Enter");
+    const palette = page.getByRole("combobox", { name: "Command palette" });
+    await palette.fill("Publish this document");
+    await page
+      .getByRole("option", { name: /Publish this document/ })
+      .first()
+      .waitFor();
+    await palette.press("Enter");
     const panel = page.getByTestId("publish-panel");
     await panel.waitFor({ timeout: 10_000 });
     return panel;
@@ -826,6 +833,10 @@ describe("publishing", () => {
     const settings = await openSettingsPage(page, "Publishing");
     await settings.getByTestId("connections").getByText(name, { exact: true }).click();
     await settings.getByRole("button", { name: "Remove", exact: true }).click();
+    await page
+      .getByRole("alertdialog")
+      .getByRole("button", { name: "Remove", exact: true })
+      .click();
     await settings.getByText("Nothing connected yet.").waitFor({ timeout: 15_000 });
     await closeSettings(page);
   }
@@ -978,31 +989,47 @@ describe("publishing", () => {
     expect(post.content).toContain("Tomatoes are ripe.");
     await panel.getByRole("link", { name: /127\.0\.0\.1/ }).waitFor();
 
-    // Someone edits the post in WordPress: the next publish stops and asks.
-    const diverge = async (line: string) => {
+    // Someone edits the post in WordPress and nobody here: the next publish brings it into the page.
+    const editThere = (line: string) =>
       wp.edit(post.id, (p) => {
         p.content += `\n<!-- wp:paragraph -->\n<p>${line}</p>\n<!-- /wp:paragraph -->`;
       });
+    const text = a.locator("[data-testid=doc-view] [data-doc-content]").first();
+    editThere("Added in WordPress.");
+    await panel.getByRole("button", { name: "Publish now" }).click();
+    await text.getByText("Added in WordPress.").waitFor({ timeout: 30_000 });
+    await stateIs(panel, "Published");
+    expect(post.content).toContain("Added in WordPress.");
+
+    // Edited on both sides: the next publish stops and asks.
+    const diverge = async (line: string) => {
+      await appendToDoc(a, ` ${line} Here.`);
+      await until(
+        async () => (await a.getByTestId("sync-status").getAttribute("data-state")) === "synced",
+        30_000,
+        "synced",
+      );
+      await stateIs(panel, "Changed since it was published");
+      editThere(`${line} There.`);
       await panel.getByRole("button", { name: "Publish now" }).click();
       await stateIs(panel, "Changed at the destination");
       const prompt = panel.getByTestId("publication-diverged");
       // Their lines, or the merge with conflict markers when the edits overlap.
-      await prompt.getByText(line).first().waitFor();
-      // WordPress edits cannot be pulled into the document.
-      expect(await prompt.getByRole("button", { name: "Pull theirs in here" }).count()).toBe(0);
+      await prompt.getByText(`${line} There.`).first().waitFor();
+      await prompt.getByRole("button", { name: "Pull theirs in here" }).waitFor();
       return prompt;
     };
-    let prompt = await diverge("Edited in WordPress.");
+    let prompt = await diverge("Edited.");
     await a.screenshot({ path: "/tmp/lydie-publishing-diverged.png" });
     await prompt.getByRole("button", { name: "Keep theirs" }).click();
     await stateIs(panel, "Published");
-    expect(post.content).toContain("Edited in WordPress.");
+    expect(post.content).toContain("Edited. There.");
 
-    prompt = await diverge("Edited there again.");
+    prompt = await diverge("Again.");
     await prompt.getByRole("button", { name: "Overwrite with this" }).click();
     await stateIs(panel, "Published");
     await until(
-      async () => !post.content.includes("Edited there again."),
+      async () => !post.content.includes("Again. There."),
       15_000,
       "the post overwritten",
     );
