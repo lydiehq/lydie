@@ -55,14 +55,13 @@ import type { WorkspaceRecord } from "./early.ts";
 import { browserExports } from "./exports.ts";
 import {
   apiUrl,
-  cachedWorkspaceId,
   cachedWorkspaceSlug,
   collabApi,
   completeProviderReturn,
   createAccount,
   createHandoff,
   localKv,
-  rememberWorkspaceNames,
+  resolveWorkspace,
   WEB_CLIENT,
   webBase,
 } from "./hosted.ts";
@@ -327,21 +326,6 @@ export async function createBrowserBlob(): Promise<BlobPort> {
     };
   } catch {
     return createMemoryPorts().blob;
-  }
-}
-
-// The id of a hosted workspace the signed-in user can open, from what a URL calls it (its slug or
-// its id). One this browser has listed before is taken at its word, so a reload works offline; a
-// new one (a link someone sent) is looked up.
-async function resolveWorkspace(session: Session, ref: string): Promise<string | null> {
-  const known = cachedWorkspaceId(ref);
-  if (known) return known;
-  try {
-    const list = await session.workspaces();
-    rememberWorkspaceNames(list);
-    return list.find((w) => w.id === ref || w.slug === ref)?.id ?? null;
-  } catch {
-    return null;
   }
 }
 

@@ -60,6 +60,9 @@ const NAMES_KEY = "lydie:hosted-workspace-names";
 // Their slugs (`/w/<slug>`), so URLs can be written and read before the network answers.
 const SLUGS_KEY = "lydie:hosted-workspace-slugs";
 
+// The user both lists are of.
+const OWNER_KEY = "lydie:hosted-workspace-owner";
+
 function cached(key: string): Record<string, string> {
   try {
     return JSON.parse(localStorage.getItem(key) ?? "{}") as Record<string, string>;
@@ -73,7 +76,7 @@ export function cachedWorkspaceSlug(id: string): string | null {
 }
 
 // The id of a workspace this browser has listed, from what a URL calls it: its slug or its id.
-export function cachedWorkspaceId(ref: string): string | null {
+function cachedWorkspaceId(ref: string): string | null {
   if (ref in cached(NAMES_KEY)) return ref;
   const found = Object.entries(cached(SLUGS_KEY)).find(([, slug]) => slug === ref);
   return found ? found[0] : null;
@@ -93,6 +96,30 @@ export function rememberWorkspaceNames(
     localStorage.setItem(SLUGS_KEY, JSON.stringify(slugs));
   } catch {
     // best effort
+  }
+}
+
+// The id of a hosted workspace the signed-in user can open, from what a URL calls it (its slug or
+// its id). One this browser has listed for them before is taken at its word, so a reload works
+// offline; a new one (a link someone sent) is looked up.
+export async function resolveWorkspace(
+  session: Pick<Session, "user" | "workspaces">,
+  ref: string,
+): Promise<string | null> {
+  const userId = session.user()?.id ?? "";
+  if (localStorage.getItem(OWNER_KEY) !== userId) {
+    localStorage.removeItem(NAMES_KEY);
+    localStorage.removeItem(SLUGS_KEY);
+    localStorage.setItem(OWNER_KEY, userId);
+  }
+  const known = cachedWorkspaceId(ref);
+  if (known) return known;
+  try {
+    const list = await session.workspaces();
+    rememberWorkspaceNames(list);
+    return list.find((w) => w.id === ref || w.slug === ref)?.id ?? null;
+  } catch {
+    return null;
   }
 }
 
