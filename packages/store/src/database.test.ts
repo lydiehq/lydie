@@ -141,6 +141,42 @@ async function scenario(runtime: Runtime) {
   return { db, P, projects, budget };
 }
 
+// Links and people whose ids sort otherwise than what they show, added to `scenario`: a project
+// titled as another but for case, tasks that link trashed and missing pages (beside a live one, and
+// alone), and text and a boolean in a number property.
+async function labelScenario(runtime: Runtime, s: Awaited<ReturnType<typeof scenario>>) {
+  const { ops } = runtime;
+  const project = (title: string) =>
+    ops.database.createRow({ databaseId: s.projects.database.id, title });
+  const first = await project("zulu");
+  const same = await project("atlas");
+  const accented = await project("Épic");
+  const unlinked = await project("Nobody links here");
+  const gone = await project("Gone");
+  await ops.doc.delete({ id: gone.id });
+  const tasks = (
+    await ops.database.query({
+      databaseId: s.db,
+      view: { type: "table", config: { sorts: [{ propertyId: s.P.title.id }] } },
+      window: { limit: 100 },
+    })
+  ).rows;
+  const missing = "01930000-0000-7000-8000-00000000dead";
+  const set = (i: number, values: Record<string, PropertyValue>) =>
+    ops.doc.setProperties({ id: tasks[i]!.id, set: values });
+  await set(0, { Project: [first.id, gone.id, same.id, first.id], Estimate: "n/a" });
+  await set(1, { Project: [gone.id], Estimate: "Later" });
+  await set(2, { Project: [missing], Estimate: true });
+  await set(3, { Project: [accented.id], Estimate: "1e1" });
+  await set(4, { Project: same.id, Estimate: "0x10" });
+  return { gone: gone.id, missing, unlinked: unlinked.id, first: first.id };
+}
+
+const PEOPLE = [
+  { id: ME, name: "zoe" },
+  { id: "ana", name: "Bo" },
+];
+
 // Rollups over the projects (LYD-486), added to `scenario`: every function SQL computes, over a
 // number, a checkbox, a list and the title, plus some only JavaScript computes; tasks that point
 // at a trashed project, at an id that names nothing, at one project twice, and at one by a
@@ -176,7 +212,7 @@ async function rollupScenario(runtime: Runtime, s: Awaited<ReturnType<typeof sce
   const delta = await ops.database.createRow({
     databaseId: projectsDb,
     title: "delta",
-    values: { [s.budget.id]: 2.5, [active.id]: true, [code.id]: "A-1" },
+    values: { [s.budget.id]: 12, [active.id]: true, [code.id]: "A-1", [labels.id]: ["y", "X"] },
   });
   await ops.doc.setProperties({ id: delta.id, set: { Code: true } });
   const gone = await ops.database.createRow({
@@ -220,6 +256,14 @@ async function rollupScenario(runtime: Runtime, s: Awaited<ReturnType<typeof sce
   const mixed = await add("Mixed", "formula", {
     expression: 'if(Budget, formula["Task estimate"] * 100 + Budget, 0)',
   });
+
+  // Projects of the projects, one of them trashed: a rollup of links reads two hops.
+  const parts = await add("Parts", "relation", { relation: { databaseId: projectsDb } });
+  await set(atlas!, { [parts.id]: [delta.id, boreal!] });
+  await ops.doc.setProperties({ id: boreal!, set: { Parts: [gone.id] } });
+  await ops.doc.setProperties({ id: cirrus!, set: { Parts: [boreal!] } });
+  const opened = await add("Opened", "createdTime");
+  const links = await add("Links", "formula", { expression: "note.Parts" });
 
   const R: Record<string, string> = {};
   const rollup = async (name: string, target: { id: string }, fn: string) => {
@@ -277,6 +321,11 @@ async function rollupScenario(runtime: Runtime, s: Awaited<ReturnType<typeof sce
   }
   for (const fn of ["countUnique", "percentEmpty", "countValues", "latest"]) {
     await rollup(`code ${fn}`, code, fn);
+  }
+  for (const fn of ["min", "max", "latest", "range"]) await rollup(`opened ${fn}`, opened, fn);
+  for (const fn of ["showOriginal", "showUnique", "countUnique", "countEmpty", "latest"]) {
+    await rollup(`parts ${fn}`, parts, fn);
+    await rollup(`links ${fn}`, links, fn);
   }
   await rollup("weight sum", weight, "sum");
   await rollup("task estimate sum", taskEstimate, "sum");
@@ -384,6 +433,10 @@ function rollupCases(P: Awaited<ReturnType<typeof scenario>>["P"], R: Record<str
     window: {},
   });
   cases.push({ config: { filter: c(R["code latest"]!, "isNotEmpty") }, window: {} });
+  cases.push({
+    config: { groupBy: { propertyId: R["parts showUnique"]!, direction: "asc" }, sorts: [byTitle] },
+    window: {},
+  });
   return cases;
 }
 
@@ -394,7 +447,14 @@ async function both() {
     actor: { type: "user", id: ME },
     ...deterministic(),
   });
+  memoryPorts.state.people.set(WS, PEOPLE);
   const { store } = await openTestStore();
+  for (const { id, name } of PEOPLE) {
+    await store.db.execute(
+      "INSERT INTO workspace_members (id, workspace_id, user_id, role, user_name, user_email) VALUES (?, ?, ?, 'member', ?, 'x@example.com')",
+      [`m-${id}`, WS, id, name],
+    );
+  }
   const sqlite = createRuntime({
     ...store.ports,
     actor: { type: "user", id: ME },
@@ -403,12 +463,14 @@ async function both() {
   const a = await scenario(memory);
   const b = await scenario(sqlite);
   expect(b.db).toBe(a.db);
-  return { memory, sqlite, store, ...a };
+  return { memory, sqlite, store, scenarios: { memory: a, sqlite: b }, ...a };
 }
 
 describe("database view parity (SQL vs JavaScript)", () => {
   it("gives identical results for filters, sorts, groups and windows", async () => {
-    const { memory, sqlite, db, P, store } = await both();
+    const { memory, sqlite, db, P, store, scenarios } = await both();
+    const L = await labelScenario(memory, scenarios.memory);
+    expect(await labelScenario(sqlite, scenarios.sqlite)).toEqual(L);
     // The store runs views in SQL; the memory backend in JavaScript.
     expect(store.ports.db).toBeDefined();
     const c = (propertyId: string, op: string, value?: unknown): FilterNode =>
@@ -482,6 +544,9 @@ describe("database view parity (SQL vs JavaScript)", () => {
       c(P.owner.id, "in", ["solo", "ana"]),
       c(P.files.id, "isNotEmpty"),
       c(P.project.id, "contains", "01933e6f-2284-0000-0000-000000000000"),
+      c(P.project.id, "contains", L.first),
+      c(P.project.id, "isEmpty"),
+      c(P.project.id, "isNotEmpty"),
       c(P.created.id, "gte", "2026-02-22"),
       c(P.by.id, "eq", { me: true }),
       c(P.by.id, "neq", ME),
@@ -498,6 +563,8 @@ describe("database view parity (SQL vs JavaScript)", () => {
       [{ propertyId: P.done.id }, { propertyId: P.notes.id }],
       [{ propertyId: P.owner.id, direction: "desc" }, { propertyId: P.url.id }],
       [{ propertyId: P.project.id }, { propertyId: P.created.id, direction: "desc" }],
+      [{ propertyId: P.by.id, direction: "desc" }, { propertyId: P.owner.id }],
+      [{ propertyId: P.owner.id }, { propertyId: P.by.id }],
     ];
     const groupings: Pick<ViewConfigInput, "groupBy" | "subGroupBy">[] = [
       { groupBy: g(P.status.id) },
@@ -512,6 +579,12 @@ describe("database view parity (SQL vs JavaScript)", () => {
       { groupBy: g(P.owner.id) },
       { groupBy: g(P.notes.id) },
       { groupBy: g(P.project.id) },
+      { groupBy: g(P.project.id, { direction: "desc", hideEmpty: true }) },
+      { groupBy: g(P.project.id, { order: [L.gone, L.unlinked, null, L.first, L.missing] }) },
+      { groupBy: g(P.project.id), subGroupBy: g(P.owner.id, { direction: "desc" }) },
+      { groupBy: g(P.by.id), subGroupBy: g(P.project.id) },
+      { groupBy: g(P.owner.id, { order: ["ana", "solo", null] }) },
+      { groupBy: g(P.estimate.id) },
       { groupBy: g(P.by.id) },
       { groupBy: g(P.status.id), subGroupBy: g(P.owner.id) },
       { groupBy: g(P.tags.id), subGroupBy: g(P.priority.id, { order: ["High", "Low"] }) },
@@ -1174,6 +1247,41 @@ describe("live views", () => {
       expect(moved.length).toBeGreaterThan(0);
     } finally {
       await view.close();
+    }
+  });
+
+  it("name their groups anew when a page is renamed or a member's name arrives", async () => {
+    const { store, runtime } = await openTestStore();
+    const { db, P, projects } = await scenario(runtime);
+    const labels = (propertyId: string) => {
+      const view = store.liveView({
+        databaseId: db,
+        view: { config: { groupBy: { propertyId, direction: "asc" } } },
+        window: { limit: 0 },
+        today: TODAY,
+      });
+      const has = (label: string) => (items: readonly ViewItem[]) =>
+        items.some((i) => i.kind === "group" && i.group.label === label);
+      return { view, has };
+    };
+    const pages = labels(P.project.id);
+    const people = labels(P.owner.id);
+    try {
+      await nextLive(pages.view, pages.has("Atlas"));
+      await nextLive(people.view, (items) => items.length > 0);
+      const [atlas] = (await store.query(queries.children(WS, projects.database.id))).filter(
+        (d) => d.title === "Atlas",
+      );
+      await runtime.ops.doc.rename({ id: atlas!.id, title: "Zephyr" });
+      await nextLive(pages.view, pages.has("Zephyr"));
+      await store.db.execute(
+        "INSERT INTO workspace_members (id, workspace_id, user_id, role, user_name) VALUES ('m1', ?, 'ana', 'member', 'Ana Lund')",
+        [WS],
+      );
+      await nextLive(people.view, people.has("Ana Lund"));
+    } finally {
+      await pages.view.close();
+      await people.view.close();
     }
   });
 

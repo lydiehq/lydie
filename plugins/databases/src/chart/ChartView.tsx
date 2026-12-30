@@ -53,7 +53,7 @@ export function ChartView({ size = "page" }: Props) {
   const query = chartQuery(definition, view, params, today);
   const { kind, measure, measured, dateProperty, groupBy, groupProperty, weeks } = query;
   // Counts come from the groups, other measures from the view's summaries (whole, or per group)
-  // when the backend computes them; else, and for relation titles, from the pages.
+  // when the backend computes them; else from the pages.
   const counted = useDatabaseView(query.counted);
   const source = chartSource(query, counted);
   const computed = query.pages !== null && source === "counted";

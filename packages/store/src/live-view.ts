@@ -18,7 +18,7 @@ import {
   VIEW_COLUMNS,
 } from "./rows.ts";
 import type { LiveQuery, LiveState } from "./store.ts";
-import { docVersions, runViewQuery } from "./views.ts";
+import { docVersions, peopleOf, runViewQuery } from "./views.ts";
 import type { DocVersions } from "./views.ts";
 
 export type LiveView = LiveQuery<ViewItem> & {
@@ -30,7 +30,13 @@ type Row = Record<string, unknown>;
 
 const MINUTE_MS = 60_000;
 
-const TABLES = ["documents", "databases", "database_properties", "database_views"];
+const TABLES = [
+  "documents",
+  "databases",
+  "database_properties",
+  "database_views",
+  "workspace_members",
+];
 
 export function localToday(d = new Date()): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -117,7 +123,11 @@ export function createViews(db: CommonPowerSyncDatabase) {
           ...clockOf(params),
           ...(params.aggregates ? { aggregates: true } : {}),
         },
-        { byId: ofIds("id"), ofDatabases: ofIds("database_id") },
+        {
+          byId: ofIds("id"),
+          ofDatabases: ofIds("database_id"),
+          people: (workspaceId) => peopleOf(read, workspaceId),
+        },
       ),
     };
   }

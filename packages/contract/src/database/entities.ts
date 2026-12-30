@@ -833,6 +833,11 @@ export const ViewGroup = z
   .object({
     key: GroupKey,
     subKey: GroupKey.describe("Set for sub-groups (board swimlanes); null otherwise."),
+    label: z
+      .string()
+      .optional()
+      .describe("What to show for `key` where it is an id: a page's title or a person's name."),
+    subLabel: z.string().optional().describe("The same for `subKey`."),
     count: z.number().int().min(0),
     // Position of the group's first row in the full ordered result.
     start: z.number().int().min(0),
