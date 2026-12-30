@@ -82,8 +82,9 @@ export type LydieEditorProps = {
   fullWidth?: boolean;
   className?: string;
   "aria-label"?: string;
-  // `/` menu entries. Without them the `/` menu is off.
-  slashItems?: readonly SlashCommandItem[];
+  // `/` menu entries. Without them the `/` menu is off. A function is asked whenever the menu
+  // opens or filters, for entries that follow the page.
+  slashItems?: readonly SlashCommandItem[] | (() => readonly SlashCommandItem[]);
   renderSlashMenu?: (props: SuggestionMenuProps<SlashCommandItem>) => ReactNode;
   // Replaces the default `/` filter (prefix, then substring), e.g. to rank fuzzily or by use.
   filterSlashItems?: (items: readonly SlashCommandItem[], query: string) => SlashCommandItem[];
@@ -269,7 +270,10 @@ function buildExtensions(
           onFit: (fit) => queueMicrotask(() => latest.get().collab?.onFit?.(fit)),
         }
       : undefined,
-    slashItems: () => latest.get().slashItems ?? [],
+    slashItems: () => {
+      const items = latest.get().slashItems;
+      return typeof items === "function" ? items() : (items ?? []);
+    },
     slashFilter: (items, query) =>
       latest.get().filterSlashItems?.(items, query) ?? filterSlashItems(items, query),
     slashRender: options.hasSlashItems ? slashStore.render : undefined,

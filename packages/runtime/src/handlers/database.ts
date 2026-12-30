@@ -2288,10 +2288,10 @@ export const databaseHandlers: Handlers<Operations> = {
       markdown = (await ctx.tx.bodies.get(template.id))?.markdown;
     }
     const values: Record<string, PropertyValue> = {};
-    impliedValues(database.config.filter, properties, userOf(ctx), values);
+    impliedValues(database.config.filter, properties, { me: userOf(ctx) }, values);
     const view = input.viewId ? await requireView(ctx.tx, input.viewId) : null;
     if (view) {
-      impliedValues(view.config.filter, properties, userOf(ctx), values);
+      impliedValues(view.config.filter, properties, { me: userOf(ctx) }, values);
       groupedValues(
         properties,
         [

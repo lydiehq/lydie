@@ -220,7 +220,7 @@ export function valueLabel(value: FilterValue | undefined, property: DatabasePro
     if (v === null || v === undefined || v === "") return "";
     if (typeof v === "boolean") return v ? "Checked" : "Unchecked";
     if (isRelativeDate(v)) return relativeLabel(v);
-    if (typeof v === "object") return "me" in v ? "Me" : "";
+    if (typeof v === "object") return "me" in v ? "Me" : "thisPage" in v ? "This page" : "";
     if (property.type === "uniqueId" && typeof v === "number")
       return formatUniqueId(v, property.config.prefix);
     return String(v as string | number);

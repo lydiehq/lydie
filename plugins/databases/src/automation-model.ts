@@ -145,7 +145,9 @@ function filterValueText(value: FilterValue | undefined, p: Prop | undefined): s
     typeof v === "object" && v !== null
       ? "me" in v
         ? "me"
-        : v.relative
+        : "thisPage" in v
+          ? "this page"
+          : v.relative
       : literalText(v as PropertyValue, p?.type),
   );
   return list(words, "or");

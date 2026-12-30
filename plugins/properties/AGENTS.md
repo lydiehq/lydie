@@ -31,6 +31,17 @@ Existing frontmatter is never lost or hidden (Lydie works on Obsidian vaults).
 
 ## What it does
 
+**Values in the text** (`inline-values.tsx`): inline code such as `= this.total` shows the page's
+value of that property instead of the code (`inlineValueKey` / `inlineValueText` in the plugin
+API; `= this.file.name` is the title). It is Dataview's inline syntax and plain inline code in
+the file, so nothing about the format changes. An editor extension draws the value as a widget
+and hides the code (`[data-inline-value-source]`, styled in editor-content.css) until the caret is
+in it; a click on the value puts the caret there. An overlay per editor reads the values (the
+same live queries as the panel) and hands them to the extension. The `/` menu has "Value of
+{Property}" for each of the page's properties. A row template that uses them, with a view
+filtered to "this page", is a document template: an invoice shows its own number, total and line
+items.
+
 A `documents` header slot (`properties`), hidden on collection pages. Four situations:
 
 - **A page in a collection** (its parent is a database): the collection's properties in order;

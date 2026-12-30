@@ -234,6 +234,11 @@ inbox (`inbox.capture`). The setting is `@lydie/plugin-web-clipper`'s page, not 
 - Filters only. Sorting and grouping are set in Display and are not repeated as chips: the view
   shows them itself (the table header's arrow on a sorted column, with "Remove sort" in the
   column's menu; the group lines). Keep it so: the row has to stay one line for an ordinary view.
+- A relation's value has "This page" (`{ thisPage: true }`) beside the page picker, in the chip
+  and in the builder: the view keeps the pages linked to the page it is embedded in
+  (`InlineDatabase` passes its `sourceId` as `DatabaseViewParams.thisPage`), so one view of line
+  items serves every invoice. A page made in such an embed gets the link (`context.tsx`: the
+  operation cannot know which page the view is on). On the collection's own page it shows nothing.
 - The row is not a `ul`: in an embed the editor's list styles would reach it.
 - The toolbar's "Filter" menu (also `F` while the screen has focus, outside fields and the grid)
   picks a property, or a select/status option typed by name; a new filter opens its value.

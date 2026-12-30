@@ -234,9 +234,10 @@ AppApi { backend, workspace, open(path, { mode: replace|tab|background|split, si
   setColorScheme("light" | "dark" | "system"),   // native menus and dialogs (desktop)
   editor: { fromMarkdown(md) → { content, source }, toMarkdown(original, content: JSON | editor.state.doc), extensions(), slashItems(),
     fromHtml(html) → Lydie Markdown (the editor's parse rules; for importers),
-    toHtml(md, { resolveLink?, resolveAsset?, override? }) → HTML that is safe to insert
+    toHtml(md, { resolveLink?, resolveAsset?, inlineCode?, override? }) → HTML that is safe to insert
     //   (@lydie/markdown's renderMarkdown); `override(node: { type, attrs, text })` gives a
-    //   node's HTML instead, inserted as is: escape content with `escapeHtml(text)`
+    //   node's HTML instead, inserted as is: escape content with `escapeHtml(text)`;
+    //   `inlineCode(text)` gives what a span of inline code shows instead, as plain text
     mathHtml(latex, display) → Promise<MathML>,   // needs no stylesheet or fonts
     splitFrontmatter(md) → { properties | null, body } },
   storage: { get, set, subscribe?, shared? },   // per device, the plugin's own (stored as
@@ -481,6 +482,11 @@ useDatabaseView(DatabaseViewParams | null) → ViewWindowState { rows, offset, t
 useViewRows(DatabaseViewParams | null) → ViewRowsState { rows, total, groups, isLoading, error }
   // every row of the view, live, in windows of 1,000 (an edit to any row arrives): the fallback
   // for summaries and chart measures a backend did not compute (formulas, rollups, older backends)
+pageValues(properties, definition | null, row | null) → PageValue[] { id, key, name, text }
+  // a page's own values as text: the collection's properties through its row, else its frontmatter
+inlineValueKey(code) → string | null       // `= this.total` (Dataview's inline syntax) → "total"
+inlineValueText(key, title, values) → string | null   // by key, then name (case and spaces
+  // aside); `file.name` is the title; null: no such value, the code stays as written
 pageRowViewParams(definition, { id }) → DatabaseViewParams   // the view a page's own row
   // (computed values: relation titles, rollups, formulas) is read from: the properties panel's,
   // and what prefetchDoc starts

@@ -258,6 +258,8 @@ export type HtmlOptions = {
   resolveLink?: (target: string) => string | null;
   // Where an image or file reference points: undefined leaves it as written, null drops it.
   resolveAsset?: (src: string) => string | null | undefined;
+  // What a span of inline code shows instead of itself, as plain text (undefined keeps the code).
+  inlineCode?: (text: string) => string | undefined;
   // What a node becomes instead of the usual HTML (undefined keeps that). Inserted as is: escape
   // whatever comes from content with `escapeHtml`.
   override?: (node: HtmlNode) => string | undefined;

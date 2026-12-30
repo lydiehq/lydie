@@ -450,6 +450,12 @@
     font-weight: var(--font-weight-medium);
   }
 
+  /* A page's own value written as `= this.total`: the value is drawn beside the code, and the
+     code is hidden until the caret is in it (plugins/properties, inline-values.tsx). */
+  code:has(> [data-inline-value-source]) {
+    display: none;
+  }
+
   :not(pre) > code::before,
   :not(pre) > code::after {
     display: none;

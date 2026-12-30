@@ -13,6 +13,8 @@ export { fileLabel, OptionPill, PropertyValueView, RelationChips } from "./Prope
 export { TYPE_ICONS, TypeIcon } from "./TypeIcon.tsx";
 export { VIEW_ICONS, VIEW_LABELS } from "./ViewIcon.tsx";
 export { OPTION_COLORS } from "./option-colors.ts";
+export { inlineValueKey, inlineValueText, pageValues } from "./page-values.ts";
+export type { PageValue } from "./page-values.ts";
 
 export {
   activeSorts,

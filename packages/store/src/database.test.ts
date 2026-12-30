@@ -1236,6 +1236,36 @@ describe("live views", () => {
     }
   });
 
+  it('a "this page" filter keeps the pages linked to the page the view is shown on', async () => {
+    const { store, runtime } = await openTestStore();
+    const { db, P, projects } = await scenario(runtime);
+    const { rows: projectRows } = await runtime.ops.database.query({
+      databaseId: projects.database.id,
+    });
+    const project = projectRows[0]!;
+    const all = await runtime.ops.database.query({ databaseId: db, window: { limit: 1000 } });
+    const linked = all.rows
+      .filter((r) => (r.properties[P.project.key] as string[] | undefined)?.includes(project.id))
+      .map((r) => r.title)
+      .sort();
+    expect(linked.length).toBeGreaterThan(1);
+    expect(linked.length).toBeLessThan(all.rows.length);
+    const view = {
+      config: {
+        filter: {
+          type: "condition" as const,
+          propertyId: P.project.id,
+          op: "contains" as const,
+          value: { thisPage: true as const },
+        },
+      },
+    };
+    const shown = await store.queryView({ databaseId: db, view, thisPage: project.id });
+    expect(shown.rows.map((r) => r.title).sort()).toEqual(linked);
+    // On no page (the collection's own), the view has nothing to be linked to.
+    expect((await store.queryView({ databaseId: db, view })).total).toBe(0);
+  });
+
   it("follow a database's definition until it is turned back into a page", async () => {
     const { store, runtime } = await openTestStore();
     const { database } = await runtime.ops.database.create({ workspaceId: WS, title: "Tasks" });

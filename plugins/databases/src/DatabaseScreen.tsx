@@ -42,6 +42,7 @@ export function DatabaseScreen({
   initialViewName,
   stateKey,
   embedKey = null,
+  thisPage = null,
   fullWidth = false,
   card,
   scroller = null,
@@ -57,6 +58,8 @@ export function DatabaseScreen({
   // The page it is on (its own, or the one it is embedded in) is full width (`full-width: true`),
   // so the views and the bar of picked pages line up with its text.
   fullWidth?: boolean;
+  // Inline: the page the embed is on, which "this page" filters stand for.
+  thisPage?: string | null;
   // Inline embeds name a view (`![[Tasks.base#Board]]`).
   initialViewName?: string | null;
   // Where the chosen view and search are kept (per tab for a page, per embed inline).
@@ -79,7 +82,10 @@ export function DatabaseScreen({
   const [search, setSearch] = useState("");
   const title = titleProperty(definition);
   const params = ((): DatabaseViewParams => {
-    const base: DatabaseViewParams = { databaseId: definition.database.id };
+    const base: DatabaseViewParams = {
+      databaseId: definition.database.id,
+      ...(thisPage ? { thisPage } : {}),
+    };
     if (!view) return base;
     // The query takes the saved view by id and the personal changes (and search) over it.
     const uniqueIds = definition.properties.filter((p) => p.type === "uniqueId");

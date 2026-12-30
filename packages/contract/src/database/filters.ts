@@ -69,6 +69,12 @@ const UNITS: Record<NonNullable<RelativeDate["unit"]>, string> = {
 };
 
 const lit = (value: string | number | boolean | null): Expr => ({ kind: "literal", value });
+// Bases' own name for the note a base is embedded in.
+const THIS_FILE: Expr = {
+  kind: "member",
+  object: { kind: "ident", name: "this" },
+  property: "file",
+};
 const call = (callee: Expr, name: string, args: Expr[]): Expr => ({
   kind: "call",
   callee: { kind: "member", object: callee, property: name },
@@ -92,6 +98,7 @@ const isDateType = (t: PropertyType) => t === "date" || t === "createdTime" || t
 function valueExpr(value: FilterScalar, p: RefProperty, mapping: FilterMapping): Expr {
   if (typeof value === "object") {
     if ("me" in value) return lit(ME_TOKEN);
+    if ("thisPage" in value) return THIS_FILE;
     const base = fn(value.relative, []);
     if (!value.amount || !value.unit) return base;
     const duration = lit(`${Math.abs(value.amount)}${UNITS[value.unit]}`);
@@ -227,6 +234,14 @@ function findProperty(e: Expr, mapping: FilterMapping): RefProperty | null {
 const DURATION = /^(\d+)\s*(m|h|d|w|M|y)$/;
 
 function scalarOf(e: Expr, p: RefProperty, mapping: FilterMapping): FilterScalar | undefined {
+  if (
+    e.kind === "member" &&
+    e.property === "file" &&
+    e.object.kind === "ident" &&
+    e.object.name === "this"
+  ) {
+    return { thisPage: true };
+  }
   if (e.kind === "literal") {
     if (e.value === null) return undefined;
     if (e.value === ME_TOKEN) return { me: true };

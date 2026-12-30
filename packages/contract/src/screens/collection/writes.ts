@@ -62,7 +62,7 @@ export function createRow(
         ? groupedValues(
             properties,
             [[view.config.groupBy, group]],
-            impliedValues(view.config.filter, properties, me ?? null),
+            impliedValues(view.config.filter, properties, { me: me ?? null }),
           )
         : {};
     await ports.writer.execute("database.createRow", {

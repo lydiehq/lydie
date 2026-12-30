@@ -1,21 +1,22 @@
 // A page as one HTML document: its title, the properties the person chose, and its body with
 // what the editor draws live (collections, images, math) made still.
-import { attachmentIdIn, userPropertyEntries } from "@lydie/plugin-api";
+import { attachmentIdIn } from "@lydie/plugin-api";
 import type { AppApi, Attachment } from "@lydie/plugin-api";
 import {
+  inlineValueKey,
+  inlineValueText,
   isUuid,
   pageRowViewParams,
-  relatedRows,
-  rowValue,
-  valueText,
+  pageValues,
 } from "@lydie/plugin-api/databases";
+import type { PageValue } from "@lydie/plugin-api/databases";
 
 import { EXPORT_CSS, sheetCss } from "./stylesheet.ts";
 import { embeddedTable, parseBaseTarget, readRows, tableHtml } from "./tables.ts";
 
 export type Paper = "a4" | "letter";
 
-export type PageProperty = { id: string; name: string; text: string };
+export type PageProperty = PageValue;
 
 export type ExportPage = {
   id: string;
@@ -23,6 +24,8 @@ export type ExportPage = {
   markdown: string;
   // Those with a value, in the page's order.
   properties: PageProperty[];
+  // All of them, for the values the body shows inline (`= this.total`).
+  values: PageProperty[];
   // The collection the page is in: what its remembered choice of properties is kept under.
   collectionId: string | null;
   // A collection's own page: its first view as a table, under the body.
@@ -30,13 +33,6 @@ export type ExportPage = {
 };
 
 type App = Pick<AppApi, "backend" | "workspace" | "editor">;
-
-function plain(value: unknown): string {
-  if (value === null || value === undefined) return "";
-  if (Array.isArray(value)) return value.map(plain).filter(Boolean).join(", ");
-  if (typeof value === "boolean") return value ? "Yes" : "No";
-  return typeof value === "object" ? JSON.stringify(value) : String(value);
-}
 
 export async function readPage(app: App, id: string): Promise<ExportPage | null> {
   const { backend } = app;
@@ -47,26 +43,12 @@ export async function readPage(app: App, id: string): Promise<ExportPage | null>
   const [parent] = document.parentId
     ? await backend.query("database.get", { id: document.parentId })
     : [];
-  let properties: PageProperty[] = [];
-  if (parent) {
-    const items = await backend.query("database.view", pageRowViewParams(parent, document));
-    const row = items.find((item) => item.kind === "row")?.row;
-    if (row) {
-      properties = parent.properties
-        .filter((p) => p.type !== "title" && p.type !== "button")
-        .map((p) => ({
-          id: p.id,
-          name: p.name,
-          text: valueText(p, rowValue(p, row), relatedRows(p, row)),
-        }));
-    }
-  } else {
-    properties = userPropertyEntries(document.properties).map(([key, value]) => ({
-      id: key,
-      name: key,
-      text: plain(value),
-    }));
-  }
+  const row = parent
+    ? ((await backend.query("database.view", pageRowViewParams(parent, document))).find(
+        (item) => item.kind === "row",
+      )?.row ?? null)
+    : null;
+  const values = pageValues(document.properties, parent ?? null, row);
   let collection: string | null = null;
   if (own) {
     const view = own.views.find((v) => v.type !== "chart");
@@ -84,7 +66,8 @@ export async function readPage(app: App, id: string): Promise<ExportPage | null>
     id,
     title: document.title || "Untitled",
     markdown: body?.markdown ?? "",
-    properties: properties.filter((p) => p.text.trim() !== ""),
+    properties: values.filter((p) => p.text.trim() !== ""),
+    values,
     collectionId: parent?.database.id ?? null,
     collection,
   };
@@ -181,6 +164,12 @@ export async function renderBody(app: App, page: ExportPage): Promise<string> {
   ]);
   return editor.toHtml(page.markdown, {
     resolveAsset: (src) => urls.get(src),
+    inlineCode(text) {
+      const key = inlineValueKey(text);
+      return key === null
+        ? undefined
+        : (inlineValueText(key, page.title, page.values) ?? undefined);
+    },
     override(node) {
       if (node.type === "mathInline") {
         const html = typeset.get(mathKey(node.text, false));

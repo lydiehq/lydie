@@ -150,8 +150,14 @@ function FilterChipItem({ chip: c }: { chip: FilterChip }) {
   };
   const relationIds = property?.type === "relation" ? valuesOf(c.condition) : [];
   const titles = usePageTitles(relationIds);
+  const filterValue = c.condition.value;
+  const thisPage =
+    typeof filterValue === "object" &&
+    filterValue !== null &&
+    !Array.isArray(filterValue) &&
+    "thisPage" in filterValue;
   const valueText =
-    property?.type === "relation" && c.valueLabel !== null
+    property?.type === "relation" && c.valueLabel !== null && !thisPage
       ? relationLabel(relationIds, titles)
       : c.valueLabel;
   return (
@@ -221,13 +227,25 @@ function FilterChipItem({ chip: c }: { chip: FilterChip }) {
           {(close) =>
             property.type === "relation" ? (
               <div data-testid="filter-value">
-                <RelationPicker
-                  property={property}
-                  ids={relationIds}
-                  multiple
-                  onChange={(ids) => set(withValues(c.condition, property.type, ids))}
-                  onClose={close}
-                />
+                <div className="border-b border-gray-950/8 px-3 py-2">
+                  <Checkbox
+                    isSelected={thisPage}
+                    onChange={(checked) =>
+                      set({ ...c.condition, value: checked ? { thisPage: true } : [] })
+                    }
+                  >
+                    This page
+                  </Checkbox>
+                </div>
+                {!thisPage && (
+                  <RelationPicker
+                    property={property}
+                    ids={relationIds}
+                    multiple
+                    onChange={(ids) => set(withValues(c.condition, property.type, ids))}
+                    onClose={close}
+                  />
+                )}
               </div>
             ) : (
               <div className="flex max-w-[480px] flex-col gap-2 p-2" data-testid="filter-value">

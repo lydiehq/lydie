@@ -55,6 +55,7 @@ export function createEditorFacilities(contributions: ContributionRegistry): Edi
       return renderMarkdown(markdown, {
         resolveLink: options.resolveLink,
         resolveAsset: options.resolveAsset,
+        inlineCode: options.inlineCode,
         override: override
           ? (node) =>
               override({
