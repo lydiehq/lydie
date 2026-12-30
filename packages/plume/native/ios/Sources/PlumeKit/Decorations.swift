@@ -35,6 +35,52 @@ final class LinkElement: UIAccessibilityElement {
     }
 }
 
+// The web's checkbox (`CheckboxMark` in @lydie/ui): a rounded box with a hairline, filled under its check when ticked.
+final class CheckboxButton: UIButton {
+    var checked = false { didSet { setNeedsDisplay() } }
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isOpaque = false
+        contentMode = .redraw
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    override var isHighlighted: Bool { didSet { alpha = isHighlighted ? 0.6 : 1 } }
+
+    // A finger needs more than the box; less towards the text, where a tap sets the caret.
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+        bounds.inset(by: UIEdgeInsets(top: -7, left: -14, bottom: -7, right: -6)).contains(point)
+    }
+
+    override func draw(_ rect: CGRect) {
+        let colors = PlumeColors.current
+        let side = bounds.width
+        let box = UIBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), cornerRadius: side / 4)
+        guard checked else {
+            colors.box.setFill()
+            box.fill()
+            colors.boxEdge.setStroke()
+            box.stroke()
+            return
+        }
+        colors.checked.setFill()
+        box.fill()
+        // The web's polyline, "2 9 7 14 16 4" in a square of 18 that is half the box.
+        let unit = side / 36
+        let at = { (x: CGFloat, y: CGFloat) in CGPoint(x: side / 4 + x * unit, y: side / 4 + y * unit) }
+        let check = UIBezierPath()
+        check.move(to: at(2, 9))
+        check.addLine(to: at(7, 14))
+        check.addLine(to: at(16, 4))
+        check.lineWidth = 3.5 * unit
+        check.lineCapStyle = .round
+        check.lineJoinStyle = .round
+        colors.box.setStroke()
+        check.stroke()
+    }
+}
+
 final class Decorations {
     private unowned let editor: PlumeEditor
     private var views: [String: UIView] = [:]
@@ -182,9 +228,13 @@ final class Decorations {
                 guard let marker = style.marker, depth >= block.lead else { continue }
                 let id = "m" + container.key
                 used.insert(id)
-                let frame = CGRect(
-                    x: left + geometry.ends[depth] - styles.step, y: line.top,
-                    width: styles.step - 5, height: line.firstHeight)
+                let edge = left + geometry.ends[depth]
+                let frame =
+                    marker.kind == "checkbox"
+                    ? CGRect(
+                        x: edge - styles.checkGap - styles.check, y: (line.top + (line.firstHeight - styles.check) / 2).rounded(),
+                        width: styles.check, height: styles.check)
+                    : CGRect(x: edge - styles.step, y: line.top, width: styles.step - 5, height: line.firstHeight)
                 place(marker: marker, id: id, key: container.key, frame: frame)
             }
         }
@@ -326,32 +376,37 @@ final class Decorations {
         }
     }
 
+    // A list item turned into a task keeps its key, and the view of its bullet with it.
+    private func marker<View: UIView>(_ id: String, make: () -> View) -> View {
+        if let view = views[id] as? View { return view }
+        views[id]?.removeFromSuperview()
+        let view = make()
+        add(view, id: id)
+        return view
+    }
+
     private func place(marker: Marker, id: String, key: String, frame: CGRect) {
         let styles = editor.styles
         if marker.kind == "checkbox" {
-            let button = views[id] as? UIButton ?? {
-                let button = UIButton(primaryAction: UIAction { [weak editor] _ in editor?.toggle(container: key) })
-                button.tintColor = PlumeColors.current.secondary
-                add(button, id: id)
+            let button: CheckboxButton = self.marker(id) {
+                let button = CheckboxButton(frame: frame)
+                button.addAction(UIAction { [weak editor] _ in editor?.toggle(container: key) }, for: .touchUpInside)
                 return button
-            }()
+            }
             let checked = marker.checked == true
-            let symbol = UIImage.SymbolConfiguration(font: styles.body)
-            button.setImage(UIImage(systemName: checked ? "checkmark.square.fill" : "square", withConfiguration: symbol), for: .normal)
-            button.tintColor = checked ? PlumeColors.current.checked : PlumeColors.current.secondary
+            if button.checked != checked { button.checked = checked }
             button.accessibilityLabel = checked ? "checked" : "not checked"
             button.accessibilityTraits = .button
             if button.frame != frame { button.frame = frame }
             return
         }
-        let label = views[id] as? UILabel ?? {
+        let label: UILabel = self.marker(id) {
             let label = UILabel()
             label.textAlignment = .right
             label.textColor = PlumeColors.current.secondary
             label.adjustsFontSizeToFitWidth = true
-            add(label, id: id)
             return label
-        }()
+        }
         let text = marker.kind == "number" ? "\(marker.value ?? 1)." : "•"
         if label.text != text { label.text = text }
         if label.font != styles.body { label.font = styles.body }
