@@ -72,7 +72,7 @@ and people always create `comment`.
 ## Not yet
 
 - Folder workspaces: the plugin does not activate there until threads have sidecar files (LYD-400).
-- Bodies are shown as plain text, not rendered Markdown. No editing of a sent message in the UI
+- No editing of a sent message in the UI
   (`thread.edit` exists). No mentions or notifications (LYD-401).
 
 ## Tests
