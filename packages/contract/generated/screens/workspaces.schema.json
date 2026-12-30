@@ -1,6 +1,6 @@
 {
   "title": "workspaces",
-  "version": 1,
+  "version": 2,
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
   "properties": {
@@ -119,10 +119,6 @@
         "signingOut": {
           "type": "boolean"
         },
-        "canDelete": {
-          "type": "boolean",
-          "description": "Off while signing out."
-        },
         "diagnostics": {
           "type": "array",
           "items": {
@@ -157,7 +153,6 @@
         "signIn",
         "canSignOut",
         "signingOut",
-        "canDelete",
         "diagnostics",
         "sharing",
         "waiting"
@@ -376,19 +371,6 @@
           "properties": {
             "type": {
               "type": "string",
-              "const": "deleteAccount"
-            }
-          },
-          "required": [
-            "type"
-          ],
-          "additionalProperties": false
-        },
-        {
-          "type": "object",
-          "properties": {
-            "type": {
-              "type": "string",
               "const": "openCaptures"
             }
           },
@@ -442,19 +424,6 @@
             "type": {
               "type": "string",
               "const": "signIn"
-            }
-          },
-          "required": [
-            "type"
-          ],
-          "additionalProperties": false
-        },
-        {
-          "type": "object",
-          "properties": {
-            "type": {
-              "type": "string",
-              "const": "deleteAccount"
             }
           },
           "required": [

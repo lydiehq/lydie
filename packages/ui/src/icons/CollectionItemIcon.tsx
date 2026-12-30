@@ -1,21 +1,23 @@
 import clsx from "clsx";
 
-// A collection: a small table, a header row over two rows of cells, on the same paper as DocumentThumbnailIcon.
+// A collection: a small table, a header row over two columns, in DocumentThumbnailIcon's line.
 export function CollectionItemIcon({ className }: { className?: string }) {
   return (
-    <span
+    <svg
       aria-hidden
-      className={clsx(
-        "flex size-3.5 flex-col overflow-hidden rounded-[3px] bg-paper shadow-surface",
-        className,
-      )}
+      viewBox="0 0 16 16"
+      className={clsx("block size-4 shrink-0 text-gray-950 opacity-60", className)}
     >
-      <span className="block h-[4px] shrink-0 border-b border-gray-950/25 bg-gray-950/10" />
-      {Array.from({ length: 2 }).map((_, i) => (
-        <span key={i} className="flex grow border-b border-gray-950/25 last:border-b-0">
-          <span className="block w-[5px] border-r border-gray-950/25" />
-        </span>
-      ))}
-    </span>
+      <g
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={1.25}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        <rect x={2.25} y={2.75} width={11.5} height={10.5} rx={1.75} />
+        <path d="M2.25 6.5h11.5M6.5 6.5v6.75" />
+      </g>
+    </svg>
   );
 }

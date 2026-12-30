@@ -6,7 +6,7 @@ import type { ClipperConnection } from "@lydie/contract";
 import type { Workspace } from "./auth/oauth.ts";
 import { ConnectError, refreshTokens, revoke } from "./auth/oauth.ts";
 import type { Clip } from "./clip/build.ts";
-import type { CaptureOutput, CaptureTarget, Fetch } from "./connection.ts";
+import type { CaptureOptions, CaptureOutput, CaptureTarget, Fetch } from "./connection.ts";
 import { capture, CaptureError, normaliseApiUrl, validConnection } from "./connection.ts";
 
 export const DEFAULT_API = "https://api.lydie.co";
@@ -59,6 +59,12 @@ const CLIENTS = "clients";
 const SERVER = "server";
 // The first version's single connection (a clipper key).
 const LEGACY = "connection";
+
+// What decides where the popup can save.
+export const DESTINATION_KEYS: readonly string[] = [CONNECTIONS, LAST, LEGACY];
+
+// What a connection's server last said about the collections that take clips (`takers.ts`).
+export const takersKey = (connectionId: string) => `takers:${connectionId}`;
 
 // A token this close to expiring is refreshed first.
 const REFRESH_MARGIN_MS = 60_000;
@@ -158,6 +164,7 @@ export async function removeConnection(id: string, deps: Deps = defaultDeps()): 
     if (old && !after.some((c) => c.apiUrl === old.apiUrl)) {
       if ((await serverSetting(deps.store)) === old.apiUrl) await deps.store.remove(SERVER);
     }
+    await deps.store.remove(takersKey(id));
     return old;
   });
   await endGrant(gone?.auth, deps.fetcher);
@@ -287,14 +294,16 @@ export function refreshingFetch(connection: Connection, deps: Deps = defaultDeps
   };
 }
 
-// Saves a clip to a connection's inbox. `prepare` runs first with the target the clip goes to
+// Saves a clip to a connection's workspace. `prepare` runs first with the target the clip goes to
 // (copying its images there). A refused OAuth token is refreshed and the clip sent once more (it
 // may have been revoked early, or the clock is off).
 export async function saveClip(
   connection: Connection,
   clip: Clip,
   deps: Deps = defaultDeps(),
-  options: { prepare?: (target: CaptureTarget, clip: Clip) => Promise<Clip> } = {},
+  options: CaptureOptions & {
+    prepare?: (target: CaptureTarget, clip: Clip) => Promise<Clip>;
+  } = {},
 ): Promise<CaptureOutput> {
   const target = async (refused?: string): Promise<CaptureTarget> => ({
     apiUrl: connection.apiUrl,
@@ -304,10 +313,10 @@ export async function saveClip(
   });
   const first = await target();
   const ready = options.prepare ? await options.prepare(first, clip) : clip;
-  const result = await capture(first, ready, deps.fetcher).catch(async (error) => {
+  const result = await capture(first, ready, deps.fetcher, options).catch(async (error) => {
     if (!(error instanceof CaptureError) || error.status !== 401) throw error;
     if (connection.auth.kind !== "oauth") throw error;
-    return capture(await target(first.token), ready, deps.fetcher);
+    return capture(await target(first.token), ready, deps.fetcher, options);
   });
   await rememberLast(connection.id, deps.store);
   return result;

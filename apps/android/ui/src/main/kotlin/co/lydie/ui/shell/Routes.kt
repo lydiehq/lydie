@@ -14,7 +14,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import co.lydie.ui.R
-import co.lydie.ui.screens.account.DeleteAccountSheet
 import co.lydie.ui.screens.captures.CapturesSheet
 import co.lydie.ui.screens.comments.CommentsSheet
 import co.lydie.ui.screens.home.HomeScreen
@@ -50,7 +49,6 @@ sealed interface Route {
     data object Workspaces : Route { override val place = "Workspaces" }
     data class Diagnostics(val lines: List<String>) : Route { override val place = "Diagnostics" }
     data object SignIn : Route { override val place = "Sign in" }
-    data object DeleteAccount : Route { override val place = "Delete account" }
     data object Captures : Route { override val place = "Shared to Lydie" }
     data class MovePage(val id: String) : Route { override val place = "Move" }
     data class PageProperties(val id: String) : Route { override val place = "Properties" }
@@ -88,7 +86,6 @@ fun View(route: Route) = when (route) {
             put("from", route.from)
         },
     )
-    Route.DeleteAccount -> DeleteAccountSheet()
     Route.Captures -> CapturesSheet()
     is Route.CollectionViews -> CollectionViewsSheet(route.id)
     is Route.Comments -> CommentsSheet(

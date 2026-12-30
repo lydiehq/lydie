@@ -26,5 +26,8 @@
 {"do":"execute","operation":"inbox.capture","input":{"workspaceId":"ws1","markdown":"first thought","time":""},"expect":{"error":{"code":"invalid_input"}}},
 {"do":"execute","operation":"inbox.capture","input":{"workspaceId":"ws1","markdown":"first thought","time":"09:05","inbox":null},"expect":{"error":{"code":"invalid_input"}}},
 {"do":"execute","operation":"inbox.capture","input":{"workspaceId":"ws1","markdown":"first thought","time":"09:05","inbox":7},"expect":{"error":{"code":"invalid_input"}}},
-{"do":"execute","operation":"inbox.capture","input":{"workspaceId":"ws1","markdown":"first thought","time":"09:05","inbox":""},"expect":{"error":{"code":"invalid_input"}}}
+{"do":"execute","operation":"inbox.capture","input":{"workspaceId":"ws1","markdown":"first thought","time":"09:05","inbox":""},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"inbox.capture","input":{"workspaceId":"ws1","markdown":"first thought","time":"09:05","route":null},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"inbox.capture","input":{"workspaceId":"ws1","markdown":"first thought","time":"09:05","route":7},"expect":{"error":{"code":"invalid_input"}}},
+{"do":"execute","operation":"inbox.capture","input":{"workspaceId":"ws1","markdown":"first thought","time":"09:05","route":""},"expect":{"error":{"code":"invalid_input"}}}
 ]}

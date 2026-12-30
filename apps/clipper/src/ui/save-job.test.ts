@@ -162,6 +162,30 @@ test("a signed-out workspace is named", async () => {
   });
 });
 
+test("a save that failed remembers the person chose the inbox", async () => {
+  const { runs, saver } = setup();
+  const { accepted, finished } = saver.start({
+    ...message("s1"),
+    destination: { kind: "cloud", id: studio.id, useInbox: true },
+  });
+  await accepted;
+  runs[0]!.fail(new Error("Offline"));
+  await finished;
+  expect(await saver.state(7, URL_A)).toMatchObject({ useInbox: true, state: { kind: "failed" } });
+});
+
+function fakeChrome(local: ReturnType<typeof memoryStore>) {
+  (globalThis as { chrome?: unknown }).chrome = {
+    storage: {
+      local: {
+        get: async (key: string) => ({ [key]: await local.get(key) }),
+        set: async (values: Record<string, unknown>) => void Object.assign(local.data, values),
+        remove: local.remove,
+      },
+    },
+  };
+}
+
 describe("saving", () => {
   const realFetch = globalThis.fetch;
   afterEach(() => {
@@ -169,17 +193,29 @@ describe("saving", () => {
     delete (globalThis as { chrome?: unknown }).chrome;
   });
 
+  test("says which collection took it, and keeps it in the inbox when asked", async () => {
+    fakeChrome(memoryStore({ connections: [studio] }));
+    globalThis.fetch = (async (_input: string, init?: RequestInit) => {
+      const { route } = JSON.parse(init?.body as string) as { route?: boolean };
+      const title = route === false ? "Inbox" : "Recipes";
+      return Response.json({
+        inboxId: "i",
+        documentId: "d1",
+        created: true,
+        destination: { id: "i", title },
+      });
+    }) as unknown as typeof fetch;
+    expect((await runSave(message("s1"), () => {})).where).toBe("Recipes in Studio");
+    const kept: SaveMessage = {
+      ...message("s2"),
+      destination: { kind: "cloud", id: studio.id, useInbox: true },
+    };
+    expect((await runSave(kept, () => {})).where).toBe("Inbox in Studio");
+  });
+
   test("a token refused while copying images is refreshed, and the image kept", async () => {
     const local = memoryStore({ connections: [studio] });
-    (globalThis as { chrome?: unknown }).chrome = {
-      storage: {
-        local: {
-          get: async (key: string) => ({ [key]: await local.get(key) }),
-          set: async (values: Record<string, unknown>) => void Object.assign(local.data, values),
-          remove: local.remove,
-        },
-      },
-    };
+    fakeChrome(local);
     const captures: { markdown: string; attachments?: unknown[] }[] = [];
     globalThis.fetch = (async (input: string, init?: RequestInit) => {
       const { pathname } = new URL(input);

@@ -33,7 +33,6 @@ enum Route: Hashable {
 enum SheetRoute: Hashable, Identifiable {
     case workspaces
     case signIn
-    case deleteAccount
     case captures
     case movePage(id: String)
     case pageMenu(id: String)
@@ -45,6 +44,8 @@ enum SheetRoute: Hashable, Identifiable {
     case comments(page: String, thread: String?)
 
     var id: Self { self }
+    // Signing in is taller than half a screen, and a keyboard comes.
+    var detents: Set<PresentationDetent> { self == .signIn ? [.large] : [.medium, .large] }
     var place: String {
         switch self {
         case .workspaces: "Workspaces"
@@ -65,7 +66,6 @@ enum SheetRoute: Hashable, Identifiable {
         switch self {
         case .workspaces: WorkspacesScreen()
         case .signIn: SignInScreen()
-        case .deleteAccount: DeleteAccountScreen()
         case .captures: CapturesScreen()
         case .movePage(let id): MovePageSheet(id: id)
         case .pageMenu: Unbuilt("The page's menu")

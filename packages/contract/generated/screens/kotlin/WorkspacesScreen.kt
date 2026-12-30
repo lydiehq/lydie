@@ -35,8 +35,6 @@ data class WorkspacesState(
     val signIn: String? = null,
     val canSignOut: Boolean,
     val signingOut: Boolean,
-    /** Off while signing out. */
-    val canDelete: Boolean,
     /** What went wrong with sync lately, the newest first, to copy for someone who helps: when, what kind, the server's code. */
     val diagnostics: kotlin.collections.List<String>,
     /** How something comes here from another app. */
@@ -109,10 +107,6 @@ sealed interface WorkspacesAction {
     data object SignOut : WorkspacesAction
 
     @Serializable
-    @SerialName("deleteAccount")
-    data object DeleteAccount : WorkspacesAction
-
-    @Serializable
     @SerialName("openCaptures")
     data object OpenCaptures : WorkspacesAction
 
@@ -139,10 +133,6 @@ sealed interface WorkspacesEffect {
     @Serializable
     @SerialName("signIn")
     data object SignIn : WorkspacesEffect
-
-    @Serializable
-    @SerialName("deleteAccount")
-    data object DeleteAccount : WorkspacesEffect
 
     @Serializable
     @SerialName("openCaptures")

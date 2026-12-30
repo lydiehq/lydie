@@ -401,7 +401,7 @@ setConnectedPages(owner, Map<docId, DocumentMark>), useConnectedPage(id)   // th
 PersonAvatar({ userId, image?, size?, className?, style? }), useMemberImage(userId)   // a person
 //   with their picture from the synced member rows (`image` wins when the caller has one); how
 //   plugins draw people, never a bare `Avatar` (lint rule `lydie/person-avatar`)
-DocIcon({ properties, id?, hasChildren?, className? }) (page icon, an emoji, a set's icon or a doodle, else v1's document icons:
+DocIcon({ properties, id?, hasChildren?, className? }) (page icon, an emoji, a set's icon or a doodle, else the document icons:
   a page with lines, a shorter page with another popping out with `hasChildren`, a small table for a collection with `id`), useIsDatabase(id), useDatabaseIds(),
   pageIconOf(properties), PageIcon({ icon, size?, className? }) (draws the icon text: an emoji as
   is, `mingcute:pizza:blue` as the set's icon (`SetIcon`, its drawing loaded lazily),
@@ -494,7 +494,8 @@ PropertyLike { id, name, type, key, config, databaseId? }; rowValue(property, ro
   collection's view tabs and the sidebar tree)
 // re-exported from the contract: operatorsFor, groupable, sortable, convertValue, checkValue,
 // parseExpression, ExpressionError, tryParseExpression, isStoredType, isUuid, normalizeId, COLORS, PROPERTY_TYPES,
-// VIEW_TYPES, ROLLUP_FUNCTIONS, SUMMARY_FUNCTIONS, LIST_TYPES, STORED_TYPES + database entity types
+// VIEW_TYPES, ROLLUP_FUNCTIONS, SUMMARY_FUNCTIONS, LIST_TYPES, STORED_TYPES + database entity types,
+// CAPTURE_TYPES, CAPTURE_FIELDS, clipProperty (web clips a collection takes: ClipRule)
 ```
 
 ## Adding a feature as a plugin

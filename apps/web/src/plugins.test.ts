@@ -17,12 +17,14 @@ const user = (admin?: boolean) => ({
 const ids = (services: HostServices) => pluginsFor(services).map((plugin) => plugin.id);
 
 describe("the built-in plugins", () => {
-  it("leave chats out for everyone but a Lydie admin", () => {
-    expect(ids({})).not.toContain("chats");
-    expect(ids(withAccount({ status: "signed-out" }))).not.toContain("chats");
-    expect(ids(withAccount({ status: "signed-in", user: user() }))).not.toContain("chats");
-    expect(ids(withAccount({ status: "signed-in", user: user(true) }))).toContain("chats");
-    expect(ids(withAccount({ status: "expired", user: user(true) }))).toContain("chats");
+  it("leave chats and the web clipper out for everyone but a Lydie admin", () => {
+    for (const id of ["chats", "web-clipper"]) {
+      expect(ids({})).not.toContain(id);
+      expect(ids(withAccount({ status: "signed-out" }))).not.toContain(id);
+      expect(ids(withAccount({ status: "signed-in", user: user() }))).not.toContain(id);
+      expect(ids(withAccount({ status: "signed-in", user: user(true) }))).toContain(id);
+      expect(ids(withAccount({ status: "expired", user: user(true) }))).toContain(id);
+    }
   });
 
   it("leave out of a template's try-out what needs an account or brings notes in", () => {
