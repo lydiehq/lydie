@@ -15,6 +15,7 @@ import { fromFileValue, isLydieError, isUuid, ownValue, toFileValue } from "@lyd
 import type {
   Actor,
   Attachment,
+  BaseDefinition,
   DatabaseDefinition,
   DatabaseProperty,
   Document,
@@ -23,6 +24,7 @@ import type {
   OperationId,
   Properties,
   PropertyInput,
+  ViewInput,
 } from "@lydie/contract";
 import { fromBase, frontmatterBlock, toBase } from "@lydie/contract/files";
 import { merge3, parse, reconcile, rewriteLinks, save } from "@lydie/markdown";
@@ -57,6 +59,7 @@ import { exists, isDirectory, readFileState } from "./files.ts";
 import type { FileRead, VaultFiles } from "./files.ts";
 import { hashOf } from "./hash.ts";
 import { assignId, defaultId, deriveId } from "./ids.ts";
+import { mergeDefinitions } from "./merge-definition.ts";
 import { VaultMeta } from "./meta.ts";
 import type { AttachmentRecord } from "./meta.ts";
 import {
@@ -1522,10 +1525,12 @@ export class Bridge {
 
   // Applies a database folder's .base file (the file wins for what Obsidian understands). A file
   // seen for the first time gets ids derived from the document id, so a rebuild gives the same
-  // ones without writing to the file; ids minted for things added later are written back.
-  private async baseFromDisk(entry: Entry, path: string, force = false): Promise<void> {
+  // ones without writing to the file; ids minted for things added later are written back. Merged
+  // with what an operation changed since both last agreed. false: an operation came in between, and
+  // writing that one merges the file.
+  private async baseFromDisk(entry: Entry, path: string, force = false): Promise<boolean> {
     const text = await this.readText(path);
-    if (text === null) return;
+    if (text === null) return true;
     const home = this.basePathOf(entry);
     const current = await this.databaseDef(entry.id);
     if (
@@ -1535,7 +1540,7 @@ export class Bridge {
       toBase(baseDefinitionOf(current), this.baseOptions(entry.key)) === text
     ) {
       this.agreedBases.set(entry.id, { text, definition: definitionKey(current) });
-      return;
+      return true;
     }
     const agreed = this.agreedBases.get(entry.id);
     if (
@@ -1544,23 +1549,46 @@ export class Bridge {
       agreed?.text === text &&
       agreed.definition !== definitionKey(current)
     ) {
-      return;
+      return true;
     }
     let n = 0;
     let minted = 0;
-    const read = fromBase(text, {
-      newId: () => {
-        minted++;
-        return current ? uuid() : deriveId(this.workspaceId, `base:${entry.id}`, n++);
-      },
-      ...(current ? { existing: { properties: current.properties, views: current.views } } : {}),
-      types: this.types,
-      idFor: (link) => this.idForLink(link),
+    // The file and the database both changed since they last agreed.
+    const base =
+      current && agreed && agreed.definition !== definitionKey(current)
+        ? { text: agreed.text, known: JSON.parse(agreed.definition) as BaseDefinition }
+        : null;
+    const parts = (def: { properties: readonly PropertyInput[]; views: readonly ViewInput[] }) => ({
+      properties: [...def.properties, ...(base?.known.properties ?? [])],
+      views: [...def.views, ...(base?.known.views ?? [])],
     });
+    const parse = (source: string, existing = current) =>
+      fromBase(source, {
+        newId: () => {
+          minted++;
+          return existing ? uuid() : deriveId(this.workspaceId, `base:${entry.id}`, n++);
+        },
+        ...(existing ? { existing: parts(existing) } : {}),
+        types: this.types,
+        idFor: (link) => this.idForLink(link),
+      });
+    const read = parse(text);
     for (const warning of read.warnings) {
       this.onError(new Error(`${path}: ${warning}`));
     }
+    // Half written, or broken by hand: what it says of the database is not that all of it is gone.
+    if (current && read.warnings.some((w) => w.startsWith("Invalid YAML"))) return true;
     const retargeted = await this.retargetRelations(read.definition.properties);
+    if (base && current) {
+      // All three as a file says them, so that only what someone changed differs.
+      const ours = toBase(baseDefinitionOf(current), this.baseOptions(entry.key));
+      read.definition = mergeDefinitions(
+        parse(base.text).definition,
+        parse(ours).definition,
+        read.definition,
+      );
+      this.baseDirty.set(entry.id, this.baseDirty.get(entry.id));
+    }
     if (!current) {
       const title = read.definition.properties.find((p) => p.type === "title");
       const view = read.definition.views[0];
@@ -1575,11 +1603,18 @@ export class Bridge {
           ...(view ? { viewId: view.id, viewType: view.type } : {}),
         });
       });
-      if (!created) return;
+      if (!created) return false;
     }
     const now = current ?? (await this.databaseDef(entry.id));
     if (now && !sameDefinition(now, read.definition)) {
-      await this.exec("database.setDefinition", { id: entry.id, definition: read.definition });
+      const key = definitionKey(now);
+      const applied = await this.unlessPending([], async (exec) => {
+        const latest = (await exec("database.get", { id: entry.id })) as DatabaseDefinition;
+        // Changed by an operation meanwhile: writing that one merges the file with it.
+        if (definitionKey(latest) !== key) throw PENDING;
+        await exec("database.setDefinition", { id: entry.id, definition: read.definition });
+      });
+      if (!applied) return false;
     }
     await this.loadSchema(entry.id);
     const applied = await this.databaseDef(entry.id);
@@ -1595,6 +1630,7 @@ export class Bridge {
     if ((current && minted > 0) || retargeted || path !== home || stale) {
       this.baseDirty.set(entry.id, path === home ? undefined : baseName(path));
     }
+    return true;
   }
 
   // A relation names its target database by id, and a database's id is its folder's document id.
@@ -1665,7 +1701,7 @@ export class Bridge {
     if (!entry || entry.trashed) return;
     const dir = entry.key;
     const home = this.basePathOf(entry);
-    const def = await this.databaseDef(id);
+    let def = await this.databaseDef(id);
     if (!def) {
       this.schemas.delete(id);
       for (const path of [home, previousName && joinKey(dir, previousName)]) {
@@ -1686,9 +1722,22 @@ export class Bridge {
       entry.dir = true;
       await this.persist([entry]);
     }
-    const text = toBase(baseDefinitionOf(def), this.baseOptions(entry.key));
-    const current = await this.readText(home);
-    if (current !== text) await this.files.write(home, text);
+    let text = toBase(baseDefinitionOf(def), this.baseOptions(entry.key));
+    let from = home;
+    let current = await this.readText(home);
+    if (current === null && previousName) {
+      from = joinKey(dir, previousName);
+      current = await this.readText(from);
+    }
+    const agreed = this.agreedBases.get(id);
+    if (current !== null && current !== text && agreed && current !== agreed.text) {
+      // Another program changed the file since: its change goes into the database first.
+      if (!(await this.baseFromDisk(entry, from))) return;
+      this.baseDirty.delete(id);
+      def = (await this.databaseDef(id)) ?? def;
+      text = toBase(baseDefinitionOf(def), this.baseOptions(entry.key));
+    }
+    if (from !== home || current !== text) await this.files.write(home, text);
     this.agreedBases.set(id, { text, definition: definitionKey(def) });
     // Files from before a rename that still name this database.
     for (const name of await this.listNames(dir)) {
