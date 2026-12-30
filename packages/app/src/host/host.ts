@@ -678,8 +678,9 @@ export function createHost(options: HostOptions): Host {
 
   const device: Pick<
     AppApi,
-    "shortcuts" | "appLock" | "updater" | "screenCapture" | "keepRunning"
+    "shortcuts" | "appLock" | "updater" | "screenCapture" | "keepRunning" | "sendTo"
   > = {
+    ...(platform.sendTo ? { sendTo: platform.sendTo } : {}),
     // A shell without one (the browser, a development build) says so in `capabilities`.
     ...(platform.capabilities.updater ? { updater: platform.updater } : {}),
     ...(platform.shortcuts

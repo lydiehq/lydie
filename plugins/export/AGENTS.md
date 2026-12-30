@@ -1,6 +1,7 @@
 # AGENTS.md - @lydie/plugin-export
 
-Built-in plugin: save one page as a PDF, HTML or Markdown file, or print it.
+Built-in plugin: save one page as a PDF, HTML or Markdown file, print it, or send it to a
+shortcut or a program on this computer.
 
 Licence: AGPL-3.0-only.
 
@@ -17,6 +18,9 @@ Licence: AGPL-3.0-only.
   `app.editor.escapeHtml`. The exported document carries no script.
 - One stylesheet (`stylesheet.ts`, everything under `.lydie-export`) for the HTML file, the PDF,
   the printed sheet and the dialog's preview, so they cannot drift apart.
+- Sending runs programs: the plugin declares "device", and never decides what may run. The
+  targets are the shell's (`app.sendTo`), which asks the person before it keeps one; the plugin
+  names a saved target by id. Do not add a way to run something from a page's content.
 - Select elements in tests by role, label or test id, never by styling classes.
 
 ## What it does
@@ -45,6 +49,14 @@ Licence: AGPL-3.0-only.
   print dialog saves it) and `printPage`.
 - `print.ts`: prints from the app's own document (the CSP allows no frames): the page is added
   beside the app and shown for print only.
+
+- **Send to** (desktop, where `app.sendTo` exists; `send.ts`, `SendSettings.tsx`): Settings →
+  Send to lists this device's targets and adds one: a shortcut of the Shortcuts app by name
+  (macOS) or a program with optional arguments (`{pdf}`, `{json}`, `{markdown}`: `splitArgs`),
+  and what to send. Each target is "Send to {name}" in a page's ••• menu and the command
+  `export.send:<id>`. A send lays the page out as the export dialog was last set, and gives the
+  target a PDF, the Markdown file, or `PagePayload` as JSON (`version`, `id`, `title`,
+  `properties` and `names` by file key with computed values, `markdown`, `html`).
 
 Not exported as drawn in the app: Mermaid diagrams (their source), page embeds (their name),
 charts. There is no page-break block yet.

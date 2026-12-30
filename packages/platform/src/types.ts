@@ -109,6 +109,45 @@ export type Pdf = {
   fromHtml(html: string, options: PdfOptions): Promise<Uint8Array>;
 };
 
+// What a page is sent as: its data (title, properties, Markdown, HTML) as a JSON file, a PDF, or
+// its Markdown.
+export type SendPart = "json" | "pdf" | "markdown";
+
+// Somewhere on this computer a page can be handed to: a shortcut of the Shortcuts app (macOS) or a
+// program. Kept by the shell, for this device only: a workspace cannot bring one along.
+export type SendTarget = {
+  readonly id: string;
+  readonly name: string;
+  readonly kind: "shortcut" | "command";
+  // The shortcut's name, or the program's path.
+  readonly target: string;
+  // A program's arguments, where `{json}`, `{pdf}` and `{markdown}` stand for the files' paths.
+  // Empty: the files, in the order of `parts`. Unused for a shortcut, which gets them as input.
+  readonly args: readonly string[];
+  readonly parts: readonly SendPart[];
+};
+
+export type SendTargetInput =
+  | { kind: "shortcut"; name: string; shortcut: string; parts: readonly SendPart[] }
+  | { kind: "command"; name: string; args: readonly string[]; parts: readonly SendPart[] };
+
+export type SendFile = { part: SendPart; name: string; content: string | Uint8Array };
+
+// `output`: what the shortcut or program printed, for saying why it failed.
+export type SendResult = { ok: boolean; output: string };
+
+export type SendTo = {
+  // Whether this system runs shortcuts (macOS).
+  readonly shortcuts: boolean;
+  targets(): Promise<SendTarget[]>;
+  // The shell asks the person itself, in a dialog of the system's, before it keeps a target; a
+  // program is the one they pick in that dialog, never a path the page names. null: declined.
+  add(input: SendTargetInput): Promise<SendTarget | null>;
+  remove(id: string): Promise<void>;
+  // Writes the files to a temporary folder and runs the target with them.
+  run(id: string, files: readonly SendFile[]): Promise<SendResult>;
+};
+
 // How much of a download has arrived. `total` is null when the server does not say (a zip made
 // as it is sent).
 export type DownloadProgress = { readonly received: number; readonly total: number | null };
@@ -339,6 +378,8 @@ export type Platform = {
   readonly panel?: Panel | null;
   // Absent (or null) in the browser, whose print dialog saves a PDF instead.
   readonly pdf?: Pdf | null;
+  // Handing pages to shortcuts and programs on this computer (desktop); absent or null elsewhere.
+  readonly sendTo?: SendTo | null;
   // Opens an http(s) or mailto URL in the system browser or mail client.
   openExternal(url: string): Promise<void>;
   // The app's colour scheme, for native UI the page cannot style (context and app menus, dialogs).

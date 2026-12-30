@@ -35,6 +35,7 @@ src/main/shortcuts.ts         Electron-free: ShortcutRegistry, global shortcuts 
 src/main/app-lock.ts          Electron-free: the app lock; app-lock-system.ts ties it to the system
 src/main/net-get.ts           Electron-free: `net:get-text`, an https GET for feeds
 src/main/pdf.ts               `pdf:from-html`: a PDF of an exported page (pdf-options.ts: Electron-free)
+src/main/send-to.ts           Electron-free: `send-to:*`, pages handed to shortcuts and programs (run-program.ts runs them)
 src/main/export-dialog.ts     where workspace.export saves a folder's zip
 src/main/diagnostics-service.ts  the stand-in "diagnostics" service
 src/main/windows.ts           WindowManager: one window per scope, bounds, title bar, state events
@@ -486,6 +487,25 @@ file itself, inline data and https images. The HTML goes through a temporary fil
 is too short for a page with pictures), removed afterwards. Paper, margins (millimetres, given to
 Chromium in inches: `pdf-options.ts`, tested) and page numbers are options. `ui.e2e.ts` exports a
 note through the dialog and reads the file.
+
+## Sending pages to shortcuts and programs (`platform.sendTo`)
+
+`main/send-to.ts` (unit-tested with fake dialogs and a fake process) is the only place the app
+runs something for a page, so the rules are in the main process, not the page:
+
+- A target (a shortcut by name on macOS, or a program with arguments) is kept in `state.json`
+  only after the person agreed in a system message box that shows what will run. A program is
+  the file they picked in the system's open dialog: `send-to:add` takes no path.
+- `send-to:run` names a saved target by id. The page's files (JSON, PDF, Markdown) are written to
+  a folder of the run's own under the app's temporary folder, names cleaned so none leaves it,
+  and swept an hour later at the next run (what was started may still be reading them).
+- Programs start with `execFile`, never a shell, with a two-minute limit (`run-program.ts`); a
+  shortcut is `/usr/bin/shortcuts run <name> --input-path <file>…`. `{json}`, `{pdf}` and
+  `{markdown}` in a program's arguments become the files' paths (`commandArgs`).
+- Targets are this device's: nothing in a workspace or a synced setting can add or change one.
+
+`ui.e2e.ts` adds a program in Settings (dialogs stubbed in the main process) and reads what it
+received.
 
 ## Reopening the last workspace
 

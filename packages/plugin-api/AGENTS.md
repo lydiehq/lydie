@@ -227,6 +227,9 @@ AppApi { backend, workspace, open(path, { mode: replace|tab|background|split, si
   pdf?: { fromHtml(html, { paper, landscape?, margin?, pageNumbers? }) → Promise<Uint8Array> }
   //   a PDF of an HTML document the window made (`platform.pdf`): desktop only, no print dialog,
   //   scripts in the document do not run. Absent in a browser, whose print dialog saves one
+  sendTo?: { shortcuts, targets(), add(input), remove(id), run(id, files) }   // "device": pages
+  //   handed to shortcuts and programs on this computer (`platform.sendTo`, desktop only). The
+  //   shell keeps the targets and asks the person before adding one
   confirm({ message, detail?, confirmLabel?, cancelLabel?, destructive? }) → Promise<boolean>
   //   in-app dialog (@lydie/ui ConfirmDialog), queued one at a time; not the native confirm
   notify({ title, description?, kind?: info|success|warning|error, action?: { label, onPress },
