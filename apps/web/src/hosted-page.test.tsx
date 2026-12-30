@@ -300,5 +300,6 @@ test("a collection's first rows are fetched before its page opens, as its view t
   asked = [];
   await page.act(async () => page.host.app.openDoc(database.id));
   await page.until(() => page.container.textContent!.includes("Beans"));
-  expect(ahead).toContainEqual(asked[0]);
+  // All of them: the page is fetched ahead once more as it opens, before the table asks.
+  for (const params of asked) expect(ahead).toContainEqual(params);
 }, 30_000);

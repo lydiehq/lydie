@@ -55,7 +55,7 @@ function ownRows(backend: Backend, id: string): Waiting {
     const view = definition.getSnapshot().data[0]?.views[0];
     if (view?.type !== "table" && view?.type !== "list") return;
     // As `DatabaseScreen` asks for them.
-    const params = { databaseId: id, me: "local", viewId: view.id, window: FIRST_WINDOW };
+    const params = { databaseId: id, viewId: view.id, window: FIRST_WINDOW };
     return settled(warm(backend, "database.view", params));
   };
   const waiting = settled(definition);
