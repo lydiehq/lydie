@@ -43,8 +43,8 @@ export const CaptureAttachment = z
 export type CaptureAttachment = z.infer<typeof CaptureAttachment>;
 
 // The inbox: a top-level page (named "Inbox" unless the caller names another) that quick capture,
-// the web clipper and automations add to. Its own scope, inbox:write, lets a token add to it
-// without reading or changing anything else.
+// the web clipper and automations add to. Its own scope, inbox:write, lets a token add to it,
+// and to collections set to take clips, without changing anything else.
 //
 // A titled capture makes the inbox a collection, the first time, with the properties below; its
 // pages are the rows and its own text (the untitled captures) stays above the views.

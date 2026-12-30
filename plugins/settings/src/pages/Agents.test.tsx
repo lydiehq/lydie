@@ -67,7 +67,9 @@ async function createInboxToken() {
     target: { value: "Clips" },
   });
   fireEvent.click(screen.getByRole("button", { name: /Access/ }));
-  fireEvent.click(await screen.findByRole("option", { name: "Add to the inbox only" }));
+  fireEvent.click(
+    await screen.findByRole("option", { name: "Add to the inbox and clip collections" }),
+  );
   fireEvent.click(screen.getByRole("button", { name: "Create token" }));
   await screen.findByRole("button", { name: "Copy API token" });
 }
@@ -99,7 +101,7 @@ test("disconnecting an app says what it could do", async () => {
   }
   await waitFor(() => expect(confirms).toHaveLength(3));
   expect(confirms.map((c) => c.detail)).toEqual([
-    "It can no longer add to your inbox.",
+    "It can no longer add to your inbox or to collections that take clips.",
     "It can no longer read your pages.",
     "It can no longer read or change your pages.",
   ]);

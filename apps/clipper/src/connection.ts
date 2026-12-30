@@ -1,5 +1,5 @@
 // Saving a clip: `inbox.capture` on a cloud workspace's API with a capture-only token
-// (inbox:write), which can add pages and read only the names of the collections that take clips, so
+// (inbox:write), which can add to the inbox and to collections that take clips, and read only their names, so
 // the clipper works without Lydie open and cannot read the workspace's pages. The token comes from
 // connecting with OAuth (`connections.ts`), or from a clipper key (Settings → Agents & API,
 // `encodeClipperKey`).
@@ -94,7 +94,7 @@ function messageFor(status: number, body: unknown, auth: CaptureTarget["auth"]):
   if (status === 403) {
     return auth === "oauth"
       ? "The clipper may not add to this workspace’s inbox. Connect it again."
-      : "This key may not add to the inbox. Make a key with “Add to the inbox only”.";
+      : "This key may not add to the inbox. Make a key with “Add to the inbox and clip collections”.";
   }
   if (status === 413) return "The page is too large to save.";
   return detail || `Lydie answered ${status}.`;

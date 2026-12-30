@@ -1,6 +1,7 @@
 // Connecting to a Lydie server with OAuth 2.1 (PKCE, a public client): the authorization server
-// the core runs for MCP clients. The clipper asks for inbox:write only, so it can add
-// clips to one workspace and read only the names of the collections that take them. The token response names that workspace.
+// the core runs for MCP clients. The clipper asks for inbox:write only, so in one workspace
+// it can add to the inbox and to the collections set to take clips, and read only the names of
+// those collections. The token response names that workspace.
 import type { Fetch } from "../connection.ts";
 import { normaliseApiUrl } from "../connection.ts";
 
