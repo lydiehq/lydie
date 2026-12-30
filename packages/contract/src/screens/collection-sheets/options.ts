@@ -38,6 +38,7 @@ import {
   entryText,
   filterEntries,
   filterKind,
+  filterType,
   hasValue,
   offeredOps,
   singleOp,
@@ -163,7 +164,13 @@ export function viewOptionsScreen(
       const unsort = ({ view }: OpenSheet, propertyId: string) =>
         change({ sorts: view.config.sorts.filter((sort) => sort.propertyId !== propertyId) });
 
-      const openCondition = ({ view }: OpenSheet, { id, type }: DatabaseProperty, at: number) => {
+      const openCondition = (
+        { definition, view }: OpenSheet,
+        property: DatabaseProperty,
+        at: number,
+      ) => {
+        const { id } = property;
+        const type = filterType(property, definition);
         const entries = filterEntries(view.config.filter);
         const index = at === -1 ? entries.length : at;
         const entry = entries[index];
@@ -189,7 +196,11 @@ export function viewOptionsScreen(
         const property = open.definition.properties.find((p) => p.id === propertyId);
         if (!property) return;
         const { op, values } = { ...place, ...next };
-        const condition = conditionOf(property, op, values);
+        const condition = conditionOf(
+          { id: propertyId, type: filterType(property, open.definition) },
+          op,
+          values,
+        );
         const { filter } = open.view.config;
         place = { ...place, op, values, written: condition !== null };
         if (written || condition)
@@ -314,7 +325,7 @@ export function viewOptionsScreen(
             const property = named(place.propertyId);
             if (!property) break;
             const { key, op, values, text, written } = place;
-            const { type } = property;
+            const type = filterType(property, definition);
             const kind = filterKind(type);
             const choice = (value: FilterScalar, label: string, color = null) => ({
               id: JSON.stringify(value),
@@ -403,6 +414,8 @@ export function viewOptionsScreen(
         const { definition, view } = open;
         const { filter, sorts, groupBy } = view.config;
         const named = (id: string | undefined) => definition.properties.find((p) => p.id === id);
+        const kindOf = (property: DatabaseProperty | undefined) =>
+          filterKind(property ? filterType(property, definition) : "text");
         const { kind } = place;
         const drawn = kind === "condition" ? pageOf(open) : null;
         const condition = drawn?.kind === "condition" ? drawn : null;
@@ -489,7 +502,7 @@ export function viewOptionsScreen(
             if (place.kind !== "condition" || field?.kind !== "choices") return;
             if (!field.choices.some(({ id }) => id === action.value)) return;
             const value = JSON.parse(action.value) as FilterScalar;
-            const kind = filterKind(named(place.propertyId)?.type ?? "text");
+            const kind = kindOf(named(place.propertyId));
             const many = kind === "options" || kind === "people";
             setCondition({ values: many ? toggledValue(place.values, value) : [value] });
             return;
@@ -500,7 +513,7 @@ export function viewOptionsScreen(
             return;
           case "typeValue": {
             if (place.kind !== "condition" || condition?.value.kind !== "text") return;
-            const isNumber = filterKind(named(place.propertyId)?.type ?? "text") === "number";
+            const isNumber = kindOf(named(place.propertyId)) === "number";
             const value = isNumber ? parseNumberInput(action.text) : action.text.trim();
             setCondition({ values: value === null || value === "" ? [] : [value] });
             return;

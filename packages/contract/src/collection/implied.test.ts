@@ -23,6 +23,8 @@ const owner = prop("P3", "Owner", "person");
 const formula = prop("P4", "Late", "formula");
 const due = prop("P5", "Due", "date");
 const properties = [status, tags, owner, formula, due];
+const clock = { me: "U1", now: Date.parse("2026-11-13T09:00:00.000Z"), today: "2026-11-13" };
+const nobody = { ...clock, me: null };
 const condition = (
   propertyId: string,
   op: FilterCondition["op"],
@@ -46,12 +48,12 @@ describe("values a personal view implies for a new page", () => {
         { type: "condition", propertyId: "P4", op: "eq", value: "x" },
       ],
     };
-    expect(impliedValues(filter, properties, "U1")).toEqual({
+    expect(impliedValues(filter, properties, clock)).toEqual({
       P1: "Todo",
       P2: ["a"],
       P3: ["U1"],
     });
-    expect(impliedValues(filter, properties, null)).toEqual({ P1: "Todo", P2: ["a"] });
+    expect(impliedValues(filter, properties, nobody)).toEqual({ P1: "Todo", P2: ["a"] });
   });
 
   const todo = condition("P1", "eq", "Todo");
@@ -77,9 +79,16 @@ describe("values a personal view implies for a new page", () => {
       { P5: "2026-11-20" },
     ],
     ["a date not chosen yet", condition("P5", "eq", ""), {}],
+    ["today", condition("P5", "eq", { relative: "today" }), { P5: "2026-11-13" }],
+    [
+      "a relative bound",
+      condition("P5", "gte", { relative: "today", amount: 1, unit: "week" }),
+      { P5: "2026-11-20" },
+    ],
+    ["an instant, which a date does not hold", condition("P5", "gte", { relative: "now" }), {}],
     ["a range with one end", condition("P5", "between", ["2026-11-15", ""]), {}],
   ])("%s", (_, filter, expected) => {
-    expect(impliedValues(filter, properties, null)).toEqual(expected as never);
+    expect(impliedValues(filter, properties, nobody)).toEqual(expected as never);
   });
 
   test("a group adds to what the filter implies", () => {

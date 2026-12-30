@@ -113,8 +113,8 @@ export const mutants: Record<string, Edit> = {
   },
   "views: a number equal to an lte filter is left out": {
     file: "database/view.ts",
-    find: "return n <= num(first);",
-    replace: "return n < num(first);",
+    find: "return v <= first;",
+    replace: "return v < first;",
   },
   "versions: a save after the ten minutes still joins the last version": {
     file: "versions.ts",

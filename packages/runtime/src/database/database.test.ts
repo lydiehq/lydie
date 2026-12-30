@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import { parseExpression } from "@lydie/contract";
-import type { PropertyValue } from "@lydie/contract";
+import type { FilterNode, PropertyValue } from "@lydie/contract";
 import { fromBase, toBase } from "@lydie/contract/files";
 
 import { createMemoryPorts } from "../memory/index.ts";
@@ -660,6 +660,109 @@ describe("queries", () => {
       },
     });
     expect(ids(r)).toEqual(["Write intro", "Ship it"]);
+  });
+
+  it("matches a formula or rollup as the cell shows it", async () => {
+    const f = await fixture();
+    const { ops } = f;
+    const add = (name: string, type: "formula" | "rollup" | "date" | "text", config = {}) =>
+      ops.database.addProperty({ databaseId: f.db, name, type, config });
+    const rollup = (name: string, targetPropertyId: string, fn: string) =>
+      add(name, "rollup", {
+        rollup: { relationPropertyId: f.project.id, targetPropertyId, function: fn },
+      });
+    await ops.doc.rename({ id: f.atlas.id, title: "Atlas project" });
+    const start = await ops.database.addProperty({
+      databaseId: f.projects.database.id,
+      name: "Start",
+      type: "date",
+    });
+    await ops.database.setValues({
+      databaseId: f.projects.database.id,
+      rowIds: [f.atlas.id],
+      set: { [start.id]: "2026-03-01T09:30" },
+    });
+    const titles = await rollup("Projects", f.projects.properties[0]!.id, "showOriginal");
+    const parts = await ops.database.addProperty({
+      databaseId: f.db,
+      name: "Pages",
+      type: "formula",
+      config: { expression: "note.Project" },
+    });
+    const latest = await rollup("Latest start", start.id, "latest");
+    const share = await rollup("Share", f.budget.id, "percentNotEmpty");
+    const big = await add("Big", "formula", { expression: "Estimate > 2" });
+    const day = await add("Day", "formula", { expression: "Due.date()" });
+    const name = await add("Loud", "formula", { expression: "file.name.upper()" });
+
+    const matching = async (p: { id: string }, op: string, value: unknown) =>
+      ids(
+        await ops.database.query({
+          databaseId: f.db,
+          view: {
+            type: "table",
+            config: { filter: { type: "condition", propertyId: p.id, op, value } as FilterNode },
+          },
+        }),
+      );
+    const onAtlas = ["Write intro", "review draft"];
+    expect(await matching(titles, "contains", "Atlas")).toEqual(onAtlas);
+    expect(await matching(titles, "startsWith", "atlas")).toEqual(onAtlas);
+    expect(await matching(titles, "endsWith", "Atlas")).toEqual([]);
+    expect(await matching(titles, "notContains", "Atlas")).toEqual(["Ship it", "Plan"]);
+    expect(await matching(parts, "contains", "project")).toEqual(onAtlas);
+    expect(await matching(parts, "contains", f.boreal.id)).toEqual(["Ship it"]);
+    expect(await matching(latest, "eq", "Mar 1, 2026")).toEqual(onAtlas);
+    expect(await matching(latest, "lte", "2026-03-01")).toEqual(onAtlas);
+    expect(await matching(latest, "gt", "2026-03-01T09:30")).toEqual([]);
+    expect(await matching(share, "eq", "100%")).toEqual([...onAtlas, "Ship it"]);
+    expect(await matching(big, "eq", "yes")).toEqual(["Write intro", "Ship it"]);
+    expect(await matching(big, "eq", true)).toEqual(["Write intro", "Ship it"]);
+    expect(await matching(day, "eq", "Mar 2, 2026")).toEqual(["Write intro"]);
+    expect(await matching(day, "between", ["2026-03-10", "2026-03-01"])).toEqual(onAtlas);
+    expect(await matching(name, "eq", "Plan")).toEqual(["Plan"]);
+  });
+
+  it("text is what it says in any case, an option only its own name", async () => {
+    const f = await fixture();
+    const matching = async (p: { id: string }, value: string, op = "eq") =>
+      ids(
+        await f.ops.database.query({
+          databaseId: f.db,
+          view: {
+            type: "table",
+            config: { filter: { type: "condition", propertyId: p.id, op, value } as FilterNode },
+          },
+        }),
+      );
+    expect(await matching(f.title, "plan")).toEqual(["Plan"]);
+    expect(await matching(f.title, "plan", "neq")).toEqual([
+      "Write intro",
+      "review draft",
+      "Ship it",
+    ]);
+    expect(await matching(f.status, "done")).toEqual([]);
+    expect(await matching(f.owner, "ANA", "contains")).toEqual([]);
+  });
+
+  it("gives a page made in a view filtered by a relative date that day", async () => {
+    const f = await fixture();
+    const view = await f.ops.database.createView({
+      databaseId: f.db,
+      name: "Today",
+      type: "table",
+      config: {
+        filter: {
+          type: "condition",
+          propertyId: f.due.id,
+          op: "eq",
+          value: { relative: "today" },
+        },
+      },
+    });
+    const input = { databaseId: f.db, viewId: view.id };
+    await f.ops.database.createRow({ ...input, title: "New" });
+    expect(ids(await f.ops.database.query(input))).toEqual(["New"]);
   });
 
   it("keeps each group's rows together when keys differ only in case", async () => {

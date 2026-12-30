@@ -117,6 +117,7 @@ createRuntime<R = Operations>(config: {
   db: Db; search: Search; actor: Actor;
   scopes?: Scope[] | "*";            // default "*"
   blob?: Blob; events?: Events; clock?: Clock; ids?: Ids;
+  timeZone?: () => string;           // the person's, for queries that name none (a folder: the device's)
   versions?: VersionsPort;           // version history of bodies (see "Version history")
   registry?: R; handlers?: Handlers<R>;  // merged over coreHandlers; every op must have one
   extract?: Extract;                 // body analysis; pass @lydie/markdown's. Default: regex fallback
@@ -213,6 +214,7 @@ runView(rows, { config, database?, aggregates? }, window, ctx): ViewResult   // 
   // engine (JS); `aggregates` adds `summaries` to the result and its groups
 viewSummaries(config, properties) → { property, name }[]   // the summaries an engine computes
 matchFilter, matchCondition, sortRank, groupKeys, groupRank, groupCmp, allGroupKeys,
+comparands(p, type, op, value, ctx), dayComparands, foldsCase (what a condition compares with),
 groupList(…, shown?) (`shown`: the labels of groups whose key is a page or a person),
 countKey, bucketOf, cellValue, computeCells, rollupValue, formulaValue, rowScope, needsEvaluation,
 resolveScalar, scalarsOf, dateKey, asciiLower, toViewRow; type ViewContext, RowDoc, PropertyLike, ViewSpec

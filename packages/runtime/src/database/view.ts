@@ -7,8 +7,12 @@
 // MAX_HOPS relations from the view's rows, with a cycle guard (related.ts loads those rows).
 //
 // Semantics, per property type:
-// - Text compares are exact for eq/neq/in and ASCII-case-insensitive for contains/startsWith/
-//   endsWith (SQLite's lower() folds ASCII only, so both engines do the same).
+// - Text compares ignore ASCII case (SQLite's lower() folds ASCII only, so both engines do the
+//   same), but for eq/neq/in on options, people and pages (`foldsCase`), and lt/lte/gt/gte.
+// - What a condition compares with is read as the type of the values (`comparands`); a range takes
+//   its bounds in either order.
+// - A formula or rollup is compared as what it gave (`resultType`): a number, a day, a checkbox or
+//   text; a list has an item that matches, a page in it by its title or id.
 // - A condition without the value its operator compares with (still being written) is left out.
 // - neq, notContains and notIn are the negation of eq, contains and in: rows without a value match.
 // - lt/lte/gt/gte/between never match a missing value. Dates compare by day (the first 10
@@ -45,11 +49,11 @@ import type {
   Expr,
   FilterNode,
   FilterScalar,
+  FilterType,
   FilterValue,
   GroupBy,
   GroupKey,
   RelatedRow,
-  RelativeDate,
   ViewConfig,
   ViewGroup,
   ViewResult,
@@ -57,7 +61,17 @@ import type {
   ViewSummaries,
   ViewWindow,
 } from "@lydie/contract";
-import { completeFilter, dateText } from "@lydie/contract/collection";
+import {
+  completeFilter,
+  dateText,
+  filterKind,
+  filterType,
+  parseBooleanText,
+  parseDateText,
+  parseNumberText,
+  resolveScalar,
+} from "@lydie/contract/collection";
+import type { FilterKind, FilterLookup } from "@lydie/contract/collection";
 
 import {
   DateValue,
@@ -77,6 +91,8 @@ import {
 import type { Scope, Value } from "./evaluate.ts";
 import { compareKeys, compareText } from "./order.ts";
 import type { Key } from "./order.ts";
+
+export { resolveScalar };
 
 export type PropertyLike = Pick<DatabaseProperty, "id" | "type" | "key" | "config">;
 
@@ -167,34 +183,6 @@ const itemText = (x: unknown) =>
 
 const empty = (v: unknown) =>
   v === null || v === undefined || v === "" || (Array.isArray(v) && v.length === 0);
-
-function addToDay(today: string, amount: number, unit: NonNullable<RelativeDate["unit"]>): string {
-  const d = new Date(`${today}T00:00:00Z`);
-  if (unit === "year") d.setUTCFullYear(d.getUTCFullYear() + amount);
-  else if (unit === "month") d.setUTCMonth(d.getUTCMonth() + amount);
-  else if (unit === "week") d.setUTCDate(d.getUTCDate() + 7 * amount);
-  else if (unit === "day") d.setUTCDate(d.getUTCDate() + amount);
-  else return today;
-  return d.toISOString().slice(0, 10);
-}
-
-// A filter value with `me` and relative dates resolved: a string, number or boolean.
-export function resolveScalar(
-  v: FilterScalar,
-  ctx: Pick<ViewContext, "me" | "now" | "today">,
-): string | number | boolean | null {
-  if (typeof v !== "object") return v;
-  if ("me" in v) return ctx.me;
-  const amount = v.amount ?? 0;
-  const unit = v.unit ?? "day";
-  if (v.relative === "today") return amount ? addToDay(ctx.today, amount, unit) : ctx.today;
-  const ms = { minute: 60_000, hour: 3_600_000, day: 86_400_000, week: 604_800_000 }[unit as "day"];
-  if (ms) return new Date(ctx.now + amount * ms).toISOString();
-  const d = new Date(ctx.now);
-  if (unit === "month") d.setUTCMonth(d.getUTCMonth() + amount);
-  else d.setUTCFullYear(d.getUTCFullYear() + amount);
-  return d.toISOString();
-}
 
 export function scalarsOf(value: FilterValue | undefined): FilterScalar[] {
   if (value === undefined || value === null) return [];
@@ -531,7 +519,7 @@ export function computeCells(row: RowDoc, ctx: ViewContext): Record<string, unkn
   return out;
 }
 
-// The value a filter, sort or group reads: stored/column values as they are, computed ones
+// The value a sort or group reads: stored/column values as they are, computed ones
 // evaluated (as plain JSON).
 function readValue(row: RowDoc, p: PropertyLike, ctx: ViewContext): unknown {
   return isComputed(p.type) ? toJson(computedValue(row, p, ctx)) : cellValue(row, p);
@@ -540,14 +528,153 @@ function readValue(row: RowDoc, p: PropertyLike, ctx: ViewContext): unknown {
 const computedValue = (row: RowDoc, p: PropertyLike, ctx: ViewContext): Value =>
   p.type === "rollup" ? rollupValue(row, p, ctx) : formulaValue(row, p, ctx);
 
-// A filter value as the number a number or uniqueId cell is compared with: unique ids may be
-// written as the property shows them ("LYD-12"). NaN matches nothing.
+// A filter value as the number a cell is compared with, written as it may be typed into one ("50%").
+// Unique ids may be written as the property shows them ("LYD-12"). NaN matches nothing.
 export function filterNumber(p: PropertyLike, x: unknown): number {
   if (typeof x === "number") return x;
   if (p.type === "uniqueId") {
     return typeof x === "string" ? (parseUniqueId(x, p.config.prefix) ?? Number.NaN) : Number.NaN;
   }
-  return Number(x);
+  return typeof x === "string" ? (parseNumberText(x) ?? Number.NaN) : Number(x);
+}
+
+// Text someone wrote, unlike the names of options and the ids of people and pages.
+const FREE_TEXT = new Set<FilterType>(["title", "text", "url", "email", "phone"]);
+export const foldsCase = (type: FilterType) => FREE_TEXT.has(type);
+
+const ORDERS = new Set(["lt", "lte", "gt", "gte", "between"]);
+const COMPARES = new Set(["eq", "in", ...ORDERS]);
+
+type Comparand = string | number | boolean;
+
+// What a condition compares values of `type` with, for every engine: "me" and relative dates
+// resolved, text read as the type writes it, the lower bound of a range first. What the type cannot
+// read is left out, and a range needs both ends: with none left, nothing matches.
+export function comparands(
+  p: PropertyLike,
+  type: FilterType,
+  op: string,
+  value: FilterValue | undefined,
+  ctx: Pick<ViewContext, "me" | "now" | "today">,
+): Comparand[] {
+  const read = COMPARES.has(op) ? readerOf(p, filterKind(type)) : (x: Comparand) => x;
+  const found = scalarsOf(value).flatMap((s) => {
+    const scalar = resolveScalar(s, ctx);
+    return scalar === null ? [] : (read(scalar) ?? []);
+  });
+  if (op !== "between") return found;
+  const [a, b] = found;
+  if (a === undefined || b === undefined) return [];
+  return a <= b ? [a, b] : [b, a];
+}
+
+function readerOf(p: PropertyLike, kind: FilterKind): (x: Comparand) => Comparand | null {
+  switch (kind) {
+    case "number":
+      return (x) => {
+        const n = filterNumber(p, x);
+        return Number.isNaN(n) ? null : n;
+      };
+    case "checkbox":
+      return (x) => parseBooleanText(String(x));
+    case "date":
+      // ISO as it is, also the start of a date ("2026").
+      return (x) => (/^\d{4}(-|$)/.test(String(x)) ? String(x) : parseDateText(String(x)));
+    default:
+      return (x) => x;
+  }
+}
+
+// Dates compare by day unless the value they are compared with has a time.
+export function dayComparands(targets: readonly Comparand[]): { withTime: boolean; to: string[] } {
+  const withTime = hasTime(targets[0]);
+  return { withTime, to: targets.map((x) => (withTime ? String(x) : String(x).slice(0, 10))) };
+}
+
+function compares<T extends string | number>(v: T, op: string, targets: readonly T[]): boolean {
+  const first = targets[0]!;
+  switch (op) {
+    case "eq":
+      return v === first;
+    case "lt":
+      return v < first;
+    case "lte":
+      return v <= first;
+    case "gt":
+      return v > first;
+    case "gte":
+      return v >= first;
+    case "between":
+      return v >= first && v <= targets[1]!;
+    case "in":
+      return targets.includes(v);
+    default:
+      return false;
+  }
+}
+
+function matchText(s: string, op: string, targets: readonly Comparand[], folds: boolean): boolean {
+  const first = String(targets[0]);
+  const lower = asciiLower(s);
+  const same = (t: Comparand) => (folds ? lower === asciiLower(String(t)) : s === String(t));
+  switch (op) {
+    case "eq":
+      return same(first);
+    case "in":
+      return targets.some(same);
+    case "contains":
+      return lower.includes(asciiLower(first));
+    case "startsWith":
+      return lower.startsWith(asciiLower(first));
+    case "endsWith":
+      return lower.endsWith(asciiLower(first));
+    default:
+      return op !== "between" && compares(s, op, [first]);
+  }
+}
+
+// Views whose computed properties were typed, by property id.
+const filterTypes = new WeakMap<ViewContext, Map<string, FilterType>>();
+
+function typeOf(p: PropertyLike, ctx: ViewContext): FilterType {
+  let types = filterTypes.get(ctx);
+  if (!types) filterTypes.set(ctx, (types = new Map()));
+  let type = types.get(p.id);
+  if (type === undefined) types.set(p.id, (type = filterType(p, lookupIn(ctx.properties, ctx))));
+  return type;
+}
+
+function lookupIn(properties: readonly PropertyLike[], ctx: ViewContext): FilterLookup {
+  return {
+    properties,
+    target(rollup) {
+      const config = rollup.config.rollup;
+      const relation = properties.find((x) => x.id === config?.relationPropertyId);
+      if (!config || !relation) return null;
+      const { target, schema } = rollupTarget(relation, config.targetPropertyId, ctx);
+      return target ? { property: target, lookup: lookupIn(schema ?? [], ctx) } : null;
+    },
+  };
+}
+
+// What a formula or rollup gave for a row says how it is compared. Only a date a rollup read from
+// storage is text that has to be told apart by the property.
+function resultType(v: Value, p: PropertyLike, ctx: ViewContext): FilterType {
+  if (Array.isArray(v)) return "list";
+  if (typeof v === "number") return "number";
+  if (typeof v === "boolean") return "checkbox";
+  if (v instanceof DateValue) return "date";
+  return typeof v === "string" && typeOf(p, ctx) === "date" ? "date" : "text";
+}
+
+// An item of a result: a page goes by its title, and is still found by its id.
+function matchItem(x: unknown, op: string, targets: readonly Comparand[]): boolean {
+  if (isLink(x)) {
+    const byId = op === "eq" || op === "contains" || op === "in";
+    return (byId && targets.includes(x.id)) || matchText(x.title, op, targets, true);
+  }
+  const s = typeof x === "object" && x !== null ? JSON.stringify(x) : String(x);
+  return matchText(s, op, targets, true);
 }
 
 export function matchCondition(
@@ -557,107 +684,46 @@ export function matchCondition(
   value: FilterValue | undefined,
   ctx: ViewContext,
 ): boolean {
-  const v =
-    p.type === "relation" && (op === "isEmpty" || op === "isNotEmpty")
-      ? relatedOf(row, p, ctx)
-      : readValue(row, p, ctx);
-  const targets = scalarsOf(value).map((s) => resolveScalar(s, ctx));
-  const first = targets[0];
-  // A checkbox is on or off, also where nobody has touched it.
-  if (p.type === "checkbox" && (op === "isEmpty" || op === "isNotEmpty")) return op !== "isEmpty";
-  if (op === "isEmpty") return empty(v);
-  if (op === "isNotEmpty") return !empty(v);
   if (op === "neq") return !matchCondition(row, p, "eq", value, ctx);
   if (op === "notContains") return !matchCondition(row, p, "contains", value, ctx);
   if (op === "notIn") return !matchCondition(row, p, "in", value, ctx);
-  if (first === undefined || first === null) return false;
-
-  if (LIST.has(p.type) || Array.isArray(v)) {
-    const items = Array.isArray(v)
-      ? v.map((x) => (typeof x === "object" && x ? ((x as RelatedRow).id ?? String(x)) : String(x)))
-      : [];
-    if (op === "contains" || op === "eq") return items.includes(String(first));
-    if (op === "in") return targets.some((t) => t !== null && items.includes(String(t)));
-    return false;
+  const computed = isComputed(p.type);
+  const result = !computed
+    ? null
+    : p.type === "rollup"
+      ? rollupValue(row, p, ctx)
+      : formulaValue(row, p, ctx);
+  const v = computed ? toJson(result) : cellValue(row, p);
+  if (op === "isEmpty" || op === "isNotEmpty") {
+    // A checkbox is on or off, also where nobody has touched it.
+    const isEmpty =
+      p.type !== "checkbox" && empty(p.type === "relation" ? relatedOf(row, p, ctx) : v);
+    return isEmpty === (op === "isEmpty");
   }
-  if (p.type === "checkbox") return op === "eq" ? (v === true) === (first === true) : false;
-  if (DATES.has(p.type)) {
-    const withTime = hasTime(first);
+  const type = computed ? resultType(result, p, ctx) : p.type;
+  const targets = comparands(p, type, op, value, ctx);
+  if (targets.length === 0) return false;
+
+  if (LIST.has(type)) {
+    const items = (v ?? []) as string[];
+    if (op === "contains" || op === "eq") return items.includes(String(targets[0]));
+    return op === "in" && targets.some((t) => items.includes(String(t)));
+  }
+  if (type === "checkbox" && !computed) return op === "eq" && (v === true) === targets[0];
+  if (DATES.has(type) && (!computed || COMPARES.has(op))) {
+    const { withTime, to } = dayComparands(targets);
     const k = dateKey(withTime ? v : dateText(p.type, v, ctx.timeZone), withTime);
-    if (k === null) return false;
-    const t = (x: unknown) => (typeof x === "string" ? (withTime ? x : x.slice(0, 10)) : String(x));
-    switch (op) {
-      case "eq":
-        return k === t(first);
-      case "lt":
-        return k < t(first);
-      case "lte":
-        return k <= t(first);
-      case "gt":
-        return k > t(first);
-      case "gte":
-        return k >= t(first);
-      case "between": {
-        const second = targets[1];
-        return second !== undefined && second !== null && k >= t(first) && k <= t(second);
-      }
-      default:
-        return false;
-    }
+    return k !== null && compares(k, op, to);
   }
   if (v === null || v === undefined) return false;
-  const computed = p.type === "formula" || p.type === "rollup";
-  if (p.type === "number" || p.type === "uniqueId" || (computed && typeof v === "number")) {
+  if (type === "number" || type === "uniqueId") {
     // A number property only matches numbers (a hand-written "12" in a file does not).
     if (typeof v !== "number") return false;
-    const n = v;
-    const num = (x: unknown) => filterNumber(p, x);
-    switch (op) {
-      case "eq":
-        return n === num(first);
-      case "lt":
-        return n < num(first);
-      case "lte":
-        return n <= num(first);
-      case "gt":
-        return n > num(first);
-      case "gte":
-        return n >= num(first);
-      case "between": {
-        const second = targets[1];
-        return second !== undefined && second !== null && n >= num(first) && n <= num(second);
-      }
-      case "in":
-        return targets.some((t) => num(t) === n);
-      default:
-        break;
-    }
+    if (COMPARES.has(op)) return compares(v, op, targets as number[]);
   }
-  const s =
-    typeof v === "string" ? v : typeof v === "object" ? JSON.stringify(v) : String(v as number);
-  const lower = asciiLower(s);
-  switch (op) {
-    case "eq":
-      return s === String(first);
-    case "in":
-      return targets.some((t) => t !== null && s === String(t));
-    case "contains":
-      return lower.includes(asciiLower(String(first)));
-    case "startsWith":
-      return lower.startsWith(asciiLower(String(first)));
-    case "endsWith":
-      return lower.endsWith(asciiLower(String(first)));
-    case "lt":
-      return s < String(first);
-    case "lte":
-      return s <= String(first);
-    case "gt":
-      return s > String(first);
-    case "gte":
-      return s >= String(first);
-    default:
-      return false;
-  }
+  if (type === "list")
+    return !ORDERS.has(op) && (v as unknown[]).some((x) => matchItem(x, op, targets));
+  return computed ? matchItem(v, op, targets) : matchText(String(v), op, targets, foldsCase(type));
 }
 
 export function matchFilter(row: RowDoc, node: FilterNode, ctx: ViewContext): boolean {

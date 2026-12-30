@@ -2,32 +2,37 @@
 // decides which pages show is hidden in a closed menu. Operators follow the
 // number of values: one value reads "is", several "is any of" (`eq` ⇄ `in`). Nested and/or
 // groups are the advanced builder's; the chips then show one "Advanced filter" chip. Pure.
-import { formatUniqueId, operatorsFor } from "../database/index.ts";
+import { formatUniqueId } from "../database/index.ts";
 import type {
   DatabaseProperty,
   FilterCondition,
   FilterNode,
   FilterOp,
   FilterScalar,
+  FilterType,
   FilterValue,
-  PropertyType,
 } from "../database/index.ts";
 import {
   countConditions,
+  filterKind,
+  filterOps,
   fromRoot,
   isRelativeDate,
+  isUnchecked,
   needsValue,
   opLabel,
   relativeLabel,
   removeAt,
   toRoot,
 } from "./filter-model.ts";
+import { filterType } from "./filter-type.ts";
 
 export type FilterChip = {
   // Index in the root group (the path for filter-model's edits is `[index]`).
   index: number;
   condition: FilterCondition;
   property: DatabaseProperty | null;
+  type: FilterType | null;
   propertyLabel: string;
   opLabel: string;
   // Null when the operator takes no value ("is empty").
@@ -43,6 +48,8 @@ export type FilterChips =
 export function filterChips(
   filter: FilterNode | null,
   properties: readonly DatabaseProperty[],
+  // Of the workspace's people, by user id.
+  names: ReadonlyMap<string, string> = new Map(),
 ): FilterChips {
   if (!filter) return { kind: "none" };
   const children =
@@ -58,7 +65,7 @@ export function filterChips(
   return {
     kind: "simple",
     chips: (children as FilterCondition[]).map((condition, index) =>
-      chipOf(condition, index, properties),
+      chipOf(condition, index, properties, names),
     ),
   };
 }
@@ -67,6 +74,7 @@ function chipOf(
   condition: FilterCondition,
   index: number,
   properties: readonly DatabaseProperty[],
+  names: ReadonlyMap<string, string>,
 ): FilterChip {
   const property = properties.find((p) => p.id === condition.propertyId) ?? null;
   if (!property) {
@@ -74,18 +82,23 @@ function chipOf(
       index,
       condition,
       property,
+      type: null,
       propertyLabel: "Deleted property",
       opLabel: "",
       valueLabel: null,
     };
   }
+  const type = filterType(property, { properties });
   return {
     index,
     condition,
     property,
+    type,
     propertyLabel: property.name,
-    opLabel: chipOpLabel(condition, property.type),
-    valueLabel: needsValue(condition.op) ? valueLabel(condition.value, property) : null,
+    opLabel: chipOpLabel(condition, type),
+    valueLabel: needsValue(condition.op)
+      ? valueLabel(condition.value, property, { type, names })
+      : null,
   };
 }
 
@@ -118,13 +131,13 @@ const POSITIVE = new Set<FilterOp>(["eq", "contains", "in"]);
 const NEGATIVE = new Set<FilterOp>(["neq", "notContains", "notIn"]);
 
 // Choice and list properties: "is"/"is any of" are one operator, as are "is not"/"is none of".
-export function isMultiValueType(type: PropertyType): boolean {
-  const ops = operatorsFor(type);
+export function isMultiValueType(type: FilterType): boolean {
+  const ops = filterOps(type);
   return ops.includes("in") && ops.includes("notIn");
 }
 
-function listOps(type: PropertyType): boolean {
-  return operatorsFor(type).includes("contains") && !operatorsFor(type).includes("eq");
+function listOps(type: FilterType): boolean {
+  return filterOps(type).includes("contains") && !filterOps(type).includes("eq");
 }
 
 export function valuesOf(condition: FilterCondition): string[] {
@@ -139,7 +152,7 @@ export function valuesOf(condition: FilterCondition): string[] {
 // `in` (`notIn`).
 export function withValues(
   condition: FilterCondition,
-  type: PropertyType,
+  type: FilterType,
   values: readonly FilterScalar[],
 ): FilterCondition {
   const negative = NEGATIVE.has(condition.op);
@@ -161,8 +174,8 @@ export type ChipOperator = { id: string; label: string };
 
 // The operators a chip offers. For choice and list properties the "is"/"is any of" pairs are
 // one choice each.
-export function chipOperators(type: PropertyType): ChipOperator[] {
-  const ops = operatorsFor(type);
+export function chipOperators(type: FilterType): ChipOperator[] {
+  const ops = filterOps(type);
   if (!isMultiValueType(type)) return ops.map((op) => ({ id: op, label: opLabel(op, type) }));
   const list = listOps(type);
   return [
@@ -173,7 +186,7 @@ export function chipOperators(type: PropertyType): ChipOperator[] {
   ];
 }
 
-export function chipOperatorOf(condition: FilterCondition, type: PropertyType): string {
+export function chipOperatorOf(condition: FilterCondition, type: FilterType): string {
   if (isMultiValueType(type)) {
     if (POSITIVE.has(condition.op)) return "positive";
     if (NEGATIVE.has(condition.op)) return "negative";
@@ -184,7 +197,7 @@ export function chipOperatorOf(condition: FilterCondition, type: PropertyType): 
 // The condition after choosing a chip operator; the values stay where they still fit.
 export function withChipOperator(
   condition: FilterCondition,
-  type: PropertyType,
+  type: FilterType,
   operator: string,
   fallback: (op: FilterOp) => FilterValue,
 ): FilterCondition {
@@ -203,7 +216,7 @@ export function withChipOperator(
   return { ...condition, op, value: keep ? condition.value! : fallback(op) };
 }
 
-export function chipOpLabel(condition: FilterCondition, type: PropertyType): string {
+export function chipOpLabel(condition: FilterCondition, type: FilterType): string {
   if (isMultiValueType(type) && (condition.op === "in" || condition.op === "notIn")) {
     const n = Array.isArray(condition.value) ? condition.value.length : 1;
     const list = listOps(type);
@@ -215,7 +228,12 @@ export function chipOpLabel(condition: FilterCondition, type: PropertyType): str
   return opLabel(condition.op, type);
 }
 
-export function valueLabel(value: FilterValue | undefined, property: DatabaseProperty): string {
+export function valueLabel(
+  value: FilterValue | undefined,
+  property: DatabaseProperty,
+  { type = property.type, names }: { type?: FilterType; names?: ReadonlyMap<string, string> } = {},
+): string {
+  const kind = filterKind(type);
   const one = (v: unknown): string => {
     if (v === null || v === undefined || v === "") return "";
     if (typeof v === "boolean") return v ? "Checked" : "Unchecked";
@@ -223,9 +241,10 @@ export function valueLabel(value: FilterValue | undefined, property: DatabasePro
     if (typeof v === "object") return "me" in v ? "Me" : "";
     if (property.type === "uniqueId" && typeof v === "number")
       return formatUniqueId(v, property.config.prefix);
-    return String(v as string | number);
+    const text = String(v as string | number);
+    return kind === "people" ? (names?.get(text) ?? text) : text;
   };
-  if (property.type === "checkbox") return value === false ? "Unchecked" : "Checked";
+  if (kind === "checkbox") return isUnchecked(value) ? "Unchecked" : "Checked";
   if (Array.isArray(value)) {
     if (property.type === "relation") {
       return value.length === 0 ? "…" : `${value.length} page${value.length === 1 ? "" : "s"}`;
@@ -233,7 +252,7 @@ export function valueLabel(value: FilterValue | undefined, property: DatabasePro
     const parts = value.map(one).filter(Boolean);
     if (parts.length === 0) return "…";
     // A date range.
-    if (value.length === 2 && (property.type === "date" || property.type.endsWith("Time"))) {
+    if (value.length === 2 && kind === "date") {
       return `${parts[0]} and ${parts[1] ?? ""}`;
     }
     return parts.join(", ");
