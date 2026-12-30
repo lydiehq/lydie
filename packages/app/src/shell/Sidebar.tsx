@@ -1,9 +1,4 @@
-import {
-  ContributionBoundary,
-  useContributions,
-  useShortcut,
-  useStatus,
-} from "@lydie/plugin-api";
+import { ContributionBoundary, useContributions, useShortcut, useStatus } from "@lydie/plugin-api";
 import {
   AddRegular,
   AdminBadge,

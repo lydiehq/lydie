@@ -422,18 +422,14 @@ async function start() {
     },
     (caller) => hosted.backendFor(caller.windowId),
   );
-  registerAgentsService(
-    services,
-    agents,
-    async (caller) => {
-      const context = windows?.all().find((c) => c.id === caller.windowId);
-      if (!context || context.scope.kind !== "local") noFolder();
-      return chatHost(
-        await vaults.acquireServing(context.scope.folder.id, context.id),
-        app.getPath("userData"),
-      );
-    },
-  );
+  registerAgentsService(services, agents, async (caller) => {
+    const context = windows?.all().find((c) => c.id === caller.windowId);
+    if (!context || context.scope.kind !== "local") noFolder();
+    return chatHost(
+      await vaults.acquireServing(context.scope.folder.id, context.id),
+      app.getPath("userData"),
+    );
+  });
   hosted.register(services, {
     platformScopeOf: (windowId) => windows?.all().find((c) => c.id === windowId)?.scope ?? null,
     // "Copy to cloud" from a folder window copies the folder's workspace (read only).
