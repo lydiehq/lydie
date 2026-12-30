@@ -133,7 +133,7 @@ describe("desktop UI on a folder", () => {
       .waitFor();
     await page.evaluate(() => (window as any).__lydie.host.app.runCommand("export.export"));
     const dialog = page.getByRole("dialog", { name: "Export page" });
-    await dialog.getByTestId("export-preview").getByText("Other note.").waitFor();
+    await dialog.getByTestId("export-sheet").getByText("Other note.").waitFor();
     await dialog.getByRole("radio", { name: "PDF" }).check({ force: true });
     await dialog.getByRole("button", { name: "Export", exact: true }).click();
     await dialog.waitFor({ state: "detached" });

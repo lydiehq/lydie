@@ -25,8 +25,13 @@ Licence: AGPL-3.0-only.
   (Mod+Shift+E) and `export.print`. The desktop app's File menu sends the same command ids.
 - `ExportDialog.tsx` (overlay `export.dialog`, loaded on first use): format, paper (A4 or Letter,
   by region until chosen), title, page numbers (desktop PDF), and which of the page's properties
-  to show: none until picked, remembered per collection (`settings.ts`, per device). A preview
-  beside them.
+  to show: none until picked, remembered per collection (`settings.ts`, per device). The dialog
+  has a fixed height, so nothing moves as options change.
+- `Preview.tsx`, `paginate.ts`: the preview beside them is the page as sheets of the chosen
+  paper at their real proportions, cut the way the print rules cut it (a block moves on whole, a
+  heading goes with what follows, a table is cut between rows with its header on every sheet).
+  It measures a hidden laid-out copy; the PDF and the printer cut for themselves by the same
+  rules, so a sheet can differ by a line.
 - `document.ts`: `readPage` (title, body, properties with their computed values through the
   page's own row), `renderBody` (two passes over `app.editor.toHtml`: collect math, collection
   embeds and attachments, then write them in as MathML, tables and inline data), `pageFragment`,

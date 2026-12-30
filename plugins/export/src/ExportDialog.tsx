@@ -12,12 +12,12 @@ import {
 } from "@lydie/plugin-api/ui";
 import { useEffect, useState } from "react";
 
-import { pageFragment, readPage, renderBody } from "./document.ts";
+import { markdownFile, pageFragment, readPage, renderBody } from "./document.ts";
 import type { ExportPage, Paper } from "./document.ts";
+import { Preview } from "./Preview.tsx";
 import { exportPage, printPage } from "./run.ts";
 import { loadProperties, loadSettings, saveProperties, saveSettings } from "./settings.ts";
 import type { Format, Settings } from "./settings.ts";
-import { EXPORT_CSS } from "./stylesheet.ts";
 
 export type ExportProps = { documentId: string };
 
@@ -29,8 +29,6 @@ const FORMATS: { id: Format; label: string }[] = [
   { id: "html", label: "HTML" },
   { id: "markdown", label: "Markdown" },
 ];
-
-const SHEET_WIDTH: Record<Paper, string> = { a4: "210mm", letter: "8.5in" };
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
@@ -93,12 +91,14 @@ export function ExportDialog({ close, props }: { close: () => void; props: unkno
 
   return (
     <Modal isOpen isDismissable onOpenChange={(open) => !open && close()} size="4xl">
-      <Dialog aria-label="Export page" className="flex max-h-[85vh] min-h-0 flex-col p-5">
+      {/* A fixed height: the preview scrolls inside it, and nothing moves as options change. */}
+      <Dialog aria-label="Export page" className="flex h-[min(85vh,46rem)] min-h-0 flex-col p-5">
         <Heading slot="title" className="mb-4 text-base font-medium text-gray-900">
           Export page
         </Heading>
         <div className="flex min-h-0 grow gap-5">
-          <div className="flex w-60 shrink-0 flex-col gap-4 overflow-y-auto pr-1">
+          {/* The padding leaves room for the controls' focus rings inside the scrolling box. */}
+          <div className="-m-1 flex w-62 shrink-0 flex-col gap-4 overflow-y-auto p-1">
             <RadioGroup
               label="Format"
               value={settings.format}
@@ -150,7 +150,7 @@ export function ExportDialog({ close, props }: { close: () => void; props: unkno
             )}
           </div>
           <div
-            className="min-h-0 grow overflow-auto rounded-lg border border-gray-950/8 bg-gray-950/4 p-4"
+            className="relative min-h-0 grow overflow-x-hidden overflow-y-scroll rounded-lg border border-gray-950/8 bg-gray-950/4 p-5"
             data-testid="export-preview"
           >
             {loaded.kind === "loading" && <div className="h-80" aria-busy="true" />}
@@ -160,20 +160,16 @@ export function ExportDialog({ close, props }: { close: () => void; props: unkno
             {loaded.kind === "ready" &&
               (settings.format === "markdown" ? (
                 <pre className="text-xs whitespace-pre-wrap text-gray-700">
-                  {loaded.page.markdown}
+                  {markdownFile(loaded.page, layout)}
                 </pre>
               ) : (
-                <>
-                  <style>{EXPORT_CSS}</style>
-                  <div
-                    className="lydie-export mx-auto shadow-sm"
-                    style={{ width: SHEET_WIDTH[settings.paper], padding: "18mm", zoom: 0.62 }}
-                    // oxlint-disable-next-line react/no-danger -- app.editor.toHtml's safe HTML
-                    dangerouslySetInnerHTML={{
-                      __html: pageFragment(loaded.page, loaded.body, layout, app.editor.escapeHtml),
-                    }}
-                  />
-                </>
+                <Preview
+                  fragment={pageFragment(loaded.page, loaded.body, layout, app.editor.escapeHtml)}
+                  paper={settings.paper}
+                  pageNumbers={
+                    settings.format === "pdf" && app.pdf !== undefined && settings.pageNumbers
+                  }
+                />
               ))}
           </div>
         </div>
