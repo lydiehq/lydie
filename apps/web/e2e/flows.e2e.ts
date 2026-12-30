@@ -777,6 +777,9 @@ describe("typing", () => {
       3000,
       "editor focus",
     );
+    // For 200 ms after focus ProseMirror takes a caret at the start of the page for a browser's reset and puts
+    // it back: the last ArrowUp would be lost.
+    await Bun.sleep(250);
     await keys("one{Enter}two{Enter}three{Enter}{ArrowUp}{ArrowUp}{ArrowUp}{Escape}");
     await activeEditor(page)
       .getByText("three", { exact: true })

@@ -54,8 +54,9 @@ is authoritative.
 - **Connecting to Lydie Cloud** (LYD-542; plan: "Clipper: connecting to Lydie Cloud, folders and
   the browser" in the Lydie workspace). "Sign in to Lydie" (the settings' "Connect to Lydie") uses
   OAuth 2.1 (PKCE, a public client) against the core's authorization server, the one MCP clients
-  use, asking for `inbox:write` only: the clipper can add clips to one workspace and read one
-  thing, the names of the collections that take clips (no "already saved" check, no picking any
+  use, asking for `inbox:write` only: in one workspace the clipper can add to the inbox
+  and to the collections someone set to take clips, and read one thing, those collections' names. It
+  never says which collection (no "already saved" check, no picking any
   collection; later, see below).
   `auth/oauth.ts` does discovery, dynamic client registration (once per server and redirect URI,
   remembered), the authorize URL, checking the answer (`state`, `iss`) and the token calls. The

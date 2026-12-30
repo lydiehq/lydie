@@ -92,6 +92,6 @@ describe("capture", () => {
       )) as unknown as typeof fetch;
     const error = await capture(connection, clip, fetcher).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(CaptureError);
-    expect((error as CaptureError).message).toContain("Add to the inbox only");
+    expect((error as CaptureError).message).toContain("Add to the inbox and clip collections");
   });
 });

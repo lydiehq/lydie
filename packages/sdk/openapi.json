@@ -82,7 +82,8 @@
         "x-lydie-scopes": ["docs:write"],
         "x-lydie-destructive": true,
         "x-lydie-idempotent": false,
-        "x-lydie-undoable": false
+        "x-lydie-undoable": false,
+        "x-lydie-session-only": true
       }
     },
     "/account/sessions": {
@@ -131,7 +132,8 @@
         "x-lydie-kind": "query",
         "x-lydie-scopes": ["docs:read"],
         "x-lydie-destructive": false,
-        "x-lydie-idempotent": true
+        "x-lydie-idempotent": true,
+        "x-lydie-session-only": true
       }
     },
     "/account/sessions/revoke-others": {
@@ -180,7 +182,8 @@
         "x-lydie-scopes": ["docs:write"],
         "x-lydie-destructive": true,
         "x-lydie-idempotent": true,
-        "x-lydie-undoable": false
+        "x-lydie-undoable": false,
+        "x-lydie-session-only": true
       }
     },
     "/account/sessions/{sessionId}": {
@@ -238,7 +241,8 @@
         "x-lydie-scopes": ["docs:write"],
         "x-lydie-destructive": true,
         "x-lydie-idempotent": true,
-        "x-lydie-undoable": false
+        "x-lydie-undoable": false,
+        "x-lydie-session-only": true
       }
     },
     "/api-tokens/{tokenId}": {
@@ -296,7 +300,8 @@
         "x-lydie-scopes": ["docs:write"],
         "x-lydie-destructive": true,
         "x-lydie-idempotent": true,
-        "x-lydie-undoable": false
+        "x-lydie-undoable": false,
+        "x-lydie-session-only": true
       }
     },
     "/attachments": {
@@ -6805,7 +6810,8 @@
         "x-lydie-scopes": ["docs:write"],
         "x-lydie-destructive": false,
         "x-lydie-idempotent": true,
-        "x-lydie-undoable": false
+        "x-lydie-undoable": false,
+        "x-lydie-session-only": true
       }
     },
     "/invitations/decline": {
@@ -6870,7 +6876,8 @@
         "x-lydie-scopes": ["docs:write"],
         "x-lydie-destructive": false,
         "x-lydie-idempotent": true,
-        "x-lydie-undoable": false
+        "x-lydie-undoable": false,
+        "x-lydie-session-only": true
       }
     },
     "/invitations/lookup": {
@@ -7094,7 +7101,8 @@
         "x-lydie-scopes": [],
         "x-lydie-destructive": false,
         "x-lydie-idempotent": true,
-        "x-lydie-undoable": false
+        "x-lydie-undoable": false,
+        "x-lydie-public": true
       }
     },
     "/oauth-grants/{grantId}": {
@@ -7152,7 +7160,8 @@
         "x-lydie-scopes": ["docs:write"],
         "x-lydie-destructive": true,
         "x-lydie-idempotent": true,
-        "x-lydie-undoable": false
+        "x-lydie-undoable": false,
+        "x-lydie-session-only": true
       }
     },
     "/oauth/requests/{id}": {
@@ -7202,7 +7211,8 @@
         "x-lydie-kind": "query",
         "x-lydie-scopes": ["docs:read"],
         "x-lydie-destructive": false,
-        "x-lydie-idempotent": true
+        "x-lydie-idempotent": true,
+        "x-lydie-session-only": true
       }
     },
     "/oauth/requests/{id}/decision": {
@@ -7287,7 +7297,8 @@
         "x-lydie-scopes": ["docs:write"],
         "x-lydie-destructive": false,
         "x-lydie-idempotent": false,
-        "x-lydie-undoable": false
+        "x-lydie-undoable": false,
+        "x-lydie-session-only": true
       }
     },
     "/publications/{id}": {
@@ -8974,7 +8985,8 @@
         "x-lydie-scopes": ["docs:write"],
         "x-lydie-destructive": false,
         "x-lydie-idempotent": false,
-        "x-lydie-undoable": false
+        "x-lydie-undoable": false,
+        "x-lydie-session-only": true
       },
       "get": {
         "operationId": "workspace.list",
@@ -9297,7 +9309,8 @@
         "x-lydie-scopes": ["docs:write"],
         "x-lydie-destructive": false,
         "x-lydie-idempotent": false,
-        "x-lydie-undoable": false
+        "x-lydie-undoable": false,
+        "x-lydie-session-only": true
       },
       "get": {
         "operationId": "apiToken.list",
@@ -9352,7 +9365,8 @@
         "x-lydie-kind": "query",
         "x-lydie-scopes": ["docs:read"],
         "x-lydie-destructive": false,
-        "x-lydie-idempotent": true
+        "x-lydie-idempotent": true,
+        "x-lydie-session-only": true
       }
     },
     "/workspaces/{workspaceId}/attachments": {
@@ -10018,7 +10032,8 @@
         "x-lydie-scopes": ["docs:write"],
         "x-lydie-destructive": true,
         "x-lydie-idempotent": false,
-        "x-lydie-undoable": false
+        "x-lydie-undoable": false,
+        "x-lydie-session-only": true
       }
     },
     "/workspaces/{workspaceId}/export": {
@@ -10283,7 +10298,7 @@
       "post": {
         "operationId": "inbox.capture",
         "summary": "Add to the inbox",
-        "description": "Adds to the workspace's inbox, a top-level page named Inbox (made when missing). Without a title the text is appended as a list item, after `time` (e.g. 09:41) when given. With a title it becomes a page in the inbox: the text as its body, `url` as its Link, `type` as its Type, `properties` as its other properties and `attachments` as its files (stored first; hosted: POST /workspaces/{workspaceId}/inbox/uploads); the first one makes the inbox a collection. A typed one goes to the collection that takes that type of web clip, when there is one (its settings; `route: false` keeps it in the inbox), filling the properties its fields match. Needs only inbox:write, so a capture-only token (a web clipper, an automation) can't read or change anything else. Returns ids and where it went.",
+        "description": "Adds to the workspace's inbox, a top-level page named Inbox (made when missing). Without a title the text is appended as a list item, after `time` when given. With a title it becomes a page in the inbox (then a collection), with `url` as its Link, `type` as its Type and `attachments` as its files (stored first; hosted: POST /workspaces/{workspaceId}/inbox/uploads). A typed one goes to the collection set to take that type of web clip, if any. inbox:write alone reaches only the inbox and those. Returns ids and where it went.",
         "tags": ["inbox"],
         "parameters": [
           {
@@ -10359,7 +10374,7 @@
                   },
                   "route": {
                     "default": true,
-                    "description": "false: the inbox, even when a collection takes this type of clip.",
+                    "description": "false: always the inbox.",
                     "type": "boolean"
                   }
                 },
@@ -10778,7 +10793,8 @@
         "x-lydie-scopes": ["docs:write"],
         "x-lydie-destructive": true,
         "x-lydie-idempotent": true,
-        "x-lydie-undoable": false
+        "x-lydie-undoable": false,
+        "x-lydie-session-only": true
       }
     },
     "/workspaces/{workspaceId}/members": {
@@ -11028,7 +11044,8 @@
         "x-lydie-kind": "query",
         "x-lydie-scopes": ["docs:read"],
         "x-lydie-destructive": false,
-        "x-lydie-idempotent": true
+        "x-lydie-idempotent": true,
+        "x-lydie-session-only": true
       }
     },
     "/workspaces/{workspaceId}/property-values/delete": {
@@ -11593,7 +11610,8 @@
         "x-lydie-scopes": ["docs:write"],
         "x-lydie-destructive": true,
         "x-lydie-idempotent": true,
-        "x-lydie-undoable": false
+        "x-lydie-undoable": false,
+        "x-lydie-session-only": true
       }
     },
     "/workspaces/{workspaceId}/trash": {

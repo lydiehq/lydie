@@ -1,4 +1,4 @@
-import { checkValue, clipProperty } from "@lydie/contract";
+import { checkValue, clipProperty, isUuid, LydieError } from "@lydie/contract";
 import type {
   CaptureType,
   ClipRule,
@@ -11,8 +11,7 @@ import type {
   PropertyValue,
 } from "@lydie/contract";
 
-import type { DbRead } from "../ports.ts";
-import type { Handlers, MutationContext } from "../runtime.ts";
+import type { Handlers, MutationContext, QueryContext } from "../runtime.ts";
 
 // One capture appended to the inbox: a list item (after `time` when given), extra lines indented.
 export function captureLine(text: string, time?: string): string {
@@ -70,19 +69,47 @@ async function ensureTypeOption(ctx: MutationContext, inboxId: string, type: Cap
   );
 }
 
+// Whether all the caller may do is add to the inbox (inbox:write without docs:write).
+const isNarrow = (ctx: QueryContext) => ctx.may?.("docs:write") === false;
+
+const beyondInbox = (message: string) =>
+  new LydieError("forbidden", message, { hint: "Ask for a token with docs:write." });
+
+// A value of a two-way relation is also written on the page it names.
+async function refuseBackLinks(
+  ctx: MutationContext,
+  inboxId: string,
+  properties: Record<string, unknown>,
+) {
+  const linking = Object.keys(properties).filter((key) => [properties[key]].flat().some(isUuid));
+  if (linking.length === 0) return;
+  const relation = (await ctx.tx.databases?.properties(inboxId))?.find(
+    (p) => p.type === "relation" && p.config.relation?.twoWay && linking.includes(p.key),
+  );
+  if (relation) {
+    throw beyondInbox(`"${relation.name}" links other pages back, which requires docs:write`);
+  }
+}
+
 type Taker = { database: Database; doc: Document; rule: ClipRule };
 
 // The collections that take a type of clip, the oldest first: the one a clip of that type goes
-// to. Two can take the same type when it was set on two devices before they synced.
-async function takers(tx: DbRead, workspaceId: string): Promise<Taker[]> {
+// to. Two can take the same type when it was set on two devices before they synced. Only those the
+// caller may edit. Setting one to take clips is what lets inbox:write alone add to it: the caller
+// cannot name one.
+async function takers(ctx: QueryContext, workspaceId: string): Promise<Taker[]> {
+  const { tx } = ctx;
   const out: Taker[] = [];
-  const databases = (await tx.databases?.list(workspaceId)) ?? [];
+  const all = (await tx.databases?.list(workspaceId)) ?? [];
+  const taking = all.filter((d) => !d.deletedAt && d.config.clips?.length);
+  if (taking.length === 0) return out;
+  const editable = await tx.docs.editable?.(taking.map((d) => d.id));
+  const databases = taking.filter((d) => !editable || editable.has(d.id));
   databases.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
   for (const database of databases) {
-    if (database.deletedAt || !database.config.clips?.length) continue;
     const doc = await tx.docs.get(database.id);
     if (!doc || doc.deletedAt) continue;
-    for (const rule of database.config.clips) {
+    for (const rule of database.config.clips ?? []) {
       if (!out.some((taker) => taker.rule.type === rule.type)) out.push({ database, doc, rule });
     }
   }
@@ -111,7 +138,7 @@ export function placeFields(
 
 export const inboxHandlers: Handlers<Operations> = {
   async "inbox.destinations"(ctx, input) {
-    const found = await takers(ctx.tx, input.workspaceId);
+    const found = await takers(ctx, input.workspaceId);
     return {
       destinations: found.map(({ rule, doc }) => ({
         type: rule.type,
@@ -125,11 +152,16 @@ export const inboxHandlers: Handlers<Operations> = {
   // the ids minted here, so a hosted replay lands in the same pages.
   async "inbox.capture"(ctx, input) {
     const name = input.inbox.toLowerCase();
+    // inbox:write alone reaches the inbox, and the collections set to take clips.
+    const narrow = isNarrow(ctx);
+    if (narrow && name !== "inbox") {
+      throw beyondInbox("Adding to another page than the inbox requires docs:write");
+    }
     const markdown = input.markdown.endsWith("\n") ? input.markdown : `${input.markdown}\n`;
     // Someone who names another inbox chose where it goes.
     const taker =
       input.title && input.type && input.route && name === "inbox"
-        ? (await takers(ctx.tx, input.workspaceId)).find((t) => t.rule.type === input.type)
+        ? (await takers(ctx, input.workspaceId)).find((t) => t.rule.type === input.type)
         : undefined;
     if (taker && input.title && ctx.tx.databases) {
       const { database, doc, rule } = taker;
@@ -143,6 +175,10 @@ export const inboxHandlers: Handlers<Operations> = {
         rule,
         properties,
       );
+      if (narrow) {
+        const byKey = properties.map((p) => [p.key, values[p.id]] as const);
+        await refuseBackLinks(ctx, database.id, { ...own, ...Object.fromEntries(byKey) });
+      }
       const page = (await ctx.exec("doc.create", {
         workspaceId: input.workspaceId,
         parentId: database.id,
@@ -180,7 +216,11 @@ export const inboxHandlers: Handlers<Operations> = {
     const topLevel = await ctx.tx.docs.children(input.workspaceId, null, {
       includeDeleted: false,
     });
-    let inbox = topLevel.find((doc) => doc.title.trim().toLowerCase() === name);
+    const named = topLevel.filter((doc) => doc.title.trim().toLowerCase() === name);
+    // Someone else's may come first, shared to read only.
+    const editable =
+      named.length > 1 ? await ctx.tx.docs.editable?.(named.map((doc) => doc.id)) : undefined;
+    let inbox = named.find((doc) => editable?.has(doc.id)) ?? named[0];
     inbox ??= (await ctx.exec("doc.create", {
       workspaceId: input.workspaceId,
       parentId: null,
@@ -209,6 +249,7 @@ export const inboxHandlers: Handlers<Operations> = {
         ...(input.url ? { Link: input.url } : {}),
         ...(input.type ? { Type: input.type } : {}),
       };
+      if (narrow) await refuseBackLinks(ctx, inbox.id, properties);
       const page = (await ctx.exec("doc.create", {
         workspaceId: input.workspaceId,
         parentId: inbox.id,

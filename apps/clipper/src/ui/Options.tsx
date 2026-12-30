@@ -97,7 +97,7 @@ export function Options() {
         if (reply.ok) {
           setMessage({
             error: false,
-            text: `Connected to ${reply.workspace}. Clips go to its inbox.`,
+            text: `Connected to ${reply.workspace}. Clips go to its inbox, or to a collection set to take them.`,
           });
           return;
         }
@@ -129,7 +129,10 @@ export function Options() {
         }
         await saveConnection(fromKey(decoded));
         setKey("");
-        setMessage({ error: false, text: "Connected. Clips go to your inbox." });
+        setMessage({
+          error: false,
+          text: "Connected. Clips go to your inbox, or to a collection set to take them.",
+        });
       })
       .catch((error: unknown) => setMessage({ error: true, text: errorText(error) }));
   };
@@ -154,8 +157,8 @@ export function Options() {
           <AlphaBadge />
         </div>
         <p className="text-sm text-gray-600">
-          Saves the page you’re reading, a selection, a recipe or a video to your Lydie inbox as
-          Markdown.
+          Saves the page you’re reading, a selection, a recipe or a video to your Lydie inbox, or to
+          a collection set to take them, as Markdown.
         </p>
         <p className="text-sm text-gray-600">
           The clipper is in alpha and for the Lydie team for now.
@@ -256,7 +259,7 @@ export function Options() {
             >
               <TextField
                 label="Clipper key"
-                description="In Lydie, open Settings → Agents & API and create a token with “Add to the inbox only”."
+                description="In Lydie, open Settings → Agents & API and create a token with “Add to the inbox and clip collections”."
                 placeholder="lydie-clip:…"
                 value={key}
                 onChange={setKey}

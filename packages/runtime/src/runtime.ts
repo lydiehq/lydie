@@ -99,6 +99,9 @@ export type QueryContext = BaseContext & {
   now?: string;
   // What the operation's prepare step returned (`Prepare`), if it has one.
   prepared?: unknown;
+  // Whether the caller holds a scope beyond the operation's own: a composite's steps are not
+  // checked, so one with a narrow scope asks before it goes past what that scope says.
+  may?(scope: Scope): boolean;
   // How far a long query has got (workspace.export), from `ExecuteOptions.onProgress`.
   progress?: (progress: { done: number; total: number }) => void;
 };
@@ -146,6 +149,8 @@ export type MutationContext = BaseContext & {
     input: unknown,
     options?: { rewrite?: SchemaRewrite; undo?: boolean; keep?: boolean },
   ): Promise<unknown>;
+  // As `QueryContext.may`.
+  may?(scope: Scope): boolean;
   // Run after the transaction commits (side effects that cannot roll back, e.g. deleting bytes).
   afterCommit(fn: () => void | Promise<void>): void;
   // A page was added to a collection or its values changed: the collection's automations may
@@ -537,6 +542,7 @@ export function createRuntime<R extends Registry = Operations>(
           true,
         );
       },
+      may: (scope) => frame.scopes === "*" || hasScope(frame.scopes, scope),
       afterCommit(fn) {
         frame.afterCommit.push(fn);
       },
@@ -873,6 +879,7 @@ export function createRuntime<R extends Registry = Operations>(
               ...base(actor, options?.sessionId ?? null),
               tx,
               now: clock.now().toISOString(),
+              may: (scope: Scope) => scopes === "*" || hasScope(scopes, scope),
               ...progress,
               ...before,
             },

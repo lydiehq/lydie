@@ -3,8 +3,9 @@ import type { z } from "zod";
 import type { EventType } from "./events.ts";
 import { inputKeys } from "./secrets.ts";
 
-// inbox:write only adds to the inbox (inbox.capture): what a web clipper or an automation needs,
-// without reading or changing anything else. docs:write covers it.
+// inbox:write only adds to the inbox and to collections set to take clips (inbox.capture): what a
+// web clipper or an automation needs. It reads those collections' names (inbox.destinations) and
+// nothing else. docs:write covers it.
 export const SCOPES = ["docs:read", "docs:write", "inbox:write"] as const;
 export type Scope = (typeof SCOPES)[number];
 

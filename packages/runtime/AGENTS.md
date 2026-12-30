@@ -341,8 +341,8 @@ Parity with Bases (help.obsidian.md/bases/functions, checked Nov 2026; added in 
 - `runtime.history` keeps per-scope stacks in memory. A step is one operation or one transaction; a
   step containing a non-undoable change is not recorded. New changes clear redo. Undo of `doc.create`
   moves the document to the trash (so redo can restore it).
-- `inbox.capture` (composite, LYD-385): finds the top-level page named `inbox` (case-insensitive) or
-  creates it, then appends a list item (`captureLine`, `appendTo`) or, with a title, creates a page
+- `inbox.capture` (composite, LYD-385): finds the top-level page named `inbox` (case-insensitive; of
+  several, the first the caller may edit, `DocsRead.editable`) or creates it, then appends a list item (`captureLine`, `appendTo`) or, with a title, creates a page
   inside it (`url` → `Link`, `type` → `Type`, then `properties`). The first titled capture turns
   the inbox into a collection (`database.create` with its id, a list view, then
   `database.changeSchema` adding `INBOX_PROPERTIES`: Link, Type, Site, Captured); an inbox that was a
@@ -351,15 +351,17 @@ Parity with Bases (help.obsidian.md/bases/functions, checked Nov 2026; added in 
   gets the option (`database.addOption`), since `doc.create` adds none; it stays when the capture
   is undone (`exec`'s `keep`). `attachments` become
   `attachment.create` steps on the new page. Its steps run without their own scope check
-  (`exec`): the composite's `inbox:write` authorises them.
+  (`exec`): the composite's `inbox:write` authorises them. With that scope alone it adds only to the
+  page named Inbox, or to a collection set to take the clip (below), and refuses a two-way relation's ids, which would write on the pages named.
   A titled capture with a `type` goes to the collection that takes that type instead
   (`DatabaseConfig.clips`, set with `database.update`; the oldest live one when two do), unless
   `route` is false or another inbox is named: `doc.create` under it, then `database.setValues` for
   the fields that match a property (`placeFields`, `clipProperty`: the rule's choice, else key or
   name ignoring case) and its unique ids; a field with no property, or a value the property cannot
   hold, stays on the page under its own name, and `Type` only where a property asks for it. No
-  inbox is made for it. The output's `destination` names where it went; `inbox.destinations` lists
-  type → collection for a caller with `inbox:write`.
+  inbox is made for it. Only collections the caller may edit take part. Setting one to take
+  clips also lets `inbox:write` alone add to it, two-way relations refused as in the inbox. The output's `destination` names where it went;
+  `inbox.destinations` lists type → collection by the same rule.
 - `doc.update` (composite, LYD-443; MCP `update_doc`): runs `doc.rename`, then the properties
   (`database.writeRows` for a row of a live database, so values are checked and named by id, key
   or name; `doc.setProperties` otherwise), then `doc.updateBody` last, because a hosted body write
